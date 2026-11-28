@@ -182,6 +182,7 @@
     ".claude/skills/gaia/references/plan.md": "owned",
     ".claude/skills/gaia/references/plan/decomposition-audit.md": "owned",
     ".claude/skills/gaia/references/plan/orchestrator-template.md": "owned",
+    ".claude/skills/gaia/references/plan/plan-fixer.md": "owned",
     ".claude/skills/gaia/references/plan/planner.md": "owned",
     ".claude/skills/gaia/references/pr-review.md": "owned",
     ".claude/skills/gaia/references/residue.md": "owned",
@@ -446,6 +447,8 @@
     ".gaia/scripts/spec/page-use.mjs": "owned",
     ".gaia/scripts/spec/plan-allocator.sh": "owned",
     ".gaia/scripts/spec/plan-archive-merged.sh": "owned",
+    ".gaia/scripts/spec/plan-fix-clusters.mjs": "owned",
+    ".gaia/scripts/spec/plan-fix-merge.mjs": "owned",
     ".gaia/scripts/spec/plan-reconcile.sh": "owned",
     ".gaia/scripts/spec/plan-self-check-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify-lib.sh": "owned",
@@ -960,7 +963,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-11-28T12:40:42.520Z",
+  "generated": "2026-11-28T12:47:37.265Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

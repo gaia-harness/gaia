@@ -19,14 +19,17 @@ export function readText(path) {
 
 export const wordCount = (text) => (text ? text.split(' ').length : 0);
 
-export function findingIdsIn(directory) {
+// The finding objects of every findings file, the one reader the drop check
+// and the plan-fix scripts share so they cannot disagree on which ids a review
+// holds.
+export function findingsIn(directory) {
   let names;
   try {
     names = readdirSync(directory).sort();
   } catch {
     throw new UsageError(`cannot read directory ${directory}`);
   }
-  const ids = [];
+  const findings = [];
   for (const name of names) {
     if (!name.endsWith('.json') || name === 'fixes.json') continue;
     let parsed;
@@ -36,10 +39,13 @@ export function findingIdsIn(directory) {
       if (error instanceof UsageError) throw error;
       throw new UsageError(`${join(directory, name)} is not valid JSON`);
     }
-    for (const finding of parsed?.findings ?? []) ids.push(finding.id);
+    findings.push(...(parsed?.findings ?? []));
   }
-  return ids;
+  return findings;
 }
+
+export const findingIdsIn = (directory) =>
+  findingsIn(directory).map((finding) => finding.id);
 
 export function markdownFilesIn(directory) {
   try {

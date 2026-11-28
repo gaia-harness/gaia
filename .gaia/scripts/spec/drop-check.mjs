@@ -63,12 +63,13 @@
 //     plan mode counts acceptance items (bullets or numbered) across all files, since an item has
 //     no id. In plan mode the strict-kind rule reaches only a drop whose `behavior` names a behavior of the --dest SPEC.
 //
-// Plan mode: a structural finding (one the main thread does not fix in place)
-// is listed with route `plan` and no edits or drops, so every finding id stays
-// accounted for. The check runs after the main thread applied the localized
-// fixes, and --pre is the plan as it stood after any planner re-spawn (the
-// re-spawned plan, never the pre-correction one), so a re-spawn's rewrites are
-// not read as untraced edits.
+// Plan mode: the fixes file is the one `plan-fix-merge.mjs` writes. A `graph`
+// cluster's finding (a structural one) is listed with route `plan` and no edits
+// or drops, so every finding id stays accounted for. Parallel fixers, or the
+// main thread after a second fixer miss, apply the localized fixes before the
+// check runs. --pre is the snapshot taken after any planner re-spawn, never the
+// pre-correction plan, so a re-spawn's rewrites are not read as untraced edits.
+// `plan-fix-clusters.mjs`'s header owns the route mapping.
 
 import {existsSync, realpathSync, statSync} from 'node:fs';
 import {basename} from 'node:path';
