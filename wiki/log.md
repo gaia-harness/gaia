@@ -11,6 +11,7 @@ tags: [meta, log]
 
 ## [Unreleased]
 
+- 2026-11-28 PROMOTED: wiki/concepts/Plan Review Fix Step And Planner Self-check.md (PR #3914)
 - 2026-11-27 PROMOTED: wiki/decisions/GAIA Next Red-Band Handoff.md (PR #3880)
 - 2026-11-27 PROMOTED: wiki/concepts/Audit Loop Continues On Its Own Unless A Human Decision Is At Stake.md (PR #3876)
 - 2026-11-25 PROMOTED: wiki/decisions/PR Review Step.md (PR #3841)

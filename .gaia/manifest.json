@@ -183,6 +183,7 @@
     ".claude/skills/gaia/references/plan.md": "owned",
     ".claude/skills/gaia/references/plan/decomposition-audit.md": "owned",
     ".claude/skills/gaia/references/plan/orchestrator-template.md": "owned",
+    ".claude/skills/gaia/references/plan/plan-fixer.md": "owned",
     ".claude/skills/gaia/references/plan/planner.md": "owned",
     ".claude/skills/gaia/references/pr-review.md": "owned",
     ".claude/skills/gaia/references/residue.md": "owned",
@@ -447,7 +448,11 @@
     ".gaia/scripts/spec/page-use.mjs": "owned",
     ".gaia/scripts/spec/plan-allocator.sh": "owned",
     ".gaia/scripts/spec/plan-archive-merged.sh": "owned",
+    ".gaia/scripts/spec/plan-fix-clusters.mjs": "owned",
+    ".gaia/scripts/spec/plan-fix-merge.mjs": "owned",
     ".gaia/scripts/spec/plan-reconcile.sh": "owned",
+    ".gaia/scripts/spec/plan-self-check-absent-path-lib.sh": "owned",
+    ".gaia/scripts/spec/plan-self-check-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify.sh": "owned",
     ".gaia/scripts/spec/spec-abandon-empty.sh": "owned",
@@ -853,6 +858,7 @@
     "wiki/concepts/OS Sandbox.md": "wiki-owned",
     "wiki/concepts/Package Descriptor.md": "wiki-owned",
     "wiki/concepts/Per-session Rate-limit Reading And Dispatch Checkpoint.md": "wiki-owned",
+    "wiki/concepts/Plan Review Fix Step And Planner Self-check.md": "wiki-owned",
     "wiki/concepts/Policy-Memory Loop.md": "wiki-owned",
     "wiki/concepts/PR Merge Workflow.md": "wiki-owned",
     "wiki/concepts/Pre-commit Hooks.md": "wiki-owned",
@@ -961,7 +967,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-11-28T09:49:11.459Z",
+  "generated": "2026-11-28T16:01:28.136Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
