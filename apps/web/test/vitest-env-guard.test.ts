@@ -83,10 +83,14 @@ describe('the Storybook plugin and .env', () => {
   });
 
   test('the storybook project resolving its config leaves .env values out of process.env', async () => {
-    const [plugins] = await settleStorybookPlugins(vitestConfig);
-    const configHook = findConfigHook(plugins);
+    // A fresh import runs the config's plugin factory after the fixture exists.
+    vi.resetModules();
+    const {default: freshConfig} = await import('../vitest.config.ts');
+    const [plugins] = await settleStorybookPlugins(freshConfig);
 
-    await configHook({}, {command: 'serve', mode: 'test'});
+    expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
+
+    await findConfigHook(plugins)({}, {command: 'serve', mode: 'test'});
 
     expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
   });
@@ -100,16 +104,6 @@ describe('the Storybook plugin and .env', () => {
     await configHook({}, {command: 'serve', mode: 'test'});
 
     expect(process.env[canaryKey]).toBe('leaked');
-  });
-
-  test('building the plugins leaves .env values out of process.env', async () => {
-    // A fresh import runs the config's plugin factory after the fixture exists.
-    vi.resetModules();
-    const {default: freshConfig} = await import('../vitest.config.ts');
-
-    await settleStorybookPlugins(freshConfig);
-
-    expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
   });
 });
 
