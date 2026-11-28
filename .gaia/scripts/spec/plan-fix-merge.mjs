@@ -36,7 +36,7 @@
 // Honest limit: the shared-folder comparison covers only the snapshot's own
 // layout above (the top-level shared files, `audit/` and
 // `review/clusters.json`). Any other write in the plan folder (TEST-STAGE,
-// PROGRESS.md, handoffs/, review/correction.json, a new file) and any write
+// PROGRESS.md, handoffs/, review/correction.json) and any write
 // outside it is not seen here. The main thread's `git status --porcelain
 // --untracked-files=all` comparison covers only files git does not ignore, and
 // the plan folder sits under the gitignored .notebook, so it sees none of the
