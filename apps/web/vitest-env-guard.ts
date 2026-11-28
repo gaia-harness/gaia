@@ -105,13 +105,47 @@ const withRestoredConfigHook = (plugin: Plugin): Plugin => {
   };
 };
 
+type IndexHtmlHook = (...args: unknown[]) => unknown;
+
+// Vite accepts the hook as a function or as `{order, handler}`.
+const withRestoredIndexHtmlHook = (plugin: Plugin): Plugin => {
+  const {transformIndexHtml} = plugin;
+
+  if (!transformIndexHtml) {
+    return plugin;
+  }
+
+  const isFunction = typeof transformIndexHtml === 'function';
+  const hook = (
+    isFunction ? transformIndexHtml : (
+      transformIndexHtml.handler
+    )) as IndexHtmlHook;
+
+  const guardedHook = async function guardedHook(
+    this: unknown,
+    ...args: unknown[]
+  ): Promise<unknown> {
+    // eslint-disable-next-line unicorn/no-this-outside-of-class -- Vite calls the hook with its plugin context as `this`, and the wrapper has to pass it on
+    return withRestoredEnvironment(async () => hook.apply(this, args));
+  };
+
+  return {
+    ...plugin,
+    transformIndexHtml:
+      isFunction ?
+        (guardedHook as never)
+      : {...transformIndexHtml, handler: guardedHook as never},
+  };
+};
+
 /**
  * Builds Storybook's Vitest plugins so nothing they write to `process.env`
  * survives, apart from Storybook's own keys, and so the `test.env` their
  * config hook returns holds no `STORYBOOK_` key that came from a `.env` file.
- * The plugin runs dotenv while it loads its presets and again in its `config`
- * hook, and dotenv assigns each `.env` value whose key is unset into the main
- * process's `process.env`, which each test worker inherits.
+ * The plugin runs dotenv while it loads its presets, in its `config` hook, and
+ * in its `transformIndexHtml` hook, which runs each time a story page loads.
+ * Dotenv assigns each `.env` value whose key is unset into the main process's
+ * `process.env`, which each test worker inherits.
  */
 export const withoutProcessEnvironmentWrites = async (
   createPlugins: () => Promise<Plugin[]>
@@ -119,6 +153,8 @@ export const withoutProcessEnvironmentWrites = async (
   const plugins = await withRestoredEnvironment(async () => createPlugins());
 
   return plugins.map((plugin): Plugin =>
-    isPlugin(plugin) ? withRestoredConfigHook(plugin) : plugin
+    isPlugin(plugin) ?
+      withRestoredIndexHtmlHook(withRestoredConfigHook(plugin))
+    : plugin
   );
 };

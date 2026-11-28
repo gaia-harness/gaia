@@ -197,4 +197,51 @@ describe('overlapping guarded windows', () => {
       VITEST_STORYBOOK: 'false',
     });
   });
+
+  test.each([
+    ['a function hook', (run: () => void) => run],
+    [
+      'an ordered handler hook',
+      (run: () => void) => ({handler: run, order: 'pre'}),
+    ],
+  ] as const)(
+    'the transformIndexHtml hook given as %s does not keep what it writes to process.env',
+    async (_name, buildHook) => {
+      vi.stubEnv(canaryKey, undefined);
+
+      const [plugin] = await withoutProcessEnvironmentWrites(async () => [
+        {
+          name: 'fake-storybook-plugin',
+          transformIndexHtml: buildHook(() => {
+            process.env[canaryKey] = 'leaked';
+          }) as never,
+        },
+      ]);
+      const hook =
+        typeof plugin.transformIndexHtml === 'function' ?
+          plugin.transformIndexHtml
+        : plugin.transformIndexHtml?.handler;
+
+      await (hook as unknown as () => Promise<unknown>).call({});
+
+      expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
+    }
+  );
+
+  test('a __STORYBOOK_*__ key written inside a guarded window survives while an ordinary key is restored', async () => {
+    const storybookOwnKey = '__STORYBOOK_GAIA_ENV_GUARD_OWN__';
+
+    vi.stubEnv(storybookOwnKey, undefined);
+    vi.stubEnv(canaryKey, undefined);
+
+    await withoutProcessEnvironmentWrites(async () => {
+      process.env[storybookOwnKey] = 'kept';
+      process.env[canaryKey] = 'leaked';
+
+      return [];
+    });
+
+    expect(process.env[storybookOwnKey]).toBe('kept');
+    expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
+  });
 });

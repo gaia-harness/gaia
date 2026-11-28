@@ -99,9 +99,9 @@ const createStorybookProject = (
 // it does in CI, where `.env` is gitignored and absent. Loading `.env` here
 // would instead put every value in it, `SESSION_SECRET` included, in reach of
 // every test file and every transitive dependency loaded in this process.
-// The Storybook plugin loads it anyway, while it builds its plugins and again
-// in its `config` hook, so each storybook project wraps the plugin to undo
-// both loads.
+// The Storybook plugin loads it anyway, while it builds its plugins, in its
+// `config` hook, and in its `transformIndexHtml` hook, so each storybook
+// project wraps the plugin to undo all three loads.
 //
 // Projects inherit this root, so plugins live only on the project that needs
 // them: a root plugin would register twice on any project that lists it too.
