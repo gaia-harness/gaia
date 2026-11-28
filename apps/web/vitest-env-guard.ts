@@ -2,7 +2,7 @@ import type {Plugin} from 'vite';
 
 // Storybook's Vitest plugin hands its own settings (`__STORYBOOK_URL__`,
 // `__STORYBOOK_SCRIPT__`) to its global setup through `process.env`, so keys
-// in that shape stay. No `.env` key is named like one.
+// in that shape stay. A `.env` key in that shape would survive the restore.
 const storybookOwnKey = /^__STORYBOOK_\w+__$/;
 
 // Undoes what ran since `before` was taken: removes added keys and puts back
@@ -61,8 +61,8 @@ const withRestoredConfigHook = (plugin: Plugin): Plugin => {
 /**
  * Builds Storybook's Vitest plugins so nothing they write to `process.env`
  * survives, apart from Storybook's own keys. The plugin runs dotenv while it
- * loads its presets and again in its `config` hook, and dotenv assigns every
- * `.env` value into the main process's `process.env`, which each test worker
+ * loads its presets and again in its `config` hook, and dotenv assigns each
+ * `.env` value whose key is unset into the main process's `process.env`, which each test worker
  * inherits.
  */
 export const withoutProcessEnvironmentWrites = async (

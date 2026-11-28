@@ -60,8 +60,8 @@ const storybookConfigHook = async (): Promise<ConfigHook> => {
 describe('the Storybook plugin and .env', () => {
   beforeEach(() => {
     writeFileSync(fixtureFile, `${canaryKey}=leaked\n`);
-    // Stubbing each key the plugin may write records its value, so a leak
-    // from a failing run is undone too.
+    // Stubbing NODE_ENV and the keys this test makes the plugin write records
+    // their values, so a leak from a failing run is undone too.
     vi.stubEnv('NODE_ENV', fixtureNodeEnvironment);
     vi.stubEnv('BUILD_TARGET', process.env.BUILD_TARGET);
     vi.stubEnv(canaryKey, undefined);
