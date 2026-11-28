@@ -156,3 +156,16 @@ local_cluster_on() {
   [ "$(head -n 1 <<<"$output")" = "$(printf 'respawn\tno')" ]
   [ "$(tr -d ' \n' <"$CORRECTION")" = '{"findings":[]}' ]
 }
+
+@test "a findings file holding a non-object entry or a non-list findings exits 2 naming the file and entry, never a stack trace" {
+  local_cluster_on '["task-a.md"]'
+  printf '{"findings":[null]}\n' >"$PLAN/audit/DP.json"
+  check
+  [ "$status" -eq 2 ]
+  grep -qF 'DP.json: findings[0] is not an object' <<<"$output"
+
+  printf '{"findings":"x"}\n' >"$PLAN/audit/DP.json"
+  check
+  [ "$status" -eq 2 ]
+  grep -qF 'DP.json: findings is not a list' <<<"$output"
+}

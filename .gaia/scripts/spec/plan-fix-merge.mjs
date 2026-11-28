@@ -12,16 +12,19 @@
 //   --entries <n>=<entries file>]...
 // One --batch and one --entries per batch number the batching yields. An
 // entries file is `{"entries": [<fix objects in the drop-check format>]}`,
-// plus an `unapplied` list of cluster ids this script never reads.
+// plus an optional `unapplied` list of cluster ids, each a cluster of that
+// batch (anything else refuses).
 // Output: nothing on stdout. Exit: 0 accepted and --fixes written, 1 refused
 // (stderr lines prefixed `plan-fix-merge: `, nothing written, an existing
 // --fixes removed), 2 usage error or an unreadable input (nothing written).
 //
-// Fixes file written: every `graph` cluster's findings with route `plan`, every
-// `rejected` cluster's with route `rejected`, in cluster order, then each
-// batch's entries in batch order. A fixer entry must name a finding of its own
-// batch and carry route `spec`. Duplicate or missing ids are left to the drop
-// check, which refuses them.
+// Fixes file written: every `graph` cluster's findings and every `unapplied`
+// cluster's with route `plan` and no edits, every `rejected` cluster's with
+// route `rejected`, in cluster order, then each batch's entries in batch order,
+// minus any entry for a finding of an unapplied cluster (the cluster is not
+// applied, so it never reads as folded in). A fixer entry must name a finding
+// of its own batch and carry route `spec`. Duplicate or missing ids are left
+// to the drop check, which refuses them.
 //
 // Layouts. Snapshot (--pre): README.md, orchestrator-parts.md, ORCHESTRATOR.md,
 // KICKOFF.md and the task-*.md files at its top level, `audit/` and
@@ -30,10 +33,16 @@
 // folder: the batch's files at its top level, copied from the snapshot before
 // dispatch, render outputs excluded.
 //
-// Honest limit: a write outside the plan folder is not seen here; the main
-// thread's `git status --porcelain --untracked-files=all` comparison covers
-// every file git does not ignore. This script never
-// writes to a batch folder or the plan folder except --fixes.
+// Honest limit: the shared-folder comparison covers only the snapshot's own
+// layout above (the top-level shared files, `audit/` and
+// `review/clusters.json`). Any other write in the plan folder (TEST-STAGE,
+// PROGRESS.md, handoffs/, review/correction.json, a new file) and any write
+// outside it is not seen here. The main thread's `git status --porcelain
+// --untracked-files=all` comparison covers only files git does not ignore, and
+// the plan folder sits under the gitignored .notebook, so it sees none of the
+// plan folder's files. plan-fixer.md's instruction is the only guard there.
+// This script never writes to a batch folder or the plan folder except
+// --fixes.
 
 import {
   existsSync,
@@ -112,9 +121,15 @@ const waiverLines = (path) =>
     ? readFileSync(path, 'utf8').split('\n').filter((line) => WAIVER_LINE.test(line))
     : [];
 
-function batchRefusals({batch, folder, entries, snapshot}) {
+function batchRefusals({batch, folder, entries, unapplied, snapshot}) {
   const refusals = [];
   const label = `batch ${batch.number}`;
+  const clusterIds = new Set(batch.clusters.map((cluster) => cluster.id));
+  for (const id of unapplied) {
+    if (!clusterIds.has(id)) {
+      refusals.push(`${label}: ${id}: unapplied names no cluster of this batch`);
+    }
+  }
   const ownIds = new Set(batch.clusters.flatMap((cluster) => cluster.findings));
   for (const entry of entries) {
     if (!ownIds.has(entry.finding)) {
@@ -198,14 +213,22 @@ function parseArguments(argv) {
 }
 
 function readEntries(path) {
-  const entries = readJson(path)?.entries;
+  const parsed = readJson(path);
+  const entries = parsed?.entries;
   if (
     !Array.isArray(entries) ||
     entries.some((entry) => entry === null || typeof entry !== 'object')
   ) {
     throw new UsageError(`${path} is not {"entries": [<objects>]}`);
   }
-  return entries;
+  const unapplied = parsed.unapplied ?? [];
+  if (
+    !Array.isArray(unapplied) ||
+    unapplied.some((id) => typeof id !== 'string')
+  ) {
+    throw new UsageError(`${path} unapplied is not a list of cluster ids`);
+  }
+  return {entries, unapplied};
 }
 
 function requireDirectory(path) {
@@ -236,15 +259,19 @@ function main(argv) {
     }
     requireDirectory(options.pre);
     const entriesByBatch = new Map();
+    const unappliedByBatch = new Map();
     for (const batch of batches) {
       requireDirectory(options.batches.get(batch.number));
-      entriesByBatch.set(batch.number, readEntries(options.entries.get(batch.number)));
+      const read = readEntries(options.entries.get(batch.number));
+      entriesByBatch.set(batch.number, read.entries);
+      unappliedByBatch.set(batch.number, read.unapplied);
     }
     const refusals = [
       ...batches.flatMap((batch) =>
         batchRefusals({
           batch,
           entries: entriesByBatch.get(batch.number),
+          unapplied: unappliedByBatch.get(batch.number),
           folder: options.batches.get(batch.number),
           snapshot: options.pre,
         }),
@@ -257,13 +284,26 @@ function main(argv) {
       return 1;
     }
     const routed = {graph: 'plan', rejected: 'rejected'};
+    const unapplied = new Set([...unappliedByBatch.values()].flat());
+    const unappliedFindings = new Set(
+      clusters
+        .filter((cluster) => unapplied.has(cluster.id))
+        .flatMap((cluster) => cluster.findings),
+    );
     const fixes = [
       ...clusters
-        .filter((cluster) => routed[cluster.route])
+        .filter((cluster) => routed[cluster.route] || unapplied.has(cluster.id))
         .flatMap((cluster) =>
-          cluster.findings.map((finding) => ({finding, route: routed[cluster.route]})),
+          cluster.findings.map((finding) => ({
+            finding,
+            route: unapplied.has(cluster.id) ? 'plan' : routed[cluster.route],
+          })),
         ),
-      ...batches.flatMap((batch) => entriesByBatch.get(batch.number)),
+      ...batches.flatMap((batch) =>
+        entriesByBatch
+          .get(batch.number)
+          .filter((entry) => !unappliedFindings.has(entry.finding)),
+      ),
     ];
     writeFileSync(options.fixes, `${JSON.stringify({fixes}, null, 2)}\n`);
     return 0;

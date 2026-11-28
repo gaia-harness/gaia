@@ -54,8 +54,17 @@ export function findingsIn(directory) {
   const findings = [];
   for (const name of names) {
     if (!name.endsWith('.json') || name === 'fixes.json') continue;
-    const parsed = readJson(join(directory, name));
-    findings.push(...(parsed?.findings ?? []));
+    const path = join(directory, name);
+    const listed = readJson(path)?.findings ?? [];
+    if (!Array.isArray(listed)) {
+      throw new UsageError(`${path}: findings is not a list`);
+    }
+    listed.forEach((finding, index) => {
+      if (finding === null || typeof finding !== 'object') {
+        throw new UsageError(`${path}: findings[${index}] is not an object`);
+      }
+    });
+    findings.push(...listed);
   }
   return findings;
 }
