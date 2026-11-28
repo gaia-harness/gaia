@@ -2,10 +2,9 @@
 
 # Every statusline script is committed executable. /setup-gaia runs chmod +x
 # over the folder, so a script indexed 100644 turns into an uncommitted mode
-# change in an adopter's tree, which its clean-tree check then refuses. The
-# index mode is the one that ships; the working-tree bit is not consulted.
-#
-# Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
+# change in an adopter's tree, and Phase 3's clean-tree check then refuses to
+# create the GitHub repository. The index mode is the one that ships; the
+# working-tree bit is not consulted.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
