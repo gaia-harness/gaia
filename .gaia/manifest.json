@@ -447,6 +447,7 @@
     ".gaia/scripts/spec/plan-allocator.sh": "owned",
     ".gaia/scripts/spec/plan-archive-merged.sh": "owned",
     ".gaia/scripts/spec/plan-reconcile.sh": "owned",
+    ".gaia/scripts/spec/plan-self-check-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify.sh": "owned",
     ".gaia/scripts/spec/spec-abandon-empty.sh": "owned",
@@ -959,7 +960,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-11-28T09:34:00.490Z",
+  "generated": "2026-11-28T12:40:42.520Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
