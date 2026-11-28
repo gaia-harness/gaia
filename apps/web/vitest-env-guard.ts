@@ -51,21 +51,28 @@ const withRestoredEnvironment = async <Result>(
 };
 
 // The config hook returns the dotenv-sourced `STORYBOOK_` keys in `test.env`,
-// which would reach every story test. A key the shell already held stays.
+// which would reach every story test. A key the shell already held keeps the
+// shell's value, because Storybook lets a `.env` value override it.
 const dropDotenvStorybookKeys = (
-  result: unknown,
+  configHookResult: unknown,
   before: NodeJS.ProcessEnv
 ): void => {
   const testEnvironment = (
-    result as undefined | {test?: {env?: Record<string, unknown>}}
+    configHookResult as undefined | {test?: {env?: Record<string, unknown>}}
   )?.test?.env;
 
   if (!testEnvironment) {
     return;
   }
 
-  for (const key of Object.keys(testEnvironment)) {
-    if (key.startsWith('STORYBOOK_') && !Object.hasOwn(before, key)) {
+  const storybookKeys = Object.keys(testEnvironment).filter((key) =>
+    key.startsWith('STORYBOOK_')
+  );
+
+  for (const key of storybookKeys) {
+    if (Object.hasOwn(before, key)) {
+      testEnvironment[key] = before[key];
+    } else {
       delete testEnvironment[key];
     }
   }
@@ -88,11 +95,11 @@ const withRestoredConfigHook = (plugin: Plugin): Plugin => {
     async config(...args) {
       return withRestoredEnvironment(async (before) => {
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- Vite calls the hook with its plugin context as `this`, and the wrapper has to pass it on
-        const result = await config.apply(this, args);
+        const configHookResult = await config.apply(this, args);
 
-        dropDotenvStorybookKeys(result, before);
+        dropDotenvStorybookKeys(configHookResult, before);
 
-        return result;
+        return configHookResult;
       });
     },
   };

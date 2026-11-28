@@ -28,7 +28,9 @@ type LoadedConfig = typeof vitestConfig;
 
 // Each storybook project's first plugin entry is the guarded Storybook plugin
 // list, built by the config's own factory.
-const storybookPluginLists = (config: LoadedConfig): Promise<unknown>[] =>
+const collectStorybookPluginLists = (
+  config: LoadedConfig
+): Promise<unknown>[] =>
   (config.test?.projects ?? []).flatMap((candidate) => {
     if (
       typeof candidate !== 'object' ||
@@ -48,7 +50,7 @@ const storybookPluginLists = (config: LoadedConfig): Promise<unknown>[] =>
 // after a test has stubbed it.
 const settleStorybookPlugins = async (
   config: LoadedConfig
-): Promise<unknown[]> => Promise.all(storybookPluginLists(config));
+): Promise<unknown[]> => Promise.all(collectStorybookPluginLists(config));
 
 const findConfigHook = (plugins: unknown): ConfigHook => {
   const plugin =
@@ -157,7 +159,7 @@ describe('overlapping guarded windows', () => {
     expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
   });
 
-  test('the config hook drops STORYBOOK_ keys the .env file added and keeps the shell ones', async () => {
+  test('the config hook drops STORYBOOK_ keys the .env file added and keeps the shell value of the ones the shell holds', async () => {
     vi.stubEnv(shellStorybookKey, 'shell');
     vi.stubEnv(dotenvStorybookKey, undefined);
 
@@ -170,7 +172,7 @@ describe('overlapping guarded windows', () => {
             test: {
               env: {
                 [dotenvStorybookKey]: 'leaked',
-                [shellStorybookKey]: 'shell',
+                [shellStorybookKey]: 'leaked',
                 VITEST_STORYBOOK: 'false',
               },
             },
@@ -183,11 +185,14 @@ describe('overlapping guarded windows', () => {
       {...plugin, name: 'vite-plugin-storybook-test'},
     ]);
 
-    const result = (await configHook({}, {command: 'serve', mode: 'test'})) as {
+    const configHookResult = (await configHook(
+      {},
+      {command: 'serve', mode: 'test'}
+    )) as {
       test: {env: Record<string, string>};
     };
 
-    expect(result.test.env).toEqual({
+    expect(configHookResult.test.env).toEqual({
       [shellStorybookKey]: 'shell',
       VITEST_STORYBOOK: 'false',
     });
