@@ -30,7 +30,8 @@
 // dispatch, render outputs excluded.
 //
 // Honest limit: a write outside the plan folder is not seen here; the main
-// thread's tracked-status comparison covers tracked files. This script never
+// thread's `git status --porcelain --untracked-files=all` comparison covers
+// every file git does not ignore. This script never
 // writes to a batch folder or the plan folder except --fixes.
 
 import {

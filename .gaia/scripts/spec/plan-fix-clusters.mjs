@@ -3,7 +3,7 @@
 // findings files, writes the graph-only correction input for the planner,
 // reports whether a re-spawn is owed, and prints the fixer batches. Owner of
 // the clusters-file format and the route mapping; plan-fix-merge.mjs, the
-// decomposition audit and the plan skill point here instead of restating them.
+// decomposition audit and drop-check.mjs point here instead of restating them.
 //
 // Usage: node plan-fix-clusters.mjs --clusters <plan>/review/clusters.json
 //   --findings <plan>/audit --plan <plan> --correction <plan>/review/correction.json
@@ -217,7 +217,8 @@ export function batchesOf(clusters) {
   });
 }
 
-// Reads and validates both inputs; the refusal reasons come back, never throw.
+// Reads and validates both inputs; the refusal reasons come back, and an
+// unreadable input throws a UsageError.
 export function loadClusterInputs({clustersPath, findingsPath, plan}) {
   try {
     readdirSync(plan);

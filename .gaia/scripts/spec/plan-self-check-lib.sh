@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Sourced by plan-verify.sh: three mechanical self-check rules over a plan
 # folder, owned here. Defines self_check and self_check_* helpers and runs
-# nothing at source time. Relies on the caller's globals (plan_directory,
-# readme, task_files, repository_root, script_directory, failures), calls
-# readme_phase_stems and files_to_touch_rows from plan-verify-lib.sh
+# nothing at source time. Relies on the caller's globals (readme,
+# task_files, repository_root, script_directory, failures), calls
+# readme_phase_stems, files_to_touch_rows and task_phases_of from plan-verify-lib.sh
 # read-only, and reports an operational problem through the caller's fail().
 # shellcheck disable=SC2154 # the globals are assigned by the sourcing script
 #

@@ -210,7 +210,7 @@ Reviews the **decomposition itself** (task graph, frozen interface contracts, SP
 
 **Fallback (never block).** If the parallel `general-purpose` Agent fan-out is unavailable (a restricted context that cannot spawn subagents), do NOT block the handoff: note `plan review unavailable` and continue. The orchestrator's per-phase quality gates and the non-skippable pre-merge Code Audit Team audit remain the safety net.
 
-To run the review, read `.claude/skills/gaia/references/plan/decomposition-audit.md` and `.claude/skills/gaia/references/spec/lens-dispatch.md` now, each whole, and run it. The fixers it dispatches read the fixer prompt file, `.claude/skills/gaia/references/plan/plan-fixer.md`; this thread never reads it.
+To run the review, read `.claude/skills/gaia/references/plan/decomposition-audit.md` and `.claude/skills/gaia/references/spec/lens-dispatch.md` now, each whole, and run it. The fixers it dispatches read the fixer prompt file, `.claude/skills/gaia/references/plan/plan-fixer.md`.
 
 ### 4.7. Record the run
 
