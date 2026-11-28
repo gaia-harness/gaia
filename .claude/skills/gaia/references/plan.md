@@ -17,7 +17,7 @@ A first word of `auto` is always the mode token, so a description that starts wi
 
 Steps 1 and 1a read the remainder as `$ARGUMENTS`, so `auto SPEC-NNN` takes step 1a's bare-id form exactly as `SPEC-NNN` does. `/gaia-spec` step 12 invokes this skill in the same session with `SPEC-NNN`, or `auto SPEC-NNN` in auto mode.
 
-`auto_mode` selects three branches: step 2 defaults the planner to Opus with no model prompt, step 4.6b surfaces no question (it applies the unambiguous clusters and routes an ambiguous one `rejected` with a line in the README's `## Audit notes`), and step 5 takes Run. A non-interactive run (step 2), with or without `auto_mode`, also takes step 2's Opus default. Every other step runs identically, and none of them prompts.
+`auto_mode` selects three branches: step 2 defaults the planner to Opus with no model prompt, step 4.6b surfaces no question (`plan/decomposition-audit.md`, step 3 of `## 4.6b. Apply findings`), and step 5 takes Run. A non-interactive run (step 2), with or without `auto_mode`, also takes step 2's Opus default. Every other step runs identically, and none of them prompts.
 
 ## Steps
 

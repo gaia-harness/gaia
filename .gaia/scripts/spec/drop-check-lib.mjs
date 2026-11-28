@@ -1,8 +1,9 @@
 // File and argument loading plus the line, destination and requirements
 // lookups behind drop-check.mjs, which owns the format and rules they serve.
 
-import {readdirSync, readFileSync} from 'node:fs';
+import {readdirSync, readFileSync, realpathSync} from 'node:fs';
 import {basename, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {normalizeWhitespace, parseBehaviors} from './behaviors.mjs';
 
 const REQUIREMENTS_NAME = 'REQUIREMENTS.md';
@@ -14,6 +15,27 @@ export function readText(path) {
     return readFileSync(path, 'utf8');
   } catch {
     throw new UsageError(`cannot read ${path}`);
+  }
+}
+
+// The parsed JSON at `path`; a read failure or a parse failure is a UsageError.
+export function readJson(path) {
+  const text = readText(path);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new UsageError(`${path} is not valid JSON`);
+  }
+}
+
+// Whether the module at `moduleUrl` is the script node was launched with.
+export function isEntryPoint(moduleUrl) {
+  try {
+    return (
+      realpathSync(process.argv[1]) === realpathSync(fileURLToPath(moduleUrl))
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -32,13 +54,7 @@ export function findingsIn(directory) {
   const findings = [];
   for (const name of names) {
     if (!name.endsWith('.json') || name === 'fixes.json') continue;
-    let parsed;
-    try {
-      parsed = JSON.parse(readText(join(directory, name)));
-    } catch (error) {
-      if (error instanceof UsageError) throw error;
-      throw new UsageError(`${join(directory, name)} is not valid JSON`);
-    }
+    const parsed = readJson(join(directory, name));
     findings.push(...(parsed?.findings ?? []));
   }
   return findings;

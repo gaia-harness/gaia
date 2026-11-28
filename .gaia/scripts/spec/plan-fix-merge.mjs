@@ -42,17 +42,22 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {basename, dirname, join, resolve} from 'node:path';
-import {readText, UsageError} from './drop-check-lib.mjs';
+import {
+  isEntryPoint,
+  readJson,
+  UsageError,
+} from './drop-check-lib.mjs';
 import {
   batchesOf,
   insideReview,
-  isEntryPoint,
   loadClusterInputs,
   RENDER_OUTPUTS,
 } from './plan-fix-clusters.mjs';
 
 const USAGE =
   'usage: plan-fix-merge.mjs --clusters <file> --findings <dir> --plan <dir> --pre <dir> --fixes <findings dir>/fixes.json [--batch <n>=<dir> --entries <n>=<file>]...';
+// A looser match of the waiver line whose grammar the header of
+// .gaia/scripts/spec/plan-self-check-lib.sh owns.
 const WAIVER_LINE = /^\s*- self-check waiver:/;
 const SHARED_TOP_LEVEL = /^(?:README\.md|orchestrator-parts\.md|ORCHESTRATOR\.md|KICKOFF\.md|task-.+\.md)$/;
 const FIXES_RELATIVE_PATH = 'audit/fixes.json';
@@ -191,14 +196,7 @@ function parseArguments(argv) {
 }
 
 function readEntries(path) {
-  let parsed;
-  try {
-    parsed = JSON.parse(readText(path));
-  } catch (error) {
-    if (error instanceof UsageError) throw error;
-    throw new UsageError(`${path} is not valid JSON`);
-  }
-  const entries = parsed?.entries;
+  const entries = readJson(path)?.entries;
   if (
     !Array.isArray(entries) ||
     entries.some((entry) => entry === null || typeof entry !== 'object')

@@ -199,10 +199,11 @@ self_check_criteria_spans() {
 self_check_repo_wide() {
   local task_file task_stem phase phase_count span trimmed
   for task_file in ${task_files[@]+"${task_files[@]}"}; do
-    task_stem="$(basename "$task_file" .md)"
-    phase=$(awk -F'\t' -v stem="$task_stem" '$2 == stem { print $1 }' <<<"$1")
+    task_stem="${task_file##*/}"
+    task_stem="${task_stem%.md}"
+    phase=$(task_phases_of "$task_stem" "$1")
     [ -n "$phase" ] && [ "$(grep -c . <<<"$phase")" -eq 1 ] || continue
-    phase_count=$(awk -F'\t' -v phase="$phase" '$1 == phase' <<<"$1" | grep -c .)
+    phase_count=$(awk -F'\t' -v phase="$phase" '$1 == phase { count++ } END { print count + 0 }' <<<"$1")
     [ "$phase_count" -ge 2 ] || continue
     while IFS= read -r span; do
       trimmed="${span#"${span%%[![:space:]]*}"}"

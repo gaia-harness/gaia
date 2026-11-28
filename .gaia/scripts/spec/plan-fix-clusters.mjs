@@ -44,13 +44,16 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import {dirname, isAbsolute, join, resolve, sep} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {findingsIn, readText, UsageError} from './drop-check-lib.mjs';
+import {
+  findingsIn,
+  isEntryPoint,
+  readJson,
+  UsageError,
+} from './drop-check-lib.mjs';
 
 const USAGE =
   'usage: plan-fix-clusters.mjs --clusters <plan>/review/clusters.json --findings <dir> --plan <dir> --correction <plan>/review/correction.json';
@@ -59,29 +62,13 @@ export const RENDER_OUTPUTS = ['ORCHESTRATOR.md', 'KICKOFF.md'];
 const ALLOWED_NAME = /^(?:README\.md|orchestrator-parts\.md|task-[a-z0-9][a-z0-9-]*\.md)$/;
 const ALLOWED_LIST = 'README.md, orchestrator-parts.md, task-<name>.md';
 
-export function isEntryPoint(moduleUrl) {
-  try {
-    return (
-      realpathSync(process.argv[1]) === realpathSync(fileURLToPath(moduleUrl))
-    );
-  } catch {
-    return false;
-  }
-}
-
 // Whether `path` sits inside `<plan>/review/` once resolved.
 export function insideReview(plan, path) {
   return resolve(path).startsWith(resolve(plan, 'review') + sep);
 }
 
 export function readClusters(path) {
-  let parsed;
-  try {
-    parsed = JSON.parse(readText(path));
-  } catch (error) {
-    if (error instanceof UsageError) throw error;
-    throw new UsageError(`${path} is not valid JSON`);
-  }
+  const parsed = readJson(path);
   if (!Array.isArray(parsed?.clusters)) {
     throw new UsageError(`${path} has no "clusters" array`);
   }
@@ -218,10 +205,7 @@ export function batchesOf(clusters) {
     const root = find(index);
     groups.set(root, [...(groups.get(root) ?? []), cluster]);
   });
-  const ordered = [...groups.values()].sort(
-    (a, b) => locals.indexOf(a[0]) - locals.indexOf(b[0]),
-  );
-  return ordered.map((members, index) => {
+  return [...groups.values()].map((members, index) => {
     const files = [...new Set(members.flatMap((cluster) => cluster.files))];
     const renders = files.includes('orchestrator-parts.md');
     return {

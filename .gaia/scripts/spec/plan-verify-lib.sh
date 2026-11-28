@@ -125,6 +125,12 @@ names_path_token() {
   grep -qE -- "(^|$lead)$escaped(\$|[^A-Za-z0-9_@+-]|\.(\$|[^A-Za-z0-9_@+-]))" "$file"
 }
 
+# Prints the phase of each row in $2 (readme_phase_stems output) that names
+# stem $1, one per line: none when no row names it, several when rows disagree.
+task_phases_of() {
+  awk -F'\t' -v stem="$1" '$2 == stem { print $1 }' <<<"$2"
+}
+
 # Prints <phase>\t<task doc>\t<line>\t<repo-relative path>\t<kind> for every
 # file path a task doc's `## Files to touch` section names, from the README
 # phase rows in $1. kind is "lead" for the first path on a line, the file the
@@ -136,7 +142,7 @@ files_to_touch_rows() {
   local stems_text="$1" task_file task_name task_phase phase task line_number path kind last_lead_key=''
   for task_file in ${task_files[@]+"${task_files[@]}"}; do
     task_name="$(basename "$task_file")"
-    task_phase=$(awk -F'\t' -v stem="${task_name%.md}" '$2 == stem { print $1 }' <<<"$stems_text")
+    task_phase=$(task_phases_of "${task_name%.md}" "$stems_text")
     [ -n "$task_phase" ] && [ "$(grep -c . <<<"$task_phase")" -eq 1 ] || continue
     while IFS=$'\t' read -r phase task line_number path; do
       [ -n "$path" ] || continue
@@ -258,7 +264,6 @@ flow_test_refusal() {
   done
 }
 
-# shellcheck disable=SC2154  # test_stage_owed comes from read_test_stage in plan-verify-lib.sh
 flow_checks() {
   local flow_output flow_status=0 web_directory='' flow_id slug kind target
   local stems_text phase last_phase=0 task_file task_name task_stem task_phase matches
@@ -286,7 +291,7 @@ flow_checks() {
   for task_file in ${task_files[@]+"${task_files[@]}"}; do
     task_name="$(basename "$task_file")"
     task_stem="${task_name%.md}"
-    matches=$(awk -F'\t' -v stem="$task_stem" '$2 == stem { print $1 }' <<<"$stems_text")
+    matches=$(task_phases_of "$task_stem" "$stems_text")
     task_phase=''
     if [ -z "$matches" ]; then
       fail "$task_name: no README '| Phase <N> |' row names the stem \`$task_stem\`"
