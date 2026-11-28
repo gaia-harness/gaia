@@ -16,8 +16,8 @@
 # `worktree-<name>` spelling survives the rename to its canonical branch. An
 # entry is kept when its parent commit (the branch's tip when it was made) is
 # reachable from a live local branch other than the default one and not from
-# the default branch: a branch renamed and committed on since still holds it,
-# while a parent the default branch reaches (the parent of every merged branch,
+# the default branch: a renamed branch still holds an entry stashed after its
+# first commit, while a parent the default branch reaches (the parent of every merged branch,
 # or of a stash made before the branch's first commit) is shared with every
 # sibling lane and would keep the entry forever. The
 # default branch is origin's HEAD, else the main checkout's current branch.
