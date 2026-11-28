@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by plan-verify.sh and the archive scripts: the README and ORCHESTRATOR.md readers, the
-# test-stage record reader and the security-writer check. Relies on the
+# test-stage record reader, the security-writer, cross-phase and flow checks.
+# The archive scripts never call flow_checks. Relies on the
 # globals of the caller (plan_directory, readme, orchestrator, spec_path,
 # repository_root, script_directory) and its fail().
 # shellcheck disable=SC2154 # the globals are assigned by the sourcing script
@@ -124,6 +125,12 @@ names_path_token() {
   grep -qE -- "(^|$lead)$escaped(\$|[^A-Za-z0-9_@+-]|\.(\$|[^A-Za-z0-9_@+-]))" "$file"
 }
 
+# Prints the phase of each row in $2 (readme_phase_stems output) that names
+# stem $1, one per line: none when no row names it, several when rows disagree.
+task_phases_of() {
+  awk -F'\t' -v stem="$1" '$2 == stem { print $1 }' <<<"$2"
+}
+
 # Prints <phase>\t<task doc>\t<line>\t<repo-relative path>\t<kind> for every
 # file path a task doc's `## Files to touch` section names, from the README
 # phase rows in $1. kind is "lead" for the first path on a line, the file the
@@ -135,7 +142,7 @@ files_to_touch_rows() {
   local stems_text="$1" task_file task_name task_phase phase task line_number path kind last_lead_key=''
   for task_file in ${task_files[@]+"${task_files[@]}"}; do
     task_name="$(basename "$task_file")"
-    task_phase=$(awk -F'\t' -v stem="${task_name%.md}" '$2 == stem { print $1 }' <<<"$stems_text")
+    task_phase=$(task_phases_of "${task_name%.md}" "$stems_text")
     [ -n "$task_phase" ] && [ "$(grep -c . <<<"$task_phase")" -eq 1 ] || continue
     while IFS=$'\t' read -r phase task line_number path; do
       [ -n "$path" ] || continue
@@ -255,4 +262,113 @@ flow_test_refusal() {
     grep -qE '^[[:space:]]*-[[:space:]]+Flow test \([^)]*\):' "$task_file" || continue
     fail "$(basename "$task_file"): carries a Flow test line but the test stage has not run (TEST-STAGE reads skipped or is absent)"
   done
+}
+
+flow_checks() {
+  local flow_output flow_status=0 web_directory='' flow_id slug kind target
+  local stems_text phase last_phase=0 task_file task_name task_stem task_phase matches
+  local line_text path_text expected_path flow_lines='' entry_text
+  local line_count line_files line_task line_phase line_flow_id line_kind run_status run_detail
+  flow_output=$(flows_lib_parse_spec "$spec_path" 2>&1) || flow_status=$?
+  if [ "$flow_status" -ne 0 ]; then
+    while IFS= read -r line_text; do
+      [ -z "$line_text" ] || fail "$line_text"
+    done <<<"$flow_output"
+    return 0
+  fi
+  [ -f "$readme" ] || return 0
+
+  stems_text=$(readme_phase_stems "$readme")
+  if [ -z "$stems_text" ]; then
+    fail "README.md has no '| Phase <N> |' task-graph row naming backticked task-<name> stems"
+    return 0
+  fi
+  while IFS=$'\t' read -r phase _; do
+    [ "$phase" -le "$last_phase" ] || last_phase="$phase"
+  done <<<"$stems_text"
+
+  # flow_lines holds <task doc>, <phase>, <flow id>, <path> per Flow test line; '-' marks a task doc with no single README phase (tab-split reads collapse an empty field).
+  for task_file in ${task_files[@]+"${task_files[@]}"}; do
+    task_name="$(basename "$task_file")"
+    task_stem="${task_name%.md}"
+    matches=$(task_phases_of "$task_stem" "$stems_text")
+    task_phase=''
+    if [ -z "$matches" ]; then
+      fail "$task_name: no README '| Phase <N> |' row names the stem \`$task_stem\`"
+    elif [ "$(grep -c . <<<"$matches")" -gt 1 ]; then
+      fail "$task_name: more than one README '| Phase <N> |' row names the stem \`$task_stem\`"
+    else
+      task_phase="$matches"
+    fi
+    line_count=0
+    while IFS= read -r line_text || [ -n "$line_text" ]; do
+      [[ "$line_text" =~ ^[[:space:]]*-[[:space:]]+Flow\ test\ \(([^\)]*)\):[[:space:]]*(.*)$ ]] || continue
+      path_text="${BASH_REMATCH[2]}"
+      path_text="${path_text%"${path_text##*[![:space:]]}"}"
+      flow_lines="${flow_lines}${task_name}"$'\t'"${task_phase:--}"$'\t'"${BASH_REMATCH[1]}"$'\t'"$path_text"$'\n'
+      line_count=$((line_count + 1))
+    done <"$task_file"
+    if [ "$test_stage_owed" -eq 1 ] && [ "$task_phase" = "$last_phase" ]; then
+      if [ "$line_count" -eq 0 ]; then
+        fail "$task_name: the last-phase (Phase $last_phase) task doc has no '- Flow test (<flow_id>): <path>' line"
+      elif [ "$line_count" -gt 1 ]; then
+        fail "$task_name: carries $line_count Flow test lines; a last-phase task owns exactly one flow"
+      fi
+    fi
+  done
+
+  [ "$test_stage_owed" -eq 1 ] || return 0 # malformed record reported, or no test stage: Flow lines handled by flow_test_refusal
+
+  while IFS=$'\t' read -r flow_id slug _ _ kind target; do
+    [ -n "$flow_id" ] || continue
+    expected_path="$target"
+    if [ "$kind" = web ]; then
+      if [ -z "$web_directory" ]; then
+        web_directory=$(flows_lib_web_subdirectory "$repository_root" .playwright/flows 2>&1) || {
+          fail "$flow_id: cannot place its web flow test: $web_directory"
+          continue
+        }
+      fi
+      expected_path="$web_directory/$slug.spec.ts"
+    fi
+    line_files=$(awk -F'\t' -v id="$flow_id" '$3 == id { print $1 }' <<<"$flow_lines" | paste -sd, - | sed 's/,/, /g')
+    line_count=$(awk -F'\t' -v id="$flow_id" '$3 == id' <<<"$flow_lines" | grep -c .)
+    if [ "$line_count" -eq 0 ]; then
+      fail "$flow_id has no '- Flow test ($flow_id): $expected_path' line in any task doc"
+    elif [ "$line_count" -gt 1 ]; then
+      fail "$flow_id is named on $line_count Flow test lines ($line_files); one task owns one flow"
+    fi
+    while IFS=$'\t' read -r line_task _ line_flow_id path_text; do
+      [ "$line_flow_id" = "$flow_id" ] || continue
+      [ "$path_text" = "$expected_path" ] || fail "$line_task: the Flow test line for $flow_id has path $path_text; the expected path is $expected_path"
+    done <<<"$flow_lines"
+  done <<<"$flow_output"
+
+  while IFS=$'\t' read -r line_task line_phase line_flow_id _; do
+    [ -n "$line_task" ] || continue
+    grep -qxF -- "$line_flow_id" <<<"$(cut -f1 <<<"$flow_output")" \
+      || fail "$line_task: the Flow test line names $line_flow_id, which the SPEC does not define"
+    if [ "$line_phase" != - ] && [ "$line_phase" != "$last_phase" ]; then
+      fail "$line_task (Phase $line_phase): the Flow test line for $line_flow_id belongs in a last-phase (Phase $last_phase) task doc"
+    fi
+  done <<<"$flow_lines"
+
+  [ -f "$orchestrator" ] || return 0
+  entry_text=$(phase_entry "$orchestrator" "$last_phase")
+  if [ -z "$entry_text" ]; then
+    fail "ORCHESTRATOR.md has no **Phase $last_phase, entry for the last phase"
+    return 0
+  fi
+  while IFS=$'\t' read -r line_task line_phase line_flow_id path_text; do
+    [ -n "$line_task" ] && [ "$line_phase" = "$last_phase" ] || continue
+    line_kind=$(awk -F'\t' -v id="$line_flow_id" '$1 == id { print $5; exit }' <<<"$flow_output")
+    [ -n "$line_kind" ] || continue # a flow the SPEC lacks, reported above
+    run_status=0
+    run_detail=$(flow_runners_line_runs "$repository_root" "$line_kind" "$path_text" "$entry_text" 2>&1) || run_status=$?
+    case "$run_status" in
+      0) ;;
+      1) fail "ORCHESTRATOR.md: the Phase $last_phase entry runs no flow test for $line_flow_id: $run_detail" ;;
+      *) fail "$line_flow_id: ${run_detail#flow-runners: }" ;;
+    esac
+  done <<<"$flow_lines"
 }

@@ -13,7 +13,7 @@ The `/gaia-plan` dispatch that spawned you gives these values:
 - `AUDIT_PATH`: the absolute path of the SPEC's adversarial audit, or `unset`.
 - `BRANCH_ID`: the id the branch name carries.
 - `Feature`: the feature description.
-- `Correction` (only on a structural re-spawn from the decomposition audit): a path to the surviving findings under `{PLAN_DIR}/audit/`. When it is present, the plan files already exist: apply the correction over the existing files instead of writing from scratch, editing `orchestrator-parts.md` and re-rendering for any change to the orchestrator or kickoff, then return as usual. With no `orchestrator-parts.md` in the folder (a plan from before the parts file), write it from scratch and render, overwriting any hand-typed `ORCHESTRATOR.md` and `KICKOFF.md`.
+- `Correction` (only on a re-spawn for task-graph changes from the plan review): the path of `{PLAN_DIR}/review/correction.json`, a JSON file `{"findings": [...]}` holding only those findings. When it is present, the plan files already exist: apply the correction over the existing files instead of writing from scratch, editing `orchestrator-parts.md` and re-rendering for any change to the orchestrator or kickoff, then return as usual. With no `orchestrator-parts.md` in the folder (a plan from before the parts file), write it from scratch and render, overwriting any hand-typed `ORCHESTRATOR.md` and `KICKOFF.md`.
 
 In this file `{PLAN_DIR}`, `{SPEC_PATH}` and `{AUDIT_PATH}` stand for those values. Write the absolute value in their place in every file you write (`README.md`, every task doc and `orchestrator-parts.md`), and never leave one of those three tokens in a written file: `/gaia-plan` step 4.5 runs `.gaia/scripts/spec/plan-verify.sh`, which rejects one in any of them. `SPEC_PATH` or `AUDIT_PATH` given as `unset` means the paragraphs and clauses for it do not apply.
 
@@ -42,8 +42,8 @@ Then write the following files directly to `{PLAN_DIR}/` (the parts file in item
 1.  **One task doc per parallel workstream**: `{PLAN_DIR}/task-{name}.md`, where `{name}` is lowercase kebab-case (`[a-z0-9][a-z0-9-]*`), because the executor's yield handoff path embeds it and the sub-agent checkpoint reads any other shape as not opted in. Each must be fully self-contained for a fresh-context sub-agent and include:
     - Context and motivation
     - Interface contracts (types, function signatures, file exports)
-    - Read-first list: every file the executor reads before its first edit, each by its absolute path (a file in the plan or SPEC folder by its main-checkout path)
-    - Files to touch (with line-range hints where possible)
+    - Read-first list, as the task doc's `## Read first` section: every file the executor reads before its first edit, each by its absolute path (a file in the plan or SPEC folder by its main-checkout path)
+    - Files to touch (with line-range hints where possible): a file the task creates carries the `(new)` marker directly after its path, and a path holding a space is written in backticks; the header of `.gaia/scripts/spec/plan-self-check-lib.sh` owns both spellings
     - Acceptance criteria (concrete and testable), each stated as a behavior the task delivers, never as a list of tests. In a phase that runs two or more tasks in parallel, every criterion's check is one a parallel executor may run: file-scoped and non-mutating, over that task's own paths (the linter without its fix flag on its own files, the tests in its own test files); a repo-wide check (the project's lint script, typecheck, Playwright) belongs to the phase's quality gate, never to one task's criteria.
     - Dependencies on other tasks in this plan
 
@@ -93,6 +93,12 @@ Then write the following files directly to `{PLAN_DIR}/` (the parts file in item
 ## Cleanup and return
 
 Before returning, delete `{PLAN_DIR}/.work/` if you created it. Use the literal repo-relative path so the project's `rm -rf .notebook/plans/*` permission (spec-less plans) or `rm -rf .notebook/specs/*` permission (colocated plans) auto-approves it without a prompt: `rm -rf <repo-relative PLAN_DIR>/.work`, e.g. `rm -rf .notebook/plans/<slug>/.work` or `rm -rf .notebook/specs/<SPEC-ID>/plan/.work`. Do not reconstruct an absolute path from variables, which misses that match and trips the empty-variable rm guard.
+
+Before the return payload, run the plan check on the plan folder and return only once it passes, on every return: a first plan, a `Correction` re-spawn and a planner resumed from a handoff. Run it with `--spec {SPEC_PATH}` only when `SPEC_PATH` is set:
+
+    bash .gaia/scripts/spec/plan-verify.sh {PLAN_DIR} --spec {SPEC_PATH}
+
+Fix every failure it prints. For each `self-check:` flag, either fix the plan or write one waiver line in the README's `## Audit notes` saying why the flag is a false positive, creating that heading with the first waiver. The header of `.gaia/scripts/spec/plan-self-check-lib.sh` owns the waiver grammar, the `(new)` marker and the repo-wide command set. A yielding planner (below) returns its `YIELDED` line without this check.
 
 **When you yield.** If a hook-delivered sub-agent context checkpoint instruction arrives, follow it, and do not delete `{PLAN_DIR}/.work/`: name in the handoff your scratch path and every plan file you have already written under `{PLAN_DIR}/`, so a fresh planner can re-read them. Write the handoff at the absolute path the instruction names, by copying a scratchpad file in with one plain `cp`, and read it back. Your reply's first line is then `YIELDED <band>: <handoff path>` instead of the return payload below. A planner dispatched from a handoff reads it as progress notes, re-reads those files, edits `orchestrator-parts.md` and re-renders when the orchestrator or kickoff is unfinished (with no parts file in the folder, it writes the parts file from scratch and renders, overwriting any hand-typed `ORCHESTRATOR.md` and `KICKOFF.md`), finishes the plan, and deletes the scratch as above.
 

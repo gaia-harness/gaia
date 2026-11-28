@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# Sourced by plan-verify.sh: three mechanical self-check rules over a plan
+# folder, owned here. Defines self_check and self_check_* helpers and runs
+# nothing at source time. Relies on the caller's globals (readme,
+# task_files, repository_root, script_directory, failures), calls
+# readme_phase_stems, files_to_touch_rows and task_phases_of from plan-verify-lib.sh
+# read-only, and reports an operational problem through the caller's fail().
+# shellcheck disable=SC2154 # the globals are assigned by the sourcing script
+#
+# Rule tokens: same-phase-overlap, repo-wide-check, absent-path.
+#
+# Flag line, on stderr with no plan-verify: prefix, one per distinct rule and
+# subject, in rule order then first-seen order, each counted as a failure:
+#   self-check: <rule>: <subject>: <detail>
+# Stale waiver line, on stderr, not a failure:
+#   self-check: stale waiver: <the waiver line, trimmed>
+#
+# Waiver grammar: a README line inside the `## Audit notes` section (that
+# heading to the next `## ` heading), after optional leading whitespace:
+#   - self-check waiver: <rule> <subject>: <reason>
+# It clears a flag when it starts with exactly
+# `- self-check waiver: <rule> <subject>:` (a literal prefix, not a regex) and
+# the text after that colon, trimmed, is non-empty. A waiver whose prefix
+# matches no current flag prints the stale line. A matching waiver with an
+# empty reason clears nothing and is not reported stale.
+#
+# same-phase-overlap: a path two or more distinct tasks of one phase declare
+#   as the lead path of a `## Files to touch` line (a later path on a line is
+#   context and never counts). Subject `phase-<n> <path>`, detail the sorted
+#   task stems. Two tasks of one phase run beside each other, so both edit one
+#   file in one working tree.
+# repo-wide-check: only for a task whose README phase row names two or more
+#   stems. Each backtick span on a line under its `## Acceptance criteria`
+#   heading (fenced lines skipped) is split on whitespace and is repo-wide when
+#   it is `pnpm run <name>` or `pnpm <name>` with <name> a key of the root
+#   package.json scripts, or `pnpm exec <tool>` or `npx <tool>` with <tool> in
+#   self_check_repo_wide_tools and no argument naming an existing path other
+#   than `.` (an argument starting with `-` is never a path). An argument
+#   naming a path any task doc of the plan marks (new) in Files to touch also
+#   counts as a path. Subject
+#   `<stem> \`<span>\``. A sibling's concurrent edit breaks a whole-tree
+#   command, which belongs in the phase gate.
+# absent-path: a path in a task doc's `## Files to touch` or `## Read first`
+#   lines that does not exist and that no task doc marks (new). Path token:
+#   after removing <repository_root>/, then <main checkout root>/ and
+#   RESOLVED_ROOT/ (a token that followed the main root is checked there), a
+#   backtick span holding a `/` and a space and ending in an extension is one
+#   token, and the rest splits on every character outside [A-Za-z0-9_./@+$-].
+#   A token loses a leading ./ and trailing dots, is skipped when it starts
+#   with / or holds //, and is kept only when it ends in .<alphanumeric> with
+#   a character before that final dot in its last segment, and, holding no /,
+#   only when it exists at the repository root, is marked (new), or has a
+#   letter-led extension of two or more characters and no file of that
+#   basename exists in the repository or the plan folder. A token with a .. segment is
+#   flagged `outside the repository`. The (new) marker is a parenthetical
+#   `(new)` or `(new; ...)` directly after a token occurrence (after an
+#   optional closing backtick and blanks) on a Files to touch line; it marks
+#   that token only, never `Create <path>`, never a Read first line. A marked
+#   path that exists is flagged on the marking task; a path some task marks is
+#   exempt in every task doc; any other absent path is flagged. Subject
+#   `<stem> <path>`.
+# Honest limits: directory paths and extensionless files are not checked; a
+#   path holding a space is one token only inside backticks; a backtick span
+#   that wraps across lines is not read; a Read first path only a sibling task
+#   of the same phase creates is left to the decomposition review.
+# No list of file extensions lives here: the token rule is a pattern, so the
+# duplicate value-set check has nothing to compare.
+
+self_check_repo_wide_tools=(tsc eslint vitest playwright stylelint 'react-router typegen')
+
+# shellcheck source=.gaia/scripts/spec/plan-self-check-absent-path-lib.sh
+. "$script_directory/plan-self-check-absent-path-lib.sh"
+
+# Records one flag unless the rule and subject are already recorded.
+self_check_add() {
+  local index=0
+  while [ "$index" -lt "${#self_check_flag_rules[@]}" ]; do
+    if [ "${self_check_flag_rules[$index]}" = "$1" ] && [ "${self_check_flag_subjects[$index]}" = "$2" ]; then
+      return 0
+    fi
+    index=$((index + 1))
+  done
+  self_check_flag_rules+=("$1")
+  self_check_flag_subjects+=("$2")
+  self_check_flag_details+=("$3")
+  self_check_flag_cleared+=(0)
+}
+
+# Prints the README lines of the Audit notes section that start a waiver, trimmed.
+self_check_waiver_lines() {
+  awk '
+    index($0, "## Audit notes") == 1 { inside = 1; next }
+    inside && /^## / { inside = 0 }
+    inside {
+      text = $0
+      sub(/^[ \t]+/, "", text)
+      sub(/[ \t\r]+$/, "", text)
+      if (index(text, "- self-check waiver: ") == 1) print text
+    }' "$readme"
+}
+
+self_check_overlap() {
+  local phase path tasks sorted
+  while IFS=$'\t' read -r phase path tasks; do
+    [ -n "$phase" ] || continue
+    sorted=$(tr ' ' '\n' <<<"$tasks" | LC_ALL=C sort | paste -sd, - | sed 's/,/, /g')
+    self_check_add same-phase-overlap "phase-$phase $path" "$sorted"
+  done < <(awk -F'\t' '
+    $5 == "lead" {
+      key = $1 "\t" $4
+      stem = $2
+      sub(/\.md$/, "", stem)
+      if (!(key in known)) { known[key] = 1; order[++count] = key }
+      if (!((key SUBSEP stem) in paired)) {
+        paired[key SUBSEP stem] = 1
+        tasks[key] = tasks[key] (tasks[key] == "" ? "" : " ") stem
+        number[key]++
+      }
+    }
+    END {
+      for (position = 1; position <= count; position++) {
+        key = order[position]
+        if (number[key] >= 2) print key "\t" tasks[key]
+      }
+    }' <<<"$1")
+}
+
+# Succeeds when the root package.json has a script named $1.
+self_check_is_script() {
+  if [ "$self_check_scripts_loaded" -eq 0 ]; then
+    self_check_scripts_loaded=1
+    if [ -f "$repository_root/package.json" ]; then
+      if command -v jq >/dev/null 2>&1; then
+        self_check_scripts=$(jq -r '(.scripts // {}) | keys[]' "$repository_root/package.json" 2>/dev/null) || self_check_scripts=''
+      else
+        fail "cannot read the root package.json scripts for the self-check rules (is jq installed?)"
+      fi
+    fi
+  fi
+  grep -qxF -- "$1" <<<"$self_check_scripts"
+}
+
+# Succeeds when backtick span $1 is a repo-wide command.
+self_check_is_repo_wide() {
+  local -a words
+  local name='' argument_start='' tool_entry first second consumed argument stripped
+  read -r -a words <<<"$1"
+  case "${words[0]:-}" in
+    pnpm)
+      case "${words[1]:-}" in
+        '' | -*) return 1 ;;
+        exec) argument_start=2 ;;
+        run) name="${words[2]:-}" ;;
+        *) name="${words[1]}" ;;
+      esac
+      ;;
+    npx) argument_start=1 ;;
+    *) return 1 ;;
+  esac
+  if [ -z "$argument_start" ]; then
+    [ -n "$name" ] || return 1
+    self_check_is_script "$name"
+    return
+  fi
+  first="${words[$argument_start]:-}"
+  second="${words[$((argument_start + 1))]:-}"
+  consumed=0
+  for tool_entry in "${self_check_repo_wide_tools[@]}"; do
+    if [ "$tool_entry" = "$first $second" ]; then
+      consumed=2
+    elif [ "$tool_entry" = "$first" ]; then
+      consumed=1
+    fi
+    [ "$consumed" -eq 0 ] || break
+  done
+  [ "$consumed" -gt 0 ] || return 1
+  for argument in ${words[@]+"${words[@]:$((argument_start + consumed))}"}; do
+    case "$argument" in -*) continue ;; esac
+    stripped="${argument#./}"
+    [ -n "$stripped" ] && [ "$stripped" != . ] || continue
+    [ ! -e "$repository_root/$stripped" ] || return 1
+    case "$self_check_new_paths" in *$'\n'"$stripped"$'\n'*) return 1 ;; esac
+  done
+  return 0
+}
+
+# Prints each backtick span on the lines under a task doc's Acceptance criteria heading.
+self_check_criteria_spans() {
+  awk '
+    { text = $0; sub(/^[ \t]+/, "", text) }
+    text ~ /^```/ { fenced = !fenced; next }
+    fenced { next }
+    $0 ~ /^## / {
+      heading = tolower($0)
+      sub(/^## +/, "", heading)
+      sub(/[ \t\r]+$/, "", heading)
+      inside = (heading == "acceptance criteria")
+      next
+    }
+    inside {
+      count = split($0, parts, "`")
+      for (position = 2; position < count; position += 2) print parts[position]
+    }' "$1"
+}
+
+self_check_repo_wide() {
+  local task_file task_stem phase phase_count span trimmed
+  self_check_new_paths=$'\n'$(self_check_marked_new_paths)$'\n'
+  for task_file in ${task_files[@]+"${task_files[@]}"}; do
+    task_stem="${task_file##*/}"
+    task_stem="${task_stem%.md}"
+    phase=$(task_phases_of "$task_stem" "$1")
+    [ -n "$phase" ] && [ "$(grep -c . <<<"$phase")" -eq 1 ] || continue
+    phase_count=$(awk -F'\t' -v phase="$phase" '$1 == phase { count++ } END { print count + 0 }' <<<"$1")
+    [ "$phase_count" -ge 2 ] || continue
+    while IFS= read -r span; do
+      trimmed="${span#"${span%%[![:space:]]*}"}"
+      trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+      [ -n "$trimmed" ] || continue
+      self_check_is_repo_wide "$trimmed" || continue
+      self_check_add repo-wide-check "$task_stem \`$trimmed\`" \
+        "a repo-wide command in a task of phase-$phase, which runs $phase_count tasks; scope it to this task's own files or move it to the phase gate"
+    done < <(self_check_criteria_spans "$task_file")
+  done
+}
+
+# Applies the waivers to the recorded flags, then prints the uncleared flags
+# (each a failure) and the stale waivers.
+self_check_report() {
+  local waiver prefix reason matched index stale='' count
+  count="${#self_check_flag_rules[@]}"
+  while IFS= read -r waiver; do
+    [ -n "$waiver" ] || continue
+    matched=0
+    index=0
+    while [ "$index" -lt "$count" ]; do
+      prefix="- self-check waiver: ${self_check_flag_rules[$index]} ${self_check_flag_subjects[$index]}:"
+      if [ "${waiver#"$prefix"}" != "$waiver" ]; then
+        matched=1
+        reason="${waiver#"$prefix"}"
+        reason="${reason#"${reason%%[![:space:]]*}"}"
+        reason="${reason%"${reason##*[![:space:]]}"}"
+        [ -z "$reason" ] || self_check_flag_cleared[index]=1
+      fi
+      index=$((index + 1))
+    done
+    [ "$matched" -eq 1 ] || stale="$stale$waiver"$'\n'
+  done < <(self_check_waiver_lines)
+  index=0
+  while [ "$index" -lt "$count" ]; do
+    if [ "${self_check_flag_cleared[$index]}" -eq 0 ]; then
+      printf 'self-check: %s: %s: %s\n' "${self_check_flag_rules[$index]}" "${self_check_flag_subjects[$index]}" "${self_check_flag_details[$index]}" >&2
+      failures=$((failures + 1))
+    fi
+    index=$((index + 1))
+  done
+  while IFS= read -r waiver; do
+    [ -z "$waiver" ] || printf 'self-check: stale waiver: %s\n' "$waiver" >&2
+  done <<<"$stale"
+}
+
+self_check() {
+  local stems_text
+  [ -f "$readme" ] || return 0
+  self_check_flag_rules=()
+  self_check_flag_subjects=()
+  self_check_flag_details=()
+  self_check_flag_cleared=()
+  self_check_scripts=''
+  self_check_scripts_loaded=0
+  stems_text=$(readme_phase_stems "$readme")
+  if [ -n "$stems_text" ]; then
+    self_check_overlap "$(files_to_touch_rows "$stems_text")"
+    self_check_repo_wide "$stems_text"
+  fi
+  self_check_absent_path
+  self_check_report
+}
