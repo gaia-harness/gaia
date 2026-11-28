@@ -12,12 +12,19 @@ setup() {
 
 # bats test_tags=whole-tree
 @test "every tracked statusline script is executable in the index" {
-  run git -C "$REPO_ROOT" ls-files -s -- '.gaia/statusline/*.sh'
-  [ "$status" -eq 0 ]
-  [ -n "$output" ]
-  non_executable=$(grep -v -- '^100755 ' <<<"$output" || true)
+  git -C "$REPO_ROOT" ls-files -s -z -- '.gaia/statusline/*.sh' >"$BATS_TEST_TMPDIR/index-entries"
+  tracked_count=0
+  non_executable=""
+  while IFS= read -r -d '' entry; do
+    tracked_count=$((tracked_count + 1))
+    case "$entry" in
+      '100755 '*) ;;
+      *) non_executable="$non_executable$entry"$'\n' ;;
+    esac
+  done <"$BATS_TEST_TMPDIR/index-entries"
+  [ "$tracked_count" -gt 0 ]
   [ -z "$non_executable" ] || {
-    printf 'not tracked 100755:\n%s\n' "$non_executable" >&2
+    printf 'not tracked 100755:\n%s' "$non_executable" >&2
     return 1
   }
 }
