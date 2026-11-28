@@ -36,8 +36,8 @@
 #   package.json scripts, or `pnpm exec <tool>` or `npx <tool>` with <tool> in
 #   self_check_repo_wide_tools and no argument naming an existing path other
 #   than `.` (an argument starting with `-` is never a path). An argument
-#   naming a path some task doc of the plan marks (new) in Files to touch also
-#   counts as a path, since the command is scoped to a file the task creates. Subject
+#   naming a path any task doc of the plan marks (new) in Files to touch also
+#   counts as a path. Subject
 #   `<stem> \`<span>\``. A sibling's concurrent edit breaks a whole-tree
 #   command, which belongs in the phase gate.
 # absent-path: a path in a task doc's `## Files to touch` or `## Read first`
@@ -51,8 +51,7 @@
 #   a character before that final dot in its last segment, and, holding no /,
 #   only when it exists at the repository root, is marked (new), or has a
 #   letter-led extension of two or more characters and no file of that
-#   basename exists in the repository or the plan folder (a prose basename of
-#   an existing nested file is not flagged). A token with a .. segment is
+#   basename exists in the repository or the plan folder. A token with a .. segment is
 #   flagged `outside the repository`. The (new) marker is a parenthetical
 #   `(new)` or `(new; ...)` directly after a token occurrence (after an
 #   optional closing backtick and blanks) on a Files to touch line; it marks
@@ -61,12 +60,9 @@
 #   exempt in every task doc; any other absent path is flagged. Subject
 #   `<stem> <path>`.
 # Honest limits: directory paths and extensionless files are not checked; a
-#   path holding a space is one token only inside backticks; a slashless token
-#   absent at the root is flagged only when its extension starts with a
-#   letter and has two or more characters (so `a.ts` is, `e.g` is not) and no
-#   file of that basename exists in the repository or the plan folder; a backtick span that wraps
-#   across lines is not read; a Read first path only a sibling task of the
-#   same phase creates is left to the decomposition review.
+#   path holding a space is one token only inside backticks; a backtick span
+#   that wraps across lines is not read; a Read first path only a sibling task
+#   of the same phase creates is left to the decomposition review.
 # No list of file extensions lives here: the token rule is a pattern, so the
 # duplicate value-set check has nothing to compare.
 

@@ -109,7 +109,7 @@ other_failures() {
   [ -z "$(flag_lines)" ]
 }
 
-@test "a vitest span naming a test file its own task marks (new) is path-scoped and passes, while the same span naming an absent unmarked path still fails" {
+@test "a vitest span naming a test file its own task marks (new) is path-scoped and passes, while a span naming an absent unmarked path still fails" {
   readme '| Phase 1 | `task-a`, `task-b` |'
   FILES='src/a.test.ts (new)'
   CRITERIA='`pnpm exec vitest run src/a.test.ts` passes'

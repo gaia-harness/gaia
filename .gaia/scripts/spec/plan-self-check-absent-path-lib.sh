@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sourced by plan-self-check-lib.sh: the absent-path rule, whose contract is in
-# that file's header. Defines self_check_absent_path and its helpers and runs
-# nothing at source time; relies on the same caller globals and on
+# that file's header. Defines self_check_absent_path, its helpers and
+# self_check_marked_new_paths (called by self_check_repo_wide), and runs nothing at
+# source time; relies on plan-self-check-lib.sh's caller globals and on
 # self_check_add.
 # shellcheck disable=SC2154 # the globals are assigned by the sourcing script
 

@@ -21,11 +21,11 @@
 // Fixes file written: every `graph` cluster's findings with route `plan` and
 // no edits, every `rejected` cluster's and every `unapplied` cluster's with
 // route `rejected` (no planner re-spawn applies an unapplied cluster, so it
-// never reads as folded in), in cluster order, then each batch's entries in batch order,
-// minus any entry for a finding of an unapplied cluster (the cluster is not
-// applied, so it never reads as folded in). A fixer entry must name a finding
-// of its own batch and carry route `spec`. Duplicate or missing ids are left
-// to the drop check, which refuses them.
+// never reads as folded in), in cluster order, then each batch's entries in
+// batch order, minus any entry for a finding of an unapplied cluster, already
+// written above. A fixer entry must name a finding of its own batch and carry
+// route `spec`. Duplicate or missing ids are left to the drop check, which
+// refuses them.
 //
 // Layouts. Snapshot (--pre): README.md, orchestrator-parts.md, ORCHESTRATOR.md,
 // KICKOFF.md and the task-*.md files at its top level, `audit/` and
