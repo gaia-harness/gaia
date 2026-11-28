@@ -34,11 +34,10 @@
 # whose branch holds a parked marker carries "parked": <its reason code>.
 #
 # Skips apply in an unattended run only (autonomy_active or
-# autonomy_session_headless in autonomy-lib.sh), except
-# a branch another live Claude session holds and a branch whose pending audit
-# checkpoint is a hand-off from this session whenever the band handoff does not
-# answer first, which are skipped
-# always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
+# autonomy_session_headless in autonomy-lib.sh), except a branch another live
+# Claude session holds and a branch whose pending audit checkpoint is a hand-off
+# from this session whenever the band handoff does not answer first, which are
+# skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
 #
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
@@ -349,9 +348,9 @@ pick() {
   done <<<"$stuck"
 
   # The allocator's stderr (its refusal reason, or the one-time notebook move
-  # command) is left unsilenced so it reaches the operator. Under autonomy the
-  # spec tier is skipped anyway, so a failure there does not end the pick before
-  # the backlog tier.
+  # command) is left unsilenced so it reaches the operator. In an unattended run
+  # the spec tier is skipped anyway, so a failure there does not end the pick
+  # before the backlog tier.
   if ! spec="$(bash "$NEXT_SCRIPT_DIRECTORY/spec/spec-allocator.sh" in_progress "$main_root")"; then
     [ "$autonomous" = 1 ] || next_fail "spec-allocator.sh in_progress failed"
     skip "the draft-spec tier" "spec-allocator.sh in_progress failed"

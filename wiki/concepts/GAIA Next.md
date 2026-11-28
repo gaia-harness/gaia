@@ -24,7 +24,7 @@ Each job resumes from its own saved state (the plan's `PROGRESS.md`, the branch 
 
 ## Skips in an unattended run
 
-In an unattended run ([[Autonomy Switch]]: the switch is live, or the session is headless by `autonomy_session_headless` in `.gaia/scripts/autonomy-lib.sh`), the picker skips, printing one `gaia-next: skipped <item>: <reason>` line per skip:
+In an unattended run ([[Autonomy Switch]]: the switch is live, or the session is headless (`claude -p`, a scheduled task; `autonomy_session_headless` in `.gaia/scripts/autonomy-lib.sh`)), the picker skips, printing one `gaia-next: skipped <item>: <reason>` line per skip:
 
 - **A parked item**: its branch's run folder holds the parked marker that `.gaia/scripts/autonomy-park.sh` writes, and the branch head is still the head the marker records. A new commit on the branch releases it. An interactive run takes a parked item and resumes it with the user from the `## Parked` section of the run's `STATE.md`.
 - **A stuck pull request**: a `pr` job that ends with no progress is parked by the command's step 3, so the parked-item skip holds it and the pick reaches the backlog.
@@ -40,7 +40,7 @@ A plan or pull request whose branch's latest checkpoint is an unanswered audit h
 
 ## Untrusted input
 
-`.claude/commands/gaia-next.md` step 2 owns the untrusted-input rule. In an unattended run, `gaia-next.sh comments` withholds every comment whose author's repository permission is not `admin` or `write`, counting it by author without printing its body, so an unattended run acts only on comments from people who could have pushed the change themselves.
+`.claude/commands/gaia-next.md` step 2 owns the untrusted-input rule. In an unattended run, `gaia-next.sh comments` withholds every comment whose author's repository permission is not `admin` or `write`, counting it by author without printing its body, so the run acts only on comments from people who could have pushed the change themselves.
 
 ## Ending
 
