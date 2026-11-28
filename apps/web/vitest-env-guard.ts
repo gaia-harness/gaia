@@ -6,9 +6,9 @@ import type {Plugin} from 'vite';
 const storybookOwnKey = /^__STORYBOOK_\w+__$/;
 
 // Undoes what ran since `before` was taken: removes added keys and puts back
-// changed values. It never re-adds a key that is missing now, because two
-// projects resolve their configs at once: a key one hook added sits in the
-// other hook's `before`, and the first hook's restore has already removed it.
+// changed values. It reverts every process env change made while the window
+// is open, not only Storybook's, which is safe because nothing else writes
+// `process.env` while the guarded plugins resolve their configs.
 const restoreProcessEnvironment = (before: NodeJS.ProcessEnv): void => {
   const written = Object.keys(process.env).filter(
     (key) => !storybookOwnKey.test(key) && process.env[key] !== before[key]
@@ -23,15 +23,51 @@ const restoreProcessEnvironment = (before: NodeJS.ProcessEnv): void => {
   }
 };
 
+// Vitest resolves the inline projects concurrently, so guarded windows
+// overlap. One snapshot, taken when the first window opens and restored when
+// the last one closes, keeps a window that opens mid-load from snapshotting a
+// dotenv value and then keeping it.
+let openWindows = 0;
+let sharedSnapshot: NodeJS.ProcessEnv = {};
+
 const withRestoredEnvironment = async <Result>(
-  run: () => Promise<Result>
+  run: (before: NodeJS.ProcessEnv) => Promise<Result>
 ): Promise<Result> => {
-  const before = {...process.env};
+  if (openWindows === 0) {
+    sharedSnapshot = {...process.env};
+  }
+
+  openWindows += 1;
 
   try {
-    return await run();
+    return await run(sharedSnapshot);
   } finally {
-    restoreProcessEnvironment(before);
+    openWindows -= 1;
+
+    if (openWindows === 0) {
+      restoreProcessEnvironment(sharedSnapshot);
+    }
+  }
+};
+
+// The config hook returns the dotenv-sourced `STORYBOOK_` keys in `test.env`,
+// which would reach every story test. A key the shell already held stays.
+const dropDotenvStorybookKeys = (
+  result: unknown,
+  before: NodeJS.ProcessEnv
+): void => {
+  const testEnvironment = (
+    result as undefined | {test?: {env?: Record<string, unknown>}}
+  )?.test?.env;
+
+  if (!testEnvironment) {
+    return;
+  }
+
+  for (const key of Object.keys(testEnvironment)) {
+    if (key.startsWith('STORYBOOK_') && !Object.hasOwn(before, key)) {
+      delete testEnvironment[key];
+    }
   }
 };
 
@@ -50,25 +86,30 @@ const withRestoredConfigHook = (plugin: Plugin): Plugin => {
   return {
     ...plugin,
     async config(...args) {
-      return withRestoredEnvironment(async () =>
+      return withRestoredEnvironment(async (before) => {
         // eslint-disable-next-line unicorn/no-this-outside-of-class -- Vite calls the hook with its plugin context as `this`, and the wrapper has to pass it on
-        config.apply(this, args)
-      );
+        const result = await config.apply(this, args);
+
+        dropDotenvStorybookKeys(result, before);
+
+        return result;
+      });
     },
   };
 };
 
 /**
  * Builds Storybook's Vitest plugins so nothing they write to `process.env`
- * survives, apart from Storybook's own keys. The plugin runs dotenv while it
- * loads its presets and again in its `config` hook, and dotenv assigns each
- * `.env` value whose key is unset into the main process's `process.env`,
- * which each test worker inherits.
+ * survives, apart from Storybook's own keys, and so the `test.env` their
+ * config hook returns holds no `STORYBOOK_` key that came from a `.env` file.
+ * The plugin runs dotenv while it loads its presets and again in its `config`
+ * hook, and dotenv assigns each `.env` value whose key is unset into the main
+ * process's `process.env`, which each test worker inherits.
  */
 export const withoutProcessEnvironmentWrites = async (
   createPlugins: () => Promise<Plugin[]>
 ): Promise<Plugin[]> => {
-  const plugins = await withRestoredEnvironment(createPlugins);
+  const plugins = await withRestoredEnvironment(async () => createPlugins());
 
   return plugins.map((plugin): Plugin =>
     isPlugin(plugin) ? withRestoredConfigHook(plugin) : plugin

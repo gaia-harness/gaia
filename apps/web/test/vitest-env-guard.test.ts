@@ -1,7 +1,9 @@
+import {storybookTest} from '@storybook/addon-vitest/vitest-plugin';
 import type {Plugin} from 'vite';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {withoutProcessEnvironmentWrites} from '../vitest-env-guard.ts';
 import vitestConfig from '../vitest.config.ts';
 
 // Storybook's dotenv reads `.env.<NODE_ENV>` beside `.env`. A NODE_ENV no
@@ -14,6 +16,8 @@ const fixtureFile = path.resolve(
   `.env.${fixtureNodeEnvironment}`
 );
 const canaryKey = 'GAIA_VITEST_ENV_GUARD_CANARY';
+const dotenvStorybookKey = 'STORYBOOK_GAIA_ENV_GUARD_FROM_DOTENV';
+const shellStorybookKey = 'STORYBOOK_GAIA_ENV_GUARD_FROM_SHELL';
 
 type ConfigHook = (
   config: object,
@@ -22,26 +26,31 @@ type ConfigHook = (
 
 type LoadedConfig = typeof vitestConfig;
 
-// The storybook project's first plugin entry is the guarded Storybook plugin
+// Each storybook project's first plugin entry is the guarded Storybook plugin
 // list, built by the config's own factory.
-const storybookPlugins = async (config: LoadedConfig): Promise<unknown> => {
-  const project = (config.test?.projects ?? []).find(
-    (candidate) =>
-      typeof candidate === 'object' &&
-      'test' in candidate &&
-      candidate.test?.name === 'storybook'
-  );
-  const [guardedPlugins] =
-    project && typeof project === 'object' && 'plugins' in project ?
-      (project.plugins ?? [])
-    : [];
+const storybookPluginLists = (config: LoadedConfig): Promise<unknown>[] =>
+  (config.test?.projects ?? []).flatMap((candidate) => {
+    if (
+      typeof candidate !== 'object' ||
+      !('test' in candidate) ||
+      !String(candidate.test?.name).startsWith('storybook')
+    ) {
+      return [];
+    }
 
-  return guardedPlugins;
-};
+    const [guardedPlugins] =
+      'plugins' in candidate ? (candidate.plugins ?? []) : [];
 
-// Its `config` hook is the one that loads `.env`.
-const storybookConfigHook = async (): Promise<ConfigHook> => {
-  const plugins = await storybookPlugins(vitestConfig);
+    return [Promise.resolve(guardedPlugins)];
+  });
+
+// Waits out every project's factory window, so none restores the environment
+// after a test has stubbed it.
+const settleStorybookPlugins = async (
+  config: LoadedConfig
+): Promise<unknown[]> => Promise.all(storybookPluginLists(config));
+
+const findConfigHook = (plugins: unknown): ConfigHook => {
   const plugin =
     Array.isArray(plugins) ?
       (plugins as (Plugin | undefined)[]).find(
@@ -58,7 +67,8 @@ const storybookConfigHook = async (): Promise<ConfigHook> => {
 };
 
 describe('the Storybook plugin and .env', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await settleStorybookPlugins(vitestConfig);
     writeFileSync(fixtureFile, `${canaryKey}=leaked\n`);
     // Stubbing NODE_ENV and the keys this test makes the plugin write records
     // their values, so a leak from a failing run is undone too.
@@ -73,11 +83,23 @@ describe('the Storybook plugin and .env', () => {
   });
 
   test('the storybook project resolving its config leaves .env values out of process.env', async () => {
-    const config = await storybookConfigHook();
+    const [plugins] = await settleStorybookPlugins(vitestConfig);
+    const configHook = findConfigHook(plugins);
 
-    await config({}, {command: 'serve', mode: 'test'});
+    await configHook({}, {command: 'serve', mode: 'test'});
 
     expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
+  });
+
+  test('the unguarded Storybook plugin does load the fixture into process.env', async () => {
+    const unguarded = await storybookTest({
+      configDir: '.storybook',
+    });
+    const configHook = findConfigHook(unguarded);
+
+    await configHook({}, {command: 'serve', mode: 'test'});
+
+    expect(process.env[canaryKey]).toBe('leaked');
   });
 
   test('building the plugins leaves .env values out of process.env', async () => {
@@ -85,8 +107,95 @@ describe('the Storybook plugin and .env', () => {
     vi.resetModules();
     const {default: freshConfig} = await import('../vitest.config.ts');
 
-    await storybookPlugins(freshConfig);
+    await settleStorybookPlugins(freshConfig);
 
     expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
+  });
+});
+
+// A promise a test opens by hand, to order two windows.
+const doNothing = (): void => {};
+
+const createGate = (): {open: () => void; opened: Promise<unknown>} => {
+  let open: () => void = doNothing;
+  const opened = new Promise((resolve) => {
+    open = () => {
+      resolve(undefined);
+    };
+  });
+
+  return {open, opened};
+};
+
+describe('overlapping guarded windows', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test('a window opened after another one wrote a .env value does not keep it', async () => {
+    vi.stubEnv(canaryKey, undefined);
+
+    const firstWrote = createGate();
+    const firstDone = createGate();
+
+    const first = withoutProcessEnvironmentWrites(async () => {
+      process.env[canaryKey] = 'leaked';
+      firstWrote.open();
+      await firstDone.opened;
+
+      return [];
+    });
+
+    await firstWrote.opened;
+
+    // Opens while the first window's write is live, and writes again after
+    // the first window closes, as a second dotenv load does.
+    const second = withoutProcessEnvironmentWrites(async () => {
+      firstDone.open();
+      await first;
+      process.env[canaryKey] = 'leaked';
+
+      return [];
+    });
+
+    await Promise.all([first, second]);
+
+    expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
+  });
+
+  test('the config hook drops STORYBOOK_ keys the .env file added and keeps the shell ones', async () => {
+    vi.stubEnv(shellStorybookKey, 'shell');
+    vi.stubEnv(dotenvStorybookKey, undefined);
+
+    const [plugin] = await withoutProcessEnvironmentWrites(async () => [
+      {
+        config: async () => {
+          process.env[dotenvStorybookKey] = 'leaked';
+
+          return {
+            test: {
+              env: {
+                [dotenvStorybookKey]: 'leaked',
+                [shellStorybookKey]: 'shell',
+                VITEST_STORYBOOK: 'false',
+              },
+            },
+          };
+        },
+        name: 'fake-storybook-plugin',
+      },
+    ]);
+    const configHook = findConfigHook([
+      {...plugin, name: 'vite-plugin-storybook-test'},
+    ]);
+
+    const result = (await configHook({}, {command: 'serve', mode: 'test'})) as {
+      test: {env: Record<string, string>};
+    };
+
+    expect(result.test.env).toEqual({
+      [shellStorybookKey]: 'shell',
+      VITEST_STORYBOOK: 'false',
+    });
   });
 });
