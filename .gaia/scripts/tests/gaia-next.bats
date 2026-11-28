@@ -13,6 +13,8 @@ bats_require_minimum_version 1.5.0
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   command -v jq >/dev/null 2>&1 || skip "jq missing"
+  # The session running bats exports its own entrypoint; a test that wants one sets it.
+  unset CLAUDE_CODE_ENTRYPOINT
   NEXT="$REPO_ROOT/.gaia/scripts/gaia-next.sh"
   # Fixture names built from parts so no working-document id or concrete notebook path sits in this file.
   ALPHA_PLAN=alpha-plan BETA_PLAN=beta-plan
@@ -247,6 +249,22 @@ comment_fixtures() {
   [ "$status" -eq 0 ]
   jq -e '[.comments[] | [.author, .permission, .kind]] == [["maintainer", "admin", "comment"], ["drive-by", "none", "comment"], ["reader", "read", "review-comment"]]
     and .withheld == []' <<<"$output"
+}
+
+# bats test_tags=protected
+@test "a headless session is unattended with the switch off: it skips a draft spec and withholds untrusted comments" {
+  draft_spec
+  comment_fixtures
+  CLAUDE_CODE_ENTRYPOINT=sdk-cli pick
+  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "backlog" and .skipped == [{item: "spec \($spec)", reason: "a draft spec is interactive only"}]' <<<"$output"
+  CLAUDE_CODE_ENTRYPOINT=sdk-cli run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
+  [ "$status" -eq 0 ]
+  jq -e '[.comments[].author] == ["maintainer"] and [.withheld[].author] == ["drive-by", "reader"]' <<<"$output"
+  grep -qF 'evil.example' <<<"$output" && return 1
+  for entrypoint in cli claude-desktop; do
+    CLAUDE_CODE_ENTRYPOINT=$entrypoint pick
+    jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+  done
 }
 
 @test "a usage error exits 2 and a failed read exits 1" {

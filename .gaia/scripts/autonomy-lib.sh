@@ -25,6 +25,10 @@
 #   (YYYY-MM-DDTHH:MM:SSZ), may_merge (true|false), audit_extra_units_per_pr or
 #   audit_units_pool (a whole number). Returns 1, printing nothing, when the
 #   switch is not live, and 2 for an unknown name.
+# autonomy_session_headless
+#   Returns 0 when the calling Claude Code session is headless (`claude -p`, a
+#   scheduled task), 1 when it is interactive or the caller is no Claude Code
+#   session at all. Prints nothing.
 #
 # The functions below serve the gate, .claude/hooks/autonomy-gate.sh.
 #
@@ -107,6 +111,18 @@ _autonomy_read() {
 
 autonomy_active() {
   _autonomy_read "${1:-$PWD}" >/dev/null
+}
+
+# Claude Code exports CLAUDE_CODE_ENTRYPOINT to every command it runs. The
+# interactive values are listed, so an entrypoint added later reads as
+# headless: a headless run treated as attended reads untrusted comments, while
+# an interactive one treated as unattended only skips work. Unset means the
+# caller is not Claude Code: a human at a shell, or a test.
+autonomy_session_headless() {
+  case "${CLAUDE_CODE_ENTRYPOINT-}" in
+    '' | cli | claude-desktop | claude-desktop-3p | claude-vscode) return 1 ;;
+  esac
+  return 0
 }
 
 autonomy_field() {
