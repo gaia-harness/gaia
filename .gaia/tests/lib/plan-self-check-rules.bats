@@ -134,6 +134,16 @@ other_failures() {
   [ "$(flag_lines)" = 'self-check: absent-path: task-early b.ts: absent, and no task doc marks it (new)' ]
 }
 
+@test "a slashless prose basename of a file that exists elsewhere in the repository or the plan folder is not flagged, while one that exists nowhere still is" {
+  readme '| Phase 1 | `task-early` |'
+  plant .claude/agents/planner.md
+  printf 'x\n' >"$PLAN/fixes.json"
+  FILES='see planner.md, fixes.json and b.ts'
+  task task-early
+  verify
+  [ "$(flag_lines)" = 'self-check: absent-path: task-early b.ts: absent, and no task doc marks it (new)' ]
+}
+
 @test "absent unmarked paths, a Create line, a (new) marker on an existing path, the second path of a marked line and a dotdot path fail as stated, while marked paths, a Phase 2 read-first path and a Phase 2 Files to touch path that a Phase 1 task marks (new), note-carrying, main-checkout absolute (main and linked worktree) paths and a doc with no Read first pass" {
   readme '| Phase 1 | `task-early` |' '| Phase 2 | `task-late` |'
   FILES='src/marked.ts (new), src/second.ts and Create `src/created.ts`, `apps/web/app/home.test.ts` (new), ../other/session.ts, src/noted.ts (new; carries `pnpm -C apps/web exec eslint`), `wiki/concepts/GAIA Plan.md`, ORCHESTRATOR.md'

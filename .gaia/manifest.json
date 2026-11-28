@@ -451,6 +451,7 @@
     ".gaia/scripts/spec/plan-fix-clusters.mjs": "owned",
     ".gaia/scripts/spec/plan-fix-merge.mjs": "owned",
     ".gaia/scripts/spec/plan-reconcile.sh": "owned",
+    ".gaia/scripts/spec/plan-self-check-absent-path-lib.sh": "owned",
     ".gaia/scripts/spec/plan-self-check-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify-lib.sh": "owned",
     ".gaia/scripts/spec/plan-verify.sh": "owned",
@@ -966,7 +967,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-11-28T13:01:35.145Z",
+  "generated": "2026-11-28T16:01:28.136Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
