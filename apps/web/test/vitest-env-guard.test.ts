@@ -1,9 +1,7 @@
-import {storybookTest} from '@storybook/addon-vitest/vitest-plugin';
 import type {Plugin} from 'vite';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {withoutProcessEnvironmentWrites} from '../vitest-env-guard.ts';
 import vitestConfig from '../vitest.config.ts';
 
 // Storybook's dotenv reads `.env.<NODE_ENV>` beside `.env`. A NODE_ENV no
@@ -22,10 +20,12 @@ type ConfigHook = (
   environment: {command: 'serve'; mode: string}
 ) => Promise<unknown>;
 
+type LoadedConfig = typeof vitestConfig;
+
 // The storybook project's first plugin entry is the guarded Storybook plugin
-// list; its `config` hook is the one that loads `.env`.
-const storybookConfigHook = async (): Promise<ConfigHook> => {
-  const project = (vitestConfig.test?.projects ?? []).find(
+// list, built by the config's own factory.
+const storybookPlugins = async (config: LoadedConfig): Promise<unknown> => {
+  const project = (config.test?.projects ?? []).find(
     (candidate) =>
       typeof candidate === 'object' &&
       'test' in candidate &&
@@ -35,7 +35,13 @@ const storybookConfigHook = async (): Promise<ConfigHook> => {
     project && typeof project === 'object' && 'plugins' in project ?
       (project.plugins ?? [])
     : [];
-  const plugins: unknown = await guardedPlugins;
+
+  return guardedPlugins;
+};
+
+// Its `config` hook is the one that loads `.env`.
+const storybookConfigHook = async (): Promise<ConfigHook> => {
+  const plugins = await storybookPlugins(vitestConfig);
   const plugin =
     Array.isArray(plugins) ?
       (plugins as (Plugin | undefined)[]).find(
@@ -75,9 +81,11 @@ describe('the Storybook plugin and .env', () => {
   });
 
   test('building the plugins leaves .env values out of process.env', async () => {
-    await withoutProcessEnvironmentWrites(async () =>
-      storybookTest({configDir: '.storybook'})
-    );
+    // A fresh import runs the config's plugin factory after the fixture exists.
+    vi.resetModules();
+    const {default: freshConfig} = await import('../vitest.config.ts');
+
+    await storybookPlugins(freshConfig);
 
     expect(Object.hasOwn(process.env, canaryKey)).toBe(false);
   });
