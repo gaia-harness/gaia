@@ -84,7 +84,7 @@ describe('the Storybook plugin and .env', () => {
     vi.unstubAllEnvs();
   });
 
-  test('the storybook project resolving its config leaves .env values out of process.env', async () => {
+  test('building the storybook project and resolving its config leave .env values out of process.env', async () => {
     // A fresh import runs the config's plugin factory after the fixture exists.
     vi.resetModules();
     const {default: freshConfig} = await import('../vitest.config.ts');
@@ -109,9 +109,9 @@ describe('the Storybook plugin and .env', () => {
   });
 });
 
-// A promise a test opens by hand, to order two windows.
 const doNothing = (): void => {};
 
+// A promise a test opens by hand, to order two windows.
 const createGate = (): {open: () => void; opened: Promise<unknown>} => {
   let open: () => void = doNothing;
   const opened = new Promise((resolve) => {
