@@ -17,7 +17,7 @@ A first word of `auto` is always the mode token, so a description that starts wi
 
 Steps 1 and 1a read the remainder as `$ARGUMENTS`, so `auto SPEC-NNN` takes step 1a's bare-id form exactly as `SPEC-NNN` does. `/gaia-spec` step 12 invokes this skill in the same session with `SPEC-NNN`, or `auto SPEC-NNN` in auto mode.
 
-`auto_mode` selects three branches: step 2 defaults the planner to Opus with no model prompt, step 4.6b surfaces no question (it auto-applies or records under the README's `## Audit notes`), and step 5 takes Run. A non-interactive run (step 2), with or without `auto_mode`, also takes step 2's Opus default. Every other step runs identically, and none of them prompts.
+`auto_mode` selects three branches: step 2 defaults the planner to Opus with no model prompt, step 4.6b surfaces no question (`plan/decomposition-audit.md`, step 3 of `## 4.6b. Apply findings`), and step 5 takes Run. A non-interactive run (step 2), with or without `auto_mode`, also takes step 2's Opus default. Every other step runs identically, and none of them prompts.
 
 ## Steps
 
@@ -149,7 +149,7 @@ SPEC_PATH: <absolute SPEC_PATH from step 1a, or unset>
 AUDIT_PATH: <absolute AUDIT_PATH from step 1a, or unset>
 BRANCH_ID: <SPEC_SLUG_SEED when SPEC_PATH is set, else PLAN_ID>
 Feature: <the feature description from step 1>
-Correction: <path to the surviving findings under PLAN_DIR/audit/; omit this line unless re-spawning from step 4.6b>
+Correction: <absolute PLAN_DIR>/review/correction.json, the graph-only correction file the cluster check writes; omit this line unless re-spawning from step 4.6b>
 Yield handoff: <absolute PLAN_DIR>/handoffs/planner-yield-1.md
 ```
 
@@ -188,7 +188,7 @@ test -f "$PLAN_DIR/README.md" \
 
 If any required file is missing, surface the failure to the user with the planner's return payload. Do not retry silently, the user decides through `AskUserQuestion` (header `Plan files`): `Investigate first` (Recommended) or `Re-spawn the planner`. Never proceed to step 4.6 with an incomplete plan folder.
 
-Then run the deterministic plan check. It confirms the generated `ORCHESTRATOR.md` carries every verbatim step sentinel the plan needs, in order, with each verbatim block matching the copy in `.claude/skills/gaia/references/plan/orchestrator-template.md`, that each task doc maps to one README phase row, and, per the `TEST-STAGE` record `test-stage.md` owns, that no Flow test line appears before the test stage has run. It also rejects an unsubstituted `{PLAN_DIR}`, `{SPEC_PATH}`, `{AUDIT_PATH}` or `{BRANCH_ID}` in any generated plan file (`ORCHESTRATOR.md`, `KICKOFF.md`, `README.md`, `task-*.md`):
+Then run the deterministic plan check; the header of `.gaia/scripts/spec/plan-verify.sh` owns what it confirms:
 
 ```bash
 if [[ -n "${SPEC_PATH:-}" ]]; then
@@ -210,7 +210,7 @@ Reviews the **decomposition itself** (task graph, frozen interface contracts, SP
 
 **Fallback (never block).** If the parallel `general-purpose` Agent fan-out is unavailable (a restricted context that cannot spawn subagents), do NOT block the handoff: note `plan review unavailable` and continue. The orchestrator's per-phase quality gates and the non-skippable pre-merge Code Audit Team audit remain the safety net.
 
-To run the review, read `.claude/skills/gaia/references/plan/decomposition-audit.md` and `.claude/skills/gaia/references/spec/lens-dispatch.md` now, each whole, and run it.
+To run the review, read `.claude/skills/gaia/references/plan/decomposition-audit.md` and `.claude/skills/gaia/references/spec/lens-dispatch.md` now, each whole, and run it. The fixers it dispatches read the fixer prompt file, `.claude/skills/gaia/references/plan/plan-fixer.md`.
 
 ### 4.7. Record the run
 
