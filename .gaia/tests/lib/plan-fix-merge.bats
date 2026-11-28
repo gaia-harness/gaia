@@ -156,13 +156,13 @@ step() {
   [ ! -e "$FIXES" ]
 }
 
-@test "an unapplied cluster's findings are written as route plan with no edits and its entries dropped, an unapplied id outside the batch refuses naming it, and a non-list unapplied exits 2" {
+@test "an unapplied cluster's findings are written as route rejected with no edits and its entries dropped, an unapplied id outside the batch refuses naming it, and a non-list unapplied exits 2" {
   write_entries 1 '[{"finding":"DP-001","route":"spec"},{"finding":"CG-001","route":"spec"}]'
   printf '{"entries":[{"finding":"CG-002","route":"spec"}],"unapplied":["C2"]}\n' >"$SCRATCH/entries-2.json"
   merge
   [ "$status" -eq 0 ]
   local expected
-  expected='{"fixes":[{"finding":"CG-002","route":"plan"},{"finding":"DP-004","route":"plan"},{"finding":"DP-005","route":"rejected"},{"finding":"DP-001","route":"spec"},{"finding":"CG-001","route":"spec"}]}'
+  expected='{"fixes":[{"finding":"CG-002","route":"rejected"},{"finding":"DP-004","route":"plan"},{"finding":"DP-005","route":"rejected"},{"finding":"DP-001","route":"spec"},{"finding":"CG-001","route":"spec"}]}'
   [ "$(tr -d ' \n' <"$FIXES")" = "$expected" ]
 
   printf '{"entries":[{"finding":"CG-002","route":"spec"}],"unapplied":["C9"]}\n' >"$SCRATCH/entries-2.json"

@@ -23,6 +23,7 @@ setup() {
   plant apps/web/app/routes/home.tsx
   plant apps/web/app/home.test.ts
   plant plan.md
+  plant ORCHESTRATOR.md
   plant "wiki/concepts/GAIA Plan.md"
   printf '{"scripts":{"typecheck":"tsc","lint":"eslint ."}}\n' >"$TREE/package.json"
   FILES='x'
@@ -106,6 +107,31 @@ other_failures() {
   task task-solo
   verify
   [ -z "$(flag_lines)" ]
+}
+
+@test "a vitest span naming a test file its own task marks (new) is path-scoped and passes, while the same span naming an absent unmarked path still fails" {
+  readme '| Phase 1 | `task-a`, `task-b` |'
+  FILES='src/a.test.ts (new)'
+  CRITERIA='`pnpm exec vitest run src/a.test.ts` passes'
+  task task-a
+  FILES='src/b.test.ts (new)'
+  CRITERIA='`pnpm exec vitest run src/b.test.ts` passes'
+  task task-b
+  verify
+  [ -z "$(flag_lines | grep repo-wide)" ]
+  CRITERIA='`pnpm exec vitest run src/never-declared.test.ts` passes'
+  task task-b
+  verify
+  [ "$(flag_lines | grep -c repo-wide)" -eq 1 ]
+  [[ "$output" == *'self-check: repo-wide-check: task-b `pnpm exec vitest run src/never-declared.test.ts`'* ]]
+}
+
+@test "a slashless absent file name is flagged unless marked (new), while a slashless word without a letter-led extension is skipped" {
+  readme '| Phase 1 | `task-early` |'
+  FILES='a.ts (new), b.ts, e.g. and v1.2'
+  task task-early
+  verify
+  [ "$(flag_lines)" = 'self-check: absent-path: task-early b.ts: absent, and no task doc marks it (new)' ]
 }
 
 @test "absent unmarked paths, a Create line, a (new) marker on an existing path, the second path of a marked line and a dotdot path fail as stated, while marked paths, a Phase 2 read-first path and a Phase 2 Files to touch path that a Phase 1 task marks (new), note-carrying, main-checkout absolute (main and linked worktree) paths and a doc with no Read first pass" {

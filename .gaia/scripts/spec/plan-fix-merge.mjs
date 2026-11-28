@@ -18,9 +18,10 @@
 // (stderr lines prefixed `plan-fix-merge: `, nothing written, an existing
 // --fixes removed), 2 usage error or an unreadable input (nothing written).
 //
-// Fixes file written: every `graph` cluster's findings and every `unapplied`
-// cluster's with route `plan` and no edits, every `rejected` cluster's with
-// route `rejected`, in cluster order, then each batch's entries in batch order,
+// Fixes file written: every `graph` cluster's findings with route `plan` and
+// no edits, every `rejected` cluster's and every `unapplied` cluster's with
+// route `rejected` (no planner re-spawn applies an unapplied cluster, so it
+// never reads as folded in), in cluster order, then each batch's entries in batch order,
 // minus any entry for a finding of an unapplied cluster (the cluster is not
 // applied, so it never reads as folded in). A fixer entry must name a finding
 // of its own batch and carry route `spec`. Duplicate or missing ids are left
@@ -33,7 +34,10 @@
 // folder: the batch's files at its top level, copied from the snapshot before
 // dispatch, render outputs excluded.
 //
-// Honest limit: the shared-folder comparison covers only the snapshot's own
+// Honest limit: a fixer's edit to another batch's private copy (a file in a
+// sibling batch folder) is not detected: each batch is checked only for the
+// files it should hold, so an edited sibling copy is accepted and credited to
+// its own batch. The shared-folder comparison covers only the snapshot's own
 // layout above (the top-level shared files, `audit/` and
 // `review/clusters.json`). Any other write in the plan folder (TEST-STAGE,
 // PROGRESS.md, handoffs/, review/correction.json) and any write
@@ -296,7 +300,7 @@ function main(argv) {
         .flatMap((cluster) =>
           cluster.findings.map((finding) => ({
             finding,
-            route: unapplied.has(cluster.id) ? 'plan' : routed[cluster.route],
+            route: unapplied.has(cluster.id) ? 'rejected' : routed[cluster.route],
           })),
         ),
       ...batches.flatMap((batch) =>

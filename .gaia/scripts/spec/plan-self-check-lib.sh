@@ -35,7 +35,9 @@
 #   it is `pnpm run <name>` or `pnpm <name>` with <name> a key of the root
 #   package.json scripts, or `pnpm exec <tool>` or `npx <tool>` with <tool> in
 #   self_check_repo_wide_tools and no argument naming an existing path other
-#   than `.` (an argument starting with `-` is never a path). Subject
+#   than `.` (an argument starting with `-` is never a path). An argument
+#   naming a path some task doc of the plan marks (new) in Files to touch also
+#   counts as a path, since the command is scoped to a file the task creates. Subject
 #   `<stem> \`<span>\``. A sibling's concurrent edit breaks a whole-tree
 #   command, which belongs in the phase gate.
 # absent-path: a path in a task doc's `## Files to touch` or `## Read first`
@@ -47,7 +49,8 @@
 #   A token loses a leading ./ and trailing dots, is skipped when it starts
 #   with / or holds //, and is kept only when it ends in .<alphanumeric> with
 #   a character before that final dot in its last segment, and, holding no /,
-#   only when it exists at the repository root. A token with a .. segment is
+#   only when it exists at the repository root or has a letter-led extension of
+#   two or more characters. A token with a .. segment is
 #   flagged `outside the repository`. The (new) marker is a parenthetical
 #   `(new)` or `(new; ...)` directly after a token occurrence (after an
 #   optional closing backtick and blanks) on a Files to touch line; it marks
@@ -57,7 +60,8 @@
 #   `<stem> <path>`.
 # Honest limits: directory paths and extensionless files are not checked; a
 #   path holding a space is one token only inside backticks; a slashless token
-#   absent at the root is skipped, not flagged; a backtick span that wraps
+#   absent at the root is flagged only when its extension starts with a
+#   letter and has two or more characters (so `a.ts` is, `e.g` is not); a backtick span that wraps
 #   across lines is not read; a Read first path only a sibling task of the
 #   same phase creates is left to the decomposition review.
 # No list of file extensions lives here: the token rule is a pattern, so the
@@ -173,6 +177,7 @@ self_check_is_repo_wide() {
     stripped="${argument#./}"
     [ -n "$stripped" ] && [ "$stripped" != . ] || continue
     [ ! -e "$repository_root/$stripped" ] || return 1
+    case "$self_check_new_paths" in *$'\n'"$stripped"$'\n'*) return 1 ;; esac
   done
   return 0
 }
@@ -198,6 +203,7 @@ self_check_criteria_spans() {
 
 self_check_repo_wide() {
   local task_file task_stem phase phase_count span trimmed
+  self_check_new_paths=$'\n'$(self_check_marked_new_paths)$'\n'
   for task_file in ${task_files[@]+"${task_files[@]}"}; do
     task_stem="${task_file##*/}"
     task_stem="${task_stem%.md}"
@@ -214,6 +220,14 @@ self_check_repo_wide() {
         "a repo-wide command in a task of phase-$phase, which runs $phase_count tasks; scope it to this task's own files or move it to the phase gate"
     done < <(self_check_criteria_spans "$task_file")
   done
+}
+
+# Prints each path some task doc marks (new) in Files to touch, one per line.
+self_check_marked_new_paths() {
+  local task_file
+  for task_file in ${task_files[@]+"${task_files[@]}"}; do
+    self_check_path_tokens "$(basename "$task_file" .md)" "$repository_root" "$task_file"
+  done | awk -F'\t' '$5 == 1 { print $3 }'
 }
 
 # Prints the main checkout root, or the repository root when it cannot be resolved.
@@ -308,7 +322,7 @@ self_check_absent_path() {
     [ -n "$token" ] || continue
     case "$token" in
       */*) ;;
-      *) [ -e "$repository_root/$token" ] || continue ;;
+      *) [ -e "$repository_root/$token" ] || [[ "$token" =~ [A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]+$ ]] || continue ;;
     esac
     kept="$kept$row_stem"$'\t'"$section"$'\t'"$token"$'\t'"$main"$'\t'"$marked"$'\n'
     if [ "$marked" = 1 ]; then marked_set="$marked_set$token"$'\n'; fi
