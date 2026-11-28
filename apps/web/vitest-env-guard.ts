@@ -62,8 +62,8 @@ const withRestoredConfigHook = (plugin: Plugin): Plugin => {
  * Builds Storybook's Vitest plugins so nothing they write to `process.env`
  * survives, apart from Storybook's own keys. The plugin runs dotenv while it
  * loads its presets and again in its `config` hook, and dotenv assigns each
- * `.env` value whose key is unset into the main process's `process.env`, which each test worker
- * inherits.
+ * `.env` value whose key is unset into the main process's `process.env`,
+ * which each test worker inherits.
  */
 export const withoutProcessEnvironmentWrites = async (
   createPlugins: () => Promise<Plugin[]>
