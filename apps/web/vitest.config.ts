@@ -13,6 +13,7 @@ import {
   isReactCompilerEnabled,
   reactCompiler,
 } from './react-compiler.config.ts';
+import {withoutProcessEnvironmentWrites} from './vitest-env-guard.ts';
 
 // A file's first test or story pays its cold import (transform and module
 // graph), well under a second on an idle machine but past the 5s and 15s
@@ -78,7 +79,9 @@ const createStorybookProject = (
     ],
   },
   plugins: [
-    storybookTest({configDir: '.storybook', initialGlobals}),
+    withoutProcessEnvironmentWrites(async () =>
+      storybookTest({configDir: '.storybook', initialGlobals})
+    ),
     tailwindcss(),
     reactCompiler,
   ],
@@ -96,6 +99,8 @@ const createStorybookProject = (
 // it does in CI, where `.env` is gitignored and absent. Loading `.env` here
 // would instead put every value in it, `SESSION_SECRET` included, in reach of
 // every test file and every transitive dependency loaded in this process.
+// The Storybook plugin loads it anyway while it builds its plugins, so each
+// storybook project wraps the plugin to undo that load.
 //
 // Projects inherit this root, so plugins live only on the project that needs
 // them: a root plugin would register twice on any project that lists it too.

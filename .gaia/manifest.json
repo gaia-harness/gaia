@@ -797,10 +797,12 @@
     "apps/web/test/theme-tokens.test.ts": "owned",
     "apps/web/test/utils.ts": "owned",
     "apps/web/test/vite-optimize-deps.test.ts": "owned",
+    "apps/web/test/vitest-env-guard.test.ts": "owned",
     "apps/web/test/worker-server.test.ts": "owned",
     "apps/web/test/worker.ts": "owned",
     "apps/web/tsconfig.json": "owned",
     "apps/web/vite.config.ts": "owned",
+    "apps/web/vitest-env-guard.ts": "owned",
     "apps/web/vitest.config.ts": "owned",
     "CLAUDE.md": "shared",
     "commitlint.config.mjs": "owned",
@@ -961,7 +963,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-11-28T09:49:11.459Z",
+  "generated": "2026-11-28T17:46:23.347Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
