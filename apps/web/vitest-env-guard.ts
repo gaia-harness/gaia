@@ -6,9 +6,11 @@ import type {Plugin} from 'vite';
 const storybookOwnKey = /^__STORYBOOK_\w+__$/;
 
 // Undoes what ran since `before` was taken: removes added keys and puts back
-// changed values. It reverts every process env change made while the window
-// is open, not only Storybook's, which is safe because nothing else writes
-// `process.env` while the guarded plugins resolve their configs.
+// changed values. A window is open while the plugins build, while they resolve
+// their config, and during each story page load. It reverts every process env
+// change made while a window is open, not only Storybook's, so any other write
+// made inside one (a custom browser command, say) is undone too. That is safe
+// only because nothing else in this repo writes `process.env` then.
 const restoreProcessEnvironment = (before: NodeJS.ProcessEnv): void => {
   const written = Object.keys(process.env).filter(
     (key) => !storybookOwnKey.test(key) && process.env[key] !== before[key]
