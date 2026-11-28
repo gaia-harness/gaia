@@ -11,7 +11,8 @@
 //   --fixes <plan>/audit/fixes.json [--batch <n>=<batch folder>
 //   --entries <n>=<entries file>]...
 // One --batch and one --entries per batch number the batching yields. An
-// entries file is `{"entries": [<fix objects in the drop-check format>]}`.
+// entries file is `{"entries": [<fix objects in the drop-check format>]}`,
+// plus an `unapplied` list of cluster ids this script never reads.
 // Output: nothing on stdout. Exit: 0 accepted and --fixes written, 1 refused
 // (stderr lines prefixed `plan-fix-merge: `, nothing written, an existing
 // --fixes removed), 2 usage error or an unreadable input (nothing written).
