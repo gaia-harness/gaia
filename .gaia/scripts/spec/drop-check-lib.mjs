@@ -1,8 +1,9 @@
 // File and argument loading plus the line, destination and requirements
 // lookups behind drop-check.mjs, which owns the format and rules they serve.
 
-import {readdirSync, readFileSync} from 'node:fs';
+import {readdirSync, readFileSync, realpathSync} from 'node:fs';
 import {basename, join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {normalizeWhitespace, parseBehaviors} from './behaviors.mjs';
 
 const REQUIREMENTS_NAME = 'REQUIREMENTS.md';
@@ -17,29 +18,59 @@ export function readText(path) {
   }
 }
 
+// The parsed JSON at `path`; a read failure or a parse failure is a UsageError.
+export function readJson(path) {
+  const text = readText(path);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new UsageError(`${path} is not valid JSON`);
+  }
+}
+
+// Whether the module at `moduleUrl` is the script node was launched with.
+export function isEntryPoint(moduleUrl) {
+  try {
+    return (
+      realpathSync(process.argv[1]) === realpathSync(fileURLToPath(moduleUrl))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const wordCount = (text) => (text ? text.split(' ').length : 0);
 
-export function findingIdsIn(directory) {
+// The finding objects of every findings file, the one reader the drop check
+// and the plan-fix scripts share so they cannot disagree on which ids a review
+// holds.
+export function findingsIn(directory) {
   let names;
   try {
     names = readdirSync(directory).sort();
   } catch {
     throw new UsageError(`cannot read directory ${directory}`);
   }
-  const ids = [];
+  const findings = [];
   for (const name of names) {
     if (!name.endsWith('.json') || name === 'fixes.json') continue;
-    let parsed;
-    try {
-      parsed = JSON.parse(readText(join(directory, name)));
-    } catch (error) {
-      if (error instanceof UsageError) throw error;
-      throw new UsageError(`${join(directory, name)} is not valid JSON`);
+    const path = join(directory, name);
+    const listed = readJson(path)?.findings ?? [];
+    if (!Array.isArray(listed)) {
+      throw new UsageError(`${path}: findings is not a list`);
     }
-    for (const finding of parsed?.findings ?? []) ids.push(finding.id);
+    listed.forEach((finding, index) => {
+      if (finding === null || typeof finding !== 'object') {
+        throw new UsageError(`${path}: findings[${index}] is not an object`);
+      }
+    });
+    findings.push(...listed);
   }
-  return ids;
+  return findings;
 }
+
+export const findingIdsIn = (directory) =>
+  findingsIn(directory).map((finding) => finding.id);
 
 export function markdownFilesIn(directory) {
   try {
