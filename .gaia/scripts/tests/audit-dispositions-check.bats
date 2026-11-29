@@ -1758,12 +1758,14 @@ repair_elsewhere_reviewed() {
 # attest_fixer <changed-path>...: the fix round the veto on round 1's Minor at
 # f.txt:1 starts in, as the loop writes it: dispositions-<k>.json disposing the
 # key fix and fixer-<k>-audit.json reporting it fixed with those changed_paths.
+# ATTEST_ROUND overrides k and ATTEST_DISPOSITION the disposition
+# dispositions-<k>.json gives the key.
 attest_fixer() {
   local round paths key
-  round="$(jq '.keys[0].effective_from_round' "$RUN_FOLDER/vetoes.json")"
+  round="${ATTEST_ROUND:-$(jq '.keys[0].effective_from_round' "$RUN_FOLDER/vetoes.json")}"
   paths="$(printf '%s\n' "$@" | jq -R . | jq -s -c .)"
   key="$(jq -n -c --arg member "$MEMBER" '{member: $member, finding_class: "rule/x", path: "f.txt", line: 1}')"
-  jq -n -c --argjson key "$key" '{schema: 1, entries: [$key + {disposition: "fix"}]}' >"$RUN_FOLDER/dispositions-$round.json"
+  jq -n -c --argjson key "$key" --arg disposition "${ATTEST_DISPOSITION:-fix}" '{schema: 1, entries: [$key + {disposition: $disposition}]}' >"$RUN_FOLDER/dispositions-$round.json"
   jq -n -c --argjson key "$key" --argjson paths "$paths" '{schema: 1, results: [$key + {disposition: "fixed", changed_paths: $paths}]}' >"$RUN_FOLDER/fixer-$round-audit.json"
 }
 
@@ -1795,6 +1797,23 @@ attest_fixer() {
   [ "$(jq '.keys[0].effective_from_round' "$RUN_FOLDER/vetoes.json")" -gt "$start_round" ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
   [ "$(bash "$SCRIPTS/audit-loop-eval.sh" veto-state --root "$ALF_ROOT" --round 3 | jq -c .satisfied)" = '[]' ] ||
     { echo "a repair from before the redo satisfied it"; return 1; }
+}
+
+@test "amend-repair-paths: a fixer file from before the veto's start round, or from a round whose dispositions do not dispose the key fix, attests nothing" {
+  local start_round before
+  repair_elsewhere_reviewed || return 1
+  start_round="$(jq '.keys[0].effective_from_round' "$RUN_FOLDER/vetoes.json")"
+  before=$((start_round - 1))
+  [ "$before" -ge 1 ] || { echo "the veto starts at round $start_round, so no earlier fix round exists"; return 1; }
+  ATTEST_ROUND="$before" attest_fixer f.txt lib/s.sh
+  amend '{"repair_paths":["lib/s.sh"]}'
+  [ "$status" -eq 3 ] || { echo "a fix round before the veto's start attested the added path: $status $output"; return 1; }
+  [ "$(jq -c '.keys[0] | has("repair_paths")' "$RUN_FOLDER/vetoes.json")" = false ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  rm -f "$RUN_FOLDER/dispositions-$before.json" "$RUN_FOLDER/fixer-$before-audit.json"
+  ATTEST_DISPOSITION=accept-residual attest_fixer f.txt lib/s.sh
+  amend '{"repair_paths":["lib/s.sh"]}'
+  [ "$status" -eq 3 ] || { echo "a fixer report with no fix disposition attested the added path: $status $output"; return 1; }
+  [ "$(jq -c '.keys[0] | has("repair_paths")' "$RUN_FOLDER/vetoes.json")" = false ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
 }
 
 @test "amend-repair-paths: refused with vetoes.json untouched when no veto names the key, when it names no repair path, or when the roster gives one to no member; a second amend only adds paths" {
