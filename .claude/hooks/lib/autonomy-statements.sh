@@ -22,6 +22,10 @@
 #   - a group or subshell (`(`, `{`), a process substitution, a `${...}`,
 #     `$((...))`, `$[...]` or `$'...'` expansion, any of which can assign or
 #     run in the current shell;
+#   - the last-argument parameter `$_`, which carries a word from one statement
+#     into the next;
+#   - a text longer than the bound below: the per-character walk is quadratic,
+#     and a gate that outruns its hook timeout lets the call through unchecked;
 #   - a heredoc, a `;;`, a comment, `<` or `{` inside a command substitution,
 #     or a quote,
 #     substitution or backtick left open.
@@ -37,7 +41,10 @@
 # Bash 3.2 compatible.
 
 # Each first word that makes the text unsplittable, space-delimited.
-_GAIA_AUTONOMY_BINDING_WORDS=' for select case while until if then else elif fi do done esac in function time coproc ! [[ ]] read mapfile readarray getopts declare typeset local export readonly integer float vared zparseopts set unset let eval source . exec cd pushd popd alias unalias hash enable builtin command noglob nocorrect shopt setopt unsetopt trap emulate autoload '
+_GAIA_AUTONOMY_BINDING_WORDS=' for select case while until if then else elif fi do done esac in function time coproc ! [[ ]] read mapfile readarray getopts declare typeset local export readonly integer float vared zparseopts set unset let eval source . exec cd pushd popd alias unalias hash enable builtin command noglob nocorrect shopt setopt unsetopt trap emulate autoload repeat zstyle strftime zformat compgen '
+_GAIA_AUTONOMY_MAXIMUM_CHARACTERS=16384
+# shellcheck disable=SC2016 # a regex matching the literal `$_`, not an expansion
+_GAIA_AUTONOMY_LAST_ARGUMENT_REGEX='\$_([^A-Za-z0-9_]|$)'
 _GAIA_AUTONOMY_ASSIGNMENT_REGEX='^[A-Za-z_][A-Za-z0-9_]*(\[|\+?=)'
 _GAIA_AUTONOMY_VALUE_OPTION_REGEX='(^|[[:space:]])-[[:alnum:]]*v'
 
@@ -54,6 +61,8 @@ gaia_autonomy_statements() {
   local text="$1" length=${#1} index=0 character next stack='' top statement=''
   local at_start=1 in_word=0 collecting=0 first_word='' value_option_command=0
   AUTONOMY_STATEMENTS=()
+  [ "$length" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
+  ! [[ "$text" =~ $_GAIA_AUTONOMY_LAST_ARGUMENT_REGEX ]] || return 1
   while :; do
     character="${text:index:1}"
     next="${text:index+1:1}"
@@ -121,8 +130,8 @@ gaia_autonomy_statements() {
         case "$character" in
           ';') [ "$next" != ';' ] || return 1 ;;
           '&')
-            # `>&` and `&>` are redirects, not separators.
-            if [ "${text:index-1:1}" = '>' ] || [ "$next" = '>' ]; then
+            # `>&`, `<&` and `&>` are redirects, not separators.
+            if [ "${text:index-1:1}" = '>' ] || [ "${text:index-1:1}" = '<' ] || [ "$next" = '>' ]; then
               statement="$statement$character"; index=$((index + 1)); in_word=1; continue
             fi
             ;;

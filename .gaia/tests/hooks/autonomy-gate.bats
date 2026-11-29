@@ -306,7 +306,11 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'ls .claude/hooks/*.sh | while read f; do rm "$f"; done' \
     '{ ls .claude/hooks/h.sh; } | xargs rm' \
     'echo "$(rm .claude/hooks/h.sh)"' \
-    $'ls x # note\nrm .claude/hooks/h.sh'; do
+    $'ls x # note\nrm .claude/hooks/h.sh' \
+    'rm <&0 .claude/hooks/h.sh' \
+    'ls -d .claude/hooks/h.sh; rm $_' \
+    'print .claude/hooks/h.sh | repeat 1 read f; rm $f' \
+    "printf '%s' $(printf 'a%.0s' {1..17000}); rm .claude/hooks/h.sh"; do
     echo "case: $command"
     bash_call "$command"
     denied
