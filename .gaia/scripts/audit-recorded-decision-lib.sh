@@ -231,9 +231,9 @@ _key_never_security_class() {
 
 # _repaired_review <round-history>: prints `<round> <reviewer>` for a human's
 # repaired decision on FINDING_FILE's key, a veto repaired in substance that
-# no scripted route can satisfy (a repair outside a fix round, under another
-# key, or with nothing left to change, or neighbours of the repair blocking
-# the automatic check). The reviewer is the key's member, or for a cross-remit
+# no scripted route can satisfy (a repair in a file the veto does not read,
+# landed outside a fix round or under another key, one with nothing left to
+# change, or neighbours of the repair blocking the automatic check). The reviewer is the key's member, or for a cross-remit
 # key the path's roster owner, as audit-veto-lib.sh reads it. Its latest
 # dispatch must come after the veto's waiver round, on a tree that differs
 # from that round's, and its lookup there must hold no finding of the key's
