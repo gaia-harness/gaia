@@ -1812,7 +1812,7 @@ attest_fixer() {
   rm -f "$RUN_FOLDER/dispositions-$before.json" "$RUN_FOLDER/fixer-$before-audit.json"
   ATTEST_DISPOSITION=accept-residual attest_fixer f.txt lib/s.sh
   amend '{"repair_paths":["lib/s.sh"]}'
-  [ "$status" -eq 3 ] || { echo "a fix round whose dispositions do not dispose the key fix attested the added path:$status $output"; return 1; }
+  [ "$status" -eq 3 ] || { echo "a fix round whose dispositions do not dispose the key fix attested the added path: $status $output"; return 1; }
   [ "$(jq -c '.keys[0] | has("repair_paths")' "$RUN_FOLDER/vetoes.json")" = false ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
 }
 
