@@ -92,8 +92,9 @@
 #     lands the repair in those files; no check reads that copy.
 #     repaired_round (optional, record-residual --decision repaired) is the
 #     round whose review confirmed a human's call that the key is repaired;
-#     audit-veto-lib.sh reads the key satisfied while no later review by its
-#     reviewer re-reports it. A repeat fix decision clears it.
+#     audit-veto-lib.sh reads the key satisfied while neither that round's
+#     review nor any later one by its reviewer re-reports it. A repeat fix
+#     decision clears it.
 #     record-residual writes one entry per key.
 #     effective_from_round is the <s> that audit-loop-eval.sh next-unit prints
 #     when the veto is written (the first round the next unit opens), so a

@@ -194,7 +194,7 @@ _gaia_veto_owners() { _roster_owners "$1" "$_GAIA_LOOP_EVAL_DIRECTORY" "$(jq -c 
 # one for a repair path's owner, never reaches round r's findings.
 # A key whose entry carries repaired_round (a human's repaired decision) is
 # also satisfied while that round's review and every later one stay clean of
-# it; neighbours of the repair do not count there (retired_holds).
+# it (retired_holds).
 # rc 1 on an unreadable or malformed vetoes.json.
 gaia_veto_keys_state() {
   local run vetoes_file records changed_paths rereport_spans owners answer
