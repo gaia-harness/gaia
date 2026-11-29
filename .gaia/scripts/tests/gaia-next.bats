@@ -261,9 +261,14 @@ comment_fixtures() {
   [ "$status" -eq 0 ]
   jq -e '[.comments[].author] == ["maintainer"] and [.withheld[].author] == ["drive-by", "reader"]' <<<"$output"
   grep -qF 'evil.example' <<<"$output" && return 1
-  for entrypoint in cli claude-desktop; do
+  CLAUDE_CODE_ENTRYPOINT=cli pick
+  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+  unset CLAUDE_CODE_ENTRYPOINT
+  pick
+  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+  for entrypoint in claude-desktop claude-desktop-3p claude-vscode; do
     CLAUDE_CODE_ENTRYPOINT=$entrypoint pick
-    jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+    jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "backlog" and .skipped == [{item: "spec \($spec)", reason: "a draft spec is interactive only"}]' <<<"$output"
   done
 }
 
