@@ -91,7 +91,7 @@
 # audit-loop-stop-lib.sh is true. The unit starts at that round; it evaluates quiet.
 # The hook computes that predicate before the unit decision and passes it in,
 # so an accept a unit already consumed is not re-admitted as the closing round
-# while a reopen is due: that unit pins a checkpoint (DECISION step 4).
+# while a reopen is due: that unit pins a checkpoint (audit-loop-eval.sh DECISION step 4).
 #
 # THE ORDER OF ONE DECISION. Resolve the audited checkout and the branch; on a
 # dispatch that may change the state (a unit, or a member on a new tree),
