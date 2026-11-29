@@ -115,8 +115,8 @@ _GAIA_RATE_LIMITS_REPORT_PROGRAM='
                and .changed_at >= ($now - $burn_seconds)) ] as $recent
     | if ($recent | length) < 2 then null
       else ($recent | min_by(.changed_at)) as $oldest | ($recent | max_by(.changed_at)) as $newest
-        | if $newest.changed_at > $oldest.changed_at and $newest.used_percentage > $oldest.used_percentage
-          then ((100 - .used_percentage) * ($newest.changed_at - $oldest.changed_at)
+        | if $newest.changed_at > $oldest.changed_at and $newest.used_percentage - $oldest.used_percentage >= 2
+          then ((100 - .used_percentage) * (([$now, $newest.changed_at] | max) - $oldest.changed_at)
                 / ($newest.used_percentage - $oldest.used_percentage)) as $remaining
             | $now + (if $remaining > 0 then ($remaining | ceil) else 0 end)
           else null end
