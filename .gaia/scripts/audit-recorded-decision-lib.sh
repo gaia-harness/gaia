@@ -3,10 +3,11 @@
 # The veto write behind a human's recorded fix decision (record-residual
 # --decision fix, which writes or redoes a key, and amend-repair-paths, which
 # adds attested repair_paths to a key and keeps its start round), the owner lookups that
-# gate a cross-remit one and its repair paths, the commit lookup behind a fixed one, and the gate
-# and veto removal behind a discard one. Sourced by audit-pr-sections-lib.sh
+# gate a cross-remit one and its repair paths, the commit lookup behind a fixed one, the gate
+# and veto removal behind a discard one, and the review check and veto mark behind a
+# repaired one. Sourced by audit-pr-sections-lib.sh
 # and pr-review-record-lib.sh, and sources audit-veto-lib.sh for the fix-record
-# pairing an amend attests against. Relies on audit-triage-lib.sh's _roster_owners
+# pairing an amend attests against and the re-report tolerance. Relies on audit-triage-lib.sh's _roster_owners
 # and _GAIA_REPAIR_PATHS_SHAPED_JQ and the caller's _error, _evaluator,
 # _round_lookup, _SECURITY_CLASS_JQ, gaia_exclusive_lock_take,
 # _GAIA_DISPOSITIONS_DIRECTORY, ROOT, RUN_FOLDER and FINDING_FILE;
@@ -151,7 +152,7 @@ _veto_recorded_fix() {
        then $row | {member, finding_class, path, line, vetoed_at: $now, unit: $unit, effective_from_round: $from} + $directed + $repaired
        elif $amend != "" then $existing | max_by(.effective_from_round) | .repair_paths = ((.repair_paths // []) + $repair_paths | unique)
        else $existing | max_by(.effective_from_round) | if .effective_from_round < $from then .effective_from_round = $from | .unit = $unit else . end
-         | del(.direction, .repair_paths) + $directed + $repaired end) as $entry
+         | del(.direction, .repair_paths, .repaired_round) + $directed + $repaired end) as $entry
     | $vetoes | .keys = (if ($existing | length) == 0 then .keys + [$entry]
         else reduce .keys[] as $kept ([]; if ($kept | samekey | not) then . + [$kept] elif any(.[]; samekey) then . else . + [$entry] end) end)' \
     >"$temporary_file" 2>/dev/null || ! mv "$temporary_file" "$vetoes_file"; then
@@ -201,7 +202,7 @@ _fixed_commit() {
 # A key no lookup reports is refused, since its severity is unknown. rc 3 on a
 # refusal, after naming it.
 _discard_allowed() {
-  local key latest round lookups="" round_lookup
+  local key latest
   key="$(jq -c 'if (.line | type) == "number" then [.member, .finding_class, .path, .line] else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "unreadable finding $FINDING_FILE"; return 3; }
   latest="$(printf '%s' "$1" | jq 'length')" || { _error "the evaluator could not read the round history"; return 3; }
@@ -210,13 +211,82 @@ _discard_allowed() {
   jq -e --argjson key "$key" 'any(.entries[]?; [.member, .finding_class, .path, .line] == $key and .disposition == "fix" and .enforcement_draft == true)' \
     "$RUN_FOLDER/dispositions-$latest.json" >/dev/null 2>&1 ||
     { _error "discard refused: dispositions-$latest.json holds no enforcement_draft fix entry for this key"; return 3; }
-  for ((round = 1; round <= latest; round++)); do
+  _key_never_security_class "$key" "$latest" ||
+    { _error "discard refused: some round reports this key as Critical or security-class, or no round reports it; such a key takes Keep (commit the draft) or Redo (restore it, then record-residual --decision fix)"; return 3; }
+}
+
+# _key_never_security_class <key-json> <latest>: rc 0 when some round's lookup
+# through <latest> reports the key and none reports it Critical or
+# security-class. Severity comes from the lookups, never from the caller's
+# file or a dispositions entry, which Claude writes.
+_key_never_security_class() {
+  local round lookups="" round_lookup
+  for ((round = 1; round <= $2; round++)); do
     round_lookup="$(_round_lookup "$round")" || round_lookup="[]"
     lookups="$lookups$round_lookup"$'\n'
   done
-  printf '%s' "$lookups" | jq -e -s --argjson key "$key" "$_SECURITY_CLASS_JQ"'
-    [.[][]? | select([.member, .finding_class, .path, .line] == $key)] | length > 0 and all(.[]; security_class | not)' >/dev/null 2>&1 ||
-    { _error "discard refused: some round reports this key as Critical or security-class, or no round reports it; such a key takes Keep (commit the draft) or Redo (restore it, then record-residual --decision fix)"; return 3; }
+  printf '%s' "$lookups" | jq -e -s --argjson key "$1" "$_SECURITY_CLASS_JQ"'
+    [.[][]? | select([.member, .finding_class, .path, .line] == $key)] | length > 0 and all(.[]; security_class | not)' >/dev/null 2>&1
+}
+
+# _repaired_review <round-history>: prints `<round> <reviewer>` for a human's
+# repaired decision on FINDING_FILE's key, a veto repaired in substance that
+# no scripted route can satisfy (a repair outside a fix round, under another
+# key, or with nothing left to change, or neighbours of the repair blocking
+# the automatic check). The reviewer is the key's member, or for a cross-remit
+# key the path's roster owner, as audit-veto-lib.sh reads it. Its latest
+# dispatch must come after the veto's waiver round, on a tree that differs
+# from that round's, and its lookup there must hold no finding of the key's
+# member, class and path, nor, for a cross-remit key, one of the owner's on
+# the path within the re-report tolerance of the vetoed line or with no line;
+# veto satisfaction re-reads that over every later round, so a re-report
+# reopens the key. Neighbours of the repair are not read: the human judged
+# them. Refused for an unvetoed key, a pr-reviewer key (its routes are
+# pr-review-record.sh's) and a key some round reports Critical or
+# security-class, or no round reports. rc 3 on a refusal, after naming it.
+_repaired_review() {
+  local key latest from owners reviewer base_tree answer
+  key="$(jq -c 'if (.line | type) == "number" then [.member, .finding_class, .path, .line] else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
+    { _error "unreadable finding $FINDING_FILE"; return 3; }
+  latest="$(printf '%s' "$1" | jq 'length')" || { _error "the evaluator could not read the round history"; return 3; }
+  [ "$(printf '%s' "$key" | jq -r '.[0]')" != pr-reviewer ] ||
+    { _error "repaired refused: a pr-reviewer key is settled through pr-review-record.sh (fixed, dropped, or a veto on the neighbour's own key)"; return 3; }
+  from="$(jq -r --argjson key "$key" '[.keys[]? | select([.member, .finding_class, .path, .line] == $key) | .effective_from_round] | max // empty' "$RUN_FOLDER/vetoes.json" 2>/dev/null)"
+  [[ "$from" =~ ^[0-9]+$ ]] || { _error "repaired refused: vetoes.json holds no veto on this key"; return 3; }
+  _key_never_security_class "$key" "$latest" ||
+    { _error "repaired refused: some round reports this key as Critical or security-class, or no round reports it; such a key keeps a scripted route: record-residual --decision fix with a direction naming what blocks it"; return 3; }
+  owners="$(_roster_owners "$ROOT" "$_GAIA_DISPOSITIONS_DIRECTORY" "$(printf '%s' "$key" | jq -c '[.[2]]')")" || owners="{}"
+  reviewer="$(jq -r -n --argjson owners "${owners:-{\}}" --argjson key "$key" '($owners[$key[2]] // null) | if . == null or . == $key[0] then $key[0] else . end' 2>/dev/null)" ||
+    { _error "repaired refused: the roster could not be read"; return 3; }
+  answer="$(printf '%s' "$1" | jq -r --argjson from "$from" --arg reviewer "$reviewer" '
+    ([$from - 1, 1] | max) as $base | .[$base - 1].tree as $base_tree
+    | [.[] | select(.round > $base and any((.members // [])[]; . == $reviewer))] | last // empty
+    | select(.tree != $base_tree) | .round' 2>/dev/null)"
+  [[ "$answer" =~ ^[0-9]+$ ]] ||
+    { _error "repaired refused: the key's reviewer ($reviewer) has not reviewed a changed tree since the veto's waiver round; dispatch a unit so it reviews the repair"; return 3; }
+  _round_lookup "$answer" | jq -e --argjson key "$key" --arg reviewer "$reviewer" --argjson tolerance "$_GAIA_VETO_REREPORT_TOLERANCE_LINES" '
+    any(.[]?; [.member, .finding_class, .path, .line] as $reported
+      | $reported[0:3] == $key[0:3]
+        or ($reviewer != $key[0] and $reported[0] == $reviewer and $reported[2] == $key[2]
+          and (($reported[3] | type) != "number" or ($reported[3] - $key[3] | if . < 0 then -. else . end) <= $tolerance))) | not' >/dev/null 2>&1 ||
+    { _error "repaired refused: round $answer, the latest review by $reviewer, re-reports this key; repair it with record-residual --decision fix"; return 3; }
+  printf '%s %s\n' "$answer" "$reviewer"
+}
+
+# _veto_mark_repaired <row> <round>: sets repaired_round on the row's key in
+# vetoes.json under the same lock as _veto_recorded_fix, keeping the entry, so
+# veto satisfaction can reopen it on a re-report. rc 3 when the lock stays
+# held, vetoes.json is unreadable or malformed, or the write fails.
+_veto_mark_repaired() {
+  local vetoes_file="$RUN_FOLDER/vetoes.json" temporary_file="$RUN_FOLDER/vetoes.json.$$"
+  _veto_lock "$vetoes_file.lock" || { _error "cannot lock $vetoes_file"; return 3; }
+  if ! jq --argjson row "$1" --argjson round "$2" 'if type == "object" and .version == 1 and (.keys | type) == "array" then . else error("malformed") end
+    | ($row | [.member, .finding_class, .path, .line]) as $key
+    | .keys |= map(if [.member, .finding_class, .path, .line] == $key then .repaired_round = $round else . end)' \
+    "$vetoes_file" >"$temporary_file" 2>/dev/null || ! mv "$temporary_file" "$vetoes_file"; then
+    rm -f "$temporary_file"; rm -rf "$vetoes_file.lock"; _error "cannot write $vetoes_file"; return 3
+  fi
+  rm -rf "$vetoes_file.lock"
 }
 
 # _veto_withdraw <row>: removes every vetoes.json entry for the row's key under
