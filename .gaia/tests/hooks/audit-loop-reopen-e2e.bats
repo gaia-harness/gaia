@@ -595,3 +595,28 @@ fresh_fixture() {
     esac
   done
 }
+
+# bats test_tags=protected
+@test "accept, a closing unit that records no round, then a veto: the next unit pins a checkpoint instead of re-admitting the accept" {
+  below
+  stop_case all
+  alf_add_checkpoint 3 fallback
+  alf_add_answer 1 accept
+  # The closing unit: every member already holds a marker, so none is dispatched.
+  unit_dispatch
+  assert_allowed || return 1
+  [ "$(state_field '.history.units | last | .admitted_on')" = accept ] || return 1
+  # The PR review routes a fix after the closing unit ran.
+  veto_key 4
+  unit_dispatch
+  deny_prefix "BLOCKED: audit checkpoint" || return 1
+  [ "$(checkpoints)" -eq 2 ] || return 1
+  [ "$(nrounds)" -eq 3 ] || return 1
+  [ "$(state_field '.history.units | length')" -eq 1 ] || return 1
+  # A human grant on that checkpoint opens the veto's fix round.
+  alf_add_answer 2 grant 3
+  unit_dispatch
+  assert_allowed || return 1
+  [ "$(state_field '.history.units | last | .admitted_on')" = grant ] || return 1
+  assert_reopened 4
+}

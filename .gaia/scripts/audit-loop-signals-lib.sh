@@ -177,11 +177,12 @@ _gaia_loop_cap_argument() {
   gaia_loop_is_uint "$1" && [ "$1" -ge 1 ] && [ "$1" -le "$_GAIA_LOOP_HARD_CAP" ]
 }
 
-# _gaia_loop_decide_unit_with_unit_rounds <state> <snapshot> <reading> <ask_tokens> <ask_window_pct> <unit_rounds> [<cap>]
+# _gaia_loop_decide_unit_with_unit_rounds <state> <snapshot> <reading> <ask_tokens> <ask_window_pct> <unit_rounds> [<cap> [<reopen_due>]]
 _gaia_loop_decide_unit_with_unit_rounds() {
-  local state="$1" snapshot="${2:-null}" reading="$3" tokens="$4" percent="$5" unit_rounds="$6" cap="$_GAIA_LOOP_HARD_CAP"
+  local state="$1" snapshot="${2:-null}" reading="$3" tokens="$4" percent="$5" unit_rounds="$6" cap="$_GAIA_LOOP_HARD_CAP" reopen_due="${8:-false}" readmit_spent
   [ $# -lt 7 ] || cap="$7"
   _gaia_loop_cap_argument "$cap" || return 2
+  case "$reopen_due" in true | false) ;; *) return 2 ;; esac
   local integer_pattern='^[0-9]{1,12}$' fresh='^fresh (0|[1-9][0-9]{0,11}) (0|[1-9][0-9]{0,11})$'
   local used eligible denying_signal start_round answer spent line allowed reading_tokens reading_window stop_override window_through
   [[ $tokens =~ $integer_pattern && $percent =~ $integer_pattern && $unit_rounds =~ $integer_pattern ]] && [ "$unit_rounds" -ge 1 ] || return 2
@@ -202,9 +203,13 @@ _gaia_loop_decide_unit_with_unit_rounds() {
       end' 2>/dev/null)" || return 5
   # An accept unit that only joined the open round recorded no round, so the
   # accept is not spent: the next unit is the closing round, on the same
-  # predicate the bound hook records the round's closing flag from.
+  # predicate the bound hook records the round's closing flag from. A reopen
+  # due by then spends it instead: a closing round runs no fixer and records no
+  # reopened round, so re-admitting it would leave the veto or gate failure no
+  # round for as long as no member records one.
+  readmit_spent=false
   if [ -z "$answer" ] && [ "$(gaia_loop_next_closing "$state")" = true ]; then
-    answer=accept
+    if [ "$reopen_due" = true ]; then readmit_spent=true; else answer=accept; fi
   fi
   if [ "$used" -ge "$cap" ]; then
     # Past the cap neither the context line nor the fallback fold admits a
@@ -248,7 +253,7 @@ _gaia_loop_decide_unit_with_unit_rounds() {
       else ([.history.checkpoints[] | select(.index == $last_answer.checkpoint)] | .[0].at_round) as $at_round
       | ($at_round != null and (.history.rounds | length) > $at_round)
       end' 2>/dev/null)" || return 5
-  if [ "$spent" = true ]; then
+  if [ "$spent" = true ] || [ "$readmit_spent" = true ]; then
     printf 'deny fallback %s false\n' "$eligible"
     return 0
   fi
@@ -277,11 +282,13 @@ _gaia_loop_decide_unit_with_unit_rounds() {
   fi
 }
 
-# gaia_loop_decide_unit <state-json> <snapshot-json> <reading-line> <ask_tokens> <ask_window_pct> [<cap>]:
+# gaia_loop_decide_unit <state-json> <snapshot-json> <reading-line> <ask_tokens> <ask_window_pct> [<cap> [<reopen_due:true|false>]]:
 # `allow <admitted_on> <start_round> <through_round>` or
-# `deny <trigger> <accept_eligible> <cap>`. rc 2 bad arguments, 5 unreadable state.
+# `deny <trigger> <accept_eligible> <cap>`. reopen_due is what
+# gaia_loop_reopen_due printed for this dispatch, false when omitted.
+# rc 2 bad arguments, 5 unreadable state.
 gaia_loop_decide_unit() {
-  _gaia_loop_decide_unit_with_unit_rounds "$1" "$2" "$3" "$4" "$5" "$GAIA_CONTEXT_UNIT_ROUNDS" ${6+"$6"}
+  _gaia_loop_decide_unit_with_unit_rounds "$1" "$2" "$3" "$4" "$5" "$GAIA_CONTEXT_UNIT_ROUNDS" ${6+"$6"} ${7+"$7"}
 }
 
 # gaia_loop_decide_member <state-json> <snapshot-json> <in-unit:true|false> <reading-line> <ask_tokens> <ask_window_pct> [<cap>]:
