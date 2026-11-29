@@ -192,6 +192,9 @@ _gaia_veto_owners() { _roster_owners "$1" "$_GAIA_LOOP_EVAL_DIRECTORY" "$(jq -c 
 # under its own key, whose fixer reported it `fixed` and whose path the next
 # round's tree changed. That exception, like the
 # one for a repair path's owner, never reaches round r's findings.
+# A key whose entry carries repaired_round (a human's repaired decision) is
+# also satisfied while that round's review and every later one stay clean of
+# it (retired_holds).
 # rc 1 on an unreadable or malformed vetoes.json.
 gaia_veto_keys_state() {
   local run vetoes_file records changed_paths rereport_spans owners answer
@@ -279,10 +282,26 @@ gaia_veto_keys_state() {
     def fixed_in($k; $key; $repairs):
       any($records.fixes[]; .round == $k and .key == $key) and any($records.fixed[]; .round == $k and .key == $key)
       and committed_after($k; $key; $repairs);
+    # retired_holds($j; $key): a human retired the key as repaired at round j
+    # (record-residual --decision repaired) and every round from j on that
+    # dispatched its reviewer left the key unreported, so a re-report reopens
+    # it: a finding of its member, class and path at any line, or, for a
+    # cross-remit key, any finding of the path owner within the tolerance of
+    # the vetoed line or with no line. Neighbours of a repair do not count:
+    # the human who retired the key judged them.
+    def retired_holds($j; $key):
+      owner_of($key) as $owner
+      | ($j | type == "number" and . == floor and . >= 1 and . <= $round)
+      and reviewed_from($j; $key; .[1] as $reported
+        | $reported[0:3] == $key[0:3]
+          or ($owner != null and $reported[0] == $owner and $reported[2] == $key[2]
+            and (($reported[3] | type) != "number" or ($key[3] | type) != "number"
+              or ($reported[3] - $key[3] | if . < 0 then -. else . end) <= $tolerance)));
     [.keys[] | select(.effective_from_round <= $round) | .effective_from_round as $from | [.member, .finding_class, .path, .line] as $key
       | (.repair_paths // []) as $repairs
       | {key: $key, satisfied: (any(range([$from, 1] | max; $round); fixed_in(.; $key; $repairs))
-          or ($from >= 2 and committed_after($from - 1; $key; $repairs)))}]
+          or ($from >= 2 and committed_after($from - 1; $key; $repairs))
+          or retired_holds(.repaired_round; $key))}]
     | {satisfied: map(select(.satisfied) | .key), unsatisfied: map(select(.satisfied | not) | .key)}' <"$vetoes_file" 2>/dev/null)" || return 1
   [ -n "$answer" ] || return 1
   printf '%s\n' "$answer"

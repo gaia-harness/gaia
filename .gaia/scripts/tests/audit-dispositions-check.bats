@@ -2150,6 +2150,105 @@ discard_refused() {
   [ "$status" -eq 0 ] || { echo "the security-class mutant still refused: $output"; return 1; }
 }
 
+# repaired_stop <round-1-rows> <round-2-rows>: two rounds of MEMBER, a veto on
+# f.txt:1 from round 2 and no fix record, so only a human's repaired decision
+# can satisfy it.
+repaired_stop() {
+  stop_rounds "$1" && repaired_round_add 2 "$2" || return 1
+  vetoes 2 rule/x f.txt 1
+}
+
+# repaired_round_add <r> <rows-json>: round r of MEMBER on a new commit, its
+# sidecar under its own name and round r-1 closed by a baseline, so each
+# round's lookup reads its own findings (stop_rounds rewrites one sidecar).
+repaired_round_add() {
+  alf_baseline $(($1 - 1)) $((10 * $1 - 5)) || return 1
+  alf_set_line other.txt "$1" "round $1"
+  alf_commit "round $1" || return 1
+  alf_store_snapshot $(($1 - 1)) && alf_add_round "[\"$MEMBER\"]" && alf_stamp "$1" $((10 * $1)) &&
+    alf_sidecar "$MEMBER" "$2" $((10 * $1 + 1)) "$(printf "$1%.0s" $(seq 1 40))" || return 1
+  review_base_all member-clearance
+}
+
+# repaired_refused: the last run refused the repaired decision, leaving the
+# veto unmarked and the recorded residuals unwritten.
+repaired_refused() {
+  [ "$status" -eq 3 ] || { echo "status $status: $output"; return 1; }
+  jq -e 'all(.keys[]; has("repaired_round") | not)' "$RUN_FOLDER/vetoes.json" >/dev/null || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  [ ! -e "$RUN_FOLDER/recorded-residuals.jsonl" ] || { cat "$RUN_FOLDER/recorded-residuals.jsonl"; return 1; }
+}
+
+# veto_satisfied_at <r>: the evaluator's veto state at round r lists f.txt:1 satisfied.
+veto_satisfied_at() {
+  bash "$SCRIPTS/audit-loop-eval.sh" veto-state --root "$ALF_ROOT" --round "$1" 2>/dev/null |
+    jq -e --arg member "$MEMBER" 'any(.satisfied[]; . == [$member, "rule/x", "f.txt", 1])' >/dev/null
+}
+
+# bats test_tags=protected
+@test "needs-human: a repaired decision retires a veto its member reviewed clean after the waiver round, refused otherwise, and a later re-report reopens it (case table)" {
+  local reason='{"reason":"repaired in lib/s.sh; the round 2 review reported nothing on it"}'
+  printf 'case: %s\n' 'allowed: an owner neighbour of another class beside the vetoed line does not block; the veto is marked, not removed, and satisfied' >&2
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  veto_satisfied_at 2 && { echo "satisfied before any decision"; return 1; }
+  decide 1 repaired "$reason"
+  [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+  [ "$(jq -c '[.keys[] | .repaired_round]' "$RUN_FOLDER/vetoes.json")" = '[2]' ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  [ "$(jq -c '[.decision, .confirmed_round, .reviewer]' "$RUN_FOLDER/recorded-residuals.jsonl")" = "[\"repaired\",2,\"$MEMBER\"]" ] || { cat "$RUN_FOLDER/recorded-residuals.jsonl"; return 1; }
+  veto_satisfied_at 2 || { echo "the retired veto is not satisfied"; return 1; }
+  run_sections
+  grep -qF 'f.txt:1' <<<"$output" && { echo "pr-sections renders the retired veto as a residual: $output"; return 1; }
+  printf 'case: %s\n' 'a later round re-reporting the key reopens it, and a repeat repaired is refused' >&2
+  repaired_round_add 3 "$(minor_rows f.txt 1 1)" || return 1
+  veto_satisfied_at 3 && { echo "the re-reported key still reads satisfied"; return 1; }
+  decide 1 repaired "$reason"
+  [ "$status" -eq 3 ] || { echo "a repaired on a re-reported key passed: $output"; return 1; }
+  printf 'case: %s\n' 'a redo (fix) clears the retirement' >&2
+  decide 1 fix '{"reason":"redo the repair"}'
+  [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+  jq -e 'all(.keys[]; has("repaired_round") | not)' "$RUN_FOLDER/vetoes.json" >/dev/null || { echo "the redo kept repaired_round"; cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  printf 'case: %s\n' 'refused: the latest review re-reports the key at any line; each guard mutant lets it through' >&2
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 5 5)" || return 1
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  mutant_check_tree audit-recorded-decision-lib.sh -e 's/\$reported\[0:3\] == \$key\[0:3\]/false/' || return 1
+  decide 1 repaired "$reason"
+  [ "$status" -eq 0 ] || { echo "the re-report mutant still refused: $output"; return 1; }
+  SCRIPT="$SCRIPTS/audit-dispositions-check.sh"
+  printf 'case: %s\n' 'refused: no round after the waiver round, or one on the waiver round tree' >&2
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  vetoes 3 rule/x f.txt 1
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  jq -c '.history.rounds[1].tree = .history.rounds[0].tree' "$ALF_STATE" >"$ALF_STATE.edited" && mv "$ALF_STATE.edited" "$ALF_STATE"
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  printf 'case: %s\n' 'refused: HEAD still on the waiver round tree names that no commit changed it, not a dispatch' >&2
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  local head_tree
+  head_tree="$(git -C "$ALF_ROOT" rev-parse 'HEAD^{tree}')"
+  jq -c --arg tree "$head_tree" '.history.rounds[0].tree = $tree | .history.rounds[1].tree = $tree' "$ALF_STATE" >"$ALF_STATE.edited" && mv "$ALF_STATE.edited" "$ALF_STATE"
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  grep -qF 'no commit has changed the tree' <<<"$output" || { echo "the refusal does not name the same-tree cause: $output"; return 1; }
+  grep -qF 'has not reviewed a changed tree' <<<"$output" && { echo "the same-tree refusal tells the human to dispatch a unit: $output"; return 1; }
+  printf 'case: %s\n' 'refused: an unvetoed key, a Critical, a security-class or a pr-reviewer key' >&2
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  printf '{"version":1,"keys":[]}\n' >"$RUN_FOLDER/vetoes.json"
+  decide 1 repaired "$reason"
+  [ "$status" -eq 3 ] && [ "$(jq -c '.keys' "$RUN_FOLDER/vetoes.json")" = '[]' ] || { echo "an unvetoed key was retired: $output"; return 1; }
+  repaired_stop "$(minor_rows f.txt 1 1 | jq -c 'map(. + {severity: "critical"})')" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  repaired_stop "$(minor_rows f.txt 1 1 | jq -c 'map(. + {security: true})')" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  mutant_check_tree audit-recorded-decision-lib.sh -e 's/ and all(\.\[\]; security_class | not)//' || return 1
+  decide 1 repaired "$reason"
+  [ "$status" -eq 0 ] || { echo "the security-class mutant still refused: $output"; return 1; }
+  SCRIPT="$SCRIPTS/audit-dispositions-check.sh"
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  jq -c '.keys[0].member = "pr-reviewer"' "$RUN_FOLDER/vetoes.json" >"$RUN_FOLDER/vetoes.edited" && mv "$RUN_FOLDER/vetoes.edited" "$RUN_FOLDER/vetoes.json"
+  minor_rows f.txt 1 1 | jq -c --argjson extra "$reason" '.[0] + {member: "pr-reviewer"} + $extra' >"$BATS_TEST_TMPDIR/pr-reviewer.json"
+  run bash "$SCRIPT" record-residual --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --finding "$BATS_TEST_TMPDIR/pr-reviewer.json" --decision repaired
+  repaired_refused || return 1
+  grep -qF 'pr-review-record.sh' <<<"$output" || { echo "the refusal names no pr-reviewer route: $output"; return 1; }
+}
+
 @test "pr-sections: each residual renders its own failure mode and key; a fixed vetoed key leaves while the others stay, and residual-count matches the heading" {
   local findings shown withheld
   findings="$(jq -c 'map(if .line == 3 and .path == "f.txt" then . + {failure_mode: "the import cycle survives a reload"}

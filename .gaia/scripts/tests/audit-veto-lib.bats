@@ -482,6 +482,54 @@ repair_base() {
   [ "$status" -ne 0 ]
 }
 
+# repaired_base <repaired_round>: a round-2 veto a human retired as repaired at
+# <repaired_round>, with no fix record and no readable diff, so only the
+# repaired route can satisfy it; rounds 2 and 3 dispatch the key's member, and
+# neither reports the key's member, class and path.
+repaired_base() {
+  veto 2
+  jq -c --argjson repaired_round "$1" '.keys[0].repaired_round = $repaired_round' "$RUN/vetoes.json" >"$RUN/vetoes.edited" && mv "$RUN/vetoes.edited" "$RUN/vetoes.json"
+  STATE="$(state_with "[{\"tree\":\"$TREE_ONE\",\"members\":[\"code-audit-frontend\"],\"keys\":[$VETOED_IDENTITY]},
+    {\"tree\":\"$TREE_TWO\",\"members\":[\"code-audit-frontend\"],\"keys\":[[\"code-audit-frontend\",\"rule/other\",\"f.txt\",2]]},
+    {\"tree\":\"$TREE_TWO\",\"members\":[\"code-audit-frontend\"],\"keys\":null}]")"
+  ROUND_KEYS='[["code-audit-shell","rule/y","f.txt",2]]'
+}
+
+@test "veto-state repaired: a key a human retired as repaired stays satisfied only while every later dispatch of its reviewer leaves its member, class and path unreported" {
+  local satisfied="{\"satisfied\":[$VETOED_IDENTITY],\"unsatisfied\":[]}"
+  repaired_base 2
+  [ "$(veto_state | jq -c .)" = "$satisfied" ] || { echo "retired at round 2, reviewed clean since: $(veto_state)"; return 1; }
+  veto 2
+  assert_unsatisfied || { echo "the same key with no repaired_round"; return 1; }
+  repaired_base 2
+  ROUND_KEYS='[["code-audit-frontend","rule/x","f.txt",40]]'
+  assert_unsatisfied || { echo "the key re-reported after it was retired, at another line"; return 1; }
+  repaired_base 3
+  ROUND_KEYS="[$VETOED_IDENTITY]"
+  assert_unsatisfied || { echo "the key re-reported in its retiring round"; return 1; }
+  repaired_base 4
+  assert_unsatisfied || { echo "a repaired_round after the round evaluated"; return 1; }
+  repaired_base '"2"'
+  assert_unsatisfied || { echo "a repaired_round that is not an integer"; return 1; }
+  repaired_base 2
+  STATE="$(jq -c '.history.rounds[1].members = ["code-audit-shell"] | .history.rounds[2].members = ["code-audit-shell"]' <<<"$STATE")"
+  assert_unsatisfied || { echo "no round from the retiring round on dispatched the key's member"; return 1; }
+  repaired_base 2
+  STATE="$(jq -c '.history.rounds[1].snapshot = null' <<<"$STATE")"
+  assert_unsatisfied || { echo "a dispatched round whose stored keys are null proves nothing"; return 1; }
+  # Cross-remit: the path's owner reviews and reports under its own class, so
+  # any finding of its near the vetoed line, or with no line, is the key re-reported.
+  roster_owning code-audit-shell
+  repaired_base 2
+  STATE="$(jq -c '.history.rounds[1].members = ["code-audit-shell"] | .history.rounds[2].members = ["code-audit-shell"]' <<<"$STATE")"
+  ROUND_KEYS='[["code-audit-shell","rule/y","f.txt",30]]'
+  [ "$(veto_state | jq -c .)" = "$satisfied" ] || { echo "cross-remit, the owner's far finding: $(veto_state)"; return 1; }
+  ROUND_KEYS='[["code-audit-shell","rule/y","f.txt",4]]'
+  assert_unsatisfied || { echo "cross-remit, the owner's finding near the vetoed line"; return 1; }
+  ROUND_KEYS='[["code-audit-shell","rule/y","f.txt",null]]'
+  assert_unsatisfied || { echo "cross-remit, the owner's finding with no line"; return 1; }
+}
+
 @test "roster owners: a release-skipped owner is not named on a release branch, where the resolver never dispatches it" {
   . "$REPO_ROOT/.gaia/tests/helpers/release-skip-fixture.sh"
   release_skip_init "$BATS_TEST_TMPDIR/release"
