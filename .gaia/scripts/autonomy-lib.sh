@@ -25,6 +25,11 @@
 #   (YYYY-MM-DDTHH:MM:SSZ), may_merge (true|false), audit_extra_units_per_pr or
 #   audit_units_pool (a whole number). Returns 1, printing nothing, when the
 #   switch is not live, and 2 for an unknown name.
+# autonomy_session_headless
+#   Returns 0 when the calling Claude Code session is not the terminal CLI
+#   (`claude -p`, a scheduled task, the desktop app, an IDE extension), 1 for
+#   the terminal CLI or when the caller is no Claude Code session at all.
+#   Prints nothing.
 #
 # The functions below serve the gate, .claude/hooks/autonomy-gate.sh.
 #
@@ -107,6 +112,21 @@ _autonomy_read() {
 
 autonomy_active() {
   _autonomy_read "${1:-$PWD}" >/dev/null
+}
+
+# Claude Code exports CLAUDE_CODE_ENTRYPOINT to every command it runs. The
+# terminal CLI (`cli`) alone is trusted as attended: no other entrypoint is
+# verified to tell a scheduled run from an attended one (the desktop app
+# starts scheduled tasks), so every other value, one added later included,
+# reads as headless. A headless run treated as attended reads untrusted
+# comments, while an interactive one treated as unattended only skips work and
+# withholds comments from authors without write access. Unset means the caller
+# is not Claude Code: a human at a shell, or a test.
+autonomy_session_headless() {
+  case "${CLAUDE_CODE_ENTRYPOINT-}" in
+    '' | cli) return 1 ;;
+  esac
+  return 0
 }
 
 autonomy_field() {

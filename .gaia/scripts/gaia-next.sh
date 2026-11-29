@@ -33,11 +33,11 @@
 # printed to stderr as `gaia-next: skipped <item>: <reason>`. A plan or pr job
 # whose branch holds a parked marker carries "parked": <its reason code>.
 #
-# Skips apply under autonomy (autonomy_active in autonomy-lib.sh) only, except
-# a branch another live Claude session holds and a branch whose pending audit
-# checkpoint is a hand-off from this session whenever the band handoff does not
-# answer first, which are skipped
-# always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips under autonomy, ## Skips in every run).
+# Skips apply in an unattended run only (autonomy_active or
+# autonomy_session_headless in autonomy-lib.sh), except a branch another live
+# Claude session holds and a branch whose pending audit checkpoint is a hand-off
+# from this session whenever the band handoff does not answer first, which are
+# skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
 #
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
@@ -45,7 +45,7 @@
 # over the PR's conversation comments, review comments and review bodies,
 # oldest first. permission is the author's repository permission
 # (`gh api repos/{owner}/{repo}/collaborators/<login>/permission`), `none` when
-# the lookup fails. Under autonomy a comment whose author's permission is not
+# the lookup fails. In an unattended run a comment whose author's permission is not
 # admin or write is withheld: counted by author, its body never printed.
 #
 # worktree gives a pr job's branch the linked worktree the job runs in, so the
@@ -118,7 +118,7 @@ main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || next_fail "can
 export GAIA_NOTEBOOK_TREE="$tree_root"
 
 autonomous=0
-autonomy_active "$tree_root" && autonomous=1
+{ autonomy_active "$tree_root" || autonomy_session_headless; } && autonomous=1
 
 SKIPPED=""
 skip() {
@@ -348,9 +348,9 @@ pick() {
   done <<<"$stuck"
 
   # The allocator's stderr (its refusal reason, or the one-time notebook move
-  # command) is left unsilenced so it reaches the operator. Under autonomy the
-  # spec tier is skipped anyway, so a failure there does not end the pick before
-  # the backlog tier.
+  # command) is left unsilenced so it reaches the operator. In an unattended run
+  # the spec tier is skipped anyway, so a failure there does not end the pick
+  # before the backlog tier.
   if ! spec="$(bash "$NEXT_SCRIPT_DIRECTORY/spec/spec-allocator.sh" in_progress "$main_root")"; then
     [ "$autonomous" = 1 ] || next_fail "spec-allocator.sh in_progress failed"
     skip "the draft-spec tier" "spec-allocator.sh in_progress failed"
