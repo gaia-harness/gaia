@@ -26,9 +26,10 @@
 #   audit_units_pool (a whole number). Returns 1, printing nothing, when the
 #   switch is not live, and 2 for an unknown name.
 # autonomy_session_headless
-#   Returns 0 when the calling Claude Code session is headless (`claude -p`, a
-#   scheduled task), 1 when it is interactive or the caller is no Claude Code
-#   session at all. Prints nothing.
+#   Returns 0 when the calling Claude Code session is not the terminal CLI
+#   (`claude -p`, a scheduled task, the desktop app, an IDE extension), 1 for
+#   the terminal CLI or when the caller is no Claude Code session at all.
+#   Prints nothing.
 #
 # The functions below serve the gate, .claude/hooks/autonomy-gate.sh.
 #
