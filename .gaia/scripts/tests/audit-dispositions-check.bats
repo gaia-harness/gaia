@@ -1810,11 +1810,36 @@ attest_fixer() {
   with_f_txt_ownerless amend '{"repair_paths":["lib/s.sh","g.txt"]}'
   [ "$status" -eq 3 ] || { echo "an unowned repair path recorded: $status $output"; return 1; }
   cmp -s "$RUN_FOLDER/vetoes.json" "$BATS_TEST_TMPDIR/vetoes.kept" || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
-  attest_fixer lib/s.sh f.txt
+  attest_fixer lib/s.sh other.txt
   amend '{"repair_paths":["lib/s.sh"]}'
-  amend '{"repair_paths":["f.txt"]}'
+  amend '{"repair_paths":["other.txt"]}'
   [ "$status" -eq 0 ] || { echo "the second amend was refused: $output"; return 1; }
-  [ "$(jq -c '.keys[0].repair_paths' "$RUN_FOLDER/vetoes.json")" = '["f.txt","lib/s.sh"]' ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  [ "$(jq -c '.keys[0].repair_paths' "$RUN_FOLDER/vetoes.json")" = '["lib/s.sh","other.txt"]' ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+}
+
+@test "amend-repair-paths: refused with vetoes.json untouched when a repair path is the key's own path, or when --root is not the run's checkout" {
+  stop_rounds "$(minor_rows f.txt 1 1)"
+  decide 1 fix '{"reason":"fix it in the lib"}'
+  attest_fixer lib/s.sh f.txt
+  cp "$RUN_FOLDER/vetoes.json" "$BATS_TEST_TMPDIR/vetoes.kept"
+  amend '{"repair_paths":["lib/s.sh","f.txt"]}'
+  [ "$status" -eq 3 ] || { echo "the key's own path was accepted as a repair path: $status $output"; return 1; }
+  grep -qF -- "key's own path" <<<"$output" || { echo "the refusal names no cause: $output"; return 1; }
+  cmp -s "$RUN_FOLDER/vetoes.json" "$BATS_TEST_TMPDIR/vetoes.kept" || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
+  ALF_ROOT="$BATS_TEST_TMPDIR/elsewhere" amend '{"repair_paths":["lib/s.sh"]}'
+  [ "$status" -eq 3 ] || { echo "an amend against a mismatched --root was accepted: $status $output"; return 1; }
+  cmp -s "$RUN_FOLDER/vetoes.json" "$BATS_TEST_TMPDIR/vetoes.kept" || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+}
+
+@test "amend-repair-paths: one unreadable fixer file does not blank what an attesting fixer file reports" {
+  stop_rounds "$(minor_rows f.txt 1 1)"
+  decide 1 fix '{"reason":"fix it in the lib"}'
+  attest_fixer lib/s.sh
+  printf 'not json' >"$RUN_FOLDER/fixer-99-audit.json"
+  amend '{"repair_paths":["lib/s.sh"]}'
+  [ "$status" -eq 0 ] || { echo "an unreadable fixer file blanked the attested set: $status $output"; return 1; }
+  [ "$(jq -c '.keys[0].repair_paths' "$RUN_FOLDER/vetoes.json")" = '["lib/s.sh"]' ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
 }
 
 @test "needs-human: a fix decision's repair_paths is refused when the roster gives one to no member or cannot be read, when it is not a list of paths, or when a path is not spelled the way git reports it" {

@@ -268,7 +268,7 @@ EOF
 }
 
 # bats test_tags=protected
-@test "route-fix refuses an unowned, empty or unnormalized repair path, and any repair path off a veto route, writing no veto; on a routed finding a repair path rewrites its key, an owned enforcement path included" {
+@test "route-fix refuses an unowned, empty or unnormalized repair path, and any repair path off a veto route, writing no veto; on a routed finding an unattested added path rewrites its key, a fixer-attested added path amends it and keeps effective_from_round, a dropped path rewrites it, and an owned enforcement path is drafted" {
   local enforcement_path repair_path expected
   review_folder feat/review
   alf_round 1 code-audit-frontend '[]' || return 1
@@ -308,26 +308,26 @@ EOF
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   [ "$(jq -c '.keys | map([.repair_paths, .effective_from_round != -1])' "$RUN_FOLDER/vetoes.json")" = '[[["src/b.sh"],true]]' ] || return 1
   # A list that only adds paths a fix round reports changed for this key keeps the key's start round.
-  jq -c '.keys[0].effective_from_round = -1 | .keys[0] |= del(.repair_paths)' "$RUN_FOLDER/vetoes.json" >"$BATS_TEST_TMPDIR/vetoes.json"
+  jq -c '.keys[0].effective_from_round = 1 | .keys[0] |= del(.repair_paths)' "$RUN_FOLDER/vetoes.json" >"$BATS_TEST_TMPDIR/vetoes.json"
   cp "$BATS_TEST_TMPDIR/vetoes.json" "$RUN_FOLDER/vetoes.json"
-  jq -n -c '{schema: 1, entries: [{member: "pr-reviewer", finding_class: "pr-review/pr-1", path: "src/a.sh", line: 3, disposition: "fix"}]}' >"$RUN_FOLDER/dispositions-0.json"
+  jq -n -c '{schema: 1, entries: [{member: "pr-reviewer", finding_class: "pr-review/pr-1", path: "src/a.sh", line: 3, disposition: "fix"}]}' >"$RUN_FOLDER/dispositions-1.json"
   jq -n -c --arg enforcement_path "$enforcement_path" '{schema: 1, results: [{member: "pr-reviewer", finding_class: "pr-review/pr-1", path: "src/a.sh", line: 3,
-    disposition: "fixed", changed_paths: ["src/a.sh", "src/b.sh", $enforcement_path]}]}' >"$RUN_FOLDER/fixer-0-audit.json"
+    disposition: "fixed", changed_paths: ["src/a.sh", "src/b.sh", $enforcement_path]}]}' >"$RUN_FOLDER/fixer-1-audit.json"
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(jq -c '.keys | map([.path, .line, .repair_paths, .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[["src/a.sh",3,["src/b.sh"],-1]]' ] || return 1
+  [ "$(jq -c '.keys | map([.path, .line, .repair_paths, .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[["src/a.sh",3,["src/b.sh"],1]]' ] || return 1
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(jq -c '.keys | map(.effective_from_round)' "$RUN_FOLDER/vetoes.json")" = '[-1]' ] || return 1
+  [ "$(jq -c '.keys | map(.effective_from_round)' "$RUN_FOLDER/vetoes.json")" = '[1]' ] || return 1
   # An enforcement path is a repair path like any other once a member owns it: the unit drafts it and stops for a human.
   printf '  - name: code-audit-shell\n    globs:\n      - "%s"\n    audience: adopter\n' "$enforcement_path" >>"$ALF_ROOT/.gaia/audit-ci.yml"
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh --repair-path "$enforcement_path"
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map([(.repair_paths == ([$enforcement_path, "src/b.sh"] | sort)), .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[[true,-1]]' ] || return 1
+  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map([(.repair_paths == ([$enforcement_path, "src/b.sh"] | sort)), .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[[true,1]]' ] || return 1
   # A list that drops a path rewrites the key, so the fix counts from the next round.
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path "$enforcement_path"
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map([.repair_paths, .effective_from_round != -1])' "$RUN_FOLDER/vetoes.json")" = "$(jq -n -c --arg enforcement_path "$enforcement_path" '[[[$enforcement_path], true]]')" ]
+  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map([.repair_paths, .effective_from_round != 1])' "$RUN_FOLDER/vetoes.json")" = "$(jq -n -c --arg enforcement_path "$enforcement_path" '[[[$enforcement_path], true]]')" ]
 }
 
 @test "dropped refuses a finding with no routed fix and evidence-less input, and a dropped Critical or security-class finding closes only with dismiss" {
