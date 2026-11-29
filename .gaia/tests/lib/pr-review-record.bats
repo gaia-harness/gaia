@@ -268,7 +268,7 @@ EOF
 }
 
 # bats test_tags=protected
-@test "route-fix refuses an unowned, empty or unnormalized repair path, and any repair path off a veto route, writing no veto; on a routed finding an unattested added path rewrites its key, a fixer-attested added path amends it and keeps effective_from_round, a dropped path rewrites it, and an owned enforcement path is drafted" {
+@test "route-fix refuses an unowned, empty or unnormalized repair path, and any repair path off a veto route, writing no veto; on a routed finding an unattested added path rewrites its key, a fixer-attested added path amends it and keeps effective_from_round, a dropped path rewrites it, and an owned enforcement path amends it like any other attested path" {
   local enforcement_path repair_path expected
   review_folder feat/review
   alf_round 1 code-audit-frontend '[]' || return 1

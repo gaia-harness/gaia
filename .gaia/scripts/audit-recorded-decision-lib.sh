@@ -87,8 +87,8 @@ _veto_lock() {
 # The attested rounds come from audit-veto-lib.sh's _gaia_veto_fix_records, the
 # pairing veto satisfaction reads; a fixer file that cannot be read skips that
 # round. rc 3 when FINDING_FILE is unreadable or its repair_paths is not
-# an array of non-empty strings, an amend names no repair path, finds that
-# entry without an effective_from_round,
+# an array of non-empty strings, an amend names no repair path, finds the
+# key's entry without an effective_from_round,
 # next-unit fails, the lock stays held, vetoes.json is
 # unreadable or malformed, or the write fails. A hung live call's lock is
 # cleared by removing vetoes.json.lock.
@@ -122,8 +122,6 @@ _veto_recorded_fix() {
       fixer_round="${fixer_file##*/fixer-}"; fixer_round="${fixer_round%-audit.json}"
       [[ "$fixer_round" =~ ^[0-9]+$ ]] && [ "$fixer_round" -gt "$newest_round" ] && newest_round="$fixer_round"
     done
-    # The rounds whose fix record pairs this key's fix disposition with a fixed
-    # result are read by audit-veto-lib.sh's helper, the one veto satisfaction uses.
     records="$(_gaia_veto_fix_records "$RUN_FOLDER" $((newest_round + 1)))"
     fix_rounds="$(jq -r -n --argjson records "$records" --argjson row "$1" --argjson from "$effective_from" \
       '($row | [.member, .finding_class, .path, .line]) as $key
