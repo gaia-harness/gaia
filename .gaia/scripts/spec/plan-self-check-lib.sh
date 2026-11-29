@@ -50,8 +50,10 @@
 #   with / or holds //, and is kept only when it ends in .<alphanumeric> with
 #   a character before that final dot in its last segment, and, holding no /,
 #   only when it exists at the repository root, is marked (new), or has a
-#   letter-led extension of two or more characters and no file of that
-#   basename exists in the repository or the plan folder. A token with a .. segment is
+#   letter-led extension of two or more characters, no file of that
+#   basename exists in the repository or the plan folder, and some file
+#   there carries that extension, so a code identifier (console.error) or a
+#   module stem (entry.client) is not read as a path. A token with a .. segment is
 #   flagged `outside the repository`. The (new) marker is a parenthetical
 #   `(new)` or `(new; ...)` directly after a token occurrence (after an
 #   optional closing backtick and blanks) on a Files to touch line; it marks
@@ -59,7 +61,8 @@
 #   path that exists is flagged on the marking task; a path some task marks is
 #   exempt in every task doc; any other absent path is flagged. Subject
 #   `<stem> <path>`.
-# Honest limits: directory paths and extensionless files are not checked; a
+# Honest limits: directory paths and extensionless files are not checked, nor
+#   a slashless file name whose extension no file carries; a
 #   path holding a space is one token only inside backticks; a backtick span
 #   that wraps across lines is not read; a Read first path only a sibling task
 #   of the same phase creates is left to the decomposition review.

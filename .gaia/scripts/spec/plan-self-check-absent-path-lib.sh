@@ -96,7 +96,7 @@ self_check_path_tokens() {
 
 self_check_absent_path() {
   local main_root task_file stem rows='' kept='' marked_set=$'\n'
-  local row_stem section token main marked base basenames=''
+  local row_stem section token main marked base basenames='' extensions=''
   main_root=$(self_check_main_root)
   for task_file in ${task_files[@]+"${task_files[@]}"}; do
     stem="$(basename "$task_file" .md)"
@@ -111,6 +111,10 @@ self_check_absent_path() {
           [[ "$token" =~ [A-Za-z0-9_-]\.[A-Za-z][A-Za-z0-9]+$ ]] || continue
           [ -n "$basenames" ] || basenames=$'\n'$({ git -C "$repository_root" ls-files -z --cached --others --exclude-standard 2>/dev/null | tr '\0' '\n'; for task_file in ${task_files[@]+"${task_files[@]}"}; do find "$(dirname "$task_file")" -type f 2>/dev/null; done; } | awk -F/ 'NF { print $NF }')$'\n'
           case "$basenames" in *$'\n'"$token"$'\n'*) continue ;; esac
+          # A dotted code identifier (console.error) or module stem (entry.client)
+          # is shaped like a file name; its extension is one no file carries.
+          [ -n "$extensions" ] || extensions=$'\n'$(awk 'match($0, /[^.]\.[A-Za-z][A-Za-z0-9]+$/) { print substr($0, RSTART + 2) }' <<<"$basenames" | sort -u)$'\n'
+          case "$extensions" in *$'\n'"${token##*.}"$'\n'*) ;; *) continue ;; esac
         }
         ;;
     esac

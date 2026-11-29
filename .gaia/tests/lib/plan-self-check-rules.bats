@@ -144,6 +144,15 @@ other_failures() {
   [ "$(flag_lines)" = 'self-check: absent-path: task-early b.ts: absent, and no task doc marks it (new)' ]
 }
 
+@test "a slashless code identifier or module stem whose extension no file in the repository or the plan folder carries is not flagged, while an absent file name with a carried extension still is" {
+  readme '| Phase 1 | `task-early` |'
+  plant apps/web/app/entry.client.tsx
+  FILES='`apps/web/app/routes/home.tsx` (edit): `console.error(error)`, `process.env`, `import.meta.env.DEV`, `entry.client`, `entry.server`, `env.server` and b.ts'
+  task task-early
+  verify
+  [ "$(flag_lines)" = 'self-check: absent-path: task-early b.ts: absent, and no task doc marks it (new)' ]
+}
+
 @test "absent unmarked paths, a Create line, a (new) marker on an existing path, the second path of a marked line and a dotdot path fail as stated, while marked paths, a Phase 2 read-first path and a Phase 2 Files to touch path that a Phase 1 task marks (new), note-carrying, main-checkout absolute (main and linked worktree) paths and a doc with no Read first pass" {
   readme '| Phase 1 | `task-early` |' '| Phase 2 | `task-late` |'
   FILES='src/marked.ts (new), src/second.ts and Create `src/created.ts`, `apps/web/app/home.test.ts` (new), ../other/session.ts, src/noted.ts (new; carries `pnpm -C apps/web exec eslint`), `wiki/concepts/GAIA Plan.md`, ORCHESTRATOR.md'
