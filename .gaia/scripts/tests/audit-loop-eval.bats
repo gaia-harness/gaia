@@ -639,6 +639,12 @@ brief_check() {
   # After the tree moves, the next unit is judged with a reading below the line.
   decision="$(gaia_loop_decide_unit "$(cat "$ALF_STATE")" null "$LOW" 300000 50)"
   [ "$decision" = "allow accept 4 4" ] || { echo "decision: $decision"; return 1; }
+  # A reopen due by then spends the accept rather than re-admitting it; the
+  # accept unit itself, on the fresh answer, is admitted with one due too.
+  decision="$(gaia_loop_decide_unit "$(cat "$ALF_STATE")" null "$LOW" 300000 50 "$_GAIA_LOOP_HARD_CAP" true)"
+  [ "$decision" = "deny fallback false false" ] || { echo "re-admission with a reopen due: $decision"; return 1; }
+  decision="$(gaia_loop_decide_unit "$(jq -c '.history.units |= .[:1]' "$ALF_STATE")" null "$LOW" 300000 50 "$_GAIA_LOOP_HARD_CAP" true)"
+  [ "$decision" = "allow accept 4 4" ] || { echo "fresh accept with a reopen due: $decision"; return 1; }
   read -r _ admitted_on start_round through_round <<<"$decision"
   alf_state_edit ".history.units += [{unit: 3, start_round: $start_round, k: 3, through_round: $through_round,
     admitted_on: \"$admitted_on\", after_checkpoint: 1, recorded_at: \"2026-01-01T00:00:00Z\", session_id: \"s1\"}]"

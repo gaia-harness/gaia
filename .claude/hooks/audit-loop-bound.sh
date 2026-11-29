@@ -89,6 +89,9 @@
 # round used + 1 on HEAD's tree, `reopened: true` with no members, in the
 # write that appends its window, when gaia_loop_reopen_due in
 # audit-loop-stop-lib.sh is true. The unit starts at that round; it evaluates quiet.
+# The hook computes that predicate before the unit decision and passes it in,
+# so an accept a unit already consumed is not re-admitted as the closing round
+# while a reopen is due: the hook denies that unit and pins a checkpoint (audit-loop-eval.sh DECISION step 4).
 #
 # THE ORDER OF ONE DECISION. Resolve the audited checkout and the branch; on a
 # dispatch that may change the state (a unit, or a member on a new tree),
@@ -850,7 +853,9 @@ run_decision() {
   [ "$in_unit" = true ] || view=$(answer_view "$WORKING_STATE") ||
     finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
   if [ "$kind" = unit ]; then
-    decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$round_cap")
+    reopen=$(gaia_loop_reopen_due "$main" "$BRANCH_KEY" "$WORKING_STATE" "$tree") ||
+      finish_deny "BLOCKED: the audit loop checkpoint could not read vetoes.json or gate-failure.json in $run_directory. Fail-loud, not fail-open: repair the file and retry the dispatch."
+    decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$round_cap" "$reopen")
   else
     decision=$(gaia_loop_decide_member "$view" "$snapshot" "$in_unit" "$reading" "$ask_tokens" "$ask_percent" "$round_cap")
   fi || finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
@@ -895,7 +900,7 @@ run_decision() {
     # against it; any other deny is the same under both caps.
     budget_trigger=$trigger budget_cap_field=$decision_fourth_field
     if [ "$trigger" = cap ] && [ "$round_cap" -lt "$_GAIA_LOOP_HARD_CAP" ]; then
-      hard_decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent") ||
+      hard_decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$_GAIA_LOOP_HARD_CAP" "$reopen") ||
         finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
       read -r hard_verb budget_trigger _ budget_cap_field _ <<<"$hard_decision"
       # The hard cap would allow this dispatch, so C alone pinned the
@@ -929,8 +934,6 @@ run_decision() {
       [ "$start_round" -ne $((used + 1)) ] || [ "$through_round" -lt "$start_round" ]; then
       finish_deny 'BLOCKED: the audit loop checkpoint got an unreadable decision. Fail-loud, not fail-open: retry the dispatch.'
     fi
-    reopen=$(gaia_loop_reopen_due "$main" "$BRANCH_KEY" "$WORKING_STATE" "$tree") ||
-      finish_deny "BLOCKED: the audit loop checkpoint could not read vetoes.json or gate-failure.json in $run_directory. Fail-loud, not fail-open: repair the file and retry the dispatch."
     if [ "$admitted_on" != accept ] && [ "$reopen" = true ]; then
       { slug=$(gaia_branch_slug "$root") && stamp_file=$(gaia_loop_stamp_file "$main" "$BRANCH_KEY" "$start_round") && mkdir -p "${stamp_file%/*}" && : >"$stamp_file" &&
         WORKING_STATE=$(jq -c --arg tree "$tree" --arg commit "$commit" --arg slug "$slug" --arg now "$now" --argjson round_number "$start_round" '.history.rounds += [{round: $round_number, tree: $tree, commit: $commit, raw_branch_slug: $slug, dispatched_at: $now, members: [], closing: false, reopened: true, snapshot: null}]' <<<"$WORKING_STATE"); } ||

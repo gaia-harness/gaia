@@ -119,11 +119,14 @@
 #        answered: `deny rubric:<signal> <eligible> false`, first in SIGNALS order.
 #     3. the latest checkpoint is answered and its index is greater than the
 #        latest unit's after_checkpoint (or no unit exists), or the latest answer is an
-#        accept whose closing round is unrecorded (gaia_loop_next_closing): a grant gives `allow grant s min(s+k-1, C)`,
+#        accept whose closing round is unrecorded (gaia_loop_next_closing) and no
+#        reopened round is due (gaia_loop_reopen_due, which the hook passes in): a grant gives `allow grant s min(s+k-1, C)`,
 #        an accept `allow accept s s`; else a grant window gives `allow grant s min(s+k-1, through_round, C)`.
 #     4. the latest answer is an accept and a round is recorded after the
-#        checkpoint it answers (its closing round is spent): `deny fallback
-#        <eligible> false`, whatever the reading. An accept never re-arms the loop.
+#        checkpoint it answers (its closing round is spent), or a unit already
+#        consumed it, its closing round is unrecorded and a reopened round is
+#        due: `deny fallback <eligible> false`, whatever the reading. An accept
+#        never re-arms the loop.
 #     5. a `fresh <tokens> <window>` reading with ask_tokens above 0: tokens >=
 #        the line computed against that reading's own window denies `context
 #        <eligible> false`; else `allow context s min(s+k-1, C)`.
