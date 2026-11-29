@@ -28,6 +28,8 @@
 #   - a text longer than 4096 characters: the per-character walk is quadratic,
 #     and a gate that outruns the 10 s hook timeout lets the call through
 #     unchecked, so the whole gate must finish well inside it on bash 3.2;
+#   - a pipe or `|&` followed by a newline (past blanks and a comment), which
+#     continues the pipeline across the line break;
 #   - a heredoc, a `;;`, a comment, `<` or `{` inside a command substitution,
 #     or a quote,
 #     substitution or backtick left open.
@@ -61,7 +63,7 @@ _gaia_autonomy_first_word_binds() {
 
 gaia_autonomy_statements() {
   local text="$1" length=${#1} index=0 character next stack='' top statement=''
-  local at_start=1 in_word=0 collecting=0 first_word='' value_option_command=0
+  local at_start=1 in_word=0 collecting=0 first_word='' value_option_command=0 lookahead
   AUTONOMY_STATEMENTS=()
   [ "$length" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
   ! [[ "$text" =~ $_GAIA_AUTONOMY_LAST_ARGUMENT_REGEX ]] || return 1
@@ -141,6 +143,14 @@ gaia_autonomy_statements() {
             if [ "$next" != '|' ]; then
               # A pipe joins stages into one statement; `|&` pipes stderr too.
               [ "$next" != '&' ] || { statement="$statement$character"; index=$((index + 1)); character="$next"; }
+              # A newline after the pipe (past blanks and one comment) continues the
+              # pipeline, so the walk cannot split there: return 1.
+              lookahead=$((index + 1))
+              while [ "$lookahead" -lt "$length" ] && [[ "${text:lookahead:1}" == [[:blank:]] ]]; do lookahead=$((lookahead + 1)); done
+              if [ "${text:lookahead:1}" = '#' ]; then
+                while [ "$lookahead" -lt "$length" ] && [ "${text:lookahead:1}" != $'\n' ]; do lookahead=$((lookahead + 1)); done
+              fi
+              [ "${text:lookahead:1}" != $'\n' ] || return 1
               statement="$statement$character"; index=$((index + 1)); at_start=1; continue
             fi
             ;;

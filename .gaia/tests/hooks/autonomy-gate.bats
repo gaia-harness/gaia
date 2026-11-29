@@ -302,6 +302,10 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     $'cat > .claude/rules/r.md <<\'EOF\'\nx\nEOF' \
     $'bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF' \
     'ls .claude/hooks/*.sh | xargs rm' \
+    $'ls .claude/hooks/h.sh |\nxargs rm' \
+    $'ls .claude/hooks/h.sh |\n  xargs rm' \
+    $'ls .claude/hooks/h.sh | # note\nxargs rm' \
+    $'ls .claude/hooks/h.sh |&\nxargs rm' \
     'for f in .claude/hooks/*.sh; do rm "$f"; done' \
     'ls .claude/hooks/*.sh | while read f; do rm "$f"; done' \
     '{ ls .claude/hooks/h.sh; } | xargs rm' \
