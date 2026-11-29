@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 #
-# The veto write behind a human's recorded fix decision, the owner lookups that
+# The veto write behind a human's recorded fix decision (record-residual
+# --decision fix, which writes or redoes a key, and amend-repair-paths, which
+# adds attested repair_paths to a key and keeps its start round), the owner lookups that
 # gate a cross-remit one and its repair paths, the commit lookup behind a fixed one, and the gate
 # and veto removal behind a discard one. Sourced by audit-pr-sections-lib.sh
 # and pr-review-record-lib.sh. Relies on audit-triage-lib.sh's _roster_owners
@@ -68,14 +70,22 @@ _veto_lock() {
 # Writing the veto before the row lets a retry finish a failed call.
 # _veto_recorded_fix <row> amend instead adds FINDING_FILE's repair_paths to the
 # key's entry and changes nothing else, effective_from_round included, so a
-# reviewed repair in a file the record left out still counts: an added path
-# only adds a change its roster owner must review clean. rc 3 when
-# FINDING_FILE is unreadable or its repair_paths is not an array of non-empty
-# strings, an amend names no repair path or no entry holds the key, next-unit
-# fails, the lock stays held, vetoes.json is unreadable or malformed, or the
-# write fails. A hung live call's lock is cleared by removing vetoes.json.lock.
+# repair a fix round already made in a file the record left out still counts.
+# An added path is taken only when the fix round attests it: some
+# fixer-<k>-audit.json with k >= the key's effective_from_round reports this
+# exact key fixed with the path in that result's changed_paths, and
+# dispositions-<k>.json disposes the key fix. Without that, a change at the
+# path (a fix round's edit for another finding, a commit outside a round) would
+# count as this key's repair with the vetoed line untouched, so the amend
+# refuses with rc 4, after naming record-residual --decision fix (a redo) as
+# the route; pr-review-record's route-fix reads rc 4 as its cue to rewrite the
+# key instead. rc 3 when FINDING_FILE is unreadable or its repair_paths is not
+# an array of non-empty strings, an amend names no repair path or no entry
+# holds the key, next-unit fails, the lock stays held, vetoes.json is
+# unreadable or malformed, or the write fails. A hung live call's lock is
+# cleared by removing vetoes.json.lock.
 _veto_recorded_fix() {
-  local vetoes_file="$RUN_FOLDER/vetoes.json" next_unit="0 0" veto_document='{"version":1,"keys":[]}' temporary_file="$RUN_FOLDER/vetoes.json.$$" direction repair_paths amend="${2:-}"
+  local vetoes_file="$RUN_FOLDER/vetoes.json" next_unit="0 0" veto_document='{"version":1,"keys":[]}' temporary_file="$RUN_FOLDER/vetoes.json.$$" direction repair_paths next_unit_id next_from_round amend="${2:-}"
   direction="$(jq -r 'if (.reason | type) == "string" and (.reason | test("\\S")) then .reason else "" end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "unreadable finding $FINDING_FILE, so the fix decision was not recorded"; return 3; }
   repair_paths="$(jq -c "$_GAIA_REPAIR_PATHS_SHAPED_JQ"'.repair_paths // [] | if repair_paths_shaped then unique else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
@@ -83,6 +93,7 @@ _veto_recorded_fix() {
   [ -z "$amend" ] || [ "$repair_paths" != "[]" ] || { _error "amend refused: $FINDING_FILE names no repair_paths to add"; return 3; }
   { [ -n "$amend" ] || next_unit="$(_evaluator next-unit)"; } && [[ "$next_unit" =~ ^([0-9]+)\ ([0-9]+)$ ]] ||
     { _error "the evaluator could not print the next unit, so the fix decision was not recorded"; return 3; }
+  next_unit_id="${BASH_REMATCH[1]}"; next_from_round="${BASH_REMATCH[2]}"
   _veto_lock "$vetoes_file.lock" || { _error "cannot lock $vetoes_file"; return 3; }
   if [ -e "$vetoes_file" ]; then
     veto_document="$(jq -c 'if type == "object" and .version == 1 and (.keys | type) == "array" then . else error("malformed") end' <"$vetoes_file" 2>/dev/null)" ||
@@ -93,7 +104,32 @@ _veto_recorded_fix() {
     rm -rf "$vetoes_file.lock"
     _error "amend refused: vetoes.json holds no veto on this key; record the fix with record-residual --decision fix and its repair_paths"; return 3
   fi
-  if ! jq -n --argjson vetoes "$veto_document" --argjson row "$1" --argjson unit "${BASH_REMATCH[1]}" --argjson from "${BASH_REMATCH[2]}" \
+  if [ -n "$amend" ]; then
+    local effective_from unattested fixer_file fixer_round attested='[]'
+    effective_from="$(jq -r -n --argjson vetoes "$veto_document" --argjson row "$1" \
+      '($row | [.member, .finding_class, .path, .line]) as $key | [$vetoes.keys[] | select([.member, .finding_class, .path, .line] == $key)] | max_by(.effective_from_round) | .effective_from_round' 2>/dev/null)"
+    [[ "$effective_from" =~ ^-?[0-9]+$ ]] || { rm -rf "$vetoes_file.lock"; _error "amend refused: the veto on this key has no effective_from_round"; return 3; }
+    for fixer_file in "$RUN_FOLDER"/fixer-*-audit.json; do
+      [ -e "$fixer_file" ] || continue
+      fixer_round="${fixer_file##*/fixer-}"; fixer_round="${fixer_round%-audit.json}"
+      [[ "$fixer_round" =~ ^[0-9]+$ ]] && [ "$fixer_round" -ge "$effective_from" ] || continue
+      attested="$(jq -c -n --argjson held "$attested" --argjson row "$1" --slurpfile fixer "$fixer_file" --slurpfile dispositions "$RUN_FOLDER/dispositions-$fixer_round.json" \
+        '($row | [.member, .finding_class, .path, .line]) as $key
+        | if any($dispositions[0].entries[]?; [.member, .finding_class, .path, .line] == $key and .disposition == "fix")
+          then $held + ([$fixer[0].results[]? | select([.member, .finding_class, .path, .line] == $key and .disposition == "fixed") | .changed_paths[]?] | map(select(type == "string"))) | unique
+          else $held end' 2>/dev/null)" || continue
+    done
+    unattested="$(jq -r -n --argjson vetoes "$veto_document" --argjson row "$1" --argjson wanted "$repair_paths" --argjson attested "$attested" \
+      '($row | [.member, .finding_class, .path, .line]) as $key
+      | ([$vetoes.keys[] | select([.member, .finding_class, .path, .line] == $key)] | max_by(.effective_from_round) | .repair_paths // []) as $held
+      | ($wanted - $held - $attested) | join(", ")' 2>/dev/null)" ||
+      { rm -rf "$vetoes_file.lock"; _error "amend refused: cannot read the veto on this key"; return 3; }
+    if [ -n "$unattested" ]; then
+      rm -rf "$vetoes_file.lock"
+      _error "amend refused: no fix round since round $effective_from reports this key fixed with $unattested in its changed_paths; a repair made outside a fix round counts only as a redo, so record it with record-residual --decision fix and its repair_paths"; return 4
+    fi
+  fi
+  if ! jq -n --argjson vetoes "$veto_document" --argjson row "$1" --argjson unit "$next_unit_id" --argjson from "$next_from_round" \
     --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg direction "$direction" --argjson repair_paths "$repair_paths" --arg amend "$amend" '($row | [.member, .finding_class, .path, .line]) as $key
     | (if $direction == "" then {} else {direction: $direction} end) as $directed
     | (if ($repair_paths | length) == 0 then {} else {repair_paths: $repair_paths} end) as $repaired
@@ -122,7 +158,7 @@ _command_amend_repair_paths() {
       and (.path | type) == "string" and (.line | type) == "number" then {member, finding_class, path, line} else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "unreadable finding $FINDING_FILE: it needs the key's member, finding_class, path and line"; return 3; }
   _repair_paths_owned || return 3
-  _veto_recorded_fix "$row" amend
+  _veto_recorded_fix "$row" amend || return 3
 }
 
 # _fixed_commit <round-history>: the latest commit on HEAD touching the path in

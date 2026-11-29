@@ -301,9 +301,18 @@ EOF
   record route-fix --root "$ALF_ROOT" --id pr-1
   [ "$status" -eq 0 ] || return 1
   [ "$(jq -c '.keys | map(has("repair_paths"))' "$RUN_FOLDER/vetoes.json")" = '[false]' ] || return 1
-  # A list that only adds paths keeps the key's start round, so a repair already landed in one still counts.
+  # A list that adds a path no fix round attests rewrites the key, so a change already landed there does not count.
   jq -c '.keys[0].effective_from_round = -1' "$RUN_FOLDER/vetoes.json" >"$BATS_TEST_TMPDIR/vetoes.json"
   cp "$BATS_TEST_TMPDIR/vetoes.json" "$RUN_FOLDER/vetoes.json"
+  record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(jq -c '.keys | map([.repair_paths, .effective_from_round != -1])' "$RUN_FOLDER/vetoes.json")" = '[[["src/b.sh"],true]]' ] || return 1
+  # A list that only adds paths a fix round reports changed for this key keeps the key's start round.
+  jq -c '.keys[0].effective_from_round = -1 | .keys[0] |= del(.repair_paths)' "$RUN_FOLDER/vetoes.json" >"$BATS_TEST_TMPDIR/vetoes.json"
+  cp "$BATS_TEST_TMPDIR/vetoes.json" "$RUN_FOLDER/vetoes.json"
+  jq -n -c '{schema: 1, entries: [{member: "pr-reviewer", finding_class: "pr-review/pr-1", path: "src/a.sh", line: 3, disposition: "fix"}]}' >"$RUN_FOLDER/dispositions-0.json"
+  jq -n -c --arg enforcement_path "$enforcement_path" '{schema: 1, results: [{member: "pr-reviewer", finding_class: "pr-review/pr-1", path: "src/a.sh", line: 3,
+    disposition: "fixed", changed_paths: ["src/a.sh", "src/b.sh", $enforcement_path]}]}' >"$RUN_FOLDER/fixer-0-audit.json"
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   [ "$(jq -c '.keys | map([.path, .line, .repair_paths, .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[["src/a.sh",3,["src/b.sh"],-1]]' ] || return 1

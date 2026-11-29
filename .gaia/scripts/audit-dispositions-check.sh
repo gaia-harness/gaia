@@ -28,6 +28,15 @@
 #
 # Dispositions: fix, accept-residual, waive-out-of-scope, file, divert.
 #
+# amend-repair-paths adds the finding file's repair_paths to the veto on its key
+# in vetoes.json, keeping the veto's start round, so a repair a fix round
+# already made in a file the veto's repair_paths left out still counts. It adds
+# a path only when some fixer-<k>-audit.json with k at or after the veto's
+# effective_from_round reports the key fixed with that path in changed_paths and
+# dispositions-<k>.json disposes the key fix; it refuses, with vetoes.json
+# untouched, any other path, and a repair made outside a fix round is recorded
+# as a redo with record-residual --decision fix.
+#
 # Rules (a violation prints `violation: <token> <compact key json>` on stdout):
 #   critical-not-fix            a Critical (severity critical) key disposed anything but fix,
 #                               or file or divert when the finding is from outside the branch

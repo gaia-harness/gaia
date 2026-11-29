@@ -280,17 +280,18 @@ _repair_paths_added() {
 # cmd_route_fix: each --repair-path names a file the repair lands in other than
 # the finding's own, written as the veto key's repair_paths; the key keeps the
 # finding's path and line. Given on a finding already routed, a list that only
-# adds paths amends its key and keeps its start round, so a repair that already
-# landed in an added path still counts; one that drops a path rewrites the key
-# in place, so the fix counts from the next round; the same list again changes
-# nothing.
+# adds paths amends its key and keeps its start round when a fix round's fixer
+# result attests each added path as changed for this key (the amend's rc 4
+# otherwise); a list that drops a path, or adds one no fix round attests,
+# rewrites the key in place, so the fix counts from the next round; the same
+# list again changes nothing.
 cmd_route_fix() {
   require_main_root_match
   require_record
   require_finding
   [ "$(finding_field '.disposition')" = fix ] || refuse "$FINDING_ID is not disposed fix"
   [ "$(finding_field '.fix_state')" != fixed ] || refuse "$FINDING_ID is already fixed"
-  local file summary route first_time=1 finding_file row repair_path_list refusal amend=""
+  local file summary route first_time=1 finding_file row repair_path_list refusal amend_status
   file="$(finding_field '.file')"
   [ "$(finding_field '.fix_state')" != routed ] || first_time=0
   repair_path_list="$(printf '%s' "$REPAIR_PATHS" | jq -R -s -c 'split("\n") | .[:-1]')"
@@ -309,8 +310,13 @@ cmd_route_fix() {
           '{reason: $reason} + (if $repair_paths == [] then {} else {repair_paths: $repair_paths} end)' >"$finding_file"
         FINDING_FILE="$finding_file"
         refusal="$(_repair_paths_owned 2>&1 >/dev/null)" || { rm -f "$finding_file"; refuse "${refusal#pr-review-record: }"; }
-        [ "$first_time" -eq 1 ] || ! _repair_paths_added "$repair_path_list" || amend=amend
-        _veto_recorded_fix "$row" "$amend" || { rm -f "$finding_file"; exit 2; }
+        amend_status=4
+        if [ "$first_time" -eq 0 ] && _repair_paths_added "$repair_path_list"; then
+          amend_status=0
+          refusal="$(_veto_recorded_fix "$row" amend 2>&1)" || amend_status=$?
+          [ "$amend_status" -eq 0 ] || [ "$amend_status" -eq 4 ] || { rm -f "$finding_file"; printf '%s\n' "$refusal" >&2; exit 2; }
+        fi
+        [ "$amend_status" -eq 0 ] || _veto_recorded_fix "$row" || { rm -f "$finding_file"; exit 2; }
         rm -f "$finding_file"
       fi
       update_finding '.fix_route = "veto" | .fix_state = "routed"'

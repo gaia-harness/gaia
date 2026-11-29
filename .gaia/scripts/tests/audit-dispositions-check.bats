@@ -1755,6 +1755,18 @@ repair_elsewhere_reviewed() {
   alf_round 3 "$SHELL_MAINTAINER" '[]'
 }
 
+# attest_fixer <changed-path>...: the fix round the veto on round 1's Minor at
+# f.txt:1 starts in, as the loop writes it: dispositions-<k>.json disposing the
+# key fix and fixer-<k>-audit.json reporting it fixed with those changed_paths.
+attest_fixer() {
+  local round paths key
+  round="$(jq '.keys[0].effective_from_round' "$RUN_FOLDER/vetoes.json")"
+  paths="$(printf '%s\n' "$@" | jq -R . | jq -s -c .)"
+  key="$(jq -n -c --arg member "$MEMBER" '{member: $member, finding_class: "rule/x", path: "f.txt", line: 1}')"
+  jq -n -c --argjson key "$key" '{schema: 1, entries: [$key + {disposition: "fix"}]}' >"$RUN_FOLDER/dispositions-$round.json"
+  jq -n -c --argjson key "$key" --argjson paths "$paths" '{schema: 1, results: [$key + {disposition: "fixed", changed_paths: $paths}]}' >"$RUN_FOLDER/fixer-$round-audit.json"
+}
+
 @test "amend-repair-paths: naming the file a reviewed repair already landed in satisfies a veto recorded without repair_paths and keeps its start round, while a repeat fix decision still counts only from the redo" {
   local key start_round
   repair_elsewhere_reviewed || return 1
@@ -1762,6 +1774,16 @@ repair_elsewhere_reviewed() {
   start_round="$(jq '.keys[0].effective_from_round' "$RUN_FOLDER/vetoes.json")"
   [ "$(bash "$SCRIPTS/audit-loop-eval.sh" veto-state --root "$ALF_ROOT" --round 3 | jq -c .unsatisfied)" = "[$key]" ] ||
     { echo "a repair outside the key's path satisfied a veto with no repair_paths"; return 1; }
+  amend '{"repair_paths":["lib/s.sh"]}'
+  [ "$status" -eq 3 ] || { echo "an unattested change at the added path was accepted: $status $output"; return 1; }
+  grep -qF -- 'record-residual --decision fix' <<<"$output" || { echo "the refusal names no redo: $output"; return 1; }
+  [ "$(jq -c '.keys[0] | [.effective_from_round, has("repair_paths")]' "$RUN_FOLDER/vetoes.json")" = "[$start_round,false]" ] || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  [ "$(bash "$SCRIPTS/audit-loop-eval.sh" veto-state --root "$ALF_ROOT" --round 3 | jq -c .unsatisfied)" = "[$key]" ] ||
+    { echo "a refused amend changed the veto"; return 1; }
+  attest_fixer f.txt
+  amend '{"repair_paths":["lib/s.sh"]}'
+  [ "$status" -eq 3 ] || { echo "a fix round that did not change the added path attested it: $status $output"; return 1; }
+  attest_fixer f.txt lib/s.sh
   amend '{"repair_paths":["lib/s.sh"]}'
   [ "$status" -eq 0 ] || { echo "the amend was refused: $output"; return 1; }
   [ "$(jq -c '[.keys[] | [.effective_from_round, .direction, .repair_paths]]' "$RUN_FOLDER/vetoes.json")" = "[[$start_round,\"fix it in the lib\",[\"lib/s.sh\"]]]" ] ||
@@ -1788,6 +1810,7 @@ repair_elsewhere_reviewed() {
   with_f_txt_ownerless amend '{"repair_paths":["lib/s.sh","g.txt"]}'
   [ "$status" -eq 3 ] || { echo "an unowned repair path recorded: $status $output"; return 1; }
   cmp -s "$RUN_FOLDER/vetoes.json" "$BATS_TEST_TMPDIR/vetoes.kept" || { cat "$RUN_FOLDER/vetoes.json"; return 1; }
+  attest_fixer lib/s.sh f.txt
   amend '{"repair_paths":["lib/s.sh"]}'
   amend '{"repair_paths":["f.txt"]}'
   [ "$status" -eq 0 ] || { echo "the second amend was refused: $output"; return 1; }
