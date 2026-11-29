@@ -308,12 +308,12 @@ marker_body() {
   printf '{"x":1}\n' >"$run_folder/pr-review.json"
   run compare_after
   [ "$status" -eq 1 ]
-  [[ "$output" == 'PR review changed audit state: '*'/.gaia/local/runs/feat-x/pr-review.json' ]]
+  [[ "$output" == 'PR review changed audit state: '*'.gaia/local/runs/feat-x/pr-review.json' ]]
   printf '{}\n' >"$run_folder/pr-review.json"
   echo "case: a STATE.md below the run folder's top level"
   mkdir -p "$run_folder/attempt"
   printf 'x\n' >"$run_folder/attempt/STATE.md"
   run compare_after
   [ "$status" -eq 1 ]
-  [[ "$output" == 'PR review changed audit state: '*'/.gaia/local/runs/feat-x/attempt/STATE.md' ]]
+  [[ "$output" == 'PR review changed audit state: '*'.gaia/local/runs/feat-x/attempt/STATE.md' ]]
 }
