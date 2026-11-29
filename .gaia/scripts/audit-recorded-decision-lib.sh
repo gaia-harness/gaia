@@ -245,7 +245,7 @@ _key_never_security_class() {
 # pr-review-record.sh's) and a key some round reports Critical or
 # security-class, or no round reports. rc 3 on a refusal, after naming it.
 _repaired_review() {
-  local key latest from owners reviewer base_tree answer
+  local key latest from owners reviewer answer
   key="$(jq -c 'if (.line | type) == "number" then [.member, .finding_class, .path, .line] else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "unreadable finding $FINDING_FILE"; return 3; }
   latest="$(printf '%s' "$1" | jq 'length')" || { _error "the evaluator could not read the round history"; return 3; }
