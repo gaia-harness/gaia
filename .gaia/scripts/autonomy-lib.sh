@@ -114,14 +114,13 @@ autonomy_active() {
 }
 
 # Claude Code exports CLAUDE_CODE_ENTRYPOINT to every command it runs. The
-# terminal CLI (`cli`) is trusted as attended until other entrypoints are
-# verified: the desktop app and the VS Code extension also start scheduled
-# tasks, so listing them as interactive would read an unattended run as
-# attended. Every other entrypoint, one added later included, reads as
-# headless: a headless run treated as attended reads untrusted comments, while
-# an interactive one treated as unattended only skips work and withholds
-# comments from authors without write access. Unset means the caller is not
-# Claude Code: a human at a shell, or a test.
+# terminal CLI (`cli`) alone is trusted as attended: no other entrypoint is
+# verified to tell a scheduled run from an attended one (the desktop app
+# starts scheduled tasks), so every other value, one added later included,
+# reads as headless. A headless run treated as attended reads untrusted
+# comments, while an interactive one treated as unattended only skips work and
+# withholds comments from authors without write access. Unset means the caller
+# is not Claude Code: a human at a shell, or a test.
 autonomy_session_headless() {
   case "${CLAUDE_CODE_ENTRYPOINT-}" in
     '' | cli) return 1 ;;
