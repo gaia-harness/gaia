@@ -256,3 +256,64 @@ marker_body() {
   run compare_after
   [ "$status" -eq 1 ]
 }
+
+@test "compare ignores another branch's light-review ledger appended by its lane or removed by its cleanup" {
+  arm_branch_digests
+  mkdir -p "$AUDIT_DIRECTORY/light"
+  printf '{"round":1}\n' >"$AUDIT_DIRECTORY/light/other%2Fbranch.reviews.jsonl"
+  printf '{"round":1}\n' >"$AUDIT_DIRECTORY/light/third.reviews.jsonl"
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  rm "$AUDIT_DIRECTORY/light/other%2Fbranch.reviews.jsonl"
+  printf '{"round":2}\n' >>"$AUDIT_DIRECTORY/light/third.reviews.jsonl"
+  run compare_after
+  [ "$status" -eq 0 ]
+}
+
+# bats test_tags=protected
+@test "compare stops when this branch's own light-review ledger changes" {
+  arm_branch_digests
+  mkdir -p "$AUDIT_DIRECTORY/light"
+  printf '{"round":1}\n' >"$AUDIT_DIRECTORY/light/feat%2Fx.reviews.jsonl"
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  printf '{"round":2}\n' >>"$AUDIT_DIRECTORY/light/feat%2Fx.reviews.jsonl"
+  run compare_after
+  [ "$status" -eq 1 ]
+  [ "$output" = 'PR review changed audit state: .gaia/local/audit/light/feat%2Fx.reviews.jsonl' ]
+}
+
+@test "compare ignores a diverted security record another lane's audit writes" {
+  arm_branch_digests
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  mkdir -p "$AUDIT_DIRECTORY/security"
+  printf 'record\n' >"$AUDIT_DIRECTORY/security/$FOREIGN_DIGEST.md"
+  run compare_after
+  [ "$status" -eq 0 ]
+}
+
+@test "compare ignores the main session's STATE.md and log.md in the run folder and stops on any other run-folder write" {
+  local run_folder="$FIXTURE/.gaia/local/runs/feat-x"
+  printf 'state\n' >"$run_folder/STATE.md"
+  printf 'one\n' >"$run_folder/log.md"
+  printf '{}\n' >"$run_folder/pr-review.json"
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  printf 'resume notes\n' >"$run_folder/STATE.md"
+  printf 'two\n' >>"$run_folder/log.md"
+  run compare_after
+  [ "$status" -eq 0 ]
+  echo "case: the review record in the run folder"
+  printf '{"x":1}\n' >"$run_folder/pr-review.json"
+  run compare_after
+  [ "$status" -eq 1 ]
+  [[ "$output" == 'PR review changed audit state: '*'.gaia/local/runs/feat-x/pr-review.json' ]]
+  printf '{}\n' >"$run_folder/pr-review.json"
+  echo "case: a STATE.md below the run folder's top level"
+  mkdir -p "$run_folder/attempt"
+  printf 'x\n' >"$run_folder/attempt/STATE.md"
+  run compare_after
+  [ "$status" -eq 1 ]
+  [[ "$output" == 'PR review changed audit state: '*'.gaia/local/runs/feat-x/attempt/STATE.md' ]]
+}
