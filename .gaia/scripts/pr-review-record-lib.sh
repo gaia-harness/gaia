@@ -281,8 +281,8 @@ _repair_paths_added() {
 # the finding's own, written as the veto key's repair_paths; the key keeps the
 # finding's path and line. Given on a finding already routed, a list that only
 # adds paths amends its key and keeps its start round when a fix round's fixer
-# result attests each added path as changed for this key (the amend's rc 4
-# otherwise); a list that drops a path, or adds one no fix round attests,
+# result attests each added path as changed for this key; a list that drops a
+# path, or adds one no fix round attests (the amend's rc 4),
 # rewrites the key in place, so the fix counts from the next round; the same
 # list again changes nothing.
 cmd_route_fix() {

@@ -80,8 +80,9 @@ _veto_lock() {
 # refuses with rc 4, after naming record-residual --decision fix (a redo) as
 # the route; pr-review-record's route-fix reads rc 4 as its cue to rewrite the
 # key instead. rc 3 when FINDING_FILE is unreadable or its repair_paths is not
-# an array of non-empty strings, an amend names no repair path or no entry
-# holds the key, next-unit fails, the lock stays held, vetoes.json is
+# an array of non-empty strings, an amend names no repair path, finds no entry
+# holding the key or finds that entry without an effective_from_round,
+# next-unit fails, the lock stays held, vetoes.json is
 # unreadable or malformed, or the write fails. A hung live call's lock is
 # cleared by removing vetoes.json.lock.
 _veto_recorded_fix() {

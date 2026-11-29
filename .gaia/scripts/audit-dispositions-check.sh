@@ -33,9 +33,9 @@
 # already made in a file the veto's repair_paths left out still counts. It adds
 # a path only when some fixer-<k>-audit.json with k at or after the veto's
 # effective_from_round reports the key fixed with that path in changed_paths and
-# dispositions-<k>.json disposes the key fix; it refuses, with vetoes.json
-# untouched, any other path, and a repair made outside a fix round is recorded
-# as a redo with record-residual --decision fix.
+# dispositions-<k>.json disposes the key fix; one path without that refuses the
+# whole amend, vetoes.json untouched, and a repair at such a path is recorded as
+# a redo with record-residual --decision fix.
 #
 # Rules (a violation prints `violation: <token> <compact key json>` on stdout):
 #   critical-not-fix            a Critical (severity critical) key disposed anything but fix,
