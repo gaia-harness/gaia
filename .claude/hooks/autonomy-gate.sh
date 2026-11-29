@@ -33,15 +33,21 @@
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's
-# copy of a protected file is protected too. A Bash command is read with the scan
+# copy of a protected file is protected too. A Bash command is read one
+# statement at a time (lib/autonomy-statements.sh), each with the scan
 # block-audit-loop-write.sh uses (a redirect into the path, or a write verb
-# outside quotes in a command naming it; on an unsound reading, any write
-# spelling) and with lib/bash-write-target.sh. An unreadable protected set
-# denies every write this arm reads.
+# outside quotes in the statement naming it; on an unsound reading, any write
+# spelling), and whole with lib/bash-write-target.sh. A statement that only
+# reads or quotes a protected path passes beside a write elsewhere on the line.
+# An unreadable protected set denies every write this arm reads.
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
 # them): a path in a variable, built by substitution, reached by a `cd` and a
-# relative name, or written through `eval` or an interpreter script passes. A
+# relative name, or written through `eval` or an interpreter script passes. So
+# does a path one statement reads into a file another statement's writer reads,
+# as it would across two calls. A line the statement reading cannot split (its
+# header names the shapes: a loop, an assignment, a group, a heredoc that is not
+# data) is read whole, so a read beside a write there is still denied. A
 # word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
 # `CLAUDE.local.md`, `local/protected`, `autonomy-` or `.gaia/scripts/`, so
 # a symlink alias to a protected file passes on every arm. A `git checkout
@@ -127,6 +133,7 @@ _gate_conflict_libraries='
 .claude/hooks/lib/hook-payload.sh
 .claude/hooks/lib/audit-loop-write-scan.sh
 .claude/hooks/lib/bash-write-target.sh
+.claude/hooks/lib/autonomy-statements.sh
 .gaia/scripts/main-root-lib.sh
 .gaia/scripts/audit-loop-state-lib.sh
 '
@@ -238,7 +245,7 @@ deny() {
 }
 
 park_question() {
-  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. Do not ask it again or work around it."
+  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (the default branch or a detached HEAD), leave this change unmade, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
 }
 
 main_root=$(gaia_resolve_main_root "$cwd" 2>/dev/null) || main_root=''
@@ -352,28 +359,6 @@ deny_protected() {
   park_question "${PROTECTED_HIT:-this path} governs the harness itself (the protected set in .gaia/autonomy-protected-paths.json), so a change to it needs a human. Do not retry it by another tool, shell shape or path spelling."
 }
 
-bash_gate() {
-  local command_line="$1" word target
-  shell_scan "$command_line"
-  if [ "$SCAN_SOUND" -eq 1 ]; then
-    while IFS= read -r target; do
-      [ -n "$target" ] || continue
-      ! is_protected "$target" || deny_protected
-    done <<<"$SCAN_TARGETS"
-    if has_write_verb "$SCAN_BARE"; then
-      for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
-        ! is_protected "$word" || deny_protected
-      done
-    fi
-  elif has_write_spelling "$command_line"; then
-    # shellcheck disable=SC2086 # split into blank-separated words on purpose
-    for word in $command_line; do
-      ! is_protected "$word" || deny_protected
-    done
-  fi
-  ! gaia_bash_command_writes_target "$command_line" is_protected || deny_protected
-}
-
 PROTECTED_HIT=''
 case "$GAIA_HOOK_TOOL_NAME" in
   AskUserQuestion)
@@ -382,6 +367,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
   Edit | Write | MultiEdit | NotebookEdit | Bash | Monitor)
     load "$_gate_directory/lib/audit-loop-write-scan.sh" physical_path
     load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
+    load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate
     case "$GAIA_HOOK_TOOL_NAME" in
       NotebookEdit)
         target=$(jq -r '.tool_input["notebook_path"] // "" | strings' <<<"$payload" 2>/dev/null) || target=''
@@ -389,7 +375,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
         ;;
       *)
         if gaia_hook_is_command_tool "$GAIA_HOOK_TOOL_NAME"; then
-          [ -z "$GAIA_HOOK_COMMAND" ] || bash_gate "$GAIA_HOOK_COMMAND"
+          [ -z "$GAIA_HOOK_COMMAND" ] || gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected
         else
           [ -z "$GAIA_HOOK_FILE_PATH" ] || ! is_protected "$GAIA_HOOK_FILE_PATH" || deny_protected
         fi

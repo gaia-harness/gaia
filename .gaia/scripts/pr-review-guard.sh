@@ -11,7 +11,8 @@
 #
 # snapshot refuses a dirty tree (untracked files count), otherwise writes one
 # JSON file holding the tree listing, HEAD, a path and content-hash listing of the
-# local audit state and of the run folder, HEAD's GAIA-Audit commit
+# local audit state and of the run folder (minus the main session's notes,
+# `run_folder_listing` owns which), HEAD's GAIA-Audit commit
 # statuses (another integration's status landing during the review is not
 # the reviewer's write), and the own scope that decides which audit records are
 # this branch's. The audit listing leaves out records provably keyed
@@ -92,6 +93,21 @@ folder_listing() {
   find "$folder" -type f | LC_ALL=C sort | listing_of_files "$main_root"
 }
 
+# run_folder_listing <main-root> <run-folder>: folder_listing's JSON for the run
+# folder minus the STATE.md and log.md at its top level, the notes the main
+# session keeps writing while the reviewer runs. The cost: a reviewer write to
+# either passes here, and block-pr-reviewer-audit-read.sh, which denies the
+# reviewer the run folder, is heuristic, so STATE.md, which a resuming session
+# acts on, loses its write backstop.
+run_folder_listing() {
+  local main_root="$1" run_folder="$2"
+  [ -d "$run_folder" ] || {
+    printf '{}'
+    return 0
+  }
+  find "$run_folder" -type f | { grep -vxF -e "$run_folder/STATE.md" -e "$run_folder/log.md" || true; } | LC_ALL=C sort | listing_of_files "$main_root"
+}
+
 # listing_of_files <main-root>: folder_listing's JSON for the file paths on
 # stdin, one per line.
 listing_of_files() {
@@ -117,11 +133,13 @@ listing_of_files() {
 #     absent from HEAD's recent history;
 #   - a light input or verdict file (light/<digest>.<member>.{input.md,verdict.json})
 #     whose digest is none of this branch's own member digests;
-#   - a light folder temp file (light/.<name>.XXXXXX).
+#   - a light folder temp file (light/.<name>.XXXXXX);
+#   - another branch's light-review ledger (light/<branch slug>.reviews.jsonl);
+#   - a diverted security record (security/*).
 # Everything else stays, including any file that cannot be attributed. When
 # <own-digests> is empty or HEAD's history cannot be read, no marker, route
-# record, or light input or verdict file is dropped (another branch's
-# branch-keyed files and light folder temp files still are). Dropping
+# record, or light input or verdict file is dropped (the other kinds still
+# are). When <branch-slug> is empty, no branch-keyed file or ledger is. Dropping
 # a marker or route record is safe because the merge gate matches a marker by
 # digest and the audit base resolvers anchor on a recorded tree in this
 # branch's history, so a record at another digest whose tree and commit are both outside HEAD's
@@ -157,8 +175,16 @@ audit_listing() {
     fi
     # A light folder temp file (light/.<name>.XXXXXX, written by the light
     # route and mark scripts) is a concurrent in-flight write no reader opens.
-    if [[ "$relative" =~ ^light/\.[^/]+$ ]]; then
+    # A diverted security record is written by file-tech-debt.sh and opened by
+    # no gate.
+    if [[ "$relative" =~ ^light/\.[^/]+$ ]] || [[ "$relative" == security/* ]]; then
       printf '%s\n' "$file" >>"$scratch/dropped"
+      continue
+    fi
+    # Another branch's light-review ledger; state-cleanup.sh deletes it when
+    # that branch merges.
+    if [ -n "$branch_slug" ] && [[ "$relative" =~ ^light/([^/]+)\.reviews\.jsonl$ ]]; then
+      [ "${BASH_REMATCH[1]}" = "$branch_slug" ] || printf '%s\n' "$file" >>"$scratch/dropped"
       continue
     fi
     [ -n "$own_digests" ] && [ -n "$recent" ] || continue
@@ -238,7 +264,7 @@ capture_state() {
   [ -n "$scope" ] || scope=$(own_scope "$root" "$pr")
   [ -n "$scope" ] || scope='{"slug":"","digests":[]}'
   audit=$(audit_listing "$root" "$main_root" "$(jq -r '.slug' <<<"$scope")" "$(jq -r '.digests[]' <<<"$scope")")
-  runs=$(folder_listing "$main_root" "$run_folder")
+  runs=$(run_folder_listing "$main_root" "$run_folder")
   statuses=$( (cd "$root" && gh api "repos/{owner}/{repo}/commits/$head/statuses") 2>/dev/null | jq -S -c 'map(select(.context == "GAIA-Audit"))') ||
     usage_error "gh could not read the commit statuses for $head"
   [ -n "$statuses" ] || usage_error "gh returned no commit statuses document for $head"

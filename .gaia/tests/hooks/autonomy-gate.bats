@@ -270,6 +270,65 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   silent
 }
 
+# bash_call <command>: run the hook on a Bash call carrying the command.
+bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
+
+@test "under autonomy, a statement that only reads or quotes a protected path passes beside a write elsewhere" {
+  local command
+  switch_on
+  for command in \
+    'grep -n x .claude/skills/s/SKILL.md; python3 -c "print(1)"' \
+    'printf x > $D/record; ls .claude/skills/s/SKILL.md' \
+    'echo "$(date)" > notes.txt; cat .claude/skills/s/SKILL.md' \
+    $'cat > notes.json <<\'EOF\'\n{"evidence": "see .claude/skills/s/SKILL.md"}\nEOF' \
+    'cat .claude/rules/r.md && printf x >> notes.txt || rm -f notes.txt'; do
+    echo "case: $command"
+    bash_call "$command"
+    silent
+  done
+}
+
+# bats test_tags=protected
+@test "under autonomy, a protected write stays denied beside a read, a heredoc or a substitution, and through a pipe or loop" {
+  local command
+  switch_on
+  for command in \
+    'cat .claude/skills/s/SKILL.md; printf x > .claude/hooks/h.sh' \
+    'echo "$(date)" > notes.txt; rm -f .claude/hooks/h.sh' \
+    'printf x > $D/record; rm .claude/agents/a.md' \
+    'grep x .claude/skills/s/SKILL.md && sed -i "" s/a/b/ .claude/rules/r.md' \
+    'cat .claude/skills/s/SKILL.md | tee .claude/rules/r.md' \
+    $'cat > notes.json <<\'EOF\'\n{"a": 1}\nEOF\nrm .claude/rules/r.md' \
+    $'cat > .claude/rules/r.md <<\'EOF\'\nx\nEOF' \
+    $'bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF' \
+    'ls .claude/hooks/*.sh | xargs rm' \
+    'for f in .claude/hooks/*.sh; do rm "$f"; done' \
+    'ls .claude/hooks/*.sh | while read f; do rm "$f"; done' \
+    '{ ls .claude/hooks/h.sh; } | xargs rm' \
+    'echo "$(rm .claude/hooks/h.sh)"' \
+    $'ls x # note\nrm .claude/hooks/h.sh'; do
+    echo "case: $command"
+    bash_call "$command"
+    denied
+  done
+}
+
+@test "a refusal on the default branch says what to do when the park command finds no branch to park" {
+  switch_on
+  git -C "$MAIN" checkout -q main
+  bash_call 'printf x > .claude/hooks/h.sh'
+  denied
+  [[ "$(reason)" == *"autonomy-park.sh --reason question"*"If it reports there is no branch to park"*"say in your final message what needs a human"* ]]
+  echo "case: the park command the refusal names refuses here with that report"
+  run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no work branch to park"* ]]
+  git -C "$MAIN" checkout -q --detach
+  run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"there is no branch to park"* ]]
+}
+
 @test "Claude's Edit, Write and Bash writes to the decision log are denied by the protected-folder guard" {
   local guard="$REPO_ROOT/.claude/hooks/block-audit-loop-write.sh"
   for tool in Edit Write; do

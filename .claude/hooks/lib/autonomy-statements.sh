@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# autonomy-gate.sh's Bash arm (gaia_autonomy_bash_gate, at the end) and the
+# statement reading it uses to tie a write signal to the words it can act on.
+# Sourced by that hook; defines functions and does no work at source time.
+#
+#   gaia_autonomy_statements <text>
+#
+# Fills the array AUTONOMY_STATEMENTS with the text's statements, split at the
+# top-level `;`, `&&`, `||`, `&` and newline, and returns 0. A pipeline stays
+# one statement: `ls <path> | xargs rm` hands the path to the writer. Returns 1,
+# leaving the caller to read the text whole, whenever a word one statement
+# names could reach another statement's writer through the shell itself:
+#
+#   - a statement or pipeline stage that binds or rebinds something a later
+#     statement reads: an assignment, a loop, a conditional or case, a
+#     function, a builtin that sets a variable, the working directory, an
+#     alias or option, or `printf`/`print` with `-v` (BINDING_WORDS below);
+#   - a first word that is quoted, escaped, expanded, or follows a redirect,
+#     since the walk cannot then say which command runs;
+#   - a group or subshell (`(`, `{`), a process substitution, a `${...}`,
+#     `$((...))`, `$[...]` or `$'...'` expansion, any of which can assign or
+#     run in the current shell;
+#   - a heredoc, a `;;`, a comment inside a command substitution, or a quote,
+#     substitution or backtick left open.
+#
+# Across the statements this returns, a protected word reaches a writer only
+# through a file one statement writes and another reads, which two separate
+# tool calls already allow.
+#
+# Why not split_command_segments (git-command-segments.sh): it refuses `>`,
+# `$(`, globs and comments, which are the ordinary shapes this split exists
+# to read.
+#
+# Bash 3.2 compatible.
+
+# Each first word that makes the text unsplittable, space-delimited.
+_GAIA_AUTONOMY_BINDING_WORDS=' for select case while until if then else elif fi do done esac in function time coproc ! [[ ]] read mapfile readarray getopts declare typeset local export readonly integer float vared zparseopts set unset let eval source . exec cd pushd popd alias unalias hash enable builtin command noglob nocorrect shopt setopt unsetopt trap emulate autoload '
+_GAIA_AUTONOMY_ASSIGNMENT_REGEX='^[A-Za-z_][A-Za-z0-9_]*(\[|\+?=)'
+_GAIA_AUTONOMY_VALUE_OPTION_REGEX='(^|[[:space:]])-[[:alnum:]]*v'
+
+# _gaia_autonomy_first_word_binds <word>: rc 0 when the word is a binding word,
+# an assignment, or empty.
+_gaia_autonomy_first_word_binds() {
+  [ -n "$1" ] || return 0
+  [[ "$1" =~ $_GAIA_AUTONOMY_ASSIGNMENT_REGEX ]] && return 0
+  case "$_GAIA_AUTONOMY_BINDING_WORDS" in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+gaia_autonomy_statements() {
+  local text="$1" length=${#1} index=0 character next stack='' top statement=''
+  local at_start=1 in_word=0 collecting=0 first_word='' value_option_command=0
+  AUTONOMY_STATEMENTS=()
+  while :; do
+    character="${text:index:1}"
+    next="${text:index+1:1}"
+    if [ -n "$stack" ]; then
+      [ "$index" -lt "$length" ] || return 1
+      top="${stack:${#stack}-1:1}"
+      case "$top" in
+        "'")
+          [ "$character" != "'" ] || stack="${stack%?}"
+          ;;
+        '`')
+          case "$character" in
+            \\) statement="$statement$character"; index=$((index + 1)); character="$next" ;;
+            '`') stack="${stack%?}" ;;
+          esac
+          ;;
+        '"' | '(')
+          case "$character" in
+            \\) statement="$statement$character"; index=$((index + 1)); character="$next" ;;
+            '`') stack="$stack\`" ;;
+            '$')
+              case "$next" in
+                '(')
+                  [ "${text:index+2:1}" != '(' ] || return 1
+                  stack="$stack("; statement="$statement$character"; index=$((index + 1)); character="$next"
+                  ;;
+                '{' | '[' | "'") return 1 ;;
+              esac
+              ;;
+            '"')
+              if [ "$top" = '"' ]; then stack="${stack%?}"; else stack="$stack\""; fi
+              ;;
+            *)
+              if [ "$top" = '(' ]; then
+                case "$character" in
+                  "'") stack="$stack'" ;;
+                  '(') stack="$stack(" ;;
+                  ')') stack="${stack%?}" ;;
+                  '#' | '<' | '{') return 1 ;;
+                esac
+              fi
+              ;;
+          esac
+          ;;
+      esac
+      statement="$statement$character"
+      index=$((index + 1))
+      continue
+    fi
+
+    # Top level. A word ends at a blank or a separator; the first word of each
+    # pipeline stage is checked once it ends.
+    case "$character" in
+      '' | ' ' | $'\t' | $'\n' | ';' | '&' | '|')
+        if [ "$collecting" -eq 1 ]; then
+          collecting=0
+          ! _gaia_autonomy_first_word_binds "$first_word" || return 1
+          case "$first_word" in printf | print) value_option_command=1 ;; esac
+        fi
+        in_word=0
+        ;;
+    esac
+    case "$character" in
+      '' | $'\n' | ';' | '&' | '|')
+        case "$character" in
+          ';') [ "$next" != ';' ] || return 1 ;;
+          '&')
+            # `>&` and `&>` are redirects, not separators.
+            if [ "${text:index-1:1}" = '>' ] || [ "$next" = '>' ]; then
+              statement="$statement$character"; index=$((index + 1)); in_word=1; continue
+            fi
+            ;;
+          '|')
+            if [ "$next" != '|' ]; then
+              # A pipe joins stages into one statement; `|&` pipes stderr too.
+              [ "$next" != '&' ] || { statement="$statement$character"; index=$((index + 1)); character="$next"; }
+              statement="$statement$character"; index=$((index + 1)); at_start=1; continue
+            fi
+            ;;
+        esac
+        if [ "$value_option_command" -eq 1 ] && [[ "$statement" =~ $_GAIA_AUTONOMY_VALUE_OPTION_REGEX ]]; then
+          return 1
+        fi
+        value_option_command=0
+        statement="${statement#"${statement%%[![:space:]]*}"}"
+        statement="${statement%"${statement##*[![:space:]]}"}"
+        [ -z "$statement" ] || AUTONOMY_STATEMENTS[${#AUTONOMY_STATEMENTS[@]}]="$statement"
+        statement=''
+        at_start=1
+        [ "$index" -lt "$length" ] || return 0
+        case "$character$next" in '&&' | '||') index=$((index + 1)) ;; esac
+        index=$((index + 1))
+        continue
+        ;;
+      ' ' | $'\t') ;;
+      "'" | '"' | '`' | \\ | '$' | '<' | '>')
+        [ "$collecting" -eq 0 ] && [ "$at_start" -eq 0 ] || return 1
+        case "$character" in
+          "'" | '"' | '`') stack="$stack$character" ;;
+          \\) statement="$statement$character"; index=$((index + 1)); character="$next" ;;
+          '$')
+            case "$next" in
+              '(')
+                [ "${text:index+2:1}" != '(' ] || return 1
+                stack="$stack("; statement="$statement$character"; index=$((index + 1)); character="$next"
+                ;;
+              '{' | '[' | "'" | '"') return 1 ;;
+            esac
+            ;;
+          '<')
+            case "$next" in
+              '<')
+                [ "${text:index+2:1}" = '<' ] || return 1
+                statement="$statement<<"; index=$((index + 2))
+                ;;
+              '(') return 1 ;;
+            esac
+            ;;
+          '>') [ "$next" != '(' ] || return 1 ;;
+        esac
+        in_word=1
+        ;;
+      '(' | ')') return 1 ;;
+      '{' | '}') return 1 ;;
+      '#')
+        if [ "$in_word" -eq 0 ]; then
+          # A comment runs to the end of the line; the newline is read next.
+          while [ "$((index + 1))" -lt "$length" ] && [ "${text:index+1:1}" != $'\n' ]; do
+            index=$((index + 1))
+          done
+          index=$((index + 1))
+          continue
+        fi
+        [ "$collecting" -eq 0 ] || first_word="$first_word$character"
+        ;;
+      *)
+        if [ "$at_start" -eq 1 ]; then
+          at_start=0
+          collecting=1
+          first_word=''
+        fi
+        [ "$collecting" -eq 0 ] || first_word="$first_word$character"
+        in_word=1
+        ;;
+    esac
+    statement="$statement$character"
+    index=$((index + 1))
+  done
+}
+
+# _gaia_autonomy_statement_gate <text> <predicate> <deny>: call <deny> when the
+# text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
+# uses: a redirect target, or any word beside a write verb outside quotes; on an
+# unsound reading, any blank-separated word beside any write spelling.
+_gaia_autonomy_statement_gate() {
+  local text="$1" predicate="$2" deny="$3" word target
+  shell_scan "$text"
+  if [ "$SCAN_SOUND" -eq 1 ]; then
+    while IFS= read -r target; do
+      [ -n "$target" ] || continue
+      ! "$predicate" "$target" || "$deny"
+    done <<<"$SCAN_TARGETS"
+    if has_write_verb "$SCAN_BARE"; then
+      for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
+        ! "$predicate" "$word" || "$deny"
+      done
+    fi
+  elif has_write_spelling "$text"; then
+    # shellcheck disable=SC2086 # split into blank-separated words on purpose
+    for word in $text; do
+      ! "$predicate" "$word" || "$deny"
+    done
+  fi
+}
+
+# gaia_autonomy_bash_gate <command> <predicate> <deny>: the autonomy gate's Bash
+# arm. Needs audit-loop-write-scan.sh and bash-write-target.sh loaded. Each
+# statement is gated on its own; a text gaia_autonomy_statements cannot split
+# is gated whole. A heredoc body the walker proves is data (`cat` or `tee` into
+# a file, no substitution) is read masked, and an absent walker leaves the text
+# whole, which refuses more, never less.
+gaia_autonomy_bash_gate() {
+  local text="$1" predicate="$2" deny="$3" statement
+  case "$text" in
+    *'<<'*)
+      # shellcheck source=/dev/null
+      type gaia_verb_arm_view >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || true
+      ! type gaia_verb_arm_view >/dev/null 2>&1 || ! gaia_verb_arm_view "$text" || text="$GAIA_VERB_ARM_VIEW"
+      ;;
+  esac
+  if gaia_autonomy_statements "$text"; then
+    for statement in "${AUTONOMY_STATEMENTS[@]+"${AUTONOMY_STATEMENTS[@]}"}"; do
+      _gaia_autonomy_statement_gate "$statement" "$predicate" "$deny"
+    done
+  else
+    _gaia_autonomy_statement_gate "$text" "$predicate" "$deny"
+  fi
+  ! gaia_bash_command_writes_target "$text" "$predicate" || "$deny"
+}
