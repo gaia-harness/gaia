@@ -205,7 +205,7 @@ EOF
   check_reader "rising five_hour" "$twelve_thirty" \
     "$(reading_json five_hour 80 $((MONDAY + 50400)) $((twelve_thirty - 120)) \
       "[{\"used_percentage\":75,\"changed_at\":$((twelve_thirty - 1920))},{\"used_percentage\":80,\"changed_at\":$((twelve_thirty - 120))}]")" \
-    "five_hour 80% warning resets 14:00 (in 1h30m) projected 100% at 14:30 after reset changed 2m ago" || return 1
+    "five_hour 80% warning resets 14:00 (in 1h30m) projected 100% at 14:38 after reset changed 2m ago" || return 1
 
   check_reader "one history entry, 1000 seconds old" "$twelve_thirty" \
     "$(reading_json seven_day 88 $((MONDAY + 3 * 86400)) $((twelve_thirty - 1000)) \
@@ -229,8 +229,8 @@ EOF
 
   check_reader "projection on another day, before the reset" "$thursday_noon" \
     "$(reading_json seven_day 70 "$saturday_nine" "$thursday_noon" \
-      "[{\"used_percentage\":69,\"changed_at\":$((thursday_noon - 3080))},{\"used_percentage\":70,\"changed_at\":$thursday_noon}]")" \
-    "* projected 100% at Fri 13:40 changed 0m ago" || return 1
+      "[{\"used_percentage\":68,\"changed_at\":$((thursday_noon - 3000))},{\"used_percentage\":70,\"changed_at\":$thursday_noon}]")" \
+    "* projected 100% at Fri 00:30 changed 0m ago" || return 1
 
   # The projection follows the burn rate over the last 60 minutes of history.
   check_reader "rising within the hour" "$twelve_thirty" \
@@ -254,6 +254,24 @@ EOF
   check_reader "expired window" $((MONDAY + 50401)) \
     "$(reading_json five_hour 92 $((MONDAY + 50400)) $((MONDAY + 50000)) "[]")" \
     "five_hour reset" || return 1
+}
+
+@test "the projection counts the flat time since the last change and needs a two point rise" {
+  local twelve_thirty=$((MONDAY + 45000)) reset=$((MONDAY + 3 * 86400))
+  local label first first_age second second_age expected
+  # label | first figure | its age in seconds | second figure | its age | projection
+  while IFS='|' read -r label first first_age second second_age expected; do
+    [ -n "$label" ] || continue
+    put_reading "$SESSION_A" "$(reading_json seven_day "$second" "$reset" $((twelve_thirty - second_age)) \
+      "[{\"used_percentage\":$first,\"changed_at\":$((twelve_thirty - first_age))},{\"used_percentage\":$second,\"changed_at\":$((twelve_thirty - second_age))}]")"
+    expect_reader "$label" "$twelve_thirty" "*projected $expected changed *" || return 1
+  done <<'EOF'
+a quick one point step, then flat|80|3300|81|3252|unknown
+a one point step just now|80|48|81|0|unknown
+a quick burst, then flat|70|3000|80|2952|100% at 14:10
+a two point rise, then flat|78|1800|80|900|100% at 17:30
+both entries ahead of the reader's clock|60|-10|70|-30|100% at 12:31
+EOF
 }
 
 @test "a malformed reading is refused and leaves the file byte-identical" {

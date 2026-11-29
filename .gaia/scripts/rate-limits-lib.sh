@@ -65,9 +65,13 @@
 #   <name> <P>%[ <warning|critical>] resets <when> (in <countdown>) projected <100% at <when>[ after reset]|unknown> changed <age> ago[ unconfirmed]
 #   <name> reset
 # <when> is HH:MM on today's local date, else `Ddd HH:MM`; <age> is <m>m, or
-# past an hour <h>h<m>m. The projection is the slope from the oldest history
-# entry changed within the last GAIA_RATE_LIMITS_BURN_SECONDS to the newest,
-# carried forward from now, on the chosen entry's own history only.
+# past an hour <h>h<m>m. The projection reads the chosen entry's own history
+# only. Its rate is the rise from the oldest to the newest entry changed within
+# the last GAIA_RATE_LIMITS_BURN_SECONDS, over the time from that oldest entry
+# to now (to the newest, when the writer's clock puts it later), so time spent
+# flat lowers the rate; it is carried forward from now. It is `unknown` unless
+# the newest entry is later than the oldest and at least two points above it:
+# the figure steps in whole percents, so a one-point rise can be a sliver of use.
 #
 # No lock: each file has one writer, the session that owns it, and each write
 # is atomic (<file>.tmp.<pid>, then mv -f), so a file is never partial.
