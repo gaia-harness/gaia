@@ -24,7 +24,7 @@ Each job resumes from its own saved state (the plan's `PROGRESS.md`, the branch 
 
 ## Skips in an unattended run
 
-In an unattended run ([[Autonomy Switch]]; `autonomy_session_headless` in `.gaia/scripts/autonomy-lib.sh` reads every session outside the terminal CLI as one), the picker skips, printing one `gaia-next: skipped <item>: <reason>` line per skip:
+In an unattended run ([[Autonomy Switch]]; `autonomy_session_headless` in `.gaia/scripts/autonomy-lib.sh` reads every session other than an interactive terminal `claude` session as one, the desktop app and IDE extensions included), the picker skips, printing one `gaia-next: skipped <item>: <reason>` line per skip:
 
 - **A parked item**: its branch's run folder holds the parked marker that `.gaia/scripts/autonomy-park.sh` writes, and the branch head is still the head the marker records. A new commit on the branch releases it. An interactive run takes a parked item and resumes it with the user from the `## Parked` section of the run's `STATE.md`.
 - **A stuck pull request**: a `pr` job that ends with no progress is parked by the command's step 3, so the parked-item skip holds it and the pick reaches the backlog.
