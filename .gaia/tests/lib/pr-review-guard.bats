@@ -257,7 +257,7 @@ marker_body() {
   [ "$status" -eq 1 ]
 }
 
-@test "compare ignores another branch's light-review ledger removed or changed by that branch's cleanup" {
+@test "compare ignores another branch's light-review ledger appended by its lane or removed by its cleanup" {
   arm_branch_digests
   mkdir -p "$AUDIT_DIRECTORY/light"
   printf '{"round":1}\n' >"$AUDIT_DIRECTORY/light/other%2Fbranch.reviews.jsonl"

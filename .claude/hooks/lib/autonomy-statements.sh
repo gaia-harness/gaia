@@ -22,7 +22,8 @@
 #   - a group or subshell (`(`, `{`), a process substitution, a `${...}`,
 #     `$((...))`, `$[...]` or `$'...'` expansion, any of which can assign or
 #     run in the current shell;
-#   - a heredoc, a `;;`, a comment inside a command substitution, or a quote,
+#   - a heredoc, a `;;`, a comment, `<` or `{` inside a command substitution,
+#     or a quote,
 #     substitution or backtick left open.
 #
 # Across the statements this returns, a protected word reaches a writer only
@@ -231,8 +232,8 @@ _gaia_autonomy_statement_gate() {
 # gaia_autonomy_bash_gate <command> <predicate> <deny>: the autonomy gate's Bash
 # arm. Needs audit-loop-write-scan.sh and bash-write-target.sh loaded. Each
 # statement is gated on its own; a text gaia_autonomy_statements cannot split
-# is gated whole. A heredoc body the walker proves is data (`cat` or `tee` into
-# a file, no substitution) is read masked, and an absent walker leaves the text
+# is gated whole. A heredoc body the walker (verb-arming-walk.sh) proves is
+# data is read masked, and an absent walker leaves the text
 # whole, which refuses more, never less.
 gaia_autonomy_bash_gate() {
   local text="$1" predicate="$2" deny="$3" statement

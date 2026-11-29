@@ -46,9 +46,8 @@
 # relative name, or written through `eval` or an interpreter script passes. So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
-# header names the shapes: a loop, an assignment, a group, a heredoc that is not
-# data) is read whole, so a read beside a write there is still denied. A
-# word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
+# header names the shapes) is read whole, so a read beside a write there is
+# still denied. A word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
 # `CLAUDE.local.md`, `local/protected`, `autonomy-` or `.gaia/scripts/`, so
 # a symlink alias to a protected file passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
@@ -245,7 +244,7 @@ deny() {
 }
 
 park_question() {
-  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (the default branch or a detached HEAD), leave this change unmade, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
+  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (the default branch or a detached HEAD), leave this step undone, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
 }
 
 main_root=$(gaia_resolve_main_root "$cwd" 2>/dev/null) || main_root=''
