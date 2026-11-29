@@ -79,7 +79,8 @@
 #     edit, and this verifier still fails it as
 #     enforcement-path, so the round never commits it.
 #
-#   vetoes.json (Bash at the main-checkout path, or record-residual --decision fix):
+#   vetoes.json (Bash at the main-checkout path, record-residual --decision fix, or
+#   amend-repair-paths, which only adds repair_paths a fix round attests):
 #     {"version":1,"keys":[{"member","finding_class","path","line","vetoed_at",
 #       "unit","effective_from_round","direction","repair_paths":["<path>"]}]}
 #     direction (optional) is the human's repair: the unit copies it into the

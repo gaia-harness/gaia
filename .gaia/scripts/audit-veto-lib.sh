@@ -1,9 +1,12 @@
 # shellcheck shell=bash
 #
-# Veto satisfaction, sourced by audit-loop-eval.sh only. The formulas it
-# serves are stated once, in audit-loop-eval.sh's header (DEFAULT STOP,
-# DECISION); this file implements them and restates none. Needs audit-loop-state-lib.sh and audit-triage-lib.sh
-# already sourced. Defines functions only and runs nothing at source time.
+# Veto satisfaction, sourced by audit-loop-eval.sh, and by
+# audit-recorded-decision-lib.sh for _gaia_veto_fix_records alone. The formulas
+# it serves are stated once, in audit-loop-eval.sh's header (DEFAULT STOP,
+# DECISION); this file implements them and restates none. Every function but
+# _gaia_veto_fix_records, which needs only jq, needs audit-loop-state-lib.sh and
+# audit-triage-lib.sh sourced before it runs. Defines functions only and runs
+# nothing at source time.
 # Bash 3.2 compatible. Nothing here writes a file.
 
 # _gaia_veto_fix_records <run-directory> <r>: every exact key disposed `fix`
