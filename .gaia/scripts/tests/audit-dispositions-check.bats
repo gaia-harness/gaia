@@ -2220,6 +2220,14 @@ veto_satisfied_at() {
   repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
   jq -c '.history.rounds[1].tree = .history.rounds[0].tree' "$ALF_STATE" >"$ALF_STATE.edited" && mv "$ALF_STATE.edited" "$ALF_STATE"
   decide 1 repaired "$reason"; repaired_refused || return 1
+  printf 'case: %s\n' 'refused: HEAD still on the waiver round tree names that no commit changed it, not a dispatch' >&2
+  repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
+  local head_tree
+  head_tree="$(git -C "$ALF_ROOT" rev-parse 'HEAD^{tree}')"
+  jq -c --arg tree "$head_tree" '.history.rounds[0].tree = $tree | .history.rounds[1].tree = $tree' "$ALF_STATE" >"$ALF_STATE.edited" && mv "$ALF_STATE.edited" "$ALF_STATE"
+  decide 1 repaired "$reason"; repaired_refused || return 1
+  grep -qF 'no commit has changed the tree' <<<"$output" || { echo "the refusal does not name the same-tree cause: $output"; return 1; }
+  grep -qF 'has not reviewed a changed tree' <<<"$output" && { echo "the same-tree refusal tells the human to dispatch a unit: $output"; return 1; }
   printf 'case: %s\n' 'refused: an unvetoed key, a Critical, a security-class or a pr-reviewer key' >&2
   repaired_stop "$(minor_rows f.txt 1 1)" "$(minor_rows f.txt 1 1 rule/other)" || return 1
   printf '{"version":1,"keys":[]}\n' >"$RUN_FOLDER/vetoes.json"

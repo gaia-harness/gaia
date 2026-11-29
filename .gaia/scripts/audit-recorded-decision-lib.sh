@@ -262,6 +262,15 @@ _repaired_review() {
     ([$from - 1, 1] | max) as $base | .[$base - 1].tree as $base_tree
     | [.[] | select(.round > $base and any((.members // [])[]; . == $reviewer))] | last // empty
     | select(.tree != $base_tree) | .round' 2>/dev/null)"
+  if ! [[ "$answer" =~ ^[0-9]+$ ]]; then
+    local waiver_tree head_tree
+    waiver_tree="$(printf '%s' "$1" | jq -r --argjson from "$from" '([$from - 1, 1] | max) as $base | .[$base - 1].tree // empty' 2>/dev/null)"
+    head_tree="$(git -C "$ROOT" rev-parse 'HEAD^{tree}' 2>/dev/null)"
+    if [ -n "$head_tree" ] && [ "$head_tree" = "$waiver_tree" ]; then
+      _error "repaired refused: no commit has changed the tree since the veto's waiver round, so no review can confirm the repair; a repair that left nothing to change takes Redo, or the human removing the key from vetoes.json"
+      return 3
+    fi
+  fi
   [[ "$answer" =~ ^[0-9]+$ ]] ||
     { _error "repaired refused: the key's reviewer ($reviewer) has not reviewed a changed tree since the veto's waiver round; dispatch a unit so it reviews the repair"; return 3; }
   _round_lookup "$answer" | jq -e --argjson key "$key" --arg reviewer "$reviewer" --argjson tolerance "$_GAIA_VETO_REREPORT_TOLERANCE_LINES" '
