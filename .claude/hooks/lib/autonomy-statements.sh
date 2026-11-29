@@ -25,10 +25,9 @@
 #   - the last-argument parameter, `$_` or `${_}` (checked on the whole text,
 #     so a backtick substitution cannot hide it), which carries a word from one
 #     statement into the next;
-#   - a text longer than 4096 characters: the per-character walk is quadratic
-#     (the whole gate takes up to about 2 s at the bound on bash 3.2, where 8192 took 2.5 s for the splitter alone), and a gate that
-#     outruns the 10 s hook timeout lets the call through unchecked, so the
-#     whole gate must finish well inside it on the slowest bash;
+#   - a text longer than 4096 characters: the per-character walk is quadratic,
+#     and a gate that outruns the 10 s hook timeout lets the call through
+#     unchecked, so the whole gate must finish well inside it on bash 3.2;
 #   - a heredoc, a `;;`, a comment, `<` or `{` inside a command substitution,
 #     or a quote,
 #     substitution or backtick left open.
