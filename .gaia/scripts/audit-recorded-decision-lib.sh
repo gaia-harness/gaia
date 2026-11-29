@@ -69,8 +69,7 @@ _veto_lock() {
 # _veto_recorded_fix <row> amend instead adds FINDING_FILE's repair_paths to the
 # key's entry and changes nothing else, effective_from_round included, so a
 # reviewed repair in a file the record left out still counts: an added path
-# only adds a change its roster owner must review clean. A redo is a repeat
-# decision, never an amend, so it still counts from the redo. rc 3 when
+# only adds a change its roster owner must review clean. rc 3 when
 # FINDING_FILE is unreadable or its repair_paths is not an array of non-empty
 # strings, an amend names no repair path or no entry holds the key, next-unit
 # fails, the lock stays held, vetoes.json is unreadable or malformed, or the
