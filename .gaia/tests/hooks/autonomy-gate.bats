@@ -310,10 +310,33 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'rm <&0 .claude/hooks/h.sh' \
     'ls -d .claude/hooks/h.sh; rm $_' \
     'print .claude/hooks/h.sh | repeat 1 read f; rm $f' \
-    "printf '%s' $(printf 'a%.0s' {1..17000}); rm .claude/hooks/h.sh"; do
+    'ls -d .claude/hooks/h.sh; rm `echo ${_}`' \
+    'ls -d .claude/hooks/h.sh; rm `echo $_`'; do
     echo "case: $command"
     bash_call "$command"
     denied
+  done
+}
+
+@test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
+  local filler
+  # "echo " + filler + "; ls" is 4096 characters at 4087 filler characters.
+  filler=$(printf 'a%.0s' {1..4087})
+  gaia_autonomy_statements "echo $filler; ls"
+  [ "${#AUTONOMY_STATEMENTS[@]}" -eq 2 ]
+  echo "case: one character over the bound"
+  run gaia_autonomy_statements "echo ${filler}a; ls"
+  [ "$status" -eq 1 ]
+}
+
+@test "the statement splitter declines a text naming the last argument as \$_ or \${_}, even inside a backtick substitution" {
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
+  local text
+  for text in 'ls x; rm $_' 'ls x; rm ${_}' 'ls x; rm `echo ${_}`' 'ls x; rm `echo $_`'; do
+    echo "case: $text"
+    run gaia_autonomy_statements "$text"
+    [ "$status" -eq 1 ]
   done
 }
 

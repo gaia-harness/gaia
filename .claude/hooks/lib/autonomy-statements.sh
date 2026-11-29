@@ -22,10 +22,13 @@
 #   - a group or subshell (`(`, `{`), a process substitution, a `${...}`,
 #     `$((...))`, `$[...]` or `$'...'` expansion, any of which can assign or
 #     run in the current shell;
-#   - the last-argument parameter `$_`, which carries a word from one statement
-#     into the next;
-#   - a text longer than the bound below: the per-character walk is quadratic,
-#     and a gate that outruns its hook timeout lets the call through unchecked;
+#   - the last-argument parameter, `$_` or `${_}` (checked on the whole text,
+#     so a backtick substitution cannot hide it), which carries a word from one
+#     statement into the next;
+#   - a text longer than 4096 characters: the per-character walk is quadratic
+#     (the whole gate takes up to about 2 s at the bound on bash 3.2, where 8192 took 2.5 s for the splitter alone), and a gate that
+#     outruns the 10 s hook timeout lets the call through unchecked, so the
+#     whole gate must finish well inside it on the slowest bash;
 #   - a heredoc, a `;;`, a comment, `<` or `{` inside a command substitution,
 #     or a quote,
 #     substitution or backtick left open.
@@ -42,9 +45,9 @@
 
 # Each first word that makes the text unsplittable, space-delimited.
 _GAIA_AUTONOMY_BINDING_WORDS=' for select case while until if then else elif fi do done esac in function time coproc ! [[ ]] read mapfile readarray getopts declare typeset local export readonly integer float vared zparseopts set unset let eval source . exec cd pushd popd alias unalias hash enable builtin command noglob nocorrect shopt setopt unsetopt trap emulate autoload repeat zstyle strftime zformat compgen '
-_GAIA_AUTONOMY_MAXIMUM_CHARACTERS=16384
-# shellcheck disable=SC2016 # a regex matching the literal `$_`, not an expansion
-_GAIA_AUTONOMY_LAST_ARGUMENT_REGEX='\$_([^A-Za-z0-9_]|$)'
+_GAIA_AUTONOMY_MAXIMUM_CHARACTERS=4096
+# shellcheck disable=SC2016 # a regex matching the literal `$_` or `${_}`, not an expansion
+_GAIA_AUTONOMY_LAST_ARGUMENT_REGEX='\$\{?_([^A-Za-z0-9_]|$)'
 _GAIA_AUTONOMY_ASSIGNMENT_REGEX='^[A-Za-z_][A-Za-z0-9_]*(\[|\+?=)'
 _GAIA_AUTONOMY_VALUE_OPTION_REGEX='(^|[[:space:]])-[[:alnum:]]*v'
 
