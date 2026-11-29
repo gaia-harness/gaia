@@ -143,8 +143,9 @@ gaia_autonomy_statements() {
             if [ "$next" != '|' ]; then
               # A pipe joins stages into one statement; `|&` pipes stderr too.
               [ "$next" != '&' ] || { statement="$statement$character"; index=$((index + 1)); character="$next"; }
-              # A newline after the pipe (past blanks and one comment) continues the
-              # pipeline, so the walk cannot split there: return 1.
+              # A newline after the pipe (past blanks and one comment)
+              # continues the pipeline, so the walk cannot split there:
+              # return 1.
               lookahead=$((index + 1))
               while [ "$lookahead" -lt "$length" ] && [[ "${text:lookahead:1}" == [[:blank:]] ]]; do lookahead=$((lookahead + 1)); done
               if [ "${text:lookahead:1}" = '#' ]; then
