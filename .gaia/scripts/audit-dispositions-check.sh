@@ -23,6 +23,7 @@
 #   audit-dispositions-check.sh pr-sections    --root <R> --run-folder <D> [--snapshot-dir <S>]
 #   audit-dispositions-check.sh residual-count --root <R> --run-folder <D> [--snapshot-dir <S>]
 #   audit-dispositions-check.sh record-residual --root <R> --run-folder <D> --finding <file> [--decision accept|waive|fix|fixed|discard]
+#   audit-dispositions-check.sh amend-repair-paths --root <R> --run-folder <D> --finding <file>
 #   audit-dispositions-check.sh undecided      --root <R> --run-folder <D>
 #
 # Dispositions: fix, accept-residual, waive-out-of-scope, file, divert.
@@ -210,7 +211,7 @@ _SECURITY_CLASS_JQ='def security_class: ((.severity | IN("major", "minor")) | no
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-dispositions-snapshot-lib.sh"
 
 _usage() {
-  printf 'usage: audit-dispositions-check.sh check|check-all|check-outcomes|waiver-table|pr-sections|residual-count|record-residual|undecided --root <R> --run-folder <D> [--round <r>|--rounds <a>-<b>] [--snapshot-dir <S>] [--finding <file> [--decision accept|waive|fix|fixed|discard]]\n' >&2
+  printf 'usage: audit-dispositions-check.sh check|check-all|check-outcomes|waiver-table|pr-sections|residual-count|record-residual|amend-repair-paths|undecided --root <R> --run-folder <D> [--round <r>|--rounds <a>-<b>] [--snapshot-dir <S>] [--finding <file> [--decision accept|waive|fix|fixed|discard]]\n' >&2
   return 2
 }
 
@@ -358,12 +359,12 @@ main() {
     esac
   done
   case "$subcommand" in
-    check | check-all | check-outcomes | waiver-table | pr-sections | residual-count | record-residual | undecided) ;;
+    check | check-all | check-outcomes | waiver-table | pr-sections | residual-count | record-residual | amend-repair-paths | undecided) ;;
     *) _usage; return 2 ;;
   esac
   [ -n "$RUN_FOLDER" ] || { _usage; return 2; }
   [ -n "$ROOT" ] || { _usage; return 2; }
-  [ "$subcommand" != record-residual ] || [ -n "$FINDING_FILE" ] || { _usage; return 2; }
+  case "$subcommand" in record-residual | amend-repair-paths) [ -n "$FINDING_FILE" ] || { _usage; return 2; } ;; esac
   [ -z "$DECISION" ] || [ "$subcommand" = record-residual ] || { _usage; return 2; }
   command -v jq >/dev/null 2>&1 || { _error "jq is required and was not found on PATH"; return 3; }
   READ_DIRECTORY="$SNAPSHOT_DIRECTORY"
@@ -376,6 +377,7 @@ main() {
     pr-sections) _command_pr_sections ;;
     residual-count) _command_residual_count ;;
     record-residual) _command_record_residual ;;
+    amend-repair-paths) _command_amend_repair_paths ;;
     undecided) _command_undecided ;;
   esac
 }

@@ -301,12 +301,12 @@ EOF
   record route-fix --root "$ALF_ROOT" --id pr-1
   [ "$status" -eq 0 ] || return 1
   [ "$(jq -c '.keys | map(has("repair_paths"))' "$RUN_FOLDER/vetoes.json")" = '[false]' ] || return 1
-  record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
-  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(jq -c '.keys | map([.path, .line, .repair_paths])' "$RUN_FOLDER/vetoes.json")" = '[["src/a.sh",3,["src/b.sh"]]]' ] || return 1
-  # An identical re-run is a no-op: the key's start round stays put, so a repair already landed still counts.
+  # A list that only adds paths keeps the key's start round, so a repair already landed in one still counts.
   jq -c '.keys[0].effective_from_round = -1' "$RUN_FOLDER/vetoes.json" >"$BATS_TEST_TMPDIR/vetoes.json"
   cp "$BATS_TEST_TMPDIR/vetoes.json" "$RUN_FOLDER/vetoes.json"
+  record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(jq -c '.keys | map([.path, .line, .repair_paths, .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[["src/a.sh",3,["src/b.sh"],-1]]' ] || return 1
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   [ "$(jq -c '.keys | map(.effective_from_round)' "$RUN_FOLDER/vetoes.json")" = '[-1]' ] || return 1
@@ -314,7 +314,11 @@ EOF
   printf '  - name: code-audit-shell\n    globs:\n      - "%s"\n    audience: adopter\n' "$enforcement_path" >>"$ALF_ROOT/.gaia/audit-ci.yml"
   record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path src/b.sh --repair-path "$enforcement_path"
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map(.repair_paths == ([$enforcement_path, "src/b.sh"] | sort))' "$RUN_FOLDER/vetoes.json")" = '[true]' ]
+  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map([(.repair_paths == ([$enforcement_path, "src/b.sh"] | sort)), .effective_from_round])' "$RUN_FOLDER/vetoes.json")" = '[[true,-1]]' ] || return 1
+  # A list that drops a path rewrites the key, so the fix counts from the next round.
+  record route-fix --root "$ALF_ROOT" --id pr-1 --repair-path "$enforcement_path"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(jq -c --arg enforcement_path "$enforcement_path" '.keys | map([.repair_paths, .effective_from_round != -1])' "$RUN_FOLDER/vetoes.json")" = "$(jq -n -c --arg enforcement_path "$enforcement_path" '[[[$enforcement_path], true]]')" ]
 }
 
 @test "dropped refuses a finding with no routed fix and evidence-less input, and a dropped Critical or security-class finding closes only with dismiss" {

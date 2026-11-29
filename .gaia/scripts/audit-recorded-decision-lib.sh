@@ -65,39 +65,65 @@ _veto_lock() {
 # moving effective_from_round forward to the new start round, so the fix counts
 # from the redo; a second entry would block the clean stop on its own after a
 # review satisfied the first. Copies an older file holds collapse into one.
-# Writing the veto before the row lets a retry finish a failed call. rc 3 when
+# Writing the veto before the row lets a retry finish a failed call.
+# _veto_recorded_fix <row> amend instead adds FINDING_FILE's repair_paths to the
+# key's entry and changes nothing else, effective_from_round included, so a
+# reviewed repair in a file the record left out still counts: an added path
+# only adds a change its roster owner must review clean. A redo is a repeat
+# decision, never an amend, so it still counts from the redo. rc 3 when
 # FINDING_FILE is unreadable or its repair_paths is not an array of non-empty
-# strings, next-unit fails, the lock stays held, vetoes.json is unreadable or
-# malformed, or the write fails. A hung live call's lock is cleared by removing vetoes.json.lock.
+# strings, an amend names no repair path or no entry holds the key, next-unit
+# fails, the lock stays held, vetoes.json is unreadable or malformed, or the
+# write fails. A hung live call's lock is cleared by removing vetoes.json.lock.
 _veto_recorded_fix() {
-  local vetoes_file="$RUN_FOLDER/vetoes.json" next_unit veto_document='{"version":1,"keys":[]}' temporary_file="$RUN_FOLDER/vetoes.json.$$" direction repair_paths
+  local vetoes_file="$RUN_FOLDER/vetoes.json" next_unit="0 0" veto_document='{"version":1,"keys":[]}' temporary_file="$RUN_FOLDER/vetoes.json.$$" direction repair_paths amend="${2:-}"
   direction="$(jq -r 'if (.reason | type) == "string" and (.reason | test("\\S")) then .reason else "" end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "unreadable finding $FINDING_FILE, so the fix decision was not recorded"; return 3; }
   repair_paths="$(jq -c "$_GAIA_REPAIR_PATHS_SHAPED_JQ"'.repair_paths // [] | if repair_paths_shaped then unique else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "repair_paths in $FINDING_FILE must be an array of non-empty paths, so the fix decision was not recorded"; return 3; }
-  next_unit="$(_evaluator next-unit)" && [[ "$next_unit" =~ ^([0-9]+)\ ([0-9]+)$ ]] ||
+  [ -z "$amend" ] || [ "$repair_paths" != "[]" ] || { _error "amend refused: $FINDING_FILE names no repair_paths to add"; return 3; }
+  { [ -n "$amend" ] || next_unit="$(_evaluator next-unit)"; } && [[ "$next_unit" =~ ^([0-9]+)\ ([0-9]+)$ ]] ||
     { _error "the evaluator could not print the next unit, so the fix decision was not recorded"; return 3; }
   _veto_lock "$vetoes_file.lock" || { _error "cannot lock $vetoes_file"; return 3; }
   if [ -e "$vetoes_file" ]; then
     veto_document="$(jq -c 'if type == "object" and .version == 1 and (.keys | type) == "array" then . else error("malformed") end' <"$vetoes_file" 2>/dev/null)" ||
       { rm -rf "$vetoes_file.lock"; _error "unparseable $vetoes_file"; return 3; }
   fi
+  if [ -n "$amend" ] && ! jq -e -n --argjson vetoes "$veto_document" --argjson row "$1" \
+    'any($vetoes.keys[]; [.member, .finding_class, .path, .line] == ($row | [.member, .finding_class, .path, .line]))' >/dev/null 2>&1; then
+    rm -rf "$vetoes_file.lock"
+    _error "amend refused: vetoes.json holds no veto on this key; record the fix with record-residual --decision fix and its repair_paths"; return 3
+  fi
   if ! jq -n --argjson vetoes "$veto_document" --argjson row "$1" --argjson unit "${BASH_REMATCH[1]}" --argjson from "${BASH_REMATCH[2]}" \
-    --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg direction "$direction" --argjson repair_paths "$repair_paths" '($row | [.member, .finding_class, .path, .line]) as $key
+    --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg direction "$direction" --argjson repair_paths "$repair_paths" --arg amend "$amend" '($row | [.member, .finding_class, .path, .line]) as $key
     | (if $direction == "" then {} else {direction: $direction} end) as $directed
     | (if ($repair_paths | length) == 0 then {} else {repair_paths: $repair_paths} end) as $repaired
     | def samekey: [.member, .finding_class, .path, .line] == $key;
     [$vetoes.keys[] | select(samekey)] as $existing
     | (if ($existing | length) == 0
-       then $row | {member, finding_class, path, line, vetoed_at: $now, unit: $unit, effective_from_round: $from}
-       else $existing | max_by(.effective_from_round) | if .effective_from_round < $from then .effective_from_round = $from | .unit = $unit else . end end
-       | del(.direction, .repair_paths) + $directed + $repaired) as $entry
+       then $row | {member, finding_class, path, line, vetoed_at: $now, unit: $unit, effective_from_round: $from} + $directed + $repaired
+       elif $amend != "" then $existing | max_by(.effective_from_round) | .repair_paths = ((.repair_paths // []) + $repair_paths | unique)
+       else $existing | max_by(.effective_from_round) | if .effective_from_round < $from then .effective_from_round = $from | .unit = $unit else . end
+         | del(.direction, .repair_paths) + $directed + $repaired end) as $entry
     | $vetoes | .keys = (if ($existing | length) == 0 then .keys + [$entry]
         else reduce .keys[] as $kept ([]; if ($kept | samekey | not) then . + [$kept] elif any(.[]; samekey) then . else . + [$entry] end) end)' \
     >"$temporary_file" 2>/dev/null || ! mv "$temporary_file" "$vetoes_file"; then
     rm -f "$temporary_file"; rm -rf "$vetoes_file.lock"; _error "cannot write $vetoes_file"; return 3
   fi
   rm -rf "$vetoes_file.lock"
+}
+
+# _command_amend_repair_paths: audit-dispositions-check.sh amend-repair-paths,
+# which adds FINDING_FILE's repair_paths to the veto on its key through
+# _veto_recorded_fix amend, under the refusals a fix decision's repair_paths
+# meets. rc 3 on a refusal.
+_command_amend_repair_paths() {
+  local row
+  row="$(jq -c 'if type == "object" and (.member | type) == "string" and (.finding_class | type) == "string"
+      and (.path | type) == "string" and (.line | type) == "number" then {member, finding_class, path, line} else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
+    { _error "unreadable finding $FINDING_FILE: it needs the key's member, finding_class, path and line"; return 3; }
+  _repair_paths_owned || return 3
+  _veto_recorded_fix "$row" amend
 }
 
 # _fixed_commit <round-history>: the latest commit on HEAD touching the path in
