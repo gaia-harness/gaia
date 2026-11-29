@@ -114,9 +114,9 @@ autonomy_active() {
 }
 
 # Claude Code exports CLAUDE_CODE_ENTRYPOINT to every command it runs. The
-# local interactive values are listed, so every other entrypoint (a remote or
-# ssh session with a person present, or one added later) reads as headless by
-# design: a headless run treated as attended reads untrusted comments, while
+# local interactive values are listed, so every other entrypoint (a remote
+# session with a person present, or one added later) reads as headless: a
+# headless run treated as attended reads untrusted comments, while
 # an interactive one treated as unattended only skips work. Unset means the
 # caller is not Claude Code: a human at a shell, or a test.
 autonomy_session_headless() {
