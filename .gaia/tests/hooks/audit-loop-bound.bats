@@ -1870,8 +1870,29 @@ veto_rounds() {
   reason | grep -qF -- "vetoes.json"
 }
 
-@test "a unit dispatch over 9 rounds with 9 snapshotted dispositions files decides within 5 seconds" {
-  local round_number start_milliseconds end_milliseconds
+# mk_counting_stubs: jq and git wrappers that log one line per invocation, by
+# tool name, to INVOCATION_LOG and then run the real tool. Put COUNTING first on
+# PATH through run_payload's second argument. The decision's cost is mostly the
+# jq and git processes it spawns, and their count does not stretch with machine
+# load the way elapsed time does.
+mk_counting_stubs() {
+  COUNTING="$BATS_TEST_TMPDIR/counting"
+  INVOCATION_LOG="$BATS_TEST_TMPDIR/invocations.log"
+  mkdir -p "$COUNTING"
+  : >"$INVOCATION_LOG"
+  local tool
+  for tool in jq git; do
+    cat >"$COUNTING/$tool" <<EOF
+#!/bin/bash
+printf '%s\n' "\${0##*/}" >>"$INVOCATION_LOG"
+exec "$(command -v "$tool")" "\$@"
+EOF
+    chmod +x "$COUNTING/$tool"
+  done
+}
+
+@test "a unit dispatch over 9 rounds with 9 snapshotted dispositions files decides within its jq and git invocation ceiling" {
+  local round_number invocation_count
   alf_sequence 6 5 4 3 2 2 1 1 1
   # With no baselines every round reads the newest sidecar, which reports only
   # f.txt:1, and the dispositions check requires that finding disposed.
@@ -1882,12 +1903,22 @@ veto_rounds() {
     --run-folder "$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH" --snapshot-dir "${ALF_STATE%.json}.d"
   [ "$(find "${ALF_STATE%.json}.d" -name 'dispositions-*.checked.json' | wc -l | tr -d ' ')" -eq 9 ]
   below
-  start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')"
-  unit_dispatch
-  end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d", time * 1000')"
+  mk_counting_stubs
+  run_payload "$(unit_payload "$SIDU")" "$COUNTING"
+  # The hook exits 0 on every deny, its internal-deadline deny included, and a
+  # run cut short logs fewer calls and would meet the ceiling, so assert the
+  # decision itself before the count.
   [ "$status" -eq 0 ]
-  printf '# run: %s ms\n' $((end_milliseconds - start_milliseconds)) >&3
-  [ $((end_milliseconds - start_milliseconds)) -lt 5000 ]
+  deny_prefix "BLOCKED: audit checkpoint"
+  reason | grep -qF -- "after 9 rounds (rubric:stalled)"
+  invocation_count="$(wc -l <"$INVOCATION_LOG" | tr -d ' ')"
+  printf '# invocations: %s\n' "$invocation_count" >&3
+  [ "$invocation_count" -gt 0 ] || { echo "no invocation was counted: the stubs are not on PATH"; return 1; }
+  # The count is deterministic: measured 192, about 21 per round. 200 leaves room
+  # for a fixed one-off read but not for one extra jq call per round (+9), so
+  # per-round growth fails this. Raise it when the decision legitimately needs
+  # more calls, never to absorb growth that scales with the rounds.
+  [ "$invocation_count" -le 200 ]
 }
 
 # --- the default stop through the hook ----------------------------------------
