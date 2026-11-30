@@ -39,7 +39,7 @@
 .gaia/scripts/verify-main-green.sh
 # The release-bookkeeping predicate and the composite action that runs it in
 # CI decide whether a change is GAIA's own release bookkeeping (its VERSION,
-# manifest and CHANGELOG graduation) on GAIA's green main. An
+# manifest, CHANGELOG graduation and wiki state pointer) on GAIA's green main. An
 # adopter never cuts a GAIA release, so neither has an adopter surface; the
 # shipped workflows reach the action only inside maintainer-only blocks the
 # scrub strips, and the audit scope arms on the script only when it exists.
