@@ -13,7 +13,6 @@ import {run as runCommitClassify} from './commit-classify.js';
 import {run as runDeadPaths} from './dead-paths.js';
 import {run as runEmptySections} from './empty-sections.js';
 import {run as runFrontmatter} from './frontmatter.js';
-import {run as runLogPrepend} from './log-prepend.js';
 import {run as runNearCollisions} from './near-collisions.js';
 import {run as runOrphans} from './orphans.js';
 import {run as runPageIndex} from './page-index.js';
@@ -27,8 +26,6 @@ const HELP_TEXT = `Usage: gaia wiki <subcommand> [args]
   commit-classify --since <sha> [--json]      Per-commit WORTHY/SKIP.
   state-init <sha>                            Create wiki/.state.json (refuses if exists).
   state-bump <field> <value>                  Atomic field bump in wiki/.state.json.
-  log-prepend --sha <h> --decision <D> --reason "..."
-                                              Prepend a decision line to wiki/log.md.
   page-index [--json]                         Frontmatter + wikilink walk.
   orphans [--json]                            Pages with zero inbound links.
   near-collisions [--max-distance N]          Per-domain Levenshtein over slugs.
@@ -53,7 +50,6 @@ const SUBCOMMAND_HANDLERS: Readonly<
   'dead-paths': runDeadPaths,
   'empty-sections': runEmptySections,
   frontmatter: runFrontmatter,
-  'log-prepend': runLogPrepend,
   'near-collisions': runNearCollisions,
   orphans: runOrphans,
   'page-index': runPageIndex,

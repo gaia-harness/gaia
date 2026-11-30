@@ -150,7 +150,6 @@ const RELEASE_FILES = [
   '.gaia/VERSION',
   '.gaia/manifest.json',
   'CHANGELOG.md',
-  'wiki/log.md',
 ];
 
 type CommitContext = {

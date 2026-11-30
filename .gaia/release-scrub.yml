@@ -222,10 +222,6 @@ transforms:
         pattern: "gaia-(react|harness)/gaia#[0-9]+|github\\.com/gaia-(react|harness)/gaia/(issues|pull)/[0-9]+"
         scope:
           - "**"
-        path-allowlist:
-          # History ledgers, exempt by the rule; same release-baseline carve-out
-          # as excluded-refs above.
-          - "wiki/log.md"
 
       # The bare `#N` form, scoped to non-Markdown files. In Markdown a bare
       # `#123` collides with heading anchors and placeholder examples
@@ -259,8 +255,6 @@ transforms:
         pattern: "\\.(gaia/local|notebook)/research/[A-Za-z0-9._-]*20[0-9]{2}-[0-9]{2}-[0-9]{2}"
         scope:
           - "**"
-        path-allowlist:
-          - "wiki/log.md"
 
       # ---- Release-excluded references leaked into shipped surfaces ----
       # Derived at scan time from `.gaia/release-exclude` and the source repo's
@@ -285,11 +279,6 @@ transforms:
         scope:
           - "**"
         path-allowlist:
-          # Adopter-owned sentinels that ship in the tarball but contain
-          # release-baseline content after `gaia-maintainer release scrub-wiki`.
-          # Local simulations against mid-development log content would
-          # otherwise false-positive.
-          - "wiki/log.md"
           # A migration note names the 1.x paths it deletes or moves; every other check still covers the folder.
           - ".gaia/migrations/**"
         # Excluded only to withhold GAIA's own copy; adopters create their own,
@@ -405,9 +394,6 @@ transforms:
           # release-notes skill is release-excluded (category 1); its
           # ../website/ references are maintainer-only and never ship.
           - ".claude/skills/release-notes/SKILL.md"
-          # Same log carve-out as excluded-refs; it gets
-          # release-baseline content via `gaia-maintainer release scrub-wiki`.
-          - "wiki/log.md"
         line-allowlist:
           # `gaia wiki dead-paths` is the check that FLAGS sibling-monorepo
           # references, so its own help text has to name them. Self-referential,
@@ -504,8 +490,6 @@ transforms:
         derive: excluded-slugs
         scope:
           - "wiki/**/*.md"
-        path-allowlist:
-          - "wiki/log.md"
 
       # ---- Bare-prose Title-Case mentions of release-excluded wiki titles ----
       # The wikilink-to-excluded check above only catches a `[[wikilink]]`
@@ -530,8 +514,6 @@ transforms:
         derive: excluded-titles
         scope:
           - "wiki/**/*.md"
-        path-allowlist:
-          - "wiki/log.md"
         title-opt-out:
           - "GAIA" # the project's own name; a generic word on nearly every shipped page.
           - "Steven Sacks" # the maintainer's name appears as attribution, not as a page reference.

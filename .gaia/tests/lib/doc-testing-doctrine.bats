@@ -17,8 +17,7 @@
 #     states one, carries the pointer `.claude/doctrine/testing.md`.
 #
 # Excluded from the sentence search: the vendored playwright-cli skill (not
-# GAIA's to edit), wiki/log.md (a history ledger) and CHANGELOG.md (outside the
-# searched folders).
+# GAIA's to edit) and CHANGELOG.md (outside the searched folders).
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
@@ -120,7 +119,7 @@ check_sentences_owned() {
     }
     while IFS= read -r file; do
       case "$file" in
-        "$DOCTRINE_REL" | wiki/log.md | apps/web/.claude/skills/playwright-cli/*) continue ;;
+        "$DOCTRINE_REL" | apps/web/.claude/skills/playwright-cli/*) continue ;;
       esac
       normalized "$root/$file" | grep -qF -- "$sentence" && {
         printf '%s restates: %s\n' "$file" "$sentence" >&2

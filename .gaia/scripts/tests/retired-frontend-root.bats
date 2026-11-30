@@ -55,7 +55,6 @@ run_gate() {
   grep -qF -- "(3 files scanned)" <<<"$output"
   printf 'Roster: .claude/agents/code-audit-frontend/x and apps/web/frontend/y.\n' >"$repo/wiki/modules/Lookalike.md"
   printf 'Moved frontend/app.\n' >"$repo/CHANGELOG.md"
-  printf 'Moved frontend/app.\n' >"$repo/wiki/log.md"
   run_gate "$repo"
   [ "$status" -eq 0 ]
 }

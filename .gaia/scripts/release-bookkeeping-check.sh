@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # release-bookkeeping-check.sh: the one predicate for "this change is GAIA
 # release bookkeeping and nothing else". A `chore(release)` pull request bumps
-# version strings, graduates the CHANGELOG and rewrites the wiki state pointer
-# and log, over a tree main has already verified; every consumer that swaps its
+# version strings, graduates the CHANGELOG and rewrites the wiki state pointer,
+# over a tree main has already verified; every consumer that swaps its
 # full gate for a narrow check on such a change asks this script, so the CI
 # skip, the local verify-harness run and the audit scope cannot disagree about
 # what counts.
@@ -22,8 +22,8 @@
 #   A change is bookkeeping only when every condition holds:
 #     - the changed paths are .gaia/VERSION, .gaia/manifest.json, package.json,
 #       apps/web/package.json and CHANGELOG.md, each modified, plus at most
-#       wiki/.state.json and wiki/log.md: a release that had no wiki drift
-#       leaves those two alone, every other file must move;
+#       wiki/.state.json: a release that had no wiki drift leaves it alone,
+#       every other file must move;
 #     - .gaia/VERSION holds one X.Y.Z line on each side, and the two differ;
 #     - both package.json files and the manifest are equal on each side once
 #       their version (and the manifest's `generated` stamp) is deleted, and
@@ -33,14 +33,12 @@
 #       removed, and the `[Unreleased]:` compare link pointed back at the old
 #       version, is byte-equal to the base: the graduation, nothing else;
 #     - wiki/.state.json is equal on each side once its last_evaluated pair is
-#       deleted;
-#     - wiki/log.md at head is exactly the release scrub's rendering for the
-#       new version (renderLogMd in .gaia/cli/src/release/scrub-wiki.ts).
+#       deleted.
 #   Structural rather than a line allowlist: each file is parsed or rebuilt and
 #   compared whole, so a hunk shaped like a version line cannot carry anything
 #   past it, bar the values left unconstrained on purpose: the manifest
 #   `generated` stamp and the wiki state last_evaluated pair, which the audit
-#   scope and the manifest check still see. A scrub or graduation whose output format changes only stops
+#   scope and the manifest check still see. A graduation whose output format changes only stops
 #   matching, which runs the full gates.
 #
 # ci: the CI fast-path decision for one workflow run. Prints `fast=true` or
@@ -63,7 +61,7 @@
 set -uo pipefail
 
 readonly REQUIRED_PATHS='.gaia/VERSION .gaia/manifest.json package.json apps/web/package.json CHANGELOG.md'
-readonly OPTIONAL_PATHS='wiki/.state.json wiki/log.md'
+readonly OPTIONAL_PATHS='wiki/.state.json'
 
 script_directory="${BASH_SOURCE[0]%/*}"
 [ "$script_directory" != "${BASH_SOURCE[0]}" ] || script_directory="."
@@ -179,16 +177,11 @@ ungraduate_changelog() {
   '
 }
 
-render_log() {
-  printf -- '---\ntype: meta\ntitle: Log\nstatus: active\ncreated: %s\nupdated: %s\ntags: [meta, log]\n---\n\n# Log\n\n## [v%s] %s | Released\n\nSee CHANGELOG.md for details.\n' \
-    "$2" "$2" "$1" "$2"
-}
-
 # The diff predicate. Returns 0/1/2 per the header; on 0 sets old_version and
 # new_version.
 check_diff() {
   local base_tree head_tree changes status path seen_required="" required
-  local base_blob head_blob base_side head_side head_log log_date
+  local base_blob head_blob base_side head_side
 
   command -v jq >/dev/null 2>&1 || { printf 'release-bookkeeping-check: jq not found\n' >&2; return 2; }
   # Trees, not commits: the audit's fix verifier asks about a tree it has not
@@ -272,15 +265,6 @@ EOF
       [ "$base_side" = "$head_side" ] || { not_bookkeeping 'wiki/.state.json changed beyond its last_evaluated pair'; return 1; }
       ;;
   esac
-  case "$changes" in
-    *wiki/log.md*)
-      head_log="$(read_blob "$head_tree" wiki/log.md)" || { not_bookkeeping 'wiki/log.md is unreadable'; return 1; }
-      log_date="$(printf '%s\n' "$head_log" | sed -n 's/^created: \([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\)$/\1/p' | head -n 1)"
-      [ -n "$log_date" ] && [ "$head_log" = "$(render_log "$new_version" "$log_date")" ] \
-        || { not_bookkeeping 'wiki/log.md is not the release scrub of this version'; return 1; }
-      ;;
-  esac
-
   return 0
 }
 

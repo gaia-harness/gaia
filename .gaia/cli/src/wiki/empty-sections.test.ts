@@ -247,12 +247,6 @@ describe('wiki empty-sections', () => {
       name: 'skips wiki/meta/** audit artifacts',
       pagePath: 'wiki/meta/report.md',
     },
-    {
-      empty: [],
-      lines: ['# Log', '', ''],
-      name: 'skips the append-only wiki/log.md',
-      pagePath: 'wiki/log.md',
-    },
   ];
 
   test.each(skippedFilesCases.map((row) => [row.name, row] as const))(

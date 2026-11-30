@@ -398,7 +398,7 @@ jobs:
               # audit-agent pages, the Code Audit Team pages, the fitness page)
               # included. A suite asserting on one page names it; a suite
               # asserting a property of every tracked file carries the
-              # whole-tree mark. A wiki sync (wiki/log.md and a rewrite of
+              # whole-tree mark. A wiki sync (page edits and a rewrite of
               # wiki/.state.json) is the routine case this output exists for.
               - 'wiki/**'
             # The .gaia/tests/sandbox/ conformance tree gets its own filter

@@ -106,14 +106,6 @@ beneath it, and opens a fresh empty `## [Unreleased]` above. It refuses (exit 1,
 `empty_unreleased_section`) rather than date a section with nothing under it. The
 graduation is idempotent, re-running with the same version is a no-op.
 
-### 6. Scrub adopter-facing wiki state
-
-```bash
-.gaia/cli/gaia-maintainer release scrub-wiki
-```
-
-Overwrites `wiki/log.md` with release-clean content (full frontmatter required by the lint stage of `/gaia-wiki`).
-
 ### 7. Regenerate the manifest
 
 ```bash
@@ -138,7 +130,7 @@ Rebuilds both `.gaia/cli/gaia` (adopter binary) and `.gaia/cli/gaia-maintainer` 
 .gaia/cli/gaia-maintainer release commit-and-tag --commit
 ```
 
-Stages `package.json`, `apps/web/package.json`, `.gaia/VERSION`, `.gaia/manifest.json`, `CHANGELOG.md`, `wiki/log.md` (and `wiki/.state.json` after the amend). The maintainer adds `.gaia/cli/gaia` and `.gaia/cli/gaia-maintainer` manually if Step 7b rebuilt them. Commits as `chore(release): vX.Y.Z`, captures the new SHA, records it in `wiki/.state.json`, then amends the commit so the tree contains the state file (the recorded SHA is the pre-amend commit's: a commit cannot contain its own hash).
+Stages `package.json`, `apps/web/package.json`, `.gaia/VERSION`, `.gaia/manifest.json`, `CHANGELOG.md` (and `wiki/.state.json` after the amend). The maintainer adds `.gaia/cli/gaia` and `.gaia/cli/gaia-maintainer` manually if Step 7b rebuilt them. Commits as `chore(release): vX.Y.Z`, captures the new SHA, records it in `wiki/.state.json`, then amends the commit so the tree contains the state file (the recorded SHA is the pre-amend commit's: a commit cannot contain its own hash).
 
 If the pre-commit hook fails, STOP and report, fix the issue and create a **new** commit; do not `--amend`.
 

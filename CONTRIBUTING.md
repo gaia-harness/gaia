@@ -105,7 +105,7 @@ Before running `/gaia-release`, you should have:
 - [ ] `/gaia-wiki` run, with all WORTHY commits its sync stage returned resulting in defensible wiki edits
 - [ ] Working tree clean
 
-If the sync stage of `/gaia-wiki` finds drift but you decide a commit doesn't warrant a wiki update, it gets no `wiki/log.md` line. State still advances. That's the convergence: wiki is "in sync" once every commit has been classified as either WORTHY (and the page updated) or SKIP (and recorded as evaluated).
+If the sync stage of `/gaia-wiki` finds drift but you decide a commit doesn't warrant a wiki update, it gets no page edit. State still advances. That's the convergence: wiki is "in sync" once every commit has been classified as either WORTHY (and the page updated) or SKIP (and recorded as evaluated).
 
 ### What ships, what doesn't
 

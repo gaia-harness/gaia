@@ -4,9 +4,8 @@
 # Asserts the staged tarball matches the manifest contract:
 #  1. Every path in .gaia/manifest.json files{} exists in the staging tree.
 #  2. Every path in .gaia/release-exclude is ABSENT from the staging tree.
-#  3. Adopter-owned sentinels (wiki/log.md, .gaia/VERSION,
-#     .gaia/manifest.json) exist and contain release-baseline content
-#     (not maintainer dev content).
+#  3. Adopter-owned sentinels (.gaia/VERSION, .gaia/manifest.json) exist
+#     and contain release-baseline content (not maintainer dev content).
 #  4. .gaia/scripts/check-hook-scope-manifest.sh ships and passes against the
 #     staged tree, so running it by hand on an adopter clone does not red on
 #     a release-excluded hook the staging step already stripped.
@@ -59,7 +58,7 @@ if [ "${#LEAKED[@]}" -gt 0 ]; then
 fi
 
 # 3. Adopter-owned sentinels present with release-baseline content.
-for sentinel in wiki/log.md .gaia/VERSION .gaia/manifest.json; do
+for sentinel in .gaia/VERSION .gaia/manifest.json; do
   [ -e "$STAGING/$sentinel" ] || { fail "sentinel missing: $sentinel"; exit 1; }
 done
 
@@ -69,15 +68,6 @@ PACKAGE_VERSION="$(jq -r '.version' "$STAGING/package.json")"
 FILE_VERSION="$(tr -d '[:space:]' < "$STAGING/.gaia/VERSION")"
 [ "$PACKAGE_VERSION" = "$FILE_VERSION" ] \
   || { fail ".gaia/VERSION ($FILE_VERSION) != package.json version ($PACKAGE_VERSION)"; exit 1; }
-
-# wiki/log.md should carry the release-marker string
-# that `gaia-maintainer release scrub-wiki` writes (Step 8 + 9 of
-# `/gaia-release`).
-# Asserting on the actual rendered content is stricter than a line-count
-# proxy; it catches "scrub-wiki didn't run" AND "scrub-wiki wrote the
-# wrong version". The marker shape is pinned to scrub-wiki.ts:renderLogMd.
-grep -qF "## [v$PACKAGE_VERSION]" "$STAGING/wiki/log.md" \
-  || { fail "wiki/log.md missing '## [v$PACKAGE_VERSION]' release marker; scrub-wiki did not run or wrote a wrong version"; exit 1; }
 
 # 4. Hook-scope check, run the way an adopter runs it: the staged copy
 # against the staged tree. It scans every staged hook for a bare .gaia/local

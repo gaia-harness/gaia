@@ -43,7 +43,7 @@ Advisory only, never enforced: directive ids and issue or pull request reference
 - **Data, not references**: template format examples showing a SPEC's shape, fixture values (CLI args, JSON/YAML literals, URLs in test fixtures), regex targets that match SPEC structure, filename literals, and identifier fragments inside variable names (`flow_id`).
 - **An upstream third-party tracker** cited beside the platform quirk it documents (a dependency's own issue). It names a public, stable record outside this project.
 - **A pointer to an open tracking issue** in an operator-facing message (a refusal or error) that would otherwise leave the reader with no next step. Open work is not in git history, so the pointer carries information the history cannot; a test that pins the message keeps it.
-- **Issue and pull request references in history ledgers**: `wiki/log.md`, `wiki/meta/`, `CHANGELOG.md`, commit messages, and pull request bodies.
+- **Issue and pull request references in history ledgers**: `wiki/meta/`, `CHANGELOG.md`, commit messages, and pull request bodies.
 <!-- gaia:maintainer-only:start -->
 - **`.gaia/tests/`**: release-excluded test infrastructure whose `UAT-`, `SEC-`, and `TST-` prefixes are deliberate SPEC-conformance traceability. This is a convention, not a refusal: test files and fixtures stay advisory, as `## Enforced` says. A `FLOW-` id is never one of those prefixes, and flow tests are enforced through `flow-coverage.sh`'s strict scan.
 <!-- gaia:maintainer-only:end -->

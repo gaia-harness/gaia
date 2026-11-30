@@ -2,7 +2,7 @@
  * `gaia wiki broken-links [--json]` handler.
  *
  * Resolution is by slug (file basename) or H1 title, case-insensitive, over
- * every live page, including `wiki/meta/` and `wiki/log.md`: those
+ * every live page, including `wiki/meta/`: those pages
  * are exempt from being scanned, not from being linked to. `[[#Heading]]`
  * names the page it sits on, so it is neither resolved nor counted.
  *
@@ -18,11 +18,7 @@ import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {parseFrontmatter} from './util/frontmatter.js';
-import {
-  collectWikiMarkdown,
-  isGeneratedContentExempt,
-  isWikiScanExempt,
-} from './util/markdown-corpus.js';
+import {collectWikiMarkdown, isWikiScanExempt} from './util/markdown-corpus.js';
 
 const HELP_TEXT = `Usage: gaia wiki broken-links [--json]
 
@@ -57,9 +53,7 @@ const isArchived = (relPath: string): boolean =>
   relPath.startsWith(ARCHIVE_PREFIX);
 
 const shouldSkipFile = (relPath: string): boolean =>
-  isArchived(relPath) ||
-  isWikiScanExempt(relPath) ||
-  isGeneratedContentExempt(relPath);
+  isArchived(relPath) || isWikiScanExempt(relPath);
 
 const firstHeading = (body: string): string | undefined => {
   for (const line of body.split('\n')) {

@@ -5,8 +5,7 @@
  * The corpus and the exemptions live together because their boundaries
  * coincide: a scanner that shares this walk is asking about the same set of
  * pages, so it is also answering the same question about which of them are
- * worth reading. The exemptions are two tiers rather than one list, and each
- * tier's docblock below owns the warrant that decides who may take it; a
+ * worth reading. The shared exemption's docblock below owns its warrant; a
  * scanner adds its own narrower entries at its own site, with its own reason.
  *
  * Each scanner asks the same question of the tree before it asks its own:
@@ -47,45 +46,9 @@ const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set(['.md']);
  */
 export const WIKI_SCAN_EXEMPT_PREFIXES = ['wiki/meta/'] as const;
 
-/**
- * The page that is append-only rather than hand-edited.
- *
- * **This tier is for CONTENT-ROT scans only, and a scan that asks a different
- * question must not inherit it.** The warrant is that a finding about the
- * *content* of such a page is not rot a human can act on, because the page is
- * written by a tool rather than edited. That reasoning covers a dead citation
- * (`dead-paths`) and an empty section (`empty-sections`), and it does not
- * cover a schema question: a frontmatter gap in a generated page is entirely
- * actionable, at the renderer that generates it, and `gaia wiki frontmatter`
- * is the only scan that would surface such a break before `gaia wiki
- * log-prepend` fails on it. So `frontmatter` takes the base tier above and
- * this one is deliberately not offered to it.
- *
- * Matched exactly, not by prefix: it names one file, and a prefix would also
- * swallow any page whose path merely starts with it.
- *
- * This tier (`wiki/log.md`) and the base tier (`wiki/meta/`) correspond to the
- * two path entries of the Exceptions list in `.claude/rules/wiki-style.md`;
- * its other entries are not wiki pages a scanner walks. The rule exempts
- * both paths from a prose rule about inline historical references; the split
- * into two tiers here is about which *scan* may take which exemption, which
- * that rule never spoke to.
- */
-export const GENERATED_CONTENT_EXEMPT_PATHS: ReadonlySet<string> = new Set([
-  'wiki/log.md',
-]);
-
 /** Whether `relativePath` is exempt from every scan over this corpus. */
 export const isWikiScanExempt = (relativePath: string): boolean =>
   WIKI_SCAN_EXEMPT_PREFIXES.some((prefix) => relativePath.startsWith(prefix));
-
-/**
- * Whether `relativePath` is a generated or append-only page, and so exempt
- * from a scan of its content. Read the tier's docblock before adding a caller:
- * a scan that does not ask a content-rot question does not get this exemption.
- */
-export const isGeneratedContentExempt = (relativePath: string): boolean =>
-  GENERATED_CONTENT_EXEMPT_PATHS.has(relativePath);
 
 /**
  * Every `wiki/**` markdown page under `cwd`, as repo-relative POSIX paths

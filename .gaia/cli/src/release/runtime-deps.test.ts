@@ -380,8 +380,7 @@ describe('release runtime-deps CLI', () => {
       files: {
         '.claude/hooks/wiki-session-start.sh': script(
           'cat .gaia/manifest.json',
-          'cat .gaia/VERSION',
-          'cat wiki/log.md'
+          'cat .gaia/VERSION'
         ),
       },
       manifest: {

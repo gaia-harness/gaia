@@ -39,7 +39,7 @@ path_is_allowlisted() {
 # exclusion: it changes each sync and can be hit-free, so the still-matches check
 # must never apply to it.
 stage_hit_files() {
-  git -C "$1" grep -l -E "$STAGE_PATTERN" -- . ':!wiki/log.md' || true
+  git -C "$1" grep -l -E "$STAGE_PATTERN" -- . || true
 }
 
 # Print each stage hit under root $1 as path:line:text, for files matching no
@@ -90,7 +90,7 @@ guard_stage_args() {
 guard_sync_land() {
   local root="$1" hits
   hits="$(git -C "$root" grep -n -E "$LAND_PATTERN" -- . \
-    ':!CHANGELOG.md' ':!wiki/log.md' ':!wiki/meta/**' \
+    ':!CHANGELOG.md' ':!wiki/meta/**' \
     ':!.gaia/tests/hooks/fixtures/audit-routing-before.tsv' \
     ':!.gaia/tests/lib/wiki-stage-args-retired.bats' \
     ':!.gaia/tests/fixtures/wiki-stage-args-retired.allowlist' || true)"

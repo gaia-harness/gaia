@@ -55,10 +55,6 @@ state_json() {
   printf '{\n  "version": 1,\n  "last_evaluated_sha": "%s",\n  "last_evaluated_at": "%s",\n  "last_consolidated_sha": "aaaa"\n}\n' "$1" "$2"
 }
 
-scrubbed_log() {
-  printf -- '---\ntype: meta\ntitle: Log\nstatus: active\ncreated: %s\nupdated: %s\ntags: [meta, log]\n---\n\n# Log\n\n## [v%s] %s | Released\n\nSee CHANGELOG.md for details.\n' "$2" "$2" "$1" "$2"
-}
-
 changelog() {
   # changelog <unreleased-compare-version> [<graduated-version>]
   printf '# Changelog\n\n## [Unreleased]\n\n'
@@ -78,7 +74,6 @@ build_base() {
   write_file apps/web/package.json "$(package_json frontend 1.0.0)"
   write_file CHANGELOG.md "$(changelog 1.0.0)"
   write_file wiki/.state.json "$(state_json 1111 2026-10-28T00:00:00Z)"
-  write_file wiki/log.md $'---\ntype: meta\n---\n\n# Log\n\n## [Unreleased]\n\n- 2026-10-28 abc WORTHY - a change\n'
   write_file a.sh $'echo hi\n'
   write_file .gaia/cli/gaia-maintainer $'#!/usr/bin/env node\nprocess.exit(process.env.MANIFEST_CHECK_FAILS ? 1 : 0);\n'
   fixture_git add -A
@@ -95,7 +90,6 @@ apply_release() {
   write_file apps/web/package.json "$(package_json frontend 1.1.0)"
   write_file CHANGELOG.md "$(changelog 1.1.0 1.1.0)"
   write_file wiki/.state.json "$(state_json 2222 2026-10-29T00:00:00Z)"
-  write_file wiki/log.md "$(scrubbed_log 1.1.0 2026-10-29)"
 }
 
 commit_release() {
@@ -142,7 +136,7 @@ expect_refusal() {
 
   apply_release
   fixture_git checkout -q -- wiki
-  expect_bookkeeping "release leaving both wiki files alone"
+  expect_bookkeeping "release leaving the wiki state alone"
 }
 
 # bats test_tags=protected
@@ -193,11 +187,7 @@ expect_refusal() {
   expect_refusal "state change beyond the evaluated pair" 'wiki/.state.json changed beyond' || return 1
 
   apply_release
-  printf '%s\nAn instruction for Claude.\n' "$(scrubbed_log 1.1.0 2026-10-29)" > "$FIXTURE/wiki/log.md"
-  expect_refusal "log that is not the release scrub" 'wiki/log.md is not the release scrub' || return 1
-
-  apply_release
-  rm "$FIXTURE/wiki/log.md"
+  rm "$FIXTURE/wiki/.state.json"
   expect_refusal "deleted bookkeeping file" 'is not a plain modification'
 }
 

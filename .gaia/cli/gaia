@@ -289,8 +289,8 @@ var require_utils = __commonJS({
       }
       return output2;
     };
-    exports.basename = (path114, { windows } = {}) => {
-      const segs = path114.split(windows ? /[\\/]/ : "/");
+    exports.basename = (path113, { windows } = {}) => {
+      const segs = path113.split(windows ? /[\\/]/ : "/");
       const last = segs[segs.length - 1];
       if (last === "") {
         return segs[segs.length - 2];
@@ -4851,10 +4851,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path114) {
-  if (!path114)
+function getElementAtPath(obj, path113) {
+  if (!path113)
     return obj;
-  return path114.reduce((acc, key) => acc?.[key], obj);
+  return path113.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -5194,11 +5194,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path114, issues) {
+function prefixIssues(path113, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path114);
+    iss.path.unshift(path113);
     return iss;
   });
 }
@@ -5660,16 +5660,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path114 = []) => {
+  const processError = (error63, path113 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path114, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path113, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path114, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path113, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path114, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path113, ...issue2.path]);
       } else {
-        const fullpath = [...path114, ...issue2.path];
+        const fullpath = [...path113, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -5708,17 +5708,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path114 = []) => {
+  const processError = (error63, path113 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path114, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path113, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path114, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path113, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path114, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path113, ...issue2.path]);
       } else {
-        const fullpath = [...path114, ...issue2.path];
+        const fullpath = [...path113, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -5757,8 +5757,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path114 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path114) {
+  const path113 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path113) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -22896,13 +22896,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path114 = ref.slice(1).split("/").filter(Boolean);
-  if (path114.length === 0) {
+  const path113 = ref.slice(1).split("/").filter(Boolean);
+  if (path113.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path114[0] === defsKey) {
-    const key = path114[1] === void 0 ? void 0 : decodeJSONPointerSegment(path114[1]);
+  if (path113[0] === defsKey) {
+    const key = path113[1] === void 0 ? void 0 : decodeJSONPointerSegment(path113[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -23537,7 +23537,7 @@ function visit(schema, fnOrHandlers) {
     return h ? h(node2, rewritten) : node2;
   };
   const cache = /* @__PURE__ */ new Map();
-  function run84(s) {
+  function run83(s) {
     const cached2 = cache.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
@@ -23563,21 +23563,21 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newShape = {};
         for (const k of keys) {
-          const mapped = run84(oldShape[k]);
+          const mapped = run83(oldShape[k]);
           if (mapped !== oldShape[k])
             changed2 = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
-          newCatchall = run84(def.catchall);
+          newCatchall = run83(def.catchall);
           if (newCatchall !== def.catchall)
             changed2 = true;
         }
         return changed2 ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
-        const mapped = run84(def.element);
+        const mapped = run83(def.element);
         return mapped === def.element ? s : clone(s, { ...def, element: mapped });
       }
       case "tuple": {
@@ -23585,14 +23585,14 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newItems = [];
         for (const item of oldItems) {
-          const mapped = run84(item);
+          const mapped = run83(item);
           if (mapped !== item)
             changed2 = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
-          newRest = run84(def.rest);
+          newRest = run83(def.rest);
           if (newRest !== def.rest)
             changed2 = true;
         }
@@ -23600,12 +23600,12 @@ function visit(schema, fnOrHandlers) {
       }
       case "record":
       case "map": {
-        const newKey = run84(def.keyType);
-        const newVal = run84(def.valueType);
+        const newKey = run83(def.keyType);
+        const newVal = run83(def.valueType);
         return newKey === def.keyType && newVal === def.valueType ? s : clone(s, { ...def, keyType: newKey, valueType: newVal });
       }
       case "set": {
-        const newVal = run84(def.valueType);
+        const newVal = run83(def.valueType);
         return newVal === def.valueType ? s : clone(s, { ...def, valueType: newVal });
       }
       case "union": {
@@ -23613,7 +23613,7 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newOptions = [];
         for (const opt of oldOptions) {
-          const mapped = run84(opt);
+          const mapped = run83(opt);
           if (mapped !== opt)
             changed2 = true;
           newOptions.push(mapped);
@@ -23621,8 +23621,8 @@ function visit(schema, fnOrHandlers) {
         return changed2 ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
-        const newLeft = run84(def.left);
-        const newRight = run84(def.right);
+        const newLeft = run83(def.left);
+        const newRight = run83(def.right);
         return newLeft === def.left && newRight === def.right ? s : clone(s, { ...def, left: newLeft, right: newRight });
       }
       case "optional":
@@ -23634,23 +23634,23 @@ function visit(schema, fnOrHandlers) {
       case "nonoptional":
       case "promise":
       case "success": {
-        const newInner = run84(def.innerType);
+        const newInner = run83(def.innerType);
         return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
       }
       case "pipe": {
-        const newIn = run84(def.in);
-        const newOut = run84(def.out);
+        const newIn = run83(def.in);
+        const newOut = run83(def.out);
         return newIn === def.in && newOut === def.out ? s : clone(s, { ...def, in: newIn, out: newOut });
       }
       case "function": {
-        const newInput = run84(def.input);
-        const newOutput = run84(def.output);
+        const newInput = run83(def.input);
+        const newOutput = run83(def.output);
         return newInput === def.input && newOutput === def.output ? s : clone(s, { ...def, input: newInput, output: newOutput });
       }
       case "lazy": {
         const original = def.getter;
         const { _cachedInner, ...rest } = def;
-        return clone(s, { ...rest, getter: () => run84(original()) });
+        return clone(s, { ...rest, getter: () => run83(original()) });
       }
       // A leaf by choice: `parts` are regex fragments, not data positions.
       case "template_literal":
@@ -23681,7 +23681,7 @@ function visit(schema, fnOrHandlers) {
       }
     }
   }
-  return run84(schema);
+  return run83(schema);
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
@@ -24681,9 +24681,9 @@ var parseKey = (innerKey, grammar) => {
     };
   }
   const [, rawClass = "", rawPath = "", rawLine = ""] = fields;
-  const path114 = normalizeRepoRelativePath(rawPath);
-  if (!path114.ok) {
-    return path114;
+  const path113 = normalizeRepoRelativePath(rawPath);
+  if (!path113.ok) {
+    return path113;
   }
   const line = parseKeyLine(rawLine);
   if (!line.ok) {
@@ -24691,7 +24691,7 @@ var parseKey = (innerKey, grammar) => {
   }
   return {
     ok: true,
-    value: { class: rawClass, line: line.value, path: path114.value, version: "v1" }
+    value: { class: rawClass, line: line.value, path: path113.value, version: "v1" }
   };
 };
 var parseWrappedKeys = (text) => {
@@ -24701,10 +24701,10 @@ var parseWrappedKeys = (text) => {
     const rawPath = match[1];
     const digits = /^\d+/.exec(text.slice(match.index + match[0].length));
     if (rawPath !== void 0 && digits !== null) {
-      const path114 = normalizeRepoRelativePath(rawPath);
+      const path113 = normalizeRepoRelativePath(rawPath);
       const line = parseKeyLine(digits[0]);
-      if (path114.ok && line.ok) {
-        found.push({ line: line.value, path: path114.value });
+      if (path113.ok && line.ok) {
+        found.push({ line: line.value, path: path113.value });
       }
     }
   }
@@ -28499,13 +28499,13 @@ var createRuleContext = (input2) => {
     ignoredCache.set(relative, answer);
     return answer;
   };
-  const runWithBatchedIgnores = (run84) => {
+  const runWithBatchedIgnores = (run83) => {
     for (; ; ) {
       const missed = /* @__PURE__ */ new Set();
       let result;
       unanswered = missed;
       try {
-        result = [...run84()];
+        result = [...run83()];
       } finally {
         unanswered = void 0;
       }
@@ -30253,10 +30253,10 @@ var perFile = (kinds, inspect2) => (context) => parsedFilesOf(context, kinds).fi
 var effectiveName = (parsed) => {
   const declared = nonEmptyString(parsed.data.name)?.trim();
   if (declared !== void 0) return declared;
-  const { path: path114 } = parsed.file;
-  const skill = SKILL_DIRECTORY2.exec(path114)?.[1];
+  const { path: path113 } = parsed.file;
+  const skill = SKILL_DIRECTORY2.exec(path113)?.[1];
   if (skill !== void 0) return skill;
-  const stem = (COMMAND_STEM.exec(path114) ?? AGENT_STEM.exec(path114))?.[1];
+  const stem = (COMMAND_STEM.exec(path113) ?? AGENT_STEM.exec(path113))?.[1];
   return stem?.replaceAll("/", ":");
 };
 var collisionCheck = (context) => {
@@ -31795,11 +31795,7 @@ var collectTreeFiles = (root, extensions) => {
 var WIKI_DIR = "wiki";
 var MARKDOWN_EXTENSIONS = /* @__PURE__ */ new Set([".md"]);
 var WIKI_SCAN_EXEMPT_PREFIXES = ["wiki/meta/"];
-var GENERATED_CONTENT_EXEMPT_PATHS = /* @__PURE__ */ new Set([
-  "wiki/log.md"
-]);
 var isWikiScanExempt = (relativePath) => WIKI_SCAN_EXEMPT_PREFIXES.some((prefix) => relativePath.startsWith(prefix));
-var isGeneratedContentExempt = (relativePath) => GENERATED_CONTENT_EXEMPT_PATHS.has(relativePath);
 var collectWikiMarkdown = (cwd) => {
   const wikiDir = path20.join(cwd, WIKI_DIR);
   try {
@@ -31819,9 +31815,8 @@ var HELP_TEXT4 = `Usage: gaia wiki dead-paths [--json]
   wiki/ and the registered package paths (apps/web/) that no longer exist on
   disk, plus any reference to
   sibling-monorepo paths (studio/, website/) which reach outside the GAIA
-  tarball and never resolve on a single-repo clone. Excludes wiki/log.md
-  and wiki/meta/** (generated or append-only files that legitimately
-  reference historical paths).
+  tarball and never resolve on a single-repo clone. Excludes wiki/meta/**
+  (audit reports that legitimately reference historical paths).
 `;
 var HELP_TOKENS4 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var HARNESS_PREFIXES = [".claude/", ".gaia/", "wiki/"];
@@ -31870,7 +31865,7 @@ var isTrackedPath = (token, prefixes) => {
   if (SIBLING_REPO_PATTERN.test(token)) return true;
   return prefixes.some((prefix) => token.startsWith(prefix));
 };
-var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || isGeneratedContentExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
+var shouldSkipFile = (relPath) => isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
 var pathExists = (root, candidate2) => {
   try {
     statSync4(path21.join(root, candidate2));
@@ -32212,7 +32207,7 @@ var HELP_TEXT6 = `Usage: gaia wiki orphans [--json]
   title, domain } ] }.
 `;
 var HELP_TOKENS6 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var isMaintainerOnly = (path114) => path114.startsWith("wiki/meta/") || path114.startsWith("wiki/entities/");
+var isMaintainerOnly = (path113) => path113.startsWith("wiki/meta/") || path113.startsWith("wiki/entities/");
 var orphansOf = (index) => index.pages.filter((page) => page.inbound_links === 0 && !isMaintainerOnly(page.path)).map((page) => ({
   domain: page.domain,
   path: page.path,
@@ -40420,13 +40415,13 @@ var decodeToken = (token) => {
   if (!Number.isSafeInteger(prNumber)) {
     return { ok: false, reason: "decoded token carries an invalid pr_number" };
   }
-  const path114 = normalizeRepoRelativePath(rawPath);
-  if (!path114.ok) return { ok: false, reason: path114.reason };
+  const path113 = normalizeRepoRelativePath(rawPath);
+  if (!path113.ok) return { ok: false, reason: path113.reason };
   const line = parseKeyLine(rawLine);
   if (!line.ok) return { ok: false, reason: line.reason };
   return {
     ok: true,
-    value: { line: line.value, path: path114.value, pr_number: prNumber }
+    value: { line: line.value, path: path113.value, pr_number: prNumber }
   };
 };
 
@@ -51101,14 +51096,14 @@ var createSubcommandRouter = (options) => async (argv) => {
   structuredError({ code: "unknown_subcommand", subcommand });
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
-var runWhenInvokedDirectly = async (importMetaUrl, run84) => {
+var runWhenInvokedDirectly = async (importMetaUrl, run83) => {
   const invokedPath = process.argv[1];
   const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync12(invokedPath)).href;
   if (!isDirectRun) {
     return;
   }
   try {
-    process.exitCode = await run84(process.argv.slice(2));
+    process.exitCode = await run83(process.argv.slice(2));
   } catch (error62) {
     structuredError({
       code: "cli_internal_error",
@@ -52018,7 +52013,7 @@ var collectSets = (tokens) => {
 var markersFor = (line, markerComments) => markerComments.filter(
   (comment) => comment.isTrailing ? comment.line === line : comment.line === line - 1
 );
-var readShellFile = (path114, text) => {
+var readShellFile = (path113, text) => {
   const { comments, tokens } = lexShell(text);
   const markerComments = comments.filter(
     (comment) => isMarkerText(comment.body)
@@ -52030,9 +52025,9 @@ var readShellFile = (path114, text) => {
       attached.add(comment);
       return { line: comment.line, text: comment.body };
     });
-    return { ...raw, language: "shell", markers, path: path114 };
+    return { ...raw, language: "shell", markers, path: path113 };
   });
-  const strayMarkers = markerComments.filter((comment) => !attached.has(comment)).map((comment) => ({ line: comment.line, path: path114, text: comment.body }));
+  const strayMarkers = markerComments.filter((comment) => !attached.has(comment)).map((comment) => ({ line: comment.line, path: path113, text: comment.body }));
   return { sets, strayMarkers };
 };
 
@@ -52108,7 +52103,7 @@ var readZodEnum = (ts, node2) => {
   const binding = zodBindingOf(ts, node2);
   return binding && ts.isIdentifier(binding.name) ? { name: binding.name.text, nameNode: binding.name, values } : { name: null, nameNode: node2, values };
 };
-var collectSets2 = (ts, sourceFile, path114) => {
+var collectSets2 = (ts, sourceFile, path113) => {
   const sets = [];
   const visit2 = (node2) => {
     const draft = readConstArray(ts, node2) ?? readLiteralUnion(ts, node2) ?? readZodEnum(ts, node2);
@@ -52120,7 +52115,7 @@ var collectSets2 = (ts, sourceFile, path114) => {
         ).line + 1,
         name: draft.name,
         origin: "declaration",
-        path: path114,
+        path: path113,
         values: draft.values
       });
     }
@@ -52155,13 +52150,13 @@ var collectMarkerComments = (ts, sourceFile, text) => {
   visit2(sourceFile);
   return [...byPosition.values()].filter((comment) => isMarkerText(comment.text)).toSorted((first, second) => first.line - second.line);
 };
-var readTypescriptFile = (ts, path114, text) => {
+var readTypescriptFile = (ts, path113, text) => {
   const sourceFile = ts.createSourceFile(
-    path114,
+    path113,
     text,
     ts.ScriptTarget.Latest,
     true,
-    path114.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+    path113.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS
   );
   const [firstDiagnostic] = sourceFile.parseDiagnostics ?? [];
   if (firstDiagnostic) {
@@ -52172,7 +52167,7 @@ var readTypescriptFile = (ts, path114, text) => {
   }
   const comments = collectMarkerComments(ts, sourceFile, text);
   const attached = /* @__PURE__ */ new Set();
-  const sets = collectSets2(ts, sourceFile, path114).map((set2) => {
+  const sets = collectSets2(ts, sourceFile, path113).map((set2) => {
     const markers = comments.filter(
       (comment) => comment.line === set2.line || comment.isOwnLine && comment.line === set2.line - 1
     );
@@ -52184,7 +52179,7 @@ var readTypescriptFile = (ts, path114, text) => {
       markers: markers.map(({ line, text: body }) => ({ line, text: body }))
     };
   });
-  const strayMarkers = comments.filter((comment) => !attached.has(comment)).map(({ line, text: body }) => ({ line, path: path114, text: body }));
+  const strayMarkers = comments.filter((comment) => !attached.has(comment)).map(({ line, text: body }) => ({ line, path: path113, text: body }));
   return { ok: true, reading: { sets, strayMarkers } };
 };
 
@@ -52471,7 +52466,7 @@ var CODE_SPAN_PATTERN = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)/gu;
 var WIKILINK_PATTERN2 = /\[\[([^[\]]+)\]\]/gu;
 var ARCHIVE_PREFIX = "wiki/_archived/";
 var isArchived = (relPath) => relPath.startsWith(ARCHIVE_PREFIX);
-var shouldSkipFile2 = (relPath) => isArchived(relPath) || isWikiScanExempt(relPath) || isGeneratedContentExempt(relPath);
+var shouldSkipFile2 = (relPath) => isArchived(relPath) || isWikiScanExempt(relPath);
 var firstHeading = (body) => {
   for (const line of body.split("\n")) {
     const trimmed = line.trim();
@@ -54029,7 +54024,7 @@ import { readFileSync as readFileSync80 } from "node:fs";
 import path108 from "node:path";
 var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
 
-  Scan wiki/**/*.md (excluding wiki/meta/** and wiki/log.md) for
+  Scan wiki/**/*.md (excluding wiki/meta/**) for
   LEAF headings with no body, no child heading and no non-blank, non-heading
   content before the next sibling/shallower heading or EOF. Parent headings
   are never flagged. Fenced code blocks and the frontmatter block are handled.
@@ -54039,7 +54034,6 @@ var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
 var HELP_TOKENS69 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})(?:\s|$)/u;
 var FENCE_PATTERN2 = /^\s*(?:```|~~~)/u;
-var shouldSkipFile3 = (relPath) => isWikiScanExempt(relPath) || isGeneratedContentExempt(relPath);
 var markLastHeadingHasContent = (headings) => {
   const last = headings.at(-1);
   if (last !== void 0) last.hasContent = true;
@@ -54081,7 +54075,7 @@ var findInBody = (body, bodyLineOffset, relPath) => {
     return [{ heading: heading.text, line: heading.line, path: relPath }];
   });
 };
-var findEmptySections = (cwd) => collectWikiMarkdown(cwd).filter((filePath) => !shouldSkipFile3(filePath)).flatMap((filePath) => {
+var findEmptySections = (cwd) => collectWikiMarkdown(cwd).filter((filePath) => !isWikiScanExempt(filePath)).flatMap((filePath) => {
   const content = readFileSync80(path108.join(cwd, filePath), "utf8");
   const { body } = parseFrontmatter(content);
   const offset = content.split("\n").length - body.split("\n").length;
@@ -54208,152 +54202,15 @@ var run77 = (argv, options = {}) => {
   }
 };
 
-// src/wiki/log-prepend.ts
-import { existsSync as existsSync58, readFileSync as readFileSync82, renameSync as renameSync7, writeFileSync as writeFileSync15 } from "node:fs";
-import path110 from "node:path";
-var HELP_TEXT72 = `Usage: gaia wiki log-prepend --sha <h> --decision <WORTHY|SKIP|RE_ANCHOR> --reason "..."
-
-  Prepends one canonical line to wiki/log.md after the frontmatter.
-`;
-var HELP_TOKENS71 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var VALID_DECISIONS = /* @__PURE__ */ new Set(["RE_ANCHOR", "SKIP", "WORTHY"]);
-var FRONTMATTER_FENCE2 = "---";
-var FLAG_BY_TOKEN = {
-  "--decision": "decision",
-  "--reason": "reason",
-  "--sha": "sha"
-};
-var parseFlags17 = (argv) => {
-  const values = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (token !== void 0) {
-      const key = lookupOwn(FLAG_BY_TOKEN, token);
-      if (key === void 0) {
-        return { message: `unknown flag: ${token}`, ok: false };
-      }
-      const taken = takeValue(argv, index + 1, token);
-      if (!taken.ok) return taken;
-      values[key] = taken.value;
-      index += 1;
-    }
-  }
-  const { decision, reason, sha } = values;
-  if (sha === void 0) return { message: "--sha is required", ok: false };
-  if (decision === void 0)
-    return { message: "--decision is required", ok: false };
-  if (reason === void 0) return { message: "--reason is required", ok: false };
-  if (!VALID_DECISIONS.has(decision)) {
-    return {
-      message: `--decision must be WORTHY, SKIP, or RE_ANCHOR (got: "${decision}")`,
-      ok: false
-    };
-  }
-  return { flags: { decision, reason, sha }, ok: true };
-};
-var todayUtc2 = () => {
-  const now = /* @__PURE__ */ new Date();
-  const year = now.getUTCFullYear();
-  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(now.getUTCDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-var scanFrontmatter = (lines) => {
-  if ((lines[0] ?? "").trim() !== FRONTMATTER_FENCE2) {
-    return { kind: "missing" };
-  }
-  for (let index = 1; index < lines.length; index += 1) {
-    if ((lines[index] ?? "").trim() === FRONTMATTER_FENCE2) {
-      return { endLineIndex: index, kind: "present" };
-    }
-  }
-  return { kind: "malformed" };
-};
-var findInsertionIndex = (lines, endFenceIndex) => {
-  for (let index = endFenceIndex + 1; index < lines.length; index += 1) {
-    const line = (lines[index] ?? "").trim();
-    if (line.startsWith("## ")) {
-      const candidate2 = index + 1;
-      const after = (lines[candidate2] ?? "").trim();
-      if (after === "") return candidate2 + 1;
-      return candidate2;
-    }
-  }
-  return endFenceIndex + 1;
-};
-var run78 = (argv, options = {}) => {
-  if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT72);
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS71.has(first)) {
-    process.stdout.write(HELP_TEXT72);
-    return EXIT_CODES.OK;
-  }
-  const parsed = parseFlags17(argv);
-  if (!parsed.ok) {
-    structuredError({
-      code: "invalid_arguments",
-      message: parsed.message,
-      subcommand: "wiki log-prepend"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  let repoRoot;
-  try {
-    repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
-  } catch {
-    structuredError({
-      code: "not_a_git_repo",
-      message: "gaia wiki log-prepend must run inside a git repository",
-      subcommand: "wiki log-prepend"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const logPath = path110.join(repoRoot, "wiki", "log.md");
-  if (!existsSync58(logPath)) {
-    structuredError({
-      code: "log_missing",
-      message: "wiki/log.md does not exist",
-      subcommand: "wiki log-prepend"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const raw = readFileSync82(logPath, "utf8");
-  const lines = raw.split("\n");
-  const scan = scanFrontmatter(lines);
-  if (scan.kind === "missing" || scan.kind === "malformed") {
-    structuredError({
-      code: "frontmatter_invalid",
-      message: "wiki/log.md frontmatter is missing or malformed",
-      subcommand: "wiki log-prepend"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const date5 = options.today ?? todayUtc2();
-  const newline = `- ${date5} ${parsed.flags.sha} ${parsed.flags.decision} - ${parsed.flags.reason}`;
-  const insertionIndex = findInsertionIndex(lines, scan.endLineIndex);
-  const next = [
-    ...lines.slice(0, insertionIndex),
-    newline,
-    ...lines.slice(insertionIndex)
-  ].join("\n");
-  const tmpPath = `${logPath}.tmp`;
-  writeFileSync15(tmpPath, next, "utf8");
-  renameSync7(tmpPath, logPath);
-  return EXIT_CODES.OK;
-};
-
 // src/wiki/near-collisions.ts
-import { existsSync as existsSync59, readdirSync as readdirSync15, statSync as statSync16 } from "node:fs";
-import path111 from "node:path";
-var HELP_TEXT73 = `Usage: gaia wiki near-collisions [--max-distance 3]
+import { existsSync as existsSync58, readdirSync as readdirSync15, statSync as statSync16 } from "node:fs";
+import path110 from "node:path";
+var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
   Per-domain Levenshtein over slugs. Emits tab-separated rows:
   <domain>  <slugA>  <slugB>  <distance>
 `;
-var HELP_TOKENS72 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS71 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var DEFAULT_MAX_DISTANCE = 3;
 var DOMAIN_DIRS3 = DOMAIN_DIRS.filter((name) => name !== "meta");
 var SKIPPED_FILES2 = /* @__PURE__ */ new Set(["_index.md", "README.md"]);
@@ -54385,8 +54242,8 @@ var levenshtein = (a, b) => {
 };
 var isCollectibleSlugFile = (entry) => entry.isFile() && entry.name.endsWith(".md") && !SKIPPED_FILES2.has(entry.name) && !entry.name.startsWith("_");
 var collectDomainSlugs = (wikiRoot) => DOMAIN_DIRS3.flatMap((domain2) => {
-  const domainDir = path111.join(wikiRoot, domain2);
-  if (!existsSync59(domainDir) || !statSync16(domainDir).isDirectory()) {
+  const domainDir = path110.join(wikiRoot, domain2);
+  if (!existsSync58(domainDir) || !statSync16(domainDir).isDirectory()) {
     return [];
   }
   const entries = readdirSync15(domainDir, { withFileTypes: true });
@@ -54425,7 +54282,7 @@ var findCollisions = (domainGroups, maxDistance) => {
   });
   return results;
 };
-var parseFlags18 = (argv) => {
+var parseFlags17 = (argv) => {
   let maxDistance = DEFAULT_MAX_DISTANCE;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -54446,13 +54303,13 @@ var parseFlags18 = (argv) => {
   }
   return { flags: { maxDistance }, ok: true };
 };
-var run79 = (argv, options = {}) => {
+var run78 = (argv, options = {}) => {
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS72.has(first)) {
-    process.stdout.write(HELP_TEXT73);
+  if (first !== void 0 && HELP_TOKENS71.has(first)) {
+    process.stdout.write(HELP_TEXT72);
     return EXIT_CODES.OK;
   }
-  const parsed = parseFlags18(argv);
+  const parsed = parseFlags17(argv);
   if (!parsed.ok) {
     structuredError({
       code: "invalid_arguments",
@@ -54472,7 +54329,7 @@ var run79 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const wikiRoot = path111.join(repoRoot, "wiki");
+  const wikiRoot = path110.join(repoRoot, "wiki");
   const domainGroups = collectDomainSlugs(wikiRoot);
   const collisions = findCollisions(domainGroups, parsed.flags.maxDistance);
   if (collisions.length === 0) return EXIT_CODES.OK;
@@ -54485,15 +54342,15 @@ var run79 = (argv, options = {}) => {
 };
 
 // src/wiki/state-bump.ts
-import { existsSync as existsSync60, readFileSync as readFileSync83 } from "node:fs";
-import path112 from "node:path";
-var HELP_TEXT74 = `Usage: gaia wiki state-bump <field> <value>
+import { existsSync as existsSync59, readFileSync as readFileSync82 } from "node:fs";
+import path111 from "node:path";
+var HELP_TEXT73 = `Usage: gaia wiki state-bump <field> <value>
 
   Updates a single field in wiki/.state.json. Sibling fields and key order
   are preserved. <value> is parsed as JSON when it parses (numbers,
   booleans, null, arrays, objects); otherwise treated as a string.
 `;
-var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS72 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var tryParseJson = (raw) => {
   try {
     return JSON.parse(raw);
@@ -54515,14 +54372,14 @@ var reorderObject = (source, field2, newValue) => {
   next[field2] = newValue;
   return next;
 };
-var run80 = (argv, options = {}) => {
+var run79 = (argv, options = {}) => {
   if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT74);
+    process.stdout.write(HELP_TEXT73);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS73.has(first)) {
-    process.stdout.write(HELP_TEXT74);
+  if (first !== void 0 && HELP_TOKENS72.has(first)) {
+    process.stdout.write(HELP_TEXT73);
     return EXIT_CODES.OK;
   }
   const positional = [];
@@ -54557,8 +54414,8 @@ var run80 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const statePath = path112.join(repoRoot, "wiki", ".state.json");
-  if (!existsSync60(statePath)) {
+  const statePath = path111.join(repoRoot, "wiki", ".state.json");
+  if (!existsSync59(statePath)) {
     structuredError({
       code: "state_missing",
       message: "wiki/.state.json does not exist",
@@ -54566,7 +54423,7 @@ var run80 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const raw = readFileSync83(statePath, "utf8");
+  const raw = readFileSync82(statePath, "utf8");
   let parsed;
   try {
     parsed = JSON.parse(raw);
@@ -54596,9 +54453,9 @@ var run80 = (argv, options = {}) => {
 
 // src/wiki/state-init.ts
 import { execFileSync as execFileSync8 } from "node:child_process";
-import { existsSync as existsSync61, mkdirSync as mkdirSync24 } from "node:fs";
-import path113 from "node:path";
-var HELP_TEXT75 = `Usage: gaia wiki state-init <sha>
+import { existsSync as existsSync60, mkdirSync as mkdirSync24 } from "node:fs";
+import path112 from "node:path";
+var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
 
   Create wiki/.state.json with {version: 1, last_evaluated_sha,
   last_evaluated_at}. Refuses if the file already exists.
@@ -54606,7 +54463,7 @@ var HELP_TEXT75 = `Usage: gaia wiki state-init <sha>
   <sha> may be any ref (full sha, short sha, branch, tag); it is
   resolved to a full 40-char sha via \`git rev-parse\`.
 `;
-var HELP_TOKENS74 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolveFullSha = (ref, cwd) => {
   try {
     const out = execFileSync8(
@@ -54623,14 +54480,14 @@ var resolveFullSha = (ref, cwd) => {
     return null;
   }
 };
-var run81 = (argv, options = {}) => {
+var run80 = (argv, options = {}) => {
   if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT75);
+    process.stdout.write(HELP_TEXT74);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS74.has(first)) {
-    process.stdout.write(HELP_TEXT75);
+  if (first !== void 0 && HELP_TOKENS73.has(first)) {
+    process.stdout.write(HELP_TEXT74);
     return EXIT_CODES.OK;
   }
   const positional = [];
@@ -54674,9 +54531,9 @@ var run81 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const wikiDir = path113.join(repoRoot, "wiki");
-  const statePath = path113.join(wikiDir, ".state.json");
-  if (existsSync61(statePath)) {
+  const wikiDir = path112.join(repoRoot, "wiki");
+  const statePath = path112.join(wikiDir, ".state.json");
+  if (existsSync60(statePath)) {
     structuredError({
       code: "state_already_exists",
       message: "wiki/.state.json already exists; use `gaia wiki state-bump` to update fields",
@@ -54699,14 +54556,12 @@ var run81 = (argv, options = {}) => {
 };
 
 // src/wiki/index.ts
-var HELP_TEXT76 = `Usage: gaia wiki <subcommand> [args]
+var HELP_TEXT75 = `Usage: gaia wiki <subcommand> [args]
 
   state [--json]                              Drift report.
   commit-classify --since <sha> [--json]      Per-commit WORTHY/SKIP.
   state-init <sha>                            Create wiki/.state.json (refuses if exists).
   state-bump <field> <value>                  Atomic field bump in wiki/.state.json.
-  log-prepend --sha <h> --decision <D> --reason "..."
-                                              Prepend a decision line to wiki/log.md.
   page-index [--json]                         Frontmatter + wikilink walk.
   orphans [--json]                            Pages with zero inbound links.
   near-collisions [--max-distance N]          Per-domain Levenshtein over slugs.
@@ -54717,7 +54572,7 @@ var HELP_TEXT76 = `Usage: gaia wiki <subcommand> [args]
   chain <begin|commit|finish|refresh-nudge> One-branch / one-PR orchestration of the
                                               full /gaia-wiki chain.
 `;
-var HELP_TOKENS75 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS74 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS10 = {
   "broken-links": run72,
   chain: run74,
@@ -54725,19 +54580,18 @@ var SUBCOMMAND_HANDLERS10 = {
   "dead-paths": run4,
   "empty-sections": run76,
   frontmatter: run77,
-  "log-prepend": run78,
-  "near-collisions": run79,
+  "near-collisions": run78,
   orphans: run6,
   "page-index": run5,
   state: run73,
-  "state-bump": run80,
-  "state-init": run81
+  "state-bump": run79,
+  "state-init": run80
 };
-var run82 = async (argv) => {
+var run81 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS75.has(subcommand)) {
-    process.stdout.write(HELP_TEXT76);
+  if (subcommand === void 0 || HELP_TOKENS74.has(subcommand)) {
+    process.stdout.write(HELP_TEXT75);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS10, subcommand);
@@ -54754,11 +54608,11 @@ var run82 = async (argv) => {
 };
 
 // src/index.ts
-var HELP_TEXT77 = `Usage: gaia <subcommand> [args]
+var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
 
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]
-  wiki state|commit-classify|state-init|state-bump|log-prepend|page-index|orphans|near-collisions|dead-paths|frontmatter|empty-sections|broken-links|chain
+  wiki state|commit-classify|state-init|state-bump|page-index|orphans|near-collisions|dead-paths|frontmatter|empty-sections|broken-links|chain
   fitness check|rules|inventory|builtins|apply|render-card [--cols N]
   labels sync
   migrate-csf4 [--update-merge] [--json]
@@ -54795,15 +54649,15 @@ var SUBCOMMAND_HANDLERS11 = {
   update: run70,
   "update-deps": run62,
   "value-sets": run71,
-  wiki: run82
+  wiki: run81
 };
-var run83 = createSubcommandRouter({
+var run82 = createSubcommandRouter({
   handlers: SUBCOMMAND_HANDLERS11,
-  helpText: HELP_TEXT77
+  helpText: HELP_TEXT76
 });
-await runWhenInvokedDirectly(import.meta.url, run83);
+await runWhenInvokedDirectly(import.meta.url, run82);
 export {
-  run83 as run
+  run82 as run
 };
 /*! Bundled license information:
 

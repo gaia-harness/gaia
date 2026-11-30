@@ -16,7 +16,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 ## Top-level
 
 - [[overview]]: executive summary
-- [[log]]: chronological ingest log
 - [[README]]: vault schema, conventions
 
 ## Modules (architecture)

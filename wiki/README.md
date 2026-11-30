@@ -19,7 +19,6 @@ Created: 2026-04-20
 ```
 wiki/
 ├── index.md            # master catalog (/gaia-wiki maintains it)
-├── log.md              # change ledger (gaia wiki log-prepend writes it, newest at TOP)
 ├── overview.md         # executive summary
 ├── modules/            # major architectural areas (routing, auth, i18n, etc.)
 ├── decisions/          # ADRs: why GAIA chose X over Y

@@ -44,7 +44,6 @@ For the detected class, read only the files listed below. Record filename + one-
 | path               | one-line summary rule                           |
 | ------------------ | ----------------------------------------------- |
 | `wiki/.state.json` | presence + value of `last_evaluated_at` field if present |
-| `wiki/log.md`      | presence + first line of the last entry only    |
 
 ### quality-gate
 

@@ -86,7 +86,7 @@ See [[Claude Integration Conventions]] for the broader convention covering exten
 
 ## Wiki skills
 
-Wiki maintenance (sync, consolidate, lint) runs through GAIA's native CLI (`.gaia/cli/gaia wiki ...`) and `/gaia-wiki`; GAIA owns `log.md` (`gaia wiki log-prepend`) and `index.md`. Obsidian syntax for wiki pages lives in `.claude/rules/wiki-style.md`, which loads on the paths its own `paths:` frontmatter names. See [[Claude Integration Conventions]] § Wiki vendor relationship.
+Wiki maintenance (sync, consolidate, lint) runs through GAIA's native CLI (`.gaia/cli/gaia wiki ...`) and `/gaia-wiki`; GAIA owns `index.md`. Obsidian syntax for wiki pages lives in `.claude/rules/wiki-style.md`, which loads on the paths its own `paths:` frontmatter names. See [[Claude Integration Conventions]] § Wiki vendor relationship.
 
 ## Playwright CLI vs. MCP
 

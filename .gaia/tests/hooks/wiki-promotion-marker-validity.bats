@@ -32,7 +32,6 @@ setup() {
   echo "name: ci" > "$SANDBOX/.github/workflows/ci.yml"
   echo "page" > "$SANDBOX/wiki/concepts/page.md"
   echo "index" > "$SANDBOX/wiki/index.md"
-  echo "log" > "$SANDBOX/wiki/log.md"
   git -C "$SANDBOX" add -A
   git -C "$SANDBOX" commit --quiet -m "seed"
   # Each marker is keyed to the branch's own patch against its base, so the
@@ -76,7 +75,6 @@ all_digests() {
   [ -n "$before" ]
   echo "promoted" >> "$SANDBOX/wiki/concepts/page.md"
   echo "promoted" >> "$SANDBOX/wiki/index.md"
-  echo "promoted" >> "$SANDBOX/wiki/log.md"
   git -C "$SANDBOX" commit --quiet -am "promote wiki pages"
   after="$(all_digests HEAD)"
   [ "$after" = "$before" ]

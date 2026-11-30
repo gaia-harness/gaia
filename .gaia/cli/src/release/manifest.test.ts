@@ -65,7 +65,6 @@ const setupSandbox = (): Sandbox => {
 describe('classifyPath', () => {
   test('wiki/hot.md is not an adopter-owned sentinel', () => {
     expect(ADOPTER_OWNED_SENTINELS.has('wiki/hot.md')).toBe(false);
-    expect(ADOPTER_OWNED_SENTINELS.has('wiki/log.md')).toBe(true);
   });
 
   test.each<{cases: [string, ReturnType<typeof classifyPath>][]; name: string}>(
@@ -76,7 +75,6 @@ describe('classifyPath', () => {
       },
       {
         cases: [
-          ['wiki/log.md', null],
           ['.gaia/VERSION', null],
           ['.gaia/manifest.json', null],
           ['.gaia/packages.json', null],
@@ -293,7 +291,6 @@ describe('buildManifest', () => {
       'app/components/Foo/index.tsx': 'export {};\n',
       'CLAUDE.md': '# CLAUDE\n',
       'wiki/concepts/Bar.md': '# Bar\n',
-      'wiki/log.md': '# log\n',
     });
 
     const manifest = buildManifest(sandbox.root, {
@@ -310,7 +307,6 @@ describe('buildManifest', () => {
     expect(manifest.files['CLAUDE.md']).toBe('shared');
     expect(manifest.files['app/components/Foo/index.tsx']).toBe('owned');
     expect(manifest.files['wiki/concepts/Bar.md']).toBe('wiki-owned');
-    expect(manifest.files['wiki/log.md']).toBeUndefined();
     expect(manifest.files['.gaia/VERSION']).toBeUndefined();
     expect(manifest.files['.gaia/manifest.json']).toBeUndefined();
   });
@@ -615,7 +611,6 @@ const seedManifestSandbox = (): {
     'wiki/decisions/Bar.md': '# bar\n',
     'wiki/entities/Skip.md': '# excluded\n', // excluded
     'wiki/index.md': '# index\n',
-    'wiki/log.md': '# log\n', // sentinel
     'wiki/overview.md': '# overview\n',
   });
 
@@ -640,7 +635,6 @@ describe('classifier category assignment', () => {
       ).toBeUndefined();
       expect(manifest.files['.gaia/scripts/legacy.mjs']).toBeUndefined();
       expect(manifest.files['CHANGELOG.md']).toBeUndefined();
-      expect(manifest.files['wiki/log.md']).toBeUndefined();
       expect(manifest.files['wiki/entities/Skip.md']).toBeUndefined();
       expect(manifest.files['wiki/concepts/Foo.md']).toBe('wiki-owned');
       expect(manifest.files['wiki/overview.md']).toBe('wiki-owned');

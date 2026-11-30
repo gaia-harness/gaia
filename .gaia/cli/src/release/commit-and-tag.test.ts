@@ -53,7 +53,6 @@ const setupSandbox = (currentVersion: string): Sandbox => {
     `# Changelog\n\n## [${currentVersion}] - 2026-05-07\n`,
     'utf8'
   );
-  writeFileSync(path.join(root, 'wiki', 'log.md'), '# log\n', 'utf8');
   writeFileSync(
     path.join(root, 'wiki', '.state.json'),
     `${JSON.stringify({last_evaluated_sha: '0000000', version: 1}, null, 2)}\n`,
@@ -237,7 +236,6 @@ describe('release commit-and-tag --commit', () => {
       ['show', '--name-only', '--pretty=format:', 'HEAD'],
       {cwd: sandbox.root, encoding: 'utf8'}
     );
-    expect(committed).toContain('wiki/log.md');
     expect(committed).not.toContain('wiki/hot.md');
   });
 

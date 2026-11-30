@@ -16,13 +16,11 @@ The wiki is critical infrastructure; it decays when drift between code and docum
 
 **`gaia wiki state`**: Outputs current sync state as JSON (`--json`), including `state_sha`, `reachable` (whether recorded SHA is in HEAD's history), `suggested_base`, and `drift_count`, the drift count (bookkeeping commits excluded, counted from the recorded SHA while its commit object is present locally, else from `suggested_base`). When `reachable` is false, `suggested_base` is the newest commit on HEAD's first-parent chain at or older than `last_evaluated_at`, a recovery baseline that lets a sync resume the un-evaluated window after a squash- or rebase-merge orphans the recorded SHA, instead of discarding it. It is empty when reachable or when no baseline resolves. Used by hooks and commands to detect when a sync is needed.
 
-**`gaia wiki commit-classify`**: Evaluates commits since a baseline SHA. For each commit, outputs `suggestion` (`WORTHY` or `SKIP`) based on subject and file paths. WORTHY commits warrant deep-read, a wiki update, and a `wiki/log.md` line; SKIP commits get neither. The classification is deterministic; same commit always produces the same suggestion. A git failure while reading the range propagates as a `git_failed` error rather than resolving to an empty commit list, so a transient failure is distinguishable from a genuinely empty `<since>..HEAD` range.
+**`gaia wiki commit-classify`**: Evaluates commits since a baseline SHA. For each commit, outputs `suggestion` (`WORTHY` or `SKIP`) based on subject and file paths. WORTHY commits warrant deep-read and a wiki update; SKIP commits get neither. The classification is deterministic; same commit always produces the same suggestion. A git failure while reading the range propagates as a `git_failed` error rather than resolving to an empty commit list, so a transient failure is distinguishable from a genuinely empty `<since>..HEAD` range.
 
 **`gaia wiki state-init <sha>`**: Creates `wiki/.state.json` seeded from `<sha>`; refuses if the file already exists. Bootstrap primitive used during repo onboarding before the first `/gaia-wiki` run.
 
 **`gaia wiki state-bump <field> <value>`**: Atomically updates `wiki/.state.json`, preserving sibling fields and key order. Used by the sync stage of `/gaia-wiki` to advance `last_evaluated_sha` and `last_evaluated_at`; used by its consolidate stage to advance `last_consolidated_sha`.
-
-**`gaia wiki log-prepend`**: Appends a single line to `wiki/log.md` in the format `- <YYYY-MM-DD> <sha> <decision> - <reason>`. Atomic insertion after frontmatter, newest entries on top. One call per commit.
 
 **`gaia wiki page-index`**: Walks `wiki/` frontmatter and counts inbound/outbound wikilinks per page. Used by orphan and redundancy detection.
 

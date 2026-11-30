@@ -36,7 +36,7 @@ setup() {
   # The trees that carry citations. `.gaia/scripts/tests/` holds fixtures that
   # name the pages as data, not consumers that cite them.
   CITING_PATHSPEC=(.claude/rules .claude/skills .claude/commands .claude/agents .claude/hooks .gaia/scripts wiki
-    ':!wiki/log.md' ':!wiki/meta' ':!.gaia/scripts/tests')
+    ':!wiki/meta' ':!.gaia/scripts/tests')
 }
 
 # citation_program: the perl program that prints `file TAB line TAB page TAB

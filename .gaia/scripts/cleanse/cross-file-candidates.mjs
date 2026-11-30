@@ -15,7 +15,7 @@
 //
 // File set: tracked `.md` files that are a CLAUDE.md anywhere, sit under a
 // `.claude/` directory anywhere, or sit under `wiki/`; minus everything under
-// `.gaia/`, `wiki/log.md`, everything under `wiki/meta/`, and every path the
+// `.gaia/`, everything under `wiki/meta/`, and every path the
 // ownership classifier calls `third-party` or `ignored`. One batched call of
 // the classifier (`bash .gaia/scripts/fitness-ownership.sh --root <tree> --
 // <paths...>`; CROSS_FILE_OWNERSHIP_CLASSIFIER overrides its path) supplies
@@ -116,7 +116,7 @@ const listCandidateFiles = (root) => {
     .filter((file) => {
       if (!file.endsWith('.md')) return false;
       if (file.startsWith('.gaia/')) return false;
-      if (file === 'wiki/log.md' || file.startsWith('wiki/meta/')) return false;
+      if (file.startsWith('wiki/meta/')) return false;
       return (
         path.posix.basename(file) === 'CLAUDE.md' ||
         file.split('/').includes('.claude') ||
