@@ -38,9 +38,14 @@
 #   D
 #   <rest of the command>
 #
-# The opener line ends at the delimiter, and the body may hold any character:
-# no substitution wraps it, so nothing scans it as shell text, and the quoted
-# delimiter turns expansion off. git and gh only read it as the message.
+# The opener line ends at the delimiter, and the body may hold any character
+# (the text still carries no other `<<`, so a body that mentions one is kept
+# and judged): no substitution wraps it, so nothing scans it as shell text, and
+# the quoted delimiter turns expansion off. git and gh read it as the message,
+# unless an editor flag (-e, --edit, --editor) sends it to an editor: a head
+# carrying one is kept. An editor that is configured rather than flagged
+# (core.editor or GIT_EDITOR pointing at a shell, set on an earlier line) is
+# an open spelling, a limit of this heuristic defense-in-depth.
 #
 # Every other form, a first-shape body holding one of those characters
 # included, is returned unchanged and stays judged: the direction that fails
@@ -247,6 +252,16 @@ _gaia_message_heredoc_prefix_is_message_flag() {
       ;;
     *) return 1 ;;
   esac
+
+  if [ "$mode" = stdin ]; then
+    local edit_position
+    for (( edit_position = position + 1; edit_position < count; edit_position++ )); do
+      case "${words[$edit_position]}" in
+        --edit|--editor|-e|-[a-zA-Z]*e*) return 1 ;;
+      esac
+    done
+    case "$word" in --edit|--editor|-e|-[a-zA-Z]*e*) return 1 ;; esac
+  fi
 
   if [ "$in_word" = 1 ]; then
     case " $glued " in *" $word "*) return 0 ;; esac

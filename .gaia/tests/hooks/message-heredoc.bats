@@ -158,7 +158,13 @@ check_rows() {
     "keep|gh pr merge 12 --body-file - <<'EOF'\nenv\nEOF" \
     "keep|bash -c 'git commit -F -' <<'EOF'\nenv\nEOF" \
     "keep|cd \$HOME && git commit -F - <<'EOF'\nenv\nEOF" \
-    "keep|git commit -F - <<'EOF'\nenv\nEOF\ncat > f <<'X'\nenv\nX"
+    "keep|git commit -F - <<'EOF'\nenv\nEOF\ncat > f <<'X'\nenv\nX" \
+    "keep|git commit -e -F - <<'EOF'\nenv\nEOF" \
+    "keep|git commit --edit -F - <<'EOF'\nenv\nEOF" \
+    "keep|git commit -ae -F - <<'EOF'\nenv\nEOF" \
+    "keep|git commit -F - --edit <<'EOF'\nenv\nEOF" \
+    "keep|gh issue comment 12 -e --body-file - <<'EOF'\nenv\nEOF" \
+    "keep|gh issue comment 12 --editor --body-file - <<'EOF'\nenv\nEOF"
 }
 
 @test "a text past the character bound is kept" {

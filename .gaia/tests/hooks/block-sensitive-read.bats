@@ -225,6 +225,28 @@ run_settings_row() {
   done
 }
 
+# bats test_tags=protected
+@test "a message heredoc is not masked when an editor flag could run its body, so a dotenv read inside it is denied" {
+  local row verdict payload
+  for row in \
+    "deny|git commit -e -F - <<'EOF'\ncat .env\nEOF" \
+    "deny|git commit --edit -F - <<'EOF'\ncat .env\nEOF" \
+    "deny|git commit -F - -e <<'EOF'\ncat .env\nEOF" \
+    "deny|gh pr create --editor --body-file - <<'EOF'\ncat .env\nEOF" \
+    "deny|gh pr edit 1 --editor --body-file - <<'EOF'\ncat .env\nEOF" \
+    "allow|git commit -F - <<'EOF'\ncat .env\nEOF" \
+    "allow|gh pr create --body-file - <<'EOF'\ncat .env\nEOF"; do
+    verdict=${row%%|*}
+    payload=$(printf "${row#*|}")
+    run_hook_bash "$payload"
+    if [ "$verdict" = allow ]; then
+      assert_allowed_by_json || { echo "not allowed: ${row#*|}"; return 1; }
+    else
+      assert_denied_by_json || { echo "not denied: ${row#*|}"; return 1; }
+    fi
+  done
+}
+
 @test "a heredoc body naming a dotenv reader is allowed when only written or handed to a message flag on stdin" {
   local row payload
   for row in \
