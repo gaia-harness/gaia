@@ -30,7 +30,7 @@
 #   3. the line carries no command substitution, parameter expansion, or
 #      backtick anywhere. With `parameter-destination`, a plain `$NAME` or
 #      `${NAME}` is allowed, so a file named through a variable qualifies:
-#      it expands to a word and runs nothing. Only the read guard passes it;
+#      it expands to words and runs nothing. Only the read guard passes it;
 #      every arming consumer keeps the strict reading;
 #   4. the delimiter is a single unambiguous word, `<<` or `<<-`, quoted or
 #      unquoted;
@@ -161,8 +161,7 @@ _GAIA_VA_REDIRECT_REGEX='(^|[^0-9&>])>>?[[:space:]]*[^[:space:]&<>|;]'
 # A `tee` file operand: flags, then a word that is neither a flag nor a
 # redirection. `tee <<EOF` and `tee -a <<EOF` name no file and fail it.
 _GAIA_VA_TEE_REGEX='^[[:space:]]*tee([[:space:]]+-[^[:space:]]*)*[[:space:]]+[^-<>[:space:]]'
-# A plain parameter expansion, `$NAME` or `${NAME}`: it expands to a word and
-# runs nothing.
+# A plain parameter expansion, `$NAME` or `${NAME}` (condition 3 in the header).
 _GAIA_VA_PLAIN_PARAMETER_REGEX='[$]([{][A-Za-z_][A-Za-z0-9_]*[}]|[A-Za-z_][A-Za-z0-9_]*)'
 
 # The run of `x` every mask is filled from, grown on demand and reused for the
