@@ -16,7 +16,7 @@ assert_scan_non_empty() {
   return 1
 }
 
-# Print every covered tracked path whose text names a retired name. Exits 2
+# Print every covered tracked path whose text names a retired name. Returns 2
 # when git grep itself fails, since an empty hit list would otherwise pass.
 offending_paths() {
   local retired_name hit_path grep_status=0

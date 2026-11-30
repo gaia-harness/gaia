@@ -7,7 +7,7 @@ argument-hint: "patch|minor|major"
 
 Contents: Required argument; Pre-flight: Worktree check; Workflow; Recovery: I tagged on the wrong commit.
 
-Cut a new GAIA release. Thin orchestrator over the `.gaia/cli/gaia-maintainer release` CLI namespace, which owns every deterministic step (preflight checks, semver bump, CHANGELOG graduation, wiki scrub, manifest regen, commit + tag dance). This command sequences the CLI subcommands and surfaces user-facing prompts where human judgment is required.
+Cut a new GAIA release. Thin orchestrator over the `.gaia/cli/gaia-maintainer release` CLI namespace, which owns every deterministic step (preflight checks, semver bump, CHANGELOG graduation, manifest regen, commit + tag dance). This command sequences the CLI subcommands and surfaces user-facing prompts where human judgment is required.
 
 This command is **maintainer-only**: it and the `gaia-maintainer` binary are release-excluded.
 

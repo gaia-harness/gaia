@@ -80,8 +80,6 @@ For each commit since `last_evaluated_sha`:
 
 `gaia wiki chain commit` and `gaia wiki chain finish` inspect the working tree with `git status --porcelain=v1 -z -uall`, parsed by a shared `-z` record reader also used by the region regeneration runner. `-z` sidesteps quoting entirely: git's default C-style quoting would otherwise wrap any path with a space, a quote, or a non-ASCII byte in `"..."`, and would turn a rename into one ambiguous `old -> new` payload that cannot be split on `" -> "` without corrupting a name containing it. Under `-z`, a rename's origin path arrives as its own trailing record instead, so neither hazard occurs. Nearly every GAIA wiki page has a space in its filename, so this is required for the `gaia wiki chain` commands to recognize wiki edits and proceed, and it holds equally for a wiki page rename carrying a non-ASCII byte in its path.
 
-The skip-with-reason audit trail is load-bearing: absence of log entries signals the system has stopped running. `/gaia-wiki`'s lint stage check #11 surfaces this drift.
-
 ## Consolidation
 
 Consolidate runs on every chain whose sync completes normally: sync's summary ends with `SYNC_COMPLETE: true`, and the router branches on that line. See [[Wiki Consolidate]].

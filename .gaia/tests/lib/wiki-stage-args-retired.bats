@@ -35,9 +35,7 @@ path_is_allowlisted() {
   return 1
 }
 
-# Tracked files under root $1 matching the stage pattern. The log page is a scan
-# exclusion: it changes each sync and can be hit-free, so the still-matches check
-# must never apply to it.
+# Tracked files under root $1 matching the stage pattern.
 stage_hit_files() {
   git -C "$1" grep -l -E "$STAGE_PATTERN" -- . || true
 }

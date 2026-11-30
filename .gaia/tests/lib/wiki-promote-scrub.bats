@@ -74,7 +74,7 @@ scrub_page() {
 }
 
 # One rendered page serves every case; the scrub works on its own staging copy.
-@test "a page rendered from the promotion templates carries no id or source path and pass the scrub and the detector, keeping pr_number" {
+@test "a page rendered from the promotion templates carries no id or source path and passes the scrub and the detector, keeping pr_number" {
   page="$BATS_TEST_TMPDIR/page.md"
   render_promoted_page "$page"
 
