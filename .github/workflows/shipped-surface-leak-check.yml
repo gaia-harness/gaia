@@ -19,7 +19,7 @@ jobs:
   # The cheap half of distribution-harness.yml's harness, split out so it can run over the whole
   # shipped surface: build-staging.sh, and the marker-strip scenario that reads
   # the same tree. build-staging.sh stages every tracked file that
-  # .gaia/release-exclude does not withhold, resets the wiki sentinels, and runs
+  # .gaia/release-exclude does not withhold and runs
   # the scrub and runtime-dependency leak checks over the result, so its honest
   # input is the entire tree minus that exclude list, not the handful of paths
   # the harness filter names. Behind that filter, an edit confined to a shipped
