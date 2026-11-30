@@ -18,7 +18,7 @@
 # the ceilings are what keep the quadratic form from coming back unnoticed.
 #
 # MEASURED (Apple Silicon macOS; bash 3.2.57 stock /bin/bash and bash 5.3.15
-# Homebrew; library call, no hook process, CPU time at the stated size; the
+# Homebrew; library call, no hook process, CPU time of a single run at the stated size; the
 # quoted rows' before-figures are the original elapsed times, which a
 # single-process CPU-bound scan matches to within milliseconds):
 #

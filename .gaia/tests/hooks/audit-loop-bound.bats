@@ -1872,9 +1872,9 @@ veto_rounds() {
 
 # mk_counting_stubs: jq and git wrappers that log one line per invocation, by
 # tool name, to INVOCATION_LOG and then run the real tool. Put COUNTING first on
-# PATH through run_payload's second argument. The decision's cost is the
-# processes it spawns, and a count of them does not stretch with machine load
-# the way elapsed time does.
+# PATH through run_payload's second argument. The decision's cost is mostly the
+# jq and git processes it spawns, and their count does not stretch with machine
+# load the way elapsed time does.
 mk_counting_stubs() {
   COUNTING="$BATS_TEST_TMPDIR/counting"
   INVOCATION_LOG="$BATS_TEST_TMPDIR/invocations.log"
