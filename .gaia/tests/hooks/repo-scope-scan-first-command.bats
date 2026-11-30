@@ -135,8 +135,7 @@ build_unquoted_word() {
 # Times one gaia_scan_first_command call with no hook process around it, and
 # sets REPLY_MS to the CPU time (user plus system) in milliseconds. CPU time
 # rather than elapsed time: a loaded machine stretches elapsed time by the
-# time the process spends waiting for a core, which no regression caused, and
-# that stretch is what failed this file's 64KB case under parallel load. Uses
+# time the process spends waiting for a core, which no regression caused. Uses
 # bash's own `time` reserved word plus TIMEFORMAT, a builtin with
 # millisecond-plus resolution on every bash version, so nothing here depends
 # on a GNU-only (`date +%s%N`) or BSD-only (`date -v`) flag.
@@ -193,7 +192,7 @@ CEILING_SCAN_32K_MS=400
 # 13.3x before (quadratic is 16x). 7x is 1.8x above the first and 1.9x below
 # the second, so the guard holds with room in both directions.
 #
-# This ceiling exists because the two above cannot see half the fix. They feed
+# This ratio exists because the two ceilings above cannot see half the fix. They feed
 # a quoted body, where the bulk run consumes the whole span and the per-block
 # chunk flush is very nearly free: delete the flush and both of them still
 # pass, while an unquoted long word goes straight back to quadratic. Pinning
