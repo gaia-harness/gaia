@@ -1,9 +1,9 @@
 /**
  * `pnpm install` is intentionally NOT performed here; it is a side effect
  * handled by the orchestrating skill before the CLI runs. The adoption ping
- * is likewise not sent here; the `/gaia-init` command's adoption-ping step sends it via
- * `gaia ping --event init` (see `../ping/index.ts`) after this handler
- * returns.
+ * is likewise not sent here; the `/gaia-init` command's "Send the adoption
+ * ping" section sends it via `gaia ping --event init` (see `../ping/index.ts`)
+ * after this handler returns.
  */
 import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
