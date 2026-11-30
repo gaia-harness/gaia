@@ -147,7 +147,7 @@ time_scan_ms() {
   printf '%s' "$text" > "$textfile"
   # LC_ALL=C on both halves, and it is load-bearing rather than tidiness.
   # bash renders TIMEFORMAT's %U and %S with the LOCALE's radix character, so
-  # under a comma locale a 904ms scan prints `0,904 0,003`. A C-locale awk
+  # under a comma locale a 904ms scan prints `0,901 0,003`. A C-locale awk
   # reads each field up to the comma and stops, so the timing FLOORS TO WHOLE
   # SECONDS: `0,904` reads as 0 and `3,028` as 3000. Sub-second costs vanish
   # entirely, which defeats the 16KB ceiling on precisely the ~904ms quadratic
@@ -190,7 +190,7 @@ CEILING_SCAN_16K_MS=250
 CEILING_SCAN_32K_MS=400
 
 # The CPU time of one scan of a 64KB UNQUOTED word, as a multiple of one scan
-# of a 16KB one, each taken as the minimum of three runs. Measured 4.1-4.4x
+# of a 16KB one, each taken as the minimum of three runs. Measured 3.9-4.4x
 # with the machine idle and 3.9-5.4x with 8 other scans running in parallel
 # (linear is 4x); 11.4-13.3x with the per-block chunk flush removed (quadratic
 # is 16x). 7x is 1.3x above the loaded worst case and 1.6x below the removed-
