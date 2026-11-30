@@ -155,14 +155,14 @@ describe('unregistered workspace members', () => {
 describe('this repository', () => {
   const root = resolveRepoRootFromImportMeta(import.meta.url);
 
-  const STALE_SUPPRESSION = 'settings.fitness-config.stale';
+  const STALE_SUPPRESSION_RULE_ID = 'settings.fitness-config.stale';
 
   // Only the rules asserted below run: a full check over the real repository
   // takes tens of seconds on a loaded machine. File discovery and ownership
   // classification still cover the whole repository.
   const onlyFlags = [
     ...WORKSPACE_RULES.map((rule) => rule.ruleId),
-    STALE_SUPPRESSION,
+    STALE_SUPPRESSION_RULE_ID,
   ].flatMap((ruleId) => ['--only', ruleId]);
 
   const repoWarnings = async (configPath?: string): Promise<string[]> => {
@@ -179,7 +179,7 @@ describe('this repository', () => {
       .filter(
         (finding) =>
           finding.rule_id.startsWith('settings.workspace-') ||
-          finding.rule_id === STALE_SUPPRESSION
+          finding.rule_id === STALE_SUPPRESSION_RULE_ID
       )
       .map((finding) => `${finding.rule_id} ${finding.file}`);
   };
