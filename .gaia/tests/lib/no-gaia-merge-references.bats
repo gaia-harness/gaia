@@ -8,11 +8,13 @@
 # infrastructure, which builds the folder as a fixture to prove it is now an
 # ordinary directory.
 
+# shellcheck disable=SC2034 # read by the sourced helpers/retired-name-scan.sh
 RETIRED_NAMES=('.gaia-merge')
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   # The repository the helpers scan.
+  # shellcheck disable=SC2034 # read by the sourced helpers/retired-name-scan.sh
   SCAN_ROOT="$REPO_ROOT"
   # shellcheck source=helpers/retired-name-scan.sh
   . "$BATS_TEST_DIRNAME/helpers/retired-name-scan.sh"

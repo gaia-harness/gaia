@@ -51,7 +51,9 @@ scrub_note() {
   printf '%s\n' "$output" | grep -qF 'spec-concrete-ids'
 
   config="$BATS_TEST_TMPDIR/no-exemption.yml"
-  grep -vF -- '- ".gaia/migrations/**"' "$SCRUB_CONFIG" > "$config"
+  # Swap the entry for one that matches nothing, rather than deleting it: it is
+  # the list's only entry, and an empty allowlist fails the config schema.
+  sed 's|- "\.gaia/migrations/\*\*"|- "no-such-path/**"|' "$SCRUB_CONFIG" > "$config"
   [ "$(grep -cF -- '.gaia/migrations/**' "$config")" -eq 0 ]
   scrub_note "$NOTE" "$config"
   [ "$status" -ne 0 ]

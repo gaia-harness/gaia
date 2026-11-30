@@ -9,11 +9,13 @@
 # ledgers, the migration notes that move an adopter's leftover ledger, and test
 # infrastructure.
 
+# shellcheck disable=SC2034 # read by the sourced helpers/retired-name-scan.sh
 RETIRED_NAMES=('wiki/log.md' 'log-prepend')
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   # The repository the helpers scan.
+  # shellcheck disable=SC2034 # read by the sourced helpers/retired-name-scan.sh
   SCAN_ROOT="$REPO_ROOT"
   # shellcheck source=helpers/retired-name-scan.sh
   . "$BATS_TEST_DIRNAME/helpers/retired-name-scan.sh"
