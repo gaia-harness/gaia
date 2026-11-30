@@ -149,7 +149,7 @@ time_scan_ms() {
   # bash renders TIMEFORMAT's %U and %S with the LOCALE's radix character, so
   # under a comma locale a 904ms scan prints `0,901 0,003`. A C-locale awk
   # reads each field up to the comma and stops, so the timing FLOORS TO WHOLE
-  # SECONDS: `0,904` reads as 0 and `3,028` as 3000. Sub-second costs vanish
+  # SECONDS: `0,901` reads as 0 and `3,028` as 3000. Sub-second costs vanish
   # entirely, which defeats the 16KB ceiling on precisely the ~904ms quadratic
   # regression it exists to catch, and zeroes the growth ratio's 16KB baseline,
   # which the check below refuses.
