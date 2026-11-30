@@ -297,6 +297,7 @@ auditors:
       - ".gaia/scripts/audit-gate-owed.sh"
       - ".gaia/scripts/audit-pr-sections-lib.sh"
       - ".gaia/scripts/audit-recorded-decision-lib.sh"
+      - ".gaia/scripts/audit-record-residual-lib.sh"
       - ".gaia/scripts/audit-decided-unattended-lib.sh"
       - ".gaia/scripts/pr-body-sections-lib.sh"
       - ".gaia/scripts/pr-review-record.sh"

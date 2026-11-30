@@ -42,7 +42,6 @@
     ".gaia/scripts/audit-light-telemetry.sh": 576,
     ".gaia/scripts/audit-loop-state-lib.sh": 564,
     ".gaia/scripts/audit-noop-detect.sh": 702,
-    ".gaia/scripts/audit-pr-sections-lib.sh": 403,
     ".gaia/scripts/audit-resolve-scope.sh": 665,
     ".gaia/scripts/audit-scope-digest.sh": 516,
     ".gaia/scripts/audit-write-findings.sh": 602,
