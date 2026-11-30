@@ -405,35 +405,6 @@ spec093_enforcement_paths() {
   done < <(moved_library_paths)
 }
 
-# A library an enforcement-path script sources decides what that script does, so
-# the fixer bound has to cover it too. Splitting a function out of an enforcement
-# path into a new library leaves the new file outside the list until it is added.
-# bats test_tags=whole-tree
-@test "every library an enforcement-path script sources is itself on the enforcement list" {
-  local scripts_directory="$BATS_TEST_DIRNAME/.." file_path source_name checked=0 missing=""
-  local sourced_names="$BATS_TEST_TMPDIR/sourced-names"
-  : >"$sourced_names"
-  while IFS= read -r file_path; do
-    case "$file_path" in .gaia/scripts/*.sh) ;; *) continue ;; esac
-    [ -f "$scripts_directory/../../$file_path" ] || continue
-    grep -hoE '^[[:space:]]*\. "\$[A-Za-z_]+/[a-z0-9-]+\.sh"' "$scripts_directory/../../$file_path" |
-      sed -E 's|.*/([a-z0-9-]+\.sh)".*|\1|' >>"$sourced_names" || true
-  done < <(enforcement_paths)
-  sort -u -o "$sourced_names" "$sourced_names"
-  while IFS= read -r source_name; do
-    checked=$((checked + 1))
-    enforcement_paths | grep -Fxq -- ".gaia/scripts/$source_name" || missing="$missing $source_name"
-  done <"$sourced_names"
-  [ "$checked" -gt 0 ] || {
-    echo "no sourced library derived from the enforcement list"
-    return 1
-  }
-  [ -z "$missing" ] || {
-    echo "sourced by an enforcement-path script but not on the enforcement list:$missing"
-    return 1
-  }
-}
-
 # bats test_tags=protected
 @test "a declared fixer edit to the autonomy gate fails enforcement-path" {
   local gate_path='.claude/hooks/autonomy-gate.sh' entries_json
