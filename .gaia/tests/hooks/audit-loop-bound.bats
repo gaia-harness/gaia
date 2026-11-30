@@ -1905,7 +1905,12 @@ EOF
   below
   mk_counting_stubs
   run_payload "$(unit_payload "$SIDU")" "$COUNTING"
+  # The hook exits 0 on every deny, its internal-deadline deny included, and a
+  # run cut short logs fewer calls and would meet the ceiling, so assert the
+  # decision itself before the count.
   [ "$status" -eq 0 ]
+  deny_prefix "BLOCKED: audit checkpoint"
+  reason | grep -qF -- "after 9 rounds (rubric:stalled)"
   invocation_count="$(wc -l <"$INVOCATION_LOG" | tr -d ' ')"
   printf '# invocations: %s\n' "$invocation_count" >&3
   [ "$invocation_count" -gt 0 ] || { echo "no invocation was counted: the stubs are not on PATH"; return 1; }
