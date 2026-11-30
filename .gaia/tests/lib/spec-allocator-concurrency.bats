@@ -26,19 +26,34 @@ teardown() {
   fi
 }
 
+# Tests 8 and 15 check correctness, not speed, so every job waits long for the
+# lock: at the default 10 s a loaded machine starves the last waiter into
+# exiting 4 with no id printed.
+LONG_LOCK_TIMEOUT_SECONDS=120
+
+# Every non-empty job stderr, labelled, for a failure message.
+job_errors() {
+  local error_file
+  # gaia-lint-ignore whole-tree-mark-guard: the operand is the scratch repository's job stderr files, not the tracked tree
+  for error_file in "$REPO"/err.*; do
+    if [ -s "$error_file" ]; then printf '%s: %s\n' "${error_file##*/}" "$(cat "$error_file")"; fi
+  done
+  return 0
+}
+
 # Launch N barrier-gated `next` jobs, then release the barrier and wait.
-# Writes each job's stdout to "$REPO/out.<i>". $LOCK_ENV is prepended to each
-# job so a caller can force the mkdir fallback.
+# Writes each job's stdout to "$REPO/out.<i>" and its stderr to "$REPO/err.<i>".
+# $LOCK_ENV is prepended to each job so a caller can force the mkdir fallback.
 _run_parallel_next() {
   local job_count="$1"
   local i
-  rm -f "$REPO"/out.* "$REPO/start.flag"
+  rm -f "$REPO"/out.* "$REPO"/err.* "$REPO/start.flag"
   for i in $(seq 1 "$job_count"); do
     bash -c '
       repo="$1"; allocator_script="$2"; job_index="$3"
       until [ -f "$repo/start.flag" ]; do :; done
-      '"${LOCK_ENV:-}"' bash "$repo/$allocator_script" next "$repo" > "$repo/out.$job_index" 2>/dev/null
-    ' _ "$REPO" "$ALLOCATOR" "$i" &
+      '"${LOCK_ENV:-}"' GAIA_LEDGER_LOCK_TIMEOUT_SECONDS="$4" bash "$repo/$allocator_script" next "$repo" > "$repo/out.$job_index" 2> "$repo/err.$job_index"
+    ' _ "$REPO" "$ALLOCATOR" "$i" "$LONG_LOCK_TIMEOUT_SECONDS" &
   done
   # Release the barrier; all jobs were spinning on this file's existence.
   touch "$REPO/start.flag"
@@ -63,7 +78,7 @@ _run_parallel_next() {
 
     printed="$(cat "$REPO"/out.* | sort)"
     distinct="$(printf '%s\n' "$printed" | sort -u)"
-    [ "$(printf '%s\n' "$printed" | grep -c '^SPEC-[0-9]\{3\}$')" -eq "$PARALLEL_JOB_COUNT" ] || { echo "case $lock_label: printed ids $printed"; return 1; }
+    [ "$(printf '%s\n' "$printed" | grep -c '^SPEC-[0-9]\{3\}$')" -eq "$PARALLEL_JOB_COUNT" ] || { echo "case $lock_label: printed ids $printed"; job_errors; return 1; }
     [ "$(printf '%s\n' "$distinct" | wc -l | tr -d ' ')" -eq "$PARALLEL_JOB_COUNT" ] || { echo "case $lock_label: distinct ids $distinct"; return 1; }
 
     rows="$(catalog_ids)"
@@ -213,22 +228,22 @@ EOF
   REPO="$("$HELPERS/tmp-notebook-repo.sh" --seed-spec SPEC-001 draft)"
   cd "$REPO"
   PARALLEL_JOB_COUNT=8
-  rm -f "$REPO"/out.* "$REPO/start.flag"
+  rm -f "$REPO"/out.* "$REPO"/err.* "$REPO/start.flag"
 
   # N barrier-gated allocator jobs.
   for i in $(seq 1 "$PARALLEL_JOB_COUNT"); do
     bash -c '
       repo="$1"; allocator_script="$2"; job_index="$3"
       until [ -f "$repo/start.flag" ]; do :; done
-      GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 bash "$repo/$allocator_script" next "$repo" > "$repo/out.$job_index" 2>/dev/null
-    ' _ "$REPO" "$ALLOCATOR" "$i" &
+      GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 GAIA_LEDGER_LOCK_TIMEOUT_SECONDS="$4" bash "$repo/$allocator_script" next "$repo" > "$repo/out.$job_index" 2> "$repo/err.$job_index"
+    ' _ "$REPO" "$ALLOCATOR" "$i" "$LONG_LOCK_TIMEOUT_SECONDS" &
   done
   # One barrier-gated step-9-style flip of the seeded draft row.
   bash -c '
     repo="$1"; ledger_update_script="$2"
     until [ -f "$repo/start.flag" ]; do :; done
-    GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 bash "$repo/$ledger_update_script" "$repo" SPEC-001 "{\"status\":\"ready\"}" 2>/dev/null
-  ' _ "$REPO" "$LEDGER_UPDATE" &
+    GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 GAIA_LEDGER_LOCK_TIMEOUT_SECONDS="$3" bash "$repo/$ledger_update_script" "$repo" SPEC-001 "{\"status\":\"ready\"}" 2> "$repo/err.ledger"
+  ' _ "$REPO" "$LEDGER_UPDATE" "$LONG_LOCK_TIMEOUT_SECONDS" &
 
   touch "$REPO/start.flag"
   wait
@@ -237,10 +252,10 @@ EOF
   run jq -e . "$REPO/.notebook/catalog.json"
   [ "$status" -eq 0 ]
   # Seeded row flipped to ready.
-  [ "$(jq -r '.items[] | select(.kind == "spec" and .id == "SPEC-001") | .status' "$REPO/.notebook/catalog.json")" = "ready" ]
+  [ "$(jq -r '.items[] | select(.kind == "spec" and .id == "SPEC-001") | .status' "$REPO/.notebook/catalog.json")" = "ready" ] || { echo "SPEC-001 not ready"; job_errors; return 1; }
   # SPEC-001 + N freshly allocated rows, all present, no row lost.
   total="$(catalog_ids | wc -l | tr -d ' ')"
-  [ "$total" -eq "$((PARALLEL_JOB_COUNT + 1))" ]
+  [ "$total" -eq "$((PARALLEL_JOB_COUNT + 1))" ] || { echo "catalog rows: $total"; job_errors; return 1; }
   # No duplicate ids.
   dupes="$(catalog_ids | sort | uniq -d | wc -l | tr -d ' ')"
   [ "$dupes" -eq 0 ]

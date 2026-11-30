@@ -18,20 +18,23 @@
 # the ceilings are what keep the quadratic form from coming back unnoticed.
 #
 # MEASURED (Apple Silicon macOS; bash 3.2.57 stock /bin/bash and bash 5.3.15
-# Homebrew; library call, no hook process, at the stated size):
+# Homebrew; library call, no hook process, CPU time of a single run at the stated size; the
+# quoted rows' before-figures are the original elapsed times, which a
+# single-process CPU-bound scan matches to within milliseconds):
 #
 #   shape                     size    before            after
 #   quoted --body             16KB    ~893-904ms        ~9-11ms
 #   quoted --body             32KB    ~3060-3103ms      ~27-30ms
-#   unquoted long word        64KB    ~11202-11491ms    ~943-1087ms
+#   unquoted long word        16KB    ~916ms            ~232ms
+#   unquoted long word        64KB    ~12208ms          ~904ms
 #
 # The two shapes are measured separately because they are held by different
 # halves of the change, and a ceiling over one says nothing about the other:
 # remove the per-block flush and every quoted ceiling still passes while the
 # unquoted shape returns to quadratic. Each ceiling below states its own
 # headroom (over the measured after-figure) and its margin (below the measured
-# before-figure, the failure mode it actually guards against), so a slow shared
-# runner cannot red a ceiling and only losing the bulk accumulation can.
+# before-figure, the failure mode it actually guards against), so ordinary
+# runner variance cannot red a ceiling and only losing the bulk accumulation can.
 #
 # Maintainer-only: `.gaia/tests` is wholesale release-excluded via
 # `.gaia/release-exclude`, so this never reaches an adopter.
@@ -132,35 +135,37 @@ build_unquoted_word() {
 }
 
 # Times one gaia_scan_first_command call with no hook process around it, and
-# sets REPLY_MS to the elapsed wall time in milliseconds. Uses bash's own
-# `time` reserved word plus TIMEFORMAT, a builtin with millisecond-plus
-# resolution on every bash version, so nothing here depends on a GNU-only
-# (`date +%s%N`) or BSD-only (`date -v`) flag.
+# sets REPLY_MS to the CPU time (user plus system) in milliseconds. CPU time
+# rather than elapsed time: a loaded machine stretches elapsed time by the
+# time the process spends waiting for a core, which no regression caused. Uses
+# bash's own `time` reserved word plus TIMEFORMAT, a builtin with
+# millisecond-plus resolution on every bash version, so nothing here depends
+# on a GNU-only (`date +%s%N`) or BSD-only (`date -v`) flag.
 time_scan_ms() {
-  local text="$1" textfile elapsed_seconds
+  local text="$1" textfile cpu_seconds
   textfile=$(mktemp)
   printf '%s' "$text" > "$textfile"
   # LC_ALL=C on both halves, and it is load-bearing rather than tidiness.
-  # bash renders TIMEFORMAT's %R with the LOCALE's radix character, so under a
-  # comma locale a 904ms scan prints `0,904`. A C-locale awk converts that -v
-  # assignment up to the comma and stops, so the timing FLOORS TO WHOLE
-  # SECONDS: `0,904` reads as 0 and `3,028` as 3000. Sub-second costs vanish
+  # bash renders TIMEFORMAT's %U and %S with the LOCALE's radix character, so
+  # under a comma locale a 904ms scan prints `0,901 0,003`. A C-locale awk
+  # reads each field up to the comma and stops, so the timing FLOORS TO WHOLE
+  # SECONDS: `0,901` reads as 0 and `3,028` as 3000. Sub-second costs vanish
   # entirely, which defeats the 16KB ceiling on precisely the ~904ms quadratic
-  # regression it exists to catch; the two larger ceilings survive on their
-  # whole-second part, so this is one ceiling silently lost rather than three.
+  # regression it exists to catch, and zeroes the growth ratio's 16KB baseline,
+  # which the check below refuses.
   # A cost budget that greens when the cost it guards has returned is the one
   # failure this file must not have. Pinning the child pins the radix bash
   # writes; pinning the awk pins the radix it reads. The scanner pins LC_ALL=C
   # for itself and restores it, so the stronger pin here changes nothing about
   # what is being measured.
-  elapsed_seconds=$(LC_ALL=C bash -c '
-    TIMEFORMAT="%R"
+  cpu_seconds=$(LC_ALL=C bash -c '
+    TIMEFORMAT="%U %S"
     . "$1"
     IFS= read -r -d "" _text < "$2" || :
     { time gaia_scan_first_command "$_text" >/dev/null; } 2>&1
   ' _ "$LIBRARY_FILE" "$textfile")
   rm -f "$textfile"
-  REPLY_MS=$(LC_ALL=C awk -v seconds="$elapsed_seconds" 'BEGIN{printf "%d", (seconds*1000)+0.5}')
+  REPLY_MS=$(printf '%s' "$cpu_seconds" | LC_ALL=C awk '{printf "%d", (($1 + $2) * 1000) + 0.5}')
   # Fail closed on an unparseable timing. No scan this file measures is
   # sub-millisecond, so a zero here means the parse lost the number, not that
   # the scan was fast, and a silent zero would pass every ceiling.
@@ -184,31 +189,27 @@ CEILING_SCAN_16K_MS=250
 # what this second ceiling, set at well under 2x the first, actually pins.
 CEILING_SCAN_32K_MS=400
 
-# One scan of a 64KB UNQUOTED word. Measured ~943-1087ms after, ~11202-11491ms
-# before. Headroom: 5000/1087 ~= 4.6x. Margin below the quadratic figure:
-# 11202/5000 ~= 2.2x.
+# The CPU time of one scan of a 64KB UNQUOTED word, as a multiple of one scan
+# of a 16KB one, each taken as the minimum of three runs. Measured 3.9-4.4x
+# with the machine idle and 3.9-5.4x with 8 other scans running in parallel
+# (linear is 4x); 11.4-13.3x with the per-block chunk flush removed (quadratic
+# is 16x). 7x is 1.3x above the loaded worst case and 1.6x below the removed-
+# flush case, so the guard holds in both directions.
 #
-# This ceiling exists because the two above cannot see half the fix. They feed
-# a quoted body, where the bulk run consumes the whole span and the per-block
-# chunk flush is very nearly free: delete the flush and both of them still
-# pass, while an unquoted long word goes straight back to quadratic. Pinning
-# only the shape that the more visible half of the change happens to cover is
-# how a guard ends up asserting less than its header claims.
+# This ratio exists because the two ceilings above cannot see half the fix.
+# They feed a quoted body, where the bulk run consumes the whole span and the
+# per-block chunk flush is very nearly free: delete the flush and both of them
+# still pass, while an unquoted long word goes straight back to quadratic.
+# Pinning only the shape that the more visible half of the change happens to
+# cover is how a guard ends up asserting less than its header claims.
 #
-# Its headroom is deliberately looser and its size deliberately larger than
-# the two above, because the separation it works with is narrower: skipping a
-# quoted run is a ~100x win, while flushing per block is ~10x, so the honest
-# ceiling sits further from both figures. 64KB rather than 32KB is what buys
-# that: the linear-versus-quadratic gap widens with size (10.3x here against
-# 5.8x at 32KB), which is what leaves better than 2x in BOTH directions even
-# on a runner several times slower than the one these figures came from.
-#
-# If this one ever reds on a slow runner with no regression present, shrink the
-# payload rather than raise the ceiling. Raising it is not available: the margin
-# below the quadratic figure is already the file's narrowest at 2.2x, so 8000ms
-# would leave 1.4x and the ceiling would stop catching what it is here for. The
-# gap still favours the test at 32KB, measured ~5.8x there.
-CEILING_SCAN_UNQUOTED_64K_MS=5000
+# A ratio rather than an absolute ceiling because the absolute figure moves
+# with the runner's speed: a fixed number sized for a fast runner fails on a
+# slow one with no regression present, and one sized for a slow runner stops
+# catching the regression on a fast one. A growth ratio between two sizes
+# measured in the same run cancels that speed and keeps only how the cost grows
+# with the input.
+RATIO_SCAN_UNQUOTED_64K_OVER_16K=7
 
 # ---------------------------------------------------------------------------
 # Contract: quoted spans
@@ -350,10 +351,18 @@ expect_scan_from() {
   [ "$REPLY_MS" -le "$CEILING_SCAN_32K_MS" ]
 }
 
-@test "cost: an unquoted 64KB word stays inside the ceiling the flush alone holds" {
-  local payload
-  payload=$(build_unquoted_word 65536)
-  time_scan_ms "$payload"
-  echo "scan 64KB unquoted: ${REPLY_MS}ms (ceiling ${CEILING_SCAN_UNQUOTED_64K_MS}ms)" >&2
-  [ "$REPLY_MS" -le "$CEILING_SCAN_UNQUOTED_64K_MS" ]
+@test "cost: an unquoted 64KB word scans in at most the ratio ceiling times a 16KB one's CPU time" {
+  local small_payload large_payload small_milliseconds large_milliseconds
+  small_payload=$(build_unquoted_word 16384)
+  large_payload=$(build_unquoted_word 65536)
+  # The minimum of three runs of each size, so one run that lands on a slower
+  # core or a contended moment cannot move the ratio.
+  for _ in 1 2 3; do
+    time_scan_ms "$small_payload"
+    if [ -z "${small_milliseconds:-}" ] || [ "$REPLY_MS" -lt "$small_milliseconds" ]; then small_milliseconds="$REPLY_MS"; fi
+    time_scan_ms "$large_payload"
+    if [ -z "${large_milliseconds:-}" ] || [ "$REPLY_MS" -lt "$large_milliseconds" ]; then large_milliseconds="$REPLY_MS"; fi
+  done
+  echo "scan unquoted 16KB: ${small_milliseconds}ms, 64KB: ${large_milliseconds}ms (ratio ceiling ${RATIO_SCAN_UNQUOTED_64K_OVER_16K}x)" >&2
+  [ "$large_milliseconds" -le $((small_milliseconds * RATIO_SCAN_UNQUOTED_64K_OVER_16K)) ]
 }
