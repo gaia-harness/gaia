@@ -36,12 +36,12 @@ Tree-shaking via esbuild at build time requires two entry points:
 - Binaries: `.gaia/cli/gaia` and `.gaia/cli/gaia-maintainer`
 - Source: `.gaia/cli/src/`
 - Build driver: `.gaia/cli/package.json` (`bundle` script)
-- Release flow integration: `.claude/commands/gaia-release.md` (Step 7b rebuilds both binaries; Step 8 stages them manually if changed)
+- Release flow integration: `.claude/commands/gaia-release.md` (Step 6b rebuilds both binaries; Step 7 stages them manually if changed)
 - Release exclusions: `.gaia/release-exclude` lists `.gaia/cli/gaia-maintainer` under its CLI-maintainer section as a path stripped from adopter tarballs
 
 ## Impact on the release flow
 
-The `/gaia-release` command invokes `.gaia/cli/gaia-maintainer release <subcommand>` by full path (never `gaia release`). When bundling at release time, both binaries are rebuilt via `pnpm --filter @gaia-harness/cli bundle` in Step 7b to ensure the new version's `--version` output stays current.
+The `/gaia-release` command invokes `.gaia/cli/gaia-maintainer release <subcommand>` by full path (never `gaia release`). When bundling at release time, both binaries are rebuilt via `pnpm --filter @gaia-harness/cli bundle` in Step 6b to ensure the new version's `--version` output stays current.
 
 ## GAIA-internal code placement rule
 

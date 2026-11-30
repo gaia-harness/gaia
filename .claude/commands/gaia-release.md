@@ -12,7 +12,7 @@ Cut a new GAIA release. Thin orchestrator over the `.gaia/cli/gaia-maintainer re
 This command is **maintainer-only**: it and the `gaia-maintainer` binary are release-excluded.
 
 > [!important] `main` is protected
-> Direct pushes to `main` are blocked. The release commit lands on a release branch, goes through a PR, and the tag is created on the squash commit _after_ it lands on `main`. When the release PR's whole change is release bookkeeping (Steps 2 and 5 to 8, nothing else) and it was cut from main's green head, it takes the release fast path: each required job runs `release manifest --check` in place of its suite and reports green in about a minute, and the audit resolver names no member (Step 10). Any other change, including bundles Step 7b rebuilt, a base main has since moved past, or a main that is not green, runs every gate in full: expect `Vitest and Playwright`, `Run Chromatic`, and `Vitest (.gaia/cli)`, the last on its full typecheck, lint, vitest, and bundle-freshness path, since a release PR bumps root `package.json`, which that job's paths filter lists. See `wiki/concepts/Release Workflow.md` (Cutting a release).
+> Direct pushes to `main` are blocked. The release commit lands on a release branch, goes through a PR, and the tag is created on the squash commit _after_ it lands on `main`. When the release PR's whole change is release bookkeeping (Steps 2 and 5 to 7, nothing else) and it was cut from main's green head, it takes the release fast path: each required job runs `release manifest --check` in place of its suite and reports green in about a minute, and the audit resolver names no member (Step 9). Any other change, including bundles Step 6b rebuilt, a base main has since moved past, or a main that is not green, runs every gate in full: expect `Vitest and Playwright`, `Run Chromatic`, and `Vitest (.gaia/cli)`, the last on its full typecheck, lint, vitest, and bundle-freshness path, since a release PR bumps root `package.json`, which that job's paths filter lists. See `wiki/concepts/Release Workflow.md` (Cutting a release).
 
 ## Required argument
 
@@ -47,7 +47,7 @@ bash .gaia/scripts/verify-main-green.sh
 
 `verify-required-checks.sh` confirms every context in its own `REQUIRED_CONTEXTS` list is required by the default branch's live rules. Exit 1 names the contexts missing from those rules; exit 2 means it could not resolve the repository or read its rules. On non-zero, STOP and report.
 
-`verify-main-green.sh` refuses while main is red: an open `ci-red-main` issue, or a push-to-main run of `GAIA: Audit CI Tests` on the commit that is not `success`. A pull request runs only the bats suites its change can affect, and the full suite on main is the backstop for the rest, so a release cut from a red main can ship a defect no pull request run saw. Its header owns the exit codes. On non-zero, STOP and relay its refusal, which names the run or issue and the repair: fix main, wait for a run still in progress (`gh run watch <id>`), or rerun a flaky leg (`gh run rerun <id> --failed`). There is no bypass. Steps 11 and 12 run it again.
+`verify-main-green.sh` refuses while main is red: an open `ci-red-main` issue, or a push-to-main run of `GAIA: Audit CI Tests` on the commit that is not `success`. A pull request runs only the bats suites its change can affect, and the full suite on main is the backstop for the rest, so a release cut from a red main can ship a defect no pull request run saw. Its header owns the exit codes. On non-zero, STOP and relay its refusal, which names the run or issue and the repair: fix main, wait for a run still in progress (`gh run watch <id>`), or rerun a flaky leg (`gh run rerun <id> --failed`). There is no bypass. Steps 10 and 11 run it again.
 
 Verifies: on `main`, clean working tree, and `wiki/.state.json` is current. The wiki check reads `gaia wiki state --json`: a reachable state passes on `commits_ahead === 0`; an orphaned state (`reachable:false`, the normal post-squash-merge condition, where `commits_ahead` is `0`) is judged on `drift_count`, counted from the orphaned SHA while its object is present locally and from `suggested_base` otherwise, so an un-evaluated window isn't read as a silent zero. Either way, drift that is only wiki-sync squash artifacts passes; substantive drift exits non-zero with an explanation. STOP and report; the maintainer fixes (commit, push, run bare `/gaia-wiki`, which runs sync, consolidate prompts, and lint's fix loop (which can file tech-debt issues) and lands them through its own PR, so expect it to finish before re-running `/gaia-release`).
 
@@ -106,7 +106,7 @@ beneath it, and opens a fresh empty `## [Unreleased]` above. It refuses (exit 1,
 `empty_unreleased_section`) rather than date a section with nothing under it. The
 graduation is idempotent, re-running with the same version is a no-op.
 
-### 7. Regenerate the manifest
+### 6. Regenerate the manifest
 
 ```bash
 .gaia/cli/gaia-maintainer release manifest --allow-undecided
@@ -116,7 +116,7 @@ Writes `.gaia/manifest.json`, sorted alphabetically. Walks `git ls-files`, subtr
 
 `--allow-undecided` preserves the release path's unconditional regeneration. The CLI otherwise refuses to produce a manifest while a shipping file has no explicit ship-or-withhold answer; release day is not the moment to relitigate what a file is for, so the release path takes the escape hatch by design. `/distribution-vet` is where that decision gets made, and it never carries this token.
 
-### 7b. Rebuild the bundled CLIs
+### 6b. Rebuild the bundled CLIs
 
 ```bash
 pnpm --filter @gaia-harness/cli bundle
@@ -124,17 +124,17 @@ pnpm --filter @gaia-harness/cli bundle
 
 Rebuilds both `.gaia/cli/gaia` (adopter binary) and `.gaia/cli/gaia-maintainer` (maintainer binary, excluded from the tarball). Skip only when no `.gaia/cli/src/` files changed since the last release; when in doubt, rebuild, the script is fast and idempotent. The release tarball ships the committed `gaia` binary as-is, so a stale bundle ships a stale CLI.
 
-### 8. Commit on the release branch
+### 7. Commit on the release branch
 
 ```bash
 .gaia/cli/gaia-maintainer release commit-and-tag --commit
 ```
 
-Stages `package.json`, `apps/web/package.json`, `.gaia/VERSION`, `.gaia/manifest.json`, `CHANGELOG.md` (and `wiki/.state.json` after the amend). The maintainer adds `.gaia/cli/gaia` and `.gaia/cli/gaia-maintainer` manually if Step 7b rebuilt them. Commits as `chore(release): vX.Y.Z`, captures the new SHA, records it in `wiki/.state.json`, then amends the commit so the tree contains the state file (the recorded SHA is the pre-amend commit's: a commit cannot contain its own hash).
+Stages `package.json`, `apps/web/package.json`, `.gaia/VERSION`, `.gaia/manifest.json`, `CHANGELOG.md` (and `wiki/.state.json` after the amend). The maintainer adds `.gaia/cli/gaia` and `.gaia/cli/gaia-maintainer` manually if Step 6b rebuilt them. Commits as `chore(release): vX.Y.Z`, captures the new SHA, records it in `wiki/.state.json`, then amends the commit so the tree contains the state file (the recorded SHA is the pre-amend commit's: a commit cannot contain its own hash).
 
 If the pre-commit hook fails, STOP and report, fix the issue and create a **new** commit; do not `--amend`.
 
-### 9. Push the release branch and open the PR
+### 8. Push the release branch and open the PR
 
 ```bash
 git push -u origin "<RELEASE_BRANCH>"
@@ -149,19 +149,19 @@ Then stamp the body, `<N>` being the number at the end of the URL `gh pr create`
 bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 ```
 
-### 10. Code Audit Team + marker handshake
+### 9. Code Audit Team + marker handshake
 
-Resolve the members first (`bash .gaia/scripts/resolve-audit-members.sh`). Empty output on a bookkeeping-only release is the fast path: the audit scope reads the same predicate as CI, every changed path is out of audit scope, and the merge gate's out-of-scope bypass clears Step 11's merge and posts the stamp itself, so no unit is dispatched and no marker is owed. Go to Step 11.
+Resolve the members first (`bash .gaia/scripts/resolve-audit-members.sh`). Empty output on a bookkeeping-only release is the fast path: the audit scope reads the same predicate as CI, every changed path is out of audit scope, and the merge gate's out-of-scope bypass clears Step 10's merge and posts the stamp itself, so no unit is dispatched and no marker is owed. Go to Step 10.
 
 Otherwise the release PR is **not** exempt from the merge gate, `.claude/hooks/pr-merge-audit-check.sh` denies `gh pr merge` until every dispatched Code Audit Team member holds a marker for its current branch-own digest and the PR review record is complete. Resolve the members (`bash .gaia/scripts/resolve-audit-members.sh`), then dispatch the `audit-loop-unit` agent per `wiki/concepts/PR Merge Workflow.md` `## Dispatch the audit loop unit`: the unit runs the members, fixes every Critical and Major finding, pushes (the tree changes), and repeats on the new HEAD until every member writes its marker (see `wiki/concepts/Audit Round Procedure.md` `#### Marker key` for the marker filename, keyed to the member's branch-own digest, not the tree sha). Post the status per `#### Posting the status last` before the merge. Knip / react-doctor advisories never block the marker.
 
 Members re-audit from the re-run carry-forward ledger, whose keying, accounting and absent-or-stale fallback `.claude/hooks/lib/audit-member-protocol.md` `## Re-run carry-forward ledger` owns; the fixer is briefed from the round's dispositions file, not the ledger.
 
-Members write their markers only; they do not post the `GAIA-Audit` success status. Once `wiki/concepts/PR Merge Workflow.md` `#### Posting the status last` conditions hold, post it yourself, `bash .claude/hooks/post-audit-status.sh <path to a current member marker>`, before Step 11's merge; otherwise `--auto` queues against a required check nothing ever posts.
+Members write their markers only; they do not post the `GAIA-Audit` success status. Once `wiki/concepts/PR Merge Workflow.md` `#### Posting the status last` conditions hold, post it yourself, `bash .claude/hooks/post-audit-status.sh <path to a current member marker>`, before Step 10's merge; otherwise `--auto` queues against a required check nothing ever posts.
 
-### 11. Merge the PR
+### 10. Merge the PR
 
-A bookkeeping-only release (the fast path Step 10 names) needs no PR review: the merge gate waives it. Any other release PR runs the PR review per `wiki/concepts/PR Merge Workflow.md` `#### PR review` before the merge.
+A bookkeeping-only release (the fast path Step 9 names) needs no PR review: the merge gate waives it. Any other release PR runs the PR review per `wiki/concepts/PR Merge Workflow.md` `#### PR review` before the merge.
 
 Main must be green at the release pull request's base first; on non-zero, STOP and relay the refusal as in Step 1:
 
@@ -185,7 +185,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20
 
 The merge above is already queued, and this script issues no `gh pr merge` of its own, so nothing here re-merges. Do not run any local cleanup or tagging until it prints `MERGED` (exit 0). On `CONFLICTING` (exit 3), repair per `wiki/concepts/PR Merge Workflow.md`'s `### Conflict found mid-wait` and run the wait again; on `CHECK_FAILED` (exit 4), inspect the failing check; on `TIMEOUT` (exit 5), inspect `gh pr view <N>` for a stuck merge queue; on `CLOSED` (exit 6), the release pull request was closed without merging, so stop and do not tag. Exit 2 is a refusal rather than a verdict and says nothing about the pull request: read the message, which names what could not be read. The script's `--help` is the authority on that set.
 
-### 12. Tag the squash commit
+### 11. Tag the squash commit
 
 ```bash
 git checkout main
@@ -201,7 +201,7 @@ Run the tag only when the check exits 0. The squash commit's own push run starts
 
 `--tag` also pushes the tag to origin, which kicks the GitHub Release workflow (`release.yml`) to build the scrubbed tarball.
 
-### 13. Lockstep `create-gaia`
+### 12. Lockstep `create-gaia`
 
 `create-gaia` (the `npx create-gaia` scaffolder) must stay in **version lockstep** with the GAIA release: its `package.json` `version` and its offline `FALLBACK_VERSION` (`bin/index.js`) both track the release just cut. Its `publish.yml` triggers on a `v*.*.*` tag and refuses to publish unless the tag equals `package.json` version.
 
@@ -273,7 +273,7 @@ gh run list -R gaia-harness/create-gaia --workflow=publish.yml --limit 1
 npm view create-gaia@<NEW_VERSION> version    # registry CDN may lag a minute
 ```
 
-### 14. Lockstep website
+### 13. Lockstep website
 
 The marketing/docs site (`../website` relative to this repo) embeds two version references, a minor-version announcement on the homepage, and a public changelog entry that must match the release just cut. Update all of them before considering the release complete.
 
@@ -304,7 +304,7 @@ echo "website resolved to: $WEB"                   # ← note this literal path;
 
 Stage the generated `<NEW_VERSION>.ts` alongside the version edits (and the hero pill on a minor or major release) so they all land in one website commit.
 
-Commit and push directly to `main` in the website repo (no branch protection on `website`). Both follow Step 13's sibling-repo commit and push protocol.
+Commit and push directly to `main` in the website repo (no branch protection on `website`). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
 git -C /abs/path/to/website add src/pages/get-started/sections/GetStarted.tsx index.html src/pages/home/sections/Hero.tsx src/pages/changelog/releases/<NEW_VERSION>.ts && git -C /abs/path/to/website commit -m "chore: lockstep GAIA v<NEW_VERSION>"
@@ -316,7 +316,7 @@ Push, per the commit and push protocol:
 git -C /abs/path/to/website push origin main
 ```
 
-**GitHub release body (adopter notes).** Step 12's tag fired `release.yml`, which created the GitHub release with the raw `## [<NEW_VERSION>]` CHANGELOG block as a fallback body. That block is contributor-facing (terse, internal, issue-numbered); overwrite it with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
+**GitHub release body (adopter notes).** Step 11's tag fired `release.yml`, which created the GitHub release with the raw `## [<NEW_VERSION>]` CHANGELOG block as a fallback body. That block is contributor-facing (terse, internal, issue-numbered); overwrite it with the same adopter notes just generated. `render-release-md.mjs` derives markdown from the committed `<NEW_VERSION>.ts`, so the GitHub release and the website changelog never drift:
 
 ```bash
 node "$WEB/scripts/render-release-md.mjs" <NEW_VERSION> > "/tmp/gh-notes-v<NEW_VERSION>.md"
@@ -325,7 +325,7 @@ gh release edit "v<NEW_VERSION>" -R gaia-harness/gaia --notes-file "/tmp/gh-note
 
 `gh release edit` is neither a push nor a `gh pr merge`, so the repo-scope and audit hooks do not apply; no literal-path treatment is needed here.
 
-### 15. Lockstep docs
+### 14. Lockstep docs
 
 The documentation site (`../docs` relative to this repo, docs.gaiaharness.com) shows the current GAIA version in its sidebar colophon. Update it to match the release just cut.
 
@@ -338,7 +338,7 @@ echo "docs resolved to: $DOCS"                       # ← note this literal pat
 
 - `$DOCS/src/version.ts` → `export const GAIA_VERSION = '<NEW_VERSION>';` (imported by `src/overrides/PageSidebar.astro`'s colophon)
 
-Commit and push directly to `main` in the docs repo (mirror Step 14's website push; if docs enforces branch protection, route through a PR as in Step 11). Both follow Step 13's sibling-repo commit and push protocol.
+Commit and push directly to `main` in the docs repo (mirror Step 13's website push; if docs enforces branch protection, route through a PR as in Step 10). Both follow Step 12's sibling-repo commit and push protocol.
 
 ```bash
 git -C /abs/path/to/docs add src/version.ts && git -C /abs/path/to/docs commit -m "chore: lockstep GAIA v<NEW_VERSION>"
