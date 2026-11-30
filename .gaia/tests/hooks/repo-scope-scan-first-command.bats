@@ -142,7 +142,7 @@ build_unquoted_word() {
 # millisecond-plus resolution on every bash version, so nothing here depends
 # on a GNU-only (`date +%s%N`) or BSD-only (`date -v`) flag.
 time_scan_ms() {
-  local text="$1" textfile elapsed_seconds
+  local text="$1" textfile cpu_seconds
   textfile=$(mktemp)
   printf '%s' "$text" > "$textfile"
   # LC_ALL=C on both halves, and it is load-bearing rather than tidiness.
@@ -158,14 +158,14 @@ time_scan_ms() {
   # writes; pinning the awk pins the radix it reads. The scanner pins LC_ALL=C
   # for itself and restores it, so the stronger pin here changes nothing about
   # what is being measured.
-  elapsed_seconds=$(LC_ALL=C bash -c '
+  cpu_seconds=$(LC_ALL=C bash -c '
     TIMEFORMAT="%U %S"
     . "$1"
     IFS= read -r -d "" _text < "$2" || :
     { time gaia_scan_first_command "$_text" >/dev/null; } 2>&1
   ' _ "$LIBRARY_FILE" "$textfile")
   rm -f "$textfile"
-  REPLY_MS=$(printf '%s' "$elapsed_seconds" | LC_ALL=C awk '{printf "%d", (($1 + $2) * 1000) + 0.5}')
+  REPLY_MS=$(printf '%s' "$cpu_seconds" | LC_ALL=C awk '{printf "%d", (($1 + $2) * 1000) + 0.5}')
   # Fail closed on an unparseable timing. No scan this file measures is
   # sub-millisecond, so a zero here means the parse lost the number, not that
   # the scan was fast, and a silent zero would pass every ceiling.
@@ -190,9 +190,11 @@ CEILING_SCAN_16K_MS=250
 CEILING_SCAN_32K_MS=400
 
 # The CPU time of one scan of a 64KB UNQUOTED word, as a multiple of one scan
-# of a 16KB one, both timed back to back. Measured 3.9x after (linear is 4x),
-# 13.3x before (quadratic is 16x). 7x is 1.8x above the first and 1.9x below
-# the second, so the guard holds with room in both directions.
+# of a 16KB one, each taken as the minimum of three runs. Measured 4.1-4.4x
+# with the machine idle and 3.9-5.4x with 8 other scans running in parallel
+# (linear is 4x); 11.4-13.3x with the per-block chunk flush removed (quadratic
+# is 16x). 7x is 1.3x above the loaded worst case and 1.6x below the removed-
+# flush case, so the guard holds in both directions.
 #
 # This ratio exists because the two ceilings above cannot see half the fix.
 # They feed a quoted body, where the bulk run consumes the whole span and the
@@ -350,10 +352,17 @@ expect_scan_from() {
 }
 
 @test "cost: an unquoted 64KB word scans in at most the ratio ceiling times a 16KB one's CPU time" {
-  local small_milliseconds
-  time_scan_ms "$(build_unquoted_word 16384)"
-  small_milliseconds="$REPLY_MS"
-  time_scan_ms "$(build_unquoted_word 65536)"
-  echo "scan unquoted 16KB: ${small_milliseconds}ms, 64KB: ${REPLY_MS}ms (ratio ceiling ${RATIO_SCAN_UNQUOTED_64K_OVER_16K}x)" >&2
-  [ "$REPLY_MS" -le $((small_milliseconds * RATIO_SCAN_UNQUOTED_64K_OVER_16K)) ]
+  local small_payload large_payload small_milliseconds large_milliseconds
+  small_payload=$(build_unquoted_word 16384)
+  large_payload=$(build_unquoted_word 65536)
+  # The minimum of three runs of each size, so one run that lands on a slower
+  # core or a contended moment cannot move the ratio.
+  for _ in 1 2 3; do
+    time_scan_ms "$small_payload"
+    if [ -z "${small_milliseconds:-}" ] || [ "$REPLY_MS" -lt "$small_milliseconds" ]; then small_milliseconds="$REPLY_MS"; fi
+    time_scan_ms "$large_payload"
+    if [ -z "${large_milliseconds:-}" ] || [ "$REPLY_MS" -lt "$large_milliseconds" ]; then large_milliseconds="$REPLY_MS"; fi
+  done
+  echo "scan unquoted 16KB: ${small_milliseconds}ms, 64KB: ${large_milliseconds}ms (ratio ceiling ${RATIO_SCAN_UNQUOTED_64K_OVER_16K}x)" >&2
+  [ "$large_milliseconds" -le $((small_milliseconds * RATIO_SCAN_UNQUOTED_64K_OVER_16K)) ]
 }
