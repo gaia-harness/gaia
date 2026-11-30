@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 #
-# The PR-body renderer and the residual counter of
+# The PR-body renderer, the residual counter and the undecided lister of
 # audit-dispositions-check.sh, split out to keep that script small. Sourced by
 # it, and it relies on the caller's _error, _load_vetoes, _valid_dispositions, _carried_keys,
 # _round_lookup, _live_lookup, _has_snapshot, _snapshot_path, _divert_line,
