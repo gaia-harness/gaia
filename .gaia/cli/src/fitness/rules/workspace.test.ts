@@ -158,9 +158,8 @@ describe('this repository', () => {
   const STALE_SUPPRESSION = 'settings.fitness-config.stale';
 
   // Only the rules asserted below run: a full check over the real repository
-  // takes tens of seconds on a loaded machine, and no other rule's finding is
-  // read. File discovery and ownership classification still cover the whole
-  // repository.
+  // takes tens of seconds on a loaded machine. File discovery and ownership
+  // classification still cover the whole repository.
   const onlyFlags = [
     ...WORKSPACE_RULES.map((rule) => rule.ruleId),
     STALE_SUPPRESSION,

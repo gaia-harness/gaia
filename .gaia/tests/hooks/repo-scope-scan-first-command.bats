@@ -144,13 +144,13 @@ time_scan_ms() {
   textfile=$(mktemp)
   printf '%s' "$text" > "$textfile"
   # LC_ALL=C on both halves, and it is load-bearing rather than tidiness.
-  # bash renders TIMEFORMAT's %R with the LOCALE's radix character, so under a
-  # comma locale a 904ms scan prints `0,904`. A C-locale awk converts that -v
-  # assignment up to the comma and stops, so the timing FLOORS TO WHOLE
+  # bash renders TIMEFORMAT's %U and %S with the LOCALE's radix character, so
+  # under a comma locale a 904ms scan prints `0,904 0,003`. A C-locale awk
+  # reads each field up to the comma and stops, so the timing FLOORS TO WHOLE
   # SECONDS: `0,904` reads as 0 and `3,028` as 3000. Sub-second costs vanish
   # entirely, which defeats the 16KB ceiling on precisely the ~904ms quadratic
-  # regression it exists to catch; the two larger ceilings survive on their
-  # whole-second part, so this is one ceiling silently lost rather than three.
+  # regression it exists to catch, and collapses the unquoted 16KB baseline of
+  # the growth ratio to zero.
   # A cost budget that greens when the cost it guards has returned is the one
   # failure this file must not have. Pinning the child pins the radix bash
   # writes; pinning the awk pins the radix it reads. The scanner pins LC_ALL=C
@@ -192,19 +192,19 @@ CEILING_SCAN_32K_MS=400
 # 13.3x before (quadratic is 16x). 7x is 1.8x above the first and 1.9x below
 # the second, so the guard holds with room in both directions.
 #
-# This ratio exists because the two ceilings above cannot see half the fix. They feed
-# a quoted body, where the bulk run consumes the whole span and the per-block
-# chunk flush is very nearly free: delete the flush and both of them still
-# pass, while an unquoted long word goes straight back to quadratic. Pinning
-# only the shape that the more visible half of the change happens to cover is
-# how a guard ends up asserting less than its header claims.
+# This ratio exists because the two ceilings above cannot see half the fix.
+# They feed a quoted body, where the bulk run consumes the whole span and the
+# per-block chunk flush is very nearly free: delete the flush and both of them
+# still pass, while an unquoted long word goes straight back to quadratic.
+# Pinning only the shape that the more visible half of the change happens to
+# cover is how a guard ends up asserting less than its header claims.
 #
 # A ratio rather than an absolute ceiling because the absolute figure moves
-# with the machine: a fixed number sized for an idle runner fails on a loaded
-# one with no regression present, and one sized for a loaded runner stops
-# catching the regression on an idle one. A growth ratio between two sizes
-# measured in the same run cancels the machine's speed and keeps only how the
-# cost grows with the input.
+# with the runner's speed: a fixed number sized for a fast runner fails on a
+# slow one with no regression present, and one sized for a slow runner stops
+# catching the regression on a fast one. A growth ratio between two sizes
+# measured in the same run cancels that speed and keeps only how the cost grows
+# with the input.
 RATIO_SCAN_UNQUOTED_64K_OVER_16K=7
 
 # ---------------------------------------------------------------------------
