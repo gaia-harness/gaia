@@ -52,7 +52,8 @@ scrub_note() {
 
   config="$BATS_TEST_TMPDIR/no-exemption.yml"
   # Swap the entry for one that matches nothing, rather than deleting it: it is
-  # the list's only entry, and an empty allowlist fails the config schema.
+  # the list's only entry, and a key left with no entries parses as null, which
+  # the config schema rejects.
   sed 's|- "\.gaia/migrations/\*\*"|- "no-such-path/**"|' "$SCRUB_CONFIG" > "$config"
   [ "$(grep -cF -- '.gaia/migrations/**' "$config")" -eq 0 ]
   scrub_note "$NOTE" "$config"
