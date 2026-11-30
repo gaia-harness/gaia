@@ -5,7 +5,7 @@
 # it, and it relies on the caller's _error, _load_vetoes, _valid_dispositions, _carried_keys,
 # _round_lookup, _live_lookup, _has_snapshot, _snapshot_path, _divert_line,
 # _RESIDUAL_REASON_JQ, _SECURITY_CLASS_JQ, _TEMPORARY_FILES, _TRIAGE_MEMBERS, gaia_exclusive_lock_take,
-# _GAIA_DISPOSITIONS_DIRECTORY, ROOT, RUN_FOLDER, VETOES, FINDING_FILE and DECISION. Sources audit-recorded-decision-lib.sh, audit-decided-unattended-lib.sh and audit-record-residual-lib.sh and runs nothing else at source time. Never `cd`s.
+# _GAIA_DISPOSITIONS_DIRECTORY, ROOT, RUN_FOLDER, VETOES, FINDING_FILE and DECISION. Sources audit-recorded-decision-lib.sh, audit-decided-unattended-lib.sh, pr-body-sections-lib.sh and audit-record-residual-lib.sh and runs nothing else at source time. Never `cd`s.
 
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-recorded-decision-lib.sh"
