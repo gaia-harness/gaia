@@ -34,6 +34,7 @@ LONG_LOCK_TIMEOUT_SECONDS=120
 # Every non-empty job stderr, labelled, for a failure message.
 job_errors() {
   local err_file
+  # gaia-lint-ignore whole-tree-mark-guard: the operand is the scratch repository's job stderr files, not the tracked tree
   for err_file in "$REPO"/err.*; do
     if [ -s "$err_file" ]; then printf '%s: %s\n' "${err_file##*/}" "$(cat "$err_file")"; fi
   done
