@@ -90,19 +90,25 @@
 # a bare `env` sitting inside a quoted regex becomes a segment whose only word
 # is `env`. check_dump_tokens reads that as a bare process dump carrying no
 # command operand and denies the whole tool call: an ordinary search such as a
-# grep whose alternation happens to contain the word is refused. The direction
-# is fail-closed and no secret escapes, so it is recorded rather than repaired
-# here; the repair is either a split that does not start a segment from inside a
-# quoted string, or a dump word that must sit in a real command position before
-# check_dump_tokens rules on it. Both are the same tokenizer work the spelling
-# above defers.
+# grep whose alternation happens to contain the word is refused. The dotenv
+# reader arm has the same defect: a line of a multi-line quoted string, or of a
+# heredoc body not proven data, that starts with a reader and names a dotenv
+# path is denied as a read, as in a body handed to `python3 -` or piped into
+# gh. The direction is fail-closed and no secret escapes, so both deny reasons
+# say it is a text match and name an allowed spelling rather than the guard
+# being repaired here; the repair is a split that does not start a segment from
+# inside a quoted string, or a word that must sit in a real command position
+# before it is ruled on. Both are the same tokenizer work the spelling above
+# defers.
 #
-# Two cases need no tokenizer and are repaired: a heredoc body that is plain
-# data for cat or tee, and a quoted cat heredoc inside `"$(...)"` that is the
-# message of a git commit or a gh pr or issue create, edit or comment, are masked before the
-# split, so neither text is judged as commands. lib/verb-arming-walk.sh and
-# lib/message-heredoc.sh own which heredocs qualify, and lib/reader-operands.sh
-# states the limit on a script such a heredoc writes.
+# Some cases need no tokenizer and are repaired: a heredoc body that is plain
+# data for cat or tee, the file named literally or through a plain `$NAME` or
+# `${NAME}`, and a quoted heredoc that is the message of a git commit or a gh
+# pr or issue create, edit or comment, inside `"$(cat ...)"` or on the stdin of
+# its `-F -` flag, are masked before the split, so none of that text is judged
+# as commands. lib/verb-arming-walk.sh and lib/message-heredoc.sh own which
+# heredocs qualify, and lib/reader-operands.sh states the limit on a script
+# such a heredoc writes.
 #
 # THE PERMISSION RULES SHARED ALL OF THOSE LIMITS AT THE TOOL TIER, and they had
 # one this hook cannot have. A Read() deny merges into the OS sandbox boundary,
@@ -193,8 +199,13 @@ gaia_hook_payload_read "$payload" || exit 0
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
 DENY_DOTENV_TOOL="BLOCKED: reading '.env' / '.env.*' files is denied to protect local secrets. Only '.env.example' is readable. Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; and ask the user for any value that is not secret. Never copy, grep or re-encode the file to get around this guard. This guard is heuristic defense-in-depth, not a sandbox."
-DENY_DUMP="BLOCKED: a segment of this command begins with env or printenv and names no command to run, which reads as an environment dump that would print exported secrets into the transcript. Segments are split on | & ; ( ) and newlines without regard for quotes, so the word inside a quoted pattern, or inside a heredoc body that is neither written by cat or tee to a literal file name nor a quoted cat heredoc commit, PR or issue message free of quotes, parentheses, backticks, backslashes and $, trips this too. Next step: to write text containing the word, use the Write tool or cat with a quoted heredoc delimiter (cat > notes.md <<'EOF', with no $ on that line); for a commit, PR or issue message, write it to a file with the Write tool and pass git commit -F <file> or gh pr create --body-file <file> (the same flag works on gh pr or issue create, edit and comment); to search for it, give each word as its own -e operand instead of an (a|b) alternation; to set a variable for a command, use 'env NAME=value <cmd>'. Heuristic defense-in-depth, not a sandbox."
-DENY_DOTENV_READER="BLOCKED: reading a .env / .env.* file (a reader, sourcing, or redirection) is denied to protect local secrets. '.env.example' is exempt. Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; and ask the user for any value that is not secret. Never copy, grep or re-encode the file to get around this guard. Heuristic defense-in-depth, not a sandbox."
+# Shared by DENY_DUMP and DENY_DOTENV_READER so the two reasons cannot drift.
+# The clause is not a complete list: only a quoted delimiter with nothing after
+# it on its line is skipped (lib/message-heredoc.sh), and the guard fails closed.
+DENY_HEREDOC_CLAUSE="a message heredoc may still trip it, for instance with an unquoted delimiter, text after the delimiter on its line, the glued -F- spelling, a second << in the command, an -e, --edit or --editor flag on the git or gh command, or an expansion, backslash, comment, redirect, parenthesis or brace in the text before the <<."
+DENY_HEREDOC_FALLBACK="A message heredoc that still trips this always works from a file: write it with the Write tool and pass the file to the message flag (-F <file> or --body-file <file>)."
+DENY_DUMP="BLOCKED: a segment of this command begins with env or printenv and names no command to run, which reads as an environment dump that would print exported secrets into the transcript. Segments are split on | & ; ( ) and newlines without regard for quotes, so the word inside a quoted pattern, or inside a heredoc body, trips this too; a heredoc in one of the spellings below does not, though ${DENY_HEREDOC_CLAUSE} Next step: to write text containing the word, use the Write tool or cat with a quoted heredoc delimiter (cat > notes.md <<'EOF'); for a commit, PR or issue message, pass it on stdin with git commit -F - <<'EOF' or gh pr create --body-file - <<'EOF' (the same flag works on gh pr or issue create, edit and comment); to search for it, give each word as its own -e operand instead of an (a|b) alternation; to set a variable for a command, use 'env NAME=value <cmd>'. ${DENY_HEREDOC_FALLBACK} Heuristic defense-in-depth, not a sandbox."
+DENY_DOTENV_READER="BLOCKED: a segment of this command begins with a reader (cat, head, grep and the like), source or ., or redirects from a path, and names a .env / .env.* file, which reads as reading it. Denied to protect local secrets; '.env.example' is exempt. Segments are split on | & ; ( ) and newlines without regard for quotes, so a line of a quoted string, or of a heredoc body, trips this too; a heredoc in one of the spellings below does not, though ${DENY_HEREDOC_CLAUSE} Next step: refer to the variable by its name, never its value; read '.env.example' for the list of keys; ask the user for any value that is not secret; and never copy, grep or re-encode the file to get around this guard. If the text only mentions the file, write it with the Write tool or cat > <file> <<'EOF'; for a commit, PR or issue message, pass it on stdin with git commit -F - <<'EOF' or gh pr or issue create, edit or comment --body-file - <<'EOF'. ${DENY_HEREDOC_FALLBACK} Heuristic defense-in-depth, not a sandbox."
 DENY_SECRET_TOOL="BLOCKED: reading key, certificate, and credential files is denied to protect local secrets. This covers '*.key', '*.pem', any name containing 'credential' except a .ts, .tsx, .mts or .cts file, and anything under a 'secrets/' directory. Next step: if this file holds no secret, ask the user to read it or rename it; never copy, move or re-encode it to get around this guard. Heuristic defense-in-depth, not a sandbox."
 DENY_SECRET_READER="BLOCKED: a command here reads a key, certificate, or credential path ('*.key', '*.pem', a name containing 'credential' other than a .ts, .tsx, .mts or .cts file, or anything under a 'secrets/' directory). Denied to protect local secrets. Next step: if this file holds no secret, ask the user to read it or rename it; never copy, move or re-encode it to get around this guard. Heuristic defense-in-depth, not a sandbox."
 

@@ -9,6 +9,10 @@
 
 gaia_verb_arm_view() {
   local text="$1"
+  # Read by _gaia_va_opener_is_data through dynamic scope. Declared local here,
+  # from the argument alone, so no exported variable can widen another caller.
+  local _gaia_va_parameter_destination=0
+  [ "${2:-}" != parameter-destination ] || _gaia_va_parameter_destination=1
   GAIA_VERB_ARM_VIEW="$text"
   [ "${#text}" -le "${GAIA_VERB_ARM_MAXIMUM_CHARACTERS:-16384}" ] || return 0
   # No heredoc operator anywhere means no body can be proven data, and this is
