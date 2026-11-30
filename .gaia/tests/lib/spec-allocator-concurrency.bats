@@ -26,9 +26,9 @@ teardown() {
   fi
 }
 
-# Tests 8 and 15 assert no latency, so every job waits long for the lock: at
-# the default 10 s a loaded machine starves the last waiter into exiting 4
-# with no id printed.
+# Tests 8 and 15 check correctness, not speed, so every job waits long for the
+# lock: at the default 10 s a loaded machine starves the last waiter into
+# exiting 4 with no id printed.
 LONG_LOCK_TIMEOUT_SECONDS=120
 
 # Every non-empty job stderr, labelled, for a failure message.

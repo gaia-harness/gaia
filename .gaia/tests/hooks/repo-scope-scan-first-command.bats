@@ -31,8 +31,8 @@
 # remove the per-block flush and every quoted ceiling still passes while the
 # unquoted shape returns to quadratic. Each ceiling below states its own
 # headroom (over the measured after-figure) and its margin (below the measured
-# before-figure, the failure mode it actually guards against), so a slow shared
-# runner cannot red a ceiling and only losing the bulk accumulation can.
+# before-figure, the failure mode it actually guards against), so ordinary
+# runner variance cannot red a ceiling and only losing the bulk accumulation can.
 #
 # Maintainer-only: `.gaia/tests` is wholesale release-excluded via
 # `.gaia/release-exclude`, so this never reaches an adopter.
@@ -149,8 +149,8 @@ time_scan_ms() {
   # reads each field up to the comma and stops, so the timing FLOORS TO WHOLE
   # SECONDS: `0,904` reads as 0 and `3,028` as 3000. Sub-second costs vanish
   # entirely, which defeats the 16KB ceiling on precisely the ~904ms quadratic
-  # regression it exists to catch, and collapses the unquoted 16KB baseline of
-  # the growth ratio to zero.
+  # regression it exists to catch, and zeroes the growth ratio's 16KB baseline,
+  # which the check below refuses.
   # A cost budget that greens when the cost it guards has returned is the one
   # failure this file must not have. Pinning the child pins the radix bash
   # writes; pinning the awk pins the radix it reads. The scanner pins LC_ALL=C
@@ -347,7 +347,7 @@ expect_scan_from() {
   [ "$REPLY_MS" -le "$CEILING_SCAN_32K_MS" ]
 }
 
-@test "cost: quadrupling an unquoted word to 64KB does not multiply the scan past the ratio the flush alone holds" {
+@test "cost: an unquoted 64KB word scans in at most the ratio ceiling times a 16KB one's CPU time" {
   local small_milliseconds
   time_scan_ms "$(build_unquoted_word 16384)"
   small_milliseconds="$REPLY_MS"

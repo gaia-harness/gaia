@@ -1909,7 +1909,7 @@ EOF
   invocation_count="$(wc -l <"$INVOCATION_LOG" | tr -d ' ')"
   printf '# invocations: %s\n' "$invocation_count" >&3
   [ "$invocation_count" -gt 0 ] || { echo "no invocation was counted: the stubs are not on PATH"; return 1; }
-  # The count is deterministic: 192 here, about 21 per round. 200 leaves room
+  # The count is deterministic: measured 192, about 21 per round. 200 leaves room
   # for a fixed one-off read but not for one extra jq call per round (+9), so
   # per-round growth fails this. Raise it when the decision legitimately needs
   # more calls, never to absorb growth that scales with the rounds.
