@@ -128,6 +128,39 @@ check_rows() {
     "keep|git \\\\\n  commit -m \"\$(cat <<'EOF'\nenv\nEOF\n)\""
 }
 
+@test "a quoted heredoc on the stdin of git commit -F - or gh pr/issue --body-file - is masked, whatever its body holds" {
+  check_rows \
+    "mask|git commit -F - <<'EOF'\nfix: (scope) don't \$x \`y\` \\\\\nenv\nEOF" \
+    "mask|git commit -F - <<'EOF'\nenv\nEOF\n" \
+    "mask|git commit --file - <<\"EOF\"\nenv\nEOF" \
+    "mask|git commit --file=- <<'EOF'\nenv\nEOF" \
+    "mask|git -C /repo commit -F - << 'EOF'\nenv\nEOF\ngit push" \
+    "mask|git add a.sh && git commit -F - <<'EOF'\nenv\nEOF" \
+    "mask|gh pr create --title t --body-file - <<'EOF'\nenv\nEOF" \
+    "mask|gh issue comment 12 -F - <<'EOF'\nenv\nEOF" \
+    "mask|gh -R o/r pr edit 12 --body-file=- <<'EOF'\nenv\nEOF"
+}
+
+# bats test_tags=protected
+@test "a stdin heredoc outside that shape is kept" {
+  check_rows \
+    "keep|git commit -F - <<EOF\nenv\nEOF" \
+    "keep|git commit -F - <<EOFE\nenv\nOF\nEOFE" \
+    "keep|git commit --file=<<'EOF'\nenv\nEOF" \
+    "keep|git commit -F - <<-'EOF'\nenv\nEOF" \
+    "keep|git commit -F - <<'EOF' && sh x\nenv\nEOF" \
+    "keep|git commit -F - <<'EOF'\nenv\n EOF" \
+    "keep|git commit -F notes.md <<'EOF'\nenv\nEOF" \
+    "keep|git commit -m - <<'EOF'\nenv\nEOF" \
+    "keep|git commit -F- <<'EOF'\nenv\nEOF" \
+    "keep|gh pr create --body - <<'EOF'\nenv\nEOF" \
+    "keep|gh api -F - <<'EOF'\nenv\nEOF" \
+    "keep|gh pr merge 12 --body-file - <<'EOF'\nenv\nEOF" \
+    "keep|bash -c 'git commit -F -' <<'EOF'\nenv\nEOF" \
+    "keep|cd \$HOME && git commit -F - <<'EOF'\nenv\nEOF" \
+    "keep|git commit -F - <<'EOF'\nenv\nEOF\ncat > f <<'X'\nenv\nX"
+}
+
 @test "a text past the character bound is kept" {
   local filler text
   filler=$(printf '%*s' 16400 '' | tr ' ' a)

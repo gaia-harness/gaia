@@ -225,6 +225,65 @@ run_settings_row() {
   done
 }
 
+@test "a heredoc body naming a dotenv reader is allowed when only written or handed to a message flag on stdin" {
+  local row payload
+  for row in \
+    "cat > notes.md <<'EOF'\ncat .env.local is blocked\nEOF" \
+    "cat > \"\$f\" <<'EOF'\ncat .env.local\nEOF" \
+    "cat > \"\${scratch}/a.md\" <<'EOF'\nsource .env\nEOF" \
+    "cat > \${OUT}/a.md <<'EOF'\ncat .env\nEOF" \
+    "tee \"\$f\" <<'EOF'\ncat .env\nEOF" \
+    "cat >> \"\$f\" <<EOF\nhead .env.production\nEOF" \
+    "git commit -F - <<'EOF'\nfix: tidy\n\nsource .env\nEOF" \
+    "git -C /repo commit --file=- <<'EOF'\ncat .env\nEOF" \
+    "gh issue create --title t --body-file - <<'EOF'\ncat .env.local (see notes)\nEOF" \
+    "gh pr edit 12 -F - <<\"EOF\"\n. .env\nEOF" \
+    "gh pr comment 12 --body-file=- <<'EOF'\ncat < .env\nEOF\n"; do
+    payload=$(printf "$row")
+    run_hook_bash "$payload"
+    assert_allowed_by_json || { echo "not allowed: $row"; return 1; }
+  done
+}
+
+# bats test_tags=protected
+@test "a real dotenv read, or a dotenv reader line in a body that can run or cannot be proven data, is denied" {
+  local row payload
+  for row in \
+    "cat .env" \
+    "source .env" \
+    ". .env.local" \
+    "cat < .env" \
+    "cat .env <<'EOF'\nx\nEOF" \
+    "bash <<'EOF'\ncat .env\nEOF" \
+    "sh <<'EOF'\nsource .env\nEOF" \
+    "python3 - <<'EOF'\ncat .env.local\nEOF" \
+    "cat <<'EOF' | sh\ncat .env\nEOF" \
+    "cat <<'EOF' | gh issue create --body-file -\ncat .env.local\nEOF" \
+    "cat > \"\$f\" <<EOF\n\$(cat .env)\nEOF" \
+    "cat > \"\$(mktemp)\" <<'EOF'\ncat .env\nEOF" \
+    "cat > \"\${f:-x}\" <<'EOF'\ncat .env\nEOF" \
+    "cat > \"\$f\" <<'EOF' && cat .env\nx\nEOF" \
+    "cat > \"\$f\" <<'EOF'\nx\nEOF\ncat .env" \
+    "git commit -F - <<EOF\nsource .env\nEOF" \
+    "git commit -F - <<'EOF' && cat .env\nx\nEOF" \
+    "git commit -F - <<'EOF'\nx\nEOF\nsource .env" \
+    "git commit -F notes.md <<'EOF'\ncat .env\nEOF" \
+    "gh api -F - <<'EOF'\ncat .env\nEOF" \
+    "bash -c 'git commit -F -' <<'EOF'\ncat .env\nEOF" \
+    "gh issue create --body \"para\ncat .env.local\nend\""; do
+    payload=$(printf "$row")
+    run_hook_bash "$payload"
+    assert_denied_by_json || { echo "not denied: $row"; return 1; }
+  done
+}
+
+@test "a dotenv reader line inside a quoted string is denied with a reason naming the text match and an allowed spelling" {
+  run_hook_bash "$(printf 'gh issue create --body "para\ncat .env.local\nend"')"
+  assert_denied_by_json
+  grep -qF -- "without regard for quotes" <<<"$output"
+  grep -qF -- "--body-file -" <<<"$output"
+}
+
 @test "a regex alternation naming the dump words is denied with a reason naming the split and the -e spelling" {
   run_hook_bash "grep -n -E '(env|printenv)' notes.md"
   assert_denied_by_json
@@ -499,12 +558,12 @@ run_settings_row() {
     "bare-env-dump|Bash|env|reads as an environment dump|key, certificate, or credential" \
     "dotenv-tool-reason|Read|.env.local|reading '.env' / '.env.*' files is denied to protect local secrets. Only '.env.example' is readable.|" \
     "secret-tool-reason|Read|id_rsa.pem|reading key, certificate, and credential files is denied to protect local secrets.|" \
-    "dotenv-reader-reason|Bash|cat .env|reading a .env / .env.* file (a reader, sourcing, or redirection) is denied|" \
+    "dotenv-reader-reason|Bash|cat .env|names a .env / .env.* file, which reads as reading it|" \
     "secret-reader-reason|Bash|cat certs/server.key|a command here reads a key, certificate, or credential path|" \
     "printenv-dump-reason|Bash|printenv|begins with env or printenv and names no command to run|" \
     "grep-secrets-directory|GrepPath|secrets/|reading key, certificate, and credential files is denied|" \
     "dotenv-wins-read|Read|secrets/.env|reading '.env' / '.env.*' files is denied|reading key, certificate, and credential files" \
-    "dotenv-wins-command|Bash|cat certs/server.key; cat .env.local|reading a .env / .env.* file|reads a key, certificate, or credential path"; do
+    "dotenv-wins-command|Bash|cat certs/server.key; cat .env.local|names a .env / .env.* file|reads a key, certificate, or credential path"; do
     label=${row%%|*}; row=${row#*|}; tool=${row%%|*}; row=${row#*|}
     input=${row%%|*}; row=${row#*|}; needles=${row%%|*}; forbidden=${row#*|}
     run_verdict_row "$tool|deny|$input" || { echo "case $label: not denied"; return 1; }
