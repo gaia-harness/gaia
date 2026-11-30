@@ -35,7 +35,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
 
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]
-  wiki state|commit-classify|state-init|state-bump|log-prepend|page-index|orphans|near-collisions|dead-paths|frontmatter|empty-sections|broken-links|chain
+  wiki state|commit-classify|state-init|state-bump|page-index|orphans|near-collisions|dead-paths|frontmatter|empty-sections|broken-links|chain
   fitness check|rules|inventory|builtins|apply|render-card [--cols N]
   labels sync
   migrate-csf4 [--update-merge] [--json]

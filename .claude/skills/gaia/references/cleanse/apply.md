@@ -6,7 +6,7 @@ Contents: Step 5 Apply procedure (pre-flight, per-action loop); Post-apply verif
 
 ## Step 5, Apply procedure (Stage 2, Sonnet)
 
-**Paths.** The report was written from the main checkout, so every in-repo path it names sits under `$PROJECT_ROOT`. You write `$TREE_ROOT`, which is `$PROJECT_ROOT` itself or the run's isolated worktree. Read, drift-check and write every in-repo path, the report's and this procedure's own (`wiki/log.md`, `wiki/index.md`), at the same relative path under `$TREE_ROOT`, and run every `git` command in `$TREE_ROOT`. Run the owner check on the report's path as written, with `--root "$PROJECT_ROOT"`, since ownership follows the relative path and the memory directory is keyed by `$PROJECT_ROOT`. Paths under `$MEMORY_DIR` and `$AGENT_MEMORY_DIR` are used as written. The report and the cleanse state stay under `$PROJECT_ROOT/.gaia/local/`, one copy shared by every worktree.
+**Paths.** The report was written from the main checkout, so every in-repo path it names sits under `$PROJECT_ROOT`. You write `$TREE_ROOT`, which is `$PROJECT_ROOT` itself or the run's isolated worktree. Read, drift-check and write every in-repo path, the report's and this procedure's own (`wiki/index.md`), at the same relative path under `$TREE_ROOT`, and run every `git` command in `$TREE_ROOT`. Run the owner check on the report's path as written, with `--root "$PROJECT_ROOT"`, since ownership follows the relative path and the memory directory is keyed by `$PROJECT_ROOT`. Paths under `$MEMORY_DIR` and `$AGENT_MEMORY_DIR` are used as written. The report and the cleanse state stay under `$PROJECT_ROOT/.gaia/local/`, one copy shared by every worktree.
 
 ### Pre-flight
 
@@ -30,11 +30,11 @@ For each unchecked action block:
      <!-- gaia:maintainer-only:end -->
    - **sha field** (`expect_sha256` over `path`, `source_expect_sha256` over `source_path`): compute sha256 of the named file. Mismatch → `[~]` skipped, `sha drift`, move on.
    - **verbatim snippet field** (`expect` and `before` over `path`, `target_expect` over `target_page`, `source_before` over `source_path`): confirm the snippet appears verbatim in the named file. Missing → `[~]` skipped, `snippet drift`, move on.
-   - **`promote` only:** confirm `source_action` is one of `delete` / `replace` / `keep`, and that a `replace` carries both `source_before` and `source_after`. Absent, unrecognized, or missing one of that pair → `[!]` failed, reason `unknown source_action`, **source untouched, do not apply**; never guess which was meant. This is a schema-validity check rather than a drift signal, and it runs here because its input is knowable before any write: in the apply step it would fail only after the wiki page, `wiki/log.md` and `wiki/index.md` had already been written.
+   - **`promote` only:** confirm `source_action` is one of `delete` / `replace` / `keep`, and that a `replace` carries both `source_before` and `source_after`. Absent, unrecognized, or missing one of that pair → `[!]` failed, reason `unknown source_action`, **source untouched, do not apply**; never guess which was meant. This is a schema-validity check rather than a drift signal, and it runs here because its input is knowable before any write: in the apply step it would fail only after the wiki page and `wiki/index.md` had already been written.
 3. Apply the change using the exact operation:
    - `type: delete` → remove the file
    - `type: delete-entry` → read file, locate the `expect` block, remove it, write back
-   - `type: promote` → perform the `target_action` (use Edit or Write as appropriate), then prepend `log_entry` to `wiki/log.md`, then append `index_entry` to the right section of `wiki/index.md`, then act on the source **last**, per `source_action`: `delete` removes `source_path`, `replace` edits it with `old_string: source_before` / `new_string: source_after` (disambiguated the way `type: replace` below disambiguates its `before`), `keep` leaves it alone. The source goes last so a wiki write that fails leaves it intact.
+   - `type: promote` → perform the `target_action` (use Edit or Write as appropriate), then append `index_entry` to the right section of `wiki/index.md`, then act on the source **last**, per `source_action`: `delete` removes `source_path`, `replace` edits it with `old_string: source_before` / `new_string: source_after` (disambiguated the way `type: replace` below disambiguates its `before`), `keep` leaves it alone. The source goes last so a wiki write that fails leaves it intact.
    - `type: replace` → Edit with `old_string: before`, `new_string: after`. If `before` is not unique, prepend additional context from the file until unique.
 4. Flip the checkbox: `[ ]` → `[x]` on success, `[~]` on skip, `[!]` on error. Record the reason inline on the checkbox line.
 
@@ -110,7 +110,6 @@ handoff: changes are uncommitted in TREE_ROOT; the main conversation runs Publis
 ## Guardrails
 
 - Never delete a memory entry unless the action's `reason` cites a canonical wiki location. (Stage 1 must supply this; Stage 2 doesn't judge.)
-- Never edit `wiki/log.md` anywhere except prepending a new line at the top.
 - Never write a committed instruction file (a CLAUDE.md file, rule, skill, command or agent) on CONFLICT grounds: a report action that does so is skipped and noted.
 - An action carrying `grounds: cross-file-duplicate` is applied like any other `replace`. When the file its `owner_path` names no longer exists (at the same relative path under `$TREE_ROOT`), mark it `[~]` skipped, `owner missing`, and write nothing: a pointer to a missing owner would strand the copy's reader.
 - Never improvise: if drift-check fails, skip and report. Do not search for the "right" target.

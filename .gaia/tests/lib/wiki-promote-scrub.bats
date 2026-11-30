@@ -6,7 +6,7 @@
 #   S      a page assembled from the frontmatter template in wiki-promote.md,
 #          filled with a concrete id and this repository's PR URL wherever a
 #          template asks for one, goes through the real `release scrub` and
-#          the detector; so does the wiki/log.md line template
+#          the detector
 #   L      the index and Related link templates, rendered for a page whose H1
 #          carries a '/', resolve under `gaia wiki broken-links`
 #
@@ -63,12 +63,6 @@ render_promoted_page() {
   printf -- '---\n%s\n---\n\n# Example Concept\n\nThe lede.\n' "$frontmatter" > "$1"
 }
 
-# Write the wiki/log.md line the doc's template renders to $1.
-render_log_line() {
-  fenced_block_after '' 'Line format:' | fill_placeholders > "$1"
-  [ -s "$1" ]
-}
-
 # Run the real scrub over a staging directory holding one promoted page.
 scrub_page() {
   local page="$1" staging
@@ -80,7 +74,7 @@ scrub_page() {
 }
 
 # One rendered page serves every case; the scrub works on its own staging copy.
-@test "a page and log line rendered from the promotion templates carry no id or source path and pass the scrub and the detector, keeping pr_number" {
+@test "a page rendered from the promotion templates carries no id or source path and passes the scrub and the detector, keeping pr_number" {
   page="$BATS_TEST_TMPDIR/page.md"
   render_promoted_page "$page"
 
@@ -95,13 +89,8 @@ scrub_page() {
   printf '%s\n' "$output" | grep -qF 'leaks: none'
   grep -qx -- "pr_number: $PR_NUMBER" "$SCRUBBED_PAGE"
 
-  echo "case: S3: the rendered page and the log line pass the machine-local reference detector"
-  log_line="$BATS_TEST_TMPDIR/log-line.md"
-  render_log_line "$log_line"
-  grep -qF -- "PR #$PR_NUMBER" "$log_line"
+  echo "case: S3: the rendered page passes the machine-local reference detector"
   run bash "$DETECTOR" text "$page"
-  [ "$status" -eq 0 ]
-  run bash "$DETECTOR" text "$log_line"
   [ "$status" -eq 0 ]
 }
 

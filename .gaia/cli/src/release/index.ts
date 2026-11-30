@@ -1,7 +1,7 @@
 /**
  * `gaia-maintainer release` subcommand router.
  *
- * Chains preflight → bump → quality gate → changelog → scrub-wiki →
+ * Chains preflight → bump → quality gate → changelog →
  * manifest → commit-and-tag for `/gaia-release`. The slash command is a
  * thin orchestrator; each subcommand owns its acceptance criteria and
  * tests.
@@ -18,7 +18,6 @@ import {run as runExcludeRegex} from './exclude-regex.js';
 import {run as runManifest} from './manifest-cli.js';
 import {run as runPreflight} from './preflight.js';
 import {run as runRuntimeDeps} from './runtime-deps.js';
-import {run as runScrubWiki} from './scrub-wiki.js';
 import {run as runScrub} from './scrub.js';
 
 const HELP_TEXT = `Usage: gaia-maintainer release <subcommand> [args]
@@ -27,9 +26,6 @@ const HELP_TEXT = `Usage: gaia-maintainer release <subcommand> [args]
   bump [--auto]                               Conventional-commit semver bump.
   changelog [--draft] [--version <X.Y.Z>]     Graduate CHANGELOG's [Unreleased] block
                                               (--draft: render a review block, write nothing).
-  scrub-wiki [--version <X.Y.Z>] [--date <D>] [--check]
-                                              Reset wiki/log.md
-                                              (--check: verify it is fresh, write nothing).
   manifest [--ship <path>]... [--withhold <path> --category <N> --reason <text>]...
                                               Regenerate .gaia/manifest.json. Refuses while any
                                               newly-shipping file is unanswered; see manifest --help.
@@ -58,7 +54,6 @@ const SUBCOMMAND_HANDLERS: Readonly<
   preflight: runPreflight,
   'runtime-deps': runRuntimeDeps,
   scrub: runScrub,
-  'scrub-wiki': runScrubWiki,
 };
 
 export const run = async (argv: readonly string[]): Promise<number> => {

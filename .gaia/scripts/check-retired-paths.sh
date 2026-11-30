@@ -35,8 +35,8 @@
 #     (the `paths:` globs).
 #   `frontend/` tier, the retired package root only: the bodies of those rule
 #     files, `apps/web/.claude/**`, and every other tracked Markdown file
-#     (`wiki/**`, root docs, `docs/**`, the migration notes) except the two
-#     frozen history files `CHANGELOG.md` and `wiki/log.md`. Tests and fixtures
+#     (`wiki/**`, root docs, `docs/**`, the migration notes) except the
+#     frozen history file `CHANGELOG.md`. Tests and fixtures
 #     directories are skipped here too. The rest of `apps/web/.claude/**` is
 #     package-relative by contract and is not scanned for the other tokens.
 #
@@ -182,7 +182,7 @@ while IFS= read -r -d '' tracked_path; do
       ;;
   esac
   case "$tracked_path" in
-    CHANGELOG.md | wiki/log.md) continue ;;
+    CHANGELOG.md) continue ;;
     */tests/* | */fixtures/* | */__tests__/*) continue ;;
     apps/web/.claude/* | *.md) printf '%s\n' "$tracked_path" >>"$frontend_only_list" ;;
   esac

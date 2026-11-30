@@ -16,11 +16,7 @@ import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {TOOLING_PATHS} from '../tooling-paths.js';
 import {loadPackages} from '../util/packages.js';
-import {
-  collectWikiMarkdown,
-  isGeneratedContentExempt,
-  isWikiScanExempt,
-} from './util/markdown-corpus.js';
+import {collectWikiMarkdown, isWikiScanExempt} from './util/markdown-corpus.js';
 
 export const HELP_TEXT = `Usage: gaia wiki dead-paths [--json]
 
@@ -28,9 +24,8 @@ export const HELP_TEXT = `Usage: gaia wiki dead-paths [--json]
   wiki/ and the registered package paths (apps/web/) that no longer exist on
   disk, plus any reference to
   sibling-monorepo paths (studio/, website/) which reach outside the GAIA
-  tarball and never resolve on a single-repo clone. Excludes wiki/log.md
-  and wiki/meta/** (generated or append-only files that legitimately
-  reference historical paths).
+  tarball and never resolve on a single-repo clone. Excludes wiki/meta/**
+  (audit reports that legitimately reference historical paths).
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
@@ -72,17 +67,17 @@ const trackedPrefixes = (repoRoot: string): readonly string[] => {
 const SIBLING_REPO_PATTERN = /(?:^|\/)(?:studio|website)\//;
 
 /**
- * This scan's own exemption, on top of the two shared tiers it takes from
+ * This scan's own exemption, on top of the shared one it takes from
  * `util/markdown-corpus.js`.
  *
- * `wiki/.state.json` has no counterpart in either shared tier and none in
+ * `wiki/.state.json` has no counterpart in the shared exemption and none in
  * `.claude/rules/wiki-style.md`. It is a defensive non-markdown entry the
  * markdown corpus can never yield, so neither promoting it to the shared
- * vocabulary nor deleting it here follows from anything the shared tiers say.
- * Matched by prefix, as it always has been.
+ * exemption nor deleting it here follows from anything the shared one says.
+ * Matched by prefix.
  *
  * Exported for the help-text drift guard in the tests, which reads it beside
- * the two shared tiers to reconstruct what this scan actually skips.
+ * the shared exemption to reconstruct what this scan actually skips.
  */
 export const LOCAL_EXEMPT_PREFIX = 'wiki/.state.json';
 
@@ -188,15 +183,10 @@ const isTrackedPath = (token: string, prefixes: readonly string[]): boolean => {
   return prefixes.some((prefix) => token.startsWith(prefix));
 };
 
-// A dead citation is a content finding, so this scan takes the shared
-// generated-content tier alongside the base, then its own entry above.
-//
-// `HELP_TEXT` restates the markdown members of these three in prose. Nothing in
+// `HELP_TEXT` restates the markdown members of these two in prose. Nothing in
 // the language couples the two, so a test asserts it in both directions.
 const shouldSkipFile = (relPath: string): boolean =>
-  isWikiScanExempt(relPath) ||
-  isGeneratedContentExempt(relPath) ||
-  relPath.startsWith(LOCAL_EXEMPT_PREFIX);
+  isWikiScanExempt(relPath) || relPath.startsWith(LOCAL_EXEMPT_PREFIX);
 
 const pathExists = (root: string, candidate: string): boolean => {
   try {

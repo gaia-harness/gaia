@@ -7,7 +7,6 @@ const EXPECTED_SUBCOMMANDS = [
   'commit-classify',
   'state-init',
   'state-bump',
-  'log-prepend',
   'page-index',
   'orphans',
   'near-collisions',

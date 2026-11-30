@@ -13,7 +13,7 @@ paths:
 
 The wiki's only reader is Claude, in a session that already has every always-loaded rule in context; write for that reader, never for a human browsing the pages.
 
-Body prose describes **what is** in present tense. The historical record lives in git (`git log`, `git blame`), `wiki/log.md`, and `CHANGELOG.md`, body prose is not the place for it.
+Body prose describes **what is** in present tense. The historical record lives in git (`git log`, `git blame`) and `CHANGELOG.md`, body prose is not the place for it.
 
 ## Rules
 
@@ -33,7 +33,6 @@ Body prose describes **what is** in present tense. The historical record lives i
 
 ## Exceptions
 
-- **`wiki/log.md`**: append-only change ledger, exempt by design from the present-tense rule, never from the machine-local reference ban.
 - **`wiki/meta/`**: audit artifacts (lint reports, consolidate reports). Their purpose is referencing specific commits / SHAs / dates, so the present-tense rule's ban on PR, commit and date-of-change references does not apply; the machine-local reference ban still does.
 - **Frontmatter (`created`, `updated`, `status`, etc.)**: metadata, not prose.
 <!-- gaia:maintainer-only:start -->
@@ -46,8 +45,8 @@ Body prose describes **what is** in present tense. The historical record lives i
 Before merging changes that touch any in-scope path, and before running `/gaia-wiki`:
 
 ```bash
-# FLOW / SPEC refs in wiki body prose (excluding log.md and meta/ audit reports)
-grep -rEn "FLOW-[0-9]+|SPEC-[0-9]+" wiki/ --include="*.md" --exclude="log.md" --exclude-dir="meta"
+# FLOW / SPEC refs in wiki body prose (excluding meta/ audit reports)
+grep -rEn "FLOW-[0-9]+|SPEC-[0-9]+" wiki/ --include="*.md" --exclude-dir="meta"
 
 # FLOW-NNN narrative refs in instruction files and spec-lifecycle scripts
 # (functional fixture values are kept; the maintainer triages each match per
@@ -62,7 +61,7 @@ grep -rEn "\bSPEC-[0-9]{3,}\b" \
   .gaia/scripts/spec/
 
 # Historical-style phrasing in wiki body prose
-grep -rEn "\bchanged from|was changed|previously (did|was|stated|had|used)|previously set|as of [0-9]{4}|in PR #?[0-9]+|in commit [a-f0-9]{6,}" wiki/ --include="*.md" --exclude="log.md" --exclude-dir="meta"
+grep -rEn "\bchanged from|was changed|previously (did|was|stated|had|used)|previously set|as of [0-9]{4}|in PR #?[0-9]+|in commit [a-f0-9]{6,}" wiki/ --include="*.md" --exclude-dir="meta"
 ```
 
 Any non-empty match outside this rule's prose is a candidate for rewrite. The narrative-vs-structural triage for the `.claude/` / `.gaia/scripts/spec/` greps is a human read, the regex flags candidates.

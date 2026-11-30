@@ -214,7 +214,6 @@ Within a promote, `source_action` is the only field that touches `source_path`, 
   body: |
     {verbatim content to insert, frontmatter-ready if target_action=create_new}
   index_entry: {one-line addition to wiki/index.md, or null}
-  log_entry: {one-line to prepend to wiki/log.md}
   source_action: {delete | replace | keep}
   source_before: |
     {verbatim block to remove from source_path, must match byte-for-byte; omit unless source_action=replace}

@@ -19,7 +19,7 @@ Maintainer-only binary. Adopters use 'gaia' (no release namespace).
 
   labels docs [--repo-root <path>]
 
-  release preflight|bump|changelog|scrub-wiki|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
+  release preflight|bump|changelog|manifest|scrub|runtime-deps|commit-and-tag|exclude-regex
 `;
 
 const SUBCOMMAND_HANDLERS: Readonly<

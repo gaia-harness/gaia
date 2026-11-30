@@ -13,8 +13,7 @@
  * and a `#` inside a fence is not a heading; the leading frontmatter block is
  * stripped before evaluation.
  *
- * Scans `wiki/**\/*.md` except `wiki/meta/**` (audit reports) and the
- * append-only `wiki/log.md`.
+ * Scans `wiki/**\/*.md` except `wiki/meta/**` (audit reports).
  *
  * Output: one `path:line  heading` line per finding, or a clean message.
  * With `--json`, emits { "empty": [ { path, line, heading } ] }. Exit 0
@@ -25,15 +24,11 @@ import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {parseFrontmatter} from './util/frontmatter.js';
-import {
-  collectWikiMarkdown,
-  isGeneratedContentExempt,
-  isWikiScanExempt,
-} from './util/markdown-corpus.js';
+import {collectWikiMarkdown, isWikiScanExempt} from './util/markdown-corpus.js';
 
 const HELP_TEXT = `Usage: gaia wiki empty-sections [--json]
 
-  Scan wiki/**/*.md (excluding wiki/meta/** and wiki/log.md) for
+  Scan wiki/**/*.md (excluding wiki/meta/**) for
   LEAF headings with no body, no child heading and no non-blank, non-heading
   content before the next sibling/shallower heading or EOF. Parent headings
   are never flagged. Fenced code blocks and the frontmatter block are handled.
@@ -52,21 +47,15 @@ type EmptySection = {
   path: string;
 };
 
-type RunOptions = {
-  cwd?: string;
-};
-
-// An empty section is a content finding, so this scan takes the shared
-// generated-content tier alongside the base: a missing body in a page that is
-// regenerated is not something a human edits back in.
-const shouldSkipFile = (relPath: string): boolean =>
-  isWikiScanExempt(relPath) || isGeneratedContentExempt(relPath);
-
 type Heading = {
   hasContent: boolean;
   level: number;
   line: number;
   text: string;
+};
+
+type RunOptions = {
+  cwd?: string;
 };
 
 /**
@@ -143,7 +132,7 @@ const findInBody = (
 
 export const findEmptySections = (cwd: string): readonly EmptySection[] =>
   collectWikiMarkdown(cwd)
-    .filter((filePath) => !shouldSkipFile(filePath))
+    .filter((filePath) => !isWikiScanExempt(filePath))
     .flatMap((filePath) => {
       const content = readFileSync(path.join(cwd, filePath), 'utf8');
       const {body} = parseFrontmatter(content);

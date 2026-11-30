@@ -8,7 +8,7 @@ Initialize a new project from the GAIA harness. It already ships clean (no examp
 
 **Language meta-instruction:** Conduct this entire conversation in the language the user has been typing in. Detect it from prior context, no explicit detection step needed. Do not translate source files, rules, skills, or wiki entries, those stay English regardless. Only translate the prompts you show the user.
 
-Contents: Interactive gates: run mode and non-response policy; Step 0: Ensure pnpm is available; Step 1: Install dependencies; Step 2: Gather user input; Step 3: Run the init CLI; Step 4: Locale-specific scaffolding; Step 5: Create CODEOWNERS; Step 6: Verify the build; Step 7: Project settings; Step 8: Refresh the wiki; Step 9: Finalize; Step 10: Continue into /setup-gaia; On failure: resume.
+Contents: Interactive gates: run mode and non-response policy; Step 0: Ensure pnpm is available; Step 1: Install dependencies; Step 2: Gather user input; Step 3: Run the init CLI; Step 4: Locale-specific scaffolding; Step 5: Create CODEOWNERS; Step 6: Verify the build; Step 7: Project settings; Step 9: Finalize; Step 10: Continue into /setup-gaia; On failure: resume.
 
 ## Interactive gates: run mode and non-response policy
 
@@ -326,33 +326,6 @@ If it exits non-zero, surface the structured-error JSON verbatim, then follow "O
 The two records mean `/setup-gaia` owes neither decision.
 
 End of Step 7.
-
-## Step 8: Refresh the wiki
-
-The template ships with a wiki shaped for the upstream GAIA project. Refresh the file that encodes "where we are right now" so the new project starts with a clean context.
-
-Read `wiki/log.md` first, then replace the entire file with the following content (the GAIA development log is irrelevant to the new project). Substitute `<LANGUAGES>` with this run's configured locale codes, comma-separated (e.g. `en` or `en, es, de`); if i18n was stripped, write `single-language (i18n removed)`.
-
-```md
----
-type: meta
-title: Log
-status: active
-created: <TODAY_ISO>
-updated: <TODAY_ISO>
-tags: [meta, log]
----
-
-# Log
-
-Append-only. New entries at the TOP.
-
-## [<TODAY>] /gaia-init | project initialized
-
-- Project name: <PROJECT_TITLE>
-- Languages: <LANGUAGES>
-- Removed: GAIA branding (FUNDING.yml, README, Storybook brand)
-```
 
 ## Step 9: Finalize
 

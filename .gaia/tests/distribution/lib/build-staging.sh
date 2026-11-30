@@ -38,7 +38,7 @@ if [ -n "$(ls -A "$OUTPUT_DIRECTORY" 2>/dev/null)" ]; then
 fi
 
 # Sanity: maintainer CLI binary must exist. The release subcommands the
-# staging pipeline calls (scrub, scrub-wiki, runtime-deps) live only in
+# staging pipeline calls (scrub, runtime-deps) live only in
 # the maintainer binary; the adopter `gaia` binary intentionally has no
 # `release` namespace. Maintainer runs `pnpm -C .gaia/cli bundle` if
 # stale; we don't rebuild here.
@@ -81,30 +81,10 @@ fi
 
 rsync -a --files-from="$INCLUDE" "$PROJECT_ROOT/" "$OUTPUT_DIRECTORY/"
 
-# Phase 2; Scrub-wiki. Resets wiki/log.md to release-
-# baseline state. release.yml does NOT do this; it runs in the local
-# `/gaia-release` runbook BEFORE the release PR is merged. We replicate
-# it against the staging tree so the harness mirrors what an adopter
-# receives in a published tarball, regardless of which source-commit
-# state we built from.
-#
-# This MUST precede the scrub leak-check below. The scrub's
-# `maintainer-audit-members` / `monorepo-prefix` leak checks scan
-# `wiki/**`, and a mid-development `wiki/log.md` carries sync-log entries
-# that name maintainer-only surfaces (`code-audit-maintainer-*`, sibling
-# `studio/` / `website/` paths). At a release tag those sentinels are
-# already baseline (the runbook reset them pre-tag), so release.yml's
-# leak-check never sees them; on an arbitrary branch they are still live.
-# Resetting first lets the leak-check see the same adopter-shaped tree the
-# tarball ships, so the harness is green on any branch instead of tripping
-# on log content the adopter never receives.
-( cd "$OUTPUT_DIRECTORY" && "$PROJECT_ROOT/.gaia/cli/gaia-maintainer" release scrub-wiki )
-
-# Phase 3; Scrub. Same invocation as release.yml's "Bundle-time scrub
-# (marker-strip + leak-check)" step. Runs after scrub-wiki so the leak-check
-# scans the reset log.md (see above).
+# Phase 2; Scrub. Same invocation as release.yml's "Bundle-time scrub
+# (marker-strip + leak-check)" step.
 "$PROJECT_ROOT/.gaia/cli/gaia-maintainer" release scrub "$OUTPUT_DIRECTORY"
 
-# Phase 4; Runtime-deps. Same invocation as release.yml's "Verify runtime
+# Phase 3; Runtime-deps. Same invocation as release.yml's "Verify runtime
 # dependencies" step.
 "$PROJECT_ROOT/.gaia/cli/gaia-maintainer" release runtime-deps --staging "$OUTPUT_DIRECTORY"

@@ -86,11 +86,10 @@ cluster_count() {
   [ "$(jq '.clusters[0].members | length' <<<"$output")" = 3 ] || return 1
 }
 
-@test "the scanned set leaves out .gaia, wiki/log.md, wiki/meta, third-party and ignored files" {
+@test "the scanned set leaves out .gaia, wiki/meta, third-party and ignored files" {
   write_file .claude/rules/a.md "$(procedure alpha)"
   write_file wiki/concepts/B.md "$(procedure alpha)"
   write_file .gaia/.claude/rules/inside-gaia.md "$(procedure alpha)"
-  write_file wiki/log.md "$(procedure alpha)"
   write_file wiki/meta/report.md "$(procedure alpha)"
   write_file .claude/skills/vendored.md "$(procedure alpha)"
   write_file .claude/rules/ignored.md "$(procedure alpha)"

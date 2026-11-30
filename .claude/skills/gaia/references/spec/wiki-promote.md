@@ -114,8 +114,8 @@ For each tuple:
 | ------------------- | ------ |
 | `new`               | Render frontmatter + body (per Step 5b). Write file. Append to `pages_written`. |
 | `our-update`        | Read existing frontmatter, preserve `created`. Render fresh frontmatter (advancing `updated`, `promoted_at` and `promoted_hash`) + body. Write file. Append to `pages_updated`. |
-| `hand-edited`       | Do NOT write. Emit warning to stdout: `wiki-promote: skipped wiki/<subdomain>/<slug>.md (hand-edited since last promotion).`. Append a log line `WARN: skipped wiki/<subdomain>/<slug>.md (hand-edited since last promotion)`. Append the path to `pages_skipped`. |
-| `foreign-collision` | Do NOT write. Emit warning to stdout: `wiki-promote: target wiki/<subdomain>/<slug>.md exists with no pr_number match; skipped to avoid clobbering hand-authored content.`. Append a log line `WARN: skipped wiki/<subdomain>/<slug>.md (foreign-collision; no pr_number match)`. Append the path to `pages_skipped`. |
+| `hand-edited`       | Do NOT write. Emit warning to stdout: `wiki-promote: skipped wiki/<subdomain>/<slug>.md (hand-edited since last promotion).`. Append the path to `pages_skipped`. |
+| `foreign-collision` | Do NOT write. Emit warning to stdout: `wiki-promote: target wiki/<subdomain>/<slug>.md exists with no pr_number match; skipped to avoid clobbering hand-authored content.`. Append the path to `pages_skipped`. |
 
 ### Frontmatter rendering
 
@@ -153,22 +153,6 @@ tags: [promoted, <subdomain>]
 ```
 
 No part of the page carries the id, the source path or the PR URL: the id and the source name a document only this machine has, and a promoted page ships. `pr_number` is the page's provenance; `git log` on the page carries the rest.
-
-### `wiki/log.md` append
-
-After all pages have been processed (and at least one was written or updated), prepend a new entry to `wiki/log.md` under the `## [Unreleased]` section (newest entries on top, match the existing convention).
-
-Line format:
-
-```
-- <YYYY-MM-DD> PROMOTED: <comma-separated paths> (PR #NNN)
-```
-
-- `<YYYY-MM-DD>`: today.
-- `<comma-separated paths>`: union of `pages_written` and `pages_updated`, in the order they were processed. If the union is empty (everything skipped), do NOT append a `PROMOTED:` line, instead append `WARN: promotion for PR #NNN produced no writes; see warnings above.`.
-- `NNN`: the open PR's `pr_number` from Step 3. The line never names the id: the ledger ships, and the id names a document only this machine has.
-
-If `wiki/log.md` does not contain a `## [Unreleased]` section, prepend the section header above the existing first `## ` heading.
 
 ## Step 5b - Page body rendering
 
@@ -235,12 +219,11 @@ This command does NOT commit or push; the orchestrator does. Return a structured
   "pr_url": "<full URL>",
   "pages_written": ["wiki/<subdomain>/<slug>.md", ...],
   "pages_updated": [...],
-  "pages_skipped": [...],
-  "log_line": "<YYYY-MM-DD> PROMOTED: <comma-separated paths> (PR #NNN)"
+  "pages_skipped": [...]
 }
 ```
 
-The orchestrator stages exactly the `pages_written` and `pages_updated` paths plus `wiki/index.md` and `wiki/log.md`, commits them with a `wiki:` Conventional Commits subject (`.gaia/conventional-commits.json` has a `wiki` type), and pushes. `wiki/**` is outside every Code Audit Team member's scope, so a commit of only `wiki/**` paths keeps the members' already-posted markers valid; any other path in the commit rotates the marker of the member that owns it.
+The orchestrator stages exactly the `pages_written` and `pages_updated` paths plus `wiki/index.md`, commits them with a `wiki:` Conventional Commits subject (`.gaia/conventional-commits.json` has a `wiki` type), and pushes. `wiki/**` is outside every Code Audit Team member's scope, so a commit of only `wiki/**` paths keeps the members' already-posted markers valid; any other path in the commit rotates the marker of the member that owns it.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: a non-empty `pages_written` also owes a manifest answer, because `.gaia/cli/gaia-maintainer release manifest --check` fails on a new wiki page until `.gaia/manifest.json` lists it. Answer every new page in the promotion commit: run `.gaia/cli/gaia-maintainer release manifest` once with one `--ship <path>` per `pages_written` entry, and stage `.gaia/manifest.json` with the pages. The manifest is in code-audit-maintainer-shell's scope, so that commit rotates the shell member's marker, and before the merge a fresh `bash .gaia/tests/verify-harness.sh branch` pass and a shell re-audit are owed. A promotion that only updates existing pages owes no answer and rotates nothing. A promotion that runs before the first member dispatch lands its manifest answer before the first verify pass and before any member's marker exists, so no extra verify run and no shell re-audit is owed. A promotion that runs after clearance, which covers the retry after a failed verify and a plan generated before this order, still owes both: plan for the extra verify run and shell audit unit whenever such a promotion writes a new page.

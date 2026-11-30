@@ -122,7 +122,6 @@ describe('wiki broken-links', () => {
       ].join('\n')
     );
     sandbox.writeFile('wiki/meta/x.md', '[[Missing Exempt]]\n');
-    sandbox.writeFile('wiki/log.md', '[[Missing Exempt]]\n');
     sandbox.writeFile('wiki/_archived/y.md', '[[Missing Exempt]]\n');
 
     const exit = run(['--json'], {cwd: sandbox.root});
@@ -255,7 +254,6 @@ describe('wiki broken-links', () => {
 
     test('links inside exempt files are not reported', () => {
       sandbox.writeFile('wiki/meta/x.md', '[[Gone]]\n');
-      sandbox.writeFile('wiki/log.md', '[[Gone]]\n');
       sandbox.writeFile('wiki/_archived/y.md', '[[Gone]]\n');
 
       expect(findBrokenLinks(sandbox.root)).toEqual({
@@ -328,7 +326,7 @@ describe('wiki broken-links', () => {
         '',
       ].join('\n')
     );
-    sandbox.writeFile('wiki/log.md', '[[Exempt]]\n');
+    sandbox.writeFile('wiki/meta/x.md', '[[Exempt]]\n');
 
     expect(findBrokenLinks(sandbox.root).scannedLinkCount).toBe(3);
   });

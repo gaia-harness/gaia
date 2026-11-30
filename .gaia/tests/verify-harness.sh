@@ -258,7 +258,7 @@ if [ "$mode" != push ] && tool_missing bats; then
 fi
 
 # Branch mode on a GAIA release-bookkeeping branch: the change is version
-# strings, the CHANGELOG graduation and the wiki scrub over a tree main already
+# strings, the CHANGELOG graduation and the wiki state pointer over a tree main already
 # verified, so the release consistency check replaces the full verification.
 # The predicate is the one the CI fast path and the audit scope read. Without
 # node the check cannot run, so the branch takes the full verification.
