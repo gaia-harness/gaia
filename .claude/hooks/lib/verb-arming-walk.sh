@@ -6,7 +6,7 @@
 # for the heredoc view. Does no work at source time beyond
 # loading its sibling files.
 #
-#   gaia_verb_arm_view <text>
+#   gaia_verb_arm_view <text> [parameter-destination]
 #
 # ASSIGNS GAIA_VERB_ARM_VIEW. It does not print the view, and no caller may
 # read it through `$( )`: command substitution strips every trailing newline,
@@ -28,7 +28,10 @@
 #   2. the output goes to a file: a `>` or `>>` redirect to a word, or a `tee`
 #      file operand. Never into a pipe, another command, or a file descriptor;
 #   3. the line carries no command substitution, parameter expansion, or
-#      backtick anywhere;
+#      backtick anywhere. With `parameter-destination`, a plain `$NAME` or
+#      `${NAME}` is allowed, so a file named through a variable qualifies:
+#      it expands to words and runs nothing. Only the read guard passes it;
+#      every arming consumer keeps the strict reading;
 #   4. the delimiter is a single unambiguous word, `<<` or `<<-`, quoted or
 #      unquoted;
 #   5. the delimiter line actually appears later in the text;
@@ -158,6 +161,8 @@ _GAIA_VA_REDIRECT_REGEX='(^|[^0-9&>])>>?[[:space:]]*[^[:space:]&<>|;]'
 # A `tee` file operand: flags, then a word that is neither a flag nor a
 # redirection. `tee <<EOF` and `tee -a <<EOF` name no file and fail it.
 _GAIA_VA_TEE_REGEX='^[[:space:]]*tee([[:space:]]+-[^[:space:]]*)*[[:space:]]+[^-<>[:space:]]'
+# A plain parameter expansion, `$NAME` or `${NAME}` (condition 3 in the header).
+_GAIA_VA_PLAIN_PARAMETER_REGEX='[$]([{][A-Za-z_][A-Za-z0-9_]*[}]|[A-Za-z_][A-Za-z0-9_]*)'
 
 # The run of `x` every mask is filled from, grown on demand and reused for the
 # life of the process. Taken from a doubling cache rather than from
@@ -275,7 +280,15 @@ _gaia_va_opener_is_data() {
   # direction: `$@`, `$?` and `$$` expand too, and enumerating them invites the
   # next one to be missed. A pipe anywhere fails condition 2 for the same
   # reason, without needing to know whether it is quoted.
-  case "$line" in
+  # The parameter-destination opt-in first removes each plain `$NAME` and
+  # `${NAME}`, so any other `$` form still fails the line.
+  local dollar_view="$line"
+  if [ "${_gaia_va_parameter_destination:-0}" = 1 ]; then
+    while [[ "$dollar_view" =~ $_GAIA_VA_PLAIN_PARAMETER_REGEX ]]; do
+      dollar_view="${dollar_view/"${BASH_REMATCH[0]}"/}"
+    done
+  fi
+  case "$dollar_view" in
     *'$'*|*'`'*|*'|'*) return 1 ;;
   esac
   # Condition 1. The command word has to BE `cat` or `tee`: a quoted spelling,

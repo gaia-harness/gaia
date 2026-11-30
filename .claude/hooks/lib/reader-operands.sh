@@ -255,8 +255,9 @@ gaia_reader_strip_env_prefix() {
 # Prints the full command text with the body of each data-only heredoc masked,
 # for the caller to split into segments afterwards. The decision of which body
 # is data belongs to gaia_verb_arm_view (lib/verb-arming-walk.sh's header lists
-# the conditions) and, for a commit or PR message heredoc inside `"$(...)"`, to
-# gaia_message_heredoc_view (lib/message-heredoc.sh's header states the shape);
+# the conditions; this guard alone passes its `parameter-destination` opt-in)
+# and, for a commit or PR message heredoc, to gaia_message_heredoc_view
+# (lib/message-heredoc.sh's header states the shapes);
 # this function only asks them. Where either abstains, the body stays judged,
 # the direction that fails closed. A missing library
 # degrades the same way; a non-zero return from gaia_verb_arm_view is returned
@@ -295,7 +296,7 @@ gaia_reader_drop_data_heredoc_bodies() {
     printf '%s\n' "$command_text"
     return 0
   fi
-  gaia_verb_arm_view "$command_text" || return 1
+  gaia_verb_arm_view "$command_text" parameter-destination || return 1
   printf '%s\n' "$GAIA_VERB_ARM_VIEW"
 }
 

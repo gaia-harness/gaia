@@ -860,6 +860,26 @@ opener_pair() {
   true
 }
 
+# bats test_tags=protected
+@test "a file named through a plain parameter is data only under the parameter-destination opt-in, and never for an exported caller" {
+  run bash -c '
+    set -u
+    . "$1"
+    verdict() { [ "$GAIA_VERB_ARM_VIEW" = "$1" ] && printf kept || printf masked; }
+    gaia_verb_arm_view "$2"; printf "plain=%s " "$(verdict "$2")"
+    _gaia_va_parameter_destination=1 gaia_verb_arm_view "$2"; printf "exported=%s " "$(verdict "$2")"
+    gaia_verb_arm_view "$2" parameter-destination; printf "opted=%s " "$(verdict "$2")"
+    gaia_verb_arm_view "$3" parameter-destination; printf "substitution=%s " "$(verdict "$3")"
+    gaia_verb_arm_view "$4" parameter-destination; printf "operator=%s\n" "$(verdict "$4")"
+  ' _ "$WALK" \
+    "cat > \"\${scratch}/\$f\" <<'EOF'${NEWLINE}gh pr merge 12${NEWLINE}EOF" \
+    "cat > \"\$(mktemp)\" <<'EOF'${NEWLINE}gh pr merge 12${NEWLINE}EOF" \
+    "cat > \"\${f:-x}\" <<'EOF'${NEWLINE}gh pr merge 12${NEWLINE}EOF"
+  [ "$status" -eq 0 ]
+  grep -qF "plain=kept exported=kept opted=masked substitution=kept operator=kept" <<<"$output" || { echo "$output"; return 1; }
+  true
+}
+
 # ---------------------------------------------------------------------------
 # Shell-option safety. The not-armed case is the real one: a bare `return 1`
 # reaching an ERR trap would exit the hook before it did any of its work.
