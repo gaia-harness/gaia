@@ -76,7 +76,9 @@
 # wiki/concepts/Audit Round Procedure.md, "No-op detection and retry for each
 # dispatched member", and .claude/rules/subagent-dispatch.md) shares its
 # wave's unmoved tree and is therefore free, which is correct: it is the
-# first round finishing, not a new one. A dispatch on an already-audited tree
+# first round finishing, not a new one. The exception is a served reopened
+# round: a zero-fix end leaves its tree unmoved, so the next member wave on
+# that tree records a new round (tree_index). A dispatch on an already-audited tree
 # is allowed at a checkpoint and past a window too, but it still runs the
 # dispositions check below. A unit dispatch records a round only when it
 # reopens one (THE REOPENED ROUND).
@@ -486,10 +488,24 @@ add_member() {
     '.history.rounds[$round_index].members |= (if index($member_name) then . else . + [$member_name] end)' <<<"$1"
 }
 
-# tree_index <state-json>: the index of the round recorded for $tree, or empty.
+# tree_index <state-json>: the index of the wave a member on $tree joins, or
+# empty for a new round. That is the latest round recorded for $tree, unless it
+# is a reopened round already served (its dispositions file exists, the test
+# gaia_loop_reopen_due applies): a zero-fix end leaves HEAD's tree unmoved, and
+# a member joining that round would post-date its baseline, so its findings
+# would belong to no round. Two rounds can then share a tree.
 tree_index() {
-  jq -r --arg t "$tree" \
-    '[.history.rounds | to_entries[] | select(.value.tree == $t) | .key] | first // empty' <<<"$1"
+  local index
+  index=$(jq -r --arg t "$tree" \
+    '[.history.rounds | to_entries[] | select(.value.tree == $t)] | last // empty
+      | if .value.reopened == true then "reopened \(.key)" else "\(.key)" end' <<<"$1") || return 1
+  case "$index" in
+    reopened\ *)
+      index=${index#reopened }
+      [ -e "$run_directory/dispositions-$((index + 1)).json" ] || printf '%s\n' "$index"
+      ;;
+    *) [ -z "$index" ] || printf '%s\n' "$index" ;;
+  esac
 }
 
 # answer_view <state-json>: the decision input. When a round has been recorded

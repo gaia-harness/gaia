@@ -184,7 +184,7 @@ review_round() {
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
 }
 
-@test "drafted repair red twin: with no human commit the member wave joins the reopened round and the veto stays unsatisfied" {
+@test "drafted repair red twin: with no human commit the member wave is refused and the veto stays unsatisfied" {
   veto_key
   dispatch audit-loop-unit
   allowed || return 1
@@ -192,9 +192,9 @@ review_round() {
   dispatch audit-loop-unit
   allowed || return 1
   dispatch "$MEMBER" "$IN_UNIT"
-  allowed || return 1
+  [ "$status" -eq 0 ] || return 1
+  [[ "$output" == *"has uncommitted tracked changes"* ]] || { printf 'not refused: %s\n' "$output" >&2; return 1; }
   [ "$(rounds)" -eq 2 ] || return 1
-  alf_sidecar "$MEMBER" '[]' 21
   veto unsatisfied 2
 }
 
