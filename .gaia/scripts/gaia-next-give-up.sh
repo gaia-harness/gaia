@@ -18,8 +18,8 @@
 #
 # Exit: 0 recorded; 1 a read or the write failed, with one stderr line and any
 # earlier record left as it was; 2 usage, a library that will not load, a --root
-# outside a git working tree, no session id, or a branch that cannot name a run
-# folder, all before any gh call.
+# outside a git working tree, an unresolvable main checkout, no session id, or a
+# branch that cannot name a run folder, all before any gh call.
 
 set -u
 
