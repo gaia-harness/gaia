@@ -336,6 +336,7 @@
     ".gaia/scripts/audit-scope-digest.sh": "owned",
     ".gaia/scripts/audit-triage-lib.sh": "owned",
     ".gaia/scripts/audit-veto-lib.sh": "owned",
+    ".gaia/scripts/audit-veto-spans-lib.sh": "owned",
     ".gaia/scripts/audit-write-clearance-accounting.sh": "owned",
     ".gaia/scripts/audit-write-clearance-args.sh": "owned",
     ".gaia/scripts/audit-write-clearance-gates.sh": "owned",

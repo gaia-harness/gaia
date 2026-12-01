@@ -61,6 +61,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-loop-signals-lib.sh'   # rubric signals and unit/member decisions
   '.gaia/scripts/audit-loop-automatic-lib.sh' # the round cap and the trigger set an unattended admission may cover
   '.gaia/scripts/audit-veto-lib.sh'           # decides veto satisfaction
+  '.gaia/scripts/audit-veto-spans-lib.sh'     # where a vetoed line sits after a fix, read by veto satisfaction
   '.gaia/scripts/audit-loop-stop-lib.sh'      # decides the default-stop inputs, the stop override and the reopened round
   '.gaia/scripts/audit-triage-lib.sh'         # the triage mark the dispositions check honors
   '.gaia/scripts/audit-gate-owed.sh'          # the owed-gate record the status refusal trusts
