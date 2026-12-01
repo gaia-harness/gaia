@@ -106,7 +106,7 @@ frontmatter_tools_are_allowlist() {
   closing="$(awk '/^## Closing round$/ {inside_closing_section=1; next} /^## / {inside_closing_section=0} inside_closing_section' "$AGENT")"
   [ -n "$closing" ]
   local needle
-  for needle in 'audit-dispositions-check.sh pr-sections --root <root> --run-folder <run>' 'through `.gaia/scripts/file-tech-debt.sh`' 'run `check-outcomes`' 'A dirty tree after the closing wave stops the unit `member-wave-dirty`'; do
+  for needle in 'audit-pr-sections-publish.sh --root <root> --run-folder <run> --pr <N>' 'through `.gaia/scripts/file-tech-debt.sh`' 'run `check-outcomes`' 'A dirty tree after the closing wave stops the unit `member-wave-dirty`'; do
     grep -qF -- "$needle" <<<"$closing" || { echo "not under Closing round: $needle" >&2; return 1; }
   done
   # The retired stop and the retired self-repair clause are gone.
@@ -188,14 +188,11 @@ has_bare_shell_eval() {
   assert_pinned 'every filed finding also needs the sidecar'"'"'s `audience`: keep it as the member wrote it and never add one yourself'
 }
 
-@test "every pr-sections call the unit makes passes --root" {
-  local line
-  while IFS= read -r line; do
-    case "$line" in
-      *'pr-sections'*) grep -qF -- 'pr-sections --root' <<<"$line" || { echo "no --root: $line" >&2; return 1; } ;;
-    esac
-  done <"$AGENT"
-  assert_pinned 'pr-sections --root <root> --run-folder <run>'
+@test "the unit writes the PR-body sections only through the publisher, at --root" {
+  # A bare pr-sections render left the unit to splice the output into the
+  # body by hand, inside the rounds span the record rewrites.
+  grep -qF -- 'audit-dispositions-check.sh pr-sections' "$AGENT" && return 1
+  assert_pinned 'audit-pr-sections-publish.sh --root <root> --run-folder <run> --pr <N>'
 }
 
 @test "agent names the window check, the ENFORCEMENT_PATHS rule and the stop" {
