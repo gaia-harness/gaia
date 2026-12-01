@@ -51,10 +51,10 @@ gaia_next_give_up_skip() {
   local record_file
   [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] && [ -n "${3-}" ] && [ -n "${4-}" ] || return 1
   record_file="$(gaia_next_give_up_file "${1-}" "${2-}")" || return 1
-  jq -e --arg session "$CLAUDE_CODE_SESSION_ID" --arg head "$3" --arg updated "$4" '
-    (.session_id | type == "string" and . != "" and . == $session)
-    and (.head | type == "string" and . != "" and . == $head)
-    and (.updated_at | type == "string" and . != "" and . == $updated)' \
+  [ -f "$record_file" ] || return 1
+  # The arguments are non-empty, so equality alone refuses an absent, empty or non-string field.
+  jq -e --arg session "$CLAUDE_CODE_SESSION_ID" --arg head "$3" --arg updated "$4" \
+    '.session_id == $session and .head == $head and .updated_at == $updated' \
     "$record_file" >/dev/null 2>&1
 }
 

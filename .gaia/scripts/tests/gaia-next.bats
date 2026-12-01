@@ -843,12 +843,12 @@ pause_bullet() {
   GH_PRS='41\tfeat/x\tabc1234\t2026-12-01T08:00:00Z\n'
   draft_spec
   export GH_PR_VIEW='{"headRefOid":"abc1234","updatedAt":"2026-12-01T08:00:00Z"}'
-  CLAUDE_CODE_SESSION_ID="$session" pick
+  pick_as "$session"
   [ "$status" -eq 0 ]
   jq -e '.job == "pr" and .pr == 41 and .branch == "feat/x"' <<<"$output"
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$session" bash "$REPO_ROOT/.gaia/scripts/gaia-next-give-up.sh" --pr 41 --branch feat/x --root "$WORK"
   [ "$status" -eq 0 ]
-  CLAUDE_CODE_SESSION_ID="$session" pick
+  pick_as "$session"
   [ "$status" -eq 0 ]
   jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
 }

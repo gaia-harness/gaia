@@ -61,8 +61,8 @@ command -v gh >/dev/null 2>&1 || give_up_fail "gh is required and was not found 
 command -v jq >/dev/null 2>&1 || give_up_fail "jq is required and was not found on PATH"
 pr_json="$(cd "$tree_root" && gh pr view "$pr" --json headRefOid,updatedAt 2>/dev/null)" ||
   give_up_fail "gh pr view $pr failed"
-head="$(printf '%s' "$pr_json" | jq -r '.headRefOid // empty' 2>/dev/null)" || head=""
-updated_at="$(printf '%s' "$pr_json" | jq -r '.updatedAt // empty' 2>/dev/null)" || updated_at=""
+head="" updated_at=""
+IFS=$'\t' read -r head updated_at < <(printf '%s' "$pr_json" | jq -r '"\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)
 [ -n "$head" ] && [ -n "$updated_at" ] || give_up_fail "pull request #$pr has no head or last-updated time to record"
 
 gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" ||

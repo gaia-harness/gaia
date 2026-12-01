@@ -24,7 +24,6 @@ setup() {
   SESSION_TWO=0a1b2c3d-2222-4222-8333-444455556666
   SESSION_THREE=0a1b2c3d-3333-4222-8333-444455556666
   HEAD_ONE=abc1234 UPDATED_ONE=2026-12-01T08:00:00Z
-  REASON='this session gave up on it; a new commit or new activity on the pull request offers it again'
   BIN="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$BATS_TEST_TMPDIR/work/apps/web" "$BATS_TEST_TMPDIR/work/.notebook" "$BIN"
   # Physical, as the script resolves it: macOS links /var to /private/var.
@@ -34,7 +33,7 @@ setup() {
   printf '{"version":1,"items":[]}\n' >"$WORK/.notebook/catalog.json"
   export GH_PRS="" GH_PR_VIEW="" GH_PR_VIEW_FAIL=""
   printf '%s\n' '#!/usr/bin/env bash' \
-    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--jq*) printf "%b" "$GH_PRS" ;; *--head*) printf "[]" ;; *) printf "[]" ;; esac; exit 0; fi' \
+    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--jq*) printf "%b" "$GH_PRS" ;; *) printf "[]" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "pr view" ]; then [ -z "$GH_PR_VIEW_FAIL" ] || exit 1; printf "%s" "$GH_PR_VIEW"; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "[]"; exit 0; fi' \
     'exit 9' >"$BIN/gh"
@@ -50,6 +49,7 @@ setup() {
   git -C "$WORK" branch 'feat/x@y'
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/scripts/gaia-next-give-up-lib.sh"
+  REASON="$GAIA_NEXT_GIVE_UP_REASON"
   RECORD="$(gaia_next_give_up_file "$WORK" feat/x)"
   set_pr_view "$HEAD_ONE" "$UPDATED_ONE"
 }
@@ -61,12 +61,12 @@ set_pr_view() {
 
 # serve_prs <number:branch:head:updated> ...: the open pull request list.
 serve_prs() {
-  local entry out=""
+  local entry number branch head updated out=""
   for entry in "$@"; do
+    # The updated time holds colons, so split from the left three times only.
     IFS=: read -r number branch head updated <<<"$entry"
-    out="$out$number\t${branch//%/%%}\t$head\t$updated\n"
+    out="$out$number\t$branch\t$head\t$updated\n"
   done
-  # The updated time holds colons, so split from the left three times only.
   GH_PRS="$out"
   export GH_PRS
 }
