@@ -743,7 +743,7 @@ run_decision() {
   gaia_loop_lock "$file" "$lock_deadline" ||
     finish_deny "BLOCKED: the audit loop checkpoint could not take the state lock for branch $BRANCH_KEY before its deadline. Fail-loud, not fail-open: another dispatch holds ${file}.lock; retry the dispatch."
   HELD="$file"
-  decision_phase 'checking the round dispositions under the state lock'
+  decision_phase 'checking the round state under the state lock (dispositions, member wave, pull request link)'
 
   lookup_exit_status=0
   state_under_lock=$(gaia_loop_read_state "$file") || lookup_exit_status=$?

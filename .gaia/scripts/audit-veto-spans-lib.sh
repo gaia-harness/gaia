@@ -54,8 +54,7 @@ END {
 
 # The batched form, for _gaia_veto_rereport_spans: one awk over every row
 # and every tree pair, so the cost is one git diff per pair rather than a git,
-# awk and jq spawn per row, which grew with rounds times vetoes times repair
-# paths until the bound hook's checkpoint ran past its deadline. Its stdin is
+# awk and jq spawn per row. Its stdin is
 # the request rows, `R<TAB>base<TAB>round<TAB>line<TAB>path`, then one section
 # per pair: `P<TAB>base..round` followed by the pair's `git diff -U0` over all
 # its paths, or `S<TAB>base..round<TAB>path` followed by that one path's diff.
