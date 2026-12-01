@@ -407,9 +407,9 @@ spec093_enforcement_paths() {
 
 # A library an enforcement-path script sources decides what that script does, so
 # the fixer bound has to cover it too. Matches only `. "$VAR/x.sh"` at the start
-# of a line, after any indentation (not `${VAR}`, `source`, single quotes, a
-# literal path, or a name outside `[a-z0-9-]`) and looks x.sh up as
-# .gaia/scripts/x.sh whatever the variable names.
+# of a line after any indentation: one space after the dot, double quotes, $VAR
+# of letters and underscores, and x of `[a-z0-9-]` with no subdirectory. It
+# looks x.sh up as .gaia/scripts/x.sh whatever the variable names.
 # bats test_tags=whole-tree
 @test "every library an enforcement-path script under .gaia/scripts dot-sources as \"\$VAR/<name>.sh\" is on the enforcement list as .gaia/scripts/<name>.sh" {
   local scripts_directory="$BATS_TEST_DIRNAME/.." file_path source_name checked=0 missing=""
