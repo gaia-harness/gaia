@@ -562,6 +562,7 @@ moved_library_paths() {
     '.gaia/scripts/autonomy-lib.sh' \
     '.gaia/scripts/filing-outcomes-lib.sh' \
     '.gaia/scripts/audit-veto-lib.sh' \
+    '.gaia/scripts/audit-veto-spans-lib.sh' \
     '.gaia/scripts/audit-loop-stop-lib.sh' \
     '.gaia/scripts/audit-loop-allowance-lib.sh' \
     '.gaia/scripts/audit-loop-round-lib.sh' \

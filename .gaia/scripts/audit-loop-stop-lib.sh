@@ -201,7 +201,7 @@ gaia_loop_accept_blockers() {
 # findings were before the human) and a round whose keys were not stored all
 # contribute none, which fails toward a refusal. lines is where the key's line
 # sits at <head-tree>, mapped from its round's tree through the diff the way
-# audit-veto-lib.sh's _gaia_veto_rereport_spans maps a vetoed line and widened by the same
+# audit-veto-spans-lib.sh's _gaia_veto_rereport_spans maps a vetoed line and widened by the same
 # tolerance, because a fix after the accepted round can move the line; an
 # unreadable diff keeps the recorded line.
 gaia_loop_accepted_keys() {
