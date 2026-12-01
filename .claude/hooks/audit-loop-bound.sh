@@ -197,8 +197,7 @@
 # deadline, so a slow git, a hung gh or a held lock can never stall the
 # dispatch. The settings.json registration carries an explicit `timeout`
 # above the deadline so the harness never cuts the hook off before it can
-# answer; the measured basis for both numbers is recorded with the
-# registration.
+# answer.
 #
 # SCOPE: only tool_input.subagent_type matching code-audit-* or naming
 # audit-loop-unit or audit-light-reviewer counts, checked before any git, filesystem, context or
