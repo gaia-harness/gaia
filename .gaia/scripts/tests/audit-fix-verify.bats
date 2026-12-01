@@ -436,6 +436,39 @@ spec093_enforcement_paths() {
   }
 }
 
+# The same bound for the hook libraries. Reads two forms on a line of its own:
+# a `.` or `source` statement whose path ends in `/lib/x.sh"`, and a
+# `VAR="<path>/lib/x.sh"` assignment, the form a script uses when it checks the
+# file before sourcing it through the variable. Only an x that exists under
+# .claude/hooks/lib counts, so a path built at run time, or a library sourced
+# through a directory variable with no /lib/ segment, is not seen.
+# bats test_tags=whole-tree
+@test "every .claude/hooks/lib library an enforcement-path script sources by a /lib/<name>.sh path is on the enforcement list" {
+  local repository_root="$BATS_TEST_DIRNAME/../../.." file_path source_name checked=0 missing=""
+  local sourced_names="$BATS_TEST_TMPDIR/sourced-hook-library-names"
+  : >"$sourced_names"
+  while IFS= read -r file_path; do
+    case "$file_path" in *.sh) ;; *) continue ;; esac
+    [ -f "$repository_root/$file_path" ] || continue
+    grep -hE '^[[:space:]]*((\.|source)[[:space:]].*|[A-Za-z_]+=")[^[:space:]]*/lib/[a-z0-9-]+\.sh"' "$repository_root/$file_path" |
+      sed -E 's|.*/lib/([a-z0-9-]+\.sh)".*|\1|' >>"$sourced_names" || true
+  done < <(enforcement_paths)
+  sort -u -o "$sourced_names" "$sourced_names"
+  while IFS= read -r source_name; do
+    [ -f "$repository_root/.claude/hooks/lib/$source_name" ] || continue
+    checked=$((checked + 1))
+    enforcement_paths | grep -Fxq -- ".claude/hooks/lib/$source_name" || missing="$missing $source_name"
+  done <"$sourced_names"
+  [ "$checked" -gt 0 ] || {
+    echo "no sourced hook library derived from the enforcement list"
+    return 1
+  }
+  [ -z "$missing" ] || {
+    echo "sourced by an enforcement-path script but not on the enforcement list:$missing"
+    return 1
+  }
+}
+
 # bats test_tags=protected
 @test "a declared fixer edit to the autonomy gate fails enforcement-path" {
   local gate_path='.claude/hooks/autonomy-gate.sh' entries_json

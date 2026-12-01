@@ -77,6 +77,10 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-machinery.sh'      # the digest's machinery path list, loaded from the tree
   '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the digest keys, loaded from the tree
   '.claude/hooks/lib/audit-base-provenance.sh' # the digest's base and provenance resolution, loaded from the tree
+  '.claude/hooks/lib/audit-clearance.sh'      # the marker reader the default stop and the merge gate trust
+  '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate
+  '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the checkpoint and the merge gate apply
+  '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.gaia/scripts/audit-key-lib.sh'            # the audit key; pinned, but audit-digest.sh loads the tree copy
 )
 
