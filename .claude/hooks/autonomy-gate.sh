@@ -42,7 +42,10 @@
 # An unreadable protected set denies every write this arm reads.
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
-# them): a path in a variable, built by substitution, reached by a `cd` and a
+# them): a path in a variable set any way but a plain assignment earlier in
+# the same command (a plain assignment is expanded; export, read, a text the
+# statement reading cannot split, and a name a program reads from its
+# environment are not), a path built by substitution, reached by a `cd` and a
 # relative name, or written through `eval` or an interpreter script passes. So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its

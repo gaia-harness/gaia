@@ -36,10 +36,11 @@
 #     substitution or backtick left open.
 #
 # A statement made only of plain `NAME=value` or `NAME+=value` words splits
-# like any other:
-# its value reaches a later writer only through `$NAME`, which the whole-text
-# read misses too, so declining it would deny a read beside an unrelated write
-# and protect nothing.
+# like any other: gaia_autonomy_bash_gate expands its value into the later
+# statements that name `$NAME` or `${NAME}` before checking them. A reassigned
+# exported name (HOME, TMPDIR) also reaches a later program through its
+# environment, which no reading of the text sees, the same as the whole-text
+# read.
 #
 # Across the statements this returns, a protected word reaches a writer only
 # through a file one statement writes and another reads, which two separate
@@ -269,14 +270,85 @@ _gaia_autonomy_statement_gate() {
   fi
 }
 
+# _gaia_autonomy_plain_assignments <statement>: rc 0 when every blank-separated
+# word is a plain `NAME=value` or `NAME+=value`; on rc 0 fills
+# _GAIA_AUTONOMY_ASSIGNED_NAMES, _GAIA_AUTONOMY_ASSIGNED_VALUES and
+# _GAIA_AUTONOMY_ASSIGNED_APPENDS (1 for `+=`), one entry per word.
+_gaia_autonomy_plain_assignments() {
+  local -a words
+  local word name
+  _GAIA_AUTONOMY_ASSIGNED_NAMES=()
+  _GAIA_AUTONOMY_ASSIGNED_VALUES=()
+  _GAIA_AUTONOMY_ASSIGNED_APPENDS=()
+  # shellcheck disable=SC2162 # words carry no backslash the split would eat
+  read -ra words <<<"$1"
+  [ "${#words[@]}" -gt 0 ] || return 1
+  for word in "${words[@]}"; do
+    [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || return 1
+    name="${word%%=*}"
+    if [ "${name%+}" != "$name" ]; then
+      _GAIA_AUTONOMY_ASSIGNED_APPENDS[${#_GAIA_AUTONOMY_ASSIGNED_APPENDS[@]}]=1
+      name="${name%+}"
+    else
+      _GAIA_AUTONOMY_ASSIGNED_APPENDS[${#_GAIA_AUTONOMY_ASSIGNED_APPENDS[@]}]=0
+    fi
+    _GAIA_AUTONOMY_ASSIGNED_NAMES[${#_GAIA_AUTONOMY_ASSIGNED_NAMES[@]}]="$name"
+    _GAIA_AUTONOMY_ASSIGNED_VALUES[${#_GAIA_AUTONOMY_ASSIGNED_VALUES[@]}]="${word#*=}"
+  done
+}
+
+# _gaia_autonomy_expand <statement>: sets AUTONOMY_EXPANDED to the statement
+# with `$NAME` (not before another name character) and `${NAME}` replaced by
+# the value the walk has bound to NAME. Parallel arrays, for bash 3.2.
+_gaia_autonomy_expand() {
+  local text="$1" index name value
+  for ((index = 0; index < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; index++)); do
+    name="${_GAIA_AUTONOMY_BOUND_NAMES[index]}"
+    value="${_GAIA_AUTONOMY_BOUND_VALUES[index]}"
+    while [[ "$text" =~ ^(.*)\$\{$name\}(.*)$ ]]; do
+      text="${BASH_REMATCH[1]}$value${BASH_REMATCH[2]}"
+    done
+    while [[ "$text" =~ ^(.*)\$$name(([^A-Za-z0-9_].*)?)$ ]]; do
+      text="${BASH_REMATCH[1]}$value${BASH_REMATCH[2]}"
+    done
+  done
+  AUTONOMY_EXPANDED="$text"
+}
+
+# _gaia_autonomy_bind <statement>: when the statement is only plain
+# assignments, record each in the bound arrays (`+=` appends to the bound
+# value, or to nothing when the name is unbound).
+_gaia_autonomy_bind() {
+  local index bound found value
+  _gaia_autonomy_plain_assignments "$1" || return 0
+  for ((index = 0; index < ${#_GAIA_AUTONOMY_ASSIGNED_NAMES[@]}; index++)); do
+    value="${_GAIA_AUTONOMY_ASSIGNED_VALUES[index]}"
+    found=-1
+    for ((bound = 0; bound < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; bound++)); do
+      [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" != "${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}" ] || found=$bound
+    done
+    if [ "$found" -lt 0 ]; then
+      _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}"
+      _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$value"
+    elif [ "${_GAIA_AUTONOMY_ASSIGNED_APPENDS[index]}" = 1 ]; then
+      _GAIA_AUTONOMY_BOUND_VALUES[found]="${_GAIA_AUTONOMY_BOUND_VALUES[found]}$value"
+    else
+      _GAIA_AUTONOMY_BOUND_VALUES[found]="$value"
+    fi
+  done
+}
+
 # gaia_autonomy_bash_gate <command> <predicate> <deny>: the autonomy gate's Bash
 # arm. Needs audit-loop-write-scan.sh and bash-write-target.sh loaded. Each
-# statement is gated on its own; a text gaia_autonomy_statements cannot split
+# statement is gated on its own, after a variable an earlier plain-assignment
+# statement set is expanded into it; a text gaia_autonomy_statements cannot split
 # is gated whole. A heredoc body the walker (verb-arming-walk.sh) proves is
 # data is read masked, and an absent walker leaves the text
 # whole, which refuses more, never less.
 gaia_autonomy_bash_gate() {
-  local text="$1" predicate="$2" deny="$3" statement
+  local text="$1" predicate="$2" deny="$3" statement expanded=''
+  _GAIA_AUTONOMY_BOUND_NAMES=()
+  _GAIA_AUTONOMY_BOUND_VALUES=()
   case "$text" in
     *'<<'*)
       # shellcheck source=/dev/null
@@ -286,10 +358,14 @@ gaia_autonomy_bash_gate() {
   esac
   if gaia_autonomy_statements "$text"; then
     for statement in "${AUTONOMY_STATEMENTS[@]+"${AUTONOMY_STATEMENTS[@]}"}"; do
-      _gaia_autonomy_statement_gate "$statement" "$predicate" "$deny"
+      _gaia_autonomy_expand "$statement"
+      _gaia_autonomy_statement_gate "$AUTONOMY_EXPANDED" "$predicate" "$deny"
+      expanded="$expanded$AUTONOMY_EXPANDED"$'\n'
+      _gaia_autonomy_bind "$statement"
     done
   else
     _gaia_autonomy_statement_gate "$text" "$predicate" "$deny"
   fi
   ! gaia_bash_command_writes_target "$text" "$predicate" || "$deny"
+  [ -z "$expanded" ] || ! gaia_bash_command_writes_target "$expanded" "$predicate" || "$deny"
 }
