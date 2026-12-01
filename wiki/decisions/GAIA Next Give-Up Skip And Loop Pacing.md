@@ -4,7 +4,7 @@ status: active
 created: 2026-12-01
 updated: 2026-12-01
 promoted_at: 2026-12-01T09:05:51Z
-promoted_hash: sha256:ecdf39b53d636a90d7ef238fe7f91e9bd0c7f78e21977cbb2ef973f90aa96630
+promoted_hash: sha256:7b22bac053d1a41d936965d7461d1af34cdb6eeccc3543a83b81177904a6ee3c
 pr_number: 3960
 tags: [promoted, decisions]
 ---
@@ -20,7 +20,7 @@ A `/loop` running `/gaia-next` skips a pull request this session already gave up
 - **The writer reads what it records.** `gaia-next-give-up.sh` fetches the head and updated time itself and builds the JSON with `jq --arg`, so the model never composes a path or a record. It runs as the run's last action on the pull request, after an unattended park, so the park's own comment is inside the recorded updated time and does not release the skip.
 - **Every unknown is no skip.** A missing session id, an absent, corrupt or incomplete record, an unkeyable branch or an empty pull request value offers the pull request. This differs on purpose from the parked marker, where an unreadable marker still stands: a wrongly kept park costs one wake, a wrongly kept give-up would hide a pull request for good.
 - **One record per branch, last writer wins.** A second session's give-up replaces the first, so the first session re-tends the pull request once and records again; a per-session record was not worth its extra state.
-- **A checks-running ending is a wait, not a give-up.** It records nothing and wakes a self-paced loop 300 seconds out so the next wake finds the checks finished; every other continuing ending wakes 60 seconds out, because `ScheduleWakeup`'s own idle default of 20 to 30 minutes would stall a loop with work queued, and the command cannot know the next job without picking.
+- **A checks-running ending is a wait, not a give-up.** A required check that never started (queued with no runner, or Expected with no run) is not running, so it takes the no-progress ending and is skipped like any other stuck pull request. A running check records nothing and wakes a self-paced loop 300 seconds out so the next wake finds the checks finished; every other continuing ending wakes 60 seconds out, because `ScheduleWakeup`'s own idle default of 20 to 30 minutes would stall a loop with work queued, and the command cannot know the next job without picking.
 - **Failures stop a self-paced loop.** A failed pick or worktree, or a step 1 ending, calls `ScheduleWakeup` with `stop: true`, so the loop does not wake into the same failure. A fixed-interval loop keeps its cron interval throughout.
 - **`/goal` stays out of the queue driver.** A goal ends on a model's reading of the transcript, which would replace the picker's deterministic stop outputs, so a human may set one for a single job but GAIA never runs `/gaia-next` under it.
 - **A backgrounded loop keeps its readings.** A probe on Claude Code 2.1.333 showed an unattached `claude --bg` session's statusline kept rendering fresh context and usage figures, so the red-band handoff and the usage pause keep working there; no change was needed.
