@@ -554,6 +554,88 @@ repaired_base() {
   [ "$status" -ne 0 ] || { echo "an empty repair path read as a valid vetoes file: $output"; return 1; }
 }
 
+# counting_git: a git on GIT_SHIM that appends one line to GIT_LOG per diff it runs.
+counting_git() {
+  local real_git
+  real_git="$(command -v git)"
+  GIT_SHIM="$BATS_TEST_TMPDIR/counting-git"
+  GIT_LOG="$BATS_TEST_TMPDIR/git-diffs.log"
+  mkdir -p "$GIT_SHIM"
+  cat >"$GIT_SHIM/git" <<EOF
+#!/bin/bash
+for git_argument in "\$@"; do [ "\$git_argument" != diff ] || printf 'diff\n' >>"$GIT_LOG"; done
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$GIT_SHIM/git"
+  : >"$GIT_LOG"
+}
+
+# per_path_spans <base-tree> <round-tree> <line> <path>: the spans one diff of
+# one path gives, the oracle the batched read must match.
+per_path_spans() {
+  local diff_text spans
+  diff_text="$(git -C "$MAIN" diff -U0 --no-color --no-ext-diff --no-renames "$1" "$2" -- "$4")" || return 1
+  spans="$(printf '%s\n' "$diff_text" | awk -v vetoed_line="$3" "$_GAIA_VETO_SPANS_AWK")" || spans="$3 $3"
+  printf '%s\n' "$spans" | jq -R -c 'split(" ") | map(tonumber) | [range(0; length; 2) as $index | .[$index:$index + 2]]'
+}
+
+# assert_spans_match <answer> <base-tree> <round-tree> <line> <path>
+assert_spans_match() {
+  local expected actual
+  expected="$(per_path_spans "$2" "$3" "$4" "$5")" || return 1
+  actual="$(jq -c --arg pair "$2..$3" --arg identity "$5"$'\n'"$4" '.[$pair][$identity]' <<<"$1")"
+  [ "$actual" = "$expected" ] || { echo "$5:$4 on $2..$3: got $actual, a per-path read gives $expected"; return 1; }
+}
+
+@test "rereport spans read one git diff per tree pair, however many vetoes and repair paths share it, and match a per-path read of each" {
+  local answer round_tree line identity_count
+  inline_trees || return 1
+  counting_git
+  STATE="$(state_with "[{\"tree\":\"$TREE_WAIVED\",\"members\":[\"code-audit-frontend\"],\"keys\":[]},
+    {\"tree\":\"$TREE_FIXED\",\"members\":[\"code-audit-frontend\"],\"keys\":[]},
+    {\"tree\":\"$TREE_MOVED\",\"members\":[\"code-audit-frontend\"],\"keys\":[]},
+    {\"tree\":\"$TREE_RELOCATED\",\"members\":[\"code-audit-frontend\"],\"keys\":[]}]")"
+  jq -n -c '{version: 1, keys: [(2, 10, 30) as $line | {member: "code-audit-frontend", finding_class: "rule/x", path: "f.txt", line: $line,
+    effective_from_round: 2, repair_paths: ["g.txt"]}]}' >"$RUN/vetoes.json"
+  answer="$(PATH="$GIT_SHIM:$PATH" _gaia_veto_rereport_spans "$MAIN" "$STATE" 4 "$RUN/vetoes.json" '{"fixes":[],"fixed":[]}')" || return 1
+  # Every veto's waiver round 1 pairs with rounds 2, 3 and 4: three pairs, so
+  # three diffs, where a read per row runs one for each of its 18 rows.
+  [ "$(wc -l <"$GIT_LOG" | tr -d ' ')" -eq 3 ] || { echo "diffs run: $(wc -l <"$GIT_LOG")"; return 1; }
+  identity_count="$(jq '[.[] | keys[]] | length' <<<"$answer")"
+  [ "$identity_count" -eq 12 ] || { echo "identities: $identity_count in $answer"; return 1; }
+  for round_tree in "$TREE_FIXED" "$TREE_MOVED" "$TREE_RELOCATED"; do
+    for line in 2 10 30; do
+      assert_spans_match "$answer" "$TREE_WAIVED" "$round_tree" "$line" f.txt || return 1
+    done
+    assert_spans_match "$answer" "$TREE_WAIVED" "$round_tree" 0 g.txt || return 1
+  done
+  [ "$(jq -c --arg pair "$TREE_WAIVED..$TREE_MOVED" '.[$pair]["f.txt\n2"]' <<<"$answer")" = '[[7,7],[1,5]]' ]
+}
+
+@test "rereport spans re-read a pair path by path when its diff names a path git quotes, and still match a per-path read" {
+  local answer quoted_path='q"t.txt' base_tree fixed_tree
+  git init -q "$MAIN" || return 1
+  seq -f 'l%g' 1 10 >"$MAIN/f.txt"
+  seq -f 'q%g' 1 10 >"$MAIN/$quoted_path"
+  git -C "$MAIN" add -A && git -C "$MAIN" -c user.name=t -c user.email=t@t commit -q -m base || return 1
+  base_tree="$(git -C "$MAIN" rev-parse 'HEAD^{tree}')"
+  seq -f 'l%g' 1 10 | sed '5s/.*/fixed/' >"$MAIN/f.txt"
+  seq -f 'q%g' 1 10 | sed '3s/.*/fixed/' >"$MAIN/$quoted_path"
+  git -C "$MAIN" add -A && git -C "$MAIN" -c user.name=t -c user.email=t@t commit -q -m fixed || return 1
+  fixed_tree="$(git -C "$MAIN" rev-parse 'HEAD^{tree}')"
+  counting_git
+  STATE="$(state_with "[{\"tree\":\"$base_tree\",\"members\":[\"code-audit-frontend\"],\"keys\":[]},
+    {\"tree\":\"$fixed_tree\",\"members\":[\"code-audit-frontend\"],\"keys\":[]}]")"
+  jq -n -c --arg quoted_path "$quoted_path" '{version: 1, keys: [{member: "code-audit-frontend", finding_class: "rule/x", path: "f.txt", line: 5, effective_from_round: 2},
+    {member: "code-audit-frontend", finding_class: "rule/x", path: $quoted_path, line: 3, effective_from_round: 2}]}' >"$RUN/vetoes.json"
+  answer="$(PATH="$GIT_SHIM:$PATH" _gaia_veto_rereport_spans "$MAIN" "$STATE" 2 "$RUN/vetoes.json" '{"fixes":[],"fixed":[]}')" || return 1
+  # One batched diff, then one per path of the ambiguous pair.
+  [ "$(wc -l <"$GIT_LOG" | tr -d ' ')" -eq 3 ] || { echo "diffs run: $(wc -l <"$GIT_LOG")"; return 1; }
+  assert_spans_match "$answer" "$base_tree" "$fixed_tree" 5 f.txt || return 1
+  assert_spans_match "$answer" "$base_tree" "$fixed_tree" 3 "$quoted_path" || return 1
+  [ "$(jq -c --arg pair "$base_tree..$fixed_tree" --arg identity "$quoted_path"$'\n3' '.[$pair][$identity]' <<<"$answer")" = '[[3,3],[3,3]]' ]
+}
+
 # stop_snapshot <default_stop>: a snapshot whose stop set is the vetoed identity.
 stop_snapshot() {
   jq -n -c --argjson default_stop "$1" --argjson identity "$VETOED_IDENTITY" '{round: 3, verdict: "enriching", signals: {enriching: true},

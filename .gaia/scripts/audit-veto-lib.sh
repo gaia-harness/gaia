@@ -6,8 +6,14 @@
 # DECISION); this file implements them and restates none. Every function but
 # _gaia_veto_fix_records, which needs only jq, needs audit-loop-state-lib.sh and
 # audit-triage-lib.sh sourced before it runs. Defines functions only and runs
-# nothing at source time.
+# nothing at source time beyond sourcing audit-veto-spans-lib.sh, the line
+# spans gaia_veto_keys_state reads.
 # Bash 3.2 compatible. Nothing here writes a file.
+
+# A missing sibling must fail the source, as audit-loop-eval.sh's do: the bound
+# hook reads a failed source as a lib-load deny.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/audit-veto-spans-lib.sh" || return 6 2>/dev/null || exit 6
 
 # _gaia_veto_fix_records <run-directory> <r>: every exact key disposed `fix`
 # in a dispositions-<k>.json and every exact key a fixer-<k>-audit.json
@@ -77,72 +83,6 @@ _gaia_veto_changed_paths() {
 # lands on or next to the vetoed line's mapped place or a line the fix wrote;
 # 3 adds margin for a statement spanning several lines.
 _GAIA_VETO_REREPORT_TOLERANCE_LINES=3
-
-# Reads `git diff -U0` of one path on stdin and prints, space-separated, the
-# new-side span [low, high] of vetoed_line followed by the new-side span of
-# every hunk (the lines the fix wrote). An unchanged line maps through the
-# net offset of the hunks above it; a line inside a changed hunk maps to that
-# hunk's whole new side. A deletion writes no line, so its span is the two
-# lines around the gap. No hunk exits 1 and prints nothing.
-# shellcheck disable=SC2016 # awk program, expanded by awk
-_GAIA_VETO_SPANS_AWK='
-/^@@ / {
-  split($2, old_side, ","); split($3, new_side, ",")
-  old_start = substr(old_side[1], 2) + 0; old_count = (old_side[2] == "" ? 1 : old_side[2] + 0)
-  new_start = substr(new_side[1], 2) + 0; new_count = (new_side[2] == "" ? 1 : new_side[2] + 0)
-  hunks++
-  written_low[hunks] = new_start
-  written_high[hunks] = (new_count > 0 ? new_start + new_count - 1 : new_start + 1)
-  if (mapped) next
-  if (old_count > 0 && vetoed_line >= old_start && vetoed_line <= old_start + old_count - 1) {
-    low = written_low[hunks]; high = written_high[hunks]; mapped = 1; next
-  }
-  if ((old_count > 0 && old_start + old_count - 1 < vetoed_line) || (old_count == 0 && old_start < vetoed_line)) {
-    offset += new_count - old_count; next
-  }
-  low = vetoed_line + offset; high = low; mapped = 1
-}
-END {
-  if (!hunks) exit 1
-  if (!mapped) { low = vetoed_line + offset; high = low }
-  printf "%d %d", low, high
-  for (hunk = 1; hunk <= hunks; hunk++) printf " %d %d", written_low[hunk], written_high[hunk]
-  printf "\n"
-}'
-
-# _gaia_veto_rereport_spans <main-root> <state-json> <r> <vetoes-file> <records-json>:
-# for every veto effective by round r with an integer line, and each pair of
-# one of its base trees and a later round tree through r, the line spans of its
-# path where a re-report reads as the vetoed finding, from the diff of the base
-# tree to that round tree, as {"<base-tree>..<round-tree>": {"<path>\n<line>":
-# [[low, high], ...]}}. A pair whose diff cannot be read is left out, and the
-# caller falls back to ignoring the line, which can only leave a veto
-# unsatisfied. A pair whose diff is readable but holds no hunk gets the
-# identity span [[line, line]]: the path did not change, so the line maps to
-# itself. Each repair path of a veto also gets an entry under line 0, whose
-# first span is a placeholder and whose other spans are the hunks written there.
-_gaia_veto_rereport_spans() {
-  local main="$1" rows base_tree round_tree line path spans diff_text answer="{}"
-  rows="$(jq -r -s --argjson state "$2" --argjson round "$3" --argjson records "$5" "$_GAIA_VETO_BASE_PAIRS_JQ"'
-    .[0].keys[]? | select((.effective_from_round | type == "number" and . <= $round)
-        and (.line | type == "number" and . == floor) and (.path | type == "string"))
-    | . as $veto | base_pairs | . as $pair
-    | ([($veto.line | tostring), $veto.path], (($veto.repair_paths | arrays | .[] | strings) | ["0", .])) as $tail
-    | $pair + $tail
-    | select((.[0] | type == "string") and (.[1] | type == "string")) | @tsv' <"$4" 2>/dev/null)" || return 0
-  while IFS=$'\t' read -r base_tree round_tree line path; do
-    [ -n "$path" ] || continue
-    if ! gaia_loop_is_oid "$base_tree" || ! gaia_loop_is_oid "$round_tree"; then continue; fi
-    # A path is data, never a pathspec pattern.
-    diff_text="$(GIT_LITERAL_PATHSPECS=1 _gaia_loop_git -C "$main" diff -U0 --no-color --no-ext-diff --no-renames "$base_tree" "$round_tree" -- "$path" 2>/dev/null)" || continue
-    spans="$(printf '%s\n' "$diff_text" | awk -v vetoed_line="$line" "$_GAIA_VETO_SPANS_AWK")" || spans="$line $line"
-    [ -n "$spans" ] || continue
-    answer="$(printf '%s' "$spans" | jq -R -c --argjson answer "$answer" --arg pair "$base_tree..$round_tree" --arg identity "$path"$'\n'"$line" '
-      (split(" ") | map(tonumber)) as $bounds
-      | $answer | .[$pair][$identity] = [range(0; $bounds | length; 2) as $index | $bounds[$index:$index + 2]]')" || return 0
-  done <<<"$rows"
-  printf '%s\n' "$answer"
-}
 
 # _gaia_veto_owners <audited-root> <vetoes-file>: _roster_owners over the vetoed paths and their repair paths.
 _gaia_veto_owners() { _roster_owners "$1" "$_GAIA_LOOP_EVAL_DIRECTORY" "$(jq -c '[.keys[]? | .path, (.repair_paths | arrays | .[])]' <"$2" 2>/dev/null)"; }

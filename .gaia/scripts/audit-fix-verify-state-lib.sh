@@ -49,6 +49,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-dispositions-snapshot-lib.sh' # the dispositions check frozen-snapshot helpers and live and snapshot checks
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
   '.gaia/scripts/audit-pr-sections-lib.sh'    # renders the PR-body records and the recorded residuals
+  '.gaia/scripts/audit-pr-sections-publish.sh' # writes those records into the PR body
   '.gaia/scripts/audit-record-residual-lib.sh' # the dispositions check's record-residual command and its refusals
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share
   '.gaia/scripts/pr-review-record.sh'         # writes the PR review record
@@ -60,6 +61,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-loop-signals-lib.sh'   # rubric signals and unit/member decisions
   '.gaia/scripts/audit-loop-automatic-lib.sh' # the round cap and the trigger set an unattended admission may cover
   '.gaia/scripts/audit-veto-lib.sh'           # decides veto satisfaction
+  '.gaia/scripts/audit-veto-spans-lib.sh'     # where a vetoed line sits after a fix, read by veto satisfaction
   '.gaia/scripts/audit-loop-stop-lib.sh'      # decides the default-stop inputs, the stop override and the reopened round
   '.gaia/scripts/audit-triage-lib.sh'         # the triage mark the dispositions check honors
   '.gaia/scripts/audit-gate-owed.sh'          # the owed-gate record the status refusal trusts
