@@ -114,6 +114,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[CLI-Binary-Split]]
 - [[Folding Shell Scripts into the CLI Binary]]: considered and declined; the manifest is a never-merged sentinel and the fold is a delete, so it cannot deliver simpler diffs.
 - [[Forensics Triage Workflow]]
+- [[GAIA Next Give-Up Skip And Loop Pacing|GAIA Next Give-Up Skip and Loop Pacing]]: why `/gaia-next` skips a pull request this session gave up on until its head or last-updated time moves, and why a self-paced loop wakes 60 or 300 seconds out and stops on a failure.
 - [[GAIA Next Red-Band Handoff]]: why `/gaia-next` hands off at the red band in every run, at the next pick only, with a bare restart prompt and the human's `/clear` as the launcher.
 - [[GAIA Next Usage Pause]]: why `/gaia-next` pauses between jobs at a human-set usage line from the protected autonomy file, on the session's own reading only, with one one-shot resume after the reset.
 - [[Sharded CI Test Matrix]]: the `GAIA: Audit CI Tests` workflow as a matrix fan-out plus a thin aggregator; the job caps, how to measure this workflow without the two traps, and the levers already weighed.

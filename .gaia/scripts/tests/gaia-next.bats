@@ -33,6 +33,7 @@ setup() {
   printf '{"version":1,"items":[]}\n' > "$WORK/.notebook/catalog.json"
   printf '%s\n' '#!/usr/bin/env bash' \
     'if [ "$1 $2" = "pr list" ]; then case "$*" in *--jq*) printf "%b" "$GH_PRS" ;; *--head*) while [ "$#" -gt 0 ]; do [ "$1" = --head ] && pr_head="$2"; shift; done; printf "%s" "$GH_PR_HEADS" | jq -c --arg h "$pr_head" "[.[] | select(.headRefName == \$h)]" ;; *) printf "%s" "$GH_PR_HEADS" ;; esac; exit 0; fi' \
+    'if [ "$1 $2" = "pr view" ]; then printf "%s" "${GH_PR_VIEW:-}"; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "%s" "$GH_CLAIMS"; exit 0; fi' \
     'if [ "$1 $2" = "issue view" ]; then cat "$GH_FIXTURES/issue-body-$3.txt" 2>/dev/null; exit 0; fi' \
     '[ "$1" = api ] || exit 9' \
@@ -834,4 +835,52 @@ pause_bullet() {
   [ -z "$(find "$WORK" -path "$WORK/.git" -prune -o -type f -newer "$stamp" -print)" ] || return 1
   [ "$(git -C "$WORK" branch --show-current)" = main ]
   [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "a session that gave up on a pull request is offered the next job on its next pick, and the pull request is not offered again" {
+  local session=0a1b2c3d-6666-4777-8888-999900001111
+  git -C "$WORK" branch feat/x
+  GH_PRS='41\tfeat/x\tabc1234\t2026-12-01T08:00:00Z\n'
+  draft_spec
+  export GH_PR_VIEW='{"headRefOid":"abc1234","updatedAt":"2026-12-01T08:00:00Z"}'
+  pick_as "$session"
+  [ "$status" -eq 0 ]
+  jq -e '.job == "pr" and .pr == 41 and .branch == "feat/x"' <<<"$output"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$session" bash "$REPO_ROOT/.gaia/scripts/gaia-next-give-up.sh" --pr 41 --branch feat/x --root "$WORK"
+  [ "$status" -eq 0 ]
+  pick_as "$session"
+  [ "$status" -eq 0 ]
+  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+}
+
+# end_bullets <job>: the step 3 bullets of the /gaia-next command that end a run
+# whose pick printed that job: the one led by the job name when it names no work
+# to take, otherwise the one for a job that finished.
+end_bullets() {
+  local lead='The job finished'
+  [ "$1" = none ] && lead='`none` or'
+  awk -v lead="$lead" '/^## 3\. End the run/{f=1;next} f&&index($0, "- **" lead)==1' "$REPO_ROOT/.claude/commands/gaia-next.md"
+}
+
+@test "a self-paced iteration that ran a job schedules the next wake, and an empty queue ends the loop" {
+  local job bullet
+  draft_spec
+  pick
+  [ "$status" -eq 0 ]
+  job=$(jq -r .job <<<"$output")
+  [ "$job" = spec ]
+  bullet=$(end_bullets "$job")
+  [ "$(printf '%s\n' "$bullet" | grep -c .)" -eq 1 ]
+  [[ "$bullet" == *'`ScheduleWakeup`'* ]]
+  [[ "$bullet" != *'stop: true'* ]]
+  printf '{"version":1,"items":[]}\n' > "$WORK/.notebook/catalog.json"
+  backlog
+  debt
+  [ "$status" -eq 0 ]
+  job=$(jq -r .job <<<"$output")
+  [ "$job" = none ]
+  bullet=$(end_bullets "$job")
+  [ "$(printf '%s\n' "$bullet" | grep -c .)" -eq 1 ]
+  [[ "$bullet" == *'`ScheduleWakeup`'* ]]
+  [[ "$bullet" == *'stop: true'* ]]
 }
