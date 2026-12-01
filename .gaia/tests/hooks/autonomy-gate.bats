@@ -285,7 +285,7 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     $'S=/tmp/s; P=/tmp/p\ncp $S/batch/* $P/\ngrep -n x .claude/skills/s/SKILL.md | head' \
     'P=x Q=y; cp a b; grep x .claude/skills/s/SKILL.md' \
     'P=.claude/rules/r.md; cat $P' \
-    'P=/tmp/p; cp a $P/'; do
+    'P=/tmp/p; cp a $P/; cat .claude/rules/r.md'; do
     echo "case: $command"
     bash_call "$command"
     silent
