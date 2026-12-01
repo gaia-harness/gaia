@@ -4,15 +4,13 @@ name: 'GAIA: Shell Lint'
 # .gaia/tests/shell-lint.sh (per-type severity floor: *.sh at style, *.bats at
 # warning).
 #
-# Two jobs, on two runner images, because one pass of that harness cannot run on
-# the image the rest of it wants. The shellcheck passes and the folded guards
-# are host-independent and run on ubuntu; the bash-3.2 parse pass is a question
-# about the host's own /bin/bash, and ubuntu's is bash 5, where the pass can
-# only skip. Stock macOS still ships 3.2.57 as /bin/bash, so the macOS leg is
-# the only place in this repo's CI where that pass has an interpreter to answer
-# with. It runs `--only bash32-parse` rather than the whole harness: macOS
-# minutes bill at 10x, and every other pass would be a duplicate of the ubuntu
-# leg's work at ten times the price.
+# Two jobs, because one pass of that harness cannot run on the host's own bash.
+# The shellcheck passes and the folded guards run directly on ubuntu; the
+# bash-3.2 parse pass needs a real bash 3.2 interpreter, and ubuntu's /bin/bash
+# is bash 5, where the pass can only skip. The second job runs the pass through
+# the SHELL_LINT_BASH32 seam against upstream GNU bash 3.2.57 from a
+# digest-pinned container image. It runs `--only bash32-parse` rather than the
+# whole harness: every other pass would duplicate the first job's work.
 #
 # Maintainer-only: adopters run GAIA's bash but never author it, so the linter
 # that guards the framework's own shell has no adopter surface. Release-excluded
@@ -211,12 +209,13 @@ jobs:
         run: bash .gaia/tests/shell-lint.sh
 
   bash32-parse:
-    name: Bash-3.2 parse (stock macOS /bin/bash) (advisory)
-    runs-on: macos-latest
-    # A checkout and a `bash -n` sweep of the tracked *.sh set, seconds of work.
-    # Ten minutes matches the sibling job above for the same reason: without a
-    # cap a stalled step burns the 6-hour default, and on this image that is
-    # billed at 10x.
+    name: Bash-3.2 parse (GNU bash 3.2.57) (advisory)
+    # Linux, not macOS: a macOS runner is routinely never assigned and the job
+    # is cancelled after about 15 minutes with no steps, which reds the run.
+    runs-on: ubuntu-latest
+    # A checkout, one image pull, and a `bash -n` sweep of the tracked *.sh set.
+    # Ten minutes matches the sibling job above: without a cap a stalled pull
+    # burns the 6-hour default.
     timeout-minutes: 10
     # Read-only, and `pull-requests: read` is load-bearing for dorny/paths-filter
     # for the reason spelled out on the job above.
@@ -225,7 +224,7 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Narrower than the sibling job's filter, and deliberately so: this leg
+      # Narrower than the sibling job's filter, and deliberately so: this job
       # runs one pass, and that pass reads the tracked *.sh set and nothing
       # else. The git hooks, the composite actions and the markdown
       # fences all belong to passes that do not run here. The
@@ -240,22 +239,53 @@ jobs:
               - '.github/workflows/shell-lint.yml'
       # The parse pass skips, loudly but at exit 0, on any bash 4 or newer. That
       # is correct behavior for a Linux contributor's local run and fatal here:
-      # this leg exists only to answer the 3.2 question, so an image that ever
-      # stopped shipping 3.2.57 would leave it green having parsed nothing --
+      # this job exists only to answer the 3.2 question, so a digest bumped to
+      # a bash 4 or newer image would leave it green having parsed nothing --
       # the same false clean, one layer up, that the pass itself exists to end.
-      # Assert the interpreter before trusting the verdict.
+      # So the interpreter comes from a pinned image and is asserted before the
+      # verdict is trusted.
+      #
+      # The digest is the multi-arch index of the official `bash:3.2` image,
+      # pulled from the public ECR mirror of Docker Hub's library (no Docker Hub
+      # pull rate limit on shared runner addresses). A tag is mutable, so the
+      # digest is the pin. To bump: run `docker buildx imagetools inspect
+      # public.ecr.aws/docker/library/bash:<tag>` and copy its index digest.
+      #
+      # Residual gap: Apple's /bin/bash 3.2.57 carries Apple patches over this
+      # upstream build; the parse grammar is upstream's.
       - if: steps.filter.outputs.shell == 'true'
-        name: Assert this runner ships bash 3.2 as /bin/bash
+        name: Provide bash 3.2.57 (pinned image digest)
+        env:
+          BASH32_IMAGE: public.ecr.aws/docker/library/bash@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719
         run: |
           set -euo pipefail
-          major="$(/bin/bash -c 'printf "%s\n" "${BASH_VERSINFO[0]}"')"
-          echo "/bin/bash reports bash major version $major"
-          if [ "$major" -ge 4 ]; then
-            echo "::error::/bin/bash on this runner is bash $major, so the parse pass would skip and this job would report green having parsed nothing" >&2
-            exit 1
-          fi
+          docker pull --quiet "$BASH32_IMAGE"
+          shim="$RUNNER_TEMP/bash32"
+          # A one-line interpreter shim for the SHELL_LINT_BASH32 seam: the pass
+          # runs `"$SHELL_LINT_BASH32" -n <file>` from the repo root, so the
+          # working directory is mounted read-only at its own path and the
+          # file:line the interpreter prints stays repo-relative.
+          {
+            echo '#!/usr/bin/env bash'
+            echo "exec docker run --rm --network none -v \"\$PWD:\$PWD:ro\" -w \"\$PWD\" '$BASH32_IMAGE' bash \"\$@\""
+          } > "$shim"
+          chmod +x "$shim"
+          echo "SHELL_LINT_BASH32=$shim" >> "$GITHUB_ENV"
+      - if: steps.filter.outputs.shell == 'true'
+        name: Assert the interpreter is bash 3.2.57
+        run: |
+          set -euo pipefail
+          version="$("$SHELL_LINT_BASH32" -c 'printf "%s\n" "$BASH_VERSION"')"
+          echo "interpreter reports bash $version"
+          case "$version" in
+            3.2.57*) ;;
+            *)
+              echo "::error::the pinned image reports bash ${version}, not 3.2.57, so the parse pass would skip or parse with another grammar, and a green would not answer the 3.2 question" >&2
+              exit 1
+              ;;
+          esac
       # No shellcheck install step, which is the whole point of `--only`: this
       # pass needs an interpreter, not a linter.
       - if: steps.filter.outputs.shell == 'true'
-        name: Parse every tracked *.sh with /bin/bash 3.2
+        name: Parse every tracked *.sh with bash 3.2.57
         run: bash .gaia/tests/shell-lint.sh --only bash32-parse
