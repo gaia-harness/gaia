@@ -301,6 +301,22 @@ assert_no_pause() {
   [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
 }
 
+@test "the reset label and the resume pin are literal local-time values: HH:MM today, Ddd HH:MM on a later day" {
+  local reset=$((NOW + 7200))
+  running_plan alpha-plan feat/1-plan-work
+  reading "$SESSION" 92 "$reset" 40 "$((NOW + 86400))"
+  # UTC: the reset is later today, so the label is bare HH:MM and the pin is UTC.
+  own_pick
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -c '[.resets_label, .resume_hour, .resume_minute, .resume_day, .resume_month]' <<<"$output")" = '["16:13",16,16,21,9]' ] || { echo "$output"; return 1; }
+  # Asia/Tokyo (UTC+9, no DST): the same instant is past local midnight, so the
+  # label carries the weekday and the pin is the local time, not the UTC one.
+  TZ=Asia/Tokyo own_pick
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -c '[.resets_label, .resume_hour, .resume_minute, .resume_day, .resume_month]' <<<"$output")" = '["Tue 01:13",1,16,22,9]' ] || { echo "$output"; return 1; }
+}
+
+# bats test_tags=protected
 @test "the usage skip is ignored in an unattended run and honored in an attended one" {
   running_plan alpha-plan feat/1-plan-work
   reading "$SESSION" 95 "$((NOW + 7200))" - -
