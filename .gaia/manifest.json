@@ -329,6 +329,7 @@
     ".gaia/scripts/audit-member-digest.sh": "owned",
     ".gaia/scripts/audit-noop-detect.sh": "owned",
     ".gaia/scripts/audit-pr-sections-lib.sh": "owned",
+    ".gaia/scripts/audit-pr-sections-publish.sh": "owned",
     ".gaia/scripts/audit-record-residual-lib.sh": "owned",
     ".gaia/scripts/audit-recorded-decision-lib.sh": "owned",
     ".gaia/scripts/audit-resolve-scope.sh": "owned",
@@ -973,7 +974,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-01T05:42:44.827Z",
+  "generated": "2026-12-01T07:44:30.811Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
