@@ -846,11 +846,12 @@ EOF
   real_git="$(command -v git)"
   mkdir -p "$slow_directory"
   # In this run only the veto checks' batched diff passes --src-prefix=a/, so every
-  # earlier step runs at full speed and the deadline lands in the recommendation.
+  # earlier step runs at full speed. The 10s deadline leaves them ample time under parallel load, so the deadline
+  # lands in the recommendation, not in the locked span.
   cat >"$slow_directory/git" <<EOF
 #!/bin/bash
 for git_argument in "\$@"; do
-  if [ "\$git_argument" = --src-prefix=a/ ]; then exec sleep 7.$$; fi
+  if [ "\$git_argument" = --src-prefix=a/ ]; then exec sleep 14.$$; fi
 done
 exec "$real_git" "\$@"
 EOF
@@ -861,14 +862,14 @@ EOF
   jq -n -c '{version: 1, keys: [{member: "code-audit-frontend", finding_class: "rule/x", path: "f.txt", line: 1, effective_from_round: 2}]}' \
     >"$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH/vetoes.json"
   below
-  export GAIA_AUDIT_LOOP_DEADLINE_SECONDS=3
+  export GAIA_AUDIT_LOOP_DEADLINE_SECONDS=10
   run_payload "$(unit_payload "$SIDU")" "$slow_directory"
   assert_denied
-  reason | grep -qF -- "3s internal deadline" || { reason; return 1; }
+  reason | grep -qF -- "10s internal deadline" || { reason; return 1; }
   reason | grep -qF -- "while building the checkpoint recommendation for round 6" || { reason; return 1; }
-  reason | grep -qE -- "\(([3-9]|[1-9][0-9])s elapsed\)" || { reason; return 1; }
+  reason | grep -qE -- "\((1[0-9]|[2-9][0-9])s elapsed\)" || { reason; return 1; }
   reason | grep -qF -- "slow git or gh call" && return 1
-  pgrep -f "sleep 7.$$" >/dev/null && return 1
+  pgrep -f "sleep 14.$$" >/dev/null && return 1
   [ ! -e "$ALF_STATE.lock" ]
 }
 
