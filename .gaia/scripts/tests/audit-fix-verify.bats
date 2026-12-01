@@ -436,14 +436,13 @@ spec093_enforcement_paths() {
   }
 }
 
-# The same bound for the hook libraries. Reads two forms on a line of its own:
-# a `.` or `source` statement whose path ends in `/lib/x.sh"`, and a
-# `VAR="<path>/lib/x.sh"` assignment, the form a script uses when it checks the
-# file before sourcing it through the variable. Only an x that exists under
-# .claude/hooks/lib counts. The regex does not see a path built at run time, a
-# library sourced through a directory variable with no /lib/ segment, or either
-# form with any other word before it on its line, such as `if`, `!`, `&&` or
-# `local`.
+# The same bound for the hook libraries. Reads exactly two forms, each opening
+# its line: a `.` or `source` statement whose path ends in `/lib/x.sh"`, and a
+# `NAME="<path>/lib/x.sh"` assignment with a letters-and-underscores NAME, the
+# form a script uses when it checks the file before sourcing it through the
+# variable. Only an x that exists under .claude/hooks/lib counts. Any other
+# spelling is not seen, for example a path built at run time or a statement
+# after `if` or `&&`.
 # bats test_tags=whole-tree
 @test "every .claude/hooks/lib library an enforcement-path script sources by a /lib/<name>.sh path is on the enforcement list" {
   local repository_root="$BATS_TEST_DIRNAME/../../.." file_path source_name checked=0 missing=""
