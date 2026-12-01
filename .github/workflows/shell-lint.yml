@@ -239,8 +239,8 @@ jobs:
               - '.github/workflows/shell-lint.yml'
       # The parse pass skips, loudly but at exit 0, on any bash 4 or newer. That
       # is correct behavior for a Linux contributor's local run and fatal here:
-      # this job exists only to answer the 3.2 question, so an interpreter that
-      # drifted to a newer bash would leave it green having parsed nothing --
+      # this job exists only to answer the 3.2 question, so a digest bumped to
+      # an image that is not bash 3.2 would leave it green having parsed nothing --
       # the same false clean, one layer up, that the pass itself exists to end.
       # So the interpreter comes from a pinned image and is asserted before the
       # verdict is trusted.
