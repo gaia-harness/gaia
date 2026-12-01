@@ -14,7 +14,8 @@
 # names could reach another statement's writer through the shell itself:
 #
 #   - a statement or pipeline stage that binds or rebinds something a later
-#     statement reads: an assignment, a loop, a conditional or case, a
+#     statement reads: an array assignment, an assignment that prefixes a
+#     command or sits in a pipeline, a loop, a conditional or case, a
 #     function, a builtin that sets a variable, the working directory, an
 #     alias or option, or `printf`/`print` with `-v` (BINDING_WORDS below);
 #   - a first word that is quoted, escaped, expanded, or follows a redirect,
@@ -34,6 +35,11 @@
 #     or a quote,
 #     substitution or backtick left open.
 #
+# A statement made only of plain `NAME=value` words splits like any other:
+# its value reaches a later writer only through `$NAME`, which the whole-text
+# read misses too, so declining it would deny a read beside an unrelated write
+# and protect nothing.
+#
 # Across the statements this returns, a protected word reaches a writer only
 # through a file one statement writes and another reads, which two separate
 # tool calls already allow.
@@ -50,6 +56,7 @@ _GAIA_AUTONOMY_MAXIMUM_CHARACTERS=4096
 # shellcheck disable=SC2016 # a regex matching the literal `$_` or `${_}`, not an expansion
 _GAIA_AUTONOMY_LAST_ARGUMENT_REGEX='\$\{?_([^A-Za-z0-9_]|$)'
 _GAIA_AUTONOMY_ASSIGNMENT_REGEX='^[A-Za-z_][A-Za-z0-9_]*(\[|\+?=)'
+_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX='^[A-Za-z_][A-Za-z0-9_]*\+?='
 _GAIA_AUTONOMY_VALUE_OPTION_REGEX='(^|[[:space:]])-[[:alnum:]]*v'
 
 # _gaia_autonomy_first_word_binds <word>: rc 0 when the word is a binding word,
@@ -63,7 +70,7 @@ _gaia_autonomy_first_word_binds() {
 
 gaia_autonomy_statements() {
   local text="$1" length=${#1} index=0 character next stack='' top statement=''
-  local at_start=1 in_word=0 collecting=0 first_word='' value_option_command=0 lookahead
+  local at_start=1 in_word=0 collecting=0 first_word='' value_option_command=0 assignment_prefix=0 lookahead
   AUTONOMY_STATEMENTS=()
   [ "$length" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
   ! [[ "$text" =~ $_GAIA_AUTONOMY_LAST_ARGUMENT_REGEX ]] || return 1
@@ -123,7 +130,15 @@ gaia_autonomy_statements() {
       '' | ' ' | $'\t' | $'\n' | ';' | '&' | '|')
         if [ "$collecting" -eq 1 ]; then
           collecting=0
-          ! _gaia_autonomy_first_word_binds "$first_word" || return 1
+          if [[ "$first_word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]]; then
+            # The next word is read as the stage's first word again: another
+            # assignment continues the statement, a command declines below.
+            assignment_prefix=1
+            at_start=1
+          else
+            [ "$assignment_prefix" -eq 0 ] || return 1
+            ! _gaia_autonomy_first_word_binds "$first_word" || return 1
+          fi
           case "$first_word" in printf | print) value_option_command=1 ;; esac
         fi
         in_word=0
@@ -141,6 +156,7 @@ gaia_autonomy_statements() {
             ;;
           '|')
             if [ "$next" != '|' ]; then
+              [ "$assignment_prefix" -eq 0 ] || return 1
               # A pipe joins stages into one statement; `|&` pipes stderr too.
               [ "$next" != '&' ] || { statement="$statement$character"; index=$((index + 1)); character="$next"; }
               # A newline after the pipe (past blanks and one comment)
@@ -160,6 +176,7 @@ gaia_autonomy_statements() {
           return 1
         fi
         value_option_command=0
+        assignment_prefix=0
         statement="${statement#"${statement%%[![:space:]]*}"}"
         statement="${statement%"${statement##*[![:space:]]}"}"
         [ -z "$statement" ] || AUTONOMY_STATEMENTS[${#AUTONOMY_STATEMENTS[@]}]="$statement"

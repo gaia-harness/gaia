@@ -281,7 +281,9 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'printf x > $D/record; ls .claude/skills/s/SKILL.md' \
     'echo "$(date)" > notes.txt; cat .claude/skills/s/SKILL.md' \
     $'cat > notes.json <<\'EOF\'\n{"evidence": "see .claude/skills/s/SKILL.md"}\nEOF' \
-    'cat .claude/rules/r.md && printf x >> notes.txt || rm -f notes.txt'; do
+    'cat .claude/rules/r.md && printf x >> notes.txt || rm -f notes.txt' \
+    $'S=/tmp/s; P=/tmp/p\ncp $S/batch/* $P/\ngrep -n x .claude/skills/s/SKILL.md | head' \
+    'P=x Q=y; cp a b; grep x .claude/skills/s/SKILL.md'; do
     echo "case: $command"
     bash_call "$command"
     silent
@@ -315,7 +317,11 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'ls -d .claude/hooks/h.sh; rm $_' \
     'print .claude/hooks/h.sh | repeat 1 read f; rm $f' \
     'ls -d .claude/hooks/h.sh; rm `echo ${_}`' \
-    'ls -d .claude/hooks/h.sh; rm `echo $_`'; do
+    'ls -d .claude/hooks/h.sh; rm `echo $_`' \
+    'P=x; rm .claude/hooks/h.sh' \
+    'P=x; cp a .claude/rules/r.md' \
+    'P=x cp a b; grep x .claude/skills/s/SKILL.md' \
+    'P=x | cat; cp a b; grep x .claude/skills/s/SKILL.md'; do
     echo "case: $command"
     bash_call "$command"
     denied
