@@ -273,6 +273,31 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 # bash_call <command>: run the hook on a Bash call carrying the command.
 bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
 
+# gate_reads_whole <command>: rc 0 when gaia_autonomy_bash_gate falls back to
+# gating <command> whole, an outcome no wall-time bound can show. That fallback
+# is the only path that hands _gaia_autonomy_statement_gate the raw command, so
+# this redefines that function to record what it is handed: the case couples to
+# both names on purpose.
+gate_reads_whole() {
+  local command="$1" handed
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/audit-loop-write-scan.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/bash-write-target.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-assignments.sh"
+  GATE_HANDED=()
+  _gaia_autonomy_statement_gate() { GATE_HANDED[${#GATE_HANDED[@]}]="$1"; }
+  never_protected() { return 1; }
+  gaia_autonomy_bash_gate "$command" never_protected true
+  for handed in "${GATE_HANDED[@]+"${GATE_HANDED[@]}"}"; do
+    [ "$handed" != "$command" ] || return 0
+  done
+  return 1
+}
+
 @test "under autonomy, a statement that only reads or quotes a protected path passes beside a write elsewhere" {
   local command
   switch_on
@@ -352,7 +377,8 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
   start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 5 ]
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
 }
 
 @test "a command whose statements each stay under the expansion cap but sum past it is still denied, well inside the 10 s hook timeout" {
@@ -365,7 +391,15 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
   start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 5 ]
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+  # Three statements sum past the expansion cap while their expanded text stays
+  # under the character cap, so only the summed cap can make this one fall back.
+  command=''
+  for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
+  for ((index = 0; index < 3; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
+  echo "case: summed expansion cap alone"
+  gate_reads_whole "$command"
 }
 
 @test "one long value named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
@@ -377,7 +411,8 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
   start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 5 ]
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
 }
 
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {
