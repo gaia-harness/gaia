@@ -35,7 +35,7 @@ The window's fourth field is `closing`. When it is `true`, a human answered the 
 
 ## Reopened round
 
-The bound hook records the reopened round `r` when it admits this unit, on HEAD's tree and with no members. Commit the repair before the first member wave: a member dispatched on the unmoved tree joins round `r` as one of its members.
+The bound hook records the reopened round `r` when it admits this unit, on HEAD's tree and with no members. Commit the repair before the first member wave: once `dispositions-<r>.json` exists, a member dispatched on the unmoved tree opens round `r + 1` on that tree.
 
 - Veto: write `dispositions-<r>.json` with a synthetic `fix` entry per key in `Vetoes:` that `audit-loop-eval.sh veto-state --root <root> --round <r>` lists unsatisfied, then baseline, fixer, verify, settled, gate, settled again, round-check, one commit and push, as `## Per round` says.
 - Gate failure: `<run>/gate-failure.json` stands in for the fix entries. `dispositions-<r>.json` holds `entries: []`. The fixer's briefing is `gate-failure.json` and the log it names. Its `fixer-<r>-audit.json` holds one result `{"member":"gate-repair","finding_class":"gate/<step>","path":"apps/web","line":0,"disposition":"fixed","reason":"...","changed_paths":[...]}`, so classify it with `--expect-count 1`. The verifier runs unchanged, since it bounds the declared paths. The page allows two repairs per round; a third failure stops `needs-human`, naming the step. The commit subject is `fix(audit): repair the owed gate steps at round <r>`.

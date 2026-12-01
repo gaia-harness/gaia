@@ -620,3 +620,35 @@ fresh_fixture() {
   [ "$(state_field '.history.units | last | .admitted_on')" = grant ] || return 1
   assert_reopened 4
 }
+
+# bats test_tags=protected
+@test "a served reopened round on an unmoved tree: the next member opens a new round, and its findings belong to it" {
+  below
+  stop_case all
+  veto_key 4
+  unit_dispatch
+  assert_allowed || return 1
+  assert_reopened 4 || return 1
+  # A zero-fix end: the fixer finds the repair already in the tree, so the
+  # round writes its dispositions and baseline and HEAD does not move.
+  alf_dispositions 4 '[{"member":"code-audit-frontend","finding_class":"rule/x","path":"f.txt","line":1,"disposition":"fix","reason":"vetoed"}]'
+  jq -n -c '{schema: 1, round: 4, attempt: 1,
+    results: [{member: "code-audit-frontend", finding_class: "rule/x", path: "f.txt", line: 1, disposition: "disputed", reason: "already fixed", changed_paths: []}],
+    changed_paths: [], reverted_paths: []}' >"$RUN_FOLDER/fixer-4-audit.json"
+  alf_baseline 4 45
+  nested
+  assert_allowed || return 1
+  [ "$(nrounds)" -eq 5 ] || { printf 'rounds: %s, want 5\n' "$(nrounds)" >&2; return 1; }
+  [ "$(state_field '.history.rounds[3] | [.reopened, .members] | tojson')" = '[true,[]]' ] || return 1
+  [ "$(round_shape 4)" = "[false,[\"$FRONTEND_MEMBER\"],false,null,true]" ] || { printf 'round 5: %s\n' "$(round_shape 4)" >&2; return 1; }
+  [ -f "$STATE_DIRECTORY/round-5.stamp" ] || return 1
+  # The one hardened re-dispatch of a no-op'd member joins the wave it belongs to.
+  nested
+  assert_allowed || return 1
+  [ "$(nrounds)" -eq 5 ] || return 1
+  alf_stamp 5 50
+  alf_sidecar "$FRONTEND_MEMBER" '[{"path":"f.txt","line":5,"finding_class":"rule/x","severity":"minor","security":false}]' 51
+  run bash "$SCRIPTS/audit-loop-eval.sh" findings --root "$ALF_ROOT" --round 5
+  [ "$status" -eq 0 ] || { printf 'findings: %s\n' "$output" >&2; return 1; }
+  [ "$(jq -c '[.missing_members, (.entries | length)]' <<<"$output")" = '[[],1]' ] || { printf 'findings: %s\n' "$output" >&2; return 1; }
+}
