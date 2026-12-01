@@ -410,7 +410,7 @@ spec093_enforcement_paths() {
 # enforcement-path script under .gaia/scripts sources through the
 # `. "$VAR/x.sh"` form: each must itself be on the enforcement list.
 # bats test_tags=whole-tree
-@test "every library an enforcement-path script under .gaia/scripts sources by dot-sourcing a variable path is itself on the enforcement list" {
+@test "every library an enforcement-path script under .gaia/scripts dot-sources as a file directly under a variable directory is itself on the enforcement list" {
   local scripts_directory="$BATS_TEST_DIRNAME/.." file_path source_name checked=0 missing=""
   local sourced_names="$BATS_TEST_TMPDIR/sourced-names"
   : >"$sourced_names"
