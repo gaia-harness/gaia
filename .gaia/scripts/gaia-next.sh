@@ -5,7 +5,7 @@
 # pick, debt and comments read state and change none; worktree may add a
 # linked worktree. The queue's rules: wiki/concepts/GAIA Next.md.
 #
-#   gaia-next.sh pick [--root <path>]
+#   gaia-next.sh pick [--skip-usage] [--root <path>]
 #   gaia-next.sh debt --backlog <file> --report <file> [--root <path>]
 #   gaia-next.sh comments --pr <n> [--root <path>]
 #   gaia-next.sh worktree --branch <b> [--root <path>]
@@ -17,7 +17,12 @@
 # the autonomy switch says (gaia-next-handoff-lib.sh owns the rule); at the red
 # band or past it, it prints
 #   {"job":"handoff","band":<band>,"used_tokens":<n>,"context_window_size":<n>,"save_path":<abs>,...}
-# and takes no job. Otherwise it walks the first four tiers in order and prints
+# and takes no job. It then checks the session's own usage windows against
+# their lines (gaia-next-usage-lib.sh owns the rule); a window at or past its
+# line prints
+#   {"job":"pause","window":<name>,"used_percentage":<n>,"line":<n>,"resets_at":<epoch>,"resets_label":<s>,"resume_minute":<n>,...}
+# and takes no job. --skip-usage (pick only) skips that check in an attended
+# run; an unattended run checks whatever it is passed. Otherwise it walks the first four tiers in order and prints
 # one JSON object:
 #   {"job":"plan","plan_dir":<abs>,"branch":<b>,...}  a plan whose RUNNING sentinel stands
 #   {"job":"pr","pr":<n>,"branch":<b>,...}            an open PR you authored whose branch is local
@@ -73,7 +78,7 @@ next_fail() {
 }
 
 next_usage() {
-  printf 'usage: gaia-next.sh pick [--root <path>]\n       gaia-next.sh debt --backlog <file> --report <file> [--root <path>]\n       gaia-next.sh comments --pr <n> [--root <path>]\n       gaia-next.sh worktree --branch <b> [--root <path>]\n' >&2
+  printf 'usage: gaia-next.sh pick [--skip-usage] [--root <path>]\n       gaia-next.sh debt --backlog <file> --report <file> [--root <path>]\n       gaia-next.sh comments --pr <n> [--root <path>]\n       gaia-next.sh worktree --branch <b> [--root <path>]\n' >&2
   exit 2
 }
 
@@ -86,11 +91,13 @@ next_usage() {
 # shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/gaia-next-handoff-lib.sh" || next_fail "cannot load gaia-next-handoff-lib.sh" 2
 # shellcheck source=/dev/null
+. "$NEXT_SCRIPT_DIRECTORY/gaia-next-usage-lib.sh" || next_fail "cannot load gaia-next-usage-lib.sh" 2
+# shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/notebook/notebook-lib.sh" || next_fail "cannot load notebook-lib.sh" 2
 
 verb="${1:-}"
 [ "$#" -gt 0 ] && shift
-root_argument="" backlog_file="" report_file="" pr="" branch_argument=""
+root_argument="" backlog_file="" report_file="" pr="" branch_argument="" skip_usage=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --root) [ "$#" -ge 2 ] || next_usage; root_argument="$2"; shift 2 ;;
@@ -98,9 +105,11 @@ while [ "$#" -gt 0 ]; do
     --report) [ "$#" -ge 2 ] || next_usage; report_file="$2"; shift 2 ;;
     --pr) [ "$#" -ge 2 ] || next_usage; pr="$2"; shift 2 ;;
     --branch) [ "$#" -ge 2 ] || next_usage; branch_argument="$2"; shift 2 ;;
+    --skip-usage) skip_usage=1; shift ;;
     *) next_usage ;;
   esac
 done
+[ "$verb" = pick ] || [ "$skip_usage" = 0 ] || next_usage
 case "$verb" in
   pick) [ -z "$backlog_file$report_file$pr$branch_argument" ] || next_usage ;;
   debt) [ -n "$backlog_file" ] && [ -n "$report_file" ] && [ -z "$pr$branch_argument" ] || next_usage ;;
@@ -254,6 +263,9 @@ running_plans() {
 pick() {
   local plans plan_directory branch reason hit plan_branches="" prs number spec item holder stuck issue_body_file band_job
   band_job="$(gaia_next_band_handoff "$main_root")" && answer "$band_job"
+  if [ "$skip_usage" = 0 ] || [ "$autonomous" = 1 ]; then
+    band_job="$(gaia_next_usage_pause "$tree_root")" && answer "$band_job"
+  fi
   read_park_marker_name
   plans="$(running_plans)" || next_fail "cannot list the notebook's plan folders"
   while IFS=$'\t' read -r plan_directory branch; do

@@ -382,6 +382,7 @@
     ".gaia/scripts/fitness-publish.sh": "owned",
     ".gaia/scripts/frontend-lint-delta.sh": "owned",
     ".gaia/scripts/gaia-next-handoff-lib.sh": "owned",
+    ".gaia/scripts/gaia-next-usage-lib.sh": "owned",
     ".gaia/scripts/gaia-next.sh": "owned",
     ".gaia/scripts/gate-member-warnings.sh": "owned",
     ".gaia/scripts/gh-artifact-lib.sh": "owned",
@@ -898,6 +899,7 @@
     "wiki/decisions/Flow Machinery For A Test-after Testing Layer.md": "wiki-owned",
     "wiki/decisions/Flow-based Test-after Pipeline.md": "wiki-owned",
     "wiki/decisions/GAIA Next Red-Band Handoff.md": "wiki-owned",
+    "wiki/decisions/GAIA Next Usage Pause.md": "wiki-owned",
     "wiki/decisions/Local Bundle Sync (Decision).md": "wiki-owned",
     "wiki/decisions/Naming Conventions.md": "wiki-owned",
     "wiki/decisions/per-call-bash-hook-cost-cut.md": "wiki-owned",
@@ -972,7 +974,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-01T06:37:35.150Z",
+  "generated": "2026-12-01T08:08:30.401Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

@@ -356,6 +356,9 @@ assert_denied_class() {
     "Bash~rm -f $switch~~"
     "Bash~touch $worktree_switch~$WORKTREE~"
     "Monitor~echo '{}' > $switch~~"
+    "Bash~echo '{\"usage_line_five_hour\":100}' > $switch~~"
+    "Bash~echo '{\"usage_line_five_hour\":100}' > $worktree_switch~$WORKTREE~"
+    "Bash~printf '{\"usage_line_five_hour\":100}' >.gaia/local/protected/autonomy.json~$WORKTREE~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"

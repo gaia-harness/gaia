@@ -298,7 +298,7 @@ gaia_rate_limits_write() {
   return 0
 }
 
-# gaia_rate_limits_report <main-root> <now> <own|reader> <session-id> [<marker-file>]:
+# gaia_rate_limits_report <main-root> <now> <own|reader|windows> <session-id> [<marker-file>]:
 # the one reader, used by the CLI (reader) and the dispatch hook (own, with
 # its marker file). `own` reads only the session's own file: rc 1 and no
 # output when the id is not UUID-shaped or the file is missing, unreadable,
@@ -317,7 +317,9 @@ gaia_rate_limits_write() {
 # fell below the marked one lowered to the new band (clear included), so the
 # next climb speaks again; other entries are kept. rc 0 with records; rc 0 and
 # no output when no window is chosen; rc 1 and no output on a bad `now`, no jq
-# or any failure.
+# or any failure. `windows` reads the own file as `own` does and prints only
+#   window<TAB><name><TAB><whole percentage><TAB><resets_at><TAB><live|reset><TAB><resets label>
+# per own window, never the tier profile.
 gaia_rate_limits_report() {
   local root="${1:-}" now="${2:-}" mode="${3:-}" session_id="${4:-}" pattern='^[0-9]{1,12}$'
   local directory file source=/dev/null output first set_index=0 has_marker=false record tab=$'\t'
@@ -331,7 +333,7 @@ gaia_rate_limits_report() {
   gaia_context_is_session_id "$session_id" && file="$directory/$session_id.json"
   _GAIA_RATE_LIMITS_SCANNED=()
   case $mode in
-    own)
+    own | windows)
       [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ] || return 1
       source="$file"
       ;;

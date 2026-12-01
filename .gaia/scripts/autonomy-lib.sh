@@ -13,7 +13,9 @@
 # checkout that cannot be resolved, and a missing jq all read as not
 # autonomous, never as an error. The two audit budget fields are the exception
 # to "exactly": missing, non-integer or negative reads as 0 and the file stays
-# valid. Expiry is read against the clock on every call; nothing is cached.
+# valid. The two usage line fields are known keys that never make the file
+# malformed: a missing or invalid one reads as 90, and they read whatever the
+# switch says. Expiry is read against the clock on every call; nothing is cached.
 #
 # autonomy_file [directory]
 #   Prints the switch's path for the checkout holding `directory` (default:
@@ -25,6 +27,12 @@
 #   (YYYY-MM-DDTHH:MM:SSZ), may_merge (true|false), audit_extra_units_per_pr or
 #   audit_units_pool (a whole number). Returns 1, printing nothing, when the
 #   switch is not live, and 2 for an unknown name.
+# autonomy_usage_line <five_hour|seven_day> [directory]
+#   Prints the usage line for that window: a whole number from 1 to 100, or 90
+#   in every other case: no file or no jq, a misplaced or non-object file, an
+#   unknown key, or an absent or invalid field. Returns 2, printing nothing, for
+#   any other window name. The fields' meaning:
+#   wiki/concepts/Autonomy Switch.md.
 # autonomy_session_headless
 #   Returns 0 when the calling Claude Code session is not the terminal CLI
 #   (`claude -p`, a scheduled task, the desktop app, an IDE extension), 1 for
@@ -76,10 +84,13 @@ autonomy_file() {
   printf '%s/.gaia/local/protected/autonomy.json\n' "$main_root"
 }
 
-# _autonomy_read [directory]: print the live switch as one tab-separated line,
-# "<enabled> <expires_at> <may_merge> <extra units> <units pool>", or return 1.
-_autonomy_read() {
-  local file record
+# The keys the file may hold; any other key makes the whole file unreadable.
+_autonomy_allowed_keys='["enabled","expires_at","may_merge","audit_extra_units_per_pr","audit_units_pool","usage_line_five_hour","usage_line_seven_day"]'
+
+# _autonomy_placed_file [directory]: print the file's path when it sits where
+# the placement rule says, else return 1.
+_autonomy_placed_file() {
+  local file
   file=$(autonomy_file "${1:-$PWD}") || return 1
   # A symlink would let the file's content live somewhere the guard's
   # placement rule never covers.
@@ -92,12 +103,20 @@ _autonomy_read() {
   physical_folder=$(cd -P -- "${file%/*}" 2>/dev/null && pwd -P) || return 1
   physical_main=$(cd -P -- "${file%/.gaia/local/protected/autonomy.json}" 2>/dev/null && pwd -P) || return 1
   [ "$physical_folder" = "$physical_main/.gaia/local/protected" ] || return 1
+  printf '%s\n' "$file"
+}
+
+# _autonomy_read [directory]: print the live switch as one tab-separated line,
+# "<enabled> <expires_at> <may_merge> <extra units> <units pool>", or return 1.
+_autonomy_read() {
+  local file record
+  file=$(_autonomy_placed_file "${1:-$PWD}") || return 1
   command -v jq >/dev/null 2>&1 || return 1
   # The round trip through todate rejects a well-shaped but impossible date.
-  record=$(jq -r '
+  record=$(jq -r --argjson allowed "$_autonomy_allowed_keys" '
     def whole_or_zero: if type == "number" and . == floor and . >= 0 then . else 0 end;
     if type != "object" then empty
-    elif (keys - ["enabled", "expires_at", "may_merge", "audit_extra_units_per_pr", "audit_units_pool"]) != [] then empty
+    elif (keys - $allowed) != [] then empty
     elif (.enabled | type) != "boolean" or (.may_merge | type) != "boolean" or (.expires_at | type) != "string" then empty
     elif (.expires_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") | not) then empty
     else (.expires_at | try fromdateiso8601 catch null) as $expiry
@@ -141,6 +160,23 @@ autonomy_field() {
   esac
   record=$(_autonomy_read "${2:-$PWD}") || return 1
   printf '%s\n' "$record" | cut -f "$column"
+}
+
+autonomy_usage_line() {
+  local field file line=""
+  case "${1:-}" in
+    five_hour) field=usage_line_five_hour ;;
+    seven_day) field=usage_line_seven_day ;;
+    *) return 2 ;;
+  esac
+  if command -v jq >/dev/null 2>&1 && file=$(_autonomy_placed_file "${2:-$PWD}"); then
+    line=$(jq -r --argjson allowed "$_autonomy_allowed_keys" --arg field "$field" '
+      if type == "object" and (keys - $allowed) == [] and (.[$field] | type) == "number"
+        and .[$field] == (.[$field] | floor) and .[$field] >= 1 and .[$field] <= 100
+      then .[$field] | floor | tostring else empty end' "$file" 2>/dev/null) || line=""
+  fi
+  [ -n "$line" ] || line=90
+  printf '%s\n' "$line"
 }
 
 _autonomy_data_directory="$_autonomy_library_directory/.."
