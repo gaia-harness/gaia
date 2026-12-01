@@ -29,12 +29,11 @@
 # round's delta here; branch mode and CI lint the whole tree.
 #
 # `--only bash32-parse` runs the bash-3.2 parse pass and nothing else. That is
-# how .github/workflows/shell-lint.yml arms that pass on a macOS runner, which
-# is the only host in this repo's CI carrying a real bash 3.2, without paying
-# for the shellcheck harness there: macOS runner minutes bill at 10x, and every
-# other pass either needs shellcheck or reads a surface the ubuntu leg already
-# covers. The parse pass is the one whose verdict depends on the host's
-# /bin/bash, so it is the one worth a second runner.
+# how .github/workflows/shell-lint.yml arms that pass on a job carrying a real
+# bash 3.2 (through SHELL_LINT_BASH32), without the shellcheck harness there:
+# every other pass either needs shellcheck or reads a surface the other job
+# already covers. The parse pass is the one whose verdict depends on the
+# interpreter, so it is the one worth a second job.
 #
 # `--only guards` runs the folded guards and nothing else: no shellcheck binary
 # is required and neither the shellcheck passes nor the bash-3.2 parse pass
@@ -130,7 +129,7 @@ case "$ONLY_PASS" in
   '' | bash32-parse | guards) ;;
   *)
     # Reject rather than fall through to a full run. A typo'd pass name reaching
-    # the default would run the shellcheck passes on the macOS leg, which
+    # the default would run the shellcheck passes on the bash32-parse leg, which
     # installs no shellcheck, and report the flag's own absence as a lint
     # failure -- loud, but about the wrong thing.
     echo "ERROR: unknown --only pass: $ONLY_PASS (known: bash32-parse, guards)" >&2
@@ -166,8 +165,7 @@ echo "==> .gaia/tests/shell-lint.sh"
 
 # Both are preconditions of the shellcheck passes below and of nothing else,
 # so either `--only` mode skips them. Demanding the binary unconditionally
-# would red the macOS leg, whose whole cost argument is that it installs no
-# linter at all. (That last line deliberately does not begin with the bare word
+# would red the bash32-parse leg, which installs no linter at all. (That last line deliberately does not begin with the bare word
 # a directive is spelled with, per the trap this file's header records.)
 if [ -z "$ONLY_PASS" ]; then
   if ! command -v shellcheck >/dev/null 2>&1; then

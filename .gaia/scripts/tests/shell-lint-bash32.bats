@@ -209,12 +209,12 @@ gate_pass_headers() {
 }
 
 
-# `--only bash32-parse`: the pass-selection flag the macOS CI leg in
-# .github/workflows/shell-lint.yml runs on. Every runner in this repo is bash 5,
-# where the parse pass above can only skip, so the pass was enforced by nothing
-# mechanical until a leg with a real /bin/bash 3.2 ran it. That leg must not pay
-# for the shellcheck harness -- macOS runner minutes bill at 10x -- so the flag
-# has to reach the parse pass without shellcheck present at all.
+# `--only bash32-parse`: the pass-selection flag the bash32-parse CI job in
+# .github/workflows/shell-lint.yml runs on. Every runner's own bash in this repo
+# is bash 5, where the parse pass above can only skip, so the pass was enforced
+# by nothing mechanical until a job with a real bash 3.2 ran it. That job installs
+# no shellcheck, so the flag has to reach the parse pass without shellcheck
+# present at all.
 
 # bats test_tags=whole-tree
 @test "--only bash32-parse runs the parse pass and skips every other pass" {
@@ -229,8 +229,8 @@ gate_pass_headers() {
   #
   # The set is derived from the gate rather than listed here. A hand-written
   # list falls behind the gate silently: a pass it never named could move above
-  # the early exit and leave the test green while the 10x-billed macOS leg
-  # started paying for a pass whose verdict does not depend on the host
+  # the early exit and leave the test green while the bash32-parse job
+  # started running a pass whose verdict does not depend on the host
   # interpreter -- the exact short read .claude/rules/bats-assertions.md names.
   local pass_name seen=0
   while IFS= read -r pass_name; do
@@ -250,7 +250,7 @@ gate_pass_headers() {
 
 # bats test_tags=whole-tree
 @test "--only bash32-parse runs with no shellcheck on PATH at all" {
-  # The cost argument the flag exists for: the macOS leg installs no shellcheck,
+  # The bash32-parse job installs no shellcheck,
   # so an unconditional binary precondition would red it on every run. A stub
   # cannot express "absent", hence a PATH trimmed to the system directories,
   # which carry git, getconf and mktemp on both platforms and carry shellcheck
@@ -304,12 +304,15 @@ gate_pass_headers() {
   # rather than pass.
   job="$(awk '/^  bash32-parse:/{inside_job=1;next} inside_job&&/^  [^ ]/{exit} inside_job' "$workflow_file")"
   [ -n "$job" ]
-  grep -qF -- "runs-on: macos-latest" <<<"$job"
+  grep -qF -- "runs-on: ubuntu-latest" <<<"$job"
   grep -qF -- ".gaia/tests/shell-lint.sh --only bash32-parse" <<<"$job"
+  # The seam that points the pass at the pinned 3.2.57 image, digest-pinned.
+  grep -qF -- 'SHELL_LINT_BASH32=' <<<"$job"
+  grep -qE -- '@sha256:[0-9a-f]{64}' <<<"$job"
   # The leg's own precondition. Without it the leg inherits the pass's exit-0
-  # loud skip, so an image that stopped shipping 3.2.57 would turn this whole
+  # loud skip, so an image that drifted to a newer bash would turn this whole
   # fix back into a green that parsed nothing.
-  grep -qF -- 'BASH_VERSINFO[0]' <<<"$job"
+  grep -qF -- '3.2.57*)' <<<"$job"
   # The arming entry. Narrowing this job's filter to a pathspec no pull request
   # matches retires the leg on every run while leaving the three strings above
   # untouched, which is the quietest way this fix could be undone.
