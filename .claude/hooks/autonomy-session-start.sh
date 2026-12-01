@@ -31,7 +31,7 @@ expires_at=$(autonomy_field expires_at "$cwd") || exit 0
 may_merge=$(autonomy_field may_merge "$cwd") || exit 0
 file=$(autonomy_file "$cwd") || exit 0
 
-notice="GAIA unattended run: the autonomy switch $file is live until $expires_at (UTC), so every session in this checkout and its worktrees runs unattended. may_merge is $may_merge. Only a human turns it off, by deleting the file from their own terminal."
+notice="GAIA unattended run: the autonomy switch $file is live until $expires_at (UTC), so every session in this checkout and its worktrees runs unattended. may_merge is $may_merge. Only a human turns it off, from their own terminal, with the off command in wiki/concepts/Autonomy Switch.md (Turning it on and off)."
 # The text is fixed wording, a timestamp, a boolean and a filesystem path, so
 # escaping backslash and double quote is the whole JSON encoding.
 notice=${notice//\\/\\\\}

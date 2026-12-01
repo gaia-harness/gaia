@@ -19,7 +19,8 @@ _GAIA_RATE_LIMITS_PROGRAMS_LOADED=1
 
 # Definitions both programs share: the stored windows, the validity rule of a
 # stored entry, the scan of other sessions' files, the latest-change choice and
-# `shown`, the windows both programs display.
+# `shown`, the windows both programs display, and `record`, the display record
+# of one window (name, whole figure, reset epoch, live or reset).
 _GAIA_RATE_LIMITS_JQ_DEFINITIONS='
   def window_names: ["five_hour", "seven_day"];
   def maximum_length($name): if $name == "five_hour" then $five_hour_maximum else $window_maximum end;
@@ -46,6 +47,7 @@ _GAIA_RATE_LIMITS_JQ_DEFINITIONS='
   def latest($candidates; $name):
     [ $candidates[] | .session as $session | .windows[$name] | select(. != null) | {session: $session, value: .} ]
     | sort_by(rank) | if length > 0 then .[0].value else null end;
+  def record($name): "\($name)\t\(.used_percentage | whole)\t\(.resets_at)\t\(if .resets_at <= $now then "reset" else "live" end)";
   def shown($own_windows; others): if $own_windows != null then $own_windows
     else [ window_names[] as $name | latest(others; $name) | select(. != null) | {key: $name, value: .} ]
       | from_entries end;
@@ -57,7 +59,6 @@ _GAIA_RATE_LIMITS_JQ_DEFINITIONS='
 # invalid, unchanged or write. The new body depends on the own file, the
 # payload and the clock alone; other sessions' files feed only the display.
 _GAIA_RATE_LIMITS_WRITE_PROGRAM='
-  def record($name): "\($name)\t\(.used_percentage | whole)\t\(.resets_at)\t\(if .resets_at <= $now then "reset" else "live" end)";
   def display($windows): window_names[] as $name | $windows[$name] | select(. != null) | record($name);
   reading_windows as $own_file
   | ($own_file // {}) as $current
@@ -95,8 +96,10 @@ _GAIA_RATE_LIMITS_WRITE_PROGRAM='
 
 # The reader: "ok<TAB><0|1>" (1 when the chosen 7-day figure needs the tier),
 # then, per band set index the caller may pick, "<index><TAB><record>": the
-# line records, and with a marker the due records and the marker body. Nothing
-# at all in own mode when the own file is missing, unparseable or not version 2.
+# line records, and with a marker the due records and the marker body. Windows
+# mode emits "ok<TAB>0", then "0<TAB>window<TAB><record><TAB><resets label>" per own
+# window, five_hour first, and never asks for the tier. Nothing at all in own
+# and windows mode when the own file is missing, unparseable or not version 2.
 _GAIA_RATE_LIMITS_REPORT_PROGRAM='
   def clock($time): ($time | floor) as $seconds
     | if ($seconds | strflocaltime("%Y-%m-%d")) == ($now | strflocaltime("%Y-%m-%d"))
@@ -134,7 +137,11 @@ _GAIA_RATE_LIMITS_REPORT_PROGRAM='
           + " changed \(age($now - $window.changed_at)) ago" + (if $window.confirmed then "" else " unconfirmed" end)
       end;
   reading_windows as $own_windows
-  | if $mode == "own" and $own_windows == null then empty
+  | if ($mode == "own" or $mode == "windows") and $own_windows == null then empty
+    elif $mode == "windows" then
+      "ok\t0",
+      (window_names[] as $name | $own_windows[$name] | select(. != null)
+       | "0\twindow\t\(record($name))\t\(clock(.resets_at))")
     else
       shown($own_windows; scanned) as $chosen
       | ($sets | map(.[0]) | min) as $lowest_warning

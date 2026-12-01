@@ -52,6 +52,8 @@ start() {
   [ "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" = "$text" ]
   [ "$(jq -r .hookSpecificOutput.hookEventName <<<"$output")" = SessionStart ]
   [[ $text == "GAIA unattended run: the autonomy switch $SWITCH is live until $expires_at (UTC)"*"may_merge is true."* ]]
+  [[ $text == *"the off command in wiki/concepts/Autonomy Switch.md"* ]]
+  [[ $text != *"deleting the file"* ]]
 }
 
 @test "with no payload the working directory stands in, and a missing library exits 0 silently" {
