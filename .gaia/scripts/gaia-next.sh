@@ -40,9 +40,11 @@
 #
 # Skips apply in an unattended run only (autonomy_active or
 # autonomy_session_headless in autonomy-lib.sh), except a branch another live
-# Claude session holds and a branch whose pending audit checkpoint is a hand-off
-# from this session whenever the band handoff does not answer first, which are
-# skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
+# Claude session holds, a branch whose pending audit checkpoint is a hand-off
+# from this session whenever the band handoff does not answer first, and a pull
+# request whose branch holds a give-up record from this session with the PR's
+# head and last-updated time unchanged (gaia-next-give-up-lib.sh owns the rule),
+# which are skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
 #
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
@@ -90,6 +92,8 @@ next_usage() {
 . "$NEXT_SCRIPT_DIRECTORY/branch-worktree-lib.sh" || next_fail "cannot load branch-worktree-lib.sh" 2
 # shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/gaia-next-handoff-lib.sh" || next_fail "cannot load gaia-next-handoff-lib.sh" 2
+# shellcheck source=/dev/null
+. "$NEXT_SCRIPT_DIRECTORY/gaia-next-give-up-lib.sh" || next_fail "cannot load gaia-next-give-up-lib.sh" 2
 # shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/gaia-next-usage-lib.sh" || next_fail "cannot load gaia-next-usage-lib.sh" 2
 # shellcheck source=/dev/null
@@ -261,7 +265,7 @@ running_plans() {
 }
 
 pick() {
-  local plans plan_directory branch reason hit plan_branches="" prs number spec item holder stuck issue_body_file band_job
+  local plans plan_directory branch reason hit plan_branches="" prs number head updated_at spec item holder stuck issue_body_file band_job
   band_job="$(gaia_next_band_handoff "$main_root")" && answer "$band_job"
   if [ "$skip_usage" = 0 ] || [ "$autonomous" = 1 ]; then
     band_job="$(gaia_next_usage_pause "$tree_root")" && answer "$band_job"
@@ -304,10 +308,10 @@ pick() {
   done <<<"$plans"
 
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
-  prs="$(cd "$tree_root" && gh pr list --author @me --state open --limit 200 --json number,headRefName \
-    --jq 'sort_by(.number) | .[] | "\(.number)\t\(.headRefName)"' 2>/dev/null)" ||
+  prs="$(cd "$tree_root" && gh pr list --author @me --state open --limit 200 --json number,headRefName,headRefOid,updatedAt \
+    --jq 'sort_by(.number) | .[] | "\(.number)\t\(.headRefName)\t\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)" ||
     next_fail "gh pr list failed"
-  while IFS=$'\t' read -r number branch; do
+  while IFS=$'\t' read -r number branch head updated_at; do
     [ -n "$number" ] || continue
     git -C "$tree_root" show-ref --verify --quiet "refs/heads/$branch" || continue
     printf '%s' "$plan_branches" | grep -qxF -- "$branch" && continue
@@ -317,6 +321,10 @@ pick() {
     fi
     if gaia_next_handoff_skip "$main_root" "$branch"; then
       skip "pr #$number" "a hand-off checkpoint from this session; it continues in a fresh session"
+      continue
+    fi
+    if gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at"; then
+      skip "pr #$number" "$GAIA_NEXT_GIVE_UP_REASON"
       continue
     fi
     reason="$(parked_reason "$branch")" || reason=""

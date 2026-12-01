@@ -381,6 +381,8 @@
     ".gaia/scripts/fitness-ownership.sh": "owned",
     ".gaia/scripts/fitness-publish.sh": "owned",
     ".gaia/scripts/frontend-lint-delta.sh": "owned",
+    ".gaia/scripts/gaia-next-give-up-lib.sh": "owned",
+    ".gaia/scripts/gaia-next-give-up.sh": "owned",
     ".gaia/scripts/gaia-next-handoff-lib.sh": "owned",
     ".gaia/scripts/gaia-next-usage-lib.sh": "owned",
     ".gaia/scripts/gaia-next.sh": "owned",
@@ -898,6 +900,7 @@
     "wiki/decisions/Duplicate Value Set Check.md": "wiki-owned",
     "wiki/decisions/Flow Machinery For A Test-after Testing Layer.md": "wiki-owned",
     "wiki/decisions/Flow-based Test-after Pipeline.md": "wiki-owned",
+    "wiki/decisions/GAIA Next Give-Up Skip And Loop Pacing.md": "wiki-owned",
     "wiki/decisions/GAIA Next Red-Band Handoff.md": "wiki-owned",
     "wiki/decisions/GAIA Next Usage Pause.md": "wiki-owned",
     "wiki/decisions/Local Bundle Sync (Decision).md": "wiki-owned",
@@ -974,7 +977,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-01T07:44:30.811Z",
+  "generated": "2026-12-01T14:09:50.339Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
