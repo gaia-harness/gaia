@@ -40,7 +40,8 @@
 # statements that name `$NAME` (or a `${NAME}` followed by a character that is
 # not part of a name, first rewritten to `$NAME`) before checking them, once
 # for every value the name was bound to, up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES
-# and _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS, past which the text is read whole. A reassigned
+# and _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS of
+# expanded text, past any of which the text is read whole. A reassigned
 # exported name (HOME, TMPDIR) also reaches a later program through its
 # environment, which no reading of the text sees, the same as the whole-text
 # read.
@@ -303,6 +304,10 @@ gaia_autonomy_bash_gate() {
         _gaia_autonomy_statement_gate "$expansion" "$predicate" "$deny"
         expanded="$expanded$expansion"$'\n'
       done
+      if [ "${#expanded}" -gt "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ]; then
+        whole=1
+        break
+      fi
       if ! _gaia_autonomy_bind "$statement"; then
         whole=1
         break

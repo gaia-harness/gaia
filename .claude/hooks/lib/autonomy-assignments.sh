@@ -10,9 +10,12 @@
 
 # Each plain assignment adds a bound value that every later statement is expanded
 # against, so the work grows with their product. The bound values cap that
-# product's factors and the expansions cap one budget summed across every
-# statement of the command; past either bound the gate reads the whole text,
-# which refuses more, never less, inside the 10 s hook timeout.
+# product's factors, the expansions cap one budget summed across every
+# statement of the command, and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS caps the length
+# of each expanded text and of the expansions kept together, since one long
+# value named many times grows the text far past the raw command's bound; past
+# any of them the gate reads the whole text, which refuses more, never less,
+# inside the 10 s hook timeout.
 _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES=48
 _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS=64
 
@@ -46,7 +49,9 @@ _gaia_autonomy_plain_assignments() {
 # _gaia_autonomy_expand <statement>: sets AUTONOMY_EXPANDED to the statement
 # with `$NAME` (not before another name character) replaced by the value in
 # _GAIA_AUTONOMY_EXPAND_VALUES for each name in _GAIA_AUTONOMY_EXPAND_NAMES.
-# Parallel arrays, for bash 3.2.
+# Parallel arrays, for bash 3.2. Returns 1 once the text passes
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, so a long value named many times is never
+# expanded in full.
 _gaia_autonomy_expand() {
   local text="$1" index name value
   for ((index = 0; index < ${#_GAIA_AUTONOMY_EXPAND_NAMES[@]}; index++)); do
@@ -54,6 +59,7 @@ _gaia_autonomy_expand() {
     value="${_GAIA_AUTONOMY_EXPAND_VALUES[index]}"
     while [[ "$text" =~ ^(.*)\$$name(([^A-Za-z0-9_].*)?)$ ]]; do
       text="${BASH_REMATCH[1]}$value${BASH_REMATCH[2]}"
+      [ "${#text}" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
     done
   done
   AUTONOMY_EXPANDED="$text"
@@ -65,7 +71,8 @@ _gaia_autonomy_expand() {
 # shell, such as `true || P=/tmp/x` or `P=/tmp/x &`, leaves the earlier value
 # live). Returns 1, leaving the caller to read the text whole, when the
 # running total of combinations, summed over the statements of one command,
-# passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS. A statement naming no bound name
+# passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS or an expansion passes
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS. A statement naming no bound name
 # adds nothing, and the total restarts when no name is bound yet, which is the
 # first statement of every command.
 _gaia_autonomy_expansions() {
@@ -110,7 +117,7 @@ _gaia_autonomy_expansions() {
         count=$((count + 1))
       done
     done
-    _gaia_autonomy_expand "$text"
+    _gaia_autonomy_expand "$text" || return 1
     _GAIA_AUTONOMY_EXPANSIONS[${#_GAIA_AUTONOMY_EXPANSIONS[@]}]="$AUTONOMY_EXPANDED"
     # Advance the odometer of value places; done when every place has wrapped.
     place=0

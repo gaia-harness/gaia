@@ -368,6 +368,18 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
   [ "$((SECONDS - start))" -lt 5 ]
 }
 
+@test "one long value named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat' index start
+  switch_on
+  for ((index = 0; index < 400; index++)); do command="$command \$a"; done
+  command="$command; rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 5 ]
+}
+
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {
   . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
   local filler
