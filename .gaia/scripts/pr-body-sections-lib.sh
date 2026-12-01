@@ -35,19 +35,6 @@ gaia_pr_body_audit_headings() {
     "$PR_BODY_HEADING_PR_REVIEW"
 }
 
-# gaia_pr_body_dispositions_headings: the headings
-# `audit-dispositions-check.sh pr-sections` renders, one per line, which is
-# what the span `audit-pr-sections-publish.sh` writes may hold.
-gaia_pr_body_dispositions_headings() {
-  printf '%s\n' \
-    "$PR_BODY_HEADING_ACCEPTED_RESIDUALS" \
-    "$PR_BODY_HEADING_DECIDED_UNATTENDED" \
-    "$PR_BODY_HEADING_OUT_OF_SCOPE" \
-    "$PR_BODY_HEADING_WAIVED" \
-    "$PR_BODY_HEADING_CROSS_REMIT_FIXED" \
-    "$PR_BODY_HEADING_NOT_FILED"
-}
-
 # gaia_pr_body_marker_scan <file> <start-marker> <end-marker>: six numbers on
 # one line: start markers, end markers, first start line, first end line,
 # marker lines inside a fenced code block, marker lines not alone on their line.

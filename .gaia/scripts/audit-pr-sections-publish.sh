@@ -15,11 +15,9 @@
 #
 # The span is rewritten in place. When it is absent it goes directly above the
 # `## Audit rounds` start marker, else it is appended after one blank line. An
-# empty render removes the span. Before writing, any of these sections found
-# outside the span, a hand-spliced copy from before the span existed included,
-# is removed, so the body never carries two copies: each removal runs from the
-# heading to the next `## ` line or `<!-- gaia:` marker line, and never inside
-# a fenced code block. Every other byte is kept.
+# empty render removes the span. Every byte outside the span is kept, a
+# hand-written line under one of these headings included: the triage rule has
+# the main thread list its own waivers there, and no record holds them.
 #
 # The body travels through `gh pr view` and `gh pr edit --body-file`, run at
 # --root, never a command line; the offline pair --body-in/--body-out (both or
@@ -114,35 +112,14 @@ else
   : >"$work/span.md"
 fi
 
-# Strip the old span to a placeholder line and every copy of these sections
-# outside it. The placeholder holds a control character no PR body line can.
+# Strip the old span to a placeholder line; the scan above refused a marker in
+# a fence or sharing a line. The placeholder holds a control character no PR
+# body line can.
 placeholder="$(printf '\001gaia-audit-sections\001')"
-GAIA_PR_BODY_HEADINGS="$(gaia_pr_body_dispositions_headings)" LC_ALL=C awk \
-  -v start_marker="$START_MARKER" -v end_marker="$END_MARKER" -v placeholder="$placeholder" '
-  BEGIN {
-    heading_count = split(ENVIRON["GAIA_PR_BODY_HEADINGS"], headings, "\n")
-    for (heading_index = 1; heading_index <= heading_count; heading_index++) owned[headings[heading_index]] = 1
-  }
-  {
-    line = $0
-    if (in_span) { if (index(line, end_marker) > 0) in_span = 0; next }
-    if (!in_fence && index(line, start_marker) > 0) { in_span = 1; dropping = 0; print placeholder; next }
-    stripped_line = line
-    sub(/^ ? ? ?/, "", stripped_line)
-    first_character = substr(stripped_line, 1, 1)
-    is_fence = (first_character == "`" || first_character == "~") && substr(stripped_line, 1, 3) == first_character first_character first_character
-    if (!in_fence) {
-      trimmed_line = line
-      sub(/[ \t\r]+$/, "", trimmed_line)
-      if (trimmed_line in owned) dropping = 1
-      else if (substr(trimmed_line, 1, 3) == "## " || index(trimmed_line, "<!-- gaia:") == 1) dropping = 0
-    }
-    if (is_fence) {
-      if (!in_fence) { in_fence = 1; fence_character = first_character }
-      else if (first_character == fence_character) { in_fence = 0 }
-    }
-    if (!dropping) print line
-  }
+LC_ALL=C awk -v start_marker="$START_MARKER" -v end_marker="$END_MARKER" -v placeholder="$placeholder" '
+  in_span { if (index($0, end_marker) > 0) in_span = 0; next }
+  index($0, start_marker) > 0 { in_span = 1; print placeholder; next }
+  { print }
 ' "$work/body.md" >"$work/stripped.md" || fail 2 'awk could not rewrite the body'
 
 if grep -qxF "$placeholder" "$work/stripped.md"; then

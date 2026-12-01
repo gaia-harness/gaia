@@ -37,19 +37,20 @@ line_of() {
   grep -nxF -- "$2" "$1" | head -n 1 | cut -d: -f1
 }
 
-@test "a copy spliced inside the audit-rounds span moves into its own span and survives the next rounds record" {
-  printf 'Summary\n\n%s\n%s\n\n- a.sh:1 old reason\n\n%s\n\n- b.sh:2 old reason\n\n## Audit rounds\n\nTotal rounds: 1; per member: code-audit-frontend 1; human grants: 0.\n%s\n' \
-    "$ROUNDS_START" "$OUT_OF_SCOPE" "$WAIVED" "$ROUNDS_END" > "$BATS_TEST_TMPDIR/in.md"
+# bats test_tags=protected
+@test "a hand-written waiver line survives a publish and the next rounds record" {
+  printf 'Summary\n\n%s\n\n- hand.sh:3 lane waiver\n\n## Audit rounds\n%s\nTotal rounds: 1; per member: code-audit-frontend 1; human grants: 0.\n%s\n' \
+    "$WAIVED" "$ROUNDS_START" "$ROUNDS_END" > "$BATS_TEST_TMPDIR/in.md"
   publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/published.md"
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  [ "$(grep -cxF "$WAIVED" "$BATS_TEST_TMPDIR/published.md")" -eq 1 ]
-  [ "$(grep -cxF "$OUT_OF_SCOPE" "$BATS_TEST_TMPDIR/published.md")" -eq 1 ]
-  grep -qF 'old reason' "$BATS_TEST_TMPDIR/published.md" && return 1
+  grep -qxF -- '- hand.sh:3 lane waiver' "$BATS_TEST_TMPDIR/published.md"
+  grep -qxF -- '- b.sh:2 waived reason' "$BATS_TEST_TMPDIR/published.md"
   [ "$(line_of "$BATS_TEST_TMPDIR/published.md" "$END")" -lt "$(line_of "$BATS_TEST_TMPDIR/published.md" "$ROUNDS_START")" ]
   printf '{"total":2,"members":{"code-audit-frontend":2},"grants":0}\n' > "$BATS_TEST_TMPDIR/values.json"
   run bash "$SANDBOX/audit-loop-record.sh" --pr 7 --values-json "$BATS_TEST_TMPDIR/values.json" \
     --body-in "$BATS_TEST_TMPDIR/published.md" --body-out "$BATS_TEST_TMPDIR/recorded.md"
   [ "$status" -eq 0 ]
+  grep -qxF -- '- hand.sh:3 lane waiver' "$BATS_TEST_TMPDIR/recorded.md"
   grep -qxF -- '- b.sh:2 waived reason' "$BATS_TEST_TMPDIR/recorded.md"
   grep -qxF -- '- a.sh:1 out-of-scope reason' "$BATS_TEST_TMPDIR/recorded.md"
   grep -qF 'Total rounds: 2;' "$BATS_TEST_TMPDIR/recorded.md"
@@ -68,22 +69,15 @@ line_of() {
   cmp -s "$BATS_TEST_TMPDIR/once.md" "$BATS_TEST_TMPDIR/twice.md"
 }
 
-@test "an empty render removes the span and any unmarked copy" {
+@test "an empty render removes the span and keeps everything outside it" {
   : > "$RENDER_FILE"
   printf 'Summary\n\n%s\n\n- loose\n\n%s\n%s\n\n- marked\n%s\n' "$WAIVED" "$START" "$OUT_OF_SCOPE" "$END" > "$BATS_TEST_TMPDIR/in.md"
   publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/out.md"
   [ "$status" -eq 0 ]
   grep -qF 'gaia:audit-sections' "$BATS_TEST_TMPDIR/out.md" && return 1
-  grep -qF -- '- ' "$BATS_TEST_TMPDIR/out.md" && return 1
+  grep -qxF -- '- marked' "$BATS_TEST_TMPDIR/out.md" && return 1
+  grep -qxF -- '- loose' "$BATS_TEST_TMPDIR/out.md"
   [ "$(sed -n 1p "$BATS_TEST_TMPDIR/out.md")" = Summary ]
-}
-
-@test "a section heading inside a fenced code block is left alone" {
-  printf 'Summary\n\n```\n%s\n- quoted example\n```\n' "$WAIVED" > "$BATS_TEST_TMPDIR/in.md"
-  publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/out.md"
-  [ "$status" -eq 0 ]
-  grep -qxF -- '- quoted example' "$BATS_TEST_TMPDIR/out.md"
-  [ "$(grep -cxF "$WAIVED" "$BATS_TEST_TMPDIR/out.md")" -eq 2 ]
 }
 
 @test "a failed render or malformed markers write nothing" {
