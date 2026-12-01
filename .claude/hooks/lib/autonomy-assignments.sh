@@ -9,8 +9,10 @@
 # Bash 3.2 compatible.
 
 # Each plain assignment adds a bound value that every later statement is expanded
-# against, so the work grows with their product; past either bound the gate reads
-# the whole text, which refuses more, never less, inside the 10 s hook timeout.
+# against, so the work grows with their product. The bound values cap that
+# product's factors and the expansions cap one budget summed across every
+# statement of the command; past either bound the gate reads the whole text,
+# which refuses more, never less, inside the 10 s hook timeout.
 _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES=48
 _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS=64
 
@@ -62,9 +64,13 @@ _gaia_autonomy_expand() {
 # it names was ever bound to (a reassignment that may not run in the parent
 # shell, such as `true || P=/tmp/x` or `P=/tmp/x &`, leaves the earlier value
 # live). Returns 1, leaving the caller to read the text whole, when the
-# combinations pass _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS.
+# running total of combinations, summed over the statements of one command,
+# passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS. A statement naming no bound name
+# adds nothing, and the total restarts when no name is bound yet, which is the
+# first statement of every command.
 _gaia_autonomy_expansions() {
   local text="$1" index name seen ref combos=1 place count
+  [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt 0 ] || _GAIA_AUTONOMY_EXPANSION_TOTAL=0
   local -a ref_names ref_counts ref_places
   ref_names=()
   ref_counts=()
@@ -86,6 +92,10 @@ _gaia_autonomy_expansions() {
     combos=$((combos * ref_counts[ref]))
     [ "$combos" -le "$_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS" ] || return 1
   done
+  if [ "${#ref_names[@]}" -gt 0 ]; then
+    _GAIA_AUTONOMY_EXPANSION_TOTAL=$((${_GAIA_AUTONOMY_EXPANSION_TOTAL:-0} + combos))
+    [ "$_GAIA_AUTONOMY_EXPANSION_TOTAL" -le "$_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS" ] || return 1
+  fi
   while :; do
     _GAIA_AUTONOMY_EXPAND_NAMES=()
     _GAIA_AUTONOMY_EXPAND_VALUES=()
@@ -118,23 +128,29 @@ _gaia_autonomy_expansions() {
 }
 
 # _gaia_autonomy_bind <statement>: when the statement is only plain
-# assignments, record each as one more bound value of its name (`+=` binds the
-# name's latest value plus the appended text, or the text alone when the name
-# is unbound). Every value stays, so a later statement is checked against each.
+# assignments, record each as one more bound value of its name (`+=` appends the
+# text to every value the name holds, each result a new bound value, or binds
+# the text alone when the name is unbound). Every value stays, so a later
+# statement is checked against each.
 # Returns 1 once the bound values pass _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES.
 _gaia_autonomy_bind() {
-  local index bound found value
+  local index bound held name value
   _gaia_autonomy_plain_assignments "$1" || return 0
   for ((index = 0; index < ${#_GAIA_AUTONOMY_ASSIGNED_NAMES[@]}; index++)); do
+    name="${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}"
     value="${_GAIA_AUTONOMY_ASSIGNED_VALUES[index]}"
+    held=0
     if [ "${_GAIA_AUTONOMY_ASSIGNED_APPENDS[index]}" = 1 ]; then
-      found=-1
-      for ((bound = 0; bound < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; bound++)); do
-        [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" != "${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}" ] || found=$bound
+      for ((bound = ${#_GAIA_AUTONOMY_BOUND_NAMES[@]} - 1; bound >= 0; bound--)); do
+        [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" = "$name" ] || continue
+        held=1
+        _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
+        _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}$value"
+        [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ] || return 1
       done
-      [ "$found" -lt 0 ] || value="${_GAIA_AUTONOMY_BOUND_VALUES[found]}$value"
     fi
-    _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}"
+    [ "$held" -eq 0 ] || continue
+    _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
     _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$value"
     [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ] || return 1
   done

@@ -334,7 +334,9 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'P=.claude/hooks/h.sh; true || P=/tmp/x; rm $P' \
     'P=.claude/hooks/h.sh; P=/tmp/x & rm $P' \
     'F=.claude/rules/r.md; printf x > "$F"' \
-    'P=.claude/hooks; P+=/h.sh; rm $P'; do
+    'P=.claude/hooks; P+=/h.sh; rm $P' \
+    'P=.claude/hooks; true || P=/tmp; P+=/h.sh; rm $P' \
+    'P=.claude/hooks; P=/tmp & P+=/h.sh; rm $P'; do
     echo "case: $command"
     bash_call "$command"
     denied
@@ -345,6 +347,19 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
   local command='' index start
   switch_on
   for ((index = 0; index < 580; index++)); do command="${command}a$index=1;"; done
+  command="$command rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 5 ]
+}
+
+@test "a command whose statements each stay under the expansion cap but sum past it is still denied, well inside the 10 s hook timeout" {
+  local command='' name index start
+  switch_on
+  for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
+  for ((index = 0; index < 200; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
   command="$command rm .claude/hooks/h.sh"
   [ "${#command}" -le 4096 ]
   start=$SECONDS
