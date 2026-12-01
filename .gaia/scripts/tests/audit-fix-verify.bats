@@ -436,8 +436,9 @@ spec093_enforcement_paths() {
   }
 }
 
-# The same bound for the hook libraries. Reads exactly two forms, each opening
-# its line: a `.` or `source` statement whose path ends in `/lib/x.sh"`, and a
+# The same bound for the hook libraries. Reads exactly three forms, each opening
+# its line: a `.` or `source` statement whose path ends in `/lib/x.sh"`, a
+# `load "<path>/lib/x.sh" <function>` call (the form autonomy-gate.sh uses), and a
 # `NAME="<path>/lib/x.sh"` assignment with a letters-and-underscores NAME, the
 # form a script uses when it checks the file before sourcing it through the
 # variable. Only an x that exists under .claude/hooks/lib counts. Any other
@@ -451,7 +452,7 @@ spec093_enforcement_paths() {
   while IFS= read -r file_path; do
     case "$file_path" in *.sh) ;; *) continue ;; esac
     [ -f "$repository_root/$file_path" ] || continue
-    grep -hE '^[[:space:]]*((\.|source)[[:space:]].*|[A-Za-z_]+=")[^[:space:]]*/lib/[a-z0-9-]+\.sh"' "$repository_root/$file_path" |
+    grep -hE '^[[:space:]]*((\.|source|load)[[:space:]].*|[A-Za-z_]+=")[^[:space:]]*/lib/[a-z0-9-]+\.sh"' "$repository_root/$file_path" |
       sed -E 's|.*/lib/([a-z0-9-]+\.sh)".*|\1|' >>"$sourced_names" || true
   done < <(enforcement_paths)
   sort -u -o "$sourced_names" "$sourced_names"
