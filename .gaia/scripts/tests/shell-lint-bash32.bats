@@ -310,7 +310,7 @@ gate_pass_headers() {
   grep -qF -- 'SHELL_LINT_BASH32=' <<<"$job"
   grep -qE -- '@sha256:[0-9a-f]{64}' <<<"$job"
   # The job's own precondition. Without it the job inherits the pass's exit-0
-  # loud skip, so a digest bumped to an image that is not bash 3.2 would turn this whole
+  # loud skip, so a digest bumped to a bash 4 or newer image would turn this whole
   # fix back into a green that parsed nothing.
   grep -qF -- '3.2.57*)' <<<"$job"
   # The arming entry. Narrowing this job's filter to a pathspec no pull request
