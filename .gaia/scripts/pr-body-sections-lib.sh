@@ -70,8 +70,10 @@ gaia_pr_body_marker_scan() {
 # line, trailing blank lines dropped and one blank line after the whole set.
 # A writer that rewrites its span prints these above its start marker, so a
 # section another step placed inside the span survives the rewrite. Comment
-# lines (`<!--`) are held until the next other line and print only when that
-# line belongs to a foreign block, so a start marker travels with its heading.
+# lines (`<!--`) are held until the next non-comment line, blank lines
+# included, and print with it when it belongs to a foreign block, or at the
+# span's end while a foreign block is open, so a start marker travels with its
+# heading.
 # When a foreign block ends at a non-foreign heading, the held lines through
 # the last `:end -->` print with that block and the rest are dropped, so the
 # section keeps its end marker too.
