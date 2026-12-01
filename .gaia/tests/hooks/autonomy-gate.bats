@@ -324,15 +324,33 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'P=x; cp a .claude/rules/r.md' \
     'P=x cp a b; grep x .claude/skills/s/SKILL.md' \
     'P=x | cat; cp a b; grep x .claude/skills/s/SKILL.md' \
+    'P=x | Q=y; cp a b; grep x .claude/skills/s/SKILL.md' \
     'P=.claude/hooks/h.sh; rm $P' \
     'P=.claude/hooks/h.sh; rm -f "$P"' \
     'P=.claude/hooks; rm $P/h.sh' \
+    'P=.claude/hooks/h.sh; rm ${P}' \
+    'P=.claude/hooks/h.sh; rm "${P}"' \
+    'P=.claude/hooks; rm ${P}/h.sh' \
+    'P=.claude/hooks/h.sh; true || P=/tmp/x; rm $P' \
+    'P=.claude/hooks/h.sh; P=/tmp/x & rm $P' \
     'F=.claude/rules/r.md; printf x > "$F"' \
     'P=.claude/hooks; P+=/h.sh; rm $P'; do
     echo "case: $command"
     bash_call "$command"
     denied
   done
+}
+
+@test "a command of several hundred plain assignments before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='' index start
+  switch_on
+  for ((index = 0; index < 580; index++)); do command="${command}a$index=1;"; done
+  command="$command rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 5 ]
 }
 
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {

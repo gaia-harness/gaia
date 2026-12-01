@@ -20,9 +20,9 @@
 #     alias or option, or `printf`/`print` with `-v` (BINDING_WORDS below);
 #   - a first word that is quoted, escaped, expanded, or follows a redirect,
 #     since the walk cannot then say which command runs;
-#   - a group or subshell (`(`, `{`), a process substitution, a `${...}`,
-#     `$((...))`, `$[...]` or `$'...'` expansion, any of which can assign or
-#     run in the current shell;
+#   - a group or subshell (`(`, `{`), a process substitution, a `${...}`
+#     other than a plain `${NAME}`, `$((...))`, `$[...]` or `$'...'`
+#     expansion, any of which can assign or run in the current shell;
 #   - the last-argument parameter, `$_` or `${_}` (checked on the whole text,
 #     so a backtick substitution cannot hide it), which carries a word from one
 #     statement into the next;
@@ -37,7 +37,10 @@
 #
 # A statement made only of plain `NAME=value` or `NAME+=value` words splits
 # like any other: gaia_autonomy_bash_gate expands its value into the later
-# statements that name `$NAME` or `${NAME}` before checking them. A reassigned
+# statements that name `$NAME` (or a `${NAME}` followed by a character that is
+# not part of a name, first rewritten to `$NAME`) before checking them, once
+# for every value the name was bound to, up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES
+# and _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS, past which the text is read whole. A reassigned
 # exported name (HOME, TMPDIR) also reaches a later program through its
 # environment, which no reading of the text sees, the same as the whole-text
 # read.
@@ -270,83 +273,16 @@ _gaia_autonomy_statement_gate() {
   fi
 }
 
-# _gaia_autonomy_plain_assignments <statement>: rc 0 when every blank-separated
-# word is a plain `NAME=value` or `NAME+=value`; on rc 0 fills
-# _GAIA_AUTONOMY_ASSIGNED_NAMES, _GAIA_AUTONOMY_ASSIGNED_VALUES and
-# _GAIA_AUTONOMY_ASSIGNED_APPENDS (1 for `+=`), one entry per word.
-_gaia_autonomy_plain_assignments() {
-  local -a words
-  local word name
-  _GAIA_AUTONOMY_ASSIGNED_NAMES=()
-  _GAIA_AUTONOMY_ASSIGNED_VALUES=()
-  _GAIA_AUTONOMY_ASSIGNED_APPENDS=()
-  # shellcheck disable=SC2162 # words carry no backslash the split would eat
-  read -ra words <<<"$1"
-  [ "${#words[@]}" -gt 0 ] || return 1
-  for word in ${words[@]+"${words[@]}"}; do
-    [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || return 1
-    name="${word%%=*}"
-    if [ "${name%+}" != "$name" ]; then
-      _GAIA_AUTONOMY_ASSIGNED_APPENDS[${#_GAIA_AUTONOMY_ASSIGNED_APPENDS[@]}]=1
-      name="${name%+}"
-    else
-      _GAIA_AUTONOMY_ASSIGNED_APPENDS[${#_GAIA_AUTONOMY_ASSIGNED_APPENDS[@]}]=0
-    fi
-    _GAIA_AUTONOMY_ASSIGNED_NAMES[${#_GAIA_AUTONOMY_ASSIGNED_NAMES[@]}]="$name"
-    _GAIA_AUTONOMY_ASSIGNED_VALUES[${#_GAIA_AUTONOMY_ASSIGNED_VALUES[@]}]="${word#*=}"
-  done
-}
-
-# _gaia_autonomy_expand <statement>: sets AUTONOMY_EXPANDED to the statement
-# with `$NAME` (not before another name character) and `${NAME}` replaced by
-# the value the walk has bound to NAME. Parallel arrays, for bash 3.2.
-_gaia_autonomy_expand() {
-  local text="$1" index name value
-  for ((index = 0; index < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; index++)); do
-    name="${_GAIA_AUTONOMY_BOUND_NAMES[index]}"
-    value="${_GAIA_AUTONOMY_BOUND_VALUES[index]}"
-    while [[ "$text" =~ ^(.*)\$\{$name\}(.*)$ ]]; do
-      text="${BASH_REMATCH[1]}$value${BASH_REMATCH[2]}"
-    done
-    while [[ "$text" =~ ^(.*)\$$name(([^A-Za-z0-9_].*)?)$ ]]; do
-      text="${BASH_REMATCH[1]}$value${BASH_REMATCH[2]}"
-    done
-  done
-  AUTONOMY_EXPANDED="$text"
-}
-
-# _gaia_autonomy_bind <statement>: when the statement is only plain
-# assignments, record each in the bound arrays (`+=` appends to the bound
-# value, or to nothing when the name is unbound).
-_gaia_autonomy_bind() {
-  local index bound found value
-  _gaia_autonomy_plain_assignments "$1" || return 0
-  for ((index = 0; index < ${#_GAIA_AUTONOMY_ASSIGNED_NAMES[@]}; index++)); do
-    value="${_GAIA_AUTONOMY_ASSIGNED_VALUES[index]}"
-    found=-1
-    for ((bound = 0; bound < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; bound++)); do
-      [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" != "${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}" ] || found=$bound
-    done
-    if [ "$found" -lt 0 ]; then
-      _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="${_GAIA_AUTONOMY_ASSIGNED_NAMES[index]}"
-      _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$value"
-    elif [ "${_GAIA_AUTONOMY_ASSIGNED_APPENDS[index]}" = 1 ]; then
-      _GAIA_AUTONOMY_BOUND_VALUES[found]="${_GAIA_AUTONOMY_BOUND_VALUES[found]}$value"
-    else
-      _GAIA_AUTONOMY_BOUND_VALUES[found]="$value"
-    fi
-  done
-}
-
 # gaia_autonomy_bash_gate <command> <predicate> <deny>: the autonomy gate's Bash
-# arm. Needs audit-loop-write-scan.sh and bash-write-target.sh loaded. Each
+# arm. Needs audit-loop-write-scan.sh, bash-write-target.sh and
+# autonomy-assignments.sh loaded. Each
 # statement is gated on its own, after a variable an earlier plain-assignment
 # statement set is expanded into it; a text gaia_autonomy_statements cannot split
 # is gated whole. A heredoc body the walker (verb-arming-walk.sh) proves is
 # data is read masked, and an absent walker leaves the text
 # whole, which refuses more, never less.
 gaia_autonomy_bash_gate() {
-  local text="$1" predicate="$2" deny="$3" statement expanded=''
+  local text="$1" predicate="$2" deny="$3" statement expansion expanded='' whole=0
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   case "$text" in
@@ -356,16 +292,26 @@ gaia_autonomy_bash_gate() {
       ! type gaia_verb_arm_view >/dev/null 2>&1 || ! gaia_verb_arm_view "$text" || text="$GAIA_VERB_ARM_VIEW"
       ;;
   esac
-  if gaia_autonomy_statements "$text"; then
+  _gaia_autonomy_unbrace "$text"
+  if gaia_autonomy_statements "$AUTONOMY_UNBRACED"; then
     for statement in "${AUTONOMY_STATEMENTS[@]+"${AUTONOMY_STATEMENTS[@]}"}"; do
-      _gaia_autonomy_expand "$statement"
-      _gaia_autonomy_statement_gate "$AUTONOMY_EXPANDED" "$predicate" "$deny"
-      expanded="$expanded$AUTONOMY_EXPANDED"$'\n'
-      _gaia_autonomy_bind "$statement"
+      if ! _gaia_autonomy_expansions "$statement"; then
+        whole=1
+        break
+      fi
+      for expansion in "${_GAIA_AUTONOMY_EXPANSIONS[@]+"${_GAIA_AUTONOMY_EXPANSIONS[@]}"}"; do
+        _gaia_autonomy_statement_gate "$expansion" "$predicate" "$deny"
+        expanded="$expanded$expansion"$'\n'
+      done
+      if ! _gaia_autonomy_bind "$statement"; then
+        whole=1
+        break
+      fi
     done
   else
-    _gaia_autonomy_statement_gate "$text" "$predicate" "$deny"
+    whole=1
   fi
+  [ "$whole" -eq 0 ] || _gaia_autonomy_statement_gate "$text" "$predicate" "$deny"
   ! gaia_bash_command_writes_target "$text" "$predicate" || "$deny"
   [ -z "$expanded" ] || ! gaia_bash_command_writes_target "$expanded" "$predicate" || "$deny"
 }

@@ -43,7 +43,11 @@
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
 # them): a path in a variable set any way but a plain assignment earlier in
-# the same command (a plain assignment is expanded, but only once the call
+# the same command (a plain assignment is expanded into a later `$NAME`, or a
+# `${NAME}` not followed by a name character, against every value the name
+# was bound to, up to lib/autonomy-assignments.sh's bound-value and
+# expansion caps, past which the text is read whole; a `${NAME}` followed by a name character or
+# any other `${...}` form is not expanded; and only once the call
 # reaches the Bash arm, which the raw pre-filter admits only when the command
 # spells a guarded path somewhere, the value included, so a value assembled
 # from fragments that never spell one, such as `CLAUDE_DIR=.claude; rm
@@ -140,6 +144,7 @@ _gate_conflict_libraries='
 .claude/hooks/lib/audit-loop-write-scan.sh
 .claude/hooks/lib/bash-write-target.sh
 .claude/hooks/lib/autonomy-statements.sh
+.claude/hooks/lib/autonomy-assignments.sh
 .gaia/scripts/main-root-lib.sh
 .gaia/scripts/audit-loop-state-lib.sh
 '
@@ -374,6 +379,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
     load "$_gate_directory/lib/audit-loop-write-scan.sh" physical_path
     load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
     load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate
+    load "$_gate_directory/lib/autonomy-assignments.sh" _gaia_autonomy_bind
     case "$GAIA_HOOK_TOOL_NAME" in
       NotebookEdit)
         target=$(jq -r '.tool_input["notebook_path"] // "" | strings' <<<"$payload" 2>/dev/null) || target=''
