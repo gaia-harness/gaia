@@ -335,6 +335,7 @@
     ".gaia/scripts/audit-scope-digest.sh": "owned",
     ".gaia/scripts/audit-triage-lib.sh": "owned",
     ".gaia/scripts/audit-veto-lib.sh": "owned",
+    ".gaia/scripts/audit-veto-spans-lib.sh": "owned",
     ".gaia/scripts/audit-write-clearance-accounting.sh": "owned",
     ".gaia/scripts/audit-write-clearance-args.sh": "owned",
     ".gaia/scripts/audit-write-clearance-gates.sh": "owned",
@@ -973,7 +974,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-01T05:42:44.827Z",
+  "generated": "2026-12-01T12:13:16.642Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

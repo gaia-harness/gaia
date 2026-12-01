@@ -841,6 +841,37 @@ EOF
   [ ! -e "$ALF_STATE" ]
 }
 
+@test "a deadline reached while building the checkpoint recommendation names that step, the round and the elapsed time, not a git, gh or lock fault" {
+  local slow_directory="$BATS_TEST_TMPDIR/slow-veto-git" real_git
+  real_git="$(command -v git)"
+  mkdir -p "$slow_directory"
+  # Only the veto checks' batched diff carries these prefixes, so every
+  # earlier step runs at full speed and the deadline lands in the recommendation.
+  cat >"$slow_directory/git" <<EOF
+#!/bin/bash
+for git_argument in "\$@"; do
+  if [ "\$git_argument" = --src-prefix=a/ ]; then exec sleep 7.$$; fi
+done
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$slow_directory/git"
+  new_tree
+  seed_rounds 6 "$(sig_snap stalled true)"
+  mkdir -p "$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH"
+  jq -n -c '{version: 1, keys: [{member: "code-audit-frontend", finding_class: "rule/x", path: "f.txt", line: 1, effective_from_round: 2}]}' \
+    >"$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH/vetoes.json"
+  below
+  export GAIA_AUDIT_LOOP_DEADLINE_SECONDS=3
+  run_payload "$(unit_payload "$SIDU")" "$slow_directory"
+  assert_denied
+  reason | grep -qF -- "3s internal deadline" || { reason; return 1; }
+  reason | grep -qF -- "while building the checkpoint recommendation for round 6" || { reason; return 1; }
+  reason | grep -qE -- "\(([3-9]|[1-9][0-9])s elapsed\)" || { reason; return 1; }
+  reason | grep -qF -- "slow git or gh call" && return 1
+  pgrep -f "sleep 7.$$" >/dev/null && return 1
+  [ ! -e "$ALF_STATE.lock" ]
+}
+
 # --- concurrency ----------------------------------------------------------------
 
 @test "parallel dispatches keep one round per tree and lose no tree" {
@@ -1197,7 +1228,7 @@ scratch_copy() {
   rm -rf "$scratch_directory"
   mkdir -p "$scratch_directory/.claude/hooks" "$scratch_directory/.gaia/scripts"
   for script_name in audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh branch-name-lib.sh main-root-lib.sh audit-key-lib.sh context-checkpoint-lib.sh \
-    audit-loop-eval.sh audit-loop-signals-lib.sh audit-loop-automatic-lib.sh audit-triage-lib.sh audit-veto-lib.sh audit-loop-stop-lib.sh audit-loop-allowance-lib.sh audit-loop-round-lib.sh audit-loop-report-lib.sh audit-budget-lib.sh audit-dispositions-check.sh audit-dispositions-grade-lib.sh audit-dispositions-snapshot-lib.sh audit-pr-sections-lib.sh audit-record-residual-lib.sh audit-recorded-decision-lib.sh audit-decided-unattended-lib.sh pr-body-sections-lib.sh autonomy-lib.sh audit-member-digest.sh; do
+    audit-loop-eval.sh audit-loop-signals-lib.sh audit-loop-automatic-lib.sh audit-triage-lib.sh audit-veto-lib.sh audit-veto-spans-lib.sh audit-loop-stop-lib.sh audit-loop-allowance-lib.sh audit-loop-round-lib.sh audit-loop-report-lib.sh audit-budget-lib.sh audit-dispositions-check.sh audit-dispositions-grade-lib.sh audit-dispositions-snapshot-lib.sh audit-pr-sections-lib.sh audit-record-residual-lib.sh audit-recorded-decision-lib.sh audit-decided-unattended-lib.sh pr-body-sections-lib.sh autonomy-lib.sh audit-member-digest.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$script_name" "$scratch_directory/.gaia/scripts/$script_name"
   done
   ln -sfn "$REPO_ROOT/.claude/hooks/lib" "$scratch_directory/.claude/hooks/lib"

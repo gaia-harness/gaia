@@ -322,7 +322,15 @@ cleanup() {
   rm -rf "$work" 2>/dev/null
 }
 trap cleanup EXIT
-trap 'deny "BLOCKED: the audit loop checkpoint did not finish within its ${deadline}s internal deadline (a slow git or gh call, or a held state lock). Fail-loud, not fail-open: retry the dispatch, and if it repeats check the machine and the state lock under the main checkout audit-loop directory."' TERM
+# deadline_deny: names the step the decision had reached, which run_decision
+# records in $work/phase as it goes, so the reader checks the real cause.
+# shellcheck disable=SC2329 # invoked through the TERM trap
+deadline_deny() {
+  local phase
+  phase=$(cat "$work/phase" 2>/dev/null) || phase=''
+  deny "BLOCKED: the audit loop checkpoint did not finish within its ${deadline}s internal deadline ($(($(date +%s) - started))s elapsed) while ${phase:-starting its decision}. Fail-loud, not fail-open: retry the dispatch."
+}
+trap deadline_deny TERM
 trap 'deny "BLOCKED: the audit loop checkpoint was interrupted before it could decide. Fail-loud, not fail-open: retry the dispatch."' INT HUP
 
 # ---------------------------------------------------------------------------
@@ -331,6 +339,11 @@ trap 'deny "BLOCKED: the audit loop checkpoint was interrupted before it could d
 # inside a command substitution (an exit there ends only the substitution).
 # A missing or malformed verdict file is itself a deny.
 # ---------------------------------------------------------------------------
+# decision_phase <clause>: the step deadline_deny names if the deadline lands in it.
+decision_phase() {
+  printf '%s\n' "$1" >"$work/phase" 2>/dev/null || :
+}
+
 finish_allow() {
   printf 'allow\n' >"$work/verdict.tmp" && mv -f "$work/verdict.tmp" "$work/verdict"
   exit 0
@@ -617,6 +630,7 @@ run_decision() {
   HELD=''
   trap 'exit 143' TERM INT HUP
   trap '[ -z "$HELD" ] || gaia_loop_unlock "$HELD"' EXIT
+  decision_phase 'reading the audited checkout, its branch and its pull request (git and gh calls)'
 
   command -v git >/dev/null 2>&1 ||
     finish_deny 'BLOCKED: git is not on PATH, so the audit loop checkpoint cannot read the audited tree. Fail-loud, not fail-open: install git or fix PATH and retry.'
@@ -725,9 +739,11 @@ run_decision() {
     gh_lookup
   fi
 
+  decision_phase "waiting for the state lock ${file}.lock, which another dispatch holds"
   gaia_loop_lock "$file" "$lock_deadline" ||
     finish_deny "BLOCKED: the audit loop checkpoint could not take the state lock for branch $BRANCH_KEY before its deadline. Fail-loud, not fail-open: another dispatch holds ${file}.lock; retry the dispatch."
   HELD="$file"
+  decision_phase 'checking the round dispositions under the state lock'
 
   lookup_exit_status=0
   state_under_lock=$(gaia_loop_read_state "$file") || lookup_exit_status=$?
@@ -840,6 +856,7 @@ run_decision() {
   else
     snapshot=$(jq -c --argjson i "$((used - 1))" '.history.rounds[$i].snapshot' <<<"$WORKING_STATE")
     if [ "$snapshot" = null ]; then
+      decision_phase "evaluating round $used of branch $BRANCH_KEY, whose cost grows with its recorded rounds and with machine load: retry when the machine is less loaded"
       if ! snapshot=$(gaia_loop_evaluate_round "$main" "$WORKING_STATE" "$used" "$root" 2>"$work/evaluate-error"); then
         evaluate_reason=$(tail -n 1 "$work/evaluate-error" 2>/dev/null)
         evaluate_reason=${evaluate_reason#audit-loop-eval: }
@@ -895,7 +912,9 @@ run_decision() {
   if [ "$verb" = deny ] && [ "$trigger" != window ]; then
     nonce=$(gaia_loop_new_nonce) ||
       finish_deny 'BLOCKED: the audit loop checkpoint could not draw a checkpoint nonce. Fail-loud, not fail-open: retry the dispatch.'
+    decision_phase "building the checkpoint recommendation for round $used of branch $BRANCH_KEY (its veto and member-clearance checks), whose cost grows with its recorded rounds and vetoes and with machine load: retry when the machine is less loaded"
     recommended=$(gaia_loop_recommended "$trigger" "$(gaia_loop_accept_blockers "$main" "$root" "$WORKING_STATE" "$tree" "$snapshot")") || recommended=''
+    decision_phase "recording the checkpoint for round $used of branch $BRANCH_KEY"
     context_line=''
     if [[ $reading =~ ^fresh\ [0-9]+\ ([0-9]+)$ ]]; then
       context_line=$(gaia_context_line "${BASH_REMATCH[1]}" "$ask_tokens" "$ask_percent") || context_line=''
