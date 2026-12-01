@@ -81,7 +81,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate
   '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the checkpoint and the merge gate apply
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
-  '.claude/hooks/lib/bash-write-target.sh'   # finds the files a Bash command writes, for the autonomy gate's protected-path check
+  '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the autonomy gate's protected-path check
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting
   # gaia:maintainer-only:start
   '.gaia/tests/helpers/verify-pass-record.sh' # the pass-record check audit-loop-bound.sh's pre-dispatch verify gate sources
