@@ -72,7 +72,8 @@ gaia_pr_body_marker_scan() {
 # section another step placed inside the span survives the rewrite. Comment
 # lines (`<!--`) directly above a `## ` heading are held and travel with that
 # heading's block when it is foreign, so a section's start marker is not
-# stranded from its end marker.
+# stranded from its end marker; the comment lines through the last `:end -->`
+# after a kept block print with it when the next heading is not foreign.
 gaia_pr_body_foreign_sections() {
   GAIA_PR_BODY_HEADINGS="$(gaia_pr_body_audit_headings)" GAIA_PR_BODY_OWN_HEADING="$4" \
     LC_ALL=C awk -v first="$2" -v last="$3" '
@@ -88,12 +89,27 @@ gaia_pr_body_foreign_sections() {
       held_count = 0
       printed = 1
     }
+    function flush_closing(   closing_index, last_end) {
+      last_end = 0
+      for (closing_index = 1; closing_index <= held_count; closing_index++)
+        if (held[closing_index] ~ /:end[ \t]*-->/) last_end = closing_index
+      if (last_end) {
+        for (; pending_blank_lines > 0; pending_blank_lines--) print ""
+        for (closing_index = 1; closing_index <= last_end; closing_index++) print held[closing_index]
+        printed = 1
+      }
+      held_count = 0
+    }
     NR <= first || NR >= last { next }
     {
       trimmed_line = $0
       sub(/[ \t\r]+$/, "", trimmed_line)
       if (substr(trimmed_line, 1, 4) == "<!--") { held[++held_count] = $0; next }
-      if (substr(trimmed_line, 1, 3) == "## ") keeping = (trimmed_line in foreign)
+      if (substr(trimmed_line, 1, 3) == "## ") {
+        was_keeping = keeping
+        keeping = (trimmed_line in foreign)
+        if (was_keeping && !keeping) flush_closing()
+      }
       if (keeping) flush_held(); else held_count = 0
       if (!keeping) next
       if (trimmed_line == "") { pending_blank_lines++; next }
