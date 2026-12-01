@@ -283,7 +283,7 @@ _gaia_autonomy_plain_assignments() {
   # shellcheck disable=SC2162 # words carry no backslash the split would eat
   read -ra words <<<"$1"
   [ "${#words[@]}" -gt 0 ] || return 1
-  for word in "${words[@]}"; do
+  for word in ${words[@]+"${words[@]}"}; do
     [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || return 1
     name="${word%%=*}"
     if [ "${name%+}" != "$name" ]; then
