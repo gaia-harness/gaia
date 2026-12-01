@@ -56,7 +56,7 @@ line_of() {
   grep -qF 'Total rounds: 2;' "$BATS_TEST_TMPDIR/recorded.md"
 }
 
-@test "a hand-written line inside the span is replaced, the same line under its own heading outside it survives" {
+@test "a hand-written line inside the span is replaced, one under a separate heading outside it survives" {
   printf 'Summary\n\n%s\n%s\n\n- hand.sh:9 in-span waiver\n%s\n\n%s\n\n- hand.sh:9 outside waiver\n' \
     "$START" "$WAIVED" "$END" "$WAIVED" > "$BATS_TEST_TMPDIR/in.md"
   publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/published.md"
