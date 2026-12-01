@@ -22,7 +22,8 @@
 #   <!-- gaia:audit-rounds:end -->
 #
 # The block is rewritten in place between the markers and appended after one
-# blank line when absent; every byte outside the markers is preserved. With no
+# blank line when absent; every byte outside the markers is preserved, and
+# another audit-written section found between them moves above the start marker. With no
 # member counts the per-member list reads `none`. The `light reviews:` clause
 # lists each member's light reviews (a review that clears or escalates and
 # never counts as a round) and is left out whole when there are none. The
@@ -361,6 +362,7 @@ if [ "$START_MARKER_COUNT" -eq 1 ]; then
     if [ "$START_MARKER_LINE" -gt 1 ]; then
       head -n "$(( START_MARKER_LINE - 1 ))" "$WORK/body.md"
     fi
+    gaia_pr_body_foreign_sections "$WORK/body.md" "$START_MARKER_LINE" "$END_MARKER_LINE" "$PR_BODY_HEADING_AUDIT_ROUNDS"
     cat "$WORK/section.md"
     tail -n "+$(( END_MARKER_LINE + 1 ))" "$WORK/body.md"
   } > "$WORK/body.new"

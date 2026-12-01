@@ -174,6 +174,27 @@ record_offline() {
   true
 }
 
+@test "offline: another audit section inside the span moves above the start marker instead of being deleted" {
+  values 2 '{"code-audit-frontend":2}' 0
+  printf 'Summary\n\n%s\n## Waived below triage threshold (not filed)\n\n- a.sh:1 holistic/unclassified: kept reason\n\n## Audit rounds\n\nTotal rounds: 1; per member: code-audit-frontend 1; human grants: 0.\n%s\n' \
+    "$START" "$END" > "$TEMPORARY_DIRECTORY/in.md"
+  record_offline "$TEMPORARY_DIRECTORY/in.md" "$TEMPORARY_DIRECTORY/out.md"
+  [ "$status" -eq 0 ]
+  parse_section "$TEMPORARY_DIRECTORY/out.md" > "$TEMPORARY_DIRECTORY/parsed"
+  [ "$(cat "$TEMPORARY_DIRECTORY/parsed")" = "2 0 code-audit-frontend=2" ]
+  waived_line="$(grep -nxF '## Waived below triage threshold (not filed)' "$TEMPORARY_DIRECTORY/out.md" | cut -d: -f1)"
+  reason_line="$(grep -nxF -- '- a.sh:1 holistic/unclassified: kept reason' "$TEMPORARY_DIRECTORY/out.md" | cut -d: -f1)"
+  start_line="$(grep -nxF "$START" "$TEMPORARY_DIRECTORY/out.md" | cut -d: -f1)"
+  [ -n "$waived_line" ]
+  [ -n "$reason_line" ]
+  [ "$waived_line" -lt "$reason_line" ]
+  [ "$reason_line" -lt "$start_line" ]
+  [ "$(sed -n 1p "$TEMPORARY_DIRECTORY/out.md")" = Summary ]
+  record_offline "$TEMPORARY_DIRECTORY/out.md" "$TEMPORARY_DIRECTORY/twice.md"
+  [ "$status" -eq 0 ]
+  cmp -s "$TEMPORARY_DIRECTORY/out.md" "$TEMPORARY_DIRECTORY/twice.md"
+}
+
 @test "offline: members are written sorted whatever the input order" {
   values 3 '{"code-audit-z":1,"code-audit-a":2,"code-audit-m-n":3}' 0
   : > "$TEMPORARY_DIRECTORY/in.md"
