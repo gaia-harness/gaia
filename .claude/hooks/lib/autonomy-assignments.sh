@@ -72,11 +72,12 @@ _gaia_autonomy_expand() {
 # live). Returns 1, leaving the caller to read the text whole, when the
 # running total of combinations, summed over the statements of one command,
 # passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS or an expansion passes
-# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS. A statement naming no bound name
+# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, alone or summed across the expansions of one
+# statement as they are built. A statement naming no bound name
 # adds nothing, and the total restarts when no name is bound yet, which is the
 # first statement of every command.
 _gaia_autonomy_expansions() {
-  local text="$1" index name seen ref combos=1 place count
+  local text="$1" index name seen ref combos=1 place count kept=0
   [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt 0 ] || _GAIA_AUTONOMY_EXPANSION_TOTAL=0
   local -a ref_names ref_counts ref_places
   ref_names=()
@@ -118,6 +119,10 @@ _gaia_autonomy_expansions() {
       done
     done
     _gaia_autonomy_expand "$text" || return 1
+    # The cap bounds the expansions of one statement together, checked as each
+    # is built, so a name bound many times never has its combinations all built.
+    kept=$((kept + ${#AUTONOMY_EXPANDED}))
+    [ "$kept" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
     _GAIA_AUTONOMY_EXPANSIONS[${#_GAIA_AUTONOMY_EXPANSIONS[@]}]="$AUTONOMY_EXPANDED"
     # Advance the odometer of value places; done when every place has wrapped.
     place=0

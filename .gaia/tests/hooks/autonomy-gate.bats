@@ -415,6 +415,21 @@ gate_reads_whole() {
   gate_reads_whole "$command"
 }
 
+@test "one name bound many times and named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='' index start
+  switch_on
+  for ((index = 0; index < 47; index++)); do command="${command}a=$index;"; done
+  command="${command}cat"
+  for ((index = 0; index < 1200; index++)); do command="$command \$a"; done
+  command="$command; rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+}
+
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {
   . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
   local filler
