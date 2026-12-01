@@ -69,7 +69,10 @@ gaia_pr_body_marker_scan() {
 # block headed by another audit heading, from its heading to the next `## `
 # line, trailing blank lines dropped and one blank line after the whole set.
 # A writer that rewrites its span prints these above its start marker, so a
-# section another step placed inside the span survives the rewrite.
+# section another step placed inside the span survives the rewrite. Comment
+# lines (`<!--`) directly above a `## ` heading are held and travel with that
+# heading's block when it is foreign, so a section's start marker is not
+# stranded from its end marker.
 gaia_pr_body_foreign_sections() {
   GAIA_PR_BODY_HEADINGS="$(gaia_pr_body_audit_headings)" GAIA_PR_BODY_OWN_HEADING="$4" \
     LC_ALL=C awk -v first="$2" -v last="$3" '
@@ -78,17 +81,26 @@ gaia_pr_body_foreign_sections() {
       for (heading_index = 1; heading_index <= heading_count; heading_index++)
         if (headings[heading_index] != ENVIRON["GAIA_PR_BODY_OWN_HEADING"]) foreign[headings[heading_index]] = 1
     }
+    function flush_held(   held_index) {
+      if (!held_count) return
+      for (; pending_blank_lines > 0; pending_blank_lines--) print ""
+      for (held_index = 1; held_index <= held_count; held_index++) print held[held_index]
+      held_count = 0
+      printed = 1
+    }
     NR <= first || NR >= last { next }
     {
       trimmed_line = $0
       sub(/[ \t\r]+$/, "", trimmed_line)
+      if (substr(trimmed_line, 1, 4) == "<!--") { held[++held_count] = $0; next }
       if (substr(trimmed_line, 1, 3) == "## ") keeping = (trimmed_line in foreign)
+      if (keeping) flush_held(); else held_count = 0
       if (!keeping) next
       if (trimmed_line == "") { pending_blank_lines++; next }
       for (; pending_blank_lines > 0; pending_blank_lines--) print ""
       print
       printed = 1
     }
-    END { if (printed) print "" }
+    END { if (keeping) flush_held(); if (printed) print "" }
   ' "$1"
 }

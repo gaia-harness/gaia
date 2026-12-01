@@ -67,6 +67,18 @@ line_of() {
   [ "$(grep -cxF -- "$START" "$BATS_TEST_TMPDIR/published.md")" -eq 1 ]
 }
 
+@test "a marked foreign section inside the rounds span keeps its start marker with its block" {
+  printf 'Summary\n\n%s\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: abc\n<!-- gaia:pr-review:end -->\n%s\n' \
+    "$ROUNDS_START" "$ROUNDS_END" > "$BATS_TEST_TMPDIR/in.md"
+  printf '{"total":1,"members":{"code-audit-frontend":1},"grants":0}\n' > "$BATS_TEST_TMPDIR/values.json"
+  run bash "$SANDBOX/audit-loop-record.sh" --pr 7 --values-json "$BATS_TEST_TMPDIR/values.json" \
+    --body-in "$BATS_TEST_TMPDIR/in.md" --body-out "$BATS_TEST_TMPDIR/recorded.md"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(grep -cxF -- '<!-- gaia:pr-review:start -->' "$BATS_TEST_TMPDIR/recorded.md")" -eq 1 ]
+  [ "$(grep -cxF -- '<!-- gaia:pr-review:end -->' "$BATS_TEST_TMPDIR/recorded.md")" -eq 1 ]
+  [ "$(line_of "$BATS_TEST_TMPDIR/recorded.md" '<!-- gaia:pr-review:start -->')" -lt "$(line_of "$BATS_TEST_TMPDIR/recorded.md" '## PR review')" ]
+}
+
 @test "an existing span is rewritten in place, idempotently, with the bytes around it kept" {
   printf 'Summary\n\n%s\n%s\n\n- stale\n%s\n\nfooter\n' "$START" "$WAIVED" "$END" > "$BATS_TEST_TMPDIR/in.md"
   publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/once.md"
