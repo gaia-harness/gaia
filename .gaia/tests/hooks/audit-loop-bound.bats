@@ -2160,8 +2160,8 @@ earn_markers() {
         ;;
       fixer-ran-new-veto)
         # A reopened round whose fixer disputed its entry, committing nothing,
-        # and whose member wave then ran on the unmoved tree, reopens for a
-        # new veto at the next round.
+        # is served: the member wave on the unmoved tree opens round 4, and a
+        # new veto at the next round reopens round 5.
         veto_at 3
         below
         unit_dispatch
@@ -2169,10 +2169,11 @@ earn_markers() {
         disputed_fixer 3
         nested
         assert_allowed
-        veto_at 4
+        [ "$(round_shape 3 | jq -c '.[0:2]')" = '[false,["code-audit-frontend"]]' ] || return 1
+        veto_at 5
         unit_dispatch
         assert_allowed
-        assert_reopened 4
+        assert_reopened 5
         ;;
       fixer-ran-refailed-gate)
         # A reopened round whose fixer ran never reopens for a gate that fails
