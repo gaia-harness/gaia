@@ -25,8 +25,8 @@
 # neither) replaces both gh calls.
 #
 # Exit: 0 written or unchanged, 1 refusal (malformed markers) or a failed gh
-# or --body-out write, 2 usage, a failed render, missing jq or an unreadable
-# body. Bash 3.2 and BWK awk
+# or --body-out write, 2 usage, missing jq, or any other failure before the
+# write (a failed render, an unreadable body). Bash 3.2 and BWK awk
 # safe; never changes directory except in the gh subshells.
 set -u
 
