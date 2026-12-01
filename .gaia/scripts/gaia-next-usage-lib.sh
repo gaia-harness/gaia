@@ -36,24 +36,18 @@ _gaia_next_usage_directory="${BASH_SOURCE[0]%/*}"
 # with nothing printed.
 gaia_next_usage_pause() {
   local tree_root="${1-}" records name percent resets_at state label tab=$'\t'
-  local line_five_hour line_seven_day line
+  local line
   local chosen_name="" chosen_percent="" chosen_line="" chosen_resets="" chosen_label=""
-  local pin pause_job
+  local pause_job
   command -v jq >/dev/null 2>&1 || return 1
   [ -n "$tree_root" ] || return 1
-  line_five_hour="$(autonomy_usage_line five_hour "$tree_root")" || return 1
-  line_seven_day="$(autonomy_usage_line seven_day "$tree_root")" || return 1
   records="$(cd "$tree_root" 2>/dev/null && bash "$_gaia_next_usage_directory/rate-limits.sh" windows 2>/dev/null)" || return 1
   [ -n "$records" ] || return 1
   while IFS="$tab" read -r name percent resets_at state label; do
-    case "$name" in
-      five_hour) line="$line_five_hour" ;;
-      seven_day) line="$line_seven_day" ;;
-      *) continue ;;
-    esac
     [ "$state" = live ] || continue
     [[ "$percent" =~ ^[0-9]{1,3}$ ]] && [[ "$resets_at" =~ ^[0-9]{1,12}$ ]] || continue
     [ -n "$label" ] || continue
+    line="$(autonomy_usage_line "$name" "$tree_root")" || continue
     percent=$((10#$percent))
     resets_at=$((10#$resets_at))
     [ "$percent" -ge "$line" ] || continue
@@ -63,13 +57,12 @@ gaia_next_usage_pause() {
     fi
   done <<<"$records"
   [ -n "$chosen_name" ] || return 1
-  pin="$(LC_ALL=C jq -cn --argjson resets_at "$chosen_resets" '
+  pause_job="$(LC_ALL=C jq -cn --arg window "$chosen_name" --argjson used_percentage "$chosen_percent" --argjson line "$chosen_line" \
+    --argjson resets_at "$chosen_resets" --arg resets_label "$chosen_label" '
     ((($resets_at + 120) / 60 | ceil) * 60) as $epoch
     | def part($format): $epoch | strflocaltime($format) | sub("^0(?=[0-9])"; "") | tonumber;
-    {resume_minute: part("%M"), resume_hour: part("%H"), resume_day: part("%d"), resume_month: part("%m")}')" || return 1
-  pause_job="$(jq -cn --arg window "$chosen_name" --argjson used_percentage "$chosen_percent" --argjson line "$chosen_line" \
-    --argjson resets_at "$chosen_resets" --arg resets_label "$chosen_label" --argjson pin "$pin" \
-    '{job: "pause", window: $window, used_percentage: $used_percentage, line: $line, resets_at: $resets_at, resets_label: $resets_label} + $pin')" || return 1
+    {job: "pause", window: $window, used_percentage: $used_percentage, line: $line, resets_at: $resets_at, resets_label: $resets_label,
+     resume_minute: part("%M"), resume_hour: part("%H"), resume_day: part("%d"), resume_month: part("%m")}')" || return 1
   printf '%s\n' "$pause_job"
   printf 'gaia-next: %s usage at %s%% (line %s); no new job until %s\n' "$chosen_name" "$chosen_percent" "$chosen_line" "$chosen_label" >&2
 }

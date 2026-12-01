@@ -175,9 +175,7 @@ autonomy_usage_line() {
         and .[$field] == (.[$field] | floor) and .[$field] >= 1 and .[$field] <= 100
       then .[$field] | floor | tostring else empty end' "$file" 2>/dev/null) || line=""
   fi
-  case "$line" in
-    '' | *[!0-9]*) line=90 ;;
-  esac
+  [ -n "$line" ] || line=90
   printf '%s\n' "$line"
 }
 

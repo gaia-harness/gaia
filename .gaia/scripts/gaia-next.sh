@@ -109,11 +109,12 @@ while [ "$#" -gt 0 ]; do
     *) next_usage ;;
   esac
 done
+[ "$verb" = pick ] || [ "$skip_usage" = 0 ] || next_usage
 case "$verb" in
   pick) [ -z "$backlog_file$report_file$pr$branch_argument" ] || next_usage ;;
-  debt) [ "$skip_usage" = 0 ] && [ -n "$backlog_file" ] && [ -n "$report_file" ] && [ -z "$pr$branch_argument" ] || next_usage ;;
-  comments) [ "$skip_usage" = 0 ] && [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [ -z "$backlog_file$report_file$branch_argument" ] || next_usage ;;
-  worktree) [ "$skip_usage" = 0 ] && [ -n "$branch_argument" ] && [ -z "$backlog_file$report_file$pr" ] || next_usage ;;
+  debt) [ -n "$backlog_file" ] && [ -n "$report_file" ] && [ -z "$pr$branch_argument" ] || next_usage ;;
+  comments) [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [ -z "$backlog_file$report_file$branch_argument" ] || next_usage ;;
+  worktree) [ -n "$branch_argument" ] && [ -z "$backlog_file$report_file$pr" ] || next_usage ;;
   *) next_usage ;;
 esac
 
