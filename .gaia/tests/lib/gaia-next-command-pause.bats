@@ -55,7 +55,13 @@ setup() {
   local bullet fields field
   bullet="$(sed -n '/^- \*\*`pause`\*\*: a usage window/,/^- \*\*`/p' "$COMMAND_FILE")"
   [ -n "$bullet" ] || { echo "no pause bullet in $COMMAND_FILE"; return 1; }
-  fields="$(grep -oE '`(resets_label|resume_[a-z]+)`' <<<"$bullet" | tr -d '`' | sort -u)"
+  # The fields come from two reads of the bullet: the parenthesized list on its
+  # opening line, and the resume_* fields its scheduling step names.
+  fields="$({ head -n 1 <<<"$bullet" | grep -oE '\(`[^)]*\)' | grep -oE '`[a-z_]+`'
+    grep -oE '`resume_[a-z]+`' <<<"$bullet"; } | tr -d '`' | sort -u)"
+  for field in window used_percentage line resets_label resume_minute; do
+    grep -qxF -- "$field" <<<"$fields" || { echo "pause bullet no longer names $field: $fields"; return 1; }
+  done
   [ -n "$fields" ] || { echo "pause bullet reads no field"; return 1; }
   while IFS= read -r field; do
     jq -e --arg field "$field" 'has($field)' <<<"$output" >/dev/null || { echo "missing key $field in $output"; return 1; }
