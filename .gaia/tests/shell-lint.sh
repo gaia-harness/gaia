@@ -31,8 +31,8 @@
 # `--only bash32-parse` runs the bash-3.2 parse pass and nothing else. That is
 # how .github/workflows/shell-lint.yml arms that pass on a job carrying a real
 # bash 3.2 (through SHELL_LINT_BASH32), without the shellcheck harness there:
-# every other pass either needs shellcheck or reads a surface the other job
-# already covers. The parse pass is the one whose verdict depends on the
+# every other pass either needs shellcheck or reads a surface the shell-lint
+# job already covers. The parse pass is the one whose verdict depends on the
 # interpreter, so it is the one worth a second job.
 #
 # `--only guards` runs the folded guards and nothing else: no shellcheck binary
@@ -129,7 +129,7 @@ case "$ONLY_PASS" in
   '' | bash32-parse | guards) ;;
   *)
     # Reject rather than fall through to a full run. A typo'd pass name reaching
-    # the default would run the shellcheck passes on the bash32-parse leg, which
+    # the default would run the shellcheck passes on the bash32-parse job, which
     # installs no shellcheck, and report the flag's own absence as a lint
     # failure -- loud, but about the wrong thing.
     echo "ERROR: unknown --only pass: $ONLY_PASS (known: bash32-parse, guards)" >&2
@@ -165,7 +165,8 @@ echo "==> .gaia/tests/shell-lint.sh"
 
 # Both are preconditions of the shellcheck passes below and of nothing else,
 # so either `--only` mode skips them. Demanding the binary unconditionally
-# would red the bash32-parse leg, which installs no linter at all. (That last line deliberately does not begin with the bare word
+# would red the bash32-parse job, which installs no
+# linter at all. (That last line deliberately does not begin with the bare word
 # a directive is spelled with, per the trap this file's header records.)
 if [ -z "$ONLY_PASS" ]; then
   if ! command -v shellcheck >/dev/null 2>&1; then
@@ -414,10 +415,10 @@ fi
 
 # Parse every tracked *.sh with bash 3.2. The passes above run shellcheck, which
 # does not implement bash 3.2's command-substitution lexer, so a construct that
-# parses on bash 5 and is a syntax error on 3.2 clears all of them. The runners
-# are ubuntu bash 5, and stock macOS ships 3.2.57 as /bin/bash, the version
-# these scripts declare support for, so the divergence
-# is observable on a maintainer's own machine and nowhere else. That is where
+# parses on bash 5 and is a syntax error on 3.2 clears all of them. The runners'
+# own bash is 5, and stock macOS ships 3.2.57 as /bin/bash, the version these
+# scripts declare support for, so without the bash32-parse CI job the divergence
+# is observable only on a maintainer's own machine. That is where
 # the one shipped instance of the class sat undetected: an apostrophe in a
 # comment inside a quoted heredoc nested in a command substitution made
 # .claude/hooks/lib/audit-rules-changed.sh unparseable on 3.2, and sourcing it
@@ -487,8 +488,8 @@ if [ "$ONLY_PASS" != guards ]; then
 fi
 
 # `--only bash32-parse` has run its pass and stops here. The guards below
-# read the tree with tools that have nothing to do with the host's /bin/bash, so
-# a second runner would only re-run what the ubuntu leg already did.
+# read the tree with tools that do not depend on the bash interpreter, so the
+# bash32-parse job would only re-run what the shell-lint job already did.
 if [ "$ONLY_PASS" = bash32-parse ]; then
   report_verdict
 fi

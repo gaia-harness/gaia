@@ -250,9 +250,9 @@ gate_pass_headers() {
 
 # bats test_tags=whole-tree
 @test "--only bash32-parse runs with no shellcheck on PATH at all" {
-  # The bash32-parse job installs no shellcheck,
-  # so an unconditional binary precondition would red it on every run. A stub
-  # cannot express "absent", hence a PATH trimmed to the system directories,
+  # The bash32-parse job installs no shellcheck, so an unconditional binary
+  # precondition would red it on every run. A stub cannot express "absent",
+  # hence a PATH trimmed to the system directories,
   # which carry git, getconf and mktemp on both platforms and carry shellcheck
   # on neither (Homebrew and the pinned CI tarball both land elsewhere). Skipped
   # rather than asserted where that does not hold, so the test never lies.
@@ -276,20 +276,20 @@ gate_pass_headers() {
   true
 }
 
-@test "the CI workflow arms the parse pass on a runner that carries bash 3.2" {
+@test "the CI workflow arms the parse pass on a pinned bash 3.2 interpreter" {
   # The pin that keeps the flag armed. The harness half of this fix is inert on
-  # its own: every assertion above passes with the workflow leg deleted, which
+  # its own: every assertion above passes with the workflow job deleted, which
   # is the exact posture -- enforcement resting on a voluntary local run -- that
-  # this leg exists to end.
+  # this job exists to end.
   workflow_file="$REPO_ROOT/.github/workflows/shell-lint.yml"
   [ -f "$workflow_file" ]
-  # Scoped to the job's own block, never the whole file. Three of these four
+  # Scoped to the job's own block, never the whole file. Several of these
   # strings also appear, or could be relocated, elsewhere in this workflow: the
-  # sibling ubuntu job's paths-filter carries a byte-identical `- '**/*.sh'`
+  # sibling shell-lint job's paths-filter carries a byte-identical `- '**/*.sh'`
   # entry, and a refactor that moved the `--only bash32-parse` step onto that
   # job would leave every string present with the pass running on bash 5, where
   # it can only take its exit-0 loud skip. A file-wide grep pins the presence of
-  # strings; this pins the leg being armed.
+  # strings; this pins the job being armed.
   #
   # The block runs from the job key to the next 2-space-indented key. The
   # terminator asks only whether the third character is a space, which is the
@@ -309,12 +309,12 @@ gate_pass_headers() {
   # The seam that points the pass at the pinned 3.2.57 image, digest-pinned.
   grep -qF -- 'SHELL_LINT_BASH32=' <<<"$job"
   grep -qE -- '@sha256:[0-9a-f]{64}' <<<"$job"
-  # The leg's own precondition. Without it the leg inherits the pass's exit-0
+  # The job's own precondition. Without it the job inherits the pass's exit-0
   # loud skip, so an image that drifted to a newer bash would turn this whole
   # fix back into a green that parsed nothing.
   grep -qF -- '3.2.57*)' <<<"$job"
   # The arming entry. Narrowing this job's filter to a pathspec no pull request
-  # matches retires the leg on every run while leaving the three strings above
+  # matches retires the job on every run while leaving every string above
   # untouched, which is the quietest way this fix could be undone.
   grep -qF -- "- '**/*.sh'" <<<"$job"
 }
