@@ -40,8 +40,9 @@ setup() {
   git -C "$WORK" add -A
   git -C "$WORK" commit -q -m base
   git -C "$WORK" branch feat/1-plan-work
-  mkdir -p "$WORK/.notebook/plans/alpha-plan"
-  printf 'branch: feat/1-plan-work\nmode: worktree\n' >"$WORK/.notebook/plans/alpha-plan/RUNNING"
+  local plans_directory="$WORK/.notebook/plans"
+  mkdir -p "$plans_directory/alpha-plan"
+  printf 'branch: feat/1-plan-work\nmode: worktree\n' >"$plans_directory/alpha-plan/RUNNING"
   # The session's own five-hour reading: 85%.
   local directory="$WORK/.gaia/local/cache/shared/rate-limits"
   mkdir -p "$directory"
