@@ -13,8 +13,9 @@
 #   <the pr-sections output>
 #   <!-- gaia:audit-sections:end -->
 #
-# The span is rewritten in place. When it is absent it goes directly above the
-# `## Audit rounds` start marker, else it is appended after one blank line. An
+# The span is rewritten in place. When it is absent it goes, followed by one
+# blank line, above the `gaia:audit-rounds:start` marker, else it is appended
+# after one blank line. An
 # empty render removes the span. Every byte outside the span is kept, a
 # hand-written line under one of these headings included: the triage rule has
 # the main thread list its own waivers there, and no record holds them.
@@ -24,7 +25,8 @@
 # neither) replaces both gh calls.
 #
 # Exit: 0 written or unchanged, 1 refusal (malformed markers) or a failed gh
-# write, 2 usage, a failed render or an unreadable body. Bash 3.2 and BWK awk
+# or --body-out write, 2 usage, a failed render, missing jq or an unreadable
+# body. Bash 3.2 and BWK awk
 # safe; never changes directory except in the gh subshells.
 set -u
 
