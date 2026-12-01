@@ -380,6 +380,8 @@
     ".gaia/scripts/fitness-ownership.sh": "owned",
     ".gaia/scripts/fitness-publish.sh": "owned",
     ".gaia/scripts/frontend-lint-delta.sh": "owned",
+    ".gaia/scripts/gaia-next-give-up-lib.sh": "owned",
+    ".gaia/scripts/gaia-next-give-up.sh": "owned",
     ".gaia/scripts/gaia-next-handoff-lib.sh": "owned",
     ".gaia/scripts/gaia-next-usage-lib.sh": "owned",
     ".gaia/scripts/gaia-next.sh": "owned",
@@ -973,7 +975,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-01T05:42:44.827Z",
+  "generated": "2026-12-01T08:30:19.319Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
