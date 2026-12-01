@@ -793,6 +793,8 @@ pause_bullet() {
   [[ "$bullet" == *'`Take the job anyway`'* ]]
   [[ "$bullet" == *'bash .gaia/scripts/gaia-next.sh pick --skip-usage'* ]]
   [[ "$bullet" == *'the next iteration'*'pick checks again'* ]]
+  # The answer may land after the reset, so the pause answer re-picks before the wake is scheduled.
+  [[ "$bullet" == *'On `Pause until <resets_label>`'*'run `bash .gaia/scripts/gaia-next.sh pick` again before step 4'* ]]
 }
 
 @test "gaia-next.md: a pause outside a loop reports the window and schedules nothing" {
