@@ -845,7 +845,7 @@ EOF
   local slow_directory="$BATS_TEST_TMPDIR/slow-veto-git" real_git
   real_git="$(command -v git)"
   mkdir -p "$slow_directory"
-  # In this run only the veto checks' batched diff passes --src-prefix=a/, so every
+  # In this run only the veto checks' batched diff passes --src-prefix=a/: every
   # earlier step runs at full speed and finishes well inside the 10s deadline under
   # parallel load, so the deadline lands in the recommendation.
   cat >"$slow_directory/git" <<EOF
