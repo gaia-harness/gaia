@@ -230,7 +230,7 @@ gate_pass_headers() {
   # The set is derived from the gate rather than listed here. A hand-written
   # list falls behind the gate silently: a pass it never named could move above
   # the early exit and leave the test green while the bash32-parse job
-  # started running a pass whose verdict does not depend on the host
+  # started running a pass whose verdict does not depend on the bash
   # interpreter -- the exact short read .claude/rules/bats-assertions.md names.
   local pass_name seen=0
   while IFS= read -r pass_name; do
@@ -285,8 +285,8 @@ gate_pass_headers() {
   [ -f "$workflow_file" ]
   # Scoped to the job's own block, never the whole file. Several of these
   # strings also appear, or could be relocated, elsewhere in this workflow: the
-  # sibling shell-lint job's paths-filter carries a byte-identical `- '**/*.sh'`
-  # entry, and a refactor that moved the `--only bash32-parse` step onto that
+  # sibling shell-lint job carries a byte-identical `runs-on: ubuntu-latest`
+  # and a paths-filter `- '**/*.sh'` entry, and a refactor that moved the `--only bash32-parse` step onto that
   # job would leave every string present with the pass running on bash 5, where
   # it can only take its exit-0 loud skip. A file-wide grep pins the presence of
   # strings; this pins the job being armed.
@@ -306,7 +306,7 @@ gate_pass_headers() {
   [ -n "$job" ]
   grep -qF -- "runs-on: ubuntu-latest" <<<"$job"
   grep -qF -- ".gaia/tests/shell-lint.sh --only bash32-parse" <<<"$job"
-  # The seam that points the pass at the pinned 3.2.57 image, digest-pinned.
+  # The seam that points the pass at the digest-pinned 3.2.57 image.
   grep -qF -- 'SHELL_LINT_BASH32=' <<<"$job"
   grep -qE -- '@sha256:[0-9a-f]{64}' <<<"$job"
   # The job's own precondition. Without it the job inherits the pass's exit-0

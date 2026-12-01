@@ -224,7 +224,7 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Narrower than the sibling job's filter, and deliberately so: this leg
+      # Narrower than the sibling job's filter, and deliberately so: this job
       # runs one pass, and that pass reads the tracked *.sh set and nothing
       # else. The git hooks, the composite actions and the markdown
       # fences all belong to passes that do not run here. The
@@ -248,8 +248,8 @@ jobs:
       # The digest is the multi-arch index of the official `bash:3.2` image,
       # pulled from the public ECR mirror of Docker Hub's library (no Docker Hub
       # pull rate limit on shared runner addresses). A tag is mutable, so the
-      # digest is the pin. To bump: pull the new tag and copy its index digest
-      # from `docker buildx imagetools inspect`.
+      # digest is the pin. To bump: run `docker buildx imagetools inspect
+      # public.ecr.aws/docker/library/bash:<tag>` and copy its index digest.
       #
       # Residual gap: Apple's /bin/bash 3.2.57 carries Apple patches over this
       # upstream build; the parse grammar is upstream's.
@@ -280,7 +280,7 @@ jobs:
           case "$version" in
             3.2.57*) ;;
             *)
-              echo "::error::the pinned image reports bash ${version}, not 3.2.57, so the parse pass would skip or parse with the wrong grammar and this job would report green having parsed nothing" >&2
+              echo "::error::the pinned image reports bash ${version}, not 3.2.57, so the parse pass would skip or parse with another grammar, and a green would not answer the 3.2 question" >&2
               exit 1
               ;;
           esac
