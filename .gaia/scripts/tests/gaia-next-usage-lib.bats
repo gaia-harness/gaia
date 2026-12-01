@@ -301,7 +301,7 @@ assert_no_pause() {
   [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
 }
 
-@test "the usage skip is refused in an unattended run and honored in an attended one" {
+@test "the usage skip is ignored in an unattended run and honored in an attended one" {
   running_plan alpha-plan feat/1-plan-work
   reading "$SESSION" 95 "$((NOW + 7200))" - -
   # Attended, switch off: the skip takes the queue's job.

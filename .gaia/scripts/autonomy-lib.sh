@@ -29,9 +29,9 @@
 #   switch is not live, and 2 for an unknown name.
 # autonomy_usage_line <five_hour|seven_day> [directory]
 #   Prints the usage line for that window: a whole number from 1 to 100, or 90
-#   when the field is absent or invalid, the file fails the placement checks, or
-#   the file holds an unknown key. Applies whatever the switch says. Returns 2,
-#   printing nothing, for any other window name. The fields' meaning:
+#   in every other case: no file or no jq, a misplaced or non-object file, an
+#   unknown key, or an absent or invalid field. Returns 2, printing nothing, for
+#   any other window name. The fields' meaning:
 #   wiki/concepts/Autonomy Switch.md.
 # autonomy_session_headless
 #   Returns 0 when the calling Claude Code session is not the terminal CLI

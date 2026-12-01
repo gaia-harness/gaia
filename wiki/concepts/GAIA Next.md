@@ -12,7 +12,7 @@ tags: [concepts, autonomy, commands]
 
 ## The queue
 
-`.gaia/scripts/gaia-next.sh pick` picks the job, reading state and changing none; its header owns the output shapes. The context band check runs before every tier below, and the usage pause check runs second, after it (`## Ending`). The order:
+`.gaia/scripts/gaia-next.sh pick` picks the job, reading state and changing none; its header owns the output shapes. The context band check runs before every tier below, and the usage pause check runs after it (`## Ending`). The order:
 
 1. **A running plan**: a plan folder whose `RUNNING` sentinel stands. The plan's own `KICKOFF.md` resumes it.
 2. **An open pull request** you authored whose branch exists in this clone, unless a running plan owns the branch. Tending it means fixing failing checks and acting on review comments, then driving it through [[PR Merge Workflow]]. The job runs in the linked worktree holding the branch, or one `gaia-next.sh worktree` adds, never in the main checkout: the main-checkout hop guard would deny checking the default branch back out.
@@ -54,7 +54,6 @@ A plan or pull request whose branch's latest checkpoint is an unanswered audit h
 - A run whose own 5-hour or 7-day usage reading is at or past its line (the lines: [[Autonomy Switch]]) takes no job, and a `/loop` stops and resumes once after that window resets. `.claude/commands/gaia-next.md` `## 2. Pick the job` owns the steps; `gaia_next_usage_pause` in `.gaia/scripts/gaia-next-usage-lib.sh` owns the rule. Edge cases:
   - The check runs only at `pick`, so a job under way runs to its end.
   - A session with no reading of its own (headless) never pauses.
-  - The band handoff answers first.
 - The loop ends when no work remains that the run may take: an empty queue, or one where every item is parked or skipped. The command's step 3 owns how it stops each kind of `/loop`.
 
 ## Permission mode for an unattended run

@@ -1,7 +1,9 @@
 #!/usr/bin/env bats
 #
 # Suite for the usage line fields of the autonomy switch file: the commands the
-# Autonomy Switch wiki page documents keep the fields they do not set.
+# Autonomy Switch wiki page documents keep the fields they do not set, a line
+# reads only from a placed object file with no unknown key whatever the switch
+# says, and line fields never change how the switch itself reads.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/scripts/tests/autonomy-lib-usage-line.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.

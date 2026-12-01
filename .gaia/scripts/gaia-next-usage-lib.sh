@@ -16,8 +16,8 @@
 #   {"job":"pause","window":"five_hour","used_percentage":92,"line":90,"resets_at":<epoch>,
 #    "resets_label":"14:20","resume_minute":22,"resume_hour":14,"resume_day":1,"resume_month":12}
 #
-# The resume pin is the first whole local minute at least 120 seconds after the
-# reset, in the local time zone (TZ), so a one-shot scheduled at it fires after
+# The resume pin is the first whole minute at least 120 seconds after the
+# reset, in local time (TZ), so a one-shot scheduled at it fires after
 # the window has cleared. The command (.claude/commands/gaia-next.md,
 # `## 2. Pick the job`) turns the object into a loop stop and one resume.
 #

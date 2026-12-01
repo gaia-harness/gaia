@@ -97,7 +97,7 @@ _GAIA_RATE_LIMITS_WRITE_PROGRAM='
 # The reader: "ok<TAB><0|1>" (1 when the chosen 7-day figure needs the tier),
 # then, per band set index the caller may pick, "<index><TAB><record>": the
 # line records, and with a marker the due records and the marker body. Windows
-# mode instead emits "0<TAB>window<TAB><record><TAB><resets label>" per own
+# mode emits "ok<TAB>0", then "0<TAB>window<TAB><record><TAB><resets label>" per own
 # window, five_hour first, and never asks for the tier. Nothing at all in own
 # and windows mode when the own file is missing, unparseable or not version 2.
 _GAIA_RATE_LIMITS_REPORT_PROGRAM='

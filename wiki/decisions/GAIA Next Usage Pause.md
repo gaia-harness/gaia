@@ -3,15 +3,15 @@ type: decision
 status: active
 created: 2026-12-01
 updated: 2026-12-01
-promoted_at: 2026-12-01T05:03:33Z
-promoted_hash: sha256:c0072dc24d10aa47a6768007f5edae0f158e28167c15db34ec4aa90372d00b5b
+promoted_at: 2026-12-01T05:12:40Z
+promoted_hash: sha256:15e91c031cc43f74caa69614cd08a45ebf6fccbfeafce0869f693efe3cbd1a01
 pr_number: 3952
 tags: [promoted, decisions]
 ---
 
-# GAIA Next usage pause
+# GAIA Next Usage Pause
 
-
+Before `/gaia-next` takes a job, `gaia-next.sh pick` compares the session's own 5-hour and 7-day usage readings with two human-set lines (default 90). At or past a line it takes no job and prints a `pause` job object; the command stops the loop and schedules one one-shot resume a few minutes after that window resets. [[GAIA Next]] owns the behavior and edge cases, [[Autonomy Switch]] owns the line fields, and the `gaia-next.sh` header owns the `pause` output shape.
 
 ## Decisions
 
