@@ -14,8 +14,8 @@
 # names could reach another statement's writer through the shell itself:
 #
 #   - a statement or pipeline stage that binds or rebinds something a later
-#     statement reads: an array assignment, an assignment that prefixes a
-#     command or sits in a pipeline, a loop, a conditional or case, a
+#     statement reads: an array assignment, an assignment followed by a
+#     command word or a pipe, a loop, a conditional or case, a
 #     function, a builtin that sets a variable, the working directory, an
 #     alias or option, or `printf`/`print` with `-v` (BINDING_WORDS below);
 #   - a first word that is quoted, escaped, expanded, or follows a redirect,
@@ -35,7 +35,8 @@
 #     or a quote,
 #     substitution or backtick left open.
 #
-# A statement made only of plain `NAME=value` words splits like any other:
+# A statement made only of plain `NAME=value` or `NAME+=value` words splits
+# like any other:
 # its value reaches a later writer only through `$NAME`, which the whole-text
 # read misses too, so declining it would deny a read beside an unrelated write
 # and protect nothing.
