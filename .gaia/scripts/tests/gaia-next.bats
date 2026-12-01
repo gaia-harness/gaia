@@ -760,3 +760,76 @@ assert_band() {
   pick_as "$session"
   assert_band red || return 1
 }
+
+# pause_bullet: the command's step 2 `pause` bullet, cut before the `handoff` bullet.
+pause_bullet() {
+  awk '/^- \*\*`pause`\*\*/{f=1} f&&/^- \*\*`handoff`\*\*/{exit} f' "$REPO_ROOT/.claude/commands/gaia-next.md"
+}
+
+@test "gaia-next.md: an unattended pause stops the loop and creates one one-shot resume at the pause pin" {
+  local bullet
+  bullet=$(pause_bullet)
+  [ -n "$bullet" ]
+  [[ "$bullet" == *'Unattended (the autonomy switch is live, or the session is not an interactive terminal `claude` session'*'pause without asking'* ]]
+  [[ "$bullet" == *'`ScheduleWakeup` with `stop: true`'* ]]
+  [[ "$bullet" == *'`CronDelete` the loop'* ]]
+  [[ "$bullet" == *'exactly one `CronCreate` with `recurring: false`'* ]]
+  [[ "$bullet" == *'`resume_minute`, `resume_hour`, `resume_day` and `resume_month`'* ]]
+  [[ "$bullet" == *'`/loop` for a self-paced loop, `/loop <interval>` with the same interval for a fixed-interval one'* ]]
+  [[ "$bullet" == *'never a chain'* ]]
+  [[ "$bullet" == *'A failed `CronCreate` leaves the loop ended and changes nothing else'* ]]
+  [[ "$bullet" == *'in a bare fenced block'* ]]
+  # Step 3 points at the bullet and keeps the no-work line on none only.
+  [[ "$(awk '/^## 3\. End the run/{f=1;next} f' "$REPO_ROOT/.claude/commands/gaia-next.md")" == *'- **`pause`:**'* ]]
+  [ "$(grep -c 'say that no work remains' "$REPO_ROOT/.claude/commands/gaia-next.md")" -eq 1 ]
+}
+
+@test "gaia-next.md: an attended pause asks once with Pause recommended and the skip re-picks with --skip-usage" {
+  local bullet
+  bullet=$(pause_bullet)
+  [ -n "$bullet" ]
+  [[ "$bullet" == *'Attended: ask once with `AskUserQuestion`, header `Usage line`'* ]]
+  [[ "$bullet" == *'`Pause until <resets_label> (Recommended)`'* ]]
+  [[ "$bullet" == *'`Take the job anyway`'* ]]
+  [[ "$bullet" == *'bash .gaia/scripts/gaia-next.sh pick --skip-usage'* ]]
+  [[ "$bullet" == *'the next iteration'*'pick checks again'* ]]
+}
+
+@test "gaia-next.md: a pause outside a loop reports the window and schedules nothing" {
+  local bullet
+  bullet=$(pause_bullet)
+  [ -n "$bullet" ]
+  [[ "$bullet" == *'Pause outside a loop (a one-off `/gaia-next`): report the stderr line'*'<window> usage at <n>% (line <line>); no new job until <resets_label>'* ]]
+  [[ "$bullet" == *'end the run, with no `ScheduleWakeup` and no `CronCreate`'* ]]
+}
+
+@test "gaia-next.md: a pause leaves the park marker, labels, branch and worktree as they were" {
+  local bullet session=0a1b2c3d-5555-4666-8777-888899990000 now stamp before after
+  bullet=$(pause_bullet)
+  [ -n "$bullet" ]
+  [[ "$bullet" == *'Take no job. Write no park marker, make no park call, change no issue label, and change no branch or worktree state'* ]]
+  [[ "$bullet" != *autonomy-park.sh* ]]
+
+  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  park feat/2-pr-work question
+  GH_PRS='2\tfeat/2-pr-work\n'
+  now=$(date +%s)
+  bash -c '
+    . "$1/.gaia/scripts/rate-limits-lib.sh"
+    gaia_rate_limits_write "$2" "$3" "$4" "$5" >/dev/null
+  ' _ "$REPO_ROOT" "$WORK" "$now" "$session" \
+    "{\"windows\":{\"five_hour\":{\"used_percentage\":99,\"resets_at\":$((now + 7200))}}}"
+  autonomy_on
+  stamp="$BATS_TEST_TMPDIR/stamp"
+  touch "$stamp"
+  before=$(find "$WORK" -path "$WORK/.git" -prune -o -print | sort)
+  sleep 1
+  pick_as "$session"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -r .job <<<"$output")" = pause ] || { echo "wanted pause: $output"; return 1; }
+  after=$(find "$WORK" -path "$WORK/.git" -prune -o -print | sort)
+  [ "$before" = "$after" ] || return 1
+  [ -z "$(find "$WORK" -path "$WORK/.git" -prune -o -type f -newer "$stamp" -print)" ] || return 1
+  [ "$(git -C "$WORK" branch --show-current)" = main ]
+  [ "$(git -C "$WORK" worktree list | wc -l | tr -d ' ')" -eq 1 ]
+}
