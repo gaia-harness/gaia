@@ -406,11 +406,11 @@ spec093_enforcement_paths() {
 }
 
 # A library an enforcement-path script sources decides what that script does, so
-# the fixer bound has to cover it too. This checks every library that an
-# enforcement-path script under .gaia/scripts sources through the
-# `. "$VAR/x.sh"` form: each must itself be on the enforcement list.
+# the fixer bound has to cover it too. Matches only a line-start
+# `. "$VAR/x.sh"` (not `${VAR}`, `source` or a literal path) and looks x.sh up as
+# .gaia/scripts/x.sh whatever the variable names.
 # bats test_tags=whole-tree
-@test "every library an enforcement-path script under .gaia/scripts dot-sources as a file directly under a variable directory is itself on the enforcement list" {
+@test "every library an enforcement-path script dot-sources as \"\$VAR/<name>.sh\" is on the enforcement list as .gaia/scripts/<name>.sh" {
   local scripts_directory="$BATS_TEST_DIRNAME/.." file_path source_name checked=0 missing=""
   local sourced_names="$BATS_TEST_TMPDIR/sourced-names"
   : >"$sourced_names"
