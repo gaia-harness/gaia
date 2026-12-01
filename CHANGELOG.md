@@ -248,7 +248,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Harness verification catches line-limit breaches:** `verify-harness.sh` now runs the fitness lint's harness line-limit rule in branch and round modes, so an audit round's fix that grows a harness file past 400 lines or past its grandfathered ceiling fails the round gate instead of turning CI red after the push (#3228)
 - **Audit CI Tests hooks legs no longer time out:** the slowest hooks suite now runs on the pinned leg, and the hooks tests spread over five weighted legs instead of three, so the required check stops timing out with every test green as hooks suites are added (#3232)
 - **Snake-case API responses keep falsy bodies:** with snake-case conversion on, a response body of `false`, `0` or `""` reaches the caller as sent instead of as `null` (#3238)
-- **An audit fixer can no longer edit the hook libraries behind the merge and autonomy gates:** the clearance reader, the PR review verdict, the fork refusal and the package list behind the autonomy gate's protected paths are now on the audit's enforcement list, so the round's verifier refuses a fixer's unallowed edit to one, as it does for the other enforcement files (#3944)
+- **An audit fixer can no longer edit four more hook libraries the gates rely on:** the clearance-marker reader, the PR review verdict, the fork refusal and the package list behind the autonomy gate's protected paths are now on the audit's enforcement list, so the round's verifier refuses a fixer's unallowed edit to one (#3944)
 
 ### Security
 
