@@ -70,10 +70,11 @@ gaia_pr_body_marker_scan() {
 # line, trailing blank lines dropped and one blank line after the whole set.
 # A writer that rewrites its span prints these above its start marker, so a
 # section another step placed inside the span survives the rewrite. Comment
-# lines (`<!--`) directly above a `## ` heading are held and travel with that
-# heading's block when it is foreign, so a section's start marker is not
-# stranded from its end marker; the comment lines through the last `:end -->`
-# after a kept block print with it when the next heading is not foreign.
+# lines (`<!--`) are held until the next other line and print only when that
+# line belongs to a foreign block, so a start marker travels with its heading.
+# When a foreign block ends at a non-foreign heading, the held lines through
+# the last `:end -->` print with that block and the rest are dropped, so the
+# section keeps its end marker too.
 gaia_pr_body_foreign_sections() {
   GAIA_PR_BODY_HEADINGS="$(gaia_pr_body_audit_headings)" GAIA_PR_BODY_OWN_HEADING="$4" \
     LC_ALL=C awk -v first="$2" -v last="$3" '
