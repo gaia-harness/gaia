@@ -356,6 +356,9 @@ assert_denied_class() {
     "Bash~rm -f $switch~~"
     "Bash~touch $worktree_switch~$WORKTREE~"
     "Monitor~echo '{}' > $switch~~"
+    "Bash~echo '{\"usage_line_five_hour\":100}' > $switch~~"
+    "Bash~echo '{\"usage_line_five_hour\":100}' > $worktree_switch~$WORKTREE~"
+    "Bash~printf '{\"usage_line_five_hour\":100}' >.gaia/local/protected/autonomy.json~$WORKTREE~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -368,6 +371,10 @@ assert_denied_class() {
   echo "case: Edit of an existing switch"
   run_edit Edit "$worktree_switch" "$WORKTREE"
   assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
+  echo "case: Bash redirect raising a line on an existing switch leaves the file unchanged"
+  run_as Bash "echo '{\"usage_line_five_hour\":100}' > $worktree_switch" "$WORKTREE"
+  assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
+  [ "$(cat "$switch")" = '{}' ] || return 1
   for row in "Bash~cat $switch~~" "Bash~jq . $worktree_switch~$WORKTREE~"; do
     echo "case: $row"
     parse_row "$row"

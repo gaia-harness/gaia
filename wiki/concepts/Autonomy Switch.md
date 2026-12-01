@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-11-28
+updated: 2026-12-01
 tags: [concepts, autonomy]
 ---
 
@@ -21,22 +21,31 @@ Fields, all required unless marked:
 - `may_merge` (boolean): whether an unattended run may merge an audited pull request.
 - `audit_extra_units_per_pr` (whole number, optional): the most extra audit units the budget may answer for a single pull request. One unit is one grant window ([[PR Merge Workflow#The branch checkpoint]]).
 - `audit_units_pool` (whole number, optional): audit units shared by every pull request under this file. The audit loop records the spend ([[#The audit budget]]); nothing writes it here.
+- `usage_line_five_hour` and `usage_line_seven_day` (whole number from 1 to 100, optional, default 90): the usage line of the 5-hour and the 7-day window at or past which `/gaia-next` takes no job ([[GAIA Next]]). They read whatever the switch says, on, off or expired. A file holding only line fields is valid for the lines and reads as switch off. An unknown key anywhere in the file voids both lines, and they read 90. A line field that is not a whole number from 1 to 100 reads 90 and never makes the switch malformed.
 
 ## Turning it on and off
 
 Run these in your own terminal from the main checkout's root. Never run them through Claude: not as a request to Claude, not as a `!` command, not as a typed prompt line. A typed-prompt recorder is ruled out on purpose: a `/loop`, `ScheduleWakeup` or `CronCreate` prompt is Claude-authored and fires `UserPromptSubmit` like a typed one, with no field that tells them apart.
 
-On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let the run merge):
+On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let the run merge). It merges into an existing file, so a line field stays:
 
 ```
-mkdir -p .gaia/local/protected && jq -n --argjson hours 8 '{enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false, audit_extra_units_per_pr: 1, audit_units_pool: 3}' > .gaia/local/protected/autonomy.json
+f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 '. + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false, audit_extra_units_per_pr: 1, audit_units_pool: 3}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
-Off:
+Off. It removes only the switch fields and keeps any line field:
 
 ```
-rm -f .gaia/local/protected/autonomy.json
+f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge, .audit_extra_units_per_pr, .audit_units_pool)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
+
+Set a usage line (change the field name and the number). It creates the file as `{"usage_line_five_hour": 80}` when there is none:
+
+```
+f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq '.usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+```
+
+Each command writes through a temporary file, so a jq failure leaves the file as it was.
 
 No hook, script or CLI verb writes the file, and nothing counts it down.
 
@@ -46,14 +55,19 @@ No hook, script or CLI verb writes the file, and nothing counts it down.
 
 - `autonomy_active [directory]` returns 0 when the switch is live for the checkout holding `directory`.
 - `autonomy_field <name> [directory]` prints one validated field of a live switch, and nothing, with status 1, when it is off.
+- `autonomy_usage_line <five_hour|seven_day> [directory]` prints one usage line, a whole number from 1 to 100, and `90` for every other case: no file, a misplaced file, a non-object, an unknown key, or an absent or invalid field. It never looks at the switch fields.
 
 Expiry is read against the clock on every call, never cached at session start. Each of these reads as **not autonomous**, the same answer, never an error that stops a session:
 
 - no file, or `enabled: false`, or `expires_at` in the past
-- a malformed file: not one JSON object, an unknown field, a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
+- a malformed file: not one JSON object, an unknown field (the two usage line fields are known), a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
 - a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq`, or a directory whose main checkout can't be resolved
 
 The two `audit_*` fields are the exception to malformed: missing, non-integer or negative reads as `0` (no budget is spent) and the file stays valid, so autonomy stays on without a budget.
+
+## Version skew
+
+A checkout still running an older reader (a linked worktree branched before this reader, an adopter not yet updated, a revert) reads a file carrying a usage line field as malformed, so switch off. Write the line fields only once every checkout using the switch runs this reader; removing them restores an older reader's live switch.
 
 ## The SessionStart notice
 
@@ -84,7 +98,7 @@ A plan run's phase gate failure that would halt gets one repair per phase under 
 
 ## The audit budget
 
-The two `audit_*` fields let an unattended audit loop past a checkpoint a human would otherwise answer: `.claude/hooks/audit-loop-bound.sh` spends one unit in place of a grant, only after its own automatic continue declines (the rule is in `.gaia/scripts/audit-loop-automatic-lib.sh`'s header) and still bounded by the hard round cap, under the rule its header states (`THE AUTONOMY BUDGET`), and [[PR Merge Workflow#The branch checkpoint]] says which checkpoints stay human. The spend lives in `<main checkout>/.gaia/local/protected/audit-budget/`, one record per switch content, written only by that hook (`.gaia/scripts/audit-budget-lib.sh`). The per-PR limit counts the units a branch spent before its pull request linked as well as after. The pool is shared by every branch under one switch, and rewriting the switch starts a fresh budget. The PR body's `## Audit rounds` line reports the units spent as `budget grants:`, apart from `human grants:` and `automatic grants:`.
+The two `audit_*` fields let an unattended audit loop past a checkpoint a human would otherwise answer: `.claude/hooks/audit-loop-bound.sh` spends one unit in place of a grant, only after its own automatic continue declines (the rule is in `.gaia/scripts/audit-loop-automatic-lib.sh`'s header) and still bounded by the hard round cap, under the rule its header states (`THE AUTONOMY BUDGET`), and [[PR Merge Workflow#The branch checkpoint]] says which checkpoints stay human. The spend lives in `<main checkout>/.gaia/local/protected/audit-budget/`, one record per switch content, written only by that hook (`.gaia/scripts/audit-budget-lib.sh`). The per-PR limit counts the units a branch spent before its pull request linked as well as after. The pool is shared by every branch under one switch, and rewriting the switch starts a fresh budget. A human edit of a usage line field rewrites the file, so it starts a fresh budget like any other rewrite. The PR body's `## Audit rounds` line reports the units spent as `budget grants:`, apart from `human grants:` and `automatic grants:`.
 
 ## The merge
 
