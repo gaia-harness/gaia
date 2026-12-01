@@ -16,9 +16,8 @@
 # The span is rewritten in place. When it is absent it goes, followed by one
 # blank line, above the `gaia:audit-rounds:start` marker, else it is appended
 # after one blank line. An
-# empty render removes the span. Every byte outside the span is kept, a
-# hand-written line under one of these headings included: the triage rule has
-# the main thread list its own waivers there, and no record holds them.
+# empty render removes the span. Every line inside the span is replaced on each
+# publish; every byte outside it is kept.
 #
 # The body travels through `gh pr view` and `gh pr edit --body-file`, run at
 # --root, never a command line; the offline pair --body-in/--body-out (both or

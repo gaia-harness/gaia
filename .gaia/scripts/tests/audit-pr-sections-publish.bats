@@ -56,6 +56,17 @@ line_of() {
   grep -qF 'Total rounds: 2;' "$BATS_TEST_TMPDIR/recorded.md"
 }
 
+@test "a hand-written line inside the span is replaced, the same line under its own heading outside it survives" {
+  printf 'Summary\n\n%s\n%s\n\n- hand.sh:9 in-span waiver\n%s\n\n%s\n\n- hand.sh:9 outside waiver\n' \
+    "$START" "$WAIVED" "$END" "$WAIVED" > "$BATS_TEST_TMPDIR/in.md"
+  publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/published.md"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  if grep -qxF -- '- hand.sh:9 in-span waiver' "$BATS_TEST_TMPDIR/published.md"; then return 1; fi
+  grep -qxF -- '- hand.sh:9 outside waiver' "$BATS_TEST_TMPDIR/published.md"
+  grep -qxF -- '- b.sh:2 waived reason' "$BATS_TEST_TMPDIR/published.md"
+  [ "$(grep -cxF -- "$START" "$BATS_TEST_TMPDIR/published.md")" -eq 1 ]
+}
+
 @test "an existing span is rewritten in place, idempotently, with the bytes around it kept" {
   printf 'Summary\n\n%s\n%s\n\n- stale\n%s\n\nfooter\n' "$START" "$WAIVED" "$END" > "$BATS_TEST_TMPDIR/in.md"
   publish "$BATS_TEST_TMPDIR/in.md" "$BATS_TEST_TMPDIR/once.md"
