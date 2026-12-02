@@ -85,7 +85,7 @@ message() {
   [[ $text == *"near $(with_commas "$COMPACTION") tokens"* ]] || return 1
   rm -f "$HOME/.claude/settings.json"
 
-  echo "case: off says Claude Code compacts at its own threshold and work in flight can be lost"
+  echo "case: off names the compaction point and says work in flight can be lost"
   start '{"version":1,"context_checkpoint":{"ask_tokens":0}}'
   text=$(message) || return 1
   [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near $(with_commas "$COMPACTION") tokens here), which can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended"*"$(with_commas "$DEFAULT_LINE") default"* ]] || return 1
