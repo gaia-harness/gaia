@@ -133,15 +133,17 @@ _gaia_loop_grant_window_through() {
       then $latest_unit.through_round else empty end' 2>/dev/null || return 5
 }
 
-# _gaia_loop_denying_signal <state-json> <snapshot-json> <used>: the first denying
-# signal on the snapshot that no checkpoint at round >= used has answered and
-# no open grant window lifts, or nothing. A snapshot without `signals` (legacy)
-# denies on its verdict alone.
+# _gaia_loop_denying_signal <state-json> <snapshot-json> <used> [force-window]: the
+# first denying signal on the snapshot that no checkpoint at round >= used has
+# answered and no open grant window lifts, or nothing. A snapshot without
+# `signals` (legacy) denies on its verdict alone. A fourth argument of `true`
+# judges as if a grant window were open, leaving only the signals none lifts.
 # rc 5 when the state cannot be read.
 _gaia_loop_denying_signal() {
-  local window_through
+  local window_through in_grant_window=false
   window_through="$(_gaia_loop_grant_window_through "$1" "$3")" || return 5
-  printf '%s' "$1" | jq -r --argjson snapshot "${2:-null}" --argjson used "$3" --argjson in_grant_window "$([ -n "$window_through" ] && echo true || echo false)" '
+  if [ -n "$window_through" ] || [ "${4:-}" = true ]; then in_grant_window=true; fi
+  printf '%s' "$1" | jq -r --argjson snapshot "${2:-null}" --argjson used "$3" --argjson in_grant_window "$in_grant_window" '
     ($snapshot | if type == "object" then . else {} end) as $snapshot
     | (if ($snapshot.signals | type) == "object" then $snapshot.signals
        else {enriching: ($snapshot.verdict == "enriching"), stalled: ($snapshot.verdict == "stalled")} end) as $signals
@@ -151,6 +153,14 @@ _gaia_loop_denying_signal() {
     | [.history.checkpoints[] | select(.at_round >= $used) | .index] as $indexes
     | if ($denying | length) > 0 and (any(.allowance.answers[]; .checkpoint as $checkpoint | any($indexes[]; . == $checkpoint)) | not)
       then $denying[0] else empty end' 2>/dev/null || return 5
+}
+
+# gaia_loop_unlifted_denying_signal <state-json> <snapshot-json> <used>: the first
+# denying signal no grant window lifts and no checkpoint at round >= used has
+# answered, or nothing; rc 5 when the state cannot be read. A unit admitted on a grant
+# would be denied on it, so no automatic answer or budget spend may admit one.
+gaia_loop_unlifted_denying_signal() {
+  _gaia_loop_denying_signal "$1" "$2" "$3" true
 }
 
 # _gaia_loop_minimum <a> <b>...: the smallest integer argument.

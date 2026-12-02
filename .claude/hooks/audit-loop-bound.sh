@@ -40,8 +40,8 @@
 # lifts (enriching, stalled, nitpicky, small-tail), the dispatch is below the
 # hard cap (the budget's bound is never C, the effective round cap the eval
 # header's DECISION owns), and the latest answer is not an accept. Never from the budget: the
-# context trigger (its answer is a new session), reintroduced, waiver-drift,
-# the hard cap, a member dispatch, and an accept, which only a human gives. A
+# context trigger (its answer is a new session), reintroduced, waiver-drift
+# (also when either denies beside another trigger), the hard cap, a member dispatch, and an accept, which only a human gives. A
 # deny at a lowered C that the hard cap would allow is answered as a fallback
 # spend. Every spend is appended to the decision log (autonomy_log_decision)
 # before the unit is recorded; the unit carries `budget: true` and admitted_on `grant`,
@@ -411,7 +411,7 @@ window_message() {
     "$BRANCH_KEY" "$window" "$(($2 + 1))"
 }
 
-# budget_answer <trigger> <cap> <used>: THE AUTONOMY BUDGET, for a unit deny.
+# budget_answer <trigger> <cap> <used> [<unlifted-signal>]: THE AUTONOMY BUDGET, for a unit deny.
 # On a spend it turns the caller's deny into a grant admission (verb, trigger
 # and the two decision fields, run_decision's locals) and sets BUDGET_SPENT;
 # while the switch is live and nothing was spent it sets BUDGET_NOTE to why.
@@ -423,6 +423,10 @@ budget_answer() {
   . "$scripts/autonomy-lib.sh" 2>/dev/null || return 0
   type autonomy_log_decision >/dev/null 2>&1 && type gaia_audit_budget_spend >/dev/null 2>&1 || return 0
   autonomy_active "$main" || return 0
+  if [ -n "${4-}" ]; then
+    BUDGET_NOTE="the $4 signal is denying and no grant window lifts it"
+    return 0
+  fi
   if ! gaia_loop_grant_window_trigger "$budget_trigger"; then
     BUDGET_NOTE="the $budget_trigger trigger is never answered from the budget"
     return 0
@@ -927,7 +931,17 @@ run_decision() {
     disputes=$(gaia_loop_checkpoint_disputes "$run_directory" "$used") && question=$(gaia_loop_pinned_question "$BRANCH_KEY" "$nonce" "$used" "$GAIA_CONTEXT_UNIT_ROUNDS" "$accept_is_eligible" "$cap" "$trigger" "$reading" "$recommended" "$context_line" "$disputes") && [ -n "$question" ] ||
       finish_deny "BLOCKED: the audit loop checkpoint could not build its pinned question (trigger $trigger). Fail-loud, not fail-open: retry the dispatch."
   fi
-  if [ "$verb" = deny ] && [ "$kind" = unit ]; then
+  # A signal no grant window lifts would deny the admitted unit's own members, so
+  # neither the automatic continue nor the budget may admit the unit on any
+  # trigger but context: the checkpoint stays pinned for a human. The context
+  # trigger is not checked, since it admits no unit (its answer is a new
+  # session) and keeps its hand-off.
+  unlifted_signal=''
+  if [ "$verb" = deny ] && [ "$kind" = unit ] && [ "$trigger" != context ]; then
+    unlifted_signal=$(gaia_loop_unlifted_denying_signal "$view" "$snapshot" "$used") ||
+      finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
+  fi
+  if [ "$verb" = deny ] && [ "$kind" = unit ] && [ -z "$unlifted_signal" ]; then
     automatic_answer=$(gaia_loop_automatic_answer "$trigger" "$question" "$reading" "$ask_tokens" "$context_line" "$disputes" \
       "$(jq -r '(.allowance.answers | last | .kind) // ""' <<<"$WORKING_STATE")" "$round_cap_valid" "$used" "$round_cap") || automatic_answer=ask
     checkpoint_state="$WORKING_STATE" checkpoint_trigger="$trigger"
@@ -947,7 +961,7 @@ run_decision() {
       # checkpoint: the budget answers it as a fallback spend.
       [ "$hard_verb" = deny ] || { budget_trigger=fallback; budget_cap_field=false; }
     fi
-    [ -z "$budget_trigger" ] || budget_answer "$budget_trigger" "$budget_cap_field" "$used"
+    [ -z "$budget_trigger" ] || budget_answer "$budget_trigger" "$budget_cap_field" "$used" "$unlifted_signal"
   fi
   case "$verb" in
     allow) ;;

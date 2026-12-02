@@ -1,7 +1,7 @@
 {
   "ceilings": {
     ".claude/hooks/audit-loop-ask-grant.sh": 403,
-    ".claude/hooks/audit-loop-bound.sh": 1047,
+    ".claude/hooks/audit-loop-bound.sh": 1061,
     ".claude/hooks/autonomy-gate.sh": 404,
     ".claude/hooks/block-main-destructive-git.sh": 591,
     ".claude/hooks/block-rm-rf.sh": 821,
@@ -42,7 +42,7 @@
     ".gaia/scripts/audit-light-route.sh": 663,
     ".gaia/scripts/audit-light-telemetry.sh": 576,
     ".gaia/scripts/audit-loop-eval.sh": 403,
-    ".gaia/scripts/audit-loop-signals-lib.sh": 428,
+    ".gaia/scripts/audit-loop-signals-lib.sh": 438,
     ".gaia/scripts/audit-loop-state-lib.sh": 564,
     ".gaia/scripts/audit-noop-detect.sh": 702,
     ".gaia/scripts/audit-resolve-scope.sh": 665,
