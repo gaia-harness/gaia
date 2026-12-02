@@ -50,11 +50,9 @@ file_warning() {
   read -r status used_tokens read_value <<<"$(gaia_context_override_state "${1:-}" "$compaction")"
   maximum_tokens=$(gaia_context_ask_tokens_maximum "$compaction") || return 1
   # The used value is the lib's own clamp result for clamped-low (the minimum),
-  # clamped-high (the maximum) and invalid (the default). Off reads 0, so its
-  # default is the one place the clamp is applied here.
-  default_tokens=$GAIA_CONTEXT_ASK_TOKENS_DEFAULT
-  [ "$default_tokens" -gt "$maximum_tokens" ] && default_tokens=$maximum_tokens
-  [ "$status" = invalid ] && default_tokens=$used_tokens
+  # clamped-high (the maximum) and invalid (the default); the hook applies no
+  # clamp of its own, so the off warning names no default figure.
+  default_tokens=$used_tokens
   minimum=$(thousands "$used_tokens")
   maximum=$(thousands "$maximum_tokens")
   default_tokens=$(thousands "$default_tokens")
@@ -62,9 +60,9 @@ file_warning() {
   loop_maximum=$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting auto "$GAIA_CONTEXT_DEFAULT_WINDOW")") || return 1
   loop_maximum=$(thousands "$loop_maximum")
   case "$status" in
-    off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near %s tokens on a 1M window), which can lose work in flight. An audit loop that already froze a line keeps it until the next branch. Not recommended: remove the key to restore the %s default.\n' "$file" "$compaction_text" "$default_tokens" ;;
+    off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near %s tokens on a 1M window), which can lose work in flight. An audit loop that already froze a line keeps it until the next branch. Not recommended: remove the key to restore the default.\n' "$file" "$compaction_text" ;;
     clamped-low) printf 'WARNING: GAIA context checkpoint override raised to its minimum: %s sets ask_tokens to %s, below the %s minimum, so %s is used. Set ask_tokens from %s to %s (the maximum on a 1M window).\n' "$file" "$read_value" "$minimum" "$minimum" "$used_tokens" "$maximum_tokens" ;;
-    clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit, which leaves room for a handoff before Claude Code auto-compacts near %s tokens on a 1M window, so %s is used. Raising Claude Code'"'"'s compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above %s; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction.\n' "$file" "$read_value" "$maximum" "$compaction_text" "$maximum" "$loop_maximum" ;;
+    clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit, which leaves room for a handoff before Claude Code auto-compacts near %s tokens on a 1M window, so %s is used. Raising Claude Code'"'"'s compaction point with /autocompact lifts the checkpoint line, but an audit loop line stays at most three steps below the default compaction point, never above %s; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction.\n' "$file" "$read_value" "$maximum" "$compaction_text" "$maximum" "$loop_maximum" ;;
     invalid) printf 'WARNING: GAIA context checkpoint override is invalid: %s is not {"version":1,"context_checkpoint":{"ask_tokens":<whole number>}}, or jq is not installed, so the %s default is used. Fix or delete the file.\n' "$file" "$default_tokens" ;;
     *) return 1 ;;
   esac
