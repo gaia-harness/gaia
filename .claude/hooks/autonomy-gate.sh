@@ -56,9 +56,8 @@
 # header names the shapes), or one past an expansion cap, is read whole, its
 # assignment values and the words naming them included, so a read beside a
 # write there is still denied; once that reading passes its own caps, a command
-# that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
-# `CLAUDE.local.md`, `local/protected`, `autonomy-` or `.gaia/scripts/`, so
-# a symlink alias to a protected file passes on every arm. A `git checkout
+# that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names one of
+# the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
 # carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
 # armed and the direction is not parsed, the over-deny being the safe side.
@@ -76,26 +75,32 @@ set -euo pipefail
 
 payload=$(cat)
 
+_gate_directory="${BASH_SOURCE[0]%/*}"
+[ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
+
 # Raw pre-filter, before any fork: every call this hook can bind names the
 # AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
 # ordinary Bash call stops here. The spellings are matched against the payload
 # from the tool_input key on, because the fields before it (transcript_path,
 # cwd) are paths under `.claude/` on every call; a payload without the key is
-# matched whole.
+# matched whole. With the spellings' library unloadable the pre-filter is
+# skipped rather than allowing, so the load below refuses the call.
 _gate_region=${payload#*\"tool_input\"}
+set +e
+# shellcheck source=/dev/null
+[ -f "$_gate_directory/lib/autonomy-guarded-spellings.sh" ] && . "$_gate_directory/lib/autonomy-guarded-spellings.sh" 2>/dev/null
+set -e
 case "$payload" in
   *AskUserQuestion*) ;;
   *)
-    case "$_gate_region" in
-      *.claude/* | *CLAUDE.md* | *CLAUDE.local.md* | *local/protected* | *autonomy-* | *.gaia/scripts/*) ;;
-      *) exit 0 ;;
-    esac
+    if type gaia_autonomy_names_guarded_spelling >/dev/null 2>&1 &&
+      ! gaia_autonomy_names_guarded_spelling "$_gate_region"; then
+      exit 0
+    fi
     ;;
 esac
 
-_gate_directory="${BASH_SOURCE[0]%/*}"
-[ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
 _gate_scripts="$_gate_directory/../../.gaia/scripts"
 # The protected set's data file and the package registry it joins are read
 # from the tree this hook runs from, so both halves come from one checkout.
@@ -137,6 +142,7 @@ refuse_unloadable() {
 # route is itself a gated call, so allow_library_conflict_repair reads the
 # payload with none of them. autonomy-lib.sh has its own repair arm below.
 _gate_conflict_libraries='
+.claude/hooks/lib/autonomy-guarded-spellings.sh
 .claude/hooks/lib/jq-availability.sh
 .claude/hooks/lib/hook-payload.sh
 .claude/hooks/lib/audit-loop-write-scan.sh
@@ -190,8 +196,9 @@ allow_library_conflict_repair() {
 }
 allow_library_conflict_repair
 
+load "$_gate_directory/lib/autonomy-guarded-spellings.sh" gaia_autonomy_names_guarded_spelling
 load "$_gate_directory/lib/jq-availability.sh" gaia_require_jq
-gaia_require_jq 'the autonomy gate' "$payload" tool_input '.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/'
+gaia_require_jq 'the autonomy gate' "$payload" tool_input "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"
 load "$_gate_directory/lib/hook-payload.sh" gaia_hook_payload_read
 load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
 # A merge, rebase, cherry-pick or revert that conflicts in autonomy-lib.sh leaves
@@ -348,10 +355,7 @@ sibling_tree() {
 is_protected() {
   local word resolved relative
   word=$(gaia_write_target_strip_quotes "${1-}")
-  case "$word" in
-    *.claude/* | *CLAUDE.md* | *CLAUDE.local.md* | *local/protected* | *autonomy-* | *.gaia/scripts/*) ;;
-    *) return 1 ;;
-  esac
+  gaia_autonomy_names_guarded_spelling "$word" || return 1
   [ -n "$main_root" ] || return 0
   resolved=$(physical_path "$word" "$cwd")
   relative=$(autonomy_relative_path "$resolved" "$main_root" "$tree_root" ||
