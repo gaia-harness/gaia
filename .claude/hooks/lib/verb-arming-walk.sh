@@ -107,8 +107,8 @@
 #   - Command-word rebinding on an earlier line is unread. Condition 1 reads
 #     only the owning command's word, never what an earlier line binds that
 #     word to; a `hash -p`, a `PATH` assignment, or a function or alias defined
-#     there can hand a masked body to a shell. Only deliberate rebinding gets
-#     there; left unmodelled.
+#     there can hand a masked body to a shell. Only a deliberate rebinding
+#     opens this, so it is left unmodelled.
 
 _GAIA_VA_TAB=$'\t'
 # A lone backslash is unwritable as a `case` pattern without either escaping it

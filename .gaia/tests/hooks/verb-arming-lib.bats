@@ -547,8 +547,7 @@ opener_pair() {
   assert_armed || return 1
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d\\ x && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_armed || return 1
-  # A chain head may only prepare the file (mkdir, rm, touch); any other first
-  # word could rebind `cat` to a shell on the same line.
+  # case: every command in the chain head must start with a bare mkdir, rm or touch, since any other could rebind `cat`
   local rebinding_head
   for rebinding_head in 'hash -p /bin/sh cat' 'PATH=/tmp/x' 'source /tmp/x' '. /tmp/x' 'alias cat=sh' 'enable -n cat' 'mkdir -p /tmp/d && hash -p /bin/sh cat'; do
     arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$rebinding_head && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
