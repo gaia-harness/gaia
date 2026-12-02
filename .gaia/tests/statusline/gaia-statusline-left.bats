@@ -42,9 +42,32 @@ teardown() {
 render_at() {
   local cwd="$1" tokens="$2" window="$3" json
   json=$(jq -n --arg current_directory "$cwd" --arg session_id "$SESSION_ID" --argjson tokens "$tokens" --argjson window "$window" \
-    '{session_id: $session_id, workspace: {current_dir: $current_directory}, cwd: $current_directory, model: {display_name: "Claude Opus"}, effort: {level: "xhigh"},
+    --arg model_id "${MODEL_ID:-claude-opus-5-5}" \
+    '{session_id: $session_id, workspace: {current_dir: $current_directory}, cwd: $current_directory, model: {display_name: "Claude Opus", id: $model_id}, effort: {level: "xhigh"},
       context_window: {used_percentage: ($tokens / $window * 100), context_window_size: $window}}')
-  PAYLOAD="$json" run env HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
+  PAYLOAD="$json" run env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
+}
+
+# expect_bar_edges <window> <line> [<compaction_tokens>]: one below and at each
+# of the lib's thresholds for that line draws the band below and the band
+# itself. The lib is sourced in a subshell so the test's own state stays clean.
+expect_bar_edges() {
+  local window="$1" yellow red fire skull
+  read -r yellow red fire skull <<<"$(bash -c '. "$1"; gaia_context_bands "$2" "$3" "$4"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$window" "$2" "${3:-}")"
+  [ -n "$skull" ] || { echo "no bands for window=$window line=$2"; return 1; }
+  expect_band "$window" "$((yellow - 1))" green none || return 1
+  expect_band "$window" "$yellow" yellow none || return 1
+  expect_band "$window" "$((red - 1))" yellow none || return 1
+  expect_band "$window" "$red" red none || return 1
+  expect_band "$window" "$((fire - 1))" red none || return 1
+  expect_band "$window" "$fire" red fire || return 1
+  expect_band "$window" "$((skull - 1))" red fire || return 1
+  expect_band "$window" "$skull" red skull
+}
+
+# library <function> <arguments...>: one lib function's output.
+library() {
+  bash -c '. "$1"; shift; "$@"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$@"
 }
 
 # The color digit (1, 2 or 3 of 31/32/33) immediately before the 10-cell bar.
@@ -249,50 +272,41 @@ expect_usage_color() {
 }
 
 @test "context bar band edges by window and ask_tokens override" {
+  local default_line small_line maximum yellow red rest
+  default_line=$(library gaia_context_line 1000000 300000 50)
+  small_line=$(library gaia_context_line 200000 300000 50)
+  maximum=$(library gaia_context_ask_tokens_maximum "$(library gaia_context_compaction_from_setting auto 1000000)")
   echo "case: UAT-022 1M window band edges with no override"
-  expect_band 1000000 100000 green none
-  expect_band 1000000 200000 green none
-  expect_band 1000000 249999 green none
-  expect_band 1000000 250000 yellow none
-  expect_band 1000000 299999 yellow none
-  expect_band 1000000 300000 red none
-  expect_band 1000000 374999 red none
-  expect_band 1000000 375000 red fire
-  expect_band 1000000 449999 red fire
-  expect_band 1000000 450000 red skull
+  expect_bar_edges 1000000 "$default_line"
   echo "case: UAT-022 200k window band edges with no override"
-  expect_band 200000 10000 green none
-  expect_band 200000 59999 green none
-  expect_band 200000 60000 yellow none
-  expect_band 200000 99999 yellow none
-  expect_band 200000 100000 red none
-  expect_band 200000 124999 red none
-  expect_band 200000 125000 red fire
-  expect_band 200000 149999 red fire
-  expect_band 200000 150000 red skull
+  expect_bar_edges 200000 "$small_line"
   echo "case: an override at the retired location leaves the band at the default"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":200000}}' >"$MAIN/.gaia/local/checkpoint-override.json"
-  expect_band 1000000 250000 yellow none
-  expect_band 1000000 300000 red none
+  expect_band 1000000 "$default_line" red none
+  expect_band 1000000 "$((default_line - 1))" yellow none
   local override_file="$MAIN/.gaia/local/protected/checkpoint-override.json"
   echo "case: UAT-019 an ask_tokens at the minimum moves the red edge and keeps yellow first, with no marker"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":200000}}' >"$override_file"
-  expect_band 1000000 166665 green none
-  expect_band 1000000 166666 yellow none
-  expect_band 1000000 200000 red none
-  expect_band 1000000 250000 red fire
-  expect_band 1000000 300000 red skull
+  expect_bar_edges 1000000 200000
   grep -qF "⚠ override" <<<"$output" && { echo "unexpected override marker"; return 1; }
   echo "case: UAT-019 an ask_tokens above the maximum clamps to it and shows the marker"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":600000}}' >"$override_file"
-  expect_band 1000000 299999 green none
-  expect_band 1000000 300000 yellow none
-  expect_band 1000000 400000 red none
+  read -r yellow red rest <<<"$(library gaia_context_bands 1000000 "$maximum")"
+  expect_band 1000000 "$((red - 1))" yellow none
+  expect_band 1000000 "$red" red none
   grep -qF "⚠ override" <<<"$output" || { echo "no override marker"; return 1; }
+  echo "case: a raised /autocompact setting lifts the maximum, so the same override draws clean at the higher line"
+  printf '{"version":1,"context_checkpoint":{"ask_tokens":450000}}' >"$override_file"
+  mkdir -p "$TEMPORARY_HOME/.claude"
+  printf '%s' '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":800000}}}' >"$TEMPORARY_HOME/.claude/settings.json"
+  expect_bar_edges 1000000 450000 "$(library gaia_context_compaction_from_setting 800000 1000000)"
+  grep -qF "⚠ override" <<<"$output" && { echo "unexpected override marker"; return 1; }
+  jq -e --argjson compaction "$(library gaia_context_compaction_from_setting 800000 1000000)" '.compaction_tokens == $compaction' "$MAIN/.gaia/local/cache/shared/context/$SESSION_ID.json" >/dev/null || { echo "reading lacks the compaction point"; return 1; }
+  rm -f "$TEMPORARY_HOME/.claude/settings.json"
   echo "case: UAT-019 a non-integer ask_tokens reads as the default and shows the marker"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":"abc"}}' >"$override_file"
-  expect_band 1000000 250000 yellow none
-  expect_band 1000000 300000 red none
+  expect_band 1000000 "$((default_line - 1))" yellow none
+  expect_band 1000000 "$default_line" red none
   grep -qF "⚠ override" <<<"$output" || { echo "no override marker"; return 1; }
   echo "case: an ask_tokens of 0 (checkpoint off) draws no bands at any reading"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":0}}' >"$override_file"

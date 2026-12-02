@@ -66,14 +66,15 @@ gaia_statusline_usage_segment() {
   _GAIA_STATUSLINE_USAGE_SEGMENT="${icon} ${color}${percentage}%${reset}${countdown}"
 }
 
-# gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <used_percentage> <window_size> <used_tokens> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now>
+# gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <used_percentage> <window_size> <used_tokens> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now> [<compaction_tokens>]
+# The compaction point places fire and skull; empty means the window's auto point.
 # Sets _GAIA_STATUSLINE_LEFT to the rendered string (ANSI escapes included); returns 1
 # and leaves it empty when there is nothing to show. The usage percentages arrive
 # as whole numbers or `reset`, from the writer's display records.
 gaia_statusline_left() {
   local root="${1:-}" session_directory="${2:-}" is_worktree="${3:-}" model="${4:-}" effort="${5:-}"
   local used_percentage="${6:-}" window="${7:-}" tokens="${8:-}"
-  local five_hour_percentage="${9:-}" five_hour_resets_at="${10:-}" seven_day_percentage="${11:-}" seven_day_resets_at="${12:-}" now="${13:-}"
+  local five_hour_percentage="${9:-}" five_hour_resets_at="${10:-}" seven_day_percentage="${11:-}" seven_day_resets_at="${12:-}" now="${13:-}" compaction="${14:-}"
   local escape_character=$'\033' reset=$'\033[00m' rendered="" separator=" │ " project branch effort_capitalized
   local integer_part fraction_part used_percentage_rounded filled i bar="" color marker="" override_marker="" override_status ask_tokens line bands
   local yellow red fire skull
@@ -125,14 +126,14 @@ gaia_statusline_left() {
     # off) has no bands, so the bar stays green.
     override_status="" ask_tokens=""
     if command -v gaia_context_override_state >/dev/null 2>&1; then
-      read -r override_status ask_tokens _ <<<"$(gaia_context_override_state "$root")"
+      read -r override_status ask_tokens _ <<<"$(gaia_context_override_state "$root" "$compaction")"
     fi
     case "$override_status" in
       clamped-low | clamped-high | invalid) override_marker=" ${escape_character}[01;33m⚠ override${reset}" ;;
     esac
     if [ -n "$ask_tokens" ] &&
-      line=$(gaia_context_line "$window" "$ask_tokens" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT") &&
-      bands=$(gaia_context_bands "$window" "$line") && read -r yellow red fire skull <<<"$bands"; then
+      line=$(gaia_context_line "$window" "$ask_tokens" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT" "$compaction") &&
+      bands=$(gaia_context_bands "$window" "$line" "$compaction") && read -r yellow red fire skull <<<"$bands"; then
       if [ "$tokens" -ge "$skull" ]; then
         color="${escape_character}[01;31m"
         marker=" 💀"

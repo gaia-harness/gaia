@@ -6,7 +6,7 @@ This session's context reached a checkpoint band. The hook cannot see whether a 
 
 - Yellow: getting high, look for a chance to clear. Statusline only, no question.
 - Red: clear unless the remaining work is small or runs in sub-agents.
-- Fire and skull: clear now.
+- Fire and skull: clear now. Skull is the last band before Claude Code auto-compacts the session, which summarizes it and can lose work in flight.
 
 ## Stopping point
 

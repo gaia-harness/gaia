@@ -60,7 +60,8 @@ input=$(cat)
 # linked worktrees either, so the install path is the only checkout there --
 # which keeps a scaffolded-but-not-yet-`git init` project rendering.
 # One jq call extracts every stdin field this script uses (session directory,
-# the context reading, model and effort, the usage windows); fields are joined
+# project directory, the context reading, model and effort, the usage
+# windows); fields are joined
 # by a control character no value contains. `used_tokens` is pinned as
 # round(used_percentage / 100 * context_window_size), never the payload's
 # total_input_tokens, which counts something else. The percentage is rounded to
@@ -71,6 +72,8 @@ input=$(cat)
 # its windows are narrowed before they are read.
 session_id=""
 session_directory=""
+project_directory=""
+model_id=""
 context_percentage=""
 context_window_size=""
 context_used_tokens=""
@@ -94,18 +97,21 @@ fields=$(printf '%s' "$input" | jq -r '
      then ($context.context_window_size | floor) else null end) as $window_size
   | [ (.session_id | printable_string),
       ((.workspace.current_dir // .cwd) | printable_string),
+      ((.workspace.project_dir // .workspace.current_dir // .cwd) | printable_string),
       (if $percentage != null and $window_size != null then ($percentage | if . < 0.001 then "0" else tostring end) else "" end),
       (if $percentage != null and $window_size != null then ($window_size | tostring) else "" end),
       (if $percentage != null and $window_size != null then ($percentage / 100 * $window_size | round | tostring) else "" end),
       (.model.display_name | printable_string),
+      (.model.id | printable_string),
       (.effort.level | printable_string),
       ($five_hour.used_percentage | usage_percentage),
       ($five_hour.resets_at | epoch_seconds),
       ($seven_day.used_percentage | usage_percentage),
       ($seven_day.resets_at | epoch_seconds) ]
   | join("\u001f")' 2>/dev/null) || fields=""
-IFS=$'\037' read -r session_id session_directory context_percentage context_window_size context_used_tokens model_name effort_level five_hour_percentage five_hour_resets_at seven_day_percentage seven_day_resets_at <<<"$fields"
+IFS=$'\037' read -r session_id session_directory project_directory context_percentage context_window_size context_used_tokens model_name model_id effort_level five_hour_percentage five_hour_resets_at seven_day_percentage seven_day_resets_at <<<"$fields"
 [ -n "$session_directory" ] || session_directory="$PROJECT_ROOT"
+[ -n "$project_directory" ] || project_directory="$session_directory"
 
 if [ -f "$GAIA_DIRECTORY/scripts/main-root-lib.sh" ]; then
   # shellcheck source=/dev/null
@@ -139,6 +145,11 @@ fi
 # The session's effort level is written beside the context reading, from the
 # same render but independent of the context_window fields: usage.sh record
 # reads it for the close rows, and only this script sees the level.
+# The compaction point is resolved here, once per render, because only this
+# script sees the model and the window together; the reading stores it for
+# the hooks, and the left side colors the bar by it. The project's settings
+# files are read from the payload's project directory, never from this
+# process's working directory.
 if [ -f "$GAIA_DIRECTORY/scripts/context-checkpoint-lib.sh" ]; then
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/scripts/context-checkpoint-lib.sh" 2>/dev/null || true
@@ -147,8 +158,12 @@ if [ -f "$GAIA_DIRECTORY/statusline/context-reading.sh" ]; then
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/statusline/context-reading.sh" 2>/dev/null || true
 fi
+context_compaction_tokens=""
+if [ -n "$context_window_size" ] && command -v gaia_context_compaction_point >/dev/null 2>&1; then
+  context_compaction_tokens=$(gaia_context_compaction_point "$context_window_size" "$model_id" "$project_directory" 2>/dev/null) || context_compaction_tokens=""
+fi
 if command -v gaia_statusline_write_context >/dev/null 2>&1; then
-  gaia_statusline_write_context "$STATE_ROOT" "$session_id" "$context_percentage" "$context_window_size" "$context_used_tokens" >/dev/null 2>&1 || true
+  gaia_statusline_write_context "$STATE_ROOT" "$session_id" "$context_percentage" "$context_window_size" "$context_used_tokens" "$context_compaction_tokens" >/dev/null 2>&1 || true
 fi
 if command -v gaia_statusline_write_effort >/dev/null 2>&1; then
   gaia_statusline_write_effort "$STATE_ROOT" "$session_id" "$effort_level" >/dev/null 2>&1 || true
@@ -213,7 +228,7 @@ if [ -z "$left" ] && [ -f "$GAIA_DIRECTORY/statusline/gaia-statusline-left.sh" ]
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/statusline/gaia-statusline-left.sh" 2>/dev/null || true
   if command -v gaia_statusline_left >/dev/null 2>&1; then
-    if gaia_statusline_left "$STATE_ROOT" "$session_directory" "$IS_WORKTREE" "$model_name" "$effort_level" "$context_percentage" "$context_window_size" "$context_used_tokens" "$_GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE" "$_GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT" "$_GAIA_RATE_LIMITS_SEVEN_DAY_PERCENTAGE" "$_GAIA_RATE_LIMITS_SEVEN_DAY_RESETS_AT" "$rate_limits_now" 2>/dev/null; then
+    if gaia_statusline_left "$STATE_ROOT" "$session_directory" "$IS_WORKTREE" "$model_name" "$effort_level" "$context_percentage" "$context_window_size" "$context_used_tokens" "$_GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE" "$_GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT" "$_GAIA_RATE_LIMITS_SEVEN_DAY_PERCENTAGE" "$_GAIA_RATE_LIMITS_SEVEN_DAY_RESETS_AT" "$rate_limits_now" "$context_compaction_tokens" 2>/dev/null; then
       left="$_GAIA_STATUSLINE_LEFT"
     fi
   fi

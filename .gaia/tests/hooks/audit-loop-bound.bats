@@ -52,6 +52,11 @@ setup() {
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/audit-loop-fixture.sh"
   fresh_fixture
+  # The line with no override on a 1M window, and the highest line an override
+  # may set there, both as the lib resolves them for that window's auto point.
+  read -r DEFAULT_ASK_TOKENS _ <<<"$(gaia_context_override "$BATS_TEST_TMPDIR/no-override")"
+  DEFAULT_LINE=$(gaia_context_line 1000000 "$DEFAULT_ASK_TOKENS" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT")
+  ASK_TOKENS_MAXIMUM=$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting auto 1000000)")
   FRONTEND_MEMBER=code-audit-frontend
   SID=sess-a
   STUB_BIN="$BATS_TEST_TMPDIR/stubbin"
@@ -1109,7 +1114,7 @@ light_dispatch_in_unit() {
 # --- the unit gate ----------------------------------------------------------------
 #
 # K, the line defaults and the hard cap come from the libs the suite sources in
-# setup (GAIA_CONTEXT_UNIT_ROUNDS, GAIA_CONTEXT_ASK_TOKENS_DEFAULT,
+# setup (GAIA_CONTEXT_UNIT_ROUNDS, DEFAULT_ASK_TOKENS, DEFAULT_LINE,
 # GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT, _GAIA_LOOP_HARD_CAP), never from literals.
 # A context reading is keyed by a UUID session id; the plain ids the cases
 # above use read as `missing`, which is the round-count fallback.
@@ -1125,8 +1130,8 @@ write_context_reading() {
 }
 
 # below / above: a fresh 1M-window reading one token either side of the default line.
-below() { write_context_reading $((GAIA_CONTEXT_ASK_TOKENS_DEFAULT - 1)) 1000000 0 "${1:-$SIDU}"; }
-above() { write_context_reading "$GAIA_CONTEXT_ASK_TOKENS_DEFAULT" 1000000 0 "${1:-$SIDU}"; }
+below() { write_context_reading $((DEFAULT_LINE - 1)) 1000000 0 "${1:-$SIDU}"; }
+above() { write_context_reading "$DEFAULT_LINE" 1000000 0 "${1:-$SIDU}"; }
 
 # unit_payload <session> [extra-json]: an audit-loop-unit dispatch whose brief
 # carries the fixture root.
@@ -1274,7 +1279,7 @@ settings() {
   [ "$(nrounds)" -eq 0 ]
   [ "$(state_field '.pr')" -eq 51 ]
   [ "$(state_field '.history.knobs.checkpoint_round')" -eq 6 ]
-  [ "$(state_field '.history.context_config.ask_tokens')" -eq "$GAIA_CONTEXT_ASK_TOKENS_DEFAULT" ]
+  [ "$(state_field '.history.context_config.ask_tokens')" -eq "$DEFAULT_ASK_TOKENS" ]
   [ "$(state_field '.history.context_config.ask_window_pct')" -eq "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT" ]
   [ "$(state_field '.history.units | length')" -eq 1 ]
   [ "$(state_field '.history.units[0].start_round')" -eq 1 ]
@@ -1338,7 +1343,7 @@ settings() {
         assert_handoff context
         nonce="$(state_field '.history.checkpoints[-1].nonce')"
         elig="$(state_field '.history.rounds[1].snapshot.accept_eligible // false')"
-        want="$(gaia_loop_pinned_question feat/loop "$nonce" 2 "$GAIA_CONTEXT_UNIT_ROUNDS" "$elig" false context "fresh $GAIA_CONTEXT_ASK_TOKENS_DEFAULT 1000000" grant "$(gaia_context_line 1000000 "$GAIA_CONTEXT_ASK_TOKENS_DEFAULT" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT")")"
+        want="$(gaia_loop_pinned_question feat/loop "$nonce" 2 "$GAIA_CONTEXT_UNIT_ROUNDS" "$elig" false context "fresh $DEFAULT_LINE 1000000" grant "$DEFAULT_LINE")"
         [ "$(state_field '.history.checkpoints[-1].question | tojson')" = "$want" ]
         [[ "$(state_field '.history.checkpoints[-1].question.questions[0].question')" == *"(context), context "[0-9]*"% ("[0-9]*"k of 1000k). How should"* ]]
         [ "$(state_field '.history.checkpoints[-1].at_round')" -eq 2 ]
@@ -1735,8 +1740,8 @@ veto_rounds() {
 @test "an override present before the first unit freezes its clamped line, the window share at the default, and the hook denies at that line" {
   local row ask_tokens ask_window_percent frozen
   # Each row: the override's ask_tokens and ask_window_pct, then the line it freezes.
-  for row in "1000000 100 $GAIA_CONTEXT_ASK_TOKENS_MAXIMUM" "150000 20 $GAIA_CONTEXT_ASK_TOKENS_MINIMUM" \
-    "-1 -1 $GAIA_CONTEXT_ASK_TOKENS_DEFAULT" "1.5 1.5 $GAIA_CONTEXT_ASK_TOKENS_DEFAULT" "250000 150 250000"; do
+  for row in "1000000 100 $ASK_TOKENS_MAXIMUM" "150000 20 $GAIA_CONTEXT_ASK_TOKENS_MINIMUM" \
+    "-1 -1 $DEFAULT_ASK_TOKENS" "1.5 1.5 $DEFAULT_ASK_TOKENS" "250000 150 250000"; do
     read -r ask_tokens ask_window_percent frozen <<<"$row"
     echo "case: $row"
     rm -f "$ALF_STATE"
@@ -2706,12 +2711,12 @@ session_start_message() {
   echo "case: the cap is parsed beside ask_tokens, never changing what it reads"
   fresh_fixture
   mkdir -p "$ALF_ROOT/.gaia/local/protected"
-  printf '%s\n' '{"version":1,"context_checkpoint":{"ask_tokens":350000}}' >"$override_file"
+  printf '%s\n' '{"version":1,"context_checkpoint":{"ask_tokens":250000}}' >"$override_file"
   [ "$(gaia_loop_round_cap_state "$ALF_ROOT")" = "absent $hard -" ]
-  [ "$(gaia_context_override_state "$ALF_ROOT")" = 'ok 350000 350000' ]
+  [ "$(gaia_context_override_state "$ALF_ROOT")" = 'ok 250000 250000' ]
   [ -z "$(session_start_message)" ]
-  cap_override '{"round_cap":"4"}' 350000
-  [ "$(gaia_context_override_state "$ALF_ROOT")" = 'ok 350000 350000' ]
+  cap_override '{"round_cap":"4"}' 250000
+  [ "$(gaia_context_override_state "$ALF_ROOT")" = 'ok 250000 250000' ]
   [ "$(gaia_loop_round_cap_state "$ALF_ROOT")" = "invalid $hard \"4\"" ]
 
   echo "case: a cap above the hard cap reads as the hard cap with a notice"

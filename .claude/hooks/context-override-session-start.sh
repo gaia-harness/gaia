@@ -8,8 +8,10 @@
 # Silent when the override is absent or in range and the cap is absent or ok.
 #
 # The main root comes from the payload cwd; with no jq to read the payload, the
-# hook's own working directory stands in. Every path exits 0: a warning that
-# cannot be shown never blocks a session.
+# hook's own working directory stands in. The compaction point that sets the
+# override's maximum is resolved for the payload's model on the default
+# window, since no window reading exists yet at session start. Every path
+# exits 0: a warning that cannot be shown never blocks a session.
 
 set -uo pipefail
 trap 'exit 0' ERR
@@ -39,20 +41,26 @@ thousands() {
   printf '%s%s\n' "$digits" "$grouped"
 }
 
-# file_warning <main-root>: print the one-line warning for an override
-# that is off, clamped or invalid and return 0; print nothing and return 1 when
-# it is absent or in range. Each one names the file and the fix.
+# file_warning <main-root> <compaction_tokens>: print the one-line warning for
+# an override that is off, clamped or invalid and return 0; print nothing and
+# return 1 when it is absent or in range. Each one names the file and the fix.
 file_warning() {
-  local file="${1:-}/.gaia/local/protected/checkpoint-override.json" status read_value
-  local minimum maximum default_tokens
-  read -r status _ read_value <<<"$(gaia_context_override_state "${1:-}")"
-  minimum=$(thousands "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM")
-  maximum=$(thousands "$GAIA_CONTEXT_ASK_TOKENS_MAXIMUM")
-  default_tokens=$(thousands "$GAIA_CONTEXT_ASK_TOKENS_DEFAULT")
+  local file="${1:-}/.gaia/local/protected/checkpoint-override.json" compaction="${2:-}" status read_value
+  local minimum_tokens maximum_tokens minimum maximum default_tokens compaction_text
+  read -r status _ read_value <<<"$(gaia_context_override_state "${1:-}" "$compaction")"
+  maximum_tokens=$(gaia_context_ask_tokens_maximum "$compaction") || return 1
+  minimum_tokens=$GAIA_CONTEXT_ASK_TOKENS_MINIMUM
+  [ "$minimum_tokens" -gt "$maximum_tokens" ] && minimum_tokens=$maximum_tokens
+  default_tokens=$GAIA_CONTEXT_ASK_TOKENS_DEFAULT
+  [ "$default_tokens" -gt "$maximum_tokens" ] && default_tokens=$maximum_tokens
+  minimum=$(thousands "$minimum_tokens")
+  maximum=$(thousands "$maximum_tokens")
+  default_tokens=$(thousands "$default_tokens")
+  compaction_text=$(thousands "$compaction")
   case "$status" in
-    off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so only Claude Code auto-compaction limits context, except that an audit loop which already froze a line keeps it until the next branch. Not recommended: remove the key to restore the %s default.\n' "$file" "$default_tokens" ;;
-    clamped-low) printf 'WARNING: GAIA context checkpoint override raised to its minimum: %s sets ask_tokens to %s, below the %s minimum, so %s is used. Set ask_tokens from %s to %s.\n' "$file" "$read_value" "$minimum" "$minimum" "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM" "$GAIA_CONTEXT_ASK_TOKENS_MAXIMUM" ;;
-    clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit, so %s is used. To go higher, set ask_tokens to 0 to turn the checkpoint off and let Claude Code auto-compact.\n' "$file" "$read_value" "$maximum" "$maximum" ;;
+    off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts at its own threshold (near %s tokens here), and compaction summarizes the session and can lose work in flight. An audit loop that already froze a line keeps it until the next branch. Not recommended: remove the key to restore the %s default.\n' "$file" "$compaction_text" "$default_tokens" ;;
+    clamped-low) printf 'WARNING: GAIA context checkpoint override raised to its minimum: %s sets ask_tokens to %s, below the %s minimum, so %s is used. Set ask_tokens from %s to %s.\n' "$file" "$read_value" "$minimum" "$minimum" "$minimum_tokens" "$maximum_tokens" ;;
+    clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit that leaves a handoff room before Claude Code auto-compacts near %s tokens, so %s is used. To checkpoint later, raise Claude Code'"'"'s compaction point with /autocompact; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction.\n' "$file" "$read_value" "$maximum" "$compaction_text" "$maximum" ;;
     invalid) printf 'WARNING: GAIA context checkpoint override is invalid: %s is not {"version":1,"context_checkpoint":{"ask_tokens":<whole number>}}, or jq is not installed, so the %s default is used. Fix or delete the file.\n' "$file" "$default_tokens" ;;
     *) return 1 ;;
   esac
@@ -75,11 +83,12 @@ cap_notice() {
   esac
 }
 
-# override_warning <main-root>: the file warning and the cap notice, in one
-# message separated by one space; return 1 when neither applies.
+# override_warning <main-root> <compaction_tokens>: the file warning and the
+# cap notice, in one message separated by one space; return 1 when neither
+# applies.
 override_warning() {
   local file_text cap_text
-  file_text=$(file_warning "$1") || file_text=""
+  file_text=$(file_warning "$1" "$2") || file_text=""
   cap_text=$(cap_notice "$1") || cap_text=""
   [ -n "$file_text$cap_text" ] || return 1
   if [ -n "$file_text" ] && [ -n "$cap_text" ]; then
@@ -90,8 +99,10 @@ override_warning() {
 }
 
 cwd=""
+model=""
 if command -v jq >/dev/null 2>&1; then
   cwd=$(jq -r '.cwd // "" | strings' <<<"$payload" 2>/dev/null) || cwd=""
+  model=$(jq -r '.model | if type == "object" then .id else . end | strings' <<<"$payload" 2>/dev/null) || model=""
 fi
 case "$cwd" in /*) ;; *) cwd="" ;; esac
 if [ -n "$cwd" ]; then
@@ -101,7 +112,8 @@ else
 fi
 [ -n "$main_root" ] || exit 0
 
-warning=$(override_warning "$main_root") || exit 0
+compaction=$(gaia_context_compaction_point "$GAIA_CONTEXT_DEFAULT_WINDOW" "$model" "${cwd:-$main_root}") || exit 0
+warning=$(override_warning "$main_root" "$compaction") || exit 0
 # The text is one line built from fixed wording, numbers and a filesystem
 # path, so escaping backslash and double quote is the whole JSON encoding.
 warning=${warning//\\/\\\\}

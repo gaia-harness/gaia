@@ -277,8 +277,10 @@ checkpoint_fields=$(
   window=$(gaia_context_subagent_window "$main_root" "$session_id" "$tokens") || exit 1
   # A zero window makes every band threshold zero, which would read as skull.
   [[ $window =~ $positive_integer_pattern ]] || exit 1
-  line=$(gaia_context_effective_line "$main_root" "$window") || exit 1
-  gaia_context_band "$tokens" "$window" "$line" || exit 1
+  # The main session's compaction point stands only for the main window.
+  compaction=$(gaia_context_session_compaction "$main_root" "$session_id" "$window") || exit 1
+  line=$(gaia_context_effective_line "$main_root" "$window" "$compaction") || exit 1
+  gaia_context_band "$tokens" "$window" "$line" "$compaction" || exit 1
   gaia_context_summary "$tokens" "$window" || exit 1
 ) || exit 0
 band="${checkpoint_fields%%$'\n'*}"

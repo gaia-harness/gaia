@@ -17,11 +17,11 @@
 # context_window; the effort reading needs only session_id and a valid effort
 # level. A render lacking what a reading needs writes that reading nothing.
 
-# gaia_statusline_write_context <main-root> <session_id> <used_percentage> <window_size> <used_tokens>
+# gaia_statusline_write_context <main-root> <session_id> <used_percentage> <window_size> <used_tokens> [<compaction_tokens>]
 # used_tokens is pinned by the caller as the percentage-derived value, never
 # total_input_tokens. Returns 0 when a file was written, 1 otherwise.
 gaia_statusline_write_context() {
-  local root="${1:-}" session_id="${2:-}" used_percentage="${3:-}" window="${4:-}" tokens="${5:-}" now fraction
+  local root="${1:-}" session_id="${2:-}" used_percentage="${3:-}" window="${4:-}" tokens="${5:-}" compaction="${6:-}" now fraction
   command -v gaia_context_write >/dev/null 2>&1 || return 1
   [ -n "$root" ] && [ -n "$session_id" ] && [ -n "$used_percentage" ] && [ -n "$window" ] && [ -n "$tokens" ] || return 1
   gaia_context_is_session_id "$session_id" || return 1
@@ -31,7 +31,7 @@ gaia_statusline_write_context() {
   esac
   now="${EPOCHSECONDS:-}"
   [ -n "$now" ] || now=$(date +%s 2>/dev/null) || return 1
-  gaia_context_write "$root" "$session_id" "$used_percentage" "$tokens" "$window" "$now" 2>/dev/null
+  gaia_context_write "$root" "$session_id" "$used_percentage" "$tokens" "$window" "$now" "$compaction" 2>/dev/null
 }
 
 # gaia_statusline_write_effort <main-root> <session_id> <level>

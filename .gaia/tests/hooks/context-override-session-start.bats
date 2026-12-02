@@ -14,13 +14,33 @@ setup() {
   git -C "$MAIN" init -q
   MAIN="$(cd "$MAIN" && pwd -P)"
   OVERRIDE_FILE="$MAIN/.gaia/local/protected/checkpoint-override.json"
+  # The hook reads Claude Code's settings; only the fixture's count.
+  export HOME="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$HOME/.claude"
+  unset CLAUDE_CONFIG_DIR CLAUDE_CODE_AUTO_COMPACT_WINDOW
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
+  COMPACTION=$(gaia_context_compaction_from_setting auto "$GAIA_CONTEXT_DEFAULT_WINDOW")
+  MAXIMUM=$(gaia_context_ask_tokens_maximum "$COMPACTION")
+  DEFAULT_LINE=$GAIA_CONTEXT_ASK_TOKENS_DEFAULT
+  [ "$DEFAULT_LINE" -le "$MAXIMUM" ] || DEFAULT_LINE=$MAXIMUM
 }
 
-# start [<override json>]: run the hook on a startup payload for the fixture,
-# writing the override first when one is given.
+# with_commas <whole number>: the number as the hook prints it.
+with_commas() {
+  local digits="$1" grouped=""
+  while [ "${#digits}" -gt 3 ]; do
+    grouped=",${digits:${#digits}-3}$grouped"
+    digits="${digits:0:${#digits}-3}"
+  done
+  printf '%s%s\n' "$digits" "$grouped"
+}
+
+# start [<override json>] [<model>]: run the hook on a startup payload for the
+# fixture, writing the override first when one is given.
 start() {
-  [ $# -eq 0 ] || printf '%s\n' "$1" >"$OVERRIDE_FILE"
-  run bash -c 'printf "%s" "$1" | bash "$2"' _ "{\"session_id\":\"s\",\"source\":\"startup\",\"cwd\":\"$MAIN\"}" "$HOOK"
+  [ $# -eq 0 ] || [ -z "$1" ] || printf '%s\n' "$1" >"$OVERRIDE_FILE"
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ "{\"session_id\":\"s\",\"source\":\"startup\",\"cwd\":\"$MAIN\",\"model\":\"${2:-claude-opus-5-5}\"}" "$HOOK"
 }
 
 # message: the systemMessage the hook printed, after checking that the
@@ -37,7 +57,7 @@ message() {
   start
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  start '{"version":1,"context_checkpoint":{"ask_tokens":300000}}'
+  start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$MAXIMUM}}"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
@@ -48,22 +68,31 @@ message() {
   start '{"version":1,"context_checkpoint":{"ask_tokens":100000}}'
   [ "$status" -eq 0 ]
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 100000, below the 200,000 minimum, so 200,000 is used. Set ask_tokens from 200000 to 400000." ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 100000, below the $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") minimum, so $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") is used. Set ask_tokens from $GAIA_CONTEXT_ASK_TOKENS_MINIMUM to $MAXIMUM." ]] || return 1
 
-  echo "case: above the maximum"
-  start '{"version":1,"context_checkpoint":{"ask_tokens":500000}}'
+  echo "case: above the maximum names the compaction point and offers /autocompact, not 0"
+  start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$((MAXIMUM + 1))}}"
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 500000, above the 400,000 limit, so 400,000 is used. To go higher, set ask_tokens to 0"* ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit that leaves a handoff room before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens, so $(with_commas "$MAXIMUM") is used. To checkpoint later, raise Claude Code's compaction point with /autocompact; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
 
-  echo "case: off"
+  echo "case: the model's /autocompact setting raises the limit"
+  printf '%s' '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":600000}}}' >"$HOME/.claude/settings.json"
+  start "" claude-opus-5-5
+  [ -z "$output" ]
+  start "" claude-sonnet-5
+  text=$(message) || return 1
+  [[ $text == *"near $(with_commas "$COMPACTION") tokens"* ]] || return 1
+  rm -f "$HOME/.claude/settings.json"
+
+  echo "case: off says Claude Code compacts at its own threshold and work in flight can be lost"
   start '{"version":1,"context_checkpoint":{"ask_tokens":0}}'
   text=$(message) || return 1
-  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0"*"only Claude Code auto-compaction limits context, except that an audit loop which already froze a line keeps it until the next branch"*"Not recommended"*"300,000 default"* ]] || return 1
+  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts at its own threshold (near $(with_commas "$COMPACTION") tokens here)"*"can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended"*"$(with_commas "$DEFAULT_LINE") default"* ]] || return 1
 
   echo "case: invalid, whose text carries quotes the JSON must escape"
   start '{"version":1,"context_checkpoint":{"ask_tokens":"abc"}}'
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"is invalid: $OVERRIDE_FILE is not {\"version\":1,"*"so the 300,000 default is used. Fix or delete the file." ]] || return 1
+  [[ $text == "WARNING: "*"is invalid: $OVERRIDE_FILE is not {\"version\":1,"*"so the $(with_commas "$DEFAULT_LINE") default is used. Fix or delete the file." ]] || return 1
 }
 
 @test "a missing library or no payload exits 0 silently" {
