@@ -254,3 +254,21 @@ budget_records() {
   assert_pinned_not_admitted || return 1
   [ -z "$(budget_records)" ]
 }
+
+# At a lowered cap the checkpoint's trigger is the cap, and the hard-cap
+# re-decision reads the enriching signal the budget would answer.
+@test "the autonomy budget spends no unit at a lowered cap on a checkpoint pinned on enriching and reintroduced" {
+  local override_dir="$ALF_ROOT/.gaia/local/protected"
+  mkdir -p "$override_dir"
+  jq -n -c '{version: 1, audit_loop: {round_cap: 4}}' >"$override_dir/checkpoint-override.json"
+  write_switch '{"audit_extra_units_per_pr":3,"audit_units_pool":3}'
+  seed_rounds 4 "$(pinned_snapshot reintroduced)"
+  below
+  unit_dispatch
+  [ "$status" -eq 0 ] || { printf 'status %s: %s\n' "$status" "$output" >&2; return 1; }
+  case "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" in "BLOCKED: audit checkpoint"*) ;; *) printf 'not a checkpoint deny: %s\n' "$output" >&2; return 1 ;; esac
+  [ "$(jq -r '.history.checkpoints | last | .reason' "$ALF_STATE")" = cap ] || return 1
+  [ "$(jq -r '(.history.units // []) | length' "$ALF_STATE")" -eq 0 ] || return 1
+  [ -z "$(budget_records)" ] || return 1
+  grep -qF 'the reintroduced signal is denying' <<<"$output"
+}

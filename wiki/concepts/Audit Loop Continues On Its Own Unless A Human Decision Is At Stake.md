@@ -20,7 +20,7 @@ The pre-merge audit loop's bound hook (`.claude/hooks/audit-loop-bound.sh`) answ
 
 ### Decision order at a unit dispatch
 
-1. The hook builds the decision, recommendation, line, disputes and pinned question in memory.
+1. The hook builds the decision, recommendation, line, disputes and pinned question in memory. When a signal no grant window lifts (`gaia_loop_unlifted_denying_signal` names it) is also denying, on any trigger but the context one, steps 2 and 3 are skipped and the checkpoint pins for a human (step 5).
 2. **Automatic continue.** `gaia_loop_automatic_answer` returns `automatic` under the rule `.gaia/scripts/audit-loop-automatic-lib.sh`'s header owns (`AUTOMATIC CONTINUE AND HAND-OFF`). The hook records one unit `{admitted_on: "grant", automatic: true, start_round: used+1, through_round: min(used+K, C), after_checkpoint}`; no checkpoint, no question, `allowance` untouched. A failed write falls back to recording the ordinary checkpoint.
 3. **Budget.** Only when the automatic continue declines and the autonomy switch is live, judged against the hard-cap decision.
 4. **Hand-off.** When `gaia_loop_automatic_answer` returns `handoff` (the same header rule), the hook records the checkpoint with `handoff: true` and the dispatching `session_id` in one write, and denies `BLOCKED: audit checkpoint` with the hand-off lines `gaia_loop_handoff_instructions` prints and the typed Grant and Accept lines, no pinned-question fence and no park line. A fresh session's low reading continues past it with no answer.
