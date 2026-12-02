@@ -1,0 +1,141 @@
+#!/usr/bin/env bats
+# The autonomy gate reads its guarded spellings from one library. Each test runs
+# a copy of the gate in a scratch tree; the tests that drop a spelling from its
+# library fail for a reader that kept its own copy of the list.
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  SPELLINGS_LIBRARY='.claude/hooks/lib/autonomy-guarded-spellings.sh'
+}
+
+# spellings_tree: a git tree holding a copy of the gate, its
+# libraries and its protected set, with the switch live. TREE and HOOK name it.
+spellings_tree() {
+  TREE="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$TREE/.claude/hooks" "$TREE/.gaia/local/protected"
+  cp "$REPO_ROOT/.claude/hooks/autonomy-gate.sh" "$TREE/.claude/hooks/"
+  cp -R "$REPO_ROOT/.claude/hooks/lib" "$TREE/.claude/hooks/lib"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$TREE/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$TREE/.gaia/"
+  git -C "$TREE" init -q -b main
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$TREE/.gaia/local/protected/autonomy.json"
+  HOOK="$TREE/.claude/hooks/autonomy-gate.sh"
+}
+
+# drop_spelling <spelling>: remove one spelling from the tree's library, and
+# prove it went, so a no-op edit cannot pass for a removal.
+drop_spelling() {
+  local library="$TREE/$SPELLINGS_LIBRARY"
+  sed -i.bak "s#'$1' ##" "$library"
+  rm -f "$library.bak"
+  ! bash -c '. "$1"; printf "%s\n" "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$library" | grep -qxF -- "$1"
+}
+
+# call <tool> <tool_input-json> [PATH]: run the tree's gate on one call from its root.
+call() {
+  local payload
+  payload=$(jq -nc --arg tool "$1" --argjson input "$2" --arg cwd "$TREE" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: $tool, tool_input: $input}')
+  run env PATH="${3:-$PATH}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+}
+
+denied() {
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ]
+}
+silent() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
+spellings_blocked() {
+  [ "$status" -eq 2 ] && [[ "$output" == *"BLOCKED: autonomy-gate.sh cannot load autonomy-guarded-spellings.sh"* ]]
+}
+
+# no_jq_path: a PATH holding the tools the gate needs before its jq arm, jq absent.
+no_jq_path() {
+  local bin="$BATS_TEST_TMPDIR/nojq" tool
+  mkdir -p "$bin"
+  for tool in bash cat dirname tr sed grep; do ln -sf "$(command -v "$tool")" "$bin/$tool"; done
+  printf '%s' "$bin"
+}
+
+# bats test_tags=protected
+@test "a missing or unparseable spellings library refuses every call instead of allowing it" {
+  local broken="$BATS_TEST_TMPDIR/broken"
+  spellings_tree
+  rm "$TREE/$SPELLINGS_LIBRARY"
+  call Bash '{"command":"ls -la"}'
+  spellings_blocked
+  call Write "{\"file_path\":\"$TREE/README.md\"}"
+  spellings_blocked
+  call AskUserQuestion '{"questions":[]}'
+  spellings_blocked
+  printf '<<<<<<< x\n' | cat - "$REPO_ROOT/$SPELLINGS_LIBRARY" >"$broken"
+  cp "$broken" "$TREE/$SPELLINGS_LIBRARY"
+  call Bash '{"command":"ls -la"}'
+  spellings_blocked
+}
+
+@test "an ordinary Bash call exits at the raw pre-filter, with only the spellings library loaded" {
+  local bin="$BATS_TEST_TMPDIR/catonly" payload
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "ls -la /tmp"}}')
+  run env PATH="$bin" "$(command -v bash)" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$(command -v bash)" "$HOOK"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"exit 0"* ]]
+  [[ "$output" != *"_gate_scripts="* ]]
+  [[ "$output" != *"load "* ]]
+}
+
+@test "the raw pre-filter reads the library: a dropped spelling lets the call skip a gate that would refuse it" {
+  local input
+  spellings_tree
+  rm "$TREE/.gaia/scripts/autonomy-lib.sh"
+  input="{\"file_path\":\"$TREE/CLAUDE.local.md\"}"
+  call Write "$input"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot load autonomy-lib.sh"* ]]
+  drop_spelling CLAUDE.local.md
+  call Write "$input"
+  silent
+}
+
+@test "the jq arm reads the library: with jq absent a dropped spelling stops being refused" {
+  local input='{"command":"rm CLAUDE.local.md","description":"tidy the .claude/ notes"}' bin
+  bin=$(no_jq_path)
+  spellings_tree
+  call Bash "$input" "$bin"
+  [ "$status" -eq 2 ]
+  drop_spelling CLAUDE.local.md
+  call Bash "$input" "$bin"
+  [ "$status" -eq 0 ]
+}
+
+@test "is_protected reads the library: a dropped spelling lets a write the gate denies pass" {
+  local input='{"command":"cat .claude/skills/s/SKILL.md; rm CLAUDE.local.md"}'
+  spellings_tree
+  call Bash "$input"
+  denied
+  drop_spelling CLAUDE.local.md
+  call Bash "$input"
+  silent
+}
+
+@test "an emptied spellings list fails closed: a protected write is still denied with the switch live" {
+  local input='{"command":"rm CLAUDE.local.md"}'
+  spellings_tree
+  sed -i.bak "s#^GAIA_AUTONOMY_GUARDED_SPELLINGS=.*#GAIA_AUTONOMY_GUARDED_SPELLINGS=()#" "$TREE/$SPELLINGS_LIBRARY"
+  rm -f "$TREE/$SPELLINGS_LIBRARY.bak"
+  [ "$(bash -c '. "$1"; printf "%s" "${#GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$TREE/$SPELLINGS_LIBRARY")" = 0 ]
+  call Bash "$input"
+  denied
+}
+
+@test "an unset spellings list fails closed: a protected write is still denied with the switch live" {
+  local input='{"command":"rm CLAUDE.local.md"}'
+  spellings_tree
+  sed -i.bak "s#^GAIA_AUTONOMY_GUARDED_SPELLINGS=.*#unset GAIA_AUTONOMY_GUARDED_SPELLINGS#" "$TREE/$SPELLINGS_LIBRARY"
+  rm -f "$TREE/$SPELLINGS_LIBRARY.bak"
+  [ -z "$(bash -c '. "$1"; printf "%s" "${GAIA_AUTONOMY_GUARDED_SPELLINGS+set}"' _ "$TREE/$SPELLINGS_LIBRARY")" ]
+  call Bash "$input"
+  denied
+}

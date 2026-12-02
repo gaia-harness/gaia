@@ -10,14 +10,13 @@
 # predicate whole.
 #
 # It is best-effort and biased toward allowing on ambiguity: Bash vectors are
-# unbounded, so a shape it does not recognise passes. Two PreToolUse guards
-# source it, the manifest write guard and the settings write guard, so a shape
-# added here reaches both.
+# unbounded, so a shape it does not recognise passes. Every PreToolUse guard
+# that sources it (grep the hooks for this file's name) gets a shape added here.
 #
 # It is detection only. Each guard keeps its own path rule (the predicate) and
-# any exemption, because the two differ: one denies and honours an exemption
-# marker, the other asks and honours none. Nothing here reads jq, prints, or
-# exits.
+# any exemption, because the guards differ in what they protect, whether they
+# deny or ask, and which exemption markers they honour. Nothing here reads jq,
+# prints, or exits.
 #
 # Sourced only; does no work at source time. Bash 3.2 compatible.
 

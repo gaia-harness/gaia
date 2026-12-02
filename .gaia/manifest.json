@@ -80,6 +80,7 @@
     ".claude/hooks/lib/audit-scope-release.sh": "owned",
     ".claude/hooks/lib/audit-scope.sh": "owned",
     ".claude/hooks/lib/autonomy-assignments.sh": "owned",
+    ".claude/hooks/lib/autonomy-guarded-spellings.sh": "owned",
     ".claude/hooks/lib/autonomy-statements.sh": "owned",
     ".claude/hooks/lib/bash-write-target.sh": "owned",
     ".claude/hooks/lib/compound-segment-programs.sh": "owned",
@@ -979,7 +980,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-01T15:40:31.077Z",
+  "generated": "2026-12-02T03:24:44.044Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
