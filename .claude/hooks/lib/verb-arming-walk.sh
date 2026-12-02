@@ -35,11 +35,14 @@
 #   4. the delimiter is a single unambiguous word, `<<` or `<<-`, quoted or
 #      unquoted;
 #   5. the delimiter line actually appears later in the text;
-#   6. the heredoc belongs to that first command: no `&`, `;` or `(` stands
-#      between the command word and the heredoc operator. Conditions 1 and 2
-#      each read the line as a whole, so without this one a line whose first
-#      command is `cat > f` lends its proof to a second command's heredoc after
-#      a separator, and the shell runs what that second command is handed;
+#   6. the heredoc belongs to the command conditions 1 and 2 read: no `&`, `;`
+#      or `(` stands between the line's start and the heredoc operator, except
+#      in a chain joined only by `&&` with no quote or backslash ahead of its
+#      last `&&` and every segment ahead of it opening with a bare mkdir, rm or
+#      touch, where conditions 1 and 2 read the command after that `&&`.
+#      Without this one a line whose first command is `cat > f` lends its proof
+#      to a second command's heredoc after a separator, and the shell runs what
+#      that second command is handed;
 #   7. the body runs nothing: either the delimiter is quoted or escaped, which
 #      turns substitution off, or the body carries no command-substitution
 #      opener: no `$(` and no backtick.
@@ -101,6 +104,11 @@
 #   - The tokenizer arm's bounded prefix can create an arm no data proof
 #     removes, because truncation at that bound can leave a word reading as the
 #     verb. That arm is not subject to this walk at all.
+#   - Command-word rebinding on an earlier line is unread. Condition 1 reads
+#     only the owning command's word, never what an earlier line binds that
+#     word to; a `hash -p`, a `PATH` assignment, or a function or alias defined
+#     there can hand a masked body to a shell. Only a deliberate rebinding
+#     opens this, so it is left unmodelled.
 
 _GAIA_VA_TAB=$'\t'
 # A lone backslash is unwritable as a `case` pattern without either escaping it
@@ -266,7 +274,29 @@ _gaia_va_opener_is_data() {
   # separator after the operator is not the same question: the heredoc there
   # already belongs to the first command. `|` needs no arm of its own, since
   # condition 3 rejects it anywhere on the line.
+  # A chain joined only by `&&` hands the heredoc to the command after the last
+  # `&&`, so conditions 1 and 2 read from there instead. An `&&` inside a quoted
+  # or escaped word separates nothing, so a quote or backslash ahead of that
+  # last `&&` leaves the owner unknown and the line unproven.
+  local owning_command="$line" chain_head
   case "$text_before_operator" in
+    *'&&'*)
+      chain_head="${text_before_operator%'&&'*}"
+      case "${text_before_operator//'&&'/}" in
+        *'&'*|*';'*|*'('*) return 1 ;;
+      esac
+      case "$chain_head" in
+        *"'"*|*'"'*|*\\*) return 1 ;;
+      esac
+      # The head only prepares the file: every segment must open with a bare
+      # mkdir, rm or touch. Any other first word (`hash`, a NAME=value
+      # assignment, `source`, `alias`, `enable`) could rebind `cat` to a shell
+      # on the same line, so it leaves the line unproven.
+      local head_segment='(mkdir|rm|touch)([[:blank:]][^&]*)?'
+      [[ "$chain_head" =~ ^[[:blank:]]*${head_segment}([[:blank:]]*'&&'[[:blank:]]*${head_segment})*[[:blank:]]*$ ]] || return 1
+      owning_command="${line:$(( ${#chain_head} + 2 ))}"
+      owning_command="${owning_command#"${owning_command%%[!" $_GAIA_VA_TAB"]*}"}"
+      ;;
     *'&'*|*';'*|*'('*) return 1 ;;
   esac
   # An output process substitution (`cat <<'EOF' > >(sh)`) satisfies the
@@ -293,14 +323,14 @@ _gaia_va_opener_is_data() {
   esac
   # Condition 1. The command word has to BE `cat` or `tee`: a quoted spelling,
   # a path, or any prefix ahead of it means the walk cannot say what runs.
-  case "$line" in
+  case "$owning_command" in
     'cat '*|"cat$_GAIA_VA_TAB"*|'tee '*|"tee$_GAIA_VA_TAB"*) ;;
     *) return 1 ;;
   esac
   # Condition 2.
-  [[ "$line" =~ $_GAIA_VA_REDIRECT_REGEX ]] && return 0
-  case "$line" in
-    'tee'*) [[ "$line" =~ $_GAIA_VA_TEE_REGEX ]] && return 0 ;;
+  [[ "$owning_command" =~ $_GAIA_VA_REDIRECT_REGEX ]] && return 0
+  case "$owning_command" in
+    'tee'*) [[ "$owning_command" =~ $_GAIA_VA_TEE_REGEX ]] && return 0 ;;
   esac
   return 1
 }
