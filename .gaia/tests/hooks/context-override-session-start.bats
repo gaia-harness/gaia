@@ -83,6 +83,10 @@ message() {
   start "" claude-sonnet-5
   text=$(message) || return 1
   [[ $text == *"near $(with_commas "$COMPACTION") tokens on a 1M window"* ]] || return 1
+  raised=$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting 600000 "$GAIA_CONTEXT_DEFAULT_WINDOW")")
+  start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$((raised + 1))}}" claude-opus-5-5
+  text=$(message) || return 1
+  [[ $text == *"above the $(with_commas "$raised") limit"*"never rises above $(with_commas "$MAXIMUM");"* ]] || return 1
   rm -f "$HOME/.claude/settings.json"
 
   echo "case: off names the compaction point and says work in flight can be lost"
