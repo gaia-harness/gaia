@@ -3,7 +3,7 @@
 # Bash, Monitor): while the autonomy switch is live, deny every
 # AskUserQuestion with what to do instead, and deny every write to a file that
 # governs the harness itself. With the switch off it allows every call and
-# says nothing, once its spellings library loads (see Fail mode).
+# says nothing, except as Fail mode says.
 #
 # WHY DENY. An unattended run has nobody to answer a question, so the call
 # would stall the run; a denial reaches Claude at once with the answer or the
@@ -64,9 +64,9 @@
 #
 # Fail mode: a missing or unparseable spellings library
 # (lib/autonomy-guarded-spellings.sh) refuses every call with exit 2, switch off
-# and ordinary calls included, because the raw pre-filter cannot run without it.
-# Any other missing library refuses with exit 2; the one exception is a merge,
-# rebase, cherry-pick or revert that conflicts in a library this hook sources,
+# and ordinary calls included, because the raw pre-filter cannot run without it;
+# so does any other missing library. The one exception, for any library this
+# hook sources, is a merge, rebase, cherry-pick or revert that conflicts in it,
 # where allow_library_conflict_repair or load_autonomy_library allows a fixed
 # repair set. A missing jq refuses
 # only a call whose tool_input names a guarded spelling (never a bare
