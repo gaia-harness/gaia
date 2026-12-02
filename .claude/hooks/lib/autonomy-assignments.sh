@@ -211,7 +211,7 @@ _gaia_autonomy_assigned_values_gate() {
           candidates[${#candidates[@]}]="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}$value"
       done
     fi
-    for candidate in "${candidates[@]}"; do
+    for candidate in ${candidates[@]+"${candidates[@]}"}; do
       case "$bindings" in *$'\n'"$name=$candidate"$'\n'*) continue ;; esac
       bindings="$bindings$name=$candidate"$'\n'
       _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
