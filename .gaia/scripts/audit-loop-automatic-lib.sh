@@ -10,8 +10,8 @@
 # AUTOMATIC CONTINUE AND HAND-OFF. This header owns the rule, and
 # gaia_loop_automatic_answer is its one copy. The bound hook applies it at a
 # unit dispatch its decision would deny with a checkpoint, before the autonomy
-# budget, except where a signal no grant window lifts is also denying (the hook
-# keeps that checkpoint pinned). It never reads the autonomy switch, a file or the environment: every
+# budget, except on a non-context trigger where a signal no grant window lifts
+# is also denying (the hook keeps that checkpoint pinned). It never reads the autonomy switch, a file or the environment: every
 # input is an argument the hook already holds. First match wins:
 #   1. ask when the cap is invalid, the dispatch is at or past C, a fix is
 #      disputed, or the latest answer is an accept: a human decision is at stake;

@@ -41,8 +41,7 @@
 # hard cap (the budget's bound is never C, the effective round cap the eval
 # header's DECISION owns), and the latest answer is not an accept. Never from the budget: the
 # context trigger (its answer is a new session), reintroduced, waiver-drift
-# (also when one of them denies beside a trigger a window lifts, or beside the
-# cap), the hard cap, a member dispatch, and an accept, which only a human gives. A
+# (also when either denies beside another trigger), the hard cap, a member dispatch, and an accept, which only a human gives. A
 # deny at a lowered C that the hard cap would allow is answered as a fallback
 # spend. Every spend is appended to the decision log (autonomy_log_decision)
 # before the unit is recorded; the unit carries `budget: true` and admitted_on `grant`,
@@ -933,9 +932,10 @@ run_decision() {
       finish_deny "BLOCKED: the audit loop checkpoint could not build its pinned question (trigger $trigger). Fail-loud, not fail-open: retry the dispatch."
   fi
   # A signal no grant window lifts would deny the admitted unit's own members, so
-  # neither the automatic continue nor the budget may admit the unit, whatever
-  # trigger pinned it: the checkpoint stays pinned for a human. The context
-  # trigger admits no unit (its answer is a new session), so it is left alone.
+  # neither the automatic continue nor the budget may admit the unit on any
+  # trigger but context: the checkpoint stays pinned for a human. The context
+  # trigger is not checked, since it admits no unit (its answer is a new
+  # session) and keeps its hand-off.
   unlifted_signal=''
   if [ "$verb" = deny ] && [ "$kind" = unit ] && [ "$trigger" != context ]; then
     unlifted_signal=$(gaia_loop_unlifted_denying_signal "$view" "$snapshot" "$used") ||
