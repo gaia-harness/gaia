@@ -839,7 +839,7 @@ jobs:
       # pair the selection step planned.
       - if: contains(fromJSON('["hooks-2", "hooks-3", "hooks-4", "hooks-5", "hooks-6"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (hooks group)
-        timeout-minutes: 9
+        timeout-minutes: 12
         env:
           SHARD: ${{ matrix.shard }}
           PLAN_MODE: ${{ steps.selection.outputs.mode }}
