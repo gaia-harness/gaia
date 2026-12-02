@@ -192,8 +192,8 @@ backlog() {
   jq -e --arg state "$folder/STATE.md" --arg marker "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")" \
     '.job == "parked" and .branch == "main" and .parked == "question"
      and .state_file == $state and .marker == $marker and .skipped == []' <<<"$output"
-  # The command's parked bullet is what removes the marker on resume.
-  grep -q '^- \*\*`parked`\*\*: .*Remove the marker with `rm -f <marker>`' \
+  # The command's parked bullet removes the marker, and only after the resume step.
+  grep -q '^- \*\*`parked`\*\*: .*Resume it .*, then remove the marker with `rm -f <marker>`' \
     "$REPO_ROOT/.claude/commands/gaia-next.md"
   rm -f "$(jq -r .marker <<<"$output")"
   pick
