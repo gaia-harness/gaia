@@ -23,18 +23,19 @@
 # top-level autoCompactWindow, then auto: 400K on a window above 200K, else the
 # window. Each settings key may sit in any settings file, and the files merge
 # by https://code.claude.com/docs/en/settings precedence, highest first:
-# managed (managed-settings.json, then managed-settings.d/*.json in name
-# order), command line, project local (.claude/settings.local.json), shared
+# managed (managed-settings.d/*.json, a later name winning, over
+# managed-settings.json), command line, project local (.claude/settings.local.json), shared
 # project (.claude/settings.json), user (${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json).
-# Honest limits: the launch flag and --settings are invisible to a child
-# process, so a session started with either reads the files' value instead,
-# and a source holding an unusable value is skipped, as Claude Code skips it.
+# Limits: the launch flag and --settings are invisible to a child process,
+# so a session started with either reads the files' value instead. A source
+# holding an unusable value is skipped, as Claude Code skips it.
 # Compaction runs a little before the setting: the docs give about 367K for a
 # 400K setting and about 967K for 1M. TRIGGER_GAP is an estimate read off
 # those two examples, not a documented formula. Only the statusline sees the
 # model and the window together, so it resolves the point and stores it in
-# the session's context file; every other reader takes it from there, or the
-# window's auto default when the file holds none.
+# the session's context file. The checkpoint hooks and the /gaia-next
+# handoff take it from there, or the window's auto default when the file holds
+# none; the session-start hook resolves it for the default window.
 #
 # Bands step down from the compaction point C: skull at C minus one step,
 # fire at C minus two, and red at most C minus three, so a handoff started at
@@ -88,8 +89,8 @@ GAIA_CONTEXT_BAND_STEP_DIVISOR=6
 _GAIA_CONTEXT_MANAGED_SETTINGS_DIRECTORIES=("/Library/Application Support/ClaudeCode" "/etc/claude-code")
 # shellcheck disable=SC2034 # read by the bound hook and the evaluator that source this lib
 GAIA_CONTEXT_UNIT_ROUNDS=3
-# Yellow is a share of red so it always comes first: 5/6 of the 300,000
-# default is 250,000.
+# Yellow is a share of red so it always comes first: 5/6 of a 300,000 line
+# is 250,000.
 GAIA_CONTEXT_YELLOW_NUMERATOR=5
 GAIA_CONTEXT_YELLOW_DENOMINATOR=6
 GAIA_CONTEXT_YELLOW_WINDOW_PERCENT=30
@@ -145,8 +146,9 @@ gaia_context_compaction_setting_tokens() {
 
 # gaia_context_compaction_from_setting <setting> <window_size>: print the token
 # count compaction runs at for a setting (tokens or "auto") on a window. The
-# setting is capped at the window, and the trigger gap shrinks with a setting
-# small enough that a full gap would leave too little. rc 2 on a bad argument.
+# setting is capped at the window, and the gap below it is TRIGGER_GAP or a
+# sixth of the setting (BAND_STEP_DIVISOR), whichever is smaller. rc 2 on a
+# bad argument.
 gaia_context_compaction_from_setting() {
   local regex='^[0-9]{1,12}$' setting="${1:-}" window gap
   [[ ${2:-} =~ $regex ]] && [ "$((10#$2))" -gt 0 ] || return 2
@@ -165,8 +167,9 @@ gaia_context_compaction_from_setting() {
 
 # gaia_context_compaction_point <window_size> <model_id> <project_root>: print
 # the token count this session compacts at, resolved from the sources and in
-# the order the header gives. A missing jq, no settings file and an unusable
-# value all fall through to auto. rc 2 on a bad window.
+# the order the header gives. An unusable value falls through to the next
+# source; a missing jq, no settings file, or no usable value anywhere reads
+# auto. rc 2 on a bad window.
 gaia_context_compaction_point() {
   local window="${1:-}" model="${2:-}" project="${3:-}" model_base setting="" value="" directory file candidate
   local -a files=()
@@ -237,8 +240,8 @@ _gaia_context_compaction_or_default() {
 # gaia_context_override_state <main-root> [<compaction_tokens>]: print "<status> <ask_tokens used> <value read>",
 # status one of absent|ok|off|clamped-low|clamped-high|invalid, and "-" when
 # no whole number was read. The maximum comes from the compaction point, the
-# default window's auto point when none is given; a minimum above that
-# maximum gives way to it. A missing jq reads as invalid: the file is there
+# default window's auto point when none is given; a minimum or default above
+# that maximum gives way to it. A missing jq reads as invalid: the file is there
 # and cannot be honoured.
 gaia_context_override_state() {
   local file="${1:-}/.gaia/local/protected/checkpoint-override.json" fields default_tokens="$GAIA_CONTEXT_ASK_TOKENS_DEFAULT"
@@ -437,9 +440,8 @@ gaia_context_effective_line() {
 
 # gaia_context_session_compaction <main-root> <session_id> <window_size>: print
 # the compaction point the session's context file holds, whatever its age,
-# when it was written for this window; else the window's auto point. A
-# reading's compaction point does not go stale with its tokens. rc 2 on a bad
-# window.
+# when it was written for this window; else the window's auto point. rc 2 on
+# a bad window.
 gaia_context_session_compaction() {
   local regex='^[1-9][0-9]{0,11}$' now="${EPOCHSECONDS:-}"
   [[ ${3:-} =~ $regex ]] || return 2

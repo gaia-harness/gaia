@@ -14,7 +14,8 @@ setup() {
   git -C "$MAIN" init -q
   MAIN="$(cd "$MAIN" && pwd -P)"
   OVERRIDE_FILE="$MAIN/.gaia/local/protected/checkpoint-override.json"
-  # The hook reads Claude Code's settings; only the fixture's count.
+  # The hook reads Claude Code's settings: HOME and the env here are the
+  # fixture's, but this machine's managed settings still apply.
   export HOME="$BATS_TEST_TMPDIR/home"
   mkdir -p "$HOME/.claude"
   unset CLAUDE_CONFIG_DIR CLAUDE_CODE_AUTO_COMPACT_WINDOW
@@ -87,7 +88,7 @@ message() {
   echo "case: off says Claude Code compacts at its own threshold and work in flight can be lost"
   start '{"version":1,"context_checkpoint":{"ask_tokens":0}}'
   text=$(message) || return 1
-  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts at its own threshold (near $(with_commas "$COMPACTION") tokens here)"*"can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended"*"$(with_commas "$DEFAULT_LINE") default"* ]] || return 1
+  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near $(with_commas "$COMPACTION") tokens here), which can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended"*"$(with_commas "$DEFAULT_LINE") default"* ]] || return 1
 
   echo "case: invalid, whose text carries quotes the JSON must escape"
   start '{"version":1,"context_checkpoint":{"ask_tokens":"abc"}}'

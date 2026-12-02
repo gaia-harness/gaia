@@ -10,7 +10,7 @@
 # The main root comes from the payload cwd; with no jq to read the payload, the
 # hook's own working directory stands in. The compaction point that sets the
 # override's maximum is resolved for the payload's model on the default
-# window, since no window reading exists yet at session start. Every path
+# window, since the hook reads no window. Every path
 # exits 0: a warning that cannot be shown never blocks a session.
 
 set -uo pipefail
@@ -58,7 +58,7 @@ file_warning() {
   default_tokens=$(thousands "$default_tokens")
   compaction_text=$(thousands "$compaction")
   case "$status" in
-    off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts at its own threshold (near %s tokens here), and compaction summarizes the session and can lose work in flight. An audit loop that already froze a line keeps it until the next branch. Not recommended: remove the key to restore the %s default.\n' "$file" "$compaction_text" "$default_tokens" ;;
+    off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near %s tokens here), which can lose work in flight. An audit loop that already froze a line keeps it until the next branch. Not recommended: remove the key to restore the %s default.\n' "$file" "$compaction_text" "$default_tokens" ;;
     clamped-low) printf 'WARNING: GAIA context checkpoint override raised to its minimum: %s sets ask_tokens to %s, below the %s minimum, so %s is used. Set ask_tokens from %s to %s.\n' "$file" "$read_value" "$minimum" "$minimum" "$minimum_tokens" "$maximum_tokens" ;;
     clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit that leaves a handoff room before Claude Code auto-compacts near %s tokens, so %s is used. To checkpoint later, raise Claude Code'"'"'s compaction point with /autocompact; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction.\n' "$file" "$read_value" "$maximum" "$compaction_text" "$maximum" ;;
     invalid) printf 'WARNING: GAIA context checkpoint override is invalid: %s is not {"version":1,"context_checkpoint":{"ask_tokens":<whole number>}}, or jq is not installed, so the %s default is used. Fix or delete the file.\n' "$file" "$default_tokens" ;;

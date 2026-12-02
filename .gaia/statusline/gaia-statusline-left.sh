@@ -67,7 +67,7 @@ gaia_statusline_usage_segment() {
 }
 
 # gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <used_percentage> <window_size> <used_tokens> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now> [<compaction_tokens>]
-# The compaction point places fire and skull; empty means the window's auto point.
+# The compaction point caps the line and places fire and skull; empty means the window's auto point.
 # Sets _GAIA_STATUSLINE_LEFT to the rendered string (ANSI escapes included); returns 1
 # and leaves it empty when there is nothing to show. The usage percentages arrive
 # as whole numbers or `reset`, from the writer's display records.

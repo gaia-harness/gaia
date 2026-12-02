@@ -50,7 +50,7 @@ render_at() {
 
 # expect_bar_edges <window> <line> [<compaction_tokens>]: one below and at each
 # of the lib's thresholds for that line draws the band below and the band
-# itself. The lib is sourced in a subshell so the test's own state stays clean.
+# itself. The lib is sourced in a child bash so the test's own state stays clean.
 expect_bar_edges() {
   local window="$1" yellow red fire skull
   read -r yellow red fire skull <<<"$(bash -c '. "$1"; gaia_context_bands "$2" "$3" "$4"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$window" "$2" "${3:-}")"

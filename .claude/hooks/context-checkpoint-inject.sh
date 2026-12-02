@@ -178,8 +178,8 @@ now="${EPOCHSECONDS:-}"
 # inside it: bash 3.2 misparses a case arm's `)` within `$( )`, and only when
 # the line runs, so `bash -n` does not catch it.
 positive_integer_pattern='^[1-9][0-9]*$'
-# The read runs outside a command substitution so the reading variables it
-# sets, the stored compaction point among them, survive it.
+# The read gets no $( ) of its own, so the reading variables it sets
+# survive into this subshell.
 # shellcheck disable=SC2154 # the reading variables are set by gaia_context_read
 checkpoint_fields=$(
   gaia_context_read "$main_root" "$session_id" "$now" >/dev/null || exit 1

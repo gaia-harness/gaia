@@ -52,8 +52,8 @@ setup() {
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/audit-loop-fixture.sh"
   fresh_fixture
-  # The line with no override on a 1M window, and the highest line an override
-  # may set there, both as the lib resolves them for that window's auto point.
+  # The ask_tokens and line with no override on a 1M window, and the highest
+  # line an override may set there, as the lib resolves them at that window's auto point.
   read -r DEFAULT_ASK_TOKENS _ <<<"$(gaia_context_override "$BATS_TEST_TMPDIR/no-override")"
   DEFAULT_LINE=$(gaia_context_line 1000000 "$DEFAULT_ASK_TOKENS" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT")
   ASK_TOKENS_MAXIMUM=$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting auto 1000000)")

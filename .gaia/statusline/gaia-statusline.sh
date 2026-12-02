@@ -61,8 +61,7 @@ input=$(cat)
 # which keeps a scaffolded-but-not-yet-`git init` project rendering.
 # One jq call extracts every stdin field this script uses (session directory,
 # project directory, the context reading, model and effort, the usage
-# windows); fields are joined
-# by a control character no value contains. `used_tokens` is pinned as
+# windows); fields are joined by a control character no value contains. `used_tokens` is pinned as
 # round(used_percentage / 100 * context_window_size), never the payload's
 # total_input_tokens, which counts something else. The percentage is rounded to
 # six decimals so the writer's validation accepts it; a field that is absent or
@@ -145,11 +144,9 @@ fi
 # The session's effort level is written beside the context reading, from the
 # same render but independent of the context_window fields: usage.sh record
 # reads it for the close rows, and only this script sees the level.
-# The compaction point is resolved here, once per render, because only this
-# script sees the model and the window together; the reading stores it for
-# the hooks, and the left side colors the bar by it. The project's settings
-# files are read from the payload's project directory, never from this
-# process's working directory.
+# The compaction point is resolved here (why: context-checkpoint-lib.sh
+# header), with project settings read from the payload's project directory,
+# never this process's working directory.
 if [ -f "$GAIA_DIRECTORY/scripts/context-checkpoint-lib.sh" ]; then
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/scripts/context-checkpoint-lib.sh" 2>/dev/null || true
