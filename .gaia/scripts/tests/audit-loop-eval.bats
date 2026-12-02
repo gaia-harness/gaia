@@ -1372,7 +1372,7 @@ past_cap_window_state() {
   [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "allow grant 8 $((5 + unit_rounds))" ]
 }
 
-@test "decision: a past-cap window is decided by provenance, so a lowered cap never turns a below-cap window into a granted one" {
+@test "decision: a past-cap window is decided by provenance (a cap checkpoint's human grant, not budget or automatic), whether the cap is lowered or raised" {
   local unit_rounds state
   unit_rounds="$(UNIT_ROUNDS)"
   echo "case: a rubric-checkpoint grant unit that starts above a lowered cap denies cap"
@@ -1385,6 +1385,7 @@ past_cap_window_state() {
     | .allowance.answers = [{checkpoint: 1, kind: \"grant\", n: $unit_rounds, at: \"x\", session_id: \"s1\"}]
     | .history.units = [$(unit_entry 1 9 $((8 + unit_rounds)) 1) | .admitted_on = \"grant\" | .automatic = true]")"
   [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50 7)" = "deny cap false true" ]
+  echo "case: an automatic unit after a rubric checkpoint with no answer denies cap"
   state="$(make_state 8 ".history.checkpoints = [$(checkpoint_entry 1 8 rubric:enriching)]
     | .history.units = [$(unit_entry 1 9 $((8 + unit_rounds)) 1) | .admitted_on = \"grant\" | .automatic = true]")"
   [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50 7)" = "deny cap false true" ]

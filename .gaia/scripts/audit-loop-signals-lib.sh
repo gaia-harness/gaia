@@ -223,7 +223,7 @@ _gaia_loop_decide_unit_with_unit_rounds() {
         # A unit that stopped early leaves the rest of the window its answer
         # bought to the next dispatch, or the human would pay one answer per
         # round after all. Only a window a human opened past the cap qualifies,
-        # decided by where it came from and never by the live cap: the unit
+        # decided by provenance, never by the live cap: the unit
         # answered a cap checkpoint, a human grant for that checkpoint is
         # recorded, and the unit is neither a budget spend (one unit) nor
         # automatic. Reintroduced and waiver-drift still pin inside it, as
