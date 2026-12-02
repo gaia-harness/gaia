@@ -1326,6 +1326,52 @@ drift_fixture() {
   [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "allow accept $((cap + unit_rounds + 1)) $((cap + unit_rounds + 1))" ]
 }
 
+# past_cap_window_state <used> [<jq-filter>]: a cap checkpoint at the hard cap
+# answered by a grant of K, and the unit that grant admitted past it.
+past_cap_window_state() {
+  local cap unit_rounds
+  cap="$_GAIA_LOOP_HARD_CAP"
+  unit_rounds="$(UNIT_ROUNDS)"
+  make_state "$1" ".history.checkpoints = [$(checkpoint_entry 1 "$cap" cap)]
+    | .allowance.answers = [{checkpoint: 1, kind: \"grant\", n: $unit_rounds, at: \"x\", session_id: \"s1\"}]
+    | .history.units = [$(unit_entry 1 8 "$cap" 0), ($(unit_entry 2 $((cap + 1)) $((cap + unit_rounds)) 1) | .admitted_on = \"grant\")]
+    | ${2:-.}"
+}
+
+@test "decision: past the cap a unit that stops early leaves the rest of its grant's window to the next unit" {
+  local cap unit_rounds through reading state reintroduced
+  cap="$_GAIA_LOOP_HARD_CAP"
+  unit_rounds="$(UNIT_ROUNDS)"
+  through=$((cap + unit_rounds))
+  [ "$unit_rounds" -ge 3 ] || { echo "the sequence needs a grant of at least 3 rounds, got $unit_rounds"; return 1; }
+  echo "case: the granted unit stopped after its first round; the next unit takes the rest of the window, then the cap pins again"
+  for reading in "$LOW" "$HIGH" missing; do
+    [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)))" null "$reading" 300000 50)" = "allow grant $((cap + 2)) $through" ] || { echo "unit, $reading"; return 1; }
+    [ "$(gaia_loop_decide_member "$(past_cap_window_state $((cap + 1)))" null false "$reading" 300000 50)" = "allow grant $((cap + 2)) $((cap + 2))" ] || { echo "member inline, $reading"; return 1; }
+  done
+  state="$(past_cap_window_state $((through - 1)) ".history.units += [$(unit_entry 3 $((cap + 2)) "$through" 1) | .admitted_on = \"grant\"]")"
+  [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "allow grant $through $through" ]
+  # red: a spent window pins the cap.
+  state="$(past_cap_window_state "$through" ".history.units += [$(unit_entry 3 $((cap + 2)) "$through" 1) | .admitted_on = \"grant\"]")"
+  [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "deny cap false true" ]
+  echo "case: reintroduced and waiver-drift still pin inside the window; enriching does not"
+  reintroduced="$(jq -n -c --argjson round $((cap + 1)) '{round: $round, verdict: "continue", signals: {reintroduced: true, enriching: true}}')"
+  [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)))" "$reintroduced" "$LOW" 300000 50)" = "deny rubric:reintroduced false true" ]
+  [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)))" "{\"round\":$((cap + 1)),\"verdict\":\"continue\",\"signals\":{\"waiver-drift\":true}}" "$LOW" 300000 50)" = "deny rubric:waiver-drift false true" ]
+  [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)))" "{\"round\":$((cap + 1)),\"verdict\":\"enriching\",\"signals\":{\"enriching\":true}}" "$LOW" 300000 50)" = "allow grant $((cap + 2)) $through" ]
+  echo "case: no window past the cap from a later checkpoint, a budget spend, an accept, or a unit that started at or below the cap"
+  [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)) ".history.checkpoints += [$(checkpoint_entry 2 $((cap + 1)) cap)]")" null "$LOW" 300000 50)" = "deny cap false true" ]
+  [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)) '.history.units[1].budget = true')" null "$LOW" 300000 50)" = "deny cap false true" ]
+  [ "$(gaia_loop_decide_unit "$(past_cap_window_state $((cap + 1)) '.history.units[1].admitted_on = "accept"')" null "$LOW" 300000 50)" = "deny cap false true" ]
+  # A grant admitted below a cap lowered while it ran: its window ends at the new cap.
+  state="$(make_state 7 ".history.checkpoints = [$(checkpoint_entry 1 5 rubric:enriching)]
+    | .allowance.answers = [{checkpoint: 1, kind: \"grant\", n: $unit_rounds, at: \"x\", session_id: \"s1\"}]
+    | .history.units = [$(unit_entry 1 6 $((5 + unit_rounds)) 1) | .admitted_on = \"grant\"]")"
+  [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50 7)" = "deny cap false true" ]
+  # The same state under the hard cap still continues its window.
+  [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "allow grant 8 $((5 + unit_rounds))" ]
+}
+
 @test "decision: a member in a unit is allowed only inside the unit's window" {
   local unit_rounds used state
   unit_rounds="$(UNIT_ROUNDS)"
