@@ -62,13 +62,13 @@
 # carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
 # armed and the direction is not parsed, the over-deny being the safe side.
 #
-# Fail mode: a missing or unparseable spellings library
-# (lib/autonomy-guarded-spellings.sh) refuses every call with exit 2, switch off
-# and ordinary calls included, because the raw pre-filter cannot run without it.
-# Any other missing or unparseable library refuses with exit 2 only a call the
-# pre-filter admits, and an arm's own library only while the switch is live. The one
-# exception, for any library this hook sources, is a merge, rebase, cherry-pick or revert that conflicts in it,
-# where allow_library_conflict_repair or load_autonomy_library allows a fixed
+# Fail mode: a spellings library (lib/autonomy-guarded-spellings.sh) the gate
+# cannot load refuses every call with exit 2, switch off and ordinary calls
+# included, because the raw pre-filter cannot run without it. Any other library
+# the gate cannot load refuses with exit 2 only a call the pre-filter admits,
+# and an arm's own library only while the switch is live. The one exception,
+# for any library this hook sources, is a merge, rebase, cherry-pick or revert
+# that conflicts in it, where allow_library_conflict_repair or load_autonomy_library allows a fixed
 # repair set. A missing jq refuses
 # only a call whose tool_input names a guarded spelling (never a bare
 # AskUserQuestion: with jq absent the switch reads as off, so it is allowed). A
