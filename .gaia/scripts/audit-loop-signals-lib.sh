@@ -213,9 +213,9 @@ _gaia_loop_decide_unit_with_unit_rounds() {
   fi
   if [ "$used" -ge "$cap" ]; then
     # Past the cap neither the context line nor the fallback fold admits a
-    # unit: each one needs a human answer to the checkpoint the cap pins. A
-    # grant buys a whole unit rather than one round, so a loop that is still
-    # converging costs the human one answer per unit, not one per round.
+    # unit: each window needs a human answer to the checkpoint the cap pins. A
+    # grant buys a window of K rounds rather than one round, so a loop that is
+    # still converging costs the human one answer per window, not one per round.
     case "$answer" in
       grant) printf 'allow grant %s %s\n' "$start_round" $((start_round + unit_rounds - 1)) ;;
       accept) printf 'allow accept %s %s\n' "$start_round" "$start_round" ;;
