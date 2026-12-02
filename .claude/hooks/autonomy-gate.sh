@@ -277,7 +277,7 @@ tree_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tree_root=''
 # own tree, so it runs from any working directory.
 PARK_SCRIPT="bash $_gate_tree/.gaia/scripts/autonomy-park.sh"
 PARK_ROOT="--root ${tree_root:-$cwd}"
-PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human>' $PARK_ROOT"
+PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' $PARK_ROOT"
 
 ask_gate() {
   local tool_input state_file state pending pin pr questions count index header recommended labels='' branch
