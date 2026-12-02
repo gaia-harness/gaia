@@ -1398,6 +1398,14 @@ past_cap_window_state() {
     | .allowance.answers = [{checkpoint: 1, kind: \"grant\", n: $unit_rounds, at: \"x\", session_id: \"s1\"}]
     | .history.units = [$(unit_entry 1 9 $((8 + unit_rounds)) 1) | .admitted_on = \"grant\"]")"
   [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "allow grant 11 $((8 + unit_rounds))" ]
+  echo "case: a cap checkpoint's grant unit that stopped after round 11 admits the rest of its window, rounds 12 through 11+K-1"
+  state="$(past_cap_window_state 11)"
+  [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "allow grant 12 $((_GAIA_LOOP_HARD_CAP + unit_rounds))" ]
+  echo "case: a rubric checkpoint's grant unit past the cap does not carry over, the trigger being cap only"
+  state="$(make_state 11 ".history.checkpoints = [$(checkpoint_entry 1 10 rubric:reintroduced)]
+    | .allowance.answers = [{checkpoint: 1, kind: \"grant\", n: $unit_rounds, at: \"x\", session_id: \"s1\"}]
+    | .history.units = [$(unit_entry 1 11 $((10 + unit_rounds)) 1) | .admitted_on = \"grant\"]")"
+  [ "$(gaia_loop_decide_unit "$state" null "$LOW" 300000 50)" = "deny cap false true" ]
 }
 
 @test "decision: a member in a unit is allowed only inside the unit's window" {
