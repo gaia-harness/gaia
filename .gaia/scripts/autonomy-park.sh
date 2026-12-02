@@ -27,10 +27,9 @@
 # On the default branch there is no work branch to push and no pull request to
 # comment on, so it skips steps 2 and 3 and refuses --pr: the state and the
 # marker land in the default branch's run folder, which an interactive
-# /gaia-next offers first. A detached HEAD is refused, and so is a second park
-# there while the first's marker stands, since it would overwrite the first
-# job's saved question: an interactive /gaia-next takes the first up and removes
-# its marker.
+# /gaia-next offers first and removes the marker when it takes the park up. A
+# detached HEAD is refused, and so is a second park there while the first's
+# marker stands, since it would overwrite the first job's saved question.
 #
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
@@ -156,7 +155,7 @@ fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
 if [ "$on_default_branch" = 1 ] && [ -e "$marker_file" ]; then
-  park_fail "a park is already pending on the default branch '$branch' ($marker_file); an interactive /gaia-next takes it up and removes its marker, so this park would overwrite its saved question" 2
+  park_fail "a park is already pending on the default branch '$branch' ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
 fi
 rm -f "$marker_file" || park_fail "cannot remove the earlier parked marker $marker_file"
 prior_state=""
