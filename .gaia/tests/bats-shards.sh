@@ -203,7 +203,8 @@ HOOKS_COST_OUTLIERS=(pr-merge-audit-check.bats githooks-pre-push-e2e.bats)
 # anchors, and three never did. No cost outliers, because no anchor list held up
 # across those draws. The hooks group takes five buckets on the same kind of
 # replay over two CI runs' timings:
-# four put the slowest leg past 70% of a 9-minute step cap in most draws, five in few.
+# four put the slowest leg past 70% of the 9-minute step cap the group had
+# then in most draws, five in few.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
 HOOKS_GREEDY_IDS=(hooks-2 hooks-3 hooks-4 hooks-5 hooks-6)
 SCRIPTS_IDS=(scripts-1 scripts-2 scripts-3 scripts-4 scripts-5 scripts-6 scripts-7)
