@@ -6,8 +6,8 @@
 # reads them in its raw pre-filter, before any fork, so this file stays pure
 # bash: an array and a substring match, no subprocess. Matching a spelling is
 # not membership in the protected set (.gaia/autonomy-protected-paths.json): a
-# spelling added here widens what the gate reads, and what it refuses on the
-# spelling alone, when jq is absent or no main checkout resolves.
+# spelling added here widens what the gate reads, and, when jq is absent or no
+# main checkout resolves, what it refuses on the spelling alone.
 #
 # Sourced only; does no work at source time. Bash 3.2 compatible.
 
