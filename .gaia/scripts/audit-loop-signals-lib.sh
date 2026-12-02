@@ -220,12 +220,12 @@ _gaia_loop_decide_unit_with_unit_rounds() {
       grant) printf 'allow grant %s %s\n' "$start_round" $((start_round + unit_rounds - 1)) ;;
       accept) printf 'allow accept %s %s\n' "$start_round" "$start_round" ;;
       *)
-        # A unit that stopped early (a needs-human stop) leaves the rest of the
-        # window its answer bought to the next dispatch, or the human would pay
-        # one answer per round after all. Only a window a human opened past the
-        # cap qualifies: a unit that started at or below the cap ends at it, and
-        # a budget spend buys one unit. Reintroduced and waiver-drift still pin
-        # inside it, as in a window below the cap.
+        # A unit that stopped early leaves the rest of the window its answer
+        # bought to the next dispatch, or the human would pay one answer per
+        # round after all. Only a window a human opened past the cap qualifies:
+        # a unit that started at or below the cap ends at it, and a budget spend
+        # buys one unit. Reintroduced and waiver-drift still pin inside it, as
+        # in a window below the cap.
         window_through="$(_gaia_loop_grant_window_through "$state" "$used")" || return 5
         past_cap_window=false
         if [ -n "$window_through" ]; then
