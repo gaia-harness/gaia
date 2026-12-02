@@ -543,8 +543,15 @@ opener_pair() {
   # before the last && keeps the whole line unproven.
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "sh -s \"x && cat > /tmp/f\" <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_armed || return 1
-  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "sh -s x\\ \\&\\& cat > /tmp/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d\\ x && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_armed || return 1
+  # A chain head may only prepare the file (mkdir, rm, touch); any other first
+  # word could rebind `cat` to a shell on the same line.
+  local rebinding_head
+  for rebinding_head in 'hash -p /bin/sh cat' 'PATH=/tmp/x' 'source /tmp/x' '. /tmp/x' 'alias cat=sh' 'enable -n cat' 'mkdir -p /tmp/d && hash -p /bin/sh cat'; do
+    arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$rebinding_head && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+    assert_armed || return 1
+  done
 
   # case: an expansion or a backtick anywhere on the opener line keeps the match
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > \"\$(mktemp)\" <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"

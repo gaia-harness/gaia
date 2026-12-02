@@ -98,6 +98,7 @@ DENIED_BESIDE_READ_COMMANDS=(
   $'mkdir -p out && python3 - <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
   $'mkdir -p out && cat > out/f && bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
   $'sh -s "x && cat > out/f" <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  $'hash -p /bin/sh cat && cat > out/f <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
   'ls .claude/hooks/*.sh | xargs rm'
   $'ls .claude/hooks/h.sh |\nxargs rm'
   $'ls .claude/hooks/h.sh |\n  xargs rm'

@@ -38,7 +38,8 @@
 #   6. the heredoc belongs to the command conditions 1 and 2 read: no `&`, `;`
 #      or `(` stands between the line's start and the heredoc operator, except
 #      in a chain joined only by `&&` with no quote or backslash ahead of its
-#      last `&&`, where conditions 1 and 2 read the command after that `&&`.
+#      last `&&` and every segment ahead of it opening with a bare mkdir, rm or
+#      touch, where conditions 1 and 2 read the command after that `&&`.
 #      Without this one a line whose first command is `cat > f` lends its proof
 #      to a second command's heredoc after a separator, and the shell runs what
 #      that second command is handed;
@@ -103,12 +104,11 @@
 #   - The tokenizer arm's bounded prefix can create an arm no data proof
 #     removes, because truncation at that bound can leave a word reading as the
 #     verb. That arm is not subject to this walk at all.
-#   - Command-word rebinding is unread. The data proof reads only the owning
-#     command, the text after the last `&&`, never what the chain head or an
-#     earlier line binds that command word to. A `hash -p`, a `PATH`
-#     assignment, or a function or alias redefinition ahead of it can hand a
-#     masked body to a shell. Deliberate rebinding, left unmodelled; the
-#     parser is not widened.
+#   - Command-word rebinding on an earlier line is unread. Condition 1 reads
+#     only the owning command's word, never what an earlier line binds that
+#     word to; a `hash -p`, a `PATH` assignment, or a function or alias defined
+#     there can hand a masked body to a shell. Only deliberate rebinding gets
+#     there; left unmodelled.
 
 _GAIA_VA_TAB=$'\t'
 # A lone backslash is unwritable as a `case` pattern without either escaping it
@@ -288,6 +288,12 @@ _gaia_va_opener_is_data() {
       case "$chain_head" in
         *"'"*|*'"'*|*\\*) return 1 ;;
       esac
+      # The head only prepares the file: every segment must open with a bare
+      # mkdir, rm or touch. Any other first word (`hash`, a NAME=value
+      # assignment, `source`, `alias`, `enable`) could rebind `cat` to a shell
+      # on the same line, so it leaves the line unproven.
+      local head_segment='(mkdir|rm|touch)([[:blank:]][^&]*)?'
+      [[ "$chain_head" =~ ^[[:blank:]]*${head_segment}([[:blank:]]*'&&'[[:blank:]]*${head_segment})*[[:blank:]]*$ ]] || return 1
       owning_command="${line:$(( ${#chain_head} + 2 ))}"
       owning_command="${owning_command#"${owning_command%%[!" $_GAIA_VA_TAB"]*}"}"
       ;;
