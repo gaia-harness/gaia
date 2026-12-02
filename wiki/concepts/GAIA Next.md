@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-01
+updated: 2026-12-02
 tags: [concepts, autonomy, commands]
 ---
 
@@ -14,11 +14,12 @@ tags: [concepts, autonomy, commands]
 
 `.gaia/scripts/gaia-next.sh pick` picks the job, reading state and changing none; its header owns the output shapes. The context band check runs before every tier below, and the usage pause check runs after it (`## Ending`). The order:
 
-1. **A running plan**: a plan folder whose `RUNNING` sentinel stands. The plan's own `KICKOFF.md` resumes it.
-2. **An open pull request** you authored whose branch exists in this clone, unless a running plan owns the branch. Tending it means fixing failing checks and acting on review comments, then driving it through [[PR Merge Workflow]]. The job runs in the linked worktree holding the branch, or one `gaia-next.sh worktree` adds, never in the main checkout: the main-checkout hop guard would deny checking the default branch back out.
-3. **A stopped debt fix**: a claimed issue whose local debt branch has never had a pull request in any state (open, closed or merged), as `.gaia/scripts/debt-stuck-fixes.sh` reports it. `/gaia-debt <n>` resumes the branch (`.claude/skills/gaia/references/debt/resume.md`). Only a branch that exists locally is offered: a fix whose branch exists only on the remote is not, and its claim stays live while the remote branch exists: check the branch out to make it offerable, or release the claim by hand.
-4. **A draft spec**: interactive runs only (an interactive terminal `claude` session with the autonomy switch off). An unattended run skips it: spec interview answers are requirements, and no human is there to give or approve them.
-5. **The top tech-debt issue**, from `/gaia-debt`'s own ordering and backlog pass, run as `/gaia-debt <n>`.
+1. **A park on the default branch**: interactive runs only. An unattended run denied on the default branch has no work branch, so `.gaia/scripts/autonomy-park.sh` saves its `## Parked` section and marker in the default branch's run folder instead, with no push and no comment. The run reads that section, removes the marker, and resumes with the user. The marker's head never releases it, since the default branch moves under every merge.
+2. **A running plan**: a plan folder whose `RUNNING` sentinel stands. The plan's own `KICKOFF.md` resumes it.
+3. **An open pull request** you authored whose branch exists in this clone, unless a running plan owns the branch. Tending it means fixing failing checks and acting on review comments, then driving it through [[PR Merge Workflow]]. The job runs in the linked worktree holding the branch, or one `gaia-next.sh worktree` adds, never in the main checkout: the main-checkout hop guard would deny checking the default branch back out.
+4. **A stopped debt fix**: a claimed issue whose local debt branch has never had a pull request in any state (open, closed or merged), as `.gaia/scripts/debt-stuck-fixes.sh` reports it. `/gaia-debt <n>` resumes the branch (`.claude/skills/gaia/references/debt/resume.md`). Only a branch that exists locally is offered: a fix whose branch exists only on the remote is not, and its claim stays live while the remote branch exists: check the branch out to make it offerable, or release the claim by hand.
+5. **A draft spec**: interactive runs only (an interactive terminal `claude` session with the autonomy switch off). An unattended run skips it: spec interview answers are requirements, and no human is there to give or approve them.
+6. **The top tech-debt issue**, from `/gaia-debt`'s own ordering and backlog pass, run as `/gaia-debt <n>`.
 
 Each job resumes from its own saved state (the plan's `PROGRESS.md`, the branch and its audit state, the spec's draft cache), so a stopped plan, pull request, debt fix (with a local branch) or draft spec is picked up by the next run. The stopped debt fix has a tier of its own because the backlog pass excludes its `in-progress` issue and, while the fix branch exists, the stale-claim reconcile counts the claim live and never releases it.
 
@@ -26,7 +27,7 @@ Each job resumes from its own saved state (the plan's `PROGRESS.md`, the branch 
 
 In an unattended run ([[Autonomy Switch]]; `autonomy_session_headless` in `.gaia/scripts/autonomy-lib.sh` reads every session other than an interactive terminal `claude` session as one, the desktop app and IDE extensions included), the picker skips, printing one `gaia-next: skipped <item>: <reason>` line per skip:
 
-- **A parked item**: its branch's run folder holds the parked marker that `.gaia/scripts/autonomy-park.sh` writes, and the branch head is still the head the marker records. A new commit on the branch releases it. An interactive run takes a parked item and resumes it with the user from the `## Parked` section of the run's `STATE.md`.
+- **A parked item**: its branch's run folder holds the parked marker that `.gaia/scripts/autonomy-park.sh` writes, and the branch head is still the head the marker records. A new commit on the branch releases it. An interactive run takes a parked item and resumes it with the user from the `## Parked` section of the run's `STATE.md`. A park on the default branch is skipped the same way, until an interactive run takes it.
 - **A stuck pull request**: a `pr` job that ends with no progress is parked by the command's step 3, so the parked-item skip holds it and the pick reaches the backlog. In every run, the give-up skip below also skips it in the session that gave up on it.
 - **A self-governing item**: a plan whose task docs, or a debt issue whose body, names a path in the protected set the question gate enforces ([[Autonomy Switch#Self-governing files]]). No human is there to review an edit to those files, and while the switch is live the gate would deny it and park the run mid-work, so the item stays in the queue for an interactive run, which takes it. An unreadable set skips every such item.
 - **A plan that cannot be resumed here**: its `RUNNING` sentinel names no branch, or a branch absent from this clone. An interactive run takes it.

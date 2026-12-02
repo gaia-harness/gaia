@@ -182,6 +182,35 @@ backlog() {
   jq -e '.job == "plan" and .parked == "question" and .skipped == []' <<<"$output"
 }
 
+@test "an interactive run takes a park on the default branch before a running plan, a new commit on it does not release it, and removing the marker does" {
+  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  park main question
+  git -C "$WORK" commit -q --allow-empty -m "main moved"
+  pick
+  [ "$status" -eq 0 ]
+  local folder="$WORK/.gaia/local/runs/main"
+  jq -e --arg state "$folder/STATE.md" --arg marker "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")" \
+    '.job == "parked" and .branch == "main" and .parked == "question"
+     and .state_file == $state and .marker == $marker and .skipped == []' <<<"$output"
+  # The command's parked bullet is what removes the marker on resume.
+  grep -q '^- \*\*`parked`\*\*: .*Read the `## Parked` section of `<state_file>`, remove the marker with `rm -f <marker>`' \
+    "$REPO_ROOT/.claude/commands/gaia-next.md"
+  rm -f "$(jq -r .marker <<<"$output")"
+  pick
+  jq -e '.job == "plan" and (has("parked") | not)' <<<"$output"
+}
+
+# bats test_tags=protected
+@test "under autonomy a park on the default branch is skipped with its reason and the pick goes on to the queue" {
+  autonomy_on
+  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  park main question
+  pick
+  [ "$status" -eq 0 ]
+  jq -e '.job == "plan" and .skipped == [{item: "the park on main", reason: "parked (question)"}]' <<<"$output"
+  [ "${stderr_lines[0]}" = "gaia-next: skipped the park on main: parked (question)" ]
+}
+
 # bats test_tags=protected
 @test "under autonomy a draft spec is skipped; an interactive run takes it" {
   draft_spec
