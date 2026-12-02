@@ -598,7 +598,7 @@ padded_past_cap() {
   git -C "$MAIN" checkout -q main
   bash_call 'printf x > .claude/hooks/h.sh'
   denied
-  [[ "$(reason)" == *"autonomy-park.sh --reason question"*"If it reports there is no branch to park"*"say in your final message what needs a human"* ]]
+  [[ "$(reason)" == *"autonomy-park.sh --reason question"*"If it reports there is no branch to park (a detached HEAD)"*"say in your final message what needs a human"* ]]
   echo "case: the park command the refusal names parks the default branch in its run folder"
   run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
   [ "$status" -eq 0 ]

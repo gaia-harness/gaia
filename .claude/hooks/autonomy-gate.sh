@@ -265,7 +265,7 @@ deny() {
 }
 
 park_question() {
-  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (the default branch or a detached HEAD), leave this step undone, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
+  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (a detached HEAD), leave this step undone, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
 }
 
 main_root=$(gaia_resolve_main_root "$cwd" 2>/dev/null) || main_root=''
