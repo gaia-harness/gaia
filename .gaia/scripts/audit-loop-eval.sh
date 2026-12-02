@@ -64,9 +64,9 @@
 # more than 5 rounds and 1.8% more than 6, so it interrupts only the long tail;
 # the signals below catch non-convergence earlier. A grant of 3 is the
 # smallest that lets both evidence windows below see fresh rounds before the
-# next checkpoint. The cap: a unit admitted below C ends at C,
-# and past it every unit needs a human answer to the checkpoint the cap pins,
-# whatever the context line or the fold says.
+# next checkpoint. The cap: a unit admitted below C ends at C, and past it
+# each window needs a human answer to the checkpoint the cap pins, whatever
+# the context line or the fold says; an early stop carries the rest over.
 #
 # KNOBS. GAIA_AUDIT_CHECKPOINT_ROUND and GAIA_AUDIT_GRANT_ROUNDS remain, as
 # lower-only knobs for the round-count fallback only, integers 1..99; anything
