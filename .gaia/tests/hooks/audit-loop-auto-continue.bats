@@ -94,9 +94,11 @@ seed_rounds() {
         snapshot: (if . == $round_count then $last else {verdict: "continue", A: 1} end)}]}')"
 }
 
-# below: a fresh reading one token under the default context line.
+# below: a fresh reading one token under the effective context line of a 1M window.
 below() {
-  gaia_context_write "$ALF_ROOT" "$SID" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT * 100 / 1000000))" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT - 1))" 1000000 "$(date +%s)"
+  local line
+  line="$(gaia_context_effective_line "$ALF_ROOT" 1000000)"
+  gaia_context_write "$ALF_ROOT" "$SID" "$((line * 100 / 1000000))" "$((line - 1))" 1000000 "$(date +%s)"
 }
 
 @test "an enriching checkpoint below the context line continues on its own and the record counts one automatic grant" {
@@ -127,7 +129,9 @@ below() {
 
 # at_or_above: a fresh reading on the context line for session $SID.
 at_or_above() {
-  gaia_context_write "$ALF_ROOT" "$SID" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT * 100 / 1000000))" "$GAIA_CONTEXT_ASK_TOKENS_DEFAULT" 1000000 "$(date +%s)"
+  local line
+  line="$(gaia_context_effective_line "$ALF_ROOT" 1000000)"
+  gaia_context_write "$ALF_ROOT" "$SID" "$((line * 100 / 1000000))" "$line" 1000000 "$(date +%s)"
 }
 
 @test "a session at the context line hands off without asking and a fresh session below the line is admitted with no answer" {

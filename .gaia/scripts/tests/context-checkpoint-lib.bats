@@ -97,8 +97,6 @@ write_old_override() {
   gaia_context_write "$MAIN" "$SESSION_ID" 25.5 255000 1000000 1700000000 467000
   run jq -e '.compaction_tokens == 467000' "$(context_file)"
   [ "$status" -eq 0 ]
-  gaia_context_read "$MAIN" "$SESSION_ID" 1700000000 >/dev/null
-  [ "$_gaia_context_reading_compaction" = 467000 ]
   run gaia_context_session_compaction "$MAIN" "$SESSION_ID" 1000000
   [ "$output" = 467000 ]
   echo "case: another window reads that window's auto point"

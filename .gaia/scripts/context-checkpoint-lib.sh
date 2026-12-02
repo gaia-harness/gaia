@@ -184,7 +184,7 @@ gaia_context_compaction_point() {
     for file in "${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/settings.json" "$project/.claude/settings.json" "$project/.claude/settings.local.json"; do
       [ -f "$file" ] && files+=("$file")
     done
-    for directory in "${_GAIA_CONTEXT_MANAGED_SETTINGS_DIRECTORIES[@]}"; do
+    for directory in ${_GAIA_CONTEXT_MANAGED_SETTINGS_DIRECTORIES[@]+"${_GAIA_CONTEXT_MANAGED_SETTINGS_DIRECTORIES[@]}"}; do
       [ -f "$directory/managed-settings.json" ] && files+=("$directory/managed-settings.json")
       for file in "$directory"/managed-settings.d/*.json; do
         [ -f "$file" ] && files+=("$file")
@@ -200,7 +200,7 @@ gaia_context_compaction_point() {
         (reduce inputs as $file ({}; . * ($file | if type == "object" then . else {} end))) as $settings
         | ($settings.modelSettings | if type == "object" then . else {} end) as $models
         | ([$model, $model_base] | map(select(. != "") | $models[.] | window_of) | map(select(. != null))) as $per_model
-        | [$per_model[], ($settings | window_of)] | map(select(. != null)) | join("\n")' "${files[@]}" 2>/dev/null) || value=""
+        | [$per_model[], ($settings | window_of)] | map(select(. != null)) | join("\n")' ${files[@]+"${files[@]}"} 2>/dev/null) || value=""
       while IFS= read -r candidate; do
         setting=$(gaia_context_compaction_setting_tokens "$candidate") && break
         setting=""
