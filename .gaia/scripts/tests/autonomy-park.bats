@@ -195,11 +195,28 @@ no_side_effects() {
   [ ! -e "$MARKER" ]
 }
 
-@test "the default branch and a detached HEAD are refused" {
+@test "on the default branch it saves the state and the marker in the default branch's run folder, with no push and no comment" {
+  git -C "$WORK" checkout -q main
+  git -C "$WORK" commit -q --allow-empty -m "unpushed on main"
+  local main_folder="$WORK/.gaia/local/runs/main"
+  park --reason question --detail "Which name should the flag take?"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Parked question on main. Next: send a PushNotification if that tool is available, then end this iteration and schedule no work on this item." ]
+  [ "$(remote_head main)" = "$(git -C "$WORK" rev-parse HEAD~1)" ]
+  [ ! -e "$GH_LOG" ]
+  jq -e --arg head "$(git -C "$WORK" rev-parse HEAD)" \
+    '.reason == "question" and .branch == "main" and .pr == null and .head == $head' \
+    "$main_folder/$(jq -r .marker_file "$REASONS")"
+  grep -qx -- '## Parked' "$main_folder/STATE.md"
+  grep -qx -- '- Detail: Which name should the flag take?' "$main_folder/STATE.md"
+}
+
+@test "--pr on the default branch and a detached HEAD are refused before any side effect" {
   git -C "$WORK" checkout -q main
   park --reason merge-ready --pr 34
   [ "$status" -eq 2 ]
-  [[ "$output" == *"default branch"* ]]
+  [[ "$output" == *"default branch 'main'"*"--pr is refused"* ]]
+  [ ! -e "$WORK/.gaia/local/runs/main" ]
   git -C "$WORK" checkout -q --detach feat/12-park-me
   park --reason merge-ready --pr 34
   [ "$status" -eq 2 ]

@@ -24,6 +24,13 @@
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
 #
+# On the default branch there is no work branch to push and no pull request to
+# comment on, so it skips steps 2 and 3 and refuses --pr: the state and the
+# marker land in the default branch's run folder, which an interactive
+# /gaia-next offers first and removes the marker when it takes the park up. A
+# detached HEAD is refused, and so is a second park there while the first's
+# marker stands, since it would overwrite the first job's saved question.
+#
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
 # The --detail text, the one caller-supplied part of the comment, is scanned
@@ -106,8 +113,10 @@ tree_root="$(gaia_resolve_tree_root "$root_argument")" || park_fail "not inside 
 main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || park_fail "cannot resolve the main checkout" 2
 branch="$(git -C "$tree_root" branch --show-current 2>/dev/null)" || branch=""
 [ -n "$branch" ] || park_fail "HEAD is detached: there is no branch to park" 2
-[ "$branch" != "$(gaia_usage_default_branch "$tree_root")" ] ||
-  park_fail "on the default branch '$branch': there is no work branch to park" 2
+on_default_branch=0
+[ "$branch" != "$(gaia_usage_default_branch "$tree_root")" ] || on_default_branch=1
+[ "$on_default_branch" = 0 ] || [ -z "$pr" ] ||
+  park_fail "on the default branch '$branch' there is no pull request to park: --pr is refused" 2
 branch_key="$(gaia_branch_normalize "$branch")"
 [[ "$branch_key" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || park_fail "branch '$branch' cannot name a run folder" 2
 case "$branch_key" in *..* | *//* | /* | */) park_fail "branch '$branch' cannot name a run folder" 2 ;; esac
@@ -145,6 +154,9 @@ if [ -n "$pr" ]; then
 fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
+if [ "$on_default_branch" = 1 ] && [ -e "$marker_file" ]; then
+  park_fail "a park is already pending on the default branch '$branch' ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
+fi
 rm -f "$marker_file" || park_fail "cannot remove the earlier parked marker $marker_file"
 prior_state=""
 if [ -f "$state_file" ]; then
@@ -167,7 +179,7 @@ fi
 } > "$scratch/STATE.md" || park_fail "cannot write the run state"
 mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 
-if ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
+if [ "$on_default_branch" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
   park_fail "push refused: $(printf '%s' "$push_output" | tail -n 1)"
 fi
 
