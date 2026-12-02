@@ -23,6 +23,7 @@ setup() {
   . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
   COMPACTION=$(gaia_context_compaction_from_setting auto "$GAIA_CONTEXT_DEFAULT_WINDOW")
   MAXIMUM=$(gaia_context_ask_tokens_maximum "$COMPACTION")
+  WINDOW_LABEL="$((GAIA_CONTEXT_DEFAULT_WINDOW / 1000000))M"
   DEFAULT_LINE=$GAIA_CONTEXT_ASK_TOKENS_DEFAULT
   [ "$DEFAULT_LINE" -le "$MAXIMUM" ] || DEFAULT_LINE=$MAXIMUM
 }
@@ -69,12 +70,12 @@ message() {
   start '{"version":1,"context_checkpoint":{"ask_tokens":100000}}'
   [ "$status" -eq 0 ]
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 100000, below the $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") minimum, so $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") is used. Set ask_tokens from $GAIA_CONTEXT_ASK_TOKENS_MINIMUM to $MAXIMUM (the maximum on a 1M window)." ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 100000, below the $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") minimum, so $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") is used. Set ask_tokens from $GAIA_CONTEXT_ASK_TOKENS_MINIMUM to $MAXIMUM (the maximum on a $WINDOW_LABEL window)." ]] || return 1
 
   echo "case: above the maximum names the compaction point and offers /autocompact, not 0"
   start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$((MAXIMUM + 1))}}"
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit, which leaves room for a handoff before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens on a 1M window, so $(with_commas "$MAXIMUM") is used. Raising Claude Code's compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above the loop limit $(with_commas "$MAXIMUM"); ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit, which leaves room for a handoff before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens on a $WINDOW_LABEL window, so $(with_commas "$MAXIMUM") is used. Raising Claude Code's compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above the loop limit $(with_commas "$MAXIMUM"); ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
 
   echo "case: the model's /autocompact setting raises the limit"
   printf '%s' '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":600000}}}' >"$HOME/.claude/settings.json"
@@ -82,7 +83,7 @@ message() {
   [ -z "$output" ]
   start "" claude-sonnet-5
   text=$(message) || return 1
-  [[ $text == *"near $(with_commas "$COMPACTION") tokens on a 1M window"* ]] || return 1
+  [[ $text == *"near $(with_commas "$COMPACTION") tokens on a $WINDOW_LABEL window"* ]] || return 1
   raised=$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting 600000 "$GAIA_CONTEXT_DEFAULT_WINDOW")")
   start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$((raised + 1))}}" claude-opus-5-5
   text=$(message) || return 1
@@ -92,7 +93,7 @@ message() {
   echo "case: off names the compaction point and says work in flight can be lost"
   start '{"version":1,"context_checkpoint":{"ask_tokens":0}}'
   text=$(message) || return 1
-  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near $(with_commas "$COMPACTION") tokens on a 1M window), which can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended: remove the key to restore the default."* ]] || return 1
+  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near $(with_commas "$COMPACTION") tokens on a $WINDOW_LABEL window), which can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended: remove the key to restore the default."* ]] || return 1
 
   echo "case: invalid, whose text carries quotes the JSON must escape"
   start '{"version":1,"context_checkpoint":{"ask_tokens":"abc"}}'
