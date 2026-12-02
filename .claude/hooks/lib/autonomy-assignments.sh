@@ -5,7 +5,8 @@
 # uses to expand a variable an earlier statement set into the later ones.
 # Sourced by autonomy-gate.sh beside that library, whose
 # _GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS it
-# reads; defines functions and does no work at source time.
+# reads, and beside audit-loop-write-scan.sh, whose has_write_spelling it
+# calls; defines functions and does no work at source time.
 # Bash 3.2 compatible.
 
 # Each plain assignment adds a bound value that every later statement is expanded
@@ -17,8 +18,9 @@
 # of one statement, its combinations times its length, since each
 # expansion walks the whole statement once per reference to a bound name and so
 # costs time even when the bound value is empty and the output stays short;
-# past any of them the gate reads the whole text, which refuses more, never
-# less, inside the 10 s hook timeout.
+# past any of them the gate reads the whole text, its assignment values
+# included (_gaia_autonomy_assigned_values_gate below), which refuses more,
+# never less, inside the 10 s hook timeout.
 _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES=48
 _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS=64
 
@@ -168,6 +170,76 @@ _gaia_autonomy_bind() {
     _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
     _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$value"
     [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ] || return 1
+  done
+}
+
+# _gaia_autonomy_assigned_values_gate <text> <predicate> <deny>: the half of
+# the whole-text reading that sees through a variable, which the raw text
+# alone cannot: `P=.claude/hooks/h.sh; ... rm $P` would pass it once the text
+# is too long or too odd to split. Only when the text carries a write spelling
+# (has_write_spelling, audit-loop-write-scan.sh) does it run. Every
+# `NAME=value` or `NAME+=value` word anywhere in the text binds one more value
+# of its name, order and control flow ignored, so every value stays live.
+# <deny> runs when <predicate> holds for a value, for a path inside it
+# (`${value%/}/x`, so a directory holding protected files counts), or for any
+# word expanded against those values (`rm $P$Q`). A word that names no
+# assigned name is left to the raw reading, so a read beside a write gains a
+# deny only through a variable. Words split at blanks and at newline ; & | ( )
+# and backtick, with `read -a` so nothing globs. Past the bound-value cap, or
+# when _gaia_autonomy_expansions declines a word, it denies outright, failing
+# closed: each <predicate> call may fork, and the hook must finish inside its
+# 10 s timeout.
+_gaia_autonomy_assigned_values_gate() {
+  local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`' word name value candidate bound expansion
+  local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
+  local -a words candidates
+  has_write_spelling "$text" || return 0
+  read -ra words <<<"${text//[$separators]/ }"
+  _GAIA_AUTONOMY_BOUND_NAMES=()
+  _GAIA_AUTONOMY_BOUND_VALUES=()
+  _GAIA_AUTONOMY_EXPANSION_TOTAL=0
+  for word in ${words[@]+"${words[@]}"}; do
+    [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || continue
+    name="${word%%=*}"
+    value="${word#*=}"
+    candidates=("$value")
+    if [ "${name%+}" != "$name" ]; then
+      name="${name%+}"
+      for ((bound = 0; bound < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; bound++)); do
+        [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" != "$name" ] ||
+          candidates[${#candidates[@]}]="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}$value"
+      done
+    fi
+    for candidate in "${candidates[@]}"; do
+      case "$bindings" in *$'\n'"$name=$candidate"$'\n'*) continue ;; esac
+      bindings="$bindings$name=$candidate"$'\n'
+      _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
+      _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$candidate"
+      if [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ]; then
+        "$deny"
+        return 0
+      fi
+      case "$checked" in *$'\n'"$candidate"$'\n'*) continue ;; esac
+      checked="$checked$candidate"$'\n'
+      ! "$predicate" "$candidate" || "$deny"
+      ! "$predicate" "${candidate%/}/x" || "$deny"
+    done
+  done
+  [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt 0 ] || return 0
+  for word in ${words[@]+"${words[@]}"}; do
+    [[ "$word" == *'$'* ]] || continue
+    [[ ! "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || word="${word#*=}"
+    case "$expanded_words" in *$'\n'"$word"$'\n'*) continue ;; esac
+    expanded_words="$expanded_words$word"$'\n'
+    _gaia_autonomy_unbrace "$word"
+    if ! _gaia_autonomy_expansions "$AUTONOMY_UNBRACED"; then
+      "$deny"
+      return 0
+    fi
+    for expansion in "${_GAIA_AUTONOMY_EXPANSIONS[@]+"${_GAIA_AUTONOMY_EXPANSIONS[@]}"}"; do
+      [ "$expansion" != "$AUTONOMY_UNBRACED" ] || continue
+      ! "$predicate" "$expansion" || "$deny"
+    done
   done
 }
 
