@@ -181,7 +181,8 @@ _gaia_autonomy_bind() {
 # `NAME=value` or `NAME+=value` word anywhere in the text binds one more value
 # of its name, order and control flow ignored, so every value stays live.
 # <deny> runs when <predicate> holds for a value, for a path inside it
-# (`${value%/}/x`, so a directory holding protected files counts), or for any
+# (`${value%/}/x`, so a directory whose every entry is protected, such as
+# `.claude/hooks`, counts), or for any
 # word expanded against those values (`rm $P$Q`). A word that names no
 # assigned name is left to the raw reading, so a read beside a write gains a
 # deny only through a variable. Words split at blanks and at newline ; & | ( )

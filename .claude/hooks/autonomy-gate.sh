@@ -48,9 +48,9 @@
 # one, so `CLAUDE_DIR=.claude; rm $CLAUDE_DIR/hooks/h.sh` passes), a path built
 # by substitution, reached by a `cd` and a relative name, or written through
 # `eval` or an interpreter script passes. So does a path named through a
-# `${...}` form other than a plain `${NAME}` (such as `${P}hooks/h.sh` or
-# `${P%/}/h.sh`) when the variable's own value is neither protected nor a
-# directory holding protected files. So
+# `${NAME}` followed by a name character (`${P}hooks/h.sh`) or any other
+# `${...}` form (`${P%/}/h.sh`) when the variable's value is not protected and
+# is not a directory whose every entry is protected (such as `.claude/hooks`). So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
 # header names the shapes), or one past an expansion cap, is read whole, its
