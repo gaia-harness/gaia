@@ -280,7 +280,7 @@ _gaia_va_opener_is_data() {
         *'&'*|*';'*|*'('*) return 1 ;;
       esac
       case "$chain_head" in
-        *"'"*|*'"'*|*'\'*) return 1 ;;
+        *"'"*|*'"'*|*\\*) return 1 ;;
       esac
       owning_command="${line:$(( ${#chain_head} + 2 ))}"
       owning_command="${owning_command#"${owning_command%%[!" $_GAIA_VA_TAB"]*}"}"
