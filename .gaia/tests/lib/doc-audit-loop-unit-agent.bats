@@ -89,8 +89,8 @@ frontmatter_tools_are_allowlist() {
   assert_pinned 'A nested Agent call that errors with no `BLOCKED:` anywhere is `failure`.'
 }
 
-@test "agent stops needs-human naming the Agent tool, the version floor and the upgrade step when the Agent tool is absent" {
-  assert_pinned 'Absent: write the unit file with `stop_reason: "needs-human"` and a `stop_detail` that names the missing Agent tool, Claude Code 2.1.287 or later, and the upgrade step (`claude update`, then relaunch the session), and return.'
+@test "agent stops needs-human naming the Agent tool, the Claude Code minimum and the upgrade step when the Agent tool is absent" {
+  assert_pinned 'Absent: write the unit file with `stop_reason: "needs-human"` and a `stop_detail` that names the missing Agent tool, the Claude Code minimum from `wiki/concepts/Toolchain Floors.md` (`## Claude Code`), and the upgrade step (`claude update`, then relaunch the session), and return.'
 }
 
 @test "agent reads the closing field and runs the closing round with no fixer" {

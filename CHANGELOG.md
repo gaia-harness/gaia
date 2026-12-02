@@ -58,6 +58,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **GAIA needs Claude Code 2.1.334 or later:** the context bands assume the auto-compaction point that release brings to most 1M-context models, near 400K tokens, so on an older client the checkpoint hands a session off long before it would compact. Nothing checks the version. **Action required:** run `claude update`, then relaunch Claude Code (#3973)
 - **`/gaia-plan`'s review fixes faster and the plan check catches more:** the review now groups its findings into distinct fixes, re-spawns the planner only for task-graph changes and applies the rest through parallel fixers under the same drop check. The plan check now flags same-phase file overlap, repo-wide commands in a parallel task's criteria and cited paths that are absent and not marked `(new)`, which the planner fixes or waives with a README line before it returns.
 - **`/gaia-next` hands off at the context red band:** once the session's context reaches the red band, a run takes no new job, saves its place, prints a prompt to paste after `/clear`, and ends any `/loop`, so work continues in a fresh session. Sessions with no context reading, and runs with the checkpoint turned off, behave as before.
 - **Pull request bodies Claude writes put their `Closes #<n>` lines in one place:** the end of `## Summary`, so a reader sees at a glance which issues a pull request closes (#3855).

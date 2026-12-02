@@ -33,9 +33,11 @@
 # 400K setting and about 967K for 1M. TRIGGER_GAP is an estimate read off
 # those two examples, not a documented formula. Only the statusline sees the
 # model and the window together, so it resolves the point and stores it in
-# the session's context file. The checkpoint hooks and the /gaia-next
-# handoff take it from there, or the window's auto default when the file holds
-# none; the session-start hook resolves it for the default window.
+# the session's context file. The checkpoint hooks, the audit loop's line
+# calls and the /gaia-next handoff take it from there, or the window's
+# auto default when the file holds none; the session-start hook resolves it
+# for the default window. The override's clamp reads the default window's
+# point, since the audit loop freezes its value for the whole branch.
 #
 # Bands step down from the compaction point C: skull at C minus one step,
 # fire at C minus two, and red at most C minus three, so a handoff started at

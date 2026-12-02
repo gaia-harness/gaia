@@ -177,9 +177,9 @@ _gaia_loop_cap_argument() {
   gaia_loop_is_uint "$1" && [ "$1" -ge 1 ] && [ "$1" -le "$_GAIA_LOOP_HARD_CAP" ]
 }
 
-# _gaia_loop_decide_unit_with_unit_rounds <state> <snapshot> <reading> <ask_tokens> <ask_window_pct> <unit_rounds> [<cap> [<reopen_due>]]
+# _gaia_loop_decide_unit_with_unit_rounds <state> <snapshot> <reading> <ask_tokens> <ask_window_pct> <unit_rounds> [<cap> [<reopen_due> [<compaction_tokens>]]]
 _gaia_loop_decide_unit_with_unit_rounds() {
-  local state="$1" snapshot="${2:-null}" reading="$3" tokens="$4" percent="$5" unit_rounds="$6" cap="$_GAIA_LOOP_HARD_CAP" reopen_due="${8:-false}" readmit_spent
+  local state="$1" snapshot="${2:-null}" reading="$3" tokens="$4" percent="$5" unit_rounds="$6" cap="$_GAIA_LOOP_HARD_CAP" reopen_due="${8:-false}" compaction="${9:-}" readmit_spent
   [ $# -lt 7 ] || cap="$7"
   _gaia_loop_cap_argument "$cap" || return 2
   case "$reopen_due" in true | false) ;; *) return 2 ;; esac
@@ -291,7 +291,7 @@ _gaia_loop_decide_unit_with_unit_rounds() {
   if [ "$tokens" -gt 0 ] && [[ $reading =~ $fresh ]]; then
     reading_tokens="${BASH_REMATCH[1]}"
     reading_window="${BASH_REMATCH[2]}"
-    line="$(gaia_context_line "$reading_window" "$tokens" "$percent")" || return 2
+    line="$(gaia_context_line "$reading_window" "$tokens" "$percent" "$compaction")" || return 2
     if [ "$reading_tokens" -ge "$line" ]; then
       printf 'deny context %s false\n' "$eligible"
     else
@@ -311,16 +311,18 @@ _gaia_loop_decide_unit_with_unit_rounds() {
   fi
 }
 
-# gaia_loop_decide_unit <state-json> <snapshot-json> <reading-line> <ask_tokens> <ask_window_pct> [<cap> [<reopen_due:true|false>]]:
+# gaia_loop_decide_unit <state-json> <snapshot-json> <reading-line> <ask_tokens> <ask_window_pct> [<cap> [<reopen_due:true|false> [<compaction_tokens>]]]:
 # `allow <admitted_on> <start_round> <through_round>` or
 # `deny <trigger> <accept_eligible> <cap>`. reopen_due is what
 # gaia_loop_reopen_due printed for this dispatch, false when omitted.
+# compaction_tokens is the session's stored compaction point
+# (gaia_context_session_compaction), the window's auto point when omitted.
 # rc 2 bad arguments, 5 unreadable state.
 gaia_loop_decide_unit() {
-  _gaia_loop_decide_unit_with_unit_rounds "$1" "$2" "$3" "$4" "$5" "$GAIA_CONTEXT_UNIT_ROUNDS" ${6+"$6"} ${7+"$7"}
+  _gaia_loop_decide_unit_with_unit_rounds "$1" "$2" "$3" "$4" "$5" "$GAIA_CONTEXT_UNIT_ROUNDS" ${6+"$6"} ${7+"$7"} ${8+"$8"}
 }
 
-# gaia_loop_decide_member <state-json> <snapshot-json> <in-unit:true|false> <reading-line> <ask_tokens> <ask_window_pct> [<cap>]:
+# gaia_loop_decide_member <state-json> <snapshot-json> <in-unit:true|false> <reading-line> <ask_tokens> <ask_window_pct> [<cap> [<compaction_tokens>]]:
 # in a unit, `allow` or `deny <trigger> <accept_eligible> <cap>`; inline, what
 # gaia_loop_decide_unit prints with k = 1.
 gaia_loop_decide_member() {
@@ -328,7 +330,7 @@ gaia_loop_decide_member() {
   [ $# -lt 7 ] || cap="$7"
   _gaia_loop_cap_argument "$cap" || return 2
   case "$3" in
-    false) _gaia_loop_decide_unit_with_unit_rounds "$state" "$snapshot" "$4" "$5" "$6" 1 "$cap"; return $? ;;
+    false) _gaia_loop_decide_unit_with_unit_rounds "$state" "$snapshot" "$4" "$5" "$6" 1 "$cap" false "${8:-}"; return $? ;;
     true) ;;
     *) return 2 ;;
   esac

@@ -623,7 +623,7 @@ adopt_renamed() {
 
 run_decision() {
   local libs_failed=0 lookup_exit_status dirty_exit_status state_under_lock used round_index snapshot decision now stamp_file slug closing NEXT_STATE current_pr_number old_file closed=0
-  local verb trigger decision_third_field decision_fourth_field accept_is_eligible cap extra nonce question in_unit reading ask_tokens ask_percent config view recommended context_line
+  local verb trigger decision_third_field decision_fourth_field accept_is_eligible cap extra nonce question in_unit reading ask_tokens ask_percent config view recommended context_line compaction
   local round_cap round_cap_valid budget_trigger budget_cap_field hard_decision hard_verb
   local admitted_on start_round through_round reopen automatic_answer checkpoint_state checkpoint_trigger disputes
   HELD=''
@@ -876,6 +876,12 @@ run_decision() {
   read -r round_cap round_cap_valid <<<"$config"
   reading=$(gaia_context_read "$main" "$session" "$(date +%s)")
   [ -n "$reading" ] || reading=unparseable
+  # The line calls below take the session's stored compaction point;
+  # empty falls back to the window's auto point.
+  compaction=''
+  if [[ $reading =~ ^fresh\ [0-9]+\ ([0-9]+)$ ]]; then
+    compaction=$(gaia_context_session_compaction "$main" "$session" "${BASH_REMATCH[1]}") || compaction=''
+  fi
 
   in_unit=false
   if [ "$kind" = member ] && [ -n "$caller_id" ] && [ "$caller_type" = audit-loop-unit ]; then
@@ -887,9 +893,9 @@ run_decision() {
   if [ "$kind" = unit ]; then
     reopen=$(gaia_loop_reopen_due "$main" "$BRANCH_KEY" "$WORKING_STATE" "$tree") ||
       finish_deny "BLOCKED: the audit loop checkpoint could not read vetoes.json or gate-failure.json in $run_directory. Fail-loud, not fail-open: repair the file and retry the dispatch."
-    decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$round_cap" "$reopen")
+    decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$round_cap" "$reopen" "$compaction")
   else
-    decision=$(gaia_loop_decide_member "$view" "$snapshot" "$in_unit" "$reading" "$ask_tokens" "$ask_percent" "$round_cap")
+    decision=$(gaia_loop_decide_member "$view" "$snapshot" "$in_unit" "$reading" "$ask_tokens" "$ask_percent" "$round_cap" "$compaction")
   fi || finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
   # A deny reads `deny <trigger> <accept_eligible> <cap>`; a unit allow reads
   # `allow <admitted_on> <start_round> <through_round>`.
@@ -916,7 +922,7 @@ run_decision() {
     decision_phase "recording the checkpoint for round $used of branch $BRANCH_KEY"
     context_line=''
     if [[ $reading =~ ^fresh\ [0-9]+\ ([0-9]+)$ ]]; then
-      context_line=$(gaia_context_line "${BASH_REMATCH[1]}" "$ask_tokens" "$ask_percent") || context_line=''
+      context_line=$(gaia_context_line "${BASH_REMATCH[1]}" "$ask_tokens" "$ask_percent" "$compaction") || context_line=''
     fi
     disputes=$(gaia_loop_checkpoint_disputes "$run_directory" "$used") && question=$(gaia_loop_pinned_question "$BRANCH_KEY" "$nonce" "$used" "$GAIA_CONTEXT_UNIT_ROUNDS" "$accept_is_eligible" "$cap" "$trigger" "$reading" "$recommended" "$context_line" "$disputes") && [ -n "$question" ] ||
       finish_deny "BLOCKED: the audit loop checkpoint could not build its pinned question (trigger $trigger). Fail-loud, not fail-open: retry the dispatch."
@@ -934,7 +940,7 @@ run_decision() {
     # against it; any other deny is the same under both caps.
     budget_trigger=$trigger budget_cap_field=$decision_fourth_field
     if [ "$trigger" = cap ] && [ "$round_cap" -lt "$_GAIA_LOOP_HARD_CAP" ]; then
-      hard_decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$_GAIA_LOOP_HARD_CAP" "$reopen") ||
+      hard_decision=$(gaia_loop_decide_unit "$view" "$snapshot" "$reading" "$ask_tokens" "$ask_percent" "$_GAIA_LOOP_HARD_CAP" "$reopen" "$compaction") ||
         finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
       read -r hard_verb budget_trigger _ budget_cap_field _ <<<"$hard_decision"
       # The hard cap would allow this dispatch, so C alone pinned the
