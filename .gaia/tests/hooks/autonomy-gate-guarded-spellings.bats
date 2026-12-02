@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The autonomy gate reads its guarded spellings from one library. Each test runs
-# a copy of the gate in a scratch tree whose spellings library is edited, so a
-# reader that kept its own copy of the list stays green where it should go red.
+# a copy of the gate in a scratch tree; the tests that drop a spelling from its
+# library fail for a reader that kept its own copy of the list.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -73,7 +73,7 @@ no_jq_path() {
   spellings_blocked
 }
 
-@test "an ordinary Bash call exits at the raw pre-filter, before any library loads" {
+@test "an ordinary Bash call exits at the raw pre-filter, with only the spellings library loaded" {
   local bin="$BATS_TEST_TMPDIR/catonly" payload
   spellings_tree
   mkdir -p "$bin"
