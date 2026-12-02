@@ -114,8 +114,9 @@
 #   gaia_loop_decide_unit, first match wins:
 #     1. used >= C: the latest checkpoint's unconsumed answer (as in step 3)
 #        admits one unit, a grant `allow grant s s+k-1` and an accept `allow
-#        accept s s`. With none, a grant window opened past C (its unit started
-#        past C and spent no budget) gives the rest of it to the next unit, so
+#        accept s s`. With none, a grant window opened past C (its unit answered
+#        a cap checkpoint with a human grant, and is neither budget nor
+#        automatic) gives the rest of it to the next unit, so
 #        a unit that stops early costs no new answer: a signal step 2 names
 #        denies `rubric:<signal> <eligible> true`, else `allow grant s
 #        min(s+k-1, through_round)`. Otherwise `deny cap <eligible> true`.
