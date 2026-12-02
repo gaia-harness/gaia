@@ -156,7 +156,8 @@ _gaia_loop_denying_signal() {
 }
 
 # gaia_loop_unlifted_denying_signal <state-json> <snapshot-json> <used>: the first
-# denying signal no grant window lifts, or nothing. A unit admitted on a grant
+# denying signal no grant window lifts and no checkpoint at round >= used has
+# answered, or nothing; rc 5 when the state cannot be read. A unit admitted on a grant
 # would be denied on it, so no automatic answer or budget spend may admit one.
 gaia_loop_unlifted_denying_signal() {
   _gaia_loop_denying_signal "$1" "$2" "$3" true
