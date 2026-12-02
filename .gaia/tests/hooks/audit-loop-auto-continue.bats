@@ -83,11 +83,12 @@ enriching_snapshot() {
     signals: {enriching: true}, accept_eligible: false, accept_reasons: ["enriching"]}'
 }
 
-# seed_rounds <n>: n recorded rounds on stand-in trees, the last enriching.
+# seed_rounds <n> [<last-snapshot-json>]: n recorded rounds on stand-in trees,
+# the last enriching unless a snapshot is given.
 seed_rounds() {
   local object_id_prefix
   object_id_prefix="$(printf 'a%.0s' $(seq 1 37))"
-  alf_seed_state "$(jq -n -c --arg object_id_prefix "$object_id_prefix" --argjson round_count "$1" --argjson last "$(enriching_snapshot)" \
+  alf_seed_state "$(jq -n -c --arg object_id_prefix "$object_id_prefix" --argjson round_count "$1" --argjson last "${2:-$(enriching_snapshot)}" \
     '{knobs: {checkpoint_round: 6, grant_rounds: 3},
       rounds: [range(1; $round_count + 1) | {round: ., tree: ($object_id_prefix + ((100 + .) | tostring)), commit: ($object_id_prefix + ((100 + .) | tostring)),
         raw_branch_slug: "x", dispatched_at: "2026-01-01T00:00:00Z", members: ["code-audit-frontend"], closing: false,
@@ -186,4 +187,70 @@ record_rounds() {
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || { printf 'not a deny: %s\n' "$output" >&2; return 1; }
   case "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" in "BLOCKED: audit checkpoint"*) ;; *) printf 'not a checkpoint deny: %s\n' "$output" >&2; return 1 ;; esac
   [ "$(jq -r '.history.checkpoints | last | .reason' "$ALF_STATE")" = cap ]
+}
+
+# pinned_snapshot <signal>...: a snapshot reading enriching with every named
+# signal true beside it, not accept-eligible.
+pinned_snapshot() {
+  jq -n -c '{verdict: "enriching", A: 1, counted_keys: [], raw_count: 1, waived_count: 0,
+    signals: ([$ARGS.positional[] | {(.): true}] | add), accept_eligible: false, accept_reasons: $ARGS.positional}' --args enriching "$@"
+}
+
+# assert_pinned_not_admitted: the last unit dispatch is a checkpoint deny that
+# recorded one checkpoint and admitted no unit.
+assert_pinned_not_admitted() {
+  [ "$status" -eq 0 ] || { printf 'status %s: %s\n' "$status" "$output" >&2; return 1; }
+  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || { printf 'not a deny: %s\n' "$output" >&2; return 1; }
+  case "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" in "BLOCKED: audit checkpoint"*) ;; *) printf 'not a checkpoint deny: %s\n' "$output" >&2; return 1 ;; esac
+  [ "$(jq -r '.history.checkpoints | length' "$ALF_STATE")" -eq 1 ] || return 1
+  [ "$(jq -r '.history.checkpoints | last | .reason' "$ALF_STATE")" = rubric:enriching ] || return 1
+  [ "$(jq -r '(.history.units // []) | length' "$ALF_STATE")" -eq 0 ]
+}
+
+@test "a checkpoint pinned on enriching and reintroduced pins the question instead of continuing on its own" {
+  seed_rounds 4 "$(pinned_snapshot reintroduced)"
+  below
+  unit_dispatch
+  assert_pinned_not_admitted
+}
+
+@test "a checkpoint pinned on enriching and waiver-drift pins the question instead of continuing on its own" {
+  seed_rounds 4 "$(pinned_snapshot waiver-drift)"
+  below
+  unit_dispatch
+  assert_pinned_not_admitted
+}
+
+# write_switch <budget-json>: a live autonomy switch in the fixture's main
+# checkout, with the budget fields merged in.
+write_switch() {
+  local protected_directory="$ALF_ROOT/.gaia/local/protected"
+  mkdir -p "$protected_directory"
+  jq -n -c --argjson budget "$1" \
+    '{enabled: true, expires_at: (now + 3600 | floor | todate), may_merge: false} + $budget' \
+    >"$protected_directory/autonomy.json"
+}
+
+# budget_records: the spend records, one path per line.
+budget_records() {
+  find "$ALF_ROOT/.gaia/local/protected/audit-budget" -maxdepth 1 -type f -name '*.json' 2>/dev/null
+}
+
+# Over the line the automatic continue never admits, so only the budget could.
+@test "the autonomy budget spends no unit on a checkpoint pinned on enriching and reintroduced" {
+  write_switch '{"audit_extra_units_per_pr":3,"audit_units_pool":3}'
+  seed_rounds 4 "$(pinned_snapshot reintroduced)"
+  at_or_above
+  unit_dispatch
+  assert_pinned_not_admitted || return 1
+  [ -z "$(budget_records)" ]
+}
+
+@test "the autonomy budget spends no unit on a checkpoint pinned on enriching and waiver-drift" {
+  write_switch '{"audit_extra_units_per_pr":3,"audit_units_pool":3}'
+  seed_rounds 4 "$(pinned_snapshot waiver-drift)"
+  at_or_above
+  unit_dispatch
+  assert_pinned_not_admitted || return 1
+  [ -z "$(budget_records)" ]
 }

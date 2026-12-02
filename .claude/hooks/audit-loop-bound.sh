@@ -927,7 +927,15 @@ run_decision() {
     disputes=$(gaia_loop_checkpoint_disputes "$run_directory" "$used") && question=$(gaia_loop_pinned_question "$BRANCH_KEY" "$nonce" "$used" "$GAIA_CONTEXT_UNIT_ROUNDS" "$accept_is_eligible" "$cap" "$trigger" "$reading" "$recommended" "$context_line" "$disputes") && [ -n "$question" ] ||
       finish_deny "BLOCKED: the audit loop checkpoint could not build its pinned question (trigger $trigger). Fail-loud, not fail-open: retry the dispatch."
   fi
-  if [ "$verb" = deny ] && [ "$kind" = unit ]; then
+  # A signal no grant window lifts would deny the admitted unit's own members, so
+  # neither the automatic continue nor the budget may admit the unit: the
+  # checkpoint stays pinned for a human.
+  unlifted_signal=''
+  if [ "$verb" = deny ] && [ "$kind" = unit ] && [[ $trigger == rubric:* ]]; then
+    unlifted_signal=$(gaia_loop_unlifted_denying_signal "$view" "$snapshot" "$used") ||
+      finish_deny 'BLOCKED: the audit loop checkpoint could not compute its decision. Fail-loud, not fail-open: retry the dispatch.'
+  fi
+  if [ "$verb" = deny ] && [ "$kind" = unit ] && [ -z "$unlifted_signal" ]; then
     automatic_answer=$(gaia_loop_automatic_answer "$trigger" "$question" "$reading" "$ask_tokens" "$context_line" "$disputes" \
       "$(jq -r '(.allowance.answers | last | .kind) // ""' <<<"$WORKING_STATE")" "$round_cap_valid" "$used" "$round_cap") || automatic_answer=ask
     checkpoint_state="$WORKING_STATE" checkpoint_trigger="$trigger"
@@ -935,7 +943,7 @@ run_decision() {
   if [ "$automatic_answer" = automatic ]; then
     verb=allow trigger=grant AUTOMATIC=true decision_third_field=$((used + 1))
     decision_fourth_field=$(_gaia_loop_minimum $((used + GAIA_CONTEXT_UNIT_ROUNDS)) "$round_cap")
-  elif [ "$verb" = deny ] && [ "$kind" = unit ]; then
+  elif [ "$verb" = deny ] && [ "$kind" = unit ] && [ -z "$unlifted_signal" ]; then
     # The budget is bounded by the hard cap, so a C-cap deny is judged again
     # against it; any other deny is the same under both caps.
     budget_trigger=$trigger budget_cap_field=$decision_fourth_field
