@@ -541,7 +541,9 @@ opener_pair() {
   assert_armed || return 1
   # An && inside a quoted word is not a separator, so a quote or backslash
   # before the last && keeps the whole line unproven.
-  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "sh -s \"x && cat > /tmp/f\" <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p \"/tmp/d x\" && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p '/tmp/d x' && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_armed || return 1
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d\\ x && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_armed || return 1
