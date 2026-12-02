@@ -1,6 +1,6 @@
 ---
 name: gaia-next
-description: Runs the next GAIA job, one per run - resume a running plan, tend an open pull request, resume a stopped debt fix, continue a draft spec (interactive runs only), or fix the top tech-debt issue - and ends a /loop when no work remains or the session's context reaches the red band (with a prompt to continue in a fresh session). A bare /loop runs it through .claude/loop.md. Use when the user asks what to work on next, to continue GAIA work, or to run GAIA in a loop.
+description: Runs the next GAIA job, one per run - take up a park left on the default branch (interactive runs only), resume a running plan, tend an open pull request, resume a stopped debt fix, continue a draft spec (interactive runs only), or fix the top tech-debt issue - and ends a /loop when no work remains or the session's context reaches the red band (with a prompt to continue in a fresh session). A bare /loop runs it through .claude/loop.md. Use when the user asks what to work on next, to continue GAIA work, or to run GAIA in a loop.
 ---
 
 Run one GAIA job, then end this run. The queue, its skips, and the permission mode an unattended run needs: `wiki/concepts/GAIA Next.md`.

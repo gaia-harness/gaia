@@ -604,6 +604,13 @@ padded_past_cap() {
   [ "$status" -eq 0 ]
   [[ "$output" == "Parked question on main."* ]]
   jq -e '.reason == "question" and .branch == "main"' "$MAIN/.gaia/local/runs/main/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
+  echo "case: a second park on the default branch is refused while the first's marker stands, and leaves the first's state alone"
+  run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail second --root "$MAIN"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"a park is already pending on the default branch"* ]]
+  grep -qF -- 'Detail: x' "$MAIN/.gaia/local/runs/main/STATE.md"
+  grep -qF -- 'second' "$MAIN/.gaia/local/runs/main/STATE.md" && return 1
+  rm -f "$MAIN/.gaia/local/runs/main/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
   git -C "$MAIN" checkout -q --detach
   run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
   [ "$status" -eq 2 ]
