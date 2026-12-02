@@ -204,6 +204,9 @@ assert_pinned_not_admitted() {
   case "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" in "BLOCKED: audit checkpoint"*) ;; *) printf 'not a checkpoint deny: %s\n' "$output" >&2; return 1 ;; esac
   [ "$(jq -r '.history.checkpoints | length' "$ALF_STATE")" -eq 1 ] || return 1
   [ "$(jq -r '.history.checkpoints | last | .reason' "$ALF_STATE")" = rubric:enriching ] || return 1
+  # The pinned question is asked, not handed off: no handoff flag, and the deny carries the question.
+  [ "$(jq -r '.history.checkpoints | last | (.handoff // false)' "$ALF_STATE")" = false ] || { printf 'checkpoint handed off\n' >&2; return 1; }
+  grep -qF 'AskUserQuestion' <<<"$output" || { printf 'not the question deny: %s\n' "$output" >&2; return 1; }
   [ "$(jq -r '(.history.units // []) | length' "$ALF_STATE")" -eq 0 ]
 }
 
