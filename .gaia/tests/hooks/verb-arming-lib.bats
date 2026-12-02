@@ -488,7 +488,12 @@ opener_pair() {
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "tee -a /tmp/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_not_armed || return 1
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat >> /tmp/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
-  assert_not_armed
+  assert_not_armed || return 1
+
+  # case: the same proof holds for the command after an && chain, which owns the heredoc
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d && rm -f /tmp/d/f && cat > /tmp/d/f <<'EOF'$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_not_armed || return 1
+  assert_suppressed 1
 }
 
 @test "the body starts after the opener line's newline, so a verb still on the opener line arms" {
@@ -526,6 +531,28 @@ opener_pair() {
   assert_armed || return 1
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > /tmp/f && ssh host <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
   assert_armed || return 1
+
+  # case: after an && chain, the command owning the heredoc must itself be a bare cat or tee
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d && bash <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d && python3 - <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d && cat > /tmp/d/f && bash <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  # An && inside a quoted word is not a separator, so a quote or backslash
+  # before the last && keeps the whole line unproven.
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p \"/tmp/d x\" && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p '/tmp/d x' && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "mkdir -p /tmp/d\\ x && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+  assert_armed || return 1
+  # case: every command in the chain head must start with a bare mkdir, rm or touch, since any other could rebind `cat`
+  local rebinding_head
+  for rebinding_head in 'hash -p /bin/sh cat' 'PATH=/tmp/x' 'source /tmp/x' '. /tmp/x' 'alias cat=sh' 'enable -n cat' 'mkdir -p /tmp/d && hash -p /bin/sh cat'; do
+    arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "$rebinding_head && cat > /tmp/d/f <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
+    assert_armed || return 1
+  done
 
   # case: an expansion or a backtick anywhere on the opener line keeps the match
   arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > \"\$(mktemp)\" <<EOF$NEWLINE$MERGE_INVOCATION${NEWLINE}EOF"
