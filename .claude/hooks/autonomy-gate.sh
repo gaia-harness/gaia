@@ -65,8 +65,8 @@
 # Fail mode: a missing or unparseable spellings library
 # (lib/autonomy-guarded-spellings.sh) refuses every call with exit 2, switch off
 # and ordinary calls included, because the raw pre-filter cannot run without it.
-# Any other missing library refuses with exit 2 only a call the pre-filter
-# admits, and an arm's own library only while the switch is live. The one
+# Any other missing or unparseable library refuses with exit 2 only a call the
+# pre-filter admits, and an arm's own library only while the switch is live. The one
 # exception, for any library this hook sources, is a merge, rebase, cherry-pick or revert that conflicts in it,
 # where allow_library_conflict_repair or load_autonomy_library allows a fixed
 # repair set. A missing jq refuses
