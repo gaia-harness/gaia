@@ -265,7 +265,7 @@ deny() {
 }
 
 park_question() {
-  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (the default branch or a detached HEAD), leave this step undone, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
+  deny "$1 Park this run: $PARK_QUESTION (add --pr <n> when the branch has a pull request), then stop. If it reports there is no branch to park (a detached HEAD) or that a park is already pending, leave this step undone, say in your final message what needs a human, and end this task. Do not ask it again or work around it."
 }
 
 main_root=$(gaia_resolve_main_root "$cwd" 2>/dev/null) || main_root=''
@@ -277,7 +277,7 @@ tree_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tree_root=''
 # own tree, so it runs from any working directory.
 PARK_SCRIPT="bash $_gate_tree/.gaia/scripts/autonomy-park.sh"
 PARK_ROOT="--root ${tree_root:-$cwd}"
-PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human>' $PARK_ROOT"
+PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' $PARK_ROOT"
 
 ask_gate() {
   local tool_input state_file state pending pin pr questions count index header recommended labels='' branch
