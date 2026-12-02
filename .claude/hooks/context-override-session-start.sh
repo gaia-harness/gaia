@@ -46,7 +46,7 @@ thousands() {
 # return 1 when it is absent or in range. Each one names the file and the fix.
 file_warning() {
   local file="${1:-}/.gaia/local/protected/checkpoint-override.json" compaction="${2:-}" status read_value
-  local minimum_tokens maximum_tokens minimum maximum default_tokens compaction_text
+  local minimum_tokens maximum_tokens minimum maximum default_tokens compaction_text loop_maximum
   read -r status _ read_value <<<"$(gaia_context_override_state "${1:-}" "$compaction")"
   maximum_tokens=$(gaia_context_ask_tokens_maximum "$compaction") || return 1
   minimum_tokens=$GAIA_CONTEXT_ASK_TOKENS_MINIMUM
@@ -57,10 +57,12 @@ file_warning() {
   maximum=$(thousands "$maximum_tokens")
   default_tokens=$(thousands "$default_tokens")
   compaction_text=$(thousands "$compaction")
+  loop_maximum=$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting auto "$GAIA_CONTEXT_DEFAULT_WINDOW")") || return 1
+  loop_maximum=$(thousands "$loop_maximum")
   case "$status" in
     off) printf 'GAIA context checkpoint is OFF: %s sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near %s tokens on a 1M window), which can lose work in flight. An audit loop that already froze a line keeps it until the next branch. Not recommended: remove the key to restore the %s default.\n' "$file" "$compaction_text" "$default_tokens" ;;
     clamped-low) printf 'WARNING: GAIA context checkpoint override raised to its minimum: %s sets ask_tokens to %s, below the %s minimum, so %s is used. Set ask_tokens from %s to %s (the maximum on a 1M window).\n' "$file" "$read_value" "$minimum" "$minimum" "$minimum_tokens" "$maximum_tokens" ;;
-    clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit, which leaves room for a handoff before Claude Code auto-compacts near %s tokens on a 1M window, so %s is used. Raising Claude Code'"'"'s compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above the limit set by a 1M window'"'"'s default compaction point; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction.\n' "$file" "$read_value" "$maximum" "$compaction_text" "$maximum" ;;
+    clamped-high) printf 'WARNING: GAIA context checkpoint override capped: %s sets ask_tokens to %s, above the %s limit, which leaves room for a handoff before Claude Code auto-compacts near %s tokens on a 1M window, so %s is used. Raising Claude Code'"'"'s compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above %s; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction.\n' "$file" "$read_value" "$maximum" "$compaction_text" "$maximum" "$loop_maximum" ;;
     invalid) printf 'WARNING: GAIA context checkpoint override is invalid: %s is not {"version":1,"context_checkpoint":{"ask_tokens":<whole number>}}, or jq is not installed, so the %s default is used. Fix or delete the file.\n' "$file" "$default_tokens" ;;
     *) return 1 ;;
   esac

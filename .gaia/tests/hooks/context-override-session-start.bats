@@ -74,7 +74,7 @@ message() {
   echo "case: above the maximum names the compaction point and offers /autocompact, not 0"
   start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$((MAXIMUM + 1))}}"
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit, which leaves room for a handoff before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens on a 1M window, so $(with_commas "$MAXIMUM") is used. Raising Claude Code's compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above the limit set by a 1M window's default compaction point; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit, which leaves room for a handoff before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens on a 1M window, so $(with_commas "$MAXIMUM") is used. Raising Claude Code's compaction point with /autocompact lifts the checkpoint line, but an audit loop line never rises above $(with_commas "$MAXIMUM"); ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
 
   echo "case: the model's /autocompact setting raises the limit"
   printf '%s' '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":600000}}}' >"$HOME/.claude/settings.json"
