@@ -652,6 +652,16 @@ band_reading() {
   gaia_context_write "${5:-$WORK}" "$1" "$percent" "$2" "$3" "$(($(date +%s) - $4))"
 }
 
+# default_bands <window>: "<line> <yellow> <red> <fire> <skull>" for that window
+# with no override and no stored compaction point, from the lib itself.
+default_bands() {
+  local line
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
+  line=$(gaia_context_effective_line "$BATS_TEST_TMPDIR/no-override" "$1")
+  printf '%s %s\n' "$line" "$(gaia_context_bands "$1" "$line")"
+}
+
 # pick_as <session> [root]: the picker run as that session.
 pick_as() {
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$1" bash "$NEXT" pick --root "${2:-$WORK}"
@@ -671,10 +681,11 @@ assert_band() {
 }
 
 @test "pick: at or past the red band it returns a handoff with the save path and reads no queue tier" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666 case_row used band expected
+  local session=0a1b2c3d-1111-4222-8333-444455556666 case_row used band expected red fire skull
+  read -r _ _ red fire skull <<<"$(default_bands 1000000)"
   running_plan "$ALPHA_PLAN" feat/1-plan-work
   GH_PRS='2\tfeat/2-pr-work\n'
-  for case_row in "320000 red" "380000 fire" "460000 skull" "1100000 skull"; do
+  for case_row in "$red red" "$fire fire" "$skull skull" "1100000 skull"; do
     read -r used band <<<"$case_row"
     band_reading "$session" "$used" 1000000 10
     pick_as "$session"
@@ -686,7 +697,7 @@ assert_band() {
   done
   # autonomy on, no running plan so the pr tier would call gh, and a gh that fails on any call and is never invoked
   rm -f "$WORK/.notebook/plans/$ALPHA_PLAN/RUNNING"
-  band_reading "$session" 320000 1000000 10
+  band_reading "$session" "$red" 1000000 10
   autonomy_on
   printf '%s\n' '#!/usr/bin/env bash' 'echo invoked >> "$BATS_TEST_TMPDIR/gh-calls"' 'exit 1' > "$BIN/gh"
   pick_as "$session"
@@ -703,20 +714,21 @@ assert_band() {
   [ "$(jq -r .save_path <<<"$output")" = "$WORK/.gaia/local/runs/session-$session/STATE.md" ] || return 1
   # a context file only under the linked worktree is not read
   rm -f "$(context_file "$WORK" "$session")"
-  band_reading "$session" 320000 1000000 10 "$WORK/.claude/worktrees/side"
+  band_reading "$session" "$red" 1000000 10 "$WORK/.claude/worktrees/side"
   pick_as "$session" "$WORK/.claude/worktrees/side"
   assert_band none || return 1
 }
 
 @test "pick: a same-session reading older than the freshness window still hands off" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666
-  band_reading "$session" 320000 1000000 3600
+  local session=0a1b2c3d-1111-4222-8333-444455556666 red
+  read -r _ _ red _ _ <<<"$(default_bands 1000000)"
+  band_reading "$session" "$red" 1000000 3600
   pick_as "$session"
   assert_band red || return 1
-  band_reading "$session" 320000 1000000 -30
+  band_reading "$session" "$red" 1000000 -30
   pick_as "$session"
   assert_band red || return 1
-  band_reading "$session" 200000 1000000 3600
+  band_reading "$session" "$((red - 1))" 1000000 3600
   pick_as "$session"
   assert_band none || return 1
 }
@@ -772,21 +784,29 @@ assert_band() {
 }
 
 @test "pick: the band line honors the override and the window cap" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666 override="$WORK/.gaia/local/protected/checkpoint-override.json"
+  local session=0a1b2c3d-1111-4222-8333-444455556666 override="$WORK/.gaia/local/protected/checkpoint-override.json" line small_line lowered
+  read -r line _ _ _ _ <<<"$(default_bands 1000000)"
+  read -r small_line _ _ _ _ <<<"$(default_bands 200000)"
+  lowered=$((line - 50000))
   mkdir -p "$WORK/.gaia/local/protected"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":350000}}\n' > "$override"
-  band_reading "$session" 320000 1000000 10
+  printf '{"version":1,"context_checkpoint":{"ask_tokens":%s}}\n' "$lowered" > "$override"
+  band_reading "$session" "$((lowered - 1))" 1000000 10
   pick_as "$session"
   assert_band none || return 1
-  band_reading "$session" 360000 1000000 10
+  band_reading "$session" "$lowered" 1000000 10
   pick_as "$session"
   assert_band red || return 1
   rm "$override"
-  band_reading "$session" 120000 200000 10
+  pick_as "$session"
+  assert_band none || return 1
+  band_reading "$session" "$small_line" 200000 10
   pick_as "$session"
   assert_band red || return 1
+  band_reading "$session" "$((small_line - 1))" 200000 10
+  pick_as "$session"
+  assert_band none || return 1
   printf 'not json' > "$override"
-  band_reading "$session" 320000 1000000 10
+  band_reading "$session" "$line" 1000000 10
   pick_as "$session"
   assert_band red || return 1
 }

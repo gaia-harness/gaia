@@ -42,12 +42,13 @@ gaia_next_handoff_skip() {
 # 0; every other case returns 1 with nothing printed.
 gaia_next_band_handoff() {
   local main_root="${1-}" session_id="${CLAUDE_CODE_SESSION_ID:-}" now="${EPOCHSECONDS:-}"
-  local reading used_tokens window line band save_path
+  local reading used_tokens window compaction line band save_path
   [ -n "$now" ] || now="$(date +%s)"
   reading="$(gaia_context_read_any_age "$main_root" "$session_id" "$now")" || return 1
   read -r used_tokens window <<<"$reading"
-  line="$(gaia_context_effective_line "$main_root" "$window")" || return 1
-  band="$(gaia_context_band "$used_tokens" "$window" "$line")" || return 1
+  compaction="$(gaia_context_session_compaction "$main_root" "$session_id" "$window")" || return 1
+  line="$(gaia_context_effective_line "$main_root" "$window" "$compaction")" || return 1
+  band="$(gaia_context_band "$used_tokens" "$window" "$line" "$compaction")" || return 1
   gaia_context_band_at_or_past_line "$band" || return 1
   save_path="$(gaia_context_session_save_path "$main_root" "$session_id")" || return 1
   jq -cn --arg band "$band" --argjson used_tokens "$used_tokens" --argjson window "$window" --arg save_path "$save_path" \

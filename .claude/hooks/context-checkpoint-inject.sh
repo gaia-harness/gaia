@@ -178,15 +178,17 @@ now="${EPOCHSECONDS:-}"
 # inside it: bash 3.2 misparses a case arm's `)` within `$( )`, and only when
 # the line runs, so `bash -n` does not catch it.
 positive_integer_pattern='^[1-9][0-9]*$'
+# The read gets no $( ) of its own, so the reading variables it sets
+# survive into this subshell.
+# shellcheck disable=SC2154 # the reading variables are set by gaia_context_read
 checkpoint_fields=$(
-  reading=$(gaia_context_read "$main_root" "$session_id" "$now") || exit 1
-  [ "${reading%% *}" = fresh ] || exit 1
-  reading="${reading#fresh }"
-  used="${reading%% *}" window="${reading#* }"
+  gaia_context_read "$main_root" "$session_id" "$now" >/dev/null || exit 1
+  used="$_gaia_context_reading_used" window="$_gaia_context_reading_window"
+  compaction="$_gaia_context_reading_compaction"
   # A zero window makes every band threshold zero, which would read as skull.
   [[ $window =~ $positive_integer_pattern ]] || exit 1
-  line=$(gaia_context_effective_line "$main_root" "$window") || exit 1
-  gaia_context_band "$used" "$window" "$line" || exit 1
+  line=$(gaia_context_effective_line "$main_root" "$window" "$compaction") || exit 1
+  gaia_context_band "$used" "$window" "$line" "$compaction" || exit 1
   gaia_context_summary "$used" "$window" || exit 1
 ) || exit 0
 band="${checkpoint_fields%%$'\n'*}"

@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-11-19
+updated: 2026-12-02
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -70,7 +70,7 @@ Claude cannot see its own context reading, so a long session has no way to notic
 
 The main-session hook stays silent for sub-agents, when there is no fresh reading, and while the audit loop holds the session: its state file for the branch shows this session's latest unit still running (no `unit-<u>.json` yet), or the branch's latest checkpoint (of any session) carries this session, is answered, and has no unit admitted after it. The bands come from `.gaia/scripts/context-checkpoint-lib.sh`, the same source the statusline reads, so the two never disagree. Marks live per session: a session resumed after `/clear` starts unmarked and is checked afresh, while compaction keeps its marks.
 
-A sub-agent gets its own checkpoint from a separate PostToolUse hook, `.claude/hooks/context-checkpoint-subagent.sh`. It reads the sub-agent's context from the sub-agent's own transcript and injects [`.claude/doctrine/context-yield.md`](../../.claude/doctrine/context-yield.md), but only for a sub-agent that opted in by naming a handoff path in its dispatch prompt. A heavy sub-agent writes the handoff and returns instead of running on; the dispatcher re-dispatches a fresh agent from that handoff and halts for the human once the yield limit `gaia_context_yield_limit` returns is passed. The bands and the limit come from `.gaia/scripts/context-checkpoint-lib.sh`; the doctrine file, `.claude/skills/gaia/references/plan/planner.md` (the planner yield) and the yield-handling block in `.claude/skills/gaia/references/plan/orchestrator-template.md` own the rules.
+A sub-agent gets its own checkpoint from a separate PostToolUse hook, `.claude/hooks/context-checkpoint-subagent.sh`. It reads the sub-agent's context from the sub-agent's own transcript and injects [`.claude/doctrine/context-yield.md`](../../.claude/doctrine/context-yield.md), but only for a sub-agent that opted in by naming a handoff path in its dispatch prompt. A heavy sub-agent writes the handoff and returns instead of running on; the dispatcher re-dispatches a fresh agent from that handoff and halts for the human once the yield limit `gaia_context_yield_limit` returns is passed. The bands and the limit come from `.gaia/scripts/context-checkpoint-lib.sh`. A sub-agent's compaction point is assumed, not measured: when its window matches the main session's it takes the main session's stored point, otherwise the window's auto point (about 367K on a 1M model); whether a sub-agent compacts there is unverified, and one that compacts later only yields early, so no work is lost. The doctrine file, `.claude/skills/gaia/references/plan/planner.md` (the planner yield) and the yield-handling block in `.claude/skills/gaia/references/plan/orchestrator-template.md` own the rules.
 
 ## Rate-limit checkpoint
 

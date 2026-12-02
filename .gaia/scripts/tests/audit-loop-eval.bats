@@ -1253,15 +1253,19 @@ drift_fixture() {
 }
 
 @test "decision: the effective line config is the frozen value lowered by the live override" {
-  local settings state effective
+  local settings state effective live_maximum expected_tokens
   settings="$(override_file)"
   mkdir -p "${settings%/*}"
   state="$(make_state 3 '.history.context_config = {ask_tokens: 300000, ask_window_pct: 50}')"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":600000,"ask_window_pct":50}}\n' >"$settings"
+  # The live 600K override clamps to the default window's maximum, which then lowers the frozen 300K.
+  live_maximum="$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting auto "$GAIA_CONTEXT_DEFAULT_WINDOW")")"
+  expected_tokens=300000
+  [ "$live_maximum" -lt "$expected_tokens" ] && expected_tokens="$live_maximum"
   effective="$(gaia_loop_context_config_effective "$ALF_ROOT" "$state")"
-  [ "$effective" = "300000 50" ]
-  [ "$(gaia_loop_decide_unit "$state" null "fresh 350000 1000000" $effective)" = "deny context false false" ]
-  [ "$(gaia_loop_decide_unit "$state" null "fresh 290000 1000000" $effective)" = "allow context 4 $((3 + $(UNIT_ROUNDS)))" ]
+  [ "$effective" = "$expected_tokens 50" ]
+  [ "$(gaia_loop_decide_unit "$state" null "fresh $((expected_tokens + 10000)) 1000000" $effective)" = "deny context false false" ]
+  [ "$(gaia_loop_decide_unit "$state" null "fresh $((expected_tokens - 10000)) 1000000" $effective)" = "allow context 4 $((3 + $(UNIT_ROUNDS)))" ]
   printf '{"version":1,"context_checkpoint":{"ask_tokens":250000,"ask_window_pct":50}}\n' >"$settings"
   effective="$(gaia_loop_context_config_effective "$ALF_ROOT" "$state")"
   [ "$effective" = "250000 50" ]
@@ -1275,6 +1279,18 @@ drift_fixture() {
   effective="$(gaia_loop_context_config_effective "$ALF_ROOT" "$state")"
   [ "$effective" = "250000 50" ]
   [ "$(gaia_loop_decide_unit "$state" null "fresh 260000 1000000" $effective)" = "deny context false false" ]
+}
+
+@test "decision: a stored compaction point lowers the context line for a unit and an inline member" {
+  local state default_line lowered_line reading
+  state="$(make_state 3 '.history.context_config = {ask_tokens: 300000, ask_window_pct: 50}')"
+  default_line="$(gaia_context_line 1000000 300000 50)"
+  lowered_line="$(gaia_context_line 1000000 300000 50 200000)"
+  [ "$lowered_line" -lt "$default_line" ]
+  reading="fresh $(((default_line + lowered_line) / 2)) 1000000"
+  [ "$(gaia_loop_decide_unit "$state" null "$reading" 300000 50 10 false)" = "allow context 4 $((3 + $(UNIT_ROUNDS)))" ]
+  [ "$(gaia_loop_decide_unit "$state" null "$reading" 300000 50 10 false 200000)" = "deny context false false" ]
+  [ "$(gaia_loop_decide_member "$state" null false "$reading" 300000 50 10 200000)" = "deny context false false" ]
 }
 
 @test "decision: at 10 rounds with no unconsumed answer every path denies cap, though the fold itself stays uncapped" {
@@ -1497,23 +1513,27 @@ grant_window_state() {
 }
 
 @test "legacy: a frozen checkpoint of 5 keeps 5; no frozen line config reads the override, window share at the default" {
-  local settings
+  local settings default_tokens live_maximum
   settings="$(override_file)"
   [ "$(gaia_loop_allowed "$(make_state 2 '.history.knobs.checkpoint_round = 5')")" = 5 ]
   [ "$(gaia_loop_allowed "$(make_state 2)")" = 6 ]
-  [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3)")" = "300000 50" ]
+  # With no override file the default ask gives way to the default window's maximum.
+  default_tokens="$GAIA_CONTEXT_ASK_TOKENS_DEFAULT"
+  live_maximum="$(gaia_context_ask_tokens_maximum "$(gaia_context_compaction_from_setting auto "$GAIA_CONTEXT_DEFAULT_WINDOW")")"
+  [ "$live_maximum" -lt "$default_tokens" ] && default_tokens="$live_maximum"
+  [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3)")" = "$default_tokens 50" ]
   mkdir -p "${settings%/*}"
   printf '{"version":1,"context_checkpoint":{"ask_tokens":250000,"ask_window_pct":40}}\n' >"$settings"
   [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3)")" = "250000 50" ]
   [ "$(gaia_loop_context_config_initial "$ALF_ROOT")" = '{"ask_tokens":250000,"ask_window_pct":50,"round_cap":10}' ]
   printf '{"version":1,"context_checkpoint":{"ask_tokens":600000}}\n' >"$settings"
-  [ "$(gaia_loop_context_config_initial "$ALF_ROOT")" = '{"ask_tokens":400000,"ask_window_pct":50,"round_cap":10}' ]
+  [ "$(gaia_loop_context_config_initial "$ALF_ROOT")" = "{\"ask_tokens\":$live_maximum,\"ask_window_pct\":50,\"round_cap\":10}" ]
   printf '{"version":1,"context_checkpoint":{"ask_tokens":0}}\n' >"$settings"
   [ "$(gaia_loop_context_config_initial "$ALF_ROOT")" = '{"ask_tokens":0,"ask_window_pct":50,"round_cap":10}' ]
   [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3 '.history.context_config = {ask_tokens: 300000, ask_window_pct: 50}')")" = "300000 50" ]
   [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3 '.history.context_config = {ask_tokens: 0, ask_window_pct: 50}')")" = "0 50" ]
   rm "$settings"
-  [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3 '.history.context_config = {ask_tokens: 0, ask_window_pct: 50}')")" = "300000 50" ]
+  [ "$(gaia_loop_context_config_effective "$ALF_ROOT" "$(make_state 3 '.history.context_config = {ask_tokens: 0, ask_window_pct: 50}')")" = "$default_tokens 50" ]
 }
 
 @test "legacy: a stored snapshot without counted_keys turns off each history signal that reads it and eligibility, and enriching still reads stored keys" {

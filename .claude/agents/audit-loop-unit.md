@@ -19,7 +19,7 @@ Pass `Working root: <abs>` verbatim into every member dispatch, with the expecte
 
 ## First actions
 
-1. Confirm the Agent tool is available to you before round 1. Absent: write the unit file with `stop_reason: "needs-human"` and a `stop_detail` that names the missing Agent tool, Claude Code 2.1.287 or later, and the upgrade step (`claude update`, then relaunch the session), and return.
+1. Confirm the Agent tool is available to you before round 1. Absent: write the unit file with `stop_reason: "needs-human"` and a `stop_detail` that names the missing Agent tool, the Claude Code minimum from `wiki/concepts/Toolchain Floors.md` (`## Claude Code`), and the upgrade step (`claude update`, then relaunch the session), and return.
 2. Read K from `.gaia/scripts/context-checkpoint-lib.sh` (`GAIA_CONTEXT_UNIT_ROUNDS`). Never hard-code it.
 3. Recovery checks before opening a round: a dirty tree, an unpushed commit, and a `baseline-<r>.json` in `<run>` with no `fixer-<r>-audit.json`. For the last, run the pinned verifier's `drift` from `<run>/verifier-bin-<r>/` and stop `needs-human` when it exits 1; otherwise follow the page's resume rule.
 4. Run `bash <root>/.gaia/scripts/audit-loop-eval.sh reopened-round --root <root>`. A non-zero round number `r` means this unit fixes first, then reviews: follow `## Reopened round` before any member wave.
@@ -166,6 +166,6 @@ Write `<run>/unit-<u>.json` the way "Writing into `<run>`" above says, and read 
 
 ## Requirements
 
-Claude Code 2.1.287 or later: subagent nesting arrived in 2.1.287. Members' own specialists and refuters run one level deeper than you; no spawn-depth variable is set.
+Claude Code at the minimum `wiki/concepts/Toolchain Floors.md` (`## Claude Code`) states, which includes subagent nesting. Members' own specialists and refuters run one level deeper than you; no spawn-depth variable is set.
 
 How your run ends: a reply with no tool call ends it, and the orchestrator reads whatever you returned as your finished result. Do not end on a summary that announces a next step, an offer to continue, a list of questions none of which blocks the work, or a progress report because a milestone is done; take the next step instead. Stop only when the task is complete, or when something you cannot resolve blocks it, and then say which.
