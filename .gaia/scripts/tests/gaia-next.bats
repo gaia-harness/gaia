@@ -193,7 +193,7 @@ backlog() {
     '.job == "parked" and .branch == "main" and .parked == "question"
      and .state_file == $state and .marker == $marker and .skipped == []' <<<"$output"
   # The command's parked bullet is what removes the marker on resume.
-  grep -q '^- \*\*`parked`\*\*: .*Read the `## Parked` section of `<state_file>`, remove the marker with `rm -f <marker>`' \
+  grep -q '^- \*\*`parked`\*\*: .*Remove the marker with `rm -f <marker>`' \
     "$REPO_ROOT/.claude/commands/gaia-next.md"
   rm -f "$(jq -r .marker <<<"$output")"
   pick
