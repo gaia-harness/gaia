@@ -186,9 +186,9 @@ _gaia_autonomy_bind() {
 # word expanded against those values (`rm $P$Q`). A word that names no
 # assigned name is left to the raw reading, so a read beside a write gains a
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
-# < > and backtick (so a redirect glued to its target, `>"$D$F"`, is its own
-# word and is expanded), with `read -a` so nothing globs. Past the bound-value cap, or
-# when _gaia_autonomy_expansions declines a word, it denies outright, failing
+# < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
+# of its own and is expanded), with `read -a` so nothing globs. Past the
+# bound-value cap, or when _gaia_autonomy_expansions declines a word, it denies outright, failing
 # closed: each <predicate> call may fork, and the hook must finish inside its
 # 10 s timeout.
 _gaia_autonomy_assigned_values_gate() {
