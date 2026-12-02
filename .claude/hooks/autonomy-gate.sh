@@ -198,7 +198,7 @@ allow_library_conflict_repair
 
 load "$_gate_directory/lib/autonomy-guarded-spellings.sh" gaia_autonomy_names_guarded_spelling
 load "$_gate_directory/lib/jq-availability.sh" gaia_require_jq
-gaia_require_jq 'the autonomy gate' "$payload" tool_input "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"
+gaia_require_jq 'the autonomy gate' "$payload" tool_input ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}
 load "$_gate_directory/lib/hook-payload.sh" gaia_hook_payload_read
 load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
 # A merge, rebase, cherry-pick or revert that conflicts in autonomy-lib.sh leaves

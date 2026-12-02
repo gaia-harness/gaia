@@ -17,7 +17,7 @@ GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local
 # guarded spelling.
 gaia_autonomy_names_guarded_spelling() {
   local spelling
-  for spelling in "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"; do
+  for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}; do
     [[ "${1-}" == *"$spelling"* ]] && return 0
   done
   return 1
