@@ -824,7 +824,11 @@ jobs:
       # and a step's `timeout-minutes` has to be an integer literal (W5 refuses
       # an expression, so a per-leg value cannot come from the matrix). Each
       # literal is the group's measured whole-shard p95 with headroom, so a
-      # hung leg fails at its own bound rather than at the job's. The leg
+      # hung leg fails at its own bound rather than at the job's. The hooks
+      # group is the exception: its 12 is the scripts group's, not a hooks p95.
+      # A hooks leg timed out at the former 9 on ordinary runner variance with
+      # every test green, so the cap rose instead of the group taking another
+      # bucket. A rebalance must not cut it back to a p95-derived value. The leg
       # lists partition the sharder's shards; audit-ci-shards.bats checks that
       # every bats leg reaches exactly one of them.
       #
@@ -839,7 +843,7 @@ jobs:
       # pair the selection step planned.
       - if: contains(fromJSON('["hooks-2", "hooks-3", "hooks-4", "hooks-5", "hooks-6"]'), matrix.shard) && contains(fromJSON('["full","scoped"]'), steps.selection.outputs.mode)
         name: Run a bats shard (hooks group)
-        timeout-minutes: 9
+        timeout-minutes: 12
         env:
           SHARD: ${{ matrix.shard }}
           PLAN_MODE: ${{ steps.selection.outputs.mode }}
