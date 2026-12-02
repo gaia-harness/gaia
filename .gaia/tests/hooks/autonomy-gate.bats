@@ -109,6 +109,7 @@ DENIED_BESIDE_READ_COMMANDS=(
   'ls -d .claude/hooks/h.sh; rm `echo ${_}`'
   'ls -d .claude/hooks/h.sh; rm `echo $_`'
   'P=x; rm .claude/hooks/h.sh'
+  'D=.claude/; F=hooks/h.sh; printf x >"$D$F"'
   'P=x; cp a .claude/rules/r.md'
   'P=x cp a b; grep x .claude/skills/s/SKILL.md'
   'P=x | cat; cp a b; grep x .claude/skills/s/SKILL.md'
@@ -405,6 +406,23 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
     _gaia_autonomy_unbrace "$forced"
     gaia_autonomy_statements "$AUTONOMY_UNBRACED" && return 1
     bash_call "$forced"
+    denied
+  done
+}
+
+# bats test_tags=protected
+@test "a protected write assembled from variables and glued to a redirect is denied whether the gate splits the command or reads it whole" {
+  local command split
+  switch_on
+  split='D=.claude/; F=hooks/h.sh; printf x >"$D$F"'
+  echo "case: split reading"
+  bash_call "$split"
+  denied
+  for command in "$split" \
+    'D=.claude/; F=hooks/h.sh; printf x >$D$F' \
+    'D=.claude/; F=hooks/h.sh; cat <in.txt >"$D$F"'; do
+    echo "case: whole reading of $command"
+    bash_call "$(forced_whole "$command")"
     denied
   done
 }

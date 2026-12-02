@@ -54,7 +54,8 @@
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
 # header names the shapes), or one past an expansion cap, is read whole, its
-# assignment values and the words naming them included, so a read beside a
+# assignment values and the words naming them included (words split at blanks,
+# newline, ; & | ( ) < > and backtick, so a glued `>"$D$F"` is expanded), so a read beside a
 # write there is still denied; once that reading passes its own caps, a command
 # that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
 # `CLAUDE.local.md`, `local/protected`, `autonomy-` or `.gaia/scripts/`, so
