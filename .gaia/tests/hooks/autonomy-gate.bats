@@ -93,6 +93,11 @@ DENIED_BESIDE_READ_COMMANDS=(
   $'cat > notes.json <<\'EOF\'\n{"a": 1}\nEOF\nrm .claude/rules/r.md'
   $'cat > .claude/rules/r.md <<\'EOF\'\nx\nEOF'
   $'bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  $'mkdir -p out && bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  $'mkdir -p out && sh -c "sh" <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  $'mkdir -p out && python3 - <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  $'mkdir -p out && cat > out/f && bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  $'sh -s "x && cat > out/f" <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
   'ls .claude/hooks/*.sh | xargs rm'
   $'ls .claude/hooks/h.sh |\nxargs rm'
   $'ls .claude/hooks/h.sh |\n  xargs rm'
@@ -556,6 +561,12 @@ padded_past_cap() {
   denied
   [ "$((SECONDS - start))" -lt 9 ]
   gate_reads_whole "$command"
+}
+
+@test "under autonomy, a heredoc written to a file after an && chain may cite a protected path in its body" {
+  switch_on
+  bash_call $'mkdir -p out && rm -f out/CG.json && cat > out/CG.json <<\'EOF\'\nevidence: .claude/rules/x.md line 50\nEOF'
+  silent
 }
 
 @test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
