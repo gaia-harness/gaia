@@ -47,7 +47,9 @@ setup() {
   jq -n -c --arg member "$MEMBER" --arg path "$ENFORCED" \
     '{member: $member, finding_class: "holistic/unclassified", path: $path, line: 140, severity: "major", security: false,
       failure_mode: "deadlock", reason: "human accepts"}' >"$BATS_TEST_TMPDIR/finding.json"
-  gaia_context_write "$ALF_ROOT" "$SID" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT * 100 / 1000000))" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT - 1))" 1000000 "$(date +%s)"
+  local context_line
+  context_line="$(gaia_context_effective_line "$ALF_ROOT" 1000000)"
+  gaia_context_write "$ALF_ROOT" "$SID" "$((context_line * 100 / 1000000))" "$((context_line - 1))" 1000000 "$(date +%s)"
 }
 
 check_all() {

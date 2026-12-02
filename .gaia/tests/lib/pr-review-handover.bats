@@ -49,7 +49,9 @@ setup() {
   jq -n -c --arg head "$HEAD_SHA" '{pr: 7, reviewed_head: $head, base: "main", spec: "present",
     spec_author_not_collaborator: false, changelog_present: true, template_present: false}' >"$BUNDLE/meta.json"
   FINDINGS="$BATS_TEST_TMPDIR/findings.json"
-  gaia_context_write "$ALF_ROOT" "$SID" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT * 100 / 1000000))" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT - 1))" 1000000 "$(date +%s)"
+  local context_line
+  context_line="$(gaia_context_effective_line "$ALF_ROOT" 1000000)"
+  gaia_context_write "$ALF_ROOT" "$SID" "$((context_line * 100 / 1000000))" "$((context_line - 1))" 1000000 "$(date +%s)"
 }
 
 # record <subcommand> [args...]: the record script on the run folder.

@@ -94,9 +94,11 @@ nested() {
   run_payload "$(payload "$FRONTEND_MEMBER" "$SID" "$IN_UNIT")"
 }
 
-# below: a fresh reading one token under the default context line.
+# below: a fresh reading one token under the effective context line of a 1M window.
 below() {
-  gaia_context_write "$ALF_ROOT" "$SID" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT * 100 / 1000000))" "$((GAIA_CONTEXT_ASK_TOKENS_DEFAULT - 1))" 1000000 "$(date +%s)"
+  local context_line
+  context_line="$(gaia_context_effective_line "$ALF_ROOT" 1000000)"
+  gaia_context_write "$ALF_ROOT" "$SID" "$((context_line * 100 / 1000000))" "$((context_line - 1))" 1000000 "$(date +%s)"
 }
 
 # no_reading: remove the session's reading. Below the line an enriching
