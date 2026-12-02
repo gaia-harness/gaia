@@ -430,6 +430,34 @@ gate_reads_whole() {
   gate_reads_whole "$command"
 }
 
+@test "an empty value bound many times and named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='' index start
+  switch_on
+  for ((index = 0; index < 47; index++)); do command="${command}a=;"; done
+  command="${command}cat "
+  for ((index = 0; index < 1950; index++)); do command="${command}\$a"; done
+  command="$command; rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+}
+
+@test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
+  local command='u=1;u=2;cat' index
+  switch_on
+  for ((index = 0; index < 50; index++)); do command="$command \$u"; done
+  command="$command; cat .claude/rules/r.md"
+  [ "${#command}" -le 4096 ]
+  bash_call "$command"
+  silent
+  echo "case: the budget leaves this one split, not read whole"
+  run gate_reads_whole "$command"
+  [ "$status" -eq 1 ]
+}
+
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {
   . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
   local filler

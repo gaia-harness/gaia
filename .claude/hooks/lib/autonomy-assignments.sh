@@ -11,11 +11,13 @@
 # Each plain assignment adds a bound value that every later statement is expanded
 # against, so the work grows with their product. The bound values cap that
 # product's factors, the expansions cap one budget summed across every
-# statement of the command, and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS caps the length
-# of each expanded text and of the expansions kept together, since one long
-# value named many times grows the text far past the raw command's bound; past
-# any of them the gate reads the whole text, which refuses more, never less,
-# inside the 10 s hook timeout.
+# statement of the command, and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS caps three
+# things: the length of each expanded text, the expansions kept together, and
+# the work of one statement, its combinations times its length, since each
+# expansion walks the whole statement once per reference to a bound name and so
+# costs time even when the bound value is empty and the output stays short;
+# past any of them the gate reads the whole text, which refuses more, never
+# less, inside the 10 s hook timeout.
 _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES=48
 _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS=64
 
@@ -71,9 +73,11 @@ _gaia_autonomy_expand() {
 # shell, such as `true || P=/tmp/x` or `P=/tmp/x &`, leaves the earlier value
 # live). Returns 1, leaving the caller to read the text whole, when the
 # running total of combinations, summed over the statements of one command,
-# passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS or an expansion passes
-# _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, alone or summed across the expansions of one
-# statement as they are built. A statement naming no bound name
+# passes _GAIA_AUTONOMY_MAXIMUM_EXPANSIONS, when the statement's combinations
+# times its length pass _GAIA_AUTONOMY_MAXIMUM_CHARACTERS (the work, checked
+# before any expansion is built, whatever the bound values hold), or when an
+# expansion passes _GAIA_AUTONOMY_MAXIMUM_CHARACTERS, alone or summed across the
+# expansions of one statement as they are built. A statement naming no bound name
 # adds nothing, and the total restarts when no name is bound yet, which is the
 # first statement of every command.
 _gaia_autonomy_expansions() {
@@ -100,6 +104,7 @@ _gaia_autonomy_expansions() {
     combos=$((combos * ref_counts[ref]))
     [ "$combos" -le "$_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS" ] || return 1
   done
+  [ "$((combos * ${#text}))" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
   if [ "${#ref_names[@]}" -gt 0 ]; then
     _GAIA_AUTONOMY_EXPANSION_TOTAL=$((${_GAIA_AUTONOMY_EXPANSION_TOTAL:-0} + combos))
     [ "$_GAIA_AUTONOMY_EXPANSION_TOTAL" -le "$_GAIA_AUTONOMY_MAXIMUM_EXPANSIONS" ] || return 1
