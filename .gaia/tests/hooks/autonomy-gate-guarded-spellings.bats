@@ -119,3 +119,13 @@ no_jq_path() {
   call Bash "$input"
   silent
 }
+
+@test "an emptied spellings list fails closed: a protected write is still denied with the switch live" {
+  local input='{"command":"rm CLAUDE.local.md"}'
+  spellings_tree
+  sed -i.bak "s#^GAIA_AUTONOMY_GUARDED_SPELLINGS=.*#GAIA_AUTONOMY_GUARDED_SPELLINGS=()#" "$TREE/$SPELLINGS_LIBRARY"
+  rm -f "$TREE/$SPELLINGS_LIBRARY.bak"
+  [ "$(bash -c '. "$1"; printf "%s" "${#GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$TREE/$SPELLINGS_LIBRARY")" = 0 ]
+  call Bash "$input"
+  denied
+}

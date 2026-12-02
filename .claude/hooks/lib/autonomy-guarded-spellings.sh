@@ -14,9 +14,11 @@
 GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/')
 
 # gaia_autonomy_names_guarded_spelling <text>: rc 0 when the text contains any
-# guarded spelling.
+# guarded spelling, or when the list has no members (fail closed: the gate then
+# reads the call rather than allowing it).
 gaia_autonomy_names_guarded_spelling() {
   local spelling
+  [ "${#GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}" -gt 0 ] 2>/dev/null || return 0
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}; do
     [[ "${1-}" == *"$spelling"* ]] && return 0
   done

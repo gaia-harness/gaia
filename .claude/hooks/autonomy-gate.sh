@@ -2,8 +2,8 @@
 # PreToolUse hook (AskUserQuestion, Edit, Write, MultiEdit, NotebookEdit,
 # Bash, Monitor): while the autonomy switch is live, deny every
 # AskUserQuestion with what to do instead, and deny every write to a file that
-# governs the harness itself. With the switch off it allows everything and
-# says nothing.
+# governs the harness itself. With the switch off it allows every call and
+# says nothing, once its spellings library loads (see Fail mode).
 #
 # WHY DENY. An unattended run has nobody to answer a question, so the call
 # would stall the run; a denial reaches Claude at once with the answer or the
@@ -57,12 +57,15 @@
 # assignment values and the words naming them included, so a read beside a
 # write there is still denied; once that reading passes its own caps, a command
 # that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names one of
-# the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. A `git checkout
+# the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
 # carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
 # armed and the direction is not parsed, the over-deny being the safe side.
 #
-# Fail mode: a missing library refuses with exit 2; the one exception is a merge,
+# Fail mode: a missing or unparseable spellings library
+# (lib/autonomy-guarded-spellings.sh) refuses every call with exit 2, switch off
+# and ordinary calls included, because the raw pre-filter cannot run without it.
+# Any other missing library refuses with exit 2; the one exception is a merge,
 # rebase, cherry-pick or revert that conflicts in a library this hook sources,
 # where allow_library_conflict_repair or load_autonomy_library allows a fixed
 # repair set. A missing jq refuses
