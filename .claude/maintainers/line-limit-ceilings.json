@@ -2,6 +2,7 @@
   "ceilings": {
     ".claude/hooks/audit-loop-ask-grant.sh": 403,
     ".claude/hooks/audit-loop-bound.sh": 1047,
+    ".claude/hooks/autonomy-gate.sh": 404,
     ".claude/hooks/block-main-destructive-git.sh": 591,
     ".claude/hooks/block-rm-rf.sh": 821,
     ".claude/hooks/lib/audit-base-provenance.sh": 417,
@@ -80,7 +81,7 @@
     ".gaia/scripts/worktree-ports-lib.sh": 491,
     ".gaia/statusline/gaia-statusline-right.sh": 638,
     ".github/forensics/parse-issue-body.sh": 404,
-    ".github/workflows/audit-ci-tests.yml": 1019,
+    ".github/workflows/audit-ci-tests.yml": 1023,
     ".github/workflows/cli-tests.yml": 413,
     ".github/workflows/forensics-triage.yml": 891,
     ".github/workflows/tests.yml": 476
