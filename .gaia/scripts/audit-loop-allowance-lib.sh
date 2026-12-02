@@ -99,8 +99,9 @@ gaia_loop_decide() {
 gaia_loop_context_config_initial() {
   local tokens percent cap_status cap
   # No compaction point is passed on purpose: the override clamps against the
-  # default window point because the branch freezes the value, so a raised
-  # /autocompact never lifts the audit loop line above three steps below it.
+  # auto point of the default window because the branch freezes the value, so
+  # a raised /autocompact never lifts the audit loop line above three steps
+  # below it.
   read -r tokens percent <<<"$(gaia_context_override "$1")"
   percent="$(_gaia_loop_minimum "$percent" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT")"
   read -r cap_status cap _ <<<"$(gaia_loop_round_cap_state "$1")"
@@ -141,7 +142,7 @@ gaia_loop_context_config_effective() {
     | "\(if ($config.ask_tokens | whole) then $config.ask_tokens else $initial.ask_tokens end) \(if ($config.ask_window_pct | positive_integer) then $config.ask_window_pct else $initial.ask_window_pct end)"' 2>/dev/null)" || return 5
   [[ $frozen =~ $integer_pattern ]] || return 5
   read -r tokens percent <<<"$frozen"
-  # Clamped against the default window point on purpose, as in the initial config.
+  # Clamped against the auto point of the default window on purpose, as in the initial config.
   read -r live_tokens live_percent <<<"$(gaia_context_override "$1")"
   # 0 is off, the loosest value: a live 0 never lifts a frozen line (it waits
   # for the next branch), and a frozen 0 takes the live value, so removing the
