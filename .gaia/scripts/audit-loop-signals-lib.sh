@@ -184,7 +184,7 @@ _gaia_loop_decide_unit_with_unit_rounds() {
   _gaia_loop_cap_argument "$cap" || return 2
   case "$reopen_due" in true | false) ;; *) return 2 ;; esac
   local integer_pattern='^[0-9]{1,12}$' fresh='^fresh (0|[1-9][0-9]{0,11}) (0|[1-9][0-9]{0,11})$'
-  local used eligible denying_signal start_round answer spent line allowed reading_tokens reading_window stop_override window_through
+  local used eligible denying_signal start_round answer spent line allowed reading_tokens reading_window stop_override window_through past_cap_window
   [[ $tokens =~ $integer_pattern && $percent =~ $integer_pattern && $unit_rounds =~ $integer_pattern ]] && [ "$unit_rounds" -ge 1 ] || return 2
   used="$(_gaia_loop_used "$state")" || return 5
   eligible="$(_gaia_loop_snapshot_eligible "$snapshot")"
@@ -213,13 +213,42 @@ _gaia_loop_decide_unit_with_unit_rounds() {
   fi
   if [ "$used" -ge "$cap" ]; then
     # Past the cap neither the context line nor the fallback fold admits a
-    # unit: each one needs a human answer to the checkpoint the cap pins. A
-    # grant buys a whole unit rather than one round, so a loop that is still
-    # converging costs the human one answer per unit, not one per round.
+    # unit: each window needs a human answer to the checkpoint the cap pins. A
+    # grant buys a window of K rounds rather than one round, so a loop that is
+    # still converging costs the human one answer per window, not one per round.
     case "$answer" in
       grant) printf 'allow grant %s %s\n' "$start_round" $((start_round + unit_rounds - 1)) ;;
       accept) printf 'allow accept %s %s\n' "$start_round" "$start_round" ;;
-      *) printf 'deny cap %s true\n' "$eligible" ;;
+      *)
+        # A unit that stopped early leaves the rest of the window its answer
+        # bought to the next dispatch, or the human would pay one answer per
+        # round after all. Only a window a human opened past the cap qualifies,
+        # decided by provenance, never by the live cap: the unit
+        # answered a cap checkpoint, a human grant for that checkpoint is
+        # recorded, and the unit is neither a budget spend (one unit) nor
+        # automatic. Reintroduced and waiver-drift still pin inside it, as
+        # in a window below the cap.
+        window_through="$(_gaia_loop_grant_window_through "$state" "$used")" || return 5
+        past_cap_window=false
+        if [ -n "$window_through" ]; then
+          past_cap_window="$(printf '%s' "$state" | jq -r '
+            (.history.units | last) as $latest_unit
+            | ([.history.checkpoints[] | select(.index == $latest_unit.after_checkpoint)] | first) as $answered
+            | ($answered != null and $answered.trigger == "cap"
+               and $latest_unit.budget != true and $latest_unit.automatic != true
+               and any(.allowance.answers[]; .checkpoint == $answered.index and .kind == "grant"))' 2>/dev/null)" || return 5
+        fi
+        if [ "$past_cap_window" != true ]; then
+          printf 'deny cap %s true\n' "$eligible"
+          return 0
+        fi
+        denying_signal="$(_gaia_loop_denying_signal "$state" "$snapshot" "$used")" || return 5
+        if [ -n "$denying_signal" ]; then
+          printf 'deny rubric:%s %s true\n' "$denying_signal" "$eligible"
+        else
+          printf 'allow grant %s %s\n' "$start_round" "$(_gaia_loop_minimum "$window_through" $((start_round + unit_rounds - 1)))"
+        fi
+        ;;
     esac
     return 0
   fi
