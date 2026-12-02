@@ -42,19 +42,12 @@
 # An unreadable protected set denies every write this arm reads.
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
-# them): a path in a variable set any way but a plain assignment earlier in
-# the same command (a plain assignment is expanded into a later `$NAME`, or a
-# `${NAME}` not followed by a name character, against every value the name
-# was bound to, up to lib/autonomy-assignments.sh's bound-value and
-# expansion caps, past which the text is read whole; a `${NAME}` followed by a name character or
-# any other `${...}` form is not expanded; and only once the call
-# reaches the Bash arm, which the raw pre-filter admits only when the command
-# spells a guarded path somewhere, the value included, so a value assembled
-# from fragments that never spell one, such as `CLAUDE_DIR=.claude; rm
-# $CLAUDE_DIR/hooks/h.sh`, still passes; export, read, a text the statement
-# reading cannot split, and a name a program reads from its environment are
-# not expanded), a path built by substitution, reached by a `cd` and a
-# relative name, or written through `eval` or an interpreter script passes. So
+# them): a path in a variable not set by a plain assignment earlier in the
+# same command, or set by one from fragments that never spell a guarded path
+# (the raw pre-filter admits a call to the Bash arm only when the command spells
+# one, so `CLAUDE_DIR=.claude; rm $CLAUDE_DIR/hooks/h.sh` passes), a path built
+# by substitution, reached by a `cd` and a relative name, or written through
+# `eval` or an interpreter script passes. So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
 # header names the shapes) is read whole, so a read beside a write there is

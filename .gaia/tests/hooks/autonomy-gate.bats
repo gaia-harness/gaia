@@ -274,8 +274,9 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
 
 # gate_reads_whole <command>: rc 0 when gaia_autonomy_bash_gate falls back to
-# gating <command> whole, an outcome no wall-time bound can show. That fallback
-# is the only path that hands _gaia_autonomy_statement_gate the raw command, so
+# gating <command> whole, an outcome no wall-time bound can show. For a command
+# of more than one statement, that fallback is the only path that hands
+# _gaia_autonomy_statement_gate the raw command, so
 # this redefines that function to record what it is handed: the case couples to
 # both names on purpose.
 gate_reads_whole() {

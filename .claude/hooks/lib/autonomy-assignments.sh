@@ -11,9 +11,10 @@
 # Each plain assignment adds a bound value that every later statement is expanded
 # against, so the work grows with their product. The bound values cap that
 # product's factors, the expansions cap one budget summed across every
-# statement of the command, and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS caps three
-# things: the length of each expanded text, the expansions kept together, and
-# the work of one statement, its combinations times its length, since each
+# statement of the command, and _GAIA_AUTONOMY_MAXIMUM_CHARACTERS caps the
+# length of each expanded text, the expansions of one statement kept together,
+# the expanded text of the whole command (gaia_autonomy_bash_gate), and the work
+# of one statement, its combinations times its length, since each
 # expansion walks the whole statement once per reference to a bound name and so
 # costs time even when the bound value is empty and the output stays short;
 # past any of them the gate reads the whole text, which refuses more, never
@@ -31,7 +32,6 @@ _gaia_autonomy_plain_assignments() {
   _GAIA_AUTONOMY_ASSIGNED_NAMES=()
   _GAIA_AUTONOMY_ASSIGNED_VALUES=()
   _GAIA_AUTONOMY_ASSIGNED_APPENDS=()
-  # shellcheck disable=SC2162 # words carry no backslash the split would eat
   read -ra words <<<"$1"
   [ "${#words[@]}" -gt 0 ] || return 1
   for word in ${words[@]+"${words[@]}"}; do
@@ -124,8 +124,6 @@ _gaia_autonomy_expansions() {
       done
     done
     _gaia_autonomy_expand "$text" || return 1
-    # The cap bounds the expansions of one statement together, checked as each
-    # is built, so a name bound many times never has its combinations all built.
     kept=$((kept + ${#AUTONOMY_EXPANDED}))
     [ "$kept" -le "$_GAIA_AUTONOMY_MAXIMUM_CHARACTERS" ] || return 1
     _GAIA_AUTONOMY_EXPANSIONS[${#_GAIA_AUTONOMY_EXPANSIONS[@]}]="$AUTONOMY_EXPANDED"

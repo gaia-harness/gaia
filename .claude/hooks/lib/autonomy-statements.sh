@@ -20,9 +20,8 @@
 #     alias or option, or `printf`/`print` with `-v` (BINDING_WORDS below);
 #   - a first word that is quoted, escaped, expanded, or follows a redirect,
 #     since the walk cannot then say which command runs;
-#   - a group or subshell (`(`, `{`), a process substitution, a `${...}`
-#     other than a plain `${NAME}`, `$((...))`, `$[...]` or `$'...'`
-#     expansion, any of which can assign or run in the current shell;
+#   - a group or subshell (`(`, `{`), a process substitution, a `${...}`,
+#     `$((...))`, `$[...]` or `$'...'` expansion, any of which can assign or run in the current shell;
 #   - the last-argument parameter, `$_` or `${_}` (checked on the whole text,
 #     so a backtick substitution cannot hide it), which carries a word from one
 #     statement into the next;
