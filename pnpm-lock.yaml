@@ -164,6 +164,7 @@ settings:
 
 overrides:
   '@joshwooding/vite-plugin-react-docgen-typescript>glob': '>=14.0.2'
+  eslint-plugin-sonarjs>minimatch: '>=11.0.8'
 
 importers:
 
@@ -9712,7 +9713,7 @@ snapshots:
       globals: 17.14.0
       jsx-ast-utils-x: 0.1.0
       lodash.merge: 4.6.2
-      minimatch: 10.2.6
+      minimatch: 11.0.9
       scslre: 0.3.0
       semver: 7.8.6
       ts-api-utils: 2.5.0(typescript@6.0.3)
