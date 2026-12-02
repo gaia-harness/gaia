@@ -188,9 +188,9 @@ _gaia_autonomy_bind() {
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
 # of its own and is expanded), with `read -a` so nothing globs. Past the
-# bound-value cap, or when _gaia_autonomy_expansions declines a word, it denies outright, failing
-# closed: each <predicate> call may fork, and the hook must finish inside its
-# 10 s timeout.
+# bound-value cap, or when _gaia_autonomy_expansions declines a word, it
+# denies outright, failing closed: each <predicate> call may fork, and the
+# hook must finish inside its 10 s timeout.
 _gaia_autonomy_assigned_values_gate() {
   local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
