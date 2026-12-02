@@ -64,9 +64,9 @@
 # more than 5 rounds and 1.8% more than 6, so it interrupts only the long tail;
 # the signals below catch non-convergence earlier. A grant of 3 is the
 # smallest that lets both evidence windows below see fresh rounds before the
-# next checkpoint. The cap: a unit admitted below C ends at C,
-# and past it every unit needs a human answer to the checkpoint the cap pins,
-# whatever the context line or the fold says.
+# next checkpoint. The cap: a unit admitted below C ends at C, and past it
+# each window needs a human answer to the checkpoint the cap pins, whatever
+# the context line or the fold says; an early stop carries the rest over.
 #
 # KNOBS. GAIA_AUDIT_CHECKPOINT_ROUND and GAIA_AUDIT_GRANT_ROUNDS remain, as
 # lower-only knobs for the round-count fallback only, integers 1..99; anything
@@ -114,7 +114,12 @@
 #   gaia_loop_decide_unit, first match wins:
 #     1. used >= C: the latest checkpoint's unconsumed answer (as in step 3)
 #        admits one unit, a grant `allow grant s s+k-1` and an accept `allow
-#        accept s s`; with none, `deny cap <eligible> true`.
+#        accept s s`. With none, a grant window opened past C (its unit answered
+#        a cap checkpoint with a human grant, and is neither budget nor
+#        automatic) gives the rest of it to the next unit, so
+#        a unit that stops early costs no new answer: a signal step 2 names
+#        denies `rubric:<signal> <eligible> true`, else `allow grant s
+#        min(s+k-1, through_round)`. Otherwise `deny cap <eligible> true`.
 #     2. a denying signal not lifted above, with no checkpoint at round >= used
 #        answered: `deny rubric:<signal> <eligible> false`, first in SIGNALS order.
 #     3. the latest checkpoint is answered and its index is greater than the
