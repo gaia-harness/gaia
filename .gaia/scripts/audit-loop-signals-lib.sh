@@ -222,14 +222,21 @@ _gaia_loop_decide_unit_with_unit_rounds() {
       *)
         # A unit that stopped early leaves the rest of the window its answer
         # bought to the next dispatch, or the human would pay one answer per
-        # round after all. Only a window a human opened past the cap qualifies:
-        # a unit that started at or below the cap ends at it, and a budget spend
-        # buys one unit. Reintroduced and waiver-drift still pin inside it, as
+        # round after all. Only a window a human opened past the cap qualifies,
+        # decided by where it came from and never by the live cap: the unit
+        # answered a cap checkpoint, a human grant for that checkpoint is
+        # recorded, and the unit is neither a budget spend (one unit) nor
+        # automatic. Reintroduced and waiver-drift still pin inside it, as
         # in a window below the cap.
         window_through="$(_gaia_loop_grant_window_through "$state" "$used")" || return 5
         past_cap_window=false
         if [ -n "$window_through" ]; then
-          past_cap_window="$(printf '%s' "$state" | jq -r --argjson cap "$cap" '(.history.units | last) | .start_round > $cap and .budget != true' 2>/dev/null)" || return 5
+          past_cap_window="$(printf '%s' "$state" | jq -r '
+            (.history.units | last) as $latest_unit
+            | ([.history.checkpoints[] | select(.index == $latest_unit.after_checkpoint)] | first) as $answered
+            | ($answered != null and $answered.trigger == "cap"
+               and $latest_unit.budget != true and $latest_unit.automatic != true
+               and any(.allowance.answers[]; .checkpoint == $answered.index and .kind == "grant"))' 2>/dev/null)" || return 5
         fi
         if [ "$past_cap_window" != true ]; then
           printf 'deny cap %s true\n' "$eligible"
