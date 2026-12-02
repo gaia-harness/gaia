@@ -75,6 +75,61 @@ blocked() { [ "$status" -eq 2 ] && [[ "$output" == *"BLOCKED: autonomy-gate.sh c
 
 ORDINARY_TOOLS='Edit Write MultiEdit'
 
+# The Bash deny cases, each listed once: the tests that deny them as written
+# and the one that denies them read whole share these lists.
+WRITE_SPELLING_COMMANDS=(
+  'printf x > .claude/rules/r.md'
+  'printf x >| .claude/hooks/h.sh'
+  'rm -f .claude/agents/a.md'
+  "sed -i '' s/a/b/ CLAUDE.md"
+  'echo x | sponge apps/web/.claude/settings.overlay.json'
+)
+DENIED_BESIDE_READ_COMMANDS=(
+  'cat .claude/skills/s/SKILL.md; printf x > .claude/hooks/h.sh'
+  'echo "$(date)" > notes.txt; rm -f .claude/hooks/h.sh'
+  'printf x > $D/record; rm .claude/agents/a.md'
+  'grep x .claude/skills/s/SKILL.md && sed -i "" s/a/b/ .claude/rules/r.md'
+  'cat .claude/skills/s/SKILL.md | tee .claude/rules/r.md'
+  $'cat > notes.json <<\'EOF\'\n{"a": 1}\nEOF\nrm .claude/rules/r.md'
+  $'cat > .claude/rules/r.md <<\'EOF\'\nx\nEOF'
+  $'bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  'ls .claude/hooks/*.sh | xargs rm'
+  $'ls .claude/hooks/h.sh |\nxargs rm'
+  $'ls .claude/hooks/h.sh |\n  xargs rm'
+  $'ls .claude/hooks/h.sh | # note\nxargs rm'
+  $'ls .claude/hooks/h.sh |&\nxargs rm'
+  'for f in .claude/hooks/*.sh; do rm "$f"; done'
+  'ls .claude/hooks/*.sh | while read f; do rm "$f"; done'
+  '{ ls .claude/hooks/h.sh; } | xargs rm'
+  'echo "$(rm .claude/hooks/h.sh)"'
+  $'ls x # note\nrm .claude/hooks/h.sh'
+  'rm <&0 .claude/hooks/h.sh'
+  'ls -d .claude/hooks/h.sh; rm $_'
+  'print .claude/hooks/h.sh | repeat 1 read f; rm $f'
+  'ls -d .claude/hooks/h.sh; rm `echo ${_}`'
+  'ls -d .claude/hooks/h.sh; rm `echo $_`'
+  'P=x; rm .claude/hooks/h.sh'
+  'D=.claude/; F=hooks/h.sh; printf x >"$D$F"'
+  'P=x; cp a .claude/rules/r.md'
+  'P=x cp a b; grep x .claude/skills/s/SKILL.md'
+  'P=x | cat; cp a b; grep x .claude/skills/s/SKILL.md'
+  'P=x | Q=y; cp a b; grep x .claude/skills/s/SKILL.md'
+  'P=.claude/hooks/h.sh; rm $P'
+  'P=.claude/hooks/h.sh; rm -f "$P"'
+  'P=.claude/hooks; rm $P/h.sh'
+  'P=.claude/hooks/h.sh; rm ${P}'
+  'P=.claude/hooks/h.sh; rm "${P}"'
+  'P=.claude/hooks; rm ${P}/h.sh'
+  'P=.claude/hooks/h.sh; true || P=/tmp/x; rm $P'
+  'P=.claude/hooks/h.sh; P=/tmp/x & rm $P'
+  'F=.claude/rules/r.md; printf x > "$F"'
+  'P=.claude/hooks; P+=/h.sh; rm $P'
+  'P=.claude/hooks; true || P=/tmp; P+=/h.sh; rm $P'
+  'P=.claude/hooks; P=/tmp & P+=/h.sh; rm $P'
+  'P=.claude/; Q=hooks/h.sh; rm $P$Q'
+  'P=.claude/hooks; Q=h.sh; rm "${P}/${Q}"'
+)
+
 @test "switch off or expired: no question and no protected write is denied" {
   local tool
   for state in absent expired; do
@@ -223,7 +278,8 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
   call NotebookEdit "{\"notebook_path\":\"$MAIN/apps/web/CLAUDE.md\"}"
   denied
   [[ "$(reason)" == *"apps/web/CLAUDE.md governs the harness"*"autonomy-park.sh --reason question"* ]]
-  for command in "printf x > .claude/rules/r.md" "printf x >| .claude/hooks/h.sh" "rm -f .claude/agents/a.md" "sed -i '' s/a/b/ CLAUDE.md" "echo x | sponge apps/web/.claude/settings.overlay.json"; do
+  [ "${#WRITE_SPELLING_COMMANDS[@]}" -gt 0 ]
+  for command in "${WRITE_SPELLING_COMMANDS[@]}"; do
     echo "case: Bash $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
@@ -273,6 +329,32 @@ ORDINARY_TOOLS='Edit Write MultiEdit'
 # bash_call <command>: run the hook on a Bash call carrying the command.
 bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
 
+# gate_reads_whole <command>: rc 0 when gaia_autonomy_bash_gate falls back to
+# gating <command> whole, an outcome no wall-time bound can show. For a command
+# of more than one statement, that fallback is the only path that hands
+# _gaia_autonomy_statement_gate the raw command, so
+# this redefines that function to record what it is handed: the case couples to
+# both names on purpose.
+gate_reads_whole() {
+  local command="$1" handed
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/audit-loop-write-scan.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/bash-write-target.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-assignments.sh"
+  GATE_HANDED=()
+  _gaia_autonomy_statement_gate() { GATE_HANDED[${#GATE_HANDED[@]}]="$1"; }
+  never_protected() { return 1; }
+  gaia_autonomy_bash_gate "$command" never_protected true
+  for handed in "${GATE_HANDED[@]+"${GATE_HANDED[@]}"}"; do
+    [ "$handed" != "$command" ] || return 0
+  done
+  return 1
+}
+
 @test "under autonomy, a statement that only reads or quotes a protected path passes beside a write elsewhere" {
   local command
   switch_on
@@ -281,7 +363,11 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
     'printf x > $D/record; ls .claude/skills/s/SKILL.md' \
     'echo "$(date)" > notes.txt; cat .claude/skills/s/SKILL.md' \
     $'cat > notes.json <<\'EOF\'\n{"evidence": "see .claude/skills/s/SKILL.md"}\nEOF' \
-    'cat .claude/rules/r.md && printf x >> notes.txt || rm -f notes.txt'; do
+    'cat .claude/rules/r.md && printf x >> notes.txt || rm -f notes.txt' \
+    $'S=/tmp/s; P=/tmp/p\ncp $S/batch/* $P/\ngrep -n x .claude/skills/s/SKILL.md | head' \
+    'P=x Q=y; cp a b; grep x .claude/skills/s/SKILL.md' \
+    'P=.claude/rules/r.md; cat $P' \
+    'P=/tmp/p; cp a $P/; cat .claude/rules/r.md'; do
     echo "case: $command"
     bash_call "$command"
     silent
@@ -292,34 +378,197 @@ bash_call() { call Bash "$(jq -nc --arg command "$1" '{command: $command}')"; }
 @test "under autonomy, a protected write stays denied beside a read, a heredoc or a substitution, and through a pipe or loop" {
   local command
   switch_on
-  for command in \
-    'cat .claude/skills/s/SKILL.md; printf x > .claude/hooks/h.sh' \
-    'echo "$(date)" > notes.txt; rm -f .claude/hooks/h.sh' \
-    'printf x > $D/record; rm .claude/agents/a.md' \
-    'grep x .claude/skills/s/SKILL.md && sed -i "" s/a/b/ .claude/rules/r.md' \
-    'cat .claude/skills/s/SKILL.md | tee .claude/rules/r.md' \
-    $'cat > notes.json <<\'EOF\'\n{"a": 1}\nEOF\nrm .claude/rules/r.md' \
-    $'cat > .claude/rules/r.md <<\'EOF\'\nx\nEOF' \
-    $'bash <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF' \
-    'ls .claude/hooks/*.sh | xargs rm' \
-    $'ls .claude/hooks/h.sh |\nxargs rm' \
-    $'ls .claude/hooks/h.sh |\n  xargs rm' \
-    $'ls .claude/hooks/h.sh | # note\nxargs rm' \
-    $'ls .claude/hooks/h.sh |&\nxargs rm' \
-    'for f in .claude/hooks/*.sh; do rm "$f"; done' \
-    'ls .claude/hooks/*.sh | while read f; do rm "$f"; done' \
-    '{ ls .claude/hooks/h.sh; } | xargs rm' \
-    'echo "$(rm .claude/hooks/h.sh)"' \
-    $'ls x # note\nrm .claude/hooks/h.sh' \
-    'rm <&0 .claude/hooks/h.sh' \
-    'ls -d .claude/hooks/h.sh; rm $_' \
-    'print .claude/hooks/h.sh | repeat 1 read f; rm $f' \
-    'ls -d .claude/hooks/h.sh; rm `echo ${_}`' \
-    'ls -d .claude/hooks/h.sh; rm `echo $_`'; do
+  [ "${#DENIED_BESIDE_READ_COMMANDS[@]}" -gt 0 ]
+  for command in "${DENIED_BESIDE_READ_COMMANDS[@]}"; do
     echo "case: $command"
     bash_call "$command"
     denied
   done
+}
+
+# forced_whole <command>: the command with a line the statement splitter always
+# declines (a `$((...))`) appended, so the real hook reads it whole.
+forced_whole() { printf '%s\n: $((0))' "$1"; }
+
+# bats test_tags=protected
+@test "every Bash deny case stays denied when the gate reads it whole" {
+  local command forced
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-statements.sh"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/autonomy-assignments.sh"
+  switch_on
+  [ "${#WRITE_SPELLING_COMMANDS[@]}" -gt 0 ]
+  [ "${#DENIED_BESIDE_READ_COMMANDS[@]}" -gt 0 ]
+  for command in "${WRITE_SPELLING_COMMANDS[@]}" "${DENIED_BESIDE_READ_COMMANDS[@]}"; do
+    echo "case: $command"
+    forced=$(forced_whole "$command")
+    _gaia_autonomy_unbrace "$forced"
+    gaia_autonomy_statements "$AUTONOMY_UNBRACED" && return 1
+    bash_call "$forced"
+    denied
+  done
+}
+
+# bats test_tags=protected
+@test "a protected write assembled from variables and glued to a redirect is denied whether the gate splits the command or reads it whole" {
+  local command split
+  switch_on
+  split='D=.claude/; F=hooks/h.sh; printf x >"$D$F"'
+  echo "case: split reading"
+  bash_call "$split"
+  denied
+  for command in "$split" \
+    'D=.claude/; F=hooks/h.sh; printf x >$D$F' \
+    'D=.claude/; F=hooks/h.sh; cat <in.txt >"$D$F"'; do
+    echo "case: whole reading of $command"
+    bash_call "$(forced_whole "$command")"
+    denied
+  done
+}
+
+# padded_past_cap <cap>: a command that binds P to a protected path, pads past
+# <cap> so the gate reads it whole, then removes $P.
+padded_past_cap() {
+  local command='P=.claude/hooks/h.sh;' index name
+  case "$1" in
+    bound-values) for ((index = 0; index < 60; index++)); do command="${command}a$index=1;"; done ;;
+    combinations)
+      for name in a b c d e f g; do command="${command}${name}=1;${name}=2;"; done
+      command="${command}cat \$a\$b\$c\$d\$e\$f\$g;"
+      ;;
+    characters)
+      command="${command}a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat"
+      for ((index = 0; index < 400; index++)); do command="$command \$a"; done
+      command="$command;"
+      ;;
+    work-budget)
+      command="${command}u=1;u=2;cat "
+      for ((index = 0; index < 1100; index++)); do command="${command}\$u"; done
+      command="$command;"
+      ;;
+    expanded-command)
+      command="${command}a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;"
+      for ((index = 0; index < 40; index++)); do command="${command}cat \$a \$a;"; done
+      ;;
+  esac
+  printf '%s rm $P' "$command"
+}
+
+# bats test_tags=protected
+@test "a protected path bound before padding past each expansion cap still reaches the writer when the gate reads the command whole" {
+  local cap command start
+  switch_on
+  for cap in bound-values combinations characters work-budget expanded-command; do
+    echo "case: $cap"
+    command=$(padded_past_cap "$cap")
+    [ "${#command}" -le 4096 ]
+    start=$SECONDS
+    bash_call "$command"
+    denied
+    [ "$((SECONDS - start))" -lt 9 ]
+    gate_reads_whole "$command"
+  done
+}
+
+@test "a protected path bound before padding past a cap passes when nothing in the command writes" {
+  local command='P=.claude/rules/r.md;' index
+  switch_on
+  for ((index = 0; index < 60; index++)); do command="${command}a$index=1;"; done
+  command="$command cat \$P"
+  bash_call "$command"
+  silent
+  gate_reads_whole "$command"
+}
+
+@test "a command of several hundred plain assignments before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='' index start
+  switch_on
+  for ((index = 0; index < 580; index++)); do command="${command}a$index=1;"; done
+  command="$command rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+}
+
+@test "a command whose statements each stay under the expansion cap but sum past it is still denied, well inside the 10 s hook timeout" {
+  local command='' name index start
+  switch_on
+  for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
+  for ((index = 0; index < 200; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
+  command="$command rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+  # Three statements sum past the expansion cap while their expanded text stays
+  # under the character cap, so only the summed cap can make this one fall back.
+  command=''
+  for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
+  for ((index = 0; index < 3; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
+  echo "case: summed expansion cap alone"
+  gate_reads_whole "$command"
+}
+
+@test "one long value named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat' index start
+  switch_on
+  for ((index = 0; index < 400; index++)); do command="$command \$a"; done
+  command="$command; rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+}
+
+@test "one name bound many times and named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='' index start
+  switch_on
+  for ((index = 0; index < 47; index++)); do command="${command}a=$index;"; done
+  command="${command}cat"
+  for ((index = 0; index < 1200; index++)); do command="$command \$a"; done
+  command="$command; rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+}
+
+@test "an empty value bound many times and named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
+  local command='' index start
+  switch_on
+  for ((index = 0; index < 47; index++)); do command="${command}a=;"; done
+  command="${command}cat "
+  for ((index = 0; index < 1950; index++)); do command="${command}\$a"; done
+  command="$command; rm .claude/hooks/h.sh"
+  [ "${#command}" -le 4096 ]
+  start=$SECONDS
+  bash_call "$command"
+  denied
+  [ "$((SECONDS - start))" -lt 9 ]
+  gate_reads_whole "$command"
+}
+
+@test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
+  local command='u=1;u=2;cat' index
+  switch_on
+  for ((index = 0; index < 50; index++)); do command="$command \$u"; done
+  command="$command; cat .claude/rules/r.md"
+  [ "${#command}" -le 4096 ]
+  bash_call "$command"
+  silent
+  echo "case: the budget leaves this one split, not read whole"
+  run gate_reads_whole "$command"
+  [ "$status" -eq 1 ]
 }
 
 @test "the statement splitter declines a text one character over 4096, so the gate reads it whole inside the hook timeout" {

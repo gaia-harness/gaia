@@ -85,6 +85,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the autonomy gate's protected-path check
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting
+  '.claude/hooks/lib/autonomy-assignments.sh' # the autonomy gate's plain-assignment expansion
   # gaia:maintainer-only:start
   '.gaia/tests/helpers/verify-pass-record.sh' # the pass-record check audit-loop-bound.sh's pre-dispatch verify gate sources
   # gaia:maintainer-only:end

@@ -42,12 +42,21 @@
 # An unreadable protected set denies every write this arm reads.
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
-# them): a path in a variable, built by substitution, reached by a `cd` and a
-# relative name, or written through `eval` or an interpreter script passes. So
+# them): a path in a variable not set by a plain assignment earlier in the
+# same command, or set by one from fragments that never spell a guarded path
+# (the raw pre-filter admits a call to the Bash arm only when the command spells
+# one, so `CLAUDE_DIR=.claude; rm $CLAUDE_DIR/hooks/h.sh` passes), a path built
+# by substitution, reached by a `cd` and a relative name, or written through
+# `eval` or an interpreter script passes. So does a path named through a
+# `${NAME}` followed by a name character (`${P}hooks/h.sh`) or any other
+# `${...}` form (`${P%/}/h.sh`) when the variable's value is not protected and
+# is not a directory whose every entry is protected (such as `.claude/hooks`). So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
-# header names the shapes) is read whole, so a read beside a write there is
-# still denied. A word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
+# header names the shapes), or one past an expansion cap, is read whole, its
+# assignment values and the words naming them included, so a read beside a
+# write there is still denied; once that reading passes its own caps, a command
+# that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names `.claude/`, `CLAUDE.md`,
 # `CLAUDE.local.md`, `local/protected`, `autonomy-` or `.gaia/scripts/`, so
 # a symlink alias to a protected file passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
@@ -133,6 +142,7 @@ _gate_conflict_libraries='
 .claude/hooks/lib/audit-loop-write-scan.sh
 .claude/hooks/lib/bash-write-target.sh
 .claude/hooks/lib/autonomy-statements.sh
+.claude/hooks/lib/autonomy-assignments.sh
 .gaia/scripts/main-root-lib.sh
 .gaia/scripts/audit-loop-state-lib.sh
 '
@@ -367,6 +377,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
     load "$_gate_directory/lib/audit-loop-write-scan.sh" physical_path
     load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
     load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate
+    load "$_gate_directory/lib/autonomy-assignments.sh" _gaia_autonomy_bind
     case "$GAIA_HOOK_TOOL_NAME" in
       NotebookEdit)
         target=$(jq -r '.tool_input["notebook_path"] // "" | strings' <<<"$payload" 2>/dev/null) || target=''
