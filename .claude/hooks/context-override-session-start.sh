@@ -56,8 +56,8 @@ file_warning() {
   read -r status used_tokens read_value <<<"$(gaia_context_override_state "${1:-}" "$compaction")"
   maximum_tokens=$(gaia_context_ask_tokens_maximum "$compaction") || return 1
   # The used value is the lib's own clamp result for clamped-low (the minimum),
-  # clamped-high (the maximum) and invalid (the default); the hook applies no
-  # clamp of its own, so the off warning names no default figure.
+  # clamped-high (the maximum) and invalid (the default). Off reads 0, so its
+  # warning names no default figure.
   default_tokens=$used_tokens
   minimum=$(thousands "$used_tokens")
   maximum=$(thousands "$maximum_tokens")
