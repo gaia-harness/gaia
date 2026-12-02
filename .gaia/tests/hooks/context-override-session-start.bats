@@ -69,12 +69,12 @@ message() {
   start '{"version":1,"context_checkpoint":{"ask_tokens":100000}}'
   [ "$status" -eq 0 ]
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 100000, below the $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") minimum, so $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") is used. Set ask_tokens from $GAIA_CONTEXT_ASK_TOKENS_MINIMUM to $MAXIMUM." ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to 100000, below the $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") minimum, so $(with_commas "$GAIA_CONTEXT_ASK_TOKENS_MINIMUM") is used. Set ask_tokens from $GAIA_CONTEXT_ASK_TOKENS_MINIMUM to $MAXIMUM (the maximum on a 1M window)." ]] || return 1
 
   echo "case: above the maximum names the compaction point and offers /autocompact, not 0"
   start "{\"version\":1,\"context_checkpoint\":{\"ask_tokens\":$((MAXIMUM + 1))}}"
   text=$(message) || return 1
-  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit that leaves a handoff room before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens, so $(with_commas "$MAXIMUM") is used. To checkpoint later, raise Claude Code's compaction point with /autocompact; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
+  [[ $text == "WARNING: "*"$OVERRIDE_FILE sets ask_tokens to $((MAXIMUM + 1)), above the $(with_commas "$MAXIMUM") limit on a 1M window, which leaves a handoff room before Claude Code auto-compacts near $(with_commas "$COMPACTION") tokens on a 1M window, so $(with_commas "$MAXIMUM") is used. Raising Claude Code's compaction point with /autocompact lifts the checkpoint line, but an audit loop line stays at most three steps below the default compaction point; ask_tokens 0 turns the checkpoint off and does not let a session run past compaction." ]] || return 1
 
   echo "case: the model's /autocompact setting raises the limit"
   printf '%s' '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":600000}}}' >"$HOME/.claude/settings.json"
@@ -82,13 +82,13 @@ message() {
   [ -z "$output" ]
   start "" claude-sonnet-5
   text=$(message) || return 1
-  [[ $text == *"near $(with_commas "$COMPACTION") tokens"* ]] || return 1
+  [[ $text == *"near $(with_commas "$COMPACTION") tokens on a 1M window"* ]] || return 1
   rm -f "$HOME/.claude/settings.json"
 
   echo "case: off names the compaction point and says work in flight can be lost"
   start '{"version":1,"context_checkpoint":{"ask_tokens":0}}'
   text=$(message) || return 1
-  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near $(with_commas "$COMPACTION") tokens here), which can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended"*"$(with_commas "$DEFAULT_LINE") default"* ]] || return 1
+  [[ $text == *"is OFF: $OVERRIDE_FILE sets ask_tokens to 0, so GAIA neither warns nor hands off before Claude Code auto-compacts (near $(with_commas "$COMPACTION") tokens on a 1M window), which can lose work in flight"*"An audit loop that already froze a line keeps it until the next branch"*"Not recommended"*"$(with_commas "$DEFAULT_LINE") default"* ]] || return 1
 
   echo "case: invalid, whose text carries quotes the JSON must escape"
   start '{"version":1,"context_checkpoint":{"ask_tokens":"abc"}}'
