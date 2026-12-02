@@ -103,6 +103,12 @@
 #   - The tokenizer arm's bounded prefix can create an arm no data proof
 #     removes, because truncation at that bound can leave a word reading as the
 #     verb. That arm is not subject to this walk at all.
+#   - Command-word rebinding is unread. The data proof reads only the owning
+#     command, the text after the last `&&`, never what the chain head or an
+#     earlier line binds that command word to. A `hash -p`, a `PATH`
+#     assignment, or a function or alias redefinition ahead of it can hand a
+#     masked body to a shell. Deliberate rebinding, left unmodelled; the
+#     parser is not widened.
 
 _GAIA_VA_TAB=$'\t'
 # A lone backslash is unwritable as a `case` pattern without either escaping it
