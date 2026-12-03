@@ -909,7 +909,7 @@ degrade_staged_library() {
     'git push origin feature:main|git push -u origin <branch-name>'
     'git push --mirror origin|deletes every remote branch this clone lacks'
     'git push --all origin|main included'
-    'git clean -fdx|the notebook (specs, plans'
+    'git clean -fdx|setup state) and the notebook. Drop'
     "git clean -fdx|'git clean -fd'"
     "git config core.hooksPath /dev/null|'git config core.hooksPath .githooks'"
     'git update-ref -d refs/heads/main|Main changes only through a merged pull request'

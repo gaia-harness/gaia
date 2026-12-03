@@ -36754,7 +36754,6 @@ var plannedForAbsent = (entry, options) => {
 };
 var plannedForPresent = (entry, present) => {
   const actions = [];
-  if (entry.deprecated) actions.push({ kind: "prune", name: entry.name });
   const pendingColor = pendingColorFor(entry, present);
   if (pendingColor !== null) {
     actions.push({
@@ -36772,6 +36771,7 @@ var plannedForPresent = (entry, present) => {
       registryDescription: entry.description
     });
   }
+  if (entry.deprecated) actions.push({ kind: "prune", name: entry.name });
   return actions;
 };
 var planSync = (options) => {
@@ -37075,8 +37075,13 @@ var fetchLive = (repoArgs) => {
   }
 };
 var executePlan = (actions, options) => {
+  const deletedNames = new Set(
+    options.flags.pruneDeprecated ? actions.flatMap(
+      (action) => action.kind === "prune" ? [action.name] : []
+    ) : []
+  );
   const owed = actions.flatMap((action) => {
-    const mutation = mutationFor(action, options.flags);
+    const mutation = (action.kind === "drift-color" || action.kind === "drift-description") && deletedNames.has(action.name) ? null : mutationFor(action, options.flags);
     return mutation === null ? [] : [{ action, argv: [...mutation, ...options.repoArgs] }];
   });
   const manual = [];

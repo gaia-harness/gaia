@@ -34,14 +34,6 @@ const devUrl = `http://localhost:${ports.devPort}`;
 // Storybook server, a cold `tsx` launch under the same load, shares the budget.
 const WEB_SERVER_START_TIMEOUT_MILLISECONDS = 45_000;
 
-// A critical flow drives several users through many full page loads, each a
-// dev-mode module waterfall, plus a cold first load per worker when the flow
-// runs on `workerServer`, so a flow runs close to Playwright's 30-second
-// default and overruns it on a loaded runner. Three times the default, the
-// factor `test.slow()` applies, fits it. The ceiling covers every spec, so a
-// hung test reports after 90 seconds, and `test.slow()` triples it again.
-const TEST_TIMEOUT_MILLISECONDS = 90_000;
-
 /**
  * You can change this to "true" this to test in multiple browsers if you prefer.
  * Testing multiple browsers can significantly increase test time on CI.
@@ -104,16 +96,14 @@ export default defineConfig({
   // entry.client.tsx so the page never hydrates), so a real flake fails instead
   // of being masked. CI keeps retries as general flake insurance.
   retries: process.env.CI ? 2 : 0,
-  // Collects the template specs in `.playwright/e2e/` and one spec per critical
-  // flow in `.playwright/flows/`; the helper modules and `.playwright/output/`
-  // beside them are never collected.
+  // Collects the specs in `.playwright/e2e/`; the helper modules and
+  // `.playwright/output/` beside them are never collected.
   testDir: './.playwright',
   // The language switcher renders only with two or more languages, so its spec
   // is excluded until a second language is added to LANGUAGES.
   testIgnore:
     languageCount < 2 ? ['**/language-switch-a11y.spec.ts'] : undefined,
-  testMatch: ['e2e/**/*.spec.ts', 'flows/**/*.spec.ts'],
-  timeout: TEST_TIMEOUT_MILLISECONDS,
+  testMatch: ['e2e/**/*.spec.ts'],
 
   use: {
     baseURL: devUrl,

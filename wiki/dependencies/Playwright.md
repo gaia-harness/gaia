@@ -10,7 +10,7 @@ tags: [dependency, testing, e2e]
 
 # Playwright
 
-Live-stack testing on two surfaces: real-server tests drive the server through the request fixture and open no page, browser tests drive a real page. Which test goes on which layer is owned by `.claude/doctrine/testing.md`. Tests live in `apps/web/.playwright/e2e/` and `apps/web/.playwright/flows/`; Playwright collects both folders. Config in `apps/web/playwright.config.ts`.
+Live-stack testing on two surfaces: real-server tests drive the server through the request fixture and open no page, browser tests drive a real page. Which test goes on which layer is owned by `.claude/doctrine/testing.md`. Tests live in `apps/web/.playwright/e2e/`. Config in `apps/web/playwright.config.ts`.
 
 ## Architecture
 

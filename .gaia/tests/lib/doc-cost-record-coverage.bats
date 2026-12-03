@@ -8,10 +8,6 @@
 # a `## Cost record (run end)` section) or with a literal
 # `usage.sh record command:<workflow>` call.
 #
-# gaia-spec, gaia-plan and gaia-test close a `spec:` or `plan:` ref from their
-# own save, archive and stage-record steps, which their own suites pin, so they
-# are left out here.
-#
 # Assertion style: .claude/rules/bats-assertions.md.
 
 setup_file() {
@@ -22,7 +18,7 @@ setup_file() {
 
 # Prints the command workflows of the start set, one per line.
 command_workflows() {
-  jq -r '.[] | select(. != "gaia-spec" and . != "gaia-plan" and . != "gaia-test")' <<<"$START_SET"
+  jq -r '.[]' <<<"$START_SET"
 }
 
 # Prints the run-end section of every file named: from its heading to the

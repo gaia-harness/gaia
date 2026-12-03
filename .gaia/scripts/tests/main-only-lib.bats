@@ -662,7 +662,7 @@ commit_on_main() {
 
 @test "pull gate: behind from the main checkout returns 1 with the exact line" {
   make_gate_repo 2.0.3 "$GATE_BEHIND_CACHE"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 1 ]
   [ "$output" = "$GATE_BEHIND_LINE" ]
   [ ! -s "$GH_LOG" ]
@@ -671,10 +671,10 @@ commit_on_main() {
 @test "pull gate: behind from a linked worktree returns 2 with the next step naming the main root and command" {
   make_gate_repo 2.0.3 "$GATE_BEHIND_CACHE"
   make_worktree "$REPO" gate-w gate-branch
-  run_gate "$WORKTREE" bash /gaia-plan
+  run_gate "$WORKTREE" bash /gaia-debt
   [ "$status" -eq 2 ]
   local expected="$GATE_BEHIND_LINE
-Next step: run /update-gaia in the main checkout at $REPO to pull, then start /gaia-plan again."
+Next step: run /update-gaia in the main checkout at $REPO to pull, then start /gaia-debt again."
   [ "$output" = "$expected" ]
   [ ! -s "$GH_LOG" ]
 }
@@ -683,20 +683,20 @@ Next step: run /update-gaia in the main checkout at $REPO to pull, then start /g
   make_gate_repo 2.0.3 "$GATE_BEHIND_CACHE"
   make_worktree "$REPO" gate-live gate-live-branch
   printf '2.0.4\n' >"$WORKTREE/.gaia/VERSION"
-  run_gate "$WORKTREE" bash /gaia-plan
+  run_gate "$WORKTREE" bash /gaia-debt
   [ "$status" -eq 2 ]
 }
 
 @test "pull gate: origin's default branch is read from origin/HEAD, else master" {
   make_gate_repo 2.0.3 "$GATE_BEHIND_CACHE"
   git -C "$REPO" update-ref refs/remotes/origin/master HEAD
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 1 ] || { echo "origin with only master: status $status"; return 1; }
   [ "$output" = "GAIA 2.0.4 is on origin/master and this checkout has 2.0.3. New work needs it first." ] || { echo "origin with only master: got '$output'"; return 1; }
 
   git -C "$REPO" update-ref refs/remotes/origin/trunk HEAD
   git -C "$REPO" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 1 ] || { echo "origin/HEAD naming trunk: status $status"; return 1; }
   [ "$output" = "GAIA 2.0.4 is on origin/trunk and this checkout has 2.0.3. New work needs it first." ]
 }
@@ -722,27 +722,27 @@ Next step: run /update-gaia in the main checkout at $REPO to pull, then start /g
     '2.0.4|{"gaiaOriginVersion":"2.0.4","gaiaHasUpdate":true,"gaiaLatest":"2.0.9"}'; do
     IFS='|' read -r local_version cache_json <<<"$row"
     set_gate_state "$local_version" "$cache_json"
-    run_gate "$REPO" bash /gaia-plan
+    run_gate "$REPO" bash /gaia-debt
     assert_gate_silent_pass || { echo "row $row did not pass silently" >&2; return 1; }
   done
 }
 
 @test "pull gate: versions compare numerically and a prerelease ranks below its release" {
   make_gate_repo 2.0.9 '{"gaiaOriginVersion":"2.0.10"}'
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 1 ] || { echo "2.0.9 against 2.0.10: status $status"; return 1; }
 
   set_gate_state 2.0.10 '{"gaiaOriginVersion":"2.0.9"}'
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   assert_gate_silent_pass || { echo "2.0.10 against 2.0.9 did not pass silently" >&2; return 1; }
 
   set_gate_state 2.0.4-rc.1 "$GATE_BEHIND_CACHE"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 1 ] || { echo "2.0.4-rc.1 against 2.0.4: status $status"; return 1; }
   [ "$output" = "GAIA 2.0.4 is on origin/main and this checkout has 2.0.4-rc.1. New work needs it first." ] || { echo "2.0.4-rc.1 against 2.0.4: got '$output'"; return 1; }
 
   set_gate_state 2.0.4 '{"gaiaOriginVersion":"2.0.4-rc.1"}'
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   assert_gate_silent_pass
 }
 
@@ -750,20 +750,20 @@ Next step: run /update-gaia in the main checkout at $REPO to pull, then start /g
   command -v zsh >/dev/null 2>&1 || skip "zsh not installed"
   make_gate_repo 2.0.3 "$GATE_BEHIND_CACHE"
   make_worktree "$REPO" gate-zsh gate-zsh-branch
-  run_gate "$REPO" zsh /gaia-plan
+  run_gate "$REPO" zsh /gaia-debt
   [ "$status" -eq 1 ] || { echo "zsh behind: status $status"; return 1; }
   [ "$output" = "$GATE_BEHIND_LINE" ] || { echo "zsh behind: got '$output'"; return 1; }
-  run_gate "$WORKTREE" zsh /gaia-plan
+  run_gate "$WORKTREE" zsh /gaia-debt
   [ "$status" -eq 2 ] || { echo "zsh from a worktree: status $status"; return 1; }
-  grep -qF -- "Next step: run /update-gaia in the main checkout at $REPO to pull, then start /gaia-plan again." <<<"$output" || { echo "zsh from a worktree: next step missing"; return 1; }
+  grep -qF -- "Next step: run /update-gaia in the main checkout at $REPO to pull, then start /gaia-debt again." <<<"$output" || { echo "zsh from a worktree: next step missing"; return 1; }
 
-  run run_in "$REPO" -- env PATH="$GATE_PATH" bash -c '. .gaia/scripts/main-only-lib.sh; gaia_pull_gate "/gaia-plan"'
+  run run_in "$REPO" -- env PATH="$GATE_PATH" bash -c '. .gaia/scripts/main-only-lib.sh; gaia_pull_gate "/gaia-debt"'
   [ "$status" -eq 1 ] || { echo "relative source: status $status"; return 1; }
   [ "$output" = "$GATE_BEHIND_LINE" ] || { echo "relative source: got '$output'"; return 1; }
 
   add_origin "$REPO"
   commit_on_main "$REPO"
-  run_gate "$REPO" zsh /gaia-plan
+  run_gate "$REPO" zsh /gaia-debt
   [ "$status" -eq 3 ]
 }
 
@@ -775,23 +775,23 @@ Next step: run /update-gaia in the main checkout at $REPO to pull, then start /g
   add_origin "$REPO"
   commit_on_main "$REPO"
   commit_on_main "$REPO"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 3 ] || { echo "two unpushed commits: status $status"; return 1; }
-  [ "$output" = "Local main has 2 commits that origin/main lacks. Push main, or reconcile it with origin/main, then start /gaia-plan again." ] || { echo "two unpushed commits: got '$output'"; return 1; }
+  [ "$output" = "Local main has 2 commits that origin/main lacks. Push main, or reconcile it with origin/main, then start /gaia-debt again." ] || { echo "two unpushed commits: got '$output'"; return 1; }
   [ ! -s "$GH_LOG" ] || { echo "gate called gh"; return 1; }
 
   git -C "$REPO" reset -q --hard origin/main
   commit_on_main "$REPO"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 3 ] || { echo "one unpushed commit: status $status"; return 1; }
-  [ "$output" = "Local main has 1 commit that origin/main lacks. Push main, or reconcile it with origin/main, then start /gaia-plan again." ]
+  [ "$output" = "Local main has 1 commit that origin/main lacks. Push main, or reconcile it with origin/main, then start /gaia-debt again." ]
 }
 
 @test "pull gate: local main ahead wins over a GAIA version behind origin" {
   make_gate_repo 2.0.3 "$GATE_BEHIND_CACHE"
   add_origin "$REPO"
   commit_on_main "$REPO"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   [ "$status" -eq 3 ]
 }
 
@@ -799,22 +799,22 @@ Next step: run /update-gaia in the main checkout at $REPO to pull, then start /g
   make_gate_repo 2.0.4 -
 
   commit_on_main "$REPO"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   assert_gate_silent_pass || { echo "no remote did not pass silently" >&2; return 1; }
 
   add_remote "$REPO"
   commit_on_main "$REPO"
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   assert_gate_silent_pass || { echo "a remote that never received main did not pass silently" >&2; return 1; }
 
   git -C "$REPO" push -q origin main
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   assert_gate_silent_pass || { echo "local main equal to origin/main did not pass silently" >&2; return 1; }
 
   commit_on_main "$REPO"
   git -C "$REPO" push -q origin main
   git -C "$REPO" reset -q --hard HEAD~1
-  run_gate "$REPO" bash /gaia-plan
+  run_gate "$REPO" bash /gaia-debt
   assert_gate_silent_pass
 }
 
@@ -823,6 +823,6 @@ Next step: run /update-gaia in the main checkout at $REPO to pull, then start /g
   add_origin "$REPO"
   commit_on_main "$REPO"
   make_worktree "$REPO" gate-ahead gate-ahead-branch
-  run_gate "$WORKTREE" bash /gaia-plan
+  run_gate "$WORKTREE" bash /gaia-debt
   assert_gate_silent_pass
 }

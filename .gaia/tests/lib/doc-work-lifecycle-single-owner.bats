@@ -17,9 +17,7 @@
 #   2. outside the reference, no file carries a full statement of cleanup,
 #      worktree removal or the continuation heading;
 #   3. outside the reference, a fence holding the merge-wait phrase appears only
-#      in the merge workflow page. Exemption: a fence that carries a
-#      `gaia:orchestrator-step` sentinel line (the plan reference's post-merge
-#      close template block is such a fence and must stay byte-identical).
+#      in the merge workflow page.
 #
 # Every check prints one offender line per violation.
 #
@@ -56,14 +54,13 @@ scope_floor() {
   printf '%s\n' "$listing" | grep -qxF -- "$MERGE_WORKFLOW" || { printf 'scope: merge workflow page not found\n'; return 1; }
 }
 
-# fence_hits <file> <phrase> <skip sentinel: 0|1>: prints the number of fences
-# whose body holds the phrase. With skip set, a fence whose body holds a
-# `gaia:orchestrator-step` sentinel line is not counted. A fence opens on any
-# line starting with three backticks and closes on a bare three-backtick line.
+# fence_hits <file> <phrase>: prints the number of fences whose body holds the
+# phrase. A fence opens on any line starting with three backticks and closes
+# on a bare three-backtick line.
 fence_hits() {
-  awk -v phrase="$2" -v skip="$3" '
+  awk -v phrase="$2" '
     function flush() {
-      if (index(body, phrase) > 0 && !(skip == 1 && index(body, "<!-- gaia:orchestrator-step ") > 0)) hits++
+      if (index(body, phrase) > 0) hits++
       body = ""
     }
     !open && /^[[:space:]]*```/ { open = 1; body = ""; next }
@@ -81,7 +78,7 @@ check_2() {
   scope_floor "$root" || return 1
   while IFS= read -r relative; do
     [ "$relative" = "$REFERENCE" ] && continue
-    if [ "$(fence_hits "$root/$relative" "$PHRASE_CLEANUP" 0)" -gt 0 ]; then
+    if [ "$(fence_hits "$root/$relative" "$PHRASE_CLEANUP")" -gt 0 ]; then
       printf 'check2: %s holds a fence with "%s"\n' "$relative" "$PHRASE_CLEANUP"
       failed=1
     fi
@@ -104,7 +101,7 @@ check_3() {
   while IFS= read -r relative; do
     [ "$relative" = "$REFERENCE" ] && continue
     [ "$relative" = "$MERGE_WORKFLOW" ] && continue
-    if [ "$(fence_hits "$root/$relative" "$PHRASE_MERGE_WAIT" 1)" -gt 0 ]; then
+    if [ "$(fence_hits "$root/$relative" "$PHRASE_MERGE_WAIT")" -gt 0 ]; then
       printf 'check3: %s holds a fence with "%s"\n' "$relative" "$PHRASE_MERGE_WAIT"
       failed=1
     fi
@@ -118,7 +115,7 @@ check_3() {
   [ "$status" -eq 0 ]
 }
 
-@test "check 3: a merge-wait fence appears only in the merge workflow page, sentinel fences excepted" {
+@test "check 3: a merge-wait fence appears only in the merge workflow page" {
   run check_3 "$REPO_ROOT"
   printf '%s\n' "$output"
   [ "$status" -eq 0 ]

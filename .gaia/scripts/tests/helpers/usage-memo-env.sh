@@ -235,7 +235,7 @@ umemo_validate_probes() {
            (if $probe.category != "unresolvable" and $probe.key == null then "probe \($probe.pr): only an unresolvable probe has a null key" else empty end))),
       ([$known_categories[] | select(. != "cursor_adversarial" and . != "wide_root")] as $required_categories
         | $required_categories[] | . as $category | select([($document.probes // [])[]? | select(.category == $category)] | length == 0) | "no probe has category \($category)"),
-      keys_are($document.initiative_roots; ["research", "issue", "spec"]; "initiative_roots"),
+      keys_are($document.initiative_roots; ["research", "issue", "init"]; "initiative_roots"),
       keys_are($document.anchors; ["open_start", "unbound_session", "spare_root", "new_branch", "cycle"]; "anchors"),
       keys_are($document.anchors.open_start; ["session_id", "key", "pr"]; "anchors.open_start"),
       keys_are($document.anchors.unbound_session; ["session_id", "root", "pr"]; "anchors.unbound_session"),

@@ -336,14 +336,9 @@ expect_verdict() {
   expect_verdict bare-container deny || return 1
 }
 
-# tech-debt #934. plan.md puts the plan folder in the main checkout by contract
-# and has the worktree-mode orchestrator write PROGRESS.md back to it after
-# every phase. A linked worktree holds no plans folder of its own, so the
-# main-checkout path is the ONLY path that resolves to a real ledger: there is
-# no valid twin, which is what the #841 silent-wrong-write requires. The
-# spec-colocated arm is the same contract: a plan under
-# .notebook/specs/<SPEC-ID>/plan/ writes its PROGRESS.md there. The carve-out is
-# a path-segment match, so a `.notebookish` sibling stays denied. A write
+# The main checkout's notebook is main-only state with no per-worktree twin,
+# so the hook exempts that root outright. The carve-out is a path-segment
+# match, so a `.notebookish` sibling stays denied. A write
 # through the worktree's own .notebook symlink and one straight to the main
 # checkout's notebook both land in main-only state and are allowed; the same
 # payload aimed at an existing main-checkout directory outside it is denied,
@@ -353,13 +348,10 @@ expect_verdict() {
   local row label verdict target
   make_repo
   make_worktree "debt/31-foo" "debt/31-foo"
-  mkdir -p "$REPO/.notebook/plans/PLAN-001" "$REPO/.notebook/specs/SPEC-009/plan" \
-    "$REPO/.notebookish" "$REPO/.notebook/research/x" "$REPO/src"
+  mkdir -p "$REPO/.notebookish" "$REPO/.notebook/research/x" "$REPO/src"
   ln -s "$REPO/.notebook" "$WORKTREE/.notebook"
   cd "$WORKTREE"
   for row in \
-    "plans-ledger|allow|$REPO/.notebook/plans/PLAN-001/PROGRESS.md" \
-    "specs-ledger|allow|$REPO/.notebook/specs/SPEC-009/plan/PROGRESS.md" \
     "notebookish-lookalike|deny|$REPO/.notebookish/notes.md" \
     "through-worktree-symlink|allow|$WORKTREE/.notebook/research/x/a.md" \
     "main-notebook|allow|$REPO/.notebook/research/x/a.md" \

@@ -631,7 +631,7 @@ assert_reaper_denied() {
     "shellcheck .gaia/statusline/context-reading.sh"
     ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_read /x id 1"
     ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_effort_write /x id 1"
-    "bash -c '. .gaia/scripts/context-checkpoint-lib.sh && gaia_context_yield_limit'"
+    "bash -c '. .gaia/scripts/context-checkpoint-lib.sh && gaia_context_line'"
     "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF'${nl}bash .gaia/statusline/gaia-statusline.sh${nl}EOF"
     "bash .gaia/scripts/bats5.sh .gaia/tests/statusline/context-reading.bats < /dev/null"
     "bash .gaia/statusline/gaia-statusline-left.sh"

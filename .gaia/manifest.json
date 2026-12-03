@@ -21,7 +21,6 @@
     ".claude/commands/gaia-residue.md": "owned",
     ".claude/commands/setup-gaia.md": "owned",
     ".claude/doctrine/context-checkpoint.md": "owned",
-    ".claude/doctrine/context-yield.md": "owned",
     ".claude/doctrine/execution.md": "owned",
     ".claude/doctrine/rate-limit-checkpoint.md": "owned",
     ".claude/doctrine/testing.md": "owned",
@@ -51,7 +50,6 @@
     ".claude/hooks/capture-gh-artifact.sh": "owned",
     ".claude/hooks/classify-git-command.sh": "owned",
     ".claude/hooks/context-checkpoint-inject.sh": "owned",
-    ".claude/hooks/context-checkpoint-subagent.sh": "owned",
     ".claude/hooks/context-override-session-start.sh": "owned",
     ".claude/hooks/debt-sentinel-touch.sh": "owned",
     ".claude/hooks/debt-session-reconcile.sh": "owned",
@@ -559,7 +557,6 @@
     "apps/web/.playwright/e2e/storybook-a11y.spec.ts": "owned",
     "apps/web/.playwright/e2e/storybook-focus.spec.ts": "owned",
     "apps/web/.playwright/fixtures.ts": "owned",
-    "apps/web/.playwright/flows/.gitkeep": "owned",
     "apps/web/.playwright/global-setup.ts": "owned",
     "apps/web/.playwright/html.ts": "owned",
     "apps/web/.playwright/msw-seed.ts": "owned",
@@ -904,7 +901,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-03T06:55:54.447Z",
+  "generated": "2026-12-03T13:02:31.841Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

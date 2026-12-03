@@ -6,6 +6,9 @@
  * end to end. Neither decision is reachable from a pure function, and each is
  * destructive or misleading when it goes the wrong way: the first gates a
  * label delete, the second decides what the manual command list is a list of.
+ * It also drives a drifted deprecated label end to end, with and without
+ * --prune-deprecated, because only the executed calls show whether its drift
+ * edit is dropped when the run deletes it.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {LABEL_FEATURES} from '../../schemas/labels.js';
@@ -286,5 +289,49 @@ describe('labels/sync degrade source', () => {
     for (const text of absent) {
       expect(printed).not.toContain(text);
     }
+  });
+});
+
+describe('labels/sync pruning', () => {
+  const deprecatedName = 'debt:spec-pending';
+
+  const labelCallsFor = (extraFlags: string[]): (readonly string[])[] => {
+    stubGh({
+      labelList: ok(
+        JSON.stringify([
+          {
+            color: '000000',
+            description: 'An older description',
+            name: deprecatedName,
+          },
+        ])
+      ),
+    });
+    run([
+      ...extraFlags,
+      '--audience',
+      'adopter',
+      '--repo-root',
+      repoRoot,
+      ...ALL_FEATURES,
+    ]);
+
+    return vi
+      .mocked(runGh)
+      .mock.calls.map(([argv]) => argv)
+      .filter((argv) => argv[0] === 'label' && argv[2] === deprecatedName);
+  };
+
+  test('a drifted deprecated label under --prune-deprecated gets only its delete', () => {
+    expect(labelCallsFor(['--prune-deprecated'])).toEqual([
+      ['label', 'delete', deprecatedName, '--yes'],
+    ]);
+  });
+
+  test('without --prune-deprecated a drifted deprecated label still gets its drift edit', () => {
+    const calls = labelCallsFor([]);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('--description');
   });
 });

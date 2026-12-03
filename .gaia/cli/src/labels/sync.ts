@@ -212,8 +212,6 @@ const plannedForPresent = (
 ): SyncAction[] => {
   const actions: SyncAction[] = [];
 
-  if (entry.deprecated) actions.push({kind: 'prune', name: entry.name});
-
   // An unmanaged entry is documented only: its description still reconciles,
   // its color never does.
   const pendingColor = pendingColorFor(entry, present);
@@ -236,6 +234,8 @@ const plannedForPresent = (
     });
   }
 
+  if (entry.deprecated) actions.push({kind: 'prune', name: entry.name});
+
   return actions;
 };
 
@@ -243,8 +243,9 @@ const plannedForPresent = (
  * Pure: the whole decision table, live labels in, planned actions out.
  *
  * `flags` is part of the call shape but the plan never reads it: what to
- * plan is flag-invariant, and which planned actions become writes is
- * `mutationFor`'s decision, taken later. The suites pin that invariance by
+ * plan is flag-invariant, and which planned actions become writes is decided
+ * later, by `mutationFor` and by `executePlan`, which skips a drift edit on a
+ * label the same run deletes. The suites pin that invariance by
  * planning across every flag combination.
  */
 export const planSync = (options: {
@@ -754,8 +755,24 @@ const executePlan = (
     repoArgs: readonly string[];
   }
 ): Execution => {
+  // A drift edit on a label this run deletes is wasted, and on a token
+  // without write scope it would land in the manual list ahead of the delete.
+  const deletedNames = new Set(
+    options.flags.pruneDeprecated ?
+      actions.flatMap((action) =>
+        action.kind === 'prune' ? [action.name] : []
+      )
+    : []
+  );
   const owed = actions.flatMap((action) => {
-    const mutation = mutationFor(action, options.flags);
+    const mutation =
+      (
+        (action.kind === 'drift-color' ||
+          action.kind === 'drift-description') &&
+        deletedNames.has(action.name)
+      ) ?
+        null
+      : mutationFor(action, options.flags);
 
     return mutation === null ?
         []
