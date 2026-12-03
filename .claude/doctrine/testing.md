@@ -15,7 +15,7 @@ How to write a test at a layer lives in the stack references:
 
 ## What to test
 
-**Stated requirement.** A stated requirement is a success criterion, a scope boundary, an answered clarification, an audit directive, or a statement in the issue or request the work answers. A scope boundary or audit directive that directs the builder rather than stating what the app does (ask before adding a dependency, never add a database, rename an env var in every file that names it) names no behavior to test.
+**Stated requirement.** A stated requirement is a statement in the issue or request the work answers, such as a success criterion, a scope boundary or an answered clarification, or an audit directive. A scope boundary or audit directive that directs the builder rather than stating what the app does (ask before adding a dependency, never add a database, rename an env var in every file that names it) names no behavior to test.
 
 - Test stated requirements only.
 - Never plan, list or write a test for a corner case or an error path no stated requirement names. A usage error (a bad flag, a missing argument) is such an error path unless a calling script depends on its exit code or message.
@@ -28,7 +28,7 @@ How to write a test at a layer lives in the stack references:
 - Test several callers that map an upstream failure through one shared helper once, at the mapping, unless a caller maps differently. This never applies to a guard (`## Guards and security rows`).
 - Test a stated mapping from a value the app reads (an API field, a stored or query value) to what the user sees (a stored `status: 2` shown as `Shipped`) with one case per value, at the layer the layer rule picks for the code that maps it: the route test of a loader or action that maps it, the unit test of a helper that meets the unit-test conditions, or, when a component maps it, itself or through a small helper it calls, one story per value given the raw value. A story given the mapped props never runs the mapping.
 - Never test what the type checker or lint already proves.
-- Never plan a test of a test double (a mock, fixture, Given builder or test-fixture wiring) once another app test, existing or planned, exercises that path. Judge by what the test can catch, not the code it calls: a test whose only catch beyond that app test is app code disagreeing with a double (that a client reaches its mock handlers, that the mocks share the app's base URL, what a seed holds) tests that double.
+- Never write a test of a test double (a mock, fixture, Given builder or test-fixture wiring) once another app test, existing or planned, exercises that path. Judge by what the test can catch, not the code it calls: a test whose only catch beyond that app test is app code disagreeing with a double (that a client reaches its mock handlers, that the mocks share the app's base URL, what a seed holds) tests that double.
 - Give a behavior only a real backend shows (data surviving a restart, a database reset, a production start against a real store) no test; name it as adopter-owned end-to-end work.
 
 **Hollow test.** A hollow test is an untested requirement. A test is hollow when it has:

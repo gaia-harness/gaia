@@ -272,8 +272,8 @@ jobs:
               # doc-noop-terminal-contract.bats (.gaia/tests/lib/) derives its
               # dispatch-prompt carriers by searching the whole tree, and its
               # tests carry the whole-tree mark. Each glob below is a root that
-              # holds dispatch prompts: the .claude skills, commands and agents,
-              # and the spec workflow templates. The three .claude roots are
+              # holds dispatch prompts: the .claude skills, commands and agents.
+              # The three .claude roots are
               # supersets of the narrower file entries around them, which stay
               # listed so each suite's own sources remain armed if a root is ever
               # narrowed.

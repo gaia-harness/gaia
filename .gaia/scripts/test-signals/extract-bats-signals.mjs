@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Extract per-test (fullName, content signal) pairs from a bats file, for the
-// worthiness audit and the merge-time presence gate that read a bats flow test
+// worthiness audit and the merge-time presence gate that read a bats test
 // through the one entry point, ./extract-test-signals.mjs (which dispatches a
 // path ending `.bats` here before it resolves TypeScript). Node built-ins only.
 //

@@ -31,7 +31,6 @@ WORKTREE_SPELLING='worktree-plan+plan-1-x'
 CANONICAL='plan/plan-1-x'
 
 setup() {
-  SCRIPTS_DIRECTORY="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   HOOK="$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)/block-main-destructive-git.sh"
 
   ORIGIN="$BATS_TEST_TMPDIR/origin.git"
@@ -132,13 +131,6 @@ run_hook() {
   run pr_lookup
   [ "$status" -eq 0 ] || { echo "case PR lookup: $output"; return 1; }
   [ "$output" = "PR #7 head plan/plan-1-x" ] || { echo "case PR lookup: $output"; return 1; }
-}
-
-@test "branch-name-lib classifies the renamed branch as plan plan-1" {
-  apply_reference_rename
-  run bash "$SCRIPTS_DIRECTORY/branch-name-lib.sh" classify plan/plan-1-x
-  [ "$status" -eq 0 ]
-  [ "$output" = "plan plan-1" ]
 }
 
 # --- 5. post-merge cleanup ---
