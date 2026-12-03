@@ -234,8 +234,6 @@ const plannedForPresent = (
     });
   }
 
-  // Last, because `executePlan` runs in plan order: under --prune-deprecated a
-  // drift edit planned after the delete would 404.
   if (entry.deprecated) actions.push({kind: 'prune', name: entry.name});
 
   return actions;
