@@ -593,6 +593,16 @@ padded_past_cap() {
   [[ "$(reason)" == *'.claude/rules'* ]]
 }
 
+# bats test_tags=protected
+@test "under autonomy, a command read whole that removes a protected file through a glob spelling still denies" {
+  switch_on
+  mkdir -p "$WORKTREE/.claude/rules" "$WORKTREE/apps"
+  touch "$WORKTREE/.claude/rules/r.md"
+  cd "$WORKTREE"
+  bash_call "cd $WORKTREE/apps && cat > out.txt <<'EOF'"$'\nexport * from x;\nEOF\nrm .claude/ru*/r.md'
+  denied
+}
+
 @test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
   local command='u=1;u=2;cat' index
   switch_on
