@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 
-// The runtime or CI supplies these, so a developer never sets them in `.env`:
+// The runtime or CI supplies these, so `.env.example` need not list them:
 // `pnpm` sets `npm_package_version`, `react-router` sets `NODE_ENV`, and
 // `tests.yml` sets the optional `COMMIT_SHA`.
 const suppliedByRuntime = new Set([
