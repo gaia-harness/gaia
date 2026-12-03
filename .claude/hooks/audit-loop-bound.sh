@@ -844,11 +844,12 @@ run_decision() {
     . "$scripts/../tests/helpers/verify-pass-record.sh" 2>/dev/null ||
       finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short cannot be checked because $scripts/../tests/helpers/verify-pass-record.sh will not load. Fail-loud, not fail-open: restore it, then $verify_step."
     verify_status=0
-    verify_recorded=$(gaia_verify_pass_record_check "$main" "$BRANCH_KEY" "$commit" 2>/dev/null) || verify_status=$?
+    verify_recorded=$(gaia_verify_pass_record_check "$main" "$BRANCH_KEY" "$commit" "$root" 2>/dev/null) || verify_status=$?
     case "$verify_status" in
       0) ;;
       1) finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short has no verification pass record, so the first audit dispatch is refused. Nothing was recorded. Step: $verify_step." ;;
-      2) finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short has a verification pass record for $(printf '%.8s' "$verify_recorded"), not this HEAD, so the first audit dispatch is refused. Nothing was recorded. Step: $verify_step." ;;
+      2) finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short has a verification pass record for $(printf '%.8s' "$verify_recorded"), not this HEAD, so the first audit dispatch is refused. Nothing was recorded. Step: ${verify_step/ branch / delta }; delta mode extends that pass, or runs branch mode when the delta needs one." ;;
+      7) finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short has a verification pass record that is refused: $verify_recorded. Nothing was recorded. Step: $verify_step, which replaces the record." ;;
       5) finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short has an unreadable verification pass record at $(gaia_verify_pass_record_path "$main" "$BRANCH_KEY"). Nothing was recorded. Step: $verify_step, which replaces the record." ;;
       *) finish_deny "BLOCKED: audit verify: branch $BRANCH_KEY at $verify_short could not be checked against its verification pass record (check exit $verify_status; 6 means jq is missing). Fail-loud, not fail-open. Nothing was recorded. Step: fix that, then $verify_step." ;;
     esac

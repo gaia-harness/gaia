@@ -8,6 +8,7 @@
 #
 # Usage:
 #   bash .gaia/tests/verify-harness.sh branch          # full verification; writes the pass record on success
+#   bash .gaia/tests/verify-harness.sh delta           # extends this branch's last pass to HEAD; writes the pass record on success
 #   bash .gaia/tests/verify-harness.sh round           # one audit round's delta; no pass record
 #   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks only
 #
@@ -32,6 +33,16 @@
 # re-running it every round would cost minutes each round (the rationale is the
 # maintainer block in wiki/concepts/Audit Round Procedure.md). A marked suite
 # the round's own selection picks still runs, under bats selected.
+#
+# Delta mode verifies only what changed since the branch's last pass record:
+# shell-lint and the change selector over <recorded head>..HEAD, plus
+# line-limit, the distribution checks and every whole-tree-marked test, the
+# set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
+# printing FALLBACK and the reason, when the delta cannot stand on the earlier
+# pass: each non-empty delta_fallback_reason assignment in the delta-mode
+# decision block below is one such case. A record a delta writes carries
+# `extends`, the earlier head, after the earlier record is copied into the
+# chain the checker validates.
 #
 # Branch mode on a branch whose whole change since the merge base is GAIA
 # release bookkeeping (.gaia/scripts/release-bookkeeping-check.sh decides) runs
@@ -64,11 +75,11 @@
 # install command; a skipped step never prints PASS.
 #
 # Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
-# 3 branch mode refused to start (a detached HEAD or uncommitted tracked
+# 3 branch or delta mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
-# Branch mode removes the branch's pass record before it runs and writes a new
-# one only on exit 0 with jq installed:
+# Branch mode removes the branch's pass record and its chain before it runs;
+# branch and delta mode write a new record only on exit 0 with jq installed:
 #   <main-root>/.gaia/local/protected/verify-pass/<branch-key>.json
 # The audit-loop dispatch gate reads it through the read-only
 # .gaia/tests/helpers/verify-pass-record.sh. The writer lives inline below and
@@ -102,14 +113,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 verify_usage() {
-  printf 'usage: bash .gaia/tests/verify-harness.sh branch | round | push <sha>...\n' >&2
+  printf 'usage: bash .gaia/tests/verify-harness.sh branch | delta | round | push <sha>...\n' >&2
   exit 2
 }
 
 mode="${1:-}"
 pushed_shas=()
 case "$mode" in
-  branch | round)
+  branch | delta | round)
     [ "$#" -eq 1 ] || verify_usage
     ;;
   push)
@@ -155,13 +166,13 @@ for pushed_sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
   }
 done
 
-if [ "$mode" = branch ]; then
+if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if ! verify_git symbolic-ref -q HEAD >/dev/null 2>&1; then
-    printf 'REFUSED  branch mode verifies a branch, and HEAD is detached: check out the branch first\n'
+    printf 'REFUSED  %s mode verifies a branch, and HEAD is detached: check out the branch first\n' "$mode"
     exit 3
   fi
   if ! verify_git diff --quiet HEAD -- 2>/dev/null; then
-    printf 'REFUSED  uncommitted tracked changes (see git status): commit first, branch mode verifies the committed HEAD\n'
+    printf 'REFUSED  uncommitted tracked changes (see git status): commit first, %s mode verifies the committed HEAD\n' "$mode"
     exit 3
   fi
 fi
@@ -204,7 +215,7 @@ verify_git diff --quiet HEAD -- 2>/dev/null && tracked_tree_clean=1
 
 record_path=""
 branch_key=""
-if [ "$mode" = branch ]; then
+if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   untracked_harness_paths=""
   untracked_harness_count=0
   while IFS= read -r -d '' untracked_path; do
@@ -220,7 +231,10 @@ if [ "$mode" = branch ]; then
   if branch_key="$(gaia_loop_key "$verified_root")" \
     && main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)"; then
     record_path="$(gaia_verify_pass_record_path "$main_root" "$branch_key")"
-    rm -f "$record_path"
+    if [ "$mode" = branch ]; then
+      rm -f "$record_path"
+      rm -rf "${record_path%.json}.chain"
+    fi
   else
     printf 'WARN  cannot resolve the branch key or the main checkout: no pass record can be written\n'
   fi
@@ -255,6 +269,76 @@ fi
 if [ "$mode" != push ] && tool_missing bats; then
   bats_missing=1
   warn_missing_tool bats 'brew install bats-core' 'bats whole-tree, bats selected'
+fi
+
+# Delta mode: decide whether the delta can stand on the earlier pass, or
+# fall back to branch mode. Every reason to fall back is a reason the earlier
+# pass no longer speaks for the part of HEAD the delta did not change.
+delta_base=""
+if [ "$mode" = delta ]; then
+  delta_fallback_reason=""
+  delta_merge_base=""
+  if [ -z "$record_path" ]; then
+    delta_fallback_reason="the branch key or the main checkout could not be resolved"
+  else
+    delta_check_status=0
+    delta_recorded="$(gaia_verify_pass_record_check "$main_root" "$branch_key" "$head_sha" "$verified_root" 2>/dev/null)" \
+      || delta_check_status=$?
+    case "$delta_check_status" in
+      0)
+        printf 'VERIFIED  %s already has a pass record for HEAD %s; nothing to run\n' "$branch_key" "$(verify_short_sha "$head_sha")"
+        exit 0
+        ;;
+      2) delta_base="$delta_recorded" ;;
+      1) delta_fallback_reason="the branch has no pass record" ;;
+      7) delta_fallback_reason="the pass record is refused: $delta_recorded" ;;
+      *) delta_fallback_reason="the pass record cannot be read (check exit $delta_check_status)" ;;
+    esac
+  fi
+  if [ -z "$delta_fallback_reason" ]; then
+    delta_recorded_merge_base="$(gaia_verify_pass_record_fields "$record_path" | cut -f5)"
+    delta_merge_base="$(verify_merge_base HEAD 2>/dev/null)" || delta_merge_base=""
+    if ! verify_git merge-base --is-ancestor "$delta_base" HEAD 2>/dev/null; then
+      delta_fallback_reason="the recorded head $(verify_short_sha "$delta_base") is not an ancestor of HEAD (a rebase or force-push)"
+    elif [ -z "$delta_merge_base" ]; then
+      delta_fallback_reason="no merge base with refs/remotes/origin/main (run git fetch origin main)"
+    elif [ "$delta_recorded_merge_base" = - ]; then
+      delta_fallback_reason="the pass record carries no merge base (written before delta mode)"
+    elif [ "$delta_recorded_merge_base" != "$delta_merge_base" ]; then
+      delta_fallback_reason="the merge base moved since the pass (main merged in or a rebase)"
+    elif jq -e '(.skipped // []) | any(endswith(": release bookkeeping only"))' "$record_path" >/dev/null 2>&1; then
+      delta_fallback_reason="the recorded pass ran only the release consistency check"
+    fi
+  fi
+  if [ -z "$delta_fallback_reason" ]; then
+    delta_scope_output="$run_temporary_directory/delta-scope"
+    if ! bash "$verified_root/.gaia/tests/bats-change-scope.sh" --dir "$verified_root" "$delta_base" HEAD \
+      >"$delta_scope_output" 2>/dev/null; then
+      delta_fallback_reason="the CI change classifier could not read the delta"
+    elif [ -s "$delta_scope_output" ]; then
+      delta_fallback_reason="the delta touches $(awk -F '\t' 'NR == 1 { print $1 " scope, " $2 }' "$delta_scope_output")"
+    else
+      while IFS= read -r -d '' delta_path; do
+        case "$delta_path" in
+          .gaia/tests/verify-harness.sh | .gaia/scripts/bats5.sh)
+            delta_fallback_reason="the delta touches $delta_path, which runs this verification"
+            break
+            ;;
+        esac
+      done < <(verify_git -c core.quotepath=false diff --name-only --no-renames -z "$delta_base" HEAD -- 2>/dev/null)
+    fi
+  fi
+  if [ -n "$delta_fallback_reason" ]; then
+    printf 'FALLBACK  %s: running branch mode\n' "$delta_fallback_reason"
+    mode=branch
+    delta_base=""
+    if [ -n "$record_path" ]; then
+      rm -f "$record_path"
+      rm -rf "${record_path%.json}.chain"
+    fi
+  else
+    printf 'EXTENDS  the pass recorded for %s\n' "$(verify_short_sha "$delta_base")"
+  fi
 fi
 
 # Branch mode on a GAIA release-bookkeeping branch: the change is version
@@ -322,12 +406,15 @@ else
   binary_missing=0
   verify_maintainer_binary_missing "$verified_root" && binary_missing=1
 
-  # The round's delta: shell-lint lints only its files, and the change
-  # selector picks suites over it.
+  # The round's or the delta's change: shell-lint lints only its files, and
+  # the change selector picks suites over it.
   round_delta_arguments=()
   verify_round_delta_file=""
-  if [ "$mode" = round ]; then
-    if [ -n "$(verify_git diff --name-only HEAD -- 2>/dev/null)" ]; then
+  if [ "$mode" = round ] || [ "$mode" = delta ]; then
+    if [ "$mode" = delta ]; then
+      round_delta_arguments=("$delta_base" HEAD)
+      delta_description="the commits since the pass at $(verify_short_sha "$delta_base")"
+    elif [ -n "$(verify_git diff --name-only HEAD -- 2>/dev/null)" ]; then
       round_delta_arguments=(HEAD)
       delta_description="uncommitted tracked changes against HEAD"
     elif verify_git rev-parse -q --verify 'HEAD~1^{commit}' >/dev/null 2>&1; then
@@ -341,11 +428,11 @@ else
     if ! verify_git -c core.quotepath=false diff --name-only --no-renames -z \
       ${round_delta_arguments[@]+"${round_delta_arguments[@]}"} -- >"$verify_round_delta_file" 2>/dev/null; then
       # Fail wide: an unread delta lints the whole tree rather than nothing.
-      printf 'WARN  the round delta could not be read; shell-lint covers the whole tree\n'
+      printf 'WARN  the %s delta could not be read; shell-lint covers the whole tree\n' "$mode"
       verify_round_delta_file=""
       : >"$run_temporary_directory/round-delta"
     elif verify_delta_names_shell_lint_input "$verify_round_delta_file"; then
-      printf 'NOTE  the round delta changes an input of shell-lint'\''s own verdict; shell-lint covers the whole tree\n'
+      printf 'NOTE  the %s delta changes an input of shell-lint'\''s own verdict; shell-lint covers the whole tree\n' "$mode"
       verify_round_delta_file=""
     fi
     delta_path_count=0
@@ -391,8 +478,10 @@ else
     fi
   else
     selector_arguments=(${round_delta_arguments[@]+"${round_delta_arguments[@]}"})
-    run_whole_tree=0
-    whole_tree_skip_reason="round mode leaves the whole-tree suites to branch mode and CI"
+    if [ "$mode" = round ]; then
+      run_whole_tree=0
+      whole_tree_skip_reason="round mode leaves the whole-tree suites to branch mode and CI"
+    fi
   fi
 
   if [ "$bats_missing" -eq 1 ]; then
@@ -450,6 +539,8 @@ else
     elif [ ! -s "$selected_suites" ]; then
       if [ "$mode" = round ]; then
         verify_skip "bats selected" "no suite references the round's delta"
+      elif [ "$mode" = delta ]; then
+        verify_skip "bats selected" "no suite references the delta"
       else
         verify_skip "bats selected" "no suite references the change"
       fi
@@ -468,7 +559,7 @@ else
   exit_status=0
 fi
 
-if [ "$mode" = branch ]; then
+if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if [ "$exit_status" -ne 0 ]; then
     printf 'No pass record written: the run has a failure absent on the merge base.\n'
   elif [ "$jq_missing" -eq 1 ]; then
@@ -477,19 +568,38 @@ if [ "$mode" = branch ]; then
     printf 'WARN  no pass record written: the branch key or the main checkout could not be resolved\n'
   else
     # The private writer: atomic (temporary file in the same directory, then
-    # mv). It is inline rather than a function so nothing can source it.
+    # mv). It is inline rather than a function so nothing can source it. A
+    # delta run first copies the record it extends into the chain, and only
+    # while that record still names the head it extended: a branch run that
+    # replaced it meanwhile leaves the delta unrecorded.
     record_directory="${record_path%/*}"
     record_temporary=""
-    if mkdir -p "$record_directory" \
+    record_chain_ready=1
+    if [ "$mode" = delta ]; then
+      record_chain_directory="${record_path%.json}.chain"
+      record_chain_ready=0
+      if [ "$(gaia_verify_pass_record_fields "$record_path" 2>/dev/null | cut -f1)" = "$delta_base" ] \
+        && mkdir -p "$record_chain_directory" \
+        && cp "$record_path" "$record_chain_directory/$delta_base.json"; then
+        record_chain_ready=1
+      fi
+    fi
+    record_merge_base="${merge_base:-}"
+    if [ "$record_chain_ready" -eq 1 ] && mkdir -p "$record_directory" \
       && record_temporary="$(mktemp "$record_directory/.verify-pass.XXXXXX")" \
       && jq -n \
         --arg branch "$branch_key" \
         --arg head "$head_sha" \
+        --arg mode "$mode" \
+        --arg extends "$delta_base" \
+        --arg merge_base "$record_merge_base" \
         --arg written_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --rawfile skipped "$skipped_list_file" \
         --rawfile preexisting "$preexisting_list_file" \
         --rawfile flaky "$flaky_list_file" \
-        '{schema: 1, branch: $branch, head: $head, written_at: $written_at,
+        '{schema: 2, branch: $branch, head: $head, mode: $mode,
+          extends: (if $extends == "" then null else $extends end),
+          merge_base: $merge_base, written_at: $written_at,
           skipped: ($skipped | split("\n") | map(select(length > 0))),
           preexisting: ($preexisting | split("\n") | map(select(length > 0))),
           flaky: ($flaky | split("\n") | map(select(length > 0)))}' >"$record_temporary" \
@@ -497,7 +607,11 @@ if [ "$mode" = branch ]; then
       printf 'Pass record written: %s\n' "$record_path"
     else
       [ -n "$record_temporary" ] && rm -f "$record_temporary"
-      printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch mode is re-run\n' "$record_path"
+      if [ "$record_chain_ready" -eq 0 ]; then
+        printf 'WARN  no pass record written: the record this delta extends changed or could not be copied into the chain; re-run delta mode\n'
+      else
+        printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch or delta mode is re-run\n' "$record_path"
+      fi
     fi
   fi
 fi
