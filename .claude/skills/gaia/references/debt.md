@@ -252,7 +252,7 @@ Runs after the pick, the claim, the Fix-time security screen, and the Fix-time s
 
 **The class is advisory, in both directions.** A `footprint:unknown` member whose approach the code already settles is re-graded `narrow` or `wide` (`gh issue edit <n> --add-label footprint:<class> --remove-label footprint:unknown`) and stays in the unit. A `narrow`/`wide` member whose approach the code does not settle is re-graded `unknown` the same way.
 
-**An `unknown` member drains alone.** In a unit of two or more, peel every `unknown` member: strip its claim (`gh issue edit <n> --remove-label in-progress`) and name it in the report as needing its own run (`/gaia-debt <n>`); the survivors proceed as the smaller unit. A single `unknown` issue stays: Read `.claude/skills/gaia/references/debt/design-pass.md` now and follow it, then continue as it directs.
+**An `unknown` member drains alone.** In a unit of two or more, peel every `unknown` member: strip its claim (`gh issue edit <n> --remove-label in-progress`) and name it in the report as needing its own run (`/gaia-debt <n>`); the survivors proceed as the smaller unit. If every member is peeled, the run stops here with no branch: report each peeled member. (Run ends here; see `## Cost record (run end)`.) A single `unknown` issue stays: Read `.claude/skills/gaia/references/debt/design-pass.md` now and follow it, then continue as it directs.
 
 Its position ahead of implementation is load-bearing for the security screen's reason: a member peeled here has no commits, so the peel owes no commit-message rewrite.
 
@@ -361,6 +361,7 @@ Every path that ends a `/gaia-debt` run appends exactly one cost record, the run
 - Claiming the fix unit losing the race to a peer session (single issue, or every batch member).
 - The security screen diverting every member.
 - The staleness screen releasing every member, whether on a body assertion that no longer holds or on a comment recording the fix as already implemented, reverted, or unsafe. This path opened no PR, so it passes no `--pr`.
+- The design screen peeling every member of a batch. This path opened no PR, so it passes no `--pr`.
 - Pre-flight isolation blocked: a member must be fixed on a branch in the main checkout and the session cannot cut one. This path opened no PR, so it passes no `--pr`.
 - The design pass stopping: a declined, deferred or unanswerable design call, or a failed premise. This path opened no PR, so it passes no `--pr`.
 - Every batch part of a budget batch dropped after its commits were written (`### Dropping a member after its commits are written`): the draft pull request is closed unmerged, and the record passes `--pr` only when a pull request was opened.

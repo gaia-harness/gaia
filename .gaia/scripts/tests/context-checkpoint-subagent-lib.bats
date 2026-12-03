@@ -68,8 +68,8 @@ long_record_line() {
   [ "$output" = "3210" ]
 }
 
-# The planner treats output that is not a positive integer as a limit already
-# reached (.claude/skills/gaia/references/plan.md, "Read the limit").
+# A caller treats output that is not a positive integer as a limit already
+# reached, so the limit must always print one.
 @test "yield limit prints a positive integer" {
   run gaia_context_yield_limit
   [ "$status" -eq 0 ]

@@ -10,7 +10,7 @@ This workflow complements but does not replace the sync stage (commit-driven upd
 
 **Follow `.claude/rules/wiki-style.md` when writing prose during apply actions.** The `## Historical context (from <older-title>)` archival heading defined in Step 4 is a deliberate exception, it labels content lifted from a superseded page so it remains discoverable.
 
-Wiki pages emitted by the wiki promotion step carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter. Those fields are the consolidation seam: they tie each page to the pull request that promoted it and let the audit detect when a newer promotion has superseded an older one.
+Older pages may carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter, legacy provenance from a promotion step that no longer exists. Treat it as optional: a page without the fields is not an anomaly.
 
 ## Step 1, Build the page index
 
