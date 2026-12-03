@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # research-reaper.sh: propose which closed research folders to delete, and
-# carry out the human's answer. Run by the pre-flight sweep of /gaia-spec and
-# /gaia-plan (.claude/skills/gaia/references/spec/lifecycle.md).
+# carry out the human's answer. Run it by hand: no workflow calls it.
 #
 # Research piles up with no owner to clean it, so the notebook catalog gives
 # each research folder a status and this reaper turns "closed, aged, uncited,
@@ -34,7 +33,7 @@
 # records a snooze one window ahead. A slug that is not eligible at that
 # moment is refused on stderr and nothing about it changes.
 #
-# Exit: 0 ok; 2 usage; 3 not ready (the one-time move is pending); 7 refused
+# Exit: 0 ok; 2 usage; 7 refused
 # because the session is not an interactive CLI session (nothing changed);
 # 8 one or more slugs refused as not eligible (each named on stderr); other
 # non-zero statuses come from the notebook library.
@@ -91,12 +90,6 @@ case "$mode" in
     ;;
   *) _usage ;;
 esac
-
-# Readiness comes before every other gate, the interactivity check included,
-# so a not-ready machine is told to run the move whatever kind of session asks.
-gaia_notebook_require_ready
-ready_status=$?
-[ "$ready_status" -eq 0 ] || exit "$ready_status"
 
 _pending_citations='{"answered":false,"reason":"pending","counts":{}}'
 

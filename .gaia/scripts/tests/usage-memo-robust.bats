@@ -350,7 +350,7 @@ differs() { if cmp -s "$1" "$2"; then return 1; fi; return 0; }
   mutate "$MUTANT_TREE/$LIBRARY" 'gaia_usage_memo_save() {' '_gaia_usage_memo_save_inner() {'
   printf '%s\n' \
     'gaia_usage_memo_save() {' \
-    "  . \"$MUTANT_TREE/.gaia/scripts/spec/with-ledger-lock.sh\"" \
+    "  . \"$MUTANT_TREE/.gaia/scripts/with-ledger-lock.sh\"" \
     '  with_ledger_lock "${1%/*}" _gaia_usage_memo_save_inner "$1"' \
     '}' >>"$MUTANT_TREE/$LIBRARY"
   rm -f "$MEMO"
@@ -398,17 +398,16 @@ differs() { if cmp -s "$1" "$2"; then return 1; fi; return 0; }
 
 @test "helper edit: a change to a function the derivation reaches invalidates the memo stamp" {
   local pr key edited="$BATS_TEST_TMPDIR/edited.out"
-  pr="$(jq -r '[.probes[] | select((.key // "") | startswith("branch:plan/spec-"))][0].pr' "$PROBES")"
-  key="$(jq -r '[.probes[] | select((.key // "") | startswith("branch:plan/spec-"))][0].key' "$PROBES")"
+  pr="$(jq -r '[.probes[] | select((.key // "") | test("^branch:debt/[0-9]+-[0-9]+-"))][0].pr' "$PROBES")"
+  key="$(jq -r '[.probes[] | select((.key // "") | test("^branch:debt/[0-9]+-[0-9]+-"))][0].key' "$PROBES")"
   case "$pr$key" in *null* | "") return 1 ;; esac
   _paths
   warm "$pr"
   jq -e --arg derive_key "$key" '.derive[$derive_key] | length > 0' <<<"$(memo_body)" >/dev/null
 
   make_tree helper
-  # The newline and indentation pick the SPEC assignment in the prefixed plan
-  # arm, the one the probed plan/spec- key takes.
-  mutate "$MUTANT_TREE/.gaia/scripts/branch-name-lib.sh" $'\n                  unit="SPEC-${lead}"' $'\n                  unit="SPEC-9${lead}"'
+  # The member walk turns the probed batch key into its issue parents.
+  mutate "$MUTANT_TREE/.gaia/scripts/branch-name-lib.sh" "printf '%s\n' \"\${unit%%-*}\"" "printf '9%s\n' \"\${unit%%-*}\""
   : >"$GAIA_USAGE_MEMO_TRACE_FILE"
   run_mutant_tree "$MUTANT_TREE" "$NEW_OUTPUT_FILE" "$NEW_ERROR_FILE" pr "$pr"
   assert_trace "path=cold reason=stamp"

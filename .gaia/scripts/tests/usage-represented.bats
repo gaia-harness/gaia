@@ -28,19 +28,19 @@ close() {
 
 @test "represented: exit 0 or 1 by close ref and workflow match, with nothing on stdout" {
   echo "case: exit 0 when a close with that ref and workflow is on the ledger, 1 when none is, and nothing on stdout"
-  close spec:SPEC-901 gaia-spec
-  run --separate-stderr represented spec:SPEC-901 --workflow gaia-spec
+  close command:gaia-wiki-20261001T110000Z-c3d4 gaia-wiki
+  run --separate-stderr represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  run represented spec:SPEC-902 --workflow gaia-spec
+  run represented command:gaia-wiki-20261001T120000Z-ffff --workflow gaia-wiki
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   echo "case: only the other workflow's close is not a match"
   rm -f "$TEL/usage.jsonl"
-  close spec:SPEC-901 gaia-plan
-  run represented spec:SPEC-901 --workflow gaia-spec
+  close command:gaia-wiki-20261001T110000Z-c3d4 gaia-cleanse
+  run represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 1 ]
-  run represented spec:SPEC-901 --workflow gaia-plan
+  run represented command:gaia-wiki --workflow gaia-cleanse
   [ "$status" -eq 0 ]
   echo "case: a command ref matches the run ref written under its prefix, and a longer slug does not"
   rm -f "$TEL/usage.jsonl"
@@ -53,17 +53,17 @@ close() {
   [ "$status" -eq 0 ]
   echo "case: a start row alone, or a torn line, never counts as a close"
   rm -f "$TEL/usage.jsonl"
-  printf '{"schema_version":1,"kind":"binding","type":"start","session_id":"s1","ts":"2026-10-01T10:00:00Z","workflow":"gaia-spec","source":"transcript"}\n' >>"$TEL/usage.jsonl"
+  printf '{"schema_version":1,"kind":"binding","type":"start","session_id":"s1","ts":"2026-10-01T10:00:00Z","workflow":"gaia-wiki","source":"transcript"}\n' >>"$TEL/usage.jsonl"
   printf '{"schema_version":1,"kind":"binding","type":"close","session_id":"s1","ts":"2026-10-0' >>"$TEL/usage.jsonl"
-  run represented spec:SPEC-901 --workflow gaia-spec
+  run represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 1 ]
 }
 
 @test "usage errors and an unreadable ledger exit 2 with one stderr line and nothing on stdout" {
   local case_arguments
-  close spec:SPEC-901 gaia-spec
-  for case_arguments in "spec:SPEC-901" "spec:bad --workflow gaia-spec" "--workflow gaia-spec" "spec:SPEC-901 --workflow Bad_Name" \
-    "spec:SPEC-901 --workflow gaia-spec --pr 4" "spec:SPEC-901 --workflow gaia-spec --json" "spec:SPEC-901 --workflow gaia-spec --bogus"; do
+  close command:gaia-wiki-20261001T110000Z-c3d4 gaia-wiki
+  for case_arguments in "command:gaia-wiki" "command:bad! --workflow gaia-wiki" "spec:SPEC-901 --workflow gaia-wiki" "--workflow gaia-wiki" "command:gaia-wiki --workflow Bad_Name" \
+    "command:gaia-wiki --workflow gaia-wiki --pr 4" "command:gaia-wiki --workflow gaia-wiki --json" "command:gaia-wiki --workflow gaia-wiki --bogus"; do
     # shellcheck disable=SC2086  # the case string is word-split into arguments on purpose
     run --separate-stderr represented $case_arguments
     [ "$status" -eq 2 ] || { printf 'case: %s status %s\n' "$case_arguments" "$status" >&2; return 1; }
@@ -71,13 +71,13 @@ close() {
     [ -z "$output" ]
   done
   rm "$TEL/usage.jsonl"
-  run --separate-stderr represented spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 2 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
   [[ "$stderr" == *"missing"* ]]
   # A directory in the ledger's place exists and cannot be read as a file.
   mkdir "$TEL/usage.jsonl"
-  run --separate-stderr represented spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 2 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
   [[ "$stderr" == *"cannot be read"* ]]
@@ -89,14 +89,14 @@ close() {
 # entry points write a sentinel and exit 99 when called.
 traced_scripts() {
   local scratch="$1" file
-  mkdir -p "$scratch/spec"
+  mkdir -p "$scratch"
   # gaia-lint-ignore whole-tree-mark-guard: the tests that reach this helper
   # carry the per-test whole-tree mark, because they copy the scripts directory.
   for file in "$SCRIPTS"/usage*.sh "$SCRIPTS"/token-*.sh "$SCRIPTS"/token-rates.json "$SCRIPTS"/branch-name-lib.sh \
     "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/context-checkpoint-lib.sh; do
     [ -f "$file" ] && cp "$file" "$scratch/"
   done
-  cp "$SCRIPTS/spec/with-ledger-lock.sh" "$scratch/spec/"
+  cp "$SCRIPTS/with-ledger-lock.sh" "$scratch/"
   cp "$SCRIPTS/exclusive-lock-lib.sh" "$scratch/"
   # shellcheck disable=SC2016  # the appended definitions expand at call time
   {
@@ -120,10 +120,10 @@ traced_scripts() {
   traced_scripts "$scratch"
   export GAIA_TEST_SENTINEL="$TEMPORARY_DIRECTORY/sentinel"
   USAGE_SCRIPT="$scratch/usage.sh"
-  close spec:SPEC-901 gaia-spec
-  run represented spec:SPEC-901 --workflow gaia-spec
+  close command:gaia-wiki-20261001T110000Z-c3d4 gaia-wiki
+  run represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
-  run represented spec:SPEC-902 --workflow gaia-spec
+  run represented command:gaia-wiki-20261001T120000Z-ffff --workflow gaia-wiki
   [ "$status" -eq 1 ]
   [ ! -e "$GAIA_TEST_SENTINEL" ]
 }

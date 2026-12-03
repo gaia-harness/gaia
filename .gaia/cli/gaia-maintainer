@@ -25358,7 +25358,6 @@ var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
   ".claude/rules/storybook.md",
   ".claude/rules/tailwind.md",
   ".claude/settings.local.json",
-  ".claude/shell-snapshots",
   ".claude/skills/a11y-fixes",
   ".claude/skills/eslint-fixes",
   ".claude/skills/gaia-react-perf",

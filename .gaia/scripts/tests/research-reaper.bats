@@ -3,7 +3,7 @@
 # `list` of the research reaper (.gaia/scripts/notebook/research-reaper.sh):
 # every keep rule, each proven live by a twin that differs only in the rule no
 # longer applying; the GitHub-cannot-answer cases; the landed verdict and the
-# recommendation; the readiness gate; and the Usage Ledger link. `apply` lives
+# recommendation; and the Usage Ledger link. `apply` lives
 # in research-reaper-apply.bats.
 #
 # Fixtures are throwaway repositories with a fake HOME and a `gh` stand-in on
@@ -55,9 +55,6 @@ norow|no-row
 young-status|too-young
 young-readme|too-young
 young-state|too-young
-spec-draft|cited-by-spec
-spec-ready|cited-by-spec
-plan-ready|cited-by-plan
 memory-old-prefix|cited-in-memory
 memory-new-prefix|cited-in-memory
 open-issue|named-by-open-issue-or-pr
@@ -90,21 +87,6 @@ seed_table_case() {
       printf 'state\n' >"$RESEARCH/$twin/STATE.md"
       age_folder "$twin"
       ;;
-    spec-draft)
-      add_research "$keep" closed; add_research "$twin" closed
-      add_spec SPEC-101 draft "{\"research\":[\"$keep\"]}"
-      add_spec SPEC-102 merged "{\"research\":[\"$twin\"]}"
-      ;;
-    spec-ready)
-      add_research "$keep" closed; add_research "$twin" closed
-      add_spec SPEC-103 ready "{\"research\":[\"$keep\"]}"
-      add_spec SPEC-104 abandoned "{\"research\":[\"$twin\"]}"
-      ;;
-    plan-ready)
-      add_research "$keep" closed; add_research "$twin" closed
-      add_plan PLAN-101 ready "{\"research\":[\"$keep\"]}"
-      add_plan PLAN-102 merged "{\"research\":[\"$twin\"]}"
-      ;;
     memory-old-prefix)
       add_research "$keep" closed; add_research "$twin" closed
       memory_cites old-prefix.md "read ${OLD_PREFIX}${keep}/README.md first"
@@ -133,8 +115,7 @@ seed_table_case() {
   esac
 }
 
-# The table fixture, plus a loose file and a folder cited only by an abandoned
-# spec's lineage.
+# The table fixture, plus a loose file.
 build_table_fixture() {
   local name rule seeded=0
   reaper_fixture
@@ -146,8 +127,6 @@ build_table_fixture() {
 $KEEP_RULE_TABLE
 EOF
   [ "$seeded" -eq "$(printf '%s\n' "$KEEP_RULE_TABLE" | grep -c .)" ] || return 1
-  add_research lineage-abandoned closed
-  add_spec SPEC-110 abandoned '{"research":["lineage-abandoned"]}'
   printf 'loose\n' >"$RESEARCH/loose-notes.txt"
 }
 
@@ -190,19 +169,17 @@ EOF
   done <<EOF
 $KEEP_RULE_TABLE
 EOF
-  # Eligible = every twin plus the abandoned-lineage folder, nothing else.
-  [ "$(printf '%s' "$output" | jq '.eligible | length')" -eq "$((checked + 1))" ]
-  printf '%s' "$output" | jq -e 'any(.eligible[]; .slug == "lineage-abandoned")' >/dev/null
+  # Eligible = every twin, nothing else.
+  [ "$(printf '%s' "$output" | jq '.eligible | length')" -eq "$checked" ]
 }
 
-@test "list: untagged, row-less and loose files are reported, and a folder cited only by an abandoned spec is eligible" {
+@test "list: untagged, row-less and loose files are reported and the citation query is answered" {
   [ "$(cat "$SHARED/status-first")" -eq 0 ]
   local output
   output="$(cat "$SHARED/output-first")"
   [ "$(printf '%s' "$output" | jq -c '.reported.untagged | sort')" = '["keep-untagged"]' ]
   [ "$(printf '%s' "$output" | jq -c '.reported.rowless')" = '["keep-norow"]' ]
   [ "$(printf '%s' "$output" | jq -c '.reported.loose_files')" = '["loose-notes.txt"]' ]
-  [ "$(printf '%s' "$output" | jq -r '.eligible[] | select(.slug == "lineage-abandoned") | .verdict')" = "not landed" ]
   [ "$(printf '%s' "$output" | jq -r '.citation_query.answered')" = "true" ]
 }
 
@@ -285,41 +262,36 @@ expect_verdicts() {
 @test "list: landed verdict and recommendation per evidence shape" {
   reaper_fixture
   add_research via-merged-pr closed
-  add_spec SPEC-120 merged '{"research":["via-merged-pr"],"pr":41}'
   add_research no-links closed
   add_research via-closed-pr closed
-  add_spec SPEC-121 abandoned '{"research":["via-closed-pr"],"pr":42}'
   add_research merged-and-open closed
-  add_spec SPEC-123 merged '{"research":["merged-and-open"],"pr":51}'
-  add_spec SPEC-126 abandoned '{"research":["merged-and-open"],"pr":52}'
-  add_research through-plan closed
-  add_spec SPEC-124 merged '{"research":["through-plan"]}'
-  add_plan PLAN-124 merged '{"spec":"SPEC-124","pr":61}'
   add_research pr-missing closed
-  add_spec SPEC-125 merged '{"research":["pr-missing"],"pr":71}'
   add_research via-edge closed
   add_research via-open-edge closed
   gh_stub_pull_request 41 MERGED feat/merged-one
   gh_stub_pull_request 42 CLOSED feat/closed-one
   gh_stub_pull_request 51 MERGED feat/first
   gh_stub_pull_request 52 OPEN feat/second
-  gh_stub_pull_request 61 MERGED feat/plan-branch
   gh_stub_pull_request 81 MERGED feat/x
   gh_stub_pull_request 82 OPEN feat/y
+  add_branch_edge feat/merged-one via-merged-pr
+  add_branch_edge feat/closed-one via-closed-pr
+  add_branch_edge feat/first merged-and-open
+  add_branch_edge feat/second merged-and-open
+  add_branch_edge feat/unlisted pr-missing
 
   run_reaper list
   [ "$status" -eq 0 ] || { echo "verdicts: status $status"; return 1; }
-  expect_verdicts "via a merged pull request" via-merged-pr landed || return 1
+  expect_verdicts "an edge to a merged pull request" via-merged-pr landed || return 1
   expect_verdicts "no links" no-links "no evidence" || return 1
-  expect_verdicts "via a closed pull request" via-closed-pr "not landed" || return 1
+  expect_verdicts "an edge to a closed pull request" via-closed-pr "not landed" || return 1
   expect_verdicts "one merged and one open pull request" merged-and-open "not landed" || return 1
-  expect_verdicts "a plan linked to a merged spec" through-plan landed || return 1
   expect_verdicts "a pull request the listing does not contain" pr-missing "not landed" || return 1
   expect_verdicts "no edge" via-edge "no evidence" || return 1
   [ "$(printf '%s' "$output" | jq -r '.recommended')" = "snooze" ] || { echo "any doubt did not recommend snooze"; return 1; }
 
-  bash "$REPO/.gaia/scripts/usage.sh" link branch:feat/x research:via-edge --main-root "$REPO"
-  bash "$REPO/.gaia/scripts/usage.sh" link branch:feat/y research:via-open-edge --main-root "$REPO"
+  add_branch_edge feat/x via-edge
+  add_branch_edge feat/y via-open-edge
   [ -s "$REPO/.gaia/local/telemetry/links.jsonl" ] || { echo "no edge was recorded"; return 1; }
   run_reaper list
   expect_verdicts "an edge to a merged pull request" via-edge landed || return 1
@@ -331,10 +303,11 @@ expect_verdicts() {
 
   reaper_fixture
   add_research via-merged-pr closed
-  add_spec SPEC-120 merged '{"research":["via-merged-pr"],"pr":41}'
   add_research another-merged closed
-  add_spec SPEC-122 merged '{"research":["another-merged"]}'
   gh_stub_pull_request 41 MERGED feat/merged-one
+  gh_stub_pull_request 43 MERGED feat/merged-two
+  add_branch_edge feat/merged-one via-merged-pr
+  add_branch_edge feat/merged-two another-merged
   run_reaper list
   [ "$(printf '%s' "$output" | jq -r '.recommended')" = "reap" ] || { echo "all landed did not recommend reap"; return 1; }
   [ "$(printf '%s' "$output" | jq -c '[.eligible[].verdict] | unique')" = '["landed"]' ] || { echo "all landed: verdicts '$output'"; return 1; }
@@ -356,14 +329,6 @@ expect_verdicts() {
   local explicit="$output"
   run_reaper
   [ "$output" = "$explicit" ]
-}
-
-@test "list: a not-ready machine exits 3 with the move command and reads nothing" {
-  reaper_fixture --legacy
-  run_reaper list
-  [ "$status" -eq 3 ]
-  grep -qF 'bash .gaia/scripts/notebook/move.sh run' <<<"$stderr"
-  [ "$(gh_stub_call_count)" -eq 0 ]
 }
 
 @test "list: a corrupt catalog exits non-zero and prints no eligible list" {

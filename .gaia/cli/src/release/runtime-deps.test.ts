@@ -204,14 +204,6 @@ describe('extractPathRefs', () => {
       text: 'bash .github/workflows/deploy.yml\n',
     },
     {
-      // Exact-token allowlisting again: a real invocation of a file beneath
-      // the allowlisted directory is a longer token and must still flag.
-      contain: ['.claude/shell-snapshots/snapshot-zsh.sh'],
-      file: '.gaia/statusline/foo.sh',
-      name: 'still flags a genuine file leak under the shell-snapshots directory',
-      text: 'bash .claude/shell-snapshots/snapshot-zsh.sh\n',
-    },
-    {
       // `]` and `}` only ever close a pattern, so the token before one is a
       // complete path. Reducing it to its directory would discard a real
       // reference and silence a genuine leak.
@@ -241,16 +233,6 @@ describe('extractPathRefs', () => {
         name: 'skips prose-allowlisted directory tokens in user-facing strings',
         notContain: ['.github/workflows'],
         text: '                     .github/workflows/), not a wiki/docs/.gaia-only diff\n',
-      },
-      {
-        contain: [],
-        // spec-session-lock.sh assigns Claude Code's snapshot-wrapper directory
-        // to a regex literal that a `ps` command line is matched against; it is
-        // never sourced or executed, so the exact token is allowlisted.
-        file: '.gaia/scripts/spec/spec-session-lock.sh',
-        name: 'skips the allowlisted shell-snapshots regex-literal token',
-        notContain: ['.claude/shell-snapshots'],
-        text: "SNAPSHOT_WRAPPER_PATTERN='\\.claude/shell-snapshots/'\n",
       },
       {
         // audit-fix-verify.sh lists the gitignored local settings file among the
@@ -715,17 +697,17 @@ describe('release runtime-deps CLI', () => {
     }
   });
 
-  test('scans a manifested script under .gaia/scripts/spec and classifies its tokens', () => {
-    // The spec-lifecycle scripts live in a subdirectory of `.gaia/scripts`, so
-    // the recursive walk must reach them: a token that names a shipped file
+  test('scans a manifested script in a subdirectory of .gaia/scripts and classifies its tokens', () => {
+    // The notebook scripts live in a subdirectory of `.gaia/scripts`, so the
+    // recursive walk must reach them: a token that names a shipped file
     // passes, and the same token naming a missing file flags, exactly as for
     // any other shipped script.
     sandbox.writeManifest({
       '.gaia/scripts/check-updates.sh': 'owned',
-      '.gaia/scripts/spec/lint.sh': 'owned',
+      '.gaia/scripts/notebook/reconcile.sh': 'owned',
     });
     sandbox.writeFile(
-      '.gaia/scripts/spec/lint.sh',
+      '.gaia/scripts/notebook/reconcile.sh',
       '#!/usr/bin/env bash\nbash .gaia/scripts/check-updates.sh\n'
     );
 
@@ -736,7 +718,7 @@ describe('release runtime-deps CLI', () => {
     expect(cleanOutput).toContain('runtime-dependency leaks: none');
 
     sandbox.writeFile(
-      '.gaia/scripts/spec/lint.sh',
+      '.gaia/scripts/notebook/reconcile.sh',
       '#!/usr/bin/env bash\nbash .gaia/scripts/missing.sh\n'
     );
     stdio.outputs.length = 0;

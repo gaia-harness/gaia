@@ -85,7 +85,7 @@ run_diff() {
   jq -e '.full == .pruned' "$TEMPORARY_DIRECTORY/diff.json" >/dev/null
   jq -e '[.full[] | select(.name == "rkey research:topic2") | .sums[].sum.total] | add > 0' "$TEMPORARY_DIRECTORY/diff.json" >/dev/null
   jq -e '[.full[] | select(.name == "rkey command:gaia-debt-r1") | .sums[].sum.total] | add > 0' "$TEMPORARY_DIRECTORY/diff.json" >/dev/null
-  jq -e '[.full[] | select(.name == "rkey spec:SPEC-091") | .sums[].sum.total] | add > 0' "$TEMPORARY_DIRECTORY/diff.json" >/dev/null
+  jq -e '[.full[] | select(.name == "rkey command:gaia-wiki-091") | .sums[].sum.total] | add > 0' "$TEMPORARY_DIRECTORY/diff.json" >/dev/null
   jq -e '.full == .pruned' "$TEMPORARY_DIRECTORY/diff.json" >/dev/null
 }
 

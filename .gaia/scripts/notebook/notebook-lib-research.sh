@@ -18,9 +18,6 @@
 #   snoozed                      snoozed_until is in the future (or unreadable)
 #   too-young                    status_changed_at, or the newest README.md or
 #                                STATE.md mtime, is inside the retention window
-#   cited-by-spec                a draft or ready spec row links the slug
-#   cited-by-plan                a ready plan row links the slug, directly or
-#                                through its linked spec
 #   cited-in-memory              an auto-memory file names the slug under the
 #                                old or the notebook research prefix
 #   citation-query-unanswered    GitHub could not answer, so nothing is eligible
@@ -29,11 +26,8 @@
 # outside the research folder) and unreadable-catalog (the catalog facts cannot
 # be read). A third, no-folder (a closed row with nothing to reap), sits between
 # the status_changed_at and the mtime halves of too-young.
-# A spec or plan row that is abandoned, merged or carries a reap record never
-# cites.
 #
-# Window: GAIA_RESEARCH_RETENTION_DAYS, default 30 (the same default as
-# GAIA_SPEC_RETENTION_DAYS: long enough that a folder from the last thread of
+# Window: GAIA_RESEARCH_RETENTION_DAYS, default 30 (long enough that a folder from the last thread of
 # work is still around when someone returns to it, short enough that a closed
 # folder does not sit for a season); a non-numeric value falls back to 30.
 
@@ -228,77 +222,44 @@ _gaia_research_edge_children() {
 }
 
 # gaia_notebook_research_landed <slug>: landed | not landed | no evidence |
-# unknown, from every link the slug has (spec rows, plan rows, pull requests
-# and Usage Ledger edges).
+# unknown, from the branches the slug's Usage Ledger edges name.
 gaia_notebook_research_landed() {
-  local slug="${1:-}" catalog children facts link_count needs_pull_requests pull_requests head_keys="[]"
+  local slug="${1:-}" children branches pull_requests head_keys="[]"
   local branch_name head_name
   gaia_notebook_valid_id research "$slug" || return 2
-  catalog="$(gaia_notebook_catalog_read)" || return $?
   if ! children="$(_gaia_research_edge_children "$slug")"; then
     printf 'unknown\n'
     return 0
   fi
-  facts="$(printf '%s' "$catalog" | jq -c --arg slug "$slug" --argjson children "$children" '
-    def research_links:
-      ((.links // {}) | if type == "object" then .research // [] else [] end)
-      | if type == "array" then . elif type == "string" then [.] else [] end;
-    def linked_spec: (.links // {}) | if type == "object" then .spec else null end;
-    ([.items[] | select(.kind == "spec" and (research_links | any(. == $slug))) | .id]) as $slug_specs
-    | ([$children[] | select(startswith("spec:")) | sub("^spec:"; "")]) as $edge_specs
-    | (($slug_specs + $edge_specs) | unique) as $spec_ids
-    | [.items[] | select(.kind == "spec" and (.id as $id | $spec_ids | index($id) != null))] as $specs
-    | [.items[] | select(.kind == "plan"
-        and ((research_links | any(. == $slug))
-          or (linked_spec as $spec_id | $spec_id != null and ($spec_ids | index($spec_id) != null))))] as $plans
-    | ($specs + $plans) as $rows
-    | {
-        states: (
-          [$rows[] | ({merged: "merged", draft: "open", ready: "open"}[.status] // "neutral")]
-          + [$edge_specs[] | select(. as $id | [$specs[].id] | index($id) == null) | "neutral"]),
-        pull_requests: (
-          [$rows[] | ((.links // {} | if type == "object" then .pr else null end), .pr_number)
-            | select(. != null) | tonumber?] | unique),
-        branches: [$children[] | select(startswith("branch:"))]
-      }')" || { printf 'unknown\n'; return 0; }
-  link_count="$(printf '%s' "$facts" | jq -r '(.states | length) + (.pull_requests | length) + (.branches | length)')"
-  if [ "$link_count" -eq 0 ]; then
+  branches="$(printf '%s' "$children" | jq -c '[.[] | select(startswith("branch:"))]')" || { printf 'unknown\n'; return 0; }
+  if [ "$(printf '%s' "$branches" | jq -r 'length')" -eq 0 ]; then
     printf 'no evidence\n'
     return 0
   fi
-  needs_pull_requests="$(printf '%s' "$facts" | jq -r '((.pull_requests | length) + (.branches | length)) > 0')"
-  pull_requests="[]"
-  if [ "$needs_pull_requests" = "true" ]; then
-    if [ -z "${_GAIA_RESEARCH_PULL_REQUESTS_JSON+x}" ]; then
-      gaia_notebook_research_prefetch_pull_requests
-    fi
-    pull_requests="$_GAIA_RESEARCH_PULL_REQUESTS_JSON"
-    if [ "$pull_requests" = "unavailable" ]; then
-      printf 'unknown\n'
-      return 0
-    fi
-    # A hashed branch key cannot be reversed, so key every head instead.
-    if printf '%s' "$facts" | jq -e 'any(.branches[]; startswith("branch:%"))' >/dev/null; then
-      _gaia_research_load_usage || { printf 'unknown\n'; return 0; }
-      head_keys="$(
-        while IFS= read -r head_name; do
-          branch_name="$(gaia_usage_branch_key "$head_name")" || continue
-          jq -cn --arg key "$branch_name" --arg head "$head_name" '{key: $key, head: $head}'
-        done < <(printf '%s' "$pull_requests" | jq -r '[.[].headRefName] | unique | .[]') | jq -cs .
-      )"
-    fi
+  if [ -z "${_GAIA_RESEARCH_PULL_REQUESTS_JSON+x}" ]; then
+    gaia_notebook_research_prefetch_pull_requests
   fi
-  printf '%s' "$facts" | jq -r --argjson pull_requests "$pull_requests" --argjson head_keys "$head_keys" '
+  pull_requests="$_GAIA_RESEARCH_PULL_REQUESTS_JSON"
+  if [ "$pull_requests" = "unavailable" ]; then
+    printf 'unknown\n'
+    return 0
+  fi
+  # A hashed branch key cannot be reversed, so key every head instead.
+  if printf '%s' "$branches" | jq -e 'any(.[]; startswith("branch:%"))' >/dev/null; then
+    _gaia_research_load_usage || { printf 'unknown\n'; return 0; }
+    head_keys="$(
+      while IFS= read -r head_name; do
+        branch_name="$(gaia_usage_branch_key "$head_name")" || continue
+        jq -cn --arg key "$branch_name" --arg head "$head_name" '{key: $key, head: $head}'
+      done < <(printf '%s' "$pull_requests" | jq -r '[.[].headRefName] | unique | .[]') | jq -cs .
+    )"
+  fi
+  printf '%s' "$branches" | jq -r --argjson pull_requests "$pull_requests" --argjson head_keys "$head_keys" '
     def pull_request_state: ({MERGED: "merged", OPEN: "open"}[.state] // "neutral");
-    . as $facts
-    | ([$facts.pull_requests[] as $number
-        | ([$pull_requests[] | select(.number == $number)] | first) as $pull_request
-        | if $pull_request == null then "unknown" else ($pull_request | pull_request_state) end]
-      + [$facts.branches[] as $branch
-        | ($branch | sub("^branch:"; "")) as $name
-        | ([$head_keys[] | select(.key == $branch) | .head] | first // $name) as $head
-        | ([$pull_requests[] | select(.headRefName == $head)] | map(pull_request_state))[]]
-      + $facts.states) as $states
+    [.[] as $branch
+      | ($branch | sub("^branch:"; "")) as $name
+      | ([$head_keys[] | select(.key == $branch) | .head] | first // $name) as $head
+      | ([$pull_requests[] | select(.headRefName == $head)] | map(pull_request_state))[]] as $states
     | if any($states[]; . == "unknown") then "unknown"
       elif any($states[]; . == "open") then "not landed"
       elif any($states[]; . == "merged") then "landed"
@@ -354,7 +315,7 @@ _gaia_research_newest_mtime() {
 # when it ran; otherwise it is read for this slug alone.
 gaia_notebook_research_eligibility() {
   local slug="${1:-}" catalog facts now_epoch retention_days window_seconds folder newest_mtime
-  local has_row status snooze age_ok cited_spec cited_plan citations count answered
+  local has_row status snooze age_ok citations count answered
   if ! gaia_notebook_valid_id research "$slug" 2>/dev/null; then
     printf 'kept invalid-slug\n'
     return 0
@@ -364,11 +325,7 @@ gaia_notebook_research_eligibility() {
   retention_days="$(gaia_notebook_research_retention_days)"
   window_seconds=$((retention_days * 86400))
   facts="$(printf '%s' "$catalog" | jq -c --arg slug "$slug" --argjson now "$now_epoch" --argjson window "$window_seconds" '
-    def research_links:
-      ((.links // {}) | if type == "object" then .research // [] else [] end)
-      | if type == "array" then . elif type == "string" then [.] else [] end;
     def epoch: try (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null;
-    def citing: (has("reap") | not);
     .items as $catalog_items
     | ([$catalog_items[] | select(.kind == "research" and .id == $slug)] | first) as $row
     | {
@@ -379,15 +336,7 @@ gaia_notebook_research_eligibility() {
                        | if $until == null or $until > $now then "future" else "none" end) end),
         age_ok: ($row != null
                  and (($row.status_changed_at | if type == "string" then epoch else null end) as $changed
-                      | $changed != null and ($now - $changed) >= $window)),
-        cited_spec: any($catalog_items[]; .kind == "spec" and citing and (.status == "draft" or .status == "ready")
-                                  and (research_links | any(. == $slug))),
-        cited_plan: any($catalog_items[]; .kind == "plan" and citing and .status == "ready"
-                                  and ((research_links | any(. == $slug))
-                                    or (((.links // {}) | if type == "object" then .spec else null end) as $spec_id
-                                        | $spec_id != null
-                                          and any($catalog_items[]; .kind == "spec" and .id == $spec_id
-                                                                    and (research_links | any(. == $slug))))))
+                      | $changed != null and ($now - $changed) >= $window))
       }' 2>/dev/null)" || {
     printf 'kept unreadable-catalog\n'
     return 0
@@ -410,10 +359,6 @@ gaia_notebook_research_eligibility() {
     printf 'kept too-young\n'
     return 0
   fi
-  cited_spec="$(printf '%s' "$facts" | jq -r '.cited_spec')"
-  [ "$cited_spec" = "false" ] || { printf 'kept cited-by-spec\n'; return 0; }
-  cited_plan="$(printf '%s' "$facts" | jq -r '.cited_plan')"
-  [ "$cited_plan" = "false" ] || { printf 'kept cited-by-plan\n'; return 0; }
   if _gaia_research_cited_in_memory "$slug"; then
     printf 'kept cited-in-memory\n'
     return 0

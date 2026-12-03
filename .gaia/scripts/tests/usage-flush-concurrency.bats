@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 #
 # usage-flush.sh under contention: concurrent flushers and a sweep sharing the
-# cost mutex with other telemetry writers (SPEC-087 UAT-010, AUDIT TST-012a,
-# COV-006, MIG-002, RT-010).
+# cost mutex with other telemetry writers.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/scripts/tests/usage-flush-concurrency.bats
@@ -122,7 +121,7 @@ holds_within() {
   assert_quiescent 5
 }
 
-@test "a parked cold sweep holds no lock; a ledger write and a SPEC allocation land meanwhile, and every commit's hold is within 2 s" {
+@test "a parked cold sweep holds no lock; a ledger write and a notebook catalog write land meanwhile, and every commit's hold is within 2 s" {
   install sweep
   local pid started_seconds stderr_file="$TEMPORARY_DIRECTORY/sweep.err"
   GAIA_USAGE_TEST_BARRIER="$TEMPORARY_DIRECTORY/bar" GAIA_USAGE_DEBUG_HOLD=1 \
@@ -132,19 +131,20 @@ holds_within() {
   [ -e "$TEL/usage.jsonl" ] && return 1
 
   started_seconds=$SECONDS
-  GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=2 run --separate-stderr bash "$SCRIPTS/usage.sh" link spec:SPEC-001 research:sweep-parent \
+  GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=2 run --separate-stderr bash "$SCRIPTS/usage.sh" link issue:1 research:sweep-parent \
     --main-root "$ROOT" --telemetry-dir "$TEL"
   [ "$status" -eq 0 ]
   [ $((SECONDS - started_seconds)) -le 2 ]
   grep -F 'timed out' <<<"$stderr" && return 1
-  [ "$(jq -s '[.[] | select(.kind == "edge" and .child == "spec:SPEC-001" and .parent == "research:sweep-parent")] | length' "$TEL/links.jsonl")" -eq 1 ]
+  [ "$(jq -s '[.[] | select(.kind == "edge" and .child == "issue:1" and .parent == "research:sweep-parent")] | length' "$TEL/links.jsonl")" -eq 1 ]
 
   printf '.notebook\n' >"$ROOT/.gitignore"
   started_seconds=$SECONDS
-  GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=2 run --separate-stderr bash "$REPO_ROOT/.gaia/scripts/spec/spec-allocator.sh" next "$ROOT"
+  GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=2 GAIA_NOTEBOOK_TREE="$ROOT" run --separate-stderr \
+    bash "$REPO_ROOT/.gaia/scripts/notebook/notebook-lib.sh" register research 2026-10-01-sweep-parent active
   [ "$status" -eq 0 ]
   [ $((SECONDS - started_seconds)) -le 2 ]
-  [ "$output" = "SPEC-001" ]
+  [ "$(jq -r '.items[] | select(.kind == "research") | .id' "$ROOT/.notebook/catalog.json")" = "2026-10-01-sweep-parent" ]
 
   : >"$TEMPORARY_DIRECTORY/bar"
   wait "$pid"

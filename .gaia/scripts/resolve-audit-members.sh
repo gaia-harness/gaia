@@ -59,7 +59,7 @@
 # `.github/**/*.sh` matches a top-level `.github/x.sh` as well as
 # `.github/workflows/y.sh` (the `**/` collapses to zero segments);
 # `.gaia/scripts/*.sh` matches only direct children, while `.gaia/**/*.sh`
-# also reaches nested `.gaia/scripts/spec/*.sh`;
+# also reaches nested `.gaia/scripts/notebook/*.sh`;
 # `app/**` matches anything under app/.
 #
 # Bash 3.2 compatible (macOS default): no associative arrays, no `mapfile`,

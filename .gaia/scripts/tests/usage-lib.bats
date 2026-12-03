@@ -269,13 +269,13 @@ slug_of() {
   long128="$(printf 'a%.0s' $(seq 1 128))"
   long129="$(printf 'a%.0s' $(seq 1 129))"
   valid=("research:topic-a-2026-10-01" "research:release-2.0.0" "init:my_slug" "issue:1" "issue:2367"
-    "pr:9999999999" "spec:SPEC-087" "spec:SPEC-1000" "plan:PLAN-091" "branch:fix/foo" "branch:a.b/c-d_e"
+    "pr:9999999999" "branch:fix/foo" "branch:a.b/c-d_e"
     "branch:%0123456789abcdef" "branch:$long128" "session:abc-123_X" "command:run.1-a" "research:$long128")
-  invalid=("spec:spec-087" "spec:SPEC-87" "plan:plan-091" "issue:0" "issue:01" "issue:12345678901" "pr:x"
+  invalid=("spec:SPEC-087" "plan:PLAN-091" "issue:0" "issue:01" "issue:12345678901" "pr:x"
     "research:" "research:$long129" "research:-lead" "init:" "branch:" "branch:$long129" "branch:%abc"
     "branch:%0123456789ABCDEF" "branch:has space" 'branch:x$(y)' "session:" "session:$(printf 's%.0s' $(seq 1 65))"
     "command:" "command:a b" "bogus:x" "nocolon" "" $'research:x\n' $'issue:5\nextra')
-  [ "${#valid[@]}" -ge 16 ]
+  [ "${#valid[@]}" -ge 13 ]
   [ "${#invalid[@]}" -ge 25 ]
   for reference in "${valid[@]}"; do
     gaia_usage_valid_reference "$reference" || { printf 'bash rejects valid [%s]\n' "$reference" >&2; return 1; }

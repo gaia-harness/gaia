@@ -27,8 +27,6 @@ FIXTURE_REGISTRY='{
     {"id": "pr-cache", "path": "cache/gh-artifact-pr.*.json", "match": "glob", "kind": "file",
      "retention": {"class": "branch-spent", "key": "slug-glob", "days": 7}},
     {"id": "worthiness", "path": "worthiness-ledger/", "match": "prefix", "kind": "dir", "retention": {"class": "tree-gone"}},
-    {"id": "spec-scratch", "path": "cache/draft-*.md|cache/draft.md", "match": "glob", "kind": "file",
-     "retention": {"class": "spec-finalized", "days": 30}},
     {"id": "audit-loop", "path": "protected/audit-loop/", "match": "prefix", "kind": "dir",
      "retention": {"class": "branch-spent", "key": "audit-loop", "days": 7}},
     {"id": "verify-pass", "path": "protected/verify-pass/", "match": "prefix", "kind": "dir",
@@ -136,7 +134,6 @@ EOF
   for valid in \
     '{"path":"runs/","retention":{"class":"branch-spent","key":"normalized-path","days":7,"session_days":30}}' \
     '{"path":"worthiness-ledger/","retention":{"class":"tree-gone"}}' \
-    '{"path":"cache/draft-*.md","retention":{"class":"spec-finalized","days":30}}' \
     '{"path":"cache/x/","retention":{"class":"age","days":7,"types":["file"],"names":["*.json"]}}' \
     '{"path":"ports/","retention":{"class":"owned","owner":"the ports reaper"}}' \
     '{"path":"settings.json","retention":{"class":"keep"}}' \
@@ -381,46 +378,6 @@ EOF
   reap worthiness
   present worthiness-ledger/0000000000000000/worthiness.jsonl
   printf '%s\n' "$REAP_OUTPUT" | grep -q '^skipped worthiness:'
-}
-
-@test "spec scratch follows its catalog row and otherwise its age, and an unparseable or absent catalog reaps none while an age row still reaps" {
-  make_main
-  mkdir -p "$MAIN/.notebook"
-  printf '%s\n' '{"version":1,"items":[{"kind":"spec","id":"alpha","status":"draft"},{"kind":"spec","id":"beta","status":"ready"},{"kind":"spec","id":"gamma","status":"merged"},{"kind":"plan","id":"delta","status":"ready"}]}' >"$MAIN/.notebook/catalog.json"
-  put cache/draft-alpha.md 30
-  put cache/draft-beta.md 30
-  put cache/draft-gamma.md 30
-  put cache/draft-delta.md 31
-  put cache/draft-epsilon.md 29
-  put cache/draft.md 31
-  snap
-  reap spec-scratch
-  present cache/draft-alpha.md
-  absent cache/draft-beta.md
-  absent cache/draft-gamma.md
-  absent cache/draft-delta.md
-  present cache/draft-epsilon.md
-  absent cache/draft.md
-  local catalog_state
-  for catalog_state in unparseable absent; do
-    if [ "$catalog_state" = unparseable ]; then
-      printf '{"version":1,"items": [\n' >"$MAIN/.notebook/catalog.json"
-    else
-      rm -f "$MAIN/.notebook/catalog.json"
-    fi
-    put cache/draft.md 40
-    put cache/draft-beta.md 40
-    put scratch/old.txt 8
-    snap
-    [ -z "$GAIA_REAPER_CATALOG_OK" ]
-    printf '%s\n' "$GAIA_REAPER_SKIPPED" | grep -q '^spec-finalized:'
-    reap spec-scratch
-    printf '%s\n' "$REAP_OUTPUT" | grep -q '^skipped spec-scratch:'
-    reap scratch
-    present cache/draft.md
-    present cache/draft-beta.md
-    absent scratch/old.txt
-  done
 }
 
 # bats test_tags=protected

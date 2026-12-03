@@ -91,11 +91,11 @@ setup() {
 
 seed_uat007() {
   {
-    segment_row branch:plan/spec-090-foo s71 2026-09-20T09:00:00Z 100000 10000 | jq -c '.by_model[].cache_write_5m = 100000 | .by_model[].cache_read = 1000000'
+    segment_row branch:feat/topic-a-work s71 2026-09-20T09:00:00Z 100000 10000 | jq -c '.by_model[].cache_write_5m = 100000 | .by_model[].cache_read = 1000000'
     segment_row branch:debt/200-x s73 2026-09-22T09:00:00Z 300000 30000
     segment_row branch:fix/foo s74 2026-09-23T09:00:00Z 400000 40000
   } >"$TELEMETRY_DIRECTORY/usage.jsonl"
-  printf '%s\n' '{"schema_version":1,"kind":"edge","child":"spec:SPEC-090","parent":"research:topic-a","source":"spec-frontmatter","ts":"2026-10-01T00:00:00Z","session_id":null,"sidechain":false}' >"$TELEMETRY_DIRECTORY/links.jsonl"
+  printf '%s\n' '{"schema_version":1,"kind":"edge","child":"branch:feat/topic-a-work","parent":"research:topic-a","source":"link-command","ts":"2026-10-01T00:00:00Z","session_id":null,"sidechain":false}' >"$TELEMETRY_DIRECTORY/links.jsonl"
 }
 
 assert_gh_only_pr_view() {
@@ -114,7 +114,7 @@ cost_line() { grep -q "^Cost: $1, [0-9hms]*\$" <<<"$output" || { printf 'no "Cos
 
 @test "gh pr merge 101/102/103 print each branch's golden tokens and dollars as one Cost line, no initiative line, and one merge row each" {
   seed_uat007
-  gh_view 101 101 plan/spec-090-foo MERGED 2026-09-25T00:00:00Z
+  gh_view 101 101 feat/topic-a-work MERGED 2026-09-25T00:00:00Z
   gh_view 102 102 debt/200-x MERGED 2026-09-25T01:00:00Z
   gh_view 103 103 fix/foo MERGED 2026-09-25T02:00:00Z
 
@@ -135,7 +135,7 @@ cost_line() { grep -q "^Cost: $1, [0-9hms]*\$" <<<"$output" || { printf 'no "Cos
   lacks "[initiative "
 
   [ "$(jq -s '[.[] | select(.kind == "merge")] | length' "$TELEMETRY_DIRECTORY/links.jsonl")" -eq 3 ]
-  jq -e -s '[.[] | select(.kind == "merge")] | .[0].pr == 101 and .[0].key == "branch:plan/spec-090-foo"
+  jq -e -s '[.[] | select(.kind == "merge")] | .[0].pr == 101 and .[0].key == "branch:feat/topic-a-work"
     and .[0].merged_at == "2026-09-25T00:00:00Z" and .[0].source == "gh-pr-merge"
     and .[1].key == "branch:debt/200-x" and .[2].key == "branch:fix/foo"' "$TELEMETRY_DIRECTORY/links.jsonl"
   assert_gh_only_pr_view
@@ -333,7 +333,7 @@ slow_render() {
 
 @test "the test seam: GAIA_USAGE_HOOKS_DISABLE=1 prints nothing and runs nothing" {
   seed_uat007
-  gh_view 101 101 plan/spec-090-foo MERGED 2026-09-25T00:00:00Z
+  gh_view 101 101 feat/topic-a-work MERGED 2026-09-25T00:00:00Z
   GAIA_USAGE_HOOKS_DISABLE=1 run_merge "gh pr merge 101"
   [ "$status" -eq 0 ]
   [ -z "$output" ]

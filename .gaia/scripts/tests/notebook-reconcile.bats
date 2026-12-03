@@ -1,9 +1,8 @@
 #!/usr/bin/env bats
 #
-# Suite for the generalized notebook reconcile (.gaia/scripts/notebook/reconcile.sh):
-# it compares catalog rows with folders for specs, plans and research, reports
-# each mismatch by kind and path, registers a row-less research folder as
-# untagged and changes nothing else.
+# Suite for the notebook reconcile (.gaia/scripts/notebook/reconcile.sh): it
+# compares catalog rows with research folders, reports each mismatch by path,
+# registers a row-less research folder as untagged and changes nothing else.
 #
 # Every fixture is a throwaway git repository from helpers/tmp-notebook-repo.sh.
 # A "byte manifest" is the sha256 of every file under the fixture's notebook
@@ -20,7 +19,6 @@ setup() {
   THIS_DIRECTORY="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd -P)"
   REAL_ROOT="$(cd "$THIS_DIRECTORY/../../.." && pwd -P)"
   HELPER="$REAL_ROOT/.gaia/tests/lib/helpers/tmp-notebook-repo.sh"
-  MOVE_COMMAND="bash .gaia/scripts/notebook/move.sh run"
   SANDBOX=""
   LINKED=""
 }
@@ -75,26 +73,22 @@ reconcile() {
 }
 
 mixed_fixture() {
-  make_fixture --seed-spec SPEC-001 ready --seed-spec-folder SPEC-002 draft \
+  make_fixture --seed-research kept-topic active \
+    --seed-row '{"kind":"research","id":"gone-topic","path":"research/gone-topic","status":"active"}' \
     --seed-research-folder-only orphan-topic --seed-research-loose stray.md
-  # A spec folder with no row, and a plan nested in a spec that has a row.
-  mkdir -p "$SANDBOX/.notebook/specs/SPEC-003" "$SANDBOX/.notebook/specs/SPEC-002/plan"
-  printf 'nested plan\n' > "$SANDBOX/.notebook/specs/SPEC-002/plan/PROGRESS.md"
 }
 
-@test "names each mismatch by kind and path, registers the research folder, changes nothing else" {
+@test "names each mismatch by path, registers the research folder, changes nothing else" {
   mixed_fixture
   local before_manifest after_manifest before_catalog
   before_manifest="$(manifest_of "$SANDBOX/.notebook")"
   before_catalog="$(catalog_without orphan-topic)"
 
   run -0 reconcile
-  expected="reconcile: research research/orphan-topic: registered untagged
-reconcile: research research/stray.md: loose file
-reconcile: spec specs/SPEC-001: row without folder
-reconcile: spec specs/SPEC-003: folder without catalog row"
+  expected="reconcile: research research/gone-topic: row without folder
+reconcile: research research/orphan-topic: registered untagged
+reconcile: research research/stray.md: loose file"
   [ "$output" = "$expected" ]
-  grep -qF "plan" <<<"$output" && return 1
 
   after_manifest="$(manifest_of "$SANDBOX/.notebook")"
   [ "$after_manifest" = "$before_manifest" ]
@@ -118,29 +112,27 @@ reconcile: spec specs/SPEC-003: folder without catalog row"
   [ "$(manifest_of "$SANDBOX/.notebook")" = "$manifest" ]
 }
 
-@test "reconcile reports plan mismatches as it does spec ones and stays silent for reaped rows, dotfiles, the catalog temp file and a consistent notebook" {
+@test "reconcile stays silent for reaped rows, dotfiles, the catalog temp file and a consistent notebook" {
   # Rows carrying a reap record are silent though they have no folder.
   make_fixture \
-    --seed-row '{"kind":"spec","id":"SPEC-010","path":"specs/SPEC-010","status":"merged","reap":{"at":null,"by":"pre-catalog"}}' \
-    --seed-row '{"kind":"spec","id":"SPEC-011","path":"specs/SPEC-011","status":"merged","reap":{"at":"2026-01-01T00:00:00Z","by":"spec-archive-merged"}}' \
-    --seed-row '{"kind":"plan","id":"PLAN-010","path":"plans/PLAN-010","status":"merged","reap":{"at":null,"by":"pre-catalog"}}' \
-    --seed-spec SPEC-012 ready
+    --seed-row '{"kind":"research","id":"reaped-null","path":"research/reaped-null","status":"closed","reap":{"at":null,"by":"pre-catalog"}}' \
+    --seed-row '{"kind":"research","id":"reaped-done","path":"research/reaped-done","status":"closed","reap":{"at":"2026-01-01T00:00:00Z","by":"research-reaper"}}' \
+    --seed-row '{"kind":"research","id":"live-topic","path":"research/live-topic","status":"active"}'
   run -0 reconcile
-  [ "$output" = "reconcile: spec specs/SPEC-012: row without folder" ] || { echo "reaped-rows case: got '$output'"; return 1; }
+  [ "$output" = "reconcile: research research/live-topic: row without folder" ] || { echo "reaped-rows case: got '$output'"; return 1; }
 
-  # Plans are reconciled like specs; dotfiles and the catalog temp file are ignored.
+  # Dotfiles and the catalog temp file are ignored.
   rm -rf "$SANDBOX"
-  make_fixture --seed-plan PLAN-001 ready --seed-plan-folder PLAN-002 ready
-  mkdir -p "$SANDBOX/.notebook/plans/PLAN-003" "$SANDBOX/.notebook/research/.hidden"
+  make_fixture --seed-research topic active
+  mkdir -p "$SANDBOX/.notebook/research/.hidden"
   printf 'x\n' > "$SANDBOX/.notebook/.catalog.json.tmp.123"
   printf 'x\n' > "$SANDBOX/.notebook/research/.hidden-file"
   run -0 reconcile
-  [ "$output" = "reconcile: plan plans/PLAN-001: row without folder
-reconcile: plan plans/PLAN-003: folder without catalog row" ] || { echo "plans-and-dotfiles case: got '$output'"; return 1; }
+  [ -z "$output" ] || { echo "dotfiles case: got '$output'"; return 1; }
 
   # A consistent notebook prints nothing.
   rm -rf "$SANDBOX"
-  make_fixture --seed-spec-folder SPEC-001 draft --seed-plan-folder PLAN-001 ready --seed-research topic active
+  make_fixture --seed-research topic active --seed-research other closed
   run -0 reconcile
   [ -z "$output" ] || { echo "consistent case: got '$output'"; return 1; }
 }
@@ -152,19 +144,6 @@ reconcile: plan plans/PLAN-003: folder without catalog row" ] || { echo "plans-a
   run -0 bash -c 'cd "$1" && bash .gaia/scripts/notebook/reconcile.sh' _ "$LINKED"
   [ "$output" = "reconcile: research research/orphan-topic: registered untagged" ]
   [ "$(jq -r '[.items[] | select(.id == "orphan-topic" and .status == "untagged")] | length' "$CATALOG")" = "1" ]
-}
-
-@test "a not-ready notebook exits 3 with the move command and creates no row and no folder" {
-  make_fixture --legacy --seed-research-folder-only orphan-topic
-  local catalog_digest manifest
-  catalog_digest="$(digest_of "$CATALOG")"
-  manifest="$(manifest_of "$SANDBOX/.notebook")"
-
-  run -3 --separate-stderr reconcile
-  [ -z "$output" ]
-  grep -qF "$MOVE_COMMAND" <<<"$stderr"
-  [ "$(digest_of "$CATALOG")" = "$catalog_digest" ]
-  [ "$(manifest_of "$SANDBOX/.notebook")" = "$manifest" ]
 }
 
 @test "a tree operand reconciles that fixture only, from the real checkout's cwd" {

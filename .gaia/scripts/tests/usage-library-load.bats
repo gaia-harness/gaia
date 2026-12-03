@@ -60,12 +60,12 @@ source_line_violations() {
   local library scratch seen=0
   while IFS= read -r library; do
     scratch="$TEMPORARY_DIRECTORY/scripts-${library%.sh}"
-    mkdir -p "$scratch/spec"
+    mkdir -p "$scratch"
     cp "$SCRIPTS"/*.sh "$SCRIPTS"/*.json "$scratch/"
-    cp "$SCRIPTS/spec/with-ledger-lock.sh" "$scratch/spec/"
+    cp "$SCRIPTS/with-ledger-lock.sh" "$scratch/"
     cp "$SCRIPTS/exclusive-lock-lib.sh" "$scratch/"
     rm "$scratch/$library"
-    run --separate-stderr bash "$scratch/usage.sh" initiative spec:SPEC-001 --main-root "$MAIN"
+    run --separate-stderr bash "$scratch/usage.sh" initiative issue:1 --main-root "$MAIN"
     [ "$status" -ne 0 ] || { printf 'without %s the run exited 0\n' "$library" >&2; return 1; }
     [ -z "$output" ] || { printf 'without %s the run printed:\n%s\n' "$library" "$output" >&2; return 1; }
     [ "$stderr" = "usage: cannot load $scratch/$library" ] || { printf 'without %s stderr was:\n%s\n' "$library" "$stderr" >&2; return 1; }

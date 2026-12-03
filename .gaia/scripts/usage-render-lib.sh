@@ -68,16 +68,6 @@ usage_note_active_minimum() { printf 'Some of this spend predates active-time tr
 # The per-PR block says the same through a `  ! ` marker instead of a Note.
 usage_marker_active_minimum() { printf 'lower bound: some spend predates active-time tracking'; }
 
-# gaia_usage_bare_reference <ref>: a SPEC-NNN or PLAN-NNN as the user types it
-# becomes its spec: or plan: key; anything else passes through unchanged.
-gaia_usage_bare_reference() {
-  case "$1" in
-    SPEC-[0-9][0-9][0-9]*) gaia_usage_valid_reference "spec:$1" && { printf 'spec:%s' "$1"; return 0; } ;;
-    PLAN-[0-9][0-9][0-9]*) gaia_usage_valid_reference "plan:$1" && { printf 'plan:%s' "$1"; return 0; } ;;
-  esac
-  printf '%s' "$1"
-}
-
 # gaia_usage_interval_view <session_id> <t0> <t1>: one compact JSON line
 # {tokens, dollars, elapsed_seconds, unpriced, active_pieces, active_covered,
 # active_uncovered} for the segments of that session the attribution rule
@@ -306,7 +296,7 @@ def usage_view_box_of($usage_records; $links; $reference; $keys):
           | ($workflow_intervals | map(.t0) | min) as $workflow_from
           | ($workflow_intervals | map(.t1) | max) as $workflow_to
           | {t0: ([$workflow_intervals[].t0] | min),
-             row: row(({"gaia-spec": "Spec", "gaia-plan": "Plan", "gaia-test": "Test"}[$workflow] // $workflow); $group;
+             row: row($workflow; $group;
                       ([($workflow_intervals | map(.t1) | max) - ($workflow_intervals | map(.t0) | min), 0] | max | floor);
                       usage_active_figure($active_index; $group; $workflow_from; $workflow_to))})
       | sort_by(.t0) | map(.row)) as $workflow_rows
@@ -501,17 +491,17 @@ _usage_box_money() {
   printf '$%d.%02d' "$(($1 / 100))" "$(($1 % 100))"
 }
 
-# usage_render_box <view-json> <hooks_ok> <unflushed> <display ref> <json 0|1> <flush_incomplete 0|1>:
+# usage_render_box <view-json> <hooks_ok> <unflushed> <ref> <json 0|1> <flush_incomplete 0|1>:
 # the initiative cost box.
 usage_render_box() {
-  local view_json="$1" display_reference="$4" as_json="$5" flush_incomplete="$6" flush_command=""
+  local view_json="$1" reference="$4" as_json="$5" flush_incomplete="$6" flush_command=""
   if [ "$as_json" = 1 ]; then
     jq -c '{rows: [.rows[] | {label: .label, tokens, dollars, elapsed_seconds, active_seconds, active_lower_bound}],
       total: (.total | {tokens, dollars, elapsed_seconds, active_seconds, active_lower_bound})}' <<<"$view_json"
     return 0
   fi
-  [ "$flush_incomplete" = 0 ] || flush_command="bash .gaia/scripts/usage.sh initiative $(_usage_safe "$display_reference") --box"
-  _usage_box_print "$view_json" "$(_usage_safe "$display_reference") Cost" "$flush_command" note
+  [ "$flush_incomplete" = 0 ] || flush_command="bash .gaia/scripts/usage.sh initiative $(_usage_safe "$reference") --box"
+  _usage_box_print "$view_json" "$(_usage_safe "${reference#*:}") Cost" "$flush_command" note
 }
 
 # _usage_box_print <box-json {rows, total}> <title> <flush note command or ""> [note|marker]:

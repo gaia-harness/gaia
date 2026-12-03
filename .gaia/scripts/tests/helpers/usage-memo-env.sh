@@ -57,13 +57,13 @@ umemo_verify_baseline() {
 # working tree, laid out as in a real checkout so the lock lib resolves.
 _umemo_build_tree() {
   local root="$1" script_file
-  mkdir -p "$root/.gaia/scripts" "$root/.gaia/scripts/spec"
+  mkdir -p "$root/.gaia/scripts"
   for script_file in "$UM_SOURCE_ROOT"/.gaia/scripts/usage*.sh "$UM_SOURCE_ROOT"/.gaia/scripts/token-pricing-lib.sh \
     "$UM_SOURCE_ROOT"/.gaia/scripts/main-root-lib.sh "$UM_SOURCE_ROOT"/.gaia/scripts/context-checkpoint-lib.sh \
     "$UM_SOURCE_ROOT"/.gaia/scripts/branch-name-lib.sh; do
     cp "$script_file" "$root/.gaia/scripts/" || return 1
   done
-  cp "$UM_SOURCE_ROOT/.gaia/scripts/spec/with-ledger-lock.sh" "$root/.gaia/scripts/spec/" || return 1
+  cp "$UM_SOURCE_ROOT/.gaia/scripts/with-ledger-lock.sh" "$root/.gaia/scripts/" || return 1
   cp "$UM_SOURCE_ROOT/.gaia/scripts/exclusive-lock-lib.sh" "$root/.gaia/scripts/" || return 1
   mkdir -p "$root/.gaia/scripts/notebook"
   cp "$UM_SOURCE_ROOT"/.gaia/scripts/notebook/*.sh "$root/.gaia/scripts/notebook/" || return 1
@@ -118,7 +118,7 @@ SHIM
   cat "$UM_TEMPORARY_DIRECTORY/legacy-render-pr.sh" >>"$UM_NEW/.gaia/scripts/usage-render-lib.sh" || return 1
   # The frozen baseline loads the ledger lock only from its old relative path.
   mkdir -p "$UM_OLD/.specify/extensions/gaia/lib" || return 1
-  cp "$UM_SOURCE_ROOT/.gaia/scripts/spec/with-ledger-lock.sh" "$UM_OLD/.specify/extensions/gaia/lib/" || return 1
+  cp "$UM_SOURCE_ROOT/.gaia/scripts/with-ledger-lock.sh" "$UM_OLD/.specify/extensions/gaia/lib/" || return 1
   cp "$UM_SOURCE_ROOT/.gaia/scripts/exclusive-lock-lib.sh" "$UM_OLD/.specify/extensions/gaia/" || return 1
   UM_MAIN="$UM_TEMPORARY_DIRECTORY/main"
   UM_TELEMETRY_DIRECTORY="$UM_MAIN/.gaia/local/telemetry"
@@ -320,9 +320,9 @@ umemo_check_probe() {
         [ "$got" = "$expect_value" ] || { _umemo_fail "probe $pr: inherit is $got for $key, expect $expect_value"; exit_status=1; }
         ;;
       interval)
-        # An interval resolves a session's segments to a spec: or plan: key, so
-        # the segment is found at the probe key or at one of its ancestors (the
-        # spec or plan its branch name implies), inside a closed interval. The
+        # An interval resolves a session's segments to a command: key, so the
+        # segment is found at the probe key or at one of its ancestors, inside
+        # a closed interval. The
         # pinned defs close an interval only from the retired store, so over
         # these fixtures the check reads false: an interval probe pins that the
         # start stays open in both trees. Close-row pairing has its own suites.
@@ -331,7 +331,7 @@ umemo_check_probe() {
           | usage_intervals($bindings; []) as $intervals
           | usage_resolve_t([$usage_records[] | select(.kind == "segment")]; $bindings; $intervals) as $segments
           | usage_walk(usage_edges($links; []; $keys); $key; true).seen as $ancestors
-          | any($segments[]; . as $segment | ($segment.rkey | type) == "string" and ($segment.rkey | test("^(spec|plan):"))
+          | any($segments[]; . as $segment | ($segment.rkey | type) == "string" and ($segment.rkey | test("^command:"))
               and any($ancestors[]; . == $segment.rkey)
               and any($intervals[]; .session_id == $segment.session_id and .key == $segment.rkey
                 and $segment._t != null and .t0 <= $segment._t and $segment._t <= .t1))' --arg key "$key")" || got=error
@@ -360,7 +360,7 @@ umemo_check_anchor() {
           and ([$bindings[] | select(.type == "close" and .session_id == $session_id)] | length == 0)
           and ([$segments[] | select(.session_id == $session_id)] | length > 0)
           and all($segments[] | select(.session_id == $session_id); .rkey == "session:" + $session_id)
-          and any($edges[]; .child == $key and (.parent | test("^(spec|plan):")))' --arg session_id "$session_id" --arg key "$key")" || got=error
+          and any($edges[]; .child == $key and (.parent | test("^command:")))' --arg session_id "$session_id" --arg key "$key")" || got=error
       [ "$got" = true ] || { _umemo_fail "anchor open_start: $session_id is not an open-start session whose key $key would claim (got $got)"; return 1; }
       [ "$(jq -r --argjson pr_number "$pr" --arg key "$key" '[.probes[] | select(.pr == $pr_number and .key == $key)] | length' "$probes_file")" = 1 ] ||
         { _umemo_fail "anchor open_start: no probe has pr $pr and key $key"; return 1; }

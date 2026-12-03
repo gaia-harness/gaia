@@ -2,8 +2,7 @@
 #
 # Locking suite for the notebook library (.gaia/scripts/notebook/): concurrent
 # writers from the main checkout and a linked worktree released together
-# through a barrier; a held catalog lock across many writes; the mint lock
-# leaving catalog writes free; and a rename racing a research register.
+# through a barrier, and a held catalog lock across many writes.
 #
 # Writers start as background processes that spin on a barrier file, so they
 # all reach the catalog at once when the test creates it.
@@ -40,8 +39,8 @@ make_repo() {
   : >"$SCRATCH/empty-excludes"
   git -C "$repository" config core.excludesFile "$SCRATCH/empty-excludes"
   printf '.notebook\n' >"$repository/.gitignore"
-  mkdir -p "$repository/.gaia/scripts/spec" "$repository/.gaia/scripts/notebook"
-  for relative in .gaia/scripts/main-root-lib.sh .gaia/scripts/spec/with-ledger-lock.sh .gaia/scripts/exclusive-lock-lib.sh \
+  mkdir -p "$repository/.gaia/scripts/notebook"
+  for relative in .gaia/scripts/main-root-lib.sh .gaia/scripts/with-ledger-lock.sh .gaia/scripts/exclusive-lock-lib.sh \
     .gaia/scripts/notebook/notebook-lib.sh .gaia/scripts/notebook/notebook-lib-catalog.sh \
     .gaia/scripts/notebook/notebook-lib-paths.sh .gaia/scripts/notebook/legacy-roots.sh; do
     cp "$SOURCE_ROOT/$relative" "$repository/$relative"
@@ -135,7 +134,7 @@ assert_every_writer_landed() {
     block() {
       gaia_notebook_register research held-a-2026-10-01 active || return 11
       gaia_notebook_update research held-a-2026-10-01 "{\"status\":\"pending\"}" || return 12
-      gaia_notebook_upsert research held-b-2026-10-01 "{\"status\":\"active\"}" || return 13
+      gaia_notebook_register research held-b-2026-10-01 active || return 13
       bash "$library" register research held-c-2026-10-01 active || return 14
       : >"$scratch/inside-done"
       sleep 2
@@ -154,46 +153,4 @@ assert_every_writer_landed() {
   wait "$holder"
   [ "$(jq -r '[.items[].id] | sort | join(",")' "$CATALOG")" = "held-a-2026-10-01,held-b-2026-10-01,held-c-2026-10-01,outside-2026-10-01" ]
   [ "$(jq -r '.items[] | select(.id == "held-a-2026-10-01") | .status' "$CATALOG")" = pending ]
-}
-
-@test "a held mint lock leaves catalog writes free and blocks a second mint" {
-  export GAIA_LEDGER_LOCK_FORCE_FALLBACK=1
-  GAIA_NOTEBOOK_TREE="$REPO" bash -c '
-    source "$1"
-    hold() { : >"$1/minting"; sleep 4; : >"$1/mint-done"; }
-    gaia_notebook_with_mint_lock spec hold "$2"' _ "$LIBRARY" "$SCRATCH" >"$SCRATCH/minter.log" 2>&1 &
-  local minter="$!" waited=0
-  while [ ! -e "$SCRATCH/minting" ] && [ "$waited" -lt 300 ]; do
-    sleep 0.05
-    waited=$((waited + 1))
-  done
-  [ -e "$SCRATCH/minting" ]
-  run notebook register research during-mint-2026-10-01 active
-  [ "$status" -eq 0 ]
-  [ ! -e "$SCRATCH/mint-done" ]
-  run env GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=1 GAIA_NOTEBOOK_TREE="$REPO" bash -c 'source "$1"; gaia_notebook_with_mint_lock spec true' _ "$LIBRARY"
-  [ "$status" -eq 75 ]
-  wait "$minter"
-  [ -e "$SCRATCH/mint-done" ]
-}
-
-@test "a rename racing a research register loses neither write" {
-  export GAIA_LEDGER_LOCK_FORCE_FALLBACK=1
-  local round
-  for round in 1 2 3 4 5; do
-    run notebook register spec "SPEC-10$round" draft --extra '{"source":"local"}'
-    [ "$status" -eq 0 ]
-  done
-  for round in 1 2 3 4 5; do
-    launch_writer "$REPO" "rename$round" bash -c 'source "$1"; gaia_notebook_rename spec "$2" "$3"' _ "$LIBRARY" "SPEC-10$round" "SPEC-20$round"
-    launch_writer "$REPO" "register$round" bash "$LIBRARY" register research "r$round-2026-10-01" active
-  done
-  release_and_wait
-  for round in 1 2 3 4 5; do
-    jq -e --arg id "SPEC-20$round" 'any(.items[]; .id == $id and .renamed_from != null and .source == "local")' "$CATALOG" >/dev/null \
-      || { echo "rename $round lost"; return 1; }
-    jq -e --arg id "r$round-2026-10-01" 'any(.items[]; .id == $id)' "$CATALOG" >/dev/null \
-      || { echo "register $round lost"; return 1; }
-  done
-  [ "$(jq '.items | length' "$CATALOG")" -eq 10 ]
 }

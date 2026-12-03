@@ -63,12 +63,12 @@ activity() {
 }
 
 close_binding() {
-  printf '{"schema_version":1,"kind":"binding","type":"close","session_id":"%s","ts":"%s","ref":"command:gaia-spec-1","workflow":"gaia-spec","source":"record-command"}\n' \
+  printf '{"schema_version":1,"kind":"binding","type":"close","session_id":"%s","ts":"%s","ref":"command:gaia-wiki-1","workflow":"gaia-wiki","source":"record-command"}\n' \
     "$1" "$(iso "$2")" >>"$LEDGER"
 }
 
 start_binding() {
-  printf '{"schema_version":1,"kind":"binding","type":"start","session_id":"%s","ts":"%s","workflow":"gaia-plan","source":"transcript"}\n' \
+  printf '{"schema_version":1,"kind":"binding","type":"start","session_id":"%s","ts":"%s","workflow":"gaia-debt","source":"transcript"}\n' \
     "$1" "$(iso "$2")" >>"$LEDGER"
 }
 

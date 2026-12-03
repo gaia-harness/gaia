@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# `usage.sh record`: closes a /gaia-spec, /gaia-plan or maintenance-command run
-# and prints its Cost line. Each case drives the real flusher over a transcript
+# `usage.sh record`: closes a maintenance-command run and prints its Cost
+# line. Each case drives the real flusher over a transcript
 # written under a temporary projects tree, with the main checkout, telemetry
 # directory and projects root all pinned under $BATS_TEST_TMPDIR. Figures are
 # hand-added literals: opus at $2 per million input and $10 per million output,
@@ -87,17 +87,19 @@ after_last_close() {
 }
 last_stdout_line() { printf '%s' "${lines[$((${#lines[@]} - 1))]}"; }
 initiative_tokens() { usage initiative "$1" --line --json | jq -r '.tokens'; }
+# close_ref <n>: the run ref of the ledger's nth close row, counted from 0.
+close_ref() { jq -rs --argjson index "$1" '[.[] | select(.kind == "binding" and .type == "close")][$index].ref' "$(ledger)"; }
 
-# One gaia-spec run in sess-1: a message before the start; after it 101,000 in
+# One gaia-wiki run in sess-1: a message before the start; after it 101,000 in
 # the main file, 50,000 in a sidecar and, written after the first flush, 202,000
 # more in the main file and 303,000 in the sidecar. Inside the run: 656,000
 # tokens, $1.36.
-spec_run_fixture() {
+command_run_fixture() {
   SID="$1"
   export CLAUDE_CODE_SESSION_ID="$SID"
   mkdir -p "$(dirname "$(main_file)")"
   main_usage m0 10:00 7000 70
-  main_start s1 10:01 gaia-spec
+  main_start s1 10:01 gaia-wiki
   main_usage m1 10:02 100000 1000
   sidecar_usage a0 x0 10:01:30 50000 0
   flush_now
@@ -109,14 +111,14 @@ spec_run_fixture() {
 # without touching the checkout. No node_modules or other real directory is linked.
 scratch_scripts() {
   local scratch="$1" file
-  mkdir -p "$scratch/spec"
+  mkdir -p "$scratch"
   # gaia-lint-ignore whole-tree-mark-guard: the tests that reach this helper
   # carry the per-test whole-tree mark, because they copy the scripts directory.
   for file in "$SCRIPTS"/usage*.sh "$SCRIPTS"/token-*.sh "$SCRIPTS"/token-rates.json "$SCRIPTS"/branch-name-lib.sh \
     "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/context-checkpoint-lib.sh; do
     [ -f "$file" ] && cp "$file" "$scratch/"
   done
-  cp "$SCRIPTS/spec/with-ledger-lock.sh" "$scratch/spec/"
+  cp "$SCRIPTS/with-ledger-lock.sh" "$scratch/"
   cp "$SCRIPTS/exclusive-lock-lib.sh" "$scratch/"
   mkdir -p "$scratch/notebook"
   cp "$SCRIPTS"/notebook/*.sh "$scratch/notebook/"
@@ -126,10 +128,10 @@ scratch_scripts() {
 
 @test "record flushes the session whole, appends one close after the new segments, and prints the Cost line last" {
   local main_path sidecar_path close_ts
-  spec_run_fixture sess-1
+  command_run_fixture sess-1
   main_path="$(main_file)"
   sidecar_path="$(sidecar_file a0)"
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   [[ "$(last_stdout_line)" =~ ^Cost:\ 0\.7M\ tokens,\ \$1\.36,\ [0-9hms]+(\ \([0-9hms]+\+?\ active\))?$ ]]
@@ -137,7 +139,7 @@ scratch_scripts() {
   [ "$(jq --arg path "$main_path" '.files[$path].offset' "$TEL/usage-cursors.json")" -eq "$(wc -c <"$main_path" | tr -d ' ')" ]
   [ "$(jq --arg path "$sidecar_path" '.files[$path].offset' "$TEL/usage-cursors.json")" -eq "$(wc -c <"$sidecar_path" | tr -d ' ')" ]
   [ "$(close_count)" -eq 1 ]
-  tail -n 1 "$(ledger)" | jq -e --arg sid sess-1 '.kind == "binding" and .type == "close" and .ref == "spec:SPEC-901" and .workflow == "gaia-spec"
+  tail -n 1 "$(ledger)" | jq -e --arg sid sess-1 '.kind == "binding" and .type == "close" and (.ref | startswith("command:gaia-wiki-")) and .workflow == "gaia-wiki"
     and .session_id == $sid and .source == "record-command" and (has("start_ts") | not)' >/dev/null
   close_ts="$(tail -n 1 "$(ledger)" | jq -r '.ts')"
   jq -s -e --arg close_ts "$close_ts" '[.[] | select(.kind == "segment" and (.first_ts == "2026-10-01T10:03:00Z" or .first_ts == "2026-10-01T10:04:00Z"))]
@@ -149,33 +151,35 @@ scratch_scripts() {
 
 @test "record --json prints the same raw tokens the full-cycle initiative line reports" {
   local record_tokens
-  spec_run_fixture sess-1
-  run record spec:SPEC-901 --workflow gaia-spec --json
+  command_run_fixture sess-1
+  run record command:gaia-wiki --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   [ "$(jq -c 'keys' <<<"$(last_stdout_line)")" = '["active_lower_bound","active_seconds","dollars","elapsed_seconds","tokens"]' ]
   record_tokens="$(jq -r '.tokens' <<<"$(last_stdout_line)")"
   [ "$record_tokens" -eq 656000 ]
-  [ "$(initiative_tokens spec:SPEC-901)" -eq "$record_tokens" ]
+  [ "$(initiative_tokens "$(close_ref 0)")" -eq "$record_tokens" ]
   [ "$(LC_ALL=C printf '%.2f' "$(jq -r '.dollars' <<<"$(last_stdout_line)")")" = 1.36 ]
 }
 
-@test "a plan recorded with no spec, its branch and a PR linked, lists the three nodes and their distinct total" {
+@test "a command run recorded with its branch and a PR linked lists the three nodes and their distinct total" {
+  local run_ref
   mkdir -p "$(dirname "$(main_file)")"
   main_usage m0 10:00 7000 70
-  main_start p1 10:01 gaia-plan
+  main_start p1 10:01 gaia-wiki
   main_usage m1 10:02 100000 1000
-  run record plan:PLAN-902 --workflow gaia-plan
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
-  run usage link branch:feature/plan-work plan:PLAN-902
+  run_ref="$(close_ref 0)"
+  run usage link branch:feature/wiki-work "$run_ref"
   [ "$status" -eq 0 ]
-  run usage link pr:12 branch:feature/plan-work
+  run usage link pr:12 branch:feature/wiki-work
   [ "$status" -eq 0 ]
-  printf '{"schema_version":1,"kind":"segment","key":"branch:feature/plan-work","session_id":"s9","inherit":false,"first_ts":"2026-10-02T09:00:00Z","last_ts":"2026-10-02T09:00:00Z","messages":1,"agent_type":"main","by_model":{"claude-opus-5-5":{"fresh_input":10000,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":0}}}\n' >>"$(ledger)"
+  printf '{"schema_version":1,"kind":"segment","key":"branch:feature/wiki-work","session_id":"s9","inherit":false,"first_ts":"2026-10-02T09:00:00Z","last_ts":"2026-10-02T09:00:00Z","messages":1,"agent_type":"main","by_model":{"claude-opus-5-5":{"fresh_input":10000,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":0}}}\n' >>"$(ledger)"
   printf '{"schema_version":1,"kind":"segment","key":"pr:12","session_id":"s9","inherit":false,"first_ts":"2026-10-02T09:10:00Z","last_ts":"2026-10-02T09:10:00Z","messages":1,"agent_type":"main","by_model":{"claude-opus-5-5":{"fresh_input":5000,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":0}}}\n' >>"$(ledger)"
-  run usage initiative plan:PLAN-902
+  run usage initiative "$run_ref"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"  plan:PLAN-902  tokens 101,000  est. \$0.21"* ]]
-  [[ "$output" == *"  branch:feature/plan-work  tokens 10,000  est. \$0.02"* ]]
+  [[ "$output" == *"  $run_ref  tokens 101,000  est. \$0.21"* ]]
+  [[ "$output" == *"  branch:feature/wiki-work  tokens 10,000  est. \$0.02"* ]]
   [[ "$output" == *"  pr:12  tokens 5,000  est. \$0.01"* ]]
   [[ "$output" == *"total (distinct segments): tokens 116,000  est. \$0.24"* ]]
 }
@@ -205,32 +209,6 @@ scratch_scripts() {
   [[ "$output" == *"$second_ref"* ]]
 }
 
-@test "record accepts the test stage workflow on a spec or plan ref and refuses it on a command ref" {
-  mkdir -p "$(dirname "$(main_file)")"
-  main_start p1 10:00 gaia-plan
-  main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-plan
-  [ "$status" -eq 0 ]
-  main_start t1 "$(after_last_close 1)" gaia-test
-  main_usage m2 "$(after_last_close 2)" 4000 0
-  GAIA_USAGE_TEST_NOW="$(after_last_close 3)" run record spec:SPEC-901 --workflow gaia-test --json
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 4000 ]
-  main_start t2 "$(after_last_close 1)" gaia-test
-  main_usage m3 "$(after_last_close 2)" 6000 0
-  GAIA_USAGE_TEST_NOW="$(after_last_close 3)" run record plan:PLAN-901 --workflow gaia-test --json
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 6000 ]
-  [ "$(close_count)" -eq 3 ]
-  [ "$(jq -rs '[.[] | select(.kind == "binding" and .type == "close" and .workflow == "gaia-test")] | length' "$(ledger)")" -eq 2 ]
-  main_start t3 "$(after_last_close 1)" gaia-test
-  run --separate-stderr record command:gaia-test --workflow gaia-test
-  [ "$status" -eq 2 ]
-  [ "${#stderr_lines[@]}" -eq 1 ]
-  [ -z "$output" ]
-  [ "$(close_count)" -eq 3 ]
-}
-
 # ---------- refusals ----------
 
 # reset_run: a fresh telemetry directory and projects tree for the next case of a
@@ -247,28 +225,28 @@ reset_run() {
   echo "case: no unclaimed start"
   mkdir -p "$(dirname "$(main_file)")"
   main_usage m1 10:10 1000 0
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [ "${#stderr_lines[@]}" -eq 1 ]
-  [[ "$stderr" == *"no unclaimed gaia-spec start in this session"* ]]
-  [[ "$stderr" == *"usage.sh record spec:SPEC-901 --workflow gaia-spec --start <iso>"* ]]
+  [[ "$stderr" == *"no unclaimed gaia-wiki start in this session"* ]]
+  [[ "$stderr" == *"usage.sh record command:gaia-wiki --workflow gaia-wiki --start <iso>"* ]]
   [ "$(close_count)" -eq 0 ]
 
   echo "case: usage errors and an empty session"
   reset_run
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
-  run --separate-stderr env CLAUDE_CODE_SESSION_ID= bash "$USAGE_SCRIPT" record spec:SPEC-901 --workflow gaia-spec --main-root "$MAIN" --projects-root "$PROJECTS"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID= bash "$USAGE_SCRIPT" record command:gaia-wiki --workflow gaia-wiki --main-root "$MAIN" --projects-root "$PROJECTS"
   [ "$status" -eq 1 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
   [[ "$stderr" == *"session"* ]]
   [ "$(close_count)" -eq 0 ]
-  for case_arguments in "spec:bad --workflow gaia-spec" "spec:SPEC-901 --workflow gaia-spec --bogus" "spec:SPEC-901 --workflow gaia-spec --pr 5" \
-    "spec:SPEC-901 --workflow gaia-spec --issue 5" "spec:SPEC-901" "spec:SPEC-901 --workflow gaia-fitness" "spec:SPEC-901 --workflow nonsense" \
-    "plan:PLAN-901 --workflow gaia-spec" "command:gaia-fitness --workflow gaia-cleanse" "command:gaia-spec --workflow gaia-spec" \
-    "command:gaia-fitness --workflow gaia-fitness --pr 0" "spec:SPEC-901 --workflow gaia-spec --start not-a-time" \
-    "spec:SPEC-901 --workflow gaia-spec --start 2999-01-01T00:00:00Z" "spec:SPEC-901 --workflow gaia-spec --line"; do
+  for case_arguments in "command:bad! --workflow gaia-wiki" "command:gaia-wiki --workflow gaia-wiki --bogus" "issue:5 --workflow gaia-wiki" \
+    "spec:SPEC-901 --workflow gaia-wiki" "command:gaia-wiki" "command:gaia-wiki --workflow nonsense" \
+    "plan:PLAN-901 --workflow gaia-wiki" "command:gaia-fitness --workflow gaia-cleanse" "command:gaia-spec --workflow gaia-spec" \
+    "command:gaia-fitness --workflow gaia-fitness --pr 0" "command:gaia-wiki --workflow gaia-wiki --start not-a-time" \
+    "command:gaia-wiki --workflow gaia-wiki --start 2999-01-01T00:00:00Z" "command:gaia-wiki --workflow gaia-wiki --line"; do
     # shellcheck disable=SC2086  # the case string is word-split into arguments on purpose
     run --separate-stderr record $case_arguments
     [ "$status" -eq 2 ] || { printf 'case: %s status %s\n' "$case_arguments" "$status" >&2; return 1; }
@@ -279,13 +257,13 @@ reset_run() {
 
   echo "case: jq absent from PATH"
   reset_run
-  main_start s1 10:00 gaia-spec
-  run --separate-stderr env PATH=/var/empty "$BASH" "$USAGE_SCRIPT" record spec:SPEC-901 --workflow gaia-spec --main-root "$MAIN"
+  main_start s1 10:00 gaia-wiki
+  run --separate-stderr env PATH=/var/empty "$BASH" "$USAGE_SCRIPT" record command:gaia-wiki --workflow gaia-wiki --main-root "$MAIN"
   [ "$status" -eq 2 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
   [[ "$stderr" == *"jq"* ]]
   [ -z "$output" ]
-  run --separate-stderr env PATH=/var/empty "$BASH" "$USAGE_SCRIPT" represented spec:SPEC-901 --workflow gaia-spec --main-root "$MAIN"
+  run --separate-stderr env PATH=/var/empty "$BASH" "$USAGE_SCRIPT" represented command:gaia-wiki --workflow gaia-wiki --main-root "$MAIN"
   [ "$status" -eq 2 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
   [ -z "$output" ]
@@ -294,18 +272,18 @@ reset_run() {
   echo "case: an unreadable ledger"
   reset_run
   mkdir -p "$(ledger)"
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 2 ]
   [ "${#stderr_lines[@]}" -eq 1 ]
   [[ "$stderr" == *"cannot be read"* ]]
 
   echo "case: recording the same run twice"
   reset_run
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [ "${#stderr_lines[@]}" -eq 1 ]
@@ -315,37 +293,36 @@ reset_run() {
 
 @test "ledger lock held past the timeout: exit 1 with the stated stderr line, and nothing is written" {
   local holder_pid i=0 before
-  printf '{"schema_version":1,"kind":"binding","type":"start","session_id":"sess-1","ts":"2026-10-01T10:00:00Z","workflow":"gaia-spec","source":"transcript"}\n' >"$(ledger)"
+  printf '{"schema_version":1,"kind":"binding","type":"start","session_id":"sess-1","ts":"2026-10-01T10:00:00Z","workflow":"gaia-wiki","source":"transcript"}\n' >"$(ledger)"
   before="$(cksum <"$(ledger)")"
-  bash -c '. "$1/spec/with-ledger-lock.sh"; with_ledger_lock "$2" bash -c "touch \"\$1\"; sleep 8" _ "$3"' _ "$SCRIPTS" "$TEL" "$BATS_TEST_TMPDIR/lock-held" \
+  bash -c '. "$1/with-ledger-lock.sh"; with_ledger_lock "$2" bash -c "touch \"\$1\"; sleep 8" _ "$3"' _ "$SCRIPTS" "$TEL" "$BATS_TEST_TMPDIR/lock-held" \
     >/dev/null 2>&1 3>&- &
   holder_pid=$!
   while [ ! -e "$BATS_TEST_TMPDIR/lock-held" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
   [ -e "$BATS_TEST_TMPDIR/lock-held" ]
-  GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=1 run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=1 run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   kill "$holder_pid" 2>/dev/null || true
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [ "${#stderr_lines[@]}" -eq 1 ]
-  [[ "$stderr" == "usage record: ledger lock timed out; nothing was written, rerun: bash .gaia/scripts/usage.sh record spec:SPEC-901 --workflow gaia-spec" ]]
+  [[ "$stderr" == "usage record: ledger lock timed out; nothing was written, rerun: bash .gaia/scripts/usage.sh record command:gaia-wiki --workflow gaia-wiki" ]]
   [ "$(cksum <"$(ledger)")" = "$before" ]
 }
 
 # ---------- pairing ----------
 
-@test "record pairing: abandoned start, --start recovery, repeated runs, plan under a spec, joined and resumed sessions, recovery in a live run" {
-  local plan_line
+@test "record pairing: abandoned start, --start recovery, repeated runs, joined and resumed sessions, recovery in a live run" {
   echo "case: an abandoned start is superseded: the close pairs with the newest start, and a second record is refused"
   mkdir -p "$(dirname "$(main_file)")"
-  main_start a1 10:00 gaia-spec
+  main_start a1 10:00 gaia-wiki
   main_usage ma 10:10 1000 0
-  main_start b1 11:00 gaia-spec
+  main_start b1 11:00 gaia-wiki
   main_usage mb 11:10 2000 0
-  run record spec:SPEC-901 --workflow gaia-spec --json
+  run record command:gaia-wiki --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 2000 ]
-  [ "$(initiative_tokens spec:SPEC-901)" -eq 2000 ]
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  [ "$(initiative_tokens "$(close_ref 0)")" -eq 2000 ]
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"already recorded"* ]]
   [ "$(close_count)" -eq 1 ]
@@ -356,105 +333,83 @@ reset_run() {
   flush_now
   main_usage m1 10:10 2000 0
   main_usage m2 10:20 3000 0
-  run record spec:SPEC-901 --workflow gaia-spec --start "$(stamp 10:05)" --json
+  run record command:gaia-wiki --workflow gaia-wiki --start "$(stamp 10:05)" --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 5000 ]
   [ "$(jq -r '.elapsed_seconds' <<<"$(last_stdout_line)")" -gt 0 ]
   jq -s -e '[.[] | select(.kind == "binding" and (.type == "start" or .type == "close"))]
     | length == 2 and .[0].type == "start" and .[0].ts == "2026-10-01T10:05:00Z" and .[0].source == "record-command"
-      and .[1].type == "close" and .[1].start_ts == "2026-10-01T10:05:00Z" and .[1].ref == "spec:SPEC-901"' "$(ledger)" >/dev/null
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec --start "$(stamp 10:05)"
+      and .[1].type == "close" and .[1].start_ts == "2026-10-01T10:05:00Z" and (.[1].ref | startswith("command:gaia-wiki-"))' "$(ledger)" >/dev/null
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki --start "$(stamp 10:05)"
   [ "$status" -eq 1 ]
   [[ "$stderr" == *"already recorded"* ]]
   [ "$(close_count)" -eq 1 ]
   echo "case: two runs of one workflow in a session each report only their own segments"
   reset_run
   mkdir -p "$(dirname "$(main_file)")"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec --json
+  run record command:gaia-wiki --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 1000 ]
-  main_start s2 "$(after_last_close 1)" gaia-spec
+  main_start s2 "$(after_last_close 1)" gaia-wiki
   main_usage m2 "$(after_last_close 2)" 2000 0
-  GAIA_USAGE_TEST_NOW="$(after_last_close 3)" run record spec:SPEC-902 --workflow gaia-spec --json
+  GAIA_USAGE_TEST_NOW="$(after_last_close 3)" run record command:gaia-wiki --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 2000 ]
-  [ "$(initiative_tokens spec:SPEC-901)" -eq 1000 ]
-  [ "$(initiative_tokens spec:SPEC-902)" -eq 2000 ]
-  echo "case: a plan run recorded under a spec reports its own interval; the initiative line carries the whole cycle"
+  [ "$(initiative_tokens "$(close_ref 0)")" -eq 1000 ]
+  [ "$(initiative_tokens "$(close_ref 1)")" -eq 2000 ]
+  echo "case: a session joined from another session closes the joined run, then pairs a same-session start of another workflow"
   reset_run
   mkdir -p "$(dirname "$(main_file)")"
-  main_start s1 10:00 gaia-spec
-  main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec --json
-  [ "$status" -eq 0 ]
-  main_start p1 12:00 gaia-plan
-  main_usage m2 12:10 4000 0
-  run record spec:SPEC-901 --workflow gaia-plan --json
-  [ "$status" -eq 0 ]
-  plan_line="$(last_stdout_line)"
-  [ "$(jq -r '.tokens' <<<"$plan_line")" -eq 4000 ]
-  [ "$(initiative_tokens spec:SPEC-901)" -eq 5000 ]
-  [ "$(close_count)" -eq 2 ]
-  run usage represented spec:SPEC-901 --workflow gaia-spec
-  [ "$status" -eq 0 ]
-  run usage represented spec:SPEC-901 --workflow gaia-plan
-  [ "$status" -eq 0 ]
-  run usage initiative spec:SPEC-901 --line
-  [ "$status" -eq 0 ]
-  [[ "$(last_stdout_line)" == "Cost: 0.0M tokens, "* ]]
-  echo "case: a spec session joined from another session closes the spec run, then pairs a same-session plan start"
-  reset_run
-  mkdir -p "$(dirname "$(main_file)")"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
   SID=sess-2
   export CLAUDE_CODE_SESSION_ID="$SID"
   mkdir -p "$(dirname "$(main_file)")"
-  run usage join --workflow gaia-spec --session sess-1 --start "$(stamp 10:00)"
+  run usage join --workflow gaia-wiki --session sess-1 --start "$(stamp 10:00)"
   [ "$status" -eq 0 ]
   main_usage j1 11:00 2000 0
-  run record spec:SPEC-912 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
-  main_start p1 12:00 gaia-plan
+  main_start p1 12:00 gaia-cleanse
   main_usage j2 12:10 4000 0
-  run record spec:SPEC-912 --workflow gaia-plan
+  run record command:gaia-cleanse --workflow gaia-cleanse
   [ "$status" -eq 0 ]
   [[ "$(last_stdout_line)" == "Cost: "* ]]
-  run usage represented spec:SPEC-912 --workflow gaia-spec
+  run usage represented command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
-  run usage represented spec:SPEC-912 --workflow gaia-plan
+  run usage represented command:gaia-cleanse --workflow gaia-cleanse
   [ "$status" -eq 0 ]
-  echo "case: a resumed spec session with no start refuses the spec record, then pairs a same-session plan start"
+  echo "case: a resumed session with no start refuses the record, then pairs a same-session start of another workflow"
   reset_run
   mkdir -p "$(dirname "$(main_file)")"
   main_usage m1 10:10 1000 0
-  run --separate-stderr record spec:SPEC-913 --workflow gaia-spec
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [ "${#stderr_lines[@]}" -eq 1 ]
-  [[ "$stderr" == *"no unclaimed gaia-spec start in this session"* ]]
-  main_start p1 12:00 gaia-plan
+  [[ "$stderr" == *"no unclaimed gaia-wiki start in this session"* ]]
+  main_start p1 12:00 gaia-cleanse
   main_usage m2 12:10 4000 0
-  run record spec:SPEC-913 --workflow gaia-plan
+  run record command:gaia-cleanse --workflow gaia-cleanse
   [ "$status" -eq 0 ]
   [[ "$(last_stdout_line)" == "Cost: "* ]]
-  run usage represented spec:SPEC-913 --workflow gaia-plan
+  run usage represented command:gaia-cleanse --workflow gaia-cleanse
   [ "$status" -eq 0 ]
   echo "case: a recovery inside a live run leaves the live run's start unclaimed and its interval intact"
   reset_run
   mkdir -p "$(dirname "$(main_file)")"
   main_usage ma 09:30 500 0
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage mb 10:10 1000 0
-  run record spec:SPEC-902 --workflow gaia-spec --start "$(stamp 09:00)"
+  run record command:gaia-wiki --workflow gaia-wiki --start "$(stamp 09:00)"
   [ "$status" -eq 0 ]
-  run record spec:SPEC-901 --workflow gaia-spec --json
+  run record command:gaia-wiki --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 1000 ]
-  [ "$(initiative_tokens spec:SPEC-901)" -eq 1000 ]
-  [ "$(initiative_tokens spec:SPEC-902)" -eq 500 ]
+  [ "$(initiative_tokens "$(close_ref 1)")" -eq 1000 ]
+  [ "$(initiative_tokens "$(close_ref 0)")" -eq 500 ]
 }
 
 # ---------- the flush and the close ----------
@@ -462,9 +417,9 @@ reset_run() {
 @test "a message written after the close is not attributed to the closed interval on the next flush" {
   local close_ts late_ts
   mkdir -p "$(dirname "$(main_file)")"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   close_ts="$(tail -n 1 "$(ledger)" | jq -r '.ts')"
   late_ts="$(jq -rn --arg close_ts "$close_ts" '($close_ts | fromdateiso8601 + 60) | todate')"
@@ -472,7 +427,7 @@ reset_run() {
     "$late_ts" "$MAIN" "$SID" >>"$(main_file)"
   flush_now
   jq -s -e --arg late_ts "$late_ts" '[.[] | select(.kind == "segment" and .first_ts == $late_ts)] | length == 1' "$(ledger)" >/dev/null
-  [ "$(initiative_tokens spec:SPEC-901)" -eq 1000 ]
+  [ "$(initiative_tokens "$(close_ref 0)")" -eq 1000 ]
 }
 
 # partial_scenario: a fresh telemetry directory holding the committed start and
@@ -483,13 +438,13 @@ partial_scenario() {
   local barrier="$BATS_TEST_TMPDIR/barrier" i=0
   rm -rf "${TEL:?}" "$barrier" "${PROJECTS:?}/${ENCODED_MAIN:?}"
   mkdir -p "$TEL" "$PROJECTS/$ENCODED_MAIN"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
   flush_now
   main_usage m2 10:20 2000 0
   printf '{"type":"assistant","uuid":"u-late","timestamp":"2099-01-01T00:00:00Z","cwd":"%s","sessionId":"%s","gitBranch":"main","message":{"id":"late","model":"claude-opus-5-5","role":"assistant","usage":{"input_tokens":9000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"ok"}]}}\n' \
     "$MAIN" "$SID" >>"$(main_file)"
-  GAIA_USAGE_TEST_BARRIER="$barrier" GAIA_USAGE_BOX_FLUSH_CAP_SECONDS=1 run record spec:SPEC-901 --workflow gaia-spec
+  GAIA_USAGE_TEST_BARRIER="$barrier" GAIA_USAGE_BOX_FLUSH_CAP_SECONDS=1 run record command:gaia-wiki --workflow gaia-wiki
   touch "$barrier"
   while ! jq -s -e '[.[] | select(.kind == "segment" and (.last_ts | startswith("2099")))] | length > 0' "$(ledger)" >/dev/null 2>&1 && [ "$i" -lt 100 ]; do
     sleep 0.1
@@ -505,23 +460,23 @@ straddling_segments() {
 }
 
 @test "record --quiet writes the close and prints nothing, and a refusal still reaches stderr" {
-  spec_run_fixture sess-1
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec --quiet
+  command_run_fixture sess-1
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki --quiet
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ -z "$stderr" ]
   [ "$(close_count)" -eq 1 ]
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec --quiet
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki --quiet
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [[ "$stderr" == *"already recorded"* ]]
 }
 
 @test "an unpriced model puts a plain minimum note under the Cost line, never a partial suffix" {
-  spec_run_fixture sess-1
+  command_run_fixture sess-1
   printf '{"type":"assistant","uuid":"u-z","timestamp":"%s","cwd":"%s","sessionId":"%s","gitBranch":"main","message":{"id":"z","model":"claude-zeta-1","role":"assistant","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"ok"}]}}\n' \
     "$(stamp 10:02:30)" "$MAIN" "$SID" >>"$(main_file)"
-  run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" == Cost:* ]]
   [ "${lines[1]}" = 'Note: Includes a model GAIA has no price for, so the cost is a minimum.' ]
@@ -533,7 +488,7 @@ straddling_segments() {
   partial_scenario
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" =~ ^Cost:\ [0-9.]+M\ tokens,\ \$[0-9.]+,\ [0-9hms]+(\ \([0-9hms]+\+?\ active\))?$ ]]
-  [ "${lines[1]}" = 'Note: Some usage was still being saved, so these figures may be low. For the final numbers run: bash .gaia/scripts/usage.sh initiative SPEC-901 --box' ]
+  [ "${lines[1]}" = "Note: Some usage was still being saved, so these figures may be low. For the final numbers run: bash .gaia/scripts/usage.sh initiative $(close_ref 0) --line" ]
   grep -qF 'partial' <<<"$output" && return 1
   [ "$(close_count)" -eq 1 ]
   [ "$(straddling_segments)" -eq 0 ]
@@ -545,10 +500,10 @@ straddling_segments() {
 # bats test_tags=whole-tree
 @test "a flusher slower than the merge hook's cap but inside the box flush cap leaves the Cost line without a note" {
   local scratch="$TEMPORARY_DIRECTORY/slow-flusher"
-  spec_run_fixture record-slow-sess
+  command_run_fixture record-slow-sess
   scratch_scripts "$scratch"
   printf '#!/usr/bin/env bash\nsleep 6\n' >"$scratch/usage-flush.sh"
-  USAGE_SCRIPT="$scratch/usage.sh" run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  USAGE_SCRIPT="$scratch/usage.sh" run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" == Cost:* ]]
   grep -qF 'Some usage was still being saved' <<<"$output" && return 1
@@ -560,12 +515,12 @@ straddling_segments() {
 # waiting on it.
 @test "record flushes the session itself while another flusher for the session is running" {
   local other="$TEMPORARY_DIRECTORY/other-flusher" other_pid
-  spec_run_fixture record-own-sess
+  command_run_fixture record-own-sess
   mkdir -p "$other"
   printf '#!/usr/bin/env bash\nsleep 30\n' >"$other/usage-flush.sh"
   bash "$other/usage-flush.sh" --session "$SID" --transcript x </dev/null >/dev/null 2>&1 3>&- &
   other_pid=$!
-  GAIA_USAGE_BOX_FLUSH_CAP_SECONDS=10 run --separate-stderr record spec:SPEC-901 --workflow gaia-spec
+  GAIA_USAGE_BOX_FLUSH_CAP_SECONDS=10 run --separate-stderr record command:gaia-wiki --workflow gaia-wiki
   kill "$other_pid" 2>/dev/null || true
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" =~ ^Cost:\ 0\.7M\ tokens, ]]

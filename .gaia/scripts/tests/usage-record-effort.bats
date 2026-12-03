@@ -102,14 +102,14 @@ render_effort() {
 
 effort_file() { printf '%s/.gaia/local/cache/shared/context/%s.effort.json' "$MAIN" "$1"; }
 
-# start_joined_run: session S starts a gaia-spec run, session T joins it, and the
+# start_joined_run: session S starts a gaia-wiki run, session T joins it, and the
 # run is recorded from S. Readings are rendered by the caller beforehand.
 start_joined_run() {
   as_session "$SESSION_S"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
   as_session "$SESSION_T"
-  run usage join --workflow gaia-spec --session "$SESSION_S" --start "$(stamp 10:00)"
+  run usage join --workflow gaia-wiki --session "$SESSION_S" --start "$(stamp 10:00)"
   [ "$status" -eq 0 ]
   main_usage j1 11:00 2000 0
   as_session "$SESSION_S"
@@ -126,7 +126,7 @@ without_elapsed() { printf '%s' "${1%, *}"; }
   render_effort "$SESSION_S" high with-context
   render_effort "$SESSION_T" low
   start_joined_run
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [ "$(jq -s '[.[] | select(.kind == "binding" and .type == "close")] | length' "$(ledger)")" -eq 2 ]
   close_has_effort "$SESSION_S" high
@@ -138,7 +138,7 @@ without_elapsed() { printf '%s' "${1%, *}"; }
 @test "a session with no valid reading gets no effort key and the record is unchanged" {
   local plain_status plain_line
   start_joined_run
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   plain_status="$status"
   plain_line="$(without_elapsed "$(last_stdout_line)")"
@@ -151,7 +151,7 @@ without_elapsed() { printf '%s' "${1%, *}"; }
   mkdir -p "$(dirname "$(effort_file "$SESSION_T")")"
   printf '%s\n' '{"version":1,"session_id":"'"$SESSION_T"'","effort":"extreme","written_at":1}' >"$(effort_file "$SESSION_T")"
   start_joined_run
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq "$plain_status" ]
   [ "$(without_elapsed "$(last_stdout_line)")" = "$plain_line" ]
   close_row "$SESSION_S" | jq -e 'has("effort") | not' >/dev/null
@@ -166,9 +166,9 @@ without_elapsed() { printf '%s' "${1%, *}"; }
   jq -c '.written_at = 1' "$old_file" >"$old_file.edit"
   mv "$old_file.edit" "$old_file"
   as_session "$SESSION_S"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   close_has_effort "$SESSION_S" medium
   echo "case: a level and no context_window"
@@ -176,9 +176,9 @@ without_elapsed() { printf '%s' "${1%, *}"; }
   render_effort "$SESSION_S" xhigh
   [ ! -e "$MAIN/.gaia/local/cache/shared/context/$SESSION_S.json" ]
   as_session "$SESSION_S"
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec
+  run record command:gaia-wiki --workflow gaia-wiki
   [ "$status" -eq 0 ]
   close_has_effort "$SESSION_S" xhigh
 }
@@ -187,7 +187,7 @@ without_elapsed() { printf '%s' "${1%, *}"; }
   render_effort "$SESSION_S" max
   as_session "$SESSION_S"
   main_usage m1 10:10 1000 0
-  run record spec:SPEC-901 --workflow gaia-spec --start "$(stamp 10:05)"
+  run record command:gaia-wiki --workflow gaia-wiki --start "$(stamp 10:05)"
   [ "$status" -eq 0 ]
   close_has_effort "$SESSION_S" max
   jq -s -e '[.[] | select(.kind == "binding" and .type == "start")] | length == 1 and all(.[]; has("effort") | not)' "$(ledger)" >/dev/null

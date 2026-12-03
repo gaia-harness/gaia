@@ -304,11 +304,9 @@ apps/web/test/mock-url.test.ts
 # --- 7. Scratch + transient ---
 # Local working directories: per-machine state
 # (including the shared update-tarball cache at `.gaia/local/cache/shared/`),
-# update-merge stage area, init backup. Per-machine SPEC, plan and research
-# state lives under the gitignored `.notebook/` (and GAIA's internal state
-# under `.gaia/local/`, excluded by the line below); a fresh adopter starts
-# SPEC numbering from an empty catalog and an unseeded remote `spec/*` tag
-# namespace.
+# update-merge stage area, init backup. Per-machine research state lives
+# under the gitignored `.notebook/` (and GAIA's internal state under
+# `.gaia/local/`, excluded by the line below).
 .gaia/local
 .gaia-backup
 

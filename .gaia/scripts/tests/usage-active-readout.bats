@@ -45,7 +45,7 @@ setup() {
   source "$BATS_TEST_DIRNAME/helpers/usage-transcript.sh"
   USAGE_SCRIPT="$SCRIPTS/usage.sh"
   FLUSH_SCRIPT="$SCRIPTS/usage-flush.sh"
-  REF=spec:SPEC-900
+  REF=init:run-900
 }
 
 # ---------- transcripts ----------
@@ -135,14 +135,14 @@ usage_from() {
 # without touching the checkout. No node_modules or other real directory is linked.
 scratch_scripts() {
   local scratch="$1" file
-  mkdir -p "$scratch/spec" "$scratch/notebook"
+  mkdir -p "$scratch/notebook"
   # gaia-lint-ignore whole-tree-mark-guard: every test that reaches this helper
   # carries the per-test whole-tree mark, because it copies the scripts directory.
   for file in "$SCRIPTS"/usage*.sh "$SCRIPTS"/token-*.sh "$SCRIPTS"/token-rates.json "$SCRIPTS"/branch-name-lib.sh \
     "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/context-checkpoint-lib.sh; do
     [ -f "$file" ] && cp "$file" "$scratch/"
   done
-  cp "$SCRIPTS/spec/with-ledger-lock.sh" "$scratch/spec/"
+  cp "$SCRIPTS/with-ledger-lock.sh" "$scratch/"
   cp "$SCRIPTS/exclusive-lock-lib.sh" "$scratch/"
   cp "$SCRIPTS"/notebook/*.sh "$scratch/notebook/"
 }
@@ -169,7 +169,7 @@ legacy_scripts() {
 # Two closed turns two hours apart, each a minute of work with a 60 s turn length.
 build_idle_gap() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:01:00
   turn_length 10:01:00 60000
   prompt 12:00:00
@@ -177,28 +177,29 @@ build_idle_gap() {
   work 12:01:00
   turn_length 12:01:00 60000
   flush
-  close_run s-main 12:01:00 "$REF" gaia-spec
+  close_run s-main 12:01:00 "$REF" gaia-wiki
 }
 
-# Spec and Plan runs in one session, and Other work: a segment recorded before
-# facts existed and a second session whose one turn overlaps the Plan's first.
+# A gaia-wiki and a gaia-debt run in one session, and Other work: a segment
+# recorded before facts existed and a second session whose one turn overlaps
+# the gaia-debt run's first.
 build_three_rows() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec 250000
+  skill 10:00:00 gaia-wiki 250000
   work 10:05:00 250000
   prompt 10:25:00
   work 10:25:00 250000
   work 10:30:00 250000
   flush
-  close_run s-main 10:30:00 "$REF" gaia-spec
+  close_run s-main 10:30:00 "$REF" gaia-wiki
   prompt 10:32:00
-  skill 10:32:00 gaia-plan 500000
+  skill 10:32:00 gaia-debt 500000
   work 10:40:00 500000
   prompt 10:58:00
   work 10:58:00 500000
   work 11:00:00 500000
   flush
-  close_run s-main 11:00:00 "$REF" gaia-plan
+  close_run s-main 11:00:00 "$REF" gaia-debt
   usage link research:active-topic "$REF" >/dev/null
   usage declare research:active-topic --session s-old --at "$(at 08:59:00)" >/dev/null
   old_segment s-old session:s-old 09:00:00 09:10:00 1500000
@@ -214,16 +215,16 @@ build_three_rows() {
 # A run recorded before facts existed (09:00 to 09:10) and one closed turn after
 # it, 10:00:00 to 10:12:04, with a 724 s turn length.
 build_mixed() {
-  start_run s-old 08:59:00 gaia-spec
+  start_run s-old 08:59:00 gaia-wiki
   old_segment s-old session:s-old 09:00:00 09:10:00 100000
-  close_run s-old 09:11:00 "$REF" gaia-spec
+  close_run s-old 09:11:00 "$REF" gaia-wiki
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:05:00
   work 10:12:04
   turn_length 10:12:04 724000
   flush
-  close_run s-main 10:12:05 "$REF" gaia-spec
+  close_run s-main 10:12:05 "$REF" gaia-wiki
 }
 
 # activity_backfill <session> <from> <to>: the backfill row covering spend
@@ -265,7 +266,7 @@ build_per_pr() {
 # The hooks run between the lines (a flush, or nothing).
 build_binding_cap() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:05:00
   work 10:10:00
   "${1:-true}"
@@ -276,7 +277,7 @@ build_binding_cap() {
   work 12:01:00
   turn_length 12:01:00 60000
   flush
-  close_run s-main 12:01:00 "$REF" gaia-spec
+  close_run s-main 12:01:00 "$REF" gaia-wiki
 }
 
 # The first turn's work in one flush and its turn length alone in the next,
@@ -299,14 +300,14 @@ build_per_pr_mixed() {
   usage link --merge 102 --branch feat/mixed-pr --merged-at "$(at 12:00:00)" >/dev/null
 }
 
-# Spend recorded before facts existed only: Spec, Plan and branch work under one root.
+# Spend recorded before facts existed only: two workflow runs and branch work under one root.
 build_fact_less() {
-  start_run s2 09:00:00 gaia-spec
+  start_run s2 09:00:00 gaia-wiki
   old_segment s2 session:s2 09:10:00 09:20:00 1000000
-  close_run s2 09:30:00 "$REF" gaia-spec
-  start_run s3 10:00:00 gaia-plan
+  close_run s2 09:30:00 "$REF" gaia-wiki
+  start_run s3 10:00:00 gaia-debt
   old_segment s3 session:s3 10:10:00 10:20:00 2000000
-  close_run s3 10:40:00 "$REF" gaia-plan
+  close_run s3 10:40:00 "$REF" gaia-debt
   old_segment s4 branch:feat/build-x 11:00:00 11:45:00 3000000
   usage link branch:feat/build-x "$REF" >/dev/null
 }
@@ -323,7 +324,7 @@ check_line() {
 @test "the line readout counts active time for each turn shape in the flushed transcript" {
   # a seven-minute tool call that writes nothing while it runs counts in full
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   tool_call 10:01:00 t-bash
   answer 10:08:00 t-bash
   work 10:09:00
@@ -333,13 +334,13 @@ check_line() {
   work 12:01:00
   turn_length 12:01:00 60000
   flush
-  close_run s-main 12:01:00 "$REF" gaia-spec
+  close_run s-main 12:01:00 "$REF" gaia-wiki
   check_line 'seven-minute tool call' 'Cost: 0.5M tokens, $0.50, 2h1m0s (10m0s active)'
 
   # a question wait is left out even when a flush runs inside it
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   ask 10:02:00 t-ask
   flush
   answer 10:08:00 t-ask
@@ -350,13 +351,13 @@ check_line() {
   work 12:01:00
   turn_length 12:01:00 60000
   flush
-  close_run s-main 12:01:00 "$REF" gaia-spec
+  close_run s-main 12:01:00 "$REF" gaia-wiki
   check_line 'question wait across a flush' 'Cost: 0.5M tokens, $0.50, 2h1m0s (5m0s active)'
 
   # a notification turn counts from its own opener even when its turn length reaches back to the human prompt
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:01:00
   turn_length 10:01:00 60000
   notification 10:04:00
@@ -365,13 +366,13 @@ check_line() {
   work 10:06:00
   turn_length 10:06:00 360000
   flush
-  close_run s-main 10:06:00 "$REF" gaia-spec
+  close_run s-main 10:06:00 "$REF" gaia-wiki
   check_line 'notification turn' 'Cost: 0.4M tokens, $0.40, 6m0s (3m0s active)'
 
   # an interrupted turn with no turn length counts to its last work entry and is not marked a minimum
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:02:30
   interrupt 10:02:31
   prompt 11:00:00
@@ -379,20 +380,20 @@ check_line() {
   work 11:01:00
   turn_length 11:01:00 60000
   flush
-  close_run s-main 11:01:00 "$REF" gaia-spec
+  close_run s-main 11:01:00 "$REF" gaia-wiki
   check_line 'interrupted turn' 'Cost: 0.4M tokens, $0.40, 1h1m0s (3m30s active)'
 
   # a headless session counts its whole work span; its interactive twin counts its turns
   reset_run
-  UT_ENTRYPOINT=sdk-cli two_prompt_session s-headless spec:SPEC-901
-  UT_ENTRYPOINT=cli two_prompt_session s-interactive spec:SPEC-902
-  check_line 'headless session' 'Cost: 0.4M tokens, $0.40, 20m0s (20m0s active)' spec:SPEC-901
-  check_line 'interactive twin' 'Cost: 0.4M tokens, $0.40, 20m0s (10m0s active)' spec:SPEC-902
+  UT_ENTRYPOINT=sdk-cli two_prompt_session s-headless init:run-901
+  UT_ENTRYPOINT=cli two_prompt_session s-interactive init:run-902
+  check_line 'headless session' 'Cost: 0.4M tokens, $0.40, 20m0s (20m0s active)' init:run-901
+  check_line 'interactive twin' 'Cost: 0.4M tokens, $0.40, 20m0s (10m0s active)' init:run-902
 
   # trailing stop-hook and away summaries are not work and do not extend a turn
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:04:00
   system_entry 10:04:00 stop_hook_summary
   system_entry 10:07:00 away_summary
@@ -400,13 +401,13 @@ check_line() {
   work 11:00:00
   work 11:01:00
   flush
-  close_run s-main 11:01:00 "$REF" gaia-spec
+  close_run s-main 11:01:00 "$REF" gaia-wiki
   check_line 'trailing summaries' 'Cost: 0.4M tokens, $0.40, 1h1m0s (5m0s active)'
 
   # a mid-turn question wait is subtracted and an overlapping sub-agent counts once
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   ask 10:04:00 t-ask
   answer 10:10:00 t-ask
   work 10:10:00
@@ -414,13 +415,13 @@ check_line() {
   sidecar_work a1 general-purpose 10:00:00
   sidecar_work a1 general-purpose 10:04:00
   flush
-  close_run s-main 10:10:00 "$REF" gaia-spec
+  close_run s-main 10:10:00 "$REF" gaia-wiki
   check_line 'mid-turn question wait with sub-agent' 'Cost: 0.5M tokens, $0.50, 10m0s (4m0s active)'
 
   # with no turn lengths anywhere each turn counts its own work less its question wait
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:03:00
   system_entry 10:03:00 stop_hook_summary
   prompt 10:30:00
@@ -433,7 +434,7 @@ check_line() {
   work 11:02:00
   system_entry 11:02:00 stop_hook_summary
   flush
-  close_run s-main 11:02:00 "$REF" gaia-spec
+  close_run s-main 11:02:00 "$REF" gaia-wiki
   check_line 'no turn lengths' 'Cost: 0.6M tokens, $0.60, 1h2m0s (9m0s active)'
 
   # a turn length shorter than the turn's work caps it through the line readout
@@ -444,11 +445,11 @@ check_line() {
   # the stretch from a prompt to the first spend falls outside the line's span
   reset_run
   prompt 10:00:00
-  skill 10:01:00 gaia-spec
+  skill 10:01:00 gaia-wiki
   work 10:03:00
   turn_length 10:03:00 180000
   flush
-  close_run s-main 10:03:00 "$REF" gaia-spec
+  close_run s-main 10:03:00 "$REF" gaia-wiki
   check_line 'prompt before first spend' 'Cost: 0.2M tokens, $0.20, 2m0s (2m0s active)'
 }
 
@@ -457,13 +458,13 @@ check_line() {
 two_prompt_session() {
   UT_SESSION="$1"
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:05:00
   prompt 10:15:00
   work 10:15:00
   work 10:20:00
   flush
-  close_run "$1" 10:20:00 "$2" gaia-spec
+  close_run "$1" 10:20:00 "$2" gaia-wiki
   UT_SESSION=s-main
 }
 
@@ -471,12 +472,12 @@ two_prompt_session() {
 
 # The box of the three-row ledger: workflow rows clip to their runs, Other work
 # to its own spend, and the Total is the union over the whole root, so the
-# Plan's overlap with the second session counts once.
-THREE_ROW_BOX='SPEC-900 Cost
+# gaia-debt run's overlap with the second session counts once.
+THREE_ROW_BOX='run-900 Cost
 
 +---------------------------------------------------------+
-|       Spec: 1.0M tokens, $1.00, 30m0s (10m0s active)    |
-|       Plan: 2.0M tokens, $2.00, 28m0s (10m0s active)    |
+|  gaia-wiki: 1.0M tokens, $1.00, 30m0s (10m0s active)    |
+|  gaia-debt: 2.0M tokens, $2.00, 28m0s (10m0s active)    |
 | Other work: 3.0M tokens, $3.00, 1h45m0s (10m0s+ active) |
 +---------------------------------------------------------+
 |      Total: 6.0M tokens, $6.00, 2h0m0s (25m0s+ active)  |
@@ -487,15 +488,15 @@ Note: Some of this spend predates active-time tracking, so the active time is a 
 # Today's readouts over the fact-less ledger, as the scripts before active time
 # printed them.
 FACT_LESS_LINE='Cost: 6.0M tokens, $6.00, 2h35m0s'
-FACT_LESS_BOX='SPEC-900 Cost
+FACT_LESS_BOX='run-900 Cost
 
-+--------------------------------------+
-|    Spec: 1.0M tokens, $1.00, 30m0s   |
-|    Plan: 2.0M tokens, $2.00, 40m0s   |
-| Execute: 3.0M tokens, $3.00, 45m0s   |
-+--------------------------------------+
-|   Total: 6.0M tokens, $6.00, 2h35m0s |
-+--------------------------------------+'
++----------------------------------------+
+| gaia-wiki: 1.0M tokens, $1.00, 30m0s   |
+| gaia-debt: 2.0M tokens, $2.00, 40m0s   |
+|   Execute: 3.0M tokens, $3.00, 45m0s   |
++----------------------------------------+
+|     Total: 6.0M tokens, $6.00, 2h35m0s |
++----------------------------------------+'
 
 PER_PR_BOX='PR #101 Cost
 
@@ -539,7 +540,7 @@ active_pairs() { jq -c '[.. | objects | select(has("elapsed_seconds")) | [.activ
   build_three_rows
   run usage initiative "$REF" --box --json
   [ "$status" -eq 0 ]
-  [ "$(jq -c '[.rows[] | [.label, .active_seconds, .active_lower_bound]]' <<<"$output")" = '[["Spec",600,false],["Plan",600,false],["Other work",600,true]]' ]
+  [ "$(jq -c '[.rows[] | [.label, .active_seconds, .active_lower_bound]]' <<<"$output")" = '[["gaia-wiki",600,false],["gaia-debt",600,false],["Other work",600,true]]' ]
   [ "$(jq -c '.total | [.active_seconds, .active_lower_bound]' <<<"$output")" = '[1500,true]' ]
   run usage initiative "$REF" --line --json
   [ "$status" -eq 0 ]
@@ -574,20 +575,21 @@ Note: Some of this spend predates active-time tracking, so the active time is a 
   [ "$output" = 'Cost: 0.4M tokens, $0.40, 2h1m0s (2m0s active)' ] || { echo "case covered box: $output" >&2; return 1; }
 }
 
-# build_straddle <close> <plan start> <spec last work> <plan last work>: one
-# turn that a Spec close and the Plan's Skill call split, with no turn length.
+# build_straddle <close> <second start> <first last work> <second last work>: one
+# turn that the first run's close and the second run's Skill call split, with no
+# turn length.
 build_straddle() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work "$3"
-  close_run s-main "$1" "$REF" gaia-spec
-  skill "$2" gaia-plan
+  close_run s-main "$1" "$REF" gaia-wiki
+  skill "$2" gaia-debt
   work "$4"
   flush
-  close_run s-main "$4" "$REF" gaia-plan
+  close_run s-main "$4" "$REF" gaia-debt
 }
 
-# split_rows: the Spec and Plan active seconds, then the line's, space-separated.
+# split_rows: the two runs' active seconds, then the line's, space-separated.
 split_rows() {
   printf '%s %s\n' "$(usage initiative "$REF" --box --json | jq -r '[.rows[].active_seconds] | join(" ")')" \
     "$(usage initiative "$REF" --line --json | jq -r '.active_seconds')"
@@ -595,7 +597,7 @@ split_rows() {
 
 @test "a turn split by a close gives each row its own side" {
   build_straddle 10:05:00 10:05:00 10:04:00 10:10:00
-  [ "$(split_rows)" = '300 300 600' ] || { echo "case Spec close and the Plan start" >&2; return 1; }
+  [ "$(split_rows)" = '300 300 600' ] || { echo "case first close and the second start" >&2; return 1; }
 
   reset_run
   build_straddle 10:05:00.250 10:05:00.500 10:05:00.000 10:10:00.500
@@ -611,7 +613,7 @@ split_rows() {
 # 12:00:30 commits the second turn's prompt and both transcripts so far.
 split_flush_session() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:01:00
   turn_length 10:01:00 60000
   prompt 12:00:00
@@ -625,7 +627,7 @@ split_flush_session() {
   flush
   # After the last entry: a run holds a segment that starts before its close,
   # and the second piece's main segment starts at 12:01:00.
-  close_run s-main 12:01:30 "$REF" gaia-spec
+  close_run s-main 12:01:30 "$REF" gaia-wiki
 }
 
 @test "a single flush of the complete transcripts and their sub-agent counts the second turn once" {

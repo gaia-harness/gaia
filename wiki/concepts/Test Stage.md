@@ -21,11 +21,11 @@ The SPEC owns the requirements. Its `## Behaviors` section states each behavior 
 
 - A `## Tests` section in each task doc, one line per test naming the behavior, the layer, the security kind and the test's file and title.
 - For a spec-derived plan, a closing phase with one task per SPEC flow, each carrying one flow test line.
-- A `TEST-STAGE` record in the plan folder: `running` before any line is written, `ran` only after the checks pass, `skipped` when the user skips. `.gaia/scripts/spec/flow-coverage.sh` and `.gaia/scripts/spec/plan-verify.sh` read it, and a skipped or absent stage reports each flow as a gap instead of a finding.
+- A `TEST-STAGE` record in the plan folder: `running` before any line is written, `ran` only after the checks pass, `skipped` when the user skips. `flow-coverage.sh` (removed with the spec and plan pipeline) and `plan-verify.sh` (removed with the spec and plan pipeline) read it, and a skipped or absent stage reports each flow as a gap instead of a finding.
 
 ## Checks
 
-`.gaia/scripts/spec/test-stage-check.mjs` is the deterministic floor: well-formed lines, ids the SPEC states, a test for every security, refusal and data-loss behavior and for every flow, and no two tests of one behavior at one layer. One review lens (`TST`) checks what a script cannot, that each listed test proves a behavior the SPEC states, that the cap holds and that each test and phase gate obeys the phase placement rule. It reads a script-written digest of the test lists first and opens other plan files on demand; when the digest is unavailable it reads the whole plan. The lens dispatches through `.claude/skills/gaia/references/spec/lens-dispatch.md`.
+`test-stage-check.mjs` (removed with the spec and plan pipeline) is the deterministic floor: well-formed lines, ids the SPEC states, a test for every security, refusal and data-loss behavior and for every flow, and no two tests of one behavior at one layer. One review lens (`TST`) checks what a script cannot, that each listed test proves a behavior the SPEC states, that the cap holds and that each test and phase gate obeys the phase placement rule. It reads a script-written digest of the test lists first and opens other plan files on demand; when the digest is unavailable it reads the whole plan. The lens dispatches through `.claude/skills/gaia/references/spec/lens-dispatch.md`.
 
 ## Security tests
 

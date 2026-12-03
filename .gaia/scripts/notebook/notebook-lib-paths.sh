@@ -3,19 +3,12 @@
 # location for the notebook library. Sourced only by notebook-lib.sh, which
 # owns the layout, the id patterns and the exit codes; see its header.
 
-_GAIA_NOTEBOOK_SPEC_ID_PATTERN='^SPEC-[0-9]{3,}$'
-_GAIA_NOTEBOOK_PLAN_ID_PATTERN='^PLAN-[0-9]{3,}$'
 _GAIA_NOTEBOOK_RESEARCH_ID_PATTERN='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
-_GAIA_NOTEBOOK_SPEC_PLAN_PATTERN='^plan(-[0-9]+)?$'
 
 gaia_notebook_valid_id() {
   local kind="${1:-}" id="${2:-}" pattern
   _gaia_notebook_kind_valid "$kind" || return 2
-  case "$kind" in
-    spec) pattern="$_GAIA_NOTEBOOK_SPEC_ID_PATTERN" ;;
-    plan) pattern="$_GAIA_NOTEBOOK_PLAN_ID_PATTERN" ;;
-    research) pattern="$_GAIA_NOTEBOOK_RESEARCH_ID_PATTERN" ;;
-  esac
+  pattern="$_GAIA_NOTEBOOK_RESEARCH_ID_PATTERN"
   # The C locale keeps the bracket ranges to ASCII, so no id can carry a
   # character a path or a shell glob treats specially.
   if LC_ALL=C _gaia_notebook_matches "$id" "$pattern"; then
@@ -127,7 +120,7 @@ _gaia_notebook_relative_to_notebook() {
 }
 
 gaia_notebook_classify_path() {
-  local input="${1:-}" main relative top rest id child
+  local input="${1:-}" main relative top rest id
   [ -n "$input" ] || return 1
   main="$(_gaia_notebook_main)" || return 1
   relative="$(_gaia_notebook_relative_to_notebook "$input" "$main")" || return 1
@@ -135,22 +128,7 @@ gaia_notebook_classify_path() {
   rest="${relative#"$top"}"
   rest="${rest#/}"
   id="${rest%%/*}"
-  child="${rest#"$id"}"
-  child="${child#/}"
-  child="${child%%/*}"
   case "$top" in
-    specs)
-      gaia_notebook_valid_id spec "$id" 2>/dev/null || return 1
-      if [ -n "$child" ] && LC_ALL=C _gaia_notebook_matches "$child" "$_GAIA_NOTEBOOK_SPEC_PLAN_PATTERN"; then
-        printf 'spec-plan %s %s\n' "$id" "$child"
-      else
-        printf 'spec %s\n' "$id"
-      fi
-      ;;
-    plans)
-      gaia_notebook_valid_id plan "$id" 2>/dev/null || return 1
-      printf 'plan %s\n' "$id"
-      ;;
     research)
       gaia_notebook_valid_id research "$id" 2>/dev/null || return 1
       printf 'research %s\n' "$id"

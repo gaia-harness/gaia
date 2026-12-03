@@ -59,7 +59,7 @@ STUB
   OLD_STAMP="2026-01-01T00:00:00Z"
 }
 
-# reaper_fixture [--no-remote] [--legacy]: builds the repository in REPO.
+# reaper_fixture [--no-remote]: builds the repository in REPO.
 reaper_fixture() {
   local with_remote=1 helper_arguments=() argument
   for argument in "$@"; do
@@ -127,20 +127,6 @@ add_research() {
       created_at: $stamp, status_changed_at: $stamp} + $extra')"
 }
 
-# add_spec <SPEC-NNN> <status> <links-json> [<extra-json>]
-add_spec() {
-  append_row "$(jq -cn --arg id "$1" --arg status "$2" --argjson links "$3" --argjson extra "${4:-{\}}" --arg stamp "$OLD_STAMP" \
-    '{kind: "spec", id: $id, path: ("specs/" + $id), status: $status, subject: $id,
-      created_at: $stamp, status_changed_at: $stamp, links: $links} + $extra')"
-}
-
-# add_plan <PLAN-NNN> <status> <links-json> [<extra-json>]
-add_plan() {
-  append_row "$(jq -cn --arg id "$1" --arg status "$2" --argjson links "$3" --argjson extra "${4:-{\}}" --arg stamp "$OLD_STAMP" \
-    '{kind: "plan", id: $id, path: ("plans/" + $id), status: $status, subject: $id,
-      created_at: $stamp, status_changed_at: $stamp, links: $links} + $extra')"
-}
-
 # gh_stub_mode ok|fail|nonjson|unauth|slow
 gh_stub_mode() { printf '%s\n' "$1" >"$GH_STUB_DIR/mode"; }
 
@@ -151,6 +137,12 @@ gh_stub_issue() {
     '. += [{number: $number, title: $title, body: $body} + (if $pr == "pr" then {pull_request: {url: "x"}} else {} end)]' \
     "$GH_STUB_DIR/issues.json")"
   printf '%s\n' "$updated" >"$GH_STUB_DIR/issues.json"
+}
+
+# add_branch_edge <branch> <slug>: links branch:<branch> to research:<slug> on
+# the fixture's usage ledger.
+add_branch_edge() {
+  bash "$REPO/.gaia/scripts/usage.sh" link "branch:$1" "research:$2" --main-root "$REPO"
 }
 
 # gh_stub_pull_request <number> <OPEN|MERGED|CLOSED> <head-branch>

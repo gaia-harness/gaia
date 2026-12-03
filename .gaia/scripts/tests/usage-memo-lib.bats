@@ -55,7 +55,7 @@ base_stores() {
   {
     link_row pr:5 branch:fix/12-foo
     link_row pr:6 branch:feat/3-link
-    link_row branch:plan/spec-024-x spec:SPEC-024
+    link_row branch:wiki/24-x issue:24
   } >"$LINKS_STORE"
 }
 
@@ -267,7 +267,7 @@ load_reason() {
   init_memo
   gaia_usage_memo_save "$MEMO"
   [ "$(load_reason)" = "path=warm" ]
-  subst_file "$MEMO" '"spec:SPEC-024"' '"spec:SPEC-025"'
+  subst_file "$MEMO" '"issue:24"' '"issue:25"'
   do_load
   [ "$(last_trace)" = "path=cold reason=sum" ]
   [ "$GAIA_USAGE_MEMO_STATE" = cold ]
@@ -298,18 +298,18 @@ wrap_derivations() {
 @test "warm-up tail: appended rows derive exactly the new keys and model, and the offsets advance" {
   base_stores
   init_memo
-  [ "$(memo_get '.derive | keys | join(",")')" = "branch:chore/update-deps,branch:feat/3-link,branch:fix/12-foo,branch:plan/spec-024-x" ]
+  [ "$(memo_get '.derive | keys | join(",")')" = "branch:chore/update-deps,branch:feat/3-link,branch:fix/12-foo,branch:wiki/24-x" ]
   [ "$(memo_get '.models | join(",")')" = "m-one,m-two" ]
   gaia_usage_memo_save "$MEMO"
   gaia_usage_memo_load "$MEMO"
   wrap_derivations
   segment_row branch:topic/77-new m-three >>"$USAGE_STORE"
-  link_row pr:9 branch:plan/spec-090-q >>"$LINKS_STORE"
+  link_row pr:9 branch:test/90-q >>"$LINKS_STORE"
   : >"$TRACE"
   warm_all
-  [ "$(cat "$TEMPORARY_DIRECTORY/derive.args")" = $'branch:plan/spec-090-q\nbranch:topic/77-new' ]
+  [ "$(cat "$TEMPORARY_DIRECTORY/derive.args")" = $'branch:test/90-q\nbranch:topic/77-new' ]
   [ "$(memo_get '.derive["branch:topic/77-new"] | length')" = 0 ]
-  [ "$(memo_get '.derive["branch:plan/spec-090-q"] | join(",")')" = "spec:SPEC-090" ]
+  [ "$(memo_get '.derive["branch:test/90-q"] | join(",")')" = "issue:90" ]
   [ "$(memo_get '.models | join(",")')" = "m-one,m-three,m-two" ]
   [ "$(memo_get '.stores.u.off')" = "$(file_size "$USAGE_STORE")" ]
   [ "$(memo_get '.stores.l.off')" = "$(file_size "$LINKS_STORE")" ]
@@ -482,11 +482,11 @@ cover() {
   [ "$(jq -c '.gap' <<<"$cover_output")" = null ]
   [ "$(jq '.restricted_edges | length' <<<"$cover_output")" -ge 4 ]
   [ "$(jq '.restricted_edges == .full_edges' <<<"$cover_output")" = true ]
-  [ "$(jq -c '.present.bkeys' <<<"$cover_output")" = '["branch:chore/update-deps","branch:feat/3-link","branch:fix/12-foo","branch:plan/spec-024-x"]' ]
+  [ "$(jq -c '.present.bkeys' <<<"$cover_output")" = '["branch:chore/update-deps","branch:feat/3-link","branch:fix/12-foo","branch:wiki/24-x"]' ]
   [ "$(jq -c --argjson store_keys "$keys" '.present.models == $store_keys.models and ($store_keys | keys) == ["default","derive","models"]' <<<"$cover_output")" = true ]
   [ "$(jq -c '.memo_keys.models' <<<"$cover_output")" = '["m-one","m-two"]' ]
   # Every non-empty memo derive entry the stores name is in the restricted keys.
-  [ "$(jq -c '.memo_keys.derive | keys' <<<"$cover_output")" = '["branch:feat/3-link","branch:fix/12-foo","branch:plan/spec-024-x"]' ]
+  [ "$(jq -c '.memo_keys.derive | keys' <<<"$cover_output")" = '["branch:feat/3-link","branch:fix/12-foo","branch:wiki/24-x"]' ]
 }
 
 @test "coverage jq: the gap names exactly what the memo lacks, in each direction" {
@@ -494,9 +494,9 @@ cover() {
   init_memo
   local keys memo cover_output
   keys="$(gaia_usage_keys_json "$TEMPORARY_DIRECTORY/nogit" "$USAGE_STORE" "$LINKS_STORE")"
-  memo="$(jq -c 'del(.derive["branch:plan/spec-024-x"])' <<<"$GAIA_USAGE_MEMO")"
+  memo="$(jq -c 'del(.derive["branch:wiki/24-x"])' <<<"$GAIA_USAGE_MEMO")"
   cover_output="$(cover "$memo" "$keys")"
-  [ "$(jq -c '.gap' <<<"$cover_output")" = '{"bkeys":["branch:plan/spec-024-x"],"models":[],"models_extra":[]}' ]
+  [ "$(jq -c '.gap' <<<"$cover_output")" = '{"bkeys":["branch:wiki/24-x"],"models":[],"models_extra":[]}' ]
   memo="$(jq -c 'del(.derive["branch:feat/3-link"]) | .models = ["m-one"]' <<<"$GAIA_USAGE_MEMO")"
   cover_output="$(cover "$memo" "$keys")"
   [ "$(jq -c '.gap' <<<"$cover_output")" = '{"bkeys":["branch:feat/3-link"],"models":["m-two"],"models_extra":[]}' ]
@@ -513,8 +513,8 @@ cover() {
   base_stores
   init_memo
   GAIA_USAGE_MEMO_DIRTY=0
-  gaia_usage_memo_merge_gap '{"bkeys":["branch:plan/spec-055-gap","branch:fix/4-gapkey"],"models":["m-gap"],"models_extra":[]}'
-  [ "$(memo_get '.derive["branch:plan/spec-055-gap"] | join(",")')" = "spec:SPEC-055" ]
+  gaia_usage_memo_merge_gap '{"bkeys":["branch:refactor/55-gap","branch:fix/4-gapkey"],"models":["m-gap"],"models_extra":[]}'
+  [ "$(memo_get '.derive["branch:refactor/55-gap"] | join(",")')" = "issue:55" ]
   [ "$(memo_get '.derive["branch:fix/4-gapkey"] | join(",")')" = "issue:4" ]
   [ "$(memo_get '.models | index("m-gap") != null')" = true ]
   [ "$GAIA_USAGE_MEMO_DIRTY" = 1 ]

@@ -112,6 +112,9 @@ has_line() { grep -qxF -- "$1" <<<"$output" || { printf 'missing line: [%s]\nin:
 
 RESEARCH_WRITE_PATH="research/topic-x-2026-10-01/README.md"
 
+# binding_refs: the research refs of the ledger's binding rows, one per line.
+binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
+
 @test "research Write path form: the main notebook path binds its topic; a worktree symlink path and the retired root bind nothing" {
   echo "case: a main-path Write binds its session; a worktree-path Write binds nothing"
   make_worktree_session "$WORKTREE/.notebook/$RESEARCH_WRITE_PATH"
@@ -148,9 +151,6 @@ RESEARCH_WRITE_PATH="research/topic-x-2026-10-01/README.md"
   has_line "  total (distinct segments): tokens 330  est. \$0.00"
 }
 
-# binding_refs: the research refs of the ledger's binding rows, one per line.
-binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
-
 @test "a binding whose research folder is absent or later removed is still read and attributed without error" {
   echo "case: a binding to a research folder that never existed is read without error"
   rmdir "$MAIN/.notebook/research"
@@ -169,16 +169,6 @@ binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
   has_line "  total (distinct segments): tokens 3,300  est. \$0.01"
-}
-
-@test "not ready: the segment is recorded, no research ref binds, the flush exits 0 and logs the move command" {
-  mkdir -p "$MAIN/.gaia/local/specs"
-  printf '{"specs":[]}\n' >"$MAIN/.gaia/local/specs/ledger.json"
-  run --separate-stderr flush sess-nr "$(transcript sess-nr 100 10 200 20 "$MAIN/.notebook/$RESEARCH_WRITE_PATH")"
-  [ "$status" -eq 0 ]
-  [ "$(jq -s '[.[] | select(.kind == "segment")] | length' "$TEL/usage.jsonl")" -ge 1 ]
-  [ "$(jq -s '[.[] | select(.kind == "binding")] | length' "$TEL/usage.jsonl")" -eq 0 ]
-  [ "$(grep -c 'bash .gaia/scripts/notebook/move.sh run' <<<"$stderr")" -eq 1 ]
 }
 
 @test "the telemetry-untouched check passes over a writer's temp file and a grown ledger" {

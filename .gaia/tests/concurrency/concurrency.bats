@@ -27,7 +27,7 @@ teardown() {
 # ---------------------------------------------------------------------------
 
 # _notebook_library_files: the repo-relative notebook library files a fixture
-# running the real allocator needs (the library, its private parts and the
+# running the real notebook library needs (the library, its private parts and the
 # legacy-roots file it sources), derived from the real tree so a part added
 # later follows without an edit here.
 _notebook_library_files() {
@@ -43,33 +43,30 @@ _notebook_library_files() {
   [ -n "$notebook_files" ]
   # shellcheck disable=SC2086  # one repo-relative path per line, none with spaces
   gaia_copy_real "$MAIN" \
-    .gaia/scripts/spec/plan-allocator.sh \
-    .gaia/scripts/spec/with-ledger-lock.sh \
+    .gaia/scripts/with-ledger-lock.sh \
     .gaia/scripts/exclusive-lock-lib.sh \
-    .gaia/scripts/spec/title-normalize.sh \
     .gaia/scripts/main-root-lib.sh \
     $notebook_files
-  gaia_commit_all "$MAIN" "add plan allocator"
+  gaia_commit_all "$MAIN" "add notebook library"
 
   WORKTREE_B="$(gaia_add_worktree "$MAIN" treeB treeB)"
 
-  # Mirrors the real invocation in .claude/skills/gaia/references/plan.md:
-  # ROOT="$(git rev-parse --show-toplevel)"; plan-allocator.sh next "$ROOT".
+  # The library resolves main from the tree it is told about, as gaia-next.sh
+  # hands it its own toplevel.
   root_b="$(run_in "$WORKTREE_B" -- git rev-parse --show-toplevel)"
-  run bash "$MAIN/.gaia/scripts/spec/plan-allocator.sh" next "$root_b" "feature from B"
+  run env GAIA_NOTEBOOK_TREE="$root_b" bash "$MAIN/.gaia/scripts/notebook/notebook-lib.sh" register research topic-b active --subject "topic from B"
   [ "$status" -eq 0 ]
-  [ "$output" = "PLAN-001" ]
 
   # Target: the row lands in the main checkout's one catalog, because the
-  # library resolves main from the operand -- not $PWD/$ROOT -- and tree B
+  # library resolves main from the tree operand, not $PWD, and tree B
   # never grows a notebook of its own (a link to main's is the only thing it
   # may hold there).
-  run run_in "$MAIN" -- bash .gaia/scripts/notebook/notebook-lib.sh list plan
+  run run_in "$MAIN" -- bash .gaia/scripts/notebook/notebook-lib.sh list research
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | jq -r 'length')" -eq 1 ]
-  [ "$(printf '%s' "$output" | jq -r '.[0].id')" = "PLAN-001" ]
-  [ "$(printf '%s' "$output" | jq -r '.[0].subject')" = "feature from B" ]
-  [ "$(printf '%s' "$output" | jq -r '.[0].status')" = "ready" ]
+  [ "$(printf '%s' "$output" | jq -r '.[0].id')" = "topic-b" ]
+  [ "$(printf '%s' "$output" | jq -r '.[0].subject')" = "topic from B" ]
+  [ "$(printf '%s' "$output" | jq -r '.[0].status')" = "active" ]
   if [ -e "$WORKTREE_B/.notebook" ] && [ ! -L "$WORKTREE_B/.notebook" ]; then
     echo "tree B grew a notebook of its own" >&2
     return 1
@@ -419,39 +416,6 @@ JS
     echo "a per-tree worthiness observation resolved into main's copy" >&2
     return 1
   fi
-}
-
-# bats test_tags=protected
-@test "C4-05: SPEC/plan locks serialize across worktrees" {
-  MAIN="$(gaia_new_main gaia-c405-main)"
-  notebook_files="$(_notebook_library_files)"
-  [ -n "$notebook_files" ]
-  # shellcheck disable=SC2086  # one repo-relative path per line, none with spaces
-  gaia_copy_real "$MAIN" \
-    .gaia/scripts/spec/plan-allocator.sh \
-    .gaia/scripts/spec/with-ledger-lock.sh \
-    .gaia/scripts/exclusive-lock-lib.sh \
-    .gaia/scripts/spec/title-normalize.sh \
-    .gaia/scripts/main-root-lib.sh \
-    $notebook_files
-  gaia_commit_all "$MAIN" "add plan allocator"
-
-  WORKTREE_A="$(gaia_add_worktree "$MAIN" treeA treeA)"
-  WORKTREE_B="$(gaia_add_worktree "$MAIN" treeB treeB)"
-
-  root_a="$(run_in "$WORKTREE_A" -- git rev-parse --show-toplevel)"
-  root_b="$(run_in "$WORKTREE_B" -- git rev-parse --show-toplevel)"
-
-  id_a="$(bash "$MAIN/.gaia/scripts/spec/plan-allocator.sh" next "$root_a" "feature A")"
-  id_b="$(bash "$MAIN/.gaia/scripts/spec/plan-allocator.sh" next "$root_b" "feature B")"
-
-  # Target: concurrent number allocations never both mint the same id -- the
-  # mint lock (and the catalog it guards) is anchored to main, so the second
-  # waits and reads the first's row. plan-allocator.sh is handed $ROOT = each
-  # tree's own toplevel (see C3-04); the library resolves main from it, so
-  # both trees number against the one catalog instead of two disconnected
-  # per-tree ones that would both mint PLAN-001.
-  [ "$id_a" != "$id_b" ]
 }
 
 @test "C4-08: one tree's forensics reports are not another tree's to read" {

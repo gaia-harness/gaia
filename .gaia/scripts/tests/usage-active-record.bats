@@ -43,7 +43,7 @@ setup() {
   # shellcheck source=helpers/usage-transcript.sh
   source "$BATS_TEST_DIRNAME/helpers/usage-transcript.sh"
   USAGE_SCRIPT="$SCRIPTS/usage.sh"
-  REF=spec:SPEC-900
+  REF=command:gaia-wiki
 }
 
 # ---------- transcripts ----------
@@ -130,7 +130,7 @@ reset_run() {
 # until 11:01:00, before its own turn length exists.
 build_overlapping_subagents() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:05:00
   turn_length 10:05:00 300000
   sidecar_work a 10:00:30
@@ -146,7 +146,7 @@ build_overlapping_subagents() {
 # so the two overlap for five minutes.
 build_joined_overlap() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:10:00
   UT_SESSION=s-joined
   prompt 10:05:00
@@ -162,7 +162,7 @@ build_joined_overlap() {
 # and that.
 build_late_join() {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:02:00
   UT_SESSION=s-joined
   prompt 09:00:00
@@ -194,37 +194,37 @@ run_join() {
 
 @test "record prints the active figure per run shape (overlapping sub-agents, open final turn, question wait, background sub-agent past the turn)" {
   build_overlapping_subagents
-  run record_at 11:01:00 "$REF" --workflow gaia-spec
+  run record_at 11:01:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ] || { echo "case overlapping sub-agents: status $status" >&2; return 1; }
   [ "$(cost_tail)" = '1h1m0s (6m0s active)' ] || { echo "case overlapping sub-agents: $(cost_tail)" >&2; return 1; }
 
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:02:00
   turn_length 10:02:00 120000
   prompt 11:00:00
   work 11:01:00
-  run record_at 11:01:00 "$REF" --workflow gaia-spec
+  run record_at 11:01:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ] || { echo "case open final turn: status $status" >&2; return 1; }
   [ "$(cost_tail)" = '1h1m0s (3m0s active)' ] || { echo "case open final turn: $(cost_tail)" >&2; return 1; }
   grep -q '^Note:' <<<"$output" && { echo "case open final turn: unexpected Note" >&2; return 1; }
 
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:02:00
   ask 10:03:00 toolu-question
   answer 10:30:00 toolu-question
   work 10:32:00
-  run record_at 10:32:00 "$REF" --workflow gaia-spec
+  run record_at 10:32:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ] || { echo "case question wait: status $status" >&2; return 1; }
   [ "$(cost_tail)" = '32m0s (5m0s active)' ] || { echo "case question wait: $(cost_tail)" >&2; return 1; }
   grep -q '^Note:' <<<"$output" && { echo "case question wait: unexpected Note" >&2; return 1; }
 
   reset_run
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:05:00
   turn_length 10:05:00 300000
   sidecar_work a 10:01:00
@@ -233,21 +233,21 @@ run_join() {
   sidecar_work b 10:09:00
   prompt 10:30:00
   work 10:30:00
-  run record_at 10:30:00 "$REF" --workflow gaia-spec
+  run record_at 10:30:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ] || { echo "case background sub-agent: status $status" >&2; return 1; }
   [ "$(cost_tail)" = '30m0s (9m0s active)' ] || { echo "case background sub-agent: $(cost_tail)" >&2; return 1; }
 }
 
 @test "record --json carries active_seconds and active_lower_bound beside elapsed_seconds" {
   build_overlapping_subagents
-  run record_at 11:01:00 "$REF" --workflow gaia-spec --json
+  run record_at 11:01:00 "$REF" --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   jq -e '.elapsed_seconds == 3660 and .active_seconds == 360 and .active_lower_bound == false' <<<"${lines[$((${#lines[@]} - 1))]}" >/dev/null
 }
 
 @test "a background sub-agent still running past the close is clipped away, and the box shows the same figure afterward" {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:02:00
   turn_length 10:02:00 120000
   prompt 10:30:00
@@ -255,12 +255,12 @@ run_join() {
   sidecar_work a 10:30:00
   sidecar_work a 10:30:30
   work 10:31:00
-  run record_at 10:31:00 "$REF" --workflow gaia-spec
+  run record_at 10:31:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [ "$(cost_tail)" = '31m0s (3m0s active)' ]
   sidecar_work a 10:40:00
   flush
-  run usage initiative "$REF" --box
+  run usage initiative "$(jq -rs '[.[] | select(.kind == "binding" and .type == "close")][0].ref' "$TEL/usage.jsonl")" --box
   [ "$status" -eq 0 ]
   grep -qF '31m0s (3m0s active)' <<<"$output"
 }
@@ -269,14 +269,14 @@ run_join() {
 
 @test "member sessions report their union and only from their own start" {
   build_joined_overlap
-  run env CLAUDE_CODE_SESSION_ID=s-joined GAIA_USAGE_TEST_NOW="$(at 10:20:00)" bash "$USAGE_SCRIPT" record "$REF" --workflow gaia-spec \
+  run env CLAUDE_CODE_SESSION_ID=s-joined GAIA_USAGE_TEST_NOW="$(at 10:20:00)" bash "$USAGE_SCRIPT" record "$REF" --workflow gaia-wiki \
     --main-root "$MAIN" --projects-root "$PROJECTS" --rate-table "$RATES"
   [ "$status" -eq 0 ] || { echo "case overlapping windows: status $status" >&2; return 1; }
   [ "$(cost_tail)" = '20m0s (15m0s active)' ] || { echo "case overlapping windows: $(cost_tail)" >&2; return 1; }
 
   reset_run
   build_late_join
-  run env CLAUDE_CODE_SESSION_ID=s-joined GAIA_USAGE_TEST_NOW="$(at 10:20:00)" bash "$USAGE_SCRIPT" record "$REF" --workflow gaia-spec \
+  run env CLAUDE_CODE_SESSION_ID=s-joined GAIA_USAGE_TEST_NOW="$(at 10:20:00)" bash "$USAGE_SCRIPT" record "$REF" --workflow gaia-wiki \
     --main-root "$MAIN" --projects-root "$PROJECTS" --rate-table "$RATES"
   [ "$status" -eq 0 ] || { echo "case windows before its own start: status $status" >&2; return 1; }
   [ "$(cost_tail)" = '20m0s (12m0s active)' ] || { echo "case windows before its own start: $(cost_tail)" >&2; return 1; }
@@ -286,11 +286,11 @@ run_join() {
 
 @test "a member holding a fact-less segment prints a minimum and the Note after it" {
   prompt 10:00:00
-  skill 10:00:00 gaia-spec
+  skill 10:00:00 gaia-wiki
   work 10:05:00
   flush
   old_segment s-main 10:06:00 10:07:00 100000
-  run record_at 10:10:00 "$REF" --workflow gaia-spec
+  run record_at 10:10:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ]
   [ "$(cost_tail)" = '10m0s (5m0s+ active)' ]
   [ "${lines[$((${#lines[@]} - 1))]}" = 'Note: Some of this spend predates active-time tracking, so the active time is a minimum.' ]
@@ -305,13 +305,13 @@ run_join() {
   mkdir -p "$stripped"
   cp "$TEL/usage-cursors.json" "$stripped/"
   grep -vF '{"schema_version":1,"kind":"cursor","act":' "$TEL/usage.jsonl" | jq -c 'del(.act)' >"$stripped/usage.jsonl"
-  run record_at 11:01:00 "$REF" --workflow gaia-spec
+  run record_at 11:01:00 "$REF" --workflow gaia-wiki
   [ "$status" -eq 0 ]
   local with_facts
   with_facts="$(grep '^Cost:' <<<"$output" | sed 's/ ([0-9hms]*+\{0,1\} active)$//')"
   [ -n "$with_facts" ]
   [ "$(grep -c ' active)' <<<"$output")" -eq 1 ]
-  run record_at 11:01:00 "$REF" --workflow gaia-spec --telemetry-dir "$stripped"
+  run record_at 11:01:00 "$REF" --workflow gaia-wiki --telemetry-dir "$stripped"
   [ "$status" -eq 0 ]
   grep -q ' active)' <<<"$output" && return 1
   [ "$(grep '^Cost:' <<<"$output")" = "$with_facts" ]

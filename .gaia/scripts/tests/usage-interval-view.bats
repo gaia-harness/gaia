@@ -55,15 +55,15 @@ binding() {
   fi >>"$TELEMETRY_DIRECTORY/usage.jsonl"
 }
 
-# s1 runs gaia-spec from 10:00 to the close at 11:00: inside are 202,000 and
+# s1 runs gaia-wiki from 10:00 to the close at 11:00: inside are 202,000 and
 # 303,000 tokens ($1.05). The 09:00 segment is before the start, the 11:00 one
 # starts at the close, and s2 spends 1,008,990 tokens in the same window.
 interval_rows() {
-  binding start s1 2026-10-01T10:00:00Z gaia-spec
+  binding start s1 2026-10-01T10:00:00Z gaia-wiki
   segment session:s1 s1 2026-10-01T09:00:00Z 50000 500
   segment session:s1 s1 2026-10-01T10:05:00Z 200000 2000
   segment session:s1 s1 2026-10-01T10:30:00Z 300000 3000
-  binding close s1 2026-10-01T11:00:00Z gaia-spec spec:SPEC-501
+  binding close s1 2026-10-01T11:00:00Z gaia-wiki command:gaia-wiki-20261001T110000Z-e5f6
   segment session:s1 s1 2026-10-01T11:00:00Z 400000 4000
   segment session:s2 s2 2026-10-01T10:20:00Z 999000 9990
 }
@@ -82,7 +82,7 @@ interval_rows() {
   [ "$(jq -c '{tokens, elapsed_seconds, unpriced}' <<<"$figures")" = '{"tokens":505000,"elapsed_seconds":3600,"unpriced":false}' ] ||
     { echo "case window: figures differ: $figures"; return 1; }
   [ "$(LC_ALL=C printf '%.2f' "$(jq -r '.dollars' <<<"$figures")")" = 1.05 ] || { echo "case window: dollars differ"; return 1; }
-  initiative="$(bash "$SCRIPTS/usage.sh" initiative spec:SPEC-501 --line --json --main-root "$MAIN" --rate-table "$RATES" --projects-root "$TEMPORARY_DIRECTORY/projects")"
+  initiative="$(bash "$SCRIPTS/usage.sh" initiative command:gaia-wiki-20261001T110000Z-e5f6 --line --json --main-root "$MAIN" --rate-table "$RATES" --projects-root "$TEMPORARY_DIRECTORY/projects")"
   [ "$(jq -r '.tokens' <<<"$initiative")" = 505000 ] || { echo "case window: initiative tokens differ"; return 1; }
   [ "$(jq -r '.dollars' <<<"$initiative")" = "$(jq -r '.dollars' <<<"$figures")" ] || { echo "case window: initiative dollars differ"; return 1; }
 
@@ -117,7 +117,7 @@ interval_rows() {
   [ "$output" = 'Cost: 10.6M tokens, $1.50, 6m39s' ] || { echo "case cost line dollars: $output"; return 1; }
   run render gaia_usage_cost_line 10600000 null 399
   [ "$output" = 'Cost: 10.6M tokens, cost unavailable, 6m39s' ] || { echo "case cost line unavailable: $output"; return 1; }
-  run render gaia_usage_cost_line 49999 0.004 45 'spec:SPEC-001 $0.00'
+  run render gaia_usage_cost_line 49999 0.004 45 'issue:1 $0.00'
   [ "$output" = 'Cost: 0.0M tokens, $0.00, 45s' ] || { echo "case cost line terms: $output"; return 1; }
   local duration_case seconds expected
   for duration_case in 45:45s 399:6m39s 3605:1h0m5s 0:0s; do

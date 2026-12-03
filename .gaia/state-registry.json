@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "The one classification of every .gaia/local entry, transcribed by hand from the frozen state-model classification (never generated from code, which is what is under correction). Each row carries a `retention` object naming its class; the header of .gaia/scripts/state-reaper-lib.sh owns the class vocabulary and semantics, and each row's window is its own `retention.days`. Consumers read this instead of hand-maintaining their own lists. `path` is relative to .gaia/local/ unless the row carries `root: notebook`, in which case it is relative to <main>/.notebook (the root of specs, plans and research; `root` defaults to `local`, and a lookup matches only the rows of the root it asks for). A `path` may join more than one concrete on-disk shape with '|' when a single logical entry covers several filenames (e.g. a clearance marker's .ok/.refused siblings); each '|'-joined alternative is matched independently under the entry's own `match` rule. A `path` may also carry a '<placeholder>' token for a variable path segment (a spec id, a digest, a worktree name); for `match: glob` a placeholder behaves as a shell '*' wildcard, and for `match: prefix` only the literal text before the first '<' is significant. `residue` lists known dead-feature/legacy paths that are real on some machines but are not live state: never treated as drift and never a live entry. `bash .gaia/scripts/state-registry-lib.sh residue-sweep` lists the ones present and `--apply` deletes them. A residue row may name a `successor`, a .gaia/local-relative path its state moves to once: the sweep leaves that row's paths alone until the successor exists, so state a pending move has yet to carry is never deleted. `report_only` lists the three old notebook roots (specs/, plans/, research/ under .gaia/local): paths under one are recognized (never Unknown), listed by the sweep once per root in a section of their own, and never deleted by `--apply` at any depth, whatever a residue row beneath them says; a human reviews what the one-time move left there.",
+  "description": "The one classification of every .gaia/local entry, transcribed by hand from the frozen state-model classification (never generated from code, which is what is under correction). Each row carries a `retention` object naming its class; the header of .gaia/scripts/state-reaper-lib.sh owns the class vocabulary and semantics, and each row's window is its own `retention.days`. Consumers read this instead of hand-maintaining their own lists. `path` is relative to .gaia/local/ unless the row carries `root: notebook`, in which case it is relative to <main>/.notebook (the research root; `root` defaults to `local`, and a lookup matches only the rows of the root it asks for). A `path` may join more than one concrete on-disk shape with '|' when a single logical entry covers several filenames (e.g. a clearance marker's .ok/.refused siblings); each '|'-joined alternative is matched independently under the entry's own `match` rule. A `path` may also carry a '<placeholder>' token for a variable path segment (a digest, a worktree name); for `match: glob` a placeholder behaves as a shell '*' wildcard, and for `match: prefix` only the literal text before the first '<' is significant. `residue` lists known dead-feature/legacy paths that are real on some machines but are not live state: never treated as drift and never a live entry. `bash .gaia/scripts/state-registry-lib.sh residue-sweep` lists the ones present and `--apply` deletes them. A residue row may name a `successor`, a .gaia/local-relative path its state moves to once: the sweep leaves that row's paths alone until the successor exists, so state a pending move has yet to carry is never deleted. `report_only` lists the old notebook root research/ under .gaia/local: paths under it are recognized (never Unknown), listed by the sweep in a section of their own, and never deleted by `--apply` at any depth, whatever a residue row beneath them says; a human reviews what the one-time move left there.",
   "entries": [
     {
       "id": "setup-state",
@@ -459,36 +459,6 @@
       }
     },
     {
-      "id": "specs-main",
-      "root": "notebook",
-      "path": "specs/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "The SPEC-number allocation's authority is the remote immutable spec/NNN tag; the ledger is main's cache and the plan reference contracts the SPEC-NNN folders to the main checkout.",
-      "writer": "code",
-      "retention": {
-        "class": "owned",
-        "owner": "the spec archive sweep"
-      }
-    },
-    {
-      "id": "plans-main",
-      "root": "notebook",
-      "path": "plans/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "The plan folder stays in the main checkout by contract; worktree-mode orchestrators write PROGRESS.md back to main.",
-      "writer": "code",
-      "retention": {
-        "class": "owned",
-        "owner": "the pre-flight sweep (plan-archive-merged.sh)"
-      }
-    },
-    {
       "id": "research-main",
       "root": "notebook",
       "path": "research/",
@@ -511,7 +481,7 @@
       "kind": "file",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "The notebook's one index of specs, plans and research. Only the notebook library reads or writes it, under its catalog write lock; every other script goes through the library.",
+      "why": "The notebook's index of research folders. Only the notebook library reads or writes it, under its catalog write lock; every other script goes through the library.",
       "writer": "code",
       "retention": {
         "class": "keep"
@@ -640,62 +610,6 @@
       "writer": "code",
       "retention": {
         "class": "keep"
-      }
-    },
-    {
-      "id": "spec-draft-and-gate1-scratch",
-      "path": "cache/gate1-*.json|cache/draft-*.md|cache/draft.md",
-      "match": "glob",
-      "kind": "file",
-      "scope": "ephemeral",
-      "keyed_by": null,
-      "why": "The live in-flight SPEC draft, its pre-dispatch retry snapshots, and the gate-1 drift-detection snapshot for one authoring session; keyed by spec id, deleted at canonical save or on discard.",
-      "writer": "code",
-      "retention": {
-        "class": "spec-finalized",
-        "days": 30
-      }
-    },
-    {
-      "id": "spec-session-scratch",
-      "path": "cache/spec-session-*.json",
-      "match": "glob",
-      "kind": "file",
-      "scope": "ephemeral",
-      "keyed_by": null,
-      "why": "Per-tree session shape (start time, Socratic question-ceiling counter) for one SPEC-authoring session; the holder's own working state, keyed by spec id, stays where it is written.",
-      "writer": "code",
-      "retention": {
-        "class": "spec-finalized",
-        "days": 30
-      }
-    },
-    {
-      "id": "spec-session-lock",
-      "path": "cache/spec-session-*.lock",
-      "match": "glob",
-      "kind": "file",
-      "scope": "ephemeral",
-      "keyed_by": null,
-      "why": "The session-host liveness lock for one SPEC-authoring session; deliberately resolved to main so the cross-tree mutex is reachable from both trees, keyed by spec id.",
-      "writer": "code",
-      "retention": {
-        "class": "spec-finalized",
-        "days": 30
-      }
-    },
-    {
-      "id": "spec-audit-scratch",
-      "path": "cache/audit-<spec_id>/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "ephemeral",
-      "keyed_by": null,
-      "why": "Self-review and adversarial-audit scratch (per-lens findings, refutation verdicts, coverage log) for one in-progress SPEC-authoring session; keyed by spec id, deleted at canonical save or discard, and by the backstop reaper once its SPEC is finalized.",
-      "writer": "code",
-      "retention": {
-        "class": "spec-finalized",
-        "days": 30
       }
     },
     {
@@ -1165,20 +1079,6 @@
   ],
   "report_only": [
     {
-      "id": "specs-old-root",
-      "path": "specs/",
-      "root": "local",
-      "match": "prefix",
-      "why": "SPEC folders and ledger of the pre-notebook layout. The one-time move carries them to the notebook; what it keeps (collision copies, archived/ layouts, the frozen ledger backup) stays here for a human to review."
-    },
-    {
-      "id": "plans-old-root",
-      "path": "plans/",
-      "root": "local",
-      "match": "prefix",
-      "why": "Plan folders and ledger of the pre-notebook layout, including slug-named plan folders and archived/ layouts the one-time move keeps; a human reviews what remains."
-    },
-    {
       "id": "research-old-root",
       "path": "research/",
       "root": "local",
@@ -1187,8 +1087,6 @@
     }
   ],
   "rm_whitelist": [
-    { "path": ".notebook/plans",     "children_only": true,  "why": "Individual plan folders are clearable by an agent, but the notebook's plans folder is main-anchored state that is never bulk-deleted, so only its children are whitelisted." },
-    { "path": ".notebook/specs",     "children_only": true,  "why": "Individual spec folders are clearable, but the notebook's specs folder is the main-anchored SPEC store and is never bulk-deleted; children only." },
     { "path": ".gaia/local/audit",   "children_only": true,  "why": "Audit markers and reports are self-pruning scratch; the shared audit/ store is symlinked structure that is never bulk-deleted; children only." },
     { "path": ".gaia/local/cleanse", "children_only": true,  "why": "Cleanse reports are self-pruning scratch the /gaia-cleanse playbook ages out; the cleanse/ container is kept, only its children are cleared." },
     { "path": ".gaia/local/cache",   "children_only": true,  "why": "Cache entries are regenerable machine/session scratch; the cache/ container is kept, only its contents are cleared." },

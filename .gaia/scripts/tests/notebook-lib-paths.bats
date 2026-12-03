@@ -42,8 +42,8 @@ make_repo() {
   : >"$SCRATCH/empty-excludes"
   git -C "$repository" config core.excludesFile "$SCRATCH/empty-excludes"
   printf '.notebook\n' >"$repository/.gitignore"
-  mkdir -p "$repository/.gaia/scripts/spec" "$repository/.gaia/scripts/notebook"
-  for relative in .gaia/scripts/main-root-lib.sh .gaia/scripts/spec/with-ledger-lock.sh .gaia/scripts/exclusive-lock-lib.sh \
+  mkdir -p "$repository/.gaia/scripts/notebook"
+  for relative in .gaia/scripts/main-root-lib.sh .gaia/scripts/with-ledger-lock.sh .gaia/scripts/exclusive-lock-lib.sh \
     .gaia/scripts/notebook/notebook-lib.sh .gaia/scripts/notebook/notebook-lib-catalog.sh \
     .gaia/scripts/notebook/notebook-lib-paths.sh .gaia/scripts/notebook/legacy-roots.sh; do
     cp "$SOURCE_ROOT/$relative" "$repository/$relative"
@@ -79,16 +79,9 @@ catalog_field() {
   jq -r "$1" "$CATALOG"
 }
 
-plant_legacy_ledger() {
-  local legacy_directory
-  legacy_directory="$(gaia_notebook_legacy_root "$1" "$REPO")"
-  mkdir -p "$legacy_directory"
-  printf '{}\n' >"$legacy_directory/ledger.json"
-}
-
 @test "path refuses invalid ids with 2 and prints a valid research path" {
   local invalid
-  for invalid in 'spec ../x' 'spec SPEC-1' 'research ..' 'research a/b' 'plan PLAN-12x'; do
+  for invalid in 'research ..' 'research a/b' 'research .hidden' 'spec SPEC-001' 'plan'; do
     # shellcheck disable=SC2086
     run notebook path $invalid
     [ "$status" -eq 2 ] || { echo "path $invalid exited $status"; return 1; }
@@ -96,21 +89,23 @@ plant_legacy_ledger() {
   run notebook path research 2026-10-01-a.b
   [ "$status" -eq 0 ]
   [ "$output" = "$REPO/.notebook/research/2026-10-01-a.b" ]
-  run notebook path plan
+  run notebook path research
   [ "$status" -eq 0 ]
-  [ "$output" = "$REPO/.notebook/plans" ]
+  [ "$output" = "$REPO/.notebook/research" ]
 }
 
 @test "item_directory refuses a symlinked item folder and a symlinked kind folder" {
-  mkdir -p "$REPO/.notebook/specs" "$SCRATCH/elsewhere"
-  run notebook_sourced 'gaia_notebook_item_directory spec SPEC-001'
+  mkdir -p "$REPO/.notebook/research" "$SCRATCH/elsewhere"
+  run notebook_sourced 'gaia_notebook_item_directory research 2026-10-01-topic'
   [ "$status" -eq 0 ]
-  [ "$output" = "$REPO/.notebook/specs/SPEC-001" ]
-  ln -s "$SCRATCH/elsewhere" "$REPO/.notebook/specs/SPEC-001"
-  run notebook_sourced 'gaia_notebook_item_directory spec SPEC-001'
+  [ "$output" = "$REPO/.notebook/research/2026-10-01-topic" ]
+  ln -s "$SCRATCH/elsewhere" "$REPO/.notebook/research/2026-10-01-topic"
+  run notebook_sourced 'gaia_notebook_item_directory research 2026-10-01-topic'
   [ "$status" -eq 2 ]
-  ln -s "$SCRATCH/elsewhere" "$REPO/.notebook/plans"
-  run notebook_sourced 'gaia_notebook_item_directory plan PLAN-001'
+  rm "$REPO/.notebook/research/2026-10-01-topic"
+  rmdir "$REPO/.notebook/research"
+  ln -s "$SCRATCH/elsewhere" "$REPO/.notebook/research"
+  run notebook_sourced 'gaia_notebook_item_directory research 2026-10-02-topic'
   [ "$status" -eq 2 ]
 }
 
@@ -151,20 +146,18 @@ plant_legacy_ledger() {
 }
 
 @test "folders lists item folders only and loose_files lists regular files only" {
-  mkdir -p "$REPO/.notebook/specs/SPEC-001/plan" "$REPO/.notebook/specs/SPEC-002" "$REPO/.notebook/specs/.hidden" \
-    "$REPO/.notebook/research/2026-10-01-topic" "$SCRATCH/elsewhere"
-  : >"$REPO/.notebook/specs/notes.md"
-  : >"$REPO/.notebook/specs/catalog.json"
-  ln -s "$SCRATCH/elsewhere" "$REPO/.notebook/specs/SPEC-009"
+  mkdir -p "$REPO/.notebook/research/2026-10-01-topic/notes" "$REPO/.notebook/research/2026-10-02-topic" \
+    "$REPO/.notebook/research/.hidden" "$SCRATCH/elsewhere"
+  : >"$REPO/.notebook/research/catalog.json"
+  ln -s "$SCRATCH/elsewhere" "$REPO/.notebook/research/2026-10-09-linked"
   : >"$REPO/.notebook/research/loose.md"
   : >"$REPO/.notebook/research/.DS_Store"
   ln -s "$REPO/.notebook/research/loose.md" "$REPO/.notebook/research/linked.md"
+  run notebook folders research
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '2026-10-01-topic\n2026-10-02-topic')" ]
   run notebook folders spec
-  [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'SPEC-001\nSPEC-002')" ]
-  run notebook folders plan
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
+  [ "$status" -eq 2 ]
   run notebook_sourced 'gaia_notebook_loose_files research'
   [ "$status" -eq 0 ]
   [ "$output" = loose.md ]
@@ -172,13 +165,11 @@ plant_legacy_ledger() {
   [ "$status" -eq 2 ]
 }
 
-@test "classify names the four shapes from absolute and repo-relative paths, and refuses outside paths" {
+@test "classify names a research item from absolute and repo-relative paths, and refuses outside paths" {
   local worktree="$SCRATCH/worktree" relative expected
-  mkdir -p "$REPO/.notebook/specs/SPEC-001/plan-2"
+  mkdir -p "$REPO/.notebook/research/2026-10-01-t"
   local cases=(
-    '.notebook/specs/SPEC-001|spec SPEC-001'
-    '.notebook/specs/SPEC-001/plan-2/README.md|spec-plan SPEC-001 plan-2'
-    '.notebook/plans/PLAN-003|plan PLAN-003'
+    '.notebook/research/2026-10-01-t|research 2026-10-01-t'
     '.notebook/research/2026-10-01-t/notes.md|research 2026-10-01-t'
   )
   local case_line
@@ -194,30 +185,22 @@ plant_legacy_ledger() {
   done
   git -C "$REPO" worktree add -q -b side "$worktree"
   ln -s "$REPO/.notebook" "$worktree/.notebook"
-  run notebook classify "$worktree/.notebook/specs/SPEC-001/plan-2/README.md"
+  run notebook classify "$worktree/.notebook/research/2026-10-01-t/notes.md"
   [ "$status" -eq 0 ]
-  [ "$output" = "spec-plan SPEC-001 plan-2" ]
-  for relative in "$REPO/src/x" .gaia/local/x .notebook/catalog.json .notebook/specs/SPEC-1 "$SCRATCH/x/.notebook/specs/SPEC-001"; do
+  [ "$output" = "research 2026-10-01-t" ]
+  for relative in "$REPO/src/x" .gaia/local/x .notebook/catalog.json .notebook/specs/SPEC-001 .notebook/research/.hidden "$SCRATCH/x/.notebook/research/2026-10-01-t"; do
     run notebook classify "$relative"
     [ "$status" -eq 1 ] || { echo "$relative -> $status $output"; return 1; }
   done
 }
 
-@test "move-state reports none, pending per old root, and done once the marker lands; never 3" {
+@test "move-state reports none, pending while the old research root exists, and done once the marker lands; never 3" {
   run notebook move-state
   [ "$status" -eq 0 ]
   [ "$output" = none ]
-  local kind legacy_directory
-  for kind in specs plans research; do
-    legacy_directory="$(gaia_notebook_legacy_root "$kind" "$REPO")"
-    mkdir -p "$legacy_directory"
-    run notebook move-state
-    [ "$status" -eq 0 ] && [ "$output" = pending ] || { echo "$kind -> $status $output"; return 1; }
-    rmdir "$legacy_directory"
-    run notebook move-state
-    [ "$output" = none ]
-  done
-  plant_legacy_ledger specs
+  local legacy_directory
+  legacy_directory="$(gaia_notebook_legacy_root research "$REPO")"
+  mkdir -p "$legacy_directory"
   run notebook move-state
   [ "$status" -eq 0 ]
   [ "$output" = pending ]
@@ -239,14 +222,12 @@ plant_legacy_ledger() {
   [ "$output" = "$SCRATCH/override" ]
 }
 
-@test "legacy_prefix prints the old repo-relative prefix per kind and refuses an unknown kind" {
+@test "legacy_prefix prints the old repo-relative research prefix and refuses any other kind" {
   run gaia_notebook_legacy_prefix research
   [ "$status" -eq 0 ]
   [ "$output" = .gaia/local/research/ ]
-  run gaia_notebook_legacy_prefix specs
-  [ "$output" = .gaia/local/specs/ ]
-  run gaia_notebook_legacy_prefix plans
-  [ "$output" = .gaia/local/plans/ ]
   run gaia_notebook_legacy_prefix spec
+  [ "$status" -eq 2 ]
+  run gaia_notebook_legacy_prefix plans
   [ "$status" -eq 2 ]
 }

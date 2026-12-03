@@ -161,8 +161,6 @@ gaia_usage_valid_reference() {
   case "$kind" in
     research | init) pattern='^(research|init):[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' ;;
     issue | pr) pattern='^(issue|pr):[1-9][0-9]{0,9}$' ;;
-    spec) pattern='^spec:SPEC-[0-9]{3,}$' ;;
-    plan) pattern='^plan:PLAN-[0-9]{3,}$' ;;
     branch)
       pattern='^branch:[A-Za-z0-9._/-]{1,128}$'
       if [[ "$reference" =~ $pattern ]]; then return 0; fi
@@ -251,7 +249,7 @@ gaia_usage_append() {
   local telemetry_directory="$1" target="$2" rows="$3" exit_status=0
   case "$target" in usage.jsonl | links.jsonl) ;; *) return 2 ;; esac
   [ -f "$rows" ] || return 2
-  _gaia_usage_load with_ledger_lock spec/with-ledger-lock.sh || return 1
+  _gaia_usage_load with_ledger_lock with-ledger-lock.sh || return 1
   mkdir -p "$telemetry_directory" || return 1
   with_ledger_lock "$telemetry_directory" _gaia_usage_append_write "$rows" "$telemetry_directory/$target" || exit_status=$?
   return "$exit_status"
@@ -274,14 +272,14 @@ gaia_usage_hooks_registered() {
 # `usage.sh record` closes, as a JSON array string. The flusher's start
 # detection and record's workflow validation both read it.
 # shellcheck disable=SC2034  # consumed by sourcing scripts
-GAIA_USAGE_START_SET='["gaia-spec","gaia-plan","gaia-test","gaia-cleanse","gaia-debt","gaia-fitness","gaia-forensics","gaia-codify","gaia-residue","gaia-wiki","update-deps","update-gaia"]'
+GAIA_USAGE_START_SET='["gaia-cleanse","gaia-debt","gaia-fitness","gaia-forensics","gaia-codify","gaia-residue","gaia-wiki","update-deps","update-gaia"]'
 
 # \A and \z, not ^ and $: Oniguruma's $ also matches before a trailing newline,
 # which would let `research:x\n` through the grammar.
 # shellcheck disable=SC2034,SC2016  # consumed by sourcing scripts; jq source, no shell expansion
 GAIA_USAGE_JQ_DEFS='
 def usage_valid_reference($reference):
-  ($reference | type == "string") and ($reference | test("\\A((research|init):[A-Za-z0-9][A-Za-z0-9._-]{0,127}|(issue|pr):[1-9][0-9]{0,9}|spec:SPEC-[0-9]{3,}|plan:PLAN-[0-9]{3,}|branch:([A-Za-z0-9._/-]{1,128}|%[0-9a-f]{16})|session:[A-Za-z0-9_-]{1,64}|command:[A-Za-z0-9._-]{1,128})\\z"));
+  ($reference | type == "string") and ($reference | test("\\A((research|init):[A-Za-z0-9][A-Za-z0-9._-]{0,127}|(issue|pr):[1-9][0-9]{0,9}|branch:([A-Za-z0-9._/-]{1,128}|%[0-9a-f]{16})|session:[A-Za-z0-9_-]{1,64}|command:[A-Za-z0-9._-]{1,128})\\z"));
 def usage_key($branch; $session_id; $default; $branch_map):
   if ($branch | type) == "string" and ($branch | startswith("worktree-agent-"))
   then {key: ("session:" + $session_id), inherit: true}

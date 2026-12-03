@@ -78,7 +78,7 @@ teardown() {
   pids+=("$!")
   ( until [ -e "$release_file" ]; do :; done; cd "$REPO" && printf %s "$session_start_payload" | bash "$REPO/.claude/hooks/usage-capture.sh" ) >/dev/null 2>&1 3>&- &
   pids+=("$!")
-  ( until [ -e "$release_file" ]; do :; done; run_usage link spec:SPEC-001 research:x ) >/dev/null 2>&1 3>&- &
+  ( until [ -e "$release_file" ]; do :; done; run_usage link issue:1 research:x ) >/dev/null 2>&1 3>&- &
   pids+=("$!")
   ( until [ -e "$release_file" ]; do :; done; run_usage declare research:x --session s-decl ) >/dev/null 2>&1 3>&- &
   pids+=("$!")
@@ -95,7 +95,7 @@ teardown() {
     "branch:fix/a":{"claude-opus-5-5":{"cache_read":6000,"cache_write_1h":600,"cache_write_5m":60,"fresh_input":6,"output":6}},
     "branch:fix/b":{"claude-opus-5-5":{"cache_read":9000,"cache_write_1h":900,"cache_write_5m":90,"fresh_input":9,"output":9}},
     "branch:fix/c":{"claude-opus-5-5":{"cache_read":1000,"cache_write_1h":100,"cache_write_5m":10,"fresh_input":1,"output":10}}}'
-  [ "$(jq -s '[.[] | select(.kind == "edge" and .child == "spec:SPEC-001" and .parent == "research:x")] | length' "$TELEMETRY_DIRECTORY/links.jsonl")" -eq 1 ]
+  [ "$(jq -s '[.[] | select(.kind == "edge" and .child == "issue:1" and .parent == "research:x")] | length' "$TELEMETRY_DIRECTORY/links.jsonl")" -eq 1 ]
   [ "$(jq -s '[.[] | select(.kind == "binding" and .type == "declare" and .ref == "research:x" and .session_id == "s-decl")] | length' "$TELEMETRY_DIRECTORY/usage.jsonl")" -eq 1 ]
 }
 
@@ -112,10 +112,10 @@ snapshot() {
   seed_debt
   flush_session s-m
   flush_session s-w
-  run_usage link spec:SPEC-001 research:x >/dev/null
+  run_usage link issue:1 research:x >/dev/null
   local subcommand_names events nojq merge_hook_payload create_hook_payload subcommand args
   subcommand_names="$(derive_subcommands "$REPO/.gaia/scripts/usage.sh" | tr '\n' ' ')"
-  [ "$subcommand_names" = "declare handoff initiative join lineage link pr pr-branch reconcile record represented unlink " ]
+  [ "$subcommand_names" = "declare handoff initiative join link pr pr-branch reconcile record represented unlink " ]
   events="$(jq -r '[.hooks | to_entries[] | select(any(.value[].hooks[]; .command | test("usage-capture\\.sh"))) | .key] | sort | join(" ")' "$REPO/.claude/settings.json")"
   [ "$events" = "SessionStart Stop" ]
   grep -q 'pr-merge-cost\.sh' "$REPO/.claude/settings.json"
@@ -203,8 +203,6 @@ net_clean() {
   git -C "$REPO" checkout -q -b feat/e2e
   gh_view 101 101 debt/123-slug MERGED 2026-10-02T00:00:00Z
   local subcommand args
-  mkdir -p "$REPO/.notebook/specs/SPEC-009"
-  printf -- '---\nspec_id: SPEC-009\nlineage: [research:topic-a]\n---\n' >"$REPO/.notebook/specs/SPEC-009/SPEC.md"
   fire usage-capture.sh "$(hook_payload Stop s-m "$TRANSCRIPT_PATH_MAIN")"
   fire usage-capture.sh "$(hook_payload SessionStart s-m "$TRANSCRIPT_PATH_MAIN")"
   fire pr-merge-cost.sh "$(merge_payload 'gh pr merge 101' s-m "$TRANSCRIPT_PATH_MAIN")"

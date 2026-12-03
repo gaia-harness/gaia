@@ -6,10 +6,10 @@
 {"schema_version":1,"kind":"edge","child":"branch:debt/2305-multi","parent":"research:multi-topic","source":"link-command","ts":"2026-09-12T15:00:00Z","session_id":null,"sidechain":false}
 {"schema_version":1,"kind":"merge","pr":2305,"key":"branch:debt/2305-multi","merged_at":"2026-09-13T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-13T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"merge","pr":2306,"key":"branch:feat/inherit-demo","merged_at":"2026-09-14T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-14T00:00:00Z","session_id":null}
-{"schema_version":1,"kind":"merge","pr":2307,"key":"branch:plan/spec-503-interval","merged_at":"2026-09-15T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-15T00:00:00Z","session_id":null}
+{"schema_version":1,"kind":"merge","pr":2307,"key":"branch:feat/open-interval-a","merged_at":"2026-09-15T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-15T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"edge","child":"pr:2308","parent":"branch:docs/quiet-change","source":"gh-pr-create","ts":"2026-09-15T08:00:00Z","session_id":null,"sidechain":false}
 {"schema_version":1,"kind":"merge","pr":2308,"key":"branch:docs/quiet-change","merged_at":"2026-09-15T12:00:00Z","source":"gh-pr-merge","ts":"2026-09-15T12:00:00Z","session_id":null}
-{"schema_version":1,"kind":"merge","pr":2322,"key":"branch:plan/plan-007-planint","merged_at":"2026-09-17T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-17T00:00:00Z","session_id":null}
+{"schema_version":1,"kind":"merge","pr":2322,"key":"branch:feat/open-interval-b","merged_at":"2026-09-17T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-17T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"merge","pr":2311,"key":"branch:fix/cursor-drift","merged_at":"2026-09-19T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-19T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"merge","pr":2312,"key":"branch:fix/cwd-spelling","merged_at":"2026-09-20T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-20T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"merge","pr":2313,"key":"branch:fix/cursor-reordered","merged_at":"2026-09-21T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-21T00:00:00Z","session_id":null}
@@ -36,8 +36,9 @@
 {"schema_version":1,"kind":"merge","pr":2404,"key":"branch:fix/2404-revived","merged_at":"2026-09-26T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-26T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"unlink","child":"branch:fix/2405-unlinked","parent":"issue:2405","source":"link-command","ts":"2026-09-26T10:00:00Z","session_id":null,"sidechain":false}
 {"schema_version":1,"kind":"merge","pr":2405,"key":"branch:fix/2405-unlinked","merged_at":"2026-09-27T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-27T00:00:00Z","session_id":null}
-{"schema_version":1,"kind":"merge","pr":2410,"key":"branch:plan/spec-506-open-start","merged_at":"2026-09-28T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-28T00:00:00Z","session_id":null}
+{"schema_version":1,"kind":"merge","pr":2410,"key":"branch:feat/open-start-demo","merged_at":"2026-09-28T00:00:00Z","source":"gh-pr-merge","ts":"2026-09-28T00:00:00Z","session_id":null}
 {"schema_version":1,"kind":"merge","pr":2412,"key":"branch:fix/2330-first-try","merged_at":"2026-09-28T20:00:00Z","source":"gh-pr-merge","ts":"2026-09-28T20:00:00Z","session_id":null}
 {"schema_version":1,"kind":"edge","child":"issue:2340","parent":"research:cycle-demo","source":"link-command","ts":"2026-09-28T21:00:00Z","session_id":null,"sidechain":false}
-{"schema_version":1,"kind":"edge","child":"branch:fix/cwd-spelling","parent":"spec:SPEC-504","source":"link-command","ts":"2026-09-19T10:30:00Z","session_id":null,"sidechain":false}
+{"schema_version":1,"kind":"edge","child":"branch:fix/cwd-spelling","parent":"init:cwd-topic","source":"link-command","ts":"2026-09-19T10:30:00Z","session_id":null,"sidechain":false}
 {"schema_version":1,"kind":"edge","child":"pr:2402","parent":"command:gaia-debt-20260922T100000Z-a1b2","source":"link-command","ts":"2026-09-22T11:00:00Z","session_id":null,"sidechain":false}
+{"schema_version":1,"kind":"edge","child":"branch:feat/open-interval-a","parent":"init:interval-roadmap","source":"link-command","ts":"2026-09-14T00:00:00Z","session_id":null,"sidechain":false}

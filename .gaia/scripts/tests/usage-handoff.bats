@@ -99,7 +99,7 @@ join_with() {
 
 @test "a chain of handoffs binds every session to the origin, and the close sums all three" {
   local line
-  main_start s1 10:00 gaia-spec
+  main_start s1 10:00 gaia-wiki
   main_usage a1 10:10 1000
   line="$(handoff_line)"
   in_session sess-b
@@ -112,10 +112,10 @@ join_with() {
   run join_with "$line"
   [ "$status" -eq 0 ]
   main_usage c1 12:00 4000
-  run usage record spec:SPEC-910 --workflow gaia-spec --json
+  run usage record command:gaia-wiki --workflow gaia-wiki --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.tokens' <<<"$(last_stdout_line)")" -eq 7000 ]
-  [ "$(initiative_tokens spec:SPEC-910)" -eq 7000 ]
+  [ "$(initiative_tokens "$(jq -rs '[.[] | select(.kind == "binding" and .type == "close")][0].ref' "$(ledger)")")" -eq 7000 ]
 }
 
 @test "join is idempotent, and a session holding spend from before the run joins from now" {
@@ -155,19 +155,12 @@ join_with() {
 
 # ---------- no open run, refusals, recovery ----------
 
-@test "handoff's second line names how the run closes: a command ref for a command, the skill's own step for a plan" {
+@test "handoff's second line names the command ref that closes the run" {
   main_start s1 10:00 gaia-debt
   run --separate-stderr usage handoff
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 2 ]
   [ "${lines[1]}" = "close the run with: bash .gaia/scripts/usage.sh record command:gaia-debt --workflow gaia-debt" ]
-  run usage record command:gaia-debt --workflow gaia-debt
-  [ "$status" -eq 0 ]
-  in_session sess-b
-  main_start s2 11:00 gaia-plan
-  run --separate-stderr usage handoff
-  [ "$status" -eq 0 ]
-  [ "${lines[1]}" = "close the run with the record step of its own skill" ]
 }
 
 @test "handoff with no open run prints nothing and exits 0" {

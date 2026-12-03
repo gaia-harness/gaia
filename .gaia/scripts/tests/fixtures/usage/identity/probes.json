@@ -56,8 +56,8 @@
     },
     {
       "pr": 2307,
-      "key": "branch:plan/spec-503-interval",
-      "raw": "plan/spec-503-interval",
+      "key": "branch:feat/open-interval-a",
+      "raw": "feat/open-interval-a",
       "category": "interval",
       "expect": {
         "interval": false
@@ -164,8 +164,8 @@
     },
     {
       "pr": 2322,
-      "key": "branch:plan/plan-007-planint",
-      "raw": "plan/plan-007-planint",
+      "key": "branch:feat/open-interval-b",
+      "raw": "feat/open-interval-b",
       "category": "interval",
       "expect": {
         "interval": false
@@ -218,8 +218,8 @@
     },
     {
       "pr": 2410,
-      "key": "branch:plan/spec-506-open-start",
-      "raw": "plan/spec-506-open-start",
+      "key": "branch:feat/open-start-demo",
+      "raw": "feat/open-start-demo",
       "category": "first_merge",
       "expect": {
         "merges": 1
@@ -238,12 +238,14 @@
   "initiative_roots": {
     "research": "research:wide-roadmap",
     "issue": "issue:2330",
-    "spec": "spec:SPEC-503"
+    "init": "init:interval-roadmap"
   },
   "anchors": {
     "open_start": {
       "session_id": "s80",
-      "key": "branch:plan/spec-506-open-start",
+      "workflow": "gaia-wiki",
+      "close_ref": "command:gaia-wiki-20260927T100000Z-a1b2",
+      "key": "branch:feat/open-start-demo",
       "pr": 2410
     },
     "unbound_session": {

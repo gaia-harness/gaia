@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Tests for notebook/move.sh run and check: the one-time move of specs, plans
-# and research into the notebook. Fixtures are planted directly in the
+# Tests for notebook/move.sh run and check: the one-time move of research into
+# the notebook. Fixtures are planted directly in the
 # pre-notebook layout, which this suite exists to describe, inside throwaway
 # repositories; the move is never pointed at the real checkout.
 #
@@ -57,27 +57,23 @@ _mode() {
 }
 
 # One line per regular file under <root>/<kind>: "<kind>/<relative path> <sha256>".
-# The frozen ledger backup maps back to its original name; lock files the move
-# itself creates are not content.
+# Lock files the move itself creates are not content.
 _kind_manifest() {
   local root="$1" kind="$2" file relative
   [ -d "$root/$kind" ] || return 0
   find "$root/$kind" -type f | LC_ALL=C sort | while IFS= read -r file; do
     relative="${file#"$root/$kind/"}"
     case "${relative##*/}" in specs.lock) continue ;; esac
-    relative="${relative//ledger.pre-notebook.json/ledger.json}"
     printf '%s/%s %s\n' "$kind" "$relative" "$(_sha256 "$file")"
   done
 }
 
 _legacy_manifest() {
-  local kind
-  for kind in specs plans research; do _kind_manifest "$REPO/.gaia/local" "$kind"; done | LC_ALL=C sort
+  _kind_manifest "$REPO/.gaia/local" research
 }
 
 _notebook_manifest() {
-  local kind
-  for kind in specs plans research; do _kind_manifest "$REPO/.notebook" "$kind"; done | LC_ALL=C sort
+  _kind_manifest "$REPO/.notebook" research
 }
 
 # Every file in the fixture except git's own store, with its checksum.
@@ -101,32 +97,6 @@ _plant_research_folder() {
 # Plants the pre-notebook layout under the fixture.
 _plant_legacy() {
   local local_directory="$REPO/.gaia/local"
-  mkdir -p "$local_directory/specs/SPEC-001/plan" "$local_directory/specs/SPEC-002" \
-    "$local_directory/specs/SPEC-004" "$local_directory/specs/archived/SPEC-000" \
-    "$local_directory/plans/PLAN-001" "$local_directory/plans/old-slug-plan" \
-    "$local_directory/plans/archived/PLAN-000"
-  printf -- '---\nspec_id: SPEC-001\nstatus: specified\nlineage: [research:alpha-2026-01-01, issue:5]\n---\n\n# one\n' \
-    > "$local_directory/specs/SPEC-001/SPEC.md"
-  printf 'progress\n' > "$local_directory/specs/SPEC-001/plan/PROGRESS.md"
-  printf '\000\001\377' > "$local_directory/specs/SPEC-001/plan/blob.bin"
-  printf '# audit\n' > "$local_directory/specs/SPEC-002/AUDIT.md"
-  printf -- '---\nspec_id: SPEC-004\nstatus: specified\nlineage: []\n---\n' > "$local_directory/specs/SPEC-004/SPEC.md"
-  printf 'old\n' > "$local_directory/specs/archived/SPEC-000/SUMMARY.md"
-  printf 'plan one\n' > "$local_directory/plans/PLAN-001/PROGRESS.md"
-  printf 'slug plan\n' > "$local_directory/plans/old-slug-plan/PROGRESS.md"
-  printf 'old plan\n' > "$local_directory/plans/archived/PLAN-000/SUMMARY.md"
-  cat > "$local_directory/specs/ledger.json" <<'JSON'
-{"version":1,"specs":[
-{"id":"SPEC-001","allocated_at":"2026-01-02T00:00:00Z","source":"allocated","status":"merged","merged_at":"2026-01-05T00:00:00Z","reservation":"pushed","subject":"one","custom_flag":{"keep":true}},
-{"id":"SPEC-002","allocated_at":"2026-01-03T00:00:00Z","source":"adopted","status":"abandoned","abandoned_at":"2026-01-04T00:00:00Z","subject":"two"},
-{"id":"SPEC-003","allocated_at":"2026-01-06T00:00:00Z","source":"allocated","status":"draft","subject":"three"},
-{"id":"SPEC-004","allocated_at":"2026-01-07T00:00:00Z","source":"allocated","status":"draft","subject":"four"}]}
-JSON
-  cat > "$local_directory/plans/ledger.json" <<'JSON'
-{"version":1,"plans":[
-{"id":"PLAN-001","allocated_at":"2026-01-08T00:00:00Z","source":"allocated","status":"merged","merged_at":"2026-01-09T00:00:00Z","subject":"plan one"},
-{"id":"PLAN-002","allocated_at":"2026-01-10T00:00:00Z","source":"allocated","status":"ready","pr_number":7,"subject":"plan two"}]}
-JSON
   _plant_research_folder alpha-2026-01-01
   _plant_research_folder beta
   printf 'loose\n' > "$local_directory/research/notes.txt"
@@ -152,98 +122,46 @@ _fixture_with_legacy() {
   [ "$status" -eq 0 ] || { echo "nothing-to-move case: status $status"; return 1; }
 }
 
-@test "the move relocates items by rename, folds both ledgers into catalog rows, writes the marker and reconciles clean" {
+@test "the move relocates items by rename, registers untagged rows, writes the marker and reconciles clean" {
   _fixture_with_legacy
   local before after
   before="$(_legacy_manifest)"
-  [ "$(printf '%s\n' "$before" | wc -l | tr -d ' ')" -ge 15 ]
+  [ "$(printf '%s\n' "$before" | wc -l | tr -d ' ')" -ge 8 ]
   [ "$(_mode "$REPO/.gaia/local/research/beta/data.csv")" = 750 ]
 
   run _move run
   [ "$status" -eq 0 ]
   [ "$(_mode "$REPO/.notebook/research/beta/data.csv")" = 750 ]
 
-  # Every pre-move file exists exactly once across the notebook and the old roots.
+  # Every pre-move file exists exactly once across the notebook and the old root.
   after="$( { _notebook_manifest; _legacy_manifest; } | LC_ALL=C sort)"
   [ "$before" = "$after" ]
 
-  # Moved items sit at the same name in the notebook.
-  [ -f "$REPO/.notebook/specs/SPEC-001/plan/blob.bin" ]
-  [ -f "$REPO/.notebook/specs/SPEC-004/SPEC.md" ]
-  [ -f "$REPO/.notebook/plans/PLAN-001/PROGRESS.md" ]
   [ -f "$REPO/.notebook/research/alpha-2026-01-01/sub/deep/file.txt" ]
   [ -f "$REPO/.notebook/research/notes.txt" ]
-  [ ! -e "$REPO/.gaia/local/specs/SPEC-001" ]
   [ ! -e "$REPO/.gaia/local/research/beta" ]
-
-  # Left in place: slug-named plan folder, archived/, ledger backups.
-  [ -d "$REPO/.gaia/local/plans/old-slug-plan" ]
-  [ -d "$REPO/.gaia/local/plans/archived/PLAN-000" ]
-  [ -d "$REPO/.gaia/local/specs/archived/SPEC-000" ]
-  [ -f "$REPO/.gaia/local/specs/ledger.pre-notebook.json" ]
-  [ -f "$REPO/.gaia/local/plans/ledger.pre-notebook.json" ]
-  [ ! -e "$REPO/.gaia/local/specs/ledger.json" ]
-  [[ "$output" == *"left in place: .gaia/local/plans/old-slug-plan"* ]]
-  [[ "$output" == *"left in place: .gaia/local/specs/archived"* ]]
   [[ "$output" == *"loose research file moved: research/notes.txt"* ]]
   [[ "$output" == *"moved research folders: 2"* ]]
-  [[ "$output" == *"moved specs: 3"* ]]
-  [[ "$output" == *"moved plans: 1"* ]]
 
   local catalog="$REPO/.notebook/catalog.json"
   jq -e '.move_complete.at | type == "string"' "$catalog"
-  [ "$(jq '.items | length' "$catalog")" -eq 8 ]
-
-  # SPEC-001: merged, so status_changed_at is merged_at; unknown field kept.
-  jq -e '.items[] | select(.kind == "spec" and .id == "SPEC-001")
-    | .created_at == "2026-01-02T00:00:00Z" and .status_changed_at == "2026-01-05T00:00:00Z"
-      and .merged_at == "2026-01-05T00:00:00Z" and .source == "allocated" and .reservation == "pushed"
-      and .custom_flag == {"keep": true} and .path == "specs/SPEC-001" and .status == "merged"
-      and .subject == "one" and (has("allocated_at") | not)
-      and .links.research == ["alpha-2026-01-01"]' "$catalog"
-  # SPEC-002: abandoned, so status_changed_at is abandoned_at; source kept verbatim.
-  jq -e '.items[] | select(.id == "SPEC-002")
-    | .created_at == "2026-01-03T00:00:00Z" and .status_changed_at == "2026-01-04T00:00:00Z"
-      and .source == "adopted" and .abandoned_at == "2026-01-04T00:00:00Z"' "$catalog"
-  # SPEC-004: neither, so allocated_at; an empty lineage sets no links.
-  jq -e '.items[] | select(.id == "SPEC-004")
-    | .status_changed_at == "2026-01-07T00:00:00Z" and (has("links") | not)' "$catalog"
-  # Plan rows.
-  jq -e '.items[] | select(.kind == "plan" and .id == "PLAN-001")
-    | .created_at == "2026-01-08T00:00:00Z" and .status_changed_at == "2026-01-09T00:00:00Z" and .path == "plans/PLAN-001"' "$catalog"
-  jq -e '.items[] | select(.kind == "plan" and .id == "PLAN-002")
-    | .status_changed_at == "2026-01-10T00:00:00Z" and .pr_number == 7' "$catalog"
+  [ "$(jq '.items | length' "$catalog")" -eq 2 ]
   # One untagged row per research folder, none for the loose file.
-  [ "$(jq '[.items[] | select(.kind == "research")] | length' "$catalog")" -eq 2 ]
   jq -e '.items[] | select(.kind == "research" and .id == "beta")
     | .status == "untagged" and .path == "research/beta" and .created_at == .status_changed_at' "$catalog"
-
-  # Rows with no folder carry the pre-catalog reap record; the rest carry none.
-  [ "$(jq -c '[.items[] | select(.reap.by == "pre-catalog") | .id] | sort' "$catalog")" = '["PLAN-002","SPEC-003"]' ]
-  jq -e '.items[] | select(.id == "SPEC-003") | .reap == {"at": null, "by": "pre-catalog"}' "$catalog"
-  [ "$(jq '[.items[] | select(has("reap"))] | length' "$catalog")" -eq 2 ]
+  [ "$(jq '[.items[] | select(has("reap"))] | length' "$catalog")" -eq 0 ]
 
   run env GAIA_NOTEBOOK_TREE="$REPO" bash "$REPO/.gaia/scripts/notebook/reconcile.sh"
   [ "$status" -eq 0 ]
   # The sweep did look at the notebook: it names the moved loose file.
   [[ "$output" == *"research/notes.txt: loose file"* ]]
-  [[ "$output" != *"SPEC-003"* ]] || return 1
-  [[ "$output" != *"PLAN-002"* ]] || return 1
-  # Once the reap record is gone the same row is reported as having no folder.
-  local catalog="$REPO/.notebook/catalog.json" stripped
-  stripped="$(jq 'del(.items[].reap)' "$catalog")"
-  printf '%s\n' "$stripped" > "$catalog"
-  run env GAIA_NOTEBOOK_TREE="$REPO" bash "$REPO/.gaia/scripts/notebook/reconcile.sh"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"SPEC-003: row without folder"* ]]
 }
 
 # bats test_tags=protected
 @test "a both-present collision keeps both copies and a second run changes nothing" {
   _fixture_with_legacy
-  mkdir -p "$REPO/.notebook/research/beta" "$REPO/.notebook/specs/SPEC-002"
+  mkdir -p "$REPO/.notebook/research/beta"
   printf 'notebook copy\n' > "$REPO/.notebook/research/beta/README.md"
-  printf 'notebook audit\n' > "$REPO/.notebook/specs/SPEC-002/AUDIT.md"
   local before_copy old_before
   before_copy="$(_sha256 "$REPO/.notebook/research/beta/README.md")"
   old_before="$(_sha256 "$REPO/.gaia/local/research/beta/README.md")"
@@ -253,10 +171,8 @@ _fixture_with_legacy() {
   [ "$(_sha256 "$REPO/.notebook/research/beta/README.md")" = "$before_copy" ]
   [ "$(_sha256 "$REPO/.gaia/local/research/beta/README.md")" = "$old_before" ]
   [ ! -e "$REPO/.notebook/research/beta/blob.dat" ]
-  [ -f "$REPO/.gaia/local/specs/SPEC-002/AUDIT.md" ]
   [[ "$output" == *"collision, both copies kept (the notebook copy is untouched): .gaia/local/research/beta"* ]]
-  [[ "$output" == *"collision, both copies kept (the notebook copy is untouched): .gaia/local/specs/SPEC-002"* ]]
-  [[ "$output" == *"collisions: 2"* ]]
+  [[ "$output" == *"collisions: 1"* ]]
 
   local tree_after_first
   tree_after_first="$(_tree_manifest)"
@@ -301,7 +217,7 @@ _normalized_catalog() {
   [ "$status" -eq 0 ]
   local total reference_catalog reference_files
   total="$(cat "$BATS_TEST_TMPDIR/mv-count")"
-  [ "$total" -ge 8 ]
+  [ "$total" -ge 3 ]
   reference_catalog="$(_normalized_catalog)"
   reference_files="$( { _notebook_manifest; _legacy_manifest; } | LC_ALL=C sort)"
   _remove_failing_mv
@@ -345,7 +261,7 @@ _normalized_catalog() {
   [[ "$output" == *"worktree $REPO-stale-two (branch stale-two)"* ]]
   [[ "$output" == *"catch that branch up with main, or remove the worktree"* ]]
   [ "$(_tree_manifest)" = "$tree_before" ]
-  [ -d "$REPO/.gaia/local/specs/SPEC-001" ]
+  [ -d "$REPO/.gaia/local/research/alpha-2026-01-01" ]
 }
 
 @test "a linked worktree that carries the library does not block the move" {
@@ -378,25 +294,13 @@ _normalized_catalog() {
   [ "$(_tree_manifest)" = "$tree_before" ]
 }
 
-@test "the move refuses while a RUNNING sentinel exists under the old specs root" {
-  _fixture_with_legacy
-  : > "$REPO/.gaia/local/specs/SPEC-001/plan/RUNNING"
-  local tree_before
-  tree_before="$(_tree_manifest)"
-  run _move run
-  [ "$status" -eq 9 ]
-  [[ "$output" == *".gaia/local/specs/SPEC-001/plan/RUNNING"* ]]
-  [[ "$output" == *"a run is live"* ]]
-  [ "$(_tree_manifest)" = "$tree_before" ]
-}
-
 @test "the move refuses when an old root is on a different device" {
   _fixture_with_legacy
   local real_stat
   real_stat="$(command -v stat)"
   printf '%s\n' '#!/bin/sh' \
     'for last in "$@"; do :; done' \
-    'case "$last" in */.gaia/local/specs) echo 999999; exit 0 ;; esac' \
+    'case "$last" in */.gaia/local/research) echo 999999; exit 0 ;; esac' \
     "exec \"$real_stat\" \"\$@\"" > "$SHIM_DIRECTORY/stat"
   chmod +x "$SHIM_DIRECTORY/stat"
   local tree_before
@@ -404,25 +308,14 @@ _normalized_catalog() {
   run _move run
   [ "$status" -eq 9 ]
   [[ "$output" == *"different device"* ]]
-  [[ "$output" == *".gaia/local/specs"* ]]
-  [ "$(_tree_manifest)" = "$tree_before" ]
-}
-
-@test "the move refuses an unreadable legacy ledger before moving anything" {
-  _fixture_with_legacy
-  printf 'not json' > "$REPO/.gaia/local/plans/ledger.json"
-  local tree_before
-  tree_before="$(_tree_manifest)"
-  run _move run
-  [ "$status" -eq 9 ]
-  [[ "$output" == *"plans/ledger.json is not a JSON object"* ]]
+  [[ "$output" == *".gaia/local/research"* ]]
   [ "$(_tree_manifest)" = "$tree_before" ]
 }
 
 @test "the report names run states and notebook files that cite an old location, and memory files only when one qualifies" {
   _fixture_with_legacy
   mkdir -p "$REPO/.gaia/local/runs/some-branch"
-  printf 'see .gaia/local/specs/SPEC-001/SPEC.md\n' > "$REPO/.gaia/local/runs/some-branch/STATE.md"
+  printf 'see .gaia/local/research/alpha-2026-01-01/README.md\n' > "$REPO/.gaia/local/runs/some-branch/STATE.md"
   printf 'cite .gaia/local/research/beta/README.md\n' > "$REPO/.gaia/local/research/beta/CITES.md"
   local memory="$BATS_TEST_TMPDIR/memory"
   mkdir -p "$memory"
@@ -436,12 +329,12 @@ _normalized_catalog() {
   [[ "$output" != *"clean.md"* ]] || return 1
 
   # A memory file that names an old location is listed and the repoint command is named.
-  printf 'plans live in .gaia/local/plans/ today\n' > "$memory/has-old.md"
+  printf 'research lives in .gaia/local/research/ today\n' > "$memory/has-old.md"
   run _move run
   [ "$status" -eq 0 ]
   [[ "$output" == *"memory file names an old location: $memory/has-old.md"* ]]
   [[ "$output" != *"clean.md"* ]] || return 1
   [[ "$output" == *"move.sh memory-repoint"* ]]
   # The move itself repoints nothing.
-  grep -qF '.gaia/local/plans/' "$memory/has-old.md"
+  grep -qF '.gaia/local/research/' "$memory/has-old.md"
 }

@@ -16,9 +16,6 @@ setup() {
   # The session running bats exports its own entrypoint; a test that wants one sets it.
   unset CLAUDE_CODE_ENTRYPOINT
   NEXT="$REPO_ROOT/.gaia/scripts/gaia-next.sh"
-  # Fixture names built from parts so no working-document id or concrete notebook path sits in this file.
-  ALPHA_PLAN=alpha-plan BETA_PLAN=beta-plan
-  SPEC_PREFIX=SPEC DRAFT_SPEC_ID="$SPEC_PREFIX-007" PLANNED_SPEC_ID="$SPEC_PREFIX-004"
   BIN="$BATS_TEST_TMPDIR/bin"
   export GH_FIXTURES="$BATS_TEST_TMPDIR/gh"
   export GH_PRS=""
@@ -30,7 +27,6 @@ setup() {
   WORK="$(cd "$BATS_TEST_TMPDIR/work" && pwd -P)"
   cp "$REPO_ROOT/apps/web/gaia.package.json" "$WORK/apps/web/gaia.package.json"
   printf '.notebook\n.gaia/local\n' > "$WORK/.gitignore"
-  printf '{"version":1,"items":[]}\n' > "$WORK/.notebook/catalog.json"
   printf '%s\n' '#!/usr/bin/env bash' \
     'if [ "$1 $2" = "pr list" ]; then case "$*" in *--jq*) printf "%b" "$GH_PRS" ;; *--head*) while [ "$#" -gt 0 ]; do [ "$1" = --head ] && pr_head="$2"; shift; done; printf "%s" "$GH_PR_HEADS" | jq -c --arg h "$pr_head" "[.[] | select(.headRefName == \$h)]" ;; *) printf "%s" "$GH_PR_HEADS" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "pr view" ]; then printf "%s" "${GH_PR_VIEW:-}"; exit 0; fi' \
@@ -74,18 +70,6 @@ autonomy_on() {
   jq -n '{enabled: true, expires_at: "2099-01-01T00:00:00Z", may_merge: false}' > "$WORK/.gaia/local/protected/autonomy.json"
 }
 
-running_plan() {
-  mkdir -p "$WORK/.notebook/plans/$1"
-  printf 'branch: %s\nmode: worktree\n' "$2" > "$WORK/.notebook/plans/$1/RUNNING"
-}
-
-draft_spec() {
-  jq --arg id "$DRAFT_SPEC_ID" '.items += [{kind: "spec", id: $id, path: "specs/\($id)", status: "draft", subject: "a draft",
-    created_at: "2026-01-01T00:00:00Z", status_changed_at: "2026-01-01T00:00:00Z"}]' \
-    "$WORK/.notebook/catalog.json" > "$BATS_TEST_TMPDIR/catalog.json"
-  mv "$BATS_TEST_TMPDIR/catalog.json" "$WORK/.notebook/catalog.json"
-}
-
 # park <branch> <reason>: writes the parked marker autonomy-park.sh writes, at
 # the branch's current head.
 park() {
@@ -109,38 +93,17 @@ backlog() {
     <<<"$items" > "$BATS_TEST_TMPDIR/report.json"
 }
 
-@test "the queue runs plan, then pull request, then draft spec, then the backlog, and a repeat pick resumes the same job" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+@test "the queue runs a pull request, then the backlog, and a repeat pick resumes the same job" {
   GH_PRS='2\tfeat/2-pr-work\n'
-  draft_spec
   pick
   [ "$status" -eq 0 ]
-  jq -e --arg dir "$WORK/.notebook/plans/$ALPHA_PLAN" '.job == "plan" and .plan_dir == $dir and .branch == "feat/1-plan-work"' <<<"$output"
+  jq -e '.job == "pr" and .pr == 2 and .branch == "feat/2-pr-work"' <<<"$output"
   first="$output"
   pick
   [ "$output" = "$first" ]
-  rm "$WORK/.notebook/plans/$ALPHA_PLAN/RUNNING"
-  pick
-  jq -e '.job == "pr" and .pr == 2 and .branch == "feat/2-pr-work"' <<<"$output"
   GH_PRS=''
   pick
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
-  printf '{"version":1,"items":[]}\n' > "$WORK/.notebook/catalog.json"
-  pick
   jq -e '.job == "backlog" and .skipped == []' <<<"$output"
-}
-
-@test "a spec-derived plan is a plan job, and a pull request on a running plan's branch or on no local branch is never a pr job" {
-  mkdir -p "$WORK/.notebook/specs/$PLANNED_SPEC_ID/plan"
-  printf 'branch: feat/1-plan-work\nmode: worktree\n' > "$WORK/.notebook/specs/$PLANNED_SPEC_ID/plan/RUNNING"
-  GH_PRS='1\tfeat/9-not-here\n2\tfeat/1-plan-work\n3\tfeat/3-other-pr\n'
-  pick
-  jq -e --arg dir "$WORK/.notebook/specs/$PLANNED_SPEC_ID/plan" '.job == "plan" and .plan_dir == $dir' <<<"$output"
-  # A skipped plan still owns its branch's pull request.
-  printf 'Edit .claude/settings.json.\n' > "$WORK/.notebook/specs/$PLANNED_SPEC_ID/plan/task-1.md"
-  autonomy_on
-  pick
-  jq -e '.job == "pr" and .pr == 3' <<<"$output"
 }
 
 @test "an empty queue ends the loop" {
@@ -155,16 +118,15 @@ backlog() {
 # bats test_tags=protected
 @test "under autonomy a parked item is skipped with its reason, an all-parked queue ends the loop, and a new commit releases the park" {
   autonomy_on
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
-  GH_PRS='2\tfeat/2-pr-work\n'
+  GH_PRS='1\tfeat/1-plan-work\n2\tfeat/2-pr-work\n'
   park feat/1-plan-work audit-checkpoint
   park feat/2-pr-work merge-ready
   pick
   [ "$status" -eq 0 ]
-  jq -e --arg alpha_plan "$ALPHA_PLAN" --arg beta_plan "$BETA_PLAN" '.job == "backlog"
-    and .skipped == [{item: "plan .notebook/plans/\($alpha_plan)", reason: "parked (audit-checkpoint)"},
+  jq -e '.job == "backlog"
+    and .skipped == [{item: "pr #1", reason: "parked (audit-checkpoint)"},
                      {item: "pr #2", reason: "parked (merge-ready)"}]' <<<"$output"
-  [ "${stderr_lines[0]}" = "gaia-next: skipped plan .notebook/plans/$ALPHA_PLAN: parked (audit-checkpoint)" ]
+  [ "${stderr_lines[0]}" = "gaia-next: skipped pr #1: parked (audit-checkpoint)" ]
   backlog
   debt
   jq -e '.job == "none"' <<<"$output"
@@ -176,14 +138,14 @@ backlog() {
 }
 
 @test "an interactive run takes a parked item and names its park" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  GH_PRS='1\tfeat/1-plan-work\n'
   park feat/1-plan-work question
   pick
-  jq -e '.job == "plan" and .parked == "question" and .skipped == []' <<<"$output"
+  jq -e '.job == "pr" and .parked == "question" and .skipped == []' <<<"$output"
 }
 
-@test "an interactive run takes a park on the default branch before a running plan, a new commit on it does not release it, and removing the marker does" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+@test "an interactive run takes a park on the default branch before a pull request, a new commit on it does not release it, and removing the marker does" {
+  GH_PRS='1\tfeat/1-plan-work\n'
   park main question
   git -C "$WORK" commit -q --allow-empty -m "main moved"
   pick
@@ -197,29 +159,18 @@ backlog() {
     "$REPO_ROOT/.claude/commands/gaia-next.md"
   rm -f "$(jq -r .marker <<<"$output")"
   pick
-  jq -e '.job == "plan" and (has("parked") | not)' <<<"$output"
+  jq -e '.job == "pr" and (has("parked") | not)' <<<"$output"
 }
 
 # bats test_tags=protected
 @test "under autonomy a park on the default branch is skipped with its reason and the pick goes on to the queue" {
   autonomy_on
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  GH_PRS='1\tfeat/1-plan-work\n'
   park main question
   pick
   [ "$status" -eq 0 ]
-  jq -e '.job == "plan" and .skipped == [{item: "the park on main", reason: "parked (question)"}]' <<<"$output"
+  jq -e '.job == "pr" and .skipped == [{item: "the park on main", reason: "parked (question)"}]' <<<"$output"
   [ "${stderr_lines[0]}" = "gaia-next: skipped the park on main: parked (question)" ]
-}
-
-# bats test_tags=protected
-@test "under autonomy a draft spec is skipped; an interactive run takes it" {
-  draft_spec
-  autonomy_on
-  pick
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "backlog" and .skipped == [{item: "spec \($spec)", reason: "a draft spec is interactive only"}]' <<<"$output"
-  rm "$WORK/.gaia/local/protected/autonomy.json"
-  pick
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
 }
 
 # bats test_tags=protected
@@ -234,17 +185,6 @@ backlog() {
   rm "$WORK/.gaia/local/protected/autonomy.json"
   debt
   jq -e '.job == "debt" and .issue == 11 and .skipped == []' <<<"$output"
-}
-
-@test "under autonomy a plan whose task docs name a protected path is skipped; an interactive run takes it" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
-  printf '# Task 1\n\nEdit apps/web/.claude/rules/forms.md and CLAUDE.md.\n' > "$WORK/.notebook/plans/$ALPHA_PLAN/task-1.md"
-  autonomy_on
-  pick
-  jq -e --arg alpha_plan "$ALPHA_PLAN" '.job == "backlog" and .skipped == [{item: "plan .notebook/plans/\($alpha_plan)", reason: "names apps/web/.claude/rules/forms.md in the protected set"}]' <<<"$output"
-  rm "$WORK/.gaia/local/protected/autonomy.json"
-  pick
-  jq -e '.job == "plan"' <<<"$output"
 }
 
 comment_fixtures() {
@@ -282,23 +222,24 @@ comment_fixtures() {
 }
 
 # bats test_tags=protected
-@test "a headless session is unattended with the switch off: it skips a draft spec and withholds untrusted comments" {
-  draft_spec
+@test "a headless session is unattended with the switch off: it skips a parked pull request and withholds untrusted comments" {
+  GH_PRS='2\tfeat/2-pr-work\n'
+  park feat/2-pr-work question
   comment_fixtures
   CLAUDE_CODE_ENTRYPOINT=sdk-cli pick
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "backlog" and .skipped == [{item: "spec \($spec)", reason: "a draft spec is interactive only"}]' <<<"$output"
+  jq -e '.job == "backlog" and .skipped == [{item: "pr #2", reason: "parked (question)"}]' <<<"$output"
   CLAUDE_CODE_ENTRYPOINT=sdk-cli run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
   [ "$status" -eq 0 ]
   jq -e '[.comments[].author] == ["maintainer"] and [.withheld[].author] == ["drive-by", "reader"]' <<<"$output"
   grep -qF 'evil.example' <<<"$output" && return 1
   CLAUDE_CODE_ENTRYPOINT=cli pick
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+  jq -e '.job == "pr" and .pr == 2 and .parked == "question"' <<<"$output"
   unset CLAUDE_CODE_ENTRYPOINT
   pick
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+  jq -e '.job == "pr" and .pr == 2 and .parked == "question"' <<<"$output"
   for entrypoint in claude-desktop claude-desktop-3p claude-vscode; do
     CLAUDE_CODE_ENTRYPOINT=$entrypoint pick
-    jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "backlog" and .skipped == [{item: "spec \($spec)", reason: "a draft spec is interactive only"}]' <<<"$output"
+    jq -e '.job == "backlog" and .skipped == [{item: "pr #2", reason: "parked (question)"}]' <<<"$output"
   done
 }
 
@@ -315,41 +256,11 @@ comment_fixtures() {
 }
 
 @test "an unreadable park-reasons file fails the pick with exit 1 rather than reading as not parked" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  GH_PRS='1\tfeat/1-plan-work\n'
   GAIA_NEXT_PARK_REASONS_FILE="$BATS_TEST_TMPDIR/missing.json" pick
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [[ "$stderr" == *"cannot read the parked marker name"* ]]
-}
-
-# bats test_tags=protected
-@test "under autonomy a plan whose RUNNING names no local branch is skipped; an interactive run takes it" {
-  running_plan "$ALPHA_PLAN" feat/9-gone
-  pick
-  jq -e '.job == "plan" and .skipped == []' <<<"$output"
-  running_plan "$BETA_PLAN" ""
-  rm "$WORK/.notebook/plans/$ALPHA_PLAN/RUNNING"
-  pick
-  jq -e '.job == "plan" and .branch == ""' <<<"$output"
-  running_plan "$ALPHA_PLAN" feat/9-gone
-  autonomy_on
-  pick
-  [ "$status" -eq 0 ]
-  jq -e --arg alpha_plan "$ALPHA_PLAN" --arg beta_plan "$BETA_PLAN" '.job == "backlog"
-    and .skipped == [{item: "plan .notebook/plans/\($alpha_plan)", reason: "its branch feat/9-gone is not in this clone"},
-                     {item: "plan .notebook/plans/\($beta_plan)", reason: "its RUNNING sentinel names no branch"}]' <<<"$output"
-}
-
-@test "an allocator failure shows its stderr and fails an interactive pick, while an unattended pick goes on to the backlog" {
-  printf 'not json\n' > "$WORK/.notebook/catalog.json"
-  pick
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"spec-allocator.sh in_progress failed"* ]]
-  [ "${#stderr_lines[@]}" -gt 1 ]
-  autonomy_on
-  pick
-  [ "$status" -eq 0 ]
-  jq -e '.job == "backlog" and (.skipped | length) == 1' <<<"$output"
 }
 
 # lock_worktree <branch> <pid> [start]: a worktree on the branch locked the way
@@ -367,34 +278,32 @@ lock_worktree() {
   git -C "$WORK" worktree lock --reason "claude session $1 (pid $2 start $start)" "$directory"
 }
 
-@test "a plan or pull request whose worktree a live foreign session locks is skipped with its pid; a dead-pid lock and the run's own ancestor's lock are picked" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
-  GH_PRS='2\tfeat/2-pr-work\n'
+@test "a pull request whose worktree a live foreign session locks is skipped with its pid; a dead-pid lock and the run's own ancestor's lock are picked" {
+  GH_PRS='1\tfeat/1-plan-work\n2\tfeat/2-pr-work\n'
   sleep 300 3>&- &
   foreign=$!
   lock_worktree feat/1-plan-work "$foreign"
   lock_worktree feat/2-pr-work "$foreign"
   pick
   [ "$status" -eq 0 ]
-  jq -e --arg pid "$foreign" --arg alpha_plan "$ALPHA_PLAN" '.job == "backlog"
-    and .skipped == [{item: "plan .notebook/plans/\($alpha_plan)", reason: "its worktree is locked by a live Claude session (pid \($pid))"},
+  jq -e --arg pid "$foreign" '.job == "backlog"
+    and .skipped == [{item: "pr #1", reason: "its worktree is locked by a live Claude session (pid \($pid))"},
                      {item: "pr #2", reason: "its worktree is locked by a live Claude session (pid \($pid))"}]' <<<"$output"
   kill "$foreign"
   wait "$foreign" 2>/dev/null || true
   pick
-  jq -e '.job == "plan" and .branch == "feat/1-plan-work"' <<<"$output"
+  jq -e '.job == "pr" and .pr == 1' <<<"$output"
   lock_worktree feat/1-plan-work "$$"
   sleep 300 3>&- &
   other=$!
   lock_worktree feat/2-pr-work "$other"
-  rm "$WORK/.notebook/plans/$ALPHA_PLAN/RUNNING"
+  GH_PRS='2\tfeat/2-pr-work\n'
   pick
   kill "$other"
   jq -e '.job == "backlog" and (.skipped | length) == 1' <<<"$output"
-  rm -f "$WORK/.notebook/plans/$ALPHA_PLAN"/*
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  GH_PRS='1\tfeat/1-plan-work\n'
   pick
-  jq -e '.job == "plan" and .branch == "feat/1-plan-work"' <<<"$output"
+  jq -e '.job == "pr" and .pr == 1' <<<"$output"
 }
 
 @test "a live foreign lock is still skipped when the caller's locale is not English" {
@@ -403,7 +312,7 @@ lock_worktree() {
     if locale -a 2>/dev/null | grep -qix "$candidate"; then localized="$candidate"; break; fi
   done
   [ -n "$localized" ] || skip "no non-English locale installed"
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  GH_PRS='1\tfeat/1-plan-work\n'
   sleep 300 3>&- &
   foreign=$!
   lock_worktree feat/1-plan-work "$foreign"
@@ -416,14 +325,14 @@ lock_worktree() {
   jq -e '.skipped[0].reason | test("live Claude session")' <<<"$output"
 }
 
-@test "a lock whose pid is live but started at another time is stale and the plan is picked" {
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+@test "a lock whose pid is live but started at another time is stale and the pull request is picked" {
+  GH_PRS='1\tfeat/1-plan-work\n'
   sleep 300 3>&- &
   reused=$!
   lock_worktree feat/1-plan-work "$reused" "Mon Jan  1 00:00:00 2001"
   pick
   kill "$reused"
-  jq -e '.job == "plan" and .branch == "feat/1-plan-work"' <<<"$output"
+  jq -e '.job == "pr" and .branch == "feat/1-plan-work"' <<<"$output"
 }
 
 @test "a stuck pull request is picked once, then skipped once its park marker stands" {
@@ -436,10 +345,9 @@ lock_worktree() {
   jq -e '.job == "backlog" and .skipped == [{item: "pr #2", reason: "parked (question)"}]' <<<"$output"
 }
 
-@test "a claimed debt fix whose local branch has no pull request is a debt-resume job, after open pull requests and before a draft spec" {
+@test "a claimed debt fix whose local branch has no pull request is a debt-resume job, after open pull requests" {
   git -C "$WORK" branch debt/3811-resume-stopped-debt-fix
   GH_CLAIMS='[{"number":3811}]'
-  draft_spec
   GH_PRS='2\tfeat/2-pr-work\n'
   pick
   jq -e '.job == "pr" and .pr == 2' <<<"$output"
@@ -628,18 +536,6 @@ handoff_state() {
   rm "$state_file"
   CLAUDE_CODE_SESSION_ID=session-a pick
   jq -e '.job == "pr"' <<<"$output"
-
-  # The plan tier: a running plan's hand-off skips it for this session only; an unkeyable branch is never skipped.
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
-  handoff_state feat/1-plan-work '[{"index":1,"at_round":2,"handoff":true,"session_id":"session-a"}]'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  [[ "$stderr" == *"gaia-next: skipped plan .notebook/plans/$ALPHA_PLAN: $reason"* ]]
-  jq -e --arg reason "$reason" --arg alpha_plan "$ALPHA_PLAN" '.skipped[0] == {item: "plan .notebook/plans/\($alpha_plan)", reason: $reason}' <<<"$output"
-  CLAUDE_CODE_SESSION_ID=session-b pick
-  jq -e '.job == "plan" and .branch == "feat/1-plan-work"' <<<"$output"
-  running_plan "$ALPHA_PLAN" 'feat/../x'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "plan" and .branch == "feat/../x"' <<<"$output"
 }
 
 # band_reading <session> <used> <window> <age-seconds> [root]: this session's
@@ -683,7 +579,6 @@ assert_band() {
 @test "pick: at or past the red band it returns a handoff with the save path and reads no queue tier" {
   local session=0a1b2c3d-1111-4222-8333-444455556666 case_row used band expected red fire skull
   read -r _ _ red fire skull <<<"$(default_bands 1000000)"
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
   GH_PRS='2\tfeat/2-pr-work\n'
   for case_row in "$red red" "$fire fire" "$skull skull" "1100000 skull"; do
     read -r used band <<<"$case_row"
@@ -695,15 +590,15 @@ assert_band() {
     [ "$output" = "$expected" ] || { echo "$case_row: $output"; return 1; }
     [ "$stderr" = "gaia-next: context at the $band band ($used tokens); no new job this session" ] || { echo "$case_row: $stderr"; return 1; }
   done
-  # autonomy on, no running plan so the pr tier would call gh, and a gh that fails on any call and is never invoked
-  rm -f "$WORK/.notebook/plans/$ALPHA_PLAN/RUNNING"
+  # autonomy on, and a gh that fails on any call and is never invoked
   band_reading "$session" "$red" 1000000 10
   autonomy_on
+  cp "$BIN/gh" "$BIN/gh.real"
   printf '%s\n' '#!/usr/bin/env bash' 'echo invoked >> "$BATS_TEST_TMPDIR/gh-calls"' 'exit 1' > "$BIN/gh"
   pick_as "$session"
   assert_band red || return 1
   [ ! -e "$BATS_TEST_TMPDIR/gh-calls" ] || return 1
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  mv "$BIN/gh.real" "$BIN/gh"
   # a hand-off checkpoint recorded by this session: the band check answers first, nothing skipped
   handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"handoff":true,"session_id":"'"$session"'"}]'
   pick_as "$session"
@@ -735,12 +630,12 @@ assert_band() {
 
 @test "pick: without a usable reading or with the checkpoint off it picks a queue job, never a handoff" {
   local session=0a1b2c3d-1111-4222-8333-444455556666 file label
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
+  GH_PRS='1\tfeat/1-plan-work\n'
   file="$(context_file "$WORK" "$session")"
   # a usable 320000 reading everywhere a row below leaves it intact, so a row refuses for its one defect alone
   refused() {
     [ "$status" -eq 0 ] || return 1
-    jq -e '.job == "plan" and (has("band") | not) and (has("save_path") | not)' <<<"$output" >/dev/null || return 1
+    jq -e '.job == "pr" and (has("band") | not) and (has("save_path") | not)' <<<"$output" >/dev/null || return 1
     [ -z "$stderr" ] || return 1
   }
   band_reading "$session" 250000 1000000 10
@@ -862,7 +757,6 @@ pause_bullet() {
   [[ "$bullet" == *'Take no job. Write no park marker, make no park call, change no issue label, and change no branch or worktree state'* ]]
   [[ "$bullet" != *autonomy-park.sh* ]]
 
-  running_plan "$ALPHA_PLAN" feat/1-plan-work
   park feat/2-pr-work question
   GH_PRS='2\tfeat/2-pr-work\n'
   now=$(date +%s)
@@ -890,7 +784,6 @@ pause_bullet() {
   local session=0a1b2c3d-6666-4777-8888-999900001111
   git -C "$WORK" branch feat/x
   GH_PRS='41\tfeat/x\tabc1234\t2026-12-01T08:00:00Z\n'
-  draft_spec
   export GH_PR_VIEW='{"headRefOid":"abc1234","updatedAt":"2026-12-01T08:00:00Z"}'
   pick_as "$session"
   [ "$status" -eq 0 ]
@@ -899,7 +792,7 @@ pause_bullet() {
   [ "$status" -eq 0 ]
   pick_as "$session"
   [ "$status" -eq 0 ]
-  jq -e --arg spec "$DRAFT_SPEC_ID" '.job == "spec" and .spec == $spec' <<<"$output"
+  jq -e '.job == "backlog"' <<<"$output"
 }
 
 # end_bullets <job>: the step 3 bullets of the /gaia-next command that end a run
@@ -913,16 +806,16 @@ end_bullets() {
 
 @test "a self-paced iteration that ran a job schedules the next wake, and an empty queue ends the loop" {
   local job bullet
-  draft_spec
+  GH_PRS='2\tfeat/2-pr-work\n'
   pick
   [ "$status" -eq 0 ]
   job=$(jq -r .job <<<"$output")
-  [ "$job" = spec ]
+  [ "$job" = pr ]
   bullet=$(end_bullets "$job")
   [ "$(printf '%s\n' "$bullet" | grep -c .)" -eq 1 ]
   [[ "$bullet" == *'`ScheduleWakeup`'* ]]
   [[ "$bullet" != *'stop: true'* ]]
-  printf '{"version":1,"items":[]}\n' > "$WORK/.notebook/catalog.json"
+  GH_PRS=''
   backlog
   debt
   [ "$status" -eq 0 ]

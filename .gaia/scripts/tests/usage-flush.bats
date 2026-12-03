@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
 # usage-flush.sh: transcript usage into usage.jsonl segment, binding, and
-# cursor rows, counted once at final value (SPEC-087 success criteria 1-2).
+# cursor rows, counted once at final value.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/scripts/tests/usage-flush.bats
@@ -296,8 +296,8 @@ member_run() {
   run flush --session s-start --finished-main
   [ "$status" -eq 0 ]
   jq -e -s '[.[] | select(.kind == "binding" and .type == "start") | [.workflow, .ts, .source]]
-    == [["gaia-spec", "2026-10-01T00:00:01.000Z", "transcript"], ["gaia-debt", "2026-10-01T00:00:02.000Z", "transcript"],
-        ["gaia-plan", "2026-10-01T00:00:06.000Z", "transcript"]]' "$TEL/usage.jsonl"
+    == [["gaia-wiki", "2026-10-01T00:00:01.000Z", "transcript"], ["gaia-debt", "2026-10-01T00:00:02.000Z", "transcript"],
+        ["gaia-cleanse", "2026-10-01T00:00:06.000Z", "transcript"]]' "$TEL/usage.jsonl"
   grep -F -e '"tdd"' -e 'gaia-release' -e 'simplify' "$TEL/usage.jsonl" && return 1
   true
 }

@@ -6,11 +6,6 @@
     "all": { "tokens": "1,100,000", "usd": "$3.00" }
   },
   "discussion": { "all": { "tokens": "770,000", "usd": "$2.10" } },
-  "spec-interval": {
-    "before_unattributed": { "tokens": "660,000", "usd": "$1.80" },
-    "spec:SPEC-123": { "tokens": "550,000", "usd": "$1.50" },
-    "after_unattributed": { "tokens": "110,000", "usd": "$0.30" }
-  },
   "command": {
     "pr_fix_other": { "tokens": "550,000", "usd": "$1.50" },
     "command:gaia-debt-20261001T110000Z-a1b2": { "tokens": "220,000", "usd": "$0.60" }
@@ -19,8 +14,8 @@
     "research:x": { "tokens": "330,000", "usd": "$0.90" },
     "research:topic-y": { "tokens": "0", "usd": "$0.00" },
     "research:topic-z": { "tokens": "1,210,000", "usd": "$3.30" },
-    "plan:PLAN-022": { "tokens": "990,000", "usd": "$2.70" },
-    "spec:SPEC-091": { "tokens": "660,000", "usd": "$1.80" },
+    "command:gaia-wiki-20261001T124500Z-e5f6": { "tokens": "990,000", "usd": "$2.70" },
+    "command:gaia-wiki-20261001T133000Z-a7b8": { "tokens": "660,000", "usd": "$1.80" },
     "command:gaia-debt-20261001T143000Z-c3d4": { "tokens": "770,000", "usd": "$2.10" },
     "unattributed": { "tokens": "0", "usd": "$0.00" }
   },
@@ -38,7 +33,6 @@
     "601": { "tokens": "330,000", "usd": "$0.90" },
     "602": { "tokens": "440,000", "usd": "$1.20" }
   },
-  "lineage": { "research:topic-a-2026-10-01": { "tokens": "330,000", "usd": "$0.90" } },
   "inherit": {
     "branch:feat/agent": { "tokens": "660,000", "usd": "$1.80" },
     "research:r24": { "tokens": "110,000", "usd": "$0.30" }

@@ -31,17 +31,12 @@ build_repo() {
   mkdir -p "$REPO" "$PROJECTS_DIRECTORY/$(encode_project_path "$REPO")" "$TEMPORARY_DIRECTORY/bin"
   git -C "$REPO" init -q -b main
   git -C "$REPO" -c commit.gpgsign=false commit -q --allow-empty -m init
-  mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts" "$REPO/.gaia/scripts/spec" \
-    "$REPO/.claude/skills/gaia/references/spec"
+  mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts"
   cp "$E2E_SOURCE_ROOT"/.claude/hooks/*.sh "$REPO/.claude/hooks/"
   cp "$E2E_SOURCE_ROOT"/.claude/hooks/lib/*.sh "$REPO/.claude/hooks/lib/"
   cp "$E2E_SOURCE_ROOT"/.gaia/scripts/*.sh "$REPO/.gaia/scripts/"
-  cp "$E2E_SOURCE_ROOT"/.gaia/scripts/spec/*.sh "$REPO/.gaia/scripts/spec/"
-  cp "$E2E_SOURCE_ROOT"/.gaia/scripts/spec/*.mjs "$REPO/.gaia/scripts/spec/"
   mkdir -p "$REPO/.gaia/scripts/notebook"
   cp "$E2E_SOURCE_ROOT"/.gaia/scripts/notebook/*.sh "$REPO/.gaia/scripts/notebook/"
-  cp "$E2E_SOURCE_ROOT/.claude/skills/gaia/references/spec/spec-template.md" "$REPO/.claude/skills/gaia/references/spec/"
-  cp "$E2E_SOURCE_ROOT/.claude/skills/gaia/references/spec.md" "$REPO/.claude/skills/gaia/references/"
   cp "$E2E_SOURCE_ROOT/.claude/settings.json" "$REPO/.claude/settings.json"
   cat >"$REPO/.gaia/scripts/token-rates.json" <<'JSON'
 {
@@ -203,18 +198,17 @@ derive_subcommands() {
 # without an entry here turns the loops that use it red.
 subcommand_arguments() {
   case "$1" in
-    link) echo "link spec:SPEC-002 research:x" ;;
-    unlink) echo "unlink spec:SPEC-001 research:x" ;;
-    lineage) echo "lineage $REPO/.notebook/specs/SPEC-009/SPEC.md" ;;
+    link) echo "link issue:2 research:x" ;;
+    unlink) echo "unlink issue:1 research:x" ;;
     declare) echo "declare research:x --session s-decl" ;;
     pr) echo "pr 101 --branch debt/123-slug" ;;
     pr-branch) echo "pr-branch 101" ;;
     initiative) echo "initiative issue:123" ;;
     reconcile) echo "reconcile" ;;
-    record) echo "record spec:SPEC-001 --workflow gaia-spec" ;;
-    represented) echo "represented spec:SPEC-001 --workflow gaia-spec" ;;
+    record) echo "record command:gaia-wiki --workflow gaia-wiki" ;;
+    represented) echo "represented command:gaia-wiki --workflow gaia-wiki" ;;
     handoff) echo "handoff" ;;
-    join) echo "join --workflow gaia-spec --session s-w --start 2026-10-01T09:00:00Z" ;;
+    join) echo "join --workflow gaia-wiki --session s-w --start 2026-10-01T09:00:00Z" ;;
     *) return 1 ;;
   esac
 }
