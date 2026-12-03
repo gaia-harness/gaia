@@ -75,7 +75,7 @@ minimumReleaseAgeExclude:
   # version carries an SLSA v1 provenance attestation published by GitHub
   # Actions from storybookjs/storybook commit 549c06a9, which the v11.0.1 tag
   # and its GitHub release (cut by github-actions[bot]) point at. Remove these
-  # once the window has passed, when they no longer change any resolution.
+  # after 2026-12-05.
   - '@storybook/addon-a11y@11.0.1'
   - '@storybook/addon-links@11.0.1'
   - '@storybook/addon-vitest@11.0.1'

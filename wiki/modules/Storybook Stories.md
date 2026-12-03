@@ -14,7 +14,7 @@ tags: [module, storybook, testing]
 
 # Storybook Stories
 
-Storybook (version pinned in `apps/web/package.json`) with the `@storybook/react-vite` framework. Configured to discover `*.stories.tsx` anywhere in `apps/web/app/`. Stories are written in CSF Next (CSF4): each file imports the preview as `import preview from '#.storybook/preview'`, builds its meta with `preview.meta({...})`, and declares stories with `meta.story({...})`, `.extend({...})` and `.test()`. `.storybook/main.ts` turns on `features.experimentalTestSyntax`, and `.storybook/preview.ts` is a `definePreview` call that wires the addons.
+Storybook with the `@storybook/react-vite` framework. Configured to discover `*.stories.tsx` anywhere in `apps/web/app/`. Stories are written in CSF Next (CSF4): each file imports the preview as `import preview from '#.storybook/preview'`, builds its meta with `preview.meta({...})`, and declares stories with `meta.story({...})`, `.extend({...})` and `.test()`. `.storybook/main.ts` turns on `features.experimentalTestSyntax`, and `.storybook/preview.ts` is a `definePreview` call that wires the addons.
 
 ## Why Storybook is also the test driver
 
