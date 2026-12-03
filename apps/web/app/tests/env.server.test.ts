@@ -1,9 +1,10 @@
+import {parse} from 'dotenv';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 
-// The runtime or CI supplies these, so `.env.example` need not list them:
-// `pnpm` sets `npm_package_version`, `react-router` sets `NODE_ENV`, and
-// `tests.yml` sets the optional `COMMIT_SHA`.
+// `.env.example` need not list these: the local runtime always sets
+// `npm_package_version` (`pnpm`) and `NODE_ENV` (`react-router`), and
+// `COMMIT_SHA` is optional. A required key is never exempt because CI supplies it.
 const suppliedByRuntime = new Set([
   'COMMIT_SHA',
   'NODE_ENV',
@@ -69,16 +70,21 @@ describe('env.server', () => {
     vi.stubEnv('SESSION_SECRET', 'local');
     vi.stubEnv('SITE_URL', 'http://localhost');
     vi.resetModules();
-    const {baseSchema} = await import('~/env.server');
+    const {environmentVariableNames} = await import('~/env.server');
     const example = readFileSync(
       new URL('../../.env.example', import.meta.url),
       'utf8'
     );
-    const listed = new Set(
-      example.split('\n').flatMap((line) => /^(\w+)=/.exec(line)?.[1] ?? [])
-    );
+    const listed = new Set(Object.keys(parse(example)));
 
-    const missing = Object.keys(baseSchema.shape).filter(
+    expect(
+      [...suppliedByRuntime].filter(
+        (key) => !environmentVariableNames.includes(key)
+      ),
+      'Remove each of these from suppliedByRuntime: the schema no longer has the key'
+    ).toEqual([]);
+
+    const missing = environmentVariableNames.filter(
       (key) => !suppliedByRuntime.has(key) && !listed.has(key)
     );
 
