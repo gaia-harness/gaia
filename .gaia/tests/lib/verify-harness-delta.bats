@@ -67,6 +67,12 @@ record_field() {
   [ -z "$(vhf_suite_runs suites/x.bats "$VHF_ROOT")" ]
   # Every whole-tree-marked test still ran, as in a change-scoped CI leg.
   [ -n "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT")" ]
+  # The cheap whole-tree steps run too: line-limit, the release-scrub leak
+  # check and the distribution checks, each at the checkout root.
+  [ "$(vhf_log_entries line-limit)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]
   [ "$(record_field mode)" = delta ]
   [ "$(record_field extends)" = "$passed_head" ]
   [ "$(record_field head)" = "$(vhf_git rev-parse HEAD)" ]
@@ -90,7 +96,7 @@ record_field() {
 
 @test "each condition the earlier pass cannot speak for falls back to branch mode" {
   local row passed_head
-  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself; do
+  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself refused-record dependency-scope bats-runner classifier-failure; do
     echo "case: $row"
     rm -rf "$VHF_RECORD" "$CHAIN_DIRECTORY"
     case "$row" in
@@ -142,6 +148,37 @@ record_field() {
         vhf_commit "edit the runner"
         run_runner delta
         has 'FALLBACK  the delta touches .gaia/tests/verify-harness.sh'
+        ;;
+      refused-record)
+        branch_pass
+        change "notes/$row-a.md" a
+        run_runner delta
+        [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+        [ "$(record_field mode)" = delta ]
+        # A delta record whose chain link is gone is refused, not extended.
+        rm -rf "$CHAIN_DIRECTORY"
+        change "notes/$row-b.md" b
+        run_runner delta
+        has 'FALLBACK  the pass record is refused'
+        ;;
+      dependency-scope)
+        branch_pass
+        change package.json '{}'
+        run_runner delta
+        has 'FALLBACK  the delta touches dependency scope, package.json'
+        ;;
+      bats-runner)
+        branch_pass
+        change .gaia/scripts/bats5.sh '# an edit'
+        run_runner delta
+        has 'FALLBACK  the delta touches'
+        ;;
+      classifier-failure)
+        branch_pass
+        printf '#!/usr/bin/env bash\nexit 3\n' >"$VHF_ROOT/.gaia/tests/bats-change-scope.sh"
+        vhf_commit "a classifier that cannot read the delta"
+        run_runner delta
+        has 'FALLBACK  the CI change classifier could not read the delta'
         ;;
     esac
     [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }

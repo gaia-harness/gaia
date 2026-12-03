@@ -321,7 +321,7 @@ write_chain() {
   vhf_git checkout -q feat/verify
   printf 'after\n' >"$VHF_ROOT/after.md"
   vhf_commit "the delta commit"
-  for row in valid wrong-extends no-link-record not-an-ancestor link-other-branch link-other-merge-base record-other-branch; do
+  for row in valid wrong-extends no-link-record not-an-ancestor link-other-branch link-other-merge-base record-other-branch malformed-link looping-chain; do
     echo "case: $row"
     reset_verify_state
     rm -rf "${RECORD_FILE%.json}.chain"
@@ -340,6 +340,17 @@ write_chain() {
         jq -c '.branch = "feat/elsewhere"' "$RECORD_FILE" >"$RECORD_FILE.edit"
         mv "$RECORD_FILE.edit" "$RECORD_FILE"
         ;;
+      malformed-link)
+        write_chain "$base_head" "$base_head"
+        printf 'not json\n' >"${RECORD_FILE%.json}.chain/$base_head.json"
+        ;;
+      looping-chain)
+        # The link is a delta record extending its own head: the walk never ends.
+        write_chain "$base_head" "$base_head"
+        jq -c --arg head "$base_head" '.mode = "delta" | .extends = $head' \
+          "${RECORD_FILE%.json}.chain/$base_head.json" >"$RECORD_FILE.edit"
+        mv "$RECORD_FILE.edit" "${RECORD_FILE%.json}.chain/$base_head.json"
+        ;;
     esac
     dispatch_member
     if [ "$row" = valid ]; then
@@ -354,6 +365,8 @@ write_chain() {
       no-link-record) reason_has "the chain link for $base_head has no record" ;;
       not-an-ancestor) reason_has 'is not an ancestor of' ;;
       record-other-branch) reason_has 'the record names branch feat/elsewhere, not feat/verify' ;;
+      malformed-link) reason_has "the chain link for $base_head is unreadable or malformed" ;;
+      looping-chain) reason_has 'the chain is longer than 100 links' ;;
     esac
     [ "$(rounds_recorded)" = 0 ]
   done

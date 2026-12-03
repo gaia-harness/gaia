@@ -39,12 +39,8 @@
 # line-limit, the distribution checks and every whole-tree-marked test, the
 # set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
-# pass: no usable record (none, unreadable, schema 1, a broken chain), a
-# recorded head that is not an ancestor of HEAD (a rebase or force-push), a
-# merge base that moved since the pass (main merged in), a pass that ran only
-# the release consistency check, or a delta that touches what the CI change
-# classifier (.gaia/tests/bats-change-scope.sh) calls harness or dependency
-# scope, or this runner or bats5.sh. On exit 0 the
+# pass: each delta_fallback_reason assignment in the delta-mode decision block
+# below is one such case. On exit 0 the
 # record it writes carries `extends`, the earlier head, after the earlier
 # record is copied into the chain the checker validates.
 #

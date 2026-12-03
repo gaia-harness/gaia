@@ -407,6 +407,21 @@ write_load_gated_suite() {
   [ ! -e "$VHF_RECORD" ]
 }
 
+@test "a delta record checked with no checkout root is refused" {
+  fixture
+  source_pass_record_helper
+  local head_sha record
+  head_sha="$(vhf_git rev-parse HEAD)"
+  record="$(gaia_verify_pass_record_path "$VHF_ROOT" feat/verify)"
+  mkdir -p "${record%/*}"
+  jq -n -c --arg head "$head_sha" \
+    '{schema: 2, branch: "feat/verify", head: $head, mode: "delta", extends: $head, merge_base: $head,
+      written_at: "2026-01-01T00:00:00Z", skipped: [], preexisting: [], flaky: []}' >"$record"
+  run gaia_verify_pass_record_check "$VHF_ROOT" feat/verify "$head_sha"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *'needs a checkout'* ]]
+}
+
 # bats test_tags=protected
 @test "the read-only helper answers match, absence, another head, corruption and a missing jq" {
   fixture
