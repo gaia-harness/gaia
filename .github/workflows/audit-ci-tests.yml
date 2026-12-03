@@ -470,8 +470,8 @@ jobs:
               # The hook that runs the same config on every commit.
               - '.githooks/commit-msg'
               # The PR conventions workflow whose steps pr-conventions.bats
-              # extracts and runs, and the branch validator and plan-type
-              # reader those steps call.
+              # extracts and runs, and the branch validator its branch step
+              # calls.
               - '.github/workflows/pr-conventions.yml'
               - '.gaia/scripts/branch-name-lib.sh'
               # The PreToolUse hook that runs the same title lint before a PR

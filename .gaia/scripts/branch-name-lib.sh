@@ -343,7 +343,7 @@ _gaia_branch_load_types() {
 }
 
 gaia_branch_name() {
-  local kind="${1-}" slug="" argument="" members="" id="" version="" count=0 type="" slug_given=0
+  local kind="${1-}" slug="" argument="" members="" version="" count=0 type="" slug_given=0
   [ "$#" -gt 0 ] && shift
 
   case "$kind" in
