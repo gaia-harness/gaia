@@ -27,7 +27,7 @@ import type {
 } from './types.js';
 import {runLint, runStoryTests, runTypecheck} from './verify.js';
 
-const SUPPORTED_STORYBOOK_RANGE = '~10.6.0';
+const SUPPORTED_STORYBOOK_RANGE = '~10.6.0 || ~11.0.0';
 
 const CSF2_CODEMOD =
   "Storybook's `csf-2-to-3` codemod (`npx storybook migrate csf-2-to-3`)";

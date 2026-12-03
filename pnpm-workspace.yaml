@@ -61,21 +61,20 @@ trustPolicyExclude:
   - 'reselect@5.1.1'
 
 # Exempt first-party packages from the release-age delay. The 3-day window
-# defends against malicious THIRD-party updates; @gaia-harness/lint,
-# storybook-react-i18next and its storybook-i18n dependency are authored,
+# defends against malicious THIRD-party updates; @gaia-harness/lint is authored,
 # reviewed, and published by this project's own maintainer, so the
 # community-vetting rationale does not apply.
 minimumReleaseAgeExclude:
   - '@gaia-harness/lint'
-  - 'storybook-i18n'
-  - 'storybook-react-i18next'
   # Storybook 11.0.1, published 2026-12-02, exempted before its window clears on
   # 2026-12-05 because the 2.4.0 release ships Storybook 11; the maintainer
   # approved it on 2026-12-03. Claude checked provenance by hand that day: each
   # version carries an SLSA v1 provenance attestation published by GitHub
   # Actions from storybookjs/storybook commit 549c06a9, which the v11.0.1 tag
-  # and its GitHub release (cut by github-actions[bot]) point at. Remove these
-  # after 2026-12-05.
+  # and its GitHub release (cut by github-actions[bot]) point at. The two i18n
+  # addons at the end are published by this project's own maintainer on
+  # 2026-12-03, so their window clears on 2026-12-06. Remove every entry after
+  # 2026-12-06.
   - '@storybook/addon-a11y@11.0.1'
   - '@storybook/addon-links@11.0.1'
   - '@storybook/addon-vitest@11.0.1'
@@ -83,6 +82,8 @@ minimumReleaseAgeExclude:
   - '@storybook/react@11.0.1'
   - '@storybook/react-vite@11.0.1'
   - 'storybook@11.0.1'
+  - 'storybook-i18n@11.0.1'
+  - 'storybook-react-i18next@11.0.1'
 
 # Advisories accepted as unfixable, so `pnpm audit` and /update-deps do not
 # raise them on every run. Each entry names why it is safe here and what ends
