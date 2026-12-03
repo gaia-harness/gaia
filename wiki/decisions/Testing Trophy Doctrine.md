@@ -10,7 +10,7 @@ tags: [promoted, decisions]
 ---
 # Testing Trophy Doctrine
 
-GAIA places tests by the testing trophy: write tests, not too many, mostly integration. The tdd skills, the audit fixer and the worthiness review all serve that rule, so a change writes the tests its behaviors need and no more. The rules themselves live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md); this page keeps the reasons, and [[Test Layering]] keeps the reasons for each layer.
+GAIA places tests by the testing trophy: write tests, not too many, mostly integration. The tdd skills, the security test writer and the worthiness review all serve that rule, so a change writes the tests its behaviors need and no more. The rules themselves live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md); this page keeps the reasons, and [[Test Layering]] keeps the reasons for each layer.
 
 ## Decisions
 
