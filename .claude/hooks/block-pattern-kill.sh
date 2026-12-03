@@ -30,9 +30,13 @@
 #     walk cuts at its `&`), is not read as a command;
 #   - a command inside a quoted string handed to another shell (`bash -c
 #     "pkill x"`) or inside a backtick span is not read as a command.
+#   - a heredoc opener spelled inside quoted text (`echo "<<EOF"`) hides the
+#     lines after it up to a line equal to the word.
 # One limit fails toward deny: a separator inside quoted text (`echo "a; pkill
 # x"`) puts the word after it in command position. Deliver such text through a
 # file. `kill $((n))` reads as a substitution and is denied the same way.
+# A heredoc body is not read as commands; a long xargs option that takes a value
+# (`--max-args 1`) and a bundled short cluster ending in one (`-rn 1`) consume it.
 set -euo pipefail
 
 payload=$(cat)
@@ -96,6 +100,30 @@ resolved_word() {
   printf '%s' "${word##*/}"
 }
 
+# Drop each heredoc body (the lines after a <<WORD, <<-WORD or quoted-delimiter
+# opener, up to the delimiter line): its text is data, not commands. The opener
+# line itself stays. An opener spelled inside quoted text drops the lines after
+# it, failing toward allow.
+heredoc_quote_class="[\"'\\\\]"
+heredoc_pattern="(^|[^<])<<(-?)[[:space:]]*${heredoc_quote_class}?([A-Za-z_][A-Za-z0-9_]*)"
+without_heredoc_bodies=''
+heredoc_delimiter=''
+heredoc_strips_tabs=0
+while IFS= read -r line; do
+  if [ -n "$heredoc_delimiter" ]; then
+    candidate=$line
+    [ "$heredoc_strips_tabs" -eq 1 ] && candidate=${line#"${line%%[!$'\t']*}"}
+    [ "$candidate" = "$heredoc_delimiter" ] && heredoc_delimiter=''
+    continue
+  fi
+  without_heredoc_bodies+="$line"$'\n'
+  if [[ "$line" =~ $heredoc_pattern ]]; then
+    heredoc_delimiter=${BASH_REMATCH[3]}
+    if [ -n "${BASH_REMATCH[2]}" ]; then heredoc_strips_tabs=1; else heredoc_strips_tabs=0; fi
+  fi
+done <<<"$command_line"
+command_line=$without_heredoc_bodies
+
 # Each `| & ; ( )` or newline starts a new command, so every line below begins
 # at one. Cutting at `(` is also what exposes a command substitution: `kill
 # $(pgrep x)` yields the segment `kill $`, whose trailing `$` is the opener.
@@ -119,8 +147,11 @@ while IFS= read -r segment; do
       while [ "$xargs_index" -lt "$xargs_count" ]; do
         argument=${xargs_arguments[$xargs_index]}
         case "$argument" in
-          -[IJnPLsdEaRS]) xargs_index=$((xargs_index + 2)) ;;
           --) xargs_index=$((xargs_index + 1)); break ;;
+          --max-args | --max-lines | --max-procs | --max-chars | --delimiter | --arg-file | --eof | --process-slot-var)
+            xargs_index=$((xargs_index + 2)) ;;
+          --*) xargs_index=$((xargs_index + 1)) ;;
+          -[IJnPLsdEaRS] | -[!-]*[IJnPLsdEaRS]) xargs_index=$((xargs_index + 2)) ;;
           -?*) xargs_index=$((xargs_index + 1)) ;;
           *) break ;;
         esac
@@ -136,7 +167,10 @@ while IFS= read -r segment; do
       ;;
     kill)
       trimmed=${segment%"${segment##*[![:space:]]}"}
-      if [[ "$trimmed" == *'$' || "$segment" == *'`'* ]]; then
+      # An odd run of trailing dollars is the opener of a substitution; an even
+      # run is `$$` (the shell's own PID), which is no substitution.
+      trailing_dollars=${trimmed##*[!$]}
+      if [ $((${#trailing_dollars} % 2)) -eq 1 ] || [[ "$segment" == *'`'* ]]; then
         deny "Pattern kill denied: a kill whose PID comes from a command substitution (kill \$(pgrep ...), kill \$(lsof -ti:...)) picks processes by pattern, so it also stops other sessions' and worktrees' processes. $allowed_alternative"
       fi
       # Operands after the one signal spec: `-1` is every process the user

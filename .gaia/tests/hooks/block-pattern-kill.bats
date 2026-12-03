@@ -62,17 +62,22 @@ run_table() {
 }
 
 @test "kill of every process or the process group is denied in any signal spelling" {
-  run_table deny 'kill -9 -1' 'kill -s KILL -1' 'kill -KILL -- -1' 'kill 0' 'kill -- -1' 'kill -n 9 0'
+  run_table deny 'kill -9 -1' 'kill -s KILL -1' 'kill -KILL -- -1' 'kill 0' 'kill -- -1' 'kill -n 9 0' 'kill -n 9 -1'
 }
 
 @test "xargs options are skipped and only the command xargs runs is judged" {
-  run_table deny 'pgrep x | xargs -I{} kill {}' 'pgrep x | xargs -n 1 kill' 'pgrep x | xargs -P 4 -r pkill'
-  run_table allow 'git ls-files -z | xargs -0 grep -lw kill' 'find . | xargs -n 1 grep -n killall' 'xargs -I{} echo kill {}'
+  run_table deny 'pgrep x | xargs -I{} kill {}' 'pgrep x | xargs -n 1 kill' 'pgrep x | xargs -P 4 -r pkill' 'pgrep x | xargs -rn 1 kill' 'pgrep x | xargs --max-args 1 kill'
+  run_table allow 'git ls-files -z | xargs -0 grep -lw kill' 'find . | xargs -n 1 grep -n killall' 'xargs grep -l kill' 'xargs -I{} echo kill {}'
 }
 
 @test "a kill of a named PID and text that only mentions a kill pass" {
-  run_table allow 'kill 12345' 'kill "$pid"' 'kill %1' 'kill -TERM -- -$pgid' 'kill -1 12345' 'kill -9 12345' \
+  run_table allow 'kill 12345' 'kill "$pid"' 'kill %1' 'kill -TERM -- -$pgid' 'kill -1 12345' 'kill -9 12345' 'kill -s 0 12345' 'kill $$' 'kill -TERM -- -$$' \
     'git commit -m "no pkill here"' 'grep -rn pkill .claude' 'echo skill' 'xargs echo *' 'ls'
+}
+
+@test "a heredoc body is data, and a command after its delimiter is still judged" {
+  run_table allow $'cat > notes.txt <<EOF\nkillall is banned\nEOF' $'cat <<-\'EOF\'\n\tpkill x\n\tEOF'
+  run_table deny $'cat <<EOF\nnote\nEOF\npkill x'
 }
 
 @test "a Monitor command is judged as a Bash command" {
