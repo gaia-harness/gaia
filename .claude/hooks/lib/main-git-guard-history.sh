@@ -409,7 +409,7 @@ history_rule_reason() {
       ;;
     clean)
       if _history_has_short_flag x X; then
-        history_reason="'git clean -x' (or -X) deletes ignored files, and in a GAIA checkout those are machine-local state git cannot restore: the .env files, GAIA's local working state (audit markers, ledgers, setup state) and the notebook (research and its catalog). Drop the -x: 'git clean -fd' removes untracked files and leaves ignored ones alone."
+        history_reason="'git clean -x' (or -X) deletes ignored files, and in a GAIA checkout those are machine-local state git cannot restore: the .env files, GAIA's local working state (audit markers, ledgers, setup state) and the notebook. Drop the -x: 'git clean -fd' removes untracked files and leaves ignored ones alone."
       fi
       ;;
     config)

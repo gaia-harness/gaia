@@ -292,7 +292,7 @@ describe('labels/sync degrade source', () => {
 });
 
 describe('labels/sync pruning', () => {
-  test('a drifted deprecated label is edited before it is deleted, never after', () => {
+  test('a drifted deprecated label is deleted last', () => {
     const deprecatedName = 'debt:spec-pending';
 
     stubGh({
