@@ -185,7 +185,7 @@ Every checkout owns stable dev, Storybook, and Playwright ports, so two trees ne
 
 ## Choosing isolation
 
-Work that closes an issue, a debt fix and ad-hoc committed work all isolate through one shared reference, `.claude/skills/gaia/references/isolation.md`, which owns the decision: it reads the team's `isolation_policy` ([[Project Config]]), prompts on `main`/`master` only when that policy asks for it, and forces a worktree when HEAD is on any other branch, so one branch's work never tangles with another's in one checkout. A worktree is created through the runtime's `EnterWorktree` call and renamed to its canonical branch name straight away ([[Naming Conventions]]). After the merge, `## 8. Cleanup` of `.claude/skills/gaia/references/work-lifecycle.md` removes the tree and deletes the branch.
+Work that closes an issue, a debt fix and ad-hoc committed work all isolate through `.claude/skills/gaia/references/isolation.md`, which owns the decision order, the prompt and the worktree-creation call. A worktree is renamed to its canonical branch name straight away ([[Naming Conventions]]). After the merge, `## 8. Cleanup` of `.claude/skills/gaia/references/work-lifecycle.md` removes the tree and deletes the branch.
 
 ## Kept worktrees
 

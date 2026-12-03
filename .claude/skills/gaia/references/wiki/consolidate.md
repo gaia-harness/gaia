@@ -10,7 +10,7 @@ This workflow complements but does not replace the sync stage (commit-driven upd
 
 **Follow `.claude/rules/wiki-style.md` when writing prose during apply actions.** The `## Historical context (from <older-title>)` archival heading defined in Step 4 is a deliberate exception, it labels content lifted from a superseded page so it remains discoverable.
 
-Older pages may carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter, legacy provenance from a promotion step that no longer exists. Treat it as optional: a page without the fields is not an anomaly. Wherever this procedure says one page is **newer**, it means the page with the later `promoted_at`, or the later first-commit date (`git log --diff-filter=A --format=%cI -- <path>`) when either page lacks it.
+Older pages may carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter, legacy provenance from a promotion step that no longer exists. Treat it as optional: a page without the fields is not an anomaly. Wherever this procedure says one page is **newer**, it means the page with the later `promoted_at`, or the later first-commit date (`git log --diff-filter=A --format=%cI -- <path> | tail -1`) when either page lacks it.
 
 ## Step 1, Build the page index
 
@@ -106,8 +106,8 @@ Run summary: <total> findings across <domain count> domains.
 
 ### <newer-title> reverses <older-title>
 
-- **Newer:** [[<newer-title>]], promoted in PR #<pr_number_new> on `<date>`
-- **Older:** [[<older-title>]], promoted in PR #<pr_number_old> on `<date>`
+- **Newer:** [[<newer-title>]], promoted in PR #<pr_number_new> on `<date>`, or first committed on `<date>` when it has no `pr_number`
+- **Older:** [[<older-title>]], promoted in PR #<pr_number_old> on `<date>`, or first committed on `<date>` when it has no `pr_number`
 - **Negation phrase:** "<phrase>"
 - **Action:** retire older to `wiki/_archived/<older-slug>.md`.
 
