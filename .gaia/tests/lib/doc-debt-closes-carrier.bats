@@ -21,7 +21,7 @@
 #   3. the post-merge block verifies the set of issues the merge actually
 #      closed against the set the run intended to close, which is what turns a
 #      silent wrong outcome into a visible one;
-#   4. all three pre-implementation peels (the security, staleness, and spec
+#   4. all three pre-implementation peels (the security, staleness, and design
 #      screens)
 #      state that their position ahead of the commit step is load-bearing, so a
 #      later reordering onto the drop path is a deliberate act rather than an
@@ -129,7 +129,7 @@ extract_section() {
 
 @test "each fix-time screen states its place before implementation is load-bearing because a member it peels has no commits" {
   local heading section
-  for heading in '## Fix-time security screen' '## Fix-time staleness screen' '## Fix-time spec screen'; do
+  for heading in '## Fix-time security screen' '## Fix-time staleness screen' '## Fix-time design screen'; do
     section="$(extract_section "$heading")"
     [ -n "$section" ] || { echo "case: $heading has no section" >&2; return 1; }
     grep -Eiq "load-bearing" <<<"$section" || { echo "case: $heading lacks load-bearing" >&2; return 1; }

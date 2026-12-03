@@ -54,7 +54,6 @@ setup() {
     'exactly one case table holding every case, at the layer the layer rule picks. A test of that rule at another layer holds one case per outcome'
     'A real-server row for a served error status (a 404 for an unknown path or a missing record) asserts only the status and any `Location`'
     'Which route answers a path is shown by its route test and, for a guarded route, its served check (a signed-out request its guard redirects), never by a served heading.'
-    'with no success-path route test of its own; an effect the flow cannot observe keeps its route test'
     "A test or check that starts the production server never reads the developer's \`.env\`: it sets \`DOTENV_CONFIG_PATH=/dev/null\` and passes every variable the start needs explicitly."
     "the start inherits those dev values and \`DOTENV_CONFIG_PATH\` cannot undo that, so it gets an environment built from scratch: \`env -i\` with \`PATH\`, \`HOME\` and the start's variables"
   )
@@ -64,8 +63,6 @@ setup() {
   POINTER_SOURCES=(
     '.claude/agents/worthiness-evaluator.md'
     '.claude/rules/coding-guidelines.md'
-    '.claude/skills/gaia/references/plan/orchestrator-template.md'
-    '.claude/skills/gaia/references/spec/audit-fixer.md'
     '.claude/skills/gaia/references/work-lifecycle.md'
     '.claude/skills/gaia/references/worthiness-step.md'
     '.claude/skills/tdd/SKILL.md'

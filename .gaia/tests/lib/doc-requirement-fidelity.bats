@@ -1,17 +1,14 @@
 #!/usr/bin/env bats
 #
-# Doc-conformance suite for the clauses that keep a build faithful to its
-# requirement sources: the task doc, the SPEC and the documents its Required
-# reading names (the brief), and the checks the scaffold ships.
+# Doc-conformance suite for the clauses that keep an audit fix faithful to its
+# requirement sources: a `wiki/decisions/` page, or a rule the code or docs
+# state, and the choices the branch states on purpose.
 #
-# Without them a fixer facing a failing test may rewrite the test to match the
-# code, so a label, role or message the brief states ships changed; the merge
-# question reads a known conflict with the SPEC as a follow-up and recommends
-# merging; and the spec audit resolves a conflict with a scaffold check by
-# removing the whole check when the brief is merely silent on it. And once the
-# audit fixer disputes a guard for lack of a requirement, the main thread may
-# put its own question recommending that guard and add it outside the fix
-# round, so the fixer's requirement rule never applies. A model
+# Without them the audit fixer facing a failing test may rewrite the test to
+# match the code, so a label, role or message a requirement states ships
+# changed. And once the fixer disputes a guard for lack of a requirement, the
+# main thread may put its own question recommending that guard and add it
+# outside the fix round, so the fixer's requirement rule never applies. A model
 # executes these passages, so an edit that drops one clause would ship
 # silently. This suite pins each clause.
 #
@@ -19,11 +16,8 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  TEMPLATE_REL=".claude/skills/gaia/references/plan/orchestrator-template.md"
   ROUND_REL="wiki/concepts/Audit Round Procedure.md"
   MERGE_REL="wiki/concepts/PR Merge Workflow.md"
-  LENS_PREAMBLE_REL=".claude/skills/gaia/references/spec/lens-dispatch.md"
-  FIXER_RULE='The task doc and, when {PLAN_DIR}/README.md names a Source SPEC, that SPEC and the documents its Required reading names decide which is wrong: never change an asserted label, role, message or URL they state to match the code.'
 }
 
 # ---------- helpers ----------
@@ -67,58 +61,14 @@ green() {
 
 # ---------- checks ----------
 
-# Every plan fixer free to edit code or test is told the requirement sources
-# decide which side is wrong.
-check_plan_fixers_keep_requirements() {
-  local flow_arm named_fixer in_phase_arm outside_arm
-  in_phase_arm="$(joined "$(range_of "$1/$TEMPLATE_REL" '- **In-phase arm.**' '- **Outside arm.**')")"
-  need_text 'in-phase arm' "$in_phase_arm" || return 1
-  in_order "$in_phase_arm" 'update the test when this phase changed the asserted behavior on purpose,' "$FIXER_RULE" 'The failing tests:' || return 1
-  outside_arm="$(joined "$(range_of "$1/$TEMPLATE_REL" '- **Outside arm.**' '- **Re-run the gate.**')")"
-  need_text 'outside arm' "$outside_arm" || return 1
-  in_order "$outside_arm" 'update the test when this phase changed the asserted behavior on purpose,' "$FIXER_RULE" 'The failing tests:' || return 1
-  flow_arm="$(joined "$(range_of "$1/$TEMPLATE_REL" '- **Flow-test arm.**' '- **In-phase arm.**')")"
-  need_text 'flow-test arm' "$flow_arm" || return 1
-  in_order "$flow_arm" 'Fix the cause in the code or in the test, whichever is wrong,' "$FIXER_RULE" 'The failing tests:' || return 1
-  named_fixer="$(joined "$(range_of "$1/$TEMPLATE_REL" '- **Exit 1, the named fixer.**' '- **Halt.**')")"
-  need_text 'named pre-audit fixer' "$named_fixer" || return 1
-  in_order "$named_fixer" 'Fix the cause in the code or in the test, whichever is wrong,' "$FIXER_RULE" 'The failures:' || return 1
-}
-
-check_merge_hold_on_requirement_conflict() {
-  local question summary
-  question="$(joined "$(range_of "$1/$TEMPLATE_REL" '**The merge question.**' '## Post-clearance')")"
-  need_text 'merge question' "$question" || return 1
-  in_order "$question" \
-    '- a deviation the summary surfaced needs a decision the human has not given;' \
-    'a finding or deviation saying the shipped app differs from the SPEC or its Required reading needs that decision unless the human already accepted it at the audit checkpoint;' || return 1
-  summary="$(joined "$(range_of "$1/$TEMPLATE_REL" '## Final summary' '**The merge question.**')")"
-  need_text 'final summary' "$summary" || return 1
-  in_order "$summary" \
-    'a finding or deviation saying the shipped app differs from the SPEC or its Required reading is listed as a decision to make, never as a follow-up,' \
-    'unless the human accepted it at the audit checkpoint.' || return 1
-}
-
 check_audit_fixer_keeps_requirements() {
   local region
   region="$(joined "$(range_of "$1/$ROUND_REL" '**Fixer dispatch.**' '**Classify the fixer from its file**')")"
   need_text 'audit fixer dispatch prompt' "$region" || return 1
   in_order "$region" \
-    'A repair never moves a label, role, message or URL away from what that SPEC or a document its Required reading names states, nor changes a test'"'"'s assertion of one to match the code;' \
+    'A repair never moves a label, role, message or URL away from what such a requirement states, nor changes a test'"'"'s assertion of one to match the code;' \
     'repair the code to the stated value instead;' \
     'only when the code cannot be brought to it, return the entry disputed with a reason that starts `conflicts with requirement:` and quotes the requirement line.' || return 1
-}
-
-check_spec_audit_keeps_scaffold_checks() {
-  local lens
-  lens="$(grep -F -- 'conflicts with a check the scaffold ships' "$1/$LENS_PREAMBLE_REL")"
-  need_text 'shared lens preamble scaffold clause' "$lens" || return 1
-  in_order "$lens" \
-    'Where the SPEC or a document its Required reading names conflicts with a check the scaffold ships' \
-    'propose only the narrowest repair that satisfies what they state, keeping the rest of the check' \
-    'an unset one may fall back to a strong per-process random value the app logs at startup' \
-    'while a set value under 32 characters is still refused.' \
-    'A check they are silent on is never removed.' || return 1
 }
 
 # A guard the fixer disputed reaches the human only through the checkpoint,
@@ -129,7 +79,7 @@ check_disputes_stay_with_the_fixer() {
   need_text 'disputed fix entries paragraph' "$disputes" || return 1
   in_order "$disputes" \
     'goes to the human only through the branch checkpoint ([[#The branch checkpoint]]) or a question a `stop_reason` row asks; the main thread asks no question of its own about it.' \
-    'recommends adding it only when it quotes the line that requires it, from the SPEC or a document its Required reading names, a `wiki/decisions/` page, or the code or docs.' || return 1
+    'recommends adding it only when it quotes the line that requires it, from a `wiki/decisions/` page, or the code or docs.' || return 1
   veto="$(joined "$(range_of "$1/$MERGE_REL" '**The waiver table and the veto.**' 'After a veto, rewrite')")"
   need_text 'veto paragraph' "$veto" || return 1
   in_order "$veto" \
@@ -140,7 +90,7 @@ check_disputes_stay_with_the_fixer() {
   need_text 'hands-off bullet' "$hands_off" || return 1
   in_order "$hands_off" 'Nor does the unit, and neither dispatches any agent to edit one but the round'"'"'s fixer and the worthiness step'"'"'s fixer, which edits only the tests that step routes to it' || return 1
   in_order "$(joined "$(cat "$1/$ROUND_REL")")" \
-    'or states the rule where the fixer can cite it: in the SPEC on a plan build, in a `wiki/decisions/` page, or in the code or docs,' \
+    'or states the rule where the fixer can cite it: in a `wiki/decisions/` page, or in the code or docs,' \
     'What a question about such an entry may recommend: [[PR Merge Workflow#Dispatch the audit loop unit]].' || return 1
 }
 
@@ -170,20 +120,8 @@ check_stated_choice_goes_to_the_human() {
   green check_stated_choice_goes_to_the_human
 }
 
-@test "plan fixers let the requirement sources decide whether code or test is wrong" {
-  green check_plan_fixers_keep_requirements
-}
-
-@test "the merge question holds on a shipped conflict with the SPEC or its Required reading" {
-  green check_merge_hold_on_requirement_conflict
-}
-
 @test "the audit fixer disputes a repair that changes stated wording or its test" {
   green check_audit_fixer_keeps_requirements
-}
-
-@test "the spec audit keeps a scaffold check a brief is silent on" {
-  green check_spec_audit_keeps_scaffold_checks
 }
 
 @test "a disputed guard reaches the human only through the checkpoint and only the fix round edits" {

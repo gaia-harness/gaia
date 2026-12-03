@@ -21,6 +21,5 @@ CHANGELOG.md	history ledger: released entries describe the old roots as they wer
 .gaia/scripts/tests/usage-research-binding.bats	negative fixture: an old-root research write binds nothing, and a legacy ledger makes the flush not ready
 .gaia/scripts/tests/usage-resolve.bats	legacy fixture: a legacy plan ledger beside the catalog to prove the catalog wins
 .gaia/tests/hooks/block-rm-rf.bats	negative fixture: removal under an old root is refused and no longer whitelisted
-wiki/concepts/Notebook.md	live prose, old roots described as old: the one-time move's source locations	1\.x-era folders under
 wiki/concepts/Local Working State.md	live prose, old roots described as old: the report-only residue	report-only residue
 .gaia/release-scrub.yml	live prose, old roots described as old: the kept scrub alternative for a stale clone	alternative stays for a stale clone|Dated \.gaia/local/research/ or \.notebook/research/
