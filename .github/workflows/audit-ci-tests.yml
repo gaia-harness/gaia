@@ -272,9 +272,8 @@ jobs:
               # doc-noop-terminal-contract.bats (.gaia/tests/lib/) derives its
               # dispatch-prompt carriers by searching the whole tree, and its
               # tests carry the whole-tree mark. Each glob below is a root that
-              # holds dispatch prompts: the .claude skills, commands and agents,
-              # and the spec workflow templates. The three .claude roots are
-              # supersets of the narrower file entries around them, which stay
+              # holds dispatch prompts: the .claude skills, commands and agents, each a
+              # superset of the narrower file entries around it, which stay
               # listed so each suite's own sources remain armed if a root is ever
               # narrowed.
               # The workflow-doctrine suite's pin-site scan names the health
@@ -470,8 +469,8 @@ jobs:
               # The hook that runs the same config on every commit.
               - '.githooks/commit-msg'
               # The PR conventions workflow whose steps pr-conventions.bats
-              # extracts and runs, and the branch validator and plan-type
-              # reader those steps call.
+              # extracts and runs, and the branch validator its branch step
+              # calls.
               - '.github/workflows/pr-conventions.yml'
               - '.gaia/scripts/branch-name-lib.sh'
               # The PreToolUse hook that runs the same title lint before a PR

@@ -2236,30 +2236,6 @@ describe('shipped absolute-paths check', () => {
       },
     },
     {
-      config,
-      exit: 0,
-      name: 'allows the elided /Users/.../ placeholder',
-      out: ['leaks: none'],
-      staged: {
-        '.gaia/scripts/shell-snapshot-note.sh':
-          '#   level 1: /bin/zsh -c source /Users/.../.claude/shell-snapshots/snap\n',
-      },
-    },
-    {
-      // One leak, on line 2: the count is what proves the exemption released
-      // the placeholder and nothing else, since the reporter prints the
-      // matched pattern rather than the offending line.
-      config,
-      exit: 1,
-      name: 'still flags a real machine path on its own line',
-      out: ['leaks (1)', 'shell-snapshot-note.sh:2'],
-      staged: {
-        '.gaia/scripts/shell-snapshot-note.sh':
-          '#   level 1: /bin/zsh -c source /Users/.../.claude/shell-snapshots/snap\n' +
-          'LOCK_DIR="/Users/steven/Development/gaia/.gaia/local/locks"\n',
-      },
-    },
-    {
       // The accepted gap, pinned rather than left to be rediscovered: the
       // engine drops a line-allowlisted line before the pattern runs, so the
       // exemption releases the line and not just the match it fired on.

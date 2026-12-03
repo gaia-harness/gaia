@@ -33,7 +33,7 @@ prompt_carries_every() {
 sole_driver_needles() {
   SOLE_DRIVER_NEEDLES=(
     'only test below the browser layer (`.claude/doctrine/testing.md`, `## Guards and security rows`) driving a guard, refusal or validation into its failing state is `keep` or `fix`, never `delete`'
-    'A browser test or a flow test never counts as the covering sibling'
+    'A browser test never counts as the covering sibling'
     'neither does a sibling also proposed for `delete`'
   )
 }

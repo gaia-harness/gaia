@@ -4,7 +4,7 @@ path: .claude/
 status: active
 purpose: Claude Code integration, commands, rules, hooks, agents, skills
 created: 2026-04-20
-updated: 2026-11-19
+updated: 2026-12-03
 tags: [module, claude, hooks]
 ---
 
@@ -28,11 +28,11 @@ GAIA ships with [Claude Code](https://claude.ai/) support out of the box. Everyt
 
 ## Commands vs. skills
 
-GAIA workflows are split between slash commands under `.claude/commands/` (`/gaia-plan`, `/gaia-spec`, `/gaia-cleanse`, `/gaia-fitness`, `/gaia-forensics`, `/gaia-codify`, `/gaia-init`, and more) and standalone skills under `.claude/skills/` (`gaia-wiki`, with its own `SKILL.md`). There is no `/gaia` router; each command and skill reads a shared reference file in `.claude/skills/gaia/references/`. For the current inventory, list the folder directly.
+GAIA workflows are split between slash commands under `.claude/commands/` (`/gaia-debt`, `/gaia-cleanse`, `/gaia-fitness`, `/gaia-forensics`, `/gaia-codify`, `/gaia-init`, and more) and standalone skills under `.claude/skills/` (`gaia-wiki`, with its own `SKILL.md`). There is no `/gaia` router; each command and skill reads a shared reference file in `.claude/skills/gaia/references/`. For the current inventory, list the folder directly.
 
 ## Rules: auto-attached
 
-Rules activate automatically based on file paths; no need to invoke them. Each rule scopes itself to a glob in its frontmatter (root rules in `.claude/rules/`, frontend rules in `apps/web/.claude/rules/`). The set covers code conventions ([[Coding Guidelines]], [[State]], [[Routing]], [[i18n]], [[Tailwind]], [[API Service Pattern]], [[Storybook Stories]], [[Playwright]]), workflow ([[Git Workflow]], [[Quality Gate]], [[PR Merge Workflow]], [[Task Orchestration]]), and harness discipline (`shell-cwd.md`).
+Rules activate automatically based on file paths; no need to invoke them. Each rule scopes itself to a glob in its frontmatter (root rules in `.claude/rules/`, frontend rules in `apps/web/.claude/rules/`). The set covers code conventions ([[Coding Guidelines]], [[State]], [[Routing]], [[i18n]], [[Tailwind]], [[API Service Pattern]], [[Storybook Stories]], [[Playwright]]), workflow ([[Git Workflow]], [[Quality Gate]], [[PR Merge Workflow]]), and harness discipline (`shell-cwd.md`).
 
 For the current full rule list, list `.claude/rules/` and `apps/web/.claude/rules/`.
 
@@ -75,7 +75,7 @@ Pre-seeded with GAIA's architecture knowledge. Durable findings belong in the wi
 
 `worthiness-evaluator` is an opus advisory agent that judges each changed test the worthiness selection names (the package descriptor's `emergentTests` and `tddUnitTests` globs): every test on honesty and worth, strict included. It returns a keep / fix / delete verdict per test. It proposes only and edits no test or source file, writing its verdicts to the JSON file the dispatch names; every delete is human-gated. The shared worthiness step and the tdd skill's arm dispatch it, and the verdicts feed the worthiness ledger that `worthiness-presence-check.sh` enforces at merge.
 
-`security-test-writer` writes the tests of a plan's security behaviors at the end of a phase, and for a security behavior an audit fix reports, apart from the code's author, and reports each one written or not writable. It edits no file the step does not hand it.
+`security-test-writer` writes the tests of a security behavior an audit fix reports, apart from the code's author, and reports each one written or not writable. It edits no file the step does not hand it.
 
 ## Skills
 

@@ -13,7 +13,7 @@
 #   - argument parsing maps every output of the executable parser;
 #   - a named number is validated against a fixed, first-match reason table,
 #     and an ineligible one stops the run;
-#   - a named set runs security pre-filter, spec pre-filter, branch-name
+#   - a named set runs security pre-filter, design pre-filter, branch-name
 #     dry-run, then the scorer, in that order, and prints only fixed strings
 #     about a rejected member;
 #   - the budget constants are assigned in exactly one file, the scorer.
@@ -118,8 +118,6 @@ validate_has_row_ci() {
   case_row "already closed" validate_has_row '`#<N> is already closed`'
   case_row "no tech-debt label" validate_has_row '`#<N> doesn'"'"'t carry the tech-debt label`'
   case_row "already being fixed" validate_has_row '`#<N> is already being fixed by another session`'
-  case_row "parked pending a SPEC handoff" validate_has_row '`#<N> is parked pending a SPEC handoff`'
-  case_row "parked with a SPEC underway" validate_has_row '`#<N> is parked with a SPEC underway or holding it open`'
   case_row "graded severity:investigate" validate_has_row '`#<N> is graded severity:investigate: answer its question and re-grade it before fixing it`'
   case_row "first matching row wins" validate_has_row_ci 'first matching row wins'
   case_row "reads url" validate_has_row 'gh issue view <n> --json state,labels,url'
@@ -138,17 +136,17 @@ section_has_ci() {
   grep -qiF -- "$1" <<<"$section"
 }
 
-# named_set_order_holds: security, spec, branch-name, then the scorer.
+# named_set_order_holds: security, design, branch-name, then the scorer.
 named_set_order_holds() {
-  local section security spec branch score
+  local section security design branch score
   section="$(named_set_section)"
   [ -n "$section" ] || return 1
   security=$(line_of '**Security pre-filter.**' <<<"$section")
-  spec=$(line_of '**Spec pre-filter.**' <<<"$section")
+  design=$(line_of '**Design pre-filter.**' <<<"$section")
   branch=$(line_of 'bash .gaia/scripts/branch-name-lib.sh name debt' <<<"$section")
   score=$(line_of 'bash .gaia/scripts/debt-batch-budget.sh' <<<"$section")
-  [ -n "$security" ] && [ -n "$spec" ] && [ -n "$branch" ] && [ -n "$score" ] || return 1
-  [ "$security" -lt "$spec" ] && [ "$spec" -lt "$branch" ] && [ "$branch" -lt "$score" ]
+  [ -n "$security" ] && [ -n "$design" ] && [ -n "$branch" ] && [ -n "$score" ] || return 1
+  [ "$security" -lt "$design" ] && [ "$design" -lt "$branch" ] && [ "$branch" -lt "$score" ]
 }
 
 # security_arm_has <literal>: the security pre-filter arm holds the literal.
@@ -156,13 +154,13 @@ security_arm_has() {
   local section security
   section="$(named_set_section)"
   [ -n "$section" ] || return 1
-  security="$(extract_between '1. **Security pre-filter.**' '2. **Spec pre-filter.**' <<<"$section")"
+  security="$(extract_between '1. **Security pre-filter.**' '2. **Design pre-filter.**' <<<"$section")"
   [ -n "$security" ] || return 1
   grep -qiF -- "$1" <<<"$security"
 }
 
-@test "a named set screens security, spec and branch name before the scorer and prints nothing identifying a security-class member" {
-  case_row "security, spec, branch-name, then the scorer, in order" named_set_order_holds
+@test "a named set screens security, design and branch name before the scorer and prints nothing identifying a security-class member" {
+  case_row "security, design, branch-name, then the scorer, in order" named_set_order_holds
   case_row "fixed security rejection line" section_has_ci "\`#<P> can't join a batch on a non-private repo; drain it alone.\`"
   case_row "no-disclosure covers printed messages" section_has_ci 'covers the run'"'"'s printed messages'
   case_row "no printed message names a security-class member" section_has_ci 'no printed message names a security-class member'"'"'s title, body, or path'

@@ -228,23 +228,8 @@ open_record() {
   true
 }
 
-@test "the spec is chosen by precedence, and a PR with none carries spec none into the record and Coverage no spec into the section" {
-  local spec_file="$BATS_TEST_TMPDIR/SPEC.md"
-  printf -- '---\nid: SPEC-1\nsuccess_criteria:\n  - criterion one\n  - criterion two\nother: x\n---\n\n## Overview\noverview text\n\n## Behaviors\n- B1 behavior text\n\n## Notes\nnotes text\n' >"$spec_file"
-
-  # --spec: the SPEC's criteria and behaviors plus the issue's Done-when.
-  set_pr "Closes #3743"
-  set_issue 3743 OWNER "$(printf 'intro text\n\n### Done when\n- done item\n\n### Later\nlater text')"
-  build with-spec --spec "$spec_file"
-  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
-  grep -qF 'criterion one' "$OUT/spec.md" || return 1
-  grep -qF 'B1 behavior text' "$OUT/spec.md" || return 1
-  grep -qF 'done item' "$OUT/spec.md" || return 1
-  grep -qF 'overview text' "$OUT/spec.md" && return 1
-  grep -qF 'notes text' "$OUT/spec.md" && return 1
-  grep -qF 'intro text' "$OUT/spec.md" && return 1
-
-  # No --spec, `Fixes #3743`, a `## Done when`: that section alone.
+@test "the spec is each closed issue's Done-when, and a PR with none carries spec none into the record and Coverage no spec into the section" {
+  # `Fixes #3743`, a `## Done when`: that section alone.
   set_pr "Fixes #3743"
   set_issue 3743 OWNER "$(printf 'intro text\n\n## Done when\n- done item\n\n## Later\nlater text')"
   build done-when
@@ -294,7 +279,7 @@ open_record() {
   [ "$status" -eq 2 ] || return 1
   [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 1 ] || return 1
 
-  # No closed issue and no --spec: spec none in the bundle, the record and the section.
+  # No closed issue: spec none in the bundle, the record and the section.
   set_pr "Just a summary, mentions #3743 without a closing keyword"
   build no-spec
   [ "$status" -eq 0 ] || return 1

@@ -15,14 +15,10 @@ name: PR Conventions
 #   3. Title: commitlint on `"<title> (#<number>)"`, the exact subject GitHub
 #      lands under the squash setting, so the 100-character header limit applies
 #      to what ends up in history rather than to the bare title.
-#   4. Type match: a branch minted as `<type>/plan-<nnn>` or `<type>/spec-<nnn>`
-#      declares its change type, and the title's type must equal it. A legacy
-#      `plan/...` branch and every non-plan branch declare none, so this step
-#      passes for them.
 #
 # Dependabot's grouped titles routinely run 99 characters, so the appended
 # ` (#N)` pushes the squash subject past 100. Its title is therefore skipped
-# (steps 3 and 4), and its `dependabot/*` branch is already exempt in step 1.
+# (step 3), and its `dependabot/*` branch is already exempt in step 1.
 #
 # `synchronize` is in the trigger set because a status attaches to the head
 # commit: without it a new push leaves the check on a stale sha, and a branch
@@ -134,26 +130,3 @@ jobs:
             exit 0
           fi
           printf '%s (#%s)\n' "$PR_TITLE" "$PR_NUMBER" | pnpm exec commitlint --verbose
-      - name: Match the title type to the branch type
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          set -u
-          if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
-            echo "::notice::Skipping the type match for Dependabot."
-            exit 0
-          fi
-          branch_type="$(bash .gaia/scripts/branch-name-lib.sh plan-type "$HEAD_REF")"
-          if [ -z "$branch_type" ]; then
-            echo "Branch $HEAD_REF declares no change type; nothing to match."
-            exit 0
-          fi
-          title_type="${PR_TITLE%%[(!:]*}"
-          if [ "$title_type" != "$branch_type" ]; then
-            printf '::error::Branch %s declares type %s but the PR title has type %s; retitle the PR to start with %s: or %s(<scope>):\n' \
-              "$HEAD_REF" "$branch_type" "$title_type" "$branch_type" "$branch_type"
-            exit 1
-          fi
-          printf 'Title type %s matches the branch.\n' "$title_type"

@@ -21,6 +21,6 @@ Anchor for the next pre-flight step: a check that must pass before this command 
 gaia_pull_gate "/gaia-wiki"
 ```
 
-On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/gaia-wiki`, this run's original arguments and the exit code, before anything below creates a branch, worktree, claim or SPEC id.
+On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/gaia-wiki`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
 Read `.claude/skills/gaia/references/wiki.md` from the project root and follow it exactly.

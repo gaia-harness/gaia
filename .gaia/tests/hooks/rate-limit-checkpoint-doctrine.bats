@@ -10,7 +10,6 @@ bats_require_minimum_version 1.5.0
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   DOCTRINE="$REPO_ROOT/.claude/doctrine/rate-limit-checkpoint.md"
-  PLANNER="$REPO_ROOT/.claude/skills/gaia/references/plan/planner.md"
   MERGE_PAGE="$REPO_ROOT/wiki/concepts/PR Merge Workflow.md"
 }
 
@@ -62,16 +61,12 @@ require_all() {
     'fitness sweeps, tuning trials, debt batches'
 }
 
-@test "each fan-out step runs the reader and points at the doctrine without restating its policy" {
-  local planner_bullet merge_section text
-  planner_bullet="$(grep -F -- '**Phase order**' "$PLANNER")"
+@test "the audit loop dispatch runs the reader and points at the doctrine without restating its policy" {
+  local merge_section
   merge_section="$(awk '$0 == "## Dispatch the audit loop unit" { on = 1; next } on && /^## / { exit } on { print }' "$MERGE_PAGE")"
-  [ -n "$planner_bullet" ] || return 1
   [ -n "$merge_section" ] || return 1
-  for text in "$planner_bullet" "$merge_section"; do
-    printf '%s\n' "$text" | grep -qF -- 'bash .gaia/scripts/rate-limits.sh read' || return 1
-    printf '%s\n' "$text" | grep -qF -- '.claude/doctrine/rate-limit-checkpoint.md' || return 1
-    printf '%s\n' "$text" | grep -qE 'Chunk it|Push through|Wait until|75%|90%' && return 1
-  done
+  printf '%s\n' "$merge_section" | grep -qF -- 'bash .gaia/scripts/rate-limits.sh read' || return 1
+  printf '%s\n' "$merge_section" | grep -qF -- '.claude/doctrine/rate-limit-checkpoint.md' || return 1
+  printf '%s\n' "$merge_section" | grep -qE 'Chunk it|Push through|Wait until|75%|90%' && return 1
   true
 }

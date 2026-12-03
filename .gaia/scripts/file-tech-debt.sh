@@ -76,7 +76,7 @@
 # The optional label fields, each becoming one label when set and none when
 # absent or empty: `grade` easy|medium|hard (the `difficulty:` label; a
 # `difficulty` key with no `grade` fails `difficulty-key-use-grade`), `footprint`
-# narrow|wide|spec (the `footprint:` label). The metadata check refuses a value
+# narrow|wide|unknown (the `footprint:` label). The metadata check refuses a value
 # outside its vocabulary as `metadata-check`.
 # gaia:maintainer-only:start
 # On the maintainer repository, `audience` adopter|maintainer is required and

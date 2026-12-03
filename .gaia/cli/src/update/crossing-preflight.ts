@@ -9,7 +9,7 @@
  * default-branch stops, and the note then re-runs every later verb, which are
  * idempotent.
  */
-import {existsSync, readdirSync, realpathSync} from 'node:fs';
+import {existsSync, realpathSync} from 'node:fs';
 import path from 'node:path';
 import {execGaiaGit} from '../util/git-env.js';
 import {resolveMainWorktreeRoot, sameRealPath} from '../util/main-root.js';
@@ -30,7 +30,6 @@ import {
 } from './crossing-shared.js';
 import type {Outcome} from './crossing-shared.js';
 
-const NOTEBOOK_DEPTH = 5;
 const NEXT_STEPS = {
   'both-trees-present':
     'move or remove one of the two app directories so only one holds the app, then re-run the note',
@@ -44,8 +43,6 @@ const NEXT_STEPS = {
     'rename the registry member named web, because the crossing renames the app member to that name, then re-run the note',
   'not-root-launch':
     'start the session at the repository root and re-run the note',
-  'plan-in-execution':
-    'finish or close the executing plan by removing its RUNNING file, then re-run the note',
   'registry-path':
     'correct .gaia/packages.json so exactly one member sits at the app path, then re-run the note',
 } as const;
@@ -79,26 +76,6 @@ const isLinkedWorktree = (root: string): boolean => {
   } catch {
     return false;
   }
-};
-
-const hasRunningPlan = (directory: string, depth = 0): boolean => {
-  if (depth > NOTEBOOK_DEPTH) return false;
-  let entries;
-
-  try {
-    entries = readdirSync(directory, {withFileTypes: true});
-  } catch {
-    return false;
-  }
-
-  return entries.some((entry) => {
-    if (entry.isFile() && entry.name === 'RUNNING') return true;
-
-    return (
-      entry.isDirectory() &&
-      hasRunningPlan(path.join(directory, entry.name), depth + 1)
-    );
-  });
 };
 
 const defaultBranch = (root: string): string => {
@@ -167,7 +144,6 @@ const failing = (
   }
   if (isLinkedWorktree(root)) return 'linked-worktree';
   if (realpathSync(workingDirectory) !== root) return 'not-root-launch';
-  if (hasRunningPlan(path.join(root, '.notebook'))) return 'plan-in-execution';
   if (!resume && isBehindDefault(root)) return 'default-branch-behind';
 
   return registryReason(root, resume);

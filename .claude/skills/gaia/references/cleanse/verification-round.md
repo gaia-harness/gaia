@@ -6,11 +6,11 @@ Contents: The recommendation; Dispatch the lenses; CF-only second adjudication; 
 
 It runs only when Stage 1 reported ≥1 action; a 0-action report has no classification to verify and skips the round (it skips the decision gate too once the inventory recount verifies it). The round dispatches the skill's own parallel `general-purpose` Agent fan-out (the same primitive Stage 1 and Stage 2 use), so it is available in every context including headless and `--apply` runs.
 
-**Deliberate divergences from the canonical adversarial pattern (`.claude/skills/gaia/references/spec/audit.md`, `.claude/skills/gaia/references/plan/decomposition-audit.md`); keep them:**
+**The round's deliberate design choices; keep them:**
 
-- **Asymmetric disposition, biased toward DROPPING flagged deletes.** Wrongly keeping an entry is trivial clutter; wrongly executing a memory delete is permanent. So when a lens flags a `delete` / `shrink` as mis-classified, the safe disposition is to DROP or correct that action, not to keep it. There is deliberately NO spec-style refuter that defaults to "refuted" and pushes surviving findings back toward executing the action: the spec round refutes findings to keep the SPEC as-authored, here the conservative default is the opposite.
-- **Refutation is CF-only and deep-tier.** Only judgment-heavy CONFLICT (CF) findings get a second-adjudication pass. CL and ES findings are checkable and binary (the cited fact resolves or it does not; the load-bearing content survives or it does not), so they route to disposition directly with no refuter, like the plan audit.
-- **Skip is a legitimate recommendation, and the round is a choice at all.** The canonical spec/plan rounds run automatically with no prompt and no Skip option; this round keeps an interactive gate whose recommendation is dynamic (Run vs. Skip-eligible per the recommendation below).
+- **Asymmetric disposition, biased toward DROPPING flagged deletes.** Wrongly keeping an entry is trivial clutter; wrongly executing a memory delete is permanent. So when a lens flags a `delete` / `shrink` as mis-classified, the safe disposition is to DROP or correct that action, not to keep it. There is deliberately NO refuter that defaults to "refuted" and pushes surviving findings back toward executing the action: the conservative default here is to drop.
+- **Refutation is CF-only and deep-tier.** Only judgment-heavy CONFLICT (CF) findings get a second-adjudication pass. CL and ES findings are checkable and binary (the cited fact resolves or it does not; the load-bearing content survives or it does not), so they route to disposition directly with no refuter.
+- **Skip is a legitimate recommendation.** This round keeps an interactive gate whose recommendation is dynamic (Run vs. Skip-eligible per the recommendation below).
 
 ## The recommendation
 
@@ -82,7 +82,7 @@ Findings schema (each agent returns exactly this object; `location` is the offen
 
 Collect the CF findings ONLY. CL and ES findings are checkable and binary, so they route to disposition directly with no refuter. For each CF finding, a cross-store conflict, dispatch ONE additional `general-purpose` Agent that independently re-adjudicates the conflict: re-pick the authoritative source from ground truth and decide whether a genuine cross-store contradiction exists.
 
-This is NOT the spec round's "default to refuted" refuter; it is a second opinion whose DISPOSITION is conservative in the safe direction:
+This is NOT a "default to refuted" refuter; it is a second opinion whose DISPOSITION is conservative in the safe direction:
 
 - A cross-store CONFLICT-driven `replace` / `delete` action **survives** only if the CF lens AND its re-adjudicator agree the conflict is genuine AND agree on the same authoritative source.
 - On any disagreement (the re-adjudicator finds the conflict spurious, or picks a different authoritative source), **drop or downgrade** the action: do not execute a `replace` / `delete` that could clobber a legitimately-distinct local statement when two adjudicators cannot agree it is wrong.

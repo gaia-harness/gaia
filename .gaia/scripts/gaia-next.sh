@@ -336,6 +336,10 @@ debt() {
     if [ "$autonomous" = 1 ]; then
       jq -r --argjson number "$number" 'map(select(.number == $number)) | .[0].body // ""' "$backlog_file" > "$body_file" ||
         next_fail "cannot read issue #$number from --backlog"
+      if jq -e --argjson number "$number" 'any(.[]; .number == $number and ((.labels // []) | map(if type == "object" then .name else . end) | index("footprint:unknown")))' "$backlog_file" >/dev/null; then
+        skip "issue #$number" "footprint:unknown needs a design pass an unattended run cannot finish"
+        continue
+      fi
       if hit="$(protected_path_named "$body_file")"; then
         skip "issue #$number" "names $hit in the protected set"
         continue

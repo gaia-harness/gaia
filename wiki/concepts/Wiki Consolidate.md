@@ -2,29 +2,28 @@
 type: concept
 status: active
 created: 2026-05-06
-updated: 2026-05-07
+updated: 2026-12-03
 tags: [concept, claude, workflow, wiki]
 ---
 
 # Wiki Consolidate
 
-The consolidate stage of `/gaia-wiki` audits the wiki for redundancy and contradiction across promoted pages. It detects supersession candidates, reversed decisions, near-collision slugs, and subject-orphans, then surfaces each finding as a proposal the maintainer can apply, defer, or acknowledge as intentional. The playbook lives at `.claude/skills/gaia/references/wiki/consolidate.md`.
+The consolidate stage of `/gaia-wiki` audits the wiki for redundancy and contradiction across pages. It detects supersession candidates, reversed decisions, near-collision slugs, and subject-orphans, then surfaces each finding as a proposal the maintainer can apply, defer, or acknowledge as intentional. The playbook lives at `.claude/skills/gaia/references/wiki/consolidate.md`.
 
 ## Role in the wiki system
 
-Three wiki mechanisms with non-overlapping scopes:
+Two wiki mechanisms with non-overlapping scopes:
 
 | Mechanism                                    | Scope                                                                      |
 | -------------------------------------------- | -------------------------------------------------------------------------- |
 | [[Wiki Sync\|Sync stage]]                    | Commit-driven: per-commit updates from code to wiki                        |
-| The wiki promotion step | Before the merge, in the `/gaia-plan` orchestrator: promotes a SPEC or plan's content into wiki domain pages from its `SUMMARY.md` frontmatter |
-| Consolidate stage                            | Cross-SPEC: detects redundancy and contradiction after multiple SPECs land |
+| Consolidate stage                            | Cross-page: detects redundancy and contradiction across pages              |
 
-The wiki promotion step writes correctly for its SPEC or plan. Consolidate is the "are the combined writes still coherent?" pass.
+Sync writes each page correctly for its commit. Consolidate is the "are the combined writes still coherent?" pass.
 
 ## What it detects
 
-1. **Supersession candidates.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2a. Same-subject across SPECs (supersession)).
+1. **Supersession candidates.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2a. Same-subject pages (supersession)).
 2. **Reversed decisions.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2b. Reversed decisions).
 3. **Near-collision slugs.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2c. Near-collision slugs).
 4. **Subject-orphaned pages.** See `.claude/skills/gaia/references/wiki/consolidate.md` (2d. Subject-orphaned pages).
@@ -56,4 +55,3 @@ Consolidate runs on every `/gaia-wiki` chain whose sync completes normally. A fi
 ## Pairs with
 
 - [[Wiki Sync]]: drives the commit and owns the parallel sync-state fields.
-- [[GAIA Spec]]: the workflow that produces SPECs. the wiki promotion step is the orchestrator's pre-audit step; consolidate audits its writes. The wiki promotion step writes `pr_number` provenance.

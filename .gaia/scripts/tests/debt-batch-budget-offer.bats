@@ -118,7 +118,7 @@ EOF
 1 medium narrow src/a/one.ts class-a
 2 hard narrow src/b/two.ts class-b
 3 medium narrow src/c/three.ts class-c
-4 easy spec src/d/four.ts class-d
+4 easy unknown src/d/four.ts class-d
 5 medium narrow src/e/five.ts class-e 2
 6 easy narrow src/f/six.ts class-f 3
 EOF
@@ -133,7 +133,7 @@ EOF
 1 medium narrow src/a/one.ts class-a
 2 hard narrow src/b/two.ts class-b
 3 medium narrow src/c/three.ts class-c
-4 easy spec src/d/four.ts class-d
+4 easy unknown src/d/four.ts class-d
 5 medium narrow src/e/five.ts class-e 2
 6 medium narrow src/f/six.ts class-f
 7 easy narrow src/g/seven.ts class-g 3
@@ -184,8 +184,8 @@ assert_cluster_dropped_singletons_kept() {
   assert_cluster_dropped_singletons_kept
 }
 
-@test "a footprint:spec cluster member drops the whole cluster" {
-  cluster_with_one_ineligible "easy spec 1"
+@test "a footprint:unknown cluster member drops the whole cluster" {
+  cluster_with_one_ineligible "easy unknown 1"
   offer
   assert_cluster_dropped_singletons_kept
 }
@@ -256,7 +256,7 @@ EOF
 @test "a backlog with no eligible issue prints an empty list" {
   fixture "$BACKLOG" <<'EOF'
 1 hard narrow src/a/one.ts class-a
-2 easy spec src/b/two.ts class-b
+2 easy unknown src/b/two.ts class-b
 3 easy narrow src/c/three.ts class-c 2
 EOF
   make_report
@@ -456,14 +456,14 @@ assert_refused() {
 
 @test "a cluster member absent from the candidates is refused" {
   three_singletons
-  printf '{"candidates":[1,2,3],"excluded":{},"clusters":[{"members":[1,9],"paths":["x"],"signal":"path"}],"spec_class":[]}' >"$REPORT"
+  printf '{"candidates":[1,2,3],"excluded":{},"clusters":[{"members":[1,9],"paths":["x"],"signal":"path"}]}' >"$REPORT"
   offer
   assert_refused
 }
 
 @test "a candidate absent from the backlog is refused" {
   three_singletons
-  printf '{"candidates":[1,2,3,99],"excluded":{},"clusters":[],"spec_class":[]}' >"$REPORT"
+  printf '{"candidates":[1,2,3,99],"excluded":{},"clusters":[]}' >"$REPORT"
   offer
   assert_refused
 }

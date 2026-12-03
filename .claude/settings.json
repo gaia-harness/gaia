@@ -11,7 +11,6 @@
       "Bash(bash .gaia/scripts/notebook/research-reaper.sh:*)",
       "Bash(bash .gaia/scripts/pr-wait-merge.sh:*)",
       "Bash(bash .gaia/scripts/state-cleanup.sh:*)",
-      "Bash(bash .gaia/scripts/summary-verify.sh:*)",
       "Bash(corepack disable pnpm)",
       "Bash(gh auth status)",
       "Bash(gh issue close:*)",
@@ -499,9 +498,6 @@
   },
   "skillOverrides": {
     "gaia-debt": "name-only",
-    "gaia-plan": "name-only",
-    "gaia-spec": "name-only",
-    "gaia-test": "name-only",
     "release-notes": "name-only",
     "update-deps": "name-only",
     "update-gaia": "name-only"

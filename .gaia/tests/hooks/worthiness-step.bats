@@ -387,7 +387,7 @@ reset_verdict_state() {
   [ "$(state_checksum)" = "$before" ]
 }
 
-@test "settle and record validation refusals append nothing: settle as residual without a first line or a reason, a fix verdict with no artifact, a flow key missing undeclaredFolders" {
+@test "settle and record validation refusals append nothing: settle as residual without a first line or a reason, a fix verdict with no artifact" {
   run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file f --full-name n --signal s --as residual --reason r
   [ "$status" -eq 2 ] || { echo "row settle-without-first-line: status $status" >&2; return 1; }
   run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file f --full-name n --signal s --as residual --first-line 3
@@ -398,13 +398,6 @@ reset_verdict_state() {
   run bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
   [ "$status" -ne 0 ] || { echo "row fix-without-artifact: accepted" >&2; return 1; }
   [ -s "$LEDGER" ] && { echo "row fix-without-artifact: ledger appended" >&2; return 1; }
-
-  commit_flow_tests
-  flow_verdicts '{"flowId":"FLOW-002","missingOutcome":null}' fix
-  run --separate-stderr bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
-  [ "$status" -eq 3 ] || { echo "row flow-key-without-undeclared-folders: status $status" >&2; return 1; }
-  grep -qF -- "refuses bad input" <<<"$stderr" || { echo "row flow-key-without-undeclared-folders: stderr: $stderr" >&2; return 1; }
-  [ -s "$LEDGER" ] && { echo "row flow-key-without-undeclared-folders: ledger appended" >&2; return 1; }
   true
 }
 
@@ -518,49 +511,3 @@ commit_route_test() {
   expect_field helper-folder apps/web/test/helper.test.ts 'adds two numbers' .route evaluate
 }
 
-FLOW_BATS=".gaia/tests/lib/refuses-bad-input.bats"
-FLOW_WEB="apps/web/.playwright/flows/sign-in.spec.ts"
-
-# A bats flow test the scope globs exclude, and a web flow spec they include.
-# shellcheck disable=SC2016
-commit_flow_tests() {
-  local AT=@
-  mkdir -p "$REPO/$(dirname "$FLOW_BATS")" "$REPO/$(dirname "$FLOW_WEB")"
-  printf '%s\n' \
-    '#!/usr/bin/env bats' \
-    "${AT}test \"refuses bad input\" {" \
-    '  run false' \
-    '  [ "$status" -eq 1 ]' \
-    '}' >"$REPO/$FLOW_BATS"
-  printf '%s\n' \
-    "import {expect, test} from '@playwright/test';" \
-    "" \
-    "test('signs in', async () => {" \
-    "  expect(1).toBe(1);" \
-    "});" >"$REPO/$FLOW_WEB"
-  commit_paths "$FLOW_BATS" "$FLOW_WEB"
-}
-
-flow_verdicts() {
-  jq -nc --arg f "$FLOW_BATS" --argjson flow "$1" --arg v "$2" \
-    '[{file: $f, fullName: "refuses bad input", verdict: $v, flow: $flow} + (if $v == "keep" then {} else {artifact: "an artifact"} end)]' >"$BATS_TEST_TMPDIR/verdicts.json"
-}
-
-@test "record writes a flow key: keeps a well-formed one on a bats flow test's ledger line, and neither requires nor routes untestedErrorPaths" {
-  commit_flow_tests
-  flow_verdicts '{"flowId":"FLOW-002","missingOutcome":"never asserts the write took effect","undeclaredFolders":[]}' fix
-  run bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
-  [ "$status" -eq 0 ] || { echo "row well-formed: status $status" >&2; return 1; }
-  [ "$(jq -r '.flow.flowId' "$LEDGER")" = FLOW-002 ] || { echo "row well-formed: flowId" >&2; return 1; }
-  [ "$(jq -r '.flow.missingOutcome' "$LEDGER")" = "never asserts the write took effect" ] || { echo "row well-formed: missingOutcome" >&2; return 1; }
-  [ "$(jq -r '.signal' "$LEDGER")" = "$(signal_of "$FLOW_BATS" 'refuses bad input')" ] || { echo "row well-formed: signal" >&2; return 1; }
-
-  reset_verdict_state
-  flow_verdicts '{"flowId":"FLOW-002","untestedErrorPaths":[{"source":"a.sh:3","description":"d"}],"missingOutcome":null,"undeclaredFolders":[]}' keep
-  run --separate-stderr bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
-  [ "$status" -eq 0 ] || { echo "row with-untested-error-paths: status $status" >&2; return 1; }
-  [ "$(jq -r '.verdict' "$LEDGER")" = keep ] || { echo "row with-untested-error-paths: verdict" >&2; return 1; }
-  flow_verdicts '{"flowId":"FLOW-002","missingOutcome":null,"undeclaredFolders":[]}' keep
-  run --separate-stderr bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
-  [ "$status" -eq 0 ] || { echo "row without-untested-error-paths: status $status" >&2; return 1; }
-}

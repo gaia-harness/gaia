@@ -67,7 +67,6 @@ write_step() {
 STEP_BRANCH="Validate the head branch name"
 STEP_CANARY="Prove commitlint rejects a retired type"
 STEP_TITLE="Lint the PR title as the squash subject"
-STEP_TYPE="Match the title type to the branch type"
 
 # A pnpm stub that records its argv and exits 0, for the skip assertions.
 make_pnpm_stub() {
@@ -98,19 +97,11 @@ run_title() {
   PATH="${4:+$4:}$PATH" PR_TITLE="$1" PR_NUMBER="$2" PR_AUTHOR="$3" run bash "$BATS_TEST_TMPDIR/title.sh"
 }
 
-# run_type <head ref> <title> <author>
-run_type() {
-  write_step "$STEP_TYPE" "$BATS_TEST_TMPDIR/type.sh"
-  cd "$REPO_ROOT" || return 1
-  HEAD_REF="$1" PR_TITLE="$2" PR_AUTHOR="$3" run bash "$BATS_TEST_TMPDIR/type.sh"
-}
-
 # --- structure -------------------------------------------------------------
 
 @test "workflow: each step's env block declares exactly the values its script reads" {
   [ "$(step_field "$STEP_BRANCH" env | tr '\n' ' ')" = "HEAD_REF " ]
   [ "$(step_field "$STEP_TITLE" env | tr '\n' ' ')" = "PR_TITLE PR_NUMBER PR_AUTHOR " ]
-  [ "$(step_field "$STEP_TYPE" env | tr '\n' ' ')" = "HEAD_REF PR_TITLE PR_AUTHOR " ]
 }
 
 @test "workflow: every uses is pinned to a 40-hex SHA with a version comment" {
@@ -264,39 +255,4 @@ STUB
   local sentinel="$BATS_TEST_TMPDIR/pwned"
   run_title "feat: \$(touch $sentinel) \`touch $sentinel\`" 9 stevensacks
   [ ! -e "$sentinel" ]
-}
-
-# --- type-match step -------------------------------------------------------
-
-# bats test_tags=protected
-@test "type step: matching type accepted, mismatch refused with fix, non-plan branch passes, Dependabot skipped" {
-  local scenario checked=0
-  echo "case: type step: ACCEPTS a title type equal to the plan branch type"
-  for scenario in \
-    'feat/plan-024-x|feat(harness): y' \
-    'feat/spec-005-cards|feat!: y' \
-    'fix/plan-024-x|fix: y'; do
-    run_type "${scenario%%|*}" "${scenario#*|}" stevensacks
-    if [ "$status" -ne 0 ]; then
-      printf 'expected acceptance of %s: %s\n' "$scenario" "$output" >&3
-      return 1
-    fi
-    checked=$((checked + 1))
-  done
-  [ "$checked" -eq 3 ]
-  echo "case: type step: REFUSES a mismatched type and names both types and the fix"
-  run_type 'feat/plan-024-x' 'fix: y' stevensacks
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"::error::"* ]] || return 1
-  [[ "$output" == *"declares type feat"* ]] || return 1
-  [[ "$output" == *"title has type fix"* ]] || return 1
-  [[ "$output" == *"retitle"* ]] || return 1
-  echo "case: type step: passes a non-plan branch with any title"
-  run_type 'fix/2450-statusline-nudge' 'feat: y' stevensacks
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"declares no change type"* ]] || return 1
-  echo "case: type step: SKIPS Dependabot even when the types differ"
-  run_type 'feat/plan-024-x' 'fix: y' 'dependabot[bot]'
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"Skipping the type match for Dependabot"* ]]
 }

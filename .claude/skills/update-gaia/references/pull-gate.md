@@ -1,6 +1,6 @@
 # Pull gate
 
-Every gated command reads this file when `gaia_pull_gate "<command>"` exited non-zero. The gate stops a fresh start of new work while the main checkout's GAIA version lags origin's, because that work would branch from a stale default branch, or while its local default branch holds commits origin lacks, because a worktree cut from origin would leave them out and a branch cut from HEAD would carry them into its pull request. The function already printed its message line; this file decides what happens next. A resume never reaches it: continuing an earlier run, a half-finished plan or an owed publish passes ungated.
+Every gated command reads this file when `gaia_pull_gate "<command>"` exited non-zero. The gate stops a fresh start of new work while the main checkout's GAIA version lags origin's, because that work would branch from a stale default branch, or while its local default branch holds commits origin lacks, because a worktree cut from origin would leave them out and a branch cut from HEAD would carry them into its pull request. The function already printed its message line; this file decides what happens next. A resume never reaches it: continuing an earlier run or an owed publish passes ungated.
 
 ## Inputs
 
@@ -34,5 +34,4 @@ Pull mode returns here after a successful pull. Restart the command by its kind:
 
 - **A Skill-invocable command**: invoke it again through the Skill tool with the arguments forwarded verbatim.
 - **A command marked `disable-model-invocation`** (`/gaia-codify`, `/gaia-fitness`, `/gaia-residue`): the Skill tool cannot start it, so print its re-run command, arguments included, in a bare fenced block, for the user to paste.
-- **The generated plan orchestrator**: print, in a bare fenced block, `Read <absolute KICKOFF.md path> and execute it.`
 - **Ad-hoc work** under `.claude/skills/gaia/references/work-lifecycle.md`: continue the lifecycle at its step 1, now on the pulled checkout.

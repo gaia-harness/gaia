@@ -11,14 +11,14 @@ Contents: File locations; Spec file naming; Real-server HTML check; Selectors, p
 ## File locations
 
 - Config: `playwright.config.ts` (package root)
-- Specs: real-server and browser specs live at `.playwright/e2e/<feature>/<flow>.spec.ts`, grouped in feature folders; a flat `.playwright/e2e/*.spec.ts` stays valid for cross-cutting checks. A critical user flow's spec lives at `.playwright/flows/<slug>.spec.ts`, and Playwright collects both folders. Which layer a spec file is on: `.claude/doctrine/testing.md` (`## Layers`, **Path to layer.**)
+- Specs: real-server and browser specs live at `.playwright/e2e/<feature>/<flow>.spec.ts`, grouped in feature folders; a flat `.playwright/e2e/*.spec.ts` stays valid for cross-cutting checks. Playwright collects both shapes. Which layer a spec file is on: `.claude/doctrine/testing.md` (`## Layers`, **Path to layer.**)
 - Shared helpers: `.playwright/utils.ts`; the HTML helper for real-server checks is `.playwright/html.ts`
 - Output/traces: `.playwright/output/` (gitignored)
 
 ## Spec file naming
 
 Match the feature or route: `language-switch.spec.ts`, `things.spec.ts`.
-One journey per user flow: one browser journey file per flow, inside its feature folder and named for the behavior (`.playwright/e2e/<feature>/<flow>.spec.ts`, or `.playwright/flows/<slug>.spec.ts` for a critical flow); one `test.describe` block per scenario group. Which behavior gets a test, at which layer, and which capabilities earn a browser spec, including the flow-test and native-form-post rules: `.claude/doctrine/testing.md`. Committed tests follow that file, including its `## Committed tests and generators` on the vendored `playwright-cli` test-generation guide.
+One journey per user flow: one browser journey file per flow, inside its feature folder and named for the behavior (`.playwright/e2e/<feature>/<flow>.spec.ts`); one `test.describe` block per scenario group. Which behavior gets a test, at which layer, and which capabilities earn a browser spec: `.claude/doctrine/testing.md`. Committed tests follow that file, including its `## Committed tests and generators` on the vendored `playwright-cli` test-generation guide.
 
 ## Real-server HTML check
 

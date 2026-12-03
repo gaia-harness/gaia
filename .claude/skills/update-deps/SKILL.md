@@ -9,7 +9,7 @@ Dependency remediation (outdated packages and security advisories) through one q
 
 ## Pre-flight: Worktree check
 
-This wrapper writes a new `pnpm-lock.yaml` and opens a PR, which belong on the main checkout (the clone's primary working directory, on any branch) or in this command's own update worktree, not a per-SPEC worktree branch. The guard keeps the command out of every other linked worktree, rejecting hard with a message that surfaces the cached state from main so the user knows whether action is even pending. It admits only the command's own `deps/` update worktree, so a re-run continues there.
+This wrapper writes a new `pnpm-lock.yaml` and opens a PR, which belong on the main checkout (the clone's primary working directory, on any branch) or in this command's own update worktree, not another task's worktree branch. The guard keeps the command out of every other linked worktree, rejecting hard with a message that surfaces the cached state from main so the user knows whether action is even pending. It admits only the command's own `deps/` update worktree, so a re-run continues there.
 
 Detection (run this first, before anything else):
 
@@ -41,7 +41,7 @@ Decide the run mode in this order. The first matching mode wins.
    gaia_pull_gate "/update-deps"
    ```
 
-   On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/update-deps`, this run's original arguments and the exit code, before anything below creates a branch, worktree, claim or SPEC id.
+   On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/update-deps`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
 ## Package layout
 

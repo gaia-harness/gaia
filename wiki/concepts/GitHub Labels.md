@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-08-20
-updated: 2026-08-20
+updated: 2026-12-03
 tags: [concept, github, labels, workflow]
 ---
 
@@ -67,15 +67,13 @@ The `audience` axis answers two questions at two layers, under one name. A regis
 | --- | --- | --- | --- |
 | `footprint:narrow` | `d4c5f9` | Fix is one logical unit in one file, no contract change | tech-debt |
 | `footprint:wide` | `8957e5` | Fix spans files, changes a contract, or is structural | tech-debt |
-| `footprint:spec` | `4c2889` | Fix must start with a design SPEC; drains via /gaia-spec | tech-debt |
+| `footprint:unknown` | `4c2889` | Fix needs a design pass first; /gaia-debt asks only the calls that are yours | tech-debt |
 
 ### Lifecycle
 
 | Label | Color | Description | Created by |
 | --- | --- | --- | --- |
 | `in-progress` | `ffd33d` | Someone is actively working this issue right now; do not pick it up | always |
-| `debt:spec-pending` | `a6e3b8` | Handed to /gaia-spec; parked until the SPEC pipeline starts | tech-debt |
-| `debt:spec-active` | `3b9b58` | SPEC is underway for this issue, or holds it open on a recorded trigger | tech-debt |
 
 ### Disposition
 
@@ -159,7 +157,7 @@ One carve-out, so the per-namespace paragraphs below do not each have to restate
 
 `severity:investigate` is the one value in the `severity:` namespace with a consumer outside the vocabulary set. `.gaia/scripts/check-debt-issue-metadata.sh` matches the bare spelling outside its vocabulary set, to decide whether the research block is required and whether the cap check reads the network at all, and `.claude/skills/gaia/references/debt.md` matches it wherever it ranks, excludes, or annotates an investigate issue. Every one of those matches fails **open** on a forgotten rename, the same direction the claim label does: the block stops being demanded, the cap stops being counted, and such an issue re-enters `/gaia-debt`'s fix candidate pool, by direct number and in the recommendation offer alike, all on a grade that still files. So the rename moves every occurrence in both files, not the ones a reader happens to recall; grep each file for the value rather than working from a list here. The body marker `<!-- gaia-investigate: v1 -->` is a second contract of its own, shared between the gate's patterns and step 5's schema, and it moves under the key-format rules above rather than these.
 
-The governed set also includes the `in-progress` claim label and the two park labels, `debt:spec-pending` and `debt:spec-active`. `.gaia/scripts/check-debt-issue-metadata.sh` hardcodes all three bare spellings in its pre-file guard, outside the namespace vocabulary sets, so for these a forgotten rename fails **open**: the guard matches a label nothing applies any more, and a filing carrying the renamed label stops being rejected. `.claude/hooks/issue-claim-release.sh`'s removal of the claim is best-effort and silent, so a rename that forgets it degrades quietly: every claim it was meant to release stays set. Rename the two park labels together: they are one axis with two values.
+The governed set also includes the `in-progress` claim label. `.gaia/scripts/check-debt-issue-metadata.sh` hardcodes its bare spelling in its pre-file guard, outside the namespace vocabulary sets, so a forgotten rename fails **open**: the guard matches a label nothing applies any more, and a filing carrying the renamed label stops being rejected. `.claude/hooks/issue-claim-release.sh`'s removal of the claim is best-effort and silent, so a rename that forgets it degrades quietly: every claim it was meant to release stays set.
 
 The `audience:` namespace (step 6 of `.claude/skills/file-tech-debt/SKILL.md`) carries a **second** edit set the others do not, and a rename that stops at its readers and filing routes breaks it silently. The axis is maintainer-only, so the spelling is also a scrub token: `.gaia/release-scrub.yml`'s `audience-label-vocabulary` leak check matches on it, and a rename leaves that check green while guarding a spelling nothing writes any more, which is the adopter leak it exists to catch. Renaming the namespace therefore means editing step 6 of that skill, the registry entries, `.gaia/scripts/check-debt-issue-metadata.sh`, the leak check's pattern, and every site and fixture the pattern reaches, found by running the pattern as a `git grep` over the tree. `CHANGELOG.md` matches too and is deliberately left alone, because it records what shipped and a rename never rewrites it.
 

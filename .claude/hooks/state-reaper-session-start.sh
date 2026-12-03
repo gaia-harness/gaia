@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# SessionStart hook (startup|resume): launches the backstop state reaper
-# detached, at most once per 24 hours, from any tree. The launch stamp, the
+# SessionStart hook (startup|resume): launches the backstop state reaper and
+# the notebook catalog reconcile detached, at most once per 24 hours, from any
+# tree. The launch stamp, the
 # lock and the reaper all live under the main checkout's .gaia/local, so a
 # linked worktree and the main checkout share one cadence. Sessions that never
 # open the statusline from main still get the age sweep this way.
@@ -9,8 +10,9 @@
 # one fork). The reaper's own work runs detached and is not in that figure. No
 # network call, no transcript read; stdin is read and discarded.
 #
-# Launches main's copy of the reaper, not this tree's: the reaper code and the
-# registry it reads then come from the same checkout and agree on versions.
+# Launches main's copies, not this tree's: the reaper code and the registry it
+# reads then come from the same checkout and agree on versions. The reconcile
+# is best-effort: an absent script launches only the reaper.
 #
 # Always exits 0 and prints nothing. An unresolvable main root, an absent
 # reaper, an unwritable cache or a lost lock each mean no launch this time.
@@ -84,4 +86,9 @@ touch "$stamp" 2>/dev/null || exit 0
 # waits for the reaper to exit.
 "${BASH:-bash}" "$reaper" </dev/null >/dev/null 2>&1 &
 disown "$!" 2>/dev/null || true
+reconcile="$main_root/.gaia/scripts/notebook/reconcile.sh"
+if [ -f "$reconcile" ]; then
+  "${BASH:-bash}" "$reconcile" "$main_root" </dev/null >/dev/null 2>&1 &
+  disown "$!" 2>/dev/null || true
+fi
 exit 0

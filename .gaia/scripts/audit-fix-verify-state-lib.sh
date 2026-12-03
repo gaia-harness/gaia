@@ -4,8 +4,7 @@
 # list, the pin digest and its check, the snapshot of HEAD, index, dirty map
 # and untracked list, the delta of a snapshot from a baseline, and the judged
 # path map the check records and settled compares. Sourced by audit-fix-verify.sh
-# from its own directory, so a pinned copy sources the pinned library, and by
-# autonomy-gate-repair.sh, which reads ENFORCEMENT_PATHS alone; the
+# from its own directory, so a pinned copy sources the pinned library; the
 # baseline-<r>.json shape these helpers read lives in that script's header.
 #
 # Reads the caller's ROOT, TEMPORARY_DIRECTORY and _here.
@@ -18,7 +17,7 @@
 # this verifier through its pinned copy (see the header of audit-fix-verify.sh):
 # the working-tree file is protected here, and the copy that judges the round is
 # out of the tree.
-# shellcheck disable=SC2034 # read by audit-fix-verify-check-lib.sh and autonomy-gate-repair.sh
+# shellcheck disable=SC2034 # read by audit-fix-verify-check-lib.sh
 ENFORCEMENT_PATHS=(
   '.claude/hooks/audit-loop-bound.sh'         # denies a dispatch past the allowance
   '.claude/hooks/audit-loop-grant.sh'         # records the human's grant or accept line

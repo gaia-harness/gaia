@@ -8,7 +8,7 @@
 #   2. the worktree spelling normalizes back to the requested name
 #   3. the convention table, every row, in both spellings
 #   4. the retired spellings no longer classify as GAIA work
-#   5. members and spec-number, the two readers built on the table
+#   5. members, the reader built on the table
 #   6. minting: every kind, its argument errors, and the 64-byte cap
 #   7. round trip: every minted name reads back as its own kind and validates
 #   8. branch listing across local and remote-tracking refs, fail-open on an
@@ -80,11 +80,8 @@ worktree_spelling() {
     "debt/2159|drain 2159" \
     "debt/no-number|drain unknown" \
     "debt/12-foo-batch|drain 12" \
-    "feat/plan-024-x|plan plan-024" \
-    "feat/plan-024|plan plan-024" \
-    "fix/spec-012|plan SPEC-012" \
-    "docs/spec-007-cards|plan SPEC-007" \
-    "wiki/spec-003-notes|plan SPEC-003" \
+    "feat/plan-024-x|adhoc unknown" \
+    "fix/spec-012|adhoc unknown" \
     "feat/planning-notes|adhoc unknown" \
     "feat/plan-x|adhoc unknown" \
     "feat/spec-|adhoc unknown" \
@@ -124,7 +121,7 @@ worktree_spelling() {
     [ "$status" -eq 0 ]
     mode="${output%% *}"
     case "$mode" in
-      drain | plan | maintenance | adhoc) ;;
+      drain | maintenance | adhoc) ;;
       *)
         echo "branch '$branch': mode '$mode' is outside the vocabulary" >&2
         return 1
@@ -144,50 +141,13 @@ worktree_spelling() {
 
 # ========== 5. readers built on the table ==========
 
-@test "readers print their field or nothing (members, spec-number, plan-number, plan-type)" {
-  # members: a single, a batch, and a worktree batch print their issues, anything else prints nothing
+@test "members prints the issues a debt branch names, or nothing" {
   [ "$(gaia_branch_members "debt/2159-slug")" = "2159" ]
   [ "$(gaia_branch_members "debt/41-42-47-batch" | tr '\n' ' ')" = "41 42 47 " ]
   [ "$(gaia_branch_members "worktree-debt+41-42-batch" | tr '\n' ' ')" = "41 42 " ]
   [ -z "$(gaia_branch_members "debt/no-number")" ]
   [ -z "$(gaia_branch_members "feat/plan-024-x")" ]
-  [ -z "$(gaia_branch_members "worktree-fix+spec-012-x")" ]
   [ -z "$(gaia_branch_members "main")" ]
-  # spec-number: a SPEC plan branch prints its number without padding, anything else prints nothing
-  [ "$(gaia_branch_spec_number "feat/spec-005-x")" = "5" ]
-  [ "$(gaia_branch_spec_number "worktree-feat+spec-120")" = "120" ]
-  [ "$(gaia_branch_spec_number "feat/spec-000")" = "0" ]
-  [ -z "$(gaia_branch_spec_number "feat/plan-012-x")" ]
-  [ -z "$(gaia_branch_spec_number "spec-005-x")" ]
-  # spec-number: a type-prefixed SPEC plan branch prints its number, a type-prefixed plan-NNN branch prints nothing
-  [ "$(gaia_branch_spec_number "refactor/spec-005-x")" = "5" ]
-  [ "$(gaia_branch_spec_number "docs/spec-007-cards")" = "7" ]
-  [ "$(gaia_branch_spec_number "worktree-fix+spec-012-x")" = "12" ]
-  [ -z "$(gaia_branch_spec_number "feat/plan-024-x")" ]
-  [ -z "$(gaia_branch_spec_number "feat/spec-notes")" ]
-  # plan-number: every plan spelling prints its number without padding, anything else prints nothing
-  [ "$(gaia_branch_plan_number "feat/plan-031-x")" = "31" ]
-  [ "$(gaia_branch_plan_number "worktree-feat+plan-007-x")" = "7" ]
-  [ "$(gaia_branch_plan_number "feat/plan-000")" = "0" ]
-  [ "$(gaia_branch_plan_number "fix/plan-0100-cards")" = "100" ]
-  [ -z "$(gaia_branch_plan_number "feat/spec-005-x")" ]
-  [ -z "$(gaia_branch_plan_number "feat/plan-notes")" ]
-  [ -z "$(gaia_branch_plan_number "main")" ]
-  [ "$(bash "$LIBRARY" plan-number feat/plan-031-x)" = "31" ]
-  # plan-type: a type-prefixed plan branch prints its type, in either spelling
-  [ "$(gaia_branch_plan_type "feat/plan-024-x")" = "feat" ]
-  [ "$(gaia_branch_plan_type "fix/spec-012")" = "fix" ]
-  [ "$(gaia_branch_plan_type "docs/spec-007-cards")" = "docs" ]
-  [ "$(gaia_branch_plan_type "worktree-fix+spec-012-x")" = "fix" ]
-  [ "$(bash "$LIBRARY" plan-type feat/plan-024-x)" = "feat" ]
-  # plan-type: hand-named branches, workflow branches and non-plan names print nothing
-  local branch
-  for branch in feat/planning-notes \
-    feat/new-thing debt/12-spec-1 cleanse/plan-1 release/v1.0.0 main ""; do
-    run gaia_branch_plan_type "$branch"
-    [ "$status" -eq 0 ] || { echo "branch '$branch': status $status" >&2; return 1; }
-    [ -z "$output" ] || { echo "branch '$branch': printed '$output'" >&2; return 1; }
-  done
 }
 
 # ========== 6. minting ==========
@@ -197,10 +157,6 @@ worktree_spelling() {
   [ "$(gaia_branch_name debt "#2159")" = "debt/2159" ]
   [ "$(gaia_branch_name debt 47 42 045)" = "debt/42-45-47-batch" ]
   [ "$(gaia_branch_name debt 42 42 --slug x)" = "debt/42-x" ]
-  [ "$(gaia_branch_name plan SPEC-005 --type feat --slug "Cards layout")" = "feat/spec-005-cards-layout" ]
-  [ "$(gaia_branch_name plan plan-012 --type docs)" = "docs/plan-012" ]
-  [ "$(gaia_branch_name plan plan-024 --type feat --slug "type prefixed plans")" = "feat/plan-024-type-prefixed-plans" ]
-  [ "$(gaia_branch_name plan spec-012 --slug x --type fix)" = "fix/spec-012-x" ]
   [ "$(gaia_branch_name release v1.4.0)" = "release/v1.4.0" ]
   [ "$(gaia_branch_name release 2.0.0-rc.1)" = "release/v2.0.0-rc.1" ]
   # name: each argument-free maintenance kind appends a UTC minute stamp
@@ -234,7 +190,7 @@ worktree_spelling() {
 @test "name: every minted name is a valid EnterWorktree name" {
   local minted_name
   for minted_name in "$(gaia_branch_name debt 1 --slug "a b")" "$(gaia_branch_name debt 3 1 2)" \
-    "$(gaia_branch_name plan spec-9 --type fix --slug z)" "$(gaia_branch_name deps)" \
+    "$(gaia_branch_name adhoc --type fix --slug z)" "$(gaia_branch_name deps)" \
     "$(gaia_branch_name update v1.0.0)" "$(gaia_branch_name release 1.0.0)"; do
     [ "${#minted_name}" -le 64 ]
     grep -qE '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$' <<<"$minted_name"
@@ -243,8 +199,7 @@ worktree_spelling() {
 
 @test "name: a bad call exits 2 with nothing on stdout and a reason on stderr" {
   local args
-  for args in "" "bogus" "debt" "debt abc" "debt 1 --slug" "plan" "plan spec-x" \
-    "plan feat-1 --type feat" "plan spec-1" "plan spec-1 --type" "plan spec-1 --type feat extra" "plan --type feat" "chore" "chore x" "cleanse extra" "codify extra" "fitness extra" \
+  for args in "" "bogus" "debt" "debt abc" "debt 1 --slug" "plan" "plan spec-1 --type feat" "chore" "chore x" "cleanse extra" "codify extra" "fitness extra" \
     "residue extra" "deps extra" "update" "update 1.0+b" "release" "release 1.0+b"; do
     # shellcheck disable=SC2086
     run --separate-stderr gaia_branch_name $args
@@ -271,23 +226,6 @@ worktree_spelling() {
     grep -qF 'unknown kind' <<<"$stderr"
     grep -qF 'cleanse, codify' <<<"$stderr"
   done
-  # name: plan without --type exits 2 with a usage line naming --type
-  run --separate-stderr gaia_branch_name plan plan-024 --slug x
-  [ "$status" -eq 2 ]
-  [ -z "$output" ]
-  grep -qF -- '--type' <<<"$stderr"
-  grep -qF 'needs --type' <<<"$stderr"
-  # name: plan refuses a --type that is not lowercase letters or not a shared commit type
-  local type
-  for type in Feat feat1 fe-at "feat/x" zzz debt; do
-    run --separate-stderr gaia_branch_name plan plan-024 --type "$type"
-    [ "$status" -eq 2 ] || { echo "type '$type': status $status" >&2; return 1; }
-    [ -z "$output" ] || { echo "type '$type': stdout '$output'" >&2; return 1; }
-    grep -qF -- '--type' <<<"$stderr"
-  done
-  run --separate-stderr gaia_branch_name plan plan-024 --type zzz
-  grep -qF 'use one of:' <<<"$stderr"
-  grep -qF 'feat' <<<"$stderr"
   # name: adhoc exits 2 with nothing on stdout and a reason on stderr for every bad call
   expect_adhoc_refused --type feature --slug x
   expect_adhoc_refused --type Fix --slug x
@@ -308,23 +246,7 @@ worktree_spelling() {
   grep -qF 'longer than 64 bytes' <<<"$stderr"
 }
 
-@test "name: plan takes --type and --slug in either order" {
-  [ "$(gaia_branch_name plan plan-024 --type feat --slug a-b)" = "feat/plan-024-a-b" ]
-  [ "$(gaia_branch_name plan plan-024 --slug a-b --type feat)" = "feat/plan-024-a-b" ]
-}
-
-@test "name: plan mints for every shared commit type" {
-  local type checked=0 expected
-  expected="$(jq '.types | length' "$REPO_ROOT/.gaia/conventional-commits.json")"
-  while IFS= read -r type; do
-    [ "$(gaia_branch_name plan spec-1 --type "$type")" = "$type/spec-1" ]
-    checked=$((checked + 1))
-  done < <(shared_types)
-  [ "$expected" -gt 0 ]
-  [ "$checked" -eq "$expected" ]
-}
-
-# bin_without_jq <directory>: a PATH directory holding only what minting a plan
+# bin_without_jq <directory>: a PATH directory holding only what minting an adhoc
 # name needs, so jq is the one missing tool.
 bin_without_jq() {
   local tool
@@ -335,18 +257,6 @@ bin_without_jq() {
 }
 
 @test "name: with jq absent minting falls back to the shape check" {
-  # name: with jq absent plan still mints on the shape check alone, and still refuses an uppercase type
-  local bin="$BATS_TEST_TMPDIR/bin-no-jq-mint"
-  bin_without_jq "$bin"
-  run env PATH="$bin" "$BASH" -c 'command -v jq'
-  [ "$status" -eq 1 ]
-  run --separate-stderr env PATH="$bin" "$BASH" -c ". '$LIBRARY' && gaia_branch_name plan plan-024 --type zzz --slug x"
-  [ "$status" -eq 0 ]
-  [ "$output" = "zzz/plan-024-x" ]
-  run --separate-stderr env PATH="$bin" "$BASH" -c ". '$LIBRARY' && gaia_branch_name plan plan-024 --type Feat"
-  [ "$status" -eq 2 ]
-  [ -z "$output" ]
-  grep -qF 'lowercase letters' <<<"$stderr"
   # name: with jq absent adhoc still mints on the shape check alone, and still refuses an uppercase type and the legacy debt type
   local bin="$BATS_TEST_TMPDIR/bin-no-jq-adhoc"
   bin_without_jq "$bin"
@@ -430,16 +340,14 @@ expect_adhoc_refused() {
   case "$name" in *-) return 1 ;; esac
   true
   # name: adhoc refuses a slug that would read as another kind, and mints it once an issue number breaks the shape
-  expect_adhoc_refused --type feat --slug "plan 3 x"
+  expect_adhoc_refused --type wiki --slug "2026-10-15-0532"
   grep -qF 'pick another slug' <<<"$stderr"
-  grep -qF 'plan' <<<"$stderr"
-  expect_adhoc_refused --type fix --slug "spec-12"
+  grep -qF 'maintenance' <<<"$stderr"
 
-  [ "$(gaia_branch_name adhoc --type feat --issue 7 --slug "plan 3 x")" = "feat/7-plan-3-x" ]
-  [ "$(gaia_branch_name adhoc --type fix --issue 7 --slug "spec-12")" = "fix/7-spec-12" ]
+  [ "$(gaia_branch_name adhoc --type wiki --issue 7 --slug "2026-10-15-0532")" = "wiki/7-2026-10-15-0532" ]
   [ "$(gaia_branch_name adhoc --type wiki --issue 7 --slug "sync x")" = "wiki/7-sync-x" ]
   local name
-  for name in feat/7-plan-3-x fix/7-spec-12 wiki/7-sync-x; do
+  for name in wiki/7-2026-10-15-0532 wiki/7-sync-x; do
     [ "$(gaia_branch_classify "$name")" = "adhoc unknown" ]
   done
 }
@@ -451,8 +359,6 @@ expect_adhoc_refused() {
   for row in \
     "debt 2159 --slug fix-it|drain 2159" \
     "debt 3 1 2|drain 1-2-3" \
-    "plan spec-005 --type feat --slug cards|plan SPEC-005" \
-    "plan plan-012 --type fix|plan plan-012" \
     "adhoc --type fix --issue 12 --slug cards|adhoc unknown" \
     "adhoc --type docs --slug readme-typo|adhoc unknown" \
     "release 1.4.0|maintenance v1.4.0"; do
@@ -619,7 +525,7 @@ expect_invalid() {
 @test "validate accepts every canonical and minted name, a dependabot and a chore branch, and the 64-byte boundary" {
   # validate accepts one canonical example per workflow kind
   local branch
-  for branch in debt/42-fix-it debt/41-42-47-batch fix/spec-005-cards feat/plan-023-naming \
+  for branch in debt/42-fix-it debt/41-42-47-batch \
     cleanse/2026-10-03-1200 codify/2026-10-03-1200 fitness/2026-10-03-1200 residue/2026-10-03-1200 \
     deps/2026-10-03-1200 update/v2.0.0-2026-10-03-1200 release/v2.0.0 \
     wiki/2026-10-15-0532 forensics/123-some-class; do
@@ -628,7 +534,7 @@ expect_invalid() {
   # validate accepts every name the library mints
   local branch
   for branch in "$(gaia_branch_name debt 2159 --slug "reconcile claim")" "$(gaia_branch_name debt 3 1 2)" \
-    "$(gaia_branch_name plan plan-023 --type feat --slug naming)" "$(gaia_branch_name cleanse)" "$(gaia_branch_name codify)" \
+    "$(gaia_branch_name adhoc --type feat --slug naming)" "$(gaia_branch_name cleanse)" "$(gaia_branch_name codify)" \
     "$(gaia_branch_name fitness)" "$(gaia_branch_name residue)" "$(gaia_branch_name deps)" "$(gaia_branch_name wiki)" \
     "$(gaia_branch_name update v2.0.0)" "$(gaia_branch_name release 2.0.0)"; do
     expect_valid "$branch"
@@ -639,16 +545,6 @@ expect_invalid() {
   while IFS= read -r type; do
     expect_valid "$type/123-some-slug"
     expect_valid "$type/some-slug"
-    checked=$((checked + 1))
-  done < <(shared_types)
-  [ "$expected" -gt 0 ]
-  [ "$checked" -eq "$expected" ]
-  # validate accepts <type>/plan-<nnn> and <type>/spec-<nnn> for every shared commit type
-  local type checked=0 expected
-  expected="$(jq '.types | length' "$REPO_ROOT/.gaia/conventional-commits.json")"
-  while IFS= read -r type; do
-    expect_valid "$type/plan-024-some-slug"
-    expect_valid "$type/spec-012"
     checked=$((checked + 1))
   done < <(shared_types)
   [ "$expected" -gt 0 ]
@@ -762,7 +658,6 @@ name_call_kinds() {
 placeholder_arguments() {
   case "$1" in
     debt) printf '1' ;;
-    plan) printf 'spec-001 --type feat' ;;
     release | update) printf '1.0.0' ;;
     adhoc) printf -- '--type fix --slug x' ;;
   esac
@@ -784,7 +679,7 @@ unmintable_kinds() {
   kinds="$(name_call_kinds "$REPO_ROOT")"
   # A short read would leave the loop green over a subset: every kind a bash
   # flow mints must have been found.
-  for kind in debt plan adhoc release cleanse codify fitness residue deps wiki update; do
+  for kind in debt adhoc release cleanse codify fitness residue deps wiki update; do
     grep -qx "$kind" <<<"$kinds" || { echo "no call site found for kind '$kind'" >&2; return 1; }
   done
   unmintable="$(unmintable_kinds "$REPO_ROOT")"
@@ -795,9 +690,9 @@ unmintable_kinds() {
 
 @test "portability: the readers agree under zsh, where zsh exists" {
   command -v zsh >/dev/null 2>&1 || skip "zsh not available"
-  run zsh -c "source '$LIBRARY'; gaia_branch_classify worktree-debt+41-42-batch; gaia_branch_members worktree-debt+41-42-batch; gaia_branch_spec_number fix/spec-007-x; gaia_branch_classify feat/plan-024-x; gaia_branch_spec_number docs/spec-007-x; gaia_branch_plan_type worktree-fix+spec-012-x"
+  run zsh -c "source '$LIBRARY'; gaia_branch_classify worktree-debt+41-42-batch; gaia_branch_members worktree-debt+41-42-batch; gaia_branch_classify cleanse/2026-10-03-1200; gaia_branch_classify feat/plan-024-x"
   [ "$status" -eq 0 ]
-  [ "$(printf '%s\n' "$output" | tr '\n' ' ')" = "drain 41-42 41 42 7 plan plan-024 7 fix " ]
+  [ "$(printf '%s\n' "$output" | tr '\n' ' ')" = "drain 41-42 41 42 maintenance 2026-10-03-1200 adhoc unknown " ]
 }
 
 @test "portability: validate's data-free checks agree under zsh, where zsh exists" {

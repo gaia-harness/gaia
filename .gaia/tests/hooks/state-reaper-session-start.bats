@@ -246,6 +246,36 @@ reset_fixture() {
   release_stub "$LOCAL"
 }
 
+# write_stub_reconcile: a notebook reconcile that records the argument it was
+# launched with under main's .gaia/local.
+write_stub_reconcile() {
+  mkdir -p "$MAIN/.gaia/scripts/notebook"
+  cat >"$MAIN/.gaia/scripts/notebook/reconcile.sh" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$1" >> "$(dirname "$0")/../../local/reconcile-marker"
+STUB
+}
+
+@test "a due launch also runs main's notebook reconcile against main, and a fresh stamp runs neither" {
+  announce_row "a missing stamp launches the reconcile from a linked tree, naming main's root"
+  make_fixture
+  write_stub_reconcile
+  make_linked_tree
+  run_hook "$TREE"
+  [ "$status" -eq 0 ]
+  wait_for_file "$LOCAL/reconcile-marker"
+  [ "$(cat "$LOCAL/reconcile-marker")" = "$MAIN" ]
+  wait_for_file "$LAUNCH_MARKER"
+  release_stub "$LOCAL"
+
+  announce_row "a fresh stamp launches no reconcile"
+  rm -f "$LOCAL/reconcile-marker"
+  run_hook "$MAIN"
+  [ "$status" -eq 0 ]
+  sleep 0.5
+  [ ! -e "$LOCAL/reconcile-marker" ]
+}
+
 # ---------- single flight ----------
 
 # bats test_tags=whole-tree,protected

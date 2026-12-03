@@ -73,7 +73,7 @@ readonly INVESTIGATE_CAP=3
 readonly AUDIENCE_VALUES="adopter maintainer"
 # gaia:maintainer-only:end
 readonly DIFFICULTY_VALUES="easy medium hard"
-readonly FOOTPRINT_VALUES="narrow wide spec"
+readonly FOOTPRINT_VALUES="narrow wide unknown"
 
 usage() {
   cat >&2 <<'EOF'
@@ -240,7 +240,7 @@ check_labels() {
 
   # Footprint is optional here for a different reason than difficulty is. Every
   # filing route this recipe governs emits one, but nothing downstream depends
-  # on the value: the drain re-derives spec-versus-implement from the cited code
+  # on the value: the drain decides whether a design pass comes first from the cited code
   # and grades narrow-versus-wide itself, so an absent class never misroutes
   # anything. Demanding presence would demand a value
   # no decision reads, and it would make every human-filed issue a finding.
@@ -446,14 +446,14 @@ run_pre_file() {
   check_body "pre-file" "$body"
   check_investigate_block "pre-file" "$labels" "$body"
 
-  # The claim and park labels belong to work that has started, not to the act
-  # of filing. The recipe says so; nothing checked it.
+  # The claim label belongs to work that has started, not to the act of
+  # filing. The recipe says so; nothing checked it.
   #
   # Written as an `if`, not `grep ... && finding ...`: an AND-list whose left
   # side fails carries a non-zero status, and under `set -e` that aborts the
   # script on the clean case.
-  if grep -qE '^(in-progress|debt:spec-pending|debt:spec-active)$' <<<"$labels"; then
-    finding "pre-file" "drain-label-on-new-filing" "\`in-progress\` / \`debt:spec-pending\` / \`debt:spec-active\` are applied once work starts, never by a filing"
+  if grep -qx 'in-progress' <<<"$labels"; then
+    finding "pre-file" "drain-label-on-new-filing" "\`in-progress\` is applied once work starts, never by a filing"
   fi
 
   return 0

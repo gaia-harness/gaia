@@ -205,17 +205,17 @@ Resolve it from the cited path first: a release-excluded path is `audience:maint
 Unlike severity, this label has no fallback: an unlabeled issue is not sorted into a default band, it is simply unfiled against the split. Exactly one is required on every filing.
 <!-- gaia:maintainer-only:end -->
 
-The footprint label records **how far the fix reaches**. `narrow` and `wide` drain the same way, inline through one fix pull request; only `spec` routes differently:
+The footprint label records **how far the fix reaches**. `narrow` and `wide` drain the same way, inline through one fix pull request; `unknown` drains alone after a design pass:
 
 | Label | The fix is |
 |---|---|
 | `footprint:narrow` | a single logical unit confined to one file, with no public-contract change and no cross-module ripple. |
 | `footprint:wide` | anything larger or more structural. |
-| `footprint:spec` | design-first: it must begin with a design SPEC, a new subsystem, a schema or contract decision, or a cross-cutting redesign. `/gaia-debt` resolves a spec-class issue by printing a `/gaia-spec` handoff and stopping, not by opening a fix PR. |
+| `footprint:unknown` | not yet known: the approach needs more thought than the finding gives, such as a new subsystem, a schema or contract decision, or a cross-cutting redesign. `/gaia-debt` settles the design first, asking the user only the calls that are theirs, then fixes it alone. |
 
 The three share one color family, a violet ramp that deepens with reach. `wiki/concepts/GitHub Labels.md` documents the family, and `gaia labels sync` applies it.
 
-The class is advisory: whatever later drains the issue re-derives it from the cited code and may override it, in either direction, including the `spec` value. That is precisely why it rides as a label rather than as body prose. Re-grading is `gh issue edit <n> --remove-label footprint:spec --add-label footprint:wide`, which leaves the transition in the issue's timeline, where a body edit would have destroyed the prior value and a correcting comment would have left the body still asserting the overruled one.
+The class is advisory: whatever later drains the issue re-derives it from the cited code and may override it, in either direction, including the `unknown` value. That is precisely why it rides as a label rather than as body prose. Re-grading is `gh issue edit <n> --remove-label footprint:unknown --add-label footprint:wide`, which leaves the transition in the issue's timeline, where a body edit would have destroyed the prior value and a correcting comment would have left the body still asserting the overruled one.
 
 Being advisory also sets how strictly it is checked. `.gaia/scripts/check-debt-issue-metadata.sh` validates at most one footprint label and rejects a value outside the three above, but absence is not a finding: a human-filed issue that carries no class is legal, and the drain treats it as unclassified and grades it from code like any other.
 
@@ -229,7 +229,7 @@ The registry is reconciled before the first filing in a run, then anything still
 .gaia/cli/gaia labels sync 2>/dev/null || true
 present="$(gh label list --limit 200 --json name --jq '.[].name' 2>/dev/null)"
 for label in tech-debt severity:critical severity:major severity:minor severity:investigate \
-             footprint:narrow footprint:wide footprint:spec \
+             footprint:narrow footprint:wide footprint:unknown \
              difficulty:easy difficulty:medium difficulty:hard wontfix; do
   printf '%s\n' "$present" | grep -qx "$label" || gh label create "$label" 2>/dev/null || true
 done

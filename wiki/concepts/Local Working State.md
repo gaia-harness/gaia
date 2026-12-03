@@ -2,13 +2,13 @@
 type: concept
 status: active
 created: 2026-07-01
-updated: 2026-11-08
+updated: 2026-12-03
 tags: [concept, claude, hooks]
 ---
 
 # Local Working State
 
-`.gaia/local/` holds machine-local working state for GAIA's subsystems. Specs, plans and research live in the notebook, not here; see [[Notebook]]. It is gitignored in full, carries no tracked files, and is absent from `.gaia/manifest.json`, so nothing under it is committed or shipped to adopters. Each developer's copy is private to their machine, and subsystems create the subdirectories they need on demand (`mkdir -p`).
+`.gaia/local/` holds machine-local working state for GAIA's subsystems. Research lives in the notebook, not here; see [[Notebook]]. It is gitignored in full, carries no tracked files, and is absent from `.gaia/manifest.json`, so nothing under it is committed or shipped to adopters. Each developer's copy is private to their machine, and subsystems create the subdirectories they need on demand (`mkdir -p`).
 
 Because the folder is invisible to git, residue a subsystem leaves behind never surfaces in a diff and accumulates silently. Pruning is a registry contract: every row declares a `retention` class that the reaper executes, and `.gaia/scripts/state-registry-lint.sh` fails a row without one, so a reader can tell live state from leftovers and nothing grows unowned.
 
@@ -28,7 +28,7 @@ A removed feature has no owner left to prune what it wrote, so retiring one mean
 
 ## Pruning
 
-Two triggers apply the registry's retention classes. The classes decide whether an entry's branch is gone, its tree is gone, its SPEC has left draft, it has aged out, another owner prunes it, or it is kept; the header of `.gaia/scripts/state-reaper-lib.sh` owns their semantics, and each row's own `retention` holds its window.
+Two triggers apply the registry's retention classes. The classes decide whether an entry's branch is gone, its tree is gone, it has aged out, another owner prunes it, or it is kept; the header of `.gaia/scripts/state-reaper-lib.sh` owns their semantics, and each row's own `retention` holds its window.
 
 - **Post-merge cleanup.** `.gaia/scripts/state-cleanup.sh --branch <name>` runs from the cleanup step of the work lifecycle (`work-lifecycle.md`, `## 8. Cleanup`) after the branch delete. It removes the merged branch's own audit, run and PR-cache state, refuses while the branch or a worktree holding it still exists, and leaves `protected/` to the backstop.
 - **Backstop reaper.** `.claude/hooks/state-reaper-session-start.sh` launches `.gaia/scripts/state-reaper.sh` detached on session start, at most once a day, from any tree. The reaper resolves the main checkout from its own location and walks that checkout's `.gaia/local`, applying every row's class.
@@ -63,6 +63,6 @@ The hook is fail-safe throughout. Every gate is cheap and local, `--ff-only` aga
 
 The cleanup verb and the backstop reaper prune spent state, so routine reaping is not a human task. When deciding by hand, three things are load-bearing: the worthiness ledger (`worthiness-ledger/<tree_key>/...`), which is kept while its tree is listed and pruned once git no longer lists it; the telemetry ledgers; and the identity files (`.install-id`, `setup-state.json`, which also holds the machine's setup decisions, so deleting it re-opens them on the next `/setup-gaia`). `.gaia/local/protected/` is a further exception: Claude never deletes anything in it; the hook-launched reaper prunes spent entries there, and a human removes anything else from a terminal outside Claude Code.
 
-Research lives in the notebook, and a write there binds the session's spend to it (see [[Usage Ledger]]). The notebook's catalog is a do-not-delete file (see [[Notebook]]). The old `.gaia/local/specs`, `plans` and `research` folders are report-only residue: the residue sweep lists them and `--apply` never deletes anything under them. The state registry stays the source of truth for how each path is classified.
+Research lives in the notebook, and a write there binds the session's spend to it (see [[Usage Ledger]]). The notebook's catalog is a do-not-delete file (see [[Notebook]]). The old `.gaia/local/research` folder is report-only residue: the residue sweep lists it and `--apply` never deletes anything under it. The state registry stays the source of truth for how each path is classified.
 
 See [[Claude Hooks]] for the hook surface and [[Audit Disposition and Debt Fix]] for the marker lifecycle.

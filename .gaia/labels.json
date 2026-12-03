@@ -185,16 +185,16 @@
       "reason": null
     },
     {
-      "name": "footprint:spec",
+      "name": "footprint:unknown",
       "color": "4c2889",
-      "description": "Fix must start with a design SPEC; drains via /gaia-spec",
+      "description": "Fix needs a design pass first; /gaia-debt asks only the calls that are yours",
       "axis": "reach",
       "audience": "adopter",
       "features": ["tech-debt"],
       "managed": true,
       "deprecated": false,
       "blocked": false,
-      "renamedFrom": [],
+      "renamedFrom": ["footprint:spec"],
       "reason": null
     },
     {
@@ -213,12 +213,12 @@
     {
       "name": "debt:spec-pending",
       "color": "a6e3b8",
-      "description": "Handed to /gaia-spec; parked until the SPEC pipeline starts",
+      "description": "Deprecated: tech-debt issues no longer park on a SPEC.",
       "axis": "lifecycle",
       "audience": "adopter",
-      "features": ["tech-debt"],
+      "features": [],
       "managed": true,
-      "deprecated": false,
+      "deprecated": true,
       "blocked": false,
       "renamedFrom": [],
       "reason": null
@@ -226,12 +226,12 @@
     {
       "name": "debt:spec-active",
       "color": "3b9b58",
-      "description": "SPEC is underway for this issue, or holds it open on a recorded trigger",
+      "description": "Deprecated: tech-debt issues no longer park on a SPEC.",
       "axis": "lifecycle",
       "audience": "adopter",
-      "features": ["tech-debt"],
+      "features": [],
       "managed": true,
-      "deprecated": false,
+      "deprecated": true,
       "blocked": false,
       "renamedFrom": [],
       "reason": null

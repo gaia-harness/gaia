@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pr-review-bundle.sh: builds the one input bundle the PR reviewer reads.
 #
-#   pr-review-bundle.sh --root <repository-root> --pr <number> --out <directory> [--spec <path>]
+#   pr-review-bundle.sh --root <repository-root> --pr <number> --out <directory>
 #
 # Exit 0 prints the bundle directory. Exit 1 prints the fork refusal line, before
 # any other gh call or file read. Exit 2 is a usage error, an unreadable PR or
@@ -20,20 +20,18 @@ script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 hook_library_directory="$script_directory/../../.claude/hooks/lib"
 
 usage() {
-  printf 'usage: pr-review-bundle.sh --root <root> --pr <number> --out <directory> [--spec <path>]\n' >&2
+  printf 'usage: pr-review-bundle.sh --root <root> --pr <number> --out <directory>\n' >&2
   exit 2
 }
 
 root=""
 pull_request=""
 out_directory=""
-spec_path=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --root) [ "$#" -ge 2 ] || usage; root="$2"; shift 2 ;;
     --pr) [ "$#" -ge 2 ] || usage; pull_request="$2"; shift 2 ;;
     --out) [ "$#" -ge 2 ] || usage; out_directory="$2"; shift 2 ;;
-    --spec) [ "$#" -ge 2 ] || usage; spec_path="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -90,14 +88,6 @@ for library in \
   . "$library"
 done
 
-if [ -n "$spec_path" ]; then
-  case "$spec_path" in
-    /*) ;;
-    *) spec_path="$root/$spec_path" ;;
-  esac
-  [ -f "$spec_path" ] || fail "--spec file not found"
-fi
-
 pull_request_json="$(cd "$root" && gh pr view "$pull_request" --json baseRefName,body)" \
   || fail "gh could not read PR #$pull_request"
 base_branch="$(printf '%s' "$pull_request_json" | jq -r '.baseRefName')"
@@ -113,17 +103,12 @@ git -C "$root" diff --no-renames "$merge_base" HEAD >"$out_directory/diff.patch"
 
 printf '%s\n' "$pull_request_body" | prb_strip_body >"$out_directory/pr-body.md"
 
-# --- Spec: the --spec sections, then each closed issue's Done-when ----------
+# --- Spec: each closed issue's Done-when --------------------------------------
 
 spec_present="none"
 author_not_collaborator="false"
 spec_file="$out_directory/spec.md"
 : >"$spec_file"
-
-if [ -n "$spec_path" ]; then
-  prb_spec_sections "$spec_path" >>"$spec_file"
-  spec_present="present"
-fi
 
 while IFS= read -r issue_number; do
   [ -n "$issue_number" ] || continue

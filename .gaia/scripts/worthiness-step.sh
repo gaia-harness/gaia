@@ -19,9 +19,6 @@
 # stderr: a silent empty list would read as nothing to do. A base that does not
 # resolve prints [] and exits 0, as the merge hook allows.
 #
-# record accepts an optional per-verdict "flow" key and refuses a malformed
-# one, or a keep whose flow names a gap (exit 3, nothing recorded).
-#
 # WORTHINESS_LEDGER_PATH is a test seam shared with the ledger writer; route and
 # record read the same file through it.
 #
@@ -163,7 +160,7 @@ cmd_route() {
 }
 
 cmd_record() {
-  local root='' verdicts='' expect='' ledger_path missing count index file name verdict artifact flow bad_flow
+  local root='' verdicts='' expect='' ledger_path missing count index file name verdict artifact
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -187,20 +184,6 @@ cmd_record() {
       exit 1
     fi
   fi
-  # Validate every flow key before anything is appended, so a refusal leaves the
-  # ledger untouched.
-  # shellcheck disable=SC2016
-  bad_flow="$(jq -r 'def well_formed: type == "object"
-        and (.flowId | type == "string" and test("^FLOW-[0-9]{3,}$"))
-        and (.missingOutcome | type == "string" or . == null)
-        and (.undeclaredFolders | type == "array" and all(.[]; type == "string"));
-      def non_empty: .missingOutcome != null or (.undeclaredFolders | length > 0);
-      .[] | select(has("flow")) | select((.flow | well_formed | not) or (.verdict == "keep" and (.flow | non_empty)))
-      | "\(.file) > \(.fullName)"' "$verdicts" 2>/dev/null)" || die_input "cannot read the flow keys in $verdicts"
-  if [ -n "$bad_flow" ]; then
-    printf 'worthiness-step: malformed flow key, or a keep verdict with a non-empty flow member, nothing was recorded:\n%s\n' "$bad_flow" >&2
-    exit 3
-  fi
   resolve_ledger "$root"
   export WORTHINESS_LEDGER_PATH="$ledger_path"
   cd "$root" || die_input "cannot enter $root"
@@ -211,11 +194,10 @@ cmd_record() {
     name="$(jq -r ".[$index].fullName" "$verdicts")"
     verdict="$(jq -r ".[$index].verdict" "$verdicts")"
     artifact="$(jq -r ".[$index].artifact // empty" "$verdicts")"
-    flow="$(jq -c ".[$index].flow // empty" "$verdicts")"
     if [ -n "$artifact" ]; then
-      WORTHINESS_FLOW_JSON="$flow" node "$writer_script" "$file" "$name" "$verdict" "$artifact" || die_input "the ledger writer refused $file > $name"
+      node "$writer_script" "$file" "$name" "$verdict" "$artifact" || die_input "the ledger writer refused $file > $name"
     else
-      WORTHINESS_FLOW_JSON="$flow" node "$writer_script" "$file" "$name" "$verdict" || die_input "the ledger writer refused $file > $name"
+      node "$writer_script" "$file" "$name" "$verdict" || die_input "the ledger writer refused $file > $name"
     fi
     index=$((index + 1))
   done

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # research-reaper.sh: propose which closed research folders to delete, and
-# carry out the human's answer. Run it by hand: no workflow calls it.
+# carry out the human's answer. /gaia-cleanse's closing pass runs it, and it
+# runs by hand too.
 #
 # Research piles up with no owner to clean it, so the notebook catalog gives
 # each research folder a status and this reaper turns "closed, aged, uncited,

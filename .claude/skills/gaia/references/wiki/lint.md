@@ -128,7 +128,7 @@ List every dead reference (one per line). Do not truncate: the count is small en
 
 ## Step 4: GAIA check #13: FLOW/SPEC narrative-ref drift
 
-Detects narrative `FLOW-NNN` and concrete maintainer `SPEC-NNN` references that crept into instruction files and the spec-lifecycle scripts. The rule rationale + structural-vs-narrative triage lives in `.claude/rules/working-doc-ids.md`.
+Detects narrative `FLOW-NNN` and concrete maintainer `SPEC-NNN` references that crept into instruction files. The rule rationale + structural-vs-narrative triage lives in `.claude/rules/working-doc-ids.md`.
 
 ### 4a. Run the greps
 
@@ -154,10 +154,10 @@ Otherwise:
 ```markdown
 ## #13: FLOW/SPEC narrative-ref drift
 
-⚠ {N} narrative ref(s) found in instruction files / spec-lifecycle scripts:
+⚠ {N} narrative ref(s) found in instruction files:
 
 - `.claude/skills/foo/SKILL.md:42` → `(FLOW-<n>)` parenthetical in section header
-- `.claude/skills/gaia/references/spec/bar.md:88` → `operate under SPEC-<n>'s scope_boundaries` prose
+- `.claude/skills/gaia/references/bar.md:88` → `operate under SPEC-<n>'s scope_boundaries` prose
 ```
 
 List every narrative finding (one per line).

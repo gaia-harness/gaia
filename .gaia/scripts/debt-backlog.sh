@@ -11,14 +11,13 @@
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
-# or null), body, footprint. DATA, NOT COMMAND TEXT: a key and a body come from
+# or null), body. DATA, NOT COMMAND TEXT: a key and a body come from
 # an editable issue body, so everything is compared by jq as strings and never
 # placed in a shell string.
 #
 # Exclusions, first match wins, each issue in exactly one bucket and never in a
 # cluster:
 #   in_progress   label `in-progress`
-#   spec_parked   label `debt:spec-pending` or `debt:spec-active`
 #   investigate   label `severity:investigate`
 # Exclusion runs before clustering so an excluded issue cannot drag a sibling
 # that shares its path into a batch.
@@ -39,13 +38,11 @@
 #
 # Output, one JSON object on stdout:
 #   {"candidates":[N...],
-#    "excluded":{"in_progress":[...],"spec_parked":[...],"investigate":[...]},
-#    "clusters":[{"members":[N...],"paths":[...],"signal":"path"|"class-dir"|"mixed"}],
-#    "spec_class":[N...]}
+#    "excluded":{"in_progress":[...],"investigate":[...]},
+#    "clusters":[{"members":[N...],"paths":[...],"signal":"path"|"class-dir"|"mixed"}]}
 # Number lists are in backlog order; clusters are ordered by first member.
 # signal is `path` when every member shares one path, `class-dir` when no pair
-# shares a path, else `mixed`. spec_class lists candidates whose footprint is
-# `spec`; a spec issue still clusters, the offer withholds it, not this pass.
+# shares a path, else `mixed`.
 #
 # Exit:
 #   0  the report is printed
@@ -97,7 +94,6 @@ printf '%s' "$backlog" | jq -c '
   def bucket:
     label_names as $names
     | if ($names | index("in-progress")) != null then "in_progress"
-      elif ($names | index("debt:spec-pending")) != null or ($names | index("debt:spec-active")) != null then "spec_parked"
       elif ($names | index("severity:investigate")) != null then "investigate"
       else "candidate" end;
   def body_path:
@@ -118,7 +114,7 @@ printf '%s' "$backlog" | jq -c '
   | ($candidates | map(
       cluster_path as $path
       | seeded_class as $class
-      | {number, footprint, path: $path,
+      | {number, path: $path,
          tokens: ( (if $path != null then ["p\u0000" + $path] else [] end)
                  + (if $path != null and $class != null
                     then ["c\u0000" + $class + "\u0000" + ($path | directory)] else [] end) )}
@@ -139,7 +135,6 @@ printf '%s' "$backlog" | jq -c '
       candidates: ($candidates | map(.number)),
       excluded: {
         in_progress: ($all | map(select(.bucket == "in_progress") | .number)),
-        spec_parked: ($all | map(select(.bucket == "spec_parked") | .number)),
         investigate: ($all | map(select(.bucket == "investigate") | .number))
       },
       clusters: ($groups | map(sort) | sort_by(.[0]) | map(
@@ -150,7 +145,6 @@ printf '%s' "$backlog" | jq -c '
            paths: $paths,
            signal: (if ($paths | length) == 1 then "path"
                     elif ($paths | length) == ($members | length) then "class-dir"
-                    else "mixed" end)})),
-      spec_class: ($candidates | map(select(.footprint == "spec") | .number))
+                    else "mixed" end)}))
     }
 ' || die "jq could not build the report"

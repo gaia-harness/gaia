@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-11-27
+updated: 2026-12-03
 tags: [concept, ci, review]
 ---
 
@@ -85,7 +85,7 @@ The same is true of the verification command's branch mode run just after (`bash
 
 A clean catch-up merge that lands after dispatch rotates no member's digest, because the digest measures the branch's own patch and the base's incoming content is trusted as already audited; no marker is refused and no round is forfeited. The exception is a base edit within three lines of a branch hunk on a covered path, which rotates that member. A blend, a merge commit that carries an edit beyond what the base brought (a conflict resolution, an evil merge), changes the branch's own patch and rotates only the members covering the touched paths, who review it as a diff. Absorbing the base first still pays, because the deterministic checks below run against the merged tree. After any catch-up merge, when the digest check shows every resolved member holding a marker for its current digest, the step 3 re-post in [[#Conflict found mid-wait]] applies and no unit is dispatched.
 
-- **Land the pre-dispatch commits first.** The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`), which runs before the first member dispatch on every plan, and a spec-derived plan's wiki promotion (`.claude/skills/gaia/references/spec/wiki-promote.md`) can each commit: a fix to a judged test, a promoted page. Each runs before the verification below and before the first member dispatch, because a commit that lands later rotates the digest of the member covering it and buys another round.
+- **Land the pre-dispatch commits first.** The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) can commit a fix to a judged test. It runs before the verification below and before the first member dispatch, because a commit that lands later rotates the digest of the member covering it and buys another round.
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry with them.** Run the first moment of the [[#CHANGELOG gate (maintainer-only)]] here, so any entry lands before the verification; after clearance only a merge-time correction commits.
 <!-- gaia:maintainer-only:end -->
@@ -125,8 +125,6 @@ The audit of a branch runs through the `audit-loop-unit` agent (`.claude/agents/
 5. Classify the file with `bash .gaia/scripts/audit-noop-detect.sh --shape agent-report-file --path <RUN_FOLDER>/unit-<u>.json --report-key rounds --min-count 1`. A unit that opened no round still writes one `rounds[]` element, so a real unit always passes. On a no-op, recompute `next-unit`, pre-clear, and re-dispatch once; a second consecutive no-op stops the main thread for the human; it never runs the round procedure itself.
 6. Read the file and branch on its `stop_reason`.
 
-**A plan build closes through its plan.** A branch is a plan build when a plan's `RUNNING` sentinel names it: `grep -rlx --include=RUNNING 'branch: <branch>' .notebook/` prints the sentinel's path (the trailing slash follows a worktree's `.notebook` link). The `ORCHESTRATOR.md` beside that sentinel then orders what follows a `clean` unit: after the `clean` row's residual question come its final summary, cost line and merge question, and its post-clearance block then runs the owed steps, the status, the merge report and the merge, so the merge question comes before the status posts and the merge. A session that reached this page without that file reads it, reconnects per its resume detection without asking its confirmation gate, then continues from its `gaia:orchestrator-step code-audit` block.
-
 **The brief.** Exactly six fields: `Working root` (the bare absolute path of the checkout under review), `PR`, `Run folder`, `Start round` (the `<s>` from step 1), `Unit` (the `<u>` from step 1) and `Vetoes` (the path of `vetoes.json` in the run folder). K is never in the brief.
 
 ```text
@@ -157,7 +155,7 @@ Write the `Working root:` value as the bare absolute path with nothing after it:
 
 **The residual question.** In an interactive run where the count read's `.ask` is non-zero, list the residuals that `bash .gaia/scripts/audit-dispositions-check.sh pr-sections --root <RESOLVED_ROOT> --run-folder <RUN_FOLDER>` prints and ask one `AskUserQuestion` with the header `Residuals`, never `Audit loop`: that header belongs to the checkpoint question, and the grant hook reads it, so using it would put this question under that hook. It recommends nothing, so its options are `Fix chosen ones` then `Merge`, neither marked `(Recommended)`. A choice of keys writes each chosen key to `<RUN_FOLDER>/vetoes.json` as the veto paragraph below says, and the next unit runs from step 1 and fixes those keys first. An unattended run does not pause; the residue drain is the route after the merge.
 
-**Disputed fix entries.** A fix entry the fixer returned disputed with a reason starting `needs a requirement:` or `conflicts with requirement:` goes to the human only through the branch checkpoint ([[#The branch checkpoint]]) or a question a `stop_reason` row asks; the main thread asks no question of its own about it. At the checkpoint the human may keep one as an accepted residual by typing `audit-accept-finding <n>`. When such a question names the guard or rule the entry would add, that question recommends adding it only when it quotes the line that requires it, from the SPEC or a document its Required reading names, a `wiki/decisions/` page, or the code or docs.
+**Disputed fix entries.** A fix entry the fixer returned disputed with a reason starting `needs a requirement:` or `conflicts with requirement:` goes to the human only through the branch checkpoint ([[#The branch checkpoint]]) or a question a `stop_reason` row asks; the main thread asks no question of its own about it. At the checkpoint the human may keep one as an accepted residual by typing `audit-accept-finding <n>`. When such a question names the guard or rule the entry would add, that question recommends adding it only when it quotes the line that requires it, from a `wiki/decisions/` page, or the code or docs.
 
 **The merge report.** The main thread's message when the audit loop clears before the merge, and the step directly before the merge in the `clean` row. It is rendered from the unit report, with `.total` from the count read: the count of accepted residuals and a link to the pull request's `## Accepted residuals (recorded, not fixed)` section. It is not the `/update-gaia` artifact of the same name.
 
@@ -194,7 +192,7 @@ bash .gaia/scripts/audit-loop-eval.sh brief --root <RESOLVED_ROOT>
 The evidence is the rounds run, `A(r)` per round, the verdict and its evidence, the remaining findings by severity, the recommendation with its `accept_blockers` (what would keep an Accept closing round from ending clean at HEAD; any one turns an `accept` into a grant, by the `RECOMMENDATION` rule in `.gaia/scripts/audit-loop-eval.sh`'s header), and the spend, labeled information only (or `unavailable`); spend never grants and never blocks. The question text and each grant option's description carry the main session's context reading from the moment the checkpoint was pinned (percent and tokens of the window, or `context unavailable` when the reading is missing or stale), because the statusline is hidden while a question shows and never visible over Remote Control, and the human reads the choices rather than the text above them. Exactly one option is recommended: it leads and its label ends in ` (Recommended)`; the rest keep the order below. A `context` checkpoint hands off without asking unless a human decision is at stake (rule 1 in `.gaia/scripts/audit-loop-automatic-lib.sh`'s header); when it asks, it recommends the new-session grant, with the in-session grant right after it as the opt-out. For any other trigger the evaluator's `recommended` value decides: `accept` leads with `Accept the remainder`, `stop` leads with `Stop and file the remainder`, and a grant chooses between the two grants by the context line, the in-session grant when the reading is below it and the new-session grant when the reading is at or above it or unavailable. Under any trigger but `context`, a fix the fixer disputed for want of a rule (next list) in both this round and the one before makes `State the rule, then continue` lead, unless `Accept the remainder` leads: another round without the rule cannot change the fixer's answer. The line is `gaia_context_line` in `.gaia/scripts/context-checkpoint-lib.sh`, computed with the same knobs the gate uses. The options, quoted as the evaluator builds them, each present only when it applies:
 
 - `Continue audit in this session` and `Continue audit in a new session`, each recording a grant of K from `.gaia/scripts/context-checkpoint-lib.sh`.
-- `State the rule, then continue`, in place of `Continue audit in this session` when the round's fixer returned a fix entry of that round's dispositions disputed with a reason starting `needs a requirement:` or `conflicts with requirement:`. The question then names each such entry, numbered (`path:line`, severity, the fixer's reason), says that typing `audit-accept-finding <n>` keeps entry n as an accepted residual, and says that if no rule should require it, the answer is `Stop and file the remainder`. The option records the same grant; the main thread then waits for the human to state each rule, writes it only in their words where they say (the SPEC, a `wiki/decisions/` page, or the code or docs), and commits it before the next unit.
+- `State the rule, then continue`, in place of `Continue audit in this session` when the round's fixer returned a fix entry of that round's dispositions disputed with a reason starting `needs a requirement:` or `conflicts with requirement:`. The question then names each such entry, numbered (`path:line`, severity, the fixer's reason), says that typing `audit-accept-finding <n>` keeps entry n as an accepted residual, and says that if no rule should require it, the answer is `Stop and file the remainder`. The option records the same grant; the main thread then waits for the human to state each rule, writes it only in their words where they say (a `wiki/decisions/` page, or the code or docs), and commits it before the next unit.
 - `Accept the remainder`, only when the evaluator reports the branch accept-eligible: a rubric signal holds, no remaining finding is Critical or security-class, and the verdict is not `unknown`.
 - `Type audit-accept instead`, only at the cap when accept is not eligible; it records nothing, and its description says the human may type `audit-accept` as the whole prompt, a deliberate override of the eligibility gate.
 - `Stop and file the remainder`, always.
@@ -207,13 +205,7 @@ The evidence is the rounds run, `A(r)` per round, the verdict and its evidence, 
 Resume the PR merge workflow for PR #<N> on branch <branch>, working root <RESOLVED_ROOT>, run folder <RUN_FOLDER>. Read wiki/concepts/PR Merge Workflow.md, then follow its "Dispatch the audit loop unit" section: run `bash .gaia/scripts/audit-loop-eval.sh next-unit --root <RESOLVED_ROOT>` and dispatch the next audit-loop-unit. A grant is already recorded for the latest checkpoint.
 ```
 
-On a plan build ([[#Dispatch the audit loop unit]]), the prompt resumes the plan instead, with `<PLAN_DIR>` the folder holding the sentinel:
-
-```text
-Resume the plan for PR #<N> on branch <branch>, working root <RESOLVED_ROOT>, run folder <RUN_FOLDER>: read <PLAN_DIR>/ORCHESTRATOR.md, reconnect per its resume detection without asking its confirmation gate, then continue from its `gaia:orchestrator-step code-audit` block by dispatching the next audit unit. A grant is already recorded for the latest checkpoint.
-```
-
-At a hand-off checkpoint the main thread prints the same instruction line and prompt with no grant recorded, so each prompt omits its last sentence, `A grant is already recorded for the latest checkpoint.`; the hook prints no prompt text of its own.
+At a hand-off checkpoint the main thread prints the same instruction line and prompt with no grant recorded, so the prompt omits its last sentence, `A grant is already recorded for the latest checkpoint.`; the hook prints no prompt text of its own.
 
 Before printing it, the main thread runs `bash .gaia/scripts/usage.sh handoff`. When the merge is part of a recorded run, such as a `/gaia-debt` drain, that prints a join line, and the prompt opens with an instruction to run it verbatim first, so the run's cost record covers both sessions ([[Usage Ledger#Recording a run]]). The second printed line, how the run closes, is a fallback (`.claude/doctrine/context-checkpoint.md`, `## Carry the run's cost across`); the prompt carries it only when the resumed work will not reach its skill's own cost-record step.
 
@@ -248,13 +240,13 @@ A refusal is retired by its **author**, never by the gate inferring supersession
 
 #### PR review
 
-One read-only `pr-reviewer` agent reviews the pull request as a whole, against its spec, with its tests, its body and its CHANGELOG in scope, and never sees the audit's ledger, its dispositions or the main thread's conclusions. The main thread disposes every finding it raises, and a fix goes through the audit loop's fixer, the body-truth rewrite or a human. `.claude/skills/gaia/references/pr-review.md` owns the procedure; follow it wherever this page names this step.
+One read-only `pr-reviewer` agent reviews the pull request as a whole, against the issues it closes, with its tests, its body and its CHANGELOG in scope, and never sees the audit's ledger, its dispositions or the main thread's conclusions. The main thread disposes every finding it raises, and a fix goes through the audit loop's fixer, the body-truth rewrite or a human. `.claude/skills/gaia/references/pr-review.md` owns the procedure; follow it wherever this page names this step.
 
 It runs once per pull request and never again on its own fixes:
 
 - A code PR: on the first `clean` unit, after the last-guard `check-all` and before the late worthiness pass (the `clean` row). A later `clean` unit resumes the record and dispatches nothing.
 - A PR wholly outside audit scope, a waived `chore(deps)` manifest-only PR included: at the start of [[#4. Merge]], since no unit runs for it. A `/gaia-wiki` run does it before `gaia wiki chain finish`.
-- Any PR that reaches [[#4. Merge]] with no review record, a code PR included (one whose `GAIA-Audit` already passes, or a plan whose `ORCHESTRATOR.md` predates the step): at the start of that step.
+- Any PR that reaches [[#4. Merge]] with no review record, a code PR included (one whose `GAIA-Audit` already passes): at the start of that step.
 - Never a fork PR, which [[#First step: refuse a fork PR]] stops first.
 <!-- gaia:maintainer-only:start -->
 - Never a GAIA release PR (`chore(release): v<x.y.z>`) whose whole change is release bookkeeping: it needs no review record, since the merge gate and the `GAIA-Audit` status poster both waive it through `.claude/hooks/lib/pr-review-waiver.sh`. A release PR with any other change runs the review.
@@ -326,7 +318,7 @@ GAIA maintainers: light routing appends one event per route and per light outcom
 
 Does this PR's change belong in `CHANGELOG.md` under `## [Unreleased]`? The gate runs at two moments, both on the main thread; the audit unit never edits `CHANGELOG.md`. GAIA's `CHANGELOG.md` is release-excluded, so this gate and every entry it produces are GAIA-team-only and reach no adopter clone.
 
-**Before the first audit dispatch: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step and wiki promotion ([[#Before the first dispatch: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
+**Before the first audit dispatch: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step ([[#Before the first dispatch: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
 
 **At merge: verify only.** Confirm the entry exists and is still true at the merge head. An entry promised in an earlier session may never have landed, and a fix that spanned sessions may have changed what's worth noting, so run this check on every merge, including a PR resumed days later. When any `rounds[]` element in the audit unit's report has `fix_count` above 0, re-read the entry against the final diff, since a fix may have changed what it describes. Commit a correction only when the entry is missing or false: that commit moves HEAD and costs one CI run, so post the `GAIA-Audit` status again on the new HEAD ([[#Posting the status last]]) before merging.
 
@@ -385,7 +377,7 @@ Rules the script preserves, each of which exists to stop the wait abandoning a m
 
 **When `--auto` is refused:** "Auto merge is not allowed" means the repository's `allow_auto_merge` setting is off, which `/setup-gaia` offers to change. Wait for the required checks instead, then merge: `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20`, and on `GREEN` run `gh pr merge <N> --squash --delete-branch` and the ordinary wait. It stops on `CONFLICTING`, `CHECK_FAILED` and `CLOSED` as the ordinary wait does, and it counts required checks only, so a non-required check never holds it. A repository with no required check has nothing to prove green, so it ends in `TIMEOUT`.
 
-Cleanup runs from `.claude/skills/gaia/references/work-lifecycle.md` `## 8. Cleanup`, whose arm depends on how the session holds the branch; [[Task Orchestration]] covers how that choice is made.
+Cleanup runs from `.claude/skills/gaia/references/work-lifecycle.md` `## 8. Cleanup`, whose arm depends on how the session holds the branch; [[Worktrees#Choosing isolation]] covers how that choice is made.
 
 **Read what the main checkout is holding before you pick an arm.** The cleanup arms in `.claude/skills/gaia/references/work-lifecycle.md` run from a shell in the main checkout, and only the feature-branch arm can move that checkout's HEAD, so isolation mode alone does not decide which is safe:
 

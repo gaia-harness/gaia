@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-10-03
 created: 2026-10-03
-updated: 2026-10-14
+updated: 2026-12-03
 tags: [decision, git, conventions]
 ---
 
@@ -26,13 +26,11 @@ Conventional Commits 1.0.0: `type(scope)!: summary`, a lowercase imperative summ
 
 The type says what changed: it drives the semver bump and the CHANGELOG section. The branch prefix says which workflow produced the branch. A `/gaia-debt` fix therefore commits as `fix:` or `refactor:` on a `debt/` branch.
 
-Plan branches are the one exception, because a plan is written in full before its branch exists and its change type is known: they carry the type as the prefix and the plan identity in the unit (`<type>/plan-<nnn>[-<slug>]`, `<type>/spec-<nnn>[-<slug>]`). The CI check requires that type to equal the PR title's type.
-
 `legacyTypes` in `.gaia/conventional-commits.json` names types the GAIA CLI still reads in history and commitlint rejects for new commits.
 
 ## Branches
 
-`<prefix>/<unit>[-<slug>]`, lowercase kebab, at most 64 bytes. The workflow prefixes and the `<type>/[<issue>-]<slug>` shape, which ad-hoc work mints too, are owned by the header of `.gaia/scripts/branch-name-lib.sh`, which also lists the legacy spellings it still reads: existing branches keep working, nothing mints them, and none is renamed. `/gaia-spec` creates no branch.
+`<prefix>/<unit>[-<slug>]`, lowercase kebab, at most 64 bytes. The workflow prefixes and the `<type>/[<issue>-]<slug>` shape, which ad-hoc work mints too, are owned by the header of `.gaia/scripts/branch-name-lib.sh`, which also lists the legacy spellings it still reads: existing branches keep working, nothing mints them, and none is renamed.
 
 ## Worktree branches
 

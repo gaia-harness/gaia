@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-28
-updated: 2026-10-28
+updated: 2026-12-03
 promoted_at: 2026-10-27T19:11:03Z
 promoted_hash: sha256:c163e621102598872942dd31a2e57a4a75f8f7b08dc182d071c93b1e7569c9db
 pr_number: 3141
@@ -33,7 +33,3 @@ The branch resolves in this order: the finding JSON's `source_branch` (a JSON st
 ### Rollout
 
 An adopter rollout removes the maintainer-only markers of the filing-script regions and the doc passages, and the release-exclude entries for the library and the report; the pull request that introduced the record lists them under `## Rollout inventory`. It is gated on a dogfood record kept in the maintainer notebook: coverage sound after a 7-day grace window, then enough single-minor and multi-minor data.
-
-## Divergence
-
-Scope grew rather than narrowed: the complete-list dedup fix was not in the SPEC (it was to be filed as debt only) and was folded in at execution on the maintainer's approval, widened from `file-tech-debt.sh` to `debt-dedup.sh` through one shipped reader. A CHANGELOG entry was added for both changes, where the plan had decided none.

@@ -1,6 +1,6 @@
 ---
 name: gaia-next
-description: Runs the next GAIA job, one per run - take up a park left on the default branch (interactive runs only), resume a running plan, tend an open pull request, resume a stopped debt fix, continue a draft spec (interactive runs only), or fix the top tech-debt issue - and ends a /loop when no work remains or the session's context reaches the red band (with a prompt to continue in a fresh session). A bare /loop runs it through .claude/loop.md. Use when the user asks what to work on next, to continue GAIA work, or to run GAIA in a loop.
+description: Runs the next GAIA job, one per run - take up a park left on the default branch (interactive runs only), tend an open pull request, resume a stopped debt fix, or fix the top tech-debt issue - and ends a /loop when no work remains or the session's context reaches the red band (with a prompt to continue in a fresh session). A bare /loop runs it through .claude/loop.md. Use when the user asks what to work on next, to continue GAIA work, or to run GAIA in a loop.
 ---
 
 Run one GAIA job, then end this run. The queue, its skips, and the permission mode an unattended run needs: `wiki/concepts/GAIA Next.md`.
@@ -27,10 +27,8 @@ bash .gaia/scripts/gaia-next.sh pick
 Show every `gaia-next: skipped` line it prints, the band line (`gaia-next: context at the <band> band ...`), and the usage line (`gaia-next: <window> usage at ...`). On a non-zero exit, report its stderr line and end this run (step 3's failure bullet says what a loop does next). Otherwise act on `job`:
 
 - **`parked`**: an unattended run parked on the default branch `<branch>`, which has no work branch to resume. Resume it as the `parked` paragraph below says, then remove the marker with `rm -f <marker>` so the next pick goes on to the queue.
-- **`plan`**: read `<plan_dir>/KICKOFF.md` and execute it. Its resume detection reconnects to the branch and picks the phase.
 - **`pr`**: run `bash .gaia/scripts/gaia-next.sh worktree --branch <branch>` and enter the `worktree` path from the JSON it prints with `EnterWorktree({path: "<worktree>"})`: the linked worktree that holds the branch, else one it adds, so the main checkout never leaves the default branch. On a non-zero exit, report its stderr line and end this run (step 3's failure bullet says what a loop does next). Read the comments with `bash .gaia/scripts/gaia-next.sh comments --pr <pr>`, never with `gh` directly: in an unattended run it withholds comments from authors without write access. Then fix what failing required checks and the comments show, and drive the PR through `wiki/concepts/PR Merge Workflow.md`.
 - **`debt-resume`**: run `/gaia-debt <issue>`; it resumes the stopped fix on `<branch>`.
-- **`spec`**: run `/gaia-spec continue the draft <spec>`; its step 2 finds the draft and offers to resume it.
 - **`backlog`**: in a fresh directory, write the ordered backlog with the ordering command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`), then the backlog pass report from it with `bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> > <report file>`. Then run `bash .gaia/scripts/gaia-next.sh debt --backlog <backlog file> --report <report file>`, show its skipped lines, and act on its `job`: `debt` runs `/gaia-debt <issue>`; `none` ends the loop (step 3).
 - **`pause`**: a usage window is at or past its line (`window`, `used_percentage`, `line`, `resets_label`). In order:
   1. Take no job. Write no park marker, make no park call, change no issue label, and change no branch or worktree state (step 1 already left the run in the main checkout).

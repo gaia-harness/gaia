@@ -229,7 +229,7 @@ dedup() {
   dedup --path 'wiki/concepts/PR Merge Workflow.md' --line 7
   [ "$status" -eq 1 ]
   [ "$(jq -r '.inner_key' <<<"$output")" = "v1 class=a path=wiki/concepts/PR Merge Workflow.md line=7" ]
-  dedup --path 'wiki/concepts/Task Orchestration.md' --line 9
+  dedup --path 'wiki/concepts/Worktrees.md' --line 9
   [ "$status" -eq 0 ]
 }
 

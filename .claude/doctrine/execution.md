@@ -1,6 +1,6 @@
 # Execution doctrine
 
-This session is on a working branch or in a linked worktree, so it executes. The reasons behind each line, and the model table, live in `wiki/concepts/Workflow Doctrine.md`. When a running command defines its own contract (a plan orchestrator's per-phase commits and ledger, a debt fix's inline flow), its own contract governs where the two differ.
+This session is on a working branch or in a linked worktree, so it executes. The reasons behind each line, and the model table, live in `wiki/concepts/Workflow Doctrine.md`. When a running command defines its own contract (a debt fix's inline flow), its own contract governs where the two differ.
 
 ## Roles and git
 
@@ -11,7 +11,7 @@ This session is on a working branch or in a linked worktree, so it executes. The
 
 ## Inline floor
 
-Stay on the main thread when the work is small, tightly iterative (edit-run-fix), or needs the user. Sub-agents cannot prompt the user. Keep dispatch depth-1, except a plan's simplify executor (reviewers only) and `audit-loop-unit`, dispatched in the pre-merge audit, the sanctioned depth-2 orchestrator allowed to run state-changing git and the Quality Gate for its own rounds.
+Stay on the main thread when the work is small, tightly iterative (edit-run-fix), or needs the user. Sub-agents cannot prompt the user. Keep dispatch depth-1, except `audit-loop-unit`, dispatched in the pre-merge audit, the sanctioned depth-2 orchestrator allowed to run state-changing git and the Quality Gate for its own rounds.
 
 ## Run folder
 

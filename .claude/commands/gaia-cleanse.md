@@ -22,6 +22,6 @@ Anchor for the next pre-flight step: a check that must pass before this command 
 gaia_pull_gate "/gaia-cleanse"
 ```
 
-On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/gaia-cleanse`, this run's original arguments and the exit code, before anything below creates a branch, worktree, claim or SPEC id.
+On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/gaia-cleanse`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
 Read `.claude/skills/gaia/references/cleanse.md` from the project root and follow it exactly, with the arguments above as its input (none: its default research-then-gate path). Its Apply / Discuss / Decline gate MUST run here in the main conversation, not in a subagent, because only this layer can prompt the user.

@@ -1,9 +1,8 @@
 # Isolation: branch vs worktree
 
 The shared branch-vs-worktree decision. Every shipped GAIA flow that writes its own work onto a branch of its own reads this
-file and applies it before its first write to the working tree: `/gaia-plan` (through the `ORCHESTRATOR.md` it
-generates), ad-hoc work (through `.claude/skills/gaia/references/work-lifecycle.md`), and each command that publishes
-its own pull request. This is the only definition of the decision order, the prompt, and the worktree-creation call.
+file and applies it before its first write to the working tree: ad-hoc work (through
+`.claude/skills/gaia/references/work-lifecycle.md`) and each command that publishes its own pull request. This is the only definition of the decision order, the prompt, and the worktree-creation call.
 No caller restates any of it, and no caller keeps an "on any other branch, write in place" arm of its own: off
 `main`/`master` the answer is always a worktree.
 
@@ -13,12 +12,12 @@ Contents: Slots the caller supplies; Decide, in this order; Worktree creation; R
 
 The caller's pointer binds four slots. There is no fifth.
 
-| Slot | What it names | `/gaia-plan` | `/gaia-debt` |
-|---|---|---|---|
-| `{{SUBJECT}}` | the work being isolated | `this plan's work` | `this debt fix` |
-| `{{WORKER}}` | who works in the current checkout | `the orchestrator` | `the fix` |
-| `{{OWNER}}` | who owns the separate working copy | `this plan` | `this fix` |
-| `{{SIBLING}}` | what else could run at the same time | `another plan` | `another task` |
+| Slot | What it names | `/gaia-debt` |
+|---|---|---|
+| `{{SUBJECT}}` | the work being isolated | `this debt fix` |
+| `{{WORKER}}` | who works in the current checkout | `the fix` |
+| `{{OWNER}}` | who owns the separate working copy | `this fix` |
+| `{{SIBLING}}` | what else could run at the same time | `another task` |
 
 Every other caller binds the same four slots in its own pointer. Substitute every slot before any of this text
 reaches the user.

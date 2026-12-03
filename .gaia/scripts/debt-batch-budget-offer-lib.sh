@@ -60,7 +60,7 @@ def run:
           $by_number[$number | tostring].issue as $issue
           | $issue.sev == 1
             and $issue.difficulty != "hard"
-            and $issue.footprint != "spec"
+            and $issue.footprint != "unknown"
             and ($gone[$number | tostring] | not)
             and ($held[$number | tostring] | not);
         def position_of($number): $by_number[$number | tostring].position;

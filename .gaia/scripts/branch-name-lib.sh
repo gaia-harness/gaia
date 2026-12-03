@@ -4,7 +4,7 @@
 #
 # The one definition of how GAIA names the branches it creates, in both
 # directions: minting a name (gaia_branch_name) and reading one back
-# (gaia_branch_classify, gaia_branch_members, gaia_branch_spec_number). Every
+# (gaia_branch_classify, gaia_branch_members). Every
 # reader that recovers meaning from a branch name reads it through here, except
 # local-janitor.sh and the wiki CLI, which match the wiki landing shapes with
 # their own patterns, and
@@ -15,14 +15,11 @@
 #
 # THE CONVENTION. Every GAIA branch is `<kind>/<rest>`, one kind per row, first
 # matching row wins when reading. The prefix says which workflow produced the
-# branch, except for a plan branch, whose prefix is the commit type
-# (`.gaia/conventional-commits.json`) of the change the plan implements.
+# branch.
 #
 #   kind        canonical shape                         mode         unit
 #   debt        debt/<a>-<b>[-<c>...]-batch             drain        <a>-<b>...
 #   debt        debt/<n>[-<slug>]                       drain        <n>
-#   plan        <type>/spec-<nnn>[-<slug>]              plan         SPEC-<nnn>
-#   plan        <type>/plan-<nnn>[-<slug>]              plan         plan-<nnn>
 #   cleanse     cleanse/<YYYY-MM-DD-HHMM>               maintenance  <rest>
 #   codify      codify/<YYYY-MM-DD-HHMM>                maintenance  <rest>
 #   fitness     fitness/<YYYY-MM-DD-HHMM>               maintenance  <rest>
@@ -37,15 +34,10 @@
 #   the rows above, and hand-named `<type>/[<issue>-]<slug>` branches)
 #                                                       adhoc        unknown
 #
-# `mode` is a closed vocabulary: drain, plan, maintenance, adhoc. A derived
-# unit that comes out empty is `unknown`. `debt` and `plan` names carry the
-# unit a reader needs (the issue numbers a drain closes, the SPEC a plan
-# implements); the maintenance kinds carry a timestamp so two runs never
-# collide. A plan branch is recognized by its unit (`plan-<nnn>` or
-# `spec-<nnn>`) under any lowercase prefix that is not a workflow kind above,
-# so the type is matched by shape here and enforced by gaia_branch_validate
-# and by gaia_branch_name, which read the JSON. A hand-named
-# `<type>/planning-notes` has no digits after `plan-`, so it stays adhoc.
+# `mode` is a closed vocabulary: drain, maintenance, adhoc. A derived unit that
+# comes out empty is `unknown`. `debt` names carry the unit a reader needs (the
+# issue numbers a drain closes); the maintenance kinds carry a timestamp so two
+# runs never collide.
 #
 # The `wiki/` row requires the timestamp suffix, so a hand-named `wiki/docs`
 # stays adhoc.
@@ -84,20 +76,6 @@
 #   of a batch, or the leading issue of a single. Prints nothing for any other
 #   branch. Returns 0.
 #
-# gaia_branch_spec_number <branch>
-#   Prints the SPEC number a `<type>/spec-<nnn>` branch names, leading zeros
-#   stripped (`refactor/spec-0NN-x` prints `NN`).
-#   Prints nothing otherwise. Returns 0.
-#
-# gaia_branch_plan_number <branch>
-#   Prints the plan number a `<type>/plan-<nnn>` branch names (the worktree
-#   spelling included), leading zeros stripped (`feat/plan-0NN-x` prints
-#   `NN`). Prints nothing otherwise. Returns 0.
-#
-# gaia_branch_plan_type <branch>
-#   Prints the commit type a type-prefixed plan branch carries (`feat` for
-#   `feat/plan-NNN-x`). Prints nothing for every non-plan branch. Returns 0.
-#
 # gaia_branch_list [directory]
 #   Prints every local branch and every remote-tracking branch of the
 #   repository at [dir] (default `.`), the remote-tracking ones with their
@@ -110,8 +88,6 @@
 #   on stdout, and returns 2. Kinds:
 #     debt <issue> [--slug <text>]        debt/<issue>[-<slug>]
 #     debt <issue> <issue>... [--batch]   debt/<ascending members>-batch
-#     plan <spec-NNN|plan-NNN> --type <type> [--slug <text>]
-#                                         <type>/<id>[-<slug>]
 #     adhoc --type <type> [--issue <n>] --slug <text>
 #                                         <type>/[<issue>-]<slug>
 #     cleanse | codify | fitness | residue | deps | wiki
@@ -119,7 +95,7 @@
 #     update <version>                    update/v<version>-<UTC YYYY-MM-DD-HHMM>
 #     release <version>                   release/v<version>
 #   A leading `v` on <version> is stripped. The retired `chore` kind exits 2.
-#   `--type` is required for `plan` and `adhoc` and is lowercase letters; when `jq` and
+#   `--type` is required for `adhoc` and is lowercase letters; when `jq` and
 #   `.gaia/conventional-commits.json` are readable it must also be one of the
 #   JSON's `types`, and without them the shape check alone applies.
 #   `adhoc` refuses the legacy `debt` type and any slug that would make the
@@ -154,11 +130,7 @@
 #   bash .gaia/scripts/branch-name-lib.sh name update v2.0.0
 #   bash .gaia/scripts/branch-name-lib.sh classify worktree-debt+42-fix
 #   bash .gaia/scripts/branch-name-lib.sh members debt/41-42-batch
-#   bash .gaia/scripts/branch-name-lib.sh name plan spec-NNN --type feat --slug cards
 #   bash .gaia/scripts/branch-name-lib.sh name adhoc --type fix --issue 12 --slug "fix the thing"
-#   bash .gaia/scripts/branch-name-lib.sh spec-number feat/spec-NNN-cards
-#   bash .gaia/scripts/branch-name-lib.sh plan-number feat/plan-NNN-cards
-#   bash .gaia/scripts/branch-name-lib.sh plan-type feat/plan-NNN-cards
 #   bash .gaia/scripts/branch-name-lib.sh list [directory]
 #   bash .gaia/scripts/branch-name-lib.sh validate fix/2450-statusline-nudge
 
@@ -235,7 +207,7 @@ gaia_branch_normalize() {
 # _gaia_branch_set_class <branch>: sets _gaia_branch_mode and _gaia_branch_unit.
 _gaia_branch_set_class() {
   local LC_ALL=C
-  local normalized_name mode="adhoc" unit="" rest="" id="" lead="" prefix=""
+  local normalized_name mode="adhoc" unit="" rest=""
   _gaia_branch_set_normalized "${1-}"
   normalized_name="$_gaia_branch_normalized_name"
   # Trailing newlines dropped, as a command substitution of the normalized
@@ -267,30 +239,6 @@ _gaia_branch_set_class() {
       mode="maintenance"
       unit="${normalized_name#*/}"
       ;;
-    [a-z]*/spec-* | [a-z]*/plan-*)
-      prefix="${normalized_name%%/*}"
-      case "$prefix" in
-        *[!a-z]*) ;;
-        *)
-          rest="${normalized_name#*/}"
-          case "$rest" in
-            spec-* | plan-*)
-              id="${rest%%-*}"
-              lead="${rest#*-}"
-              lead="${lead%%-*}"
-              if _gaia_branch_is_digits "$lead"; then
-                mode="plan"
-                if [ "$id" = "spec" ]; then
-                  unit="SPEC-${lead}"
-                else
-                  unit="plan-${lead}"
-                fi
-              fi
-              ;;
-          esac
-          ;;
-      esac
-      ;;
   esac
 
   [ -n "$unit" ] || unit="unknown"
@@ -319,34 +267,6 @@ gaia_branch_members() {
       *) unit="" ;;
     esac
   done
-  return 0
-}
-
-gaia_branch_spec_number() {
-  local classified unit
-  classified="$(gaia_branch_classify "${1-}")"
-  unit="${classified#* }"
-  case "$classified" in
-    "plan SPEC-"*) printf '%s\n' "$(_gaia_branch_strip_zeros "${unit#SPEC-}")" ;;
-  esac
-  return 0
-}
-
-gaia_branch_plan_number() {
-  local classified unit
-  classified="$(gaia_branch_classify "${1-}")"
-  unit="${classified#* }"
-  case "$classified" in
-    "plan plan-"*) printf '%s\n' "$(_gaia_branch_strip_zeros "${unit#plan-}")" ;;
-  esac
-  return 0
-}
-
-gaia_branch_plan_type() {
-  _gaia_branch_set_class "${1-}"
-  [ "$_gaia_branch_mode" = "plan" ] || return 0
-  [ "$_gaia_branch_unit" != "unknown" ] || return 0
-  printf '%s\n' "${_gaia_branch_normalized_name%%/*}"
   return 0
 }
 
@@ -423,7 +343,7 @@ _gaia_branch_load_types() {
 }
 
 gaia_branch_name() {
-  local kind="${1-}" slug="" argument="" members="" id="" version="" count=0 type="" slug_given=0
+  local kind="${1-}" slug="" argument="" members="" version="" count=0 type="" slug_given=0
   [ "$#" -gt 0 ] && shift
 
   case "$kind" in
@@ -459,60 +379,6 @@ gaia_branch_name() {
         *-*) _gaia_branch_emit "debt/${members}-batch" "" ;;
         *) _gaia_branch_emit "debt/${members}" "$slug" ;;
       esac
-      ;;
-    plan)
-      id="$(printf '%s' "${1-}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
-      [ "$#" -gt 0 ] && shift
-      case "$id" in
-        spec-* | plan-*) ;;
-        *) id="" ;;
-      esac
-      _gaia_branch_is_digits "${id#*-}" || {
-        echo "gaia_branch_name: plan needs a spec-NNN or plan-NNN id" >&2
-        return 2
-      }
-      while [ "$#" -gt 0 ]; do
-        case "$1" in
-          --slug)
-            shift
-            [ "$#" -gt 0 ] || { echo "gaia_branch_name: --slug needs a value" >&2; return 2; }
-            slug="$(_gaia_branch_kebab "$1")"
-            shift
-            ;;
-          --type)
-            shift
-            [ "$#" -gt 0 ] || { echo "gaia_branch_name: --type needs a value" >&2; return 2; }
-            type="$1"
-            shift
-            ;;
-          *)
-            printf 'gaia_branch_name: unexpected argument %s\n' "$1" >&2
-            return 2
-            ;;
-        esac
-      done
-      [ -n "$type" ] || {
-        echo "gaia_branch_name: plan needs --type <type>, the commit type of the change the plan implements, for example --type feat" >&2
-        return 2
-      }
-      case "$type" in
-        *[!a-z]*)
-          printf 'gaia_branch_name: --type %s must be lowercase letters only\n' "$type" >&2
-          return 2
-          ;;
-      esac
-      # Minting must not depend on jq: when the type list is unreadable the
-      # shape check above is all that applies, and validate is the backstop.
-      if _gaia_branch_load_types; then
-        case " ${_gaia_branch_types} " in
-          *" ${type} "*) ;;
-          *)
-            printf 'gaia_branch_name: --type %s is not a commit type; use one of: %s\n' "$type" "$_gaia_branch_types" >&2
-            return 2
-            ;;
-        esac
-      fi
-      _gaia_branch_emit "${type}/${id}" "$slug"
       ;;
     adhoc)
       local issue="" name="" room=0
@@ -624,7 +490,7 @@ gaia_branch_name() {
       fi
       ;;
     *)
-      printf 'gaia_branch_name: unknown kind %s (debt, plan, adhoc, cleanse, codify, fitness, residue, deps, wiki, update, release)\n' "${kind:-<none>}" >&2
+      printf 'gaia_branch_name: unknown kind %s (debt, adhoc, cleanse, codify, fitness, residue, deps, wiki, update, release)\n' "${kind:-<none>}" >&2
       return 2
       ;;
   esac
@@ -742,14 +608,11 @@ if [ "${BASH_SOURCE[0]:-}" = "$0" ]; then
     name) gaia_branch_name "$@"; exit $? ;;
     classify) gaia_branch_classify "${1-}" ;;
     members) gaia_branch_members "${1-}" ;;
-    spec-number) gaia_branch_spec_number "${1-}" ;;
-    plan-number) gaia_branch_plan_number "${1-}" ;;
-    plan-type) gaia_branch_plan_type "${1-}" ;;
     normalize) gaia_branch_normalize "${1-}"; printf '\n' ;;
     list) gaia_branch_list "${1-}" ;;
     validate) gaia_branch_validate "${1-}"; exit $? ;;
     *)
-      echo "usage: branch-name-lib.sh name|classify|members|spec-number|plan-number|plan-type|normalize|list|validate <args>" >&2
+      echo "usage: branch-name-lib.sh name|classify|members|normalize|list|validate <args>" >&2
       exit 2
       ;;
   esac

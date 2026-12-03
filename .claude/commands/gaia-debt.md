@@ -22,7 +22,7 @@ gaia_refuse_if_worktree "/gaia-debt" || exit 1
 gaia_pull_gate "/gaia-debt"
 ```
 
-On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/gaia-debt`, this run's original arguments and the exit code, before anything below creates a branch, worktree, claim or SPEC id.
+On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `/gaia-debt`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
 Read `.claude/skills/gaia/references/debt.md` from the project root and follow it exactly, treating the arguments above as its input: zero or more issue numbers (one fixes that issue, several name your own batch) and an optional trailing isolation mode. The reference's argument parser owns the grammar, and an unrecognized argument stops the run with the accepted form; no argument runs the top-of-backlog flow.
 
@@ -30,5 +30,5 @@ Read `.claude/skills/gaia/references/debt.md` from the project root and follow i
 
 - `recommend.md`: the no-argument offer.
 - `named.md`: validating named issue numbers and fixing one issue or a named set.
-- `spec-handoff.md`: handing a spec-class issue off to `/gaia-spec`.
+- `design-pass.md`: settling a `footprint:unknown` issue's approach before fixing it.
 - `resume.md`: resuming a fix that stopped before its pull request opened.

@@ -29,8 +29,6 @@ setup() {
     "$REFERENCE"
     "$REFERENCES/isolation.md"
     "$REFERENCES/debt.md"
-    "$REFERENCES/plan/orchestrator-template.md"
-    "$REFERENCES/spec/lifecycle.md"
     "$REFERENCES/fitness.md"
     "$REFERENCES/cleanse.md"
     "$REFERENCES/codify.md"

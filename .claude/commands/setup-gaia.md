@@ -92,7 +92,7 @@ Advisory only: warnings surface but do not halt setup, because a contributor may
 
 ```bash
 if ! command -v gh &>/dev/null; then
-  echo "Warning: GitHub CLI ('gh') is not installed. The PR merge gate, /gaia-plan, and forensics workflows depend on it. Install: https://cli.github.com/" >&2
+  echo "Warning: GitHub CLI ('gh') is not installed. The PR merge gate and forensics workflows depend on it. Install: https://cli.github.com/" >&2
 elif ! gh auth status &>/dev/null; then
   echo "Warning: GitHub CLI is not authenticated. Run: gh auth login" >&2
 elif [ -f .github/workflows/forensics-triage.yml ] && gh repo view &>/dev/null; then
@@ -282,7 +282,7 @@ When `MAY_RECORD_PROJECT` is not `none` and the owed check passes for any of `gi
 
 ### The isolation policy
 
-A **committed team setting**: whether `/gaia-plan`, `/gaia-debt` and ad-hoc committed work isolate in a feature branch or a git worktree. An absent `isolation_policy` key is GAIA's default, `always-worktree` (`.claude/skills/gaia/references/isolation.md`), and is settled: a plain run never asks. Only `--reconfigure` asks, and its answer carries its own commit, because a team's policy belongs on the default branch at once.
+A **committed team setting**: whether `/gaia-debt` and ad-hoc committed work isolate in a feature branch or a git worktree. An absent `isolation_policy` key is GAIA's default, `always-worktree` (`.claude/skills/gaia/references/isolation.md`), and is settled: a plain run never asks. Only `--reconfigure` asks, and its answer carries its own commit, because a team's policy belongs on the default branch at once.
 
 ### Gate 1: `--reconfigure`
 

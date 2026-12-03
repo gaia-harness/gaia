@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-01
+updated: 2026-12-03
 promoted_at: 2026-11-24T12:58:43Z
 promoted_hash: sha256:3c5b253e636ca89a358253e66dccc981d931e21912a2589e3f6c2875ebde7c1e
 pr_number: 3805
@@ -36,7 +36,7 @@ Each GAIA session writes its 5-hour and 7-day rate-limit windows to its own read
 - **Hook.** `.claude/hooks/rate-limit-checkpoint-inject.sh`, PreToolUse on `Agent|Task|Workflow`. It reads only the dispatching session's own reading, never another session's. It is silent in a sub-agent (the payload carries `agent_id`), with no reading, for a window below its band or expired, and when the session already heard that band of that window. Otherwise it emits one `additionalContext` with a `Rate-limit checkpoint: <name> <band> band (<P>%), resets <when>.` line per qualifying window, the reader's lines and `Policy: .claude/doctrine/rate-limit-checkpoint.md`. It always exits 0 and never blocks.
 - **Marker.** `<main checkout>/.gaia/local/cache/rate-limit-checkpoint/<session_id>.json` records, per window, the `resets_at` and the band last spoken. A fall to a lower band lowers the marked band silently, so the next climb speaks again. A reset time more than the same-window slack (`GAIA_RATE_LIMITS_SAME_WINDOW_SECONDS`, `rate-limits-lib.sh`) from the marked one starts from clear.
 - **Cost.** The hook runs at most two jq processes: the report program and, only past the tier threshold, the profile read. It fails open on a bad own file or an unwritable marker folder.
-- **Doctrine.** `.claude/doctrine/rate-limit-checkpoint.md` owns the policy by band word. The planner's `**Phase order**` bullet and the PR merge workflow's audit-loop dispatch step run the reader before they fan out and open the doctrine only when a reader line prints `warning` or `critical`.
+- **Doctrine.** `.claude/doctrine/rate-limit-checkpoint.md` owns the policy by band word. The PR merge workflow's audit-loop dispatch step runs the reader before it fans out and opens the doctrine only when a reader line prints `warning` or `critical`.
 
 ## Divergence
 

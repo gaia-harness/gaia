@@ -73,13 +73,6 @@ const STOP_ROWS: StopRow[] = [
     reason: 'not-root-launch',
   },
   {
-    name: 'a plan that is executing',
-    prepare: (root) => {
-      write(root, '.notebook/specs/SPEC-1/plan/RUNNING', '');
-    },
-    reason: 'plan-in-execution',
-  },
-  {
     name: 'a branch that is not the default',
     prepare: (root) => {
       git(root, ['checkout', '-q', '-b', 'topic']);

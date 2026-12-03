@@ -46,7 +46,7 @@ describe('labels/registry readRegistry', () => {
       deprecatedEntries
         .map((entry) => entry.name)
         .toSorted((a, b) => a.localeCompare(b))
-    ).toEqual([REMOVED_FEATURE_NAME]);
+    ).toEqual(['debt:spec-active', 'debt:spec-pending', REMOVED_FEATURE_NAME]);
 
     for (const entry of deprecatedEntries) {
       expect(entry.features).toEqual([]);
@@ -95,15 +95,13 @@ describe('labels/registry creatable entries', () => {
       audience: 'adopter',
       expected: [
         'bug',
-        'debt:spec-active',
-        'debt:spec-pending',
         'difficulty:easy',
         'difficulty:hard',
         'difficulty:medium',
         'documentation',
         'enhancement',
         'footprint:narrow',
-        'footprint:spec',
+        'footprint:unknown',
         'footprint:wide',
         'in-progress',
         'needs-human',
@@ -122,15 +120,13 @@ describe('labels/registry creatable entries', () => {
       audience: 'adopter',
       expected: [
         'bug',
-        'debt:spec-active',
-        'debt:spec-pending',
         'difficulty:easy',
         'difficulty:hard',
         'difficulty:medium',
         'documentation',
         'enhancement',
         'footprint:narrow',
-        'footprint:spec',
+        'footprint:unknown',
         'footprint:wide',
         'in-progress',
         'needs-human',
@@ -165,15 +161,13 @@ describe('labels/registry creatable entries', () => {
         'audience:maintainer',
         'auto-fixable',
         'bug',
-        'debt:spec-active',
-        'debt:spec-pending',
         'difficulty:easy',
         'difficulty:hard',
         'difficulty:medium',
         'documentation',
         'enhancement',
         'footprint:narrow',
-        'footprint:spec',
+        'footprint:unknown',
         'footprint:wide',
         'gaia-forensics',
         'gaia-triaged',

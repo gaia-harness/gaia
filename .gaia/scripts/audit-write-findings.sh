@@ -145,8 +145,8 @@
 #                   "anchor_tree":"<anchor-tree>"}}
 #   `anchor_tree` is present only when --anchor-tree was itself present with a
 #   non-empty value. `review_base` carries the per-member decision this
-#   member's fence made (SPEC lifecycle step 8: the base, the reason, and the
-#   clearance that anchored it) -- schema stays 1 because `.findings`, the
+#   member's fence made (the base, the reason, and the clearance that
+#   anchored it) -- schema stays 1 because `.findings`, the
 #   only shape any reader depends on, is unchanged and this key is optional.
 #
 # Output contract

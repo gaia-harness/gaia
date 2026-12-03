@@ -94,13 +94,7 @@ mkdir -p "$DEBT_DIRECTORY" 2>/dev/null
 # ---------- Recompute openCount ----------
 # Count open issues carrying the `tech-debt` label via gh, excluding any that
 # also carry `in-progress` (the shared claim label, set by /gaia-debt or by
-# hand) or either park label, `debt:spec-pending` (handed off to /gaia-spec, not
-# yet started) and `debt:spec-active` (the SPEC pipeline is running, or the
-# SPEC holds the issue open on a recorded trigger), so a
-# claimed or parked issue does not inflate the nudge for a peer session. The two
-# park labels are excluded on identical terms: an issue is no less parked for
-# having started, and the split exists so a stalled handoff stays visible as
-# such, not so the count can tell them apart.
+# hand), so a claimed issue does not inflate the nudge for a peer session.
 # Guarded on gh presence + auth + network; on ANY failure with jq present keep the
 # previous cached count (never blank it).
 #
@@ -109,7 +103,7 @@ mkdir -p "$DEBT_DIRECTORY" 2>/dev/null
 open_count="$previous_open_count"
 recompute_ok=false
 # One expression, used by whichever arm runs, so the two can never drift apart.
-COUNT_FILTER='[.[] | select([.labels[].name] | (index("in-progress") or index("debt:spec-pending") or index("debt:spec-active")) | not)] | length'
+COUNT_FILTER='[.[] | select([.labels[].name] | index("in-progress") | not)] | length'
 if command -v gh >/dev/null 2>&1; then
   if command -v jq >/dev/null 2>&1; then
     issues_json=$(gh issue list --label tech-debt --state open --json number,labels --limit 1000 2>/dev/null)

@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-11-08
+updated: 2026-12-03
 tags: [decision, tdd, testing, audit, quality]
 ---
 
@@ -68,7 +68,7 @@ A story is a visual state and a behavior is a `.test()` attached to it ([[Storie
 
 ### Layers
 
-The composition rule compares a story's tests with its own children's stories. The review judges each test on its own worth and does not propose moves across layers; `.claude/doctrine/testing.md` states the layer rules the review does not re-decide; the [[Test Stage]] picks each test's layer by those rules.
+The composition rule compares a story's tests with its own children's stories. The review judges each test on its own worth and does not propose moves across layers; `.claude/doctrine/testing.md` states the layer rules the review does not re-decide.
 
 ### Strict tests: honesty and worth
 
@@ -79,12 +79,11 @@ The [[Determinism Classifier]] picks which judgment arm and evidence a test gets
 On the tdd path, advisory findings never interrupt mid-implementation: they
 surface in the one end-of-task summary, capped (top-N by severity with a count,
 `delete` proposals before `fix` findings), and the skill repairs nothing. The
-work lifecycle, `/gaia-debt` and an unmarked plan run the pre-audit worthiness
+work lifecycle and `/gaia-debt` run the pre-audit worthiness
 step (`.claude/skills/gaia/references/worthiness-step.md`), which sends a `fix`
 to a fresh fixer before the audit and asks a human to confirm each delete
 against its cited redundant sibling and subsuming seam assertion, rendered
-inline. A plan run's step writes its
-block into `PROGRESS.md`, which the final summary surfaces.
+inline.
 
 ## Audit ledger
 
@@ -126,7 +125,7 @@ Each verdict appends one line to an append-only ledger, per tree:
 ## Consumers
 
 - The shared worthiness step (`.claude/skills/gaia/references/worthiness-step.md`)
-  owns dispatch and verdict routing for a plan run, the work
+  owns dispatch and verdict routing for the work
   lifecycle and `/gaia-debt`; its `worthiness-step.sh record` is the only
   caller of the ledger writer. The
   tdd skill dispatches the reviewer through that page's tdd arm, which

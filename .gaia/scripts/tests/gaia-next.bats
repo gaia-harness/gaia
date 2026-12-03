@@ -89,7 +89,7 @@ backlog() {
     shift 2
   done
   printf '%s\n' "$items" > "$BATS_TEST_TMPDIR/backlog.json"
-  jq -c '{candidates: map(.number), excluded: {in_progress: [], spec_parked: [], investigate: []}, clusters: [], spec_class: []}' \
+  jq -c '{candidates: map(.number), excluded: {in_progress: [], investigate: []}, clusters: []}' \
     <<<"$items" > "$BATS_TEST_TMPDIR/report.json"
 }
 
@@ -182,6 +182,20 @@ backlog() {
   jq -e '.job == "debt" and .issue == 12
     and .skipped == [{item: "issue #11", reason: "names .claude/hooks/block-x.sh in the protected set"}]' <<<"$output"
   [ "$stderr" = "gaia-next: skipped issue #11: names .claude/hooks/block-x.sh in the protected set" ]
+  rm "$WORK/.gaia/local/protected/autonomy.json"
+  debt
+  jq -e '.job == "debt" and .issue == 11 and .skipped == []' <<<"$output"
+}
+
+# bats test_tags=protected
+@test "under autonomy a footprint:unknown issue is skipped so the loop reaches the next one; an interactive run takes it" {
+  backlog 11 'A call only a person can settle.' 12 'A typo.'
+  jq '(.[] | select(.number == 11)) += {labels: ["tech-debt", "footprint:unknown"]}' "$BATS_TEST_TMPDIR/backlog.json" > "$BATS_TEST_TMPDIR/labeled.json"
+  mv "$BATS_TEST_TMPDIR/labeled.json" "$BATS_TEST_TMPDIR/backlog.json"
+  autonomy_on
+  debt
+  [ "$status" -eq 0 ]
+  jq -e '.job == "debt" and .issue == 12 and (.skipped | length == 1) and .skipped[0].item == "issue #11"' <<<"$output"
   rm "$WORK/.gaia/local/protected/autonomy.json"
   debt
   jq -e '.job == "debt" and .issue == 11 and .skipped == []' <<<"$output"
