@@ -106,7 +106,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **`gaia labels sync --prune-deprecated` no longer fails after deleting a label:** a deprecated label whose color or description had drifted was deleted and then edited, so the sync exited 1 with a 404 and stopped, one label per run. It now deletes a deprecated label without editing it (#4011).
+- **`gaia labels sync --prune-deprecated` no longer fails after deleting a label:** a deprecated label whose color or description had drifted was deleted and then edited, so the sync exited 1 with a 404 and stopped, one label per run. It now applies a deprecated label's edits before deleting it (#4011).
 - **`.env.example` is checked against `env.server.ts`:** a test in `apps/web` fails naming each schema variable the example file does not list, other than the ones the runtime or CI sets (#3995)
 - **The autonomy gate no longer reads a bare `*` in a command as the files of the session's directory:** an unattended executor writing source files with heredocs and an `echo "export * from ..."` line was denied as a change to `CLAUDE.md`, and the run parked. The gate's fallback word reading now leaves `*` as written, so only a path the command actually names can match the protected set (#3993).
 - **The audit loop no longer continues on its own past a signal a grant cannot lift:** when a checkpoint pinned on one signal (such as `enriching`) also carried `reintroduced` or `waiver-drift`, the automatic continue and the autonomy budget admitted a unit whose members were then denied. Such a checkpoint now stays pinned for your answer (#3980).
