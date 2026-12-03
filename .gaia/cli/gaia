@@ -36753,8 +36753,8 @@ var plannedForAbsent = (entry, options) => {
   return { actions: creatable ? [{ entry, kind: "create" }] : [], claimed: null };
 };
 var plannedForPresent = (entry, present) => {
+  if (entry.deprecated) return [{ kind: "prune", name: entry.name }];
   const actions = [];
-  if (entry.deprecated) actions.push({ kind: "prune", name: entry.name });
   const pendingColor = pendingColorFor(entry, present);
   if (pendingColor !== null) {
     actions.push({

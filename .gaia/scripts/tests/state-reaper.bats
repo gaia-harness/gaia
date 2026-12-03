@@ -306,13 +306,12 @@ stash_on() {
     "audit-mutation-scratch|dir|cache/mutation-scratch/young|cache/mutation-scratch/old"
     "context-readings|file|cache/shared/context/young.json|cache/shared/context/old.json"
     "context-checkpoint-markers|file|cache/context-checkpoint/young|cache/context-checkpoint/old"
-    "context-checkpoint-agent-markers|file|cache/context-checkpoint-agents/young.agent|cache/context-checkpoint-agents/old.agent"
     "cache-shared-orphan-temps|file|cache/shared/.updates.young1|cache/shared/.updates.old001"
     "telemetry-usage-tmp|file|telemetry/.usage-young.tmp.1|telemetry/.usage-old.tmp.1"
     "audit-clearance-markers|file|audit/young-digest.member.ok|audit/old-digest.member.ok"
     "audit-light-review-state|file|audit/light/young-digest.member.route.json|audit/light/old-digest.member.route.json"
   )
-  [ "${#pairs[@]}" -eq 9 ]
+  [ "${#pairs[@]}" -eq 8 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"
@@ -461,25 +460,17 @@ stash_on() {
   plant_file cache/context-checkpoint/.session-id.4242 "$checkpoint_days"
   plant_dir cache/context-checkpoint/subdirectory "$checkpoint_days"
   plant_link cache/context-checkpoint/link "$BATS_TEST_TMPDIR/elsewhere" "$checkpoint_days"
-  plant_file cache/context-checkpoint-agents/session-id.agent "$checkpoint_days"
-  plant_file cache/context-checkpoint-agents/.session-id.agent.4242 "$checkpoint_days"
-  plant_dir cache/context-checkpoint-agents/subdirectory "$checkpoint_days"
-  plant_link cache/context-checkpoint-agents/link "$BATS_TEST_TMPDIR/elsewhere" "$checkpoint_days"
   run_reaper
   [ "$status" -eq 0 ]
   absent cache/shared/context/x.json
   absent cache/shared/context/x.json.tmp.123
   absent cache/context-checkpoint/session-id
   absent cache/context-checkpoint/.session-id.4242
-  absent cache/context-checkpoint-agents/session-id.agent
-  absent cache/context-checkpoint-agents/.session-id.agent.4242
   present cache/shared/context/notes.txt
   present cache/shared/context/subdirectory
   present cache/shared/context/link.json
   present cache/context-checkpoint/subdirectory
   present cache/context-checkpoint/link
-  present cache/context-checkpoint-agents/subdirectory
-  present cache/context-checkpoint-agents/link
   [ "$(cat "$BATS_TEST_TMPDIR/elsewhere")" = sentinel ]
 }
 

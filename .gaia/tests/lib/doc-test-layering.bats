@@ -19,7 +19,6 @@ setup() {
     "$REPO_ROOT/wiki/decisions/Worthiness Audit.md"
     "$REPO_ROOT/wiki/decisions/Worthiness Presence Gate.md"
     "$REPO_ROOT/wiki/decisions/Worthiness And Wiki Before The Audit.md"
-    "$REPO_ROOT/wiki/concepts/Task Orchestration.md"
   )
 }
 

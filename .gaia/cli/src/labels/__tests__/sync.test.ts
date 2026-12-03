@@ -489,6 +489,27 @@ describe('labels/sync planSync deletes', () => {
     ]);
   });
 
+  test('a drifted deprecated label plans only its prune, under every flag', () => {
+    const driftedLabel: LiveLabel = {
+      ...liveFor(DEPRECATED_ENTRY),
+      color: '000000',
+      description: 'An older description',
+    };
+
+    for (const flags of FLAG_COMBINATIONS) {
+      const actions = plan({
+        audience: 'maintainer',
+        flags,
+        live: [driftedLabel],
+        registry: deprecatedRegistry,
+      }).filter(
+        (action) => 'name' in action && action.name === DEPRECATED_ENTRY.name
+      );
+
+      expect(actions).toEqual([{kind: 'prune', name: DEPRECATED_ENTRY.name}]);
+    }
+  });
+
   test('the live registry prunes exactly its deprecated entries', () => {
     // `live` carries every registry entry deliberately. Only an entry the repo
     // already has reaches `plannedForPresent`, the sole producer of a prune, so

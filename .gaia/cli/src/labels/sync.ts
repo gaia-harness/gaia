@@ -210,9 +210,11 @@ const plannedForPresent = (
   entry: LabelEntry,
   present: LiveLabel
 ): SyncAction[] => {
-  const actions: SyncAction[] = [];
+  // A deprecated label is on its way out, so its drift is not planned: under
+  // --prune-deprecated a drift edit would run after the delete and 404.
+  if (entry.deprecated) return [{kind: 'prune', name: entry.name}];
 
-  if (entry.deprecated) actions.push({kind: 'prune', name: entry.name});
+  const actions: SyncAction[] = [];
 
   // An unmanaged entry is documented only: its description still reconciles,
   // its color never does.

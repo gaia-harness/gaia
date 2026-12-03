@@ -6,6 +6,8 @@
  * end to end. Neither decision is reachable from a pure function, and each is
  * destructive or misleading when it goes the wrong way: the first gates a
  * label delete, the second decides what the manual command list is a list of.
+ * It also drives one prune end to end, because only the executed sequence
+ * shows whether a write follows the delete of the label it targets.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {LABEL_FEATURES} from '../../schemas/labels.js';
@@ -41,6 +43,12 @@ const REFUSED: ProcessResult = {
 const FAILED: ProcessResult = {
   exitCode: 1,
   stderr: 'HTTP 500: server error',
+  stdout: '',
+};
+
+const NOT_FOUND: ProcessResult = {
+  exitCode: 1,
+  stderr: 'HTTP 404: Not Found',
   stdout: '',
 };
 
@@ -286,5 +294,47 @@ describe('labels/sync degrade source', () => {
     for (const text of absent) {
       expect(printed).not.toContain(text);
     }
+  });
+});
+
+describe('labels/sync pruning', () => {
+  test('a drifted deprecated label is deleted and never edited after', () => {
+    const deprecatedName = 'debt:spec-pending';
+
+    stubGh({
+      labelList: ok(
+        JSON.stringify([
+          {
+            color: '000000',
+            description: 'An older description',
+            name: deprecatedName,
+          },
+        ])
+      ),
+    });
+    const routed = vi.mocked(runGh).getMockImplementation();
+
+    vi.mocked(runGh).mockImplementation((argv: readonly string[]) =>
+      argv[1] === 'edit' && argv[2] === deprecatedName ?
+        NOT_FOUND
+      : (routed?.(argv) ?? ok(''))
+    );
+
+    const exitCode = run([
+      '--prune-deprecated',
+      '--audience',
+      'adopter',
+      '--repo-root',
+      repoRoot,
+      ...ALL_FEATURES,
+    ]);
+
+    const touched = vi
+      .mocked(runGh)
+      .mock.calls.map(([argv]) => argv)
+      .filter((argv) => argv[0] === 'label' && argv[2] === deprecatedName);
+
+    expect(exitCode).toBe(0);
+    expect(touched).toEqual([['label', 'delete', deprecatedName, '--yes']]);
   });
 });

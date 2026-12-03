@@ -1,6 +1,6 @@
-# SPEC-002 forensics-triage; integration checklist (layer C)
+# Forensics triage: integration checklist (layer C)
 
-Prose checklist the maintainer runs once after merge, and again when amending SPEC-002. Each section names: the fixture body, the expected workflow outcome, and the verification command. Layer C is human-driven because GitHub Actions itself can't be cleanly mocked.
+Prose checklist the maintainer runs once after merge, and again when changing the forensics-triage workflow. Each section names: the fixture body, the expected workflow outcome, and the verification command. Layer C is human-driven because GitHub Actions itself can't be cleanly mocked.
 
 ## Preconditions
 
@@ -204,7 +204,7 @@ This is the hardest UAT to fixture without artificial latency. There are two pra
 
 ## Local skill end-to-end; read-only + write-allowlist filesystem diff
 
-Distinct from the SPEC-002 CI checks above: this exercises the **local
+Distinct from the CI checks above: this exercises the **local
 `/gaia-forensics` skill**, which the numbered bats detectors
 (`02`/`04`/`06`/`07`/`08`/`09`-`*.bats`) only reach through inline surrogates.
 Those detectors prove the branch *logic*; this proves the **shipped skill body**
@@ -270,7 +270,7 @@ must be untouched.
 
 ---
 
-## Coverage map (full SPEC-002 UAT roster)
+## Coverage map (full UAT roster)
 
 | UAT     | Layer | Where verified                                                                                                                                 |
 | ------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -299,4 +299,4 @@ must be untouched.
    gh issue list -R "$REPO" --label gaia-forensics --search '[forensics-uat' --json number --jq '.[].number' \
      | xargs -I{} gh issue close -R "$REPO" {}
    ```
-4. Record pass/fail per UAT in the SPEC-002 amendment PR description.
+4. Record pass/fail per UAT in the description of the pull request that prompted the re-run.

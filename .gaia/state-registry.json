@@ -838,30 +838,16 @@
           ".*.*"
         ]
       }
-    },
-    {
-      "id": "context-checkpoint-agent-markers",
-      "path": "cache/context-checkpoint-agents/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "Per-sub-agent marker written by context-checkpoint-subagent.sh (tmp + mv) holding the sub-agent's handoff opt-in and the highest context band the checkpoint has fired for, so each band fires once per sub-agent. Anchored to the main root so a sub-agent running in a worktree sees one marker.",
-      "writer": "code",
-      "retention": {
-        "class": "age",
-        "days": 7,
-        "types": [
-          "file"
-        ],
-        "names": [
-          "[!.]*",
-          ".*.*"
-        ]
-      }
     }
   ],
   "residue": [
+    {
+      "id": "context-checkpoint-agent-markers-residue",
+      "path": "cache/context-checkpoint-agents/",
+      "match": "prefix",
+      "why": "Per-sub-agent markers of the removed sub-agent context checkpoint; nothing reads or writes them.",
+      "writer": "none-residue"
+    },
     {
       "id": "red-ledger-residue",
       "path": "red-ledger/",

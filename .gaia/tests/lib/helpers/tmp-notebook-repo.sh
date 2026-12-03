@@ -9,7 +9,7 @@
 #     and one initial commit
 #   - copies (NOT symlinks) of the notebook scripts, the main-root,
 #     branch-name, audit-loop-state, audit-key and exclusive-lock libraries,
-#     the ledger lock, and summary-verify.sh, plus usage.sh with every library
+#     the ledger lock, plus usage.sh with every library
 #     it sources (through helpers/usage-gate.sh) and an empty
 #     .gaia/local/telemetry/usage.jsonl. Whatever exists at call time is
 #     copied, so the helper keeps working while those scripts change; a missing
@@ -101,7 +101,6 @@ fi
 for script_name in main-root-lib.sh branch-name-lib.sh audit-loop-state-lib.sh audit-key-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh with-ledger-lock.sh; do
   copy_one ".gaia/scripts/${script_name}"
 done
-copy_one .gaia/scripts/summary-verify.sh optional
 
 copy_usage_gate "$real_repo" "$repository_directory"
 : > .gaia/local/telemetry/usage.jsonl

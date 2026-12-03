@@ -64,7 +64,7 @@ without_jq() {
 # no way out the literals exist to prevent, reached by the mechanism meant to
 # prevent it. These builders are what make that a red rather than a green.
 readonly AMBIENT_CWD="/Users/you/work/platform/git-svc/highlights/org-mirror/ripgrep/storage/.venv/settings/test-credentials/secrets"
-readonly AMBIENT_TRANSCRIPT="/Users/you/.claude/projects/gaia-plan/manifest.json.d/server.pem/id.key/plan.md.log"
+readonly AMBIENT_TRANSCRIPT="/Users/you/.claude/projects/acme/manifest.json.d/server.pem/id.key/session.log"
 
 # The key order mirrors the harness: every ambient field precedes tool_input.
 ambient() {

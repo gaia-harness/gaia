@@ -105,7 +105,7 @@ A row whose expansion finds nothing fails as `EMPTY`; a claim over an empty set 
 
 The table was committed before the first probe run, and `run-probe.sh` records `expectations_commit` and `table_sha256` in each evidence dir's `meta.json` before its first Claude call. After that, **a row may change only with `cited_run` set to the tracked summary of the probe run that justified the change.** The evidence dir stays machine-local, so the summary is what a citation names: copy the run's `meta.json` (without the machine-local `table_repo` and `target` keys) and `compare.txt` into `cited-runs/<run-id>/` and cite that repo-relative path. `compare.mjs --first-run-commit <sha>` fails with `UNCITED <row-id>` on any row that differs from its form at that commit while `cited_run` is null; a deleted row always fails.
 
-A contradiction of a **floor** row, or of constraint 2 (ancestor walk plus generated settings, no symlinks), is never resolved by editing the table: it stops the plan and reopens SPEC-092.
+A contradiction of a **floor** row, or of constraint 2 (ancestor walk plus generated settings, no symlinks), is never resolved by editing the table: it stops the work and goes to the maintainer as a layout decision.
 
 ### The floor
 

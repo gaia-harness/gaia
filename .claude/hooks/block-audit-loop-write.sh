@@ -132,7 +132,7 @@
 #     gaia_statusline_write_context as a whole word anywhere in the command, is
 #     denied: either mints the context reading the checkpoint trusts. Naming the
 #     files (`git add`, `git diff`, `grep`, `cat`, `shellcheck`, `bash -n`),
-#     sourcing the library to call a reader or `gaia_context_yield_limit`, and a
+#     sourcing the library to call a reader or `gaia_context_line`, and a
 #     data heredoc line naming a statusline script stay allowed.
 #   Plan tier: an Edit, Write or MultiEdit of a `.claude.json` whose new text
 #     (`content`, `new_string`, any `edits[].new_string`) names
