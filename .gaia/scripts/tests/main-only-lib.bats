@@ -374,11 +374,10 @@ CALL_SITE_FLOW_NAMES=(
   "/gaia-residue"
 )
 
-# The flows that must never carry the refusal: each provisions or drives
-# its own worktree mid-flow (gaia-debt's fix path) or must stay reachable
-# from inside one (gaia-forensics, file-tech-debt). This half is what catches
+# The flows that must never carry the refusal: each must stay reachable from
+# inside a worktree (gaia-forensics, file-tech-debt). This half is what catches
 # a future drive-by adding the refusal to one of these, which would halt the
-# flow inside the worktree it creates or is run from.
+# flow inside the worktree it is run from.
 #
 # distribution-vet joins them on a different warrant, and one worth stating
 # because the refusal did sit on it. What decides it is what the flow writes:
