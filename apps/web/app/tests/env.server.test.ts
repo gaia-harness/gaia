@@ -1,4 +1,14 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+
+// The runtime or CI supplies these, so a developer never sets them in `.env`:
+// `pnpm` sets `npm_package_version`, Node sets `NODE_ENV`, and the CI and deploy
+// workflows set the optional `COMMIT_SHA`.
+const suppliedByRuntime = new Set([
+  'COMMIT_SHA',
+  'NODE_ENV',
+  'npm_package_version',
+]);
 
 const importFailureMessage = async (): Promise<string | undefined> => {
   vi.resetModules();
@@ -50,5 +60,31 @@ describe('env.server', () => {
 
     expect(message).toContain(refusal);
     expect(message).toContain('API_URL');
+  });
+
+  test('.env.example lists every variable the schema validates', async () => {
+    vi.stubEnv('API_URL', 'http://localhost/');
+    vi.stubEnv('NODE_ENV', 'test');
+    vi.stubEnv('npm_package_version', '0.0.0');
+    vi.stubEnv('SESSION_SECRET', 'local');
+    vi.stubEnv('SITE_URL', 'http://localhost');
+    vi.resetModules();
+    const {baseSchema} = await import('~/env.server');
+    const example = readFileSync(
+      new URL('../../.env.example', import.meta.url),
+      'utf8'
+    );
+    const listed = new Set(
+      example.split('\n').flatMap((line) => /^(\w+)=/.exec(line)?.[1] ?? [])
+    );
+
+    const missing = Object.keys(baseSchema.shape).filter(
+      (key) => !suppliedByRuntime.has(key) && !listed.has(key)
+    );
+
+    expect(
+      missing,
+      `Add each of these to .env.example, with a comment where production needs a different value: ${missing.join(', ')}`
+    ).toEqual([]);
   });
 });
