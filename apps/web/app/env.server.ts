@@ -7,8 +7,8 @@ import {z} from 'zod';
 const minimumProductionSessionSecretLength = 32;
 
 // `app/tests/env.server.test.ts` fails unless `.env.example` lists every key here
-// except the optional ones and those the local runtime always sets; comment a key
-// where production needs another value.
+// except those in its `suppliedByRuntime` set, optional or not; comment a key
+// in `.env.example` where production needs another value.
 const baseSchema = z.object({
   API_URL: z.string(),
   COMMIT_SHA: z
