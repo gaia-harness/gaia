@@ -9,7 +9,7 @@
 #
 # Exit codes: 0 ok, 2 usage.
 
-# gaia_notebook_legacy_root <research> <main_root>
+# gaia_notebook_legacy_root research <main_root>
 #   Prints the absolute old root of that kind under <main_root>.
 gaia_notebook_legacy_root() {
   local kind="${1:-}" main_root="${2:-}"
@@ -18,7 +18,7 @@ gaia_notebook_legacy_root() {
   printf '%s\n' "$main_root/.gaia/local/$kind"
 }
 
-# gaia_notebook_legacy_prefix <research>
+# gaia_notebook_legacy_prefix research
 #   Prints the repo-relative old prefix, trailing slash included, for text
 #   matching (a memory file or a document citing the old location).
 gaia_notebook_legacy_prefix() {

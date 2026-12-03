@@ -97,7 +97,7 @@ library_verbs() {
     | sed -e 's/^ *//' | cut -d' ' -f1 | LC_ALL=C sort
 }
 
-# One valid invocation per verb that takes a kind, against a research row.
+# One valid invocation per verb except root and move-state, against a research row.
 verb_invocations() {
   cat <<'EOF'
 path research

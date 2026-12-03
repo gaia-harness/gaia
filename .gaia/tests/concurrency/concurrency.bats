@@ -51,8 +51,7 @@ _notebook_library_files() {
 
   WORKTREE_B="$(gaia_add_worktree "$MAIN" treeB treeB)"
 
-  # The library resolves main from the tree it is told about, as gaia-next.sh
-  # hands it its own toplevel.
+  # The library resolves main from the tree GAIA_NOTEBOOK_TREE names.
   root_b="$(run_in "$WORKTREE_B" -- git rev-parse --show-toplevel)"
   run env GAIA_NOTEBOOK_TREE="$root_b" bash "$MAIN/.gaia/scripts/notebook/notebook-lib.sh" register research topic-b active --subject "topic from B"
   [ "$status" -eq 0 ]

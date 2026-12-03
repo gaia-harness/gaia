@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 #
 # The report_only block of .gaia/state-registry.json and the residue sweep's
-# section for the old notebook roots (.gaia/local/research).
-# Those roots hold what the one-time move keeps, and before the move they hold
-# everything, so the sweep lists them once, tells a human what to do, and never
-# deletes anything under them.
+# section for the old notebook root (.gaia/local/research).
+# That root holds what the one-time move keeps, and before the move it holds
+# everything, so the sweep lists it once, tells a human what to do, and never
+# deletes anything under it.
 #
 # Each case builds a scratch main checkout holding this branch's registry, the
 # lib, and the notebook library it asks for the move state.
