@@ -10,7 +10,7 @@ This workflow complements but does not replace the sync stage (commit-driven upd
 
 **Follow `.claude/rules/wiki-style.md` when writing prose during apply actions.** The `## Historical context (from <older-title>)` archival heading defined in Step 4 is a deliberate exception, it labels content lifted from a superseded page so it remains discoverable.
 
-Older pages may carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter, legacy provenance from a promotion step that no longer exists. Treat it as optional: a page without the fields is not an anomaly.
+Older pages may carry `pr_number: <N>` and `promoted_at: <ISO>` frontmatter, legacy provenance from a promotion step that no longer exists. Treat it as optional: a page without the fields is not an anomaly. Wherever this procedure says one page is **newer**, it means the page with the later `promoted_at`, or the later first-commit date (`git log --diff-filter=A --format=%cI -- <path>`) when either page lacks it.
 
 ## Step 1, Build the page index
 
@@ -42,7 +42,7 @@ When both conditions hold, flag a **supersession candidate**: newer page is the 
 
 Scope: `wiki/decisions/` only.
 
-For each pair of decision pages where one is newer than the other (by `promoted_at`), scan the newer page's body for negation patterns referencing the older page's title:
+For each pair of decision pages where one is newer than the other (as defined above), scan the newer page's body for negation patterns referencing the older page's title:
 
 - `"no longer use"`, `"replaces"`, `"supersedes"`, `"deprecated in favor of"`, `"reversed"`, `"obsoletes"` (case-insensitive)
 
@@ -50,7 +50,7 @@ If a match references the older page's title (substring, case-insensitive), flag
 
 ### 2c. Near-collision slugs
 
-Run `.gaia/cli/gaia wiki near-collisions --max-distance 2` and surface its output. The CLI emits per-domain pairs that are within Levenshtein distance 2 as tabular text. Flag each as a **near-collision** candidate. The newer page (by `promoted_at`, ties broken by file mtime) is the canonical.
+Run `.gaia/cli/gaia wiki near-collisions --max-distance 2` and surface its output. The CLI emits per-domain pairs that are within Levenshtein distance 2 as tabular text. Flag each as a **near-collision** candidate. The newer page (as defined above, ties broken by file mtime) is the canonical.
 
 Distance 2 is the right floor: distance 3 produces excessive false positives in dense domains with short slugs (e.g. `Ky` matches every dependency, `State` collides with `Styles`).
 
