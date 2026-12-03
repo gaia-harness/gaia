@@ -79,7 +79,7 @@ deny() {
   exit 0
 }
 
-allowed_alternative="Kill only a process you started: kill <pid> with the PID you launched (\$! after a background start), or stop your own background task with the task-stop tool. Bound a run that may hang up front with a timeout instead of killing it afterwards. Rule: .claude/rules/no-pattern-kill.md."
+allowed_alternative="Kill only a process you started: kill <pid> with the PID you launched (\$! after a background start), or stop your own background task with TaskStop. Bound a run that may hang up front with a timeout instead of killing it afterwards. Rule: .claude/rules/no-pattern-kill.md."
 
 # The bare word bash would run: quote and backslash bytes and any directory dropped.
 resolved_word() {
