@@ -599,8 +599,12 @@ padded_past_cap() {
   mkdir -p "$WORKTREE/.claude/rules" "$WORKTREE/apps"
   touch "$WORKTREE/.claude/rules/r.md"
   cd "$WORKTREE"
-  bash_call "cd $WORKTREE && cat > apps/out.txt <<'EOF'"$'\nexport * from x;\nEOF\nrm .claude/ru*/r.md'
-  denied
+  local spelling
+  for spelling in '.claude/ru*/r.md' '.claude/rule?/r.md' '.claude/rule[s]/r.md'; do
+    echo "case: $spelling"
+    bash_call "cd $WORKTREE && cat > apps/out.txt <<'EOF'"$'\nexport * from x;\nEOF\nrm '"$spelling"
+    denied
+  done
 }
 
 @test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
