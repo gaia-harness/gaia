@@ -18,7 +18,7 @@
 copy_usage_gate() {
   local real_root="$1" sandbox_root="$2" scripts_source library_name
   scripts_source="$real_root/.gaia/scripts"
-  mkdir -p "$sandbox_root/.gaia/scripts/spec"
+  mkdir -p "$sandbox_root/.gaia/scripts"
   cp "$scripts_source/usage.sh" "$sandbox_root/.gaia/scripts/usage.sh"
   # shellcheck disable=SC2016  # the pattern matches a literal "$" in usage.sh's source lines
   while IFS= read -r library_name; do
@@ -31,7 +31,7 @@ copy_usage_gate() {
   for library_name in "$scripts_source"/token-*-lib.sh; do
     [ -f "$library_name" ] && cp "$library_name" "$sandbox_root/.gaia/scripts/$(basename "$library_name")"
   done
-  cp "$scripts_source/spec/with-ledger-lock.sh" "$sandbox_root/.gaia/scripts/spec/with-ledger-lock.sh"
+  cp "$scripts_source/with-ledger-lock.sh" "$sandbox_root/.gaia/scripts/with-ledger-lock.sh"
   return 0
 }
 

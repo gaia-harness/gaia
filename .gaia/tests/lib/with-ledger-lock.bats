@@ -5,7 +5,7 @@
 # each call names, and exercise the function in isolation.
 
 setup() {
-  LOCK_HELPER="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/scripts/spec/with-ledger-lock.sh"
+  LOCK_HELPER="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/scripts/with-ledger-lock.sh"
   LOCK_DIRECTORY="$BATS_TEST_TMPDIR/lock-directory"
   mkdir -p "$LOCK_DIRECTORY"
 }

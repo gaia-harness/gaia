@@ -28,7 +28,6 @@ setup() {
   EXCLUDE="$REPO_ROOT/.gaia/release-exclude"
   HOOK_PATH='.claude/hooks/context-checkpoint-subagent.sh'
   DOCTRINE_PATH='.claude/doctrine/context-yield.md'
-  HANDOFF_CLEAR_ALLOW='Bash(bash .gaia/scripts/spec/handoff-clear.sh:*)'
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/hook-registration.sh"
 }
@@ -50,13 +49,6 @@ assert_registered() {
 assert_rooted_with_timeout() {
   run jq -e '[.hooks.PostToolUse[].hooks[] | select(.command | test("context-checkpoint-subagent[.]sh"))] | length == 1
       and all(.[]; (.command | startswith("\"$(git rev-parse --show-toplevel")) and (.timeout | type == "number"))' "$1"
-  [ "$status" -eq 0 ]
-}
-
-# assert_handoff_clear_allowed SETTINGS: the dispatcher's handoff pre-clear is
-# allowed exactly once, so dispatches do not prompt.
-assert_handoff_clear_allowed() {
-  run jq -e --arg entry "$HANDOFF_CLEAR_ALLOW" '[.permissions.allow[] | select(. == $entry)] | length == 1' "$1"
   [ "$status" -eq 0 ]
 }
 
@@ -96,11 +88,6 @@ assert_not_excluded() {
 @test "the sub-agent registration uses the sanctioned rooting prefix and a numeric timeout" {
   assert_rooted_with_timeout "$SETTINGS"
   assert_rooted_with_timeout "$FRONTEND_SETTINGS"
-}
-
-@test "both settings files allow the handoff pre-clear script exactly once" {
-  assert_handoff_clear_allowed "$SETTINGS"
-  assert_handoff_clear_allowed "$FRONTEND_SETTINGS"
 }
 
 # --- state registry -----------------------------------------------------------

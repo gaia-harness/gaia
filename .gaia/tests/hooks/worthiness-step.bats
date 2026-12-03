@@ -58,7 +58,7 @@ install_harness() {
   for library in gaia-packages.sh test-signals.sh worthiness-ledger.sh worthiness-selection.sh audit-base-provenance.sh; do
     ln -sfn "$HOME_ROOT/.claude/hooks/lib/$library" "$REPO/.claude/hooks/lib/$library"
   done
-  for library in branch-authorship-lib.sh main-root-lib.sh machine-local-ref-lib.sh audit-ledger test-signals classifier spec; do
+  for library in branch-authorship-lib.sh main-root-lib.sh machine-local-ref-lib.sh audit-ledger test-signals classifier; do
     ln -sfn "$HOME_ROOT/.gaia/scripts/$library" "$REPO/.gaia/scripts/$library"
   done
   cp "$STEP_SOURCE" "$REPO/.gaia/scripts/worthiness-step.sh"
@@ -299,9 +299,8 @@ reset_verdict_state() {
 }
 
 # One fixture serves every row: each broken input is restored before the next
-# row, a clean flow route is proven before the uats row so its exit 3 comes from
-# the SPEC, and the old-format story runs last because it stays committed.
-@test "route fails closed, never an empty list: a missing classifier, a package load failure, one flow flag without the other, a SPEC carrying uats, an extractor refusal" {
+# row, and the old-format story runs last because it stays committed.
+@test "route fails closed, never an empty list: a missing classifier, a package load failure, an extractor refusal" {
   commit_widget_edits
 
   rm -f "$REPO/.gaia/scripts/classifier"
@@ -318,20 +317,6 @@ reset_verdict_state() {
   [ -n "$stderr" ] || { echo "row package-load-failure: empty stderr" >&2; return 1; }
   [ "$output" != "[]" ] || { echo "row package-load-failure: printed an empty list" >&2; return 1; }
   rm -f "$REPO/.gaia/packages.json"
-
-  commit_flow_tests
-  write_flows_spec
-  run bash "$STEP" route --root "$REPO" --run-folder "$RUN_FOLDER" --flows-spec "$FLOWS_SPEC"
-  [ "$status" -eq 2 ] || { echo "row flows-spec-only: status $status" >&2; return 1; }
-  run bash "$STEP" route --root "$REPO" --run-folder "$RUN_FOLDER" --flow-tests "$FLOW_TESTS"
-  [ "$status" -eq 2 ] || { echo "row flow-tests-only: status $status" >&2; return 1; }
-  run_flow_route
-  [ "$status" -eq 0 ] || { echo "row spec-carrying-uats: the restored fixture does not route cleanly: status $status: $stderr" >&2; return 1; }
-  printf '%s\n' '---' 'spec_id: SPEC-900' 'uats:' '  - uat_id: UAT-001' '---' >"$FLOWS_SPEC"
-  run_flow_route
-  [ "$status" -eq 3 ] || { echo "row spec-carrying-uats: status $status" >&2; return 1; }
-  [ -n "$stderr" ] || { echo "row spec-carrying-uats: empty stderr" >&2; return 1; }
-  [ "$output" != "[]" ] || { echo "row spec-carrying-uats: printed an empty list" >&2; return 1; }
 
   cp "$HOME_ROOT/.gaia/tests/hooks/fixtures/test-signals/csf3-old-format.stories.tsx" "$REPO/apps/web/app/components/Marker/old.stories.tsx"
   commit_paths apps/web/app/components/Marker/old.stories.tsx
@@ -536,30 +521,7 @@ commit_route_test() {
 FLOW_BATS=".gaia/tests/lib/refuses-bad-input.bats"
 FLOW_WEB="apps/web/.playwright/flows/sign-in.spec.ts"
 
-write_flows_spec() {
-  FLOWS_SPEC="$BATS_TEST_TMPDIR/SPEC.md"
-  printf '%s\n' \
-    '---' \
-    'spec_id: SPEC-900' \
-    'title: Sample' \
-    'flows:' \
-    '  - flow_id: FLOW-001' \
-    '    slug: sign-in' \
-    '    name: A returning user signs in' \
-    '    why: Breaking it blocks the main task' \
-    '    covers: [app/pages/sign-in, app/routes/drafts]' \
-    '  - flow_id: FLOW-002' \
-    '    slug: refuses-bad-input' \
-    '    name: The command refuses bad input' \
-    '    why: A silent pass would hide a broken gate' \
-    "    test_path: $FLOW_BATS" \
-    '---' \
-    '' \
-    '# Sample' >"$FLOWS_SPEC"
-}
-
-# A bats flow test the scope globs exclude, and a web flow spec they include;
-# the flow-tests file lists both.
+# A bats flow test the scope globs exclude, and a web flow spec they include.
 # shellcheck disable=SC2016
 commit_flow_tests() {
   local AT=@
@@ -577,29 +539,6 @@ commit_flow_tests() {
     "  expect(1).toBe(1);" \
     "});" >"$REPO/$FLOW_WEB"
   commit_paths "$FLOW_BATS" "$FLOW_WEB"
-  FLOW_TESTS="$BATS_TEST_TMPDIR/flow-tests.tsv"
-  printf 'FLOW-001\tsign-in\tweb\t%s\nFLOW-002\trefuses-bad-input\tcommand\t%s\n' "$FLOW_WEB" "$FLOW_BATS" >"$FLOW_TESTS"
-}
-
-run_flow_route() {
-  run --separate-stderr bash "$STEP" route --root "$REPO" --run-folder "$RUN_FOLDER" --flows-spec "$FLOWS_SPEC" --flow-tests "$FLOW_TESTS"
-}
-
-@test "route with flow inputs tags flow tests: a bats flow test the globs exclude is selected with its flow, a web flow spec gets its covers from the SPEC" {
-  commit_widget_edits
-  commit_flow_tests
-  write_flows_spec
-  run_flow_route
-  [ "$status" -eq 0 ] || { echo "status $status: $stderr" >&2; return 1; }
-  expect_field bats-flow "$FLOW_BATS" 'refuses bad input' .route evaluate
-  expect_field bats-flow "$FLOW_BATS" 'refuses bad input' .flow.name "The command refuses bad input"
-  expect_field bats-flow "$FLOW_BATS" 'refuses bad input' .flow.why "A silent pass would hide a broken gate"
-  expect_field bats-flow "$FLOW_BATS" 'refuses bad input' .flow.testPath "$FLOW_BATS"
-  expect_field bats-flow "$FLOW_BATS" 'refuses bad input' .flow.covers null
-  expect_field non-flow "$WIDGET" first 'has("flow")' false
-  expect_field web-flow "$FLOW_WEB" 'signs in' .flow.flowId FLOW-001
-  expect_field web-flow "$FLOW_WEB" 'signs in' '.flow.covers | join(",")' "app/pages/sign-in,app/routes/drafts"
-  expect_field web-flow "$FLOW_WEB" 'signs in' .flow.testPath null
 }
 
 flow_verdicts() {

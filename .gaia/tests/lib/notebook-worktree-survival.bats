@@ -42,19 +42,13 @@ _library_from_worktree() {
   ( cd "$WORKTREE" && bash "$REPO/.gaia/scripts/notebook/notebook-lib.sh" "$@" )
 }
 
-# Registers one item of each kind from the worktree and writes a file in each
+# Registers one research item from the worktree and writes a file in the
 # folder the library names.
-_write_three_items() {
-  local spec_directory plan_directory research_directory
-  _library_from_worktree register spec SPEC-001 draft --subject "survival spec"
-  _library_from_worktree register plan PLAN-001 ready --subject "survival plan"
+_write_item() {
+  local research_directory
   _library_from_worktree register research survival-topic-2026-10-01 active --subject "survival note"
-  spec_directory="$(_library_from_worktree path spec SPEC-001)"
-  plan_directory="$(_library_from_worktree path plan PLAN-001)"
   research_directory="$(_library_from_worktree path research survival-topic-2026-10-01)"
-  mkdir -p "$spec_directory" "$plan_directory" "$research_directory"
-  printf 'spec body\n' > "$spec_directory/SPEC.md"
-  printf 'plan body\n' > "$plan_directory/PROGRESS.md"
+  mkdir -p "$research_directory"
   printf 'research body\n' > "$research_directory/README.md"
 }
 
@@ -70,26 +64,18 @@ _write_three_items() {
   [ -L "$WORKTREE/.notebook" ]
   [ "$(readlink "$WORKTREE/.notebook")" = "$REPO/.notebook" ]
 
-  _write_three_items
+  _write_item
 
   run git -C "$REPO" worktree remove "$WORKTREE"
   [ "$status" -eq 0 ]
   [ ! -e "$WORKTREE" ]
 
-  [ "$(cat "$REPO/.notebook/specs/SPEC-001/SPEC.md")" = "spec body" ]
-  [ "$(cat "$REPO/.notebook/plans/PLAN-001/PROGRESS.md")" = "plan body" ]
   [ "$(cat "$REPO/.notebook/research/survival-topic-2026-10-01/README.md")" = "research body" ]
 
-  GAIA_NOTEBOOK_TREE="$REPO" run bash "$REPO/.gaia/scripts/notebook/notebook-lib.sh" get spec SPEC-001
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.id' <<<"$output")" = SPEC-001 ]
-  GAIA_NOTEBOOK_TREE="$REPO" run bash "$REPO/.gaia/scripts/notebook/notebook-lib.sh" get plan PLAN-001
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.id' <<<"$output")" = PLAN-001 ]
   GAIA_NOTEBOOK_TREE="$REPO" run bash "$REPO/.gaia/scripts/notebook/notebook-lib.sh" get research survival-topic-2026-10-01
   [ "$status" -eq 0 ]
   [ "$(jq -r '.id' <<<"$output")" = survival-topic-2026-10-01 ]
-  [ "$(jq '[.items[] | select(.id == "SPEC-001" or .id == "PLAN-001" or .id == "survival-topic-2026-10-01")] | length' "$REPO/.notebook/catalog.json")" -eq 3 ]
+  [ "$(jq '[.items[] | select(.id == "survival-topic-2026-10-01")] | length' "$REPO/.notebook/catalog.json")" -eq 1 ]
 }
 
 @test "the library writes to main from a worktree whose notebook link is absent or a real directory, and the worktree gains no notebook content" {
@@ -100,17 +86,15 @@ _write_three_items() {
       mkdir "$WORKTREE/.notebook"
     fi
 
-    _write_three_items
+    _write_item
 
     if [ "$shape" = directory ]; then
       [ -z "$(ls -A "$WORKTREE/.notebook")" ] || { echo "shape $shape: the worktree directory holds content"; return 1; }
     else
       [ ! -e "$WORKTREE/.notebook" ] || { echo "shape $shape: a notebook appeared in the worktree"; return 1; }
     fi
-    [ "$(cat "$REPO/.notebook/specs/SPEC-001/SPEC.md")" = "spec body" ] || { echo "shape $shape: spec not in main"; return 1; }
-    [ "$(cat "$REPO/.notebook/plans/PLAN-001/PROGRESS.md")" = "plan body" ] || { echo "shape $shape: plan not in main"; return 1; }
     [ "$(cat "$REPO/.notebook/research/survival-topic-2026-10-01/README.md")" = "research body" ] || { echo "shape $shape: research not in main"; return 1; }
-    [ "$(jq '[.items[] | select(.id == "SPEC-001" or .id == "PLAN-001" or .id == "survival-topic-2026-10-01")] | length' "$REPO/.notebook/catalog.json")" -eq 3 ] || { echo "shape $shape: catalog rows missing"; return 1; }
+    [ "$(jq '[.items[] | select(.id == "survival-topic-2026-10-01")] | length' "$REPO/.notebook/catalog.json")" -eq 1 ] || { echo "shape $shape: catalog rows missing"; return 1; }
     git -C "$REPO" worktree remove --force "$WORKTREE"
     rm -rf "$REPO" "$WORKTREE"
   done

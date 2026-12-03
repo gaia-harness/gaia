@@ -28,10 +28,10 @@ segment() {
 
 ledger_rows() {
   {
-    printf '%s\n' '{"schema_version":1,"kind":"binding","type":"start","session_id":"s1","ts":"2026-10-01T10:00:00Z","workflow":"gaia-spec","source":"transcript"}'
+    printf '%s\n' '{"schema_version":1,"kind":"binding","type":"start","session_id":"s1","ts":"2026-10-01T10:00:00Z","workflow":"gaia-wiki","source":"transcript"}'
     segment session:s1 s1 2026-10-01T10:05:00Z
-    printf '%s\n' '{"schema_version":1,"kind":"binding","type":"close","session_id":"s1","ts":"2026-10-01T11:00:00Z","ref":"spec:SPEC-601","workflow":"gaia-spec","source":"record-command"}'
-    printf '%s\n' '{"schema_version":1,"kind":"binding","type":"start","session_id":"s2","ts":"2026-10-01T12:00:00Z","workflow":"gaia-plan","source":"transcript"}'
+    printf '%s\n' '{"schema_version":1,"kind":"binding","type":"close","session_id":"s1","ts":"2026-10-01T11:00:00Z","ref":"command:gaia-wiki-20261001T110000Z-f6a7","workflow":"gaia-wiki","source":"record-command"}'
+    printf '%s\n' '{"schema_version":1,"kind":"binding","type":"start","session_id":"s2","ts":"2026-10-01T12:00:00Z","workflow":"gaia-cleanse","source":"transcript"}'
     segment session:s2 s2 2026-10-01T12:10:00Z
     printf '%s\n' '{"schema_version":1,"kind":"binding","type":"start","session_id":"s3","ts":"2026-10-01T13:00:00Z","workflow":"gaia-debt","source":"transcript"}'
     segment branch:feat/x s3 2026-10-01T13:10:00Z
@@ -39,7 +39,7 @@ ledger_rows() {
   } >"$UM_TELEMETRY_DIRECTORY/usage.jsonl"
   printf '%s\n' \
     '{"schema_version":1,"kind":"edge","child":"pr:70","parent":"branch:feat/x","source":"gh-pr-create","ts":"2026-10-01T14:30:00Z","session_id":null,"sidechain":false}' \
-    '{"schema_version":1,"kind":"edge","child":"branch:feat/x","parent":"spec:SPEC-601","source":"link-command","ts":"2026-10-01T14:30:00Z","session_id":null,"sidechain":false}' \
+    '{"schema_version":1,"kind":"edge","child":"branch:feat/x","parent":"command:gaia-wiki-20261001T110000Z-f6a7","source":"link-command","ts":"2026-10-01T14:30:00Z","session_id":null,"sidechain":false}' \
     '{"schema_version":1,"kind":"merge","pr":70,"key":"branch:feat/x","merged_at":"2026-10-02T00:00:00Z","source":"gh-pr-merge","ts":"2026-10-02T00:00:00Z","session_id":null}' \
     >"$UM_TELEMETRY_DIRECTORY/links.jsonl"
 }
@@ -73,7 +73,7 @@ same_capture() {
 
 @test "every readout prints the same bytes with and without a poisoned retired store" {
   local readout tag seen=0
-  local -a readouts=("pr 70" "pr --key branch:feat/x" "initiative spec:SPEC-601" "initiative spec:SPEC-601 --line" "initiative spec:SPEC-601 --line --json" "reconcile")
+  local -a readouts=("pr 70" "pr --key branch:feat/x" "initiative command:gaia-wiki-20261001T110000Z-f6a7" "initiative command:gaia-wiki-20261001T110000Z-f6a7 --line" "initiative command:gaia-wiki-20261001T110000Z-f6a7 --line --json" "reconcile")
   for readout in "${readouts[@]}"; do
     tag="r$seen"
     rm -f "$POISON" "$UM_TELEMETRY_DIRECTORY/usage-branch-memo.json"
@@ -88,7 +88,7 @@ same_capture() {
     seen=$((seen + 1))
   done
   [ "$seen" -eq "${#readouts[@]}" ]
-  grep -qF '  spec:SPEC-601  tokens 101,000' "$CAPTURE_DIRECTORY/r2-clean.out"
+  grep -qF '  command:gaia-wiki-20261001T110000Z-f6a7  tokens 101,000' "$CAPTURE_DIRECTORY/r2-clean.out"
   grep -q '^Cost: ' "$CAPTURE_DIRECTORY/r3-clean.out"
 }
 

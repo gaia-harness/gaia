@@ -97,9 +97,9 @@ entry_commands() {
   case "$1" in
     .gaia/scripts/usage.sh)
       printf '%s\n' \
-        "initiative spec:SPEC-001 --main-root $MAIN --telemetry-dir $SCRATCH/telemetry" \
-        "represented spec:SPEC-001 --workflow gaia-spec --main-root $MAIN --telemetry-dir $SCRATCH/telemetry" \
-        "record spec:SPEC-001 --workflow gaia-spec --main-root $MAIN --projects-root $SCRATCH/projects"
+        "initiative command:gaia-debt --main-root $MAIN --telemetry-dir $SCRATCH/telemetry" \
+        "represented command:gaia-debt --workflow gaia-debt --main-root $MAIN --telemetry-dir $SCRATCH/telemetry" \
+        "record command:gaia-debt --workflow gaia-debt --main-root $MAIN --projects-root $SCRATCH/projects"
       ;;
     .gaia/scripts/usage-flush.sh)
       printf '%s\n' "--session sess-1 --main-root $MAIN --telemetry-dir $SCRATCH/telemetry --projects-root $SCRATCH/projects"

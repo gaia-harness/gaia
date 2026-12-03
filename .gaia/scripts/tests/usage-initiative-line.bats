@@ -47,56 +47,56 @@ edge() {
   printf '{"schema_version":1,"kind":"edge","child":"%s","parent":"%s","source":"link-command","ts":"2026-10-02T08:00:00Z","session_id":null,"sidechain":false}\n' "$1" "$2" >>"$TELEMETRY_DIRECTORY/links.jsonl"
 }
 
-# One gaia-spec run: a segment before the start, two inside, one at the close
+# One gaia-wiki run: a segment before the start, two inside, one at the close
 # instant and one after it. Inside: 202,000 + 303,000 tokens, $1.05.
-spec_run_rows() {
-  start s1 2026-10-01T10:00:00Z gaia-spec
+command_run_rows() {
+  start s1 2026-10-01T10:00:00Z gaia-wiki
   segment session:s1 s1 2026-10-01T09:30:00Z 2026-10-01T09:40:00Z 100000 1000
   segment session:s1 s1 2026-10-01T10:05:00Z 2026-10-01T10:30:00Z 200000 2000
   segment session:s1 s1 2026-10-01T10:40:00Z 2026-10-01T10:50:00Z 300000 3000
-  [ "${1:-close}" = close ] && close s1 2026-10-01T11:00:00Z spec:SPEC-401 gaia-spec
+  [ "${1:-close}" = close ] && close s1 2026-10-01T11:00:00Z command:gaia-wiki-20261001T110000Z-a1b2 gaia-wiki
   segment session:s1 s1 2026-10-01T11:00:00Z 2026-10-01T11:10:00Z 400000 4000
   segment session:s1 s1 2026-10-01T11:30:00Z 2026-10-01T11:40:00Z 500000 5000
 }
 
-# A spec with its gaia-spec and gaia-plan runs closed, its execution branch
-# linked by an explicit edge, and a PR linked to that branch.
-#   spec:SPEC-402         101,000 + 202,000 = 303,000 tokens, $0.63
+# A root with a gaia-wiki and a gaia-debt run closed under it, its execution
+# branch linked by an explicit edge, and a PR linked to that branch.
+#   init:build-x          101,000 + 202,000 = 303,000 tokens, $0.63
 #   branch:feat/build-x   1,010,000 tokens, $2.10
 #   pr:88                 no spend, listed through its explicit edge
 # Total 1,313,000 tokens, $2.73; 09:10 to 11:45 is 9300 s.
 full_cycle_rows() {
-  start s2 2026-10-02T09:00:00Z gaia-spec
+  start s2 2026-10-02T09:00:00Z gaia-wiki
   segment session:s2 s2 2026-10-02T09:10:00Z 2026-10-02T09:20:00Z 100000 1000
-  close s2 2026-10-02T09:30:00Z spec:SPEC-402 gaia-spec
-  start s3 2026-10-02T10:00:00Z gaia-plan
+  close s2 2026-10-02T09:30:00Z init:build-x gaia-wiki
+  start s3 2026-10-02T10:00:00Z gaia-debt
   segment session:s3 s3 2026-10-02T10:10:00Z 2026-10-02T10:20:00Z 200000 2000
-  close s3 2026-10-02T10:40:00Z spec:SPEC-402 gaia-plan
+  close s3 2026-10-02T10:40:00Z init:build-x gaia-debt
   segment branch:feat/build-x s4 2026-10-02T11:00:00Z 2026-10-02T11:45:00Z 1000000 10000
-  edge branch:feat/build-x spec:SPEC-402
+  edge branch:feat/build-x init:build-x
   edge pr:88 branch:feat/build-x
 }
 
 @test "a close row attributes exactly the spend from the start to before the close, with no other store present" {
-  spec_run_rows
-  run run_usage initiative spec:SPEC-401
+  command_run_rows
+  run run_usage initiative command:gaia-wiki-20261001T110000Z-a1b2
   [ "$status" -eq 0 ]
-  grep -qxF '  spec:SPEC-401  tokens 505,000  est. $1.05' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
+  grep -qxF '  command:gaia-wiki-20261001T110000Z-a1b2  tokens 505,000  est. $1.05' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
   grep -qxF '  total (distinct segments): tokens 505,000  est. $1.05' <<<"$output"
   [ "$(find "$TELEMETRY_DIRECTORY" -type f -name '*.jsonl' | wc -l | tr -d ' ')" -eq 1 ]
 }
 
-@test "guard red: without the close row the spec node is absent" {
-  spec_run_rows no-close
-  run run_usage initiative spec:SPEC-401
+@test "guard red: without the close row the run node is absent" {
+  command_run_rows no-close
+  run run_usage initiative command:gaia-wiki-20261001T110000Z-a1b2
   [ "$status" -eq 0 ]
-  grep -qF '  spec:SPEC-401  tokens' <<<"$output" && return 1
+  grep -qF '  command:gaia-wiki-20261001T110000Z-a1b2  tokens' <<<"$output" && return 1
   grep -qxF '  total (distinct segments): tokens 0  est. $0.00' <<<"$output"
 }
 
 @test "--line prints one plain Cost line with no node terms and no parenthesised suffix" {
   full_cycle_rows
-  run run_usage initiative spec:SPEC-402 --line
+  run run_usage initiative init:build-x --line
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
   [ "$output" = 'Cost: 1.3M tokens, $2.73, 2h35m0s' ]
@@ -107,9 +107,9 @@ full_cycle_rows() {
 @test "--line --json exposes the raw figures, its tokens equal the initiative's distinct-segment total, and the line formats those numbers" {
   local figures total_line want_tokens tokens dollars elapsed line
   full_cycle_rows
-  figures="$(run_usage initiative spec:SPEC-402 --line --json)"
+  figures="$(run_usage initiative init:build-x --line --json)"
   [ "$(jq -r 'keys | join(",")' <<<"$figures")" = 'active_lower_bound,active_seconds,dollars,elapsed_seconds,tokens' ]
-  total_line="$(run_usage initiative spec:SPEC-402 | grep '^  total (distinct segments): ')"
+  total_line="$(run_usage initiative init:build-x | grep '^  total (distinct segments): ')"
   want_tokens="$(sed -E 's/^  total \(distinct segments\): tokens ([0-9,]+) .*/\1/' <<<"$total_line" | tr -d ',')"
   tokens="$(jq -r '.tokens' <<<"$figures")"
   [ "$tokens" = "$want_tokens" ]
@@ -118,14 +118,14 @@ full_cycle_rows() {
   dollars="$(LC_ALL=C printf '%.2f' "$(jq -r '.dollars' <<<"$figures")")"
   [ "$dollars" = 2.73 ]
   elapsed="$(jq -r '.elapsed_seconds' <<<"$figures")"
-  line="$(run_usage initiative spec:SPEC-402 --line)"
+  line="$(run_usage initiative init:build-x --line)"
   [ "$line" = "Cost: $(LC_ALL=C awk -v tokens="$tokens" 'BEGIN { printf "%.1fM", tokens / 1000000 }') tokens, \$$dollars, $((elapsed / 3600))h$((elapsed % 3600 / 60))m$((elapsed % 60))s" ]
 }
 
 @test "--line marks an unpriced model as a lower bound" {
   full_cycle_rows
   printf '{"schema_version":1,"kind":"segment","key":"branch:feat/build-x","session_id":"s5","inherit":false,"first_ts":"2026-10-02T11:10:00Z","last_ts":"2026-10-02T11:20:00Z","messages":1,"agent_type":"main","by_model":{"claude-zeta-1":{"fresh_input":10,"cache_write_5m":0,"cache_write_1h":0,"cache_read":0,"output":0}}}\n' >>"$TELEMETRY_DIRECTORY/usage.jsonl"
-  run run_usage initiative spec:SPEC-402 --line
+  run run_usage initiative init:build-x --line
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 2 ]
   [[ "$output" == *'(partial'* ]] && return 1
@@ -134,7 +134,7 @@ full_cycle_rows() {
 
 @test "--json without --line is a usage error: stderr says so, stdout is empty, and the readout exits 0" {
   full_cycle_rows
-  run --separate-stderr run_usage initiative spec:SPEC-402 --json
+  run --separate-stderr run_usage initiative init:build-x --json
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ "$stderr" = 'usage initiative: --json needs --line or --box' ]

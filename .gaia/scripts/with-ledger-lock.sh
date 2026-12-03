@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # with-ledger-lock.sh: The shared mutex helper for read-modify-write critical
 # sections. It serializes over any lock directory it is given: the notebook
-# library's catalog and mint lock levels, and the Usage Ledger mutex. Sourced
+# library's catalog lock and the Usage Ledger mutex. Sourced
 # (not executed) by the notebook library and the Usage Ledger scripts so the
 # locking logic is defined exactly once and cannot drift between copies.
 #
@@ -17,7 +17,7 @@
 #   2. flock present → flock on <lock_directory>/specs.lock (kernel releases the fd
 #      on process death; no stale handling needed).
 #   3. else → <lock_directory>/specs.lock.d taken through gaia_exclusive_lock_take
-#      (../exclusive-lock-lib.sh, whose header says why mkdir alone is not a
+#      (exclusive-lock-lib.sh, whose header says why mkdir alone is not a
 #      lock). macOS has no util-linux flock, so this is the load-bearing path
 #      there.
 #
@@ -43,8 +43,8 @@ if ! declare -f with_ledger_lock >/dev/null 2>&1; then
 
 _with_ledger_lock_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_with_ledger_lock_library_directory" = "${BASH_SOURCE[0]}" ] && _with_ledger_lock_library_directory="."
-# shellcheck source=../exclusive-lock-lib.sh
-. "$_with_ledger_lock_library_directory/../exclusive-lock-lib.sh"
+# shellcheck source=exclusive-lock-lib.sh
+. "$_with_ledger_lock_library_directory/exclusive-lock-lib.sh"
 
 with_ledger_lock() {
   local lock_directory="$1"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016 # the gh stub source is literal text, not an expansion
 # Flow test: a /gaia-next run whose own 5-hour reading is at its usage line
-# takes no job, and the next run after that window resets takes the queued plan.
+# takes no job, and the next run after that window resets takes the queued pull request.
 #
 # Only the journey's outcomes are asserted here; every per-case literal (window,
 # figure, label, rounding, resume pin, fail-open cases) belongs to
@@ -28,7 +28,7 @@ setup() {
   printf '.notebook\n.gaia/local\n' >"$WORK/.gitignore"
   printf '{"version":1,"items":[]}\n' >"$WORK/.notebook/catalog.json"
   printf '%s\n' '#!/usr/bin/env bash' \
-    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--head*) printf "[]" ;; esac; exit 0; fi' \
+    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--head*) printf "[]" ;; *--jq*) [ -f "$GH_PRS_FILE" ] && cat "$GH_PRS_FILE" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "[]"; exit 0; fi' \
     'exit 9' >"$BIN/gh"
   chmod +x "$BIN/gh"
@@ -39,12 +39,11 @@ setup() {
   git -C "$WORK" add -A
   git -C "$WORK" commit -q -m base
   git -C "$WORK" branch feat/1-plan-work
-  local plans_directory="$WORK/.notebook/plans"
-  mkdir -p "$plans_directory/alpha-plan"
-  printf 'branch: feat/1-plan-work\nmode: worktree\n' >"$plans_directory/alpha-plan/RUNNING"
+  export GH_PRS_FILE="$BATS_TEST_TMPDIR/prs"
+  printf '1\tfeat/1-plan-work\n' >"$GH_PRS_FILE"
 }
 
-@test "a pick at the usage line pauses and takes no queue job, and the pick after the reset takes the plan" {
+@test "a pick at the usage line pauses and takes no queue job, and the pick after the reset takes the pull request" {
   local reset=$((NOW + 7200)) directory="$WORK/.gaia/local/cache/shared/rate-limits"
   mkdir -p "$directory"
   jq -n --argjson changed "$((NOW - 100))" --argjson reset "$reset" '
@@ -60,5 +59,5 @@ setup() {
 
   GAIA_RATE_LIMITS_NOW=$((reset + 1)) run --separate-stderr bash "$NEXT" pick --root "$WORK"
   [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
-  [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
 }

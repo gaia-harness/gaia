@@ -523,7 +523,7 @@ CEILING_USAGE_MERGE_MS=4000
 # bats test_tags=whole-tree
 @test "cost: the merge hook with the usage block live stays inside the cap plus headroom when gh cannot answer" {
   local copied_file
-  mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts" "$REPO/.gaia/scripts/spec"
+  mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts"
   cp "$HOOKS_DIRECTORY/pr-merge-cost.sh" "$REPO/.claude/hooks/"
   for copied_file in verb-arming.sh verb-arming-walk.sh verb-arming-view.sh verb-arming-live-helpers.sh \
     verb-arming-live-view.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh \
@@ -535,7 +535,7 @@ CEILING_USAGE_MERGE_MS=4000
     "$HOOKS_DIRECTORY"/../../.gaia/scripts/branch-name-lib.sh; do
     cp "$copied_file" "$REPO/.gaia/scripts/"
   done
-  cp "$HOOKS_DIRECTORY/../../.gaia/scripts/spec/with-ledger-lock.sh" "$REPO/.gaia/scripts/spec/"
+  cp "$HOOKS_DIRECTORY/../../.gaia/scripts/with-ledger-lock.sh" "$REPO/.gaia/scripts/"
   cp "$HOOKS_DIRECTORY/../../.gaia/scripts/exclusive-lock-lib.sh" "$REPO/.gaia/scripts/"
   printf '#!/usr/bin/env bash\nexit 1\n' >"$GH_BIN/gh"
   chmod +x "$GH_BIN/gh"

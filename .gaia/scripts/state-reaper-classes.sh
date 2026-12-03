@@ -489,26 +489,6 @@ _gaia_reaper_refusal_shadows_earned() {
   ! gaia_reaper_entry_older_than "$earned" "$_gaia_reaper_row_days"
 }
 
-# _gaia_reaper_spec_spent <local-root> <relative-path>: a draft catalog row
-# keeps the entry, any other status spends it; no row, or an id-less
-# alternative, falls back to age.
-_gaia_reaper_spec_spent() {
-  local spec_id catalog_id catalog_status found="" status
-  spec_id="$(_gaia_reaper_star_text "$2")"
-  status=$?
-  [ "$status" = 1 ] && return 1
-  if [ "$status" = 0 ]; then
-    while IFS=$'\t' read -r catalog_id catalog_status; do
-      [ "$catalog_id" = "$spec_id" ] && found="${catalog_status:-unknown}"
-    done <<<"${GAIA_REAPER_CATALOG_ROWS-}"
-    if [ -n "$found" ]; then
-      [ "$found" = draft ] && return 1
-      return 0
-    fi
-  fi
-  gaia_reaper_entry_older_than "$1/$2" "$_gaia_reaper_row_days"
-}
-
 # gaia_reaper_reap_row <main-root> <row-json>: applies the row's class with
 # the current snapshot. rc 0 always.
 gaia_reaper_reap_row() {
@@ -538,12 +518,6 @@ gaia_reaper_reap_row() {
         return 0
       fi
       ;;
-    spec-finalized)
-      if [ -z "${GAIA_REAPER_CATALOG_OK-}" ]; then
-        printf 'skipped %s: the notebook catalog is absent or unreadable\n' "$_gaia_reaper_row_id"
-        return 0
-      fi
-      ;;
   esac
   candidates="$(gaia_reaper_candidates "$local_root" "$row_json")"
   while IFS= read -r relative; do
@@ -555,7 +529,6 @@ gaia_reaper_reap_row() {
         ! _gaia_reaper_refusal_shadows_earned "$local_root" "$relative" || continue
         ;;
       tree-gone) _gaia_reaper_line_in "${relative##*/}" "$GAIA_REAPER_LIVE_TREE_KEYS" && continue ;;
-      spec-finalized) _gaia_reaper_spec_spent "$local_root" "$relative" || continue ;;
     esac
     spent+=("$relative")
   done <<<"$candidates"

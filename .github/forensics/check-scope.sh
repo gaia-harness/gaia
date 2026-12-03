@@ -50,7 +50,6 @@ dir|allow|.gaia/cli/
 dir|allow|.claude/skills/
 dir|allow|.claude/commands/
 dir|allow|.claude/agents/
-dir|allow|.gaia/scripts/spec/
 file|allow|.gaia/manifest.json
 dir|deny|.claude/hooks/
 dir|deny|.gaia/statusline/

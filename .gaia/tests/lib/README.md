@@ -1,8 +1,7 @@
-# SPEC-ledger lib harness
+# Lib harness
 
-Maintainer-only bats suite for the SPEC ledger machinery:
-`.gaia/scripts/spec/spec-allocator.sh`, `ledger-update.sh`, and the
-shared `with-ledger-lock.sh` mutex. Excluded from the release bundle via
+Maintainer-only bats suite for the shared `.gaia/scripts/with-ledger-lock.sh`
+mutex and the notebook machinery. Excluded from the release bundle via
 `.gaia/release-exclude` (category `.gaia/tests/`). Every test is hermetic
 each spins up its own tmp git repo via `helpers/tmp-notebook-repo.sh` and tears
 it down; no reliance on the real project's notebook catalog.
@@ -17,13 +16,9 @@ which no workflow runs, would gate nothing.
 
 Each `*.bats` file's own header comment states what it tests and why; this page does not restate them.
 
-The N-parallel test uses a start-flag barrier so the `next` calls genuinely
-overlap. A passing run with no contention proves nothing; with the barrier,
-the unlocked read-modify-write would fail (duplicate id + lost ledger row).
 Several `@test`s assert that a non-zero exit code propagates _through_
-`with_ledger_lock` (forced jq failure → 4, invalid patch → 5, lock timeout →
-4); a single happy-path run stays green even with a swallowed-code bug, so
-these negative assertions are load-bearing.
+`with_ledger_lock`; a single happy-path run stays green even with a
+swallowed-code bug, so these negative assertions are load-bearing.
 
 ## Running
 
@@ -35,7 +30,7 @@ Individual test files:
 
 ```bash
 bats .gaia/tests/lib/with-ledger-lock.bats
-bats .gaia/tests/lib/spec-allocator-concurrency.bats
+bats .gaia/tests/lib/notebook-worktree-survival.bats
 ```
 
 ## Prerequisites

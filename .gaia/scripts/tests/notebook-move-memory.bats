@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for notebook/move.sh memory-report and memory-repoint: the auto-memory
-# files that name an old specs, plans or research location. Neither verb runs
+# files that name an old research location. Neither verb runs
 # the move, and the repoint rewrites exactly the files the report lists.
 #
 # Every invocation puts a recording rm shim first on PATH: nothing here may
@@ -44,7 +44,7 @@ _sha256() {
 }
 
 _plant_memory() {
-  printf 'specs at .gaia/local/specs/ and plans at .gaia/local/plans/ and note .gaia/local/research/topic-2026/README.md and near miss .gaia/local/specs-old/x\n' \
+  printf 'research at .gaia/local/research/ and note .gaia/local/research/topic-2026/README.md and near miss .gaia/local/research-old/x\n' \
     > "$MEMORY/old-paths.md"
   printf 'cache lives in .gaia/local/cache/x\n' > "$MEMORY/unrelated.md"
 }
@@ -63,9 +63,9 @@ _plant_memory() {
   # A near miss, a file in a subfolder and a symlink are not listed.
   export GAIA_NOTEBOOK_MEMORY_DIR="$BATS_TEST_TMPDIR/memory-near-miss"
   mkdir -p "$GAIA_NOTEBOOK_MEMORY_DIR/nested"
-  printf 'only .gaia/local/specs-old/x\n' > "$GAIA_NOTEBOOK_MEMORY_DIR/near-miss.md"
-  printf '.gaia/local/specs/\n' > "$GAIA_NOTEBOOK_MEMORY_DIR/nested/deep.md"
-  printf '.gaia/local/specs/\n' > "$BATS_TEST_TMPDIR/target.md"
+  printf 'only .gaia/local/research-old/x\n' > "$GAIA_NOTEBOOK_MEMORY_DIR/near-miss.md"
+  printf '.gaia/local/research/\n' > "$GAIA_NOTEBOOK_MEMORY_DIR/nested/deep.md"
+  printf '.gaia/local/research/\n' > "$BATS_TEST_TMPDIR/target.md"
   ln -s "$BATS_TEST_TMPDIR/target.md" "$GAIA_NOTEBOOK_MEMORY_DIR/linked.md"
   run _move memory-report
   [ "$status" -eq 0 ] || { echo "near-miss case: status $status"; return 1; }
@@ -86,7 +86,7 @@ _plant_memory() {
   chmod 640 "$MEMORY/old-paths.md"
   run _move memory-repoint
   [ "$status" -eq 0 ]
-  [ "$(cat "$MEMORY/old-paths.md")" = 'specs at .notebook/specs/ and plans at .notebook/plans/ and note .notebook/research/topic-2026/README.md and near miss .gaia/local/specs-old/x' ]
+  [ "$(cat "$MEMORY/old-paths.md")" = 'research at .notebook/research/ and note .notebook/research/topic-2026/README.md and near miss .gaia/local/research-old/x' ]
   [ "$(_sha256 "$MEMORY/unrelated.md")" = "$second_before" ]
   [ "$(stat -c %a "$MEMORY/old-paths.md" 2>/dev/null || stat -f %Lp "$MEMORY/old-paths.md")" = 640 ]
   # The report is empty once the files are repointed.
@@ -94,16 +94,16 @@ _plant_memory() {
   [ -z "$output" ]
 
   # A file without a trailing newline stays without one.
-  printf '.gaia/local/plans/x' > "$MEMORY/no-newline.md"
+  printf '.gaia/local/research/x' > "$MEMORY/no-newline.md"
   run _move memory-repoint
   [ "$status" -eq 0 ]
-  [ "$(cat "$MEMORY/no-newline.md")" = '.notebook/plans/x' ] || { echo "no-newline case: content changed"; return 1; }
-  [ "$(wc -c < "$MEMORY/no-newline.md" | tr -d ' ')" -eq 17 ] || { echo "no-newline case: byte count changed"; return 1; }
+  [ "$(cat "$MEMORY/no-newline.md")" = '.notebook/research/x' ] || { echo "no-newline case: content changed"; return 1; }
+  [ "$(wc -c < "$MEMORY/no-newline.md" | tr -d ' ')" -eq 20 ] || { echo "no-newline case: byte count changed"; return 1; }
 }
 
 @test "memory-repoint refuses a symlink that names an old prefix and changes nothing" {
   _plant_memory
-  printf 'target names .gaia/local/specs/ here\n' > "$BATS_TEST_TMPDIR/target.md"
+  printf 'target names .gaia/local/research/ here\n' > "$BATS_TEST_TMPDIR/target.md"
   ln -s "$BATS_TEST_TMPDIR/target.md" "$MEMORY/linked.md"
   local target_before regular_before
   target_before="$(_sha256 "$BATS_TEST_TMPDIR/target.md")"
@@ -118,13 +118,11 @@ _plant_memory() {
 
 @test "memory-report and memory-repoint do not run the move" {
   _plant_memory
-  mkdir -p "$REPO/.gaia/local/specs/SPEC-001"
-  printf '{"version":1,"specs":[]}' > "$REPO/.gaia/local/specs/ledger.json"
+  mkdir -p "$REPO/.gaia/local/research/topic-2026"
   run _move memory-report
   [ "$status" -eq 0 ]
   run _move memory-repoint
   [ "$status" -eq 0 ]
-  [ -d "$REPO/.gaia/local/specs/SPEC-001" ]
-  [ -f "$REPO/.gaia/local/specs/ledger.json" ]
+  [ -d "$REPO/.gaia/local/research/topic-2026" ]
   [ ! -e "$REPO/.notebook/catalog.json" ]
 }

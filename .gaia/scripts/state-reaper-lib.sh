@@ -19,18 +19,12 @@
 #     tree-gone       Keyed by tree key (the directory name). Spent when no
 #                     listed, non-prunable worktree, main included, has that
 #                     tree key. No age grace.
-#     spec-finalized  Keyed by SPEC id (the text the row path's single
-#                     wildcard or <placeholder> matched). A catalog row with
-#                     status `draft` keeps it at any age; any other status
-#                     spends it. A parsed catalog with no row for the id, and
-#                     an alternative with no wildcard (id-less), fall back to
-#                     age under `days`.
 #     age             Spent when neither the entry nor anything under it has
 #                     an mtime within the last `days` x 24 hours.
 #     owned           Another named reaper owns the row; never touched here.
 #     keep            Durable state; never touched.
-#   days          Positive integer. Required on branch-spent (grace),
-#                 spec-finalized (fallback window) and age (window);
+#   days          Positive integer. Required on branch-spent (grace) and
+#                 age (window);
 #                 forbidden on tree-gone, owned and keep.
 #   key           Required on branch-spent, forbidden elsewhere. Names how
 #                 an entry's key is read and which writer function maps a
@@ -76,8 +70,7 @@
 #
 # Fail closed: a failed ref or worktree-list read disables every
 # branch-spent row (a worktree-list failure, or a listed non-prunable path
-# that cannot be keyed, also disables tree-gone); an absent, unreadable or
-# unparseable catalog disables spec-finalized; an unreadable links ledger
+# that cannot be keyed, also disables tree-gone); an unreadable links ledger
 # reads as no merge rows. Each disablement appends a reason line to
 # GAIA_REAPER_SKIPPED.
 #
@@ -89,8 +82,7 @@
 #   GAIA_REAPER_ROW_IDS[], GAIA_REAPER_ROW_JSONS[]  local-root entries in
 #       registry order, set by gaia_reaper_load_registry.
 #   GAIA_REAPER_BRANCHES_OK, GAIA_REAPER_LIVE_BRANCHES, GAIA_REAPER_TREES_OK,
-#   GAIA_REAPER_LIVE_TREE_KEYS, GAIA_REAPER_CATALOG_OK,
-#   GAIA_REAPER_CATALOG_ROWS, GAIA_REAPER_MERGED_PRS, GAIA_REAPER_SKIPPED
+#   GAIA_REAPER_LIVE_TREE_KEYS, GAIA_REAPER_MERGED_PRS, GAIA_REAPER_SKIPPED
 #       set by gaia_reaper_snapshot; an OK flag is `1` or empty.
 
 _gaia_reaper_library_directory="${BASH_SOURCE[0]%/*}"
@@ -108,15 +100,13 @@ set +e
 . "$_gaia_reaper_library_directory/audit-key-lib.sh"
 # shellcheck source=/dev/null
 . "$_gaia_reaper_library_directory/audit-loop-state-lib.sh"
-# shellcheck source=/dev/null
-. "$_gaia_reaper_library_directory/notebook/notebook-lib.sh" 2>/dev/null
 [ "$_gaia_reaper_errexit_was" = 1 ] && set -e
 unset _gaia_reaper_library_directory _gaia_reaper_errexit_was
 
 GAIA_REAPER_SKIPPED="${GAIA_REAPER_SKIPPED-}"
 
 gaia_reaper_known_class() {
-  case "${1-}" in branch-spent | tree-gone | spec-finalized | age | owned | keep) return 0 ;; esac
+  case "${1-}" in branch-spent | tree-gone | age | owned | keep) return 0 ;; esac
   return 1
 }
 
@@ -141,9 +131,9 @@ def reasons:
     .retention as $r | ($r.class // "") as $c | (.path // "") as $p
     | (($r | keys[]) | select(IN("class","days","key","session_days","types","names","owner") | not) | "unknown retention field \(.)"),
       (if $c == "" then "retention needs class"
-       elif ($c | IN("branch-spent","tree-gone","spec-finalized","age","owned","keep")) then empty
+       elif ($c | IN("branch-spent","tree-gone","age","owned","keep")) then empty
        else "unknown class \($c | tojson)" end),
-      (if ($c | IN("branch-spent","spec-finalized","age")) then
+      (if ($c | IN("branch-spent","age")) then
          (if ($r | has("days")) | not then "\($c) needs days" elif ($r.days | positive) | not then "days must be a positive integer" else empty end)
        elif ($r | has("days")) then "days is not allowed on \($c)" else empty end),
       (if $c == "branch-spent" then
@@ -400,29 +390,15 @@ _gaia_reaper_refresh_git() {
   return 0
 }
 
-# gaia_reaper_snapshot <main-root>: reads refs, the worktree list, the
-# notebook catalog and the links ledger once for the run. rc 0 always.
+# gaia_reaper_snapshot <main-root>: reads refs, the worktree list and the
+# links ledger once for the run. rc 0 always.
 gaia_reaper_snapshot() {
-  local main_root="${1-}" catalog_path spec_rows links
-  GAIA_REAPER_SKIPPED="" GAIA_REAPER_CATALOG_OK="" GAIA_REAPER_CATALOG_ROWS="" GAIA_REAPER_MERGED_PRS=""
+  local main_root="${1-}" links
+  GAIA_REAPER_SKIPPED="" GAIA_REAPER_MERGED_PRS=""
   _gaia_reaper_refresh_git "$main_root"
   if ! command -v jq >/dev/null 2>&1; then
-    _gaia_reaper_skip "spec-finalized and the audit-loop merge guard: jq is not available"
+    _gaia_reaper_skip "the audit-loop merge guard: jq is not available"
     return 0
-  fi
-  # The notebook library owns the catalog's location and schema. It reads an
-  # absent catalog as an empty one, which would age out every spec's scratch,
-  # so absence is tested here through the library's own path resolver.
-  if ! declare -f gaia_notebook_rows _gaia_notebook_catalog_path >/dev/null 2>&1; then
-    _gaia_reaper_skip "spec-finalized: the notebook library did not load"
-  elif catalog_path="$(_gaia_notebook_catalog_path "$main_root")" && [ ! -f "$catalog_path" ]; then
-    _gaia_reaper_skip "spec-finalized: no notebook catalog"
-  elif spec_rows="$(GAIA_NOTEBOOK_TREE="$main_root" gaia_notebook_rows spec 2>/dev/null)" &&
-    GAIA_REAPER_CATALOG_ROWS="$(printf '%s' "$spec_rows" | jq -r '.[] | [(.id | tostring), (.status | tostring)] | join("\t")' 2>/dev/null)"; then
-    GAIA_REAPER_CATALOG_OK=1
-  else
-    GAIA_REAPER_CATALOG_ROWS=""
-    _gaia_reaper_skip "spec-finalized: the notebook catalog cannot be read or parsed"
   fi
   links="$main_root/.gaia/local/telemetry/links.jsonl"
   if [ -e "$links" ]; then

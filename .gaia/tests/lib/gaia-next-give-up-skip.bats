@@ -71,13 +71,6 @@ serve_prs() {
   export GH_PRS
 }
 
-draft_spec() {
-  jq '.items += [{kind: "spec", id: "SPEC-007", path: "specs/SPEC-007", status: "draft", subject: "a draft",
-    created_at: "2026-01-01T00:00:00Z", status_changed_at: "2026-01-01T00:00:00Z"}]' \
-    "$WORK/.notebook/catalog.json" >"$BATS_TEST_TMPDIR/catalog.json"
-  mv "$BATS_TEST_TMPDIR/catalog.json" "$WORK/.notebook/catalog.json"
-}
-
 # give_up <session> [branch] [pr]: the writer, as that session.
 give_up() {
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$1" bash "$WRITER" --pr "${3:-41}" --branch "${2:-feat/x}" --root "$WORK"
@@ -96,12 +89,11 @@ record_as() {
 
 @test "pick skips a pull request this session gave up on, with the skip line and skipped entry, before the parked check, and offers the next pull request or tier" {
   serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
-  draft_spec
   record_as "$SESSION_ONE"
 
   pick_as "$SESSION_ONE"
   [ "$status" -eq 0 ] || { echo "status $status: $stderr"; return 1; }
-  [ "$(jq -r '.job' <<<"$output")" = spec ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "$output"; return 1; }
   [ "$(jq -r --arg reason "$REASON" '.skipped | map(select(.item == "pr #41" and .reason == $reason)) | length' <<<"$output")" = 1 ] || { echo "$output"; return 1; }
   grep -qxF "gaia-next: skipped pr #41: $REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
 
@@ -116,7 +108,6 @@ record_as() {
   jq -n --arg head "$(git -C "$WORK" rev-parse refs/heads/feat/x)" \
     '{schema: 1, reason: "audit-checkpoint", branch: "feat/x", pr: 41, head: $head, parked_at: "2026-01-01T00:00:00Z"}' \
     >"$(dirname "$RECORD")/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
-  jq -n '{version: 1, items: []}' >"$WORK/.notebook/catalog.json"
   pick_as "$SESSION_ONE"
   [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "$output"; return 1; }
   [ "$(grep -c 'skipped pr #41' <<<"$stderr")" = 1 ] || { echo "$stderr"; return 1; }

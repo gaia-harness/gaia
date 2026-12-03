@@ -70,10 +70,7 @@ _handoff_main() {
       | select(. != null)
       | (.run // {session_id: .session_id, ts: .ts}) as $origin
       | "bash .gaia/scripts/usage.sh join --workflow \(.workflow) --session \($origin.session_id) --start \($origin.ts)",
-        # A spec, plan or test run closes on its own ref, which only its skill knows.
-        (if (.workflow | IN("gaia-spec", "gaia-plan", "gaia-test"))
-          then "close the run with the record step of its own skill"
-          else "close the run with: bash .gaia/scripts/usage.sh record command:\(.workflow) --workflow \(.workflow)" end)' 2>/dev/null
+        "close the run with: bash .gaia/scripts/usage.sh record command:\(.workflow) --workflow \(.workflow)"' 2>/dev/null
   return 0
 }
 
@@ -119,7 +116,7 @@ _join_main() {
   [[ "$START_ISO" > "$(_now)" ]] && { _error "--start is in the future"; return 2; }
   gaia_usage_valid_reference "session:$SESSION_ID" || { _error "no session id (CLAUDE_CODE_SESSION_ID is empty or invalid); nothing was written"; return 1; }
   [ "$SESSION_ID" != "$SESSION" ] || { printf 'this session started the run; nothing to join\n'; return 0; }
-  _gaia_usage_load with_ledger_lock spec/with-ledger-lock.sh || { _error "no ledger mutex available; nothing was written"; return 1; }
+  _gaia_usage_load with_ledger_lock with-ledger-lock.sh || { _error "no ledger mutex available; nothing was written"; return 1; }
   mkdir -p "$TELEMETRY_DIRECTORY" || { _error "no ledger directory; nothing was written"; return 1; }
   _box_flush_wait own
   NOW="$(_now)"

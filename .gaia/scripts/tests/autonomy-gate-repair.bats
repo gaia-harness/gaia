@@ -227,11 +227,3 @@ check_repair() {
     esac
   done
 }
-
-@test "a gate repair block with no later commit resumes at its phase" {
-  local sha
-  sha=$(git -C "$MAIN" rev-parse --short HEAD)
-  printf '## Phase 1, One\nCommit: %s\n\n_No notes._\n\n## Phase 2, Two (GATE REPAIR)\nRepair: 1\nGate: failed\n' "$sha" >"$PLAN/PROGRESS.md"
-  run bash "$REPO_ROOT/.gaia/scripts/plan-resume-point.sh" --plan-dir "$PLAN" --phases 3 --git-dir "$MAIN"
-  [ "${lines[0]}" = 2 ]
-}

@@ -448,7 +448,7 @@ _gaia_registry_sweep_old_roots() {
   printf 'Old notebook roots (report-only, never deleted by --apply)%s:\n' "$unreadable"
   printf '%s\n' "$@" | LC_ALL=C sort | sed 's/^/  /'
   if [ "$move_state" = "done" ]; then
-    printf '  Moved to .notebook/; anything left here was kept by the move (collision copies, slug-named plan folders, archived/ layouts, frozen ledger backups): review it by hand.\n'
+    printf '  Moved to .notebook/; anything left here was kept by the move (collision copies): review it by hand.\n'
   else
     printf '  Not yet moved: run the one-time move with: bash .gaia/scripts/notebook/move.sh run\n'
   fi

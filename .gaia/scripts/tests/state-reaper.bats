@@ -44,9 +44,9 @@ make_fixture() {
   for script_file in $SCRIPT_FILES; do
     cp "$SCRIPTS_UNDER_TEST/$script_file" "$MAIN/.gaia/scripts/$script_file"
   done
-  mkdir -p "$MAIN/.gaia/scripts/notebook" "$MAIN/.gaia/scripts/spec"
+  mkdir -p "$MAIN/.gaia/scripts/notebook"
   cp "$SCRIPTS_DIRECTORY"/notebook/*.sh "$MAIN/.gaia/scripts/notebook/"
-  cp "$SCRIPTS_DIRECTORY/spec/with-ledger-lock.sh" "$MAIN/.gaia/scripts/spec/"
+  cp "$SCRIPTS_DIRECTORY/with-ledger-lock.sh" "$MAIN/.gaia/scripts/"
   cp "$SCRIPTS_DIRECTORY/exclusive-lock-lib.sh" "$MAIN/.gaia/scripts/"
   mkdir -p "$MAIN/.claude/hooks/lib"
   cp "$SCRIPTS_DIRECTORY/../../.claude/hooks/lib/main-git-guard-stash.sh" "$MAIN/.claude/hooks/lib/"
@@ -158,12 +158,6 @@ assert_each() {
     count=$((count + 1))
   done <<<"$2"
   [ "$count" -gt 0 ]
-}
-
-# make_catalog <json>: the notebook catalog the spec rows read.
-make_catalog() {
-  mkdir -p "$MAIN/.notebook"
-  printf '%s\n' "$1" >"$MAIN/.notebook/catalog.json"
 }
 
 # install_failing_git <subcommand words>: a git on a fixture bin directory
@@ -360,78 +354,6 @@ stash_on() {
 }
 
 # bats test_tags=whole-tree
-@test "spec scratch follows its catalog row, ages out without one, and an unparseable catalog keeps all of it while age rows still reap" {
-  make_fixture
-  local spec_id age_days marker_days
-  age_days="$(window spec-draft-and-gate1-scratch)"
-  marker_days="$(window doctrine-injected-marker)"
-
-  make_catalog '{"version":1,"items":[{"id":"draftone","kind":"spec","status":"draft"},{"id":"readyone","kind":"spec","status":"ready"},{"id":"mergedone","kind":"spec","status":"merged"}]}'
-  for spec_id in draftone readyone mergedone; do
-    plant_file "cache/draft-$spec_id.md" "$age_days"
-    plant_file "cache/gate1-$spec_id.json" "$age_days"
-    plant_file "cache/spec-session-$spec_id.json" "$age_days"
-    plant_file "cache/spec-session-$spec_id.lock" "$age_days"
-  done
-  run_reaper
-  [ "$status" -eq 0 ]
-  for spec_id in readyone mergedone; do
-    absent "cache/draft-$spec_id.md"
-    absent "cache/gate1-$spec_id.json"
-    absent "cache/spec-session-$spec_id.json"
-    absent "cache/spec-session-$spec_id.lock"
-  done
-  present cache/draft-draftone.md
-  present cache/gate1-draftone.json
-  present cache/spec-session-draftone.json
-  present cache/spec-session-draftone.lock
-
-  make_catalog '{"version":1,"items":[{"id":"other","kind":"spec","status":"draft"}]}'
-  plant_file cache/gate1-stale.json $((age_days + 1))
-  plant_file cache/draft-stale.md $((age_days + 1))
-  plant_file cache/spec-session-stale.json $((age_days + 1))
-  plant_file cache/gate1-fresh.json $((age_days - 1))
-  plant_file cache/draft-fresh.md $((age_days - 1))
-  plant_file cache/spec-session-fresh.json $((age_days - 1))
-  plant_file cache/draft.md $((age_days + 1))
-  run_reaper
-  [ "$status" -eq 0 ]
-  absent cache/gate1-stale.json
-  absent cache/draft-stale.md
-  absent cache/spec-session-stale.json
-  absent cache/draft.md
-  present cache/gate1-fresh.json
-  present cache/draft-fresh.md
-  present cache/spec-session-fresh.json
-
-  local audit_age_days
-  audit_age_days="$(window spec-audit-scratch)"
-  make_catalog '{"version":1,"items":[{"id":"draftone","kind":"spec","status":"draft"},{"id":"readyone","kind":"spec","status":"ready"}]}'
-  plant_dir cache/audit-draftone "$audit_age_days"
-  plant_dir cache/audit-readyone "$audit_age_days"
-  plant_dir cache/audit-stale $((audit_age_days + 1))
-  plant_dir cache/audit-fresh $((audit_age_days - 1))
-  run_reaper
-  [ "$status" -eq 0 ]
-  absent cache/audit-readyone
-  absent cache/audit-stale
-  present cache/audit-draftone
-  present cache/audit-fresh
-
-  make_catalog 'this is { not json'
-  plant_file cache/gate1-stale.json $((age_days + 1))
-  plant_file cache/draft.md $((age_days + 1))
-  plant_dir cache/audit-stale $((age_days + 1))
-  plant_file cache/doctrine-injected.sess $((marker_days + 1))
-  run_reaper
-  [ "$status" -eq 0 ]
-  present cache/gate1-stale.json
-  present cache/draft.md
-  present cache/audit-stale
-  absent cache/doctrine-injected.sess
-}
-
-# bats test_tags=whole-tree
 @test "audit-loop state recording a PR with no merge row survives, and spent state with none or a merged PR goes" {
   make_fixture
   local age_days
@@ -493,7 +415,6 @@ stash_on() {
 # bats test_tags=whole-tree,protected
 @test "durable and owned state and unregistered entries stay byte-identical at any age" {
   make_fixture
-  make_catalog '{"version":1,"items":[]}'
   local entry before after
   local -a untouched=(
     settings.json
@@ -505,12 +426,11 @@ stash_on() {
     archive/x
   )
   for entry in "${untouched[@]}"; do plant_file "$entry" 400; done
-  touch -t "$(stamp 400)" "$MAIN/.notebook/catalog.json"
   plant_file cache/doctrine-injected.sess 400
-  before="$(cd "$LOCAL" && cksum "${untouched[@]}" ../../.notebook/catalog.json)"
+  before="$(cd "$LOCAL" && cksum "${untouched[@]}")"
   run_reaper
   [ "$status" -eq 0 ]
-  after="$(cd "$LOCAL" && cksum "${untouched[@]}" ../../.notebook/catalog.json)"
+  after="$(cd "$LOCAL" && cksum "${untouched[@]}")"
   [ "$before" = "$after" ]
   absent cache/doctrine-injected.sess
 }

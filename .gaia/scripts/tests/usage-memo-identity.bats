@@ -229,7 +229,7 @@ memo_inode() { ls -i "$MEMO" | awk '{ print $1 }'; }
 
 @test "UAT-010: initiative and reconcile are byte-identical, cold and warm" {
   local role reference seen=0
-  for role in research issue spec; do
+  for role in research issue init; do
     reference="$(jq -r --arg role "$role" '.initiative_roots[$role]' "$PROBES")"
     [ -n "$reference" ] && [ "$reference" != null ]
     capture "i-$role-old" old initiative "$reference"
@@ -356,19 +356,18 @@ memo_inode() { ls -i "$MEMO" | awk '{ print $1 }'; }
 # working tree's warm readout with its own cold one rather than with the
 # baseline.
 @test "a close row appended under a warm memo moves an open-start interval, warm as cold" {
-  local session_id key pr spec
+  local session_id workflow reference
   session_id="$(jq -r '.anchors.open_start.session_id' "$PROBES")"
-  key="$(jq -r '.anchors.open_start.key' "$PROBES")"
-  pr="$(jq -r '.anchors.open_start.pr' "$PROBES")"
-  spec="SPEC-$(sed -E 's|^branch:plan/spec-([0-9]+).*|\1|' <<<"$key")"
-  [ "$spec" = SPEC-506 ]
-  cold_new cl-pre initiative "spec:$spec"
-  warm_new cl-pre initiative "spec:$spec"
-  append_row usage '{"schema_version":1,"kind":"binding","type":"close","session_id":"'"$session_id"'","ts":"2026-09-27T10:00:00Z","ref":"spec:'"$spec"'","workflow":"gaia-spec","source":"record-command"}'
-  warm_new cl-post initiative "spec:$spec"
-  grep -qF "  spec:$spec  tokens " "$CAPTURE_DIRECTORY/cl-post.out"
+  workflow="$(jq -r '.anchors.open_start.workflow' "$PROBES")"
+  reference="$(jq -r '.anchors.open_start.close_ref' "$PROBES")"
+  [ "$reference" = "command:$workflow-20260927T100000Z-a1b2" ]
+  cold_new cl-pre initiative "$reference"
+  warm_new cl-pre initiative "$reference"
+  append_row usage '{"schema_version":1,"kind":"binding","type":"close","session_id":"'"$session_id"'","ts":"2026-09-27T10:00:00Z","ref":"'"$reference"'","workflow":"'"$workflow"'","source":"record-command"}'
+  warm_new cl-post initiative "$reference"
+  grep -qF "  $reference  tokens " "$CAPTURE_DIRECTORY/cl-post.out"
   cmp -s "$CAPTURE_DIRECTORY/cl-pre.out" "$CAPTURE_DIRECTORY/cl-post.out" && return 1
-  cold_new cl-cold initiative "spec:$spec"
+  cold_new cl-cold initiative "$reference"
   same_capture cl-post cl-cold
 }
 

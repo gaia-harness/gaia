@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# GAIA usage ledger: `usage.sh record` closes a /gaia-spec, /gaia-plan or
-# maintenance-command run and prints its Cost line, and `usage.sh represented`
+# GAIA usage ledger: `usage.sh record` closes a maintenance-command run and
+# prints its Cost line, and `usage.sh represented`
 # answers whether a run's close is on the ledger (the archive gate).
 #
 #   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json]
@@ -65,28 +65,16 @@ _record_preamble() {
   return 0
 }
 
-# _record_check_workflow: --workflow names a member of the start set and is
-# allowed for the ref kind. rc 2 otherwise.
+# _record_check_workflow: --workflow names a member of the start set and the
+# ref is command:<workflow>. rc 2 otherwise.
 _record_check_workflow() {
-  local ref="$1" slug
+  local ref="$1"
   [[ "$WORKFLOW" =~ ^[a-z][a-z-]{0,31}$ ]] || { _error "--workflow takes a workflow name"; return 2; }
   case "$GAIA_USAGE_START_SET" in
     *\"$WORKFLOW\"*) ;;
     *) _error "--workflow $WORKFLOW is not a workflow that records a run"; return 2 ;;
   esac
-  case "$ref" in
-    spec:*)
-      [[ "$WORKFLOW" =~ ^gaia-(spec|plan|test)$ ]] || { _error "a spec: ref records gaia-spec, gaia-plan or gaia-test"; return 2; } ;;
-    plan:*)
-      [[ "$WORKFLOW" =~ ^gaia-(plan|test)$ ]] || { _error "a plan: ref records gaia-plan or gaia-test"; return 2; } ;;
-    command:*)
-      slug="${ref#command:}"
-      if [ "$slug" != "$WORKFLOW" ] || [[ "$WORKFLOW" =~ ^gaia-(spec|plan|test)$ ]]; then
-        _error "a command: ref is command:<workflow> for a maintenance command"
-        return 2
-      fi ;;
-    *) _error "record takes a spec:, plan: or command: ref"; return 2 ;;
-  esac
+  [ "$ref" = "command:$WORKFLOW" ] || { _error "record takes command:<workflow> for a maintenance command"; return 2; }
 }
 
 # _record_command_ref <now>: the run ref a command close is written under,
@@ -353,12 +341,9 @@ _record_print_cost() {
 }
 
 # _record_final_command: the command that reads this run's figures once the
-# flusher has finished; a spec or plan run reads them as its box.
+# flusher has finished.
 _record_final_command() {
-  case "$RUN_REF" in
-    spec:* | plan:*) printf 'bash .gaia/scripts/usage.sh initiative %s --box' "${RUN_REF#*:}" ;;
-    *) printf 'bash .gaia/scripts/usage.sh initiative %s --line' "$RUN_REF" ;;
-  esac
+  printf 'bash .gaia/scripts/usage.sh initiative %s --line' "$RUN_REF"
 }
 
 _record_run() {
@@ -367,10 +352,6 @@ _record_run() {
   if [ "${#ARGS[@]}" -ne 1 ] || ! gaia_usage_valid_reference "$REF"; then _error "record takes one valid ref"; return 2; fi
   _record_check_workflow "$REF" || return 2
   hint="bash .gaia/scripts/usage.sh record $REF --workflow $WORKFLOW --start <iso>"
-  if [ -n "$PR_NUMBER$ISSUE_NUMBER" ] && [ "${REF%%:*}" != command ]; then
-    _error "--pr and --issue link a command run; a spec: or plan: ref takes neither"
-    return 2
-  fi
   if [ -n "$PR_NUMBER" ] && ! _is_pr "$PR_NUMBER"; then _error "--pr takes a PR number"; return 2; fi
   if [ -n "$ISSUE_NUMBER" ] && ! _is_pr "$ISSUE_NUMBER"; then _error "--issue takes an issue number"; return 2; fi
   SESSION_ID="${CLAUDE_CODE_SESSION_ID:-}"
@@ -382,13 +363,12 @@ _record_run() {
     _error "no session id (CLAUDE_CODE_SESSION_ID is empty or invalid); nothing was written, rerun: $hint"
     return 1
   }
-  _gaia_usage_load with_ledger_lock spec/with-ledger-lock.sh || { _error "no ledger mutex available; nothing was written"; return 1; }
+  _gaia_usage_load with_ledger_lock with-ledger-lock.sh || { _error "no ledger mutex available; nothing was written"; return 1; }
   mkdir -p "$TELEMETRY_DIRECTORY" || { _error "no ledger directory; nothing was written"; return 1; }
   _box_flush_wait own
   RECORD_PARTIAL="$BOX_FLUSH_INCOMPLETE"
   NOW="$(_now)"
-  RUN_REF="$REF"
-  [ "${REF%%:*}" != command ] || RUN_REF="$(_record_command_ref "$NOW")"
+  RUN_REF="$(_record_command_ref "$NOW")"
   _record_link_rows || { _error "could not build the link rows; nothing was written"; return 1; }
   GAIA_LEDGER_LOCK_TIMEOUT_SECONDS="${GAIA_LEDGER_LOCK_TIMEOUT_SECONDS:-10}" with_ledger_lock "$TELEMETRY_DIRECTORY" _record_locked 2>/dev/null || status=$?
   case "$status" in

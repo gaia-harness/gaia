@@ -220,10 +220,6 @@ expect_recognizes() {
     "dep-audit-baseline.json|main-only"
     "sandbox.json|main-only"
     "setup-in-progress|main-only"
-    "cache/draft-SPEC-042.md|ephemeral"
-    "cache/gate1-SPEC-042.json|ephemeral"
-    "cache/spec-session-SPEC-042.json|ephemeral"
-    "cache/audit-SPEC-042|ephemeral"
     "cache/mutation-scratch/abc123.work.code-audit-frontend|ephemeral"
     "cache/some-run/renders.json|ephemeral"
     "cleanse/KNOWLEDGE-2026-07-23.md|ephemeral"
@@ -245,8 +241,7 @@ expect_recognizes() {
     "cache/shared/coaching-active.txt|residue"
     "audit/abc123.carried|residue"
     ".mentorship-swept|residue"
-    "plans/archived/PLAN-001|report-only"
-    "specs/archived/SPEC-001|report-only"
+    "research/archived/topic|report-only"
     "handoff/2026-07-23-x.md|residue"
   )
   make_registry_repo
@@ -295,18 +290,14 @@ expect_recognizes() {
   run_in_registry_repo gaia_registry_rm_whitelist
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq "$expected_row_count" ]
-  [ "${lines[0]}" = $'.notebook/plans\ttrue' ]
-  [ "${lines[1]}" = $'.notebook/specs\ttrue' ]
-  grep -qF '.gaia/local/specs' <<<"$output" && return 1
-  grep -qF '.gaia/local/plans' <<<"$output" && return 1
-  [ "${lines[2]}" = $'.gaia/local/audit\ttrue' ]
-  [ "${lines[3]}" = $'.gaia/local/cleanse\ttrue' ]
-  [ "${lines[4]}" = $'.gaia/local/cache\ttrue' ]
-  [ "${lines[5]}" = $'.gaia/local/runs\ttrue' ]
-  [ "${lines[6]}" = $'.gaia/local/setup-in-progress\tfalse' ]
-  [ "${lines[7]}" = $'.gaia/local/setup-running\tfalse' ]
-  [ "${lines[8]}" = $'dist\tfalse' ]
-  [ "${lines[9]}" = $'build\tfalse' ]
+  [ "${lines[0]}" = $'.gaia/local/audit\ttrue' ]
+  [ "${lines[1]}" = $'.gaia/local/cleanse\ttrue' ]
+  [ "${lines[2]}" = $'.gaia/local/cache\ttrue' ]
+  [ "${lines[3]}" = $'.gaia/local/runs\ttrue' ]
+  [ "${lines[4]}" = $'.gaia/local/setup-in-progress\tfalse' ]
+  [ "${lines[5]}" = $'.gaia/local/setup-running\tfalse' ]
+  [ "${lines[6]}" = $'dist\tfalse' ]
+  [ "${lines[7]}" = $'build\tfalse' ]
 }
 
 @test "gaia_registry_rm_whitelist: no jq on PATH returns 1 and prints nothing on stdout (a caller that cannot read the list treats every path as non-whitelisted)" {
@@ -352,17 +343,14 @@ expect_recognizes() {
 
 @test "roots: classify and recognizes judge the notebook and local roots separately, with the root as the last CLI argument" {
   make_registry_repo
-  expect_recognizes 0 specs/SPEC-001 d notebook || return 1
-  expect_classify main-only specs/SPEC-001 notebook || return 1
-  expect_classify main-only plans/PLAN-001 notebook || return 1
+  expect_recognizes 0 research/topic-2026-10-01 d notebook || return 1
   expect_classify main-only research/topic-2026-10-01 notebook || return 1
   expect_classify main-only catalog.json notebook || return 1
 
   # The default local root judges the old roots by the report-only rows, never the moved rows.
-  expect_classify report-only specs/SPEC-001 || return 1
-  expect_classify report-only specs/SPEC-001 local || return 1
+  expect_classify report-only research/topic-2026-10-01 || return 1
+  expect_classify report-only research/topic-2026-10-01 local || return 1
   expect_classify unknown catalog.json || return 1
-  expect_classify report-only specs/archived/x || return 1
   expect_recognizes 0 research/topic-2026-10-01 d || return 1
 
   # A local-root path is not matched by a notebook query.
@@ -377,14 +365,14 @@ expect_recognizes() {
   run bash -c 'cd "$1" && bash .gaia/scripts/state-registry-lib.sh recognizes catalog.json f' _ "$REGISTRY_REPO"
   [ "$status" -eq 1 ]
 
-  # A registry whose specs row lacks root makes the notebook query unknown.
-  jq 'del(.report_only) | del(.entries[] | select(.id == "specs-main") | .root)' "$REGISTRY" >"$REGISTRY_REPO/.gaia/state-registry.json"
-  expect_classify unknown specs/SPEC-001 notebook || return 1
-  expect_classify main-only specs/SPEC-001 || return 1
+  # A registry whose research row lacks root makes the notebook query unknown.
+  jq 'del(.report_only) | del(.entries[] | select(.id == "research-main") | .root)' "$REGISTRY" >"$REGISTRY_REPO/.gaia/state-registry.json"
+  expect_classify unknown research/topic-2026-10-01 notebook || return 1
+  expect_classify main-only research/topic-2026-10-01 || return 1
 }
 
 @test "roots: the notebook rows carry the notebook root and the catalog row is the library's" {
-  [ "$(jq -r '[.entries[] | select(.id == "specs-main" or .id == "plans-main" or .id == "research-main") | .root] | join(",")' "$REGISTRY")" = "notebook,notebook,notebook" ]
+  [ "$(jq -r '[.entries[] | select(.id == "research-main") | .root] | join(",")' "$REGISTRY")" = "notebook" ]
   [ "$(jq -r '.entries[] | select(.id == "notebook-catalog") | [.root, .path, .match, .kind, .scope, .writer, .retention.class] | join(",")' "$REGISTRY")" = "notebook,catalog.json,exact,file,main-only,code,keep" ]
 }
 
@@ -495,8 +483,6 @@ forensics tree-gone - - - - -
 codify-declines keep - - - - -
 codify-review-snapshot keep - - - - -
 fitness-blend-record keep - - - - -
-specs-main owned - - - - -
-plans-main owned - - - - -
 research-main owned - - - - -
 notebook-catalog keep - - - - -
 gh-artifact-pr-cache branch-spent 7 slug-glob - - -
@@ -508,10 +494,6 @@ install-id keep - - - - -
 declined-updates keep - - - - -
 statusline-wrappers keep - - - - -
 machine-markers keep - - - - -
-spec-draft-and-gate1-scratch spec-finalized 30 - - - -
-spec-session-scratch spec-finalized 30 - - - -
-spec-session-lock spec-finalized 30 - - - -
-spec-audit-scratch spec-finalized 30 - - - -
 audit-mutation-scratch age 7 - - - -
 react-perf-run-scratch age 7 - - - -
 audit-scratch-files age 7 - - - -

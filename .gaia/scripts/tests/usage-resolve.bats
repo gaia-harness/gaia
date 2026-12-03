@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# Read-time resolution for the usage ledger (SPEC-087): bindings, closed
-# workflow intervals, inherit segments, the lineage edge set, merge windows,
+# Read-time resolution for the usage ledger: bindings, closed workflow
+# intervals, inherit segments, the edge set, merge windows,
 # and the per-PR / initiative / reconcile figures `usage.sh` prints.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
@@ -106,22 +106,7 @@ pr_figures() {
   has_line "  all segments: tokens $(gold discussion all tokens)  est. $(gold discussion all usd)"
 }
 
-@test "UAT-006: an unclosed gaia-spec start binds nothing; once the close row lands, [T0,T1) resolves to the SPEC" {
-  load_fixture spec-interval
-  run run_usage reconcile
-  has_line "  unattributed: tokens $(gold spec-interval before_unattributed tokens)  est. $(gold spec-interval before_unattributed usd)"
-  run run_usage initiative spec:SPEC-123
-  has_line "  total (distinct segments): tokens 0  est. \$0.00"
-  cat "$FIXTURES_DIRECTORY/spec-interval/close-row.jsonl" >>"$TELEMETRY_DIRECTORY/usage.jsonl"
-  cp "$TELEMETRY_DIRECTORY/usage.jsonl" "$TEMPORARY_DIRECTORY/before"
-  run run_usage initiative spec:SPEC-123
-  has_line "$(total_line spec-interval spec:SPEC-123)"
-  run run_usage reconcile
-  has_line "  unattributed: tokens $(gold spec-interval after_unattributed tokens)  est. $(gold spec-interval after_unattributed usd)"
-  cmp "$TEMPORARY_DIRECTORY/before" "$TELEMETRY_DIRECTORY/usage.jsonl"
-}
-
-@test "UAT-017: a command interval on a feature branch leaves the PR figure; plan spend stays on the branch" {
+@test "UAT-017: a command interval on a feature branch leaves the PR figure; spend outside it stays on the branch" {
   load_fixture command
   run pr_figures --branch fix/other
   [ "$status" -eq 0 ]
@@ -134,8 +119,8 @@ pr_figures() {
 @test "UAT-018: declare wins the same-instant tie; closed intervals take their span; later spend returns to topic-z" {
   load_fixture ordered
   local reference
-  for reference in research:x research:topic-y research:topic-z plan:PLAN-022 spec:SPEC-091 \
-    command:gaia-debt-20261001T143000Z-c3d4; do
+  for reference in research:x research:topic-y research:topic-z command:gaia-wiki-20261001T124500Z-e5f6 \
+    command:gaia-wiki-20261001T133000Z-a7b8 command:gaia-debt-20261001T143000Z-c3d4; do
     run run_usage initiative "$reference"
     [ "$status" -eq 0 ]
     has_line "$(total_line ordered "$reference")"
@@ -199,30 +184,6 @@ pr_figures() {
   has_line "  total (distinct segments): tokens 0  est. \$0.00"
 }
 
-@test "UAT-023: lineage edges outlive the SPEC file; the root still includes the SPEC's and its branch's spend" {
-  load_fixture lineage
-  mkdir -p "$TEMPORARY_DIRECTORY/spec"
-  printf '%s\n' '---' 'spec_id: SPEC-090' 'type: feature' 'lineage: [research:topic-a-2026-10-01]' 'intent: |' '  x' '---' '# body' >"$TEMPORARY_DIRECTORY/spec/SPEC.md"
-  run run_usage lineage "$TEMPORARY_DIRECTORY/spec/SPEC.md"
-  [ "$status" -eq 0 ]
-  jq -e -s 'length == 1 and .[0].kind == "edge" and .[0].child == "spec:SPEC-090"
-    and .[0].parent == "research:topic-a-2026-10-01" and .[0].source == "spec-frontmatter"' "$TELEMETRY_DIRECTORY/links.jsonl"
-  rm -rf "$TEMPORARY_DIRECTORY/spec"
-  run run_usage initiative research:topic-a-2026-10-01
-  has_line "$(total_line lineage research:topic-a-2026-10-01)"
-}
-
-@test "UAT-023: block-form lineage writes each valid entry, skips an invalid one, and never repeats a live pair" {
-  mkdir -p "$TEMPORARY_DIRECTORY/spec"
-  printf '%s\n' '---' 'spec_id: SPEC-091' 'lineage:' '  - research:r1' '  - "issue:12"' '  - not-a-ref' 'intent: x' '---' >"$TEMPORARY_DIRECTORY/spec/SPEC.md"
-  run run_usage lineage "$TEMPORARY_DIRECTORY/spec/SPEC.md"
-  [ "$status" -eq 0 ]
-  [ "$(jq -sc '[.[] | [.child, .parent]]' "$TELEMETRY_DIRECTORY/links.jsonl")" = '[["spec:SPEC-091","research:r1"],["spec:SPEC-091","issue:12"]]' ]
-  run run_usage lineage "$TEMPORARY_DIRECTORY/spec/SPEC.md"
-  [ "$status" -eq 0 ]
-  [ "$(wc -l <"$TELEMETRY_DIRECTORY/links.jsonl" | tr -d ' ')" -eq 2 ]
-}
-
 @test "UAT-021: each merge's window holds only the spend since the previous merge of the same key" {
   load_fixture window
   run run_usage pr 602
@@ -237,7 +198,7 @@ pr_figures() {
   has_line "window: after start of record through 2026-10-05T00:00:00Z"
 }
 
-@test "UAT-007: per-PR blocks equal golden; roots print for the SPEC and debt branches only; a rate swap reprices" {
+@test "UAT-007: per-PR blocks equal golden; roots print for the linked and debt branches only; a rate swap reprices" {
   load_fixture prs
   cp "$TELEMETRY_DIRECTORY/usage.jsonl" "$TEMPORARY_DIRECTORY/before"
   run run_usage pr 501
@@ -323,14 +284,10 @@ edges() {
   printf '%s\n' '{"version":1,"items":[{"kind":"plan","id":"PLAN-777","path":"plans/PLAN-777","status":"ready","branch":"feat/x","spec_id":"SPEC-778"}]}' >"$MAIN/.notebook/catalog.json"
   run edges
   [ "$status" -eq 0 ]
-  has_line "branch:plan/spec-090-foo spec:SPEC-090"
-  has_line "branch:spec-084-x spec:SPEC-084"
   has_line "branch:fix/2149-y issue:2149"
   has_line "branch:debt/41-42-batch issue:41"
   has_line "branch:debt/41-42-batch issue:42"
-  has_line "branch:plan/plan-7-z plan:PLAN-007"
-  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 6 ]
-  grep -qE 'spec:SPEC-90( |$)' <<<"$output" && return 1
+  [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" -eq 3 ]
   grep -qE 'SPEC-091|PLAN-092|pr:77|PLAN-777|SPEC-778' <<<"$output" && return 1
   true
 }
@@ -348,7 +305,7 @@ derive() {
   run derive branch:debt/41-42-batch branch:debt/7-x branch:fix/foo branch:plan/spec-7 branch:feat/x \
     branch:spec-9-y branch:chore/12-z branch:plan/plan-5-q branch:debt/8 'branch:%0123456789abcdef' session:s
   [ "$status" -eq 0 ]
-  [ "$output" = '{"branch:chore/12-z":["issue:12"],"branch:debt/41-42-batch":["issue:41","issue:42"],"branch:debt/7-x":["issue:7"],"branch:debt/8":["issue:8"],"branch:plan/plan-5-q":["plan:PLAN-005"],"branch:plan/spec-7":["spec:SPEC-007"],"branch:spec-9-y":["spec:SPEC-009"]}' ]
+  [ "$output" = '{"branch:chore/12-z":["issue:12"],"branch:debt/41-42-batch":["issue:41","issue:42"],"branch:debt/7-x":["issue:7"],"branch:debt/8":["issue:8"]}' ]
   echo "case: issue link: a hand-named type branch links its issue; a date-shaped or sync unit links nothing"
   run derive branch:fix/2450-statusline-nudge branch:wiki/2026-10-03-14-30 branch:wiki/2026-10-15-0532 branch:wiki/sync-2026-10-03-abc1234
   [ "$status" -eq 0 ]

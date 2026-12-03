@@ -40,7 +40,7 @@ run_usage() { bash "$USAGE" "$@" --main-root "$MAIN" --rate-table "$FIXTURES_DIR
 has_line() { grep -qxF -- "$1" <<<"$output" || { printf 'missing line: [%s]\nin:\n%s\n' "$1" "$output" >&2; return 1; }; }
 
 seed_links() {
-  printf '%s\n' '{"schema_version":1,"kind":"edge","child":"spec:SPEC-001","parent":"research:a","source":"link-command","ts":"2026-10-01T00:00:00Z","session_id":null,"sidechain":false}' >"$TELEMETRY_DIRECTORY/links.jsonl"
+  printf '%s\n' '{"schema_version":1,"kind":"edge","child":"issue:1","parent":"research:a","source":"link-command","ts":"2026-10-01T00:00:00Z","session_id":null,"sidechain":false}' >"$TELEMETRY_DIRECTORY/links.jsonl"
   cp "$TELEMETRY_DIRECTORY/links.jsonl" "$TEMPORARY_DIRECTORY/links-before"
 }
 
@@ -58,7 +58,7 @@ reset_ledger() {
   run run_usage link spec:spec-001 research:x
   [ "$status" -eq 2 ] || { echo "case bad grammar: status $status" >&2; return 1; }
   cmp "$TEMPORARY_DIRECTORY/links-before" "$TELEMETRY_DIRECTORY/links.jsonl" || { echo "case bad grammar: ledger changed" >&2; return 1; }
-  run run_usage link spec:SPEC-002 'research:../x'
+  run run_usage link issue:2 'research:../x'
   [ "$status" -eq 2 ] || { echo "case dot-dot ref: status $status" >&2; return 1; }
   cmp "$TEMPORARY_DIRECTORY/links-before" "$TELEMETRY_DIRECTORY/links.jsonl" || { echo "case dot-dot ref: ledger changed" >&2; return 1; }
 
@@ -76,9 +76,9 @@ reset_ledger() {
   # link: a cycle exits 1 and names the path
   reset_ledger
   seed_links
-  run run_usage link research:a spec:SPEC-001
+  run run_usage link research:a issue:1
   [ "$status" -eq 1 ] || { echo "case cycle: status $status" >&2; return 1; }
-  grep -qxF '  cycle: research:a -> spec:SPEC-001 -> research:a' <<<"$output" || { echo "case cycle: path not named" >&2; return 1; }
+  grep -qxF '  cycle: research:a -> issue:1 -> research:a' <<<"$output" || { echo "case cycle: path not named" >&2; return 1; }
   cmp "$TEMPORARY_DIRECTORY/links-before" "$TELEMETRY_DIRECTORY/links.jsonl" || { echo "case cycle: ledger changed" >&2; return 1; }
   run run_usage link research:a research:a
   [ "$status" -eq 1 ] || { echo "case self cycle: status $status" >&2; return 1; }
@@ -86,11 +86,11 @@ reset_ledger() {
 
   # link: a cycle through a derived branch edge is refused too
   reset_ledger
-  printf '%s\n' '{"schema_version":1,"kind":"segment","key":"branch:plan/spec-005-x","session_id":"s","inherit":false,"first_ts":"2026-10-01T00:00:00Z","last_ts":"2026-10-01T00:00:00Z","messages":1,"by_model":{}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
-  run run_usage link spec:SPEC-005 branch:plan/spec-005-x
+  printf '%s\n' '{"schema_version":1,"kind":"segment","key":"branch:fix/5-x","session_id":"s","inherit":false,"first_ts":"2026-10-01T00:00:00Z","last_ts":"2026-10-01T00:00:00Z","messages":1,"by_model":{}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
+  run run_usage link issue:5 branch:fix/5-x
   [ "$status" -eq 1 ] || { echo "case derived-edge cycle: status $status" >&2; return 1; }
   grep -qF '  cycle: ' <<<"$output" || { echo "case derived-edge cycle: no cycle line" >&2; return 1; }
-  grep -qF 'spec:SPEC-005 -> branch:plan/spec-005-x' <<<"$output" || { echo "case derived-edge cycle: path not named" >&2; return 1; }
+  grep -qF 'issue:5 -> branch:fix/5-x' <<<"$output" || { echo "case derived-edge cycle: path not named" >&2; return 1; }
   [ ! -e "$TELEMETRY_DIRECTORY/links.jsonl" ] || { echo "case derived-edge cycle: wrote links.jsonl" >&2; return 1; }
 
   # link: a held ledger lock exits 75
@@ -105,16 +105,6 @@ reset_ledger() {
   GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 run run_usage link branch:fix/foo research:x
   [ "$status" -eq 0 ] || { echo "case released lock: status $status" >&2; return 1; }
   [ "$(wc -l <"$TELEMETRY_DIRECTORY/links.jsonl" | tr -d ' ')" -eq 1 ] || { echo "case released lock: link count" >&2; return 1; }
-
-  # lineage: an empty or missing path exits 2 with the no-SPEC line
-  reset_ledger
-  run run_usage lineage ""
-  [ "$status" -eq 2 ] || { echo "case lineage empty path: status $status" >&2; return 1; }
-  has_line "usage lineage: no SPEC file at ''" || return 1
-  run run_usage lineage /nonexistent/SPEC.md
-  [ "$status" -eq 2 ] || { echo "case lineage missing path: status $status" >&2; return 1; }
-  has_line "usage lineage: no SPEC file at '/nonexistent/SPEC.md'" || return 1
-  [ ! -e "$TELEMETRY_DIRECTORY/links.jsonl" ] || { echo "case lineage: wrote links.jsonl" >&2; return 1; }
 }
 
 # ---------- link --pr, link --merge, pr-branch ----------
@@ -212,7 +202,7 @@ cursors() {
 
 # ---------- UAT-013 jq absent ----------
 
-@test "UAT-013: with jq absent link, unlink, lineage, declare, pr, pr-branch, initiative and reconcile print the inactive line, exit 0, and create no telemetry" {
+@test "UAT-013: with jq absent link, unlink, declare, pr, pr-branch, initiative and reconcile print the inactive line, exit 0, and create no telemetry" {
   local bin="$TEMPORARY_DIRECTORY/nojq" tool_name subcommand_line
   mkdir -p "$bin"
   for tool_name in dirname date git cat mkdir mktemp rm sed awk tr head find xargs stat shasum sha256sum; do
@@ -221,7 +211,7 @@ cursors() {
   [ ! -e "$bin/jq" ]
   rm -rf "$MAIN/.gaia/local"
   local subcommand_lines=(
-    "link branch:fix/foo research:x" "unlink branch:fix/foo research:x" "lineage $TEMPORARY_DIRECTORY/none.md"
+    "link branch:fix/foo research:x" "unlink branch:fix/foo research:x"
     "declare research:x --session s1" "pr 1" "pr-branch 1" "initiative research:x" "reconcile"
   )
   for subcommand_line in "${subcommand_lines[@]}"; do
@@ -251,8 +241,8 @@ cursors() {
   arms="$(awk '/^case "\$SUBCOMMAND" in$/ { in_case = 1; next } in_case && /^esac$/ { exit }
     in_case && /^  [^ ]/ { sub(/^  /, ""); sub(/\).*/, ""); print }' "$USAGE" |
     grep -vxF -e '"" | -h | --help' -e '*' | sort)"
-  [ "$(printf '%s\n' "$arms" | wc -l | tr -d ' ')" -eq 12 ]
-  [ "$arms" = "$(printf '%s\n' link unlink lineage declare pr pr-branch initiative reconcile record represented handoff join | sort)" ]
+  [ "$(printf '%s\n' "$arms" | wc -l | tr -d ' ')" -eq 11 ]
+  [ "$arms" = "$(printf '%s\n' link unlink declare pr pr-branch initiative reconcile record represented handoff join | sort)" ]
   # Both excluded arms are present, so the exclusion above removed something real.
   [ "$(awk '/^case "\$SUBCOMMAND" in$/ { in_case = 1; next } in_case && /^esac$/ { exit } in_case' "$USAGE" | grep -cE '^  ("" \| -h \| --help|\*)\)')" -eq 2 ]
 }

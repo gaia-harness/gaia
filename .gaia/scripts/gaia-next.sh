@@ -11,7 +11,7 @@
 #   gaia-next.sh worktree --branch <b> [--root <path>]
 #
 # --root names the checkout to read, default the one holding the working
-# directory; plans and run folders are read from its main checkout.
+# directory; run folders are read from its main checkout.
 #
 # pick first checks this session's context band, before every tier and whatever
 # the autonomy switch says (gaia-next-handoff-lib.sh owns the rule); at the red
@@ -26,19 +26,17 @@
 # one JSON object:
 #   {"job":"parked","branch":<b>,"parked":<code>,"state_file":<abs>,"marker":<abs>,...}
 #                                                      a park on the default branch (interactive runs only)
-#   {"job":"plan","plan_dir":<abs>,"branch":<b>,...}  a plan whose RUNNING sentinel stands
 #   {"job":"pr","pr":<n>,"branch":<b>,...}            an open PR you authored whose branch is local
 #   {"job":"debt-resume","issue":<n>,"branch":<b>,...} a claimed debt fix whose local branch has no PR
 #                                                      (debt-stuck-fixes.sh owns the rule)
-#   {"job":"spec","spec":<id>,...}                     the first draft spec
 #   {"job":"backlog",...}                              none: read the debt backlog, then run `debt`
 # debt takes the ordered backlog (the ordering command in
 # .claude/skills/gaia/references/debt.md) and debt-backlog.sh's report on it,
 # and prints {"job":"debt","issue":<n>,...} for the first candidate it does not
 # skip, else {"job":"none",...}.
 # Every object carries "skipped": [{"item","reason"}], and each skip is also
-# printed to stderr as `gaia-next: skipped <item>: <reason>`. A plan or pr job
-# whose branch holds a parked marker carries "parked": <its reason code>.
+# printed to stderr as `gaia-next: skipped <item>: <reason>`. A pr job whose
+# branch holds a parked marker carries "parked": <its reason code>.
 #
 # Skips apply in an unattended run only (autonomy_active or
 # autonomy_session_headless in autonomy-lib.sh), except a branch another live
@@ -66,7 +64,7 @@
 # checkout itself holds the branch, the branch's worktree entry is stale (its
 # folder is gone), or the add fails.
 #
-# Exit: 0 an answer; 1 a read failed (git, gh, the notebook, an input file) or
+# Exit: 0 an answer; 1 a read failed (git, gh, an input file) or
 # the worktree verb refused, with one stderr line; 2 usage, a library that will not load, or a --root
 # outside a git working tree.
 
@@ -99,8 +97,6 @@ next_usage() {
 # shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/gaia-next-usage-lib.sh" || next_fail "cannot load gaia-next-usage-lib.sh" 2
 # shellcheck source=/dev/null
-. "$NEXT_SCRIPT_DIRECTORY/notebook/notebook-lib.sh" || next_fail "cannot load notebook-lib.sh" 2
-# shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/usage-lib.sh" || next_fail "cannot load usage-lib.sh" 2
 
 verb="${1:-}"
@@ -131,8 +127,6 @@ command -v git >/dev/null 2>&1 || next_fail "git is required and was not found o
 tree_root="$(gaia_resolve_tree_root "${root_argument:-$PWD}")" ||
   next_fail "not inside a git working tree: ${root_argument:-$PWD}" 2
 main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || next_fail "cannot resolve the main checkout"
-# The notebook library resolves its main checkout from this tree.
-export GAIA_NOTEBOOK_TREE="$tree_root"
 
 autonomous=0
 { autonomy_active "$tree_root" || autonomy_session_headless; } && autonomous=1
@@ -244,32 +238,8 @@ foreign_session_pid() {
   printf '%s\n' "$pid"
 }
 
-# running_plans: prints `<plan directory>\t<branch>` for each plan folder whose
-# RUNNING sentinel stands, spec-less plans first, each group sorted.
-running_plans() {
-  local kind_directory name plan_directory branch
-  kind_directory="$(gaia_notebook_kind_directory plan)" || return 1
-  while IFS= read -r name; do
-    [ -n "$name" ] || continue
-    plan_directory="$kind_directory/$name"
-    [ -f "$plan_directory/RUNNING" ] || continue
-    branch="$(sed -n 's/^branch:[[:space:]]*//p' "$plan_directory/RUNNING" | head -n 1)"
-    printf '%s\t%s\n' "$plan_directory" "$branch"
-  done < <(gaia_notebook_folders plan) || return 1
-  kind_directory="$(gaia_notebook_kind_directory spec)" || return 1
-  while IFS= read -r name; do
-    [ -n "$name" ] || continue
-    for plan_directory in "$kind_directory/$name"/plan*; do
-      [[ "${plan_directory##*/}" =~ $_GAIA_NOTEBOOK_SPEC_PLAN_PATTERN ]] || continue
-      [ -d "$plan_directory" ] && [ ! -L "$plan_directory" ] && [ -f "$plan_directory/RUNNING" ] || continue
-      branch="$(sed -n 's/^branch:[[:space:]]*//p' "$plan_directory/RUNNING" | head -n 1)"
-      printf '%s\t%s\n' "$plan_directory" "$branch"
-    done
-  done < <(gaia_notebook_folders spec) || return 1
-}
-
 pick() {
-  local plans plan_directory branch reason hit default_marker plan_branches="" prs number head updated_at spec item holder stuck issue_body_file band_job
+  local branch reason hit default_marker prs number head updated_at item holder stuck issue_body_file band_job
   band_job="$(gaia_next_band_handoff "$main_root")" && answer "$band_job"
   if [ "$skip_usage" = 0 ] || [ "$autonomous" = 1 ]; then
     band_job="$(gaia_next_usage_pause "$tree_root")" && answer "$band_job"
@@ -290,42 +260,6 @@ pick() {
           state_file: ($marker | sub("/[^/]*$"; "/STATE.md")), marker: $marker}')"
     fi
   fi
-  plans="$(running_plans)" || next_fail "cannot list the notebook's plan folders"
-  while IFS=$'\t' read -r plan_directory branch; do
-    [ -n "$plan_directory" ] || continue
-    plan_branches="$plan_branches$branch"$'\n'
-    item="plan ${plan_directory#"$main_root/"}"
-    if [ "$autonomous" = 1 ]; then
-      if [ -z "$branch" ]; then
-        skip "$item" "its RUNNING sentinel names no branch"
-        continue
-      fi
-      if ! git -C "$tree_root" show-ref --verify --quiet "refs/heads/$branch"; then
-        skip "$item" "its branch $branch is not in this clone"
-        continue
-      fi
-    fi
-    if [ -n "$branch" ] && holder="$(foreign_session_pid "$branch")"; then
-      skip "$item" "its worktree is locked by a live Claude session (pid $holder)"
-      continue
-    fi
-    if [ -n "$branch" ] && gaia_next_handoff_skip "$main_root" "$branch"; then
-      skip "$item" "a hand-off checkpoint from this session; it continues in a fresh session"
-      continue
-    fi
-    reason="$( [ -z "$branch" ] || parked_reason "$branch")" || reason=""
-    if [ "$autonomous" = 1 ] && [ -n "$reason" ]; then
-      skip "$item" "parked ($reason)"
-      continue
-    fi
-    if [ "$autonomous" = 1 ] && hit="$(protected_path_named "$plan_directory"/task-*.md)"; then
-      skip "$item" "names $hit in the protected set"
-      continue
-    fi
-    answer "$(jq -cn --arg plan_dir "$plan_directory" --arg branch "$branch" --arg parked "$reason" \
-      '{job: "plan", plan_dir: $plan_dir, branch: $branch} + (if $parked == "" then {} else {parked: $parked} end)')"
-  done <<<"$plans"
-
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
   prs="$(cd "$tree_root" && gh pr list --author @me --state open --limit 200 --json number,headRefName,headRefOid,updatedAt \
     --jq 'sort_by(.number) | .[] | "\(.number)\t\(.headRefName)\t\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)" ||
@@ -333,7 +267,6 @@ pick() {
   while IFS=$'\t' read -r number branch head updated_at; do
     [ -n "$number" ] || continue
     git -C "$tree_root" show-ref --verify --quiet "refs/heads/$branch" || continue
-    printf '%s' "$plan_branches" | grep -qxF -- "$branch" && continue
     if holder="$(foreign_session_pid "$branch")"; then
       skip "pr #$number" "its worktree is locked by a live Claude session (pid $holder)"
       continue
@@ -355,7 +288,7 @@ pick() {
       '{job: "pr", pr: $pr, branch: $branch} + (if $parked == "" then {} else {parked: $parked} end)')"
   done <<<"$prs"
 
-  # A debt fix that stopped before its pull request opened is no plan and no PR,
+  # A debt fix that stopped before its pull request opened has no PR,
   # and the backlog pass excludes its claimed issue, so no other tier finds it.
   stuck="$(cd "$tree_root" && bash "$NEXT_SCRIPT_DIRECTORY/debt-stuck-fixes.sh" --dir "$tree_root")" ||
     next_fail "cannot read the stopped debt fixes"
@@ -386,22 +319,6 @@ pick() {
       '{job: "debt-resume", issue: $issue, branch: $branch} + (if $parked == "" then {} else {parked: $parked} end)')"
   done <<<"$stuck"
 
-  # The allocator's stderr (its refusal reason, or the one-time notebook move
-  # command) is left unsilenced so it reaches the operator. In an unattended run
-  # the spec tier is skipped anyway, so a failure there does not end the pick
-  # before the backlog tier.
-  if ! spec="$(bash "$NEXT_SCRIPT_DIRECTORY/spec/spec-allocator.sh" in_progress "$main_root")"; then
-    [ "$autonomous" = 1 ] || next_fail "spec-allocator.sh in_progress failed"
-    skip "the draft-spec tier" "spec-allocator.sh in_progress failed"
-    spec=""
-  fi
-  if [ -n "$spec" ] && [ "$spec" != none ]; then
-    if [ "$autonomous" = 1 ]; then
-      skip "spec $spec" "a draft spec is interactive only"
-    else
-      answer "$(jq -cn --arg spec "$spec" '{job: "spec", spec: $spec}')"
-    fi
-  fi
   answer '{"job":"backlog"}'
 }
 

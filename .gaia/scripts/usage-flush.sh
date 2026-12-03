@@ -95,7 +95,7 @@ else
 fi
 [ -n "$UF_MAIN" ] && [ -d "$UF_MAIN" ] || exit 0
 
-_gaia_usage_load with_ledger_lock spec/with-ledger-lock.sh || {
+_gaia_usage_load with_ledger_lock with-ledger-lock.sh || {
   _uf_log "with-ledger-lock.sh not found; nothing recorded"
   exit 0
 }
@@ -357,24 +357,20 @@ _uf_agent_fields() {
 }
 
 # The research roots come from the notebook library so no path is spelled here.
-# Resolved on first use, not at start: the library load and readiness check cost
-# git calls that every flush would otherwise pay before its first read of the
-# ledger. Binding is a string-prefix match that never tests a folder exists. An
-# absent, unready or unresolvable library leaves the list empty: every other row
-# is still recorded and the cause is logged once.
+# Resolved on first use, not at start: the library load costs git calls that
+# every flush would otherwise pay before its first read of the ledger. Binding
+# is a string-prefix match that never tests a folder exists. An absent or
+# unresolvable library leaves the list empty: every other row is still
+# recorded and the cause is logged once.
 _uf_resolve_research_roots() {
-  local note research_directory
+  local research_directory
   UF_RESEARCH_ROOTS_JSON='[]'
   if _gaia_usage_load gaia_notebook_kind_directory notebook/notebook-lib.sh; then
     export GAIA_NOTEBOOK_TREE="$UF_MAIN"
-    if note="$(gaia_notebook_require_ready 2>&1)"; then
-      if research_directory="$(gaia_notebook_kind_directory research 2>/dev/null)" && [ -n "$research_directory" ]; then
-        UF_RESEARCH_ROOTS_JSON="$(jq -nc --arg research_root "${research_directory%/}/" '[$research_root]')" || UF_RESEARCH_ROOTS_JSON='[]'
-      else
-        _uf_log "notebook research folder unresolvable; research writes are not bound"
-      fi
+    if research_directory="$(gaia_notebook_kind_directory research 2>/dev/null)" && [ -n "$research_directory" ]; then
+      UF_RESEARCH_ROOTS_JSON="$(jq -nc --arg research_root "${research_directory%/}/" '[$research_root]')" || UF_RESEARCH_ROOTS_JSON='[]'
     else
-      _uf_log "research writes are not bound: ${note:-the notebook is not ready}"
+      _uf_log "notebook research folder unresolvable; research writes are not bound"
     fi
   else
     _uf_log "notebook library not found; research writes are not bound"

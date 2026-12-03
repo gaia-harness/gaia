@@ -134,11 +134,6 @@ const PATH_PREFIXES = ['.gaia/', '.claude/', '.github/'] as const;
  *     `notebook-lib-paths.sh` to locate a project's auto-memory directory. It
  *     lives outside the repo on every machine and structurally can never have
  *     a manifest entry.
- *   - `.claude/shell-snapshots`: Claude Code's own per-Bash-call snapshot
- *     wrapper directory, referenced inside `SNAPSHOT_WRAPPER_PATTERN`, a
- *     regex literal in `spec-session-lock.sh` that MATCHES/REJECTS the
- *     wrapper's command line. It is never sourced or executed, just compared
- *     against, so it cannot be a runtime dependency.
  *   - `.claude/settings.local.json`: named by `audit-fix-verify.sh` in its
  *     enforcement-set array, as a path the audit fixer must not edit. It is
  *     compared against a changed-path list, never sourced or executed, and it
@@ -180,7 +175,6 @@ const PROSE_PATH_ALLOWLIST: ReadonlySet<string> = new Set([
   '.claude/rules/storybook.md',
   '.claude/rules/tailwind.md',
   '.claude/settings.local.json',
-  '.claude/shell-snapshots',
   '.claude/skills/a11y-fixes',
   '.claude/skills/eslint-fixes',
   '.claude/skills/gaia-react-perf',

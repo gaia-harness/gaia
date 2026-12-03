@@ -131,9 +131,9 @@ next_case() {
 # tree $2, so a scratch hook copy finds the plan run the real checkout would.
 copy_notebook_libraries() {
   local from_scripts="$1/.gaia/scripts" to_scripts="$2/.gaia/scripts"
-  mkdir -p "$to_scripts/spec"
+  mkdir -p "$to_scripts"
   cp -R "$from_scripts/notebook" "$to_scripts/notebook"
-  cp "$from_scripts/spec/with-ledger-lock.sh" "$to_scripts/spec/"
+  cp "$from_scripts/with-ledger-lock.sh" "$to_scripts/"
   cp "$from_scripts/exclusive-lock-lib.sh" "$from_scripts/main-root-lib.sh" "$to_scripts/"
 }
 

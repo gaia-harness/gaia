@@ -32,7 +32,7 @@ setup() {
   printf '.notebook\n.gaia/local\n' >"$WORK/.gitignore"
   printf '{"version":1,"items":[]}\n' >"$WORK/.notebook/catalog.json"
   printf '%s\n' '#!/usr/bin/env bash' \
-    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--head*) printf "[]" ;; esac; exit 0; fi' \
+    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--head*) printf "[]" ;; *--jq*) [ -f "$GH_PRS_FILE" ] && cat "$GH_PRS_FILE" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "[]"; exit 0; fi' \
     'exit 9' >"$BIN/gh"
   chmod +x "$BIN/gh"
@@ -70,9 +70,10 @@ autonomy_on() {
   lines '{"enabled": true, "expires_at": "2099-01-01T00:00:00Z", "may_merge": false}'
 }
 
-running_plan() {
-  mkdir -p "$WORK/.notebook/plans/$1"
-  printf 'branch: %s\nmode: worktree\n' "$2" >"$WORK/.notebook/plans/$1/RUNNING"
+# open_pr: one open pull request on the branch feat/1-plan-work for the queue to take.
+open_pr() {
+  export GH_PRS_FILE="$BATS_TEST_TMPDIR/prs"
+  printf '1\tfeat/1-plan-work\n' >"$GH_PRS_FILE"
 }
 
 # pick_session <session> [pick args]: the picker run as that session, attended
@@ -116,7 +117,7 @@ assert_no_pause() {
 
 @test "pick prints a pause job at or past a line with the window, figure, line, reset label and resume pin" {
   local reset=$((NOW + 7200)) label expected pin_epoch
-  running_plan alpha-plan feat/1-plan-work
+  open_pr
   reading "$SESSION" 92 "$reset" 40 "$((NOW + 86400))"
   label="$(window_label five_hour)"
   [ -n "$label" ] || return 1
@@ -130,14 +131,14 @@ assert_no_pause() {
   [ "$output" = "$expected" ] || { echo "$output"; return 1; }
   [ "$stderr" = "gaia-next: five_hour usage at 92% (line 90); no new job until $label" ] || { echo "$stderr"; return 1; }
 
-  # Exactly at the line pauses; one below it takes the queue's plan job.
+  # Exactly at the line pauses; one below it takes the queue's pull request job.
   reading "$SESSION" 90 "$reset" 40 "$((NOW + 86400))"
   own_pick
   assert_pause five_hour 90 90 || return 1
   reading "$SESSION" 89 "$reset" 89 "$((NOW + 86400))"
   own_pick
   [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
   # A stored 89.5 shows as 90 and pauses; 89.4 shows as 89 and does not.
   reading "$SESSION" 89.5 "$reset" - -
   own_pick
@@ -286,24 +287,24 @@ assert_no_pause() {
 
 @test "a pick after a reset takes a job, and a window still over pauses until its own reset" {
   local five_reset=$((NOW + 3600)) seven_reset=$((NOW + 172800))
-  running_plan alpha-plan feat/1-plan-work
+  open_pr
   reading "$SESSION" 95 "$five_reset" 40 "$seven_reset"
   own_pick
   assert_pause five_hour 95 90 || return 1
   GAIA_RATE_LIMITS_NOW="$((five_reset + 10))" own_pick
   [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
   # Both over: the five-hour reset passes while the seven-day window still pauses.
   reading "$SESSION" 95 "$five_reset" 95 "$seven_reset"
   GAIA_RATE_LIMITS_NOW="$((five_reset + 10))" own_pick
   assert_pause seven_day 95 90 || return 1
   GAIA_RATE_LIMITS_NOW="$((seven_reset + 10))" own_pick
-  [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
 }
 
 @test "the reset label and the resume pin are literal local-time values: HH:MM today, Ddd HH:MM on a later day" {
   local reset=$((NOW + 7200))
-  running_plan alpha-plan feat/1-plan-work
+  open_pr
   reading "$SESSION" 92 "$reset" 40 "$((NOW + 86400))"
   # UTC: the reset is later today, so the label is bare HH:MM and the pin is UTC.
   own_pick
@@ -318,12 +319,12 @@ assert_no_pause() {
 
 # bats test_tags=protected
 @test "the usage skip is ignored in an unattended run and honored in an attended one" {
-  running_plan alpha-plan feat/1-plan-work
+  open_pr
   reading "$SESSION" 95 "$((NOW + 7200))" - -
   # Attended, switch off: the skip takes the queue's job.
   own_pick --skip-usage
   [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
   # The switch live: the skip is ignored.
   autonomy_on
   own_pick --skip-usage

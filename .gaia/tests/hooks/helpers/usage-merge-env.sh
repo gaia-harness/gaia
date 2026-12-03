@@ -39,7 +39,7 @@ build_repo() {
   mkdir -p "$REPO" "$PROJECTS_DIRECTORY/$(encode_project_path "$REPO")"
   git -C "$REPO" init -q -b main
   git -C "$REPO" -c commit.gpgsign=false commit -q --allow-empty -m init
-  mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts" "$REPO/.gaia/scripts/spec" "$TELEMETRY_DIRECTORY"
+  mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts" "$TELEMETRY_DIRECTORY"
   local copied_file
   cp "$SOURCE_ROOT/.claude/hooks/pr-merge-cost.sh" "$REPO/.claude/hooks/"
   for copied_file in verb-arming.sh verb-arming-walk.sh verb-arming-view.sh verb-arming-live-helpers.sh \
@@ -52,7 +52,7 @@ build_repo() {
     "$SOURCE_ROOT"/.gaia/scripts/branch-name-lib.sh; do
     cp "$copied_file" "$REPO/.gaia/scripts/"
   done
-  cp "$SOURCE_ROOT/.gaia/scripts/spec/with-ledger-lock.sh" "$REPO/.gaia/scripts/spec/"
+  cp "$SOURCE_ROOT/.gaia/scripts/with-ledger-lock.sh" "$REPO/.gaia/scripts/"
   cp "$SOURCE_ROOT/.gaia/scripts/exclusive-lock-lib.sh" "$REPO/.gaia/scripts/"
   mkdir -p "$REPO/.gaia/scripts/notebook"
   cp "$SOURCE_ROOT"/.gaia/scripts/notebook/*.sh "$REPO/.gaia/scripts/notebook/"

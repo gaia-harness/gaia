@@ -29,7 +29,7 @@
 # Every function a derivation can reach, so the version stamp changes whenever
 # derivation code does. A guard test recomputes the closure and fails when a
 # reachable name is missing.
-GAIA_USAGE_MEMO_FUNCTIONS="gaia_usage_branch_map gaia_usage_derive_map _gaia_usage_branch_parents _gaia_usage_pad3 _gaia_usage_capture _gaia_usage_set_branch_key _gaia_usage_hash16 gaia_usage_valid_reference _gaia_usage_load gaia_branch_normalize _gaia_branch_set_normalized gaia_branch_classify _gaia_branch_set_class _gaia_branch_is_members _gaia_branch_is_digits _gaia_branch_set_leading_digits gaia_branch_members _gaia_usage_memo_derive"
+GAIA_USAGE_MEMO_FUNCTIONS="gaia_usage_branch_map gaia_usage_derive_map _gaia_usage_branch_parents _gaia_usage_capture _gaia_usage_set_branch_key _gaia_usage_hash16 gaia_usage_valid_reference _gaia_usage_load gaia_branch_normalize _gaia_branch_set_normalized gaia_branch_classify _gaia_branch_set_class _gaia_branch_is_members _gaia_branch_is_digits _gaia_branch_set_leading_digits gaia_branch_members _gaia_usage_memo_derive"
 
 _GAIA_USAGE_MEMO_EMPTY='{"derive":{},"models":[],"stores":{}}'
 

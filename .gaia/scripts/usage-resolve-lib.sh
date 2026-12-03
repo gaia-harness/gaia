@@ -23,32 +23,21 @@
 # the name implies. Runs in the caller's shell (the branch-name readers write
 # to the scratch file, not a subshell), so a readout over thousands of
 # distinct branches forks nothing per branch.
-# `spec-<nnn>-*` and `<type>/<n>-*` are matched here rather than in
-# branch-name-lib.sh because that lib reads back only the names GAIA mints,
-# and both of these classify there as `adhoc unknown`. gaia_branch_spec_number
-# is not used: it strips leading zeros, and a two-digit SPEC ref fails the ref
-# grammar and never joins the zero-padded ref the SPEC was minted under.
+# `<type>/<n>-*` is matched here rather than in branch-name-lib.sh because
+# that lib reads back only the names GAIA mints, and this one classifies there
+# as `adhoc unknown`.
 _gaia_usage_branch_parents() {
-  local branch_name="$1" branch_key="$2" scratch_file="$3" classification unit member parent_reference pad issue_number
+  local branch_name="$1" branch_key="$2" scratch_file="$3" classification member parent_reference issue_number
   local -a parent_references=()
   _gaia_usage_capture "$scratch_file" gaia_branch_classify "$branch_name"
   # shellcheck disable=SC2154  # set by _gaia_usage_capture (usage-lib.sh)
   classification="$_gaia_usage_text"
-  unit="${classification#* }"
   # gaia_branch_members prints only for a branch that classifies as a drain.
   if [ "${classification%% *}" = drain ]; then
     gaia_branch_members "$branch_name" >"$scratch_file"
     while IFS= read -r member; do
       [ -n "$member" ] && parent_references[${#parent_references[@]}]="issue:$member"
     done <"$scratch_file"
-  fi
-  case "$classification" in
-    "plan SPEC-"*) _gaia_usage_pad3 "${unit#SPEC-}"; parent_references[${#parent_references[@]}]="spec:SPEC-$pad" ;;
-    "plan plan-"*) _gaia_usage_pad3 "${unit#plan-}"; parent_references[${#parent_references[@]}]="plan:PLAN-$pad" ;;
-  esac
-  if [[ "$branch_name" =~ ^spec-([0-9]+)(-|$) ]]; then
-    _gaia_usage_pad3 "${BASH_REMATCH[1]}"
-    parent_references[${#parent_references[@]}]="spec:SPEC-$pad"
   fi
   # The alternation is the `types` list of .gaia/conventional-commits.json
   # (pinned by usage-resolve.bats). A date-shaped unit, such as the hook's
@@ -64,13 +53,6 @@ _gaia_usage_branch_parents() {
     flat[${#flat[@]}]="$branch_key"
     flat[${#flat[@]}]="$parent_reference"
   done
-}
-
-# Sets the caller's `pad`. Minted digits are kept; only a number shorter than
-# three digits is padded. 10# because printf reads a leading zero as octal and
-# rejects `08`.
-_gaia_usage_pad3() {
-  if [ "${#1}" -ge 3 ]; then pad="$1"; else printf -v pad '%03d' "$((10#$1))"; fi
 }
 
 # gaia_usage_derive_map <branch-ref>...: JSON object of each branch ref to the
@@ -125,33 +107,6 @@ gaia_usage_keys_json() {
   jq -nc --arg default_branch "$default_branch" 'input as $scan | input as $derive_map
     | {derive: $derive_map, default: $default_branch, models: $scan.models}' <<<"$scan_json
 $derive"
-}
-
-# gaia_usage_spec_lineage <SPEC.md>: the frontmatter spec_id on the first line,
-# then each lineage: entry (flow or block list) trimmed of spaces and quotes.
-# The same two list forms the SPEC lint accepts; nothing is validated here.
-gaia_usage_spec_lineage() {
-  local frontmatter id inline entries entry
-  frontmatter="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$1")"
-  id="$(printf '%s\n' "$frontmatter" | sed -n 's/^spec_id:[[:space:]]*//p' | head -n 1)"
-  inline="$(printf '%s\n' "$frontmatter" | sed -n 's/^lineage:[[:space:]]*//p' | head -n 1)"
-  inline="${inline%"${inline##*[![:space:]]}"}"
-  if [ -n "$inline" ]; then
-    entries="${inline#\[}"
-    entries="$(printf '%s' "${entries%\]}" | tr ',' '\n')"
-  else
-    entries="$(printf '%s\n' "$frontmatter" | awk '/^lineage:/ { in_lineage = 1; next } in_lineage && /^[A-Za-z_][A-Za-z0-9_]*:/ { in_lineage = 0 }
-      in_lineage && /^[[:space:]]*-[[:space:]]/ { sub(/^[[:space:]]*-[[:space:]]+/, ""); print }')"
-  fi
-  while IFS= read -r entry; do
-    entry="${entry#"${entry%%[![:space:]]*}"}"
-    entry="${entry%"${entry##*[![:space:]]}"}"
-    entry="${entry#[\"\']}" entry="${entry%[\"\']}"
-    printf '%s\n' "$entry"
-  done <<EOF_LINEAGE
-$id
-$entries
-EOF_LINEAGE
 }
 
 # shellcheck disable=SC2034,SC2016  # consumed by sourcing scripts; jq source, no shell expansion

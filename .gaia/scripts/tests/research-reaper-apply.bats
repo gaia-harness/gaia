@@ -2,7 +2,7 @@
 #
 # `apply` of the research reaper (.gaia/scripts/notebook/research-reaper.sh):
 # the interactive-session gate, reap and snooze, the keep-rule re-check at
-# delete time, containment of a hostile slug, and the readiness order. `list`
+# delete time, and containment of a hostile slug. `list`
 # and the keep rules live in research-reaper.bats.
 #
 # The interactive gate reads CLAUDE_CODE_ENTRYPOINT and the session's
@@ -119,19 +119,19 @@ expect_session_refused() {
 # --- eligibility is decided at delete time -----------------------------------
 
 # bats test_tags=protected
-@test "apply refuses an active folder and a closed folder cited by a ready plan, exit 8, nothing changed" {
+@test "apply refuses an active folder and a closed folder cited in memory, exit 8, nothing changed" {
   reaper_fixture
   interactive_session
   local before_tree before_catalog slug
 
   add_research still-active active
   add_research cited-closed closed
-  add_plan PLAN-201 ready '{"research":["cited-closed"]}'
+  memory_cites cited-closed.md "notes live in ${NEW_PREFIX}cited-closed/README.md"
   before_tree="$(tree_digest)"
   before_catalog="$(catalog_snapshot)"
   run_reaper apply --reap still-active --reap cited-closed
   [ "$status" -eq 8 ] || { echo "active and cited: status $status"; return 1; }
-  for slug in still-active cited-closed status-active cited-by-plan; do
+  for slug in still-active cited-closed status-active cited-in-memory; do
     grep -qF "$slug" <<<"$stderr" || { echo "active and cited: stderr lacks '$slug'"; return 1; }
   done
   [ "$(tree_digest)" = "$before_tree" ] || { echo "active and cited: the notebook tree changed"; return 1; }
@@ -141,7 +141,7 @@ expect_session_refused() {
   add_research stale-notes closed
   run_reaper list
   [ "$(printf '%s' "$output" | jq -c '[.eligible[].slug]')" = '["stale-notes"]' ] || { echo "cited after list: list proposed '$output'"; return 1; }
-  add_spec SPEC-210 draft '{"research":["stale-notes"]}'
+  memory_cites stale-notes.md "notes live in ${NEW_PREFIX}stale-notes/README.md"
   run_reaper apply --reap stale-notes
   [ "$status" -eq 8 ] || { echo "cited after list: status $status"; return 1; }
   [ -d "$RESEARCH/stale-notes" ] || { echo "cited after list: folder removed"; return 1; }
@@ -232,7 +232,6 @@ expect_session_refused() {
   add_research folder-a closed
   add_research folder-b closed
   add_research bystander closed '{}' "$(now_iso)"
-  add_spec SPEC-220 merged '{"research":["bystander"]}'
   interactive_session
   local before_tree before_catalog first_list
   before_tree="$(tree_digest)"
@@ -262,16 +261,4 @@ expect_session_refused() {
   [ "$(printf '%s' "$before_catalog" | jq -S '.items[] | select(.id == "folder-b")')" = "$(jq -S '.items[] | select(.id == "folder-b") | del(.snoozed_until)' "$CATALOG")" ]
   run_reaper list
   [ "$(printf '%s' "$output" | jq -c '.eligible')" = '[]' ]
-}
-
-# --- readiness, usage and containment ------------------------------------------
-
-@test "a not-ready machine exits 3 for list and for a non-interactive apply, never 7" {
-  reaper_fixture --legacy
-  run_reaper list
-  [ "$status" -eq 3 ]
-  grep -qF 'bash .gaia/scripts/notebook/move.sh run' <<<"$stderr"
-  run_reaper apply --reap x
-  [ "$status" -eq 3 ]
-  grep -qF 'bash .gaia/scripts/notebook/move.sh run' <<<"$stderr"
 }

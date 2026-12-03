@@ -37,7 +37,6 @@ allowlist='- `.gaia/cli/` (except the `gaia` and `gaia-maintainer` bundles)
 - `.claude/skills/`
 - `.claude/commands/`
 - `.claude/agents/`
-- `.gaia/scripts/spec/`
 - `.gaia/manifest.json`'
 
 # shellcheck disable=SC2016

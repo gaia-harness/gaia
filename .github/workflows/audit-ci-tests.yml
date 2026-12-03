@@ -339,8 +339,8 @@ jobs:
               - '.gaia/audit-ci.yml'
               # The INV-7 concurrency meter (.gaia/tests/concurrency/) and the
               # sources it drives. Most are already listed above -- it copies
-              # .claude/hooks/**, .gaia/scripts/**, .gaia/statusline/** and
-              # .gaia/scripts/spec/** into its fixtures at their real
+              # .claude/hooks/**, .gaia/scripts/** and .gaia/statusline/**
+              # into its fixtures at their real
               # repo-relative paths -- but these three are not, and each is a
               # source the meter reads:
               #   state-registry.json  copied into every fixture, so a

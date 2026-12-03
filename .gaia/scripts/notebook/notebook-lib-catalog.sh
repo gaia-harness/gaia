@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Catalog reads, locks and writes for the notebook library. Sourced only by
-# notebook-lib.sh, which owns the schema, the exit codes, the catalog filename
-# and the readiness gate; see its header. Never call these before that file
+# notebook-lib.sh, which owns the schema, the exit codes and the catalog
+# filename; see its header. Never call these before that file
 # has loaded.
 
 _GAIA_NOTEBOOK_EMPTY_CATALOG='{"version":1,"items":[]}'
@@ -20,6 +20,9 @@ _gaia_notebook_require_jq() {
   return 1
 }
 
+# Rows of the retired spec and plan kinds, left by an earlier release, are
+# tolerated here and removed by _gaia_notebook_catalog_load, so no read returns
+# them and the next locked write drops them.
 # Reads stdin as the whole catalog text and prints "ok" or the reason it is
 # corrupt. Slurping catches an empty file and trailing values, both of which a
 # plain jq read accepts silently.
@@ -32,13 +35,13 @@ _gaia_notebook_catalog_verdict() {
         elif (.items | type) != "array" then "items is not an array"
         elif any(.items[]; type != "object") then "a row is not an object"
         elif any(.items[]; (.kind | type) != "string" or (.id | type) != "string" or (.status | type) != "string") then "a row is missing kind, id or status"
-        elif any(.items[]; .kind != "spec" and .kind != "plan" and .kind != "research") then "a row has a non-canonical kind"
+        elif any(.items[]; .kind != "research" and .kind != "spec" and .kind != "plan") then "a row has a non-canonical kind"
         else "ok" end
     end' 2>/dev/null || printf 'not valid JSON\n'
 }
 
 # _gaia_notebook_catalog_load <main>: prints the validated catalog, or the
-# empty catalog when the file is absent; 4 with one named line when corrupt.
+# empty catalog when the file is absent, without any retired spec or plan row; 4 with one named line when corrupt.
 _gaia_notebook_catalog_load() {
   local main="$1" catalog_path text verdict
   _gaia_notebook_require_jq || return 1
@@ -53,7 +56,7 @@ _gaia_notebook_catalog_load() {
     printf 'GAIA_NOTEBOOK_CATALOG_CORRUPT: %s: %s; nothing was changed, repair or restore it by hand\n' "$catalog_path" "$verdict" >&2
     return 4
   fi
-  printf '%s\n' "$text"
+  printf '%s' "$text" | jq '.items |= map(select(.kind == "research"))'
 }
 
 _gaia_notebook_catalog_has_move_complete() {
@@ -62,7 +65,7 @@ _gaia_notebook_catalog_has_move_complete() {
   printf '%s' "$catalog" | jq -r 'has("move_complete") and (.move_complete | type) == "object"'
 }
 
-# _gaia_notebook_lock_directory_for <main> <catalog|mint-spec|mint-plan>
+# _gaia_notebook_lock_directory_for <main> <lock name>
 _gaia_notebook_lock_directory_for() {
   printf '%s\n' "$1/.gaia/local/cache/shared/notebook-locks/$2"
 }
@@ -149,20 +152,6 @@ gaia_notebook_with_catalog_lock() {
   _gaia_notebook_run_under_catalog_lock "$main" "$@"
 }
 
-gaia_notebook_with_mint_lock() {
-  local kind="${1:-}" main lock_directory
-  case "$kind" in
-    spec | plan) ;;
-    *) printf 'notebook: mint locks exist for spec and plan only, not %s\n' "'$kind'" >&2; return 2 ;;
-  esac
-  shift
-  [ "$#" -ge 1 ] || return 2
-  main="$(_gaia_notebook_main)" || return 1
-  lock_directory="$(_gaia_notebook_lock_directory_for "$main" "mint-$kind")"
-  mkdir -p -- "$lock_directory" || return 1
-  with_ledger_lock "$lock_directory" "$@"
-}
-
 _gaia_notebook_json_object_or_refuse() {
   local label="$1" text="$2"
   if ! printf '%s' "$text" | jq -e 'type == "object"' >/dev/null 2>&1; then
@@ -203,15 +192,8 @@ gaia_notebook_row() {
 }
 
 _gaia_notebook_transform_register() {
-  local kind="$1" id="$2" row="$3" current
-  current="$(cat)"
-  if printf '%s' "$current" | jq -e --arg kind "$kind" --arg id "$id" \
-    'any(.items[]; .kind == $kind and .id == $id)' >/dev/null; then
-    [ "$kind" = "research" ] && return 0
-    printf 'notebook: %s %s is already registered\n' "$kind" "$id" >&2
-    return 2
-  fi
-  printf '%s' "$current" | jq --argjson row "$row" '.items += [$row]'
+  jq --arg kind "$1" --arg id "$2" --argjson row "$3" \
+    'if any(.items[]; .kind == $kind and .id == $id) then . else .items += [$row] end'
 }
 
 gaia_notebook_register() {
@@ -237,32 +219,6 @@ gaia_notebook_register() {
       + (if $subject == "" then {} else {subject: $subject} end)
       + (if $links == "" then {} else {links: ($links | fromjson)} end)')" || return 2
   _gaia_notebook_write "$main" _gaia_notebook_transform_register "$kind" "$id" "$row"
-}
-
-_gaia_notebook_transform_rename() {
-  local kind="$1" old_id="$2" new_id="$3" new_path="$4" current
-  current="$(cat)"
-  if printf '%s' "$current" | jq -e --arg kind "$kind" --arg id "$new_id" \
-    'any(.items[]; .kind == $kind and .id == $id)' >/dev/null; then
-    printf 'notebook: %s %s already exists; rename refused\n' "$kind" "$new_id" >&2
-    return 2
-  fi
-  if ! printf '%s' "$current" | jq -e --arg kind "$kind" --arg id "$old_id" \
-    'any(.items[]; .kind == $kind and .id == $id)' >/dev/null; then
-    printf 'notebook: no %s row %s to rename\n' "$kind" "$old_id" >&2
-    return 6
-  fi
-  printf '%s' "$current" | jq --arg kind "$kind" --arg old "$old_id" --arg new "$new_id" --arg path "$new_path" \
-    '.items |= map(if .kind == $kind and .id == $old then . + {id: $new, path: $path, renamed_from: $old} else . end)'
-}
-
-gaia_notebook_rename() {
-  local kind="${1:-}" old_id="${2:-}" new_id="${3:-}" main folder
-  gaia_notebook_valid_id "$kind" "$old_id" || return 2
-  gaia_notebook_valid_id "$kind" "$new_id" || return 2
-  main="$(_gaia_notebook_main)" || return 1
-  folder="$(_gaia_notebook_kind_folder "$kind")"
-  _gaia_notebook_write "$main" _gaia_notebook_transform_rename "$kind" "$old_id" "$new_id" "$folder/$new_id"
 }
 
 # Merges <patch> into an existing row, or refuses 6. The status stamp applies
@@ -322,31 +278,6 @@ gaia_notebook_snooze() {
   fi
   snooze_patch="$(jq -cn --arg until "$until" '{snoozed_until: $until}')" || return 2
   gaia_notebook_update research "${1:-}" "$snooze_patch"
-}
-
-# The one-time move's fold: create the row or shallow-merge onto it. The
-# status is carried verbatim, so a fold never fails on a ledger's history, but
-# the row must end up with a string status to stay schema-valid.
-_gaia_notebook_transform_upsert() {
-  local kind="$1" id="$2" row="$3" layout_path="$4"
-  jq --arg kind "$kind" --arg id "$id" --argjson row "$row" --arg path "$layout_path" '
-    if any(.items[]; .kind == $kind and .id == $id)
-    then .items |= map(if .kind == $kind and .id == $id then . + $row + {kind: $kind, id: $id} else . end)
-    else .items += [{kind: $kind, id: $id, path: $path} + $row + {kind: $kind, id: $id}] end'
-}
-
-gaia_notebook_upsert() {
-  local kind="${1:-}" id="${2:-}" row="${3:-}" main folder
-  gaia_notebook_valid_id "$kind" "$id" || return 2
-  _gaia_notebook_json_object_or_refuse "the row" "$row" || return 2
-  if ! printf '%s' "$row" | jq -e --arg kind "$kind" --arg id "$id" \
-    '((has("kind") | not) or .kind == $kind) and ((has("id") | not) or .id == $id)' >/dev/null; then
-    printf 'notebook: the row names a different kind or id than %s %s\n' "$kind" "$id" >&2
-    return 2
-  fi
-  main="$(_gaia_notebook_main)" || return 1
-  folder="$(_gaia_notebook_kind_folder "$kind")"
-  _gaia_notebook_write "$main" _gaia_notebook_transform_upsert "$kind" "$id" "$row" "$folder/$id"
 }
 
 _gaia_notebook_transform_move_complete() {

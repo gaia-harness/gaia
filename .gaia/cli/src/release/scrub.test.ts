@@ -2241,7 +2241,7 @@ describe('shipped absolute-paths check', () => {
       name: 'allows the elided /Users/.../ placeholder',
       out: ['leaks: none'],
       staged: {
-        '.gaia/scripts/spec/spec-session-lock.sh':
+        '.gaia/scripts/shell-snapshot-note.sh':
           '#   level 1: /bin/zsh -c source /Users/.../.claude/shell-snapshots/snap\n',
       },
     },
@@ -2252,9 +2252,9 @@ describe('shipped absolute-paths check', () => {
       config,
       exit: 1,
       name: 'still flags a real machine path on its own line',
-      out: ['leaks (1)', 'spec-session-lock.sh:2'],
+      out: ['leaks (1)', 'shell-snapshot-note.sh:2'],
       staged: {
-        '.gaia/scripts/spec/spec-session-lock.sh':
+        '.gaia/scripts/shell-snapshot-note.sh':
           '#   level 1: /bin/zsh -c source /Users/.../.claude/shell-snapshots/snap\n' +
           'LOCK_DIR="/Users/steven/Development/gaia/.gaia/local/locks"\n',
       },

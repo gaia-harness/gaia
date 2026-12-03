@@ -806,7 +806,7 @@ assert_position_preserving() {
   done
 }
 
-# --- the notebook allowance, against a fixture main checkout holding this tree's registry ---
+# --- notebook paths, against a fixture main checkout holding this tree's registry ---
 #
 # The hook reads the registry of the main checkout it runs in, so a linked
 # worktree running this suite would otherwise judge these paths by another
@@ -833,14 +833,14 @@ run_fixture_main_rmrf() {
   run bash -c 'cd "$3" && printf %s "$1" | bash "$2"' _ "$json" "$FIXTURE_MAIN/.claude/hooks/block-rm-rf.sh" "$FIXTURE_MAIN"
 }
 
-@test "notebook allowance: only spec and plan folders under the main checkout are removable" {
+@test "notebook paths: no folder under the main checkout's notebook is removable" {
   local failed=0
   stage_main_checkout_fixture
-  expect_fixture_rm_verdict "notebook allowance: rm -rf of a spec folder under the main checkout's notebook is allowed" allow "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/specs/SPEC-001" || failed=1
-  expect_fixture_rm_verdict "notebook allowance: rm -rf of a plan folder under the main checkout's notebook is allowed" allow "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/plans/PLAN-001" || failed=1
-  expect_fixture_rm_verdict "notebook allowance: rm -rf of the notebook's specs folder itself is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/specs" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.notebook/specs' is forbidden." || failed=1
-  expect_fixture_rm_verdict "notebook allowance: rm -rf of a research folder is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/research/topic-2026-10-01" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.notebook/research/topic-2026-10-01' is forbidden." || failed=1
-  expect_fixture_rm_verdict "notebook allowance: rm -rf of a spec folder under the old local root is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.gaia/local/specs/SPEC-001" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.gaia/local/specs/SPEC-001' is forbidden." || failed=1
+  expect_fixture_rm_verdict "notebook paths: rm -rf of a spec folder under the main checkout's notebook is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/specs/SPEC-001" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.notebook/specs/SPEC-001' is forbidden." || failed=1
+  expect_fixture_rm_verdict "notebook paths: rm -rf of a plan folder under the main checkout's notebook is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/plans/PLAN-001" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.notebook/plans/PLAN-001' is forbidden." || failed=1
+  expect_fixture_rm_verdict "notebook paths: rm -rf of the notebook's specs folder itself is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/specs" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.notebook/specs' is forbidden." || failed=1
+  expect_fixture_rm_verdict "notebook paths: rm -rf of a research folder is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.notebook/research/topic-2026-10-01" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.notebook/research/topic-2026-10-01' is forbidden." || failed=1
+  expect_fixture_rm_verdict "notebook paths: rm -rf of a spec folder under .gaia/local is denied" deny "rm -rf $FIXTURE_MAIN_PHYSICAL/.gaia/local/specs/SPEC-001" "BLOCKED: rm -rf of absolute path '$FIXTURE_MAIN_PHYSICAL/.gaia/local/specs/SPEC-001' is forbidden." || failed=1
   [ "$failed" -eq 0 ]
 }
 

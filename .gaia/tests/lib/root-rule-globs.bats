@@ -56,7 +56,7 @@ rule_matches_path() {
   local code_path
   for code_path in apps/web/app/components/button/index.tsx apps/web/.playwright/e2e/hydration.spec.ts \
     .github/workflows/cli-tests.yml apps/web/Dockerfile .githooks/pre-commit \
-    .gaia/scripts/spec/behaviors.mjs .gaia/scripts/spec/flows-lib.sh \
+    .gaia/scripts/worthiness-step.sh .gaia/scripts/notebook/notebook-lib.sh \
     packages/example/src/index.ts apps/example/app/root.tsx; do
     rule_matches_path "$RULES_DIRECTORY/code-comments.md" "$code_path" || { echo "code-comments.md missed $code_path" >&2; return 1; }
   done
@@ -66,7 +66,7 @@ rule_matches_path() {
   local code_path
   rule_matches_path "$RULES_DIRECTORY/wiki-style.md" "wiki/concepts/Notebook.md"
   for code_path in apps/web/app/components/button/index.tsx apps/web/.playwright/e2e/hydration.spec.ts \
-    .claude/hooks/ports-session-start.sh .gaia/scripts/spec/ledger-lib.sh; do
+    .claude/hooks/ports-session-start.sh .gaia/scripts/notebook/notebook-lib.sh; do
     run rule_matches_path "$RULES_DIRECTORY/wiki-style.md" "$code_path"
     [ "$status" -eq 1 ] || { echo "wiki-style.md matched $code_path" >&2; return 1; }
   done

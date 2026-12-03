@@ -51,7 +51,6 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   link --merge <pr> (--branch <raw> | --key <branch-ref>) [--merged-at <iso>] [--source <s>]
   link --pr <pr> --branch <raw> [--source <s>]      record a PR's branch
   unlink <child-ref> <parent-ref>                   tombstone an edge
-  lineage <path-to-SPEC.md>                         record a SPEC's lineage: entries
   declare <research:slug|init:slug> [--session <sid>] [--at <iso>]
   pr [<pr>] [--branch <raw> | --key <branch-ref>] [--merged-at <iso>] [--partial] [--unconfirmed]
      [--auditors <name>[,<name>...]] [--json]       the PR's cost box; --auditors splits it into
@@ -59,7 +58,7 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root
-  initiative <ref> --box [--json]                   the labelled cost box for <ref> (SPEC-NNN and PLAN-NNN work bare)
+  initiative <ref> --box [--json]                   the labelled cost box for <ref>
   reconcile                                         attributed vs unattributed spend
   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]
                                                     close a run, print its Cost line (--quiet prints none)
@@ -204,7 +203,7 @@ _branch_reference() {
 
 # _edge_rows <rows_file> <kind> <source> <skip_live 0|1> <child> <parent>...:
 # appends one row per pair to the rows file. A cycle refuses the whole call
-# unless skip_live is set (lineage and link --pr), where the pair is skipped
+# unless skip_live is set (link --pr), where the pair is skipped
 # instead.
 _edge_rows() {
   local rows="$1" kind="$2" edge_source="$3" skip="$4" edges child parent cycle_path session_id written_count=0
@@ -267,7 +266,7 @@ subcommand_link() {
     return
   fi
   SOURCE="${SOURCE:-link-command}"
-  _check_source link-command spec-frontmatter gh-pr-create gh-pr-merge || return 2
+  _check_source link-command gh-pr-create gh-pr-merge || return 2
   if [ -n "$PR_NUMBER" ]; then
     _is_pr "$PR_NUMBER" || { _error "--pr takes a PR number"; return 2; }
     [ -n "$BRANCH" ] || { _error "--pr needs --branch"; return 2; }
@@ -297,39 +296,6 @@ subcommand_unlink() {
   gaia_usage_valid_reference "${ARGS[1]}" || { _error "invalid parent ref"; return 2; }
   rows="$(_rows_file)" || return 1
   _edge_rows "$rows" unlink link-command 0 "${ARGS[0]}" "${ARGS[1]}" || { rm -f "$rows"; return 1; }
-  _append links.jsonl "$rows"
-}
-
-# Reads the frontmatter at call time only; nothing reads a SPEC file at read
-# time, so the edges must be on the ledger before the SPEC folder is reaped.
-subcommand_lineage() {
-  local path="${ARGS[0]-}" id entry rows exit_status first=1
-  local -a pairs=()
-  if [ -z "$path" ] || [ ! -f "$path" ]; then
-    printf "usage lineage: no SPEC file at '%s'\n" "${path//[^A-Za-z0-9._\/ -]/?}" >&2
-    return 2
-  fi
-  while IFS= read -r entry; do
-    if [ "$first" = 1 ]; then
-      first=0 id="$entry"
-      gaia_usage_valid_reference "spec:$id" || { _error "frontmatter spec_id is not SPEC-NNN"; return 2; }
-      continue
-    fi
-    [ -n "$entry" ] || continue
-    if ! gaia_usage_valid_reference "$entry"; then
-      _error "skipping lineage entry that is not a valid ref"
-      printf '  entry: %s\n' "${entry//[^A-Za-z0-9._:\/ -]/?}" >&2
-      continue
-    fi
-    pairs[${#pairs[@]}]="spec:$id"
-    pairs[${#pairs[@]}]="$entry"
-  done < <(gaia_usage_spec_lineage "$path")
-  [ "$first" = 0 ] || { _error "frontmatter spec_id is not SPEC-NNN"; return 2; }
-  [ "${#pairs[@]}" -gt 0 ] || return 0
-  rows="$(_rows_file)" || return 1
-  exit_status=0
-  _edge_rows "$rows" edge spec-frontmatter 1 "${pairs[@]}" || exit_status=$?
-  [ "$exit_status" = 0 ] || { rm -f "$rows"; [ "$exit_status" = 3 ] && return 0; return "$exit_status"; }
   _append links.jsonl "$rows"
 }
 
@@ -429,7 +395,6 @@ _auditors_json() {
 }
 
 subcommand_initiative() {
-  [ "${#ARGS[@]}" -ne 1 ] || ARGS[0]="$(gaia_usage_bare_reference "${ARGS[0]}")"
   if [ "${#ARGS[@]}" -ne 1 ] || ! gaia_usage_valid_reference "${ARGS[0]}"; then
     _error "initiative takes one valid ref"
     return 0
@@ -438,7 +403,7 @@ subcommand_initiative() {
     [ "$LINE" = 0 ] || { _error "--box and --line are exclusive"; return 0; }
     _box_flush_wait
     _readout 'usage_view_box_of($usage_records; $links; $reference; $memo_keys)' 'usage_view_box($reference)' \
-      usage_render_box "${ARGS[0]#*:}" "$JSON" "$BOX_FLUSH_INCOMPLETE"
+      usage_render_box "${ARGS[0]}" "$JSON" "$BOX_FLUSH_INCOMPLETE"
     return 0
   fi
   if [ "$LINE" = 1 ]; then
@@ -474,7 +439,6 @@ SUBCOMMAND="${1-}"
 case "$SUBCOMMAND" in
   link) _pre 1 "$@"; subcommand_link; exit ;;
   unlink) _pre 1 "$@"; subcommand_unlink; exit ;;
-  lineage) _pre 1 "$@"; subcommand_lineage; exit ;;
   declare) _pre 1 "$@"; subcommand_declare; exit ;;
   pr) _pre 0 "$@"; subcommand_pr; exit 0 ;;
   pr-branch) _pre 0 "$@"; subcommand_pr_branch; exit 0 ;;
