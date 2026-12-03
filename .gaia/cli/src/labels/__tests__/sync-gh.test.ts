@@ -6,8 +6,9 @@
  * end to end. Neither decision is reachable from a pure function, and each is
  * destructive or misleading when it goes the wrong way: the first gates a
  * label delete, the second decides what the manual command list is a list of.
- * It also drives one prune end to end, because only the executed sequence
- * shows whether a write follows the delete of the label it targets.
+ * It also drives a drifted deprecated label end to end, with and without
+ * --prune-deprecated, because only the executed calls show whether its drift
+ * edit is dropped when the run deletes it.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {LABEL_FEATURES} from '../../schemas/labels.js';

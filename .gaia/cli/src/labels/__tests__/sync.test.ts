@@ -54,12 +54,12 @@ const entryFor = (name: string): LiveLabel => {
 };
 
 /**
- * A deprecated entry, synthetic because the registry carries none.
+ * A deprecated entry, synthetic so these cases do not depend on which live
+ * registry entries are deprecated.
  *
  * `deprecated` is retirement vocabulary rather than a marker for one label:
  * an entry earns it whenever a name has to be withdrawn without deleting it
- * out from under the issues still carrying it. Nothing wears it today, so the
- * three cases below are what keep the prune path honest until something does.
+ * out from under the issues still carrying it.
  */
 const DEPRECATED_ENTRY: LabelEntry = {
   audience: 'maintainer',

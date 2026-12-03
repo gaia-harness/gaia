@@ -243,8 +243,9 @@ const plannedForPresent = (
  * Pure: the whole decision table, live labels in, planned actions out.
  *
  * `flags` is part of the call shape but the plan never reads it: what to
- * plan is flag-invariant, and which planned actions become writes is
- * `mutationFor`'s decision, taken later. The suites pin that invariance by
+ * plan is flag-invariant, and which planned actions become writes is decided
+ * later, by `mutationFor` and by `executePlan`, which skips a drift edit on a
+ * label the same run deletes. The suites pin that invariance by
  * planning across every flag combination.
  */
 export const planSync = (options: {
