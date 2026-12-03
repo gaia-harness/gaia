@@ -251,7 +251,7 @@ gaia_autonomy_statements() {
 # _gaia_autonomy_glob_word_gate <word> <predicate> <deny>: any word but a lone
 # `*` that holds `*`, `?` or `[` is expanded against the hook's working
 # directory, so a glob spelling of a protected path (`.claude/*/h.sh`) still
-# denies on the whole-text reading. A lone `*` stays a word: in command text it
+# denies on an unsound reading. A lone `*` stays a word: in command text it
 # is prose (`export * from`) far more often than a file list.
 _gaia_autonomy_glob_word_gate() {
   local word="$1" predicate="$2" deny="$3" match glob_was_off=0 matches
