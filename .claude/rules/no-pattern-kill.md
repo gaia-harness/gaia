@@ -1,0 +1,9 @@
+# No Pattern Kills
+
+Other sessions, worktrees and lanes share this machine, and a kill chosen by name or command line stops their processes too.
+
+- Kill only a process you started: a PID you launched (`$!` after a background start) or your own background task, through the task-stop tool.
+- Never `pkill`, `pkill -f`, `killall`, or `kill $(pgrep ...)`, and never a PID taken from a process listing or `lsof` you did not launch.
+- Bound a run that may hang before it starts (the Bash tool's `timeout`, a time limit you set) rather than killing it afterwards.
+
+`.claude/hooks/block-pattern-kill.sh` denies the pattern forms; whether the PID in a plain `kill <pid>` is yours is this rule's to settle.

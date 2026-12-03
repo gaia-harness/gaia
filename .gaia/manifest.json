@@ -39,6 +39,7 @@
     ".claude/hooks/block-main-destructive-git.sh": "owned",
     ".claude/hooks/block-manifest-write.sh": "owned",
     ".claude/hooks/block-no-verify.sh": "owned",
+    ".claude/hooks/block-pattern-kill.sh": "owned",
     ".claude/hooks/block-pr-create-without-draft.sh": "owned",
     ".claude/hooks/block-pr-reviewer-audit-read.sh": "owned",
     ".claude/hooks/block-rm-rf.sh": "owned",
@@ -147,6 +148,7 @@
     ".claude/rules/issue-claim.md": "owned",
     ".claude/rules/issue-writing.md": "owned",
     ".claude/rules/no-abbreviations.md": "owned",
+    ".claude/rules/no-pattern-kill.md": "owned",
     ".claude/rules/pr-merge.md": "owned",
     ".claude/rules/quality-gate.md": "owned",
     ".claude/rules/shell-cwd.md": "owned",
@@ -901,7 +903,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-03T13:02:31.841Z",
+  "generated": "2026-12-03T21:53:12.709Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
