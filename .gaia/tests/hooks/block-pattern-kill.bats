@@ -66,7 +66,7 @@ run_table() {
 }
 
 @test "xargs options are skipped and only the command xargs runs is judged" {
-  run_table deny 'pgrep x | xargs -I{} kill {}' 'pgrep x | xargs -n 1 kill' 'pgrep x | xargs -P 4 -r pkill' 'pgrep x | xargs -rn 1 kill' 'pgrep x | xargs --max-args 1 kill'
+  run_table deny 'pgrep x | xargs -I{} kill {}' 'pgrep x | xargs -n 1 kill' 'pgrep x | xargs -P 4 -r pkill' 'pgrep x | xargs -rn 1 kill' 'pgrep x | xargs --max-args 1 kill' 'pgrep x | xargs --eof kill' 'pgrep x | xargs --max-lines kill'
   run_table allow 'git ls-files -z | xargs -0 grep -lw kill' 'find . | xargs -n 1 grep -n killall' 'xargs grep -l kill' 'xargs -I{} echo kill {}'
 }
 
@@ -77,7 +77,8 @@ run_table() {
 
 @test "a heredoc body is data, and a command after its delimiter is still judged" {
   run_table allow $'cat > notes.txt <<EOF\nkillall is banned\nEOF' $'cat <<-\'EOF\'\n\tpkill x\n\tEOF'
-  run_table deny $'cat <<EOF\nnote\nEOF\npkill x'
+  run_table allow $'cat <<END-OF\nkillall x\nEND-OF'
+  run_table deny $'cat <<EOF\nnote\nEOF\npkill x' $'cat <<END-OF\nnote\nEND-OF\npkill x' $'echo $((a<<b))\npkill x'
 }
 
 @test "a Monitor command is judged as a Bash command" {

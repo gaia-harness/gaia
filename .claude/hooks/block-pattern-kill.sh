@@ -36,7 +36,10 @@
 # x"`) puts the word after it in command position. Deliver such text through a
 # file. `kill $((n))` reads as a substitution and is denied the same way.
 # A heredoc body is not read as commands; a long xargs option that takes a value
-# (`--max-args 1`) and a bundled short cluster ending in one (`-rn 1`) consume it.
+# (`--max-args 1`) and a bundled short cluster ending in one (`-rn 1`) consume it;
+# `--eof` and `--max-lines` bind a value only with `=`, so they consume nothing.
+# A heredoc delimiter is read as the whole word up to whitespace or a metacharacter,
+# and a `<<` inside `((...))` is skipped.
 set -euo pipefail
 
 payload=$(cat)
@@ -105,7 +108,7 @@ resolved_word() {
 # line itself stays. An opener spelled inside quoted text drops the lines after
 # it, failing toward allow.
 heredoc_quote_class="[\"'\\\\]"
-heredoc_pattern="(^|[^<])<<(-?)[[:space:]]*${heredoc_quote_class}?([A-Za-z_][A-Za-z0-9_]*)"
+heredoc_pattern="(^|[^<])<<(-?)[[:space:]]*${heredoc_quote_class}?([^[:space:]\"'<>|&;()\\\\]+)"
 without_heredoc_bodies=''
 heredoc_delimiter=''
 heredoc_strips_tabs=0
@@ -117,7 +120,9 @@ while IFS= read -r line; do
     continue
   fi
   without_heredoc_bodies+="$line"$'\n'
-  if [[ "$line" =~ $heredoc_pattern ]]; then
+  # A `<<` inside `((...))` is a shift, not an opener.
+  opener_line=${line//\(\(*\)\)/}
+  if [[ "$opener_line" =~ $heredoc_pattern ]]; then
     heredoc_delimiter=${BASH_REMATCH[3]}
     if [ -n "${BASH_REMATCH[2]}" ]; then heredoc_strips_tabs=1; else heredoc_strips_tabs=0; fi
   fi
@@ -148,7 +153,7 @@ while IFS= read -r segment; do
         argument=${xargs_arguments[$xargs_index]}
         case "$argument" in
           --) xargs_index=$((xargs_index + 1)); break ;;
-          --max-args | --max-lines | --max-procs | --max-chars | --delimiter | --arg-file | --eof | --process-slot-var)
+          --max-args | --max-procs | --max-chars | --delimiter | --arg-file | --process-slot-var)
             xargs_index=$((xargs_index + 2)) ;;
           --*) xargs_index=$((xargs_index + 1)) ;;
           -[IJnPLsdEaRS] | -[!-]*[IJnPLsdEaRS]) xargs_index=$((xargs_index + 2)) ;;
