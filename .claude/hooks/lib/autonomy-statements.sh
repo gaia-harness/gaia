@@ -253,7 +253,7 @@ gaia_autonomy_statements() {
 # uses: a redirect target, or any word beside a write verb outside quotes; on an
 # unsound reading, any blank-separated word beside any write spelling.
 _gaia_autonomy_statement_gate() {
-  local text="$1" predicate="$2" deny="$3" word target
+  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
     while IFS= read -r target; do
@@ -266,8 +266,15 @@ _gaia_autonomy_statement_gate() {
       done
     fi
   elif has_write_spelling "$text"; then
-    # shellcheck disable=SC2086 # split into blank-separated words on purpose
-    for word in $text; do
+    # Split with pathname expansion off: a bare `*` in the text (a heredoc's
+    # `export * from`) would otherwise expand to the hook's working directory,
+    # whose CLAUDE.md then reads as a protected target the command never names.
+    case $- in *f*) glob_was_off=1 ;; esac
+    set -f
+    # shellcheck disable=SC2206 # split into blank-separated words on purpose
+    words=($text)
+    [ "$glob_was_off" -eq 1 ] || set +f
+    for word in "${words[@]+"${words[@]}"}"; do
       ! "$predicate" "$word" || "$deny"
     done
   fi

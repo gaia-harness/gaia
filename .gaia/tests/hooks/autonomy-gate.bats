@@ -570,6 +570,29 @@ padded_past_cap() {
   silent
 }
 
+# A leading `cd` makes the splitter decline and the heredoc makes the scan
+# unsound, so these are read word by word, and the hook runs from a directory
+# holding CLAUDE.md, where the quoted echo's `*` would expand to it.
+@test "under autonomy, a bare * in a command read whole stays a word and never expands to the hook's directory" {
+  switch_on
+  mkdir -p "$WORKTREE/apps/web/app"
+  touch "$WORKTREE/CLAUDE.md"
+  cd "$WORKTREE"
+  bash_call "cd $WORKTREE/apps/web/app && mkdir users"$'\ncat > users/index.ts <<\'EOF\'\nexport * from \'./parsers\';\nEOF\necho "export * from \'./types\';" >> users/index.ts'
+  silent
+}
+
+# bats test_tags=protected
+@test "under autonomy, a command read whole beside a bare * still denies a write into the protected set" {
+  switch_on
+  mkdir -p "$WORKTREE/apps/web/app"
+  touch "$WORKTREE/CLAUDE.md"
+  cd "$WORKTREE"
+  bash_call "cd $WORKTREE/apps/web/app && mkdir users"$'\ncat > users/index.ts <<\'EOF\'\nexport * from \'./parsers\';\nEOF\necho "export * from \'./types\';" >> users/index.ts\nrm '"$WORKTREE/.claude/rules/r.md"
+  denied
+  [[ "$(reason)" == *'.claude/rules'* ]]
+}
+
 @test "a short statement naming a twice-bound name many times is still read per statement, so a harness read beside it stays allowed" {
   local command='u=1;u=2;cat' index
   switch_on
