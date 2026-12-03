@@ -41,9 +41,10 @@
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
 # pass: no usable record (none, unreadable, schema 1, a broken chain), a
 # recorded head that is not an ancestor of HEAD (a rebase or force-push), a
-# merge base that moved since the pass (main merged in), or a delta that
-# touches what the CI change classifier (.gaia/tests/bats-change-scope.sh)
-# calls harness or dependency scope, or this runner or bats5.sh. On exit 0 the
+# merge base that moved since the pass (main merged in), a pass that ran only
+# the release consistency check, or a delta that touches what the CI change
+# classifier (.gaia/tests/bats-change-scope.sh) calls harness or dependency
+# scope, or this runner or bats5.sh. On exit 0 the
 # record it writes carries `extends`, the earlier head, after the earlier
 # record is copied into the chain the checker validates.
 #
@@ -310,7 +311,7 @@ if [ "$mode" = delta ]; then
     elif [ "$delta_recorded_merge_base" != "$delta_merge_base" ]; then
       delta_fallback_reason="the merge base moved since the pass (main merged in or a rebase)"
     elif jq -e '(.skipped // []) | any(endswith(": release bookkeeping only"))' "$record_path" >/dev/null 2>&1; then
-      delta_fallback_reason="the recorded pass ran only the release consistency check, and this branch is no longer release bookkeeping"
+      delta_fallback_reason="the recorded pass ran only the release consistency check"
     fi
   fi
   if [ -z "$delta_fallback_reason" ]; then
