@@ -32,9 +32,13 @@
 #     "pkill x"`) or inside a backtick span is not read as a command.
 #   - a heredoc opener spelled inside quoted text (`echo "<<EOF"`) hides the
 #     lines after it up to a line equal to the word.
+#   - a quoted `<<` followed by any word, even a non-identifier one
+#     (`printf "<<%h>>"`), opens a phantom heredoc that hides every later line.
 # One limit fails toward deny: a separator inside quoted text (`echo "a; pkill
 # x"`) puts the word after it in command position. Deliver such text through a
 # file. `kill $((n))` reads as a substitution and is denied the same way.
+# Two arithmetic `(( ))` spans around a real heredoc opener on one line can
+# strip the opener, so its body is read as commands and denied.
 # A heredoc body is not read as commands; a long xargs option that takes a value
 # (`--max-args 1`) and a bundled short cluster ending in one (`-rn 1`) consume it;
 # `--eof` and `--max-lines` bind a value only with `=`, so they consume nothing.
