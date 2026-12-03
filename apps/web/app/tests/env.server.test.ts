@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 
 // `.env.example` need not list these: the local runtime always sets
 // `npm_package_version` (`pnpm`) and `NODE_ENV` (`react-router`), and
-// `COMMIT_SHA` is optional and set only by CI and the build. A required key is
+// `COMMIT_SHA` is optional and set only by CI. A required key is
 // never exempt because CI supplies it.
 const suppliedByRuntime = new Set([
   'COMMIT_SHA',
