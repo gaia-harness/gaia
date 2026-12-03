@@ -10,7 +10,8 @@
 #   - `kill` whose argument is a command substitution (`kill $(pgrep x)`,
 #     `kill "$(lsof -ti:5173)"`, a backtick span);
 #   - `kill` whose operand is `-1` or `0` (`kill -9 -1`, `kill -s KILL -1`,
-#     `kill -KILL -- -1`, `kill 0`), every process the user owns or the group.
+#     `kill -KILL -- -1`, `kill 0`): every process the user owns (-1) or the
+#     caller's process group (0).
 # A plain `kill <pid>`, `kill "$pid"` or `kill %1` passes: a PID the agent
 # started is legitimate, and whether it is its own is the rule's to settle.
 #
@@ -24,7 +25,7 @@
 #   - a PID reached through indirection is not read: `pid=$(pgrep x); kill
 #     $pid`, `for p in $(pgrep x); do kill $p; done` and `pgrep x | while read
 #     p; do kill $p; done` pass, since the hook sees only a `kill` of a name it
-#     cannot trace. The rule settles whose PID that is; the hook does not;
+#     cannot trace;
 #   - a command word spelled `$'pkill'`, or behind a `2>&1` redirection (the
 #     walk cuts at its `&`), is not read as a command;
 #   - a command inside a quoted string handed to another shell (`bash -c
