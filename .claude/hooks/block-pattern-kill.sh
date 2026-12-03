@@ -8,7 +8,9 @@
 #   - `xargs` handing its input to `kill`, `pkill` or `killall`, the pipe form
 #     of a pattern kill (`pgrep -f x | xargs kill`, `lsof -ti:5173 | xargs kill`);
 #   - `kill` whose argument is a command substitution (`kill $(pgrep x)`,
-#     `kill "$(lsof -ti:5173)"`, a backtick span).
+#     `kill "$(lsof -ti:5173)"`, a backtick span);
+#   - `kill` whose operand is `-1` or `0` (`kill -9 -1`, `kill -s KILL -1`,
+#     `kill -KILL -- -1`, `kill 0`), every process the user owns or the group.
 # A plain `kill <pid>`, `kill "$pid"` or `kill %1` passes: a PID the agent
 # started is legitimate, and whether it is its own is the rule's to settle.
 #
@@ -19,6 +21,12 @@
 # Honest limits, each failing toward allow:
 #   - a command wrapper (`timeout 5 pkill`, `sudo`, `env`, `nohup`) hides the
 #     word, as lib/git-segments.sh states for its own command-word reading;
+#   - a PID reached through indirection is not read: `pid=$(pgrep x); kill
+#     $pid`, `for p in $(pgrep x); do kill $p; done` and `pgrep x | while read
+#     p; do kill $p; done` pass, since the hook sees only a `kill` of a name it
+#     cannot trace. The rule settles whose PID that is; the hook does not;
+#   - a command word spelled `$'pkill'`, or behind a `2>&1` redirection (the
+#     walk cuts at its `&`), is not read as a command;
 #   - a command inside a quoted string handed to another shell (`bash -c
 #     "pkill x"`) or inside a backtick span is not read as a command.
 # One limit fails toward deny: a separator inside quoted text (`echo "a; pkill
@@ -102,19 +110,57 @@ while IFS= read -r segment; do
     xargs)
       xargs_arguments=()
       read -r -a xargs_arguments <<<"${remaining_words:-}" || true
-      for argument in ${xargs_arguments[@]+"${xargs_arguments[@]}"}; do
-        case "$(resolved_word "$argument")" in
-          kill | pkill | killall)
-            deny "Pattern kill denied: 'xargs $(resolved_word "$argument")' kills whatever PIDs its input lists, and a process listing or lsof names other sessions' processes too. $allowed_alternative"
-            ;;
+      # Skip xargs' own options (and the value a bare -I, -n, ... takes), then
+      # judge only the command it runs, so `xargs grep -l kill` passes.
+      xargs_index=0
+      xargs_count=${#xargs_arguments[@]}
+      shopt -u nocasematch
+      while [ "$xargs_index" -lt "$xargs_count" ]; do
+        argument=${xargs_arguments[$xargs_index]}
+        case "$argument" in
+          -[IJnPLsdEaRS]) xargs_index=$((xargs_index + 2)) ;;
+          --) xargs_index=$((xargs_index + 1)); break ;;
+          -?*) xargs_index=$((xargs_index + 1)) ;;
+          *) break ;;
         esac
       done
+      shopt -s nocasematch
+      if [ "$xargs_index" -lt "$xargs_count" ]; then
+        case "$(resolved_word "${xargs_arguments[$xargs_index]}")" in
+          kill | pkill | killall)
+            deny "Pattern kill denied: 'xargs $(resolved_word "${xargs_arguments[$xargs_index]}")' kills whatever PIDs its input lists, and a process listing or lsof names other sessions' processes too. $allowed_alternative"
+            ;;
+        esac
+      fi
       ;;
     kill)
       trimmed=${segment%"${segment##*[![:space:]]}"}
       if [[ "$trimmed" == *'$' || "$segment" == *'`'* ]]; then
         deny "Pattern kill denied: a kill whose PID comes from a command substitution (kill \$(pgrep ...), kill \$(lsof -ti:...)) picks processes by pattern, so it also stops other sessions' and worktrees' processes. $allowed_alternative"
       fi
+      # Operands after the one signal spec: `-1` is every process the user
+      # owns and `0` every process in the group, whatever the signal spelling.
+      kill_words=()
+      read -r -a kill_words <<<"${remaining_words:-}" || true
+      kill_index=0
+      kill_count=${#kill_words[@]}
+      if [ "$kill_index" -lt "$kill_count" ]; then
+        case "${kill_words[0]}" in
+          -s | -n) kill_index=2 ;;
+          --) ;;
+          -?*) kill_index=1 ;;
+        esac
+      fi
+      if [ "$kill_index" -lt "$kill_count" ] && [ "${kill_words[$kill_index]}" = "--" ]; then
+        kill_index=$((kill_index + 1))
+      fi
+      while [ "$kill_index" -lt "$kill_count" ]; do
+        kill_operand=${kill_words[$kill_index]//[\\\"\']/}
+        if [ "$kill_operand" = "-1" ] || [ "$kill_operand" = "0" ]; then
+          deny "Pattern kill denied: 'kill $kill_operand' signals every process the user owns (-1) or the whole process group (0), so it also stops other sessions' and worktrees' processes. $allowed_alternative"
+        fi
+        kill_index=$((kill_index + 1))
+      done
       ;;
   esac
 done < <(printf '%s\n' "$command_line" | tr '|&;()' '\n')
