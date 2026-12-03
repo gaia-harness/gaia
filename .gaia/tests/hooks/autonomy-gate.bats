@@ -599,7 +599,7 @@ padded_past_cap() {
   mkdir -p "$WORKTREE/.claude/rules" "$WORKTREE/apps"
   touch "$WORKTREE/.claude/rules/r.md"
   cd "$WORKTREE"
-  bash_call "cd $WORKTREE/apps && cat > out.txt <<'EOF'"$'\nexport * from x;\nEOF\nrm .claude/ru*/r.md'
+  bash_call "cd $WORKTREE && cat > apps/out.txt <<'EOF'"$'\nexport * from x;\nEOF\nrm .claude/ru*/r.md'
   denied
 }
 

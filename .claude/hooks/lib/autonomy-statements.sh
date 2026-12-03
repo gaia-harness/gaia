@@ -248,11 +248,11 @@ gaia_autonomy_statements() {
   done
 }
 
-# _gaia_autonomy_glob_word_gate <word> <predicate> <deny>: a word holding a glob
-# character other than the bare `*` is expanded against the working directory,
-# so a glob spelling of a protected path (`.claude/*/h.sh`) still denies. The
-# bare `*` stays a word: in command text it is prose (`export * from`) far more
-# often than a file list, and expanded at a tree root it names CLAUDE.md.
+# _gaia_autonomy_glob_word_gate <word> <predicate> <deny>: any word but a lone
+# `*` that holds `*`, `?` or `[` is expanded against the hook's working
+# directory, so a glob spelling of a protected path (`.claude/*/h.sh`) still
+# denies on the whole-text reading. A lone `*` stays a word: in command text it
+# is prose (`export * from`) far more often than a file list.
 _gaia_autonomy_glob_word_gate() {
   local word="$1" predicate="$2" deny="$3" match glob_was_off=0 matches
   case "$word" in
