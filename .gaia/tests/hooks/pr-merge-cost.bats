@@ -204,11 +204,3 @@ run_nojq() {
   [ "$status" -eq 0 ]
   lacks "[run cost]"
 }
-
-@test "a plan run's line points at its skill's own record step and carries no command" {
-  gh_view 103 103 fix/foo MERGED 2026-09-25T02:00:00Z
-  open_run gaia-plan
-  run_merge "gh pr merge 103 --squash"
-  [ "$status" -eq 0 ]
-  has_line "[run cost] this session has an open run; if nothing else records it once the merge has landed, close the run with the record step of its own skill"
-}

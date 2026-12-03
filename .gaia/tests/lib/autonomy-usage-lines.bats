@@ -29,7 +29,7 @@ setup() {
   printf '.notebook\n.gaia/local\n' >"$WORK/.gitignore"
   printf '{"version":1,"items":[]}\n' >"$WORK/.notebook/catalog.json"
   printf '%s\n' '#!/usr/bin/env bash' \
-    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--head*) printf "[]" ;; esac; exit 0; fi' \
+    'if [ "$1 $2" = "pr list" ]; then case "$*" in *--head*) printf "[]" ;; *--jq*) [ -f "$GH_PRS_FILE" ] && cat "$GH_PRS_FILE" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "[]"; exit 0; fi' \
     'exit 9' >"$BIN/gh"
   chmod +x "$BIN/gh"
@@ -40,9 +40,8 @@ setup() {
   git -C "$WORK" add -A
   git -C "$WORK" commit -q -m base
   git -C "$WORK" branch feat/1-plan-work
-  local plans_directory="$WORK/.notebook/plans"
-  mkdir -p "$plans_directory/alpha-plan"
-  printf 'branch: feat/1-plan-work\nmode: worktree\n' >"$plans_directory/alpha-plan/RUNNING"
+  export GH_PRS_FILE="$BATS_TEST_TMPDIR/prs"
+  printf '1\tfeat/1-plan-work\n' >"$GH_PRS_FILE"
   # The session's own five-hour reading: 85%.
   local directory="$WORK/.gaia/local/cache/shared/rate-limits"
   mkdir -p "$directory"
@@ -69,7 +68,7 @@ page_command() {
 
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION" bash "$NEXT" pick --root "$WORK"
   [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
-  [ "$(jq -r '.job' <<<"$output")" = plan ] || { echo "$output"; return 1; }
+  [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
 
   (cd "$WORK" && sh -c "$set_line")
 
