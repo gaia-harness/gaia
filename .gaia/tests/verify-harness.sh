@@ -39,10 +39,10 @@
 # line-limit, the distribution checks and every whole-tree-marked test, the
 # set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
-# pass: each delta_fallback_reason assignment in the delta-mode decision block
-# below is one such case. On exit 0 the
-# record it writes carries `extends`, the earlier head, after the earlier
-# record is copied into the chain the checker validates.
+# pass: each non-empty delta_fallback_reason assignment in the delta-mode
+# decision block below is one such case. A record a delta writes carries
+# `extends`, the earlier head, after the earlier record is copied into the
+# chain the checker validates.
 #
 # Branch mode on a branch whose whole change since the merge base is GAIA
 # release bookkeeping (.gaia/scripts/release-bookkeeping-check.sh decides) runs

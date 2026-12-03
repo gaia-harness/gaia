@@ -217,3 +217,30 @@ record_field() {
   [ "$status" -eq 0 ]
   [ ! -e "$CHAIN_DIRECTORY" ]
 }
+
+@test "a delta whose extended record is replaced mid-run writes no record and leaves the replacement" {
+  # No Homebrew bash ahead on PATH, so the bats on PATH below is the one run.
+  vhf_empty_candidates
+  vhf_commit 'bats5.sh without the Homebrew candidates'
+  branch_pass
+  local passed_head replacement_head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  passed_head="$(vhf_git rev-parse HEAD)"
+  change src/s1-input.txt 's1 changed' 'a commit after the pass'
+  # Stands in for a branch run on another head landing while the delta's bats
+  # steps run: after the runner chose what the delta extends, before it writes.
+  local replacing_shim="$BATS_TEST_TMPDIR/replacing-shim"
+  mkdir -p "$replacing_shim"
+  cat >"$replacing_shim/bats" <<EOF
+#!/usr/bin/env bash
+jq '.head = "$replacement_head"' "$VHF_RECORD" >"$VHF_RECORD.replacement" && mv -f "$VHF_RECORD.replacement" "$VHF_RECORD"
+exec "$VHF_SHIM/bats" "\$@"
+EOF
+  chmod +x "$replacing_shim/bats"
+  PATH="$replacing_shim:$PATH" run_runner delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has 'EXTENDS  the pass recorded for'
+  has 'WARN  no pass record written: the record this delta extends changed'
+  [ "$(record_field head)" = "$replacement_head" ]
+  [ "$(record_field mode)" = branch ]
+  [ ! -e "$CHAIN_DIRECTORY/$passed_head.json" ]
+}
