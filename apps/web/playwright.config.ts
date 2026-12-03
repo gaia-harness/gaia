@@ -34,12 +34,12 @@ const devUrl = `http://localhost:${ports.devPort}`;
 // Storybook server, a cold `tsx` launch under the same load, shares the budget.
 const WEB_SERVER_START_TIMEOUT_MILLISECONDS = 45_000;
 
-// A critical flow drives several users through many full page loads, each a
-// dev-mode module waterfall, plus a cold first load per worker when the flow
-// runs on `workerServer`, so a flow runs close to Playwright's 30-second
-// default and overruns it on a loaded runner. Three times the default, the
-// factor `test.slow()` applies, fits it. The ceiling covers every spec, so a
-// hung test reports after 90 seconds, and `test.slow()` triples it again.
+// An e2e spec loads full dev-mode pages, each a module waterfall, and the
+// `msw-seed` spec also pays a cold start of its own fixture server, so a spec
+// runs close to Playwright's 30-second default and overruns it on a loaded
+// runner. Three times the default, the factor `test.slow()` applies, fits it.
+// The ceiling covers every spec, so a hung test reports after 90 seconds, and
+// `test.slow()` triples it again.
 const TEST_TIMEOUT_MILLISECONDS = 90_000;
 
 /**

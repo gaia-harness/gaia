@@ -46,12 +46,6 @@ const FAILED: ProcessResult = {
   stdout: '',
 };
 
-const NOT_FOUND: ProcessResult = {
-  exitCode: 1,
-  stderr: 'HTTP 404: Not Found',
-  stdout: '',
-};
-
 type Responses = {
   issues?: ProcessResult;
   labelList?: ProcessResult;
@@ -298,7 +292,7 @@ describe('labels/sync degrade source', () => {
 });
 
 describe('labels/sync pruning', () => {
-  test('a drifted deprecated label is deleted and never edited after', () => {
+  test('a drifted deprecated label is edited before it is deleted, never after', () => {
     const deprecatedName = 'debt:spec-pending';
 
     stubGh({
@@ -312,14 +306,6 @@ describe('labels/sync pruning', () => {
         ])
       ),
     });
-    const routed = vi.mocked(runGh).getMockImplementation();
-
-    vi.mocked(runGh).mockImplementation((argv: readonly string[]) =>
-      argv[1] === 'edit' && argv[2] === deprecatedName ?
-        NOT_FOUND
-      : (routed?.(argv) ?? ok(''))
-    );
-
     const exitCode = run([
       '--prune-deprecated',
       '--audience',
@@ -335,6 +321,11 @@ describe('labels/sync pruning', () => {
       .filter((argv) => argv[0] === 'label' && argv[2] === deprecatedName);
 
     expect(exitCode).toBe(0);
-    expect(touched).toEqual([['label', 'delete', deprecatedName, '--yes']]);
+    expect(touched.at(-1)).toEqual([
+      'label',
+      'delete',
+      deprecatedName,
+      '--yes',
+    ]);
   });
 });

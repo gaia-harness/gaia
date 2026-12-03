@@ -489,7 +489,7 @@ describe('labels/sync planSync deletes', () => {
     ]);
   });
 
-  test('a drifted deprecated label plans only its prune, under every flag', () => {
+  test('a drifted deprecated label plans its description edit then its prune last, under every flag', () => {
     const driftedLabel: LiveLabel = {
       ...liveFor(DEPRECATED_ENTRY),
       color: '000000',
@@ -506,7 +506,10 @@ describe('labels/sync planSync deletes', () => {
         (action) => 'name' in action && action.name === DEPRECATED_ENTRY.name
       );
 
-      expect(actions).toEqual([{kind: 'prune', name: DEPRECATED_ENTRY.name}]);
+      expect(actions.map((action) => action.kind)).toEqual([
+        'drift-description',
+        'prune',
+      ]);
     }
   });
 
