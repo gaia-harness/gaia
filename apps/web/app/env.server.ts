@@ -6,6 +6,9 @@ import {z} from 'zod';
 // there, while `pnpm start` runs as production and needs a longer one.
 const minimumProductionSessionSecretLength = 32;
 
+// `app/tests/env.server.test.ts` fails unless `.env.example` lists every key here
+// except those in its `suppliedByRuntime` set, optional or not; add a comment above
+// a key in `.env.example` where production needs another value.
 const baseSchema = z.object({
   API_URL: z.string(),
   COMMIT_SHA: z
@@ -42,6 +45,8 @@ const schema = baseSchema.refine(
     when: () => true,
   }
 );
+
+export const environmentVariableNames = Object.keys(baseSchema.shape);
 
 export const env = schema.parse(process.env);
 
