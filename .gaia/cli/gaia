@@ -39203,7 +39203,7 @@ var runStoryTests = (runCommand, context) => {
 };
 
 // src/migrate-csf4/run.ts
-var SUPPORTED_STORYBOOK_RANGE = "~10.6.0";
+var SUPPORTED_STORYBOOK_RANGE = "~10.6.0 || ~11.0.0";
 var CSF2_CODEMOD = "Storybook's `csf-2-to-3` codemod (`npx storybook migrate csf-2-to-3`)";
 var toRepoPath2 = (packagePath, relative) => packagePath === "." ? relative : path54.posix.join(packagePath, relative);
 var asRepoPaths = (packagePath, relatives) => relatives.map((relative) => toRepoPath2(packagePath, relative));
