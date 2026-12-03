@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-05-03
-updated: 2026-10-13
+updated: 2026-12-03
 tags: [concept, claude, workflow, wiki]
 ---
 
@@ -119,4 +119,4 @@ You don't need to run it after every commit. The nudge lets you defer with full 
 
 Adopters customize wiki content; the sync mechanism is inherited as-is.
 
-See [[Quality Gate]], [[GAIA Plan]], [[Claude Hooks]].
+See [[Quality Gate]], [[Claude Hooks]].

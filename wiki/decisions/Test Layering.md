@@ -4,13 +4,13 @@ status: active
 priority: 2
 date: 2026-11-01
 created: 2026-11-01
-updated: 2026-11-15
+updated: 2026-12-03
 tags: [decision, testing, tdd, layering, authorization]
 ---
 
 # Test Layering
 
-Write tests, not too many, mostly integration. The rules that say which test to write and at which layer live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), which every plan, executor, reviewer and fixer follows; this page keeps the reasons behind them. The React testing reference is `apps/web/.claude/skills/tdd-react/references/tests-react.md`; it links here for the reasons rather than restating them.
+Write tests, not too many, mostly integration. The rules that say which test to write and at which layer live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), which every executor, reviewer and fixer follows; this page keeps the reasons behind them. The React testing reference is `apps/web/.claude/skills/tdd-react/references/tests-react.md`; it links here for the reasons rather than restating them.
 
 ## Rationale
 
@@ -28,9 +28,9 @@ Only the frontend package renders route rows today. [[Testing]] describes the fr
 
 ## Why the browser list is closed
 
-A browser is the most expensive layer, so it is reserved for the closed list of capabilities in the doctrine's `## Layers`, each something only the browser computes. A request, a status or a rendered value is shown cheaper below, so a closed list keeps one more browser test from eroding that cost. The closing flow test is admitted to the browser layer whatever a cheaper layer could prove, because the journey walked end to end is itself the requirement. Sibling browser tests that walk one flow fold into one journey because each repeats the same boot and sign-in cost for no new capability.
+A browser is the most expensive layer, so it is reserved for the closed list of capabilities in the doctrine's `## Layers`, each something only the browser computes. A request, a status or a rendered value is shown cheaper below, so a closed list keeps one more browser test from eroding that cost. Sibling browser tests that walk one flow fold into one journey because each repeats the same boot and sign-in cost for no new capability.
 
-A JavaScript-disabled Given or a native form post rules out the browser and nothing else: the check opens no page and posts a body `serializeForm` (`apps/web/.playwright/html.ts`) builds from the served page, because only the framework serves that form. When a flow must work without JavaScript, that check lives in the flow's own test file, because the no-JavaScript path is part of the journey the flow test proves. It posts the happy path only: a stated no-JavaScript error path is covered by the action's route test and the page's story. A native post that belongs to no flow is a real-server check, and a separate real-server file holding a flow's native posts is an accepted alternative.
+A JavaScript-disabled Given or a native form post rules out the browser and nothing else: the check opens no page and posts a body `serializeForm` (`apps/web/.playwright/html.ts`) builds from the served page, because only the framework serves that form.
 
 ## Why a case table is one test
 

@@ -185,12 +185,6 @@ fresh_case() {
   fresh_case
   assert_stop not-root-launch "$REPO/$LEGACY/app"
 
-  echo "case: plan-in-execution: a RUNNING file under the notebook"
-  fresh_case
-  mkdir -p "$REPO/.notebook/specs/SPEC-1/plan"
-  : >"$REPO/.notebook/specs/SPEC-1/plan/RUNNING"
-  assert_stop plan-in-execution
-
   echo "case: default-branch-behind: a branch that is not the default"
   fresh_case
   git -C "$REPO" checkout -q -b topic

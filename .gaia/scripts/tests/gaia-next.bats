@@ -89,7 +89,7 @@ backlog() {
     shift 2
   done
   printf '%s\n' "$items" > "$BATS_TEST_TMPDIR/backlog.json"
-  jq -c '{candidates: map(.number), excluded: {in_progress: [], spec_parked: [], investigate: []}, clusters: [], spec_class: []}' \
+  jq -c '{candidates: map(.number), excluded: {in_progress: [], investigate: []}, clusters: []}' \
     <<<"$items" > "$BATS_TEST_TMPDIR/report.json"
 }
 

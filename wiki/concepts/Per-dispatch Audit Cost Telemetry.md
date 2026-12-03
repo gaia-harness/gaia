@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-27
-updated: 2026-10-27
+updated: 2026-12-03
 promoted_at: 2026-10-27T04:41:04Z
 promoted_hash: sha256:ec219432f88df7ead88b81a12ba1bfb9b5a3d66d3695468f62d5b9dc6ce05bf3
 pr_number: 3117
@@ -29,4 +29,4 @@ The committed measurement toolkit (`.gaia/tests/audit-cost/measure-dispatch.mjs`
 
 ## Divergence
 
-None in scope. The SPEC lists the audit loop unit agent file among the paths that rotate every member's digest; it is not audit machinery and routes to `code-audit-maintainer-shell` only, so it rotates that member's digest alone.
+None in scope. The audit loop unit agent file is not audit machinery and routes to `code-audit-maintainer-shell` only, so it rotates that member's digest alone.

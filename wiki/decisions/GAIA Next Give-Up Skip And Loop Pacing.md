@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-03
 promoted_at: 2026-12-01T09:05:51Z
 promoted_hash: sha256:7b22bac053d1a41d936965d7461d1af34cdb6eeccc3543a83b81177904a6ee3c
 pr_number: 3960
@@ -15,7 +15,7 @@ A `/loop` running `/gaia-next` skips a pull request this session already gave up
 
 ## Decisions
 
-- **Skip by a recorded fact, in every run, in one session.** The unattended park already held a stuck pull request, but an attended loop parks nothing, so the picker handed the same pull request back on every wake and debt fixes and specs never ran. The give-up record is the attended counterpart: the picker skips by comparing values, not by a model's judgment, and scoping it to `CLAUDE_CODE_SESSION_ID` leaves every other session free to take the pull request.
+- **Skip by a recorded fact, in every run, in one session.** The unattended park already held a stuck pull request, but an attended loop parks nothing, so the picker handed the same pull request back on every wake and debt fixes never ran. The give-up record is the attended counterpart: the picker skips by comparing values, not by a model's judgment, and scoping it to `CLAUDE_CODE_SESSION_ID` leaves every other session free to take the pull request.
 - **Release on the pull request's own head and last-updated time.** A new commit moves `headRefOid` wherever it was pushed from, and a comment, review or label moves `updatedAt`, so a review arriving mid-loop lets the same session tend it again. Both come from the `gh pr list` call the picker already makes. A CI rerun moves neither, so an infrastructure failure fixed by a rerun waits for a push, new activity or a fresh session, an accepted limit.
 - **The writer reads what it records.** `gaia-next-give-up.sh` fetches the head and updated time itself and builds the JSON with `jq --arg`, so the model never composes a path or a record. It runs as the run's last action on the pull request, after an unattended park, so the park's own comment is inside the recorded updated time and does not release the skip.
 - **Every unknown is no skip.** A missing session id, an absent, corrupt or incomplete record, an unkeyable branch or an empty pull request value offers the pull request. This differs on purpose from the parked marker, where an unreadable marker still stands: a wrongly kept park costs one wake, a wrongly kept give-up would hide a pull request for good.

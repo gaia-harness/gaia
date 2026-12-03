@@ -468,7 +468,7 @@ gaia_loop_pinned_question() {
     --argjson disputes "$disputes" '
     ($disputes | length > 0) as $disputed
     | (if $disputed then "State the rule, then continue" else "Continue audit in this session" end) as $here_label
-    | (if $disputed then "First write the rule each listed fix needs in the SPEC, a wiki/decisions page, or the code or docs, or tell Claude the rule to write there, so the fixer can cite it. " else "" end) as $here_first
+    | (if $disputed then "First write the rule each listed fix needs in a wiki/decisions page, or the code or docs, or tell Claude the rule to write there, so the fixer can cite it. " else "" end) as $here_first
     | ({below: " is below the checkpoint line, so this session has room: ",
       above: " is at or above the checkpoint line, so this session is short on room: ",
       off: ", the checkpoint is off: ",

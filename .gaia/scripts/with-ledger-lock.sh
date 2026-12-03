@@ -20,6 +20,9 @@
 #      (exclusive-lock-lib.sh, whose header says why mkdir alone is not a
 #      lock). macOS has no util-linux flock, so this is the load-bearing path
 #      there.
+# The `specs.lock` name stays: a checkout still running an older copy of this
+# file takes the lock by that name, and a renamed lock would give the two
+# separate mutexes over one ledger.
 #
 # Deadlock prevention (fallback path): an EXIT arm removes the lock dir iff this
 # process took it, and separate INT and TERM arms exit into it so an

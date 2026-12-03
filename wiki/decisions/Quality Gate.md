@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-11-08
+updated: 2026-12-03
 tags: [decision, ci, quality]
 ---
 
@@ -18,7 +18,7 @@ Every change must pass the Quality Gate. Pre-commit hooks enforce a subset; Clau
 
 The contract lives at the repo root. Steps 3 to 5 are root scripts that run across every workspace member that defines the script, so a library or a second app is checked with no gate edit. Steps 6 to 8 exercise the web app only; each root `pnpm <script>` there is a proxy that forwards to the `pnpm -C apps/web <script>` shown beside it, and either spelling runs the same command.
 
-1. **Simplify**: run `simplify` skill; apply all endorsed changes. Two kinds of commit skip it, and the Simplify row says `skipped: <reason>`: a `/gaia-plan` orchestrator's commits, because the plan run makes one whole-branch pass in its closing stage (`.claude/skills/gaia/references/simplify-pass.md`), and an audit fix round's commit, because only the fixer edits inside the loop.
+1. **Simplify**: run `simplify` skill; apply all endorsed changes. An audit fix round's commit skips it, and the Simplify row says `skipped: <reason>`, because only the fixer edits inside the loop.
 2. **Localization check**: no hardcoded user-facing strings or unfilled keys.
 3. `pnpm typecheck`: zero errors in every member. This is the sole enforcer for type-only tests (`expectTypeOf`/`assertType`/`@ts-expect-error`).
 4. `pnpm lint`: zero errors in every member, zero warnings. In the web app it runs `eslint --fix`, so it auto-fixes every fixable lint rule **and** Prettier formatting (Prettier is wired in as an `eslint` rule via `prettier/prettier`); only non-auto-fixable issues need manual attention. Hand-formatting while authoring is wasted effort; this step normalizes it. Outside the `.gaia/cli` member, `pnpm lint` ignores `.gaia/**`.
@@ -34,12 +34,12 @@ The contract lives at the repo root. Steps 3 to 5 are root scripts that run acro
    - **No resolvable port**: `ports.sh` prints its own reason on stderr. Next step: act on that message, then rerun the step.
    - **No process backend**: neither `lsof` nor `ss` with `/proc` can tell who holds the port. Next step: install `lsof`, or `ss` with `/proc`, then rerun the step.
 
-   An exit 1 whose server error names a variable `apps/web/.env` lacks, or holds an invalid value, is a missing or invalid environment variable: never read or edit `.env`. Attended, name the line to add or correct and the value form taken from `apps/web/.env.example`, so the human corrects an existing line rather than adding a duplicate, and ask with `AskUserQuestion` (header `Env var`): `I added the line` (Recommended), which reruns the step that failed (step 6's `pnpm pw` when it handed off here, else this dev smoke test), or `Hold the commit`. Only that step's own pass (exit 0 for the dev smoke test) passes; a second failure holds the commit with no new question, and a plan orchestrator's halt after it asks no second `I did it`.
+   An exit 1 whose server error names a variable `apps/web/.env` lacks, or holds an invalid value, is a missing or invalid environment variable: never read or edit `.env`. Attended, name the line to add or correct and the value form taken from `apps/web/.env.example`, so the human corrects an existing line rather than adding a duplicate, and ask with `AskUserQuestion` (header `Env var`): `I added the line` (Recommended), which reruns the step that failed (step 6's `pnpm pw` when it handed off here, else this dev smoke test), or `Hold the commit`. Only that step's own pass (exit 0 for the dev smoke test) passes; a second failure holds the commit with no new question.
 
    Unattended, the workflow halts naming the reason. The script's header documents the exit codes.
 8. `pnpm build` (`pnpm -C apps/web build`): confirms production build.
 9. **Fix all warnings before reporting**: never hand off with known warnings.
-10. **Stop and report**: ask for approval with `AskUserQuestion` (header `Commit`, `Commit` (Recommended) or `Hold for review`), except inside a workflow whose own instructions commit without stopping: the audit fix round ([[Audit Round Procedure#The fix round: fixer, verifier, gate]]), the worthiness step's fix commit (`.claude/skills/gaia/references/worthiness-step.md`), the simplify pass's commit (`.claude/skills/gaia/references/simplify-pass.md`), `/gaia-debt`, a `/gaia-plan` orchestrator's phase commits, and `/gaia-init`'s init commit.
+10. **Stop and report**: ask for approval with `AskUserQuestion` (header `Commit`, `Commit` (Recommended) or `Hold for review`), except inside a workflow whose own instructions commit without stopping: the audit fix round ([[Audit Round Procedure#The fix round: fixer, verifier, gate]]), the worthiness step's fix commit (`.claude/skills/gaia/references/worthiness-step.md`), `/gaia-debt`, and `/gaia-init`'s init commit.
 
 | Step          | Result |
 | ------------- | ------ |
@@ -99,7 +99,7 @@ Localization: all user-facing strings must be localized; no hardcoded strings in
 
 This page is the source of truth for quality gate steps, the full gate and the smaller gate alike; no other page defines a gate the audit unit runs. The always-loaded `.claude/rules/quality-gate.md` rule points commits at this page.
 
-See [[Pre-commit Hooks]], [[Workflow Doctrine]] (the gate runs once per commit, on the main thread; a /gaia-debt budget batch runs it once over its combined staged diff before its per-part commits), [[PR Merge Workflow]], [[Task Orchestration]], [[Claude Hooks]] (the source-edit and Bash safeguards keep `.env`, lockfile, secrets, and destructive-git footguns out of the staged surface before the gate ever runs).
+See [[Pre-commit Hooks]], [[Workflow Doctrine]] (the gate runs once per commit, on the main thread; a /gaia-debt budget batch runs it once over its combined staged diff before its per-part commits), [[PR Merge Workflow]], [[Claude Hooks]] (the source-edit and Bash safeguards keep `.env`, lockfile, secrets, and destructive-git footguns out of the staged surface before the gate ever runs).
 
 <!-- gaia:maintainer-only:start -->
 The Forensics Triage Workflow runs its own CI gate (`.github/forensics/run-quality-gate.sh`, whose header lists its steps) on every auto-fix branch; gate failure abandons the branch and demotes the issue to `needs-human` instead of opening a partial PR. That gate is distinct from the developer Quality Gate above: it adds `pnpm knip` because it runs post-task against a complete tree, whereas the dev gate omits knip (see `wiki/dependencies/knip.md`).

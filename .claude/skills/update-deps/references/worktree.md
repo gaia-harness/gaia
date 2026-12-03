@@ -35,7 +35,7 @@ Run it only when `SHOULD_CREATE_WORKTREE=true` and no worktree was created earli
 
 - **Command shape.** Every command runs in the worktree as one plain command with every value typed as a literal, or as a call to a tracked script at a literal path. The runtime refuses a captured command substitution, a shell variable interpolated into a path, and a heredoc inside a worktree session.
 - **Agents get the worktree.** Every agent dispatched from here on, without exception (the Override audit + Wave A agent, each Wave B agent, the Phase 5b agent, Phase 5c's delegated resolution agent, the Phase 6 agent), receives `<worktree path>` in its prompt as the tree it works in.
-- **Main-anchored writes.** A write to a path in the main checkout follows the tool-choice contract in `.claude/skills/gaia/references/spec.md` (`## Operational primitives`, the `Tool-choice contract` paragraph): `Bash` at the main-checkout absolute path, then read it back.
+- **Main-anchored writes.** A write to a path in the main checkout follows `.claude/doctrine/execution.md` (`## Run folder`): `Bash` at the main-checkout absolute path, then read it back.
 - **Re-read against the worktree.** Discovery's payload reflects the main checkout. After reconciling in step 5, treat the worktree's manifests as the source of truth for the rest of the run.
 
 ## The worktree notice

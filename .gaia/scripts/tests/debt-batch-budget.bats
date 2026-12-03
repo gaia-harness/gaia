@@ -329,9 +329,9 @@ EOF
   expect_refusal 101 999
 }
 
-@test "refusal: a spec footprint" {
+@test "refusal: an unknown footprint" {
   cat >"$BACKLOG" <<'EOF'
-[{"number": 1, "sev": 1, "difficulty": "easy", "footprint": "spec", "key": null}]
+[{"number": 1, "sev": 1, "difficulty": "easy", "footprint": "unknown", "key": null}]
 EOF
   expect_refusal 1
 }

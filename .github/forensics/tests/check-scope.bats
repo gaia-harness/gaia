@@ -96,7 +96,6 @@ expect_reject() {
   expect_deny "denylist: .claude/settings.local.json" .claude/settings.local.json denylist
   expect_deny "denylist: .gaia/cli/gaia bundle overrides the .gaia/cli/ allowlist" .gaia/cli/gaia denylist
   expect_deny "denylist: .gaia/cli/gaia-maintainer bundle overrides the .gaia/cli/ allowlist" .gaia/cli/gaia-maintainer denylist
-  expect_deny "subtraction: a file-level deny under .claude/skills/ overrides the parent allowlist" .claude/skills/gaia/references/spec/spec-template.md denylist
 }
 
 # --- install-time manifests -------------------------------------------------

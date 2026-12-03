@@ -6,7 +6,7 @@ Contents: Validate named numbers; Fix a specific issue (direct-number path); Fix
 
 ## Validate named numbers
 
-Runs for every `numbers` result of `## Argument parsing` in `debt.md`, one number or several, after the backlog read in `debt.md` and before anything else the named flow does. Validation of every named number precedes the security pre-filter, the spec pre-filter, the branch-name dry-run, and the score in `## Fix a named set (two or more numbers)` below, and precedes the cluster offer in `## Fix a specific issue (direct-number path)` below. So a run naming a closed number alongside a spec-class or security-class member prints only the validation reasons.
+Runs for every `numbers` result of `## Argument parsing` in `debt.md`, one number or several, after the backlog read in `debt.md` and before anything else the named flow does. Validation of every named number precedes the security pre-filter, the design pre-filter, the branch-name dry-run, and the score in `## Fix a named set (two or more numbers)` below, and precedes the cluster offer in `## Fix a specific issue (direct-number path)` below. So a run naming a closed number alongside a `footprint:unknown` or security-class member prints only the validation reasons.
 
 Look each number up in the ordered backlog already fetched. A number present there is open and `tech-debt`-labeled by construction, so only the label rows of the table below can apply to it, read from its emitted `labels`. For a number absent from the backlog, make exactly one targeted call:
 
@@ -25,8 +25,6 @@ Each ineligible number gets exactly one line, `<N>` being the number as parsed. 
 | state `CLOSED` | `#<N> is already closed` |
 | open, no `tech-debt` label | `#<N> doesn't carry the tech-debt label` |
 | carries `in-progress` | `#<N> is already being fixed by another session` |
-| carries `debt:spec-pending` | `#<N> is parked pending a SPEC handoff` |
-| carries `debt:spec-active` | `#<N> is parked with a SPEC underway or holding it open` |
 | carries `severity:investigate` | `#<N> is graded severity:investigate: answer its question and re-grade it before fixing it` |
 
 Print the line of every ineligible number, then stop: any ineligible number ends the run with nothing claimed, no branch, no prompt, and no fall-through to the top of the backlog or to any other issue. (Run ends here; see `## Cost record (run end)` in `debt.md`.) Only when every named number is eligible does the run continue: one number to `## Fix a specific issue (direct-number path)`, two or more to `## Fix a named set (two or more numbers)`.
@@ -41,7 +39,7 @@ Read-and-order-the-backlog passes (reconcile, ordering, and the backlog pass), a
 fall-through noted inline (option 3 of the cluster offer).
 
 `#<N>` arrives here eligible, since `## Validate named numbers` above stops on any other. Resolve which cluster, if any, anchors it, reusing the backlog pass's `clusters`
-and the offer-time security and spec reads `debt.md` defines in `### Offer-time reads` (one visibility read, never a second prompt):
+and the offer-time security and design reads `debt.md` defines in `### Offer-time reads` (one visibility read, never a second prompt):
 
 - **Heads a public-batch-eligible cluster of 2 or more** → one `AskUserQuestion`
   prompt (header `Debt item`, single-select), the same shape as the
@@ -58,20 +56,20 @@ and the offer-time security and spec reads `debt.md` defines in `### Offer-time 
     `tech-debt` issue number to fix that one alone, handled as
     `### Offer-time reads` in `debt.md` states.
 - **Singleton (no cluster), security-class on a non-PRIVATE repo, or
-  spec-class (any repo)** → no prompt: the run claims only `#<N>` and
+  `footprint:unknown` (any repo)** → no prompt: the run claims only `#<N>` and
   proceeds straight to fixing it alone, the same nothing-to-decide rule
-  the no-argument offer applies to a lone remaining candidate. A spec-class `#<N>` (emitted `footprint`
-  equal to `"spec"`) is never anchored or batched, mirroring the
+  the no-argument offer applies to a lone remaining candidate. An `unknown` `#<N>`
+  is never anchored or batched, mirroring the
   security-class singleton rule. The Fix-time security screen in `debt.md` still
   screens and, if needed, diverts a security-class `#<N>` exactly as it would
   for any other selected issue, and it still proceeds to "## Claim the fix
-  unit" so the Fix-time spec screen catches a spec-class `#<N>` and hands it
-  off.
+  unit" so the Fix-time design screen runs the design pass on an `unknown`
+  `#<N>`.
 
 Whatever this section resolves to, continue at "## Claim the fix unit" in
 `debt.md`, the same way the no-argument offer does. `#<N>` is a named
 selection there: losing `#<N>` at the claim-time re-read (a peer session
-claimed it, or it was parked on a SPEC, after validation) stops the run with
+claimed it after validation) stops the run with
 no re-present and no substitute issue, as `## Claim the fix unit` step 1
 states. A cluster sibling that option 1 added and that is lost at the same
 re-read follows the existing batch rule instead: it is dropped and the
@@ -87,21 +85,18 @@ Runs only when `## Argument parsing` in `debt.md` resolved two or more issue num
 
      `#<P> can't join a batch on a non-private repo; drain it alone.`
 
-     Then stop when any member was rejected: no claim, no force, no hand-off, even when a spec-class member is also named. (Run ends here; see `## Cost record (run end)` in `debt.md`.)
+     Then stop when any member was rejected: no claim, no force, even when a `footprint:unknown` member is also named. (Run ends here; see `## Cost record (run end)` in `debt.md`.)
 
    **No disclosure.** The rule covers the run's printed messages: the text relayed or written to the operator, its prompts, and its cost lines. Local tool output, such as the backlog read's JSON, is not a printed message. No printed message names a security-class member's title, body, or path, which is why no step before this one prints a named member's title, and the staleness probe's annotation is never printed for a named set's security-class member.
-2. **Spec pre-filter.** A named member whose emitted `footprint` is `spec` needs a SPEC and cannot be batched. Print that for each such member (`#<S> needs a SPEC and cannot be batched`), then ask one `AskUserQuestion` (header `Debt batch`, single-select) with exactly two options:
+2. **Design pre-filter.** A named member whose emitted `footprint` is `unknown` needs a design pass and drains alone. Print that for each such member (`#<S> needs a design pass and drains alone`), then ask one `AskUserQuestion` (header `Debt batch`, single-select) with exactly two options, `#<S>` being the first such member in backlog order:
    - `Cancel (Recommended)`
-   - `Hand off #<S> [#<S2> ...] to /gaia-spec`
+   - `Fix #<S> alone`
 
    `Cancel`, anything typed into the built-in Other, or a declined or dismissed prompt prints `Cancelled; nothing was claimed. Re-run /gaia-debt <numbers> to choose again.` and ends the run with nothing claimed. (Run ends here; see `## Cost record (run end)` in `debt.md`.)
 
-   `Hand off` runs the spec member(s) alone as one selection: they go through `## Claim the fix unit` and the security, staleness, and spec screens in `debt.md`, and no other named member gains `in-progress` in that run. The outcomes:
-   - A confirmed spec-class member is parked with `debt:spec-pending` and its `/gaia-spec` handoff block is printed exactly as `.claude/skills/gaia/references/debt/spec-handoff.md` prints it, which the spec screen's Read line routes each confirmed member to, one block per confirmed member.
-   - One downgraded member (the spec screen found it needs no SPEC) drains alone exactly as `/gaia-debt <S>` would.
-   - With two or more downgraded members, the first downgraded member in backlog order drains alone exactly as `/gaia-debt <S>` would; every other downgraded member's claim is released (`gh issue edit <n> --remove-label in-progress`), and one line names them: `Released #<S2> [#<S3> ...]: the spec screen found no SPEC needed, and a hand-off drains one downgraded issue per run. Re-run /gaia-debt <S2> [<S3> ...] to drain them.` Downgraded members never drain together.
+   `Fix #<S> alone` drains `#<S>` exactly as `/gaia-debt <S>` would; no other named member gains `in-progress` in that run, and one line names the rest: `Left #<others>: re-run /gaia-debt with them to drain them.`
 
-   This step runs before scoring, so a set that names a spec member shows the spec prompt and no scores, whether or not it would fit the budget.
+   This step runs before scoring, so a set that names an `unknown` member shows this prompt and no scores, whether or not it would fit the budget.
 3. **Branch-name dry-run.** Mint the batch name the claim would cut, before claiming anything:
 
    ```bash

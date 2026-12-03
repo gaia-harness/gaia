@@ -311,7 +311,7 @@ Fix any issues before moving on.
 
 ## Step 7: Project settings
 
-Write GAIA's two team-level defaults to `.gaia/project.json` and record them, with no question: the sandbox is not recommended, and the git isolation policy is left unset, which is GAIA's default, `always-worktree` (every `/gaia-plan`, `/gaia-debt` and ad-hoc task works in its own worktree). GAIA is built for concurrent multi-agent work, so worktrees are the default; the OS-level Bash sandbox breaks `gh`, git-over-https and `docker` until allowlisted, and GAIA's lifecycle runs on `gh`, so it is not recommended. The file is committed and team-shared, and `/update-gaia`'s merge never overwrites it. A repo admin changes either setting later with `/setup-gaia --reconfigure`.
+Write GAIA's two team-level defaults to `.gaia/project.json` and record them, with no question: the sandbox is not recommended, and the git isolation policy is left unset, which is GAIA's default, `always-worktree` (every `/gaia-debt` and ad-hoc task works in its own worktree). GAIA is built for concurrent multi-agent work, so worktrees are the default; the OS-level Bash sandbox breaks `gh`, git-over-https and `docker` until allowlisted, and GAIA's lifecycle runs on `gh`, so it is not recommended. The file is committed and team-shared, and `/update-gaia`'s merge never overwrites it. A repo admin changes either setting later with `/setup-gaia --reconfigure`.
 
 Run, always, including on a resumed run:
 

@@ -163,14 +163,6 @@ field() {
   [ "$(field '.clusters')" = '[]' ]
 }
 
-@test "each spec park label lands in spec_parked" {
-  write_backlog "$(issue 1 c/a src/a.sh debt:spec-pending)" "$(issue 2 c/b src/b.sh debt:spec-active)"
-  backlog
-  [ "$status" -eq 0 ]
-  [ "$(field '.excluded.spec_parked')" = '[1,2]' ]
-  [ "$(field '.candidates')" = '[]' ]
-}
-
 @test "a severity:investigate issue lands in investigate" {
   write_backlog "$(issue 1 c/a src/a.sh severity:investigate)" "$(issue 2 c/b src/a.sh)"
   backlog
@@ -181,29 +173,20 @@ field() {
 }
 
 @test "an issue with two exclusion labels appears once, in the first bucket" {
-  write_backlog "$(issue 1 c/a src/a.sh severity:investigate,debt:spec-pending,in-progress)" \
-    "$(issue 2 c/b src/b.sh severity:investigate,debt:spec-active)"
+  write_backlog "$(issue 1 c/a src/a.sh severity:investigate,in-progress)" \
+    "$(issue 2 c/b src/b.sh severity:investigate)"
   backlog
   [ "$status" -eq 0 ]
-  [ "$(field '.excluded')" = '{"in_progress":[1],"spec_parked":[2],"investigate":[]}' ]
+  [ "$(field '.excluded')" = '{"in_progress":[1],"investigate":[2]}' ]
 }
 
-# ========== spec_class and empty input ==========
-
-@test "spec_class lists candidates with a spec footprint and still clusters them" {
-  write_backlog "$(issue 1 c/a src/a.sh '' spec)" "$(issue 2 c/b src/a.sh '' code)" \
-    "$(issue 3 c/c src/c.sh in-progress spec)"
-  backlog
-  [ "$status" -eq 0 ]
-  [ "$(field '.spec_class')" = '[1]' ]
-  [ "$(field '.clusters[0].members')" = '[1,2]' ]
-}
+# ========== empty input ==========
 
 @test "an empty backlog reports every list empty" {
   printf '[]' >"$BACKLOG"
   backlog
   [ "$status" -eq 0 ]
-  [ "$output" = '{"candidates":[],"excluded":{"in_progress":[],"spec_parked":[],"investigate":[]},"clusters":[],"spec_class":[]}' ]
+  [ "$output" = '{"candidates":[],"excluded":{"in_progress":[],"investigate":[]},"clusters":[]}' ]
 }
 
 @test "the --backlog seam reads the array from a file" {

@@ -441,11 +441,6 @@ transforms:
           # right-boundary class instead trades that for flagging a sentence
           # ending in `/home/bar.` Prefix-only is the narrower, so it is kept.
           - "/(Users/(you|username)|home/bar)/"
-          # The elided-middle placeholder, e.g. a comment documenting the
-          # shell-wrapper levels of a Claude Code snapshot path. A real
-          # machine path never contains a literal `/.../`, so exempting the
-          # line keeps the file guarded everywhere else.
-          - "/Users/\\.\\.\\./"
 
       # ---- Maintainer-only governance files at staging root ----
       # Release-exclude category 11 keeps these out of the staging tree.

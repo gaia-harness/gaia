@@ -31,10 +31,10 @@ Read it once, before the dispatch. A failing required check is handled first, th
 Build the bundle into a new, empty directory from `mktemp -d`, never under `.gaia/local/`:
 
 ```bash
-bash .gaia/scripts/pr-review-bundle.sh --root <RESOLVED_ROOT> --pr <N> --out <bundle dir> [--spec <path>]
+bash .gaia/scripts/pr-review-bundle.sh --root <RESOLVED_ROOT> --pr <N> --out <bundle dir>
 ```
 
-Only a plan build passes `--spec`, with the SPEC path its plan README's `## Source SPEC` names. Exit 1 is the fork refusal: stop, run nothing else, and follow `wiki/concepts/PR Merge Workflow.md` `## First step: refuse a fork PR`. Exit 2 stops `needs-human` with the printed line.
+Exit 1 is the fork refusal: stop, run nothing else, and follow `wiki/concepts/PR Merge Workflow.md` `## First step: refuse a fork PR`. Exit 2 stops `needs-human` with the printed line.
 
 Then open the record, with `<head>` the full sha of `git -C <RESOLVED_ROOT> rev-parse HEAD`:
 

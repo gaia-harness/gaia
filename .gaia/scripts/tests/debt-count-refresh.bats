@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for `.gaia/scripts/debt-count-refresh.sh`, focused on the openCount
-# exclusion filter (in-progress, debt:spec-pending, debt:spec-active).
+# exclusion filter (in-progress).
 #
 # The script writes under `$PROJECT_ROOT/.gaia/local/debt/`, where PROJECT_ROOT
 # derives from the script's own path. Each test runs a COPY inside an isolated
@@ -72,16 +72,15 @@ run_refresh() {
 open_count() { jq -r '.openCount' "$CACHE"; }
 
 # --- openCount exclusions --------------------------------------------------
-# An open tech-debt issue carrying in-progress, debt:spec-pending or
-# debt:spec-active is parked out of the backlog and must not inflate the nudge
-# count.
+# An open tech-debt issue carrying in-progress is claimed out of the backlog
+# and must not inflate the nudge count.
 #
 # The first case's issue 1 carries an apostrophe in its body on purpose. Filed
 # issue bodies routinely do, and it pins the stub's fixture handling: spliced
 # into the stub between single quotes it would close the quote, make the stub a
 # syntax error, and read as a gh failure that reds on a stale count rather than
 # on the real cause.
-@test "openCount excludes issues carrying in-progress, debt:spec-pending or debt:spec-active, each alone and together" {
+@test "openCount excludes issues carrying in-progress" {
   local label expected issues
   while IFS='|' read -r label expected issues; do
     stub_gh_json "$issues"
@@ -93,8 +92,5 @@ open_count() { jq -r '.openCount' "$CACHE"; }
     fi
   done <<'ROWS'
 in-progress|2|[{"number":1,"labels":[{"name":"tech-debt"},{"name":"severity:major"}],"body":"the refresher's own count"},{"number":2,"labels":[{"name":"tech-debt"},{"name":"severity:minor"},{"name":"in-progress"}]},{"number":3,"labels":[{"name":"tech-debt"},{"name":"severity:critical"}]}]
-debt:spec-pending|2|[{"number":1,"labels":[{"name":"tech-debt"},{"name":"severity:major"}]},{"number":2,"labels":[{"name":"tech-debt"},{"name":"severity:minor"},{"name":"debt:spec-pending"}]},{"number":3,"labels":[{"name":"tech-debt"},{"name":"severity:critical"}]}]
-debt:spec-active|2|[{"number":1,"labels":[{"name":"tech-debt"},{"name":"severity:major"}]},{"number":2,"labels":[{"name":"tech-debt"},{"name":"severity:minor"},{"name":"debt:spec-active"}]},{"number":3,"labels":[{"name":"tech-debt"},{"name":"severity:critical"}]}]
-every label together|1|[{"number":1,"labels":[{"name":"tech-debt"}]},{"number":2,"labels":[{"name":"tech-debt"},{"name":"in-progress"}]},{"number":3,"labels":[{"name":"tech-debt"},{"name":"debt:spec-pending"}]},{"number":4,"labels":[{"name":"tech-debt"},{"name":"debt:spec-active"}]},{"number":5,"labels":[{"name":"tech-debt"},{"name":"in-progress"},{"name":"debt:spec-pending"},{"name":"debt:spec-active"}]}]
 ROWS
 }

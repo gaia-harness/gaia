@@ -12,7 +12,6 @@
 #                                       the audit-written sections
 #   prb_closed_issues <body>            closed issue numbers, one per line
 #   prb_done_when                       stdin: issue body; stdout: every Done-when section
-#   prb_spec_sections <spec-path>       the SPEC's success_criteria and ## Behaviors
 #   prb_select_rules <root> <changed-files-file>   selected CLAUDE.md and rule paths
 
 # A line opening with an HTML comment whose key starts `gaia:`.
@@ -77,24 +76,6 @@ prb_done_when() {
       if (active) print
     }
   '
-}
-
-# The SPEC's `success_criteria` list from the front matter and its whole
-# `## Behaviors` section.
-prb_spec_sections() {
-  awk '
-    NR == 1 && $0 == "---" { infront = 1; next }
-    infront && $0 == "---" { infront = 0; incriteria = 0; next }
-    infront {
-      if ($0 ~ /^success_criteria:/) { incriteria = 1; print; next }
-      if (incriteria && $0 ~ /^[^ \t-]/) incriteria = 0
-      if (incriteria) print
-      next
-    }
-    /^## Behaviors[ \t]*$/ { inbehaviors = 1; print ""; print; next }
-    inbehaviors && /^## / { inbehaviors = 0 }
-    inbehaviors { print }
-  ' "$1"
 }
 
 # Prints the globs of a rule file's `paths:` front matter key, one per line,

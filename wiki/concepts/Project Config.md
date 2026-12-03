@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-10-28
+updated: 2026-12-03
 tags: [concept, claude, config, workflow]
 ---
 
@@ -17,7 +17,7 @@ All keys are optional except `version`, which is `1`.
 | Key | Values | Meaning |
 | --- | --- | --- |
 | `sandbox_recommended` | `true` or `false` | The owner's recommendation to run Claude Code's OS sandbox; absent means not recommended. Each machine still resolves it for itself; see [[OS Sandbox]]. |
-| `isolation_policy` | `always-worktree`, `prefer-worktree`, `prefer-branch` | How a session isolates work that closes an issue, runs a plan, or is ad-hoc committed work (through `## 3. Isolate` in `.claude/skills/gaia/references/work-lifecycle.md`); absent means `always-worktree`. The reading rules live in `.claude/skills/gaia/references/isolation.md`. |
+| `isolation_policy` | `always-worktree`, `prefer-worktree`, `prefer-branch` | How a session isolates work that closes an issue or is ad-hoc committed work (through `## 3. Isolate` in `.claude/skills/gaia/references/work-lifecycle.md`); absent means `always-worktree`. The reading rules live in `.claude/skills/gaia/references/isolation.md`. |
 | `fitness_commit_threshold` | a positive whole number | How many of the team's harness commits since the last `/gaia-fitness` run arm the `/gaia-fitness` statusline nudge; absent or invalid means 15. Set it by editing the file; no command writes it. |
 | `shellcheck` | `true` or `false` | `false` turns off the shellcheck lint in the tests workflow's `Shellcheck and bats` job; absent means on. Set it by editing the file; no command writes it. See [[Shell Testing and CI]]. |
 | `setup_decisions` | an object of setup feature id to `applied`, `declined` or `not-applicable` | The project-scope decisions made through `/gaia-init`, `/setup-gaia` and `/update-gaia`. See [[Setup Features]]. |

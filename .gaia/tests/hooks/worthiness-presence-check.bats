@@ -261,8 +261,8 @@ expect_allow() {
 
 # Each surface's pair shares one commit: the deny without a verdict, then the
 # allow once the verdict is recorded. A bats file is outside every scope glob,
-# so until a flow-tests file lists it nothing is demanded.
-@test "each gated surface denies without a verdict and allows with one: a strict util test, a test helper folder test, a .playwright spec, a route test, a listed bats flow test (not demanded unlisted) and a listed CLI flow test" {
+# so nothing is demanded for it.
+@test "each gated surface denies without a verdict and allows with one: a strict util test, a test helper folder test, a .playwright spec and a route test; a bats test is not demanded" {
   commit_file "apps/web/app/utils/x/index.test.ts" "$STRICT_TEST"
   run_merge_hook
   expect_deny strict-util "adds two numbers"
@@ -296,27 +296,10 @@ expect_allow() {
   expect_allow route-test-with-verdict
 
   reset_row
-  build_flow_bats_source
-  commit_file "$FLOW_BATS_PATH" "$FLOW_BATS_SOURCE"
+  build_sample_bats_source
+  commit_file "$SAMPLE_BATS_PATH" "$SAMPLE_BATS_SOURCE"
   run_merge_hook
-  expect_allow unlisted-bats-flow-test
-  write_flow_tests_file "$FLOW_BATS_PATH"
-  run_merge_hook
-  expect_deny listed-bats-flow-test "refuses a spec that still carries uats"
-  ( cd "$REPO" && node "$HOME_ROOT/.gaia/scripts/audit-ledger/append-worthiness.mjs" \
-      "$FLOW_BATS_PATH" "refuses a spec that still carries uats" keep )
-  run_merge_hook
-  expect_allow listed-bats-flow-test-with-verdict
-
-  reset_row
-  commit_file "$FLOW_CLI_PATH" 'import {expect, test} from "vitest";
-test("refuses a spec that still carries uats", () => {
-  expect(1 + 1).toBe(2);
-});
-'
-  write_flow_tests_file "$FLOW_CLI_PATH"
-  run_merge_hook
-  expect_deny listed-cli-flow-test "refuses a spec that still carries uats"
+  expect_allow bats-test
 }
 
 # The app's test helper folder joins the emergent list as one glob.
@@ -1057,30 +1040,18 @@ test("refuses an anonymous visitor", () => {
 });
 '
 
-# --- flow files: a listed bats or CLI test is demanded whatever the scope globs say ---
+# --- a bats test sits outside every scope glob ---
 
-FLOW_BATS_PATH=".gaia/tests/lib/flow-sample.bats"
-FLOW_BATS_SOURCE=
-build_flow_bats_source() {
+SAMPLE_BATS_PATH=".gaia/tests/lib/sample.bats"
+SAMPLE_BATS_SOURCE=
+build_sample_bats_source() {
   local AT=@
-  FLOW_BATS_SOURCE="#!/usr/bin/env bats
+  SAMPLE_BATS_SOURCE="#!/usr/bin/env bats
 
-${AT}test \"refuses a spec that still carries uats\" {
+${AT}test \"refuses a malformed input\" {
   run echo refused
   [ \"\$status\" -eq 0 ]
 }
 "
-}
-FLOW_CLI_PATH=".gaia/cli/src/flow-sample/flow-sample.test.ts"
-
-# Write the run folder's flow-tests.tsv (flow_id, slug, kind, path) in the
-# folder the hook derives from the tree's branch key. The key comes from the
-# same library function the hook calls.
-write_flow_tests_file() {
-  local flow_path="$1" key run_folder
-  key="$( . "$HOME_ROOT/.gaia/scripts/audit-loop-state-lib.sh" && gaia_loop_key "$REPO" )"
-  run_folder="$( . "$HOME_ROOT/.gaia/scripts/audit-loop-state-lib.sh" && gaia_loop_run_directory "$REPO" "$key" )"
-  mkdir -p "$run_folder"
-  printf 'FLOW-001\tflow-sample\tcommand\t%s\n' "$flow_path" >"$run_folder/flow-tests.tsv"
 }
 

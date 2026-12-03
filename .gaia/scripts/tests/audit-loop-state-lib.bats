@@ -659,7 +659,7 @@ disputes_run_folder() {
   [[ "$question_text" == *"; (3) apps/web/app/sessions.server/auth.ts:84 \"conflicts with requirement: the plan keeps the session TTL in one place\". To keep one as an accepted residual (never a critical or security finding), dismiss this question and type audit-accept-finding <number> as your whole prompt. If no rule should require them, pick Stop and file the remainder. How should the audit loop continue?" ]] || return 1
   [[ "$question_text" == *'..."; '* ]] || return 1
   [ "$(labels "$question")" = "State the rule, then continue (Recommended)|Continue audit in a new session|Stop and file the remainder" ]
-  [[ "$(option_description "$question" "State the rule")" == "First write the rule each listed fix needs in the SPEC, a wiki/decisions page, or the code or docs, or tell Claude the rule to write there, so the fixer can cite it. "*"records up to 3 more rounds"* ]] || return 1
+  [[ "$(option_description "$question" "State the rule")" == "First write the rule each listed fix needs in a wiki/decisions page, or the code or docs, or tell Claude the rule to write there, so the fixer can cite it. "*"records up to 3 more rounds"* ]] || return 1
   for eligible in true false; do
     for cap in true false; do
       question="$(gaia_loop_pinned_question feat/x 0123456789abcdef 10 3 "$eligible" "$cap" cap "" grant "" "$entries")"

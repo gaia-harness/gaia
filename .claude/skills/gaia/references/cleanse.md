@@ -2,7 +2,7 @@
 
 Cleanse memory and auto-loaded files (CLAUDE.md, rules): duplication across stores and with the wiki, contradictions with the wiki, promotable memory, stale entries, and auto-load bloat. The store listing, counts, budgets and dead-path signals come from the `gaia fitness` CLI; the model judges only what a script cannot. Conflicts between two committed instruction files are not judged here: `/doctor prompt-audit` owns them. Duplication between them is judged in the cross-file mode (`--cross-file`), where a copy that disagrees with its owner is report-only.
 
-Contents: Execution model; Sub-references; Path resolution; Branch on `$ARGUMENTS`; Isolate before Stage 2; Stage 1 subagent; Cross-file judge and Stage 1 (cross-file) subagents; Stage 2 subagent; After the subagents return; Cost record.
+Contents: Execution model; Sub-references; Path resolution; Branch on `$ARGUMENTS`; Isolate before Stage 2; Stage 1 subagent; Cross-file judge and Stage 1 (cross-file) subagents; Stage 2 subagent; After the subagents return; Closing pass: research reap; Cost record.
 
 ## Execution model, READ FIRST
 
@@ -185,11 +185,22 @@ Relay each subagent's final summary verbatim (report path + action counts, then 
 
 Then, on any finalizing path (gated Apply, 0-action auto-apply, or `--apply`), Read `.claude/skills/gaia/references/cleanse/publish.md` now and run the **Publish procedure** in the main conversation. Publish reads Stage 2's reported diff footprint: if it is empty (a memory-only or 0-action run touched no in-repo file), Publish no-ops and the run ends here.
 
+### Closing pass: research reap
+
+Every path that ends a run, each one `## Cost record (run end)` lists, runs this pass last: after the subagent summaries are relayed and after Publish when it ran, before the cost record. The reaper deletes only gitignored `.notebook/research/` folders, so the pass leaves nothing to commit, never reopens Publish and never changes the run's outcome.
+
+Run `bash .gaia/scripts/notebook/research-reaper.sh list`. Its header owns the output shape, the keep reasons and the exit codes; read it rather than restating them. On a non-zero exit, print its stderr and end the pass.
+
+- When `citation_query.answered` is false, say the citation check could not run and why (its `reason`), before any question.
+- Print each non-empty `reported` list (untagged, row-less, loose files) as one line.
+- When `eligible` is non-empty and someone can answer, ask once with `AskUserQuestion`, header `Reap folders`: the question lists each slug with its verdict, and the options are `Reap all`, `Snooze all` (for another `GAIA_RESEARCH_RETENTION_DAYS` window) and `Keep for now` (asked again next run), led by the one the JSON's `recommended` names, marked ` (Recommended)`. A free-text answer splits the decision per folder. Then run `bash .gaia/scripts/notebook/research-reaper.sh apply` with one `--reap <slug>` or `--snooze <slug>` per decision, skipping the call when every folder is kept. On exit 7 (non-interactive) or 8 (a slug no longer eligible), print the stderr lines and continue.
+- In an unattended run, never ask: print the eligible count and end the pass.
+
 ---
 
 ## Cost record (run end)
 
-Every path that ends a `/gaia-cleanse` run appends exactly one cost record, the run-ending paths above and in `cleanse/publish.md`:
+Every path that ends a `/gaia-cleanse` run first runs `### Closing pass: research reap`, then appends exactly one cost record, the run-ending paths above and in `cleanse/publish.md`:
 
 - The cross-file candidates script exiting 2 or 3.
 - Stage 1 failure (no report path), the `Stage 1 (cross-file)` assembler's included.

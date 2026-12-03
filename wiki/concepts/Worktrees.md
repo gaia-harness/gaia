@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-07-23
-updated: 2026-11-08
+updated: 2026-12-03
 tags: [concept, worktree, claude, hooks, state]
 ---
 
@@ -56,7 +56,7 @@ Undeterminable identity is one rule with a direction chosen per site, not a sing
 | Per-tree writer / reaper | the backstop reaper's tree-gone pass, the worthiness ledger | **refuse to act**: no-op rather than writing or deleting one tree's state as another's, which is the worse failure (`GAIA_TREE_KEY_UNRESOLVABLE` is the diagnostic where one is emitted) |
 | Destructive removal guard | the `rm -rf` guard | **fail cautious**: a wrong destructive action is unrecoverable, so an unreadable registry loses the scratch carve-outs and the target falls to the absolute-path deny. It derives no tree identity; it is one of several guards that do not fail open. |
 | Read-side scope gate | the statusline's nudge gate | **fail open, render**: a surface that goes dark on an identity it could not confirm tells the developer nothing, and the failure is cheap to notice. Its state reads stay main-anchored regardless of the gate's answer. |
-| Main-anchored surface or state (exempt) | the notebook (specs, plans and research), the PR-artifact capture | does not derive tree identity; anchors to main by design. |
+| Main-anchored surface or state (exempt) | the notebook (research), the PR-artifact capture | does not derive tree identity; anchors to main by design. |
 | Digest-keyed shared state (exempt) | the audit branch-own-digest clearance markers | does not derive tree identity; keyed by the branch-own digest, one shared store |
 
 The exempt classes are named so their absence reads as deliberate, not an oversight. The deriving classes never choose their own default; the direction above is the rule.
@@ -94,7 +94,7 @@ GAIA enters lifecycle worktrees only through `EnterWorktree`. A tree made with a
 
 A Code Audit Team member dispatched into a worktree made with plain `git worktree add` writes its marker, findings sidecar, and scope file into that worktree's real `.gaia/local/audit/`. Provisioning moves those files into main's `audit/` one by one before it backs the directory up, leaves any same-named file in main untouched, and logs the collision.
 
-`.gaia/local/` holds GAIA's per-machine working state: audit results, cost tracking, caches, ledgers. It is gitignored in full and ships nothing to adopters. Specs, plans and research live in the notebook; see [[Notebook]].
+`.gaia/local/` holds GAIA's per-machine working state: audit results, cost tracking, caches, ledgers. It is gitignored in full and ships nothing to adopters. Research lives in the notebook; see [[Notebook]].
 
 A linked worktree also gets one `.notebook` symlink to the main checkout's `.notebook/`, made by the same linker (`link-worktree.sh`) and gated on `.notebook` being gitignored.
 
@@ -106,8 +106,8 @@ Every entry is exactly one of these. The scope answers where it lives and who ow
 
 - **shared**: a durable store multiple trees co-write, whose entries must coexist. Correct only with a content or identity partition key, a cross-tree lock, or (for a singleton) an idempotent overwrite. *Examples:* the audit clearance markers (keyed by branch-own digest); the findings and rerun sidecars (keyed by base-sha **plus branch**, so two trees off one main tip do not overwrite each other); the telemetry cost ledger (a cross-tree file lock plus self-identifying rows); the debt count cache (idempotent overwrite of a repo-global fact).
 - **per-tree**: durable state belonging to exactly one tree that must not bleed across trees. Addressed at a sub-path carrying the resolved-checkout-root tree key the identity rule defines; the resolver supplies the key, the registry declares which entries need it. *Examples:* the worthiness ledger; the forensics drop zone.
-- **main-only**: a single canonical value owned by the main checkout, or a transient main-anchored coordination store holding no durable per-tree data. A worktree reads it or writes into main's one copy; it does not co-write a partitioned dataset. A coordination store may still carry a key (a spec-chain sentinel by session): that partitions coordination records, it does not make the store a co-written dataset. *Examples:* the notebook; the PR-artifact capture; the project id; the update-preference file.
-- **ephemeral**: transient scratch, regenerable or discardable, self-pruned by its own producer, with the backstop reaper aging out what the producer leaves. Keyed by session, spec id, or a uuid, or an idempotent-overwrite cache whose concurrent write is harmless. Needs no tree key and no preservation. *Examples:* in-flight SPEC drafts and gate caches; react-perf run output.
+- **main-only**: a single canonical value owned by the main checkout, or a transient main-anchored coordination store holding no durable per-tree data. A worktree reads it or writes into main's one copy; it does not co-write a partitioned dataset. A coordination store may still carry a key: that partitions coordination records, it does not make the store a co-written dataset. *Examples:* the notebook; the PR-artifact capture; the project id; the update-preference file.
+- **ephemeral**: transient scratch, regenerable or discardable, self-pruned by its own producer, with the backstop reaper aging out what the producer leaves. Keyed by session or a uuid, or an idempotent-overwrite cache whose concurrent write is harmless. Needs no tree key and no preservation. *Examples:* the audit mutation scratch; react-perf run output.
 
 The one genuinely-close pair is **shared vs main-only**, since both resolve to main. The distinguishing test is whether the store holds *durable co-written data from multiple trees that must coexist* (shared) or *a single value or transient coordination* (main-only). The line between **per-tree and ephemeral** is durability: per-tree must persist for its tree and be addressable by tree; ephemeral is thrown away.
 
@@ -183,6 +183,10 @@ Every checkout owns stable dev, Storybook, and Playwright ports, so two trees ne
 
 **What Claude is told.** Worktree entry, session start, and `/clear` or compaction inside a linked worktree print one context line carrying the tree's ports and the ask-first rule. The rule for Claude's own behavior is `apps/web/.claude/rules/ports.md`.
 
+## Choosing isolation
+
+Work that closes an issue, a debt fix and ad-hoc committed work all isolate through one shared reference, `.claude/skills/gaia/references/isolation.md`, which owns the decision: it reads the team's `isolation_policy` ([[Project Config]]), prompts on `main`/`master` only when that policy asks for it, and forces a worktree when HEAD is on any other branch, so one branch's work never tangles with another's in one checkout. A worktree is created through the runtime's `EnterWorktree` call and renamed to its canonical branch name straight away ([[Naming Conventions]]). After the merge, `## 8. Cleanup` of `.claude/skills/gaia/references/work-lifecycle.md` removes the tree and deletes the branch.
+
 ## Kept worktrees
 
 Post-merge cleanup runs `.gaia/scripts/worktree-removal-check.sh` before it removes a tree, and stops rather than discard work the tree still holds (its header names the conditions). When it stops, it records the tree in a main-anchored ledger that `.gaia/state-registry.json` declares. At every session start, `.claude/hooks/wiki-session-start.sh` lists the orphaned kept trees with why each was kept, how long since its last commit, and the removal commands, and prints nothing when there are none. Candidates are the ledger's trees plus each linked worktree whose upstream reads `[gone]`; the ledger covers the window before a fetch prune marks a kept tree's upstream gone.
@@ -222,6 +226,6 @@ Both run from release-excluded suites, so they guard maintainer changes. The reg
 ## Cross-references
 
 - [[Local Working State]]: the `.gaia/local/` folder, its pointer to the state registry, and the session-start janitor.
-- [[Notebook]]: the main-anchored `.notebook/` that holds specs, plans and research.
+- [[Notebook]]: the main-anchored `.notebook/` that holds research.
 - [[Claude Hooks]]: the hook surface and the per-agent working-directory measurement the identity rule rests on.
 - [[PR Merge Workflow]]; the audit → PR → merge cycle the concurrency test drives, and the branch-own-digest clearance markers.

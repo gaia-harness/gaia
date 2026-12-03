@@ -13,11 +13,11 @@
 #      install-time manifests pnpm reads and runs scripts from. It overrides
 #      every allow, so a manifest under an allowlisted directory still denies.
 # Then longest-prefix wins:
-#   1. Exact-file match, allow or deny (e.g. `.gaia/manifest.json`).
-#   2. Longest matching directory prefix wins. Because the file-level denylist
-#      entry `.claude/skills/gaia/references/spec/spec-template.md` is longer
-#      than the `.claude/skills/` allowlist prefix, that one file correctly
-#      resolves to denylist while its siblings stay allowed.
+#   1. Exact-file match, allow or deny (e.g. `.gaia/manifest.json`). The
+#      file-level denylist entry `.gaia/cli/gaia-maintainer` is longer than
+#      the `.gaia/cli/` allowlist prefix, so that one file resolves to
+#      denylist while its siblings stay allowed.
+#   2. Longest matching directory prefix wins.
 #   3. No match → `default-deny-unenumerated`.
 # Before any of that, a path with a `..` segment, a control byte or a
 # non-ASCII byte denies the whole invocation (`path-traversal`,
@@ -69,9 +69,6 @@ dir|deny|wiki/
 dir|deny|studio/
 dir|deny|website/
 dir|deny|.notebook/
-file|deny|.claude/skills/gaia/references/spec/clarify-prompts.md
-file|deny|.claude/skills/gaia/references/spec/system-prompt.md
-file|deny|.claude/skills/gaia/references/spec/spec-template.md
 dir|deny|.github/workflows/
 "
 

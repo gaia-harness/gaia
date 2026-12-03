@@ -185,7 +185,7 @@ write_body() {
     "investigate-crlf|$INVESTIGATE_LABELS|missing-investigate-block" \
     "good|tech-debt,severity:major,audience:adopter,footprint:narrow|" \
     "good|tech-debt,severity:major,audience:adopter,footprint:wide|" \
-    "good|tech-debt,severity:major,audience:adopter,footprint:spec|" \
+    "good|tech-debt,severity:major,audience:adopter,footprint:unknown|" \
     "key-path-with-spaces|$GOOD_LABELS|" \
     "key-prose-mention-beside-key|$GOOD_LABELS|"; do
     IFS='|' read -r kind labels refuted <<<"$row"
@@ -217,16 +217,14 @@ write_body() {
     'tech-debt,severity:blocker,audience:adopter|severity-value||' \
     "$GOOD_LABELS,difficulty:hard|difficulty-count||" \
     'tech-debt,severity:major,audience:adopter,difficulty:trivial|difficulty-value||' \
-    "$GOOD_LABELS,footprint:spec|footprint-count||" \
+    "$GOOD_LABELS,footprint:unknown|footprint-count||" \
     'tech-debt,severity:major,audience:adopter,footprint:agent|footprint-value||' \
     'tech-debt,severity:,audience:adopter|severity-value|severity-count|' \
     'tech-debt,severity:major,audience:adopter,difficulty:|difficulty-value||' \
     'tech-debt,severity:major,audience:adopter maintainer|audience-value||' \
     'tech-debt,severity:major,audience:*|audience-value|CHANGELOG.md|1' \
     'severity:major,audience:adopter|missing-tech-debt||' \
-    "$GOOD_LABELS,in-progress|drain-label-on-new-filing||" \
-    "$GOOD_LABELS,debt:spec-pending|drain-label-on-new-filing||" \
-    "$GOOD_LABELS,debt:spec-active|drain-label-on-new-filing||"; do
+    "$GOOD_LABELS,in-progress|drain-label-on-new-filing||"; do
     IFS='|' read -r labels code refuted total <<<"$row"
     run bash "$CHECK" --pre-file --labels "$labels" --body-file "$BODY"
     [ "$status" -eq 1 ] || { echo "row $labels: status $status"; return 1; }

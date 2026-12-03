@@ -48578,9 +48578,8 @@ var runMove = (workingDirectory) => {
 };
 
 // src/update/crossing-preflight.ts
-import { existsSync as existsSync46, readdirSync as readdirSync11, realpathSync as realpathSync9 } from "node:fs";
+import { existsSync as existsSync46, realpathSync as realpathSync9 } from "node:fs";
 import path88 from "node:path";
-var NOTEBOOK_DEPTH = 5;
 var NEXT_STEPS = {
   "both-trees-present": "move or remove one of the two app directories so only one holds the app, then re-run the note",
   "default-branch-behind": "check out the default branch and update it until it matches origin, then re-run the note",
@@ -48588,7 +48587,6 @@ var NEXT_STEPS = {
   "linked-worktree": "run the note from the main checkout, not a linked worktree",
   "member-named-web": "rename the registry member named web, because the crossing renames the app member to that name, then re-run the note",
   "not-root-launch": "start the session at the repository root and re-run the note",
-  "plan-in-execution": "finish or close the executing plan by removing its RUNNING file, then re-run the note",
   "registry-path": "correct .gaia/packages.json so exactly one member sits at the app path, then re-run the note"
 };
 var git = (root, args) => {
@@ -48612,19 +48610,6 @@ var isLinkedWorktree = (root) => {
   } catch {
     return false;
   }
-};
-var hasRunningPlan = (directory, depth = 0) => {
-  if (depth > NOTEBOOK_DEPTH) return false;
-  let entries;
-  try {
-    entries = readdirSync11(directory, { withFileTypes: true });
-  } catch {
-    return false;
-  }
-  return entries.some((entry) => {
-    if (entry.isFile() && entry.name === "RUNNING") return true;
-    return entry.isDirectory() && hasRunningPlan(path88.join(directory, entry.name), depth + 1);
-  });
 };
 var defaultBranch = (root) => {
   const remoteHead = git(root, [
@@ -48670,7 +48655,6 @@ var failing = (root, workingDirectory) => {
   }
   if (isLinkedWorktree(root)) return "linked-worktree";
   if (realpathSync9(workingDirectory) !== root) return "not-root-launch";
-  if (hasRunningPlan(path88.join(root, ".notebook"))) return "plan-in-execution";
   if (!resume && isBehindDefault(root)) return "default-branch-behind";
   return registryReason(root, resume);
 };
@@ -48690,7 +48674,7 @@ import {
   copyFileSync as copyFileSync2,
   lstatSync as lstatSync5,
   mkdirSync as mkdirSync22,
-  readdirSync as readdirSync12,
+  readdirSync as readdirSync11,
   renameSync as renameSync6,
   rmSync as rmSync7,
   writeFileSync as writeFileSync13
@@ -48724,7 +48708,7 @@ var occupiesNewHome = (value) => value === NEW_PACKAGE_ROOT || value.startsWith(
 var isPlainKey = (key) => key !== "" && !key.startsWith("/") && !key.includes("\\") && !CONTROL_CHARACTER3.test(key) && key.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 var listFiles = (directory, prefix = "") => {
   const found = [];
-  for (const entry of readdirSync12(path89.join(directory, prefix), {
+  for (const entry of readdirSync11(path89.join(directory, prefix), {
     withFileTypes: true
   })) {
     const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
@@ -48804,7 +48788,7 @@ var build = (root, source) => {
   const directory = cacheDirectory(root, source.tag);
   const destination = path89.join(directory, "tree-rekeyed");
   const reusable = readTextIfPresent(path89.join(destination, DIGEST_FILE)) === source.digest;
-  for (const name of readdirSync12(directory)) {
+  for (const name of readdirSync11(directory)) {
     if (name.startsWith("tree-rekeyed.tmp.")) {
       rmSync7(path89.join(directory, name), { force: true, recursive: true });
     }
@@ -50469,7 +50453,7 @@ import {
   existsSync as existsSync52,
   lstatSync as lstatSync6,
   mkdirSync as mkdirSync23,
-  readdirSync as readdirSync13,
+  readdirSync as readdirSync12,
   readFileSync as readFileSync72,
   readlinkSync,
   rmSync as rmSync8,
@@ -50516,7 +50500,7 @@ var collectScopeDigests = (root, scopeDirs) => {
     if (!existsSync52(absDir)) return;
     let entries;
     try {
-      entries = readdirSync13(absDir, { recursive: true });
+      entries = readdirSync12(absDir, { recursive: true });
     } catch {
       return;
     }
@@ -52948,7 +52932,7 @@ import { existsSync as existsSync56, readFileSync as readFileSync78 } from "node
 import path106 from "node:path";
 
 // src/wiki/state.ts
-import { existsSync as existsSync55, readdirSync as readdirSync14, readFileSync as readFileSync77, statSync as statSync15 } from "node:fs";
+import { existsSync as existsSync55, readdirSync as readdirSync13, readFileSync as readFileSync77, statSync as statSync15 } from "node:fs";
 import path105 from "node:path";
 
 // src/wiki/util/git.ts
@@ -53151,7 +53135,7 @@ var countDomainPages = (wikiRoot) => {
     if (!existsSync55(domainDir) || !statSync15(domainDir).isDirectory()) {
       counts[domain2] = 0;
     } else {
-      const entries = readdirSync14(domainDir, { withFileTypes: true });
+      const entries = readdirSync13(domainDir, { withFileTypes: true });
       let count = 0;
       for (const entry of entries) {
         if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "_index.md") {
@@ -54203,7 +54187,7 @@ var run77 = (argv, options = {}) => {
 };
 
 // src/wiki/near-collisions.ts
-import { existsSync as existsSync58, readdirSync as readdirSync15, statSync as statSync16 } from "node:fs";
+import { existsSync as existsSync58, readdirSync as readdirSync14, statSync as statSync16 } from "node:fs";
 import path110 from "node:path";
 var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
@@ -54246,7 +54230,7 @@ var collectDomainSlugs = (wikiRoot) => DOMAIN_DIRS3.flatMap((domain2) => {
   if (!existsSync58(domainDir) || !statSync16(domainDir).isDirectory()) {
     return [];
   }
-  const entries = readdirSync15(domainDir, { withFileTypes: true });
+  const entries = readdirSync14(domainDir, { withFileTypes: true });
   const slugs = entries.filter((entry) => isCollectibleSlugFile(entry)).map((entry) => entry.name.replace(/\.md$/u, "")).toSorted(
     (left, right) => left < right ? -1 : left > right ? 1 : 0
   );

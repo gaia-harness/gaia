@@ -25,7 +25,7 @@
 # tracked scans, code is read in full-line comments only, never a trailing
 # comment or a string, so an id in a string literal passes: in code an id is
 # far more often data than citation. Those scans also never read test files
-# and fixtures, which are data. The strict Playwright scan reads every line.
+# and fixtures, which are data. machine_local_ref_files reads every line.
 
 # The match logic, shared by every verb. Inputs set with -v:
 #   mode     text | message | file | diff
@@ -34,8 +34,7 @@
 # An id is SPEC, FLOW or PLAN, a dash and digits, not preceded by a word
 # character: uppercase at any length, any case at three digits or more, so the
 # lowercase branch and scope spelling is caught while a plan revision folder
-# (one digit) is not. The Playwright tree runs strict: no revision folder lives
-# there, and a test title is where a lowercase short id gets copied. FLOW is
+# (one digit) is not. FLOW is
 # narrower: uppercase at any length, any other case only at exactly three
 # digits (the FLOW-NNN shape), because flow is an ordinary word (a dated
 # login-flow-2024-01-15.webm name). Strict does not widen lowercase flow-.

@@ -3,7 +3,7 @@ type: meta
 title: Index
 status: active
 created: 2026-04-20
-updated: 2026-11-08
+updated: 2026-12-03
 tags: [meta]
 ---
 
@@ -94,7 +94,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[TypeScript 7 Readiness]]: tsconfig pre-adopts the TS7 strict baseline; the 7.1 upgrade is a dep swap gated on typescript-eslint's programmatic API.
 - [[Thin Routes]]
 - [[Co-located Tests Folder]]
-- [[Spec And Plan Without Test Design]]: why the SPEC states behaviors and plans no tests, the review is one wave plus a case-preserving fixer, and test design runs as its own stage
 - [[Stories as Tests]]: the story doctrine owner: a story is a visual state, a behavior is a `.test()` on it, and a play only reaches the state; the CSF4 shape, how `.test()` runs, where the format is enforced, the Vitest projects, and the `languages` prop and router stub conventions.
 - [[Dark Mode Modernization]]
 - [[Content Security Policy]]: per-request nonce CSP, enforced; documents the `unsafe-inline` and no-`report-uri` trade-offs.
@@ -105,11 +104,8 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Composite Action Step Timeouts]]: Node-provisioning steps are bounded by their owning job's `timeout-minutes`; a step-level cap is a per-workflow choice, not a rule.
 - [[Code Audit Team]]: config-driven auditor roster + dispatch resolver; AND-aggregation across dispatched members at the merge gate.
 - [[Local Bundle Sync (Decision)|Local Bundle Sync]]: a local build is recorded in a sidecar file and a prerelease `-dev` tag, never a version suffix, so every version-file reader stays untouched.
-- [[Rendered Plan Orchestrator And Test-stage Lens Digest|Rendered plan orchestrator and test-stage lens digest]]
 - [[Shared Codify Declines]]: a `/gaia-codify` decline is one committed file per decline, published through the codify pull request; it lapses by age, a teammate overrides it by approving, and the folder is the adopter's own data.
 - [[Deliberate Configuration Asymmetries]]: config that differs from its siblings on purpose; the `.claude/hooks/` Edit carve-out, the skill `model:` pinning criterion, the non-opt-outable update check, and why the agent-teams flag is not enabled.
-- [[Flow Machinery For A Test-after Testing Layer|Flow machinery for a test-after testing layer]]: the SPEC flows reader, the flow-coverage check, flow-aware worthiness and the flows Playwright folder; the spec stage, SPEC lint, planner and plan check call them.
-- [[Flow-based Test-after Pipeline|Flow-based test-after pipeline]]: SPECs name critical flows, plans build first and test each flow in a closing phase, Test What Matters is the testing principle, and the RED hooks are unregistered.
 <!-- gaia:maintainer-only:start -->
 - [[CLI-Binary-Split]]
 - [[Folding Shell Scripts into the CLI Binary]]: considered and declined; the manifest is a never-merged sentinel and the fold is a delete, so it cannot deliver simpler diffs.
@@ -130,7 +126,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Claude Integration Fitness]]: why `/gaia-fitness` is a deterministic linter, what it grades, and its ownership-checked heal protocol.
 - [[Determinism Classifier]]: per-file AST signal labelling a source file strict, emergent or route; it picks the worthiness judgment arm and evidence; versioned DOM-API allowlist, file-granular.
 - [[Workspace Standard For Apps And Packages]]
-- [[Worthiness And Wiki Before The Audit]]: wiki promotion and the worthiness step run before the first audit round; `file-tech-debt.sh file` refuses a non-security finding on branch-authored code.
+- [[Worthiness And Wiki Before The Audit]]: the worthiness step runs before the first audit round; `file-tech-debt.sh file` refuses a non-security finding on branch-authored code.
 - [[Worthiness Audit]]: advisory review of every changed test the worthiness selection names (honesty + worth for every changed test, strict included); fresh-context reviewer proposes keep/fix/delete, deletes human-gated, per-tree audit ledger; stories audited as emergent tests; capped end-of-task surfacing on the tdd path.
 - [[Worthiness Presence Gate]]: merge-time `gh pr merge` hook requiring each changed test the worthiness selection names to carry a worthiness-ledger line matching its current content; presence + signal match only (never the verdict), scoped to the PR's changed in-scope tests, fail-open.
 <!-- gaia:maintainer-only:start -->
@@ -146,11 +142,9 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Design System]]
 - [[Component Testing]]
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
-- [[Plan Review Fix Step And Planner Self-check|Plan review fix step and planner self-check]]
 - [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the one reader, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
 - [[Shell Testing and CI]]: the shell audit member, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
-- [[Spec Code Map Handoff]]
 - [[API Service Pattern]]
 - [[Data Loading]]: server loader vs `clientLoader` vs `clientLoader` + TanStack Query, the service and QueryClient wiring, security and cost gaps, and turning Query on later.
 - [[Accessibility]]
@@ -162,7 +156,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Audit Round Procedure]]: the audit loop unit's only procedure source: member dispatch, light routing, the fix round, dispositions, cross-remit findings and the marker key.
 - [[Audit Gate Reference]]: the marker handshake reference: merge-hook signals, the bypass stamp, the re-run carry-forward ledger, the findings block and the accepted limits of a status-based gate.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]
-- [[Task Orchestration]]
 - [[Workflow Doctrine]]: the one execution doctrine (roles, git ownership, checkpoint and resume, model choice) and the hook that injects it on a branch.
 - [[Code Review Audit Agent]]
 - [[Code Review In The Audit Loop]]: the once-per-branch built-in review in a child that cannot move the tree, its hand-over to members and its report.
@@ -182,7 +175,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Customizing GAIA]]: where each adopter customization lives, which files are safe to edit, and the check to run after; start here to customize, extend, turn off or change GAIA.
 - [[Claude Integration Conventions]]: Conventions for Claude's config surface: extension points, monorepo retrofit, service swaps, domain isolation.
 - [[Local Working State]]: the gitignored `.gaia/local/` working-state folder and its pointer to the state registry; the SessionStart janitor's wiki-landing catch-up.
-- [[Notebook]]: the gitignored, main-anchored `.notebook/` that holds specs, plans and research, its catalog, lifecycle and one-time move.
+- [[Notebook]]: the gitignored, main-anchored `.notebook/` that holds research, its catalog, lifecycle and one-time move.
 - [[Worktrees]]: the worktree model a feature author needs: tree identity from the acting event's working directory, the single main-checkout resolver, the single `.gaia/local` symlink, and the state registry's four scopes.
 - [[Claude Skills]]
 - [[Update Workflow]]: `/update-gaia` three-way diff, manifest classes (`owned` / `shared` / `wiki-owned`), conflicts answered during the run.
@@ -194,9 +187,6 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Release Workflow]]: Maintainer flow: `/gaia-release`, `release.yml`, tarball scrubbing, `create-gaia` bootstrapper.
 - [[Release-Notes]]
 <!-- gaia:maintainer-only:end -->
-- [[GAIA Spec]]: `/gaia-spec`: GAIA's script-driven Socratic discovery workflow; produces an immutable SPEC artifact and then plans it in the same session and stops at the plan's KICKOFF prompt.
-- [[GAIA Plan]]: `/gaia-plan`: feature plan + orchestrator scaffolding, a three-lens plan review, an offered test stage, clipboard handoff to a fresh session.
-- [[Test Stage]]: the default-on step after the plan that lists each task's tests, adds the closing flow-test phase and checks both against the SPEC's behaviors; why test design is separate from the plan.
 - [[GAIA Cleanse]]: `/gaia-cleanse`: two-stage knowledge-store hygiene sweep.
 - [[Wiki Sync]]: the sync stage of `/gaia-wiki` and the statusline drift nudge: keep the wiki convergent with code without spawned sub-Claudes.
 - [[Wiki Consolidate]]: the consolidate stage of `/gaia-wiki`: cross-SPEC redundancy and contradiction audit; surfaces supersession candidates, reversed decisions, near-collision slugs, and subject-orphans.

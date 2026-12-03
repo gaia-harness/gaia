@@ -16,8 +16,6 @@ Act only at a stopping point: no background task, sub-agent or monitor is runnin
 
 1. Commit and push first when the work is committed work at a clean point.
 2. Save the place before you ask anything. Owner-routed targets, in order:
-   - the plan orchestrator's `RUNNING` plus `PROGRESS.md`, stopping at a committed phase boundary
-   - `/gaia-spec`'s draft cache
    - a research folder's current-state file
    - `.gaia/local/runs/<branch>/STATE.md`
    - on the default branch or a detached HEAD with no run folder, `.gaia/local/runs/session-<session id>/STATE.md`

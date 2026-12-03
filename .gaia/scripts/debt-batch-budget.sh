@@ -13,11 +13,12 @@
 #
 # COST of a member:
 #   base       difficulty easy, medium, or hard. Ungraded (null) and any
-#              unknown grade cost the same as medium.
-#   surcharge  footprint narrow adds nothing. Wide, null, and any unknown
-#              footprint add DEBT_BUDGET_WIDE_SURCHARGE, unless waived. A spec
-#              footprint is refused on the named path (spec-class issues never
-#              reach it) and excluded by offer mode.
+#              unrecognized grade cost the same as medium.
+#   surcharge  footprint narrow adds nothing. Wide, null, and any unrecognized
+#              footprint add DEBT_BUDGET_WIDE_SURCHARGE, unless waived. An
+#              `unknown` footprint (the fix needs a design pass first) is
+#              refused on the named path (such an issue drains alone and never
+#              reaches it) and excluded by offer mode.
 #   waiver     the surcharge is waived when the member's directory (its
 #              key.path minus the last segment, `src/a/x.ts` -> `src/a`) is
 #              not the repository root `.` and at least one other member of the
@@ -81,7 +82,7 @@
 # status `gone` is read (absent means no issue is gone). --report, --withheld
 # and --probe-report without --offer exit 2, as does a positional number.
 # Eligible: a report candidate with numeric sev 1, difficulty not hard,
-# footprint not spec, not gone, not withheld; null difficulty or footprint
+# footprint not unknown, not gone, not withheld; null difficulty or footprint
 # stays eligible at scorer cost. Batch parts: each report cluster is one part
 # and each other candidate one part, ordered by the backlog position of the
 # part's first member; a part with any ineligible member is out whole. The walk
@@ -98,7 +99,7 @@
 #   2  usage or malformed input: a bad, duplicate, or missing issue number, an
 #      unknown option, --backlog without a value, backlog JSON that is not an
 #      array, a named number absent from it, a named member without a numeric
-#      sev, a spec footprint, or the startup relation above broken. Offer mode
+#      sev, an unknown footprint, or the startup relation above broken. Offer mode
 #      adds: a missing offer input, malformed, repeated or not-in-backlog
 #      withheld numbers, correct JSON of the wrong shape, a candidate or
 #      cluster member absent from the backlog or the candidates, a candidate
@@ -250,11 +251,11 @@ else
     else
       ($found | sort_by(.key)) as $entries
       | ($entries | map(select((.value.sev | type) != "number")) | first // null) as $unscored
-      | ($entries | map(select(.value.footprint == "spec")) | first // null) as $spec
+      | ($entries | map(select(.value.footprint == "unknown")) | first // null) as $design_first
       | if $unscored != null then
           {error: "issue \($unscored.value.number) has no numeric sev"}
-        elif $spec != null then
-          {error: "issue \($spec.value.number) has a spec footprint; spec-class issues are not scored"}
+        elif $design_first != null then
+          {error: "issue \($design_first.value.number) has an unknown footprint; an issue that needs a design pass is not scored"}
         else
           ($entries | map(member_of(.value; .key))) as $m
           | ($m | length) as $count

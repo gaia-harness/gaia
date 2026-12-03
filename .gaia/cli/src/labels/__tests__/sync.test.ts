@@ -172,15 +172,13 @@ describe('labels/sync planSync create sets', () => {
     {
       expected: [
         'bug',
-        'debt:spec-active',
-        'debt:spec-pending',
         'difficulty:easy',
         'difficulty:hard',
         'difficulty:medium',
         'documentation',
         'enhancement',
         'footprint:narrow',
-        'footprint:spec',
+        'footprint:unknown',
         'footprint:wide',
         'in-progress',
         'needs-human',
@@ -214,15 +212,13 @@ describe('labels/sync planSync create sets', () => {
         'audience:maintainer',
         'auto-fixable',
         'bug',
-        'debt:spec-active',
-        'debt:spec-pending',
         'difficulty:easy',
         'difficulty:hard',
         'difficulty:medium',
         'documentation',
         'enhancement',
         'footprint:narrow',
-        'footprint:spec',
+        'footprint:unknown',
         'footprint:wide',
         'gaia-forensics',
         'gaia-triaged',
@@ -273,7 +269,7 @@ describe('labels/sync planSync create sets', () => {
     const names = createNames(plan({features: ['tech-debt', 'forensics']}));
 
     expect(names).not.toContain('security');
-    expect(names).toHaveLength(19);
+    expect(names).toHaveLength(17);
   });
 });
 
@@ -505,7 +501,11 @@ describe('labels/sync planSync deletes', () => {
       .map((entry) => entry.name)
       .toSorted((a, b) => a.localeCompare(b));
 
-    expect(deprecatedNames).toEqual([REMOVED_FEATURE_NAME]);
+    expect(deprecatedNames).toEqual([
+      'debt:spec-active',
+      'debt:spec-pending',
+      REMOVED_FEATURE_NAME,
+    ]);
 
     for (const audience of AUDIENCES) {
       for (const flags of FLAG_COMBINATIONS) {

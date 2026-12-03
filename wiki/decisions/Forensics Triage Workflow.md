@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-05-08
 created: 2026-05-08
-updated: 2026-11-08
+updated: 2026-12-03
 tags: [decision, ci, automation, security]
 ---
 
@@ -46,7 +46,7 @@ The workflow file at `.github/workflows/forensics-triage.yml` is on the canonica
 
 ## Path policy
 
-Default-deny. Any path in neither list below is denylisted by default; allowlist expansion requires a SPEC reopen, not a PR-time decision.
+Default-deny. Any path in neither list below is denylisted by default; allowlist expansion is a deliberate change to the path policy on this page, not a PR-time decision.
 
 Deny matches on file names and exact files compare case-insensitively, because a case variant of a denied file overwrites it on a case-insensitive checkout (macOS); allow matches stay exact. Any path with a non-ASCII byte is denied (`non-ascii-path`), because byte-oriented case folding on the Linux runner misses Unicode case lookalikes such as U+212A.
 
@@ -58,7 +58,6 @@ Deny matches on file names and exact files compare case-insensitively, because a
 | `.claude/skills/`           | Skill markdown.                                  |
 | `.claude/commands/`         | Slash command definitions.                       |
 | `.claude/agents/`           | Sub-agent definitions.                           |
-| `.gaia/scripts/spec/`       | GAIA's spec-lifecycle scripts. The runbooks under `.claude/skills/` are allowed with the skills root, minus the prose templates listed in the denylist. |
 | `.gaia/manifest.json`       | Distribution manifest.                           |
 
 ### Denylist (never modify)
@@ -69,8 +68,7 @@ Deny matches on file names and exact files compare case-insensitively, because a
 | `wiki/`                               | Knowledge base; human-curated.                                          |
 | `studio/`                             | Private strategy vault; human-curated.                                  |
 | `website/`                            | Marketing/docs site; human-curated.                                     |
-| `.notebook/`                          | GAIA spec, plan and research artifacts ([[Notebook]]).                  |
-| `.claude/skills/gaia/references/spec/clarify-prompts.md`, `.claude/skills/gaia/references/spec/system-prompt.md`, `.claude/skills/gaia/references/spec/spec-template.md` | Prose template literals, denied by file so the sibling runbooks under the allowed skills root stay allowed; mutating these affects every adopter. |
+| `.notebook/`                          | GAIA research artifacts ([[Notebook]]).                                 |
 | `.github/workflows/`                  | Workflow files; covers self-modification of the triage workflow itself. |
 | `.claude/hooks/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json`, `.gaia/cli/gaia`, `.gaia/cli/gaia-maintainer` | Run on their own once a branch is checked out locally (Claude Code hooks and the settings that register them, the statusline, git hooks, and the CLI bundles they call). The workflow pushes a fix branch before anyone reads it, so it never edits them. |
 | `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc`, `.pnpmfile.cjs`, `.pnpmfile.mjs` | Matched by file name at any depth, even under an allowlisted directory: pnpm runs lifecycle scripts from every workspace member's manifest and reads hooks and settings from the rest. |
@@ -129,7 +127,7 @@ The auto-fix allowlist and the canonical denylist are part of the workflow's imm
 2. The classifier prompt at `.github/forensics/prompt.md` (rendered into the `{{ALLOWLIST}}` and `{{DENYLIST}}` placeholders by the workflow YAML).
 3. The deterministic check at `.github/forensics/check-scope.sh`.
 
-Amending either list requires a SPEC reopen; adding a path through a PR-only change is not an authorized path. The SPEC artifact is the source of truth; this page and the scripts are derivations.
+Amending either list starts with the path policy on this page, which is the source of truth; the prompt and the check are derivations, so adding a path to either of them alone is not an authorized path.
 
 Adding a new label to the vocabulary:
 
@@ -149,11 +147,11 @@ The default-deny path policy and the no-cross-issue-learning posture are deliber
 
 ### Allowlist expansion
 
-`needs-human` comments name the rejected paths in their `reason: out-of-scope` body. When a single unenumerated path recurs across five or more distinct issues, it is a candidate for the auto-fix allowlist. Adding the path requires a SPEC reopen, not a PR-only edit, because the allowlist is part of the workflow's immutable contract.
+`needs-human` comments name the rejected paths in their `reason: out-of-scope` body. When a single unenumerated path recurs across five or more distinct issues, it is a candidate for the auto-fix allowlist. Adding the path is a change to the path policy, not a one-off edit, because the allowlist is part of the workflow's immutable contract.
 
 ### Cross-issue learning
 
-The classifier runs on each issue independently. Manual maintainer corrections accumulate as a queue of human-corrected outcomes: re-labelled issues, manual closures, rejected draft PRs. When that queue exceeds fifty items across all classes, the data set is worth feeding back into the classifier as priors, batched-triage queues, or supervised retraining loops, work that warrants its own SPEC.
+The classifier runs on each issue independently. Manual maintainer corrections accumulate as a queue of human-corrected outcomes: re-labelled issues, manual closures, rejected draft PRs. When that queue exceeds fifty items across all classes, the data set is worth feeding back into the classifier as priors, batched-triage queues, or supervised retraining loops, work that warrants its own design.
 
 The maintainer reviews both signals by aggregating the reason-codes and watching for threshold crossings.
 

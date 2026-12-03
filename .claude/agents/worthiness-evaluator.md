@@ -6,7 +6,7 @@ tools: Bash, Read, Write
 color: green
 ---
 
-Contents: Input scope; The two axes; Non-triviality: render-only stories and vacuous tests; Flow inputs; Verdicts; Hard delete constraints; How you run; Output.
+Contents: Input scope; The two axes; Non-triviality: render-only stories and vacuous tests; Verdicts; Hard delete constraints; How you run; Output.
 
 Before judging any test, Read `.claude/doctrine/testing.md`. It owns which test
 to write and at which layer, what makes a test hollow and how guards and
@@ -184,30 +184,6 @@ stays testable.
 An assertion inside a play function is hollow (the doctrine's `**Hollow test.**` rule in `## What to test`):
 the verdict is `fix` with the artifact `assertion-in-play`.
 
-## Flow inputs
-
-When the dispatch prompt carries a `Flows spec: <path>` line and one
-`Flow: <file> › <flowId> <slug>` line beside a `Test:` line, that test is a flow
-test. Read the SPEC's flow (its name, why, and its covers or test path), then
-read the source the flow's code path touches only far enough to judge the flow's
-outcome and the folders it changed. A flow test may be a Playwright spec, a bats suite or a
-`.gaia/cli` Vitest file; the same judgment applies. For each flow test:
-
-- Never list an error path no stated requirement names and never write a test
-  for one; the evaluator keeps no list of untested error paths. A gap in a
-  single-request refusal or validation belongs to the layer
-  `.claude/doctrine/testing.md` `## Layers` assigns, never to an edit of the
-  flow spec.
-- When the test asserts something real but not the flow's outcome (a heading
-  after submit, but never that the write took effect), name the outcome it fails
-  to assert in `missingOutcome`.
-- For a web flow, list each folder the flow's code path changed on the branch
-  that the spec's `@covers` line misses and the SPEC does not list, in
-  `undeclaredFolders`. The folders the SPEC lists are the flow-coverage
-  script's job, not yours.
-
-For a flow test, any non-empty member makes the verdict `fix`, never `keep`.
-
 A test whose only catch beyond another app test of the same path is app code
 disagreeing with a test double (a mock, fixture, Given builder or test-fixture
 wiring), whatever code it calls, tests that double and is a `delete` (the
@@ -257,7 +233,7 @@ field on the ledger line `worthiness-step.sh record` writes from your verdict.
 - **Sole lower-layer driver.** A test that is the only test below the browser
   layer (`.claude/doctrine/testing.md`, `## Guards and security rows`) driving a guard, refusal or
   validation into its failing state is `keep` or `fix`, never `delete`. A
-  browser test or a flow test never counts as the covering sibling for it,
+  browser test never counts as the covering sibling for it,
   even when it asserts the same property, and neither does a sibling also
   proposed for `delete`.
 
@@ -279,8 +255,7 @@ path with the Write tool as a JSON array, one element per judged test, and
 return a short summary (counts per verdict, and anything the caller must know).
 The file is the result; a summary alone is never read as one.
 
-Each element is `{file, fullName, verdict, artifact?}`, plus an optional `flow`
-key that appears only for a test that had a `Flow:` line:
+Each element is `{file, fullName, verdict, artifact?}`:
 
 ```
 [
@@ -288,10 +263,6 @@ key that appears only for a test that had a `Flow:` line:
   {"file":"apps/web/app/components/checkout/tests/index.stories.tsx","fullName":"Default   shows two decimals","verdict":"delete","artifact":"redundant-with: apps/web/app/components/price-tag/tests/index.stories.tsx › Default   renders the formatted price (verified)"}
 ]
 ```
-
-The `flow` key is
-`{"flowId":"FLOW-NNN","missingOutcome":"<one line>" | null,"undeclaredFolders":["<folder>"]}`;
-empty members are `[]` and `null`.
 
 Rules for the file:
 

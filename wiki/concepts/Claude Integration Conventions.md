@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-10-23
+updated: 2026-12-03
 tags: [claude, meta, configuration]
 ---
 
@@ -18,7 +18,7 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 | Directory / File        | Purpose                                                                                                                       | Loaded                       |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `.claude/agents/`       | Named subagents (`.md` per agent); extension dirs for review-type agents                                                      | Manual (Task tool)           |
-| `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-plan`)                                                                              | Manual (slash invocation)    |
+| `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-debt`)                                                                              | Manual (slash invocation)    |
 | `.claude/hooks/`        | Bash scripts wired in `settings.json`                                                                                         | Auto on matched tool events  |
 | `.claude/rules/`        | Coding rules; optionally path-scoped via `paths:` frontmatter                                                                 | Auto (global) or path-scoped |
 | `.claude/skills/`       | Skills: both context-triggered (`naming-conventions`, `tdd`) and user-invoked (`gaia-wiki`, `update-deps`) | Auto on context/intent match |

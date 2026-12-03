@@ -2,11 +2,11 @@
 
 Contents: When it runs; The step (route, evaluate, fix, judge again, delete, file, report); The late pass; The tdd arm.
 
-This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle, `/gaia-debt`, a plan run's orchestrator and the audit loop unit follow it, and the tdd skill follows its own arm. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
+This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle, `/gaia-debt` and the audit loop unit follow it, and the tdd skill follows its own arm. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
 
 ## When it runs
 
-Every plan run runs this step, from its orchestrator's code-audit block, whether the test stage ran or was skipped. The work lifecycle and `/gaia-debt` run it too. When `route` returns an empty result (no in-scope test changed on the branch), the step ends there with no evaluator dispatch and a `## Worthiness step` block in `PROGRESS.md` saying so; the merge-time presence gate allows such a branch.
+The work lifecycle and `/gaia-debt` run this step. When `route` returns an empty result (no in-scope test changed on the branch), the step ends there with no evaluator dispatch; the merge-time presence gate allows such a branch.
 
 The caller's main thread runs the step once the draft PR is open, before the audit's pre-dispatch verification and before the first member dispatch, so a fix the step makes never rotates a clearance a member already earned. The audit loop unit runs it again after each round that commits, before the next member wave or the unit's stop (`wiki/concepts/Audit Round Procedure.md`, `#### The fix round: fixer, verifier, gate`).
 
@@ -28,13 +28,11 @@ bash .gaia/scripts/worthiness-step.sh prune --root <RESOLVED_ROOT> --run-folder 
 bash .gaia/scripts/worthiness-step.sh route --root <RESOLVED_ROOT> --run-folder <RUN_FOLDER> > <route file>
 ```
 
-When `<RUN_FOLDER>/flow-tests.tsv` exists (`.gaia/scripts/spec/flow-coverage.sh --flow-tests-out` writes it), add `--flows-spec <the plan's SPEC path> --flow-tests <RUN_FOLDER>/flow-tests.tsv` to the `route` call: every test in a listed flow file is then selected, and its element carries a `flow` key. With no such file, the call is as above.
-
 Exit 3 stops the step: surface the reason on stderr. An array whose every element is `keep` or `settled`, or an empty array, ends the step with no dispatch and no commit.
 
 ### 2. Evaluate
 
-For the tests whose route is `evaluate`: pre-clear a scratchpad verdict file with `rm -f`, then dispatch `Agent(subagent_type: "worthiness-evaluator")`. The prompt holds a `Verdict file: <path>` line, says the file is JSON, and lists one `Test: <file> › <fullName>` line per test. When `<RUN_FOLDER>/flow-tests.tsv` exists, route was called with `--flows-spec` and `--flow-tests` as in step 1, and the prompt also holds one line `Flows spec: <path>` and, beside the `Test:` line of each test whose element has `flow`, one line `Flow: <file> › <flowId> <slug>`. When the PR title's type is `fix`, the prompt also holds one `Fix defect: <one sentence>` line per distinct defect the issue or request states, and says each listed `Test:` new on the branch beyond the one that reproduces each listed defect is a `delete` with artifact `surplus-fix-test: <the test that reproduces its defect>`, under the evaluator's hard delete constraints. Wait for the completion notification, then classify the file:
+For the tests whose route is `evaluate`: pre-clear a scratchpad verdict file with `rm -f`, then dispatch `Agent(subagent_type: "worthiness-evaluator")`. The prompt holds a `Verdict file: <path>` line, says the file is JSON, and lists one `Test: <file> › <fullName>` line per test. When the PR title's type is `fix`, the prompt also holds one `Fix defect: <one sentence>` line per distinct defect the issue or request states, and says each listed `Test:` new on the branch beyond the one that reproduces each listed defect is a `delete` with artifact `surplus-fix-test: <the test that reproduces its defect>`, under the evaluator's hard delete constraints. Wait for the completion notification, then classify the file:
 
 ```bash
 bash .gaia/scripts/audit-noop-detect.sh --shape agent-report-file --path <verdict file> --expect-count <n>
@@ -48,7 +46,7 @@ bash .gaia/scripts/worthiness-step.sh record --root <RESOLVED_ROOT> --verdicts <
 
 ### 3. Fix
 
-Tests routed `fix` go to one fresh `general-purpose` fixer on `model: "sonnet"`. Its prompt carries the working root, the expected-tree check, the editable list, each test's `artifact` and, for a flow test, the `flow` member of its entry in the Evaluate step's verdict file, and the audit fixer's prohibitions: no state-changing git, no edit outside the list. The editable list is the listed test files. It writes a JSON result array to a scratchpad file and returns a short summary. `audit-fix-verify.sh` does not apply, because no dispositions file exists.
+Tests routed `fix` go to one fresh `general-purpose` fixer on `model: "sonnet"`. Its prompt carries the working root, the expected-tree check, the editable list, each test's `artifact`, and the audit fixer's prohibitions: no state-changing git, no edit outside the list. The editable list is the listed test files. It writes a JSON result array to a scratchpad file and returns a short summary. `audit-fix-verify.sh` does not apply, because no dispositions file exists.
 
 The caller then confirms every changed path is in the list, runs the Quality Gate, commits with a `test(<scope>):` subject, pushes, and runs `settle --as fixed` for each fixed test at its new signal. A fixer entry of `cannot_fix` or `disputed` settles as a residual. A second fixer no-op, a second Quality Gate failure or an edit outside the list stops the step with no commit.
 
@@ -78,7 +76,7 @@ Read the stdout word; a non-zero exit does not stop the step. One arm per word:
 
 ### 7. Report
 
-Residuals, refused deletes and filings go in the caller's summary. A plan run appends a `## Worthiness step` block to `PROGRESS.md`, which the final summary surfaces.
+Residuals, refused deletes and filings go in the caller's summary.
 
 ## The late pass
 

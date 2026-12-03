@@ -2,7 +2,7 @@
 
 The one statement of how committed work moves from its first edit to a cleaned-up checkout: claim, name, isolate, enter the worktree, commit and open the draft PR, audit, merge, clean up. A session working outside any GAIA skill follows it in full, and every skill that drives its own PR points here for the steps it shares.
 
-Contents: When this applies; Spec, plan or proceed; 1. Claim; 2. Name; 3. Isolate; 4. Enter the worktree; 5. Commit and open the draft PR; 5b. Worthiness step; 6. Audit; 7. Merge (when asked); 8. Cleanup (worktree entered by name in this session, worktree entered by path or in an earlier session, feature branch, sub-agent context, leftover-file cleanup after an update merge); Releasing the claim on an unmerged ending; Releasing an empty worktree; The git worktree add backstop.
+Contents: When this applies; 1. Claim; 2. Name; 3. Isolate; 4. Enter the worktree; 5. Commit and open the draft PR; 5b. Worthiness step; 6. Audit; 7. Merge (when asked); 8. Cleanup (worktree entered by name in this session, worktree entered by path or in an earlier session, feature branch, sub-agent context, leftover-file cleanup after an update merge); Releasing the claim on an unmerged ending; Releasing an empty worktree; The git worktree add backstop.
 
 ## When this applies
 
@@ -10,7 +10,7 @@ A session working outside a GAIA skill reaches the first edit it will commit. Ev
 
 A draft PR is part of every committed ad-hoc task, whether or not the request asked for one.
 
-Skills that drive their own PR (`/gaia-debt`, `/gaia-plan`'s orchestrator, `/gaia-fitness`, `/gaia-cleanse`, `/gaia-codify`, `/gaia-residue`, `/gaia-wiki`, `/update-deps`) point at the steps below for what they share and keep their own extras. Where a skill's own contract differs from this page, the skill's contract governs.
+Skills that drive their own PR (`/gaia-debt`, `/gaia-fitness`, `/gaia-cleanse`, `/gaia-codify`, `/gaia-residue`, `/gaia-wiki`, `/update-deps`) point at the steps below for what they share and keep their own extras. Where a skill's own contract differs from this page, the skill's contract governs.
 
 **Edits already on `main`.** The main checkout (the clone's primary working directory, whatever branch it has checked out) may already hold uncommitted edits for this work when the lifecycle starts. A feature branch cut from HEAD carries them as they are. `EnterWorktree` cuts the worktree fresh from the default base and does not carry them, so in worktree mode move them as a patch. Before entering, write the diff of tracked files to a scratch file outside the repository:
 
@@ -27,18 +27,6 @@ git status --short
 
 A new file git does not yet track is not in that diff: copy it into the worktree at the same relative path. Then tell the user the main checkout still holds the original edits, and leave them there: never discard, stash or reset the main checkout's copies. When `git apply` fails, report the failure and stop.
 
-## Spec, plan or proceed
-
-Before step 1, classify the task from what the session knows of the code so far:
-
-- **Recommend `/gaia-spec`:** a new feature or product that adds user-visible rules, data or flows, even when a long request answers every question. A spec turns a brief's rules into checked acceptance tests. Open questions about the behavior are a stronger signal for the same answer.
-- **Recommend `/gaia-plan`:** clear internal or mechanical work worth planning and auditing before implementation: several phases, parallel streams, a rollout across many files or targets (language, tenant, service), even when a runbook covers each pass, or a migration of stored data, however small the code change. It may still land in one PR.
-- **Proceed silently:** a bug fix, or a small contained change, such as new UI over what the app already does.
-
-Ask with `AskUserQuestion`: the recommended command first, `Just do it` second, and a one-line reason in the question, such as `This splits into parallel work worth auditing before it starts. Plan it with /gaia-plan?`. On the recommended answer, run that command with the request as its description, in place of the steps below. On `Just do it`, go on to step 1.
-
-Ask once per task; `Just do it` holds for the rest of it. Skip the check inside any GAIA skill, in an unattended run, when the work's branch already exists, and when the user has said how to proceed, such as "just fix it". In doubt, stay silent: a missed suggestion is cheap, a nagging prompt is not.
-
 ## 1. Claim
 
 Work that closes a GitHub issue claims it before step 3.
@@ -50,7 +38,7 @@ A fresh start runs the pull gate before the claim, with `ad-hoc work` as the com
 gaia_pull_gate "ad-hoc work"
 ```
 
-On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `ad-hoc work`, this run's original arguments and the exit code, before anything below creates a branch, worktree, claim or SPEC id.
+On a non-zero exit, read `.claude/skills/update-gaia/references/pull-gate.md` and follow it with `ad-hoc work`, this run's original arguments and the exit code, before anything below creates a branch, worktree or claim.
 
 A `tech-debt` issue is never claimed by hand. Tell the user to run `/gaia-debt <n>` instead, adding `worktree` or `branch` when they named an isolation mode, because `/gaia-debt` owns that claim and the stale-claim reconcile that reads it.
 
@@ -97,13 +85,13 @@ Commit through the Quality Gate. Push the branch with `git push -u origin <branc
 
 The PR body puts its issue lines at the end of `## Summary`: one `Closes #<n>` per issue the work closes, and a `Refs #<n>` or `Part of #<n>` line for one it only touches. No commit message on the branch carries a closing keyword against an issue. A squash merge concatenates the branch's commit bodies into the merge commit, and GitHub reads closing keywords from that message, so a keyword in a commit closes the issue whatever the PR body says. The PR body is the sole carrier.
 
-The PR title, the PR body and every commit message describe the change in words, never by a SPEC, FLOW or plan id or a path under `.notebook/` or `.gaia/local/`: those name documents only this machine has (`.claude/rules/working-doc-ids.md`). The `commit-msg` hook refuses a message that cites one.
+The PR title, the PR body and every commit message describe the change in words, never by a working-document id or a path under `.notebook/` or `.gaia/local/`: those name documents only this machine has (`.claude/rules/working-doc-ids.md`). The `commit-msg` hook refuses a message that cites one.
 
 In worktree mode, every command runs from inside the worktree.
 
 ## 5b. Worthiness step
 
-Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the draft PR open and before the audit's pre-dispatch verification and the first member dispatch. This work has no planner, so it keeps the full worthiness review: the selection covers strict, route and emergent tests, and a branch that changes none of them routes to nothing and ends with no commit. Which test the work writes, and at which layer, is `.claude/doctrine/testing.md`.
+Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the draft PR open and before the audit's pre-dispatch verification and the first member dispatch. The selection covers strict, route and emergent tests, and a branch that changes none of them routes to nothing and ends with no commit. Which test the work writes, and at which layer, is `.claude/doctrine/testing.md`.
 
 ## 6. Audit
 
@@ -292,7 +280,7 @@ PR #<N> squash-merged as <short-sha>. From a shell at
     pnpm -C <ABSOLUTE-PATH-TO-MAIN-CHECKOUT> install --frozen-lockfile   # only when that pull ran and changed pnpm-lock.yaml
 ```
 
-`<DEFAULT-BRANCH>` is the default branch, resolved the way the arms above resolve it. A caller with steps of its own appends its lines to the end of that command list; the plan orchestrator appends its two post-merge close lines.
+`<DEFAULT-BRANCH>` is the default branch, resolved the way the arms above resolve it. A caller with steps of its own appends its lines to the end of that command list.
 
 The prompt carries no `ExitWorktree({...})` call because it runs from another context, a shell or a fresh session in the main checkout, not from the session that entered the tree; the tool's schema also rejects a `worktree` parameter. The plain `git worktree remove --force` is the cleanup that works from any context.
 

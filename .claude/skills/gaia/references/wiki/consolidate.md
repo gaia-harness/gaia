@@ -6,7 +6,7 @@ Contents: Playbook; Step 1, Build the page index; Step 2, Detection passes; Step
 
 ## Playbook
 
-This workflow complements but does not replace the orchestrator's wiki promotion step (per-SPEC writes, before the audit, acting on `SUMMARY.md` frontmatter), the sync stage (commit-driven updates), or the lint stage (broken-thing detection and repair). It detects **redundancy and contradiction** across the wiki and proposes merges so the wiki stays an accurate "today's state of the app" snapshot.
+This workflow complements but does not replace the sync stage (commit-driven updates) or the lint stage (broken-thing detection and repair). It detects **redundancy and contradiction** across the wiki and proposes merges so the wiki stays an accurate "today's state of the app" snapshot.
 
 **Follow `.claude/rules/wiki-style.md` when writing prose during apply actions.** The `## Historical context (from <older-title>)` archival heading defined in Step 4 is a deliberate exception, it labels content lifted from a superseded page so it remains discoverable.
 
@@ -29,7 +29,7 @@ Treat a missing `status` as `active`. Pages with `status: superseded` or `status
 
 Run all four passes; collect findings before prompting any actions.
 
-### 2a. Same-subject across SPECs (supersession)
+### 2a. Same-subject pages (supersession)
 
 For each pair of pages in the same `domain`, compare:
 
@@ -150,7 +150,7 @@ Process findings in this order: **supersession → reversed → near-collision �
 **Supersession / reversed:**
 
 1. Read older page body. Extract any content not already present in the newer page (LLM judgment, preserve newer page's structure, no duplication).
-2. If non-empty unique content: append to newer page under H2 `## Historical context (from <older-title>)`. The heading itself is the archival label; do NOT add a SPEC-NNN reference in the preamble (per `.claude/rules/wiki-style.md`).
+2. If non-empty unique content: append to newer page under H2 `## Historical context (from <older-title>)`. The heading itself is the archival label; do NOT add a working-document id in the preamble (per `.claude/rules/wiki-style.md`).
 3. Update older page's frontmatter: `status: superseded`, `superseded_by: <newer-slug>`, `superseded_at: <ISO>`. Preserve `created`, `pr_number`, `promoted_at`.
 4. Move older page: `mkdir -p wiki/_archived/ && git mv <older-path> wiki/_archived/<older-slug>.md`. (Use `mv` if `git mv` fails due to staging state.)
 5. Update `wiki/index.md`: remove the older page's entry from its domain section.
@@ -203,7 +203,7 @@ If any HIGH-severity supersession or reversed-decision was applied, prefix the s
 
 ## Notes
 
-- **Boundary with the wiki promotion step.** The wiki promotion step writes per-SPEC; consolidate merges across SPECs. After a merge action, the canonical page's `pr_number` becomes a list.
+- **`pr_number` after a merge.** After a merge action, the canonical page's `pr_number` becomes a list.
 - **Boundary with lint.** Lint finds and fixes broken things (dead repo paths, orphan pages, missing frontmatter, empty sections, broken wikilinks (#17)). Consolidate finds redundant things (two pages with competing claims). `/gaia-wiki` runs lint after consolidate, so lint's checks see the pages consolidate moved, renamed, or archived, and check #17 catches any link the apply actions above leave dangling.
 - **`wiki/_archived/`** is excluded from the index and from future consolidation candidacy. Pages there remain readable but are out of the live spec.
 - **Idempotence.** Re-running consolidate on the same wiki state surfaces the same findings, minus those acknowledged via `consolidation_ack`. Apply actions are not idempotent (they mutate); the apply guard is "did the user already say apply", implicit in "the older page is no longer in its original domain," which the page index would reflect on the next run.
