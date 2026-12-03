@@ -116,7 +116,14 @@ describe('refusals', () => {
     expect(harness.err.join('')).toContain('gaia-packages:');
   });
 
-  test('a storybook outside ~10.6.0 refuses naming the version', () => {
+  test('storybook 11.0 passes the version check', () => {
+    const root = repo(standardFiles, '11.0.1');
+    const {json} = execute(root);
+
+    expect(json?.refused?.reason).not.toBe('storybook-version');
+  });
+
+  test('a storybook outside the supported range refuses naming the version', () => {
     const root = repo(standardFiles, '10.7.0');
     const {exit, harness, json} = execute(root);
 

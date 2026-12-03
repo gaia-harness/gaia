@@ -13,7 +13,7 @@
 //     `<Story Name>   <test name>` per call in source order;
 //   - a story with an effective play and no tests: `<Story Name>`;
 //   - a render-only story with no tests: nothing.
-// Read from Storybook 10.6.3's vitest transform: a story with tests becomes a
+// Read from Storybook 11.0.1's vitest transform: a story with tests becomes a
 // describe titled with the story name plus two trailing spaces, so the
 // reporter's fullName joins with three spaces, and its own render/play is the
 // test `base story`. Only a top-level `Story.test('<string literal>', …)`
@@ -25,7 +25,7 @@
 // static parse reads the extending call's argument, while `extend` copies the
 // source's whole input, `name` included, into the runtime story only.
 //
-// Effective play, as Storybook 10.6.3's `defineStory` composes it: the story
+// Effective play, as Storybook 11.0.1's `defineStory` composes it: the story
 // argument's `play`; for `.extend`, the source story's input play when the
 // extend argument sets no `play` key (`{...source.input, ...input}`, so a
 // `play: undefined` overrides it); then the meta's play.
@@ -91,7 +91,7 @@ export class OldStoryFormat extends StoryFileRefusal {
   }
 }
 
-// Mirrors storybook 10.6.3 `toStartCaseStr` (src/csf/toStartCaseStr.ts), which
+// Mirrors storybook 11.0.1 `toStartCaseStr` (src/csf/toStartCaseStr.ts), which
 // its `storyNameFromExport` (src/csf/export-story.ts) returns unchanged. Copied
 // rather than imported: this script resolves only `typescript` from the repo
 // root and must not depend on frontend's node_modules.
@@ -109,14 +109,15 @@ export function storyNameFromExport(key) {
     .trim();
 }
 
-// Mirrors storybook 10.6.3 `combineTags` (src/csf/csf-utils.ts): later tags
-// win, and a `!tag` deletes an earlier `tag`.
+// Mirrors storybook 11.0.1 `combineTags` (src/csf/csf-utils.ts): later tags
+// win, a `!tag` deletes an earlier `tag`, and an empty or whitespace-only tag
+// is dropped.
 function combineTags(...tags) {
   const result = new Set();
   for (const tag of tags) {
     if (tag.startsWith('!')) {
       result.delete(tag.slice(1));
-    } else {
+    } else if (tag.trim()) {
       result.add(tag);
     }
   }
