@@ -69,12 +69,12 @@ minimumReleaseAgeExclude:
   # Storybook 11.0.1, published 2026-12-02, exempted before its window clears on
   # 2026-12-05 because the 2.4.0 release ships Storybook 11; the maintainer
   # approved it on 2026-12-03. Claude checked provenance by hand that day: each
-  # version carries an SLSA v1 provenance attestation published by GitHub
-  # Actions from storybookjs/storybook commit 549c06a9, which the v11.0.1 tag
-  # and its GitHub release (cut by github-actions[bot]) point at. The two i18n
-  # addons at the end are published by this project's own maintainer on
-  # 2026-12-03, so their window clears on 2026-12-06. Remove every entry after
-  # 2026-12-06.
+  # Storybook version carries an SLSA v1 provenance attestation published by
+  # GitHub Actions from storybookjs/storybook commit 549c06a9, which the v11.0.1
+  # tag and its GitHub release (cut by github-actions[bot]) point at. The two
+  # i18n addons at the end are first-party: this project's own maintainer
+  # published and approved them on 2026-12-03, so their window clears on
+  # 2026-12-06. Remove the entries below after 2026-12-06.
   - '@storybook/addon-a11y@11.0.1'
   - '@storybook/addon-links@11.0.1'
   - '@storybook/addon-vitest@11.0.1'
