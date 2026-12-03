@@ -451,6 +451,7 @@ write_load_gated_suite() {
   [ "$status" -eq 0 ]
   grep -qx 'declare -f gaia_verify_pass_record_check' <<<"$output"
   grep -qx 'declare -f gaia_verify_pass_record_path' <<<"$output"
+  grep -qx 'declare -f gaia_verify_pass_record_fields' <<<"$output"
   grep -qiE 'write|remove' <<<"$output" && return 1
-  [ "$(grep -c '^declare -f ' <<<"$output")" -eq 2 ]
+  [ "$(grep -c '^declare -f ' <<<"$output")" -eq 3 ]
 }

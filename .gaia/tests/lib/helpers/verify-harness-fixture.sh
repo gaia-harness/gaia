@@ -13,9 +13,10 @@
 #     file's content as its diagnostic, when the tracked control/<name> file is
 #     non-empty. A commit flips a result and the merge base keeps its own, and
 #     a runner that runs a check from the wrong directory logs the wrong root.
-#   - real copies of the runner, its helpers and the scripts it loads, from
-#     the working tree. VERIFY_HARNESS_SOURCE_DIRECTORY swaps in a scratch
-#     copy of the runner and its helpers, which is how a mutant runs.
+#   - real copies of the runner, its helpers, the scripts it loads and the CI
+#     change classifier delta mode asks, from the working tree.
+#     VERIFY_HARNESS_SOURCE_DIRECTORY swaps in a scratch copy of the runner
+#     and its helpers, which is how a mutant runs.
 #   - fixture suites logging "bats|<suite>|<test>|<root>" per test run: a
 #     whole-tree-marked suite, and suites naming src/x-input.txt,
 #     src/s1-input.txt and .claude/rules/s2-rule.md.
@@ -165,9 +166,10 @@ vhf_init() {
 
   mkdir -p "$VHF_ROOT/.gaia/scripts" "$VHF_ROOT/.gaia/tests/helpers" "$VHF_ROOT/.gaia/cli" "$VHF_ROOT/.claude" || return 1
   for script_name in bats-suites-for-change.sh bats-selector-reach-lib.sh bats-selector-helper-lib.sh bats5.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh branch-name-lib.sh \
-    main-root-lib.sh audit-key-lib.sh; do
+    main-root-lib.sh audit-key-lib.sh react-doctor-version-lib.sh; do
     cp "$source_root/.gaia/scripts/$script_name" "$VHF_ROOT/.gaia/scripts/$script_name" || return 1
   done
+  cp "$source_root/.gaia/tests/bats-change-scope.sh" "$VHF_ROOT/.gaia/tests/bats-change-scope.sh" || return 1
   cp "$source_tests/verify-harness.sh" "$VHF_ROOT/.gaia/tests/verify-harness.sh" || return 1
   cp "$source_tests/helpers/verify-harness-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-lib.sh" || return 1
   cp "$source_tests/helpers/verify-harness-bats-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh" || return 1

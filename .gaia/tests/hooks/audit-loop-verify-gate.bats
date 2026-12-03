@@ -203,7 +203,7 @@ reset_verify_state() {
         vhf_commit "a commit after the pass"
         dispatch_member
         assert_verify_denied
-        reason_has 'bash .gaia/tests/verify-harness.sh branch'
+        reason_has 'bash .gaia/tests/verify-harness.sh delta'
         reason_has "$(printf '%s' "$recorded" | cut -c1-8)"
         reason_has "$(head_sha | cut -c1-8)"
         [ "$(rounds_recorded)" = 0 ]
@@ -273,4 +273,88 @@ reset_verify_state() {
   run_hook "$(unit_payload "$VHF_ROOT")"
   assert_allowed
   [ "$(units_recorded)" = 1 ]
+}
+
+# run_runner_delta <directory>: the real runner's delta mode from <directory>.
+run_runner_delta() {
+  run env PATH="$VHF_SHIM:$PATH" bash -c 'cd "$1" && bash .gaia/tests/verify-harness.sh delta' _ "$1"
+}
+
+@test "a delta record the real runner chains to a branch pass satisfies the gate" {
+  run_runner_branch "$VHF_ROOT"
+  [ "$status" -eq 0 ]
+  printf 'prose\n' >"$VHF_ROOT/notes.md"
+  vhf_commit "a prose commit after the pass"
+  run_runner_delta "$VHF_ROOT"
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(jq -r .mode "$RECORD_FILE")" = delta ]
+  dispatch_member
+  assert_allowed
+  [ "$(rounds_recorded)" = 1 ]
+}
+
+# write_chain <extends-head> <link-head> [link-branch] [link-merge-base]: a
+# delta record for HEAD extending <extends-head>, and the chain link filed
+# under <extends-head>, a branch record whose head is <link-head>.
+write_chain() {
+  local merge_base chain_directory="${RECORD_FILE%.json}.chain"
+  merge_base="$(vhf_git merge-base HEAD refs/remotes/origin/main)"
+  mkdir -p "$chain_directory"
+  jq -n -c --arg head "$(head_sha)" --arg extends "$1" --arg merge_base "$merge_base" \
+    '{schema: 2, branch: "feat/verify", head: $head, mode: "delta", extends: $extends, merge_base: $merge_base,
+      written_at: "2026-01-01T00:00:00Z", skipped: [], preexisting: [], flaky: []}' >"$RECORD_FILE"
+  jq -n -c --arg head "$2" --arg branch "${3:-feat/verify}" --arg merge_base "${4:-$merge_base}" \
+    '{schema: 2, branch: $branch, head: $head, mode: "branch", extends: null, merge_base: $merge_base,
+      written_at: "2026-01-01T00:00:00Z", skipped: [], preexisting: [], flaky: []}' >"$chain_directory/$1.json"
+}
+
+# bats test_tags=protected
+@test "a forged or broken chain, or a record for another branch, refuses the first dispatch" {
+  local row base_head off_branch_head
+  printf 'base\n' >"$VHF_ROOT/base.txt"
+  vhf_commit "the commit the pass covered"
+  base_head="$(head_sha)"
+  vhf_git checkout -q -b feat/elsewhere refs/remotes/origin/main
+  printf 'elsewhere\n' >"$VHF_ROOT/elsewhere.txt"
+  vhf_commit "a commit not on the branch"
+  off_branch_head="$(head_sha)"
+  vhf_git checkout -q feat/verify
+  printf 'after\n' >"$VHF_ROOT/after.md"
+  vhf_commit "the delta commit"
+  for row in valid wrong-extends no-link-record not-an-ancestor link-other-branch link-other-merge-base record-other-branch; do
+    echo "case: $row"
+    reset_verify_state
+    rm -rf "${RECORD_FILE%.json}.chain"
+    case "$row" in
+      valid) write_chain "$base_head" "$base_head" ;;
+      wrong-extends) write_chain "$base_head" "$off_branch_head" ;;
+      no-link-record)
+        write_chain "$base_head" "$base_head"
+        rm -f "${RECORD_FILE%.json}.chain/$base_head.json"
+        ;;
+      not-an-ancestor) write_chain "$off_branch_head" "$off_branch_head" ;;
+      link-other-branch) write_chain "$base_head" "$base_head" feat/elsewhere ;;
+      link-other-merge-base) write_chain "$base_head" "$base_head" feat/verify "$off_branch_head" ;;
+      record-other-branch)
+        write_record "$(head_sha)"
+        jq -c '.branch = "feat/elsewhere"' "$RECORD_FILE" >"$RECORD_FILE.edit"
+        mv "$RECORD_FILE.edit" "$RECORD_FILE"
+        ;;
+    esac
+    dispatch_member
+    if [ "$row" = valid ]; then
+      assert_allowed
+      [ "$(rounds_recorded)" = 1 ]
+      continue
+    fi
+    assert_verify_denied
+    reason_has 'that is refused'
+    case "$row" in
+      wrong-extends | link-other-branch | link-other-merge-base) reason_has 'names another branch, head or merge base' ;;
+      no-link-record) reason_has "the chain link for $base_head has no record" ;;
+      not-an-ancestor) reason_has 'is not an ancestor of' ;;
+      record-other-branch) reason_has 'the record names branch feat/elsewhere, not feat/verify' ;;
+    esac
+    [ "$(rounds_recorded)" = 0 ]
+  done
 }
