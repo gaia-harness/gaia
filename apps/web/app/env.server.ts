@@ -6,8 +6,8 @@ import {z} from 'zod';
 // there, while `pnpm start` runs as production and needs a longer one.
 const minimumProductionSessionSecretLength = 32;
 
-// Every key here must also be listed in `.env.example`, with a comment where
-// production needs a different value; `app/tests/env.server.test.ts` enforces it.
+// `app/tests/env.server.test.ts` fails unless `.env.example` lists every key here
+// the runtime does not supply; comment a key where production needs another value.
 export const baseSchema = z.object({
   API_URL: z.string(),
   COMMIT_SHA: z

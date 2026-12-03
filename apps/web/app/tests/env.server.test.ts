@@ -2,8 +2,8 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 
 // The runtime or CI supplies these, so a developer never sets them in `.env`:
-// `pnpm` sets `npm_package_version`, Node sets `NODE_ENV`, and the CI and deploy
-// workflows set the optional `COMMIT_SHA`.
+// `pnpm` sets `npm_package_version`, `react-router` sets `NODE_ENV`, and
+// `tests.yml` sets the optional `COMMIT_SHA`.
 const suppliedByRuntime = new Set([
   'COMMIT_SHA',
   'NODE_ENV',
