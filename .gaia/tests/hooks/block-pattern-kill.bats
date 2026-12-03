@@ -49,7 +49,7 @@ run_table() {
   run_table deny 'killall node' 'pkill -TERM -P 123' 'echo hi && pkill x' 'x=$(pkill foo)' 'FOO=1 pkill x'
 }
 
-@test "the command word is read with quote and backslash bytes, a leading directory, and case dropped" {
+@test "the command word is read with quote and backslash bytes and a leading directory dropped, and case ignored" {
   run_table deny 'p""kill -f x' 'p\kill x' '/usr/bin/pkill x' 'PKILL x' 'kil""lall node'
 }
 
