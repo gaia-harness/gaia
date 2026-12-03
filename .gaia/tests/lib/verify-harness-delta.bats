@@ -90,7 +90,7 @@ record_field() {
 
 @test "each condition the earlier pass cannot speak for falls back to branch mode" {
   local row passed_head
-  for row in no-record schema-one rebased main-merged harness-library runner-itself; do
+  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself; do
     echo "case: $row"
     rm -rf "$VHF_RECORD" "$CHAIN_DIRECTORY"
     case "$row" in
@@ -106,6 +106,14 @@ record_field() {
         change "notes/$row.md" "$row"
         run_runner delta
         has 'FALLBACK  the pass record carries no merge base'
+        ;;
+      bookkeeping-pass)
+        branch_pass
+        jq -c '.skipped += ["shell-lint: release bookkeeping only"]' "$VHF_RECORD" >"$VHF_RECORD.edit"
+        mv "$VHF_RECORD.edit" "$VHF_RECORD"
+        change "notes/$row.md" "$row"
+        run_runner delta
+        has 'FALLBACK  the recorded pass ran only the release consistency check'
         ;;
       rebased)
         change "notes/$row-a.md" a

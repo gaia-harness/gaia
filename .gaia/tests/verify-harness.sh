@@ -309,6 +309,8 @@ if [ "$mode" = delta ]; then
       delta_fallback_reason="the pass record carries no merge base (written before delta mode)"
     elif [ "$delta_recorded_merge_base" != "$delta_merge_base" ]; then
       delta_fallback_reason="the merge base moved since the pass (main merged in or a rebase)"
+    elif jq -e '(.skipped // []) | any(endswith(": release bookkeeping only"))' "$record_path" >/dev/null 2>&1; then
+      delta_fallback_reason="the recorded pass ran only the release consistency check, and this branch is no longer release bookkeeping"
     fi
   fi
   if [ -z "$delta_fallback_reason" ]; then
