@@ -292,9 +292,9 @@ describe('labels/sync degrade source', () => {
 });
 
 describe('labels/sync pruning', () => {
-  test('a drifted deprecated label is deleted last', () => {
-    const deprecatedName = 'debt:spec-pending';
+  const deprecatedName = 'debt:spec-pending';
 
+  const labelCallsFor = (extraFlags: string[]): (readonly string[])[] => {
     stubGh({
       labelList: ok(
         JSON.stringify([
@@ -306,8 +306,8 @@ describe('labels/sync pruning', () => {
         ])
       ),
     });
-    const exitCode = run([
-      '--prune-deprecated',
+    run([
+      ...extraFlags,
       '--audience',
       'adopter',
       '--repo-root',
@@ -315,17 +315,22 @@ describe('labels/sync pruning', () => {
       ...ALL_FEATURES,
     ]);
 
-    const touched = vi
+    return vi
       .mocked(runGh)
       .mock.calls.map(([argv]) => argv)
       .filter((argv) => argv[0] === 'label' && argv[2] === deprecatedName);
+  };
 
-    expect(exitCode).toBe(0);
-    expect(touched.at(-1)).toEqual([
-      'label',
-      'delete',
-      deprecatedName,
-      '--yes',
+  test('a drifted deprecated label under --prune-deprecated gets only its delete', () => {
+    expect(labelCallsFor(['--prune-deprecated'])).toEqual([
+      ['label', 'delete', deprecatedName, '--yes'],
     ]);
+  });
+
+  test('without --prune-deprecated a drifted deprecated label still gets its drift edit', () => {
+    const calls = labelCallsFor([]);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('--description');
   });
 });

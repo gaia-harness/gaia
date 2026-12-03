@@ -756,8 +756,24 @@ const executePlan = (
     repoArgs: readonly string[];
   }
 ): Execution => {
+  // A drift edit on a label this run deletes is wasted, and on a token
+  // without write scope it would land in the manual list ahead of the delete.
+  const deletedNames = new Set(
+    options.flags.pruneDeprecated ?
+      actions.flatMap((action) =>
+        action.kind === 'prune' ? [action.name] : []
+      )
+    : []
+  );
   const owed = actions.flatMap((action) => {
-    const mutation = mutationFor(action, options.flags);
+    const mutation =
+      (
+        (action.kind === 'drift-color' ||
+          action.kind === 'drift-description') &&
+        deletedNames.has(action.name)
+      ) ?
+        null
+      : mutationFor(action, options.flags);
 
     return mutation === null ?
         []

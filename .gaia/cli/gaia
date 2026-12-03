@@ -37075,8 +37075,13 @@ var fetchLive = (repoArgs) => {
   }
 };
 var executePlan = (actions, options) => {
+  const deletedNames = new Set(
+    options.flags.pruneDeprecated ? actions.flatMap(
+      (action) => action.kind === "prune" ? [action.name] : []
+    ) : []
+  );
   const owed = actions.flatMap((action) => {
-    const mutation = mutationFor(action, options.flags);
+    const mutation = (action.kind === "drift-color" || action.kind === "drift-description") && deletedNames.has(action.name) ? null : mutationFor(action, options.flags);
     return mutation === null ? [] : [{ action, argv: [...mutation, ...options.repoArgs] }];
   });
   const manual = [];
