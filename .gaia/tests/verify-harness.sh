@@ -608,7 +608,11 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
       printf 'Pass record written: %s\n' "$record_path"
     else
       [ -n "$record_temporary" ] && rm -f "$record_temporary"
-      printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch mode is re-run\n' "$record_path"
+      if [ "$record_chain_ready" -eq 0 ]; then
+        printf 'WARN  no pass record written: the record this delta extends changed or could not be copied into the chain; re-run delta mode\n'
+      else
+        printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch or delta mode is re-run\n' "$record_path"
+      fi
     fi
   fi
 fi
