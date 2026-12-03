@@ -89,6 +89,7 @@ auditConfig:
 # release. Remove a key once its parent's range admits the patch.
 overrides:
   '@joshwooding/vite-plugin-react-docgen-typescript>glob': '>=14.0.2'
+  'eslint-plugin-sonarjs>minimatch': '>=11.0.8'
 
 # Resolution settings. pnpm 11 reads these from pnpm-workspace.yaml, not from
 # .npmrc (which it consults only for auth/registry). publicHoistPattern lifts
