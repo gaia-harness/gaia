@@ -20,6 +20,9 @@ _gaia_notebook_require_jq() {
   return 1
 }
 
+# Rows of the retired spec and plan kinds, left by an earlier release, are
+# tolerated here and removed by _gaia_notebook_catalog_load, so no read returns
+# them and the next locked write drops them.
 # Reads stdin as the whole catalog text and prints "ok" or the reason it is
 # corrupt. Slurping catches an empty file and trailing values, both of which a
 # plain jq read accepts silently.
@@ -32,13 +35,13 @@ _gaia_notebook_catalog_verdict() {
         elif (.items | type) != "array" then "items is not an array"
         elif any(.items[]; type != "object") then "a row is not an object"
         elif any(.items[]; (.kind | type) != "string" or (.id | type) != "string" or (.status | type) != "string") then "a row is missing kind, id or status"
-        elif any(.items[]; .kind != "research") then "a row has a non-canonical kind"
+        elif any(.items[]; .kind != "research" and .kind != "spec" and .kind != "plan") then "a row has a non-canonical kind"
         else "ok" end
     end' 2>/dev/null || printf 'not valid JSON\n'
 }
 
 # _gaia_notebook_catalog_load <main>: prints the validated catalog, or the
-# empty catalog when the file is absent; 4 with one named line when corrupt.
+# empty catalog when the file is absent, without any retired spec or plan row; 4 with one named line when corrupt.
 _gaia_notebook_catalog_load() {
   local main="$1" catalog_path text verdict
   _gaia_notebook_require_jq || return 1
@@ -53,7 +56,7 @@ _gaia_notebook_catalog_load() {
     printf 'GAIA_NOTEBOOK_CATALOG_CORRUPT: %s: %s; nothing was changed, repair or restore it by hand\n' "$catalog_path" "$verdict" >&2
     return 4
   fi
-  printf '%s\n' "$text"
+  printf '%s' "$text" | jq '.items |= map(select(.kind == "research"))'
 }
 
 _gaia_notebook_catalog_has_move_complete() {

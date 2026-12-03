@@ -65,6 +65,8 @@
 #   string id and status, makes every read used for a decision and every write
 #   refuse with 4 and a GAIA_NOTEBOOK_CATALOG_CORRUPT line, changing nothing.
 #   Only an absent catalog is created fresh, and never with move_complete.
+#   Rows of the retired spec and plan kinds are not corrupt: every read skips
+#   them and the next write drops them.
 #
 # Gitignore. Every write first requires git -C <main> check-ignore -q .notebook
 #   to pass, else refuses with 5 naming the missing .gitignore line, before

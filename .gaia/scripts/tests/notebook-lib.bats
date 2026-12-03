@@ -180,6 +180,26 @@ EOF
   [ "$checked" -eq $(( ${#corrupt_cases[@]} * ${#invocations[@]} )) ]
 }
 
+@test "a catalog left with spec and plan rows still reads, never returns them, and drops them on the next write" {
+  mkdir -p "$REPO/.notebook"
+  cat >"$CATALOG" <<'JSON'
+{"version":1,"items":[
+{"kind":"spec","id":"old-spec","path":"specs/old-spec","status":"active"},
+{"kind":"research","id":"2026-10-01-topic","path":"research/2026-10-01-topic","status":"active"},
+{"kind":"plan","id":"old-plan","path":"plans/old-plan","status":"active"}]}
+JSON
+  run --separate-stderr notebook list research
+  [ "$status" -eq 0 ]
+  [[ "$output" == *2026-10-01-topic* ]]
+  run --separate-stderr notebook_sourced 'gaia_notebook_catalog_read | jq -r "[.items[].kind] | join(\",\")"'
+  [ "$status" -eq 0 ]
+  [ "$output" = research ]
+  [ "$(catalog_field '.items | length')" = 3 ]
+  run --separate-stderr notebook register research 2026-10-02-other active
+  [ "$status" -eq 0 ]
+  [ "$(catalog_field '[.items[].kind] | join(",")')" = research,research ]
+}
+
 @test "register refuses with 5 and creates nothing when main does not ignore .notebook" {
   REPO="$(make_repo unignored no-ignore)"
   LIBRARY="$REPO/.gaia/scripts/notebook/notebook-lib.sh"
