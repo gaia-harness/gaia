@@ -519,7 +519,7 @@ expected_state_rules() {
   [ "$(cat "$settings")" = "$before" ]
 }
 
-@test "state rules: a malformed or non-object settings.local.json is left untouched with a failed line" {
+@test "state rules: a malformed, non-object or non-array-allow settings.local.json is left untouched with a failed line" {
   printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
   mkdir -p "$MAIN/.claude"
   local settings="$MAIN/.claude/settings.local.json" content
@@ -534,8 +534,8 @@ expected_state_rules() {
   [ -z "$(ls -A "$MAIN/.claude" | grep -v '^settings\.local\.json$')" ]
 }
 
-# A tracked file, because Claude Code adds settings.local.json to the user's
-# global git ignore, which no fixture .gitignore can override.
+# A tracked file, because git never ignores a tracked path, whatever the
+# user's global git ignore (where Claude Code adds settings.local.json) says.
 @test "state rules: a tracked settings.local.json is left unchanged with a skipped line" {
   mkdir -p "$MAIN/.claude"
   printf '{}\n' >"$MAIN/.claude/settings.local.json"

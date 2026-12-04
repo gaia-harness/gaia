@@ -221,7 +221,8 @@ link_env_files
 # main checkout's .claude/settings.local.json, the local settings file Claude
 # Code reads inside worktrees, because they carry this machine's absolute path.
 # The file is the user's: rules are merged in, never rewritten, and a file that
-# is not a JSON object is left untouched. Hook denies still apply over them.
+# is not a JSON object with an array permissions.allow is left untouched. Hook
+# denies still apply over them.
 grant_state_permissions() {
   local settings_file="$main_root/.claude/settings.local.json" rules temporary_file
   local state_paths=(".gaia/local")
