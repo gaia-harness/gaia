@@ -37,9 +37,9 @@ teardown() {
   return 0
 }
 
-# render_at <cwd> <used_tokens> <window>: the percentage is derived from the
-# token count and the auto-compact setting the lib resolves for this render,
-# its denominator, so the pinned used_tokens equals <used_tokens> exactly.
+# render_at <cwd> <used_tokens> <window>: the percentage is <used_tokens> over
+# the auto-compact setting the lib resolves for this render, so the
+# statusline's percentage fallback (no transcript) writes <used_tokens> exactly.
 render_at() {
   local cwd="$1" tokens="$2" window="$3" model_id="${MODEL_ID:-claude-opus-5-5}" setting json
   setting=$(env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" bash -c '. "$1"; gaia_context_compaction_setting "$2" "$3" "$4"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$window" "$model_id" "$cwd") || return 1

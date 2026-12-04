@@ -18,8 +18,8 @@
 # level. A render lacking what a reading needs writes that reading nothing.
 
 # gaia_statusline_write_context <main-root> <session_id> <used_percentage> <window_size> <used_tokens> [<compaction_tokens> [<compaction_setting_tokens> [<used_tokens_source>]]]
-# used_tokens and its source (transcript or percentage) are the caller's, never
-# total_input_tokens. Returns 0 when a file was written, 1 otherwise.
+# The caller computes used_tokens (never total_input_tokens) and names its
+# source, transcript or percentage. Returns 0 when a file was written, 1 otherwise.
 gaia_statusline_write_context() {
   local root="${1:-}" session_id="${2:-}" used_percentage="${3:-}" window="${4:-}" tokens="${5:-}" compaction="${6:-}" setting="${7:-}" token_source="${8:-}" now fraction
   command -v gaia_context_write >/dev/null 2>&1 || return 1
