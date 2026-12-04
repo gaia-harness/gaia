@@ -157,6 +157,16 @@ assert_context_file() {
   jq -e '.used_tokens == 204300 and .used_tokens_source == "transcript" and .compaction_setting_tokens == 400000 and .used_percentage == 34' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
 }
 
+@test "a compact_boundary after the last assistant usage discards it, so used_tokens falls back to the percentage" {
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
+  local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_TMPDIR/compacted.jsonl"
+  cp "$BATS_TEST_DIRNAME/fixtures/transcript-tail.jsonl" "$transcript"
+  printf '\n%s\n' '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted","uuid":"s-0002","timestamp":"2026-12-04T10:05:00.000Z"}' >>"$transcript"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 9 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 36000 and .used_tokens_source == "percentage"' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+}
+
 # bats test_tags=protected
 @test "red: an invalid or absent session_id, context_window, window size or non-JSON stdin writes nothing and still renders" {
   echo "case: red: no session_id writes nothing and still renders"

@@ -159,8 +159,8 @@ fi
 # meter shows, read from the last assistant usage in the transcript's tail;
 # only the tail is read, since the file grows to megabytes. Never the
 # payload's total_input_tokens, which is cumulative. When the transcript gives
-# no count, the fallback is used_percentage times the auto-compact setting
-# capped at the window: Claude Code's percentage is a share of that setting
+# no count (including right after a compaction, before the next reply), the
+# fallback is used_percentage times the auto-compact setting capped at the window: Claude Code's percentage is a share of that setting
 # (its meter reads "204.3K of 400K" on a 1M window), so multiplying by the
 # window would overstate it 2.5x. With no setting (an older lib) the window
 # stands in.
@@ -179,15 +179,19 @@ fi
 if [ -n "$context_percentage" ] && [ -n "$context_window_size" ]; then
   if [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
     # fromjson? skips a line still being written; a sidechain entry or a
-    # synthetic message with zero usage is not the main thread's request.
+    # synthetic message with zero usage is not the main thread's request, and a
+    # compact_boundary entry discards every usage before it (the figure is the
+    # pre-compaction context until the next reply lands).
     context_used_tokens=$(tail -n "$GAIA_STATUSLINE_TRANSCRIPT_TAIL_LINES" "$transcript_path" 2>/dev/null | jq -nR '
       def count: if type == "number" and . >= 0 then . else 0 end;
-      [inputs | fromjson? | objects
-        | select(.type == "assistant" and .isSidechain != true)
-        | .message.usage | objects
-        | ((.input_tokens | count) + (.cache_read_input_tokens | count) + (.cache_creation_input_tokens | count))
-        | select(. > 0 and . <= 999999999999) | floor]
-      | last // empty' 2>/dev/null) || context_used_tokens=""
+      reduce (inputs | fromjson? | objects) as $entry (null;
+        if $entry.type == "system" and $entry.subtype == "compact_boundary" then null
+        elif $entry.type == "assistant" and $entry.isSidechain != true then
+          ((($entry.message.usage | objects
+            | ((.input_tokens | count) + (.cache_read_input_tokens | count) + (.cache_creation_input_tokens | count))
+            | select(. > 0 and . <= 999999999999) | floor)) // .)
+        else . end)
+      // empty' 2>/dev/null) || context_used_tokens=""
     [ -z "$context_used_tokens" ] || context_used_tokens_source=transcript
   fi
   if [ -z "$context_used_tokens" ]; then
