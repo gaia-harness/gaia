@@ -2854,6 +2854,47 @@ type_line() {
   done
 }
 
+# requirement_dispute_round <security>: round 4's fixer disputed one fix entry
+# citing a requirement, a passing verifier judged that fixer file, and round 4's
+# snapshot (enriching, below the line) counts the finding with <security>.
+requirement_dispute_round() {
+  local run_folder="$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH" key fixer_sha requirement_repo requirement_tree
+  key='{"member":"code-audit-frontend","finding_class":"holistic/x","path":"ui.tsx","line":4}'
+  requirement_repo="$BATS_TEST_TMPDIR/requirement-repo"
+  git init -q "$requirement_repo"
+  printf 'Do not let the browser block a submit, so the messages always show.\n' >"$requirement_repo/brief.md"
+  git -C "$requirement_repo" add brief.md
+  git -C "$requirement_repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m brief >/dev/null
+  requirement_tree="$(git -C "$requirement_repo" rev-parse 'HEAD^{tree}')"
+  seed_rounds 4 "$(sig_snap enriching false | jq -c --argjson key "$key" --argjson security "$1" '.counted_keys = [$key + {severity: "major", security: $security}]')"
+  mkdir -p "$run_folder"
+  jq -n --argjson key "$key" '{results: [$key + {disposition: "disputed", changed_paths: [],
+    reason: "conflicts with requirement: the brief forbids native validation",
+    requirement: {path: "brief.md", line: 1, quote: "Do not let the browser block a submit"}}]}' >"$run_folder/fixer-4-audit.json"
+  jq -n --argjson key "$key" --arg root "$requirement_repo" --arg tree "$requirement_tree" \
+    '{round: 4, root: $root, tree: $tree, entries: [$key + {disposition: "fix", severity: "major", reason: "fix it"}]}' >"$run_folder/dispositions-4.json"
+  fixer_sha="$(shasum -a 256 <"$run_folder/fixer-4-audit.json")"
+  jq -n --arg sha "${fixer_sha%% *}" '{pass: true, judged: {result_sha: $sha}}' >"$run_folder/verifier-4-1.json"
+  write_context_reading 150000 1000000
+}
+
+# bats test_tags=protected
+@test "automatic continue: a verified requirement dispute the next round settles asks no human; a security-class one still pins" {
+  echo "case: a non-security verified dispute is off the refused-fix list and the unit continues automatically"
+  requirement_dispute_round false
+  unit_dispatch
+  assert_allowed
+  [ "$(automatic_row)" = "grant true 5 7 0" ]
+
+  echo "case: the same dispute on a security-class finding pins State the rule"
+  fresh_fixture
+  requirement_dispute_round true
+  unit_dispatch
+  assert_asks rubric:enriching
+  [ "$(state_field '.history.checkpoints | last | [.disputes[].path] | tostring')" = '["ui.tsx"]' ]
+  [ "$(first_pinned_label)" = "State the rule, then continue (Recommended)" ]
+}
+
 # bats test_tags=protected
 @test "automatic continue: a checkpoint where a human decision is at stake still pins and asks whatever the reading" {
   local run_folder fixtures

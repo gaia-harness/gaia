@@ -69,11 +69,16 @@
 #      "enforcement_paths_allowed":["<path>"],
 #      "entries":[{"member","finding_class","path","line","severity","title",
 #        "failure_mode","suggested_fix","direction","repair_paths":["<path>"],
-#        "disposition":"fix|accept-residual|waive-out-of-scope|file|divert","reason",
-#        "basis":"triage-threshold|cross-remit","enforcement_draft":true}]}
+#        "disposition":"fix|accept-residual|waive-out-of-scope|file|divert|requirement-decided","reason",
+#        "basis":"triage-threshold|cross-remit","enforcement_draft":true,
+#        "requirement":{"path","line","quote"}}]}
 #     enforcement_paths_allowed lists an enforcement path only when an entry
 #     marked fix names that path. basis is required on waive-out-of-scope
 #     entries; this verifier does not read it, the dispositions check does.
+#     requirement is required on a requirement-decided entry and copied from
+#     the earlier fixer result it rests on; the dispositions check owns its
+#     conditions (audit-dispositions-check.sh, requirement-quote and
+#     requirement-undisputed).
 #     enforcement_draft marks a vetoed key's fix entry whose path or one of
 #     whose repair_paths is an enforcement path: the fixer may draft that
 #     edit, and this verifier still fails it as
@@ -128,8 +133,19 @@
 #   fixer-<r>-audit.json (the fixer):
 #     {"schema":1,"round":r,"attempt":k,
 #      "results":[{"member","finding_class","path","line",
-#        "disposition":"fixed|disputed|cannot_fix","reason","changed_paths":[]}],
+#        "disposition":"fixed|disputed|cannot_fix","reason","changed_paths":[],
+#        "requirement":{"path":"<repo-relative>","line":<1-based>,"quote":"<verbatim text of that line>"}}],
 #      "changed_paths":[],"reverted_paths":[]}
+#     requirement (optional) is the tracked-file line a `conflicts with
+#     requirement:` dispute quotes; a requirement from the PR body or a commit
+#     message carries none. check refuses it as requirement-quote unless the
+#     result is disputed with a reason starting `conflicts with requirement:`,
+#     the path is repo-relative (no leading ./ or /, no ., .. or empty
+#     segment), the path is not one the fixer declared or changed, the file
+#     exists at the baseline HEAD (read with git, never from the working tree
+#     the fixer edits), line is a positive integer within the file, and quote is an exact substring
+#     of that line long enough to carry the requirement's own words (the
+#     minimum is audit-triage-lib.sh's gaia_requirement_quote_failure).
 #
 #   verifier-<r>-<k>.json (the check subcommand):
 #     {"schema":1,"round":r,"attempt":k,"pass":true|false,
@@ -158,7 +174,8 @@
 #     afterwards is refused as bad-input.
 #     kinds: missing-disposition, undeclared-path, undeclared-revert,
 #     forbidden-path, enforcement-path, head-moved, index-changed,
-#     audit-artifact-written, bad-input.
+#     audit-artifact-written, requirement-quote, bad-input.
+#     requirement-quote's detail names the result's path:line and what failed.
 #     audit-artifact-written fires on a file under the shared audit directory
 #     newer than the baseline unless it provably belongs to another branch.
 #     A sidecar, ledger or scope file is skipped when its name lacks this
@@ -185,6 +202,7 @@ PIN_FILES=(
   audit-key-lib.sh
   audit-fix-verify-state-lib.sh
   audit-fix-verify-check-lib.sh
+  audit-triage-lib.sh
 )
 
 # Paths a fixer may never touch, declared or not.
@@ -240,7 +258,7 @@ trap cleanup EXIT
 
 # A library missing from beside this script (a partial pin, a partial copy)
 # stops here rather than running on with its functions undefined.
-for _library in audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh; do
+for _library in audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-triage-lib.sh; do
   [ -r "$_here/$_library" ] || {
     printf 'audit-fix-verify: %s is required beside this script and was not found\n' "$_library" >&2
     exit 2
@@ -251,6 +269,8 @@ unset _library
 . "$_here/audit-fix-verify-state-lib.sh" || exit 2
 # shellcheck source=audit-fix-verify-check-lib.sh
 . "$_here/audit-fix-verify-check-lib.sh" || exit 2
+# shellcheck source=audit-triage-lib.sh
+. "$_here/audit-triage-lib.sh" || exit 2
 
 command_baseline() {
   local pin_directory pin_digest file_name

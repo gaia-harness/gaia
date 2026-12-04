@@ -10,7 +10,8 @@
 # in that script too, and ENFORCEMENT_PATHS is in audit-fix-verify-state-lib.sh.
 #
 # Reads the caller's option globals, TEMPORARY_DIRECTORY and _here, and calls
-# the helpers of audit-fix-verify-state-lib.sh.
+# the helpers of audit-fix-verify-state-lib.sh and audit-triage-lib.sh's
+# _GAIA_REPO_RELATIVE_PATH_JQ and gaia_requirement_quote_failure.
 
 # shellcheck disable=SC2154  # _here and the option globals are set by audit-fix-verify.sh, which sources this file
 
@@ -64,6 +65,46 @@ finish_check() {
   }
   if has_errors; then exit 1; fi
   exit 0
+}
+
+# check_requirements: a requirement-quote error for each result carrying a
+# `requirement` that fails any condition audit-fix-verify.sh's header states
+# for it. The file is read at the baseline HEAD, never in the working tree the
+# fixer edits, and a requirement in a path the fixer declared or changed is
+# refused: a fixer cannot write the rule its own dispute rests on. Needs
+# $TEMPORARY_DIRECTORY/declared and d_all, which command_check writes first.
+check_requirements() {
+  local baseline_head requirement_content
+  baseline_head="$(jq -r '.head' "$BASELINE_FILE")"
+  requirement_content="$TEMPORARY_DIRECTORY/requirement-content"
+  local requirement_result result_label requirement_label requirement_failure requirement_path requirement_line requirement_quote
+  while IFS= read -r requirement_result; do
+    [ -n "$requirement_result" ] || continue
+    result_label="$(jq -r '"\(.path):\(.line)"' <<<"$requirement_result")"
+    requirement_label="$(jq -r '.requirement | if type == "object" then "\(.path):\(.line)" else "?" end' <<<"$requirement_result")"
+    requirement_failure="$(jq -r "$_GAIA_REPO_RELATIVE_PATH_JQ"'
+      if .disposition != "disputed" or ((.reason | type == "string" and startswith("conflicts with requirement:")) | not)
+        then "the result is not disputed with a reason starting conflicts with requirement:"
+      elif (.requirement | type) != "object" then "requirement is not an object"
+      elif (.requirement.path | repo_relative_path | not) then "the requirement path is not repo-relative"
+      elif (.requirement.line | type) != "number" or .requirement.line < 1 or (.requirement.line | floor) != .requirement.line
+        then "the requirement line is not a positive integer"
+      elif (.requirement.quote | type) != "string" or .requirement.quote == "" then "the requirement quote is empty"
+      else "" end' <<<"$requirement_result")" || requirement_failure='the requirement does not parse'
+    if [ -z "$requirement_failure" ]; then
+      requirement_path="$(jq -r '.requirement.path' <<<"$requirement_result")"
+      requirement_line="$(jq -r '.requirement.line' <<<"$requirement_result")"
+      requirement_quote="$(jq -r '.requirement.quote' <<<"$requirement_result")"
+      if grep -Fxq -- "$requirement_path" "$TEMPORARY_DIRECTORY/declared" "$TEMPORARY_DIRECTORY/d_all"; then
+        requirement_failure='the requirement path is one the fixer declared or changed'
+      elif ! git -C "$ROOT" cat-file blob "$baseline_head:$requirement_path" >"$requirement_content" 2>/dev/null; then
+        requirement_failure='the requirement file is not in the baseline HEAD'
+      else
+        requirement_failure="$(gaia_requirement_quote_failure "$requirement_content" "$requirement_line" "$requirement_quote")" && requirement_failure=''
+      fi
+    fi
+    [ -z "$requirement_failure" ] || add_error requirement-quote "$result_label: requirement $requirement_label: $requirement_failure"
+  done < <(jq -c '.results[] | select(type == "object" and has("requirement"))' "$RESULT" 2>/dev/null)
 }
 
 command_check() {
@@ -229,6 +270,7 @@ EOF
   done <"$TEMPORARY_DIRECTORY/unrev"
 
   cat "$TEMPORARY_DIRECTORY/cur/d_mod" "$TEMPORARY_DIRECTORY/cur/d_rev" "$TEMPORARY_DIRECTORY/cur/d_unt" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/d_all"
+  check_requirements
   while IFS= read -r file_path; do
     [ -n "$file_path" ] || continue
     for protected_path in "${FORBIDDEN_PATHS[@]}"; do

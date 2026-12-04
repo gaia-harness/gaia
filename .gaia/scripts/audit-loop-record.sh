@@ -220,7 +220,7 @@ if ! jq -e --argjson reasons "$REVIEW_REASONS_JSON" '
            | all(. as $key | $review | (has($key) | not) or ($review[$key] | uint)))
       and ((has("kept_by_disposition") | not)
         or (.kept_by_disposition | type == "object"
-            and (keys == ["accepted", "diverted", "filed", "fixed", "open", "waived"])
+            and (keys == ["accepted", "diverted", "filed", "fixed", "open", "requirement-decided", "waived"])
             and all(.[]; uint)))
       and ((has("denial_tools") | not)
         or (.denial_tools | type == "array" and all(type == "string" and test("\\A[A-Za-z]+\\z"))))

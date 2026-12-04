@@ -1046,7 +1046,7 @@ release_branch() {
     run bash "$SCRIPTS/audit-loop-record.sh" --pr 7 --values-json "$values" --body-in "$body_in" --body-out "$BATS_TEST_TMPDIR/count-out.md"
     [ "$status" -eq 2 ] || { printf 'accepted: %s\n' "$review" >&2; return 1; }
   done
-  review='{"outcome":"ran","cost":"unknown","added":0,"kept":0,"dropped":0,"unaccounted":0,"merged":0,"fixed":0,"denials":0,"denial_tools":[],"kept_by_disposition":{"accepted":0,"diverted":0,"filed":0,"fixed":0,"open":0,"waived":0}}'
+  review='{"outcome":"ran","cost":"unknown","added":0,"kept":0,"dropped":0,"unaccounted":0,"merged":0,"fixed":0,"denials":0,"denial_tools":[],"kept_by_disposition":{"accepted":0,"diverted":0,"filed":0,"fixed":0,"open":0,"requirement-decided":0,"waived":0}}'
   jq -c --argjson review "$review" '. + {review: $review}' <<<'{"total":1,"members":{},"grants":0}' >"$values"
   run bash "$SCRIPTS/audit-loop-record.sh" --pr 7 --values-json "$values" --body-in "$body_in" --body-out "$BATS_TEST_TMPDIR/count-out.md"
   [ "$status" -eq 0 ]

@@ -5,8 +5,11 @@
 # Sourced by it after audit-triage-lib.sh, filing-outcomes-lib.sh and
 # audit-pr-sections-lib.sh, and it relies on their _roster_owned_indexes,
 # _GAIA_TRIAGE_HONORED_JQ, _TRIAGE_MEMBERS, gaia_filing_refused_keys and
-# _evaluator, and on the script's _error, _SECURITY_CLASS_JQ,
-# _GAIA_DISPOSITIONS_DIRECTORY, ROOT and RUN_FOLDER. Defines functions and
+# _evaluator, on audit-triage-lib.sh's _GAIA_REPO_RELATIVE_PATH_JQ,
+# _SECURITY_CLASS_JQ, _GAIA_REQUIREMENT_SETTLES_JQ, gaia_file_sha256,
+# gaia_requirement_verified_disputes and gaia_requirement_quote_failure, and on
+# the script's _error,
+# _TEMPORARY_FILES, _GAIA_DISPOSITIONS_DIRECTORY, ROOT and RUN_FOLDER. Defines functions and
 # constants only; _load_vetoes sets VETOES. Never `cd`s.
 
 # shellcheck disable=SC2016
@@ -27,7 +30,7 @@ def trim: gsub("^\\s+|\\s+$"; "");
       | (if $lookup_entry == null and ($is_vetoed | not) and .disposition != "fix" then ["unknown-key"]
          else [
            (if $lookup_entry != null and .disposition != "fix"
-               and ((($lookup_entry.severity | IN("major", "minor")) | not) or ($lookup_entry.security | if type == "boolean" then . else true end))
+               and ($lookup_entry | security_class)
                and (((.disposition == "file" or ($version >= 2 and .disposition == "divert")) and $lookup_entry.authored == false) | not)
             then (if ($lookup_entry.severity | IN("major", "minor")) then "security-not-fix" else "critical-not-fix" end)
             else empty end),
@@ -69,25 +72,15 @@ _NO_CARRIED='{"filed":[],"accepted":[]}'
 # no accept-residual entry and no binding veto to ask the evaluator about.
 _NO_STOP='{"default_stop":false,"default_stop_keys":[],"review_bases":{},"human_accept":false,"accepted_keys":[],"satisfied_vetoes":[]}'
 
-# _sha256 <file>: the hex digest.
-_sha256() {
-  local digest_output
-  if command -v shasum >/dev/null 2>&1; then
-    digest_output="$(shasum -a 256 <"$1")" || return 1
-  elif command -v sha256sum >/dev/null 2>&1; then
-    digest_output="$(sha256sum <"$1")" || return 1
-  else
-    return 1
-  fi
-  printf '%s\n' "${digest_output%% *}"
-}
+# _sha256 <file>: the hex digest (audit-triage-lib.sh's gaia_file_sha256).
+_sha256() { gaia_file_sha256 "$1"; }
 
 # _valid_dispositions <file>: rc 0 when the file has the shape the grader reads.
 _valid_dispositions() {
   jq -e 'type == "object" and (.entries | type) == "array"
     and all(.entries[]; type == "object" and (.member | type) == "string" and (.finding_class | type) == "string"
       and (.path | type) == "string" and (.line | type) == "number"
-      and (.disposition | IN("fix", "accept-residual", "waive-out-of-scope", "file", "divert")))' <"$1" >/dev/null 2>&1
+      and (.disposition | IN("fix", "accept-residual", "waive-out-of-scope", "file", "divert", "requirement-decided")))' <"$1" >/dev/null 2>&1
 }
 
 # _load_vetoes: sets VETOES to the keys array (with effective_from_round), "[]"
@@ -157,7 +150,7 @@ _repo_visibility() {
 
 # _carried_keys <round> <version>: {filed, accepted}, the identity keys disposed
 # file or divert (the filer's refusals excepted) and, from version 3,
-# accept-residual in any earlier round's dispositions file, read in one jq
+# accept-residual or requirement-decided in any earlier round's dispositions file, read in one jq
 # pass. An accepted key exempts a re-report only while it is not
 # security-class, so an escalation must be disposed again. An unreadable file
 # makes the pass carry nothing, so a lost file leaves more findings
@@ -173,7 +166,7 @@ _carried_keys() {
   carried="$(jq -c -n --argjson refused "$(gaia_filing_refused_keys "$RUN_FOLDER")" --argjson version "$2" \
     '[inputs | .entries[] | {key: [.member, .finding_class, .path, .line], disposition}] as $entries
       | {filed: [$entries[] | select(.disposition | IN("file", "divert")) | .key | select(. as $key | $refused | any(. == $key) | not)],
-         accepted: [$entries[] | select($version >= 3 and .disposition == "accept-residual") | .key]}' \
+         accepted: [$entries[] | select($version >= 3 and (.disposition | IN("accept-residual", "requirement-decided"))) | .key]}' \
     ${earlier_files[@]+"${earlier_files[@]}"} 2>/dev/null)" || carried=""
   printf '%s\n' "${carried:-$_NO_CARRIED}"
 }
@@ -184,12 +177,127 @@ _grade_pass() {
     --argjson vetoes "$VETOES" --argjson triage_members "$_TRIAGE_MEMBERS" "$_GRADE_JQ" "$RUN_FOLDER/dispositions-$1.json" 2>/dev/null
 }
 
+# _command_unsettled_disputes: the fix entries of ROUND that ROUND's fixer
+# returned disputed with a `conflicts with requirement:` reason and that a
+# later round could not settle requirement-decided: the finding is Critical
+# or security-class in the round's lookup (security_class, the rule that
+# refuses any non-fix disposition of it; a key the lookup lacks reads as
+# security-class), or the result is not among gaia_requirement_verified_disputes:
+# requirement_settles (audit-triage-lib.sh) does not hold.
+# The selection is audit-loop-signals-lib.sh's gaia_loop_disputed_entries.
+# Left out, so a human is asked once: a key whose (member, finding_class,
+# path) a veto or a recorded-residuals row already decides, or an earlier
+# needs-human unit stop already named in a stop_detail line starting
+# `requirement-unsettled <member> <finding_class> <path>:`. Prints a JSON array of
+# {member, finding_class, path, line, severity, security_class, verified,
+# reason, stop_detail_line}; reason is capped by _GAIA_LOOP_CAPPED_REASON_JQ
+# and stop_detail_line is the line the unit copies into its stop_detail.
+# rc 3 on an unreadable input.
+# shellcheck disable=SC2153 # ROUND is set by audit-dispositions-check.sh
+_command_unsettled_disputes() {
+  local loop_read disputes capped_reason_jq lookup verified decided="[]" named="[]" unit_report unit_named
+  _valid_round || { _usage; return 2; }
+  # The loop libraries stay in this subshell: it prints the disputes, then the
+  # reason cap's jq def, one per line.
+  loop_read="$(
+    # shellcheck source=/dev/null
+    . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-loop-state-lib.sh" && . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-loop-signals-lib.sh" &&
+      gaia_loop_disputed_entries "$RUN_FOLDER" "$ROUND" && printf '%s\n' "$_GAIA_LOOP_CAPPED_REASON_JQ"
+  )" || { _error "cannot read round $ROUND's fixer disputes"; return 3; }
+  { IFS= read -r disputes; IFS= read -r capped_reason_jq; } <<<"$loop_read"
+  [ -n "$capped_reason_jq" ] || { _error "cannot read the loop's reason cap"; return 3; }
+  disputes="$(printf '%s' "$disputes" | jq -c '[.[] | select(.reason | startswith("conflicts with requirement:"))]')" || return 3
+  [ "$disputes" != "[]" ] || { printf '[]\n'; return 0; }
+  lookup="$(_round_lookup "$ROUND")"
+  verified="$(gaia_requirement_verified_disputes "$RUN_FOLDER" "$ROUND")"
+  _load_vetoes || return 3
+  if [ -f "$RUN_FOLDER/recorded-residuals.jsonl" ]; then
+    decided="$(jq -c -R -n '[inputs | fromjson? | select(type == "object") | [.member, .finding_class, .path]]' <"$RUN_FOLDER/recorded-residuals.jsonl" 2>/dev/null)" || return 3
+  fi
+  for unit_report in "$RUN_FOLDER"/unit-*.json; do
+    [ -f "$unit_report" ] || continue
+    unit_named="$(jq -c --argjson named "$named" '$named + (if .stop_reason == "needs-human" and (.stop_detail | type) == "string"
+      then [.stop_detail | split("\n")[] | select(startswith("requirement-unsettled "))] else [] end)' "$unit_report" 2>/dev/null)" &&
+      named="$unit_named"
+  done
+  jq -n -c --argjson disputes "$disputes" --argjson lookup "$lookup" --argjson verified "$verified" --argjson vetoes "$VETOES" \
+    --argjson decided "$decided" --argjson named "$named" "$_SECURITY_CLASS_JQ$_GAIA_REQUIREMENT_SETTLES_JQ$capped_reason_jq"'
+    def key_array: [.member, .finding_class, .path, .line];
+    ([$vetoes[] | [.member, .finding_class, .path]] + $decided) as $human_decided
+    | [$disputes[] | key_array as $key
+      | ([$lookup[] | select(key_array == $key)] | first) as $lookup_entry
+      | ($lookup_entry == null or ($lookup_entry | security_class)) as $security_class
+      | any($verified[]; key_array == $key) as $is_verified
+      | select($lookup_entry | requirement_settles($verified) | not)
+      | select($human_decided | any(. == $key[0:3]) | not)
+      | ("requirement-unsettled \(.member) \(.finding_class) \(.path):") as $prefix
+      | select(any($named[]; startswith($prefix)) | not)
+      | ($lookup_entry.severity // null) as $severity
+      | (.reason | capped_reason) as $reason
+      | {member, finding_class, path, line, severity: $severity, security_class: $security_class, verified: $is_verified, reason: $reason,
+         stop_detail_line: "\($prefix)\(.line) \($severity // "unknown")\(if $lookup_entry != null and ($lookup_entry | security_flagged) then " security" else "" end): \"\($reason)\""}]' || return 3
+}
+
+# _requirement_violations <round>: the two rules a requirement-decided entry
+# meets beyond the ones every non-fix entry meets (critical-not-fix,
+# security-not-fix and vetoed-not-fix refuse a Critical, security-class or
+# vetoed key as they refuse an accept). requirement-quote: the entry's
+# requirement is not a repo-relative path, line and quote that
+# gaia_requirement_quote_failure passes against that line of the file in the
+# dispositions file's tree, read with git. requirement-undisputed: no round k < r has a verified fixer dispute
+# (gaia_requirement_verified_disputes) by the same member on the same path citing
+# the same requirement path, line and quote, and either the same finding_class
+# or the same line as the entry: a reviewer may reclassify a re-raise or see it
+# move, but not both, so an unrelated finding by the member on the file does
+# not ride the earlier dispute. rc 0 none, 1 some, 3 an unreadable input.
+_requirement_violations() {
+  local round="$1" dispositions_file="$RUN_FOLDER/dispositions-$1.json" entries entry tree earlier="[]" k key_json
+  local content_file requirement_path requirement_line requirement_quote quote_ok violations=""
+  # No jq for a file with no such entry: the bound hook grades every round's
+  # file on each dispatch, inside an invocation ceiling and a deadline.
+  grep -qF -- '"requirement-decided"' "$dispositions_file" 2>/dev/null || return 0
+  entries="$(jq -c '.entries[] | select(.disposition == "requirement-decided")' "$dispositions_file" 2>/dev/null)" || return 3
+  [ -n "$entries" ] || return 0
+  tree="$(jq -r '.tree | strings' "$dispositions_file" 2>/dev/null)" || tree=""
+  k=1
+  while [ "$k" -lt "$round" ]; do
+    earlier="$(jq -n -c --argjson earlier "$earlier" --argjson round_disputes "$(gaia_requirement_verified_disputes "$RUN_FOLDER" "$k")" '$earlier + $round_disputes')" || return 3
+    k=$((k + 1))
+  done
+  content_file="$(mktemp "${TMPDIR:-/tmp}/audit-requirement-line.XXXXXX")" || { _error "cannot create a scratch file"; return 3; }
+  _TEMPORARY_FILES+=("$content_file")
+  while IFS= read -r entry; do
+    key_json="$(jq -c '{member, finding_class, path, line}' <<<"$entry")" || return 3
+    quote_ok=false
+    if jq -e "$_GAIA_REPO_RELATIVE_PATH_JQ"'(.requirement | type) == "object" and (.requirement.path | repo_relative_path)
+        and (.requirement.line | type) == "number" and (.requirement.quote | type) == "string"' <<<"$entry" >/dev/null 2>&1; then
+      requirement_path="$(jq -r '.requirement.path' <<<"$entry")"
+      requirement_line="$(jq -r '.requirement.line' <<<"$entry")"
+      requirement_quote="$(jq -r '.requirement.quote' <<<"$entry")"
+      if [ -n "$tree" ] && git -C "$ROOT" cat-file blob "$tree:$requirement_path" >"$content_file" 2>/dev/null &&
+        gaia_requirement_quote_failure "$content_file" "$requirement_line" "$requirement_quote" >/dev/null; then
+        quote_ok=true
+      fi
+    fi
+    [ "$quote_ok" = true ] || violations="${violations}violation: requirement-quote $key_json"$'\n'
+    jq -e -n --argjson entry "$entry" --argjson earlier "$earlier" '($entry.requirement | type) == "object"
+      and any($earlier[]; .member == $entry.member and .path == $entry.path
+        and .requirement.path == $entry.requirement.path and .requirement.line == $entry.requirement.line
+        and .requirement.quote == $entry.requirement.quote
+        and (.finding_class == $entry.finding_class or .line == $entry.line))' >/dev/null 2>&1 ||
+      violations="${violations}violation: requirement-undisputed $key_json"$'\n'
+  done <<<"$entries"
+  [ -z "$violations" ] && return 0
+  printf '%s' "$violations"
+  return 1
+}
+
 # _grade <round> <lookup-json> <predicate-version> [<stop-json>]: prints
 # violations; rc 0 none, 1 some, 3 input. The first pass assumes the repo is not PRIVATE, so the
 # visibility probe runs only when a security-class file entry makes the answer
 # matter.
 _grade() {
-  local violations carried="$_NO_CARRIED" stop="${4:-$_NO_STOP}"
+  local violations carried="$_NO_CARRIED" stop="${4:-$_NO_STOP}" requirement_violations requirement_status=0
   [ "$3" -ge 2 ] && carried="$(_carried_keys "$1" "$3")"
   violations="$(_grade_pass "$1" "$2" "$3" "$carried" unprobed "$stop")" || return 3
   case "$violations" in
@@ -199,6 +307,11 @@ _grade() {
       fi
       ;;
   esac
+  requirement_violations="$(_requirement_violations "$1")" || requirement_status=$?
+  [ "$requirement_status" -ne 3 ] || return 3
+  if [ -n "$requirement_violations" ]; then
+    violations="${violations:+$violations$'\n'}$requirement_violations"
+  fi
   [ -z "$violations" ] && return 0
   printf '%s\n' "$violations"
   return 1

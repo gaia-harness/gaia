@@ -1948,6 +1948,29 @@ write_veto() {
     >"$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH/vetoes.json"
 }
 
+# fixer_returns <round> <line> <disposition>: fixer-<round>-audit.json returning
+# the member's rule/x key on f.txt:<line> with <disposition>.
+fixer_returns() {
+  jq -n -c --argjson round "$1" --arg member "$MEMBER" --argjson line "$2" --arg disposition "$3" \
+    '{schema: 1, round: $round, attempt: 1, changed_paths: [], reverted_paths: [],
+      results: [{member: $member, finding_class: "rule/x", path: "f.txt", line: $line, disposition: $disposition, reason: "r", changed_paths: []}]}' \
+    >"$ALF_ROOT/.gaia/local/runs/$ALF_NORMALIZED_BRANCH/fixer-$1-audit.json"
+}
+
+@test "reintroduced: a fix entry the fixer returned disputed or cannot_fix is no fixed triple; one it returned fixed still is" {
+  local disposition
+  for disposition in disputed cannot_fix fixed; do
+    fresh_fixture
+    rounds_sequence "$(minor_entries f.txt 1 2)" "$(minor_entries f.txt 1 2)" "$(minor_entries f.txt 1 2)"
+    alf_dispositions 1 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"fix\",\"reason\":\"r\"}]"
+    fixer_returns 1 1 "$disposition"
+    case "$disposition" in
+      fixed) [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "fixed: $(evaluate_round 3)"; return 1; } ;;
+      *) [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = false ] || { echo "$disposition: $(evaluate_round 3)"; return 1; } ;;
+    esac
+  done
+}
+
 @test "reintroduced: each clause of the widened repeat signal, with the member-ran and class-identity boundaries" {
   local mode snapshot
   echo "case: a triple back at a shifted line after a two-round gap holds it"

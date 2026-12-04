@@ -14,7 +14,9 @@
 # is also denying (the hook keeps that checkpoint pinned). It never reads the autonomy switch, a file or the environment: every
 # input is an argument the hook already holds. First match wins:
 #   1. ask when the cap is invalid, the dispatch is at or past C, a fix is
-#      disputed, or the latest answer is an accept: a human decision is at stake;
+#      disputed, or the latest answer is an accept: a human decision is at stake.
+#      A dispute the next round settles requirement-decided is none: the hook's
+#      gaia_loop_checkpoint_disputes leaves it out of <disputes-json>;
 #   2. ask without a live line and a usable reading: ask_tokens 0, a line of 0
 #      or none, or a reading that is not `fresh <tokens> <window>`;
 #   3. hand off on the context trigger;
