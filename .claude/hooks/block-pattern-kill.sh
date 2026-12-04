@@ -29,21 +29,19 @@
 #   - a command word spelled `$'pkill'`, or behind a `2>&1` redirection (the
 #     walk cuts at its `&`), is not read as a command;
 #   - a command inside a quoted string handed to another shell (`bash -c
-#     "pkill x"`) or inside a backtick span is not read as a command.
-#   - a heredoc opener spelled inside quoted text (`echo "<<EOF"`) hides the
-#     lines after it up to a line equal to the word.
-#   - a quoted `<<` followed by any word, even a non-identifier one
-#     (`printf "<<%h>>"`), opens a phantom heredoc that hides every later line.
-# One limit fails toward deny: a separator inside quoted text (`echo "a; pkill
-# x"`) puts the word after it in command position. Deliver such text through a
-# file. `kill $((n))` reads as a substitution and is denied the same way.
-# Two arithmetic `(( ))` spans around a real heredoc opener on one line can
-# strip the opener, so its body is read as commands and denied.
-# A heredoc body is not read as commands; a long xargs option that takes a value
-# (`--max-args 1`) and a bundled short cluster ending in one (`-rn 1`) consume it;
-# `--eof` and `--max-lines` bind a value only with `=`, so they consume nothing.
-# A heredoc delimiter is read as the whole word up to whitespace or a metacharacter,
-# and a `<<` inside `((...))` is skipped.
+#     "pkill x"`) or inside a backtick span is not read as a command;
+#   - a `<<` inside quoted text (`echo "<<EOF"`, `printf "<<%h>>"`) opens a
+#     phantom heredoc that hides the lines after it up to a line equal to the
+#     word, which for most words is every later line;
+#   - a heredoc delimiter is read up to whitespace, a metacharacter, a quote or
+#     a backslash, so `<<E"O"F` waits for a line `E` and hides every later line.
+# Limits failing toward deny:
+#   - a separator inside quoted text (`echo "a; pkill x"`) puts the word after
+#     it in command position; deliver such text through a file;
+#   - `kill $((n))` reads as a substitution;
+#   - two `((...))` spans around a real heredoc opener on one line strip the
+#     opener, so a kill word in its body is read as a command.
+# A heredoc body is data, not commands, so a kill word in it passes.
 set -euo pipefail
 
 payload=$(cat)
@@ -109,8 +107,7 @@ resolved_word() {
 
 # Drop each heredoc body (the lines after a <<WORD, <<-WORD or quoted-delimiter
 # opener, up to the delimiter line): its text is data, not commands. The opener
-# line itself stays. An opener spelled inside quoted text drops the lines after
-# it, failing toward allow.
+# line itself stays.
 heredoc_quote_class="[\"'\\\\]"
 heredoc_pattern="(^|[^<])<<(-?)[[:space:]]*${heredoc_quote_class}?([^[:space:]\"'<>|&;()\\\\]+)"
 without_heredoc_bodies=''
@@ -148,8 +145,10 @@ while IFS= read -r segment; do
     xargs)
       xargs_arguments=()
       read -r -a xargs_arguments <<<"${remaining_words:-}" || true
-      # Skip xargs' own options (and the value a bare -I, -n, ... takes), then
-      # judge only the command it runs, so `xargs grep -l kill` passes.
+      # Skip xargs' own options, plus the value a value-taking option takes as the
+      # next word (`-n 1`, `-rn 1`, `--max-args 1`; `--eof` and `--max-lines` bind
+      # one only with `=`), then judge only the command it runs, so
+      # `xargs grep -l kill` passes.
       xargs_index=0
       xargs_count=${#xargs_arguments[@]}
       shopt -u nocasematch

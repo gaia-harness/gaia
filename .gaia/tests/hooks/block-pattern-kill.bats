@@ -75,7 +75,7 @@ run_table() {
     'git commit -m "no pkill here"' 'grep -rn pkill .claude' 'echo skill' 'xargs echo *' 'ls'
 }
 
-@test "a heredoc body is data, and a command after its delimiter is still judged" {
+@test "a heredoc body is data, and a command after its delimiter or after a << shift is still judged" {
   run_table allow $'cat > notes.txt <<EOF\nkillall is banned\nEOF' $'cat <<-\'EOF\'\n\tpkill x\n\tEOF'
   run_table allow $'cat <<END-OF\nkillall x\nEND-OF'
   run_table deny $'cat <<EOF\nnote\nEOF\npkill x' $'cat <<END-OF\nnote\nEND-OF\npkill x' $'echo $((a<<b))\npkill x'
