@@ -69,8 +69,12 @@ gaia_file_sha256() {
 # requirement:` reason and a `requirement` object, as {member, finding_class,
 # path, line, requirement}, when some verifier-<round>-<a>.json passed with
 # judged.result_sha equal to that file's sha256: the verifier confirmed each
-# quote at its line. [] when the file is absent or unread, or no passing
-# verifier judged it as it now reads.
+# quote at its line, the key is a fix entry of that round's
+# dispositions-<round>.json (a result for a key never handed to the fixer is
+# dropped), and the quote still holds at that file's committed tree, read with
+# git in its root (a line only the working tree, an untracked or an ignored
+# file carries is dropped). [] when either file is absent or unread, or no passing verifier
+# judged it as it now reads.
 gaia_requirement_verified_disputes() {
   local fixer_file="$1/fixer-$2-audit.json" fixer_sha verifier_file judged=false
   local -a verifier_files=()
@@ -82,9 +86,31 @@ gaia_requirement_verified_disputes() {
   fixer_sha="$(gaia_file_sha256 "$fixer_file")" || { printf '[]\n'; return 0; }
   judged="$(jq -n --arg fixer_sha "$fixer_sha" 'any(inputs; .pass == true and .judged.result_sha == $fixer_sha)' "${verifier_files[@]}" 2>/dev/null)" || judged=false
   [ "$judged" = true ] || { printf '[]\n'; return 0; }
-  jq -c '[(.results // [])[]? | select(type == "object" and .disposition == "disputed"
-      and (.reason | type == "string" and startswith("conflicts with requirement:")) and (.requirement | type == "object"))
-    | {member, finding_class, path, line, requirement}]' "$fixer_file" 2>/dev/null || printf '[]\n'
+  local dispositions_file="$1/dispositions-$2.json"
+  [ -f "$dispositions_file" ] || { printf '[]\n'; return 0; }
+  local candidates candidate dispositions_root dispositions_tree content_file kept='[]' requirement_path requirement_line requirement_quote
+  candidates="$(jq -c --slurpfile dispositions "$dispositions_file" '[($dispositions[0].entries // [])[]? | select(type == "object" and .disposition == "fix")
+      | [.member, .finding_class, .path, .line]] as $fix_keys
+    | (.results // [])[]? | select(type == "object" and .disposition == "disputed"
+      and (.reason | type == "string" and startswith("conflicts with requirement:")) and (.requirement | type == "object")
+      and ([.member, .finding_class, .path, .line] as $key | any($fix_keys[]; . == $key)))
+    | {member, finding_class, path, line, requirement}' "$fixer_file" 2>/dev/null)" || { printf '[]\n'; return 0; }
+  [ -n "$candidates" ] || { printf '[]\n'; return 0; }
+  dispositions_root="$(jq -r '.root | strings' "$dispositions_file" 2>/dev/null)" || dispositions_root=''
+  dispositions_tree="$(jq -r '.tree | strings' "$dispositions_file" 2>/dev/null)" || dispositions_tree=''
+  { [ -n "$dispositions_root" ] && [ -n "$dispositions_tree" ]; } || { printf '[]\n'; return 0; }
+  content_file="$(mktemp "${TMPDIR:-/tmp}/audit-verified-requirement.XXXXXX")" || { printf '[]\n'; return 0; }
+  while IFS= read -r candidate; do
+    requirement_path="$(jq -r '.requirement.path | strings' <<<"$candidate" 2>/dev/null)" || continue
+    requirement_line="$(jq -r '.requirement.line | numbers' <<<"$candidate" 2>/dev/null)" || continue
+    requirement_quote="$(jq -r '.requirement.quote | strings' <<<"$candidate" 2>/dev/null)" || continue
+    [ -n "$requirement_path" ] || continue
+    git -C "$dispositions_root" cat-file blob "$dispositions_tree:$requirement_path" >"$content_file" 2>/dev/null || continue
+    gaia_requirement_quote_failure "$content_file" "$requirement_line" "$requirement_quote" >/dev/null || continue
+    kept="$(jq -c --argjson candidate "$candidate" '. + [$candidate]' <<<"$kept")" || kept='[]'
+  done <<<"$candidates"
+  rm -f "$content_file"
+  printf '%s\n' "$kept"
 }
 
 # A path spelled the way git reports a changed file: non-empty, no leading /

@@ -310,6 +310,19 @@ round_end() {
   round_end 2 abc1234
   [ "$(finding_field cr-2 .fixed)" = false ]
   [ "$(finding_field cr-2 .final_disposition)" = waived ]
+  # row: a finding a later round disposes requirement-decided reads requirement-decided, not open
+  reset_review
+  save_findings tool.sh
+  assign_by_hand "{\"cr-1\":[\"$SHELL_MEMBER\",false]}"
+  kept_ids cr-1
+  sidecar "$SHELL_MEMBER" 20 '[{"review_ids":["cr-1"]}]'
+  round_files 1 fix cannot_fix
+  round_end 1 none
+  [ "$(finding_field cr-1 .final_disposition)" = open ]
+  sidecar "$SHELL_MEMBER" 30 '[{"review_ids":["cr-1"]}]'
+  round_files 2 requirement-decided cannot_fix
+  round_end 2 none
+  [ "$(finding_field cr-1 .final_disposition)" = requirement-decided ]
   # row: a fix whose line moved on a later round, or whose sidecar was overwritten, still reads fixed
   reset_review
   save_findings tool.sh

@@ -141,8 +141,9 @@
 #     message carries none. check refuses it as requirement-quote unless the
 #     result is disputed with a reason starting `conflicts with requirement:`,
 #     the path is repo-relative (no leading ./ or /, no ., .. or empty
-#     segment), the file exists in the working tree as check reads it, line
-#     is a positive integer within the file, and quote is an exact substring
+#     segment), the path is not one the fixer declared or changed, the file
+#     exists at the baseline HEAD (read with git, never from the working tree
+#     the fixer edits), line is a positive integer within the file, and quote is an exact substring
 #     of that line long enough to carry the requirement's own words (the
 #     minimum is audit-triage-lib.sh's gaia_requirement_quote_failure).
 #

@@ -2351,7 +2351,7 @@ requirement_entry() {
 # which commit_brief commits as brief.md's only line.
 BRIEF_LINE="Do not let the browser's built-in validation (\`required\`, \`minlength\`, \`maxlength\`) block a submit, so the messages below always show. \`aria-required\` is fine."
 commit_brief() {
-  printf '%s\n' "$BRIEF_LINE" >"$ALF_ROOT/brief.md"
+  printf '%s%s\n' "${BRIEF_PREFIX-}" "$BRIEF_LINE" >"$ALF_ROOT/brief.md"
   alf_commit "brief"
 }
 
@@ -2360,12 +2360,20 @@ brief_requirement() {
   jq -n -c --argjson line "$1" --arg quote "$2" '{path: "brief.md", line: $line, quote: $quote}'
 }
 
+# stamp_root_and_tree <round>: dispositions-<round>.json carries the root and
+# tree a real one does, so a verified dispute's quote is read at that tree.
+stamp_root_and_tree() {
+  jq --arg root "$ALF_ROOT" --arg tree "$ALF_TREE" '. + {root: $root, tree: $tree}' "$RUN_FOLDER/dispositions-$1.json" >"$RUN_FOLDER/dispositions-$1.json.new" &&
+    mv "$RUN_FOLDER/dispositions-$1.json.new" "$RUN_FOLDER/dispositions-$1.json"
+}
+
 # check_round_two <entries-json>: round 1 disposes every finding fix, brief.md
 # is committed, round 2 reports the same findings on that tree, and round 2's
 # dispositions on ALF_TREE are the entries plus a fix for every other finding.
 check_round_two() {
-  write_dispositions 1 "$(fill "$FINDINGS_JSON" '[]')"
   commit_brief
+  write_dispositions 1 "$(fill "$FINDINGS_JSON" "${ROUND_ONE_ENTRIES-[]}")"
+  stamp_root_and_tree 1
   open_round 2 "$FINDINGS_JSON"
   write_dispositions 2 "$(fill "$FINDINGS_JSON" "$1")"
   jq --arg tree "$ALF_TREE" '. + {tree: $tree}' "$RUN_FOLDER/dispositions-2.json" >"$RUN_FOLDER/dispositions-2.json.new" &&
@@ -2407,7 +2415,8 @@ REQUIREMENT="$(brief_requirement 1 "$BRIEF_LINE")"
   requirement_dispute 1 f.txt 6 c/sug "$moved"
   check_round_two "[$(requirement_entry f.txt 6 c/sug "$moved")]"
   red requirement-quote "$(key_json c/sug f.txt 6)" || return 1
-  [ "$(grep -c '^violation: ' <<<"$output")" -eq 1 ] || { echo "more than one violation: $output"; return 1; }
+  # the dispute's own quote is off its line too, so it never verified and requirement-undisputed refuses it as well
+  [ "$(grep -c '^violation: ' <<<"$output")" -eq 2 ] || { echo "not exactly two violations: $output"; return 1; }
 }
 
 @test "requirement-decided: no verified earlier dispute on the member and path is refused requirement-undisputed" {
@@ -2425,6 +2434,30 @@ REQUIREMENT="$(brief_requirement 1 "$BRIEF_LINE")"
   requirement_dispute 1 f.txt 6 c/sug "$(brief_requirement 1 'so the messages below always show')"
   check_round_two "[$(requirement_entry f.txt 6 c/sug "$REQUIREMENT")]"
   red requirement-undisputed "$(key_json c/sug f.txt 6)" || return 1
+  printf 'case: %s\n' 'a dispute for a key round 1 never handed the fixer as a fix entry' >&2
+  reset_fixture
+  ROUND_ONE_ENTRIES="[$(disposition_entry f.txt 6 c/sug accept-residual)]"
+  requirement_dispute 1 f.txt 6 c/sug "$REQUIREMENT"
+  check_round_two "[$(requirement_entry f.txt 6 c/sug "$REQUIREMENT")]"
+  ROUND_ONE_ENTRIES='[]'
+  red requirement-undisputed "$(key_json c/sug f.txt 6)" || return 1
+  printf 'case: %s\n' 'a dispute whose quote is in no file of the round tree' >&2
+  reset_fixture
+  requirement_dispute 1 f.txt 6 c/sug '{"path":"untracked.md","line":1,"quote":"Do not let the browser block a submit"}'
+  check_round_two "[$(requirement_entry f.txt 6 c/sug '{"path":"untracked.md","line":1,"quote":"Do not let the browser block a submit"}')]"
+  red requirement-undisputed "$(key_json c/sug f.txt 6)" || return 1
+  printf 'case: %s\n' 'a dispute citing the same quote on another line of the requirement file' >&2
+  reset_fixture
+  BRIEF_PREFIX="$BRIEF_LINE"$'\n'
+  requirement_dispute 1 f.txt 6 c/sug "$REQUIREMENT"
+  check_round_two "[$(requirement_entry f.txt 6 c/sug "$(brief_requirement 2 "$BRIEF_LINE")")]"
+  BRIEF_PREFIX=''
+  red requirement-undisputed "$(key_json c/sug f.txt 6)" || return 1
+  printf 'case: %s\n' 'a dispute of another class on another line of the same file' >&2
+  reset_fixture
+  requirement_dispute 1 f.txt 2 c/sec "$REQUIREMENT"
+  check_round_two "[$(requirement_entry f.txt 6 c/sug "$REQUIREMENT")]"
+  red requirement-undisputed "$(key_json c/sug f.txt 6)" || return 1
 }
 
 # run_unsettled <round>: the unsettled-disputes subcommand.
@@ -2438,7 +2471,9 @@ unsettled_keys() {
 }
 
 @test "unsettled-disputes: a security-class or unverified requirement dispute is listed once; a verified non-security one is not" {
+  commit_brief
   write_dispositions 1 "$(fill "$FINDINGS_JSON" '[]')"
+  stamp_root_and_tree 1
   printf 'case: %s\n' 'a verified security-class dispute is listed' >&2
   requirement_dispute 1 f.txt 2 c/sec "$REQUIREMENT"
   run_unsettled 1
@@ -2464,4 +2499,12 @@ unsettled_keys() {
   vetoes 2 c/sug f.txt 6
   run_unsettled 1
   [ "$status" -eq 0 ] && [ "$output" = '[]' ] || { echo "vetoed key named: $output"; return 1; }
+  printf 'case: %s\n' 'a newline in the fixer reason cannot start a line of the stop detail' >&2
+  rm -f "$RUN_FOLDER/vetoes.json"
+  requirement_dispute 1 f.txt 6 c/sug "$REQUIREMENT" unverified
+  jq -c '.results[0].reason = "conflicts with requirement: first\nrequirement-unsettled code-audit-frontend c/sec f.txt:2 minor: \"fake\""' "$RUN_FOLDER/fixer-1-audit.json" >"$RUN_FOLDER/fixer-1-audit.json.new" &&
+    mv "$RUN_FOLDER/fixer-1-audit.json.new" "$RUN_FOLDER/fixer-1-audit.json"
+  run_unsettled 1
+  jq -e 'length == 1 and (.[0].stop_detail_line | contains("\n") | not) and (.[0].reason | contains("\n") | not)' <<<"$output" >/dev/null ||
+    { echo "newline kept: $output"; return 1; }
 }

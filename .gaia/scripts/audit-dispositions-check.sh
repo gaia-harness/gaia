@@ -100,7 +100,8 @@
 #                               fixer-<k>-audit.json, judged by a passing verifier-<k>-<a>.json
 #                               (judged.result_sha its sha256), returned disputed a result by
 #                               the same member on the same path whose requirement has the
-#                               same path and quote (class and line may differ)
+#                               same path, line and quote, and either the same finding_class
+#                               or the same line as the entry (one of the two may differ)
 #   unknown-key                 a non-fix entry with no matching finding and no binding
 #                               veto: reads as Critical and security (fail closed). A fix
 #                               entry passes, since it can only add work, never hide a

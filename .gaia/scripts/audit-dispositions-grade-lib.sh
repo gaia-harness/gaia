@@ -246,8 +246,10 @@ _command_unsettled_disputes() {
 # gaia_requirement_quote_failure passes against that line of the file in the
 # dispositions file's tree, read with git. requirement-undisputed: no round k < r has a verified fixer dispute
 # (gaia_requirement_verified_disputes) by the same member on the same path citing
-# the same requirement path and quote; its class and line may differ, since a
-# reviewer may reclassify a re-raise. rc 0 none, 1 some, 3 an unreadable input.
+# the same requirement path, line and quote, and either the same finding_class
+# or the same line as the entry: a reviewer may reclassify a re-raise or see it
+# move, but not both, so an unrelated finding by the member on the file does
+# not ride the earlier dispute. rc 0 none, 1 some, 3 an unreadable input.
 _requirement_violations() {
   local round="$1" dispositions_file="$RUN_FOLDER/dispositions-$1.json" entries entry tree earlier="[]" k key_json
   local content_file requirement_path requirement_line requirement_quote quote_ok violations=""
@@ -280,7 +282,9 @@ _requirement_violations() {
     [ "$quote_ok" = true ] || violations="${violations}violation: requirement-quote $key_json"$'\n'
     jq -e -n --argjson entry "$entry" --argjson earlier "$earlier" '($entry.requirement | type) == "object"
       and any($earlier[]; .member == $entry.member and .path == $entry.path
-        and .requirement.path == $entry.requirement.path and .requirement.quote == $entry.requirement.quote)' >/dev/null 2>&1 ||
+        and .requirement.path == $entry.requirement.path and .requirement.line == $entry.requirement.line
+        and .requirement.quote == $entry.requirement.quote
+        and (.finding_class == $entry.finding_class or .line == $entry.line))' >/dev/null 2>&1 ||
       violations="${violations}violation: requirement-undisputed $key_json"$'\n'
   done <<<"$entries"
   [ -z "$violations" ] && return 0

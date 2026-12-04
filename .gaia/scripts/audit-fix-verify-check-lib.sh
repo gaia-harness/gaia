@@ -69,8 +69,14 @@ finish_check() {
 
 # check_requirements: a requirement-quote error for each result carrying a
 # `requirement` that fails any condition audit-fix-verify.sh's header states
-# for it. The file is read in the working tree, as the rest of check reads it.
+# for it. The file is read at the baseline HEAD, never in the working tree the
+# fixer edits, and a requirement in a path the fixer declared or changed is
+# refused: a fixer cannot write the rule its own dispute rests on. Needs
+# $TEMPORARY_DIRECTORY/declared and d_all, which command_check writes first.
 check_requirements() {
+  local baseline_head requirement_content
+  baseline_head="$(jq -r '.head' "$BASELINE_FILE")"
+  requirement_content="$TEMPORARY_DIRECTORY/requirement-content"
   local requirement_result result_label requirement_label requirement_failure requirement_path requirement_line requirement_quote
   while IFS= read -r requirement_result; do
     [ -n "$requirement_result" ] || continue
@@ -89,10 +95,12 @@ check_requirements() {
       requirement_path="$(jq -r '.requirement.path' <<<"$requirement_result")"
       requirement_line="$(jq -r '.requirement.line' <<<"$requirement_result")"
       requirement_quote="$(jq -r '.requirement.quote' <<<"$requirement_result")"
-      if [ ! -f "$ROOT/$requirement_path" ]; then
-        requirement_failure='the requirement file is not in the working tree'
+      if grep -Fxq -- "$requirement_path" "$TEMPORARY_DIRECTORY/declared" "$TEMPORARY_DIRECTORY/d_all"; then
+        requirement_failure='the requirement path is one the fixer declared or changed'
+      elif ! git -C "$ROOT" cat-file blob "$baseline_head:$requirement_path" >"$requirement_content" 2>/dev/null; then
+        requirement_failure='the requirement file is not in the baseline HEAD'
       else
-        requirement_failure="$(gaia_requirement_quote_failure "$ROOT/$requirement_path" "$requirement_line" "$requirement_quote")" && requirement_failure=''
+        requirement_failure="$(gaia_requirement_quote_failure "$requirement_content" "$requirement_line" "$requirement_quote")" && requirement_failure=''
       fi
     fi
     [ -z "$requirement_failure" ] || add_error requirement-quote "$result_label: requirement $requirement_label: $requirement_failure"
@@ -247,8 +255,6 @@ EOF
         and (.disposition == "fixed" or .disposition == "disputed" or .disposition == "cannot_fix"))] | length == 0)
     | "\($fix_entry.member) \($fix_entry.finding_class) \($fix_entry.path) \($fix_entry.line)"' "$DISPOSITIONS_FILE")
 
-  check_requirements
-
   jq -r '(.changed_paths // [])[], (.results[] | (.changed_paths // [])[])' "$RESULT" |
     cat - "$TEMPORARY_DIRECTORY/extra" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/declared"
   jq -r '(.reverted_paths // [])[]' "$RESULT" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/reverted"
@@ -264,6 +270,7 @@ EOF
   done <"$TEMPORARY_DIRECTORY/unrev"
 
   cat "$TEMPORARY_DIRECTORY/cur/d_mod" "$TEMPORARY_DIRECTORY/cur/d_rev" "$TEMPORARY_DIRECTORY/cur/d_unt" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/d_all"
+  check_requirements
   while IFS= read -r file_path; do
     [ -n "$file_path" ] || continue
     for protected_path in "${FORBIDDEN_PATHS[@]}"; do

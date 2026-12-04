@@ -288,6 +288,15 @@ requirement_case() {
   printf 'case: %s\n' 'a path with a ./ segment' >&2
   requirement_case disputed '{"path":"./brief.md","line":1,"quote":"Do not let the browser block"}'
   assert_fail_kind requirement-quote "the requirement path is not repo-relative"
+  printf 'case: %s\n' 'a requirement line the fixer wrote into a declared path' >&2
+  reset_case
+  prepare
+  edit a.txt
+  printf 'Never ship a submit button without a visible label.\n' >>"$REPO/brief.md"
+  requirement_result disputed "$(brief_requirement 2 'Never ship a submit button without a visible label.')" |
+    jq '.changed_paths += ["brief.md"]' >"$RESULT_FILE"
+  do_check
+  assert_fail_kind requirement-quote "b.txt:5: requirement brief.md:2: the requirement path is one the fixer declared or changed" || return 1
 }
 
 @test "declaration rule: undeclared edits, new files and reverts fail, declared ones pass (case table incl. a spaced path)" {

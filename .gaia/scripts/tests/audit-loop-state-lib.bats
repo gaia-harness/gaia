@@ -662,12 +662,18 @@ disputes_run_folder() {
 }
 
 # settle_run_folder: a run folder whose round-2 fixer disputed two fix entries
-# citing a requirement and a passing verifier judged that fixer file, and
+# citing a requirement a committed brief.md carries, and a passing verifier judged that fixer file, and
 # SNAPSHOT_SETTLE holds round 2's counted summaries: ui.tsx a major
 # non-security finding, auth.ts a security one.
 settle_run_folder() {
-  local run_folder="$BATS_TEST_TMPDIR/settle" fixer_sha
+  local run_folder="$BATS_TEST_TMPDIR/settle" fixer_sha requirement_repo requirement_tree
   mkdir -p "$run_folder"
+  requirement_repo="$BATS_TEST_TMPDIR/requirement-repo"
+  git init -q "$requirement_repo"
+  printf 'Do not let the browser block a submit, so the messages always show.\n' >"$requirement_repo/brief.md"
+  git -C "$requirement_repo" add brief.md
+  git -C "$requirement_repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m brief >/dev/null
+  requirement_tree="$(git -C "$requirement_repo" rev-parse 'HEAD^{tree}')"
   jq -n '{results: [
       {member: "m", finding_class: "c/one", path: "ui.tsx", line: 4, disposition: "disputed",
        reason: "conflicts with requirement: the brief forbids native validation",
@@ -675,7 +681,7 @@ settle_run_folder() {
       {member: "m", finding_class: "c/two", path: "auth.ts", line: 9, disposition: "disputed",
        reason: "conflicts with requirement: the plan keeps the TTL in one place",
        requirement: {path: "brief.md", line: 1, quote: "Do not let the browser block a submit"}}]}' >"$run_folder/fixer-2-audit.json"
-  jq -n '{entries: [
+  jq -n --arg root "$requirement_repo" --arg tree "$requirement_tree" '{root: $root, tree: $tree, entries: [
       {member: "m", finding_class: "c/one", path: "ui.tsx", line: 4, disposition: "fix", severity: "major"},
       {member: "m", finding_class: "c/two", path: "auth.ts", line: 9, disposition: "fix", severity: "major"}]}' >"$run_folder/dispositions-2.json"
   fixer_sha="$(gaia_file_sha256 "$run_folder/fixer-2-audit.json")"
@@ -698,6 +704,11 @@ SNAPSHOT_SETTLE='{"counted_keys":[{"member":"m","finding_class":"c/one","path":"
   [ "$(gaia_loop_disputed_entries "$run_folder" 2 | jq -c '[.[].path]')" = '["ui.tsx","auth.ts"]' ] || return 1
   printf 'case: %s\n' 'no passing verifier of this fixer file: both stay' >&2
   jq '.pass = false' "$run_folder/verifier-2-1.json" >"$run_folder/v.json" && mv "$run_folder/v.json" "$run_folder/verifier-2-1.json"
+  [ "$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE" | jq 'length')" -eq 2 ] || return 1
+  printf 'case: %s\n' 'a quote the committed tree of the round does not hold (a working-tree-only line): both stay' >&2
+  run_folder="$(settle_run_folder)"
+  jq '.results |= map(.requirement.quote = "a line only the working tree carries")' "$run_folder/fixer-2-audit.json" >"$run_folder/f.json" && mv "$run_folder/f.json" "$run_folder/fixer-2-audit.json"
+  jq -n --arg sha "$(gaia_file_sha256 "$run_folder/fixer-2-audit.json")" '{pass: true, judged: {result_sha: $sha}}' >"$run_folder/verifier-2-1.json"
   [ "$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE" | jq 'length')" -eq 2 ] || return 1
   printf 'case: %s\n' 'only the settleable dispute: the list is empty and rule 1 answers automatically' >&2
   run_folder="$(settle_run_folder)"
