@@ -574,7 +574,7 @@ expected_state_rules() {
   printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
   run run_in "$LINKED"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"skipped: $LINKED is outside $MAIN/.claude/worktrees; its link spelling gets no allow rule"* ]] || return 1
+  [[ "$output" == *"uncovered: $LINKED is outside $MAIN/.claude/worktrees; its link spelling gets no allow rule"* ]] || return 1
 }
 
 @test "state rules: a main-checkout run writes no settings" {

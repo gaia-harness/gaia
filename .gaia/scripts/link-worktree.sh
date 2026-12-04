@@ -47,7 +47,7 @@
 #   already-allowed: <abs-settings-path>
 #   skipped: .claude/settings.local.json is not gitignored in <abs-main-root>; add it to its .gitignore
 #   skipped: <abs-settings-path> is a symlink; left untouched, add the allow rules to its target
-#   skipped: <abs-worktree-root> is outside <abs-main-root>/.claude/worktrees; its link spelling gets no allow rule
+#   uncovered: <abs-worktree-root> is outside <abs-main-root>/.claude/worktrees; its link spelling gets no allow rule
 #   failed: <abs-path>: <reason>
 #   failed: <abs-registry-path>: <gaia-packages message>   (root-only linking continues)
 #   not a linked worktree
@@ -253,7 +253,7 @@ grant_state_permissions() {
 
   case "$worktree_root" in
     "$main_root/.claude/worktrees/"*) ;;
-    *) log "skipped: $worktree_root is outside $main_root/.claude/worktrees; its link spelling gets no allow rule" ;;
+    *) log "uncovered: $worktree_root is outside $main_root/.claude/worktrees; its link spelling gets no allow rule" ;;
   esac
 
   if [ ! -e "$settings_file" ]; then
