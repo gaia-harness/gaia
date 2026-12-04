@@ -451,6 +451,9 @@ labels() { printf '%s' "$1" | jq -r '[.questions[0].options[].label] | join("|")
   done
 }
 
+# expected_figures <used> <denominator> [<suffix>]: the "P% (Uk of Dk)" figures derived from the case's own numbers.
+expected_figures() { printf '%s%% (%sk of %sk%s)' "$(($1 * 100 / $2))" "$(($1 / 1000))" "$(($2 / 1000))" "${3:-}"; }
+
 question_text() { printf '%s' "$1" | jq -r '.questions[0].question'; }
 
 # ask_labels <json>: every option label, one per line.
@@ -469,8 +472,8 @@ recommended_count() { printf '%s' "$1" | jq '[.questions[0].options[] | select(.
   [ "$(first_label "$question")" = "Continue audit in this session (Recommended)" ]
   [ "$(recommended_count "$question")" -eq 1 ]
   [ "$(ask_labels "$question" | sed -n 2p)" = "Continue audit in a new session" ]
-  [ "$(option_description "$question" "Continue audit in this session")" = "Context 26% (260k of 1000k window) is below the checkpoint line, so this session has room: records up to 3 more rounds and keeps working here." ]
-  [[ "$(option_description "$question" "Continue audit in a new session")" == "Context 26% (260k of 1000k window) is below the checkpoint line: records the same 3-round grant, then prints a continuation prompt for a fresh session."* ]]
+  [ "$(option_description "$question" "Continue audit in this session")" = "Context $(expected_figures 260000 1000000 " window") is below the checkpoint line, so this session has room: records up to 3 more rounds and keeps working here." ]
+  [[ "$(option_description "$question" "Continue audit in a new session")" == "Context $(expected_figures 260000 1000000 " window") is below the checkpoint line: records the same 3-round grant, then prints a continuation prompt for a fresh session."* ]]
   printf 'case: %s\n' 'at or above the line leads with new session' >&2
   local question reading
   for reading in "fresh 500000 1000000" "fresh 400000 1000000"; do
@@ -491,13 +494,13 @@ recommended_count() { printf '%s' "$1" | jq '[.questions[0].options[] | select(.
   printf 'case: %s\n' 'fresh reading figures in text' >&2
   local question
   question="$(gaia_loop_pinned_question feat/x 0123456789abcdef 6 3 true false context "fresh 123456 400000")"
-  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (context), context 30% (123k of 400k window). How should the audit loop continue?" ]
-  printf 'case: %s\n' 'a stored setting is the text denominator, the band reads the stored point' >&2
+  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (context), context $(expected_figures 123456 400000 " window"). How should the audit loop continue?" ]
+  printf 'case: %s\n' 'a stored setting is the denominator of the summary text' >&2
   local question
   question="$(gaia_loop_pinned_question feat/x 0123456789abcdef 6 3 true false rubric:J2 "fresh 204300 1000000" grant 400000 "" 367000 400000)"
-  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (rubric:J2), context 51% (204k of 400k). How should the audit loop continue?" ]
+  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (rubric:J2), context $(expected_figures 204300 400000). How should the audit loop continue?" ]
   [ "$(first_label "$question")" = "Continue audit in this session (Recommended)" ]
-  [ "$(option_description "$question" "Continue audit in this session")" = "Context 51% (204k of 400k) is below the checkpoint line, so this session has room: records up to 3 more rounds and keeps working here." ]
+  [ "$(option_description "$question" "Continue audit in this session")" = "Context $(expected_figures 204300 400000) is below the checkpoint line, so this session has room: records up to 3 more rounds and keeps working here." ]
   printf 'case: %s\n' 'a setting that is not a positive whole number is rc 2' >&2
   run gaia_loop_pinned_question feat/x 0123456789abcdef 6 3 true false rubric:J2 "fresh 204300 1000000" grant 400000 "" 367000 abc
   [ "$status" -eq 2 ]
@@ -568,9 +571,9 @@ recommended_count() { printf '%s' "$1" | jq '[.questions[0].options[] | select(.
 @test "pinned question: an enriching trigger says the new finding sits on changed lines, and that accepting keeps them only when Accept is offered" {
   local question
   question="$(gaia_loop_pinned_question feat/x 0123456789abcdef 6 3 true false rubric:enriching "fresh 123456 400000" accept)"
-  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (rubric:enriching), context 30% (123k of 400k window). A new finding sits on a line changed since the previous round, usually by its fix; accepting keeps that change as written, so review it before answering. How should the audit loop continue?" ]
+  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (rubric:enriching), context $(expected_figures 123456 400000 " window"). A new finding sits on a line changed since the previous round, usually by its fix; accepting keeps that change as written, so review it before answering. How should the audit loop continue?" ]
   question="$(gaia_loop_pinned_question feat/x 0123456789abcdef 6 3 false false rubric:enriching "fresh 123456 400000" accept)"
-  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (rubric:enriching), context 30% (123k of 400k window). A new finding sits on a line changed since the previous round, usually by its fix. How should the audit loop continue?" ]
+  [ "$(question_text "$question")" = "Audit checkpoint 0123456789abcdef on feat/x: 6 rounds used (rubric:enriching), context $(expected_figures 123456 400000 " window"). A new finding sits on a line changed since the previous round, usually by its fix. How should the audit loop continue?" ]
   question="$(gaia_loop_pinned_question feat/x 0123456789abcdef 6 3 true false rubric:stalled "fresh 123456 400000" stop)"
   [[ "$(question_text "$question")" != *"A new finding sits on a line"* ]]
 }

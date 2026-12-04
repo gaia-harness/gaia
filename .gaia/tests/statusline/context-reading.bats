@@ -157,6 +157,22 @@ assert_context_file() {
   jq -e '.used_tokens == 204300 and .used_tokens_source == "transcript" and .compaction_setting_tokens == 400000 and .used_percentage == 34' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
 }
 
+@test "a transcript figure more than one point below the payload percentage is dropped for the percentage figure" {
+  # The transcript is writable by Claude's own tools, so a forged low usage
+  # must not lower the guarded reading. Fixture usage is 204300 of 400000 (51.1%).
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
+  local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_DIRNAME/fixtures/transcript-tail.jsonl"
+  echo "case: a payload percentage 9 points above the transcript figure falls back to the percentage"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 60 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 240000 and .used_tokens_source == "percentage"' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+  echo "case: a payload percentage within one point keeps the transcript figure"
+  rm -rf "$CONTEXT_DIRECTORY"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 52 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 204300 and .used_tokens_source == "transcript"' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+}
+
 @test "a compact_boundary after the last assistant usage discards it, so used_tokens falls back to the percentage" {
   unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
   local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_TMPDIR/compacted.jsonl"

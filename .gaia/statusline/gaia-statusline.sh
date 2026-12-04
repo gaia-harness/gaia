@@ -192,7 +192,18 @@ if [ -n "$context_percentage" ] && [ -n "$context_window_size" ]; then
             | select(. > 0 and . <= 999999999999) | floor)) // .)
         else . end)
       // empty' 2>/dev/null) || context_used_tokens=""
-    [ -z "$context_used_tokens" ] || context_used_tokens_source=transcript
+    # The transcript is a file Claude's own tools can append to, so its figure
+    # is accepted only when it is not more than one percentage point below
+    # the payload's own percentage of the denominator (a forged low usage
+    # cannot lower the guarded reading further); a lower one is dropped and
+    # the percentage-derived figure below stands.
+    if [ -n "$context_used_tokens" ]; then
+      if awk -v used="$context_used_tokens" -v percentage="$context_percentage" -v denominator="${context_compaction_setting_tokens:-$context_window_size}" 'BEGIN { exit !(used + 0 >= (percentage - 1) / 100 * denominator) }' 2>/dev/null; then
+        context_used_tokens_source=transcript
+      else
+        context_used_tokens=""
+      fi
+    fi
   fi
   if [ -z "$context_used_tokens" ]; then
     context_used_tokens=$(awk -v percentage="$context_percentage" -v denominator="${context_compaction_setting_tokens:-$context_window_size}" 'BEGIN { printf "%d\n", percentage / 100 * denominator + 0.5 }' 2>/dev/null) || context_used_tokens=""

@@ -1330,7 +1330,7 @@ settings() {
 
 @test "context readings and signals decide the unit window" {
   local row nonce elig want mode reading_file signal
-  for row in reading-at-the-line reading-with-a-setting-at-the-line unusable-reading-falls-back signals-below-the-line; do
+  for row in reading-at-the-line reading-with-a-setting-in-the-text unusable-reading-falls-back signals-below-the-line; do
     echo "case: $row"
     fresh_fixture
     case "$row" in
@@ -1349,7 +1349,7 @@ settings() {
         [ "$(state_field '.history.checkpoints[-1].at_round')" -eq 2 ]
         [ "$(state_field '.history.units // [] | length')" -eq 0 ]
         ;;
-      reading-with-a-setting-at-the-line)
+      reading-with-a-setting-in-the-text)
         # A reading that stores the auto-compact setting puts it in the
         # question text, the figure Claude Code's own meter shows.
         local setting compaction
