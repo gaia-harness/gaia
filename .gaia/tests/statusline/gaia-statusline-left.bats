@@ -37,14 +37,16 @@ teardown() {
   return 0
 }
 
-# render_at <cwd> <used_tokens> <window>: the percentage is derived from the
-# token count so the pinned used_tokens equals <used_tokens> exactly.
+# render_at <cwd> <used_tokens> <window>: the percentage is <used_tokens> over
+# the auto-compact setting the lib resolves for this render, so the
+# statusline's percentage fallback (no transcript) writes <used_tokens> exactly.
 render_at() {
-  local cwd="$1" tokens="$2" window="$3" json
-  json=$(jq -n --arg current_directory "$cwd" --arg session_id "$SESSION_ID" --argjson tokens "$tokens" --argjson window "$window" \
-    --arg model_id "${MODEL_ID:-claude-opus-5-5}" \
+  local cwd="$1" tokens="$2" window="$3" model_id="${MODEL_ID:-claude-opus-5-5}" setting json
+  setting=$(env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" bash -c '. "$1"; gaia_context_compaction_setting "$2" "$3" "$4"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$window" "$model_id" "$cwd") || return 1
+  json=$(jq -n --arg current_directory "$cwd" --arg session_id "$SESSION_ID" --argjson tokens "$tokens" --argjson window "$window" --argjson setting "$setting" \
+    --arg model_id "$model_id" \
     '{session_id: $session_id, workspace: {current_dir: $current_directory}, cwd: $current_directory, model: {display_name: "Claude Opus", id: $model_id}, effort: {level: "xhigh"},
-      context_window: {used_percentage: ($tokens / $window * 100), context_window_size: $window}}')
+      context_window: {used_percentage: ($tokens / $setting * 100), context_window_size: $window}}')
   PAYLOAD="$json" run env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
 }
 
@@ -95,7 +97,8 @@ expect_band() {
 
 @test "UAT-018: from a linked worktree the default left side names the main project, the marked branch, model and effort, and a 10-cell bar with a percent" {
   git -C "$MAIN" worktree add --quiet "$WORKTREE" -b feature
-  render_at "$WORKTREE" 250000 1000000
+  # 100000 of the 1M window's auto setting, 400000, is the 25% shown.
+  render_at "$WORKTREE" 100000 1000000
   [ "$status" -eq 0 ]
   grep -qF "$(basename "$MAIN")" <<<"$output"
   grep -qF "🌳 feature" <<<"$output"

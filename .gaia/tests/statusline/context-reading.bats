@@ -38,11 +38,12 @@ teardown() {
   return 0
 }
 
-# payload <cwd> <session_id> <used_percentage> <window> [total_input_tokens]
+# payload <cwd> <session_id> <used_percentage> <window> [total_input_tokens] [transcript_path]
 payload() {
-  jq -n --arg current_directory "$1" --arg session_id "$2" --argjson used_percentage "$3" --argjson window_size "$4" --argjson total_input_tokens "${5:-1}" \
+  jq -n --arg current_directory "$1" --arg session_id "$2" --argjson used_percentage "$3" --argjson window_size "$4" --argjson total_input_tokens "${5:-1}" --arg transcript_path "${6:-}" \
     '{session_id: $session_id, workspace: {current_dir: $current_directory}, cwd: $current_directory, model: {display_name: "Claude Opus"}, effort: {level: "high"},
-      context_window: {used_percentage: $used_percentage, context_window_size: $window_size, total_input_tokens: $total_input_tokens}}'
+      context_window: {used_percentage: $used_percentage, context_window_size: $window_size, total_input_tokens: $total_input_tokens}}
+      + (if $transcript_path == "" then {} else {transcript_path: $transcript_path} end)'
 }
 
 # render <script> <json> [extra env assignments...]
@@ -109,7 +110,8 @@ assert_context_file() {
   echo "case: used_tokens is the percentage-derived value, not total_input_tokens"
   render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 33.3333 200000 123)"
   [ "$status" -eq 0 ]
-  # round(33.3333 / 100 * 200000) = 66667; total_input_tokens (123) must not win.
+  # A 200K window's auto setting is the window, so round(33.3333 / 100 * 200000)
+  # = 66667; total_input_tokens (123) must not win.
   [ "$(jq -r .used_tokens "$CONTEXT_DIRECTORY/$SESSION_ID.json")" = "66667" ]
 
   echo "case: a long fractional percentage is accepted (rounded to the lib's shape)"
@@ -118,6 +120,66 @@ assert_context_file() {
   [ "$status" -eq 0 ]
   assert_context_file
   [ "$(jq -r .used_tokens "$CONTEXT_DIRECTORY/$SESSION_ID.json")" = "66667" ]
+}
+
+@test "with no transcript, used_tokens is the percentage of the auto-compact setting, not of the window, and the setting is stored" {
+  # Claude Code's used_percentage is a share of the setting: its own meter
+  # shows 34% as 136K of 400K on a 1M window with the auto setting.
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
+  [ ! -e "$TEMPORARY_HOME/.claude/settings.json" ]
+  [ ! -e "$MAIN/.claude/settings.json" ]
+  local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json"
+  echo "case: the auto setting on a 1M window"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 34 1000000)"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 136000 and .used_tokens_source == "percentage" and .compaction_setting_tokens == 400000 and .context_window_size == 1000000' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+  echo "case: a transcript_path naming a missing file falls back the same way"
+  rm -rf "$CONTEXT_DIRECTORY"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 34 1000000 1 "$BATS_TEST_TMPDIR/no-such-transcript.jsonl")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 136000 and .used_tokens_source == "percentage" and .compaction_setting_tokens == 400000' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+  echo "case: a CLAUDE_CODE_AUTO_COMPACT_WINDOW setting is the denominator"
+  rm -rf "$CONTEXT_DIRECTORY"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 34 1000000)" CLAUDE_CODE_AUTO_COMPACT_WINDOW=600000
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 204000 and .used_tokens_source == "percentage" and .compaction_setting_tokens == 600000' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+}
+
+@test "used_tokens comes from the transcript's last main-thread assistant usage first" {
+  # The fixture's last main-thread entry sums 3 + 812 + 203485 = 204300. After
+  # it sit a tool result, a bigger sidechain usage, a synthetic all-zero usage
+  # and a line still being written; none of them may win.
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
+  local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_DIRNAME/fixtures/transcript-tail.jsonl"
+  [ -f "$transcript" ]
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 34 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 204300 and .used_tokens_source == "transcript" and .compaction_setting_tokens == 400000 and .used_percentage == 34' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+}
+
+@test "a transcript figure more than one point below the payload percentage is dropped for the percentage figure" {
+  # Fixture usage is 204300 of 400000 (51.1%).
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
+  local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_DIRNAME/fixtures/transcript-tail.jsonl"
+  echo "case: a payload percentage 9 points above the transcript figure falls back to the percentage"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 60 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 240000 and .used_tokens_source == "percentage"' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+  echo "case: a payload percentage within one point keeps the transcript figure"
+  rm -rf "$CONTEXT_DIRECTORY"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 52 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 204300 and .used_tokens_source == "transcript"' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
+}
+
+@test "a compact_boundary after the last assistant usage discards it, so used_tokens falls back to the percentage" {
+  unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
+  local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_TMPDIR/compacted.jsonl"
+  cp "$BATS_TEST_DIRNAME/fixtures/transcript-tail.jsonl" "$transcript"
+  printf '\n%s\n' '{"type":"system","subtype":"compact_boundary","content":"Conversation compacted","uuid":"s-0002","timestamp":"2026-12-04T10:05:00.000Z"}' >>"$transcript"
+  render "$(main_script)" "$(payload "$MAIN" "$SESSION_ID" 9 1000000 1 "$transcript")"
+  [ "$status" -eq 0 ]
+  jq -e '.used_tokens == 36000 and .used_tokens_source == "percentage"' "$context_file" >/dev/null || { cat "$context_file"; return 1; }
 }
 
 # bats test_tags=protected

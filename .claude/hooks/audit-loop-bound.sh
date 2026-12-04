@@ -882,10 +882,12 @@ run_decision() {
   reading=$(gaia_context_read "$main" "$session" "$(date +%s)")
   [ -n "$reading" ] || reading=unparseable
   # The line calls below take the session's stored compaction point;
-  # empty falls back to the window's auto point.
-  compaction=''
+  # empty falls back to the window's auto point. The checkpoint text takes
+  # its stored setting; empty reads against the window.
+  compaction='' setting=''
   if [[ $reading =~ ^fresh\ [0-9]+\ ([0-9]+)$ ]]; then
     compaction=$(gaia_context_session_compaction "$main" "$session" "${BASH_REMATCH[1]}") || compaction=''
+    setting=$(gaia_context_session_compaction_setting "$main" "$session" "${BASH_REMATCH[1]}") || setting=''
   fi
 
   in_unit=false
@@ -929,7 +931,7 @@ run_decision() {
     if [[ $reading =~ ^fresh\ [0-9]+\ ([0-9]+)$ ]]; then
       context_line=$(gaia_context_line "${BASH_REMATCH[1]}" "$ask_tokens" "$ask_percent" "$compaction") || context_line=''
     fi
-    disputes=$(gaia_loop_checkpoint_disputes "$run_directory" "$used") && question=$(gaia_loop_pinned_question "$BRANCH_KEY" "$nonce" "$used" "$GAIA_CONTEXT_UNIT_ROUNDS" "$accept_is_eligible" "$cap" "$trigger" "$reading" "$recommended" "$context_line" "$disputes") && [ -n "$question" ] ||
+    disputes=$(gaia_loop_checkpoint_disputes "$run_directory" "$used") && question=$(gaia_loop_pinned_question "$BRANCH_KEY" "$nonce" "$used" "$GAIA_CONTEXT_UNIT_ROUNDS" "$accept_is_eligible" "$cap" "$trigger" "$reading" "$recommended" "$context_line" "$disputes" "$compaction" "$setting") && [ -n "$question" ] ||
       finish_deny "BLOCKED: the audit loop checkpoint could not build its pinned question (trigger $trigger). Fail-loud, not fail-open: retry the dispatch."
   fi
   # A signal no grant window lifts would deny the admitted unit's own members, so

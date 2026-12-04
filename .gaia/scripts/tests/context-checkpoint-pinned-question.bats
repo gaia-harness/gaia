@@ -1,10 +1,12 @@
 #!/usr/bin/env bats
 #
-# Suite for the audit loop's pinned question text staying byte-identical while the
-# shared context lib grows new helpers and raises a band. The fixture was captured
-# from the libs as committed before that change; the question builder reads its
+# Suite for the audit loop's pinned question text staying byte-identical across
+# changes to the shared context lib. The question builder reads its
 # reading summary and its side of the line from that lib's gaia_context_summary
 # and gaia_context_band, so this compare is what notices a drift in either one.
+# When a text change is intended, regenerate the fixture by running
+# emit_questions against the libs, and diff it against the old fixture to
+# confirm only the intended text moved.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/scripts/tests/context-checkpoint-pinned-question.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
