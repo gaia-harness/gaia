@@ -160,10 +160,10 @@ fi
 # only the tail is read, since the file grows to megabytes. Never the
 # payload's total_input_tokens, which is cumulative. When the transcript gives
 # no count (including right after a compaction, before the next reply), the
-# fallback is used_percentage times the auto-compact setting capped at the window: Claude Code's percentage is a share of that setting
-# (its meter reads "204.3K of 400K" on a 1M window), so multiplying by the
-# window would overstate it 2.5x. With no setting (an older lib) the window
-# stands in.
+# fallback is used_percentage times the auto-compact setting capped at the
+# window: Claude Code's percentage is a share of that setting (its meter
+# reads "204.3K of 400K" on a 1M window), so multiplying by the window would
+# overstate it 2.5x. With no setting (an older lib) the window stands in.
 # Lines from the end: a turn's tool results and progress entries sit after
 # its last assistant entry, and 64 lines reach past a parallel batch of them.
 GAIA_STATUSLINE_TRANSCRIPT_TAIL_LINES=64
