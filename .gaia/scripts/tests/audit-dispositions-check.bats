@@ -581,7 +581,7 @@ tree_state() {
   count="$(find "$SNAPSHOT_DIRECTORY" -name 'dispositions-*.checked.json' | wc -l | tr -d ' ')"
   [ "$count" -eq 9 ] || { echo "snapshots: $count"; return 1; }
   mkdir -p "$shim"
-  cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
+  cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-veto-lib.sh" "$SCRIPTS/audit-veto-spans-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
   start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
@@ -954,7 +954,7 @@ secret_token() { printf '%s_%s' ghp "$(printf '%036d' 0)"; }
   write_dispositions 3 "$(fill "$FINDINGS_JSON" '[]' 'select(.path != "f.txt" or .line != 6)')"
   run_check 3
   green || return 1
-  mutant_script audit-dispositions-grade-lib.sh -e 's/select(\$version >= 3 and (.disposition | IN("accept-residual", "requirement-decided")))/select(false)/' || return 1
+  mutant_script audit-dispositions-grade-lib.sh -e 's/select(\$version >= 3 and (.disposition | IN("accept-residual", "requirement-decided", "reversal-decided")))/select(false)/' || return 1
   run_check 3
   red undisposed "$(key_json c/sug f.txt 6)" || return 1
   SCRIPT="$SCRIPTS/audit-dispositions-check.sh"
@@ -2469,6 +2469,86 @@ run_unsettled() {
 # unsettled_keys: the last run's listed keys as `<class> <path>:<line>`, sorted.
 unsettled_keys() {
   jq -r '.[] | "\(.finding_class) \(.path):\(.line)"' <<<"$output" | LC_ALL=C sort | tr '\n' ' '
+}
+
+# repaired_fix <round> <path> <line> <class> [<fixer-disposition> [unverified]]:
+# fixer-<round>-audit.json returning that key <fixer-disposition> (fixed by
+# default) and, unless the last argument is `unverified`, a passing
+# verifier-<round>-1.json that judged it.
+repaired_fix() {
+  local fixer_file="$RUN_FOLDER/fixer-$1-audit.json"
+  jq -n -c --argjson round "$1" --arg path "$2" --argjson line "$3" --arg finding_class "$4" --arg disposition "${5:-fixed}" \
+    '{schema: 1, round: $round, attempt: 1, changed_paths: [$path], reverted_paths: [],
+      results: [{member: "code-audit-frontend", finding_class: $finding_class, path: $path, line: $line, disposition: $disposition,
+        reason: "repaired as asked", changed_paths: [$path]}]}' >"$fixer_file"
+  [ "${6-}" = unverified ] && return 0
+  jq -n -c --argjson round "$1" --arg result_sha "$(shasum -a 256 <"$fixer_file" | cut -d' ' -f1)" \
+    '{schema: 1, round: $round, attempt: 1, pass: true, errors: [], judged: {paths: {}, result_sha: $result_sha}}' >"$RUN_FOLDER/verifier-$1-1.json"
+}
+
+# reversal_entry <path> <line> <class> <reverses-round-json>: a reversal-decided entry.
+reversal_entry() {
+  disposition_entry "$1" "$2" "$3" reversal-decided "asks to undo the round 1 repair" |
+    jq -c --argjson reverses_round "$4" '. + {title: "a reversed finding", reverses_round: $reverses_round}'
+}
+
+@test "reversal-decided: a key round 1 repaired and a verifier passed passes, renders under its own heading and leaves the disposed set" {
+  repaired_fix 1 f.txt 6 c/sug
+  check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]"
+  green || return 1
+  run bash "$SCRIPT" pr-sections --root "$ALF_ROOT" --run-folder "$RUN_FOLDER"
+  [ "$status" -eq 0 ] || { echo "pr-sections $status: $output"; return 1; }
+  grep -qxF -- "## Decided by an earlier round's fix" <<<"$output" || { echo "no heading: $output"; return 1; }
+  grep -qxF -- '- `f.txt:6` a reversed finding; keeps the round 1 fix it asks to undo' <<<"$output" || { echo "no row: $output"; return 1; }
+  run bash -c '. "$1/audit-loop-state-lib.sh" && _gaia_loop_disposed "$2" "$3" 3' _ "$SCRIPTS" "$ALF_ROOT" "$ALF_NORMALIZED_BRANCH"
+  [ "$status" -eq 0 ] || { echo "disposed $status: $output"; return 1; }
+  jq -e 'any(.[]; . == ["code-audit-frontend", "c/sug", "f.txt", 6])' <<<"$output" >/dev/null || { echo "not disposed: $output"; return 1; }
+}
+
+# bats test_tags=protected
+@test "reversal-decided: a security-class or Critical key is refused as any non-fix disposition is, with a verified repair" {
+  repaired_fix 1 f.txt 2 c/sec
+  check_round_two "[$(reversal_entry f.txt 2 c/sec 1)]"
+  red security-not-fix "$(key_json c/sec f.txt 2)" || return 1
+  grep -qF -- 'violation: reversal-' <<<"$output" && { echo "another clause failed: $output"; return 1; }
+  reset_fixture
+  repaired_fix 1 f.txt 1 c/crit
+  check_round_two "[$(reversal_entry f.txt 1 c/crit 1)]"
+  red critical-not-fix "$(key_json c/crit f.txt 1)" || return 1
+  grep -qF -- 'violation: reversal-' <<<"$output" && { echo "another clause failed: $output"; return 1; }
+  true
+}
+
+# bats test_tags=protected
+@test "reversal-decided: no verified repair of the same key in the named earlier round is refused reversal-unanchored" {
+  local case_name
+  for case_name in 'no fixer file' 'a repair no passing verifier judged' 'a fix the fixer returned disputed' \
+    'a repair of another key' 'reverses_round naming its own round' 'reverses_round missing'; do
+    printf 'case: %s\n' "$case_name" >&2
+    reset_fixture
+    case "$case_name" in
+      'no fixer file') check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]" ;;
+      'a repair no passing verifier judged') repaired_fix 1 f.txt 6 c/sug fixed unverified; check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]" ;;
+      'a fix the fixer returned disputed') repaired_fix 1 f.txt 6 c/sug disputed; check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]" ;;
+      'a repair of another key') repaired_fix 1 f.txt 3 c/imp; check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]" ;;
+      'reverses_round naming its own round') repaired_fix 1 f.txt 6 c/sug; check_round_two "[$(reversal_entry f.txt 6 c/sug 2)]" ;;
+      'reverses_round missing') repaired_fix 1 f.txt 6 c/sug; check_round_two "[$(reversal_entry f.txt 6 c/sug null)]" ;;
+    esac
+    red reversal-unanchored "$(key_json c/sug f.txt 6)" || { echo "case: $case_name"; return 1; }
+    [ "$(grep -c '^violation: ' <<<"$output")" -eq 1 ] || { echo "$case_name: more than one violation: $output"; return 1; }
+  done
+}
+
+@test "reversal-decided: a reversal at a line the fix shifted within the tolerance passes, one beyond it is refused reversal-unanchored" {
+  ROUND_ONE_ENTRIES="[$(disposition_entry f.txt 3 c/sug fix)]"
+  repaired_fix 1 f.txt 3 c/sug
+  check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]"
+  green || return 1
+  reset_fixture
+  ROUND_ONE_ENTRIES="[$(disposition_entry f.txt 2 c/sug fix)]"
+  repaired_fix 1 f.txt 2 c/sug
+  check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]"
+  red reversal-unanchored "$(key_json c/sug f.txt 6)" || return 1
 }
 
 @test "unsettled-disputes: a security-class or unverified requirement dispute is listed once; a verified non-security one is not" {

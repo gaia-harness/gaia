@@ -16,6 +16,7 @@ PR_BODY_HEADING_OUT_OF_SCOPE='## Out-of-scope machinery findings (recorded, not 
 PR_BODY_HEADING_WAIVED='## Waived below triage threshold (not filed)'
 PR_BODY_HEADING_CROSS_REMIT_FIXED='## Cross-remit findings fixed after their round'
 PR_BODY_HEADING_REQUIREMENT_DECIDED='## Decided by a stated requirement'
+PR_BODY_HEADING_REVERSAL_DECIDED="## Decided by an earlier round's fix"
 PR_BODY_HEADING_NOT_FILED='## Not filed (no issue backend)'
 PR_BODY_HEADING_CARRY_FORWARD='## Re-run carry-forward ledger'
 PR_BODY_HEADING_RED_ADVISORY='## Red advisory checks at merge'
@@ -31,6 +32,7 @@ gaia_pr_body_audit_headings() {
     "$PR_BODY_HEADING_WAIVED" \
     "$PR_BODY_HEADING_CROSS_REMIT_FIXED" \
     "$PR_BODY_HEADING_REQUIREMENT_DECIDED" \
+    "$PR_BODY_HEADING_REVERSAL_DECIDED" \
     "$PR_BODY_HEADING_NOT_FILED" \
     "$PR_BODY_HEADING_CARRY_FORWARD" \
     "$PR_BODY_HEADING_RED_ADVISORY" \

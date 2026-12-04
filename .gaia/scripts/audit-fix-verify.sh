@@ -69,16 +69,18 @@
 #      "enforcement_paths_allowed":["<path>"],
 #      "entries":[{"member","finding_class","path","line","severity","title",
 #        "failure_mode","suggested_fix","direction","repair_paths":["<path>"],
-#        "disposition":"fix|accept-residual|waive-out-of-scope|file|divert|requirement-decided","reason",
+#        "disposition":"fix|accept-residual|waive-out-of-scope|file|divert|requirement-decided|reversal-decided","reason",
 #        "basis":"triage-threshold|cross-remit","enforcement_draft":true,
-#        "requirement":{"path","line","quote"}}]}
+#        "requirement":{"path","line","quote"},"reverses_round":k}]}
 #     enforcement_paths_allowed lists an enforcement path only when an entry
 #     marked fix names that path. basis is required on waive-out-of-scope
 #     entries; this verifier does not read it, the dispositions check does.
 #     requirement is required on a requirement-decided entry and copied from
 #     the earlier fixer result it rests on; the dispositions check owns its
 #     conditions (audit-dispositions-check.sh, requirement-quote and
-#     requirement-undisputed).
+#     requirement-undisputed). reverses_round is required on a
+#     reversal-decided entry: the earlier round whose fix it keeps
+#     (reversal-unanchored there).
 #     enforcement_draft marks a vetoed key's fix entry whose path or one of
 #     whose repair_paths is an enforcement path: the fixer may draft that
 #     edit, and this verifier still fails it as

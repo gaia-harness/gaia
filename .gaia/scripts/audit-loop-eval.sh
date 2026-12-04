@@ -174,16 +174,20 @@
 #   stalled       the verdict is stalled.
 #   nitpicky      r >= 6, and A(r) and A(r-1) are both non-empty with every
 #                 entry of each severity minor.
-#   reintroduced  r >= 3, A(r), A(r-1), A(r-2) non-null, and any of: a key of
-#                 A(r-2) absent from A(r-1), which ran its member, and back in
-#                 A(r); a triple
-#                 (member, finding_class, path) of A(r) counted in an earlier
-#                 round i with a gap, a round j, i < j < r, that ran the member
-#                 and did not count it; a triple in all three whose line set
-#                 gains a line each round (it moved); a triple of A(r) disposed
-#                 fix in some dispositions-<k>.json, k < r, at any line, by an
+#   reintroduced  r >= 3, A(r), A(r-1), A(r-2) non-null, and, over the keys
+#                 of A(r) not disposed reversal-decided in dispositions-<r>.json,
+#                 any of: a key of A(r-2) absent from A(r-1), which ran its
+#                 member, and back in A(r); an identity of A(r) counted in an
+#                 earlier round i with a gap, a round j, i < j < r, that ran the
+#                 member and did not count it; an identity in all three whose
+#                 line set gains a line each round (it moved); an identity of
+#                 A(r) disposed fix in some dispositions-<k>.json, k < r, by an
 #                 entry fixer-<k>-audit.json did not return disputed or
 #                 cannot_fix (a missing or unreadable fixer file returns none).
+#                 A key's identity is its (member, finding_class, path) triple,
+#                 matched at any line, except under holistic/unclassified,
+#                 where it is the whole key (reintroduction_identity in
+#                 audit-loop-signals-lib.sh).
 #   small-tail    r >= 6, 1 <= A(r) <= 2, no A(r) entry is severity critical,
 #                 A(r-1) non-null and A(r) >= A(r-1) (no progress last round).
 # gaia:maintainer-only:start
@@ -225,7 +229,7 @@
 # merge base that cannot be computed, counts as authored (fail closed: more
 # counted, never fewer). A(r) = authored entries minus identity keys
 # (member, finding_class, path, line) disposed accept-residual,
-# waive-out-of-scope, file, divert or requirement-decided in any dispositions-<k>.json with k < r, except
+# waive-out-of-scope, file, divert, requirement-decided or reversal-decided in any dispositions-<k>.json with k < r, except
 # a key listed in <RUN_FOLDER>/vetoes.json with effective_from_round <= r,
 # which stays counted whatever was disposed. An absent vetoes.json vetoes
 # nothing; an unreadable one fails the evaluation, since dropping a veto

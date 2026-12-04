@@ -7,10 +7,14 @@
 # _GAIA_TRIAGE_HONORED_JQ, _TRIAGE_MEMBERS, gaia_filing_refused_keys and
 # _evaluator, on audit-triage-lib.sh's _GAIA_REPO_RELATIVE_PATH_JQ,
 # _SECURITY_CLASS_JQ, _GAIA_REQUIREMENT_SETTLES_JQ, gaia_file_sha256,
-# gaia_requirement_verified_disputes and gaia_requirement_quote_failure, and on
+# gaia_requirement_verified_disputes, gaia_requirement_quote_failure and
+# gaia_reversal_verified_fixes, on audit-veto-lib.sh's _GAIA_VETO_REREPORT_TOLERANCE_LINES (sourced below), and on
 # the script's _error,
 # _TEMPORARY_FILES, _GAIA_DISPOSITIONS_DIRECTORY, ROOT and RUN_FOLDER. Defines functions and
 # constants only; _load_vetoes sets VETOES. Never `cd`s.
+
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/audit-veto-lib.sh" || return 6 2>/dev/null || exit 6
 
 # shellcheck disable=SC2016
 _GRADE_JQ="$_GAIA_TRIAGE_HONORED_JQ$_SECURITY_CLASS_JQ"'
@@ -80,7 +84,7 @@ _valid_dispositions() {
   jq -e 'type == "object" and (.entries | type) == "array"
     and all(.entries[]; type == "object" and (.member | type) == "string" and (.finding_class | type) == "string"
       and (.path | type) == "string" and (.line | type) == "number"
-      and (.disposition | IN("fix", "accept-residual", "waive-out-of-scope", "file", "divert", "requirement-decided")))' <"$1" >/dev/null 2>&1
+      and (.disposition | IN("fix", "accept-residual", "waive-out-of-scope", "file", "divert", "requirement-decided", "reversal-decided")))' <"$1" >/dev/null 2>&1
 }
 
 # _load_vetoes: sets VETOES to the keys array (with effective_from_round), "[]"
@@ -150,7 +154,7 @@ _repo_visibility() {
 
 # _carried_keys <round> <version>: {filed, accepted}, the identity keys disposed
 # file or divert (the filer's refusals excepted) and, from version 3,
-# accept-residual or requirement-decided in any earlier round's dispositions file, read in one jq
+# accept-residual, requirement-decided or reversal-decided in any earlier round's dispositions file, read in one jq
 # pass. An accepted key exempts a re-report only while it is not
 # security-class, so an escalation must be disposed again. An unreadable file
 # makes the pass carry nothing, so a lost file leaves more findings
@@ -166,7 +170,7 @@ _carried_keys() {
   carried="$(jq -c -n --argjson refused "$(gaia_filing_refused_keys "$RUN_FOLDER")" --argjson version "$2" \
     '[inputs | .entries[] | {key: [.member, .finding_class, .path, .line], disposition}] as $entries
       | {filed: [$entries[] | select(.disposition | IN("file", "divert")) | .key | select(. as $key | $refused | any(. == $key) | not)],
-         accepted: [$entries[] | select($version >= 3 and (.disposition | IN("accept-residual", "requirement-decided"))) | .key]}' \
+         accepted: [$entries[] | select($version >= 3 and (.disposition | IN("accept-residual", "requirement-decided", "reversal-decided"))) | .key]}' \
     ${earlier_files[@]+"${earlier_files[@]}"} 2>/dev/null)" || carried=""
   printf '%s\n' "${carried:-$_NO_CARRIED}"
 }
@@ -292,12 +296,43 @@ _requirement_violations() {
   return 1
 }
 
+# _reversal_violations <round>: reversal-unanchored for each reversal-decided
+# entry whose reverses_round is not a whole number k, 1 <= k < round, with a
+# gaia_reversal_verified_fixes key for round k on the entry's member,
+# finding_class and path at a line within _GAIA_VETO_REREPORT_TOLERANCE_LINES
+# of the entry's: the repair it keeps must be one the fixer made and a verifier
+# passed, and the fix may have shifted the line a member re-reports it at. Whether the finding really asks to undo that repair is the
+# orchestrator's judgment, which no script reads; the PR body lists each one
+# for the human. rc 0 none, 1 some, 3 an unreadable input.
+_reversal_violations() {
+  local round="$1" dispositions_file="$RUN_FOLDER/dispositions-$1.json" entries entry reverses_round key_json violations=""
+  # No jq for a file with no such entry, as in _requirement_violations.
+  grep -qF -- '"reversal-decided"' "$dispositions_file" 2>/dev/null || return 0
+  entries="$(jq -c '.entries[] | select(.disposition == "reversal-decided")' "$dispositions_file" 2>/dev/null)" || return 3
+  [ -n "$entries" ] || return 0
+  while IFS= read -r entry; do
+    key_json="$(jq -c '{member, finding_class, path, line}' <<<"$entry")" || return 3
+    reverses_round="$(jq -r '.reverses_round | select(type == "number" and . == floor) | tostring' <<<"$entry" 2>/dev/null)" || reverses_round=""
+    if [ -n "$reverses_round" ] && [ "$reverses_round" -ge 1 ] && [ "$reverses_round" -lt "$round" ] &&
+      jq -e -n --argjson entry "$entry" --argjson fixed "$(gaia_reversal_verified_fixes "$RUN_FOLDER" "$reverses_round")" \
+        --argjson tolerance "$_GAIA_VETO_REREPORT_TOLERANCE_LINES" \
+        'any($fixed[]; .[0] == $entry.member and .[1] == $entry.finding_class and .[2] == $entry.path
+          and ($entry.line | type) == "number" and ((.[3] - $entry.line) | fabs) <= $tolerance)' >/dev/null 2>&1; then
+      continue
+    fi
+    violations="${violations}violation: reversal-unanchored $key_json"$'\n'
+  done <<<"$entries"
+  [ -z "$violations" ] && return 0
+  printf '%s' "$violations"
+  return 1
+}
+
 # _grade <round> <lookup-json> <predicate-version> [<stop-json>]: prints
 # violations; rc 0 none, 1 some, 3 input. The first pass assumes the repo is not PRIVATE, so the
 # visibility probe runs only when a security-class file entry makes the answer
 # matter.
 _grade() {
-  local violations carried="$_NO_CARRIED" stop="${4:-$_NO_STOP}" requirement_violations requirement_status=0
+  local violations carried="$_NO_CARRIED" stop="${4:-$_NO_STOP}" requirement_violations requirement_status=0 reversal_violations reversal_status=0
   [ "$3" -ge 2 ] && carried="$(_carried_keys "$1" "$3")"
   violations="$(_grade_pass "$1" "$2" "$3" "$carried" unprobed "$stop")" || return 3
   case "$violations" in
@@ -311,6 +346,11 @@ _grade() {
   [ "$requirement_status" -ne 3 ] || return 3
   if [ -n "$requirement_violations" ]; then
     violations="${violations:+$violations$'\n'}$requirement_violations"
+  fi
+  reversal_violations="$(_reversal_violations "$1")" || reversal_status=$?
+  [ "$reversal_status" -ne 3 ] || return 3
+  if [ -n "$reversal_violations" ]; then
+    violations="${violations:+$violations$'\n'}$reversal_violations"
   fi
   [ -z "$violations" ] && return 0
   printf '%s\n' "$violations"

@@ -35,7 +35,7 @@
 # shape: _command_unsettled_disputes in audit-dispositions-grade-lib.sh.
 #
 # Dispositions: fix, accept-residual, waive-out-of-scope, file, divert,
-# requirement-decided.
+# requirement-decided, reversal-decided.
 #
 # requirement-decided settles a re-raised finding an earlier round's fixer
 # disputed under a requirement the verifier confirmed at its line; the entry
@@ -44,6 +44,12 @@
 # a human accept covers, and as a non-fix disposition a Critical, security-class
 # or vetoed key refuses it (critical-not-fix, security-not-fix,
 # vetoed-not-fix). It carries forward like an accepted key and leaves A(r).
+#
+# reversal-decided keeps an earlier round's repair against a finding that asks
+# to undo it: the entry carries reverses_round, the round whose fix it keeps,
+# and is bounded like requirement-decided (no accept, refused on a Critical,
+# security-class or vetoed key, carried forward, out of A(r)). Its own round
+# leaves it out of the reintroduced signal (audit-loop-eval.sh, SIGNALS).
 #
 # amend-repair-paths adds the finding file's repair_paths to the veto on its key
 # in vetoes.json, keeping the veto's start round, so a repair a fix round
@@ -102,6 +108,12 @@
 #                               the same member on the same path whose requirement has the
 #                               same path, line and quote, and either the same finding_class
 #                               or the same line as the entry
+#   reversal-unanchored         a reversal-decided entry whose reverses_round is not a
+#                               round k < r whose fixer returned fixed a key of the entry's
+#                               member, finding_class and path, at a line within
+#                               _GAIA_VETO_REREPORT_TOLERANCE_LINES of the entry's,
+#                               judged by a passing verifier-<k>-<a>.json
+#                               (gaia_reversal_verified_fixes, audit-triage-lib.sh)
 #   unknown-key                 a non-fix entry with no matching finding and no binding
 #                               veto: reads as Critical and security (fail closed). A fix
 #                               entry passes, since it can only add work, never hide a
@@ -194,7 +206,8 @@
 # neither knows the key. pr-sections prints the PR-body records from the same
 # lookup: accepted residuals and cross-remit waivers in the keyed form
 # /gaia-residue parses, requirement-decided keys as `path:line`, title and the
-# requirement quoted, triage-threshold waivers and honored triage marks as
+# requirement quoted, reversal-decided keys as `path:line`, title and the round
+# whose fix they keep, triage-threshold waivers and honored triage marks as
 # key-less one-liners deduplicated by key, a vetoed key's accept, waiver and
 # triage rows excluded whatever the round (only divert rows keep the per-round
 # limit), diverts as a count only, and the not-filed section

@@ -198,6 +198,7 @@ EOF
                 elif $disposition == "accept-residual" then "accepted"
                 elif $disposition == "divert" then "diverted"
                 elif $disposition == "requirement-decided" then "requirement-decided"
+                elif $disposition == "reversal-decided" then "reversal-decided"
                 else .final_disposition end)
             | .recheck = (if $fixed_now and .handed_only == true and .recheck != "done" then "owed" else .recheck end)
           end
@@ -292,7 +293,7 @@ cmd_publish_values() {
              merged: ([$findings[] | select(.merged == true)] | length),
              fixed: ([$findings[] | select(.fixed == true)] | length),
              kept_by_disposition: ([$findings[] | select(.state == "kept") | .final_disposition] as $dispositions
-               | reduce ("fixed", "waived", "filed", "accepted", "diverted", "requirement-decided", "open") as $key
+               | reduce ("fixed", "waived", "filed", "accepted", "diverted", "requirement-decided", "reversal-decided", "open") as $key
                    ({}; .[$key] = ([$dispositions[] | select(. == $key)] | length))),
              denials: (.denials.count // 0),
              denial_tools: [(.denials.tools // [])[] | select(type == "string" and test("\\A[A-Za-z]+\\z"))]}

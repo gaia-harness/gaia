@@ -1824,7 +1824,7 @@ stop_base_restore() {
     stop_base_restore
     alf_state_edit 'del(.history.rounds[0].snapshot.counted_keys)'
     stop_is 3 false
-    mutant_tree audit-loop-signals-lib.sh -e '/^   and all(\$history\[\]; .triples != null)$/d'
+    mutant_tree audit-loop-signals-lib.sh -e '/^   and all(\$history\[\]; .identities != null)$/d'
     stop_is 3 true
   )
 
@@ -1971,6 +1971,41 @@ fixer_returns() {
   done
 }
 
+@test "reintroduced: a holistic/unclassified finding returns only at its own line, a fixed one included" {
+  local unclassified_fix
+  unclassified_fix="[{\"member\":\"$MEMBER\",\"finding_class\":\"holistic/unclassified\",\"path\":\"f.txt\",\"line\":5,\"disposition\":\"fix\",\"reason\":\"r\"}]"
+  echo "case: an unrelated unclassified finding elsewhere in the file after a fixed one and a gap"
+  rounds_sequence "$(with_entries "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 5 5 holistic/unclassified)")" "$(minor_entries f.txt 1 1)" \
+    "$(with_entries "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 9 9 holistic/unclassified)")"
+  alf_dispositions 1 "$unclassified_fix"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = false ] || { echo "other line: $(evaluate_round 3)"; return 1; }
+  fresh_fixture
+  echo "case: the same unclassified key back after its fix still holds it"
+  rounds_sequence "$(with_entries "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 5 5 holistic/unclassified)")" "$(minor_entries f.txt 1 1)" \
+    "$(with_entries "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 5 5 holistic/unclassified)")"
+  alf_dispositions 1 "$unclassified_fix"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "same line: $(evaluate_round 3)"; return 1; }
+}
+
+@test "reintroduced: a key its own round disposes reversal-decided is no return of a fixed key; an absent round file keeps it" {
+  rounds_sequence "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 1 1)"
+  alf_dispositions 1 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"fix\",\"reason\":\"r\"}]"
+  fixer_returns 1 1 fixed
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "no round-3 file: $(evaluate_round 3)"; return 1; }
+  alf_dispositions 3 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"reversal-decided\",\"reverses_round\":1,\"reason\":\"r\"}]"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = false ] || { echo "reversal-decided: $(evaluate_round 3)"; return 1; }
+  alf_dispositions 3 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"fix\",\"reason\":\"r\"}]"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "fix again: $(evaluate_round 3)"; return 1; }
+}
+
+@test "reintroduced: a reversal-decided key in A(r-2), absent from A(r-1) and back in A(r) is no return; disposed fix it is" {
+  rounds_sequence "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 7 7 rule/z)" "$(with_entries "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 7 7 rule/z)")"
+  alf_dispositions 3 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"fix\",\"reason\":\"r\"}]"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "fix: $(evaluate_round 3)"; return 1; }
+  alf_dispositions 3 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"reversal-decided\",\"reverses_round\":1,\"reason\":\"r\"}]"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = false ] || { echo "reversal-decided: $(evaluate_round 3)"; return 1; }
+}
+
 @test "reintroduced: each clause of the widened repeat signal, with the member-ran and class-identity boundaries" {
   local mode snapshot
   echo "case: a triple back at a shifted line after a two-round gap holds it"
@@ -1999,7 +2034,7 @@ fixer_returns() {
     [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = false ] || { echo "$mode: $(evaluate_round 3)"; return 1; }
   done
   (
-    mutant_tree audit-loop-signals-lib.sh -e 's/\.round > \$earlier and member_ran(\$triple) and/.round > $earlier and/'
+    mutant_tree audit-loop-signals-lib.sh -e 's/\.round > \$earlier and member_ran(\$identity) and/.round > $earlier and/'
     for mode in skip reopen; do
       fresh_fixture
       skipped_member_case "$mode"

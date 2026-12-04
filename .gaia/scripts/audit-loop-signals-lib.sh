@@ -28,8 +28,8 @@ unset _gaia_loop_reasons_jq
 # The signal block of the snapshot program. It runs inside
 # audit-loop-round-lib.sh's verdict program, after $counted, $authored_count, $previous_authored_count, $second_previous_authored_count, $verdict and
 # $round and $round_cap (the effective round cap C) are bound, and reads $previous_snapshot and $second_previous_snapshot (the stored snapshots of rounds r-1 and
-# r-2), $history_snapshots ([{round, members, counted_keys}] for rounds 1..r-1, counted_keys null when legacy),
-# $fixed_triples, $stop_inputs (null, or _gaia_loop_stop_inputs' object), $members, $is_maintainer_repo, $waivedkeys
+# r-2), $history_snapshots ([{round, members, counted_keys}] for rounds 1..r-1, counted_keys identity-key arrays, null when legacy),
+# $fixed_keys, $reversal_keys (_gaia_loop_fixed_keys and _gaia_loop_reversal_keys), $stop_inputs (null, or _gaia_loop_stop_inputs' object), $members, $is_maintainer_repo, $waivedkeys
 # and $findings. A legacy stored snapshot is one without
 # counted_keys: it predates the signals, so its keys, raw_count and
 # waived_count are unknown, never zero.
@@ -37,9 +37,14 @@ unset _gaia_loop_reasons_jq
 _GAIA_LOOP_SIGNALS_JQ='
 | def has_counted_keys: type == "object" and (.counted_keys | type) == "array";
 def identity_key: [.member, .finding_class, .path, .line];
-def triple_lines($triple; $keys): [$keys[] | select(.[0:3] == $triple) | .[3]] | unique;
-def counted_in($triple): .triples != null and any(.triples[]; . == $triple);
-def member_ran($triple): any(.members[]; . == $triple[0]);
+# The reintroduction identity of a key: its (member, finding_class, path) triple,
+# since a fix commit shifts lines, except under holistic/unclassified, which
+# names no rule, so the triple says only "this member, this file": there it is
+# the whole key, and an unrelated finding elsewhere in the file is no return.
+def reintroduction_identity: if .[1] == "holistic/unclassified" then . else .[0:3] end;
+def identity_lines($identity; $keys): [$keys[] | select(reintroduction_identity == $identity) | .[3]] | unique;
+def counted_in($identity): .identities != null and any(.identities[]; . == $identity);
+def member_ran($identity): any(.members[]; . == $identity[0]);
 def honored_in($honored_keys): identity_key as $entry_key | any($honored_keys[]; . == $entry_key);
 ($counted | map({member, finding_class, path, line, severity, security})) as $counted_summaries
 | ($findings.entries | length) as $raw
@@ -52,22 +57,26 @@ def honored_in($honored_keys): identity_key as $entry_key | any($honored_keys[];
 | ($authored_count != null and $authored_count >= 1 and all($counted_summaries[]; .severity == "minor")) as $round_minor_only
 | ($previous_authored_count != null and $previous_authored_count >= 1 and ($previous_snapshot | has_counted_keys) and all($previous_snapshot.counted_keys[]; .severity == "minor")) as $previous_round_minor_only
 | ([$history_snapshots[] | select(.round == $round - 1) | .members // []] | add // []) as $previous_round_members
+# A key round r disposes reversal-decided keeps an earlier repair against a
+# finding asking to undo it: no reintroduction clause reads it.
+| ($round_counted_keys | map(select(. as $entry_key | $reversal_keys | any(. == $entry_key) | not))) as $reintroduction_keys
 | (any($second_previous_round_counted_keys[]; . as $entry_key | (any($previous_round_counted_keys[]; . == $entry_key) | not)
-     and any($previous_round_members[]; . == $entry_key[0]) and any($round_counted_keys[]; . == $entry_key))) as $returned
-| ($round_counted_keys | map(.[0:3]) | unique) as $round_triples
-| ($history_snapshots | map({round, members: (.members // []), triples: (if (.counted_keys | type) == "array" then .counted_keys | map(.[0:3]) else null end)})) as $history
-# A gap is a later round that ran the member of the triple and did not count
-# the triple: a round the member skipped, a reopened round included, is no gap.
-| (any($round_triples[]; . as $triple
-     | any($history[]; counted_in($triple) and (.round as $earlier
-         | any($history[]; .round > $earlier and member_ran($triple) and .triples != null and (counted_in($triple) | not)))))) as $returned_after_gap
-| (any($round_triples[]; . as $triple
-     | triple_lines($triple; $round_counted_keys) as $round_lines | triple_lines($triple; $previous_round_counted_keys) as $previous_round_lines | triple_lines($triple; $second_previous_round_counted_keys) as $second_previous_round_lines
+     and any($previous_round_members[]; . == $entry_key[0]) and any($reintroduction_keys[]; . == $entry_key))) as $returned
+| ($reintroduction_keys | map(reintroduction_identity) | unique) as $round_identities
+| ($history_snapshots | map({round, members: (.members // []), identities: (if (.counted_keys | type) == "array" then .counted_keys | map(reintroduction_identity) else null end)})) as $history
+# A gap is a later round that ran the member of the identity and did not count
+# it: a round the member skipped, a reopened round included, is no gap.
+| (any($round_identities[]; . as $identity
+     | any($history[]; counted_in($identity) and (.round as $earlier
+         | any($history[]; .round > $earlier and member_ran($identity) and .identities != null and (counted_in($identity) | not)))))) as $returned_after_gap
+| (any($round_identities[]; . as $identity
+     | identity_lines($identity; $reintroduction_keys) as $round_lines | identity_lines($identity; $previous_round_counted_keys) as $previous_round_lines | identity_lines($identity; $second_previous_round_counted_keys) as $second_previous_round_lines
      # Each round gains a line the round before lacked: an overlapping move
      # counts, a set that only shrinks (findings fixed) does not.
      | ($previous_round_lines | length) > 0 and ($second_previous_round_lines | length) > 0
        and (($round_lines - $previous_round_lines) | length) > 0 and (($previous_round_lines - $second_previous_round_lines) | length) > 0)) as $moved
-| (any($round_triples[]; . as $triple | any($fixed_triples[]; . == $triple))) as $refixed
+| ($fixed_keys | map(reintroduction_identity)) as $fixed_identities
+| (any($round_identities[]; . as $identity | any($fixed_identities[]; . == $identity))) as $refixed
 | {cap: ($round >= $round_cap),
    quiet: ($verdict == "quiet"),
    enriching: ($verdict == "enriching"),
@@ -95,7 +104,7 @@ def honored_in($honored_keys): identity_key as $entry_key | any($honored_keys[];
    and $round <= 9
    and ($stop_keys | length) > 0
    and all($findings.entries[]; honored_in($honored_keys) or (.severity == "minor" and .security == false))
-   and all($history[]; .triples != null)
+   and all($history[]; .identities != null)
    and ($signals.reintroduced | not)
    and $verdict != "unknown"
    and $authored_count != null
