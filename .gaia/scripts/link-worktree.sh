@@ -46,6 +46,7 @@
 #   allowed: <abs-settings-path>
 #   already-allowed: <abs-settings-path>
 #   skipped: .claude/settings.local.json is not gitignored in <abs-main-root>; add it to its .gitignore
+#   skipped: <abs-settings-path> is a symlink; left untouched, add the allow rules to its target
 #   failed: <abs-path>: <reason>
 #   failed: <abs-registry-path>: <gaia-packages message>   (root-only linking continues)
 #   not a linked worktree
