@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Segment helpers the two git deny guards share: block-no-verify.sh and
-# block-main-destructive-git.sh. Sourced, never executed; defines two functions
+# Segment helpers the git deny guards share, block-no-verify.sh and
+# block-main-destructive-git.sh; block-pattern-kill.sh reads its command word
+# through gaia_segment_command_word too. Sourced, never executed; defines two functions
 # and does no work at source time. Bash 3.2 compatible.
 #
 # It owns the two derivations a widening must reach in both guards at once, so
