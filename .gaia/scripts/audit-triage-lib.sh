@@ -34,9 +34,10 @@ _GAIA_TRIAGE_HONORED_JQ='def triage_honored: .triage == true and .security == fa
 _GAIA_REPAIR_PATHS_SHAPED_JQ='def repair_paths_shaped: . == null or (type == "array" and all(.[]; type == "string" and . != ""));'
 
 # Security-class: a severity other than major or minor (Critical, or none
-# readable), or a security field that is not boolean false. A non-fix
-# disposition of such a finding is refused (critical-not-fix, security-not-fix),
-# except file or divert of one the branch did not author, and a human's recorded accept or waive is bounded by it too.
+# readable), or a security field that is not boolean false. The rules
+# audit-dispositions-check.sh's header lists (critical-not-fix,
+# security-not-fix) refuse a non-fix disposition of such a finding, and a
+# human's recorded accept or waive is bounded by it too.
 _SECURITY_CLASS_JQ='def security_class: ((.severity | IN("major", "minor")) | not) or (.security | if type == "boolean" then . else true end);'
 
 # requirement_settles($verified), applied to a finding's lookup entry (member,
