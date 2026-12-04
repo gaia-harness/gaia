@@ -91,7 +91,7 @@ check_unrequired_guard_dispute_stays_open() {
   in_order "$bullet" \
     'it is escalated with documented rationale rather than marked `fix`' \
     'A fix entry the fixer returns disputed with a reason starting `needs a requirement:` or `conflicts with requirement:` stays open: a member that still finds it reports it again next round,' \
-    'and, unless a later round settles it `requirement-decided` (the first bullet) or the unit has already stopped `needs-human` on it as a dispute no later round can settle' \
+    'and, unless a later round settles it `requirement-decided` (the first bullet),' \
     'the branch checkpoint puts it to the human ([[PR Merge Workflow#The branch checkpoint]]), who files the remainder, accepts it where the checkpoint offers that, or states the rule where the fixer can cite it:' || return 1
   in_order "$(joined "$(cat "$1/$ROUND_REL")")" \
     'A finding that restates a fix entry an earlier round'"'"'s fixer disputed `conflicts with requirement:` with a verified `requirement`' \

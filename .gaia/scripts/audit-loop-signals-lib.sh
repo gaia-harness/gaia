@@ -412,8 +412,6 @@ gaia_loop_disputed_entries() {
   fi
   # Only a requirement dispute can settle, so the verifier files are read only
   # when a snapshot is given and the fixer returned one.
-  # Without audit-triage-lib.sh loaded nothing settles: every dispute stays a
-  # human decision, the safe direction.
   # shellcheck disable=SC2016
   local settles_jq='def requirement_settles($verified): false;'
   case "$snapshot $current" in

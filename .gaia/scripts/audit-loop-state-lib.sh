@@ -100,13 +100,13 @@ gaia_loop_stamp_file() {
   printf '%s/.gaia/local/protected/audit-loop/%s.d/round-%s.stamp\n' "$1" "$2" "$3"
 }
 
-# gaia_loop_run_directory <main-root> <B>: the execution run folder for B.
 # A fixer's dispute reason as a human is shown it: trailing punctuation
 # dropped and cut to 160 characters, so one long reason cannot crowd out the
 # rest of a question or stop detail.
-# shellcheck disable=SC2034 # read by audit-dispositions-check.sh unsettled-disputes
+# shellcheck disable=SC2034 # also read by audit-dispositions-grade-lib.sh's _command_unsettled_disputes
 _GAIA_LOOP_CAPPED_REASON_JQ='def capped_reason: sub("[.;\\s]+$"; "") | if length > 160 then .[0:157] + "..." else . end;'
 
+# gaia_loop_run_directory <main-root> <B>: the execution run folder for B.
 gaia_loop_run_directory() {
   printf '%s/.gaia/local/runs/%s\n' "$1" "$2"
 }

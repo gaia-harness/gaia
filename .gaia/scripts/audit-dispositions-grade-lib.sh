@@ -242,9 +242,9 @@ _command_unsettled_disputes() {
 # meets beyond the ones every non-fix entry meets (critical-not-fix,
 # security-not-fix and vetoed-not-fix refuse a Critical, security-class or
 # vetoed key as they refuse an accept). requirement-quote: the entry's
-# requirement is not a repo-relative path, line and non-empty quote whose
-# quote is on that line of the file in the dispositions file's tree, read with
-# git. requirement-undisputed: no round k < r has a verified fixer dispute
+# requirement is not a repo-relative path, line and quote that
+# gaia_requirement_quote_failure passes against that line of the file in the
+# dispositions file's tree, read with git. requirement-undisputed: no round k < r has a verified fixer dispute
 # (gaia_requirement_verified_disputes) by the same member on the same path citing
 # the same requirement path and quote; its class and line may differ, since a
 # reviewer may reclassify a re-raise. rc 0 none, 1 some, 3 an unreadable input.

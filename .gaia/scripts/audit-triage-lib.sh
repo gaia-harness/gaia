@@ -34,9 +34,9 @@ _GAIA_TRIAGE_HONORED_JQ='def triage_honored: .triage == true and .security == fa
 _GAIA_REPAIR_PATHS_SHAPED_JQ='def repair_paths_shaped: . == null or (type == "array" and all(.[]; type == "string" and . != ""));'
 
 # Security-class: a severity other than major or minor (Critical, or none
-# readable), or a security field that is not boolean false. Any non-fix
+# readable), or a security field that is not boolean false. A non-fix
 # disposition of such a finding is refused (critical-not-fix, security-not-fix),
-# and a human's recorded accept or waive is bounded by it too.
+# except file or divert of one the branch did not author, and a human's recorded accept or waive is bounded by it too.
 _SECURITY_CLASS_JQ='def security_class: ((.severity | IN("major", "minor")) | not) or (.security | if type == "boolean" then . else true end);'
 
 # requirement_settles($verified), applied to a finding's lookup entry (member,
@@ -69,8 +69,7 @@ gaia_file_sha256() {
 # path, line, requirement}, when some verifier-<round>-<a>.json passed with
 # judged.result_sha equal to that file's sha256: the verifier confirmed each
 # quote at its line. [] when the file is absent or unread, or no passing
-# verifier judged it as it now reads. One jq over the verifier files, and one
-# over the fixer file only when one of them passed.
+# verifier judged it as it now reads.
 gaia_requirement_verified_disputes() {
   local fixer_file="$1/fixer-$2-audit.json" fixer_sha verifier_file judged=false
   local -a verifier_files=()
@@ -100,7 +99,7 @@ _GAIA_REPO_RELATIVE_PATH_JQ='def repo_relative_path: type == "string" and . != "
 # newline; a final line without one still counts.
 # The minimum keeps a fragment that occurs in almost any line ("the", "is
 # required") from verifying, and with it from settling a finding: the quote has
-# to carry the requirement's own words. A real requirement sentence clears it.
+# to carry the requirement's own words.
 _GAIA_REQUIREMENT_QUOTE_MINIMUM_CHARACTERS=20
 _GAIA_REQUIREMENT_QUOTE_MINIMUM_WORDS=3
 gaia_requirement_quote_failure() {
