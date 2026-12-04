@@ -100,10 +100,11 @@ gaia_loop_stamp_file() {
   printf '%s/.gaia/local/protected/audit-loop/%s.d/round-%s.stamp\n' "$1" "$2" "$3"
 }
 
-# A fixer's dispute reason as a human is shown it: control characters (a
-# newline included, so the reason cannot start a line of a stop detail) turned
-# to spaces, trailing punctuation dropped and cut to 160 characters, so one long reason cannot crowd out the
-# rest of a question or stop detail.
+# A fixer's dispute reason as a human is shown it: each run of control
+# characters (a newline included, so the reason cannot start a line of a stop
+# detail) turned to one space, trailing punctuation dropped and cut to 160
+# characters, so one long reason cannot crowd out the rest of a question or
+# stop detail.
 # shellcheck disable=SC2034 # also read by audit-dispositions-grade-lib.sh's _command_unsettled_disputes
 _GAIA_LOOP_CAPPED_REASON_JQ='def capped_reason: gsub("[\\x00-\\x1f\\x7f]+"; " ") | sub("[.;\\s]+$"; "") | if length > 160 then .[0:157] + "..." else . end;'
 

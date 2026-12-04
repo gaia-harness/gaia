@@ -71,10 +71,11 @@ gaia_file_sha256() {
 # judged.result_sha equal to that file's sha256: the verifier confirmed each
 # quote at its line, the key is a fix entry of that round's
 # dispositions-<round>.json (a result for a key never handed to the fixer is
-# dropped), and the quote still holds at that file's committed tree, read with
-# git in its root (a line only the working tree, an untracked or an ignored
-# file carries is dropped). [] when either file is absent or unread, or no passing verifier
-# judged it as it now reads.
+# dropped), and the quote still holds in that file's recorded `tree`, read
+# with git in its `root` (a quote only the working tree, an untracked or an
+# ignored file carries is dropped). [] when either file is absent or unread,
+# the dispositions file lacks its root or tree, or no passing verifier judged
+# the fixer file as it now reads.
 gaia_requirement_verified_disputes() {
   local fixer_file="$1/fixer-$2-audit.json" fixer_sha verifier_file judged=false
   local -a verifier_files=()
