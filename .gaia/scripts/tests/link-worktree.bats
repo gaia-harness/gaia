@@ -547,6 +547,18 @@ expected_state_rules() {
   [[ "$output" == *"skipped: .claude/settings.local.json is not gitignored in $MAIN"* ]] || return 1
 }
 
+@test "state rules: a symlinked settings.local.json is left a symlink with a skipped line" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude"
+  printf '{}\n' >"$MAIN/dotfiles-settings.json"
+  ln -s "$MAIN/dotfiles-settings.json" "$MAIN/.claude/settings.local.json"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ -L "$MAIN/.claude/settings.local.json" ]
+  [ "$(cat "$MAIN/dotfiles-settings.json")" = '{}' ]
+  [[ "$output" == *"skipped: $MAIN/.claude/settings.local.json is a symlink"* ]] || return 1
+}
+
 @test "state rules: a main-checkout run writes no settings" {
   printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
   run run_in "$MAIN"

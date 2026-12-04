@@ -264,6 +264,11 @@ grant_state_permissions() {
     return 0
   fi
 
+  if [ -L "$settings_file" ]; then
+    log "skipped: $settings_file is a symlink; left untouched, add the allow rules to its target"
+    return 0
+  fi
+
   temporary_file="$(mktemp "$settings_file.XXXXXX" 2>/dev/null)" || {
     log "failed: $settings_file: could not create a temporary file"
     return 0
