@@ -581,7 +581,7 @@ tree_state() {
   count="$(find "$SNAPSHOT_DIRECTORY" -name 'dispositions-*.checked.json' | wc -l | tr -d ' ')"
   [ "$count" -eq 9 ] || { echo "snapshots: $count"; return 1; }
   mkdir -p "$shim"
-  cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
+  cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-veto-lib.sh" "$SCRIPTS/audit-veto-spans-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
   start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
@@ -2537,6 +2537,18 @@ reversal_entry() {
     red reversal-unanchored "$(key_json c/sug f.txt 6)" || { echo "case: $case_name"; return 1; }
     [ "$(grep -c '^violation: ' <<<"$output")" -eq 1 ] || { echo "$case_name: more than one violation: $output"; return 1; }
   done
+}
+
+@test "reversal-decided: a reversal at a line the fix shifted within the tolerance passes, one beyond it is refused reversal-unanchored" {
+  ROUND_ONE_ENTRIES="[$(disposition_entry f.txt 3 c/sug fix)]"
+  repaired_fix 1 f.txt 3 c/sug
+  check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]"
+  green || return 1
+  reset_fixture
+  ROUND_ONE_ENTRIES="[$(disposition_entry f.txt 2 c/sug fix)]"
+  repaired_fix 1 f.txt 2 c/sug
+  check_round_two "[$(reversal_entry f.txt 6 c/sug 1)]"
+  red reversal-unanchored "$(key_json c/sug f.txt 6)" || return 1
 }
 
 @test "unsettled-disputes: a security-class or unverified requirement dispute is listed once; a verified non-security one is not" {

@@ -1998,6 +1998,14 @@ fixer_returns() {
   [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "fix again: $(evaluate_round 3)"; return 1; }
 }
 
+@test "reintroduced: a reversal-decided key in A(r-2), absent from A(r-1) and back in A(r) is no return; disposed fix it is" {
+  rounds_sequence "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 7 7 rule/z)" "$(with_entries "$(minor_entries f.txt 1 1)" "$(minor_entries f.txt 7 7 rule/z)")"
+  alf_dispositions 3 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"fix\",\"reason\":\"r\"}]"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = true ] || { echo "fix: $(evaluate_round 3)"; return 1; }
+  alf_dispositions 3 "[{\"member\":\"$MEMBER\",\"finding_class\":\"rule/x\",\"path\":\"f.txt\",\"line\":1,\"disposition\":\"reversal-decided\",\"reverses_round\":1,\"reason\":\"r\"}]"
+  [ "$(read_json "$(evaluate_round 3)" '.signals.reintroduced')" = false ] || { echo "reversal-decided: $(evaluate_round 3)"; return 1; }
+}
+
 @test "reintroduced: each clause of the widened repeat signal, with the member-ran and class-identity boundaries" {
   local mode snapshot
   echo "case: a triple back at a shifted line after a two-round gap holds it"

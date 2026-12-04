@@ -109,8 +109,10 @@
 #                               same path, line and quote, and either the same finding_class
 #                               or the same line as the entry
 #   reversal-unanchored         a reversal-decided entry whose reverses_round is not a
-#                               round k < r whose fixer returned the entry's own identity
-#                               key fixed, judged by a passing verifier-<k>-<a>.json
+#                               round k < r whose fixer returned fixed a key of the entry's
+#                               member, finding_class and path, at a line within
+#                               _GAIA_VETO_REREPORT_TOLERANCE_LINES of the entry's,
+#                               judged by a passing verifier-<k>-<a>.json
 #                               (gaia_reversal_verified_fixes, audit-triage-lib.sh)
 #   unknown-key                 a non-fix entry with no matching finding and no binding
 #                               veto: reads as Critical and security (fail closed). A fix
