@@ -468,3 +468,118 @@ JSON
   [ "$status" -eq 0 ]
   [ ! -e "$MAIN/.notebook" ]
 }
+
+# ---------- state allow rules in the main checkout's settings.local.json ----------
+# Claude Code prompts for a path that resolves through a worktree link to the
+# main checkout unless an allow rule matches both spellings, so the linker
+# merges Edit and Read rules for each linked state path into the main
+# checkout's local settings. The file is the user's: these prove it is merged,
+# never rewritten, and left alone when it is not GAIA's to change.
+
+expected_state_rules() {
+  local path
+  for path in "$@"; do
+    printf 'Edit(/%s/%s/**)\nRead(/%s/%s/**)\n' "$MAIN" "$path" "$MAIN" "$path"
+    printf 'Edit(/%s/.claude/worktrees/*/%s/**)\nRead(/%s/.claude/worktrees/*/%s/**)\n' "$MAIN" "$path" "$MAIN" "$path"
+  done
+}
+
+@test "state rules: a gitignored, missing settings.local.json is created with exactly the rules for each linked path" {
+  printf '.notebook\n.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"allowed: $MAIN/.claude/settings.local.json"* ]] || return 1
+  [ "$(jq -r '.permissions.allow[]' "$MAIN/.claude/settings.local.json" | sort)" = "$(expected_state_rules .gaia/local .notebook | sort)" ]
+  [ "$(jq -r '.permissions.allow | length' "$MAIN/.claude/settings.local.json")" -eq 8 ]
+}
+
+@test "state rules: an unlinked .notebook gets no rule" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.permissions.allow[]' "$MAIN/.claude/settings.local.json" | sort)" = "$(expected_state_rules .gaia/local | sort)" ]
+}
+
+@test "state rules: existing keys and allow entries are kept and a re-run adds no duplicate" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude"
+  local settings="$MAIN/.claude/settings.local.json"
+  printf '{"skillOverrides":{"x":"off"},"permissions":{"allow":["Bash(ls:*)"],"deny":["Read(./secret)"]},"sandbox":{"enabled":false}}\n' >"$settings"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.skillOverrides' "$settings")" = '{"x":"off"}' ]
+  [ "$(jq -c '.sandbox' "$settings")" = '{"enabled":false}' ]
+  [ "$(jq -c '.permissions.deny' "$settings")" = '["Read(./secret)"]' ]
+  [ "$(jq -r '.permissions.allow[0]' "$settings")" = 'Bash(ls:*)' ]
+  [ "$(jq -r '.permissions.allow | length' "$settings")" -eq 5 ]
+  before="$(cat "$settings")"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"already-allowed: $settings"* ]] || return 1
+  [ "$(cat "$settings")" = "$before" ]
+}
+
+@test "state rules: a malformed, non-object or non-array-allow settings.local.json is left untouched with a failed line" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude"
+  local settings="$MAIN/.claude/settings.local.json" content
+  for content in '{"permissions": ' '["not", "an", "object"]' '{"permissions":{"allow":"Bash(ls:*)"}}'; do
+    printf '%s\n' "$content" >"$settings"
+    run run_in "$LINKED"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$settings")" = "$content" ] || return 1
+    [[ "$output" == *"failed: $settings: not a JSON object with an array permissions.allow; left untouched"* ]] || return 1
+    [ -L "$LINKED/.gaia/local" ] || return 1
+  done
+  [ -z "$(ls -A "$MAIN/.claude" | grep -v '^settings\.local\.json$')" ]
+}
+
+# A tracked file, because git never ignores a tracked path, whatever the
+# user's global git ignore (where Claude Code adds settings.local.json) says.
+@test "state rules: a tracked settings.local.json is left unchanged with a skipped line" {
+  mkdir -p "$MAIN/.claude"
+  printf '{}\n' >"$MAIN/.claude/settings.local.json"
+  git -C "$MAIN" add -f .claude/settings.local.json
+  git -C "$MAIN" commit -q -m "track local settings"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$MAIN/.claude/settings.local.json")" = '{}' ]
+  [[ "$output" == *"skipped: .claude/settings.local.json is not gitignored in $MAIN"* ]] || return 1
+}
+
+@test "state rules: a symlinked settings.local.json is left a symlink with a skipped line" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude"
+  printf '{}\n' >"$MAIN/dotfiles-settings.json"
+  ln -s "$MAIN/dotfiles-settings.json" "$MAIN/.claude/settings.local.json"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ -L "$MAIN/.claude/settings.local.json" ]
+  [ "$(cat "$MAIN/dotfiles-settings.json")" = '{}' ]
+  [[ "$output" == *"skipped: $MAIN/.claude/settings.local.json is a symlink"* ]] || return 1
+}
+
+@test "state rules: a dangling symlinked settings.local.json is skipped and its target is not created" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude"
+  ln -s "$MAIN/not-yet.json" "$MAIN/.claude/settings.local.json"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ -L "$MAIN/.claude/settings.local.json" ]
+  [ ! -e "$MAIN/not-yet.json" ]
+  [[ "$output" == *"skipped: $MAIN/.claude/settings.local.json is a symlink"* ]] || return 1
+}
+
+@test "state rules: a worktree outside <main>/.claude/worktrees logs that its link spelling gets no allow rule" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"uncovered: $LINKED is outside $MAIN/.claude/worktrees; its link spelling gets no allow rule"* ]] || return 1
+}
+
+@test "state rules: a main-checkout run writes no settings" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  run run_in "$MAIN"
+  [ "$status" -eq 0 ]
+  [ ! -e "$MAIN/.claude/settings.local.json" ]
+}
