@@ -149,7 +149,7 @@ row_payload() {
 # A row naming a refusal text also asserts its payload never spells audit-loop,
 # so the protected folder is armed by the `local/protected` literal alone and an
 # omitted literal would exit 0 there.
-@test "with jq absent these blocking hooks refuse: dotenv edit, eslint config edit, app/foo.ts edit, dotenv read, force push to main, --no-verify, manifest write, rm -rf /, key path read, description-first dotenv read, member dispatch, audit-loop state write, new protected-folder file, protected-folder redirect, statusline and context writer names, gh pr merge" {
+@test "with jq absent these blocking hooks refuse: dotenv edit, eslint config edit, app/foo.ts edit, dotenv read, force push to main, --no-verify, manifest write, rm -rf /, key path read, description-first dotenv read, pkill, member dispatch, audit-loop state write, new protected-folder file, protected-folder redirect, statusline and context writer names, gh pr merge" {
   local original_path="$PATH" row label hook kind argument needle json
   for row in \
     "secrets-write|block-secrets-write.sh|edit|.env.local|" \
@@ -160,6 +160,7 @@ row_payload() {
     "no-verify|block-no-verify.sh|bash|git commit --no-verify -m x|" \
     "manifest-write|block-manifest-write.sh|edit|.gaia/manifest.json|" \
     "rm-rf|block-rm-rf.sh|bash|rm -rf /|" \
+    "pattern-kill|block-pattern-kill.sh|bash|pkill -f x|" \
     "sensitive-read-key-path|block-sensitive-read.sh|read|certs/server.pem|" \
     "sensitive-read-description-first|block-sensitive-read.sh|bash-description-first|cat .env.local|" \
     "audit-loop-bound|audit-loop-bound.sh|agent|code-audit-frontend|" \
@@ -194,6 +195,7 @@ row_payload() {
     "no-verify-install|block-no-verify.sh|bash|$INSTALL_COMMAND" \
     "manifest-write-no-manifest|block-manifest-write.sh|edit|app/foo.ts" \
     "rm-rf-install|block-rm-rf.sh|bash|$INSTALL_COMMAND" \
+    "pattern-kill-install|block-pattern-kill.sh|bash|$INSTALL_COMMAND" \
     "sensitive-read-no-secret-class|block-sensitive-read.sh|read|README.md" \
     "sensitive-read-install-description-first|block-sensitive-read.sh|bash-description-first|$INSTALL_COMMAND" \
     "audit-loop-bound-no-member|audit-loop-bound.sh|agent|general-purpose" \
