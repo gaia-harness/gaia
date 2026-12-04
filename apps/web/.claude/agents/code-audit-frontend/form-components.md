@@ -19,7 +19,7 @@ Flag, in every other `.tsx` file:
 | a hand-wired `Field` around a single control bound to a Conform field | `ConformField`; a `Field` per option inside a group is fine                                   |
 | a `ConformField` child that does not pass `controlOptions` to Conform's getter | pass them, or the description never reaches `aria-describedby`                                |
 | a page-local error mapper, or a group's `FieldError` fed Conform's errors | `ConformFieldError`                                                                           |
-| a `RadioGroup` bound to a Conform field without `aria-invalid`, `aria-describedby` and `required={field.required}` | set them as the reference shows; no Conform getter supplies them                             |
+| a `RadioGroup` bound to a Conform field without `aria-invalid`, `aria-describedby` and `required={field.required}` | set them as the reference shows; no Conform getter supplies them; under a server-only requirement with no constraint, `aria-required` on the `RadioGroup` replaces `required`                            |
 | a GAIA wrapper per control type (Input, Select, Checkbox), or one that renders the control itself | the ui control as `ConformField`'s child                                                      |
 | a disabled link standing in for a disabled action                    | a disabled `ui/button`                                                                        |
 

@@ -241,6 +241,8 @@ export const Default = meta.story({
 });
 ```
 
+A requirement that validation messages come from the server is proven by a browser test with JavaScript on: submit invalid input, wait for the POST's response, then assert the server's message. A native form post with `serializeForm` skips the client validation that can cancel the submit, so it cannot prove this.
+
 ### Custom form components: use `useInputControl`
 
 When using custom form components (like a `TimePicker` or a date picker) that manage their own internal state, you **must** use `useInputControl` to properly integrate them with Conform's validation state:
