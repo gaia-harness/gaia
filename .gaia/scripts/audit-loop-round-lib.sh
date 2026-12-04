@@ -208,7 +208,7 @@ gaia_loop_evaluate_round() {
   stop_inputs="$(_gaia_loop_stop_inputs "$main" "$audited_root" "$state" "$round" "$tree" "$(printf '%s' "$round_context" | jq -c '.members')" "$findings")" || stop_inputs=null
   jq -n -c --argjson findings "$findings" --argjson enriching_hunks "$enriching_hunks" --argjson disposed "$disposed" \
     --argjson history_snapshots "$(printf '%s' "$round_context" | jq -c '.history_snapshots')" \
-    --argjson fixed_triples "$(_gaia_loop_fixed_triples "$main" "$branch_key" "$round")" --argjson stop_inputs "${stop_inputs:-null}" \
+    --argjson fixed_keys "$(_gaia_loop_fixed_keys "$main" "$branch_key" "$round")" --argjson reversal_keys "$(_gaia_loop_reversal_keys "$main" "$branch_key" "$round")" --argjson stop_inputs "${stop_inputs:-null}" \
     --argjson previous_keys "$(printf '%s' "$round_context" | jq -c '.previous_keys')" \
     --argjson series "$(printf '%s' "$round_context" | jq -c '.series')" \
     --argjson members "$(printf '%s' "$round_context" | jq -c '.members')" \

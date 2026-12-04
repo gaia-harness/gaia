@@ -581,7 +581,7 @@ review_refused() {
 }
 
 @test "review: a ran result renders its counts, denials and the estimated session cost" {
-  render_review '{"outcome":"ran","added":12,"kept":9,"dropped":2,"unaccounted":1,"merged":1,"fixed":7,"kept_by_disposition":{"fixed":7,"waived":0,"filed":1,"accepted":0,"diverted":0,"requirement-decided":0,"open":1},"denials":2,"denial_tools":["Bash","Read"],"cost":2.08,"level":"high","model":"claude-opus-4-1","claude_version":"2.1.3"}'
+  render_review '{"outcome":"ran","added":12,"kept":9,"dropped":2,"unaccounted":1,"merged":1,"fixed":7,"kept_by_disposition":{"fixed":7,"waived":0,"filed":1,"accepted":0,"diverted":0,"requirement-decided":0,"reversal-decided":0,"open":1},"denials":2,"denial_tools":["Bash","Read"],"cost":2.08,"level":"high","model":"claude-opus-4-1","claude_version":"2.1.3"}'
   [ "$status" -eq 0 ]
   [ "$(sed -n 4p "$TEMPORARY_DIRECTORY/out.md")" = 'Total rounds: 1; per member: none; human grants: 0; budget grants: 0; automatic grants: 0; code review: ran; added 12, kept 9, dropped 2, unaccounted 1, merged 1, fixed 7; denials 2 (Bash, Read); estimated cost $2.08 for the review session only.' ]
 }

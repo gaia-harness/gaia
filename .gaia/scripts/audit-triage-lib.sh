@@ -6,9 +6,10 @@
 # vetoes, the repair_paths shape test the veto writer and reader share, the
 # repo-relative path shape and requirement-quote test the fix verifier
 # (audit-fix-verify.sh, which pins this file) and the dispositions check share,
-# and the settle predicate of a requirement dispute (security_class, the
+# the settle predicate of a requirement dispute (security_class, the
 # verified-dispute reader and requirement_settles), which the dispositions
-# check and the checkpoint's dispute list (audit-loop-signals-lib.sh) share.
+# check and the checkpoint's dispute list (audit-loop-signals-lib.sh) share,
+# and the verified-fix reader a reversal-decided entry is graded against.
 # Sourced, never executed; defines variables and functions and runs nothing at
 # source time. Bash 3.2 compatible.
 #
@@ -65,6 +66,22 @@ gaia_file_sha256() {
   printf '%s\n' "${digest_output%% *}"
 }
 
+# _gaia_fixer_file_verified <run-folder> <round>: rc 0 when fixer-<round>-audit.json
+# exists and some verifier-<round>-<a>.json passed with judged.result_sha equal
+# to its sha256, so a fixer file edited after its verdict reads as unjudged.
+_gaia_fixer_file_verified() {
+  local fixer_file="$1/fixer-$2-audit.json" fixer_sha verifier_file judged=false
+  local -a verifier_files=()
+  [ -f "$fixer_file" ] || return 1
+  for verifier_file in "$1"/verifier-"$2"-*.json; do
+    [ -f "$verifier_file" ] && verifier_files+=("$verifier_file")
+  done
+  [ "${#verifier_files[@]}" -gt 0 ] || return 1
+  fixer_sha="$(gaia_file_sha256 "$fixer_file")" || return 1
+  judged="$(jq -n --arg fixer_sha "$fixer_sha" 'any(inputs; .pass == true and .judged.result_sha == $fixer_sha)' "${verifier_files[@]}" 2>/dev/null)" || judged=false
+  [ "$judged" = true ]
+}
+
 # gaia_requirement_verified_disputes <run-folder> <round>: the results of
 # fixer-<round>-audit.json returned disputed with a `conflicts with
 # requirement:` reason and a `requirement` object, as {member, finding_class,
@@ -78,16 +95,8 @@ gaia_file_sha256() {
 # the dispositions file lacks its root or tree, or no passing verifier judged
 # the fixer file as it now reads.
 gaia_requirement_verified_disputes() {
-  local fixer_file="$1/fixer-$2-audit.json" fixer_sha verifier_file judged=false
-  local -a verifier_files=()
-  [ -f "$fixer_file" ] || { printf '[]\n'; return 0; }
-  for verifier_file in "$1"/verifier-"$2"-*.json; do
-    [ -f "$verifier_file" ] && verifier_files+=("$verifier_file")
-  done
-  [ "${#verifier_files[@]}" -gt 0 ] || { printf '[]\n'; return 0; }
-  fixer_sha="$(gaia_file_sha256 "$fixer_file")" || { printf '[]\n'; return 0; }
-  judged="$(jq -n --arg fixer_sha "$fixer_sha" 'any(inputs; .pass == true and .judged.result_sha == $fixer_sha)' "${verifier_files[@]}" 2>/dev/null)" || judged=false
-  [ "$judged" = true ] || { printf '[]\n'; return 0; }
+  local fixer_file="$1/fixer-$2-audit.json"
+  _gaia_fixer_file_verified "$1" "$2" || { printf '[]\n'; return 0; }
   local dispositions_file="$1/dispositions-$2.json"
   [ -f "$dispositions_file" ] || { printf '[]\n'; return 0; }
   local candidates candidate dispositions_root dispositions_tree content_file kept='[]' requirement_path requirement_line requirement_quote
@@ -113,6 +122,24 @@ gaia_requirement_verified_disputes() {
   done <<<"$candidates"
   rm -f "$content_file"
   printf '%s\n' "$kept"
+}
+
+# gaia_reversal_verified_fixes <run-folder> <round>: the identity keys
+# [member, finding_class, path, line] of the fix entries of
+# dispositions-<round>.json that fixer-<round>-audit.json returned fixed, when
+# a passing verifier judged that fixer file as it now reads
+# (_gaia_fixer_file_verified). These are the repairs a later round may keep by
+# disposing a finding that asks to undo one reversal-decided. [] when a file is
+# absent or unread, or no passing verifier judged the fixer file.
+gaia_reversal_verified_fixes() {
+  local kept
+  _gaia_fixer_file_verified "$1" "$2" || { printf '[]\n'; return 0; }
+  [ -f "$1/dispositions-$2.json" ] || { printf '[]\n'; return 0; }
+  kept="$(jq -c --slurpfile dispositions "$1/dispositions-$2.json" '[($dispositions[0].entries // [])[]? | select(type == "object" and .disposition == "fix")
+      | [.member, .finding_class, .path, .line]] as $fix_keys
+    | [(.results // [])[]? | select(type == "object" and .disposition == "fixed")
+      | [.member, .finding_class, .path, .line] | select(. as $key | any($fix_keys[]; . == $key))] | unique' "$1/fixer-$2-audit.json" 2>/dev/null)" || kept='[]'
+  printf '%s\n' "${kept:-[]}"
 }
 
 # A path spelled the way git reports a changed file: non-empty, no leading /

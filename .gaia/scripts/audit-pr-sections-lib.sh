@@ -42,7 +42,8 @@ def line_of: if type == "number" and . >= 1 then . else 1 end;
 # a key the round history lists in that round's human_accepted_keys
 # (audit-accept-finding) leads with "Human decision: ". A requirement-decided
 # row's reason is the entry's title (its class when it has none) and the
-# requirement it rests on as path:line plus the quote.
+# requirement it rests on as path:line plus the quote. A reversal-decided
+# row's reason is the same title and the round whose fix it keeps.
 # shellcheck disable=SC2016
 _ROWS_JQ="$_ROW_TEXT_JQ$_RESIDUAL_REASON_JQ"'
 def key_array: [.member, .finding_class, .path, .line];
@@ -54,11 +55,12 @@ def in_bound: . != null and .security == false and .severity != "critical";
 | [$history[] | select(.round == $round) | .human_accepted_keys // [] | .[]] as $human_accepted_keys
 | [ (.entries[] | select(.disposition != "fix")
       | select(key_array as $key | ($vetoed_keys | any(. == $key))
-          or (.disposition | IN("accept-residual", "waive-out-of-scope", "requirement-decided")) and ($ever_vetoed_keys | any(. == $key)) | not)
+          or (.disposition | IN("accept-residual", "waive-out-of-scope", "requirement-decided", "reversal-decided")) and ($ever_vetoed_keys | any(. == $key)) | not)
       | $lookup_by_key[(key_array | tojson)] as $lookup_entry
       | (if .disposition == "accept-residual" then "accept"
          elif .disposition == "divert" then "divert"
          elif .disposition == "requirement-decided" then "requirement"
+         elif .disposition == "reversal-decided" then "reversal"
          elif .disposition != "waive-out-of-scope" then ""
          elif (($lookup_entry | in_bound) | not) then ""
          elif .basis == "cross-remit" then "cross"
@@ -69,6 +71,8 @@ def in_bound: . != null and .security == false and .severity != "critical";
          reason: (if $section == "divert" then ""
            elif $section == "requirement" then
              text("\(if (.title | type) == "string" and (.title | test("\\S")) then .title else .finding_class end); requirement `\(.requirement.path):\(.requirement.line)`: \"\(.requirement.quote)\"")
+           elif $section == "reversal" then
+             text("\(if (.title | type) == "string" and (.title | test("\\S")) then .title else .finding_class end); keeps the round \(.reverses_round) fix it asks to undo")
            elif $section == "accept" then (if key_array as $key | $human_accepted_keys | any(. == $key) then "Human decision: " else "" end) + text(residual_reason($lookup_entry)) else text(.reason) end)}),
     ($lookup[] | select(.triage == true and (.member | IN($triage_members[])) and in_bound)
       | select(key_array as $key | ($disposed_keys | any(. == $key)) or ($ever_vetoed_keys | any(. == $key)) | not)
@@ -119,6 +123,7 @@ def section($head; $rows; fmt; $noun):
     section($waived_heading; ($screened | map(select(.section == "triage"))); triage; "waived finding(s)"),
     section($fixed_heading; ($screened | map(select(.section == "fixed"))); fixed; "fixed finding(s)"),
     section($requirement_heading; ($screened | map(select(.section == "requirement"))); decided; "decided finding(s)"),
+    section($reversal_heading; ($screened | map(select(.section == "reversal"))); decided; "decided finding(s)"),
     (if $divert_line == "" then empty else $divert_line end),
     (if ($absent | length) == 0 and $pending == 0 then empty
      else ([$not_filed_heading, ""]
@@ -236,7 +241,7 @@ _command_pr_sections() {
     --arg divert_line "$divert_line" --arg decided "$decided" \
     --arg accepted_heading "$PR_BODY_HEADING_ACCEPTED_RESIDUALS" --arg out_of_scope_heading "$PR_BODY_HEADING_OUT_OF_SCOPE" \
     --arg waived_heading "$PR_BODY_HEADING_WAIVED" --arg fixed_heading "$PR_BODY_HEADING_CROSS_REMIT_FIXED" \
-    --arg requirement_heading "$PR_BODY_HEADING_REQUIREMENT_DECIDED" \
+    --arg requirement_heading "$PR_BODY_HEADING_REQUIREMENT_DECIDED" --arg reversal_heading "$PR_BODY_HEADING_REVERSAL_DECIDED" \
     --arg not_filed_heading "$PR_BODY_HEADING_NOT_FILED" "$_SECTIONS_JQ" || return 3
 }
 

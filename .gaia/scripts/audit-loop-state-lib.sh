@@ -567,7 +567,7 @@ _gaia_loop_disposed() {
   k=1
   while [ "$k" -lt "$3" ]; do
     if [ -f "$run/dispositions-$k.json" ]; then
-      round_disposed="$(jq -c --argjson refused "$refused" '[.entries[] | select(.disposition == "accept-residual" or .disposition == "waive-out-of-scope" or .disposition == "file" or .disposition == "divert" or .disposition == "requirement-decided")
+      round_disposed="$(jq -c --argjson refused "$refused" '[.entries[] | select(.disposition == "accept-residual" or .disposition == "waive-out-of-scope" or .disposition == "file" or .disposition == "divert" or .disposition == "requirement-decided" or .disposition == "reversal-decided")
         | [.member, .finding_class, .path, .line] as $key
         | select(((.disposition == "file" or .disposition == "divert") and ($refused | any(. == $key))) | not) | $key]' <"$run/dispositions-$k.json" 2>/dev/null)" || round_disposed=""
       [ -n "$round_disposed" ] && accumulated="$(jq -n -c --argjson accumulated "$accumulated" --argjson round_disposed "$round_disposed" '$accumulated + $round_disposed')"
