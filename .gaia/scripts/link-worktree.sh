@@ -28,6 +28,9 @@
 #   - The notebook link is made only when the main checkout's .gitignore
 #     ignores .notebook; otherwise it is skipped and one line names the
 #     missing .gitignore line.
+#   - Merges Edit and Read allow rules for the linked state paths into the
+#     main checkout's .claude/settings.local.json when git ignores that file
+#     (see grant_state_permissions below).
 #   - No-op when invoked from the main checkout (not a linked worktree).
 #   - Always exits 0; a broken hook MUST NOT break worktree creation.
 #     Failures (e.g. Windows symlink permission errors) log to stderr.
@@ -40,6 +43,9 @@
 #   already-linked: <abs-path>
 #   linked-after-backup: <abs-path> (backup: <abs-backup-path>)
 #   skipped: .notebook is not gitignored in <abs-main-root>; add a .notebook line to its .gitignore
+#   allowed: <abs-settings-path>
+#   already-allowed: <abs-settings-path>
+#   skipped: .claude/settings.local.json is not gitignored in <abs-main-root>; add it to its .gitignore
 #   failed: <abs-path>: <reason>
 #   failed: <abs-registry-path>: <gaia-packages message>   (root-only linking continues)
 #   not a linked worktree
@@ -203,5 +209,76 @@ link_env_files() {
 }
 
 link_env_files
+
+# ---------- allow GAIA's own state through the links ----------
+# Claude Code checks a path that goes through a symlink twice, as requested and
+# as resolved, and prompts (auto mode included) when the resolved file is
+# outside the working directories unless an allow rule matches both. After
+# EnterWorktree the main checkout's .gaia/local and .notebook are outside them,
+# and permissions.additionalDirectories does not carry over, so every GAIA
+# pre-clear, mkdir or cp through a worktree link would prompt. Edit and Read
+# allow rules naming both spellings clear it, for subagents too. They go in the
+# main checkout's .claude/settings.local.json, the local settings file Claude
+# Code reads inside worktrees, because they carry this machine's absolute path.
+# The file is the user's: rules are merged in, never rewritten, and a file that
+# is not a JSON object is left untouched. Hook denies still apply over them.
+grant_state_permissions() {
+  local settings_file="$main_root/.claude/settings.local.json" rules temporary_file
+  local state_paths=(".gaia/local")
+  [ -L "$worktree_root/.notebook" ] && state_paths+=(".notebook")
+
+  if ! git -C "$main_root" check-ignore -q .claude/settings.local.json 2>/dev/null; then
+    log "skipped: .claude/settings.local.json is not gitignored in $main_root; add it to its .gitignore"
+    return 0
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    log "failed: $settings_file: jq not found"
+    return 0
+  fi
+
+  rules="$(printf '%s\n' "${state_paths[@]}" | jq -R --arg main "$main_root" '
+      [$main + "/" + ., $main + "/.claude/worktrees/*/" + .]' | jq -s '
+      [add[] as $path | ("Edit", "Read") | "\(.)(/\($path)/**)"]')" || {
+    log "failed: $settings_file: could not build the allow rules"
+    return 0
+  }
+
+  if [ ! -e "$settings_file" ]; then
+    mkdir -p "$main_root/.claude" 2>/dev/null
+    printf '{}\n' >"$settings_file" 2>/dev/null || {
+      log "failed: $settings_file: could not create it"
+      return 0
+    }
+  fi
+
+  if ! jq -e 'type == "object"
+      and ((.permissions // {}) | type == "object")
+      and ((.permissions.allow // []) | type == "array")' "$settings_file" >/dev/null 2>&1; then
+    log "failed: $settings_file: not a JSON object with an array permissions.allow; left untouched"
+    return 0
+  fi
+
+  if jq -e --argjson rules "$rules" '($rules - (.permissions.allow // [])) == []' "$settings_file" >/dev/null 2>&1; then
+    log "already-allowed: $settings_file"
+    return 0
+  fi
+
+  temporary_file="$(mktemp "$settings_file.XXXXXX" 2>/dev/null)" || {
+    log "failed: $settings_file: could not create a temporary file"
+    return 0
+  }
+  if jq --argjson rules "$rules" '
+      .permissions = ((.permissions // {})
+        | .allow = ((.allow // []) + ($rules - (.allow // []))))' \
+      "$settings_file" >"$temporary_file" 2>/dev/null &&
+    mv "$temporary_file" "$settings_file" 2>/dev/null; then
+    log "allowed: $settings_file"
+  else
+    rm -f "$temporary_file"
+    log "failed: $settings_file: could not write the allow rules"
+  fi
+}
+
+grant_state_permissions
 
 exit 0

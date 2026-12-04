@@ -167,6 +167,12 @@ The identical write from Bash succeeds. That asymmetry is the whole surprise, an
 
 **`.claude/hooks/block-worktree-path-mismatch.sh` is not the source of that denial.** The hook exempts the path: `gaia_registry_classify cache/mutation-scratch` returns `ephemeral`, and the hook exits 0 for every scope but `per-tree`, so it allows the very call the runtime refuses. Attributing the refusal to the hook sends a reader to widen an exemption that is already correct, and to a fix that cannot change the outcome. The denial comes from the runtime's own isolation, and the way out is the tool, not the guard: write the path from Bash.
 
+### The permission check on the links
+
+Separate from isolation, Claude Code's permission check covers both the path a tool call names and the file it resolves to. A Bash `rm`, `mkdir` or `cp` on `<wt>/.gaia/local/**` or `<wt>/.notebook/**` resolves into the main checkout, which an `EnterWorktree` session treats as outside its working directories, so it prompts in default and auto mode alike, on the main thread and in every subagent, unless an allow rule matches both spellings. `permissions.additionalDirectories` does not carry over the switch.
+
+`.gaia/scripts/link-worktree.sh` therefore merges `Edit` and `Read` allow rules for each linked state path, under both the main-checkout and the `.claude/worktrees/*/` spelling, into the main checkout's `.claude/settings.local.json`, the local settings file Claude Code reads inside a worktree. The rules hold this machine's absolute path, so the linker writes them only when git ignores that file, merges them into whatever it already holds, and leaves a file that is not a JSON object untouched. PreToolUse hook denies still apply over them, so the protected paths under `.gaia/local` stay guarded. The rules do not lift the isolation refusal above: Write and Edit there are still refused. Deleted rules return on the next provisioning.
+
 ## Ports per worktree
 
 Every checkout owns stable dev, Storybook, and Playwright ports, so two trees never fight over one. The main checkout is slot 0 and keeps the default ports; each linked worktree holds a slot of its own, and its ports are the defaults offset by that slot. The slots cover the `apps/web/` package only; a backend beside it gets no slot, and [[Claude Integration Conventions#A backend and worktrees]] covers the choice that leaves.
