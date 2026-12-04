@@ -724,6 +724,20 @@ SNAPSHOT_SETTLE='{"counted_keys":[{"member":"m","finding_class":"c/one","path":"
   [ "$output" = ask ] || { echo "unfiltered answer: [$output]"; return 1; }
 }
 
+@test "checkpoint disputes: a requirement dispute an earlier round also had verified-disputed stays listed for the human" {
+  local run_folder
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/audit-triage-lib.sh"
+  run_folder="$(settle_run_folder)"
+  printf 'case: %s\n' 'no earlier round: the settleable dispute is left to the next round' >&2
+  [ "$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE" | jq -c '[.[].path]')" = '["auth.ts"]' ] || return 1
+  printf 'case: %s\n' 'round 1 disposed the same key fix and it was verified-disputed too: it stays listed' >&2
+  cp "$run_folder/fixer-2-audit.json" "$run_folder/fixer-1-audit.json"
+  cp "$run_folder/dispositions-2.json" "$run_folder/dispositions-1.json"
+  cp "$run_folder/verifier-2-1.json" "$run_folder/verifier-1-1.json"
+  [ "$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE" | jq -c '[.[].path]')" = '["ui.tsx","auth.ts"]' ] || return 1
+}
+
 @test "pinned question: listed disputes are named, relabel the in-session grant, point a not-wanted rule at Stop, and keep four options at most" {
   local entries question question_text eligible cap
   entries="$(gaia_loop_disputed_entries "$(disputes_run_folder)" 6)"

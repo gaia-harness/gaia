@@ -260,6 +260,7 @@ requirement_case() {
   do_check
 }
 
+# bats test_tags=protected
 @test "requirement: an exact quote of a tracked line passes; a changed character, a line past the end, a short quote, a fixed result and a ./ path each fail requirement-quote" {
   commit_brief
   printf 'case: %s\n' 'the whole brief line' >&2

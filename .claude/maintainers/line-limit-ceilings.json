@@ -44,7 +44,7 @@
     ".gaia/scripts/audit-light-route.sh": 663,
     ".gaia/scripts/audit-light-telemetry.sh": 576,
     ".gaia/scripts/audit-loop-eval.sh": 405,
-    ".gaia/scripts/audit-loop-signals-lib.sh": 463,
+    ".gaia/scripts/audit-loop-signals-lib.sh": 469,
     ".gaia/scripts/audit-loop-state-lib.sh": 578,
     ".gaia/scripts/audit-noop-detect.sh": 702,
     ".gaia/scripts/audit-resolve-scope.sh": 665,

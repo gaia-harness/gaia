@@ -382,13 +382,14 @@ gaia_loop_decide_member() {
 # (audit-triage-lib.sh, sourced by the caller; unloaded, nothing settles) holds for the entry's summary in
 # the snapshot's counted_keys, the hook's own sidecar read with severity and
 # security, against gaia_requirement_verified_disputes. A key counted_keys
-# lacks (one the branch did not author) is kept. The dispositions check's
+# lacks (one the branch did not author) is kept, and so is a key an earlier
+# round also had verified-disputed (it was disposed fix again, so no round settled it). The dispositions check's
 # unsettled-disputes passes no snapshot and gets every dispute.
 # The bound hook stores this list on the checkpoint; audit-accept-finding <n>
 # takes entry n's key and refuses it when its severity is critical. A round with no fixer file prints [].
 # rc 2 on a bad argument, 5 on an unparseable file, 6 without jq.
 gaia_loop_disputed_entries() {
-  local run_directory="${1-}" round="${2-}" snapshot="${3:-null}" fixer_file dispositions_file previous_file current previous='[]' dispositions='[]' verified='[]'
+  local run_directory="${1-}" round="${2-}" snapshot="${3:-null}" fixer_file dispositions_file previous_file current previous='[]' dispositions='[]' verified='[]' earlier_verified='[]' earlier_round
   command -v jq >/dev/null 2>&1 || return 6
   [ -n "$run_directory" ] || return 2
   gaia_loop_is_uint "$round" || return 2
@@ -420,16 +421,23 @@ gaia_loop_disputed_entries() {
       if [ -n "${_GAIA_REQUIREMENT_SETTLES_JQ-}" ]; then
         settles_jq="$_SECURITY_CLASS_JQ$_GAIA_REQUIREMENT_SETTLES_JQ"
         verified="$(gaia_requirement_verified_disputes "$run_directory" "$round")" || verified='[]'
+        # A key an earlier round already had disposed fix and verified-disputed
+        # was not settled by the round after it, so it is kept for the human.
+        earlier_round=1
+        while [ "$earlier_round" -lt "$round" ]; do
+          earlier_verified="$(jq -n -c --argjson earlier "$earlier_verified" --argjson found "$(gaia_requirement_verified_disputes "$run_directory" "$earlier_round")" '$earlier + $found' 2>/dev/null)" || earlier_verified='[]'
+          earlier_round=$((earlier_round + 1))
+        done
       fi ;;
   esac
   jq -n -c --argjson current "$current" --argjson previous "$previous" --argjson dispositions "$dispositions" \
-    --argjson snapshot "$snapshot" --argjson verified "$verified" "$settles_jq"'
+    --argjson snapshot "$snapshot" --argjson verified "$verified" --argjson earlier_verified "$earlier_verified" "$settles_jq"'
     def key: [.member, .finding_class, .path, .line];
     (if ($snapshot | type) == "object" and ($snapshot.counted_keys | type) == "array" then $snapshot.counted_keys else [] end) as $summaries
     | [$current[] | select((.path | type == "string" and length > 0) and (.line | type == "number" and . >= 0 and floor == .))
       | key as $k
       | select(any($dispositions[]; .disposition == "fix" and key == $k))
-      | select($verified == [] or (([$summaries[] | select(key == $k)] | first) | requirement_settles($verified) | not))
+      | select($verified == [] or any($earlier_verified[]; key == $k) or (([$summaries[] | select(key == $k)] | first) | requirement_settles($verified) | not))
       | {member, finding_class, path: (.path | if length > 160 then .[0:157] + "..." else . end), line,
          severity: ([$dispositions[] | select(key == $k) | .severity | select(IN("critical", "major", "minor"))] | first),
          reason,

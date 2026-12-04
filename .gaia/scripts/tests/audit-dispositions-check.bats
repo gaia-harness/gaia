@@ -2396,6 +2396,7 @@ REQUIREMENT="$(brief_requirement 1 "$BRIEF_LINE")"
   jq -e 'any(.[]; . == ["code-audit-frontend", "c/sug", "f.txt", 6])' <<<"$output" >/dev/null || { echo "not disposed: $output"; return 1; }
 }
 
+# bats test_tags=protected
 @test "requirement-decided: a security-class or Critical key is refused as any non-fix disposition is, with a verified dispute" {
   requirement_dispute 1 f.txt 2 c/sec "$REQUIREMENT"
   check_round_two "[$(requirement_entry f.txt 2 c/sec "$REQUIREMENT")]"

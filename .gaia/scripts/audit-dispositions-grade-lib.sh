@@ -235,7 +235,7 @@ _command_unsettled_disputes() {
       | ($lookup_entry.severity // null) as $severity
       | (.reason | capped_reason) as $reason
       | {member, finding_class, path, line, severity: $severity, security_class: $security_class, verified: $is_verified, reason: $reason,
-         stop_detail_line: "\($prefix)\(.line) \($severity // "unknown")\(if $lookup_entry != null and ($lookup_entry.security | if type == "boolean" then . else true end) then " security" else "" end): \"\($reason)\""}]' || return 3
+         stop_detail_line: "\($prefix)\(.line) \($severity // "unknown")\(if $lookup_entry != null and ($lookup_entry | security_flagged) then " security" else "" end): \"\($reason)\""}]' || return 3
 }
 
 # _requirement_violations <round>: the two rules a requirement-decided entry

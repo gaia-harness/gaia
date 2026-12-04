@@ -38,7 +38,8 @@ _GAIA_REPAIR_PATHS_SHAPED_JQ='def repair_paths_shaped: . == null or (type == "ar
 # audit-dispositions-check.sh's header lists (critical-not-fix,
 # security-not-fix) refuse a non-fix disposition of such a finding, and a
 # human's recorded accept or waive is bounded by it too.
-_SECURITY_CLASS_JQ='def security_class: ((.severity | IN("major", "minor")) | not) or (.security | if type == "boolean" then . else true end);'
+# security_flagged is its security half: the finding's security field is not boolean false.
+_SECURITY_CLASS_JQ='def security_flagged: .security | if type == "boolean" then . else true end; def security_class: ((.severity | IN("major", "minor")) | not) or security_flagged;'
 
 # requirement_settles($verified), applied to a finding's lookup entry (member,
 # finding_class, path, line, severity, security; null when no trusted read

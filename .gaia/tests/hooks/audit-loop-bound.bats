@@ -2878,6 +2878,7 @@ requirement_dispute_round() {
   write_context_reading 150000 1000000
 }
 
+# bats test_tags=protected
 @test "automatic continue: a verified requirement dispute the next round settles asks no human; a security-class one still pins" {
   echo "case: a non-security verified dispute is off the refused-fix list and the unit continues automatically"
   requirement_dispute_round false
