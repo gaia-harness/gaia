@@ -47,6 +47,7 @@
 #   already-allowed: <abs-settings-path>
 #   skipped: .claude/settings.local.json is not gitignored in <abs-main-root>; add it to its .gitignore
 #   skipped: <abs-settings-path> is a symlink; left untouched, add the allow rules to its target
+#   skipped: <abs-worktree-root> is outside <abs-main-root>/.claude/worktrees; its link spelling gets no allow rule
 #   failed: <abs-path>: <reason>
 #   failed: <abs-registry-path>: <gaia-packages message>   (root-only linking continues)
 #   not a linked worktree
@@ -245,6 +246,16 @@ grant_state_permissions() {
     return 0
   }
 
+  if [ -L "$settings_file" ]; then
+    log "skipped: $settings_file is a symlink; left untouched, add the allow rules to its target"
+    return 0
+  fi
+
+  case "$worktree_root" in
+    "$main_root/.claude/worktrees/"*) ;;
+    *) log "skipped: $worktree_root is outside $main_root/.claude/worktrees; its link spelling gets no allow rule" ;;
+  esac
+
   if [ ! -e "$settings_file" ]; then
     mkdir -p "$main_root/.claude" 2>/dev/null
     printf '{}\n' >"$settings_file" 2>/dev/null || {
@@ -262,11 +273,6 @@ grant_state_permissions() {
 
   if jq -e --argjson rules "$rules" '($rules - (.permissions.allow // [])) == []' "$settings_file" >/dev/null 2>&1; then
     log "already-allowed: $settings_file"
-    return 0
-  fi
-
-  if [ -L "$settings_file" ]; then
-    log "skipped: $settings_file is a symlink; left untouched, add the allow rules to its target"
     return 0
   fi
 

@@ -559,6 +559,24 @@ expected_state_rules() {
   [[ "$output" == *"skipped: $MAIN/.claude/settings.local.json is a symlink"* ]] || return 1
 }
 
+@test "state rules: a dangling symlinked settings.local.json is skipped and its target is not created" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  mkdir -p "$MAIN/.claude"
+  ln -s "$MAIN/not-yet.json" "$MAIN/.claude/settings.local.json"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [ -L "$MAIN/.claude/settings.local.json" ]
+  [ ! -e "$MAIN/not-yet.json" ]
+  [[ "$output" == *"skipped: $MAIN/.claude/settings.local.json is a symlink"* ]] || return 1
+}
+
+@test "state rules: a worktree outside <main>/.claude/worktrees logs that its link spelling gets no allow rule" {
+  printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
+  run run_in "$LINKED"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"skipped: $LINKED is outside $MAIN/.claude/worktrees; its link spelling gets no allow rule"* ]] || return 1
+}
+
 @test "state rules: a main-checkout run writes no settings" {
   printf '.claude/settings.local.json\n' >"$MAIN/.gitignore"
   run run_in "$MAIN"
