@@ -1330,7 +1330,7 @@ settings() {
 
 @test "context readings and signals decide the unit window" {
   local row nonce elig want mode reading_file signal
-  for row in reading-at-the-line unusable-reading-falls-back signals-below-the-line; do
+  for row in reading-at-the-line reading-with-a-setting-at-the-line unusable-reading-falls-back signals-below-the-line; do
     echo "case: $row"
     fresh_fixture
     case "$row" in
@@ -1345,9 +1345,25 @@ settings() {
         elig="$(state_field '.history.rounds[1].snapshot.accept_eligible // false')"
         want="$(gaia_loop_pinned_question feat/loop "$nonce" 2 "$GAIA_CONTEXT_UNIT_ROUNDS" "$elig" false context "fresh $DEFAULT_LINE 1000000" grant "$DEFAULT_LINE")"
         [ "$(state_field '.history.checkpoints[-1].question | tojson')" = "$want" ]
-        [[ "$(state_field '.history.checkpoints[-1].question.questions[0].question')" == *"(context), context "[0-9]*"% ("[0-9]*"k of 1000k). How should"* ]]
+        [[ "$(state_field '.history.checkpoints[-1].question.questions[0].question')" == *"(context), context "[0-9]*"% ("[0-9]*"k of 1000k window). How should"* ]]
         [ "$(state_field '.history.checkpoints[-1].at_round')" -eq 2 ]
         [ "$(state_field '.history.units // [] | length')" -eq 0 ]
+        ;;
+      reading-with-a-setting-at-the-line)
+        # A reading that stores the auto-compact setting puts it in the
+        # question text, the figure Claude Code's own meter shows.
+        local setting compaction
+        setting="$(gaia_context_compaction_setting_on_window auto 1000000)"
+        compaction="$(gaia_context_compaction_from_setting "$setting" 1000000)"
+        alf_sequence 6 5
+        gaia_context_write "$ALF_ROOT" "$SIDU" "$((DEFAULT_LINE * 100 / setting))" "$DEFAULT_LINE" 1000000 "$(date +%s)" "$compaction" "$setting"
+        unit_dispatch
+        assert_handoff context
+        nonce="$(state_field '.history.checkpoints[-1].nonce')"
+        elig="$(state_field '.history.rounds[1].snapshot.accept_eligible // false')"
+        want="$(gaia_loop_pinned_question feat/loop "$nonce" 2 "$GAIA_CONTEXT_UNIT_ROUNDS" "$elig" false context "fresh $DEFAULT_LINE 1000000" grant "$DEFAULT_LINE" "" "$compaction" "$setting")"
+        [ "$(state_field '.history.checkpoints[-1].question | tojson')" = "$want" ]
+        [[ "$(state_field '.history.checkpoints[-1].question.questions[0].question')" == *"(context), context "[0-9]*"% ("[0-9]*"k of $((setting / 1000))k). How should"* ]]
         ;;
       unusable-reading-falls-back)
         # Missing, stale, future-dated and garbage readings fall back to the

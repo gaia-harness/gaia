@@ -364,7 +364,8 @@ gaia_loop_recommended() {
 
 # gaia_loop_pinned_question <branch> <nonce> <rounds_used> <unit_rounds>
 # <accept_eligible:true|false> <cap:true|false> <trigger> [<context_reading>
-# [<recommended> [<checkpoint_line> [<disputes>]]]]: the whole pinned AskUserQuestion
+# [<recommended> [<checkpoint_line> [<disputes> [<compaction_tokens>
+# [<compaction_setting_tokens>]]]]]]]: the whole pinned AskUserQuestion
 # tool_input, compact JSON, one question. The only builder of these strings (the
 # bound hook stores the result, and the recorder compares a payload against that
 # stored copy). rc 2 and nothing printed on a bad input. The optional reading is
@@ -374,7 +375,10 @@ gaia_loop_recommended() {
 # stale, future, unparseable or absent reading, or a zero-size window, reads
 # "context unavailable". The reading's text and its side of the line come from
 # gaia_context_summary and gaia_context_band, so the caller sources
-# context-checkpoint-lib.sh first; rc 6 when it has not.
+# context-checkpoint-lib.sh first; rc 6 when it has not. <compaction_tokens> is
+# the point the caller computed <checkpoint_line> from, and the band reads
+# against it; the text reads against <compaction_setting_tokens>, and without
+# it against the window.
 # A `rubric:enriching` trigger adds one sentence to the question: a new finding
 # sits on a line changed since the previous round, and, when Accept is offered,
 # accepting keeps that change.
@@ -396,7 +400,7 @@ gaia_loop_recommended() {
 # leads: another round without the rule cannot change the fixer's answer.
 gaia_loop_pinned_question() {
   local branch="${1-}" nonce="${2-}" used="${3-}" unit_rounds="${4-}" eligible="${5-}" cap="${6-}" trigger="${7-}" reading="${8-}"
-  local recommended="${9-}" line="${10-}" disputes="${11-}"
+  local recommended="${9-}" line="${10-}" disputes="${11-}" compaction="${12-}" setting="${13-}"
   local LC_ALL=C typed_grant_note typed_accept_note context_tokens context_window question_context=", context unavailable" option_context="Context unavailable" band=none read_band lead
   command -v jq >/dev/null 2>&1 || return 6
   declare -F gaia_context_summary >/dev/null && declare -F gaia_context_band >/dev/null || return 6
@@ -421,13 +425,13 @@ gaia_loop_pinned_question() {
       context_tokens="${BASH_REMATCH[1]}"
       context_window="${BASH_REMATCH[2]}"
       if [ "$((10#$context_window))" -gt 0 ]; then
-        option_context=$(gaia_context_summary "$context_tokens" "$context_window")
+        option_context=$(gaia_context_summary "$context_tokens" "$context_window" "$setting") || return 2
         question_context=", context ${option_context#Context }"
         if [ "$line" = 0 ]; then
           # Checkpoint off: no line to be over or under, so lead here without claiming room.
           band=off
         elif [ -n "$line" ]; then
-          read_band=$(gaia_context_band "$context_tokens" "$context_window" "$line") || read_band=
+          read_band=$(gaia_context_band "$context_tokens" "$context_window" "$line" "$compaction") || read_band=
           if gaia_context_band_at_or_past_line "$read_band"; then
             band=above
           elif [ -n "$read_band" ]; then

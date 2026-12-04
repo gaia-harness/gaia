@@ -32,9 +32,11 @@
 # Compaction runs a little before the setting: the docs give about 367K for a
 # 400K setting and about 967K for 1M. TRIGGER_GAP is an estimate read off
 # those two examples, not a documented formula. Only the statusline sees the
-# model and the window together, so it resolves the point and stores it in
-# the session's context file. The checkpoint hooks, the audit loop's line
-# calls and the /gaia-next handoff take it from there, or the window's
+# model and the window together, so it resolves the setting and the point
+# and stores both in the session's context file; the setting is also the
+# denominator of Claude Code's used_percentage and its context meter. The
+# checkpoint hooks, the audit loop's line calls and the /gaia-next handoff
+# take the point from there, or the window's
 # auto default when the file holds none; the session-start hook resolves it
 # for the default window. The override's clamp reads the default window's
 # point, since the audit loop freezes its value for the whole branch.
@@ -141,13 +143,12 @@ gaia_context_compaction_setting_tokens() {
   printf '%s\n' "$tokens"
 }
 
-# gaia_context_compaction_from_setting <setting> <window_size>: print the token
-# count compaction runs at for a setting (tokens or "auto") on a window. The
-# setting is capped at the window, and the gap below it is TRIGGER_GAP or a
-# sixth of the setting (BAND_STEP_DIVISOR), whichever is smaller. rc 2 on a
-# bad argument.
-gaia_context_compaction_from_setting() {
-  local regex='^[0-9]{1,12}$' setting="${1:-}" window gap
+# gaia_context_compaction_setting_on_window <setting> <window_size>: print the
+# token count a setting (tokens or "auto") names on a window, capped at the
+# window: the denominator of Claude Code's own context meter. rc 2 on a bad
+# argument.
+gaia_context_compaction_setting_on_window() {
+  local regex='^[0-9]{1,12}$' setting="${1:-}" window
   [[ ${2:-} =~ $regex ]] && [ "$((10#$2))" -gt 0 ] || return 2
   window=$((10#$2))
   if [ "$setting" = auto ]; then
@@ -157,20 +158,30 @@ gaia_context_compaction_from_setting() {
   [[ $setting =~ $regex ]] || return 2
   setting=$((10#$setting))
   [ "$setting" -gt "$window" ] && setting=$window
+  printf '%s\n' "$setting"
+}
+
+# gaia_context_compaction_from_setting <setting> <window_size>: print the token
+# count compaction runs at for a setting (tokens or "auto") on a window. The
+# gap below the capped setting is TRIGGER_GAP or a sixth of the setting
+# (BAND_STEP_DIVISOR), whichever is smaller. rc 2 on a bad argument.
+gaia_context_compaction_from_setting() {
+  local setting gap
+  setting=$(gaia_context_compaction_setting_on_window "${1:-}" "${2:-}") || return 2
   gap=$((setting / GAIA_CONTEXT_BAND_STEP_DIVISOR))
   [ "$gap" -gt "$GAIA_CONTEXT_COMPACTION_TRIGGER_GAP" ] && gap=$GAIA_CONTEXT_COMPACTION_TRIGGER_GAP
   printf '%s\n' "$((setting - gap))"
 }
 
-# gaia_context_compaction_point <window_size> <model_id> <project_root>: print
-# the token count this session compacts at, resolved from the sources and in
-# the order the header gives. An unusable value falls through to the next
-# source; a missing jq, no settings file, or no usable value anywhere reads
-# auto. rc 2 on a bad window.
-gaia_context_compaction_point() {
+# gaia_context_compaction_setting <window_size> <model_id> <project_root>:
+# print this session's auto-compact setting in tokens, capped at the window,
+# resolved from the sources and in the order the header gives. An unusable
+# value falls through to the next source; a missing jq, no settings file, or no
+# usable value anywhere reads auto. rc 2 on a bad window.
+gaia_context_compaction_setting() {
   local window="${1:-}" model="${2:-}" project="${3:-}" model_base setting="" value="" directory file candidate
   local -a files=()
-  gaia_context_compaction_from_setting auto "$window" >/dev/null || return 2
+  gaia_context_compaction_setting_on_window auto "$window" >/dev/null || return 2
   if [ -n "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" ]; then
     setting=$(gaia_context_compaction_setting_tokens "$CLAUDE_CODE_AUTO_COMPACT_WINDOW") || setting=""
   fi
@@ -202,7 +213,15 @@ gaia_context_compaction_point() {
       done <<<"$value"
     fi
   fi
-  gaia_context_compaction_from_setting "${setting:-auto}" "$window"
+  gaia_context_compaction_setting_on_window "${setting:-auto}" "$window"
+}
+
+# gaia_context_compaction_point <window_size> <model_id> <project_root>: print
+# the token count this session compacts at. rc 2 on a bad window.
+gaia_context_compaction_point() {
+  local setting
+  setting=$(gaia_context_compaction_setting "${1:-}" "${2:-}" "${3:-}") || return 2
+  gaia_context_compaction_from_setting "$setting" "$1"
 }
 
 # gaia_context_band_step <compaction_tokens>: print the token distance between
@@ -316,17 +335,21 @@ gaia_context_bands() {
   printf '%s %s %s %s\n' "$yellow" "$red" "$fire" "$skull"
 }
 
-# gaia_context_write <main-root> <session_id> <used_percentage> <used_tokens> <window_size> <epoch> [<compaction_tokens>]
+# gaia_context_write <main-root> <session_id> <used_percentage> <used_tokens> <window_size> <epoch> [<compaction_tokens> [<compaction_setting_tokens> [<used_tokens_source>]]]
 # Atomic: write <file>.tmp.$$ beside the target, then mv -f. The `.tmp.<pid>`
 # pattern is what the state housekeeping sweep removes when orphaned. The
-# compaction point is an optional field, so a reader that predates it still
-# parses the file; a value that is not a positive whole number is left out.
+# compaction point, the setting and the token source are optional fields, so
+# a reader that predates them still parses the file; a count that is not a
+# positive whole number, or a source other than transcript or percentage, is
+# left out.
 gaia_context_write() {
-  local root="${1:-}" session_id="${2:-}" used_percentage="${3:-}" tokens="${4:-}" window="${5:-}" epoch="${6:-}" compaction="${7:-}"
+  local root="${1:-}" session_id="${2:-}" used_percentage="${3:-}" tokens="${4:-}" window="${5:-}" epoch="${6:-}" compaction="${7:-}" setting="${8:-}" token_source="${9:-}"
   local integer_pattern='^[0-9]{1,12}$' percentage_pattern='^[0-9]{1,3}(\.[0-9]{1,6})?$' compaction_pattern='^[1-9][0-9]{0,11}$'
   local file directory temporary_file compaction_field=""
   [[ $tokens =~ $integer_pattern && $window =~ $integer_pattern && $epoch =~ $integer_pattern && $used_percentage =~ $percentage_pattern ]] || return 1
   [[ $compaction =~ $compaction_pattern ]] && compaction_field=",\"compaction_tokens\":$compaction"
+  [[ $setting =~ $compaction_pattern ]] && compaction_field="$compaction_field,\"compaction_setting_tokens\":$setting"
+  case "$token_source" in transcript | percentage) compaction_field="$compaction_field,\"used_tokens_source\":\"$token_source\"" ;; esac
   file=$(gaia_context_file "$root" "$session_id") || return 1
   directory="${file%/*}"
   mkdir -p "$directory" 2>/dev/null || return 1
@@ -339,8 +362,9 @@ gaia_context_write() {
 # _gaia_context_parse_reading <main-root> <session_id> <now-epoch>: the one
 # parse of a context reading (version, whole numbers, skew), shared by the
 # readers. Sets _gaia_context_reading_used, _gaia_context_reading_window,
-# _gaia_context_reading_written and _gaia_context_reading_compaction (empty when
-# the file holds no compaction point) and returns 0, else returns 1 missing,
+# _gaia_context_reading_written, _gaia_context_reading_compaction and
+# _gaia_context_reading_setting (each empty when the file holds no such field)
+# and returns 0, else returns 1 missing,
 # 2 unparseable or 3 future. It hands its fields back in variables because a
 # `$( )` around it would add a fork to the checkpoint injection's timed path.
 _gaia_context_parse_reading() {
@@ -351,11 +375,13 @@ _gaia_context_parse_reading() {
   command -v jq >/dev/null 2>&1 || return 2
   reading_fields=$(jq -r --argjson version "$GAIA_CONTEXT_FILE_VERSION" '
     def whole: type == "number" and . == floor and . >= 0;
+    def positive: if whole and . > 0 then . else "-" end;
     if type == "object" and .version == $version and (.used_tokens | whole) and (.context_window_size | whole) and (.written_at | whole)
-    then "\(.used_tokens) \(.context_window_size) \(.written_at) \(if (.compaction_tokens | whole) and .compaction_tokens > 0 then .compaction_tokens else "-" end)" else empty end' "$file" 2>/dev/null) || reading_fields=""
-  [[ $reading_fields =~ ^[0-9]{1,12}\ [0-9]{1,12}\ [0-9]{1,12}\ ([0-9]{1,12}|-)$ ]] || return 2
-  read -r _gaia_context_reading_used _gaia_context_reading_window _gaia_context_reading_written _gaia_context_reading_compaction <<<"$reading_fields"
+    then "\(.used_tokens) \(.context_window_size) \(.written_at) \(.compaction_tokens | positive) \(.compaction_setting_tokens | positive)" else empty end' "$file" 2>/dev/null) || reading_fields=""
+  [[ $reading_fields =~ ^[0-9]{1,12}\ [0-9]{1,12}\ [0-9]{1,12}\ ([0-9]{1,12}|-)\ ([0-9]{1,12}|-)$ ]] || return 2
+  read -r _gaia_context_reading_used _gaia_context_reading_window _gaia_context_reading_written _gaia_context_reading_compaction _gaia_context_reading_setting <<<"$reading_fields"
   [ "$_gaia_context_reading_compaction" != - ] || _gaia_context_reading_compaction=""
+  [ "$_gaia_context_reading_setting" != - ] || _gaia_context_reading_setting=""
   [ "$_gaia_context_reading_written" -gt $(($3 + _GAIA_CONTEXT_SKEW_SECONDS)) ] && return 3
   return 0
 }
@@ -451,6 +477,17 @@ gaia_context_session_compaction() {
   gaia_context_compaction_from_setting auto "$3"
 }
 
+# gaia_context_session_compaction_setting <main-root> <session_id> <window_size>:
+# print the auto-compact setting the session's context file holds, whatever
+# its age, when it was written for this window; else print nothing (rc 1).
+gaia_context_session_compaction_setting() {
+  local now="${EPOCHSECONDS:-}"
+  [ -n "$now" ] || now=$(date +%s 2>/dev/null) || now=0
+  _gaia_context_parse_reading "${1:-}" "${2:-}" "$now" && [ -n "$_gaia_context_reading_setting" ] &&
+    [ "$_gaia_context_reading_window" = "${3:-}" ] || return 1
+  printf '%s\n' "$_gaia_context_reading_setting"
+}
+
 # gaia_context_band <used_tokens> <window_size> <line> [<compaction_tokens>]: green|yellow|red|fire|skull.
 # A reading at or past a threshold is in that band, the same comparisons the
 # statusline makes. rc 1 and no band on a zero line (checkpoint off), rc 2 on a
@@ -478,14 +515,22 @@ gaia_context_band_at_or_past_line() {
   case "${1:-}" in red | fire | skull) return 0 ;; *) return 1 ;; esac
 }
 
-# gaia_context_summary <used_tokens> <window_size>: "Context P% (Uk of Wk)", or
-# "Context unavailable" for a zero window. rc 2 on a non-integer argument.
+# gaia_context_summary <used_tokens> <window_size> [<compaction_setting_tokens>]:
+# "Context P% (Uk of Sk)" against the auto-compact setting, the reading Claude
+# Code's own context meter shows; with no setting (a reading from an older
+# writer) against the window, "Context P% (Uk of Wk window)". "Context
+# unavailable" for a zero window. rc 2 on a bad argument.
 gaia_context_summary() {
-  local regex='^[0-9]{1,12}$'
+  local regex='^[0-9]{1,12}$' setting_regex='^[1-9][0-9]{0,11}$'
   [[ ${1:-} =~ $regex && ${2:-} =~ $regex ]] || return 2
+  [ -z "${3:-}" ] || [[ $3 =~ $setting_regex ]] || return 2
   if [ "$((10#$2))" -le 0 ]; then
     printf 'Context unavailable\n'
     return 0
   fi
-  printf 'Context %s%% (%sk of %sk)\n' "$((10#$1 * 100 / 10#$2))" "$((10#$1 / 1000))" "$((10#$2 / 1000))"
+  if [ -n "${3:-}" ]; then
+    printf 'Context %s%% (%sk of %sk)\n' "$((10#$1 * 100 / 10#$3))" "$((10#$1 / 1000))" "$((10#$3 / 1000))"
+  else
+    printf 'Context %s%% (%sk of %sk window)\n' "$((10#$1 * 100 / 10#$2))" "$((10#$1 / 1000))" "$((10#$2 / 1000))"
+  fi
 }

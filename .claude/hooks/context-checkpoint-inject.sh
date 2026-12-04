@@ -184,12 +184,12 @@ positive_integer_pattern='^[1-9][0-9]*$'
 checkpoint_fields=$(
   gaia_context_read "$main_root" "$session_id" "$now" >/dev/null || exit 1
   used="$_gaia_context_reading_used" window="$_gaia_context_reading_window"
-  compaction="$_gaia_context_reading_compaction"
+  compaction="$_gaia_context_reading_compaction" setting="$_gaia_context_reading_setting"
   # A zero window makes every band threshold zero, which would read as skull.
   [[ $window =~ $positive_integer_pattern ]] || exit 1
   line=$(gaia_context_effective_line "$main_root" "$window" "$compaction") || exit 1
   gaia_context_band "$used" "$window" "$line" "$compaction" || exit 1
-  gaia_context_summary "$used" "$window" || exit 1
+  gaia_context_summary "$used" "$window" "$setting" || exit 1
 ) || exit 0
 band="${checkpoint_fields%%$'\n'*}"
 summary="${checkpoint_fields#*$'\n'}"

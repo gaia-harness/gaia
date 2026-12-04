@@ -112,6 +112,48 @@ write_old_override() {
   [ "$status" -eq 0 ]
 }
 
+@test "write then read: the compaction setting round-trips and stands only for its window" {
+  gaia_context_write "$MAIN" "$SESSION_ID" 51.075 204300 1000000 1700000000 367000 400000
+  run jq -e '.version == 1 and .compaction_tokens == 367000 and .compaction_setting_tokens == 400000' "$(context_file)"
+  [ "$status" -eq 0 ]
+  gaia_context_read "$MAIN" "$SESSION_ID" 1700000000 >/dev/null
+  [ "$_gaia_context_reading_setting" = 400000 ]
+  run gaia_context_session_compaction_setting "$MAIN" "$SESSION_ID" 1000000
+  [ "$status" -eq 0 ]
+  [ "$output" = 400000 ]
+  echo "case: another window reads no setting"
+  run gaia_context_session_compaction_setting "$MAIN" "$SESSION_ID" 200000
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  echo "case: a file without the field reads no setting"
+  gaia_context_write "$MAIN" "$SESSION_ID" 25.5 255000 1000000 1700000000 367000
+  run jq -e 'has("compaction_setting_tokens") | not' "$(context_file)"
+  [ "$status" -eq 0 ]
+  gaia_context_read "$MAIN" "$SESSION_ID" 1700000000 >/dev/null
+  [ -z "$_gaia_context_reading_setting" ]
+  run gaia_context_session_compaction_setting "$MAIN" "$SESSION_ID" 1000000
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "write: used_tokens_source is stored for transcript and percentage and left out for anything else" {
+  local token_source
+  for token_source in transcript percentage; do
+    gaia_context_write "$MAIN" "$SESSION_ID" 34 204300 1000000 1700000000 367000 400000 "$token_source"
+    run jq -e --arg token_source "$token_source" '.version == 1 and .used_tokens_source == $token_source' "$(context_file)"
+    [ "$status" -eq 0 ]
+  done
+  for token_source in "" window Transcript 'transcript"'; do
+    gaia_context_write "$MAIN" "$SESSION_ID" 34 204300 1000000 1700000000 367000 400000 "$token_source"
+    run jq -e '.version == 1 and .compaction_setting_tokens == 400000 and (has("used_tokens_source") | not)' "$(context_file)"
+    [ "$status" -eq 0 ]
+  done
+  echo "case: the reader still parses a file with the field"
+  gaia_context_write "$MAIN" "$SESSION_ID" 34 204300 1000000 1700000000 367000 400000 transcript
+  run gaia_context_read "$MAIN" "$SESSION_ID" 1700000000
+  [ "$output" = "fresh 204300 1000000" ]
+}
+
 @test "compaction setting forms: tokens, k and M suffixes, bare thousands, auto, and refusals" {
   local row value expected
   for row in "400000 400000" "500k 500000" "1M 1000000" "200 200000" "auto auto" "100000 100000"; do
@@ -552,15 +594,27 @@ expect_state() {
   [ -z "$output" ]
 }
 
-@test "summary text and unavailable window" {
-  echo "case: format matches the audit loop option text"
-  run gaia_context_summary 320000 1000000
+@test "summary text reads against the setting, else the window, and a zero window is unavailable" {
+  echo "case: with a setting, the percentage and the denominator are the setting's"
+  run gaia_context_summary 204300 1000000 400000
   [ "$status" -eq 0 ]
-  [ "$output" = "Context 32% (320k of 1000k)" ]
-  run gaia_context_summary 450000 1000000
-  [ "$output" = "Context 45% (450k of 1000k)" ]
+  [ "$output" = "Context 51% (204k of 400k)" ]
+  run gaia_context_summary 204300 1000000 600000
+  [ "$output" = "Context 34% (204k of 600k)" ]
+
+  echo "case: with no setting, the window stands in and says so"
+  run gaia_context_summary 204300 1000000
+  [ "$status" -eq 0 ]
+  [ "$output" = "Context 20% (204k of 1000k window)" ]
   run gaia_context_summary 12345 200000
-  [ "$output" = "Context 6% (12k of 200k)" ]
+  [ "$output" = "Context 6% (12k of 200k window)" ]
+
+  echo "case: a setting that is not a positive whole number is rc 2 and prints nothing"
+  for setting in 0 abc 1.5 -400000; do
+    run gaia_context_summary 204300 1000000 "$setting"
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+  done
 
   echo "case: a zero window prints unavailable"
   run gaia_context_summary 100 0

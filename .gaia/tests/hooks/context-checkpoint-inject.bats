@@ -285,6 +285,18 @@ mark_band() {
   done
 }
 
+@test "a reading that stores the auto-compact setting reports against it, not the window" {
+  local setting compaction first_line
+  setting="$(gaia_context_compaction_setting_on_window auto "$WINDOW")"
+  compaction="$(gaia_context_compaction_from_setting "$setting" "$WINDOW")"
+  [ "$setting" -lt "$WINDOW" ] || { echo "setting $setting is not below the window"; return 1; }
+  gaia_context_write "$MAIN_ROOT" "$SID" 1 "$RED" "$WINDOW" "$(date +%s)" "$compaction" "$setting"
+  invoke "$(payload)"
+  [ "$HOOK_STATUS" -eq 0 ]
+  first_line="$(jq -r .hookSpecificOutput.additionalContext <"$TEMPORARY_DIRECTORY/stdout" | head -1)"
+  [ "$first_line" = "Context checkpoint: red band reached (Context $((RED * 100 / setting))% ($((RED / 1000))k of $((setting / 1000))k))." ] || { echo "got: $first_line"; return 1; }
+}
+
 @test "a sub-agent payload past red is silent, unmarked and parse-free; the same payload without agent_id emits" {
   make_shim
   write_reading "$RED"
