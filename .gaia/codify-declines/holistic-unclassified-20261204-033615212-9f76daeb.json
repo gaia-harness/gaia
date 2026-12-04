@@ -1,0 +1,8 @@
+{
+  "format_version": 1,
+  "finding_class": "holistic/unclassified",
+  "declined_at": "2026-12-04T03:36:15.212Z",
+  "declined_at_pr_count": 41,
+  "declined_at_audited_pr_count": 660,
+  "tally_schema_version": 4
+}

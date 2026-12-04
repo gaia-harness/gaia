@@ -1,0 +1,8 @@
+{
+  "format_version": 1,
+  "finding_class": "holistic/overclaimed-guarantee",
+  "declined_at": "2026-12-04T03:36:13.797Z",
+  "declined_at_pr_count": 18,
+  "declined_at_audited_pr_count": 660,
+  "tally_schema_version": 4
+}
