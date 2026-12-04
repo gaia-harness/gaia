@@ -105,10 +105,8 @@ gaia_statusline_left() {
   fi
   [ -n "$model" ] && rendered="${rendered:+$rendered$separator}${escape_character}[01;36m${model}${reset}"
 
-  # The bar needs the percentage for fill and the used-token count (from the
-  # transcript, else Claude Code's percentage of the compaction setting or
-  # window) plus the window
-  # for color; without all three there is no honest bar.
+  # The bar needs the percentage for fill and the used-token count plus the
+  # window for color; without all three there is no honest bar.
   if [ -n "$used_percentage" ] && [ -n "$window" ] && [ -n "$tokens" ] && command -v gaia_context_bands >/dev/null 2>&1; then
     integer_part="${used_percentage%%.*}"
     fraction_part=""
