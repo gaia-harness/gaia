@@ -25,8 +25,25 @@
 #   audit-dispositions-check.sh record-residual --root <R> --run-folder <D> --finding <file> [--decision accept|waive|fix|fixed|discard|repaired]
 #   audit-dispositions-check.sh amend-repair-paths --root <R> --run-folder <D> --finding <file>
 #   audit-dispositions-check.sh undecided      --root <R> --run-folder <D>
+#   audit-dispositions-check.sh unsettled-disputes --root <R> --run-folder <D> --round <r>
 #
-# Dispositions: fix, accept-residual, waive-out-of-scope, file, divert.
+# unsettled-disputes is read-only: after round r's commit it lists the
+# `conflicts with requirement:` disputes of round r's fixer that no later round
+# can settle requirement-decided (Critical, security-class, or no verified
+# requirement) and that no human decided or was already asked about, as JSON;
+# the unit stops needs-human on a non-empty list. Its selection and output
+# shape: _command_unsettled_disputes in audit-dispositions-grade-lib.sh.
+#
+# Dispositions: fix, accept-residual, waive-out-of-scope, file, divert,
+# requirement-decided.
+#
+# requirement-decided settles a re-raised finding an earlier round's fixer
+# disputed under a requirement the verifier confirmed at its line; the entry
+# carries that `requirement` {path, line, quote} copied from the fixer result.
+# It is no accept: no human decided it, it widens nothing accept-residual or
+# a human accept covers, and as a non-fix disposition a Critical, security-class
+# or vetoed key refuses it (critical-not-fix, security-not-fix,
+# vetoed-not-fix). It carries forward like an accepted key and leaves A(r).
 #
 # amend-repair-paths adds the finding file's repair_paths to the veto on its key
 # in vetoes.json, keeping the veto's start round, so a repair a fix round
@@ -74,6 +91,16 @@
 #                               needs one stops the unit with needs-human)
 #   missing-basis               waive-out-of-scope without basis triage-threshold|cross-remit
 #   cross-remit-basis-mismatch  basis cross-remit on a finding not flagged cross_remit
+#   requirement-quote           a requirement-decided entry whose requirement is not a
+#                               repo-relative path, line and quote with the quote an exact
+#                               substring of that line of the file in the dispositions
+#                               file's `tree`, read with git, and as long as
+#                               gaia_requirement_quote_failure (audit-triage-lib.sh) requires
+#   requirement-undisputed      a requirement-decided entry with no round k < r whose
+#                               fixer-<k>-audit.json, judged by a passing verifier-<k>-<a>.json
+#                               (judged.result_sha its sha256), returned disputed a result by
+#                               the same member on the same path whose requirement has the
+#                               same path and quote (class and line may differ)
 #   unknown-key                 a non-fix entry with no matching finding and no binding
 #                               veto: reads as Critical and security (fail closed). A fix
 #                               entry passes, since it can only add work, never hide a
@@ -165,7 +192,8 @@
 # come from the snapshot when present, else from live findings; `unknown` when
 # neither knows the key. pr-sections prints the PR-body records from the same
 # lookup: accepted residuals and cross-remit waivers in the keyed form
-# /gaia-residue parses, triage-threshold waivers and honored triage marks as
+# /gaia-residue parses, requirement-decided keys as `path:line`, title and the
+# requirement quoted, triage-threshold waivers and honored triage marks as
 # key-less one-liners deduplicated by key, a vetoed key's accept, waiver and
 # triage rows excluded whatever the round (only divert rows keep the per-round
 # limit), diverts as a count only, and the not-filed section
@@ -198,31 +226,31 @@ case "${BASH_SOURCE[0]}" in
   *) _GAIA_DISPOSITIONS_DIRECTORY="." ;;
 esac
 # jq defs shared with the render library, defined here so grading never depends
-# on it loading; security_class also bounds a human's recorded accept or waive.
+# on it loading. security_class is audit-triage-lib.sh's, sourced first.
 # shellcheck disable=SC2016
 _RESIDUAL_REASON_JQ='
 def residual_reason($lookup_entry):
   if ($lookup_entry.failure_mode | type) == "string" and ($lookup_entry.failure_mode | test("\\S")) then $lookup_entry.failure_mode else .reason end;
 '
-_SECURITY_CLASS_JQ='def security_class: ((.severity | IN("major", "minor")) | not) or (.security | if type == "boolean" then . else true end);'
 
+# Fail loud: grading on with _TRIAGE_MEMBERS unbound would honor nothing, and
+# the render library builds jq from _SECURITY_CLASS_JQ as it loads.
+# shellcheck source=/dev/null
+. "$_GAIA_DISPOSITIONS_DIRECTORY/audit-triage-lib.sh" 2>/dev/null ||
+  { printf 'audit-dispositions-check: cannot load %s/audit-triage-lib.sh\n' "$_GAIA_DISPOSITIONS_DIRECTORY" >&2; exit 3; }
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/filing-outcomes-lib.sh"
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-pr-sections-lib.sh"
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/exclusive-lock-lib.sh"
-# Fail loud: grading on with _TRIAGE_MEMBERS unbound would honor nothing.
-# shellcheck source=/dev/null
-. "$_GAIA_DISPOSITIONS_DIRECTORY/audit-triage-lib.sh" 2>/dev/null ||
-  { printf 'audit-dispositions-check: cannot load %s/audit-triage-lib.sh\n' "$_GAIA_DISPOSITIONS_DIRECTORY" >&2; exit 3; }
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-dispositions-grade-lib.sh"
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-dispositions-snapshot-lib.sh"
 
 _usage() {
-  printf 'usage: audit-dispositions-check.sh check|check-all|check-outcomes|waiver-table|pr-sections|residual-count|record-residual|amend-repair-paths|undecided --root <R> --run-folder <D> [--round <r>|--rounds <a>-<b>] [--snapshot-dir <S>] [--finding <file> [--decision accept|waive|fix|fixed|discard|repaired]]\n' >&2
+  printf 'usage: audit-dispositions-check.sh check|check-all|check-outcomes|waiver-table|pr-sections|residual-count|record-residual|amend-repair-paths|undecided|unsettled-disputes --root <R> --run-folder <D> [--round <r>|--rounds <a>-<b>] [--snapshot-dir <S>] [--finding <file> [--decision accept|waive|fix|fixed|discard|repaired]]\n' >&2
   return 2
 }
 
@@ -370,7 +398,7 @@ main() {
     esac
   done
   case "$subcommand" in
-    check | check-all | check-outcomes | waiver-table | pr-sections | residual-count | record-residual | amend-repair-paths | undecided) ;;
+    check | check-all | check-outcomes | waiver-table | pr-sections | residual-count | record-residual | amend-repair-paths | undecided | unsettled-disputes) ;;
     *) _usage; return 2 ;;
   esac
   [ -n "$RUN_FOLDER" ] || { _usage; return 2; }
@@ -390,6 +418,7 @@ main() {
     record-residual) _command_record_residual ;;
     amend-repair-paths) _command_amend_repair_paths ;;
     undecided) _command_undecided ;;
+    unsettled-disputes) _command_unsettled_disputes ;;
   esac
 }
 

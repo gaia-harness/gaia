@@ -3,8 +3,9 @@
 # The residual recorder of audit-dispositions-check.sh (record-residual), split
 # out of audit-pr-sections-lib.sh, which sources it. It relies on that file's
 # _evaluator, _ROW_TEXT_JQ and _open_round_entries, the helpers
-# audit-recorded-decision-lib.sh defines, and audit-dispositions-check.sh's
-# _error, _SECURITY_CLASS_JQ, RUN_FOLDER, FINDING_FILE and DECISION. Runs nothing at source time.
+# audit-recorded-decision-lib.sh defines, audit-triage-lib.sh's
+# _SECURITY_CLASS_JQ, and audit-dispositions-check.sh's
+# _error, RUN_FOLDER, FINDING_FILE and DECISION. Runs nothing at source time.
 
 # _command_record_residual: append one row for the finding in FINDING_FILE to
 # the run's recorded residuals, unless its member's key already has a latest

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The one writer of the PR body's audit disposition sections: the accepted
-# residuals, out-of-scope, waived, cross-remit-fixed, not-filed and
-# decided-unattended records `audit-dispositions-check.sh pr-sections` renders.
+# residuals, out-of-scope, waived, cross-remit-fixed, requirement-decided,
+# not-filed and decided-unattended records `audit-dispositions-check.sh
+# pr-sections` renders.
 #
 #   audit-pr-sections-publish.sh --root <R> --run-folder <D> --pr <N>
 #       [--body-in <file> --body-out <file>]

@@ -7,9 +7,9 @@
 # and veto removal behind a discard one, and the review check and veto mark behind a
 # repaired one. Sourced by audit-pr-sections-lib.sh
 # and pr-review-record-lib.sh, and sources audit-veto-lib.sh for the fix-record
-# pairing an amend attests against and the re-report tolerance. Relies on audit-triage-lib.sh's _roster_owners
-# and _GAIA_REPAIR_PATHS_SHAPED_JQ and the caller's _error, _evaluator,
-# _round_lookup, _SECURITY_CLASS_JQ, gaia_exclusive_lock_take,
+# pairing an amend attests against and the re-report tolerance. Relies on audit-triage-lib.sh's _roster_owners,
+# _GAIA_REPAIR_PATHS_SHAPED_JQ, _GAIA_REPO_RELATIVE_PATH_JQ and _SECURITY_CLASS_JQ and the caller's _error, _evaluator,
+# _round_lookup, gaia_exclusive_lock_take,
 # _GAIA_DISPOSITIONS_DIRECTORY, ROOT, RUN_FOLDER and FINDING_FILE;
 # pr-review-record-lib.sh calls only _veto_recorded_fix, _veto_withdraw and
 # _repair_paths_owned, which need no _round_lookup or _SECURITY_CLASS_JQ. Runs
@@ -39,7 +39,7 @@ _repair_paths_owned() {
   repair_paths="$(jq -c "$_GAIA_REPAIR_PATHS_SHAPED_JQ"'.repair_paths // [] | if repair_paths_shaped then . else error("bad") end' "$FINDING_FILE" 2>/dev/null)" ||
     { _error "repair_paths in $FINDING_FILE must be an array of non-empty paths"; return 3; }
   [ "$repair_paths" != "[]" ] || return 0
-  unnormalized="$(printf '%s' "$repair_paths" | jq -r 'map(select(test("^/|//|/$|(^|/)\\.\\.?(/|$)"))) | first // empty')"
+  unnormalized="$(printf '%s' "$repair_paths" | jq -r "$_GAIA_REPO_RELATIVE_PATH_JQ"'map(select(repo_relative_path | not)) | first // empty')"
   [ -z "$unnormalized" ] ||
     { _error "fix refused: repair path $unnormalized is not a repo-relative path; write it without a leading ./ or /, and with no . or .. or empty segment (src/b.sh)"; return 3; }
   owners="$(_roster_owners "$ROOT" "$_GAIA_DISPOSITIONS_DIRECTORY" "$repair_paths")" || owners="{}"

@@ -377,11 +377,18 @@ gaia_loop_decide_member() {
 # dispositions-<r>.json (the fixer's text is untrusted and only a fix entry can
 # be refused), caps each path at 160 characters like the reason, takes each one's severity from that entry (null when it
 # carries none), and marks it repeated when round r-1's fixer disputed the same key that way.
+# Given round r's snapshot as a third argument, it also drops each entry the
+# next round settles requirement-decided: requirement_settles
+# (audit-triage-lib.sh, sourced by the caller; unloaded, nothing settles) holds for the entry's summary in
+# the snapshot's counted_keys, the hook's own sidecar read with severity and
+# security, against gaia_requirement_verified_disputes. A key counted_keys
+# lacks (one the branch did not author) is kept. The dispositions check's
+# unsettled-disputes passes no snapshot and gets every dispute.
 # The bound hook stores this list on the checkpoint; audit-accept-finding <n>
 # takes entry n's key and refuses it when its severity is critical. A round with no fixer file prints [].
 # rc 2 on a bad argument, 5 on an unparseable file, 6 without jq.
 gaia_loop_disputed_entries() {
-  local run_directory="${1-}" round="${2-}" fixer_file dispositions_file previous_file current previous='[]' dispositions='[]'
+  local run_directory="${1-}" round="${2-}" snapshot="${3:-null}" fixer_file dispositions_file previous_file current previous='[]' dispositions='[]' verified='[]'
   command -v jq >/dev/null 2>&1 || return 6
   [ -n "$run_directory" ] || return 2
   gaia_loop_is_uint "$round" || return 2
@@ -403,20 +410,38 @@ gaia_loop_disputed_entries() {
   if [ -e "$dispositions_file" ]; then
     dispositions=$(jq -c '[(.entries // [])[]? | select(type == "object")]' "$dispositions_file" 2>/dev/null) || return 5
   fi
-  jq -n -c --argjson current "$current" --argjson previous "$previous" --argjson dispositions "$dispositions" '
+  # Only a requirement dispute can settle, so the verifier files are read only
+  # when a snapshot is given and the fixer returned one.
+  # Without audit-triage-lib.sh loaded nothing settles: every dispute stays a
+  # human decision, the safe direction.
+  # shellcheck disable=SC2016
+  local settles_jq='def requirement_settles($verified): false;'
+  case "$snapshot $current" in
+    null\ *) ;;
+    *'"reason":"conflicts with requirement:'*)
+      if [ -n "${_GAIA_REQUIREMENT_SETTLES_JQ-}" ]; then
+        settles_jq="$_SECURITY_CLASS_JQ$_GAIA_REQUIREMENT_SETTLES_JQ"
+        verified="$(gaia_requirement_verified_disputes "$run_directory" "$round")" || verified='[]'
+      fi ;;
+  esac
+  jq -n -c --argjson current "$current" --argjson previous "$previous" --argjson dispositions "$dispositions" \
+    --argjson snapshot "$snapshot" --argjson verified "$verified" "$settles_jq"'
     def key: [.member, .finding_class, .path, .line];
-    [$current[] | select((.path | type == "string" and length > 0) and (.line | type == "number" and . >= 0 and floor == .))
+    (if ($snapshot | type) == "object" and ($snapshot.counted_keys | type) == "array" then $snapshot.counted_keys else [] end) as $summaries
+    | [$current[] | select((.path | type == "string" and length > 0) and (.line | type == "number" and . >= 0 and floor == .))
       | key as $k
       | select(any($dispositions[]; .disposition == "fix" and key == $k))
+      | select($verified == [] or (([$summaries[] | select(key == $k)] | first) | requirement_settles($verified) | not))
       | {member, finding_class, path: (.path | if length > 160 then .[0:157] + "..." else . end), line,
          severity: ([$dispositions[] | select(key == $k) | .severity | select(IN("critical", "major", "minor"))] | first),
          reason,
          repeated: any($previous[]; key == $k)}]'
 }
 
-# gaia_loop_checkpoint_disputes <run-directory> <round>: gaia_loop_disputed_entries
-# for the checkpoint hook, [] on any failure: a failure drops the refused-fix
-# list, and with it audit-accept-finding, rather than the checkpoint.
+# gaia_loop_checkpoint_disputes <run-directory> <round> <round-snapshot>:
+# gaia_loop_disputed_entries for the checkpoint hook, so a dispute the next
+# round settles is no human decision there; [] on any failure: a failure drops
+# the refused-fix list, and with it audit-accept-finding, rather than the checkpoint.
 gaia_loop_checkpoint_disputes() {
   gaia_loop_disputed_entries "$@" || printf '[]\n'
 }

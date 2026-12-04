@@ -225,6 +225,71 @@ assert_fail_kind() {
   assert_fail_kind missing-disposition "m c1 a.txt 3"
 }
 
+# The requirement line the requirement cases quote: a real brief's sentence.
+BRIEF_LINE="Do not let the browser's built-in validation (\`required\`, \`minlength\`, \`maxlength\`) block a submit, so the messages below always show. \`aria-required\` is fine."
+
+# commit_brief: commit brief.md holding BRIEF_LINE as its only line.
+commit_brief() {
+  printf '%s\n' "$BRIEF_LINE" >"$REPO/brief.md"
+  git -C "$REPO" add brief.md
+  git -C "$REPO" commit -q -m brief
+}
+
+# brief_requirement <line> <quote>: a requirement on brief.md.
+brief_requirement() {
+  jq -n -c --argjson line "$1" --arg quote "$2" '{path: "brief.md", line: $line, quote: $quote}'
+}
+
+# requirement_result <disposition> <requirement-json>: the default result with
+# b.txt's entry returned <disposition> under a `conflicts with requirement:`
+# reason and carrying <requirement>; b.txt is left unedited.
+requirement_result() {
+  default_result | jq --arg disposition "$1" --argjson requirement "$2" '
+    .results[1] |= (.disposition = $disposition | .reason = "conflicts with requirement: brief.md says so" | .changed_paths = []
+      | .requirement = $requirement)
+    | .changed_paths = ["a.txt"]'
+}
+
+# requirement_case <disposition> <requirement-json>: a fresh round whose fixer
+# fixed a.txt and returned b.txt as <disposition> carrying <requirement>, checked.
+requirement_case() {
+  reset_case
+  prepare
+  edit a.txt
+  requirement_result "$1" "$2" >"$RESULT_FILE"
+  do_check
+}
+
+@test "requirement: an exact quote of a tracked line passes; a changed character, a line past the end, a short quote, a fixed result and a ./ path each fail requirement-quote" {
+  commit_brief
+  printf 'case: %s\n' 'the whole brief line' >&2
+  requirement_case disputed "$(brief_requirement 1 "$BRIEF_LINE")"
+  [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
+  printf 'case: %s\n' 'one changed character' >&2
+  requirement_case disputed "$(brief_requirement 1 "Do not let the browser's built-in Validation")"
+  assert_fail_kind requirement-quote "b.txt:5: requirement brief.md:1: the quote is not on line 1" || return 1
+  printf 'case: %s\n' 'a line past the end of the file' >&2
+  requirement_case disputed "$(brief_requirement 2 "$BRIEF_LINE")"
+  assert_fail_kind requirement-quote "b.txt:5: requirement brief.md:2: line 2 is past the end of the file" || return 1
+  printf 'case: %s\n' 'a 19-character quote of four words' >&2
+  requirement_case disputed "$(brief_requirement 1 "Do not let the brow")"
+  assert_fail_kind requirement-quote "the quote is shorter than the minimum of 20 characters and 3 words" || return 1
+  printf 'case: %s\n' 'a 23-character quote of two words' >&2
+  requirement_case disputed "$(brief_requirement 1 'validation (`required`,')"
+  assert_fail_kind requirement-quote "the quote is shorter than the minimum of 20 characters and 3 words" || return 1
+  printf 'case: %s\n' 'a requirement on a fixed result' >&2
+  reset_case
+  prepare
+  edit a.txt
+  edit b.txt
+  default_result | jq --argjson requirement "$(brief_requirement 1 "$BRIEF_LINE")" '.results[1].requirement = $requirement' >"$RESULT_FILE"
+  do_check
+  assert_fail_kind requirement-quote "b.txt:5: requirement brief.md:1: the result is not disputed" || return 1
+  printf 'case: %s\n' 'a path with a ./ segment' >&2
+  requirement_case disputed '{"path":"./brief.md","line":1,"quote":"Do not let the browser block"}'
+  assert_fail_kind requirement-quote "the requirement path is not repo-relative"
+}
+
 @test "declaration rule: undeclared edits, new files and reverts fail, declared ones pass (case table incl. a spaced path)" {
   # row: an undeclared edit to a tracked file fails undeclared-path (UAT-002b)
   prepare
@@ -1089,10 +1154,10 @@ moved_library_paths() {
 @test "baseline pins the verifier and its libraries beside the baseline file and records their digest" {
   prepare
   for file_name in audit-fix-verify.sh main-root-lib.sh audit-key-lib.sh \
-    audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh; do
+    audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-triage-lib.sh; do
     cmp "$RUN_FOLDER/verifier-bin-1/$file_name" "$BATS_TEST_DIRNAME/../$file_name"
   done
-  jq -e '(.verifier_files | sort) == ["audit-fix-verify-check-lib.sh","audit-fix-verify-state-lib.sh","audit-fix-verify.sh","audit-key-lib.sh","main-root-lib.sh"]
+  jq -e '(.verifier_files | sort) == ["audit-fix-verify-check-lib.sh","audit-fix-verify-state-lib.sh","audit-fix-verify.sh","audit-key-lib.sh","audit-triage-lib.sh","main-root-lib.sh"]
     and (.verifier_digest | test("^[0-9a-f]{64}$"))' "$BASELINE_FILE" >/dev/null
 }
 

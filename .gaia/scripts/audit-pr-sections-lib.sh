@@ -4,7 +4,7 @@
 # audit-dispositions-check.sh, split out to keep that script small. Sourced by
 # it, and it relies on the caller's _error, _load_vetoes, _valid_dispositions, _carried_keys,
 # _round_lookup, _live_lookup, _has_snapshot, _snapshot_path, _divert_line,
-# _RESIDUAL_REASON_JQ, _SECURITY_CLASS_JQ, _TEMPORARY_FILES, _TRIAGE_MEMBERS,
+# _RESIDUAL_REASON_JQ, audit-triage-lib.sh's _SECURITY_CLASS_JQ (loaded first), _TEMPORARY_FILES, _TRIAGE_MEMBERS,
 # _GAIA_DISPOSITIONS_DIRECTORY, ROOT, RUN_FOLDER and VETOES. Sources audit-recorded-decision-lib.sh, audit-decided-unattended-lib.sh, pr-body-sections-lib.sh and audit-record-residual-lib.sh and runs nothing else at source time. Never `cd`s.
 
 # shellcheck source=/dev/null
@@ -40,7 +40,9 @@ def line_of: if type == "number" and . >= 1 then . else 1 end;
 # round: the veto repairs it, so it is no longer a residual or a waiver. A
 # divert row drops a key only for the rounds its veto binds. An accept row for
 # a key the round history lists in that round's human_accepted_keys
-# (audit-accept-finding) leads with "Human decision: ".
+# (audit-accept-finding) leads with "Human decision: ". A requirement-decided
+# row's reason is the entry's title (its class when it has none) and the
+# requirement it rests on as path:line plus the quote.
 # shellcheck disable=SC2016
 _ROWS_JQ="$_ROW_TEXT_JQ$_RESIDUAL_REASON_JQ"'
 def key_array: [.member, .finding_class, .path, .line];
@@ -52,10 +54,11 @@ def in_bound: . != null and .security == false and .severity != "critical";
 | [$history[] | select(.round == $round) | .human_accepted_keys // [] | .[]] as $human_accepted_keys
 | [ (.entries[] | select(.disposition != "fix")
       | select(key_array as $key | ($vetoed_keys | any(. == $key))
-          or (.disposition | IN("accept-residual", "waive-out-of-scope")) and ($ever_vetoed_keys | any(. == $key)) | not)
+          or (.disposition | IN("accept-residual", "waive-out-of-scope", "requirement-decided")) and ($ever_vetoed_keys | any(. == $key)) | not)
       | $lookup_by_key[(key_array | tojson)] as $lookup_entry
       | (if .disposition == "accept-residual" then "accept"
          elif .disposition == "divert" then "divert"
+         elif .disposition == "requirement-decided" then "requirement"
          elif .disposition != "waive-out-of-scope" then ""
          elif (($lookup_entry | in_bound) | not) then ""
          elif .basis == "cross-remit" then "cross"
@@ -63,7 +66,10 @@ def in_bound: . != null and .security == false and .severity != "critical";
          else "" end) as $section
       | select($section != "")
       | {round: $round, section: $section, member, path, line, finding_class,
-         reason: (if $section == "divert" then "" elif $section == "accept" then (if key_array as $key | $human_accepted_keys | any(. == $key) then "Human decision: " else "" end) + text(residual_reason($lookup_entry)) else text(.reason) end)}),
+         reason: (if $section == "divert" then ""
+           elif $section == "requirement" then
+             text("\(if (.title | type) == "string" and (.title | test("\\S")) then .title else .finding_class end); requirement `\(.requirement.path):\(.requirement.line)`: \"\(.requirement.quote)\"")
+           elif $section == "accept" then (if key_array as $key | $human_accepted_keys | any(. == $key) then "Human decision: " else "" end) + text(residual_reason($lookup_entry)) else text(.reason) end)}),
     ($lookup[] | select(.triage == true and (.member | IN($triage_members[])) and in_bound)
       | select(key_array as $key | ($disposed_keys | any(. == $key)) or ($ever_vetoed_keys | any(. == $key)) | not)
       | {round: $round, section: "triage", member, path, line, finding_class, reason: text(.triage_reason)}) ]
@@ -99,6 +105,7 @@ def line_number: if (.line | type) == "number" and .line >= 1 then .line else 1 
 def keyed: "- `\(.path):\(line_number)` \(.reason). <!-- gaia-debt-key: v1 class=\(.finding_class) path=\(.path) line=\(line_number) -->";
 def triage: "- \(.path):\(line_number) \(.finding_class): \(.reason)";
 def fixed: "- \(.path):\(line_number) \(.finding_class): fixed in \(.commit[0:12]): \(.reason)";
+def decided: "- `\(.path):\(line_number)` \(.reason)";
 def withheld($count; $noun): "- \($count) \($noun) withheld: reason failed the secret screen";
 def section($head; $rows; fmt; $noun):
   if ($rows | length) == 0 then empty
@@ -111,6 +118,7 @@ def section($head; $rows; fmt; $noun):
     section($out_of_scope_heading; ($screened | map(select(.section == "cross"))); keyed; "waived finding(s)"),
     section($waived_heading; ($screened | map(select(.section == "triage"))); triage; "waived finding(s)"),
     section($fixed_heading; ($screened | map(select(.section == "fixed"))); fixed; "fixed finding(s)"),
+    section($requirement_heading; ($screened | map(select(.section == "requirement"))); decided; "decided finding(s)"),
     (if $divert_line == "" then empty else $divert_line end),
     (if ($absent | length) == 0 and $pending == 0 then empty
      else ([$not_filed_heading, ""]
@@ -228,6 +236,7 @@ _command_pr_sections() {
     --arg divert_line "$divert_line" --arg decided "$decided" \
     --arg accepted_heading "$PR_BODY_HEADING_ACCEPTED_RESIDUALS" --arg out_of_scope_heading "$PR_BODY_HEADING_OUT_OF_SCOPE" \
     --arg waived_heading "$PR_BODY_HEADING_WAIVED" --arg fixed_heading "$PR_BODY_HEADING_CROSS_REMIT_FIXED" \
+    --arg requirement_heading "$PR_BODY_HEADING_REQUIREMENT_DECIDED" \
     --arg not_filed_heading "$PR_BODY_HEADING_NOT_FILED" "$_SECTIONS_JQ" || return 3
 }
 

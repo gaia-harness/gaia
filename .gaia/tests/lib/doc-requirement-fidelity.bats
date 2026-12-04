@@ -106,6 +106,11 @@ check_stated_choice_goes_to_the_human() {
     'Unless the entry'"'"'s direction asks for it, a repair never undoes a choice the branch says it made on purpose,' \
     'in the pull request'"'"'s body (gh pr view --json body), a commit message on the branch, or a comment beside the changed line:' \
     'return that entry disputed with a reason that starts `conflicts with requirement:` and quotes the statement and names its source.' || return 1
+  in_order "$region" \
+    'Before returning any entry `conflicts with requirement:`, look for a repair that satisfies the finding and the requirement both, reading what the code already does' \
+    'and make it; dispute only when no such repair exists, and say in the reason why none does.' \
+    'When the requirement is a line of a tracked file, that result also carries `"requirement": {"path": "<repo-relative>", "line": <1-based>, "quote": "<text copied verbatim from that line>"}`;' \
+    'a requirement from the pull request'"'"'s body or a commit message carries none.' || return 1
   keep_rule="$(grep -F -- '- **Keep wins over the proof gate.**' "$1/.claude/hooks/lib/audit-member-protocol.md")"
   need_text 'member keep rule' "$keep_rule" || return 1
   in_order "$keep_rule" 'You drop a handed finding only on cited concrete evidence: a guard at `file:line` that prevents the input or state, a test that already asserts the correct behavior, or a demonstration that the failure path is unreachable.' || return 1

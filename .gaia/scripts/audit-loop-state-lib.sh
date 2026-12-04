@@ -101,6 +101,12 @@ gaia_loop_stamp_file() {
 }
 
 # gaia_loop_run_directory <main-root> <B>: the execution run folder for B.
+# A fixer's dispute reason as a human is shown it: trailing punctuation
+# dropped and cut to 160 characters, so one long reason cannot crowd out the
+# rest of a question or stop detail.
+# shellcheck disable=SC2034 # read by audit-dispositions-check.sh unsettled-disputes
+_GAIA_LOOP_CAPPED_REASON_JQ='def capped_reason: sub("[.;\\s]+$"; "") | if length > 160 then .[0:157] + "..." else . end;'
+
 gaia_loop_run_directory() {
   printf '%s/.gaia/local/runs/%s\n' "$1" "$2"
 }
@@ -398,6 +404,8 @@ gaia_loop_recommended() {
 # relabels the in-session grant "State the rule, then continue", and, on a
 # repeat under any trigger but `context`, makes that option lead unless Accept
 # leads: another round without the rule cannot change the fixer's answer.
+# The reason of each entry is cut by _GAIA_LOOP_CAPPED_REASON_JQ, which the
+# needs-human stop for an unsettled requirement dispute shares.
 gaia_loop_pinned_question() {
   local branch="${1-}" nonce="${2-}" used="${3-}" unit_rounds="${4-}" eligible="${5-}" cap="${6-}" trigger="${7-}" reading="${8-}"
   local recommended="${9-}" line="${10-}" disputes="${11-}" compaction="${12-}" setting="${13-}"
@@ -469,7 +477,7 @@ gaia_loop_pinned_question() {
   jq -n -c --arg branch "$branch" --arg nonce "$nonce" --arg used "$used" --arg unit_rounds "$unit_rounds" \
     --arg trigger "$trigger" --arg question_context "$question_context" --arg option_context "$option_context" --arg band "$band" --arg lead "$lead" \
     --argjson eligible "$eligible" --argjson cap "$cap" --arg typed_grant_note "$typed_grant_note" --arg typed_accept_note "$typed_accept_note" \
-    --argjson disputes "$disputes" '
+    --argjson disputes "$disputes" "$_GAIA_LOOP_CAPPED_REASON_JQ"'
     ($disputes | length > 0) as $disputed
     | (if $disputed then "State the rule, then continue" else "Continue audit in this session" end) as $here_label
     | (if $disputed then "First write the rule each listed fix needs in a wiki/decisions page, or the code or docs, or tell Claude the rule to write there, so the fixer can cite it. " else "" end) as $here_first
@@ -504,7 +512,7 @@ gaia_loop_pinned_question() {
               | " The fixer will not make " + $word.fix + " until a rule requires " + $word.it + ": "
               + ([$disputes | to_entries[] | "(" + (.key + 1 | tostring) + ") " + .value.path + ":" + (.value.line | tostring)
                   + (if .value.severity == null then "" else " (" + .value.severity + ")" end) + " \""
-                  + (.value.reason | sub("[.;\\s]+$"; "") | if length > 160 then .[0:157] + "..." else . end) + "\""] | join("; "))
+                  + (.value.reason | capped_reason) + "\""] | join("; "))
               + ". To keep one as an accepted residual (never a critical or security finding), dismiss this question and type"
               + " audit-accept-finding <number> as your whole prompt. If no rule should require " + $word.it + ", pick Stop and file the remainder."
             else "" end)
@@ -557,7 +565,7 @@ _gaia_loop_disposed() {
   k=1
   while [ "$k" -lt "$3" ]; do
     if [ -f "$run/dispositions-$k.json" ]; then
-      round_disposed="$(jq -c --argjson refused "$refused" '[.entries[] | select(.disposition == "accept-residual" or .disposition == "waive-out-of-scope" or .disposition == "file" or .disposition == "divert")
+      round_disposed="$(jq -c --argjson refused "$refused" '[.entries[] | select(.disposition == "accept-residual" or .disposition == "waive-out-of-scope" or .disposition == "file" or .disposition == "divert" or .disposition == "requirement-decided")
         | [.member, .finding_class, .path, .line] as $key
         | select(((.disposition == "file" or .disposition == "divert") and ($refused | any(. == $key))) | not) | $key]' <"$run/dispositions-$k.json" 2>/dev/null)" || round_disposed=""
       [ -n "$round_disposed" ] && accumulated="$(jq -n -c --argjson accumulated "$accumulated" --argjson round_disposed "$round_disposed" '$accumulated + $round_disposed')"

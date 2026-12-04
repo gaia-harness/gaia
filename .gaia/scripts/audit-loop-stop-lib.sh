@@ -72,15 +72,23 @@ gaia_loop_reopen_due() {
 }
 
 # _gaia_loop_fixed_triples <main-root> <B> <r>: the (member, finding_class,
-# path) triples of every `fix` entry in dispositions-<k>.json, k < r. A fix
-# commit is what shifts lines, so the repeat signal matches the triple, not
-# the exact key. An unreadable file contributes nothing.
+# path) triples of every `fix` entry in dispositions-<k>.json, k < r, except
+# one whose identity key fixer-<k>-audit.json returned disputed or cannot_fix:
+# nothing was repaired, so its return is no reintroduction. A fix commit is
+# what shifts lines, so the repeat signal matches the triple, not the exact
+# key. An unreadable dispositions file contributes nothing; a missing or
+# unreadable fixer file skips nothing.
 _gaia_loop_fixed_triples() {
-  local run triples="[]" k=1 round_triples
+  local run triples="[]" k=1 round_triples unrepaired
   run="$(gaia_loop_run_directory "$1" "$2")"
   while [ "$k" -lt "$3" ]; do
     if [ -f "$run/dispositions-$k.json" ]; then
-      round_triples="$(jq -c '[.entries[]? | select(.disposition == "fix") | [.member, .finding_class, .path]]' <"$run/dispositions-$k.json" 2>/dev/null)" || round_triples=""
+      unrepaired="$(jq -c '[.results[]? | select(type == "object" and (.disposition == "disputed" or .disposition == "cannot_fix"))
+        | [.member, .finding_class, .path, .line]]' <"$run/fixer-$k-audit.json" 2>/dev/null)" || unrepaired="[]"
+      [ -n "$unrepaired" ] || unrepaired="[]"
+      round_triples="$(jq -c --argjson unrepaired "$unrepaired" '[.entries[]? | select(.disposition == "fix")
+        | select([.member, .finding_class, .path, .line] as $key | $unrepaired | any(. == $key) | not)
+        | [.member, .finding_class, .path]]' <"$run/dispositions-$k.json" 2>/dev/null)" || round_triples=""
       [ -n "$round_triples" ] && triples="$(jq -n -c --argjson accumulated "$triples" --argjson more "$round_triples" '$accumulated + $more | unique')"
     fi
     k=$((k + 1))

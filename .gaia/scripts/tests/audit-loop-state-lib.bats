@@ -661,6 +661,58 @@ disputes_run_folder() {
   [ "$status" -eq 2 ]
 }
 
+# settle_run_folder: a run folder whose round-2 fixer disputed two fix entries
+# citing a requirement and a passing verifier judged that fixer file, and
+# SNAPSHOT_SETTLE holds round 2's counted summaries: ui.tsx a major
+# non-security finding, auth.ts a security one.
+settle_run_folder() {
+  local run_folder="$BATS_TEST_TMPDIR/settle" fixer_sha
+  mkdir -p "$run_folder"
+  jq -n '{results: [
+      {member: "m", finding_class: "c/one", path: "ui.tsx", line: 4, disposition: "disputed",
+       reason: "conflicts with requirement: the brief forbids native validation",
+       requirement: {path: "brief.md", line: 1, quote: "Do not let the browser block a submit"}},
+      {member: "m", finding_class: "c/two", path: "auth.ts", line: 9, disposition: "disputed",
+       reason: "conflicts with requirement: the plan keeps the TTL in one place",
+       requirement: {path: "brief.md", line: 1, quote: "Do not let the browser block a submit"}}]}' >"$run_folder/fixer-2-audit.json"
+  jq -n '{entries: [
+      {member: "m", finding_class: "c/one", path: "ui.tsx", line: 4, disposition: "fix", severity: "major"},
+      {member: "m", finding_class: "c/two", path: "auth.ts", line: 9, disposition: "fix", severity: "major"}]}' >"$run_folder/dispositions-2.json"
+  fixer_sha="$(gaia_file_sha256 "$run_folder/fixer-2-audit.json")"
+  jq -n --arg sha "$fixer_sha" '{pass: true, judged: {result_sha: $sha}}' >"$run_folder/verifier-2-1.json"
+  printf '%s\n' "$run_folder"
+}
+SNAPSHOT_SETTLE='{"counted_keys":[{"member":"m","finding_class":"c/one","path":"ui.tsx","line":4,"severity":"major","security":false},{"member":"m","finding_class":"c/two","path":"auth.ts","line":9,"severity":"major","security":true}]}'
+
+@test "checkpoint disputes: a verified non-security requirement dispute is left to the next round and rule 1 continues; a security-class one is still listed" {
+  local run_folder disputes question
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/audit-triage-lib.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/audit-loop-automatic-lib.sh"
+  run_folder="$(settle_run_folder)"
+  printf 'case: %s\n' 'with the snapshot only the security-class dispute stays' >&2
+  disputes="$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE")"
+  [ "$(jq -c '[.[].path]' <<<"$disputes")" = '["auth.ts"]' ] || { echo "disputes: $disputes"; return 1; }
+  printf 'case: %s\n' 'without a snapshot (unsettled-disputes) both stay' >&2
+  [ "$(gaia_loop_disputed_entries "$run_folder" 2 | jq -c '[.[].path]')" = '["ui.tsx","auth.ts"]' ] || return 1
+  printf 'case: %s\n' 'no passing verifier of this fixer file: both stay' >&2
+  jq '.pass = false' "$run_folder/verifier-2-1.json" >"$run_folder/v.json" && mv "$run_folder/v.json" "$run_folder/verifier-2-1.json"
+  [ "$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE" | jq 'length')" -eq 2 ] || return 1
+  printf 'case: %s\n' 'only the settleable dispute: the list is empty and rule 1 answers automatically' >&2
+  run_folder="$(settle_run_folder)"
+  SNAPSHOT_SETTLE="$(jq -c '.counted_keys[1].security = false' <<<"$SNAPSHOT_SETTLE")"
+  jq '.results |= .[0:1]' "$run_folder/fixer-2-audit.json" >"$run_folder/f.json" && mv "$run_folder/f.json" "$run_folder/fixer-2-audit.json"
+  jq -n --arg sha "$(gaia_file_sha256 "$run_folder/fixer-2-audit.json")" '{pass: true, judged: {result_sha: $sha}}' >"$run_folder/verifier-2-1.json"
+  disputes="$(gaia_loop_checkpoint_disputes "$run_folder" 2 "$SNAPSHOT_SETTLE")"
+  [ "$disputes" = '[]' ] || { echo "disputes: $disputes"; return 1; }
+  question='{"questions":[{"options":[{"label":"Continue audit in this session (Recommended)"},{"label":"Stop and file the remainder"}]}]}'
+  run gaia_loop_automatic_answer rubric:enriching "$question" 'fresh 50000 1000000' 300000 300000 "$disputes" '' true 2 10
+  [ "$status" -eq 0 ] && [ "$output" != ask ] || { echo "answer: $status [$output]"; return 1; }
+  run gaia_loop_automatic_answer rubric:enriching "$question" 'fresh 50000 1000000' 300000 300000 "$(gaia_loop_disputed_entries "$run_folder" 2)" '' true 2 10
+  [ "$output" = ask ] || { echo "unfiltered answer: [$output]"; return 1; }
+}
+
 @test "pinned question: listed disputes are named, relabel the in-session grant, point a not-wanted rule at Stop, and keep four options at most" {
   local entries question question_text eligible cap
   entries="$(gaia_loop_disputed_entries "$(disputes_run_folder)" 6)"

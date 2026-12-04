@@ -3,7 +3,12 @@
 # The one definition of an honored triage mark, shared by the dispositions
 # check (which grades against it) and the audit loop evaluator (whose default
 # stop exempts it), the roster owner lookup both also use for cross-remit
-# vetoes, and the repair_paths shape test the veto writer and reader share.
+# vetoes, the repair_paths shape test the veto writer and reader share, the
+# repo-relative path shape and requirement-quote test the fix verifier
+# (audit-fix-verify.sh, which pins this file) and the dispositions check share,
+# and the settle predicate of a requirement dispute (security_class, the
+# verified-dispute reader and requirement_settles), which the dispositions
+# check and the checkpoint's dispute list (audit-loop-signals-lib.sh) share.
 # Sourced, never executed; defines variables and functions and runs nothing at
 # source time. Bash 3.2 compatible.
 #
@@ -27,6 +32,99 @@ _GAIA_TRIAGE_HONORED_JQ='def triage_honored: .triage == true and .security == fa
 
 # repair_paths shape, for a finding and a vetoes.json key.
 _GAIA_REPAIR_PATHS_SHAPED_JQ='def repair_paths_shaped: . == null or (type == "array" and all(.[]; type == "string" and . != ""));'
+
+# Security-class: a severity other than major or minor (Critical, or none
+# readable), or a security field that is not boolean false. Any non-fix
+# disposition of such a finding is refused (critical-not-fix, security-not-fix),
+# and a human's recorded accept or waive is bounded by it too.
+_SECURITY_CLASS_JQ='def security_class: ((.severity | IN("major", "minor")) | not) or (.security | if type == "boolean" then . else true end);'
+
+# requirement_settles($verified), applied to a finding's lookup entry (member,
+# finding_class, path, line, severity, security; null when no trusted read
+# holds the finding): a later round may dispose its re-raise
+# requirement-decided. It holds when the finding is not security-class and
+# its key is among $verified, gaia_requirement_verified_disputes's output for
+# the round whose fixer disputed it. Needs _SECURITY_CLASS_JQ before it.
+# shellcheck disable=SC2016
+_GAIA_REQUIREMENT_SETTLES_JQ='def requirement_settles($verified): . != null and (security_class | not)
+  and ([.member, .finding_class, .path, .line] as $key | any($verified[]; [.member, .finding_class, .path, .line] == $key));'
+
+# gaia_file_sha256 <file>: the file's hex sha256; rc 1 with no hash tool or an
+# unreadable file.
+gaia_file_sha256() {
+  local digest_output
+  if command -v shasum >/dev/null 2>&1; then
+    digest_output="$(shasum -a 256 <"$1")" || return 1
+  elif command -v sha256sum >/dev/null 2>&1; then
+    digest_output="$(sha256sum <"$1")" || return 1
+  else
+    return 1
+  fi
+  printf '%s\n' "${digest_output%% *}"
+}
+
+# gaia_requirement_verified_disputes <run-folder> <round>: the results of
+# fixer-<round>-audit.json returned disputed with a `conflicts with
+# requirement:` reason and a `requirement` object, as {member, finding_class,
+# path, line, requirement}, when some verifier-<round>-<a>.json passed with
+# judged.result_sha equal to that file's sha256: the verifier confirmed each
+# quote at its line. [] when the file is absent or unread, or no passing
+# verifier judged it as it now reads. One jq over the verifier files, and one
+# over the fixer file only when one of them passed.
+gaia_requirement_verified_disputes() {
+  local fixer_file="$1/fixer-$2-audit.json" fixer_sha verifier_file judged=false
+  local -a verifier_files=()
+  [ -f "$fixer_file" ] || { printf '[]\n'; return 0; }
+  for verifier_file in "$1"/verifier-"$2"-*.json; do
+    [ -f "$verifier_file" ] && verifier_files+=("$verifier_file")
+  done
+  [ "${#verifier_files[@]}" -gt 0 ] || { printf '[]\n'; return 0; }
+  fixer_sha="$(gaia_file_sha256 "$fixer_file")" || { printf '[]\n'; return 0; }
+  judged="$(jq -n --arg fixer_sha "$fixer_sha" 'any(inputs; .pass == true and .judged.result_sha == $fixer_sha)' "${verifier_files[@]}" 2>/dev/null)" || judged=false
+  [ "$judged" = true ] || { printf '[]\n'; return 0; }
+  jq -c '[(.results // [])[]? | select(type == "object" and .disposition == "disputed"
+      and (.reason | type == "string" and startswith("conflicts with requirement:")) and (.requirement | type == "object"))
+    | {member, finding_class, path, line, requirement}]' "$fixer_file" 2>/dev/null || printf '[]\n'
+}
+
+# A path spelled the way git reports a changed file: non-empty, no leading /
+# or ./, and no `.`, `..` or empty segment.
+_GAIA_REPO_RELATIVE_PATH_JQ='def repo_relative_path: type == "string" and . != "" and (test("^/|//|/$|(^|/)\\.\\.?(/|$)") | not);'
+
+# gaia_requirement_quote_failure <content-file> <line> <quote>: rc 0 when
+# <line> is a positive integer naming a line of <content-file> and <quote> is
+# an exact substring of that line that, trimmed, holds at least
+# _GAIA_REQUIREMENT_QUOTE_MINIMUM_CHARACTERS characters and
+# _GAIA_REQUIREMENT_QUOTE_MINIMUM_WORDS whitespace-separated words. Otherwise
+# prints what failed on one line and returns 1. A requirement line ends at its
+# newline; a final line without one still counts.
+# The minimum keeps a fragment that occurs in almost any line ("the", "is
+# required") from verifying, and with it from settling a finding: the quote has
+# to carry the requirement's own words. A real requirement sentence clears it.
+_GAIA_REQUIREMENT_QUOTE_MINIMUM_CHARACTERS=20
+_GAIA_REQUIREMENT_QUOTE_MINIMUM_WORDS=3
+gaia_requirement_quote_failure() {
+  local content_file="$1" line="$2" quote="$3" line_count line_text trimmed_quote
+  local -a quote_words=()
+  [[ "$line" =~ ^[1-9][0-9]{0,8}$ ]] || { printf 'line %s is not a positive integer\n' "$line"; return 1; }
+  trimmed_quote="${quote#"${quote%%[![:space:]]*}"}"
+  trimmed_quote="${trimmed_quote%"${trimmed_quote##*[![:space:]]}"}"
+  read -r -a quote_words <<<"$trimmed_quote" || true
+  if [ "${#trimmed_quote}" -lt "$_GAIA_REQUIREMENT_QUOTE_MINIMUM_CHARACTERS" ] || [ "${#quote_words[@]}" -lt "$_GAIA_REQUIREMENT_QUOTE_MINIMUM_WORDS" ]; then
+    printf 'the quote is shorter than the minimum of %s characters and %s words\n' \
+      "$_GAIA_REQUIREMENT_QUOTE_MINIMUM_CHARACTERS" "$_GAIA_REQUIREMENT_QUOTE_MINIMUM_WORDS"
+    return 1
+  fi
+  [ -f "$content_file" ] && [ -r "$content_file" ] || { printf 'the file is missing or unreadable\n'; return 1; }
+  line_count="$(awk 'END { print NR }' "$content_file")" || { printf 'the file is unreadable\n'; return 1; }
+  [ "$line" -le "$line_count" ] || { printf 'line %s is past the end of the file (%s lines)\n' "$line" "$line_count"; return 1; }
+  line_text="$(awk -v wanted="$line" 'NR == wanted { print; exit }' "$content_file")" || { printf 'the file is unreadable\n'; return 1; }
+  case "$line_text" in
+    *"$quote"*) return 0 ;;
+  esac
+  printf 'the quote is not on line %s\n' "$line"
+  return 1
+}
 
 # _roster_owned_indexes <audited-root> <scripts-directory> <lookup>: the JSON
 # array of lookup indexes whose triage-marked allowlisted entry the roster
