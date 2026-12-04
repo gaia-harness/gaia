@@ -123,7 +123,7 @@ const MyPage = () => {
 A stated requirement for server-only validation (its messages come from the action) omits both of the template's defaults; one that bans native constraint attributes alone omits only `constraint`:
 
 - **`onValidate`:** on a submit it finds invalid, Conform calls `preventDefault`, so the action never runs and its messages never render.
-- **`constraint`:** `getZodConstraint` turns the schema into native attributes, and `maxLength` caps input before the server can reject it. Without it `field.required` is undefined, so set `aria-required` on each control the schema requires instead of reading `field.required`. A `RadioGroup` takes `aria-required` in place of `required={field.required}`. A required checkbox group takes none: `aria-required` is not valid on a group and would mark every option required, so say it is required in its legend or description.
+- **`constraint`:** `getZodConstraint` turns the schema into native attributes, and `maxLength` caps input before the server can reject it. Without it `field.required` is undefined, so set `aria-required` on each control the schema requires instead of reading `field.required`. A `RadioGroup` takes `aria-required` in place of `required={field.required}`. A required checkbox group takes none: `aria-required` is not supported on its `FieldSet`, and on each checkbox it would mark every option required, so say it is required in its legend or description.
 
 ## Groups stay composed
 
