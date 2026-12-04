@@ -2,7 +2,7 @@
 type: meta
 status: active
 created: 2026-04-20
-updated: 2026-10-24
+updated: 2026-12-04
 tags: [meta, schema]
 ---
 
@@ -28,16 +28,14 @@ wiki/
 ├── entities/           # GAIA project, contributors, ecosystem actors
 <!-- gaia:maintainer-only:end -->
 ├── concepts/           # ideas/patterns (Workflow Doctrine, Worktrees, Update Workflow)
-<!-- gaia:maintainer-only:start -->
-└── meta/               # lint and consolidate reports
-<!-- gaia:maintainer-only:end -->
+└── meta/               # /gaia-wiki lint and consolidate reports, and any moved log.md
 ```
 
 ## Conventions
 
 - All notes use YAML frontmatter: type, status, created, updated, tags (minimum)
 - Wikilinks use `[[overview]]` - filenames are unique, no paths needed
-- Keep pages 100-300 lines; split if longer
+- Page length follows the file-size principle in the root `CLAUDE.md` (`## Universal Principles`)
 
 ## Operations
 

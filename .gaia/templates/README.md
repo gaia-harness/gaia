@@ -20,7 +20,7 @@ This project ships with [GAIA](https://gaiaharness.com/). Run these slash comman
 
 ## Knowledge base
 
-`wiki/` is an [Obsidian](https://obsidian.md/) vault. Open the folder in Obsidian for a graph view, backlinks, and canvas boards. Claude reads from it as the project's source of truth. Architecture decisions, conventions, and "where we left off" all live here.
+`wiki/` is an [Obsidian](https://obsidian.md/) vault. Open the folder in Obsidian for a graph view, backlinks, and canvas boards. Claude reads from it as the project's source of truth. Architecture, module, decision, data-flow and dependency notes all live here.
 
 ## Learn more
 
