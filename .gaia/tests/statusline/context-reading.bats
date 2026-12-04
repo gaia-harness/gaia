@@ -158,8 +158,7 @@ assert_context_file() {
 }
 
 @test "a transcript figure more than one point below the payload percentage is dropped for the percentage figure" {
-  # The transcript is writable by Claude's own tools, so a forged low usage
-  # must not lower the guarded reading. Fixture usage is 204300 of 400000 (51.1%).
+  # Fixture usage is 204300 of 400000 (51.1%).
   unset CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CONFIG_DIR
   local context_file="$CONTEXT_DIRECTORY/$SESSION_ID.json" transcript="$BATS_TEST_DIRNAME/fixtures/transcript-tail.jsonl"
   echo "case: a payload percentage 9 points above the transcript figure falls back to the percentage"

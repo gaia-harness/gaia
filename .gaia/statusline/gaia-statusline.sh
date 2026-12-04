@@ -194,9 +194,8 @@ if [ -n "$context_percentage" ] && [ -n "$context_window_size" ]; then
       // empty' 2>/dev/null) || context_used_tokens=""
     # The transcript is a file Claude's own tools can append to, so its figure
     # is accepted only when it is not more than one percentage point below
-    # the payload's own percentage of the denominator (a forged low usage
-    # cannot lower the guarded reading further); a lower one is dropped and
-    # the percentage-derived figure below stands.
+    # the payload's own percentage of the denominator, so a forged low usage
+    # can lower the guarded reading by at most one point.
     if [ -n "$context_used_tokens" ]; then
       if awk -v used="$context_used_tokens" -v percentage="$context_percentage" -v denominator="${context_compaction_setting_tokens:-$context_window_size}" 'BEGIN { exit !(used + 0 >= (percentage - 1) / 100 * denominator) }' 2>/dev/null; then
         context_used_tokens_source=transcript
