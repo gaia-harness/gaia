@@ -28,7 +28,7 @@ wiki/
 ├── entities/           # GAIA project, contributors, ecosystem actors
 <!-- gaia:maintainer-only:end -->
 ├── concepts/           # ideas/patterns (Workflow Doctrine, Worktrees, Update Workflow)
-└── meta/               # /gaia-wiki lint and consolidate reports, and any moved log.md
+└── meta/               # lint and consolidate reports from /gaia-wiki, and any moved log.md
 ```
 
 ## Conventions
