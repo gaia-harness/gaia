@@ -421,8 +421,6 @@ gaia_loop_disputed_entries() {
       if [ -n "${_GAIA_REQUIREMENT_SETTLES_JQ-}" ]; then
         settles_jq="$_SECURITY_CLASS_JQ$_GAIA_REQUIREMENT_SETTLES_JQ"
         verified="$(gaia_requirement_verified_disputes "$run_directory" "$round")" || verified='[]'
-        # A key an earlier round already had disposed fix and verified-disputed
-        # was not settled by the round after it, so it is kept for the human.
         earlier_round=1
         while [ "$earlier_round" -lt "$round" ]; do
           earlier_verified="$(jq -n -c --argjson earlier "$earlier_verified" --argjson found "$(gaia_requirement_verified_disputes "$run_directory" "$earlier_round")" '$earlier + $found' 2>/dev/null)" || earlier_verified='[]'
