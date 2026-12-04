@@ -96,11 +96,12 @@ _gaia_loop_fixed_keys() {
 }
 
 # _gaia_loop_reversal_keys <main-root> <B> <r>: the identity keys disposed
-# reversal-decided in dispositions-<r>.json, the round's own file: round r is
-# evaluated only once that file exists (a member on the unmoved tree joins the
-# round until then), and the dispositions check grades each entry before the
-# evaluation runs. An absent or unreadable file gives [], so the signal keeps
-# every key.
+# reversal-decided in dispositions-<r>.json, the round's own file. The bound
+# hook stores round r's snapshot at a later dispatch, after that file exists
+# (a member on the unmoved tree joins the round until then) and the
+# dispositions check has graded it. The unit's evaluate-round right after the
+# member wave finds no file. An absent or unreadable file gives [], so the
+# signal keeps every key.
 _gaia_loop_reversal_keys() {
   local run keys
   run="$(gaia_loop_run_directory "$1" "$2")"

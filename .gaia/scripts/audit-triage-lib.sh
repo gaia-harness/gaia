@@ -128,8 +128,8 @@ gaia_requirement_verified_disputes() {
 # [member, finding_class, path, line] of the fix entries of
 # dispositions-<round>.json that fixer-<round>-audit.json returned fixed, when
 # a passing verifier judged that fixer file as it now reads
-# (_gaia_fixer_file_verified). These are the repairs a later round may keep by
-# disposing a finding that asks to undo one reversal-decided. [] when a file is
+# (_gaia_fixer_file_verified). A later round's reversal-decided entry must name
+# one of these. [] when a file is
 # absent or unread, or no passing verifier judged the fixer file.
 gaia_reversal_verified_fixes() {
   local kept
