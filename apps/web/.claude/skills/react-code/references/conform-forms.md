@@ -47,7 +47,7 @@ Scenarios that fail with no error. A new miss goes in `ConformField` if the wrap
 | `useForm` without `constraint`, in any form with a schema, unless a requirement for server-only validation or no native constraint attributes overrides it (`### Server-only validation`) | No control is marked required, so assistive technology never announces it | `constraint: getZodConstraint(schema)` |
 | A composed control rendered from `getFieldList()` not keyed by `field.key` | After a list `remove`, `insert` or `reorder`, a row keyed by position shows the old value | `key={field.key}` on the control or its row |
 | A group's `FieldError` fed Conform's messages as `{message}` objects, or through a page-local mapper | A schema key shows raw, or a map miss shows nothing | `<ConformFieldError field={field} />` |
-| A `RadioGroup` missing Conform's attributes, which no getter supplies for it | Screen readers get no invalid state, error link or required state | Set `aria-invalid`, `aria-describedby` and `required={field.required}` as `### Radio group` shows |
+| A `RadioGroup` missing Conform's attributes, which no getter supplies for it | Screen readers get no invalid state, error link or required state | Set `aria-invalid`, `aria-describedby` and `required={field.required}` as `### Radio group` shows; with no constraint (`### Server-only validation`), `aria-required` on the `RadioGroup` replaces `required` |
 
 ## Form setup
 
@@ -123,7 +123,7 @@ const MyPage = () => {
 A stated requirement for server-only validation (its messages come from the action) omits both of the template's defaults; one that bans native constraint attributes alone omits only `constraint`:
 
 - **`onValidate`:** on a submit it finds invalid, Conform calls `preventDefault`, so the action never runs and its messages never render.
-- **`constraint`:** `getZodConstraint` turns the schema into native attributes, and `maxLength` caps input before the server can reject it. Without it `field.required` is undefined, so set `aria-required` on each control the schema requires instead of reading `field.required`.
+- **`constraint`:** `getZodConstraint` turns the schema into native attributes, and `maxLength` caps input before the server can reject it. Without it `field.required` is undefined, so set `aria-required` on each control the schema requires instead of reading `field.required`. A `RadioGroup` takes `aria-required` in place of `required={field.required}`. A required checkbox group takes none: `aria-required` is not valid on a group and would mark every option required, so say it is required in its legend or description.
 
 ## Groups stay composed
 
