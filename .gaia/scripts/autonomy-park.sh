@@ -37,12 +37,20 @@
 # with machine-local-ref-lib.sh and refused on a hit.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
-# refused, gh unauthenticated); 2 usage error or refused input. A failed park
-# is reported, never retried.
+# refused, gh unauthenticated); 2 usage error, refused input, or a caller
+# carrying GAIA_AUDIT_CHILD=1, refused before anything else. A failed park is
+# reported, never retried.
 #
 # The script reads no autonomy setting: its callers decide when to park.
 
 set -u
+
+# A model call an audit makes carries this marker and never parks: the audit
+# owns its verdict, and a park from inside it would push and comment midway.
+if [ "${GAIA_AUDIT_CHILD:-}" = 1 ]; then
+  printf 'autonomy-park: refused: an audit child never parks; report what blocked you in your reply\n' >&2
+  exit 2
+fi
 
 PARK_SCRIPT_DIRECTORY="${BASH_SOURCE[0]%/*}"
 [ "$PARK_SCRIPT_DIRECTORY" = "${BASH_SOURCE[0]}" ] && PARK_SCRIPT_DIRECTORY="."
@@ -140,7 +148,7 @@ comment_file="$scratch/comment.md"
 if [ -n "$pr" ]; then
   {
     printf '<!-- gaia:autonomy-park -->\n'
-    printf '**Parked: %s.** An unattended run stopped on branch `%s` and needs you.\n' "$summary" "$branch"
+    printf '**Parked: %s.** A run stopped on branch `%s` and needs you.\n' "$summary" "$branch"
     [ -z "$detail" ] || printf '\n%s\n' "$detail"
     printf '\n%s\n' "$resume"
     [ -z "$grant_line" ] || printf '\n```\n%s\n```\n' "$grant_line"

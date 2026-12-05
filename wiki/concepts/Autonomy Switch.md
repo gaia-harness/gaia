@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-03
+updated: 2026-12-05
 tags: [concepts, autonomy]
 ---
 
@@ -81,6 +81,8 @@ A checkout still running an older reader (a linked worktree branched before this
 - **Park.** The pinned audit checkpoint question, a question whose header is on the human-only list, a question with no recommended option or more than one, and a question whose recommended option is a merge (a label whose first word is `Merge`, in any case) while `may_merge` is not `true`: Claude runs `.gaia/scripts/autonomy-park.sh` with the reason code the denial names, and stops. On the default branch the park saves its state and marker without a push or a comment, and an interactive `/gaia-next` offers it first ([[GAIA Next#The queue]]). A second park there while the first's marker stands is refused. On a detached HEAD, or when a park is already pending on the default branch, every denial but the checkpoint's has Claude leave the step undone and name what needs a human in its final message.
 
 The human-only list is `.gaia/autonomy-human-only-headers.json`. The checkpoint question is recognised by its whole content, never by its header.
+
+`.gaia/autonomy-park-reasons.json` defines each park reason code and what it requires. `autonomy-park.sh` refuses, before any step and with exit 2, a caller whose environment holds `GAIA_AUDIT_CHILD=1`, the marker on a model call an audit makes, so such a call never parks the run.
 
 ### Self-governing files
 
