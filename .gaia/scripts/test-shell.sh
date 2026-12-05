@@ -20,7 +20,7 @@ case $bash_major in
 esac
 
 if [ "$bash_major_shown" = 'unknown' ] || [ "$bash_major" -lt 4 ]; then
-  echo "test:shell: bats needs bash 4 or later first on PATH (found $bash_major_shown); see .claude/skills/tdd/references/tests-shell.md" >&2
+  echo "test:shell: bats needs bash 4 or later first on PATH (found $bash_major_shown); see .claude/doctrine/testing-shell.md" >&2
   exit 1
 fi
 

@@ -529,8 +529,7 @@ const checkAsyncIoExport = () => {
 // write happens once at the tail. Each arm's checks run for their addReason
 // side effects, so `reasons` is only complete once this returns.
 const classify = () => {
-  // A route test is neither strict nor emergent: the tdd skill gives it both
-  // the red step and the worthiness review, so it carries its own label.
+  // A route test is neither strict nor emergent, so it carries its own label.
   if (ROUTE_TEST_PATTERN.test(filePath)) {
     addReason('route test: a test under app/route-tests/<route>/tests/ is owed the worthiness review on both axes');
     return 'route';

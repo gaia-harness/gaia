@@ -1,6 +1,6 @@
 # Shell Stack (bats)
 
-Tests for the bash scripts your own skills and hooks run, using the pinned npm `bats` package (bats-core). No system install is needed.
+Tests for the bash scripts your own skills and hooks run, using the pinned npm `bats` package (bats-core). No system install is needed. Which test to write and at which layer is `.claude/doctrine/testing.md`; this file is how to write and run a shell test.
 
 ## Where suites live
 
@@ -36,11 +36,9 @@ The npm bats launcher runs under the first `bash` on `PATH`. A stock Mac puts ba
 
 A test is only evidence if red is reachable. bash 3.2 skips a failing bare `[[ ]]`, and a `!`-negated command that is not the last line of a test never fails it on any bash version. Read `.claude/rules/bats-assertions.md` before writing assertions: it owns the shapes that can silently pass and the fixes, and it loads on its own when you edit a `.bats` file. Do not copy its patterns from memory.
 
-## Red-green loop for a small script
+## A small suite
 
-Say the script `scripts/slugify.sh` should print a lowercase, dash-separated slug of its argument.
-
-1. Write the first test in `tests/shell/slugify.bats`:
+`tests/shell/slugify.bats`, for a script `scripts/slugify.sh` that prints a lowercase, dash-separated slug of its argument:
 
 ```bash
 #!/usr/bin/env bats
@@ -51,10 +49,6 @@ Say the script `scripts/slugify.sh` should print a lowercase, dash-separated slu
   [ "$output" = "hello-world" ] || return 1
 }
 ```
-
-2. Run `pnpm test:shell tests/shell/slugify.bats` and confirm it fails because the script is missing or prints the wrong thing.
-3. Write the least script that passes, run again, confirm green.
-4. Add the next behavior (an empty argument exits 1 with a message), watch it fail, make it pass. One test, one change, repeat.
 
 ## More
 

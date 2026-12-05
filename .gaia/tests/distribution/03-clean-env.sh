@@ -214,7 +214,7 @@ SMOKE
     printf 'pnpm test:shell ran under a bash older than 4:\n%s\n' "$refusal_output" >&2
     exit 1
   fi
-  if [ "$(printf '%s\n' "$refusal_output" | grep -cF '.claude/skills/tdd/references/tests-shell.md')" -ne 1 ]; then
+  if [ "$(printf '%s\n' "$refusal_output" | grep -cF '.claude/doctrine/testing-shell.md')" -ne 1 ]; then
     printf 'expected exactly one line naming the shell stack reference:\n%s\n' "$refusal_output" >&2
     exit 1
   fi

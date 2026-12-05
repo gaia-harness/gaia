@@ -4,7 +4,7 @@ Contents: Testing Layers; Component Tests via Stories; Hook Tests via `renderHoo
 
 ## Testing Layers
 
-The layers below share one mocking foundation (`msw` + `@msw/data`). Which test to write and at which layer, including the story-versus-route boundary and the unit-test conditions, is owned by `.claude/doctrine/testing.md` (`## Layers`); this file is how to write a test at each layer.
+The layers below share one mocking foundation (`msw` + `@msw/data`). Which test to write and at which layer, including the story-versus-route boundary and the unit-test conditions, is owned by `.claude/doctrine/testing.md` (`## Layers`); this file is how to write a test at each layer. Paths other than `.claude/` and `wiki/` ones are relative to the web package, `apps/web/`.
 
 | Layer             | Tool                                  | Vitest project | File location                           | What to assert                                      |
 | ----------------- | ------------------------------------- | -------------- | --------------------------------------- | --------------------------------------------------- |
@@ -166,13 +166,11 @@ describe('getThings', () => {
 });
 ```
 
-The tracer bullet for services: the happy-path request returns a Zod-parsed result.
-
 ## Route Tests
 
 A route test calls a route module's `loader` or `action` with a `Request` in the `node` project. HTTP boundaries are mocked through MSW; the app's own store is real, and each Vitest worker holds its own store. A case table lives in `test.each`. Which behavior gets a route test, and what a route test cannot prove, is in `.claude/doctrine/testing.md` (`## Layers`, `## Guards and security rows`).
 
-Pass full route args (`context`, `params`, `pattern`, `request`, `url`) and run any context-providing middleware by hand, since stock loaders read what middleware populated; that hand-run provider does not prove a middleware guard. `apps/web/test/root-toast.server.test.ts` is the shape:
+Pass full route args (`context`, `params`, `pattern`, `request`, `url`) and run any context-providing middleware by hand, since stock loaders read what middleware populated; that hand-run provider does not prove a middleware guard. `test/root-toast.server.test.ts` is the shape:
 
 ```ts
 import {RouterContextProvider} from 'react-router';

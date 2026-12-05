@@ -10,7 +10,7 @@ tags: [promoted, decisions]
 ---
 # Testing Trophy Doctrine
 
-GAIA places tests by the testing trophy: write tests, not too many, mostly integration. The tdd skills, the security test writer and the worthiness review all serve that rule, so a change writes the tests its behaviors need and no more. The rules themselves live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md); this page keeps the reasons, and [[Test Layering]] keeps the reasons for each layer.
+GAIA places tests by the testing trophy: write tests, not too many, mostly integration. The security test writer and the worthiness review serve that rule, so a change writes the tests its behaviors need and no more. The rules themselves live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md); this page keeps the reasons, and [[Test Layering]] keeps the reasons for each layer.
 
 ## Decisions
 
@@ -19,6 +19,6 @@ The doctrine replaces "every check lives at the lowest layer that can prove it".
 Three reasons carry the decision:
 
 - **Route is the default.** Most behavior a user relies on crosses a route, so a route test proves it without a server or a browser, and a unit test is kept for logic the integration layer cannot cover cheaply.
-- **Named tests only.** Naming a test per function invites a test per function. Writing only the tests a behavior needs keeps the count at what the requirements ask. Test-first with the tdd skill is an opt-in tool, not a rule.
+- **Named tests only.** Naming a test per function invites a test per function. Writing only the tests a behavior needs keeps the count at what the requirements ask.
 - **An independent read of every new test.** A test that cannot fail proves nothing, and its author shares its blind spots, so a fresh-context reader judges each one. Every changed test the worthiness selection names, strict included, is judged on honesty and worth ([[Worthiness Audit]]). The merge-time presence gate reads the same ledger, so a pull request adding such a test is denied at merge until a verdict is recorded for it ([[Worthiness Presence Gate]]).
 

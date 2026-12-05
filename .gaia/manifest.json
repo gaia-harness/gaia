@@ -23,6 +23,8 @@
     ".claude/doctrine/context-checkpoint.md": "owned",
     ".claude/doctrine/execution.md": "owned",
     ".claude/doctrine/rate-limit-checkpoint.md": "owned",
+    ".claude/doctrine/testing-react.md": "owned",
+    ".claude/doctrine/testing-shell.md": "owned",
     ".claude/doctrine/testing.md": "owned",
     ".claude/hooks/audit-loop-ask-grant.sh": "owned",
     ".claude/hooks/audit-loop-bound.sh": "owned",
@@ -207,8 +209,6 @@
     ".claude/skills/gaia/references/worthiness-step.md": "owned",
     ".claude/skills/naming-conventions/references/examples.md": "owned",
     ".claude/skills/naming-conventions/SKILL.md": "owned",
-    ".claude/skills/tdd/references/tests-shell.md": "owned",
-    ".claude/skills/tdd/SKILL.md": "owned",
     ".claude/skills/update-deps/references/final-report.md": "owned",
     ".claude/skills/update-deps/references/override-audit.md": "owned",
     ".claude/skills/update-deps/references/publish.md": "owned",
@@ -546,8 +546,6 @@
     "apps/web/.claude/skills/react-code/SKILL.md": "owned",
     "apps/web/.claude/skills/skeleton-loaders/SKILL.md": "owned",
     "apps/web/.claude/skills/tailwind/SKILL.md": "owned",
-    "apps/web/.claude/skills/tdd-react/references/tests-react.md": "owned",
-    "apps/web/.claude/skills/tdd-react/SKILL.md": "owned",
     "apps/web/.env.example": "owned",
     "apps/web/.gitignore": "owned",
     "apps/web/.lintstagedrc.json": "owned",
@@ -906,7 +904,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-05T17:13:21.911Z",
+  "generated": "2026-12-05T20:18:56.089Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
