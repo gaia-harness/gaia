@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-07-01
-updated: 2026-12-03
+updated: 2026-12-05
 tags: [concept, claude, hooks]
 ---
 
@@ -21,6 +21,10 @@ A linked worktree's `.gaia/local` is a single symlink to the main checkout's `.g
 An `ephemeral` entry is consumed once and then orphaned; its owner is meant to prune it, and the backstop reaper ages out what the owner leaves.
 
 A removed feature has no owner left to prune what it wrote, so retiring one means adding a `residue` row naming its paths, and the residue sweep does the rest. `bash .gaia/scripts/state-registry-lib.sh residue-sweep` lists every present path a residue row names, with the row's reason, and paths no row claims under a separate Unknown heading; `--apply` deletes exactly the residue paths. It never deletes a live or unknown path, never follows a symlink, and never leaves `.gaia/local/`. A row whose state moves once to a new name carries a `successor`, and the sweep keeps its paths until that successor exists. `/update-gaia` offers the sweep after every update; the script's header owns the exit codes and output format.
+
+## Captures
+
+`.gaia/local/captures/<session id>.jsonl` holds each session's prompts, menu answers and cross-session messages, written by `prompt-capture.sh` ([[Claude Hooks]]). It may hold anything the user pasted, so it stays on this machine; its registry row sets how long it is kept. A `captures.list` in a run folder (`.gaia/local/runs/<branch>/`, or `runs/session-<session id>/` on the default branch or a detached HEAD) names the sessions that worked there, one id per line. A tree whose checkout lacks the hook records nothing.
 
 ## The blend record
 
