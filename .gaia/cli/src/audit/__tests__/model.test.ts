@@ -104,6 +104,15 @@ describe('shapeArguments', () => {
     expect(read).not.toContain('bypassPermissions');
     expect(read).toContain('dontAsk');
   });
+
+  test('an agent-read call runs under the printed read-only settings, not its own allow list', () => {
+    const read = shapeArguments(spec({shape: 'agentRead'}), '/s.json');
+
+    expect(read.slice(read.indexOf('--settings'))).toEqual([
+      '--settings',
+      '/s.json',
+    ]);
+  });
 });
 
 test('usageBuckets maps the CLI usage to ledger buckets, deriving 5m writes when only a total is given', () => {
@@ -197,6 +206,31 @@ describe('callModel', () => {
     await expect(callModel(contextFor(effects), spec())).rejects.toEqual(
       new AuditStop('parked', 'a read-only step changed the tree')
     );
+  });
+
+  test('a call that trips the tree check still hands its record to the session', async () => {
+    let spawned = false;
+    const records: string[] = [];
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        spawned && args.includes('--porcelain') ? ok(' M a.ts') : undefined,
+      onSpawn: (spec_, fake) => {
+        spawned = true;
+
+        return childWriting({result: '', session_id: 'child-9'})(spec_, fake);
+      },
+    });
+
+    await expect(
+      callModel(
+        {
+          ...contextFor(effects),
+          onRecord: (record) => records.push(record.sessionId),
+        },
+        spec()
+      )
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(records).toEqual(['child-9']);
   });
 
   test('a write call may change the tree', async () => {

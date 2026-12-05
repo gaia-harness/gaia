@@ -46,13 +46,20 @@ export const residueText = (
 
 // A summary is one line: a newline would end the list item and drop the rest
 // of the entry out of the unit the reader collects.
-const oneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
+// A comment opener or terminator in model-written text would end or forge the
+// entry's own key comment, so both are broken apart.
+const oneLine = (text: string): string =>
+  text
+    .replaceAll(/\s+/g, ' ')
+    .replaceAll('<!--', '<!- -')
+    .replaceAll('-->', '- ->')
+    .trim();
 
 /** The whole span, entries keyed for the residue reader. */
 export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
   const items = entries.map(
     (entry) =>
-      `- \`${entry.path}:${entry.line}\` (${entry.class}) ${oneLine(entry.summary)} <!-- gaia-debt-key: v1 class=${entry.class} path=${entry.path} line=${entry.line} -->`
+      `- \`${oneLine(entry.path)}:${entry.line}\` (${oneLine(entry.class)}) ${oneLine(entry.summary)} <!-- gaia-debt-key: v1 class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line} -->`
   );
 
   return [

@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import type {AuditSummary} from '../comment.js';
-import {SUMMARY_MARKER} from '../comment.js';
+import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
 import type {PublishContext} from '../publish.js';
 import {
   BUILD_COST_END,
@@ -8,7 +8,6 @@ import {
   publishVerdict,
   recordDirectory,
   replaceBuildCost,
-  scrubForGitHub,
   statusDescription,
   upsertSummaryComment,
   withBuildCost,
@@ -16,7 +15,7 @@ import {
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
@@ -163,6 +162,20 @@ describe('upsertSummaryComment', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
   });
 
+  test('a failed lookup throws rather than posting a duplicate comment', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'api') && call.args.includes('--paginate') ?
+          fail('offline')
+        : undefined,
+    });
+
+    expect(() =>
+      upsertSummaryComment(contextFor(effects), 'o/r', 'body')
+    ).toThrow('looking up the summary comment failed: offline');
+    expect(effects.runs.some((run) => run.args.includes('POST'))).toBe(false);
+  });
+
   test('creates the comment with POST on the first run', () => {
     const effects = fakeEffects();
 
@@ -279,7 +292,12 @@ describe('publishVerdict', () => {
     );
     expect(
       effects.runs.find((run) => run.args.includes('context=GAIA-Audit'))?.args
-    ).toContain('state=failure');
+    ).toEqual(
+      expect.arrayContaining([
+        'state=failure',
+        `repos/o/r/statuses/${'c'.repeat(40)}`,
+      ])
+    );
     expect(
       effects.runs.find((run) =>
         run.args.some((arg) => arg.endsWith('autonomy-park.sh'))

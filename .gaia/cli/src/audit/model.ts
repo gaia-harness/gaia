@@ -39,6 +39,8 @@ export type ModelContext = {
   auditFolder: string;
   children: ChildRegistry;
   effects: Effects;
+  /** Told of each call's record before the tree check can park the audit. */
+  onRecord?: (record: ModelCallRecord) => void;
   /** The settings file `print_child_settings` wrote for read-only calls. */
   readOnlySettingsFile: string;
   /** The audited worktree: every child's cwd. */
@@ -70,20 +72,6 @@ const FIX_KINDS = new Set(['fixer', 'security-writer']);
 // The one owned pattern for a child that stopped on a rate or usage limit.
 const RATE_LIMIT_PATTERN =
   /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
-
-// The rows an agent that only reads needs beyond its own tools.
-const READ_ROWS = [
-  'Read',
-  'Grep',
-  'Glob',
-  'Bash(git grep:*)',
-  'Bash(git ls-files:*)',
-  'Bash(git diff:*)',
-  'Bash(git log:*)',
-  'Bash(git show:*)',
-  'Bash(git blame:*)',
-  'Bash(ls:*)',
-];
 
 const REVIEW_SCRIPT = '.gaia/scripts/audit-code-review.sh';
 
@@ -165,7 +153,7 @@ export const shapeArguments = (
       '--permission-mode',
       'dontAsk',
       '--settings',
-      JSON.stringify({permissions: {allow: READ_ROWS}})
+      readOnlySettingsFile
     );
   } else {
     argv.push('--permission-mode', 'bypassPermissions');
@@ -297,6 +285,7 @@ export const callModel = async (
     callKind: record.kind,
     kind: 'model-call',
   });
+  context.onRecord?.(record);
 
   if (isReading && snapshotTree(effects, root) !== before) {
     throw new AuditStop('parked', 'a read-only step changed the tree');

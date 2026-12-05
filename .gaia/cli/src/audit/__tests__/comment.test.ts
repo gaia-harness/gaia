@@ -215,3 +215,20 @@ describe('leftovers round trip', () => {
     ]);
   });
 });
+
+test('a leftover summary quoting a key comment cannot take the entry key', () => {
+  const rendered = renderLeftovers([
+    {
+      class: 'drifting-duplicate',
+      line: 9,
+      path: 'real.ts',
+      summary:
+        'see <!-- gaia-debt-key: v1 class=x path=a.ts line=1 --> and a stray -->',
+    },
+  ]);
+  const keys = rendered.match(/<!-- gaia-debt-key: [^>]*-->/g) ?? [];
+
+  expect(keys).toEqual([
+    '<!-- gaia-debt-key: v1 class=drifting-duplicate path=real.ts line=9 -->',
+  ]);
+});

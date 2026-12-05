@@ -3,9 +3,11 @@
  * it gates; the local record holds the verdict. Diverted security findings
  * appear only as a count.
  */
+import path from 'node:path';
 import {renderLeftovers} from '../residue/leftovers.js';
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
+import type {Effects} from './effects.js';
 import type {
   Finding,
   Leftover,
@@ -14,7 +16,7 @@ import type {
   RecordVerdict,
   Requirement,
 } from './state.js';
-import {severities} from './state.js';
+import {appendEvent, severities} from './state.js';
 
 /** The first line of the summary comment; the driver finds it by this. */
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
@@ -218,4 +220,53 @@ export const renderComment = (summary: AuditSummary): string => {
   ];
 
   return `${lines.join('\n')}\n`;
+};
+
+const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
+
+/**
+ * Text bound for GitHub, with every machine-local reference replaced: the
+ * checkout paths, and each hit `machine-local-ref-lib.sh text` reports. A
+ * scan that cannot run leaves the path replacements in force and is logged.
+ */
+export const scrubForGitHub = (
+  context: {
+    auditFolder: string;
+    effects: Effects;
+    mainRoot: string;
+    root: string;
+  },
+  text: string
+): string => {
+  const {auditFolder, effects, mainRoot, root} = context;
+  let scrubbed = text;
+
+  // A worktree lives under the main checkout, so its longer path goes first.
+  for (const prefix of [root, mainRoot]) {
+    scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
+  }
+
+  const scan = effects.run(
+    'bash',
+    [path.join(root, '.gaia/scripts/machine-local-ref-lib.sh'), 'text', '-'],
+    {cwd: root, input: scrubbed}
+  );
+
+  if (scan.exitCode === 2) {
+    appendEvent(effects, auditFolder, {
+      kind: 'scrub-scan-failed',
+      stderr: scan.stderr.slice(-500),
+    });
+  }
+
+  const matches = scan.stdout
+    .split('\n')
+    .map((line) => /^line \d+: (.+)$/.exec(line)?.[1])
+    .filter((match): match is string => match !== undefined && match !== '');
+
+  for (const match of new Set(matches)) {
+    scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
+  }
+
+  return scrubbed;
 };

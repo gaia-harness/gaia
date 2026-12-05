@@ -77,6 +77,13 @@ const passingEffects = (
   return effects;
 };
 
+const callSpec = (step: string) => ({
+  kind: 'review',
+  prompt: 'p',
+  shape: 'readOnly' as const,
+  step,
+});
+
 const output = {stderr: '', stdout: ''};
 
 beforeEach(() => {
@@ -278,6 +285,38 @@ describe('runAudit', () => {
       reason: 'the driver received SIGTERM',
       verdict: 'interrupted',
     });
+  });
+
+  test('after a signal the flow can spawn no further call, and the killed call still joins the record', async () => {
+    let finishChild: (() => void) | undefined;
+    const effects = passingEffects();
+    const recordSpawn = effects.spawnDetached;
+
+    effects.spawnDetached = (spec) => {
+      recordSpawn(spec);
+
+      return {
+        exited: new Promise((resolve) => {
+          finishChild = () => resolve({code: 137, signal: null});
+        }),
+        pid: 777,
+      };
+    };
+
+    const flow: AuditFlow = async (session) => {
+      const first = session.call(callSpec('first'));
+
+      effects.raise('SIGINT');
+      finishChild?.();
+      await first.catch(() => {});
+      await session.call(callSpec('second'));
+    };
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(4);
+    expect(effects.spawned).toHaveLength(1);
+    expect(
+      [...effects.files.values()].some((text) => text.includes('1 model calls'))
+    ).toBe(true);
   });
 
   test('a failed publish exits 1 and says so', async () => {

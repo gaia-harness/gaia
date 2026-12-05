@@ -6,7 +6,7 @@
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, SUMMARY_MARKER} from './comment.js';
+import {renderComment, scrubForGitHub, SUMMARY_MARKER} from './comment.js';
 import type {Effects} from './effects.js';
 import {parseJson} from './preflight.js';
 import type {AuditRecord, ModelCallRecord} from './state.js';
@@ -27,8 +27,6 @@ export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 
 // GitHub refuses a status description over 140 characters.
 const STATUS_DESCRIPTION_LIMIT = 139;
-
-const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
 /** The result, or a throw of `<label> failed: <stderr>` on a non-zero exit. */
 const succeeded = (label: string, result: ProcessResult): ProcessResult => {
@@ -57,51 +55,6 @@ export const writeRecord = (
   effects.writeFile(file, `${JSON.stringify(valid, null, 2)}\n`);
 
   return file;
-};
-
-/**
- * Text bound for GitHub, with every machine-local reference replaced: the
- * checkout paths, and each hit `machine-local-ref-lib.sh text` reports. A
- * scan that cannot run leaves the path replacements in force and is logged.
- */
-export const scrubForGitHub = (
-  context: Pick<
-    PublishContext,
-    'auditFolder' | 'effects' | 'mainRoot' | 'root'
-  >,
-  text: string
-): string => {
-  const {auditFolder, effects, mainRoot, root} = context;
-  let scrubbed = text;
-
-  // A worktree lives under the main checkout, so its longer path goes first.
-  for (const prefix of [root, mainRoot]) {
-    scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
-  }
-
-  const scan = effects.run(
-    'bash',
-    [path.join(root, '.gaia/scripts/machine-local-ref-lib.sh'), 'text', '-'],
-    {cwd: root, input: scrubbed}
-  );
-
-  if (scan.exitCode === 2) {
-    appendEvent(effects, auditFolder, {
-      kind: 'scrub-scan-failed',
-      stderr: scan.stderr.slice(-500),
-    });
-  }
-
-  const matches = scan.stdout
-    .split('\n')
-    .map((line) => /^line \d+: (.+)$/.exec(line)?.[1])
-    .filter((match): match is string => match !== undefined && match !== '');
-
-  for (const match of new Set(matches)) {
-    scrubbed = scrubbed.replaceAll(match, LOCAL_REFERENCE_PLACEHOLDER);
-  }
-
-  return scrubbed;
 };
 
 /** Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order. */
@@ -158,16 +111,19 @@ export const upsertSummaryComment = (
 
   effects.writeFile(bodyFile, body);
 
-  const found = effects.run(
-    'gh',
-    [
-      'api',
-      `repos/${repository}/issues/${pr}/comments`,
-      '--paginate',
-      '--jq',
-      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
-    ],
-    {cwd: root}
+  const found = succeeded(
+    'looking up the summary comment',
+    effects.run(
+      'gh',
+      [
+        'api',
+        `repos/${repository}/issues/${pr}/comments`,
+        '--paginate',
+        '--jq',
+        `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
+      ],
+      {cwd: root}
+    )
   );
   const existing = found.stdout.trim().split('\n', 1)[0] ?? '';
   // -F reads the body from the file behind @; -f would post the path itself.
@@ -274,9 +230,10 @@ export const statusDescription = ({
 
 const postStatusAndHandOff = (
   context: PublishContext,
-  repository: string,
+  target: {repository: string; statusHead: string},
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
+  const {repository, statusHead} = target;
   const {effects, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
@@ -289,7 +246,7 @@ const postStatusAndHandOff = (
         'api',
         '--method',
         'POST',
-        `repos/${repository}/statuses/${summary.head}`,
+        `repos/${repository}/statuses/${statusHead}`,
         '-f',
         `state=${summary.verdict === 'clean' ? 'success' : 'failure'}`,
         '-f',
@@ -342,6 +299,10 @@ export const publishVerdict = (
   const {auditFolder, base, effects, mainRoot, pr, root} = context;
   const repository = repositoryName(effects, root);
   let published = summary;
+  // The sha the status lands on: the host refuses one it has never seen, so a
+  // local head ahead of the PR head parks on the PR head, and the park script
+  // then pushes the branch.
+  let statusHead = summary.head;
 
   if (summary.verdict !== 'interrupted') {
     const view = effects.run(
@@ -357,6 +318,7 @@ export const publishVerdict = (
         reason: `the PR head ${prHead.slice(0, 9) || 'unknown'} is not the audited head`,
         verdict: 'parked',
       };
+      statusHead = prHead || summary.head;
     }
   }
 
@@ -386,10 +348,14 @@ export const publishVerdict = (
   if (published.verdict === 'interrupted') return published;
 
   replaceBuildCost(context, published.calls);
-  postStatusAndHandOff(context, repository, {
-    ...published,
-    verdict: published.verdict,
-  });
+  postStatusAndHandOff(
+    context,
+    {repository, statusHead},
+    {
+      ...published,
+      verdict: published.verdict,
+    }
+  );
 
   return published;
 };

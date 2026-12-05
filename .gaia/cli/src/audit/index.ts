@@ -46,8 +46,12 @@ type AuditSession = {
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>;
   calls: ModelCallRecord[];
   effects: Effects;
+  /** Set by the driver's signal: no further model call may spawn. */
+  isInterrupted: boolean;
   model: ModelContext;
   options: AuditOptions;
+  /** Calls started and not yet settled, so an interrupt can wait them out. */
+  pendingCalls: Set<Promise<unknown>>;
   preflight: Preflight;
   state: AuditState;
 };
@@ -114,7 +118,8 @@ const stopFor = (error: unknown): Stop => {
 
 // Resolves on the flow's own end; rejects with an interrupting AuditStop the
 // moment the driver gets SIGINT or SIGTERM, after killing every live child's
-// group.
+// group and letting the killed calls settle, so each joins `calls`. The flow
+// is not cancelled, but `session.call` refuses to spawn once interrupted.
 const runUntilSignal = async (
   session: AuditSession,
   flow: AuditFlow
@@ -122,6 +127,7 @@ const runUntilSignal = async (
   const handler: {remove?: () => void} = {};
   const interrupted = new Promise<never>((_resolve, reject) => {
     handler.remove = session.effects.onSignal((signal) => {
+      session.isInterrupted = true;
       killLiveChildren(session.model, 'SIGKILL');
       reject(new AuditStop('interrupted', `the driver received ${signal}`));
     });
@@ -129,8 +135,20 @@ const runUntilSignal = async (
 
   try {
     await Promise.race([flow(session), interrupted]);
+  } catch (error: unknown) {
+    if (session.isInterrupted) {
+      await Promise.allSettled(session.pendingCalls);
+    }
+
+    throw error;
   } finally {
     handler.remove?.();
+  }
+};
+
+const refuseWhenInterrupted = (session: AuditSession): void => {
+  if (session.isInterrupted) {
+    throw new AuditStop('interrupted', 'the driver was interrupted');
   }
 };
 
@@ -164,17 +182,23 @@ export const runAudit = async (
     return EXIT.refused;
   }
 
+  const calls: ModelCallRecord[] = [];
   const model: ModelContext = {
     auditFolder: preflight.auditFolder,
     children: new Set(),
     effects,
+    onRecord: (record) => {
+      calls.push(record);
+    },
     readOnlySettingsFile: '',
     root: options.root,
   };
-  const calls: ModelCallRecord[] = [];
+
   const session: AuditSession = {
     call: async (spec) => {
-      const result = await callModel(model, {
+      refuseWhenInterrupted(session);
+
+      const running = callModel(model, {
         ...spec,
         deadlineSeconds: deadlineSecondsFor(
           spec.kind,
@@ -182,14 +206,24 @@ export const runAudit = async (
         ),
       });
 
-      calls.push(result.record);
+      session.pendingCalls.add(running);
 
-      return result;
+      try {
+        const result = await running;
+
+        refuseWhenInterrupted(session);
+
+        return result;
+      } finally {
+        session.pendingCalls.delete(running);
+      }
     },
     calls,
     effects,
+    isInterrupted: false,
     model,
     options,
+    pendingCalls: new Set(),
     preflight,
     state: emptyState(),
   };
