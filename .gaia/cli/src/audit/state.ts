@@ -1,10 +1,9 @@
 import {z} from 'zod';
 /**
  * The audit's value sets, its findings and model-call shapes, the verdict
- * record, and the event log. This module owns each value set; a
- * shell reader keeps a copy marked `sanctioned copy of
- * .gaia/cli/src/audit/state.ts#<name>` so `gaia value-sets` holds the two
- * equal.
+ * record, and the event log. This module owns each value set; a shell reader
+ * keeps a copy marked `sanctioned copy of .gaia/cli/src/audit/state.ts#<name>`
+ * so `gaia value-sets` holds the two equal.
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';

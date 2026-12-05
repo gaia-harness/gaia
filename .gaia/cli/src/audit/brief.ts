@@ -1,9 +1,9 @@
 import {z} from 'zod';
 /**
  * The brief: the requirement list every review, challenger, fixer and judge
- * works against. A Sonnet call, retried once on an unreadable reply, distills it from the branch's captured
- * prompts, menu answers and relayed messages, the issues the PR closes, and
- * the PR description. Captures and the brief stay under the gitignored
+ * works against. A Sonnet call, retried once on an unreadable reply, distills
+ * it from the branch's captured prompts, menu answers and relayed messages,
+ * the issues the PR closes, and the PR description. Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
 import path from 'node:path';

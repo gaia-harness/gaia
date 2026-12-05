@@ -1,7 +1,7 @@
 /**
  * Everything the audit writes outside its own folder: the verdict record, the
- * summary comment, the build-cost block in the PR body, the
- * GAIA-Audit status, and the park.
+ * summary comment, the build-cost block in the PR body, the GAIA-Audit
+ * status, and the park.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
