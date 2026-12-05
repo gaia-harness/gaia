@@ -663,7 +663,9 @@ padded_past_cap() {
   grep -qi 'park' <<<"$(reason)" && return 1
 
   echo "case: a heredoc that really writes a protected path"
-  protected=$'R=.claude/worktrees/x\nbash <<EOF\nR="$R"\nrm .claude/hooks/h.sh\nEOF'
+  # A glued redirect: only the raw write-target reading sees it, and that reading
+  # runs after the one that stops at the cap.
+  protected=$'R=.claude/worktrees/x\nbash <<EOF\nR="$R"\necho y >.claude/hooks/h.sh\nEOF'
   bash_call "$protected"
   denied
   [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"*"autonomy-park.sh --reason question"* ]]

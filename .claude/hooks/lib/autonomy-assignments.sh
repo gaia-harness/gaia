@@ -173,9 +173,9 @@ _gaia_autonomy_bind() {
   done
 }
 
-# _gaia_autonomy_assigned_values_gate <text> <predicate> <deny> <deny-unverified>:
-# the half of the whole-text reading that sees through a variable, which the raw
-# text alone cannot: `P=.claude/hooks/h.sh; ... rm $P` would pass it once the text
+# _gaia_autonomy_assigned_values_gate <text> <predicate> <deny>: the half of
+# the whole-text reading that sees through a variable, which the raw text
+# alone cannot: `P=.claude/hooks/h.sh; ... rm $P` would pass it once the text
 # is too long or too odd to split. Only when the text carries a write spelling
 # (has_write_spelling, audit-loop-write-scan.sh) does it run. Every
 # `NAME=value` or `NAME+=value` word anywhere in the text binds one more value
@@ -188,11 +188,13 @@ _gaia_autonomy_bind() {
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
 # of its own and is expanded), with `read -a` so nothing globs. Past the
-# bound-value cap, or when _gaia_autonomy_expansions declines a word, it calls
-# <deny-unverified> with no path found, failing closed: each <predicate> call
-# may fork, and the hook must finish inside its 10 s timeout.
+# bound-value cap, or when _gaia_autonomy_expansions declines a word, it stops
+# reading and returns 1, and the caller must still refuse the command: each
+# <predicate> call may fork, and the hook must finish inside its 10 s timeout.
+# It does not refuse here, so the caller's other readings run first and a
+# protected write one of them sees gets <deny>.
 _gaia_autonomy_assigned_values_gate() {
-  local text="$1" predicate="$2" deny="$3" deny_unverified="$4" separators=$'\n;&|()`<>' word name value candidate bound expansion
+  local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
   local -a words candidates
   has_write_spelling "$text" || return 0
@@ -218,8 +220,7 @@ _gaia_autonomy_assigned_values_gate() {
       _GAIA_AUTONOMY_BOUND_NAMES[${#_GAIA_AUTONOMY_BOUND_NAMES[@]}]="$name"
       _GAIA_AUTONOMY_BOUND_VALUES[${#_GAIA_AUTONOMY_BOUND_VALUES[@]}]="$candidate"
       if [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ]; then
-        "$deny_unverified"
-        return 0
+        return 1
       fi
       case "$checked" in *$'\n'"$candidate"$'\n'*) continue ;; esac
       checked="$checked$candidate"$'\n'
@@ -234,10 +235,7 @@ _gaia_autonomy_assigned_values_gate() {
     case "$expanded_words" in *$'\n'"$word"$'\n'*) continue ;; esac
     expanded_words="$expanded_words$word"$'\n'
     _gaia_autonomy_unbrace "$word"
-    if ! _gaia_autonomy_expansions "$AUTONOMY_UNBRACED"; then
-      "$deny_unverified"
-      return 0
-    fi
+    _gaia_autonomy_expansions "$AUTONOMY_UNBRACED" || return 1
     for expansion in "${_GAIA_AUTONOMY_EXPANSIONS[@]+"${_GAIA_AUTONOMY_EXPANSIONS[@]}"}"; do
       [ "$expansion" != "$AUTONOMY_UNBRACED" ] || continue
       ! "$predicate" "$expansion" || "$deny"
