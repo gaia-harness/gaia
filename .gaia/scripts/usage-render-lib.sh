@@ -185,8 +185,10 @@ def usage_readout_active_index($usage_records; $resolved; $group):
 # $auditors is null, or the agent_type names whose in-window segments the
 # audit line sums. A segment with no agent_type predates the agent fields: it
 # stays out of that sum and is only counted, for the lower-bound marker.
-def usage_view_pr_of($usage_records; $links; $pr; $key; $keys; $auditors):
-  usage_edges($links; $keys) as $edges
+# $excluded is an object keyed by the session ids whose rows the view drops.
+def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $auditors; $excluded):
+  [$all_records[] | select($excluded[(.session_id // "") | tostring] != true)] as $usage_records
+  | usage_edges($links; $keys) as $edges
   | ([$usage_records[] | select(.kind == "segment") | {epoch: (.first_ts | usage_epoch), iso: .first_ts} | select(.epoch != null)]
       | min_by(.epoch)) as $coverage_start
   | (if $coverage_start == null then null else $coverage_start.iso[0:10] end) as $coverage
@@ -220,8 +222,8 @@ def usage_view_pr_of($usage_records; $links; $pr; $key; $keys; $auditors):
            | {root: $root_closure.root, sum: usage_sum([$segments[] | select(usage_in($root_closure.closure_set)) | usage_priced])}]}
     end;
 
-def usage_view_pr($pr; $key; $auditors):
-  usage_view_pr_of(usage_rows($usage_store); usage_rows($links_store); $pr; $key; $keys; $auditors);
+def usage_view_pr($pr; $key; $auditors; $excluded):
+  usage_view_pr_of(usage_rows($usage_store); usage_rows($links_store); $pr; $key; $keys; $auditors; $excluded);
 
 # One root of an initiative: its priced segments, their sum, and its nodes. A
 # node is listed when it owns resolved spend, or when an explicit edge from

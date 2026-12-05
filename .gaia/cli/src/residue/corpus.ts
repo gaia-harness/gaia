@@ -12,6 +12,7 @@ import path from 'node:path';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
 import {readMergedPrWindow} from '../util/merged-pr-window.js';
 import {runGh} from '../util/run-process.js';
+import {residueText} from './leftovers.js';
 
 export type CorpusProvider = {
   /** The full text of `path` at object `sha`, or null when unresolvable. */
@@ -45,6 +46,16 @@ type PrRecord = {
   number: number;
 };
 
+/** A merged PR as read, before its audit leftovers join its body. */
+type RawPrRecord = PrRecord & {comments?: {body?: null | string}[]};
+
+// The audit records leftovers in its summary comment, older PRs in their
+// body; attribution reads one text holding both.
+const withAuditLeftovers = ({comments, ...pr}: RawPrRecord): PrRecord => ({
+  ...pr,
+  body: residueText(pr.body, comments),
+});
+
 // --- fixture provider -------------------------------------------------------
 
 const readJsonFile = (filePath: string): unknown => {
@@ -74,9 +85,9 @@ export const fixtureProvider = (dir: string): CorpusProvider => {
 
       if (!Array.isArray(parsed)) return {ok: false};
 
-      const prs = (parsed as PrRecord[]).filter(
-        (pr) => sinceIso === null || pr.mergedAt >= sinceIso
-      );
+      const prs = (parsed as RawPrRecord[])
+        .filter((pr) => sinceIso === null || pr.mergedAt >= sinceIso)
+        .map(withAuditLeftovers);
 
       return {ok: true, prs, truncated: false};
     },
@@ -95,12 +106,20 @@ export const fixtureProvider = (dir: string): CorpusProvider => {
 const ISSUE_LIST_LIMIT = 1000;
 const ISSUE_JSON_FIELDS = 'number,body,labels,state,stateReason';
 
-const mergedPrsLive = (cwd: string, sinceIso: null | string): MergedPrsResult =>
-  readMergedPrWindow<PrRecord & {createdAt: string}>({
+const mergedPrsLive = (
+  cwd: string,
+  sinceIso: null | string
+): MergedPrsResult => {
+  const window = readMergedPrWindow<RawPrRecord & {createdAt: string}>({
     cwd,
-    fields: ['body', 'headRefOid', 'mergedAt'],
+    fields: ['body', 'comments', 'headRefOid', 'mergedAt'],
     sinceIso,
   });
+
+  return window.ok ?
+      {...window, prs: window.prs.map(withAuditLeftovers)}
+    : window;
+};
 
 const techDebtIssuesLive = (cwd: string): TechDebtIssuesResult => {
   const openResult = runGh(

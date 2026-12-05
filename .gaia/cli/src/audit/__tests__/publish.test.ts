@@ -1,0 +1,306 @@
+import {describe, expect, test} from 'vitest';
+import type {AuditSummary} from '../comment.js';
+import {SUMMARY_MARKER} from '../comment.js';
+import type {PublishContext} from '../publish.js';
+import {
+  BUILD_COST_END,
+  BUILD_COST_START,
+  publishVerdict,
+  recordDirectory,
+  replaceBuildCost,
+  scrubForGitHub,
+  statusDescription,
+  upsertSummaryComment,
+  withBuildCost,
+  writeRecord,
+} from '../publish.js';
+import type {AuditRecord} from '../state.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+
+const HEAD = 'a'.repeat(40);
+const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
+
+const contextFor = (effects: FakeEffects): PublishContext => ({
+  auditFolder: FOLDER,
+  base: 'b'.repeat(40),
+  effects,
+  mainRoot: '/main',
+  pr: 12,
+  root: '/main/.claude/worktrees/x',
+});
+
+const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
+  audit_folder: FOLDER,
+  base: 'b'.repeat(40),
+  head: HEAD,
+  pr: 12,
+  reason: '',
+  route: 'full',
+  route_reason: 'default',
+  schema: 1,
+  verdict: 'clean',
+  written_at: '2026-12-06T00:00:00.000Z',
+  ...overrides,
+});
+
+const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
+  callCostsUsd: [],
+  calls: [],
+  ciPreexisting: [],
+  findings: [],
+  head: HEAD,
+  leftovers: [],
+  oracles: '',
+  reason: '',
+  requirementQuestions: [],
+  requirements: [],
+  route: 'full',
+  routeReason: 'default',
+  rulings: [],
+  sources: undefined,
+  tests: [],
+  verdict: 'clean',
+  wallSeconds: 0,
+  ...overrides,
+});
+
+const isGh = (call: RunCall, ...head: string[]): boolean =>
+  call.command === 'gh' &&
+  head.every((part, index) => call.args[index] === part);
+
+describe('writeRecord', () => {
+  test('writes record-<head>.json under the protected directory', () => {
+    const effects = fakeEffects();
+    const file = writeRecord(effects, '/main', record());
+
+    expect(file).toBe(`${recordDirectory('/main')}/record-${HEAD}.json`);
+    expect(recordDirectory('/main')).toBe('/main/.gaia/local/protected/audit');
+    expect(JSON.parse(effects.files.get(file) ?? '')).toEqual(record());
+  });
+
+  test.each<[string, Record<string, unknown>, string]>([
+    ['a short head', {head: 'abc'}, 'head'],
+    ['an unknown verdict', {verdict: 'passed'}, 'verdict'],
+    ['an extra field', {extra: true}, 'extra'],
+    ['a non-positive PR', {pr: 0}, 'pr'],
+  ])('refuses %s', (_title, overrides, field) => {
+    expect(() =>
+      writeRecord(fakeEffects(), '/main', {
+        ...record(),
+        ...overrides,
+      })
+    ).toThrow(field);
+  });
+});
+
+describe('scrubForGitHub', () => {
+  test('replaces the worktree path before the main checkout path, then every hit the scan reports', () => {
+    const effects = fakeEffects({
+      onRun: () => ok('line 1: .notebook/research/secret-topic\n'),
+    });
+    const text =
+      'see /main/.claude/worktrees/x/src/a.ts and /main/b.ts and .notebook/research/secret-topic';
+
+    expect(scrubForGitHub(contextFor(effects), text)).toBe(
+      'see [local path]/src/a.ts and [local path]/b.ts and [local path]'
+    );
+    expect(effects.runs[0]?.options?.input).not.toContain('/main/');
+  });
+
+  test('a scan that cannot run keeps the path replacements and is logged', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
+    });
+
+    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
+      'at [local path]/x'
+    );
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'scrub-scan-failed'
+    );
+  });
+});
+
+describe('withBuildCost', () => {
+  const block = `${BUILD_COST_START}\nnew\n${BUILD_COST_END}`;
+
+  test('appends the block once to a body without one', () => {
+    expect(withBuildCost('Body.\n', block)).toBe(`Body.\n\n${block}\n`);
+  });
+
+  test('replaces an existing block in place and keeps the text around it', () => {
+    const body = `Top.\n\n${BUILD_COST_START}\nold\n${BUILD_COST_END}\n\nBottom.`;
+
+    expect(withBuildCost(body, block)).toBe(`Top.\n\n${block}\n\nBottom.`);
+    expect(withBuildCost(withBuildCost(body, block), block)).toBe(
+      `Top.\n\n${block}\n\nBottom.`
+    );
+  });
+});
+
+describe('upsertSummaryComment', () => {
+  test('edits the existing summary comment in place with PATCH', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'api') && call.args.includes('--paginate') ?
+          ok('555\n666\n')
+        : undefined,
+    });
+
+    upsertSummaryComment(contextFor(effects), 'o/r', 'body');
+
+    const write = effects.runs.at(-1);
+
+    expect(write?.args).toEqual([
+      'api',
+      '--method',
+      'PATCH',
+      'repos/o/r/issues/comments/555',
+      '-F',
+      `body=@${FOLDER}/pr-comment.md`,
+    ]);
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
+  });
+
+  test('creates the comment with POST on the first run', () => {
+    const effects = fakeEffects();
+
+    upsertSummaryComment(contextFor(effects), 'o/r', 'body');
+
+    expect(effects.runs.at(-1)?.args.slice(0, 4)).toEqual([
+      'api',
+      '--method',
+      'POST',
+      'repos/o/r/issues/12/comments',
+    ]);
+  });
+});
+
+test('replaceBuildCost excludes the audit children and writes the figure into the body block', () => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (call.command === 'bash' && call.args[1] === 'pr') {
+        return ok('Cost: 1.0M tokens, $2.00, 10m0s\n');
+      }
+
+      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+
+      return undefined;
+    },
+  });
+  const call = {
+    cliCostUsd: 0,
+    exitCode: 0,
+    kind: 'review',
+    model: 'opus',
+    sessionId: 'child-a',
+    step: 'review-1',
+    usageByModel: {},
+    wallSeconds: 1,
+  };
+
+  replaceBuildCost(contextFor(effects), [
+    call,
+    {...call, sessionId: ''},
+    {...call, sessionId: 'child-b'},
+  ]);
+
+  expect(effects.files.get(`${FOLDER}/child-sessions.txt`)).toBe(
+    'child-a\nchild-b\n'
+  );
+  expect(
+    effects.runs.find((run) => run.args[1] === 'pr')?.args.slice(1)
+  ).toEqual(['pr', '12', '--exclude-sessions', `${FOLDER}/child-sessions.txt`]);
+  expect(effects.files.get(`${FOLDER}/pr-body.md`)).toBe(
+    `Description.\n\n${BUILD_COST_START}\n## Build cost\n\nCost: 1.0M tokens, $2.00, 10m0s\n${BUILD_COST_END}\n`
+  );
+});
+
+test('statusDescription stays under the GitHub limit', () => {
+  expect(
+    statusDescription({
+      gaiaVersion: '2.4.0',
+      head: HEAD,
+      reason: '',
+      verdict: 'clean',
+    })
+  ).toBe('2.4.0 audit clean aaaaaaaaa');
+  expect(
+    statusDescription({
+      gaiaVersion: '2.4.0',
+      head: HEAD,
+      reason: 'x'.repeat(300),
+      verdict: 'parked',
+    })
+  ).toHaveLength(139);
+});
+
+const githubAt = (prHead: string) => (call: RunCall) => {
+  if (isGh(call, 'repo', 'view')) return ok('o/r\n');
+
+  if (isGh(call, 'pr', 'view') && call.args.includes('headRefOid')) {
+    return ok(`${prHead}\n`);
+  }
+
+  return undefined;
+};
+
+describe('publishVerdict', () => {
+  test('clean: record, comment, status success and ready; no park', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const published = publishVerdict(contextFor(effects), summary());
+
+    expect(published.verdict).toBe('clean');
+    expect(
+      effects.files.get(`/main/.gaia/local/protected/audit/record-${HEAD}.json`)
+    ).toContain('"verdict": "clean"');
+    expect(
+      effects.files.get(`${FOLDER}/pr-comment.md`)?.startsWith(SUMMARY_MARKER)
+    ).toBe(true);
+    expect(
+      effects.runs.find((run) => run.args.includes('context=GAIA-Audit'))?.args
+    ).toContain('state=success');
+    expect(effects.runs.some((run) => isGh(run, 'pr', 'ready'))).toBe(true);
+    expect(
+      effects.runs.some((run) =>
+        run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+      )
+    ).toBe(false);
+  });
+
+  test('a PR head that moved turns clean into a park with the reason', () => {
+    const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
+    const published = publishVerdict(contextFor(effects), summary());
+
+    expect(published.verdict).toBe('parked');
+    expect(published.reason).toBe(
+      'the PR head ccccccccc is not the audited head'
+    );
+    expect(
+      effects.runs.find((run) => run.args.includes('context=GAIA-Audit'))?.args
+    ).toContain('state=failure');
+    expect(
+      effects.runs.find((run) =>
+        run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+      )?.args
+    ).toEqual(expect.arrayContaining(['--reason', 'audit', '--pr', '12']));
+  });
+
+  test('interrupted: record and comment only, no status, cost or park', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({reason: 'rate limit', verdict: 'interrupted'})
+    );
+
+    expect(
+      effects.files.get(`/main/.gaia/local/protected/audit/record-${HEAD}.json`)
+    ).toContain('"verdict": "interrupted"');
+    expect(
+      effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
+    ).toBe(false);
+    expect(effects.runs.some((run) => isGh(run, 'pr', 'edit'))).toBe(false);
+  });
+});

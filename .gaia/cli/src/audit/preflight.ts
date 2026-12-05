@@ -1,0 +1,194 @@
+import {z} from 'zod';
+/**
+ * What must hold before an audit starts, each refusal one plain sentence:
+ * a recent enough claude, a clean tree on a branch, the PR open, same-repo,
+ * and at the local head. Then the base and the audit folder.
+ */
+import path from 'node:path';
+import type {Effects} from './effects.js';
+import {isVersionAtLeast, readReviewConstant} from './model.js';
+
+export type AuditOptions = {
+  /** The PR's base branch; defaults to its `baseRefName`. */
+  baseBranch?: string;
+  mainRoot: string;
+  pr: number;
+  root: string;
+};
+
+export type Preflight = {
+  auditFolder: string;
+  /** The merge base the audit reviews from. */
+  base: string;
+  branch: string;
+  /** The head when the audit started, for telling new CI failures apart. */
+  preAuditHead: string;
+  reviewTimeoutSeconds: number;
+  runFolder: string;
+};
+
+export type PreflightResult =
+  {message: string; ok: false} | {ok: true; value: Preflight};
+
+const pullRequestSchema = z.object({
+  baseRefName: z.string(),
+  headRefOid: z.string(),
+  state: z.string(),
+});
+
+const refuse = (message: string): PreflightResult => ({message, ok: false});
+
+/** `JSON.parse`, or undefined for text that is not JSON. */
+export const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+const git = (effects: Effects, root: string, args: readonly string[]): string =>
+  effects.run('git', ['-C', root, ...args]).stdout.trim();
+
+const checkClaudeVersion = (
+  effects: Effects,
+  root: string
+): string | undefined => {
+  const floor = readReviewConstant(effects, root, 'REVIEW_VERSION_FLOOR');
+
+  if (floor === undefined) return 'cannot read the claude version floor';
+
+  const version = effects.run('claude', ['--version']).stdout.trim();
+
+  return isVersionAtLeast(version, floor) ? undefined : (
+      `claude ${version || 'is missing'}; the audit needs ${floor} or later`
+    );
+};
+
+// `gaia_pr_is_cross_repository`: 0 a fork, 1 same-repo, 2 gh could not say.
+// Anything but a same-repo answer refuses.
+const isSameRepository = (
+  effects: Effects,
+  root: string,
+  pr: number
+): boolean =>
+  effects.run(
+    'bash',
+    [
+      '-c',
+      '. "$1" && gaia_pr_is_cross_repository "$2"',
+      'cross-repo',
+      path.join(root, '.claude/hooks/lib/cross-repo-refusal.sh'),
+      String(pr),
+    ],
+    {cwd: root}
+  ).exitCode === 1;
+
+const normalizedBranch = (
+  effects: Effects,
+  root: string,
+  branch: string
+): string =>
+  effects
+    .run('bash', [
+      '-c',
+      '. "$1" && gaia_branch_normalize "$2"',
+      'branch-normalize',
+      path.join(root, '.gaia/scripts/branch-name-lib.sh'),
+      branch,
+    ])
+    .stdout.trim();
+
+/** Checks every precondition, then resolves the base and the audit folder. */
+export const runPreflight = (
+  effects: Effects,
+  options: AuditOptions
+): PreflightResult => {
+  const {mainRoot, pr, root} = options;
+  const versionProblem = checkClaudeVersion(effects, root);
+
+  if (versionProblem !== undefined) return refuse(versionProblem);
+
+  const reviewTimeoutSeconds = Number(
+    readReviewConstant(effects, root, 'REVIEW_TIMEOUT_SECONDS')
+  );
+
+  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
+    return refuse('cannot read the review deadline');
+  }
+
+  if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
+    return refuse('commit or discard tracked changes first');
+  }
+
+  const branch = git(effects, root, ['branch', '--show-current']);
+
+  if (branch === '') return refuse('HEAD is detached; check out the PR branch');
+
+  const view = effects.run(
+    'gh',
+    ['pr', 'view', String(pr), '--json', 'baseRefName,headRefOid,state'],
+    {cwd: root}
+  );
+  const parsed = pullRequestSchema.safeParse(
+    view.exitCode === 0 ? parseJson(view.stdout) : undefined
+  );
+
+  if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);
+  if (parsed.data.state !== 'OPEN') return refuse(`PR ${pr} is not open`);
+
+  if (!isSameRepository(effects, root, pr)) {
+    return refuse(
+      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
+    );
+  }
+
+  const head = git(effects, root, ['rev-parse', 'HEAD']);
+
+  if (head !== parsed.data.headRefOid) {
+    return refuse(
+      `local HEAD ${head.slice(0, 9)} is not PR ${pr}'s head ${parsed.data.headRefOid.slice(0, 9)}; push or pull first`
+    );
+  }
+
+  const baseBranch = options.baseBranch ?? parsed.data.baseRefName;
+
+  effects.run('git', ['-C', root, 'fetch', '--no-tags', 'origin', baseBranch]);
+
+  const mergeBase = effects.run('git', [
+    '-C',
+    root,
+    'merge-base',
+    `origin/${baseBranch}`,
+    'HEAD',
+  ]);
+
+  if (mergeBase.exitCode !== 0) {
+    return refuse(`no merge base with origin/${baseBranch}`);
+  }
+
+  const branchKey = normalizedBranch(effects, root, branch);
+
+  if (branchKey === '') return refuse(`cannot normalize branch ${branch}`);
+
+  const runFolder = path.join(mainRoot, '.gaia/local/runs', branchKey);
+  const auditFolder = path.join(
+    runFolder,
+    'audit',
+    effects.now().toISOString().replaceAll(':', '-')
+  );
+
+  effects.mkdir(auditFolder);
+
+  return {
+    ok: true,
+    value: {
+      auditFolder,
+      base: mergeBase.stdout.trim(),
+      branch,
+      preAuditHead: head,
+      reviewTimeoutSeconds,
+      runFolder,
+    },
+  };
+};

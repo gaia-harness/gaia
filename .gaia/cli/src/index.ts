@@ -9,6 +9,7 @@
  * bundle by construction.
  */
 
+import {run as runAudit} from './audit/index.js';
 import {run as runCodifyLedger} from './codify/ledger.js';
 import {run as runCodifyTally} from './codify/tally.js';
 import {run as runFitness} from './fitness/index.js';
@@ -33,6 +34,7 @@ import {run as runWiki} from './wiki/index.js';
 
 const HELP_TEXT = `Usage: gaia <subcommand> [args]
 
+  audit run --pr <n> [--root <abs worktree>] [--base <branch>]
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]
   wiki state|commit-classify|state-init|state-bump|page-index|orphans|near-collisions|dead-paths|frontmatter|empty-sections|broken-links|chain
@@ -57,6 +59,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
 const SUBCOMMAND_HANDLERS: Readonly<
   Partial<Record<string, SubcommandHandler>>
 > = {
+  audit: runAudit,
   'codify-ledger': runCodifyLedger,
   'codify-tally': runCodifyTally,
   fitness: runFitness,

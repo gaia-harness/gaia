@@ -1,0 +1,264 @@
+import {describe, expect, test} from 'vitest';
+import type {BriefInput} from '../brief.js';
+import {
+  buildBrief,
+  capRows,
+  NO_REQUIREMENTS_LINE,
+  readCaptureRows,
+  redactSecrets,
+  stripGaiaSpans,
+} from '../brief.js';
+import type {CallResult, CallSpec} from '../model.js';
+import {AuditStop} from '../model.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+
+const RUN = '/main/.gaia/local/runs/feat/x';
+const FOLDER = `${RUN}/audit/t`;
+
+const row = (kind: string, ts: string, fields: object): string =>
+  JSON.stringify({kind, ts, ...fields});
+
+const withCaptures = (effects: FakeEffects): FakeEffects => {
+  effects.files.set(`${RUN}/captures.list`, 's-1\ns-2\nbad id!\ns-1\n');
+  effects.files.set(
+    '/main/.gaia/local/captures/s-1.jsonl',
+    [
+      row('prompt', '2026-12-01T00:00:02Z', {text: 'build it'}),
+      row('prompt', '2026-12-01T00:00:05Z', {text: 'build it'}),
+      'not json',
+      row('unknown', '2026-12-01T00:00:06Z', {text: 'skipped'}),
+    ].join('\n')
+  );
+  effects.files.set(
+    '/main/.gaia/local/captures/s-2.jsonl',
+    [
+      row('answer', '2026-12-01T00:00:03Z', {
+        answer: 'Yes',
+        notes: 'keep it short',
+        question: 'Ship?',
+      }),
+      row('message', '2026-12-01T00:00:01Z', {text: 'RULED Q1(a)'}),
+    ].join('\n')
+  );
+
+  return effects;
+};
+
+const input = (effects: FakeEffects): BriefInput => ({
+  auditFolder: FOLDER,
+  effects,
+  mainRoot: '/main',
+  pr: 12,
+  root: '/tree',
+  runFolder: RUN,
+});
+
+const githubWith =
+  (body: string, issues: number[] = []) =>
+  (call: RunCall) => {
+    if (call.command === 'gh' && call.args[0] === 'pr') {
+      return ok(
+        JSON.stringify({
+          body,
+          closingIssuesReferences: issues.map((number) => ({number})),
+        })
+      );
+    }
+
+    if (call.command === 'gh' && call.args[0] === 'issue') {
+      return ok(
+        JSON.stringify({body: 'issue body', number: 7, title: 'Issue'})
+      );
+    }
+
+    return undefined;
+  };
+
+const callResult = (overrides: Partial<CallResult>): CallResult => ({
+  isOk: true,
+  isRateLimited: false,
+  record: {
+    cliCostUsd: 0,
+    exitCode: 0,
+    kind: 'distiller',
+    model: 'sonnet',
+    sessionId: 'd',
+    step: 'distiller-1',
+    usageByModel: {},
+    wallSeconds: 1,
+  },
+  result: '',
+  structured: undefined,
+  ...overrides,
+});
+
+const fakeCall = (results: CallResult[]) => {
+  const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
+
+  const call = async (
+    spec: Omit<CallSpec, 'deadlineSeconds'>
+  ): Promise<CallResult> => {
+    specs.push(spec);
+    const next = results.shift();
+
+    if (next === undefined) throw new Error('unexpected call');
+
+    return next;
+  };
+
+  return {call, specs};
+};
+
+test('readCaptureRows reads listed sessions in time order, labels kinds and drops repeated prompts', () => {
+  const {rows, sessions} = readCaptureRows(
+    withCaptures(fakeEffects()),
+    '/main',
+    RUN
+  );
+
+  expect(sessions).toBe(2);
+  expect(rows.map(({kind, text}) => [kind, text])).toEqual([
+    ['message', 'RULED Q1(a)'],
+    ['prompt', 'build it'],
+    ['answer', 'Question: Ship?\nAnswer: Yes\nNotes: keep it short'],
+  ]);
+});
+
+test('stripGaiaSpans removes GAIA marker spans and stray markers only', () => {
+  expect(
+    stripGaiaSpans(
+      'Intro.\n<!-- gaia-build-cost:start -->\ncost\n<!-- gaia-build-cost:end -->\n<!-- gaia:stamp v1 -->\nOutro.'
+    )
+  ).toBe('Intro.\n\n\nOutro.');
+});
+
+test('capRows keeps the newest rows that fit and reports the dropped count', () => {
+  const rows = ['old', 'mid', 'new'].map((text) => ({
+    kind: 'prompt' as const,
+    // 300,000 characters each: two fill the 600,000-character budget.
+    text: text.repeat(100_000),
+    ts: text,
+  }));
+  const {dropped, kept} = capRows(rows, 0);
+
+  expect(dropped).toBe(1);
+  expect(kept.map((kept_) => kept_.ts)).toEqual(['mid', 'new']);
+});
+
+describe('redactSecrets', () => {
+  const requirements = [{id: 'Q1', source: 'prompt', text: 'use key sk-x'}];
+
+  test('a requirement the secret hook denies is redacted', () => {
+    const effects = fakeEffects({
+      onRun: () => ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}'),
+    });
+
+    expect(redactSecrets(effects, '/tree', requirements)[0]?.text).toBe(
+      '[redacted: held a secret]'
+    );
+  });
+
+  test('a hook that cannot run redacts too', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 127, stderr: 'no bash', stdout: ''}),
+    });
+
+    expect(redactSecrets(effects, '/tree', requirements)[0]?.text).toBe(
+      '[redacted: held a secret]'
+    );
+  });
+
+  test('a requirement the hook allows is kept', () => {
+    expect(redactSecrets(fakeEffects(), '/tree', requirements)).toEqual(
+      requirements
+    );
+  });
+});
+
+const template = (effects: FakeEffects): FakeEffects => {
+  effects.files.set(
+    '/tree/.gaia/audit/prompts/distiller.md',
+    'Read {{INPUT_FILE}} whole.'
+  );
+
+  return effects;
+};
+
+describe('buildBrief', () => {
+  test('distills the labelled sources with sonnet read-only and writes brief.md', async () => {
+    const effects = template(
+      withCaptures(fakeEffects({onRun: githubWith('Do the thing.', [7])}))
+    );
+    const requirements = [{id: 'Q1', source: 'prompt', text: 'build it'}];
+    const {call, specs} = fakeCall([callResult({structured: {requirements}})]);
+
+    const brief = await buildBrief(input(effects), call);
+
+    expect(specs).toEqual([
+      expect.objectContaining({
+        model: 'sonnet',
+        prompt: `Read ${FOLDER}/distiller-input.md whole.`,
+        shape: 'readOnly',
+      }),
+    ]);
+    expect(effects.files.get(`${FOLDER}/distiller-input.md`)).toMatch(
+      /## 1\. message at [\s\S]*# issue #7: Issue[\s\S]*# PR description\n\nDo the thing\./
+    );
+    expect(brief.sources).toEqual({
+      captureRows: 3,
+      droppedRows: 0,
+      issues: [7],
+      sessions: 2,
+      usedPrDescription: true,
+    });
+    expect(effects.files.get(brief.briefFile)).toBe(
+      '# Requirements\n\n- Q1 (prompt): build it\n'
+    );
+  });
+
+  test('with no source at all it makes no model call and records none', async () => {
+    const effects = template(fakeEffects({onRun: githubWith('')}));
+    const {call, specs} = fakeCall([]);
+
+    const brief = await buildBrief(input(effects), call);
+
+    expect(specs).toEqual([]);
+    expect(effects.files.get(brief.briefFile)).toContain(NO_REQUIREMENTS_LINE);
+  });
+
+  test('one unreadable reply is retried; two park the audit', async () => {
+    const effects = template(fakeEffects({onRun: githubWith('Body.')}));
+    const retried = fakeCall([
+      callResult({structured: {wrong: true}}),
+      callResult({structured: {requirements: []}}),
+    ]);
+
+    await buildBrief(input(effects), retried.call);
+    expect(retried.specs.map((spec) => spec.step)).toEqual([
+      'distiller-1',
+      'distiller-2',
+    ]);
+
+    const parked = fakeCall([
+      callResult({isOk: false}),
+      callResult({structured: 'nope'}),
+    ]);
+
+    await expect(buildBrief(input(effects), parked.call)).rejects.toEqual(
+      new AuditStop(
+        'parked',
+        'the distiller returned no requirement list twice'
+      )
+    );
+  });
+
+  test('a rate-limited distiller interrupts the audit', async () => {
+    const effects = template(fakeEffects({onRun: githubWith('Body.')}));
+    const {call} = fakeCall([callResult({isOk: false, isRateLimited: true})]);
+
+    await expect(buildBrief(input(effects), call)).rejects.toMatchObject({
+      verdict: 'interrupted',
+    });
+  });
+});

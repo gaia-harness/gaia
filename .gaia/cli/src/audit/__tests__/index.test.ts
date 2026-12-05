@@ -1,0 +1,291 @@
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import type {AuditFlow} from '../index.js';
+import {parseAuditArguments, runAudit} from '../index.js';
+import {AuditStop} from '../model.js';
+import type {AuditOptions} from '../preflight.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+const HEAD = 'a'.repeat(40);
+const OPTIONS: AuditOptions = {mainRoot: '/main', pr: 12, root: '/tree'};
+const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
+
+const isGh = (call: RunCall, ...head: string[]): boolean =>
+  call.command === 'gh' &&
+  head.every((part, index) => call.args[index] === part);
+
+const bashScript = (call: RunCall): string =>
+  call.command === 'bash' ? call.args.join(' ') : '';
+
+// Answers every preflight, settings and publish call for an audit that may
+// proceed; `overrides` answers first.
+const passingEffects = (
+  overrides: (call: RunCall) => ReturnType<typeof ok> | undefined = () =>
+    undefined
+): FakeEffects => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      const answered = overrides(call);
+
+      if (answered !== undefined) return answered;
+      if (call.command === 'claude') return ok('2.1.400 (Claude Code)\n');
+
+      if (call.command === 'git' && call.args.includes('--show-current')) {
+        return ok('feat/x\n');
+      }
+
+      if (call.command === 'git' && call.args.at(-1) === 'HEAD') {
+        return ok(`${HEAD}\n`);
+      }
+
+      if (
+        isGh(call, 'pr', 'view') &&
+        call.args.includes('baseRefName,headRefOid,state')
+      ) {
+        return ok(
+          JSON.stringify({baseRefName: 'main', headRefOid: HEAD, state: 'OPEN'})
+        );
+      }
+
+      if (isGh(call, 'pr', 'view') && call.args.includes('headRefOid')) {
+        return ok(`${HEAD}\n`);
+      }
+
+      if (isGh(call, 'repo', 'view')) return ok('o/r\n');
+
+      if (bashScript(call).includes('gaia_pr_is_cross_repository')) {
+        return fail('', 1);
+      }
+
+      if (bashScript(call).includes('gaia_branch_normalize')) {
+        return ok('feat/x\n');
+      }
+
+      if (bashScript(call).includes('print_child_settings')) {
+        return ok('{"permissions":{}}\n');
+      }
+
+      return undefined;
+    },
+  });
+
+  effects.files.set(
+    '/tree/.gaia/scripts/audit-code-review.sh',
+    'REVIEW_TIMEOUT_SECONDS=1080\nREVIEW_VERSION_FLOOR=2.1.296\n'
+  );
+
+  return effects;
+};
+
+const output = {stderr: '', stdout: ''};
+
+beforeEach(() => {
+  output.stderr = '';
+  output.stdout = '';
+  vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    output.stderr += String(chunk);
+
+    return true;
+  });
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    output.stdout += String(chunk);
+
+    return true;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const parkCall = (effects: FakeEffects): RunCall | undefined =>
+  effects.runs.find((run) =>
+    run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+  );
+
+const recordOf = (effects: FakeEffects): {reason: string; verdict: string} =>
+  JSON.parse(effects.files.get(RECORD) ?? '{}') as {
+    reason: string;
+    verdict: string;
+  };
+
+const throwing =
+  (error: Error): AuditFlow =>
+  async () => {
+    throw error;
+  };
+
+describe('parseAuditArguments', () => {
+  test.each<[string[], string]>([
+    [['review'], 'expected `run`'],
+    [['run'], '--pr needs a PR number'],
+    [['run', '--pr', '0'], '--pr needs a PR number'],
+    [
+      ['run', '--pr', '5', '--root', 'relative'],
+      '--root needs an absolute path',
+    ],
+  ])('%j is refused', (argv, message) => {
+    expect(parseAuditArguments(argv, '/x')).toEqual({message, ok: false});
+  });
+
+  test('takes the PR, root and base', () => {
+    expect(
+      parseAuditArguments(
+        ['run', '--pr', '5', '--root', '/tree', '--base', 'dev'],
+        '/x'
+      )
+    ).toEqual({ok: true, value: {baseBranch: 'dev', pr: 5, root: '/tree'}});
+  });
+});
+
+describe('runAudit', () => {
+  test('a refused preflight exits 2 before any model call or GitHub write', async () => {
+    const effects = passingEffects((call) =>
+      call.command === 'claude' ? ok('2.1.100\n') : undefined
+    );
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+    expect(output.stderr).toContain(
+      'gaia audit: refused: claude 2.1.100; the audit needs 2.1.296 or later'
+    );
+    expect(effects.spawned).toEqual([]);
+    expect(effects.runs.some((run) => run.command === 'gh')).toBe(false);
+  });
+
+  test.each<
+    [string, (call: RunCall) => ReturnType<typeof ok> | undefined, string]
+  >([
+    [
+      'dirty tree',
+      (call) =>
+        call.args.includes('--untracked-files=no') ? ok(' M a') : undefined,
+      'commit or discard tracked changes first',
+    ],
+    [
+      'closed PR',
+      (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(
+            JSON.stringify({
+              baseRefName: 'main',
+              headRefOid: HEAD,
+              state: 'MERGED',
+            })
+          )
+        : undefined,
+      'PR 12 is not open',
+    ],
+    [
+      'fork PR',
+      (call) =>
+        bashScript(call).includes('gaia_pr_is_cross_repository') ?
+          ok()
+        : undefined,
+      'GAIA never audits a fork PR locally',
+    ],
+    [
+      'stale head',
+      (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(
+            JSON.stringify({
+              baseRefName: 'main',
+              headRefOid: 'c'.repeat(40),
+              state: 'OPEN',
+            })
+          )
+        : undefined,
+      'push or pull first',
+    ],
+  ])('refuses a %s', async (_title, override, message) => {
+    const effects = passingEffects(override);
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+    expect(output.stderr).toContain(message);
+  });
+
+  test('with no flow built it refuses after preflight, before any model call or GitHub write', async () => {
+    const effects = passingEffects();
+
+    await expect(runAudit(effects, OPTIONS, undefined)).resolves.toBe(2);
+    expect(output.stderr).toContain('audit flow not built yet');
+    expect(effects.spawned).toEqual([]);
+    expect(effects.files.has(RECORD)).toBe(false);
+    expect(
+      effects.runs.some((run) => run.command === 'gh' && run.args[0] === 'api')
+    ).toBe(false);
+  });
+
+  test('a clean flow publishes clean and exits 0', async () => {
+    const effects = passingEffects();
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(0);
+    expect(recordOf(effects).verdict).toBe('clean');
+    expect(output.stdout).toBe(`audit clean head ${HEAD}\n`);
+    expect(parkCall(effects)).toBeUndefined();
+  });
+
+  test('a parking flow publishes the park and exits 3', async () => {
+    const effects = passingEffects();
+    const flow = throwing(
+      new AuditStop('parked', 'the judge could not decide')
+    );
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(3);
+    expect(recordOf(effects)).toMatchObject({
+      reason: 'the judge could not decide',
+      verdict: 'parked',
+    });
+    expect(parkCall(effects)?.args).toEqual(
+      expect.arrayContaining(['--detail', 'the judge could not decide'])
+    );
+  });
+
+  test('an interrupted flow records interrupted, never parks and exits 4', async () => {
+    const effects = passingEffects();
+    const flow = throwing(new AuditStop('interrupted', 'rate limit'));
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(4);
+    expect(recordOf(effects).verdict).toBe('interrupted');
+    expect(parkCall(effects)).toBeUndefined();
+    expect(output.stdout).toBe(`audit interrupted head ${HEAD}\n`);
+  });
+
+  test('a driver error is still published as a park and exits 1', async () => {
+    const effects = passingEffects();
+    const flow = throwing(new TypeError('boom'));
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(1);
+    expect(recordOf(effects)).toMatchObject({
+      reason: 'driver error: boom',
+      verdict: 'parked',
+    });
+    expect(parkCall(effects)).toBeDefined();
+  });
+
+  test('a signal to the driver kills every live child group and interrupts', async () => {
+    const effects = passingEffects();
+
+    const flow: AuditFlow = async (session) => {
+      session.model.children.add(321);
+      effects.raise('SIGTERM');
+      await new Promise(() => {});
+    };
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(4);
+    expect(effects.signals).toEqual([{pid: 321, signal: 'SIGKILL'}]);
+    expect(recordOf(effects)).toMatchObject({
+      reason: 'the driver received SIGTERM',
+      verdict: 'interrupted',
+    });
+  });
+
+  test('a failed publish exits 1 and says so', async () => {
+    const effects = passingEffects((call) =>
+      isGh(call, 'repo', 'view') ? fail('offline') : undefined
+    );
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(1);
+    expect(output.stderr).toContain('publishing failed');
+  });
+});

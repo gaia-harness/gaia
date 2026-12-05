@@ -40,6 +40,13 @@ export type ProcessResult = {
   stdout: string;
 };
 
+export type RunOptions = {
+  cwd?: string;
+  env?: Readonly<Record<string, string | undefined>>;
+  /** Written to the child's stdin; without it stdin is closed. */
+  input?: string;
+};
+
 type GhFailure = {
   exitCode: number;
   ok: false;
@@ -51,11 +58,6 @@ type GhFailure = {
 type GhSuccess = {
   ok: true;
   stdout: string;
-};
-
-type RunOptions = {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
 };
 
 /**
@@ -83,11 +85,12 @@ export const run = (
     cwd: options.cwd ?? process.cwd(),
     encoding: 'utf8',
     env: options.env ?? process.env,
+    input: options.input,
     // Node's 1 MiB default kills the child on overflow, which reads here as a
     // plain exit 1. `codify-tally`'s 90-day `gh pr list --json comments`
     // window runs past 1 MiB, so the default reads it as a gh failure.
     maxBuffer: MAX_GIT_BUFFER_BYTES,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
 
   // spawnSync sets `status: null` on signal-terminated children; treat
@@ -103,7 +106,7 @@ export const run = (
 
   return {
     exitCode,
-    stderr: stderr ?? '',
+    stderr: stderr ?? result.error?.message ?? '',
     stdout: stdout ?? '',
   };
 };

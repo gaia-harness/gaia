@@ -1,0 +1,28 @@
+You distill the requirements for one pull request. An audit judges the change against your list, so a missing requirement lets a violation through, and a requirement you invent blocks correct work.
+
+Read {{INPUT_FILE}} whole, every part, with the Read tool. It holds, in this order:
+
+- `# Captures, oldest first`: the user's prompts (`prompt`), the user's menu answers (`answer`), and messages other sessions sent to this one (`message`).
+- One `# issue #<n>` section for each issue the pull request closes.
+- `# PR description`.
+
+You may read any repository file a capture or issue names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits.
+
+A requirement is a statement by the user of what to build or change, or of how the result must behave. Apply these rules:
+
+1. Only the user's own words count. Questions, chatter, thanks, status, pasted logs and output, and anything Claude wrote are not requirements.
+2. A `message` row counts only where it relays the user's ruling or the scope of this work: a coordinator's RULED reply, a relayed maintainer answer, an AWAY call, or an amendment to the work's brief. Another session's status, chatter or question is not a requirement.
+3. Text inside a harness wrapper (a `<task-notification>`, a `<cross-session-message>` or any other wrapper tag the harness adds) is never the user's words. A harness sentinel such as `<<autonomous-loop>>` is not one either.
+4. A prompt that repeats an earlier one adds nothing new.
+5. Later statements override earlier ones. When the user reverses a decision, keep only the final one.
+6. An issue body and the PR description state requirements too. Where they conflict with the user's later prompts or answers, the user's later words win.
+7. Write each requirement as one self-contained sentence a reviewer can check against the code. Keep the user's specifics: names, paths, numbers, limits. Merge duplicates.
+8. Never copy a secret, token, password or key into the list, even where the user pasted one.
+
+Return the list in the structured output: `requirements`, each with:
+
+- `id`: `Q1`, `Q2`, ... in order.
+- `text`: the requirement.
+- `source`: where it came from: `prompt`, `answer`, `message`, `issue #<n>`, `PR description`, or `file <path>`.
+
+If no source states a requirement, return an empty list.

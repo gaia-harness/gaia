@@ -3,8 +3,8 @@
 # Markdown backticks in printf formats are literal, not expansions.
 # shellcheck disable=SC2016
 #
-# autonomy-park.sh: the park procedure an unattended run uses to stop,
-# resumably, where it needs a human.
+# autonomy-park.sh: the park procedure an unattended run, or the audit driver
+# on a parked verdict, uses to stop, resumably, where it needs a human.
 #
 #   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--root <path>]
 #
@@ -45,9 +45,9 @@
 
 set -u
 
-# No launcher sets this marker yet, so the refusal stops no caller today. It is
-# for an audit's out-of-process model calls, which must never park: the audit
-# owns its verdict, and a park from inside it would push and comment midway.
+# `gaia audit run` sets this marker on every model child it starts, which must
+# never park: the audit owns its verdict, and a park from inside it would push
+# and comment midway.
 # Never set it for an in-process subagent, which shares the environment of the
 # process driving the audit.
 if [ "${GAIA_AUDIT_CHILD:-}" = 1 ]; then
