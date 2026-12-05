@@ -354,7 +354,7 @@ gate_reads_whole() {
   GATE_HANDED=()
   _gaia_autonomy_statement_gate() { GATE_HANDED[${#GATE_HANDED[@]}]="$1"; }
   never_protected() { return 1; }
-  gaia_autonomy_bash_gate "$command" never_protected true
+  gaia_autonomy_bash_gate "$command" never_protected true true
   for handed in "${GATE_HANDED[@]+"${GATE_HANDED[@]}"}"; do
     [ "$handed" != "$command" ] || return 0
   done
@@ -640,6 +640,35 @@ padded_past_cap() {
     run gaia_autonomy_statements "$text"
     [ "$status" -eq 1 ]
   done
+}
+
+# bats test_tags=protected
+@test "a command the gate cannot verify is denied with an Edit or Write retry and no park, while a protected write in a heredoc keeps the park denial" {
+  local unverified protected
+  switch_on
+  # The heredoc line R="$R" binds R to itself, so its expansion passes the character cap.
+  unverified=$'R=.claude/worktrees/x/apps/web/app\npython3 - <<EOF\nR="$R"\nopen(R+"/a.ts","w").write("(v) => v")\nEOF'
+  bash_call "$unverified"
+  denied
+  [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
+  grep -qiE 'park|governs the harness|autonomy-protected-paths' <<<"$(reason)" && return 1
+
+  echo "case: past the bound-value cap with no protected path"
+  unverified=''
+  local index
+  for ((index = 0; index < 60; index++)); do unverified="${unverified}a$index=1;"; done
+  bash_call "$unverified rm .claude/worktrees/x/apps/web/app/a.ts"
+  denied
+  [[ "$(reason)" == *"could not verify this command"* ]]
+  grep -qi 'park' <<<"$(reason)" && return 1
+
+  echo "case: a heredoc that really writes a protected path"
+  # A glued redirect: only the raw write-target reading sees it, and that reading
+  # runs after the one that stops at the cap.
+  protected=$'R=.claude/worktrees/x\nbash <<EOF\nR="$R"\necho y >.claude/hooks/h.sh\nEOF'
+  bash_call "$protected"
+  denied
+  [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
 }
 
 @test "a refusal on the default branch names a park command that parks there, and a detached HEAD reports there is no branch to park" {
