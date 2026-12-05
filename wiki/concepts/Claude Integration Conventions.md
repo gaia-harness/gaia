@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-12-03
+updated: 2026-12-06
 tags: [claude, meta, configuration]
 ---
 
@@ -156,7 +156,7 @@ When replacing the default API layer (Ky + Zod) with Supabase, Firebase, GraphQL
 2. Delete `apps/web/.claude/skills/new-service/` if it scaffolds the outgoing pattern.
 3. Add `.claude/rules/{new-service}.md` with `paths:` scoped to affected directories.
 4. Add `.claude/agents/code-audit-frontend/{new-service}.md` with `subagents: [react-patterns, typescript]`.
-5. Update `{CONTAINER}/{APP}/CLAUDE.md` (or root) with dev-server commands for the new service.
+5. Put the new service's dev-server commands in the member's `package.json` scripts, and what they need to run in the step 3 rule (not a `CLAUDE.md`: section 10).
 6. Update `apps/web/test/mocks/`: remove MSW handlers that shimmed the old layer if the new layer has its own test fakes.
 
 ## 10. Per-app CLAUDE.md hierarchy (monorepo)
@@ -164,7 +164,7 @@ When replacing the default API layer (Ky + Zod) with Supabase, Firebase, GraphQL
 Per-package `CLAUDE.md` hierarchy (see section 6 step 3):
 
 - **Root `CLAUDE.md`**: monorepo overview, cross-cutting rules (wiki, memory discipline).
-- **`{CONTAINER}/{APP}/CLAUDE.md`**: per-app stack specifics, dev commands, local env notes.
+- **`{CONTAINER}/{APP}/CLAUDE.md`**: only what no rule, skill, wiki page or `package.json` of the member owns, such as the path convention in `apps/web/CLAUDE.md`. Stack specifics, dev commands and local env notes stay with their owners and are not restated here.
 
 Loading is cwd-based: the closest-up `CLAUDE.md` wins per Claude Code's convention.
 
