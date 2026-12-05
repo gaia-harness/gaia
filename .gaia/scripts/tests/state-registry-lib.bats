@@ -165,10 +165,10 @@ expect_recognizes() {
 @test "gaia_registry_linkable_paths: prints exactly the shared local paths, each by name, never a per-tree or notebook row" {
   run_in_registry_repo gaia_registry_linkable_paths
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 21 ]
+  [ "${#lines[@]}" -eq 22 ]
   local expected_path
   for expected_path in setup-state.json cache/shared/context cache/shared/rate-limits cache cache/shared protected \
-    settings.json audit audit/light telemetry telemetry/usage-sweep.lock.d debt codify runs \
+    settings.json audit audit/light telemetry telemetry/usage-sweep.lock.d debt codify captures runs \
     ports ports/tombstones ports/launches ports/sessions kept-worktrees.tsv worktree-occupancy fitness; do
     grep -qxF -- "$expected_path" <<<"$output" || { echo "missing: $expected_path"; return 1; }
   done
@@ -498,6 +498,7 @@ audit-mutation-scratch age 7 - - - -
 react-perf-run-scratch age 7 - - - -
 audit-scratch-files age 7 - - - -
 cleanse-reports owned - - - - -
+captures age 30 - - file -
 runs branch-spent 7 normalized-path 30 - -
 ports-slot-ledger owned - - - - -
 kept-worktrees-ledger owned - - - - -

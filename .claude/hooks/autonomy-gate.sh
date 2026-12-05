@@ -30,6 +30,9 @@
 # SELF-GOVERNING EDITS. Edit, Write, MultiEdit (`file_path`), NotebookEdit
 # (`notebook_path`) and a Bash or Monitor command that writes a path in the
 # protected set (autonomy_protected_globs) are denied with the park command.
+# A Bash or Monitor command stopped at a cap (autonomy-assignments.sh) in which
+# no reading finds a protected write is denied with a retry by Edit or Write
+# instead (deny_unverified).
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's
@@ -376,6 +379,13 @@ deny_protected() {
   park_question "${PROTECTED_HIT:-this path} governs the harness itself (the protected set in .gaia/autonomy-protected-paths.json), so a change to it needs a human. Do not retry it by another tool, shell shape or path spelling."
 }
 
+# A command the Bash arm stopped reading found no protected path, so nothing
+# here needs a human: Edit and Write are checked by path alone.
+# shellcheck disable=SC2329 # invoked by name through gaia_autonomy_bash_gate
+deny_unverified() {
+  deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a command that spells its paths out and assigns no variables, then continue."
+}
+
 PROTECTED_HIT=''
 case "$GAIA_HOOK_TOOL_NAME" in
   AskUserQuestion)
@@ -393,7 +403,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
         ;;
       *)
         if gaia_hook_is_command_tool "$GAIA_HOOK_TOOL_NAME"; then
-          [ -z "$GAIA_HOOK_COMMAND" ] || gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected
+          [ -z "$GAIA_HOOK_COMMAND" ] || gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified
         else
           [ -z "$GAIA_HOOK_FILE_PATH" ] || ! is_protected "$GAIA_HOOK_FILE_PATH" || deny_protected
         fi

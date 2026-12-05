@@ -128,6 +128,7 @@
     ".claude/hooks/pr-merge-audit-check-unattended.sh": "owned",
     ".claude/hooks/pr-merge-audit-check.sh": "owned",
     ".claude/hooks/pr-merge-cost.sh": "owned",
+    ".claude/hooks/prompt-capture.sh": "owned",
     ".claude/hooks/provision-worktree.sh": "owned",
     ".claude/hooks/rate-limit-checkpoint-inject.sh": "owned",
     ".claude/hooks/state-reaper-session-start.sh": "owned",
@@ -475,6 +476,7 @@
     ".gaia/toolchain-floors.tsv": "owned",
     ".gaia/vendor/playwright-cli.json": "owned",
     ".githooks/commit-msg": "owned",
+    ".githooks/post-commit": "owned",
     ".githooks/pre-commit": "owned",
     ".github/actions/gaia-apt-cache/action.yml": "owned",
     ".github/actions/gaia-apt-cache/apt-cached-install.sh": "owned",
@@ -903,7 +905,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-03T21:53:12.709Z",
+  "generated": "2026-12-05T14:59:57.439Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

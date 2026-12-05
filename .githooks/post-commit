@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# Git runs this directly through `core.hooksPath`. A commit made by a Claude
+# Code session links that session's prompt capture to the committed branch,
+# which covers a run that cuts a branch and commits within one prompt. The
+# linking is .claude/hooks/prompt-capture.sh's; git ignores this exit status.
+
+[ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || exit 0
+
+ROOT=$(git rev-parse --show-toplevel) || exit 0
+
+# The script is read beside this hook, so a hook always runs the capture it
+# shipped with.
+capture="$(dirname "$0")/../.claude/hooks/prompt-capture.sh"
+[ -f "$capture" ] || exit 0
+
+bash "$capture" --link "$CLAUDE_CODE_SESSION_ID" "$ROOT" || exit 0
