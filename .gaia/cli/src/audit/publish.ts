@@ -333,7 +333,7 @@ const postStatusAndHandOff = (
  * Publishes a verdict. Clean and parked: the record, the comment, the build
  * cost, the status, then ready or park; when the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
- * and the comment only, so no status is posted and nothing parks.
+ * and the comment only.
  */
 export const publishVerdict = (
   context: PublishContext,
