@@ -72,6 +72,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/statusline/setup-owed.sh'            # sourced by the right side, same writer chain
   '.gaia/scripts/audit-fix-verify-state-lib.sh' # this list, and this verifier's snapshot, delta and pin helpers
   '.gaia/scripts/audit-fix-verify-check-lib.sh' # this verifier's check subcommand
+  '.gaia/scripts/audit-fix-verify-tests-lib.sh' # this verifier's lost-test check
   '.claude/hooks/lib/audit-digest.sh'         # branch digests the check subcommand sources from the tree
   '.claude/hooks/lib/audit-scope.sh'          # the digest's ownership classifier, loaded from the tree
   '.claude/hooks/lib/audit-scope-release.sh'  # the ownership classifier's release-change skip, loaded from the tree

@@ -308,6 +308,7 @@ auditors:
       - ".gaia/scripts/audit-fix-verify.sh"
       - ".gaia/scripts/audit-fix-verify-state-lib.sh"
       - ".gaia/scripts/audit-fix-verify-check-lib.sh"
+      - ".gaia/scripts/audit-fix-verify-tests-lib.sh"
       - ".gaia/scripts/audit-light-route.sh"
       - ".gaia/scripts/audit-light-mark.sh"
       - ".claude/hooks/lib/audit-light-route-lib.sh"
