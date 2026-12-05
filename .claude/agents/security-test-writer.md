@@ -30,6 +30,8 @@ Use the layer's real entry point: a route test calls the module's `loader` or `a
 
 When a test cannot be written (the entry point does not exist, the rule does not say what must be refused, the layer has no way to drive the guard), do not guess and do not write a weaker test: report it `cannot_write` with the reason.
 
+Before you report a TypeScript or JavaScript test `written`, run its package's typecheck (`pnpm -C <package> typecheck`; without that script but with a `<package>/tsconfig.json`, `pnpm -C <package> exec tsc --noEmit`; with neither, none) and its linter on your file (`pnpm -C <package> exec eslint --fix --max-warnings=0 <path from the package folder>`). Fix every type error and lint problem left in your file without loosening what the test asserts; when you cannot, report `cannot_write` with the reason.
+
 ## What you never touch
 
 You edit only the test file you write the test in. Never edit a non-test file, and never weaken, skip or loosen a test to make it pass. You do not run a test as a way to make it green; running one only to confirm it is syntactically sound is fine.
