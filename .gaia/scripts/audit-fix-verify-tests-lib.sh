@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 #
 # The lost-test check of audit-fix-verify.sh: refuses a delta that deletes a
-# test file or removes an assertion or test declaration line. Sourced only by
-# audit-fix-verify.sh from its own directory, so a pinned copy sources the
-# pinned library. That script's header states what the check judges, what it
-# exempts and what it misses.
+# test file, removes an assertion or test declaration line, or adds a marker that
+# stops tests running. Sourced only by audit-fix-verify.sh from its own
+# directory, so a pinned copy sources the pinned library. That script's header
+# states what the check judges, what it exempts and what it misses.
 #
 # Reads the caller's ROOT, TEMPORARY_DIRECTORY, DISPOSITIONS_FILE and
 # WRITER_SNAPSHOT (command_writer_check sets TEMPORARY_DIRECTORY and
@@ -20,6 +20,12 @@ TEST_PATH_PATTERN='(\.(test|spec)\.[cm]?[jt]sx?$|\.stories\.[jt]sx?$|\.bats$|(^|
 # bats) and bats bracket tests. Other assertion spellings are not seen.
 ASSERTION_PATTERN='((^|[^A-Za-z0-9_])(expect(\.[A-Za-z]+)*[[:space:]]*\(|assert[A-Za-z.]*[[:space:]]*\(|(it|test|describe)(\.(each|for|only|skip))?[[:space:]]*[(`])|@test[[:space:]]|(^|[^A-Za-z0-9_])assert_[a-z_]+|(^|[[:space:]])\[\[?[[:space:]].*[[:space:]]\]\]?[[:space:]]*($|\|\||&&|;)|(^|[^A-Za-z0-9_])play[[:space:]]*:)'
 
+# Markers that stop tests running, by the language of the file: a Vitest or
+# Playwright modifier on it, test or describe, and the bats `skip` command where
+# a command can start.
+SCRIPT_DISABLE_PATTERN='(^|[^A-Za-z0-9_])(it|test|describe)(\.[A-Za-z]+)*\.(skip|skipIf|runIf|only|todo|fixme)([^A-Za-z0-9_]|$)'
+SHELL_DISABLE_PATTERN='(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*skip([[:space:];&|}]|$)'
+
 # Trims each line and masks string and number literals, so a changed expected
 # value reads as the same assertion. A double-quoted or backquoted string that
 # holds a `$` is not a literal (in a bats test it is the subject), so it stays.
@@ -33,15 +39,47 @@ mask_literals() {
     -e 's/(^|[^A-Za-z0-9_$])-?[0-9][0-9_.]*/\1#/g'
 }
 
+# names_test_file <path> <named-text-file>: true when the text carries the path or
+# its base name as a whole name. A plain substring would let icon-button.test.tsx
+# license button.test.tsx, and a/login.ts license b/login.ts, so neither
+# neighbor may continue the name or the path; a dot ending a sentence does not.
+# The names go through the environment because awk -v reads backslashes.
+names_test_file() {
+  NAMED_PATH="$1" NAMED_BASE="${1##*/}" LC_ALL=C awk '
+    function carries(line, name,    start, found_at) {
+      start = 1
+      while ((found_at = index(substr(line, start), name)) > 0) {
+        found_at += start - 1
+        if (substr(line, 1, found_at - 1) !~ /[A-Za-z0-9_.$+@~\/-]$/ &&
+          substr(line, found_at + length(name)) !~ /^([A-Za-z0-9_$+@~\/-]|\.[A-Za-z0-9])/) return 1
+        start = found_at + 1
+      }
+      return 0
+    }
+    carries($0, ENVIRON["NAMED_PATH"]) || carries($0, ENVIRON["NAMED_BASE"]) { named = 1; exit }
+    END { exit !named }
+  ' "$2"
+}
+
+# add_line_errors <kind> <path> <lines-file>: one error per line, at most three.
+add_line_errors() {
+  local line reported=0
+  while IFS= read -r line && [ "$reported" -lt 3 ]; do
+    add_error "$1" "$2: $line"
+    reported=$((reported + 1))
+  done <"$3"
+}
+
 # refuse_lost_tests <from> <to> <named-text-file> <exempt-paths-file>: compares
-# two trees and adds a test-deleted or assertion-removed error for each test file
-# that lost one. A test file whose path or base name appears in <named-text-file>,
-# or whose path is a line of <exempt-paths-file>, is not judged. A removed line
-# counts when its masked text is not added back in the same file, compared as a
-# multiset: one added line makes up for one removed line, never more.
+# two trees and adds a test-deleted, assertion-removed or test-disabled error for
+# each test file that earned one. A test file <named-text-file> names (see
+# names_test_file), or whose path is a line of <exempt-paths-file>, is not judged.
+# A removed line counts when its masked text is not added back in the same file,
+# and an added marker line when its masked text was not removed from it, each
+# compared as a multiset: one line makes up for one line, never more.
 refuse_lost_tests() {
   local from="$1" to="$2" named_file="$3" exempt_file="$4"
-  local status file_path base_name removed_line reported
+  local status file_path disable_pattern
   _git diff --no-ext-diff --no-renames --name-status -z "$from" "$to" -- >"$TEMPORARY_DIRECTORY/changed-tests" || {
     add_error bad-input "cannot list the test files changed in $ROOT"
     return 0
@@ -49,8 +87,7 @@ refuse_lost_tests() {
   while IFS= read -r -d '' status && IFS= read -r -d '' file_path; do
     grep -Eq -- "$TEST_PATH_PATTERN" <<<"$file_path" || continue
     grep -Fxq -- "$file_path" "$exempt_file" && continue
-    base_name="${file_path##*/}"
-    grep -Fq -e "$file_path" -e "$base_name" "$named_file" && continue
+    names_test_file "$file_path" "$named_file" && continue
     if [ "$status" = D ]; then
       add_error test-deleted "$file_path"
       continue
@@ -62,17 +99,27 @@ refuse_lost_tests() {
     }
     # Only lines inside a hunk, so a removed line that starts with a dash counts
     # and the file headers do not.
-    awk '/^@@/ { in_hunk = 1; next } in_hunk && /^\+/ { print substr($0, 2) }' "$TEMPORARY_DIRECTORY/test-diff" |
-      mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-added"
-    awk '/^@@/ { in_hunk = 1; next } in_hunk && /^-/ { print substr($0, 2) }' "$TEMPORARY_DIRECTORY/test-diff" |
-      LC_ALL=C grep -E -- "$ASSERTION_PATTERN" |
+    awk '/^@@/ { in_hunk = 1; next } in_hunk && /^\+/ { print substr($0, 2) }' "$TEMPORARY_DIRECTORY/test-diff" \
+      >"$TEMPORARY_DIRECTORY/added-lines"
+    awk '/^@@/ { in_hunk = 1; next } in_hunk && /^-/ { print substr($0, 2) }' "$TEMPORARY_DIRECTORY/test-diff" \
+      >"$TEMPORARY_DIRECTORY/removed-lines"
+    mask_literals <"$TEMPORARY_DIRECTORY/added-lines" | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-added"
+    LC_ALL=C grep -E -- "$ASSERTION_PATTERN" "$TEMPORARY_DIRECTORY/removed-lines" |
       mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/test-removed"
     LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/test-removed" "$TEMPORARY_DIRECTORY/test-added" >"$TEMPORARY_DIRECTORY/test-lost"
-    reported=0
-    while IFS= read -r removed_line && [ "$reported" -lt 3 ]; do
-      add_error assertion-removed "$file_path: $removed_line"
-      reported=$((reported + 1))
-    done <"$TEMPORARY_DIRECTORY/test-lost"
+    add_line_errors assertion-removed "$file_path" "$TEMPORARY_DIRECTORY/test-lost"
+    # A new file disables no test that ran before.
+    [ "$status" != A ] || continue
+    case "$file_path" in
+      *.bats | *.bash | *.sh) disable_pattern="$SHELL_DISABLE_PATTERN" ;;
+      *.[jt]s | *.[jt]sx | *.[cm][jt]s | *.[cm][jt]sx) disable_pattern="$SCRIPT_DISABLE_PATTERN" ;;
+      *) continue ;;
+    esac
+    LC_ALL=C grep -E -- "$disable_pattern" "$TEMPORARY_DIRECTORY/added-lines" |
+      mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/markers-added"
+    mask_literals <"$TEMPORARY_DIRECTORY/removed-lines" | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/all-removed"
+    LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/markers-added" "$TEMPORARY_DIRECTORY/all-removed" >"$TEMPORARY_DIRECTORY/markers-new"
+    add_line_errors test-disabled "$file_path" "$TEMPORARY_DIRECTORY/markers-new"
   done <"$TEMPORARY_DIRECTORY/changed-tests"
   return 0
 }

@@ -1508,6 +1508,55 @@ assert_passes() {
   assert_passes
 }
 
+# bats test_tags=protected
+@test "lost tests: a fix entry naming a longer name or another path does not license the removal" {
+  local title
+  for title in "delete icon-thing.test.ts" "delete other/thing.test.ts" "delete other/app/thing.test.ts" \
+    "delete thing.test.tsx" "delete thing.test.ts.snap"; do
+    reset_case
+    seed_test_file "$(default_entries | jq -c --arg title "$title" '.[0].title = $title')"
+    rm "$REPO/$TEST_FILE"
+    check_with_test_file
+    assert_fail_kind test-deleted "$TEST_FILE" || return 1
+  done
+  # row: the whole path, closing a sentence
+  reset_case
+  seed_test_file "$(default_entries | jq -c --arg title "Delete $TEST_FILE." '.[0].title = $title')"
+  rm "$REPO/$TEST_FILE"
+  check_with_test_file
+  assert_passes
+}
+
+# bats test_tags=protected
+@test "lost tests: an added skip, only or todo marker is refused with nothing removed" {
+  local line
+  for line in "it.only('x', () => {});" "describe.skip('x', () => {" "it.todo('x');" \
+    "test.describe.fixme('x', () => {});" "it.skipIf(true)('x', () => {});"; do
+    reset_case
+    seed_test_file
+    printf '%s\n' "$line" >>"$REPO/$TEST_FILE"
+    check_with_test_file
+    assert_fail_kind test-disabled "$TEST_FILE: " || return 1
+  done
+  # rows: the bats skip command, alone and after a condition
+  for line in '  skip' '  [ -n "$CI" ] || skip "needs CI"'; do
+    reset_case
+    mkdir -p "$REPO/suite"
+    printf '@test "a" {\n  true\n}\n' >"$REPO/suite/a.bats"
+    git -C "$REPO" add -A
+    git -C "$REPO" commit -q --allow-empty -m bats
+    write_dispositions "$(default_entries)"
+    take_baseline
+    take_digests
+    printf '@test "a" {\n%s\n  true\n}\n' "$line" >"$REPO/suite/a.bats"
+    edit a.txt
+    edit b.txt
+    default_result | jq '.changed_paths += ["suite/a.bats"]' >"$RESULT_FILE"
+    do_check
+    assert_fail_kind test-disabled "suite/a.bats: " || return 1
+  done
+}
+
 @test "lost tests: an entry that is not marked fix does not license the removal" {
   seed_test_file "$(default_entries | jq -c '.[2].title = "delete thing.test.ts"')"
   rm "$REPO/$TEST_FILE"

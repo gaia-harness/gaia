@@ -178,7 +178,7 @@
 #     kinds: missing-disposition, undeclared-path, undeclared-revert,
 #     forbidden-path, enforcement-path, head-moved, index-changed,
 #     audit-artifact-written, requirement-quote, test-deleted,
-#     assertion-removed, bad-input.
+#     assertion-removed, test-disabled, bad-input.
 #     requirement-quote's detail names the result's path:line and what failed.
 #     audit-artifact-written fires on a file under the shared audit directory
 #     newer than the baseline unless it provably belongs to another branch.
@@ -191,26 +191,25 @@
 #     digest this branch's members own counts, as does every marker when the
 #     branch-own digests cannot be resolved. Another branch's concurrent
 #     audit never fails this branch's round.
-#     test-deleted names a deleted test file; assertion-removed names a test
-#     file and a removed assertion or test declaration line (at most three per
-#     file). A fix entry licenses a test file by carrying its path or base name
-#     in path, title, failure_mode, suggested_fix, direction or repair_paths.
-#     Lines are compared with literals masked, so a changed expected value keeps
-#     its assertion. check --writer-snapshot <tree> runs the lost-test check
-#     alone, on what changed between <tree> (a tree id of working content) and
-#     the working content now, with no license and no exempt path; it writes no
-#     verifier file and needs no baseline.
+#     test-deleted names a deleted test file; assertion-removed names a test file and a removed assertion or test
+#     declaration line; test-disabled names a changed (not new) test file and an added marker line: a skip,
+#     skipIf, runIf, only, todo or fixme modifier on it, test or describe in a JavaScript or TypeScript file, or a
+#     bats `skip` command in a shell one (each at most three per file). A fix entry licenses a test file by
+#     carrying its repo-relative path or its base name, as a whole name rather than part of a longer name or path,
+#     in path, title, failure_mode, suggested_fix, direction or repair_paths. Lines are compared with literals
+#     masked, so a changed expected value keeps its assertion. check --writer-snapshot <tree> runs the lost-test
+#     check alone, on what changed between <tree> (a tree id of working content) and the working content now,
+#     with no license and no exempt path; it writes no verifier file and needs no baseline.
 #
-# Known limits: a literal change that weakens an assertion passes
-# (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way than
-# audit-fix-verify-tests-lib.sh's ASSERTION_PATTERN is not seen; and a path in an
-# --extra-declared file is not judged, so a fixer repair edit to a test the
-# security writer or the gate's autofix also changed goes unchecked.
-# check judges an untracked path on presence only, never content
-# (settled hashes it), and a mode-only change on a baseline-dirty path is invisible because the
-# comparison is on content hashes. Both fail toward missing a delta the
-# fixer's own declaration would have to name; the Quality Gate and the audit
-# re-run still read the tree.
+# Known limits: a literal change that weakens an assertion passes (toHaveLength(3) to toHaveLength(0)); an
+# assertion spelled some other way than audit-fix-verify-tests-lib.sh's ASSERTION_PATTERN is not seen; a test
+# disabled some other way than that library's DISABLE patterns passes (context.skip(), a skip option, xit, a
+# Storybook tag, an early return), as does a marker in a new file or one that only moved within its file; and a
+# path in an --extra-declared file is not judged, so a fixer repair edit to a test the security writer or the
+# gate's autofix also changed goes unchecked. check judges an untracked path on presence only, never content
+# (settled hashes it), and a mode-only change on a baseline-dirty path is invisible because the comparison is on
+# content hashes. Both fail toward missing a delta the fixer's own declaration would have to name; the Quality
+# Gate and the audit re-run still read the tree.
 
 # Files the baseline pins into the run folder: this script and every library it
 # sources from its own directory.
