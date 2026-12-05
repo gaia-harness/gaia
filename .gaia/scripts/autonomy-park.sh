@@ -45,8 +45,9 @@
 
 set -u
 
-# A model call an audit makes carries this marker and never parks: the audit
-# owns its verdict, and a park from inside it would push and comment midway.
+# A caller carrying this marker, meant for an audit's own model calls, never
+# parks: the audit owns its verdict, and a park from inside it would push and
+# comment midway.
 if [ "${GAIA_AUDIT_CHILD:-}" = 1 ]; then
   printf 'autonomy-park: refused: an audit child never parks; report what blocked you in your reply\n' >&2
   exit 2

@@ -10,7 +10,7 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   command -v jq >/dev/null 2>&1 || skip "jq missing"
-  # A suite run from inside an audit's model call would otherwise be refused.
+  # An inherited GAIA_AUDIT_CHILD=1 would refuse every park in this suite.
   unset GAIA_AUDIT_CHILD
   WORK="$BATS_TEST_TMPDIR/work"
   REMOTE="$BATS_TEST_TMPDIR/origin.git"
