@@ -32,7 +32,7 @@ Touch only what's needed: don't improve adjacent code, don't refactor unbroken t
 
 Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`. Test-first with `/tdd` is a tool for logic where it helps, not a rule.
 
-- The frontend stack (Vitest, Storybook, Playwright): `.claude/doctrine/testing.md` and `apps/web/.claude/rules/storybook.md`
+- Frontend stories: `apps/web/.claude/rules/storybook.md`
 
 ## 4. Always Verify Your Work
 
