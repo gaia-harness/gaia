@@ -189,10 +189,10 @@ _gaia_autonomy_bind() {
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
 # of its own and is expanded), with `read -a` so nothing globs. Past the
 # bound-value cap, or when _gaia_autonomy_expansions declines a word, it stops
-# reading and returns 1, and the caller must still refuse the command: each
-# <predicate> call may fork, and the hook must finish inside its 10 s timeout.
-# It does not refuse here, so the caller's other readings run first and a
-# protected write one of them sees gets <deny>.
+# reading (each <predicate> call may fork, and the hook must finish inside its
+# 10 s timeout) and returns 1, leaving the unverified refusal to the caller,
+# whose later readings run first so a protected write one of them sees gets
+# <deny>.
 _gaia_autonomy_assigned_values_gate() {
   local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
