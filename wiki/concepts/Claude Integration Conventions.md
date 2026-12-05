@@ -15,15 +15,15 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 
 ## 1. Directory overview
 
-| Directory / File        | Purpose                                                                                                                       | Loaded                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `.claude/agents/`       | Named subagents (`.md` per agent); extension dirs for review-type agents                                                      | Manual (Task tool)           |
-| `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-debt`)                                                                              | Manual (slash invocation)    |
-| `.claude/hooks/`        | Bash scripts wired in `settings.json`                                                                                         | Auto on matched tool events  |
-| `.claude/rules/`        | Coding rules; optionally path-scoped via `paths:` frontmatter                                                                 | Auto (global) or path-scoped |
-| `.claude/skills/`       | Skills: both context-triggered (`naming-conventions`, `file-tech-debt`) and user-invoked (`gaia-wiki`, `update-deps`) | Auto on context/intent match |
-| `.claude/agent-memory/` | Ephemeral per-agent scratch (gitignored by GAIA's shipped `.gitignore`, not source of truth)                                   | Auto per named agent         |
-| `wiki/`                 | Knowledge base: architecture, decisions, patterns (source of truth)                                                           | Manual (on-demand fetch)     |
+| Directory / File        | Purpose                                                                                             | Loaded                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `.claude/agents/`       | Named subagents (`.md` per agent); extension dirs for review-type agents                            | Manual (Task tool)           |
+| `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-debt`)                                                    | Manual (slash invocation)    |
+| `.claude/hooks/`        | Bash scripts wired in `settings.json`                                                               | Auto on matched tool events  |
+| `.claude/rules/`        | Coding rules; optionally path-scoped via `paths:` frontmatter                                       | Auto (global) or path-scoped |
+| `.claude/skills/`       | Skills: both context-triggered (`naming-conventions`) and user-invoked (`gaia-wiki`, `update-deps`) | Auto on context/intent match |
+| `.claude/agent-memory/` | Ephemeral per-agent scratch (gitignored by GAIA's shipped `.gitignore`, not source of truth)        | Auto per named agent         |
+| `wiki/`                 | Knowledge base: architecture, decisions, patterns (source of truth)                                 | Manual (on-demand fetch)     |
 
 See [[Claude Integration|the modules page]] for the inventory of current commands, rules, hooks, and skills.
 
@@ -39,7 +39,7 @@ Three layers, three triggers. Pick the layer that loads guidance only when it's 
 | ----- | -------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | Hook  | Tool call matches a registered event               | Mechanical block / advice on a specific tool shape, no judgment required           |
 | Rule  | `paths:` glob matches an in-scope file (or always) | File-path-bound conventions: project-wide style, route layout, accessibility, i18n |
-| Skill | `description:` matches user intent / context       | Cross-file reasoning patterns: refactor playbooks, error-fix recipes     |
+| Skill | `description:` matches user intent / context       | Cross-file reasoning patterns: refactor playbooks, error-fix recipes               |
 
 Layer-selection heuristics:
 
