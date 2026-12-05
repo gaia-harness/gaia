@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-05
 tags: [concept, claude, hooks]
 ---
 
@@ -67,6 +67,7 @@ The sourced libraries under `.claude/hooks/lib/` are deliberately absent. They a
 | `pr-merge-audit-check.sh` | PreToolUse (Bash, Monitor) | Blocks `gh pr merge` until every dispatched Code Audit Team member has written its clearance marker, and blocks an audited merge while the PR body's head stamp is stale. |
 | `pr-merge-cost.sh` | PostToolUse (Bash) | Renders the per-PR usage-ledger block, its cost split into Execute and Code Audit Team rows, once a pull request merges. |
 | `ports-session-start.sh` | SessionStart (startup\|resume\|clear\|compact) | Registers the session host so its servers stay attributable; stops dead sessions' and removed trees' servers on a real start only. |
+| `prompt-capture.sh` | UserPromptSubmit, PostToolUse (AskUserQuestion); also by path from `.githooks/post-commit` | Records the user's prompts and menu answers per session and links the session to its branch. |
 | `provision-worktree.sh` | PostToolUse (EnterWorktree), SessionStart (startup\|resume\|clear\|compact) | Re-links a linked worktree's shared state, records which session is in it, assigns its port slot and port file, and regenerates what it needs generated. |
 | `rate-limit-checkpoint-inject.sh` | PreToolUse (Agent\|Task\|Workflow) | Injects the dispatching session's own rate-limit reading and the doctrine pointer once per band per window into a main session, re-arms when its figure falls, and bands the 7-day window by the account tier; never blocks. Silent for sub-agents and without a qualifying reading. |
 | `state-reaper-session-start.sh` | SessionStart (startup\|resume) | Launches the detached backstop reaper of `.gaia/local` and the notebook catalog reconcile at most once a day, and returns. |
@@ -198,6 +199,12 @@ GAIA maintainers: `.gaia/scripts/lint-hook-jq-availability.sh` holds the layer t
 A matcher is an unanchored regex over the **tool name**, so `"Bash"` selects the `Bash` tool and nothing else. More than one tool hands a hook a raw shell command in the same `tool_input.command` field and runs it in the same shell environment, and `Monitor` is the second one.
 
 Every **blocking** command-reading hook's `PreToolUse` registration names `Bash|Monitor`. Which tools each hook acts on is set by its own `tool_name` test (`git grep -n GAIA_HOOK_TOOL_NAME .claude/hooks`), and a hook with none acts on both: some act on a `Monitor` call as on a `Bash` call, others admit `Bash` alone and stand down on `Monitor`. An **advisory** command-reading hook (`post-findings-block-on-merge.sh`) registers on `Bash` alone.
+
+### Prompt capture (UserPromptSubmit, PostToolUse)
+
+- **`prompt-capture.sh`** (UserPromptSubmit, and PostToolUse on `AskUserQuestion`): records the user's prompts and menu answers in [[Local Working State#Captures]] and links the session to its branch, also through `--link` from `.githooks/post-commit`. It never blocks. The hook header owns the row format, the skips and the linking rules.
+
+UserPromptSubmit also fires for text nobody typed: measured on Claude Code 2.1.337, for another session's message (idle and mid-turn, opening `<cross-session-message `) and for a background task's `<task-notification>`. The hook header owns how each records, so a relayed ruling is kept and told apart from the user's own words. A prompt the session scheduled for itself carries no marker and records as the user's; other wrappers are not probed.
 
 ### Wiki coherence (multiple events)
 
