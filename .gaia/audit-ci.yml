@@ -308,6 +308,7 @@ auditors:
       - ".gaia/scripts/audit-fix-verify.sh"
       - ".gaia/scripts/audit-fix-verify-state-lib.sh"
       - ".gaia/scripts/audit-fix-verify-check-lib.sh"
+      - ".gaia/scripts/audit-fix-verify-tests-lib.sh"
       - ".gaia/scripts/audit-light-route.sh"
       - ".gaia/scripts/audit-light-mark.sh"
       - ".claude/hooks/lib/audit-light-route-lib.sh"
@@ -319,6 +320,9 @@ auditors:
       - ".gaia/cli/templates/**/*.tmpl"
       - ".gaia/cli/src/**/*.snap"
       - ".gaia/cli/templates/.gitkeep"
+      # The prompts the audit driver sends its model calls: a change to one
+      # changes what the driver's reviews and brief are asked to do.
+      - ".gaia/audit/prompts/**"
       # Story sources the migration repairs read as input (CSF3 originals and
       # the upstream codemod's output), stored under suffixes so no story
       # reader loads them; their contents decide what the repair tests prove.
