@@ -10,6 +10,8 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   command -v jq >/dev/null 2>&1 || skip "jq missing"
+  # An inherited GAIA_AUDIT_CHILD=1 would refuse every park in this suite.
+  unset GAIA_AUDIT_CHILD
   WORK="$BATS_TEST_TMPDIR/work"
   REMOTE="$BATS_TEST_TMPDIR/origin.git"
   BIN="$BATS_TEST_TMPDIR/bin"
@@ -73,7 +75,7 @@ no_side_effects() {
   [ "$(remote_head feat/12-park-me)" = "$(git -C "$WORK" rev-parse HEAD)" ]
   grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
   grep -qF "$(jq -r '.reasons["merge-ready"].resume' "$REASONS")" "$GH_BODY"
-  grep -qF 'branch `feat/12-park-me`' "$GH_BODY"
+  grep -qxF '**Parked: a merge waiting for you.** A run stopped on branch `feat/12-park-me` and needs you.' "$GH_BODY"
   jq -e --arg head "$(git -C "$WORK" rev-parse HEAD)" \
     '.schema == 1 and .reason == "merge-ready" and .branch == "feat/12-park-me" and .pr == 34 and .head == $head
      and (.parked_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))' "$MARKER"
@@ -97,6 +99,39 @@ no_side_effects() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"no grant line"* ]]
   no_side_effects
+}
+
+# bats test_tags=protected
+@test "an audit child is refused before any input check or side effect; the same call without the marker parks" {
+  GAIA_AUDIT_CHILD=1 park --reason merge-ready --pr 34
+  [ "$status" -eq 2 ]
+  [[ "$output" == "autonomy-park: refused: an audit child never parks"* ]]
+  no_side_effects
+  # Input the park would otherwise reject: the refusal still comes first.
+  GAIA_AUDIT_CHILD=1 park --reason later --pr 3x
+  [ "$status" -eq 2 ]
+  [[ "$output" == "autonomy-park: refused: an audit child never parks"* ]]
+  GAIA_AUDIT_CHILD=1 park
+  [[ "$output" == "autonomy-park: refused: an audit child never parks"* ]]
+  no_side_effects
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  [ -e "$MARKER" ]
+}
+
+@test "audit: needs --pr; the comment carries the detail and the resume step, the marker the reason" {
+  park --reason audit --detail "final gate: typecheck"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"needs --pr"* ]]
+  no_side_effects
+  park --reason audit --pr 34 --detail "final gate: typecheck"
+  [ "$status" -eq 0 ]
+  grep -qF '**Parked: an audit that did not clear this PR.**' "$GH_BODY"
+  grep -qx 'final gate: typecheck' "$GH_BODY"
+  grep -qF "$(jq -r '.reasons.audit.resume' "$REASONS")" "$GH_BODY"
+  grep -q '^audit-grant ' "$GH_BODY" && return 1
+  jq -e '.reason == "audit" and .pr == 34' "$MARKER"
+  grep -qx -- '- Reason: audit (an audit that did not clear this PR)' "$RUN_DIRECTORY/STATE.md"
 }
 
 @test "question with no PR: pushes and parks without a comment; the detail lands in the state" {

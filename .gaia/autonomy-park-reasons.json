@@ -16,6 +16,13 @@
       "grant_line": true,
       "requires_detail": false
     },
+    "audit": {
+      "summary": "an audit that did not clear this PR",
+      "resume": "Resolve what stopped it, then run the audit on this PR again.",
+      "requires_pr": true,
+      "grant_line": false,
+      "requires_detail": false
+    },
     "merge-ready": {
       "summary": "a merge waiting for you",
       "resume": "The audit is clear: review and merge this PR.",
