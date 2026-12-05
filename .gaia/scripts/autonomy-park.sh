@@ -45,9 +45,11 @@
 
 set -u
 
-# A caller carrying this marker, meant for an audit's own model calls, never
-# parks: the audit owns its verdict, and a park from inside it would push and
-# comment midway.
+# No launcher sets this marker yet, so the refusal stops no caller today. It is
+# for an audit's out-of-process model calls, which must never park: the audit
+# owns its verdict, and a park from inside it would push and comment midway.
+# Never set it for an in-process subagent, which shares the environment of the
+# process driving the audit.
 if [ "${GAIA_AUDIT_CHILD:-}" = 1 ]; then
   printf 'autonomy-park: refused: an audit child never parks; report what blocked you in your reply\n' >&2
   exit 2
