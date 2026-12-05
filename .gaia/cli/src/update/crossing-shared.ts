@@ -41,6 +41,17 @@ export const DESCRIPTOR_FILE = 'gaia.package.json';
 
 export type RegistryEntry = {name: string; path: string};
 
+// The two `globs` keys releases before the crossing shipped, as JSON key names only.
+const OLD_GLOB_KEY = /"tdd(StrictCandidates|UnitTests)"(?=\s*:)/gu;
+
+/** A descriptor's text with its old `globs` keys renamed, values and formatting kept. */
+export const renameGlobKeys = (text: string): string =>
+  text.replaceAll(
+    OLD_GLOB_KEY,
+    (_match, rest: string) =>
+      `"${rest.charAt(0).toLowerCase()}${rest.slice(1)}"`
+  );
+
 export const done = (lines: string[] = []): Outcome => ({
   exit: EXIT_CODES.OK,
   lines,

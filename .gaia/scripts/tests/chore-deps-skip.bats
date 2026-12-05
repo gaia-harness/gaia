@@ -276,8 +276,8 @@ write_package() {
   "schemaVersion": 1,
   "name": "web",
   "globs": {
-    "tddUnitTests": ["app/**/*.test.ts"],
-    "tddStrictCandidates": ["app/utils/**"],
+    "unitTests": ["app/**/*.test.ts"],
+    "strictCandidates": ["app/utils/**"],
     "emergentTests": ["app/components/**/*.test.ts"],
     "preCommitSource": ["app/**"],
     "doctorConfigs": ["doctor.config.*"],

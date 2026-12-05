@@ -109,7 +109,7 @@ _lsb_build() {
   printf '.gaia/local/\n' >"$LSB_ROOT/.gitignore"
   mkdir -p "$LSB_ROOT/apps/web/app"
   printf 'seed\n' >"$LSB_ROOT/apps/web/app/seed.md"
-  printf '{"schemaVersion":1,"name":"web","stack":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}\n' >"$LSB_ROOT/apps/web/gaia.package.json"
+  printf '{"schemaVersion":1,"name":"web","stack":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}\n' >"$LSB_ROOT/apps/web/gaia.package.json"
   if [ "${1:-}" = "--maintainer" ]; then
     mkdir -p "$LSB_ROOT/.claude/rules/maintainers"
     printf '# maintainer repository marker\n' >"$LSB_ROOT/.claude/rules/maintainers/harness-triage-threshold.md"

@@ -31,12 +31,16 @@ export const write = (root: string, file: string, content: string): void => {
 export const read = (root: string, file: string): string =>
   readFileSync(path.join(root, file), 'utf8');
 
+// The `globs` keys a 2.x install carries, composed like the old root above.
+export const OLD_KEY = (rest: 'StrictCandidates' | 'UnitTests'): string =>
+  `tdd${rest}`;
+
 export const DESCRIPTOR = (name: string): string => `{
   "schemaVersion": 1,
   "name": "${name}",
   "globs": {
-    "tddUnitTests": ["app/**/*.test.ts"],
-    "tddStrictCandidates": [],
+    "${OLD_KEY('UnitTests')}": ["app/**/*.test.ts"],
+    "${OLD_KEY('StrictCandidates')}": [],
     "emergentTests": [],
     "preCommitSource": ["app/**"],
     "doctorConfigs": [],

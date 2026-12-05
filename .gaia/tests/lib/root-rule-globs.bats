@@ -44,11 +44,11 @@ rule_matches_path() {
   printf '[{"name":"rules","path":"."}]\n' >"$root/.gaia/packages.json"
   rule_globs "$rule_file" | jq -R . | jq -s '{
     schemaVersion: 1, name: "rules",
-    globs: {tddUnitTests: ., tddStrictCandidates: ., emergentTests: ., preCommitSource: ., doctorConfigs: ., dependencyManifests: .},
+    globs: {unitTests: ., strictCandidates: ., emergentTests: ., preCommitSource: ., doctorConfigs: ., dependencyManifests: .},
     wiki: {sourcePaths: [], inventoryPaths: [], flowPaths: []}
   }' >"$root/gaia.package.json"
   gaia_packages_load "$root" || return 2
-  ere="$(gaia_package_globs_ere tddUnitTests)"
+  ere="$(gaia_package_globs_ere unitTests)"
   printf '%s\n' "$candidate_path" | grep -Eq -- "$ere"
 }
 

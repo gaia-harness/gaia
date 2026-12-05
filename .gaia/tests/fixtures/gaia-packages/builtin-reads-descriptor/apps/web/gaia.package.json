@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "web",
   "globs": {
-    "tddUnitTests": ["src/**/*.test.ts"],
-    "tddStrictCandidates": ["src/lib/**"],
+    "unitTests": ["src/**/*.test.ts"],
+    "strictCandidates": ["src/lib/**"],
     "emergentTests": ["src/**/*.spec.ts"],
     "preCommitSource": ["src/**"],
     "doctorConfigs": ["doctor.config.*"],

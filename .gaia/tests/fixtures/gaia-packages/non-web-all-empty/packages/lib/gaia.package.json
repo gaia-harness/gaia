@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "lib",
   "globs": {
-    "tddUnitTests": [],
-    "tddStrictCandidates": [],
+    "unitTests": [],
+    "strictCandidates": [],
     "emergentTests": [],
     "preCommitSource": [],
     "doctorConfigs": [],

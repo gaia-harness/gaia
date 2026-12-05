@@ -10,7 +10,7 @@ tags: [decision, testing, audit, quality]
 
 # Worthiness Audit
 
-An advisory review of the tests the worthiness selection names (the `emergentTests` and `tddUnitTests` globs, per [[Package Descriptor]]). An emergent test has no stable
+An advisory review of the tests the worthiness selection names (the `emergentTests` and `unitTests` globs, per [[Package Descriptor]]). An emergent test has no stable
 failing-then-passing run to gate on, so its honesty and worthiness come from a
 fresh-context reviewer. The reviewer
 **proposes** verdicts and **edits no files**; a human acts on every proposal.

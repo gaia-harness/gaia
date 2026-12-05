@@ -14,7 +14,7 @@
 # its message to stderr, because an unreadable registry would otherwise look
 # like a workspace with nothing to warn about.
 #
-# Test files are found by the last segment of each tddUnitTests glob (the
+# Test files are found by the last segment of each unitTests glob (the
 # descriptor's own globs, e.g. `*.test.ts`), or `*.test.*` and `*.spec.*` when
 # the list is empty. Matching on the segment alone can over-count a nested path
 # the full glob would exclude; that errs toward a warning, the safe side.
@@ -56,7 +56,7 @@ while IFS=$'\t' read -r member_name member_path; do
   while IFS= read -r glob; do
     [ -n "$glob" ] || continue
     test_names+=("${glob##*/}")
-  done < <(jq -r '.globs.tddUnitTests[]?' "$descriptor_file")
+  done < <(jq -r '.globs.unitTests[]?' "$descriptor_file")
   if [ "${#test_names[@]}" -eq 0 ]; then
     test_names=('*.test.*' '*.spec.*')
   fi

@@ -30,8 +30,8 @@ add_member() {
   "schemaVersion": 1,
   "name": "$name",
   "globs": {
-    "tddUnitTests": $test_globs,
-    "tddStrictCandidates": [],
+    "unitTests": $test_globs,
+    "strictCandidates": [],
     "emergentTests": [],
     "preCommitSource": [],
     "doctorConfigs": [],
@@ -81,7 +81,7 @@ write_registry() {
   [ -z "$output" ]
 }
 
-@test "an empty tddUnitTests list falls back to test and spec files" {
+@test "an empty unitTests list falls back to test and spec files" {
   add_member lib '[]' '{}' src/b.spec.js
   write_registry lib
   run bash "$SCRIPT" "$WORKSPACE"

@@ -160,8 +160,7 @@ describe('built-in default', () => {
     const result = loadPackages(root);
 
     expect(result.ok && result.source).toBe('builtin');
-    const patterns =
-      result.ok ? repoRegExps(result.packages, 'tddUnitTests') : [];
+    const patterns = result.ok ? repoRegExps(result.packages, 'unitTests') : [];
     expect(patterns.some((p) => p.test('apps/web/app/utils/x.test.ts'))).toBe(
       true
     );
@@ -213,7 +212,7 @@ describe('empty glob lists', () => {
     const result = loadPackages(rootFor('non-web-all-empty'));
     const packages = result.ok ? result.packages.slice(1) : [];
 
-    expect(repoRegExps(packages, 'tddUnitTests')).toEqual([]);
+    expect(repoRegExps(packages, 'unitTests')).toEqual([]);
     expect(repoRegExps(packages, 'dependencyManifests')).toEqual([]);
     const [pattern] = repoRegExps(packages, 'preCommitSource');
     expect(pattern?.test('packages/lib/deep/x.md')).toBe(true);

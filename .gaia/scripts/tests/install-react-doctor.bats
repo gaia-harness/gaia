@@ -17,7 +17,7 @@ write_logging_stub() {
 write_web_descriptor() {
   mkdir -p "$REPO/.gaia" "$REPO/$2"
   printf '[{"name":"%s","path":"%s"}]\n' "$1" "$2" >"$REPO/.gaia/packages.json"
-  printf '{"schemaVersion":1,"name":"%s","stack":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"flowPaths":[],"inventoryPaths":[],"sourcePaths":[]}}\n' "$1" >"$REPO/$2/gaia.package.json"
+  printf '{"schemaVersion":1,"name":"%s","stack":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"flowPaths":[],"inventoryPaths":[],"sourcePaths":[]}}\n' "$1" >"$REPO/$2/gaia.package.json"
 }
 
 # expected_skill <dir>: every real template file with the pin substituted, the way the script must

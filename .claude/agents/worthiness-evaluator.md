@@ -13,7 +13,7 @@ to write and at which layer, what makes a test hollow and how guards and
 security rows are proven.
 
 You audit the tests a phase just added or changed: every test the worthiness
-selection names (the `emergentTests` and `tddUnitTests` globs in the package
+selection names (the `emergentTests` and `unitTests` globs in the package
 descriptor `apps/web/gaia.package.json`). The rule is that every changed test, strict included,
 is judged on honesty and worth. A strict test is one the determinism classifier
 labels strict; nothing proves mechanically that it can fail, so you judge whether

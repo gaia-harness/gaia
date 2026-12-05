@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "frontend",
   "globs": {
-    "tddUnitTests": ["app/**/*.test.ts", "app/**/*.test.tsx"],
-    "tddStrictCandidates": ["app/utils/**", "a/**/b.ts", "**/z.ts"],
+    "unitTests": ["app/**/*.test.ts", "app/**/*.test.tsx"],
+    "strictCandidates": ["app/utils/**", "a/**/b.ts", "**/z.ts"],
     "emergentTests": [
       "app/components/**/*.test.ts",
       "app/components/**/*.test.tsx",

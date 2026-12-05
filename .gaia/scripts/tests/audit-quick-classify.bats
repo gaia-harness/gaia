@@ -19,7 +19,7 @@ setup() {
   # shellcheck source=.claude/hooks/lib/audit-quick-classify-lib.sh
   . "$LIBRARY"
   mkdir -p "$BATS_TEST_TMPDIR/registry/apps/web"
-  printf '%s\n' '{"schemaVersion":1,"name":"web","stack":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$BATS_TEST_TMPDIR/registry/apps/web/gaia.package.json"
+  printf '%s\n' '{"schemaVersion":1,"name":"web","stack":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$BATS_TEST_TMPDIR/registry/apps/web/gaia.package.json"
   quick_load_registry "$BATS_TEST_TMPDIR/registry"
   COMPONENT="apps/web/app/components/card/index.tsx"
   STORY="apps/web/app/components/card/tests/index.stories.tsx"
@@ -283,7 +283,7 @@ qc_start() {
   QC_ROOT="$BATS_TEST_TMPDIR/repo"
   rm -rf "$QC_ROOT"
   git init -q "$QC_ROOT"
-  qc_put apps/web/gaia.package.json '{"schemaVersion":1,"name":"web","stack":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}'
+  qc_put apps/web/gaia.package.json '{"schemaVersion":1,"name":"web","stack":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}'
 }
 
 qc_put() {

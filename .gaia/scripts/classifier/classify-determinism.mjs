@@ -62,8 +62,8 @@ if (!filePath) {
 // strict-candidate key, or `{error}` carrying the reader's load error.
 const PACKAGES_PROGRAM = `. "$1" || exit 8
 if gaia_packages_load "$2"; then
-  gaia_package_globs tddStrictCandidates | jq -R . |
-    jq -cs --arg ere "$(gaia_package_globs_ere tddStrictCandidates)" '{ere: $ere, globs: .}'
+  gaia_package_globs strictCandidates | jq -R . |
+    jq -cs --arg ere "$(gaia_package_globs_ere strictCandidates)" '{ere: $ere, globs: .}'
 else
   jq -cn --arg error "$GAIA_PACKAGES_ERROR" '{error: $error}'
 fi`;

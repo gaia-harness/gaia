@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "inner",
   "globs": {
-    "tddUnitTests": ["lib/**/*.spec.ts"],
-    "tddStrictCandidates": [
+    "unitTests": ["lib/**/*.spec.ts"],
+    "strictCandidates": [
       "app/utils/**",
       "app/services/**",
       "app/hooks/**",
