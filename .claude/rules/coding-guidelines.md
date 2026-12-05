@@ -32,8 +32,6 @@ Touch only what's needed: don't improve adjacent code, don't refactor unbroken t
 
 Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`. Test-first with `/tdd` is a tool for logic where it helps, not a rule.
 
-- Frontend stories: `apps/web/.claude/rules/storybook.md`
-
 ## 4. Always Verify Your Work
 
 Leave formatting and auto-fixable lint to the gate's `pnpm lint` (`eslint --fix`, with Prettier wired in as an `eslint` rule), which normalizes it in one terminal pass; spend tokens only on non-auto-fixable lint.
