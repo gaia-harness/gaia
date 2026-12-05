@@ -31,7 +31,8 @@ export const write = (root: string, file: string, content: string): void => {
 export const read = (root: string, file: string): string =>
   readFileSync(path.join(root, file), 'utf8');
 
-// The `globs` keys a 2.x install carries, composed like the old root above.
+// The `globs` keys a 2.x install carries, composed from a fragment so a
+// mechanical key rename of this file leaves them old.
 export const OLD_KEY = (rest: 'StrictCandidates' | 'UnitTests'): string =>
   `tdd${rest}`;
 

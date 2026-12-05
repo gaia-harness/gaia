@@ -1,9 +1,9 @@
 /**
  * `gaia update crossing rekey --baseline-tag <tag> [--extra-tag <tag>]...`:
- * writes a rekeyed copy of each named bundle tree, its descriptors'
- * `globs` keys renamed, so the ordinary
+ * writes a rekeyed copy of each named bundle tree, so the ordinary
  * three-way merge reads the moved app's files at their new paths instead of
- * as deletions, and rewrites the decision log's paths to match.
+ * as deletions, and rewrites the decision log's paths to match. Each
+ * copied descriptor gets its `globs` keys renamed too.
  *
  * It takes tags, never paths: the source is always a verified tree in the
  * update cache and the destination always sits beside it. A destination is

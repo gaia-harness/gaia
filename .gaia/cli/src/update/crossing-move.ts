@@ -167,9 +167,9 @@ const updateDescriptor = (context: Context, memberName: string): void => {
   }
 };
 
-// The merged loader and CLI refuse the old keys, and the walk merges them in
-// after this verb, so every registered member is renamed here, the
-// adopter-added ones the walk never touches included.
+// The walk, run after this verb, brings in a loader and CLI that refuse the old
+// keys, and it never touches an adopter-added package, so every registered
+// member is renamed here.
 const renameDescriptorKeys = (context: Context): void => {
   for (const entry of readRegistry(context.root) ?? []) {
     const relative = path.posix.join(entry.path, DESCRIPTOR_FILE);
