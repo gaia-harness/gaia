@@ -3,8 +3,7 @@
 # .claude/hooks/prompt-capture.sh and .githooks/post-commit: the record of what
 # the user typed and picked, kept per session and linked to the branch's run
 # folder. Payload shapes match Claude Code's UserPromptSubmit and
-# PostToolUse(AskUserQuestion) events. Assertion style:
-# .claude/rules/bats-assertions.md.
+# PostToolUse(AskUserQuestion) events.
 #
 # Run under bash 5:
 #   .gaia/scripts/bats5.sh .gaia/tests/hooks/prompt-capture.bats

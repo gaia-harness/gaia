@@ -676,7 +676,7 @@
       "kind": "dir",
       "scope": "shared",
       "keyed_by": "Claude Code session id, one <session id>.jsonl per session",
-      "why": "The user's prompts, menu answers and cross-session messages, written by prompt-capture.sh for a later audit to check the work against. May hold anything the user pasted, so it stays on the machine.",
+      "why": "The user's prompts, menu answers and cross-session messages, written by prompt-capture.sh.",
       "writer": "code",
       "retention": {
         "class": "age",

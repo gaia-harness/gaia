@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# UserPromptSubmit and PostToolUse(AskUserQuestion) hook: records what the user
-# typed and picked, per session, so the audit can check work against it. It
-# judges nothing, prints nothing and always exits 0.
+# UserPromptSubmit and PostToolUse(AskUserQuestion) hook: records, per session,
+# the user's prompts and menu answers and other sessions' messages. It judges
+# nothing, prints nothing and always exits 0.
 #
 # Rows, one JSON object per line, in <main>/.gaia/local/captures/<session id>.jsonl:
 #   {ts, session_id, cwd, kind: "prompt"|"message", text}
-#   {ts, session_id, cwd, kind: "answer", question, answer, notes?}
+#   {ts, session_id, cwd, kind: "answer", question, answer|null, notes?}
 #
 # Harness text also arrives as UserPromptSubmit, told apart only by its opening
-# wrapper: another session's message (<cross-session-message>) records as
+# wrapper: another session's message (<cross-session-message ...>) records as
 # `message`, and a background task's <task-notification> is not recorded. Any
 # other injected wrapper records as `prompt`.
 #
-# Linking: a session with a row is listed once in captures.list of its branch's
-# run folder (.gaia/local/runs/<branch>/), or of runs/session-<id>/ on the
+# Linking: a session that records a row, or commits through --link, is listed
+# once in captures.list of its branch's run folder
+# (.gaia/local/runs/<normalized branch>/), or of runs/session-<id>/ on the
 # default branch or a detached HEAD.
 # `prompt-capture.sh --link <session id> <directory>` only links, for
 # .githooks/post-commit.

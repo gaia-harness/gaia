@@ -202,9 +202,9 @@ Every **blocking** command-reading hook's `PreToolUse` registration names `Bash|
 
 ### Prompt capture (UserPromptSubmit, PostToolUse)
 
-- **`prompt-capture.sh`** (UserPromptSubmit, and PostToolUse on `AskUserQuestion`): records what the user typed and picked in [[Local Working State#Captures]] and links the session to its branch. It judges nothing, prints nothing and always exits 0, and records nothing for a sub-agent's call or when `GAIA_AUDIT_CHILD=1`. `.githooks/post-commit` calls its `--link` mode for a commit a Claude Code session makes, which covers a run that cuts a branch and commits within one prompt. The hook header owns the row format and the linking rules.
+- **`prompt-capture.sh`** (UserPromptSubmit, and PostToolUse on `AskUserQuestion`): records the user's prompts and menu answers in [[Local Working State#Captures]] and links the session to its branch, also through `--link` from `.githooks/post-commit`. It never blocks. The hook header owns the row format, the skips and the linking rules.
 
-UserPromptSubmit also fires for text nobody typed. Measured on Claude Code 2.1.337, it fires for a typed prompt, for another session's message (idle and mid-turn, opening `<cross-session-message `) and for a background task's `<task-notification>`. The message records with kind `message`, so a relayed ruling is kept and told apart from the user's own words; the task notification is skipped. Any other injected text records as `prompt`, including a prompt the session scheduled for itself; other wrappers are not probed.
+UserPromptSubmit also fires for text nobody typed: measured on Claude Code 2.1.337, for another session's message (idle and mid-turn, opening `<cross-session-message `) and for a background task's `<task-notification>`. The hook header owns how each records, so a relayed ruling is kept and told apart from the user's own words. A prompt the session scheduled for itself carries no marker and records as the user's; other wrappers are not probed.
 
 ### Wiki coherence (multiple events)
 
