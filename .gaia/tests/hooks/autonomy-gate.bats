@@ -646,7 +646,7 @@ padded_past_cap() {
 @test "a command the gate cannot verify is denied with an Edit or Write retry and no park, while a protected write in a heredoc keeps the park denial" {
   local unverified protected
   switch_on
-  # The heredoc line R="$R" binds R to itself, so expanding it never ends.
+  # The heredoc line R="$R" binds R to itself, so its expansion passes the character cap.
   unverified=$'R=.claude/worktrees/x/apps/web/app\npython3 - <<EOF\nR="$R"\nopen(R+"/a.ts","w").write("(v) => v")\nEOF'
   bash_call "$unverified"
   denied

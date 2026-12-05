@@ -30,8 +30,9 @@
 # SELF-GOVERNING EDITS. Edit, Write, MultiEdit (`file_path`), NotebookEdit
 # (`notebook_path`) and a Bash or Monitor command that writes a path in the
 # protected set (autonomy_protected_globs) are denied with the park command.
-# A Bash command the gate stops reading at a cap (autonomy-assignments.sh) is
-# denied with a retry by Edit or Write instead (deny_unverified).
+# A Bash or Monitor command the gate stops reading at a cap
+# (autonomy-assignments.sh) is denied with a retry by Edit or Write instead
+# (deny_unverified).
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's
@@ -381,7 +382,7 @@ deny_protected() {
 # A command the Bash arm stopped reading found no protected path, so nothing
 # here needs a human: Edit and Write are checked by path alone.
 deny_unverified() {
-  deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a plain command that has no heredoc and few variable assignments, then continue."
+  deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a command that spells its paths out and assigns no variables, then continue."
 }
 
 PROTECTED_HIT=''
