@@ -18,8 +18,6 @@ import {atomicWriteFileSync} from '../util/atomic-write.js';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import {run} from '../util/run-process.js';
 
-export type ChildExit = {code: null | number; signal: null | string};
-
 export type DetachedChild = {exited: Promise<ChildExit>; pid: number};
 
 export type DetachedSpec = {
@@ -53,6 +51,8 @@ export type Effects = {
 };
 
 export type GroupSignal = 'SIGINT' | 'SIGKILL' | 'SIGTERM';
+
+type ChildExit = {code: null | number; signal: null | string};
 
 const spawnDetachedReal = (spec: DetachedSpec): DetachedChild => {
   const stdoutDescriptor = openSync(spec.stdoutFile, 'w');

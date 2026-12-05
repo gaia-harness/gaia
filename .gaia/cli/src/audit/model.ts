@@ -12,9 +12,6 @@ import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
 import {superviseChild} from './supervise.js';
 
-/** The child shapes: what a call may touch decides its flags. */
-export const callShapes = ['agentRead', 'agentWrite', 'readOnly'] as const;
-
 export type CallResult = {
   isOk: boolean;
   isRateLimited: boolean;
@@ -22,8 +19,6 @@ export type CallResult = {
   result: string;
   structured: unknown;
 };
-
-export type CallShape = (typeof callShapes)[number];
 
 export type CallSpec = {
   agent?: string;
@@ -49,6 +44,9 @@ export type ModelContext = {
   /** The audited worktree: every child's cwd. */
   root: string;
 };
+
+/** The child shapes: what a call may touch decides its flags. */
+type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 
 /**
  * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
@@ -236,7 +234,7 @@ const parseChildOutput = (text: string | undefined): ChildOutput => {
 };
 
 /** Branch, HEAD, tree and porcelain: a read-only call must leave all four. */
-export const snapshotTree = (effects: Effects, root: string): string =>
+const snapshotTree = (effects: Effects, root: string): string =>
   [
     ['branch', '--show-current'],
     ['rev-parse', 'HEAD'],

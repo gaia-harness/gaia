@@ -41,7 +41,7 @@ import {killLiveChildren} from './supervise.js';
 /** The audit's order and bound; it returns on clean and throws to stop. */
 export type AuditFlow = (session: AuditSession) => Promise<void>;
 
-export type AuditSession = {
+type AuditSession = {
   /** One supervised model call; its record joins `calls`. */
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>;
   calls: ModelCallRecord[];
@@ -53,7 +53,7 @@ export type AuditSession = {
 };
 
 /** What a flow records as it goes; a park or an error keeps what it had. */
-export type AuditState = {
+type AuditState = {
   ciPreexisting: string[];
   findings: Finding[];
   leftovers: Leftover[];

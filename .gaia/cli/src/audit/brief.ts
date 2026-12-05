@@ -68,7 +68,7 @@ const captureRowSchema = z.looseObject({
 const distilledSchema = z.object({requirements: z.array(requirementSchema)});
 
 /** The JSON schema the distiller's structured output must satisfy. */
-export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
+const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
 
 const rowText = (row: z.infer<typeof captureRowSchema>): string => {
   if (row.kind !== 'answer') return row.text ?? '';
@@ -202,7 +202,7 @@ export const capRows = (
 };
 
 /** The one input file the distiller reads, sources labelled. */
-export const renderDistillerInput = (
+const renderDistillerInput = (
   rows: readonly CaptureRow[],
   context: PullRequestContext,
   droppedRows: number
@@ -272,7 +272,7 @@ export const requirementLine = ({id, source, text}: Requirement): string =>
   `- ${id} (${source}): ${text}`;
 
 /** The `brief.md` every later step reads by absolute path. */
-export const renderBrief = (requirements: readonly Requirement[]): string =>
+const renderBrief = (requirements: readonly Requirement[]): string =>
   requirements.length === 0 ?
     `# Requirements\n\n${NO_REQUIREMENTS_LINE}\n`
   : `# Requirements\n\n${requirements.map(requirementLine).join('\n')}\n`;

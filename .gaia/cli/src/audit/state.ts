@@ -1,52 +1,41 @@
 import {z} from 'zod';
 /**
  * The audit's value sets, its findings and model-call shapes, the verdict
- * record, and the event log. This module owns each value set; a shell reader
- * keeps a copy marked `sanctioned copy of .gaia/cli/src/audit/state.ts#<name>`
- * so `gaia value-sets` holds the two equal.
+ * record, and the event log.
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
-export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
+const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 
-/** What happened to a finding by the end of the audit. */
-export const findingOutcomes = [
-  'disputed',
-  'fixed',
-  'open',
-  'polish',
-  'protected',
-  'recorded',
-  'refuted',
-] as const;
-
 /** A challenger's verdict on a Critical or Major finding. */
-export const challengerVerdicts = [
-  'downgrade',
-  'refuted',
-  'requirement-conflict',
-  'stands',
-] as const;
+type ChallengerVerdict =
+  'downgrade' | 'refuted' | 'requirement-conflict' | 'stands';
+
+/** What happened to a finding by the end of the audit. */
+type FindingOutcome =
+  | 'disputed'
+  | 'fixed'
+  | 'open'
+  | 'polish'
+  | 'protected'
+  | 'recorded'
+  | 'refuted';
 
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
 /** The audit's routes. */
-export const auditRoutes = ['full', 'light'] as const;
+const auditRoutes = ['full', 'light'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
-export const recordRoutes = [...auditRoutes, 'none'] as const;
-
-export type AuditRoute = (typeof auditRoutes)[number];
+const recordRoutes = [...auditRoutes, 'none'] as const;
 
 export type CaptureKind = (typeof captureKinds)[number];
-
-export type ChallengerVerdict = (typeof challengerVerdicts)[number];
 
 export type Finding = {
   category: string;
@@ -62,11 +51,6 @@ export type Finding = {
   source: string;
   summary: string;
 };
-
-export type FindingOutcome = (typeof findingOutcomes)[number];
-
-/** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
-export type {LeftoverEntry as Leftover} from '../residue/leftovers.js';
 
 /** One supervised model call, as the comment's cost table reads it. */
 export type ModelCallRecord = {
@@ -84,6 +68,9 @@ export type ModelCallRecord = {
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
 
+/** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
+export type {LeftoverEntry as Leftover} from '../residue/leftovers.js';
+
 export const requirementSchema = z.object({
   id: z.string(),
   source: z.string(),
@@ -94,8 +81,6 @@ export type RecordRoute = (typeof recordRoutes)[number];
 
 export type Requirement = z.infer<typeof requirementSchema>;
 
-export type Severity = (typeof severities)[number];
-
 export type TokenBuckets = {
   cache_read: number;
   cache_write_1h: number;
@@ -103,6 +88,8 @@ export type TokenBuckets = {
   fresh_input: number;
   output: number;
 };
+
+type Severity = (typeof severities)[number];
 
 /**
  * The verdict record, one per audited head. Its fields are snake_case for a

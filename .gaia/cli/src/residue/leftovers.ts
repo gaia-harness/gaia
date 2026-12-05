@@ -7,9 +7,9 @@
  */
 import {CANON_ACCEPT} from './attribution.js';
 
-export const LEFTOVERS_START = '<!-- gaia-audit-leftovers:start -->';
+const LEFTOVERS_START = '<!-- gaia-audit-leftovers:start -->';
 
-export const LEFTOVERS_END = '<!-- gaia-audit-leftovers:end -->';
+const LEFTOVERS_END = '<!-- gaia-audit-leftovers:end -->';
 
 export type LeftoverEntry = {
   class: string;
