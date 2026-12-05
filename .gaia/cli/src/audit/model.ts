@@ -12,7 +12,7 @@ import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
 import {superviseChild} from './supervise.js';
 
-/** The three child shapes: what a call may touch decides its flags. */
+/** The child shapes: what a call may touch decides its flags. */
 export const callShapes = ['agentRead', 'agentWrite', 'readOnly'] as const;
 
 export type CallResult = {

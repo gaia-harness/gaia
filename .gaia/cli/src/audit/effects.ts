@@ -1,7 +1,7 @@
 /**
  * The audit driver's one seam to the outside world: processes, files, the
- * clock, timers and signals. Every audit module takes an `Effects`, so vitest
- * drives each branch with a fake. The shipped bundle builds only
+ * clock, timers and signals. Every audit module that touches the outside
+ * world takes an `Effects`, so vitest drives each branch with a fake. The shipped bundle builds only
  * `realEffects`, and nothing in it reads an environment variable that swaps
  * a model call, the gate or GitHub for a stub: a seam a session could set
  * would let it forge a clean record.

@@ -1,11 +1,12 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]`: the
- * pre-merge audit as one command. The last stdout line is always
- * `audit <verdict> head <sha>` once preflight passes.
+ * pre-merge audit as one command. Once a flow runs, the last stdout line is
+ * `audit <verdict> head <sha>`.
  *
- * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight,
- * 1 driver failure. A driver failure is still published, as a park whose
- * reason starts `driver error:`, so no failure leaves a PR without a verdict.
+ * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage, a refused preflight or no
+ * flow built, 1 driver or publish failure. A driver failure is still
+ * published, as a park whose reason starts `driver error:`; only a failed
+ * publish leaves the PR without a verdict.
  */
 import path from 'node:path';
 import {structuredError} from '../stderr.js';

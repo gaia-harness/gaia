@@ -1,6 +1,6 @@
 /**
- * Everything the audit writes outside its own folder: the record the merge
- * gate reads, the summary comment, the build-cost block in the PR body, the
+ * Everything the audit writes outside its own folder: the verdict record, the
+ * summary comment, the build-cost block in the PR body, the
  * GAIA-Audit status, and the park.
  */
 import path from 'node:path';
@@ -330,10 +330,10 @@ const postStatusAndHandOff = (
 };
 
 /**
- * Publishes a verdict. Clean and parked: the record (only once the PR's head
- * is the audited head), the comment, the build cost, the status, then ready
- * or park. Interrupted: the record and the comment only, so the merge gate
- * finds no verdict and nothing parks.
+ * Publishes a verdict. Clean and parked: the record, the comment, the build
+ * cost, the status, then ready or park; when the PR's head is no longer the
+ * audited head, the verdict is published as a park. Interrupted: the record
+ * and the comment only, so no status is posted and nothing parks.
  */
 export const publishVerdict = (
   context: PublishContext,

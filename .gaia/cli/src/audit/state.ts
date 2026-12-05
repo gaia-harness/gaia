@@ -1,7 +1,7 @@
 import {z} from 'zod';
 /**
- * The audit's value sets, its findings and model-call shapes, the record the
- * merge gate reads, and the event log. This module owns each value set; a
+ * The audit's value sets, its findings and model-call shapes, the verdict
+ * record, and the event log. This module owns each value set; a
  * shell reader keeps a copy marked `sanctioned copy of
  * .gaia/cli/src/audit/state.ts#<name>` so `gaia value-sets` holds the two
  * equal.
@@ -9,7 +9,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from './effects.js';
 
-/** The verdicts a record carries; only `clean` lets the merge gate pass. */
+/** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
 /** Finding severities, most severe first. */
@@ -106,8 +106,8 @@ export type TokenBuckets = {
 };
 
 /**
- * The record `.claude/hooks/pr-merge-audit-check.sh` reads. Its fields are
- * snake_case because the hook reads them with jq.
+ * The verdict record, one per audited head. Its fields are snake_case for a
+ * jq reader.
  */
 export const auditRecordSchema = z.strictObject({
   audit_folder: z.string(),

@@ -20,7 +20,7 @@ const KILL_GRACE_MILLISECONDS = 5000;
 /**
  * Runs one child to its exit or its deadline. At the deadline the child's
  * group gets SIGTERM, then SIGKILL after the grace, and the call reports exit
- * 124. Only that group is ever signalled.
+ * 124.
  */
 export const superviseChild = async (
   context: SuperviseContext,

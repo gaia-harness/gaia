@@ -1,6 +1,6 @@
 /**
  * The audit's one PR comment, rendered from what the run recorded. Nothing in
- * it gates: the merge gate reads the local record. Diverted security findings
+ * it gates; the local record holds the verdict. Diverted security findings
  * appear only as a count.
  */
 import {renderLeftovers} from '../residue/leftovers.js';
@@ -146,7 +146,7 @@ const costSection = (summary: AuditSummary): string[] => {
 const keyValue = (text: string): string =>
   text.trim().replaceAll(/\s+/g, '-') || 'none';
 
-/** The keyed findings span the recurrence tally reads from merged PRs. */
+/** The keyed findings span: one machine-readable line per visible finding. */
 export const renderFindingsBlock = (findings: readonly Finding[]): string => {
   const visible = findings.filter((finding) => !finding.isSecurity);
   const diverted = findings.length - visible.length;

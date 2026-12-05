@@ -537,7 +537,7 @@
       "kind": "dir",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "One verdict record per audited head (`record-<sha>.json`), written by `gaia audit run` and read by the merge gate. Lives in the protected folder so Claude's tools cannot forge a clean verdict. Keyed by head, not branch, so no branch-spent reap applies.",
+      "why": "One verdict record per audited head (`record-<sha>.json`), written by `gaia audit run`. Lives in the protected folder so Claude's tools cannot forge a clean verdict. Keyed by head, not branch, so no branch-spent reap applies.",
       "writer": "code",
       "retention": {
         "class": "keep"
