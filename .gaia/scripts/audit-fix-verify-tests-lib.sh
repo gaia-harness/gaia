@@ -7,8 +7,9 @@
 # exempts and what it misses.
 #
 # Reads the caller's ROOT, TEMPORARY_DIRECTORY, DISPOSITIONS_FILE and
-# WRITER_SNAPSHOT, and calls add_error and has_errors of
-# audit-fix-verify-check-lib.sh and _git and _working_tree_id of
+# WRITER_SNAPSHOT (command_writer_check sets TEMPORARY_DIRECTORY and
+# ERRORS_FILE itself), and calls die_usage of audit-fix-verify.sh, add_error and
+# has_errors of audit-fix-verify-check-lib.sh and _git and _working_tree_id of
 # audit-fix-verify-state-lib.sh.
 
 # shellcheck disable=SC2154  # the globals are set by audit-fix-verify.sh, which sources this file

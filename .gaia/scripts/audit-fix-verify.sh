@@ -179,15 +179,6 @@
 #     forbidden-path, enforcement-path, head-moved, index-changed,
 #     audit-artifact-written, requirement-quote, test-deleted,
 #     assertion-removed, bad-input.
-#     test-deleted names a deleted test file; assertion-removed names a test
-#     file and a removed assertion or test declaration line (at most three per
-#     file). A fix entry licenses a test file by carrying its path or base name
-#     in path, title, failure_mode, suggested_fix, direction or repair_paths.
-#     Lines are compared with literals masked, so a changed expected value keeps
-#     its assertion. check --writer-snapshot runs this check alone, on what
-#     changed between <tree> (a tree id of the working content, taken before the
-#     security writer ran) and the working content now, with no license and no
-#     exempt path; it writes no verifier file and needs no baseline.
 #     requirement-quote's detail names the result's path:line and what failed.
 #     audit-artifact-written fires on a file under the shared audit directory
 #     newer than the baseline unless it provably belongs to another branch.
@@ -200,6 +191,15 @@
 #     digest this branch's members own counts, as does every marker when the
 #     branch-own digests cannot be resolved. Another branch's concurrent
 #     audit never fails this branch's round.
+#     test-deleted names a deleted test file; assertion-removed names a test
+#     file and a removed assertion or test declaration line (at most three per
+#     file). A fix entry licenses a test file by carrying its path or base name
+#     in path, title, failure_mode, suggested_fix, direction or repair_paths.
+#     Lines are compared with literals masked, so a changed expected value keeps
+#     its assertion. check --writer-snapshot <tree> runs this check alone, on
+#     what changed between <tree> (a tree id of working content) and the working
+#     content now, with no license and no exempt path; it writes no verifier
+#     file and needs no baseline.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way than
