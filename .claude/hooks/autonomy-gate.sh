@@ -381,6 +381,7 @@ deny_protected() {
 
 # A command the Bash arm stopped reading found no protected path, so nothing
 # here needs a human: Edit and Write are checked by path alone.
+# shellcheck disable=SC2329 # invoked by name through gaia_autonomy_bash_gate
 deny_unverified() {
   deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a command that spells its paths out and assigns no variables, then continue."
 }
