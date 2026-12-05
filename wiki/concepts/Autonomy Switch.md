@@ -82,7 +82,7 @@ A checkout still running an older reader (a linked worktree branched before this
 
 The human-only list is `.gaia/autonomy-human-only-headers.json`. The checkpoint question is recognised by its whole content, never by its header.
 
-`.gaia/autonomy-park-reasons.json` defines each park reason code and what it requires. `autonomy-park.sh` refuses with exit 2, before it checks any input, a caller whose environment holds `GAIA_AUDIT_CHILD=1`, the marker for an audit's own model calls, so such a call cannot park the run.
+`.gaia/autonomy-park-reasons.json` defines each park reason code and what it requires. `autonomy-park.sh` refuses with exit 2, before it checks any input, a caller whose environment holds `GAIA_AUDIT_CHILD=1`, the marker for an audit's own model calls, so such a call cannot park the run, even when a question-gate denial tells it to; it reports what blocked it in its reply instead.
 
 ### Self-governing files
 
