@@ -196,10 +196,10 @@
 #     file). A fix entry licenses a test file by carrying its path or base name
 #     in path, title, failure_mode, suggested_fix, direction or repair_paths.
 #     Lines are compared with literals masked, so a changed expected value keeps
-#     its assertion. check --writer-snapshot <tree> runs this check alone, on
-#     what changed between <tree> (a tree id of working content) and the working
-#     content now, with no license and no exempt path; it writes no verifier
-#     file and needs no baseline.
+#     its assertion. check --writer-snapshot <tree> runs the lost-test check
+#     alone, on what changed between <tree> (a tree id of working content) and
+#     the working content now, with no license and no exempt path; it writes no
+#     verifier file and needs no baseline.
 #
 # Known limits: a literal change that weakens an assertion passes
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way than
