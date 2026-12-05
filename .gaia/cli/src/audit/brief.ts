@@ -67,7 +67,6 @@ const captureRowSchema = z.looseObject({
 
 const distilledSchema = z.object({requirements: z.array(requirementSchema)});
 
-/** The JSON schema the distiller's structured output must satisfy. */
 const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
 
 const rowText = (row: z.infer<typeof captureRowSchema>): string => {

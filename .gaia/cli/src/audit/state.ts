@@ -1,6 +1,6 @@
 import {z} from 'zod';
 /**
- * The audit's value sets, its findings and model-call shapes, the verdict
+ * The audit's value sets, its findings and model-call records, the verdict
  * record, and the event log.
  */
 import path from 'node:path';
@@ -29,7 +29,6 @@ type FindingOutcome =
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
-/** The audit's routes. */
 const auditRoutes = ['full', 'light'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
