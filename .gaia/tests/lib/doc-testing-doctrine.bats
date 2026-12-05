@@ -71,7 +71,6 @@ setup() {
     'apps/web/.claude/rules/routes.md'
     'apps/web/.claude/rules/storybook.md'
     'apps/web/.claude/skills/tdd-react/references/tests-react.md'
-    'apps/web/CLAUDE.md'
     'wiki/concepts/Component Testing.md'
     'wiki/decisions/Stories as Tests.md'
     'wiki/decisions/Test Layering.md'
