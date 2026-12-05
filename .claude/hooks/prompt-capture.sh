@@ -19,7 +19,8 @@
 # `prompt-capture.sh --link <session id> <directory>` only links, for
 # .githooks/post-commit.
 #
-# GAIA_AUDIT_CHILD=1 skips everything: an audit child's prompts are not the user's.
+# A sub-agent's call records nothing, and GAIA_AUDIT_CHILD=1 skips everything: an
+# audit child's prompts are not the user's.
 
 set -uo pipefail
 trap 'exit 0' ERR
