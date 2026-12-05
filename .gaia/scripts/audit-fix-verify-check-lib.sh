@@ -271,6 +271,7 @@ EOF
 
   cat "$TEMPORARY_DIRECTORY/cur/d_mod" "$TEMPORARY_DIRECTORY/cur/d_rev" "$TEMPORARY_DIRECTORY/cur/d_unt" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/d_all"
   check_requirements
+  check_test_deletions
   while IFS= read -r file_path; do
     [ -n "$file_path" ] || continue
     for protected_path in "${FORBIDDEN_PATHS[@]}"; do

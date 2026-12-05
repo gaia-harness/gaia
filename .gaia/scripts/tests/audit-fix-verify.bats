@@ -1164,10 +1164,10 @@ moved_library_paths() {
 @test "baseline pins the verifier and its libraries beside the baseline file and records their digest" {
   prepare
   for file_name in audit-fix-verify.sh main-root-lib.sh audit-key-lib.sh \
-    audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-triage-lib.sh; do
+    audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-fix-verify-tests-lib.sh audit-triage-lib.sh; do
     cmp "$RUN_FOLDER/verifier-bin-1/$file_name" "$BATS_TEST_DIRNAME/../$file_name"
   done
-  jq -e '(.verifier_files | sort) == ["audit-fix-verify-check-lib.sh","audit-fix-verify-state-lib.sh","audit-fix-verify.sh","audit-key-lib.sh","audit-triage-lib.sh","main-root-lib.sh"]
+  jq -e '(.verifier_files | sort) == ["audit-fix-verify-check-lib.sh","audit-fix-verify-state-lib.sh","audit-fix-verify-tests-lib.sh","audit-fix-verify.sh","audit-key-lib.sh","audit-triage-lib.sh","main-root-lib.sh"]
     and (.verifier_digest | test("^[0-9a-f]{64}$"))' "$BASELINE_FILE" >/dev/null
 }
 
@@ -1390,4 +1390,230 @@ passing_check() {
     --result "$RESULT_FILE" --security-paths "$RUN_FOLDER/security-none.paths"
   [ "$status" -eq 1 ]
   [[ "$output" == *"pinned"* ]] || return 1
+}
+
+# --- lost tests: the fixer may not delete a test or drop an assertion ---
+
+TEST_FILE=app/thing.test.ts
+
+# seed_test_file [<entries-json>]: commit a test file into the fixture's base,
+# then prepare.
+seed_test_file() {
+  mkdir -p "$REPO/app"
+  cat >"$REPO/$TEST_FILE" <<'TS'
+it('lists the rows', () => {
+  expect(rows).toHaveLength(3);
+  expect(rows[0].name).toBe('first');
+});
+it('names the owner', () => {
+  expect(owner).toBe('ada');
+});
+TS
+  git -C "$REPO" add -A
+  git -C "$REPO" commit -q --allow-empty -m test-file
+  write_dispositions "${1:-$(default_entries)}"
+  take_baseline
+  take_digests
+}
+
+# edit_test <sed-expression>: a fixer edit of the seeded test file.
+edit_test() {
+  sed -E "$1" "$REPO/$TEST_FILE" >"$BATS_TEST_TMPDIR/edited" && cp "$BATS_TEST_TMPDIR/edited" "$REPO/$TEST_FILE"
+}
+
+# check_with_test_file: the default fixer result, also declaring the test file.
+check_with_test_file() {
+  edit a.txt
+  edit b.txt
+  default_result | jq --arg path "$TEST_FILE" '.changed_paths += [$path]' >"$RESULT_FILE"
+  do_check
+}
+
+assert_passes() {
+  [ "$status" -eq 0 ] || {
+    echo "status=$status output=$output"
+    return 1
+  }
+}
+
+@test "lost tests: a changed expected value keeps its assertion and passes" {
+  seed_test_file
+  edit_test "s/toHaveLength\(3\)/toHaveLength(2)/;s/'ada'/'grace'/"
+  check_with_test_file
+  assert_passes
+}
+
+# bats test_tags=protected
+@test "lost tests: a weaker matcher, a deleted expect and a dropped test block are each refused" {
+  # row: toHaveLength swapped for toBeDefined
+  seed_test_file
+  edit_test "s/toHaveLength\(3\)/toBeDefined()/"
+  check_with_test_file
+  assert_fail_kind assertion-removed "$TEST_FILE: expect(rows).toHaveLength(#);"
+  # row: a deleted expect
+  reset_case
+  seed_test_file
+  edit_test '/rows\[0\]/d'
+  check_with_test_file
+  assert_fail_kind assertion-removed "$TEST_FILE"
+  # row: a whole test block removed
+  reset_case
+  seed_test_file
+  edit_test '/names the owner/,$d'
+  check_with_test_file
+  assert_fail_kind assertion-removed "$TEST_FILE"
+}
+
+@test "lost tests: one of two same-shaped assertions cannot vanish behind an edit of the other" {
+  seed_test_file
+  printf "  expect(owner).toBe('bob');\n" >>"$REPO/$TEST_FILE"
+  git -C "$REPO" add -A
+  git -C "$REPO" commit -q -m twin
+  take_baseline
+  take_digests
+  edit_test "/'bob'/d;s/'ada'/'grace'/"
+  check_with_test_file
+  assert_fail_kind assertion-removed "$TEST_FILE"
+}
+
+# bats test_tags=protected
+@test "lost tests: a deleted test file is refused when no fix entry names it" {
+  seed_test_file
+  rm "$REPO/$TEST_FILE"
+  check_with_test_file
+  assert_fail_kind test-deleted "$TEST_FILE"
+}
+
+@test "lost tests: a fix entry naming the test file in any of its named fields allows the removal" {
+  local field
+  for field in title failure_mode suggested_fix direction; do
+    reset_case
+    seed_test_file "$(default_entries | jq -c --arg field "$field" '.[0][$field] = "delete thing.test.ts"')"
+    rm "$REPO/$TEST_FILE"
+    check_with_test_file
+    assert_passes || return 1
+  done
+  reset_case
+  seed_test_file "$(default_entries | jq -c --arg path "$TEST_FILE" '.[0].repair_paths = [$path]')"
+  rm "$REPO/$TEST_FILE"
+  check_with_test_file
+  assert_passes || return 1
+  reset_case
+  seed_test_file "$(default_entries | jq -c --arg path "$TEST_FILE" '.[0].path = $path')"
+  edit_test '/rows\[0\]/d'
+  edit b.txt
+  default_result | jq --arg path "$TEST_FILE" '.results[0].path = $path | .changed_paths = ["b.txt", $path]
+    | .results[0].changed_paths = [$path]' >"$RESULT_FILE"
+  do_check
+  assert_passes
+}
+
+@test "lost tests: an entry that is not marked fix does not license the removal" {
+  seed_test_file "$(default_entries | jq -c '.[2].title = "delete thing.test.ts"')"
+  rm "$REPO/$TEST_FILE"
+  check_with_test_file
+  assert_fail_kind test-deleted "$TEST_FILE"
+}
+
+@test "lost tests: an assertion-shaped line removed from a source file passes" {
+  mkdir -p "$REPO/app"
+  printf 'const ready = expect(value);\n' >"$REPO/app/source.ts"
+  git -C "$REPO" add -A
+  git -C "$REPO" commit -q -m source
+  write_dispositions "$(default_entries)"
+  take_baseline
+  take_digests
+  : >"$REPO/app/source.ts"
+  edit a.txt
+  edit b.txt
+  default_result | jq '.changed_paths += ["app/source.ts"]' >"$RESULT_FILE"
+  do_check
+  assert_passes
+}
+
+@test "lost tests: a removed bats assertion is refused" {
+  mkdir -p "$REPO/suite"
+  printf '@test "a" {\n  [ "$status" -eq 0 ]\n}\n' >"$REPO/suite/a.bats"
+  git -C "$REPO" add -A
+  git -C "$REPO" commit -q -m bats
+  write_dispositions "$(default_entries)"
+  take_baseline
+  take_digests
+  printf '@test "a" {\n  true\n}\n' >"$REPO/suite/a.bats"
+  edit a.txt
+  edit b.txt
+  default_result | jq '.changed_paths += ["suite/a.bats"]' >"$RESULT_FILE"
+  do_check
+  assert_fail_kind assertion-removed suite/a.bats || return 1
+  # row: a quoted expansion is the subject, not a literal to mask
+  printf '@test "a" {\n  [ "$output" -eq 0 ]\n}\n' >"$REPO/suite/a.bats"
+  do_check
+  assert_fail_kind assertion-removed suite/a.bats
+}
+
+# Known gap, stated in the verifier's header: a path the gate or the security
+# writer changed is not judged as the fixer's.
+@test "lost tests: a path in an --extra-declared file is exempt from the fixer's check" {
+  seed_test_file
+  printf '%s\n' "$TEST_FILE" >"$RUN_FOLDER/gate-1-1.paths"
+  edit_test '/rows\[0\]/d'
+  edit a.txt
+  edit b.txt
+  default_result >"$RESULT_FILE"
+  do_check --extra-declared "$RUN_FOLDER/gate-1-1.paths"
+  assert_passes
+}
+
+# Known gap, stated in the verifier's header: masking literals also hides a
+# literal change that weakens the assertion.
+@test "lost tests: a literal change that weakens an assertion passes" {
+  seed_test_file
+  edit_test 's/toHaveLength\(3\)/toHaveLength(0)/'
+  check_with_test_file
+  assert_passes
+}
+
+# writer_check <tree>: the writer's own delta against the snapshot.
+writer_check() { run bash "$SCRIPT" check --root "$REPO" --writer-snapshot "$1"; }
+
+@test "writer delta: a restructure with more assertions passes" {
+  seed_test_file
+  local snapshot
+  snapshot="$(working_tree_id)"
+  edit_test "s/lists the rows/lists the rows and ignores a posted id/;s/'first'/'one'/"
+  printf "it.each(['x'])('refuses %%s', (id) => {\n  expect(call(id)).toThrow();\n});\n" >>"$REPO/$TEST_FILE"
+  writer_check "$snapshot"
+  assert_passes
+}
+
+# bats test_tags=protected
+@test "writer delta: a dropped assertion is refused even when a fix entry names the test file" {
+  seed_test_file "$(default_entries | jq -c '.[0].title = "delete thing.test.ts"')"
+  local snapshot
+  snapshot="$(working_tree_id)"
+  edit_test '/rows\[0\]/d'
+  writer_check "$snapshot"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"assertion-removed: $TEST_FILE"* ]] || return 1
+}
+
+@test "writer delta: only the changes after the snapshot are judged" {
+  seed_test_file
+  edit_test '/rows\[0\]/d'
+  local snapshot
+  snapshot="$(working_tree_id)"
+  printf "it('adds', () => {\n  expect(1).toBe(1);\n});\n" >"$REPO/app/new.test.ts"
+  writer_check "$snapshot"
+  assert_passes || return 1
+  rm "$REPO/app/new.test.ts" "$REPO/$TEST_FILE"
+  writer_check "$snapshot"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"test-deleted: $TEST_FILE"* ]] || return 1
+}
+
+@test "writer delta: an unknown snapshot tree is refused, not read as an empty delta" {
+  seed_test_file
+  writer_check "$(printf 'f%.0s' {1..40})"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad-input"* ]] || return 1
 }

@@ -287,6 +287,7 @@
     ".gaia/scripts/audit-dispositions-snapshot-lib.sh": "owned",
     ".gaia/scripts/audit-fix-verify-check-lib.sh": "owned",
     ".gaia/scripts/audit-fix-verify-state-lib.sh": "owned",
+    ".gaia/scripts/audit-fix-verify-tests-lib.sh": "owned",
     ".gaia/scripts/audit-fix-verify.sh": "owned",
     ".gaia/scripts/audit-frontend-oracles.sh": "owned",
     ".gaia/scripts/audit-gate-owed.sh": "owned",
@@ -903,7 +904,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-03T21:53:12.709Z",
+  "generated": "2026-12-05T15:07:03.515Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

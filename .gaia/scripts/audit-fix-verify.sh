@@ -28,6 +28,7 @@
 #                                   --baseline <f> --baseline-sha <hex>
 #                                   --result <fixer-file> --out <verifier-file>
 #                                   [--extra-declared <paths-file>]...
+#   audit-fix-verify.sh check       --root <R> --writer-snapshot <tree>
 #   audit-fix-verify.sh settled     --root <R> --baseline <f> --baseline-sha <hex>
 #                                   --verifier <verifier-file> --verifier-sha <hex> --result <fixer-file>
 #                                   --security-paths <paths-file> [--gate-paths <paths-file>]
@@ -176,7 +177,17 @@
 #     afterwards is refused as bad-input.
 #     kinds: missing-disposition, undeclared-path, undeclared-revert,
 #     forbidden-path, enforcement-path, head-moved, index-changed,
-#     audit-artifact-written, requirement-quote, bad-input.
+#     audit-artifact-written, requirement-quote, test-deleted,
+#     assertion-removed, bad-input.
+#     test-deleted names a deleted test file; assertion-removed names a test
+#     file and a removed assertion or test declaration line (at most three per
+#     file). A fix entry licenses a test file by carrying its path or base name
+#     in path, title, failure_mode, suggested_fix, direction or repair_paths.
+#     Lines are compared with literals masked, so a changed expected value keeps
+#     its assertion. check --writer-snapshot runs this check alone, on what
+#     changed between <tree> (a tree id of the working content, taken before the
+#     security writer ran) and the working content now, with no license and no
+#     exempt path; it writes no verifier file and needs no baseline.
 #     requirement-quote's detail names the result's path:line and what failed.
 #     audit-artifact-written fires on a file under the shared audit directory
 #     newer than the baseline unless it provably belongs to another branch.
@@ -190,7 +201,12 @@
 #     branch-own digests cannot be resolved. Another branch's concurrent
 #     audit never fails this branch's round.
 #
-# Known limits: check judges an untracked path on presence only, never content
+# Known limits: a literal change that weakens an assertion passes
+# (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way than
+# audit-fix-verify-tests-lib.sh's ASSERTION_PATTERN is not seen; and a path in an
+# --extra-declared file is not judged, so a fixer repair edit to a test the
+# security writer or the gate's autofix also changed goes unchecked.
+# check judges an untracked path on presence only, never content
 # (settled hashes it), and a mode-only change on a baseline-dirty path is invisible because the
 # comparison is on content hashes. Both fail toward missing a delta the
 # fixer's own declaration would have to name; the Quality Gate and the audit
@@ -204,6 +220,7 @@ PIN_FILES=(
   audit-key-lib.sh
   audit-fix-verify-state-lib.sh
   audit-fix-verify-check-lib.sh
+  audit-fix-verify-tests-lib.sh
   audit-triage-lib.sh
 )
 
@@ -220,6 +237,7 @@ usage() {
 usage:
   audit-fix-verify.sh baseline    --root <R> --round <r> --out <baseline-file>
   audit-fix-verify.sh check       --root <R> --round <r> --attempt <k> --dispositions <f> --dispositions-sha <hex> --baseline <f> --baseline-sha <hex> --result <f> --out <f> [--extra-declared <paths-file>]...
+  audit-fix-verify.sh check       --root <R> --writer-snapshot <tree>
   audit-fix-verify.sh settled     --root <R> --baseline <f> --baseline-sha <hex> --verifier <f> --verifier-sha <hex> --result <f> --security-paths <paths-file> [--gate-paths <paths-file>]
   audit-fix-verify.sh drift       --root <R> --baseline <f>
   audit-fix-verify.sh round-check --run-folder <dir> --round <r>
@@ -252,6 +270,7 @@ SECURITY_PATHS_FILE=''
 GATE_PATHS_FILE=''
 RUNFOLDER=''
 EXTRA_DECLARED_FILES=''
+WRITER_SNAPSHOT=''
 
 TEMPORARY_DIRECTORY=''
 # shellcheck disable=SC2329 # invoked through the EXIT trap
@@ -260,7 +279,7 @@ trap cleanup EXIT
 
 # A library missing from beside this script (a partial pin, a partial copy)
 # stops here rather than running on with its functions undefined.
-for _library in audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-triage-lib.sh; do
+for _library in audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-fix-verify-tests-lib.sh audit-triage-lib.sh; do
   [ -r "$_here/$_library" ] || {
     printf 'audit-fix-verify: %s is required beside this script and was not found\n' "$_library" >&2
     exit 2
@@ -271,6 +290,8 @@ unset _library
 . "$_here/audit-fix-verify-state-lib.sh" || exit 2
 # shellcheck source=audit-fix-verify-check-lib.sh
 . "$_here/audit-fix-verify-check-lib.sh" || exit 2
+# shellcheck source=audit-fix-verify-tests-lib.sh
+. "$_here/audit-fix-verify-tests-lib.sh" || exit 2
 # shellcheck source=audit-triage-lib.sh
 . "$_here/audit-triage-lib.sh" || exit 2
 
@@ -416,6 +437,7 @@ while [ $# -gt 0 ]; do
       ;;
     --run-folder) RUNFOLDER="$2" ;;
     --extra-declared) EXTRA_DECLARED_FILES="$EXTRA_DECLARED_FILES$2"$'\n' ;;
+    --writer-snapshot) WRITER_SNAPSHOT="$2" ;;
     *) die_usage "unknown option $1" ;;
   esac
   shift 2
@@ -423,7 +445,10 @@ done
 
 case "$SUBCOMMAND" in
   baseline) command_baseline ;;
-  check) command_check ;;
+  check)
+    [ -z "$WRITER_SNAPSHOT" ] || command_writer_check
+    command_check
+    ;;
   settled) command_settled ;;
   drift) command_drift ;;
   round-check) command_round_check ;;
