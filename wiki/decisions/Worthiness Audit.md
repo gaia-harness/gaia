@@ -76,7 +76,7 @@ The [[Determinism Classifier]] picks which judgment arm and evidence a test gets
 
 ### Verdict routing
 
-The work lifecycle and `/gaia-debt` run the pre-audit worthiness step (`.claude/skills/gaia/references/worthiness-step.md`), which owns what happens to each verdict.
+The work lifecycle, `/gaia-debt` and the audit loop unit run the worthiness step (`.claude/skills/gaia/references/worthiness-step.md`), which owns what happens to each verdict.
 
 ## Audit ledger
 

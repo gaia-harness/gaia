@@ -10,7 +10,7 @@ tags: [decision, testing, layering, authorization]
 
 # Test Layering
 
-Write tests, not too many, mostly integration. The rules that say which test to write and at which layer live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), which every executor, reviewer and fixer follows; this page keeps the reasons behind them. The React testing reference is `.claude/doctrine/testing-react.md`; it links here for the reasons rather than restating them.
+Write tests, not too many, mostly integration. The rules that say which test to write and at which layer live in [`.claude/doctrine/testing.md`](../../.claude/doctrine/testing.md), which every executor, reviewer and fixer follows; this page keeps the reasons behind them.
 
 ## Rationale
 
