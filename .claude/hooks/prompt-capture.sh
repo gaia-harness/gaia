@@ -87,6 +87,9 @@ rows="$(jq -c --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
 ' <<<"$payload" 2>/dev/null)" || exit 0
 [ -n "$rows" ] || exit 0
 
+# A prompt can hold a pasted secret, so what the writes below create is
+# owner-only.
+umask 077
 captures="$main_root/.gaia/local/captures"
 mkdir -p "$captures" 2>/dev/null || exit 0
 printf '%s\n' "$rows" >>"$captures/$session_id.jsonl" || exit 0

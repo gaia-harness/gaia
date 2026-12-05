@@ -24,7 +24,7 @@ A removed feature has no owner left to prune what it wrote, so retiring one mean
 
 ## Captures
 
-`.gaia/local/captures/<session id>.jsonl` holds each session's prompts, menu answers and cross-session messages, written by `prompt-capture.sh` ([[Claude Hooks]]). It may hold anything the user pasted, so it stays on this machine; its registry row sets how long it is kept. A `captures.list` in a run folder names the sessions linked there, one id per line; the `prompt-capture.sh` header owns which folder. A tree whose checkout lacks the hook records nothing.
+`.gaia/local/captures/<session id>.jsonl` holds each session's prompts, menu answers and cross-session messages, written by `prompt-capture.sh` ([[Claude Hooks]]). It may hold anything the user pasted, so it stays on this machine; its registry row sets how long it is kept. A `captures.list` in a run folder names the sessions linked there, one id per line; the `prompt-capture.sh` header owns which folder. A tree whose checkout lacks the hook records nothing: a registered command run there does not find the script and exits 127, a non-blocking status ([[Claude Hooks]], "Why `.claude/rules/shell-cwd.md` bans `cd`").
 
 ## The blend record
 

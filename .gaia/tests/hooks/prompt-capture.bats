@@ -157,6 +157,18 @@ captures_list() { printf '%s/.gaia/local/runs/%s/captures.list' "$REPO" "$1"; }
   [ ! -e "$REPO/.gaia/local" ]
 }
 
+# bats test_tags=protected
+@test "the capture directory and capture files are owner-only under a permissive umask" {
+  umask 000
+  run_hook "$(prompt_payload s-1 "$REPO" hi)"
+  run_hook "$(answer_payload s-2 "$REPO")"
+  # `ls` rather than `stat`, whose format flags differ between BSD and GNU.
+  # Characters 5-10 of the mode string are the group and other permissions.
+  [ "$(ls -ld "$REPO/.gaia/local/captures" | cut -c1,5-10)" = 'd------' ]
+  [ "$(ls -ld "$(capture_file s-1)" | cut -c1,5-10)" = '-------' ]
+  [ "$(ls -ld "$(capture_file s-2)" | cut -c1,5-10)" = '-------' ]
+}
+
 @test "never exits non-zero or writes for input it cannot use" {
   run_hook ""
   run_hook "not json"
