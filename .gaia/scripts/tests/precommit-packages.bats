@@ -42,8 +42,8 @@ write_descriptor() {
   "schemaVersion": 1,
   "name": "$name",
   "globs": {
-    "tddUnitTests": ["app/**/*.test.ts"],
-    "tddStrictCandidates": ["app/utils/**"],
+    "unitTests": ["app/**/*.test.ts"],
+    "strictCandidates": ["app/utils/**"],
     "emergentTests": ["app/components/**/*.test.ts"],
     "preCommitSource": $pre_commit_source,
     "doctorConfigs": ["doctor.config.*", "react-doctor.config.*"],

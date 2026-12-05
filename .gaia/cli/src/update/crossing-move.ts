@@ -26,6 +26,7 @@ import {
   readRegistry,
   readTextIfPresent,
   REGISTRY_FILE,
+  renameGlobKeys,
   reportLine,
   stop,
   topLevelOf,
@@ -163,6 +164,29 @@ const updateDescriptor = (context: Context, memberName: string): void => {
 
   if (writeIfChanged(context, {after, before, relative})) {
     context.lines.push(reportLine('descriptor', relative));
+  }
+};
+
+// The walk, run after this verb, brings in a loader and CLI that refuse the old
+// keys, and it never touches an adopter-added package, so every registered
+// member is renamed here.
+const renameDescriptorKeys = (context: Context): void => {
+  for (const entry of readRegistry(context.root) ?? []) {
+    const relative = path.posix.join(entry.path, DESCRIPTOR_FILE);
+    const before = readTextIfPresent(path.join(context.root, relative));
+
+    // Recorded for staging even when unchanged, so a rerun after a failed stage
+    // still commits it.
+    if (
+      before !== undefined &&
+      writeIfChanged(context, {
+        after: renameGlobKeys(before),
+        before,
+        relative,
+      })
+    ) {
+      context.lines.push(reportLine('glob-keys', relative));
+    }
   }
 };
 
@@ -330,6 +354,7 @@ export const runMove = (workingDirectory: string): Outcome => {
     );
   }
   updateDescriptor(context, memberName);
+  renameDescriptorKeys(context);
   updatePackageName(context);
   markGeneratedSettings(context, memberName);
   const workspaceProblem = updateWorkspace(context);

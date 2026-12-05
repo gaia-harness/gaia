@@ -49,8 +49,8 @@ _crossed_fixture_descriptor() {
   "schemaVersion": 1,
   "name": "$2",
   "globs": {
-    "tddUnitTests": ["src/**/*.test.ts"],
-    "tddStrictCandidates": ["src/lib/**"],
+    "unitTests": ["src/**/*.test.ts"],
+    "strictCandidates": ["src/lib/**"],
     "emergentTests": ["src/**/*.spec.ts"],
     "preCommitSource": ["src/**", "app/**"],
     "doctorConfigs": ["doctor.config.*"],

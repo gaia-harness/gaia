@@ -3,11 +3,11 @@
   "source": "builtin",
   "list": [["web", "apps/web"]],
   "globs": {
-    "tddUnitTests": {
+    "unitTests": {
       "match": ["apps/web/src/x.test.ts"],
       "noMatch": ["apps/web/app/x.test.ts"]
     },
-    "tddStrictCandidates": {
+    "strictCandidates": {
       "match": ["apps/web/src/lib/x.ts"],
       "noMatch": ["apps/web/app/utils/x.ts"]
     },

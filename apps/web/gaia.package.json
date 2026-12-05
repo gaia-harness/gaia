@@ -3,8 +3,8 @@
   "name": "web",
   "stack": "web",
   "globs": {
-    "tddUnitTests": ["app/**/*.test.ts", "app/**/*.test.tsx"],
-    "tddStrictCandidates": [
+    "unitTests": ["app/**/*.test.ts", "app/**/*.test.tsx"],
+    "strictCandidates": [
       "app/utils/**",
       "app/services/**",
       "app/hooks/**",

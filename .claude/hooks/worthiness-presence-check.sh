@@ -30,7 +30,7 @@
 # SCOPE. The gate scopes to the test files THIS PR changed (the diff against
 # the merge base with the default branch), not the whole repo's tests. A changed
 # test file is in scope when it matches the package descriptor's scope globs
-# (`emergentTests` and `tddUnitTests`, via .claude/hooks/lib/gaia-packages.sh,
+# (`emergentTests` and `unitTests`, via .claude/hooks/lib/gaia-packages.sh,
 # never a literal `app/` prefix) and the determinism classifier
 # (.gaia/scripts/classifier/classify-determinism.mjs) labels it `strict`,
 # `emergent` or `route`. A strict (deterministic) test is in scope

@@ -6,11 +6,11 @@
     ["lib", "packages/lib"]
   ],
   "globs": {
-    "tddUnitTests": {
+    "unitTests": {
       "match": ["frontend/app/x.test.ts"],
       "noMatch": ["packages/lib/src/a.test.ts", "app/x.test.ts"]
     },
-    "tddStrictCandidates": {
+    "strictCandidates": {
       "match": ["frontend/app/utils/x.ts"],
       "noMatch": ["packages/lib/src/a.ts", "packages/lib/", "lib/a.ts"]
     },

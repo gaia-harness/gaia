@@ -55,14 +55,14 @@ GAIA_PACKAGES_ERROR=''
 _GAIA_PKG_GLOBS=''
 _GAIA_PKG_LIST=''
 _GAIA_PKG_STACK=''
-_GAIA_PKG_ERE_tddUnitTests=''
-_GAIA_PKG_ERE_tddStrictCandidates=''
+_GAIA_PKG_ERE_unitTests=''
+_GAIA_PKG_ERE_strictCandidates=''
 _GAIA_PKG_ERE_emergentTests=''
 _GAIA_PKG_ERE_preCommitSource=''
 _GAIA_PKG_ERE_doctorConfigs=''
 _GAIA_PKG_ERE_dependencyManifests=''
 # shellcheck disable=SC2034 # the source array the TypeScript reader's marker names; no code reads it
-_GAIA_PKG_GLOB_KEYS=(tddUnitTests tddStrictCandidates emergentTests preCommitSource doctorConfigs dependencyManifests)
+_GAIA_PKG_GLOB_KEYS=(unitTests strictCandidates emergentTests preCommitSource doctorConfigs dependencyManifests)
 
 # The built-in default registry, used when `.gaia/packages.json` is absent. Its
 # package's descriptor is read from disk like any registered package's, so the
@@ -115,7 +115,7 @@ _GAIA_PKG_DESCRIPTOR_PROGRAM='
     elif $d.name != $n then "name must be \"\($n)\""
     elif ($d.globs | type) != "object" then "globs must be an object"
     else
-      ([("tddUnitTests","tddStrictCandidates","emergentTests","preCommitSource","doctorConfigs","dependencyManifests") as $k
+      ([("unitTests","strictCandidates","emergentTests","preCommitSource","doctorConfigs","dependencyManifests") as $k
         | select(($d.globs[$k] | cleanlist) | not) | $k] | first) as $badglob
       | if $badglob != null then "globs.\($badglob) must be an array of non-empty strings without control characters"
         elif ($d.wiki | type) != "object" then "wiki must be an object"
@@ -157,7 +157,7 @@ _GAIA_PKG_COMPILE_PROGRAM='
     | gsub("\u0007"; "|");
   def joined($p): if $p == "." then . else $p + "/" + . end;
   . as $d
-  | ("tddUnitTests","tddStrictCandidates","emergentTests","preCommitSource","doctorConfigs","dependencyManifests") as $k
+  | ("unitTests","strictCandidates","emergentTests","preCommitSource","doctorConfigs","dependencyManifests") as $k
   | (if ($d.globs[$k] | length) == 0 and $k == "preCommitSource" then ["**"] else $d.globs[$k] end
      | map(joined($p))) as $globs
   | ($k + "\t" + ($globs | map(body) | join("|"))), ($globs[] | "=" + $k + "\t" + .)
@@ -168,8 +168,8 @@ _gaia_packages_reset() {
   _GAIA_PKG_GLOBS=''
   _GAIA_PKG_LIST=''
   _GAIA_PKG_STACK=''
-  _GAIA_PKG_ERE_tddUnitTests=''
-  _GAIA_PKG_ERE_tddStrictCandidates=''
+  _GAIA_PKG_ERE_unitTests=''
+  _GAIA_PKG_ERE_strictCandidates=''
   _GAIA_PKG_ERE_emergentTests=''
   _GAIA_PKG_ERE_preCommitSource=''
   _GAIA_PKG_ERE_doctorConfigs=''
@@ -220,12 +220,12 @@ _gaia_packages_append_ere() {
   if [ -z "$body" ]; then
     case "$key" in
       # sanctioned copy of .claude/hooks/lib/gaia-packages.sh#_GAIA_PKG_GLOB_KEYS
-      tddUnitTests | tddStrictCandidates | emergentTests | preCommitSource | doctorConfigs | dependencyManifests) return 0 ;;
+      unitTests | strictCandidates | emergentTests | preCommitSource | doctorConfigs | dependencyManifests) return 0 ;;
     esac
   fi
   case "$key" in
-    tddUnitTests) current="$_GAIA_PKG_ERE_tddUnitTests" ;;
-    tddStrictCandidates) current="$_GAIA_PKG_ERE_tddStrictCandidates" ;;
+    unitTests) current="$_GAIA_PKG_ERE_unitTests" ;;
+    strictCandidates) current="$_GAIA_PKG_ERE_strictCandidates" ;;
     emergentTests) current="$_GAIA_PKG_ERE_emergentTests" ;;
     preCommitSource) current="$_GAIA_PKG_ERE_preCommitSource" ;;
     doctorConfigs) current="$_GAIA_PKG_ERE_doctorConfigs" ;;
@@ -238,8 +238,8 @@ _gaia_packages_append_ere() {
     current="$body"
   fi
   case "$key" in
-    tddUnitTests) _GAIA_PKG_ERE_tddUnitTests="$current" ;;
-    tddStrictCandidates) _GAIA_PKG_ERE_tddStrictCandidates="$current" ;;
+    unitTests) _GAIA_PKG_ERE_unitTests="$current" ;;
+    strictCandidates) _GAIA_PKG_ERE_strictCandidates="$current" ;;
     emergentTests) _GAIA_PKG_ERE_emergentTests="$current" ;;
     preCommitSource) _GAIA_PKG_ERE_preCommitSource="$current" ;;
     doctorConfigs) _GAIA_PKG_ERE_doctorConfigs="$current" ;;
@@ -365,8 +365,8 @@ gaia_packages_list() {
 gaia_package_globs_ere() {
   local body
   case "${1:-}" in
-    tddUnitTests) body="$_GAIA_PKG_ERE_tddUnitTests" ;;
-    tddStrictCandidates) body="$_GAIA_PKG_ERE_tddStrictCandidates" ;;
+    unitTests) body="$_GAIA_PKG_ERE_unitTests" ;;
+    strictCandidates) body="$_GAIA_PKG_ERE_strictCandidates" ;;
     emergentTests) body="$_GAIA_PKG_ERE_emergentTests" ;;
     preCommitSource) body="$_GAIA_PKG_ERE_preCommitSource" ;;
     doctorConfigs) body="$_GAIA_PKG_ERE_doctorConfigs" ;;

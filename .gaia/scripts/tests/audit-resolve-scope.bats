@@ -67,9 +67,9 @@ build_repo() {
     "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" \
     "$repository_directory/.claude/hooks/lib/"
   mkdir -p "$repository_directory/apps/web"
-  printf '%s\n' '{"schemaVersion":1,"name":"root","stack":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$repository_directory/gaia.package.json"
+  printf '%s\n' '{"schemaVersion":1,"name":"root","stack":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$repository_directory/gaia.package.json"
   printf '%s\n' '[{"name":"root","path":"."},{"name":"web","path":"apps/web"}]' >"$repository_directory/.gaia/packages.json"
-  printf '%s\n' '{"schemaVersion":1,"name":"web","stack":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$repository_directory/apps/web/gaia.package.json"
+  printf '%s\n' '{"schemaVersion":1,"name":"web","stack":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$repository_directory/apps/web/gaia.package.json"
   printf '2.0.0\n' > "$repository_directory/.gaia/VERSION"
   git -C "$repository_directory" init -q --initial-branch="$branch"
   git -C "$repository_directory" config user.email t@example.com

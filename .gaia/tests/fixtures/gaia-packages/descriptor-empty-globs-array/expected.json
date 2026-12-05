@@ -4,7 +4,7 @@
   "list": [["frontend", "frontend"]],
   "globs": {
     "doctorConfigs": {"empty": true},
-    "tddUnitTests": {
+    "unitTests": {
       "match": ["frontend/app/x.test.ts"],
       "noMatch": ["app/x.test.ts"]
     }

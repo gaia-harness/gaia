@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one implementation of which tests a pull request puts in scope for the
 # worthiness presence check: every changed test under the scope globs (the
-# descriptor's emergentTests and tddUnitTests) that the determinism classifier
+# descriptor's emergentTests and unitTests) that the determinism classifier
 # labels strict, emergent or route. A deterministic (strict) test is in scope
 # too: the review judges it on honesty and worth. The merge hook and the worthiness step both
 # call it, so the set they judge and the set the hook demands cannot drift.
@@ -39,13 +39,13 @@ _worthiness_selection_is_emergent=0
 _worthiness_selection_package_error=''
 
 # Print the ERE of the scope globs: the union of the descriptor's emergentTests
-# and tddUnitTests, each from gaia_package_globs_ere, empty ones skipped, two
+# and unitTests, each from gaia_package_globs_ere, empty ones skipped, two
 # non-empty ones joined as (<a>)|(<b>). Precondition: gaia-packages.sh sourced
 # and gaia_packages_load run.
 worthiness_selection_scope_ere() {
   local emergent_ere unit_ere
   emergent_ere=$(gaia_package_globs_ere emergentTests)
-  unit_ere=$(gaia_package_globs_ere tddUnitTests)
+  unit_ere=$(gaia_package_globs_ere unitTests)
   if [ -n "$emergent_ere" ] && [ -n "$unit_ere" ]; then
     printf '(%s)|(%s)\n' "$emergent_ere" "$unit_ere"
   elif [ -n "$emergent_ere" ]; then

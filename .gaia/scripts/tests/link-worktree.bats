@@ -311,8 +311,8 @@ write_literal_descriptor() {
   "schemaVersion": 1,
   "name": "$2",
   "globs": {
-    "tddUnitTests": ["app/**/*.test.ts"],
-    "tddStrictCandidates": ["app/utils/**"],
+    "unitTests": ["app/**/*.test.ts"],
+    "strictCandidates": ["app/utils/**"],
     "emergentTests": ["app/**/*.test.tsx"],
     "preCommitSource": ["app/**"],
     "doctorConfigs": ["doctor.config.*"],

@@ -21,6 +21,7 @@ import {
   write,
 } from './__tests__/crossing-fixture.js';
 import {runMove} from './crossing-move.js';
+import {renameGlobKeys} from './crossing-shared.js';
 
 const roots: string[] = [];
 
@@ -180,7 +181,9 @@ describe('runMove on a 2.x install', () => {
     expect(
       JSON.parse(read(root, 'tools/gaia.package.json')).generatedSettings
     ).toBe(true);
-    expect(read(root, 'plain/gaia.package.json')).toBe(DESCRIPTOR('plain'));
+    expect(read(root, 'plain/gaia.package.json')).toBe(
+      renameGlobKeys(DESCRIPTOR('plain'))
+    );
     expect(outcome.lines).toContain('REPORT\tgenerated-settings\ttools');
     expect(read(root, '.gaia/packages.json')).toContain(
       '{"name":"tools","path":"tools"}'

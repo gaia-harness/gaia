@@ -7,7 +7,7 @@
     ["inner", "frontend/inner"]
   ],
   "globs": {
-    "tddUnitTests": {
+    "unitTests": {
       "match": [
         "frontend/app/x.test.ts",
         "ios/Sources/A/FooTests.swift",

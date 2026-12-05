@@ -3,7 +3,7 @@
   "source": "registry",
   "list": [["frontend", "frontend"]],
   "globs": {
-    "tddUnitTests": {
+    "unitTests": {
       "match": ["frontend/app/x.test.ts"],
       "noMatch": ["app/x.test.ts"]
     }

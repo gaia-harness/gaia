@@ -34,8 +34,8 @@ const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
 /** The `globs` keys every descriptor must carry, in validation order. */
 // sanctioned copy of .claude/hooks/lib/gaia-packages.sh#_GAIA_PKG_GLOB_KEYS
 const GLOB_KEYS = [
-  'tddUnitTests',
-  'tddStrictCandidates',
+  'unitTests',
+  'strictCandidates',
   'emergentTests',
   'preCommitSource',
   'doctorConfigs',
@@ -70,8 +70,8 @@ const descriptorSchema = (expectedName: string) =>
       doctorConfigs: globList,
       emergentTests: globList,
       preCommitSource: globList,
-      tddStrictCandidates: globList,
-      tddUnitTests: globList,
+      strictCandidates: globList,
+      unitTests: globList,
     }),
     name: z.literal(expectedName),
     schemaVersion: z.literal(1),

@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "ios",
   "globs": {
-    "tddUnitTests": ["Sources/**/*Tests.swift"],
-    "tddStrictCandidates": [
+    "unitTests": ["Sources/**/*Tests.swift"],
+    "strictCandidates": [
       "app/utils/**",
       "app/services/**",
       "app/hooks/**",

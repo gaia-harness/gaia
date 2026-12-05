@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "frontend",
   "globs": {
-    "tddStrictCandidates": [
+    "strictCandidates": [
       "app/utils/**",
       "app/services/**",
       "app/hooks/**",
