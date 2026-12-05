@@ -51,7 +51,7 @@ GAIA's `.claude/` surface places each kind of guidance in the layer that loads i
 | ------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Hook (`.claude/hooks/`)               | Tool call matches a registered event                   | Mechanical enforcement (block / advise) on a specific tool shape, no judgment      |
 | Rule (`.claude/rules/`)               | Matching `paths:` glob in scope (or always when empty) | File-path-bound conventions: project-wide style, route layout, accessibility, i18n |
-| Skill (`.claude/skills/`)             | `description:` matches user intent / context           | Cross-file reasoning patterns: refactor playbooks, error-fix recipes, TDD loop     |
+| Skill (`.claude/skills/`)             | `description:` matches user intent / context           | Cross-file reasoning patterns: refactor playbooks, error-fix recipes     |
 | Instruction (`apps/web/.claude/instructions/`) | Dispatched by a command/skill at runtime               | Parameterized runbooks (add a locale, strip i18n, etc.); kept for reuse          |
 
 Heuristic when migrating:
@@ -80,7 +80,7 @@ Vendored and installer-managed skills keep their upstream frontmatter.
 
 Stack-specific or deep-dive content lives in `references/{topic}.md` inside the skill directory, loaded on demand. `SKILL.md` hints at available references via markdown links. Adding support for a new stack means adding a new reference file; `SKILL.md` itself is never touched. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 
-**Example:** `apps/web/.claude/skills/tdd-react/SKILL.md` links to `apps/web/.claude/skills/tdd-react/references/tests-react.md`, while the stack-neutral `.claude/skills/tdd/` stays at the root. A Svelte package would carry its own `tdd-svelte` skill beside it.
+**Example:** `apps/web/.claude/skills/react-code/SKILL.md` links to `apps/web/.claude/skills/react-code/references/hook-patterns.md`, while the stack-neutral `.claude/skills/naming-conventions/` stays at the root. A Svelte package would carry its own `svelte-code` skill under its own directory.
 
 See [[Claude Integration Conventions]] for the broader convention covering extension points, monorepo retrofit, and service swaps.
 

@@ -57,8 +57,8 @@ describe('inspectWorkingTree', () => {
       hasNonWikiChanges: false,
       hasWikiChanges: true,
       name: 'handles an added (untracked) spaced wiki page',
-      paths: ['wiki/decisions/TDD RED Verification.md'],
-      stdout: '?? wiki/decisions/TDD RED Verification.md\0',
+      paths: ['wiki/decisions/Test Layering.md'],
+      stdout: '?? wiki/decisions/Test Layering.md\0',
     },
     {
       hasNonWikiChanges: true,

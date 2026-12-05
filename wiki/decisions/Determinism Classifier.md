@@ -5,7 +5,7 @@ priority: 1
 date: 2026-06-23
 created: 2026-06-23
 updated: 2026-11-08
-tags: [decision, tdd, hooks, quality, classifier]
+tags: [decision, hooks, quality, classifier]
 ---
 
 # Determinism Classifier

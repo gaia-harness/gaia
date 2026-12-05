@@ -32,4 +32,5 @@ The React half of `.claude/rules/typescript.md`.
 ## Testing
 
 - Which test to write and at which layer: `.claude/doctrine/testing.md`
+- How to write unit, hook, story, service and route tests: `.claude/doctrine/testing-react.md`
 - Every test, story and mock builds its dates with `date()` from `test/utils.ts`, never `new Date()` or `Date.now()`, so the result does not depend on the time of day (the year follows the current year)

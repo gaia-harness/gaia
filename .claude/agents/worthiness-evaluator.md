@@ -1,6 +1,6 @@
 ---
 name: worthiness-evaluator
-description: 'Dispatched by the shared worthiness step and by the tdd skill''s worthiness arm: a keep/fix/delete verdict per changed test, written to the verdict file the dispatch names; proposes only, edits no test or source file. Never invoked directly.'
+description: 'Dispatched by the shared worthiness step: a keep/fix/delete verdict per changed test, written to the verdict file the dispatch names; proposes only, edits no test or source file. Never invoked directly.'
 model: opus
 tools: Bash, Read, Write
 color: green
@@ -33,7 +33,7 @@ You are an advisory reviewer, not an author. You **PROPOSE** verdicts. You
 **EDIT NO TEST OR SOURCE FILE** and you delete nothing; the verdict file the dispatch names is the only file you write. A human acts on your proposals.
 
 This contract is the human-facing authoring guidance in
-`apps/web/.claude/skills/tdd-react/references/tests-react.md` (the discriminator, the
+`.claude/doctrine/testing-react.md` (the discriminator, the
 composition rule, the platform rule, the render-only and a11y caveat) encoded as a
 reviewer's rubric. When the two disagree, the reference wins and the
 disagreement is a bug to surface; the doctrine wins over both.

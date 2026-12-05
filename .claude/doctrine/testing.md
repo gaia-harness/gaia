@@ -4,12 +4,12 @@ Contents: Scope; What to test; Layers; Guards and security rows; Components, pag
 
 ## Scope
 
-This file owns which test to write and at which layer. Every reviewer, evaluator, fixer and the tdd skills follow it, and every other source states only how to write a test at a layer, plus a pointer here. The reasons behind these rules live in `wiki/decisions/Test Layering.md`, `wiki/decisions/Testing Trophy Doctrine.md` and `wiki/decisions/Stories as Tests.md`.
+This file owns which test to write and at which layer. Every reviewer, evaluator and fixer follows it, and every other source states only how to write a test at a layer, plus a pointer here. The reasons behind these rules live in `wiki/decisions/Test Layering.md`, `wiki/decisions/Testing Trophy Doctrine.md` and `wiki/decisions/Stories as Tests.md`.
 
 How to write a test at a layer lives in the stack references:
 
-- `apps/web/.claude/skills/tdd-react/references/tests-react.md`: unit, hook, story and route tests.
-- `.claude/skills/tdd/references/tests-shell.md`: shell tests.
+- `.claude/doctrine/testing-react.md`: unit, hook, story and route tests.
+- `.claude/doctrine/testing-shell.md`: shell tests.
 - `apps/web/.claude/rules/playwright.md`: real-server and browser tests.
 - `apps/web/.claude/rules/storybook.md`: stories.
 
@@ -18,6 +18,7 @@ How to write a test at a layer lives in the stack references:
 **Stated requirement.** A stated requirement is a statement in the issue or request the work answers, such as a success criterion, a scope boundary or an answered clarification, or an audit directive. A scope boundary or audit directive that directs the builder rather than stating what the app does (ask before adding a dependency, never add a database, rename an env var in every file that names it) names no behavior to test.
 
 - Test stated requirements only.
+- Assert behavior through public interfaces, never implementation details: a test that a behavior-preserving refactor breaks is coupled to the implementation.
 - Never plan, list or write a test for a corner case or an error path no stated requirement names. A usage error (a bad flag, a missing argument) is such an error path unless a calling script depends on its exit code or message.
 - Give a bug fix one test that reproduces the bug.
 - Write at most one test per user-observable behavior; a case table is one test. This is a cap, not a quota: the tests the rules below require still apply.

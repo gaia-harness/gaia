@@ -65,12 +65,12 @@ setup() {
     '.claude/rules/coding-guidelines.md'
     '.claude/skills/gaia/references/work-lifecycle.md'
     '.claude/skills/gaia/references/worthiness-step.md'
-    '.claude/skills/tdd/SKILL.md'
+    '.claude/doctrine/testing-react.md'
+    '.claude/doctrine/testing-shell.md'
     'apps/web/.claude/rules/coding-guidelines-react.md'
     'apps/web/.claude/rules/playwright.md'
     'apps/web/.claude/rules/routes.md'
     'apps/web/.claude/rules/storybook.md'
-    'apps/web/.claude/skills/tdd-react/references/tests-react.md'
     'wiki/concepts/Component Testing.md'
     'wiki/decisions/Stories as Tests.md'
     'wiki/decisions/Test Layering.md'
@@ -177,7 +177,7 @@ check_pointers() {
   grep -qxF -- '## Guards and security rows' "$doctrine"
   # No loaded instruction points to a removed section: a pointer names the
   # doctrine and a removed heading or paragraph in one line.
-  hits="$(git -C "$REPO_ROOT" grep -nE 'doctrine/testing\.md.*(Test-design table|## Honesty|Security row|One kind per case)' -- '.claude/skills/tdd' '.claude/rules' 'apps/web/.claude' || true)"
+  hits="$(git -C "$REPO_ROOT" grep -nE 'doctrine/testing\.md.*(Test-design table|## Honesty|Security row|One kind per case)' -- '.claude/doctrine' '.claude/rules' 'apps/web/.claude' || true)"
   if [ -n "$hits" ]; then
     printf 'pointer to a removed section:\n%s\n' "$hits" >&2
     return 1

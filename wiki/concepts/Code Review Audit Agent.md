@@ -57,7 +57,7 @@ Detection and the single hardened re-dispatch are the same on every surface. Wha
 
 **Some surfaces depart from that ending, on purpose.** The pre-merge audit gate ([[Audit Round Procedure]]) stops and surfaces the double no-op to the operator instead of falling back inline, because a Code Audit Team member's clearance marker is that member's own attestation: an orchestrator that reviewed the diff itself inline would be writing a clearance nobody earned. Stopping is safe there in a way it is not elsewhere, because that gate is fail-closed, no marker still means no merge. That page states the departure and its reason.
 
-The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) halts instead of falling back inline: its caller wrote the code under judgment, and an absent verdict is not a keep. Its tdd arm reports the double no-op in the end-of-task summary instead of halting, because tdd never interrupts mid-implementation and the presence check backs up a missing line at merge. That page states both departures and their reason.
+The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) halts instead of falling back inline: its caller wrote the code under judgment, and an absent verdict is not a keep. That page states the departure and its reason.
 
 The security-test writer step (`.claude/skills/gaia/references/security-writer.md`) ends without an inline fallback, because a security test is never written by the code's own author. When its dispatch returns nothing twice, the unit stops `needs-human` with `no report`.
 

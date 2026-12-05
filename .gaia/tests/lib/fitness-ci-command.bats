@@ -35,7 +35,7 @@ setup_file() {
   # pass.
   minimal="$BATS_FILE_TMPDIR/minimal"
   mkdir -p "$minimal/.claude/rules"
-  git -C "$repo_root" archive "$(git -C "$repo_root" write-tree)" -- CLAUDE.md .claude/skills/tdd/SKILL.md .claude/gaia-fitness.json | tar -x -C "$minimal"
+  git -C "$repo_root" archive "$(git -C "$repo_root" write-tree)" -- CLAUDE.md .claude/skills/naming-conventions/SKILL.md .claude/gaia-fitness.json | tar -x -C "$minimal"
   git -C "$minimal" init -q
   git -C "$minimal" config gc.auto 0
   git -C "$minimal" add -A
@@ -101,8 +101,8 @@ commit_tree() {
 
 # bats test_tags=protected
 @test "a skill name that gains the reserved word claude fails and names the rule" {
-  skill=".claude/skills/tdd/SKILL.md"
-  sed -i.bak -E "s|^name: tdd\$|name: claude-tdd|" "$TREE/$skill"
+  skill=".claude/skills/naming-conventions/SKILL.md"
+  sed -i.bak -E "s|^name: naming-conventions\$|name: claude-naming-conventions|" "$TREE/$skill"
   rm "$TREE/$skill.bak"
   commit_tree
   run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG"
@@ -112,7 +112,7 @@ commit_tree() {
 
 # bats test_tags=protected
 @test "a pull request that suppresses its own violation still fails, because suppressions come from the base" {
-  skill=".claude/skills/tdd/SKILL.md"
+  skill=".claude/skills/naming-conventions/SKILL.md"
   long="$(printf 'x%.0s' $(seq 1 1100))"
   sed -i.bak -E "s|^description: .*|description: ${long}|" "$TREE/$skill"
   rm "$TREE/$skill.bak"

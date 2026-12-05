@@ -64,7 +64,7 @@ stderr_of_wrapper() {
   err="$(stderr_of_wrapper)"
   [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" -eq 1 ] || return 1
   case "$err" in *"found 3"*) ;; *) return 1 ;; esac
-  case "$err" in *".claude/skills/tdd/references/tests-shell.md"*) ;; *) return 1 ;; esac
+  case "$err" in *".claude/doctrine/testing-shell.md"*) ;; *) return 1 ;; esac
 }
 
 @test "no arguments runs bats on tests/shell when it exists" {
@@ -104,6 +104,6 @@ denylist_hits() {
   strip_maintainer_blocks "$RULE" >"$stripped"
   denylist_hits <"$stripped" && return 1
   grep -qF "'**/*.bats'" "$stripped" || return 1
-  grep -qF ".claude/skills/tdd/references/tests-shell.md" "$stripped" || return 1
+  grep -qF ".claude/doctrine/testing-shell.md" "$stripped" || return 1
   true
 }

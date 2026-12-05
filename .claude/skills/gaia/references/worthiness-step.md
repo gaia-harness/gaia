@@ -1,8 +1,8 @@
 # Worthiness step
 
-Contents: When it runs; The step (route, evaluate, fix, judge again, delete, file, report); The late pass; The tdd arm.
+Contents: When it runs; The step (route, evaluate, fix, judge again, delete, file, report); The late pass.
 
-This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle, `/gaia-debt` and the audit loop unit follow it, and the tdd skill follows its own arm. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
+This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle, `/gaia-debt` and the audit loop unit follow it. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
 
 ## When it runs
 
@@ -89,12 +89,3 @@ After a `clean` audit unit and before the `GAIA-Audit` status, the main thread r
 - `fix`, `delete`: a `delete` element with `authored: false` is not the branch's test, so it takes the File step like a `file` element, never a residual, and stays off the list. With a human, print the other tests as one review list (`.claude/rules/user-questions.md`), each with its evidence and the recommendation to record it as a residual, then ask `Accept all as recommended (Recommended)` or `Revise`. The `Revise` description states that a repair reopens the audit: a Full re-dispatch of the owning member, one more audit unit and one CI cycle. The question never offers tech debt. A test left as recommended, or any test in an unattended run, takes `settle --as residual` as above, and those settles run first. Then the Fix step takes only the tests the human picked to repair, followed by the Judge again step; a picked delete goes straight to the Delete step's fixer, Quality Gate, commit and push. Either then takes a unit dispatch per `wiki/concepts/PR Merge Workflow.md` `## Dispatch the audit loop unit`.
 
 A residual decided here reaches the PR body through the status post's rewrite (`wiki/concepts/PR Merge Workflow.md` `#### Posting the status last`).
-
-## The tdd arm
-
-The tdd skill follows this arm only. It dispatches and records, nothing else, because tdd runs once its tests pass, on work still in the working tree and possibly with no PR, and `route` selects from the saved `base...HEAD` range, so it would read such a test as `[]`.
-
-- The test list is the task's own changed in-scope test files, not a `route` result.
-- Dispatch the evaluator with a `Verdict file:` line in the scratchpad and classify the file as the Evaluate step does, with `--expect-count`.
-- Record with `bash .gaia/scripts/worthiness-step.sh record --root <root> --verdicts <verdict file>`, with no `--expect`.
-- Run no repair agent, make no history change and ask no question. The verdicts go in tdd's end-of-task summary. A second no-op is reported in that summary rather than halting, because tdd never interrupts mid-implementation and the presence check backs up a missing line. This is the same deliberate departure from the general inline ending as the Evaluate step's.

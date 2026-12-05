@@ -5,7 +5,7 @@ paths:
 
 # Bats Assertion Hygiene (bash 3.2 safe)
 
-macOS ships bash 3.2.57 as `/bin/bash`, which is what bats-core resolves to by default on a stock Mac, and bash 3.2 silently skips a failing bare `[[ ... ]]` inside a `@test` body under `set -e` so a broken assertion greens locally with nothing to catch it. Run bats under bash 4 or later; for how, see `.claude/skills/tdd/references/tests-shell.md`.
+macOS ships bash 3.2.57 as `/bin/bash`, which is what bats-core resolves to by default on a stock Mac, and bash 3.2 silently skips a failing bare `[[ ... ]]` inside a `@test` body under `set -e` so a broken assertion greens locally with nothing to catch it. Run bats under bash 4 or later; for how, see `.claude/doctrine/testing-shell.md`.
 
 ## Run bats under bash 5 (pre-flight)
 

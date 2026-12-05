@@ -18,9 +18,9 @@
 #   3. The shipped bats assertion rule exists, applies to .bats files, cites
 #      only paths the bundle has, and carries none of the maintainer
 #      tooling the source copy once named.
-#   4. Pointers: the tdd skill's stack list links the shell stack reference,
-#      and the stack reference and the member definition each cite the shell
-#      wiki page.
+#   4. Pointers: the testing doctrine's stack-reference list links the shell
+#      stack reference, and the stack reference and the member definition each
+#      cite the shell wiki page.
 #   5. Guard can fail: a scratch copy of the member definition with a planted
 #      citation of a nonexistent path fails the citation check, and one with a
 #      planted maintainer-only tool name fails the denylist check, and one
@@ -39,12 +39,12 @@ trap 'rm -rf "$STAGING" "$SCRATCH"' EXIT
   || { fail "build-staging failed"; exit 1; }
 
 DEFINITION=".claude/agents/code-audit-shell.md"
-STACK_REFERENCE=".claude/skills/tdd/references/tests-shell.md"
+STACK_REFERENCE=".claude/doctrine/testing-shell.md"
 WIKI_PAGE="wiki/concepts/Shell Testing and CI.md"
 ASSERTION_RULE=".claude/rules/bats-assertions.md"
-TDD_SKILL=".claude/skills/tdd/SKILL.md"
+TESTING_DOCTRINE=".claude/doctrine/testing.md"
 
-for shipped in "$DEFINITION" "$STACK_REFERENCE" "$WIKI_PAGE" "$ASSERTION_RULE" "$TDD_SKILL"; do
+for shipped in "$DEFINITION" "$STACK_REFERENCE" "$WIKI_PAGE" "$ASSERTION_RULE" "$TESTING_DOCTRINE"; do
   [ -s "$STAGING/$shipped" ] || { fail "the staged bundle lacks $shipped"; exit 1; }
 done
 
@@ -160,9 +160,9 @@ check_denylist "$rule" ${RULE_DENYLIST[@]+"${RULE_DENYLIST[@]}"} \
   || { fail "the bats assertion rule carries maintainer-only content"; exit 1; }
 
 # --- Assertion 4: pointers ----------------------------------------------------
-tdd_skill_bullets="$(grep -E '^- ' "$STAGING/$TDD_SKILL" || true)"
-grep -qF "\`$STACK_REFERENCE\`" <<<"$tdd_skill_bullets" \
-  || { fail "the tdd skill's stack list has no bullet pointing at $STACK_REFERENCE"; exit 1; }
+doctrine_bullets="$(grep -E '^- ' "$STAGING/$TESTING_DOCTRINE" || true)"
+grep -qF "\`$STACK_REFERENCE\`" <<<"$doctrine_bullets" \
+  || { fail "the testing doctrine's stack-reference list has no bullet pointing at $STACK_REFERENCE"; exit 1; }
 for citing in "$STACK_REFERENCE" "$DEFINITION"; do
   grep -qF "$WIKI_PAGE" "$STAGING/$citing" \
     || { fail "$citing does not cite $WIKI_PAGE"; exit 1; }
