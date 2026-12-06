@@ -1,0 +1,154 @@
+/**
+ * Whether the full audit is offered after the slim one: a changed path in the
+ * adopter's signal file or in the audit's own machinery, or a Critical, Major
+ * or security finding in the slim review. The signal file is read from the
+ * merge-base copy, so a branch cannot switch off its own offer, and an edit
+ * to it takes effect only once it merges.
+ */
+import picomatch from 'picomatch';
+import {z} from 'zod';
+import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import type {Effects} from './effects.js';
+import {trustedMachineryPaths} from './machinery.js';
+import type {Finding, FlowContext} from './state.js';
+import {isCriticalOrMajor} from './state.js';
+import {git} from './step-helpers.js';
+
+export const SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
+
+// `maintainerPaths` names the audit's own source, which only GAIA's repo has;
+// the release strips the key, so the shipped bundle and file never name it.
+const signalFileSchema = z.object({
+  maintainerPaths: z.array(z.string().min(1)).optional(),
+  paths: z.array(z.string().min(1)),
+  schema: z.literal(1),
+});
+
+/**
+ * The audit's own machinery: a change to it fires the offer whatever the
+ * signal file says. The file itself is machinery: a branch that edits it is
+ * offered the full audit.
+ */
+const isMachinery = (file: string): boolean =>
+  file === '.gaia/autonomy-protected-paths.json' ||
+  file === SIGNAL_FILE ||
+  trustedMachineryPaths.some(
+    (trusted) => file === trusted || file.startsWith(`${trusted}/`)
+  );
+
+// Enough named paths for a human to judge the offer; the rest are counted.
+const MAXIMUM_NAMED_PATHS = 3;
+
+export type FullAuditSignal = {isFired: boolean; reasons: string[]};
+
+type SignalGlobs = {globs: string[]; ok: true} | {message: string; ok: false};
+
+const invalidSignal = (detail: string): SignalGlobs => ({
+  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the full audit with --full, which does not read it`,
+  ok: false,
+});
+
+/** The signal file's globs at the merge base: none when it is absent there. */
+const readSignalGlobs = (
+  effects: Effects,
+  machineryRoot: string
+): SignalGlobs => {
+  const text = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
+
+  if (text === undefined) return {globs: [], ok: true};
+
+  let json: unknown;
+
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    return invalidSignal(error instanceof Error ? error.message : 'bad JSON');
+  }
+
+  const parsed = signalFileSchema.safeParse(json);
+
+  if (!parsed.success) {
+    return invalidSignal(parsed.error.issues[0]?.message ?? 'bad schema');
+  }
+
+  return {
+    globs: [...parsed.data.paths, ...(parsed.data.maintainerPaths ?? [])],
+    ok: true,
+  };
+};
+
+/**
+ * The refusal sentence for a malformed signal file at the merge base, or
+ * undefined when it is valid or absent. The preflight asks it before any
+ * model call is paid for.
+ */
+export const signalFileProblem = (
+  effects: Effects,
+  machineryRoot: string
+): string | undefined => {
+  const result = readSignalGlobs(effects, machineryRoot);
+
+  return result.ok ? undefined : result.message;
+};
+
+const configuredGlobs = (context: FlowContext): string[] => {
+  const result = readSignalGlobs(context.effects, context.machineryRoot);
+
+  if (!result.ok) throw new Error(result.message);
+
+  return result.globs;
+};
+
+const pathReasons = (context: FlowContext): string[] => {
+  const diff = git(
+    context,
+    ...gitZArgs('diff', [
+      '--name-only',
+      '--no-renames',
+      `${context.base}...HEAD`,
+    ])
+  );
+
+  if (diff.exitCode !== 0) return ['the changed paths could not be read'];
+
+  const globs = configuredGlobs(context);
+  const configured =
+    globs.length === 0 ? () => false : picomatch(globs, {dot: true});
+  const fired = splitZStream(diff.stdout).filter(
+    (file) => configured(file) || isMachinery(file)
+  );
+  const named = fired
+    .slice(0, MAXIMUM_NAMED_PATHS)
+    .map((file) => `${file} changed`);
+  const more = fired.length - named.length;
+
+  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
+};
+
+const findingReasons = (findings: readonly Finding[]): string[] => {
+  const severe = findings
+    .filter((finding) => !finding.isSecurity && isCriticalOrMajor(finding))
+    .map(
+      (finding) => `the slim review raised a ${finding.severity}: ${finding.id}`
+    );
+  const security = findings.filter((finding) => finding.isSecurity).length;
+
+  // A security finding's detail stays in the local record.
+  return security > 0 ?
+      [
+        ...severe,
+        `the slim review raised ${security} security finding${security === 1 ? '' : 's'}`,
+      ]
+    : severe;
+};
+
+/** Decides the offer from the branch's changed paths and the slim review's findings. */
+export const fullAuditSignal = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): FullAuditSignal => {
+  const reasons = [...pathReasons(context), ...findingReasons(findings)];
+
+  return {isFired: reasons.length > 0, reasons};
+};

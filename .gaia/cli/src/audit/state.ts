@@ -8,6 +8,7 @@ import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
+import type {FullAuditSignal} from './signal.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -32,7 +33,7 @@ type FindingOutcome =
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
-const auditRoutes = ['full', 'light'] as const;
+const auditRoutes = ['full', 'light', 'slim'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
 const recordRoutes = [...auditRoutes, 'none'] as const;
@@ -138,6 +139,10 @@ export type AuditState = {
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
+  /** Set by the slim flow: whether the full audit is offered, and why. */
+  fullAuditSignal: FullAuditSignal | undefined;
+  /** Whether the pre-audit head's CI was waited out before the first push. */
+  isPreAuditCiSettled: boolean;
   leftovers: Leftover[];
   oracles: string;
   requirementQuestions: string[];
@@ -168,6 +173,8 @@ export const emptyAuditState = (): AuditState => ({
   ciPreexisting: [],
   findings: [],
   fixes: [],
+  fullAuditSignal: undefined,
+  isPreAuditCiSettled: false,
   leftovers: [],
   oracles: '',
   requirementQuestions: [],

@@ -5,7 +5,7 @@
  * merge-time presence check stays the independent second gate.
  */
 import path from 'node:path';
-import {readPrompt} from './model.js';
+import {AuditStop, readPrompt, snapshotTree} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 
@@ -85,6 +85,9 @@ const evaluate = async (
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
 
+  // The evaluator writes only its verdict file, outside the tree, and runs
+  // after the final gate: an edit or commit it left would publish unchecked.
+  const before = snapshotTree(context.effects, context.root, 'no');
   const result = await context.call({
     agent: 'worthiness-evaluator',
     kind: 'worthiness',
@@ -97,6 +100,11 @@ const evaluate = async (
     shape: 'agentWrite',
     step: 'worthiness',
   });
+
+  if (snapshotTree(context.effects, context.root, 'no') !== before) {
+    throw new AuditStop('parked', 'the worthiness evaluator changed the tree');
+  }
+
   const recorded = runStep(context, 'record', [
     '--root',
     context.root,

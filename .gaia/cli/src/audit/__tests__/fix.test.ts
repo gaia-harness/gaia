@@ -55,6 +55,8 @@ describe('runFix', () => {
     expect(specs[0]?.prompt).not.toContain('protected_path');
     expect(commits(world)[0]).toContain('fix(audit): address round 1 findings');
     expect(commits(world)[0]).not.toContain('--no-verify');
+    // The pre-audit CI is waited out before the first push cancels it.
+    expect(context.state.isPreAuditCiSettled).toBe(true);
     expect(world.runs).toContainEqual([
       'git',
       '-C',
@@ -116,15 +118,17 @@ describe('runFix', () => {
     expect(specs[1]?.prompt).toContain('You changed no file');
   });
 
-  test('a rate-limited fixer stops the audit as interrupted', async () => {
+  test('a rate-limited fixer stops the audit as interrupted and resets the tree', async () => {
     const world = newWorld();
+    const effects = worldEffects(world);
     const {call} = scriptedCalls([() => ({isOk: false, isRateLimited: true})]);
 
     await expect(
-      runFix(flowContext(worldEffects(world), call), 'round-1', [finding()])
+      runFix(flowContext(effects, call), 'round-1', [finding()])
     ).rejects.toEqual(
       new AuditStop('interrupted', 'fixer-1-1 hit a rate limit')
     );
+    expect(resets(effects.runs)).toBe(1);
   });
 
   test('a verifier refusal gets one continuation and records a lost test', async () => {
@@ -564,6 +568,39 @@ describe('excludeUntracked', () => {
 
     expect(effects.files.get('/tree/.git/info/exclude')).toBe(
       '/mine.log\n# gaia audit exclusions start audit\n/uploads/a.png\n/uploads/b.png\n# gaia audit exclusions end audit\n'
+    );
+
+    releaseExcluded(context);
+
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log\n');
+  });
+
+  test('lists paths NUL-separated and escapes pattern characters, so each line hides exactly its path', () => {
+    const world = newWorld({untracked: ['notes/café.md', 'draft[1]*?.md']});
+    const effects = worldEffects(world);
+
+    excludeUntracked(flowContext(effects, scriptedCalls([]).call));
+
+    expect(
+      effects.runs.some(
+        ({args}) => args.includes('ls-files') && args.includes('-z')
+      )
+    ).toBe(true);
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe(
+      '# gaia audit exclusions start audit\n/notes/café.md\n/draft\\[1\\]\\*\\?.md\n# gaia audit exclusions end audit\n'
+    );
+  });
+
+  test('starts the block on its own line when the exclude file lacks a final newline', () => {
+    const world = newWorld({untracked: ['uploads/a.png']});
+    const effects = worldEffects(world);
+    const context = flowContext(effects, scriptedCalls([]).call);
+
+    effects.files.set('/tree/.git/info/exclude', '/mine.log');
+    excludeUntracked(context);
+
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe(
+      '/mine.log\n# gaia audit exclusions start audit\n/uploads/a.png\n# gaia audit exclusions end audit\n'
     );
 
     releaseExcluded(context);

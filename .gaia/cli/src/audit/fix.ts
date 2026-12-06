@@ -4,6 +4,7 @@
  * Also the final gate's repair loop.
  */
 import path from 'node:path';
+import {settlePreAuditCi} from './ci.js';
 import {
   applyDispositions,
   commitAndPush,
@@ -243,6 +244,8 @@ const fixAndCommit = async (
   );
   await gateWithRepairs(session);
 
+  await settlePreAuditCi(session.context);
+
   const committedPaths = commitAndPush(session, label, record);
 
   await applyDispositions(session, findings, committedPaths);
@@ -297,9 +300,12 @@ export const runFix = async (
   try {
     await fixAndCommit(session, {findings: targets, label, record});
   } catch (error) {
+    // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
+    // fixer's uncommitted edits; the next run would start on them.
+    resetTree(context);
+
     if (!(error instanceof FixAbandoned)) throw error;
 
-    resetTree(context);
     record.outcome = `not committed: ${error.message}`;
 
     for (const finding of targets.filter(
@@ -324,11 +330,13 @@ export const runFix = async (
 };
 
 /**
- * Runs the final tier; a failing step gets one repair (two in all), each
- * committed through a fix with its own fix tier. Still failing parks.
+ * Runs the final tier; a failing step gets one repair (`maximumRepairs` in
+ * all), each committed through a fix with its own fix tier. Still failing
+ * parks.
  */
 export const repairFinalGate = async (
-  context: FlowContext
+  context: FlowContext,
+  maximumRepairs = MAX_GATE_REPAIRS
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
   const repaired = new Set<string>();
@@ -339,7 +347,7 @@ export const repairFinalGate = async (
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
 
-    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+    if (repaired.has(failedStep) || repaired.size >= maximumRepairs) {
       throw new AuditStop('parked', `final gate: ${failedStep}`);
     }
 

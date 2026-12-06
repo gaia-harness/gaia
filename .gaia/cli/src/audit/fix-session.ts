@@ -5,6 +5,7 @@
  */
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBounded} from './gate.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
@@ -72,8 +73,13 @@ const VERIFIER_TIMEOUT_SECONDS = 600;
 export const trackedChanges = (context: FlowContext): string[] =>
   lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
 
+// NUL-separated: git quotes a non-ASCII path in its line output, and a quoted
+// path matches nothing it is compared with.
 export const untrackedPaths = (context: FlowContext): string[] =>
-  lines(git(context, 'ls-files', '--others', '--exclude-standard').stdout);
+  splitZStream(
+    git(context, ...gitZArgs('ls-files', ['--others', '--exclude-standard']))
+      .stdout
+  );
 
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');

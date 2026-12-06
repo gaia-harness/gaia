@@ -4,24 +4,16 @@
  * fix; one that was already red then is listed and never blamed on it.
  */
 import path from 'node:path';
+import type {CheckRow} from './ci-checks.js';
+import {readRows, stateOf, wasRed} from './ci-checks.js';
 import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
-
-type CheckRow = {
-  id: number;
-  name: string;
-  state: CheckState;
-  url: string;
-};
-
-// 'stopped' is a run that never finished (cancelled, stale, action_required):
-// it fails the head it sits on but is no evidence the check was red.
-type CheckState = 'fail' | 'pass' | 'pending' | 'stopped';
 
 // 45 minutes bounds a full CI run with room for a queue, and a wait past it
 // holds the whole audit open. The script sleeps between reads only, so
@@ -35,120 +27,6 @@ const LOG_TAIL_LINES = 60;
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
 const AUDIT_STATUS = 'GAIA-Audit';
-
-const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);
-
-const STOPPED_CONCLUSIONS = new Set(['action_required', 'cancelled', 'stale']);
-
-const FAILING_CONCLUSIONS = new Set([
-  'failure',
-  'startup_failure',
-  'timed_out',
-]);
-
-const parseLines = (text: string): Record<string, unknown>[] =>
-  text
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .flatMap((line) => {
-      try {
-        const parsed = JSON.parse(line) as unknown;
-
-        return parsed !== null && typeof parsed === 'object' ?
-            [Object.fromEntries(Object.entries(parsed))]
-          : [];
-      } catch {
-        return [];
-      }
-    });
-
-const checkRunState = (conclusion: unknown): CheckState => {
-  if (typeof conclusion !== 'string') return 'pending';
-  if (PASSING_CONCLUSIONS.has(conclusion)) return 'pass';
-
-  if (STOPPED_CONCLUSIONS.has(conclusion)) return 'stopped';
-
-  return FAILING_CONCLUSIONS.has(conclusion) ? 'fail' : 'pending';
-};
-
-const commitStatusState = (state: unknown): CheckState => {
-  if (state === 'success') return 'pass';
-
-  return state === 'failure' || state === 'error' ? 'fail' : 'pending';
-};
-
-const readRows = (
-  context: FlowContext,
-  sha: string
-): CheckRow[] | undefined => {
-  const read = (suffix: string, filter: string): string | undefined => {
-    const result = context.effects.run(
-      'gh',
-      [
-        'api',
-        '--paginate',
-        `repos/{owner}/{repo}/commits/${sha}/${suffix}`,
-        '--jq',
-        filter,
-      ],
-      {cwd: context.root}
-    );
-
-    return result.exitCode === 0 ? result.stdout : undefined;
-  };
-  const runs = read(
-    'check-runs',
-    '.check_runs[] | {id, name, state: .conclusion, url: .details_url}'
-  );
-  const statuses = read(
-    'statuses',
-    '.[] | {id, name: .context, state, url: .target_url}'
-  );
-
-  if (runs === undefined || statuses === undefined) return undefined;
-
-  const toRow =
-    (toState: (value: unknown) => CheckState) =>
-    (row: Record<string, unknown>): CheckRow => ({
-      id: typeof row.id === 'number' ? row.id : 0,
-      name: String(row.name),
-      state: toState(row.state),
-      url: typeof row.url === 'string' ? row.url : '',
-    });
-
-  return [
-    ...parseLines(runs).map(toRow(checkRunState)),
-    ...parseLines(statuses).map(toRow(commitStatusState)),
-  ];
-};
-
-/**
- * Whether a check was already red at a head: its newest finished run (newest
- * id, a later row on a tie) concluded in failure. A cancelled run is no
- * verdict, and a rerun that passed supersedes the failure it reran.
- */
-const wasRed = (rows: readonly CheckRow[], name: string): boolean => {
-  const finished = rows.filter(
-    (row) => row.name === name && (row.state === 'fail' || row.state === 'pass')
-  );
-  const newest = finished.reduce<CheckRow | undefined>(
-    (best, row) => (best === undefined || row.id >= best.id ? row : best),
-    undefined
-  );
-
-  return newest?.state === 'fail';
-};
-
-/** A name fails when any of its rows fails or stopped, passes when any passes. */
-const stateOf = (rows: readonly CheckRow[], name: string): CheckState => {
-  const own = rows.filter((row) => row.name === name);
-
-  if (own.some((row) => row.state === 'fail' || row.state === 'stopped')) {
-    return 'fail';
-  }
-
-  return own.some((row) => row.state === 'pass') ? 'pass' : 'pending';
-};
 
 /**
  * The required contexts the base branch declares, read by the wait script's
@@ -229,18 +107,57 @@ const failureLogTail = (
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
 
-const classifyFailures = (context: FlowContext): CiResult => {
+const unreadable = (): AuditStop =>
+  new AuditStop('parked', 'CI failed and its checks could not be read');
+
+/**
+ * The wait script stops at the first required failure. When every failure
+ * was already red before the audit, the other required checks may still be
+ * running, so this keeps reading until none is pending or the bound runs out:
+ * calling CI clean at that moment would pass checks nobody saw finish.
+ */
+const settledRows = async (
+  context: FlowContext,
+  head: string,
+  baseline: {before: readonly CheckRow[]; required: readonly string[]}
+): Promise<CheckRow[]> => {
+  const {before, required} = baseline;
+
+  for (let attempt = 1; ; attempt += 1) {
+    const now = readRows(context, head);
+
+    if (now === undefined) throw unreadable();
+
+    const isAnyBlamed = required.some(
+      (name) => stateOf(now, name) === 'fail' && !wasRed(before, name)
+    );
+    const isAnyPending = required.some(
+      (name) => stateOf(now, name) === 'pending'
+    );
+
+    if (isAnyBlamed || !isAnyPending) return now;
+
+    if (attempt >= WAIT_ATTEMPTS) {
+      throw new AuditStop('parked', 'CI did not finish');
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+  }
+};
+
+const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
   const required = readRequiredNames(context);
   const head = context.effects
     .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
     .stdout.trim();
-  const now = head === '' ? undefined : readRows(context, head);
   const before = readRows(context, context.preAuditHead);
 
-  if (required === undefined || now === undefined || before === undefined) {
-    throw new AuditStop('parked', 'CI failed and its checks could not be read');
+  if (required === undefined || head === '' || before === undefined) {
+    throw unreadable();
   }
 
+  const now = await settledRows(context, head, {before, required});
   const failing = required.filter((name) => stateOf(now, name) === 'fail');
   const blamed = failing.filter((name) => !wasRed(before, name));
   const preexisting = failing.filter((name) => wasRed(before, name));
@@ -272,6 +189,42 @@ const classifyFailures = (context: FlowContext): CiResult => {
   }));
 
   return {findings: addFindings(context, 'ci', raw), kind: 'new-failures'};
+};
+
+/**
+ * Waits, once, for the required checks still running at the head the audit
+ * started from, before the audit's first push. That push cancels them, and a
+ * cancelled run is no verdict, so a failure already there would be blamed on
+ * the audit. A check with no run yet is not waited for: it may never start.
+ * At the bound the push goes ahead, and a cancelled check is blamed as before.
+ */
+export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
+  if (context.state.isPreAuditCiSettled) return;
+
+  context.state.isPreAuditCiSettled = true;
+
+  const required = readRequiredNames(context);
+
+  if (required === undefined) return;
+
+  for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
+    const rows = readRows(context, context.preAuditHead);
+
+    if (rows === undefined) return;
+
+    const running = required.filter(
+      (name) =>
+        stateOf(rows, name) === 'pending' &&
+        !wasRed(rows, name) &&
+        rows.some((row) => row.name === name)
+    );
+
+    if (running.length === 0) return;
+
+    logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
+    // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+  }
 };
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */

@@ -1,13 +1,20 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import type {AuditFlow} from '../index.js';
-import {parseAuditArguments, runAudit} from '../index.js';
+import {offerLine, parseAuditArguments, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
+import type {AuditState} from '../state.js';
+import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
-const OPTIONS: AuditOptions = {mainRoot: '/main', pr: 12, root: '/tree'};
+const OPTIONS: AuditOptions = {
+  isFull: false,
+  mainRoot: '/main',
+  pr: 12,
+  root: '/tree',
+};
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
 const isGh = (call: RunCall, ...head: string[]): boolean =>
@@ -143,7 +150,48 @@ describe('parseAuditArguments', () => {
         ['run', '--pr', '5', '--root', '/tree', '--base', 'dev'],
         '/x'
       )
-    ).toEqual({ok: true, value: {baseBranch: 'dev', pr: 5, root: '/tree'}});
+    ).toEqual({
+      ok: true,
+      value: {baseBranch: 'dev', isFull: false, pr: 5, root: '/tree'},
+    });
+  });
+
+  test('--full asks for the full audit instead of the slim default', () => {
+    expect(
+      parseAuditArguments(['run', '--full', '--pr', '5', '--root', '/t'], '/x')
+    ).toEqual({ok: true, value: {isFull: true, pr: 5, root: '/t'}});
+  });
+});
+
+const state = (overrides: Partial<AuditState>): AuditState => ({
+  ...emptyAuditState(),
+  ...overrides,
+});
+
+describe('offerLine', () => {
+  test('a slim audit names what fired, or that nothing did', () => {
+    expect(
+      offerLine(
+        state({
+          fullAuditSignal: {isFired: true, reasons: ['a changed', 'b changed']},
+          route: 'slim',
+        })
+      )
+    ).toBe('full audit offered: a changed; b changed');
+    expect(
+      offerLine(
+        state({fullAuditSignal: {isFired: false, reasons: []}, route: 'slim'})
+      )
+    ).toBe('full audit not offered');
+  });
+
+  test('an escalated or full audit, or one stopped before the signal, prints no offer', () => {
+    expect(
+      offerLine(
+        state({fullAuditSignal: {isFired: true, reasons: ['x']}, route: 'full'})
+      )
+    ).toBeUndefined();
+    expect(offerLine(state({route: 'slim'}))).toBeUndefined();
   });
 });
 
@@ -214,6 +262,64 @@ describe('runAudit', () => {
     await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
     expect(output.stderr).toContain(message);
   });
+
+  test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
+    'refuses a malformed signal file before any model call and names --full: %s',
+    async (signalFile) => {
+      const effects = passingEffects();
+
+      effects.files.set(
+        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/full-audit-signal.json',
+        signalFile
+      );
+
+      await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+      expect(output.stderr).toContain('not a valid signal file');
+      expect(output.stderr).toContain('--full');
+      expect(effects.spawned).toEqual([]);
+
+      output.stderr = '';
+
+      await expect(
+        runAudit(effects, {...OPTIONS, isFull: true}, async () => {})
+      ).resolves.toBe(0);
+    }
+  );
+
+  test('refuses a --base that is not the pull request base', async () => {
+    const effects = passingEffects();
+
+    await expect(
+      runAudit(effects, {...OPTIONS, baseBranch: 'dev'}, async () => {})
+    ).resolves.toBe(2);
+    expect(output.stderr).toContain("--base dev is not PR 12's base main");
+  });
+
+  test('normalizes the branch with the main checkout library, never the audited tree', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(
+      effects.runs.find((run) =>
+        bashScript(run).includes('gaia_branch_normalize')
+      )?.args
+    ).toContain('/main/.gaia/scripts/branch-name-lib.sh');
+  });
+
+  test.each(['../../escape', '/abs/key'])(
+    'refuses a branch key that leaves the runs folder: %s',
+    async (key) => {
+      const effects = passingEffects((call) =>
+        bashScript(call).includes('gaia_branch_normalize') ?
+          ok(`${key}\n`)
+        : undefined
+      );
+
+      await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+      expect(output.stderr).toContain('cannot normalize branch');
+    }
+  );
 
   test('a clean flow publishes clean and exits 0', async () => {
     const effects = passingEffects();

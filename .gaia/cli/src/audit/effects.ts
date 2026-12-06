@@ -47,7 +47,8 @@ export type Effects = {
   setTimer: (ms: number, callback: () => void) => () => void;
   /** Starts `command` as the leader of its own process group, stdin closed. */
   spawnDetached: (spec: DetachedSpec) => DetachedChild;
-  writeFile: (filePath: string, text: string) => void;
+  /** `mode` is the file's permission bits; unset leaves the default 0o644. */
+  writeFile: (filePath: string, text: string, mode?: number) => void;
 };
 
 export type GroupSignal = 'SIGINT' | 'SIGKILL' | 'SIGTERM';
@@ -135,7 +136,11 @@ export const realEffects: Effects = {
     };
   },
   spawnDetached: spawnDetachedReal,
-  writeFile: (filePath, text) => {
-    atomicWriteFileSync(filePath, text);
+  writeFile: (filePath, text, mode) => {
+    atomicWriteFileSync(
+      filePath,
+      text,
+      mode === undefined ? undefined : {mode}
+    );
   },
 };

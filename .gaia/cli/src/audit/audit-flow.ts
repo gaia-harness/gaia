@@ -1,12 +1,13 @@
 /**
- * The flow `gaia audit run` runs after preflight: the brief, then the bounded
- * review, fix, gates and CI wait.
+ * The flow `gaia audit run` runs after preflight: the brief, then the slim
+ * flow, or with `--full` the bounded review, fix, gates and CI wait.
  */
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {buildBrief} from './brief.js';
 import {releaseExcluded} from './fix-commit.js';
 import {runFlow} from './run.js';
+import {runSlimFlow} from './slim.js';
 import type {FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 import type {AuditFlow} from './index.js';
@@ -35,7 +36,7 @@ const isUnattendedAutonomy = (
     {cwd: context.root}
   ).exitCode === 0;
 
-/** Builds the brief and the flow context, then runs the bounded flow. */
+/** Builds the brief and the flow context, then runs the slim or the full flow. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, state} = session;
   const brief = await buildBrief(
@@ -77,7 +78,7 @@ export const auditFlow: AuditFlow = async (session) => {
   };
 
   try {
-    await runFlow(context);
+    await (options.isFull ? runFlow(context) : runSlimFlow(context));
   } finally {
     releaseExcluded(context);
   }

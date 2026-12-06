@@ -1,0 +1,133 @@
+/**
+ * The check rows GitHub reports for one commit, check runs and commit
+ * statuses alike, each reduced to one state.
+ */
+import type {FlowContext} from './state.js';
+
+export type CheckRow = {
+  id: number;
+  name: string;
+  state: CheckState;
+  url: string;
+};
+
+// 'stopped' is a run that never finished (cancelled, stale, action_required):
+// it fails the head it sits on but is no evidence the check was red.
+export type CheckState = 'fail' | 'pass' | 'pending' | 'stopped';
+
+const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);
+
+const STOPPED_CONCLUSIONS = new Set(['action_required', 'cancelled', 'stale']);
+
+const FAILING_CONCLUSIONS = new Set([
+  'failure',
+  'startup_failure',
+  'timed_out',
+]);
+
+const parseLines = (text: string): Record<string, unknown>[] =>
+  text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .flatMap((line) => {
+      try {
+        const parsed = JSON.parse(line) as unknown;
+
+        return parsed !== null && typeof parsed === 'object' ?
+            [Object.fromEntries(Object.entries(parsed))]
+          : [];
+      } catch {
+        return [];
+      }
+    });
+
+const checkRunState = (conclusion: unknown): CheckState => {
+  if (typeof conclusion !== 'string') return 'pending';
+  if (PASSING_CONCLUSIONS.has(conclusion)) return 'pass';
+
+  if (STOPPED_CONCLUSIONS.has(conclusion)) return 'stopped';
+
+  return FAILING_CONCLUSIONS.has(conclusion) ? 'fail' : 'pending';
+};
+
+const commitStatusState = (state: unknown): CheckState => {
+  if (state === 'success') return 'pass';
+
+  return state === 'failure' || state === 'error' ? 'fail' : 'pending';
+};
+
+export const readRows = (
+  context: FlowContext,
+  sha: string
+): CheckRow[] | undefined => {
+  const read = (suffix: string, filter: string): string | undefined => {
+    const result = context.effects.run(
+      'gh',
+      [
+        'api',
+        '--paginate',
+        `repos/{owner}/{repo}/commits/${sha}/${suffix}`,
+        '--jq',
+        filter,
+      ],
+      {cwd: context.root}
+    );
+
+    return result.exitCode === 0 ? result.stdout : undefined;
+  };
+  const runs = read(
+    'check-runs',
+    '.check_runs[] | {id, name, state: .conclusion, url: .details_url}'
+  );
+  const statuses = read(
+    'statuses',
+    '.[] | {id, name: .context, state, url: .target_url}'
+  );
+
+  if (runs === undefined || statuses === undefined) return undefined;
+
+  const toRow =
+    (toState: (value: unknown) => CheckState) =>
+    (row: Record<string, unknown>): CheckRow => ({
+      id: typeof row.id === 'number' ? row.id : 0,
+      name: String(row.name),
+      state: toState(row.state),
+      url: typeof row.url === 'string' ? row.url : '',
+    });
+
+  return [
+    ...parseLines(runs).map(toRow(checkRunState)),
+    ...parseLines(statuses).map(toRow(commitStatusState)),
+  ];
+};
+
+/**
+ * Whether a check was already red at a head: its newest finished run (newest
+ * id, a later row on a tie) concluded in failure. A cancelled run is no
+ * verdict, and a rerun that passed supersedes the failure it reran.
+ */
+export const wasRed = (rows: readonly CheckRow[], name: string): boolean => {
+  const finished = rows.filter(
+    (row) => row.name === name && (row.state === 'fail' || row.state === 'pass')
+  );
+  const newest = finished.reduce<CheckRow | undefined>(
+    (best, row) => (best === undefined || row.id >= best.id ? row : best),
+    undefined
+  );
+
+  return newest?.state === 'fail';
+};
+
+/** A name fails when any of its rows fails or stopped, passes when any passes. */
+export const stateOf = (
+  rows: readonly CheckRow[],
+  name: string
+): CheckState => {
+  const own = rows.filter((row) => row.name === name);
+
+  if (own.some((row) => row.state === 'fail' || row.state === 'stopped')) {
+    return 'fail';
+  }
+
+  return own.some((row) => row.state === 'pass') ? 'pass' : 'pending';
+};

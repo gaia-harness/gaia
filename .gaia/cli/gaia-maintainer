@@ -23932,6 +23932,7 @@ var SHARED = /* @__PURE__ */ new Set([
   ".claude/rules/typescript.md",
   ".claude/settings.json",
   ".gaia/audit-ci.yml",
+  ".gaia/audit/full-audit-signal.json",
   ".github/FUNDING.yml",
   "apps/web/.claude/settings.overlay.json",
   "apps/web/app/styles/theme.css",

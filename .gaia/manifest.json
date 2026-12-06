@@ -231,6 +231,7 @@
     ".gaia/audit-ci.yml": "shared",
     ".gaia/audit/checklists/github-workflows.md": "owned",
     ".gaia/audit/checklists/shell.md": "owned",
+    ".gaia/audit/full-audit-signal.json": "shared",
     ".gaia/audit/prompts/challenger.md": "owned",
     ".gaia/audit/prompts/dispute.md": "owned",
     ".gaia/audit/prompts/distiller.md": "owned",
@@ -923,7 +924,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-06T04:51:22.172Z",
+  "generated": "2026-12-06T16:56:46.512Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

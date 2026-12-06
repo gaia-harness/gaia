@@ -38,6 +38,14 @@ const excludeStart = (context: FlowContext): string =>
 const excludeEnd = (context: FlowContext): string =>
   `# gaia audit exclusions end ${path.basename(context.auditFolder)}`;
 
+// Anchored, with the pattern characters escaped, so each line matches only the
+// one path it names.
+const excludePattern = (file: string): string => {
+  const escaped = file.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
+
+  return `/${escaped}`;
+};
+
 /**
  * Runtime output a test run leaves untracked (an upload folder) would make
  * every baseline refuse a dirty tree; it is excluded locally in the git
@@ -46,18 +54,22 @@ const excludeEnd = (context: FlowContext): string =>
  * start is not hidden from the clone afterwards.
  */
 export const excludeUntracked = (context: FlowContext): void => {
+  // A path the block fails to hide is one the tree reset's clean deletes.
   const untracked = untrackedPaths(context);
 
   if (untracked.length === 0) return;
 
   const exclude = excludeFile(context);
+  const existing = context.effects.readFile(exclude) ?? '';
 
   context.effects.mkdir(path.dirname(exclude));
   context.effects.appendFile(
     exclude,
     [
+      // A last line with no newline would swallow the start marker.
+      ...(existing === '' || existing.endsWith('\n') ? [] : ['']),
       excludeStart(context),
-      ...untracked.map((file) => `/${file}`),
+      ...untracked.map((file) => excludePattern(file)),
       excludeEnd(context),
       '',
     ].join('\n')

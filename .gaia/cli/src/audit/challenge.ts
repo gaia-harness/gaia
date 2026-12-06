@@ -7,7 +7,7 @@ import type {CallResult, CallSpec} from './model.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
-import {callStep} from './step-helpers.js';
+import {callStep, sleep} from './step-helpers.js';
 
 // Bounds the burst of children against the per-minute rate limit; a
 // challenger past the cap waits for a free slot.
@@ -64,14 +64,6 @@ export const freshStep = (context: FlowContext, base: string): string => {
 export const findingLocation = (finding: Finding): string =>
   finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
-const wait = async (
-  context: FlowContext,
-  milliseconds: number
-): Promise<void> =>
-  new Promise((resolve) => {
-    context.effects.setTimer(milliseconds, resolve);
-  });
-
 const callRetryingRateLimit = async (
   context: FlowContext,
   spec: StepSpec
@@ -80,7 +72,7 @@ const callRetryingRateLimit = async (
 
   if (!first.isRateLimited) return first;
 
-  await wait(context, RATE_LIMIT_RETRY_MILLISECONDS);
+  await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
 
   const second = await context.call({...spec, step: `${spec.step}-retry`});
 

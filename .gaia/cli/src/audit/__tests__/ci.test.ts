@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
-import {waitForCi} from '../ci.js';
+import {settlePreAuditCi, waitForCi} from '../ci.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -15,14 +15,46 @@ const OLD_HEAD = 'a'.repeat(40);
 
 type Heads = Record<string, {runs?: object[]; statuses?: object[]}>;
 
+// Later reads of a head's check runs, one per read after the first.
+type LaterRuns = Record<string, object[][]>;
+
 const lines = (rows: object[] = []): string =>
   rows.map((row) => JSON.stringify(row)).join('\n');
 
+// Answers a check-runs or statuses read; a head's check runs come from
+// `laterRuns[sha]` on every read after its first.
+const checkRowReader = (
+  heads: Heads,
+  laterRuns: LaterRuns
+): ((endpoint: string) => object[] | undefined) => {
+  const pending = Object.fromEntries(
+    Object.entries(laterRuns).map(([sha, runs]) => [sha, [...runs]])
+  );
+  const reads = new Map<string, number>();
+
+  return (endpoint) => {
+    const sha = /commits\/([0-9a-f]+)\//.exec(endpoint)?.[1] ?? '';
+
+    if (!endpoint.endsWith('check-runs')) return heads[sha]?.statuses;
+
+    reads.set(sha, (reads.get(sha) ?? 0) + 1);
+
+    return (reads.get(sha) ?? 0) > 1 ?
+        (pending[sha]?.shift() ?? heads[sha]?.runs)
+      : heads[sha]?.runs;
+  };
+};
+
 const setup = (options: {
   heads?: Heads;
+  laterRuns?: LaterRuns;
+  required?: string[];
   wait: {exitCode: number; stderr?: string};
 }): {context: FlowContext; effects: FakeEffects} => {
-  const heads = options.heads ?? {};
+  const readCheckRows = checkRowReader(
+    options.heads ?? {},
+    options.laterRuns ?? {}
+  );
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') return ok(`${NEW_HEAD}\n`);
@@ -33,18 +65,13 @@ const setup = (options: {
       }
 
       if (call.command === 'gh') {
-        const endpoint = call.args[2] ?? '';
-        const sha = /commits\/([0-9a-f]+)\//.exec(endpoint)?.[1] ?? '';
-        const rows =
-          endpoint.endsWith('check-runs') ?
-            heads[sha]?.runs
-          : heads[sha]?.statuses;
-
-        return ok(lines(rows));
+        return ok(lines(readCheckRows(call.args[2] ?? '')));
       }
 
       if (call.args[0] === '-c') {
-        return ok(JSON.stringify(['test', 'GAIA-Audit']));
+        return ok(
+          JSON.stringify([...(options.required ?? ['test']), 'GAIA-Audit'])
+        );
       }
 
       return call.args[0]?.endsWith('pr-wait-merge.sh') ?
@@ -79,10 +106,33 @@ const setup = (options: {
   return {context, effects};
 };
 
+const keepTimer = (): void => {};
+
+// Fires each sleep at once and records its length.
+const instantSleeps = (effects: FakeEffects): number[] => {
+  const slept: number[] = [];
+
+  effects.setTimer = (ms, callback) => {
+    slept.push(ms);
+    queueMicrotask(callback);
+
+    return keepTimer;
+  };
+
+  return slept;
+};
+
 const checkRun = (conclusion: string, id = '99'): object => ({
   name: 'test',
   state: conclusion,
   url: `https://github.com/o/r/actions/runs/${id}/job/1`,
+});
+
+// The second required check, `build`; a null conclusion is still running.
+const build = (conclusion: null | string): object => ({
+  ...checkRun(conclusion ?? '', '98'),
+  name: 'build',
+  state: conclusion,
 });
 
 describe('waitForCi', () => {
@@ -138,6 +188,76 @@ describe('waitForCi', () => {
 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
     expect(context.state.ciPreexisting).toEqual(['test']);
+  });
+
+  describe('a check already red before the audit, with another still running', () => {
+    const redBefore = {
+      [OLD_HEAD]: {
+        runs: [
+          checkRun('failure', '1'),
+          {...checkRun('success', '1'), name: 'build'},
+        ],
+      },
+    };
+
+    test('waits for the running check and blames it when it fails', async () => {
+      const {context, effects} = setup({
+        heads: {
+          ...redBefore,
+          [NEW_HEAD]: {runs: [checkRun('failure'), build(null)]},
+        },
+        laterRuns: {
+          [NEW_HEAD]: [
+            [checkRun('failure'), build(null)],
+            [checkRun('failure'), build('failure')],
+          ],
+        },
+        required: ['test', 'build'],
+        wait: {exitCode: 4},
+      });
+      const slept = instantSleeps(effects);
+      const result = await waitForCi(context);
+
+      expect(slept).toEqual([30_000, 30_000]);
+      expect(
+        result.kind === 'new-failures' ? result.findings : []
+      ).toMatchObject([{file: 'build'}]);
+      expect(context.state.ciPreexisting).toEqual(['test']);
+    });
+
+    test('returns green only once the running check passes', async () => {
+      const {context, effects} = setup({
+        heads: {
+          ...redBefore,
+          [NEW_HEAD]: {runs: [checkRun('failure'), build(null)]},
+        },
+        laterRuns: {[NEW_HEAD]: [[checkRun('failure'), build('success')]]},
+        required: ['test', 'build'],
+        wait: {exitCode: 4},
+      });
+      const slept = instantSleeps(effects);
+
+      await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+      expect(slept).toHaveLength(1);
+    });
+
+    test('parks when the running check never finishes within the bound', async () => {
+      const {context, effects} = setup({
+        heads: {
+          ...redBefore,
+          [NEW_HEAD]: {runs: [checkRun('failure'), build(null)]},
+        },
+        required: ['test', 'build'],
+        wait: {exitCode: 4},
+      });
+      const slept = instantSleeps(effects);
+
+      await expect(waitForCi(context)).rejects.toMatchObject({
+        message: 'CI did not finish',
+        verdict: 'parked',
+      });
+      expect(slept.length * 30).toBe(45 * 60);
+    });
   });
 
   test('blames a check that was only cancelled before the audit', async () => {
@@ -213,5 +333,40 @@ describe('waitForCi', () => {
     await expect(waitForCi(context)).rejects.toMatchObject({
       verdict: 'parked',
     });
+  });
+});
+
+const preAuditReads = (effects: FakeEffects): number =>
+  effects.runs.filter(
+    ({args, command}) =>
+      command === 'gh' &&
+      (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
+  ).length;
+
+describe('settlePreAuditCi', () => {
+  test('waits for a required check still running at the pre-audit head, once', async () => {
+    const {context, effects} = setup({
+      heads: {[OLD_HEAD]: {runs: [build(null)]}},
+      laterRuns: {[OLD_HEAD]: [[build(null)], [build('failure')]]},
+      required: ['build'],
+      wait: {exitCode: 0},
+    });
+    const slept = instantSleeps(effects);
+
+    await settlePreAuditCi(context);
+    await settlePreAuditCi(context);
+
+    expect(slept).toEqual([30_000, 30_000]);
+    expect(preAuditReads(effects)).toBe(3);
+  });
+
+  test('does not wait for a required check with no run at the pre-audit head', async () => {
+    const {context, effects} = setup({wait: {exitCode: 0}});
+    const slept = instantSleeps(effects);
+
+    await settlePreAuditCi(context);
+
+    expect(slept).toEqual([]);
+    expect(preAuditReads(effects)).toBe(1);
   });
 });

@@ -17,6 +17,8 @@ const element = (route: string, extra: object = {}): object => ({
 });
 
 const setup = (options: {
+  /** The evaluator commits, moving HEAD. */
+  isCommitting?: boolean;
   recordExit?: number;
   routes: (number | object[])[];
 }): {
@@ -27,8 +29,13 @@ const setup = (options: {
 } => {
   const verbs: string[] = [];
   const routes = [...options.routes];
+  let head = 'a'.repeat(40);
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
+      if (call.command === 'git') {
+        return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
+      }
+
       const verb = call.args[1] ?? '';
 
       verbs.push(verb);
@@ -61,6 +68,8 @@ const setup = (options: {
     briefFile: '/brief.md',
     call: async (spec) => {
       calls.push(spec);
+
+      if (options.isCommitting) head = 'b'.repeat(40);
 
       return {
         isOk: true,
@@ -104,6 +113,19 @@ describe('runWorthiness', () => {
     expect(calls[0]?.prompt).toContain('Test: a.test.ts › does a thing');
     expect(effects.files.has('/audit/worthiness/route.json')).toBe(true);
     expect(context.state.leftovers).toEqual([]);
+  });
+
+  test('parks when the evaluator changes the tree', async () => {
+    const {context, verbs} = setup({
+      isCommitting: true,
+      routes: [[element('evaluate')]],
+    });
+
+    await expect(runWorthiness(context)).rejects.toMatchObject({
+      message: 'the worthiness evaluator changed the tree',
+      verdict: 'parked',
+    });
+    expect(verbs).not.toContain('record');
   });
 
   test('turns a fix and a delete verdict into leftovers without editing', async () => {
