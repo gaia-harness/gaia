@@ -26,8 +26,8 @@
 #     so a backtick substitution cannot hide it), which carries a word from one
 #     statement into the next;
 #   - a text longer than 4096 characters: the per-character walk is quadratic,
-#     and a gate that outruns the 10 s hook timeout lets the call through
-#     unchecked, so the whole gate must finish well inside it on bash 3.2;
+#     and a scan that outruns the gate's deadline is refused, so the whole scan
+#     must finish well inside it on bash 3.2;
 #   - a pipe or `|&` followed by a newline (past blanks and a comment), which
 #     continues the pipeline across the line break;
 #   - a heredoc, a `;;`, a comment, `<` or `{` inside a command substitution,

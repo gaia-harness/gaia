@@ -75,7 +75,10 @@
 # repair set. A missing jq refuses
 # only a call whose tool_input names a guarded spelling (never a bare
 # AskUserQuestion: with jq absent the switch reads as off, so it is allowed). A
-# deny is JSON on stdout with exit 0.
+# Bash or Monitor scan that fails or outruns AUTONOMY_GATE_SCAN_DEADLINE_SECONDS
+# is denied with deny_unverified. A hook that still times out, crashes or
+# prints bad output is refused by its registration's onFailure "block", never
+# let through. A deny is JSON on stdout with exit 0.
 #
 # Bash 3.2 compatible.
 set -euo pipefail
@@ -386,6 +389,42 @@ deny_unverified() {
   deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a command that spells its paths out and assigns no variables, then continue."
 }
 
+# Seconds since the hook started past which the Bash arm stops its scan and
+# denies the call with deny_unverified. The hook's registration in
+# .claude/settings.json times it out at 10 s and, with onFailure "block",
+# refuses the call with a harness message that says nothing about how to
+# recover; stopping well short of that, with headroom for a slow start under
+# load, keeps the refusal the gate's own actionable one.
+AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
+
+# bash_gate_within_deadline: run the Bash arm's scan in a child and relay its
+# deny, or allow when it prints none. A child still running at the deadline is
+# killed (that child alone, by its PID) and the call denied; so is a child that
+# fails, since an unfinished scan has verified nothing. The child writes to a
+# file rather than to this hook's stdout, so a grandchild it leaves running
+# cannot hold the hook's output open past the kill.
+bash_gate_within_deadline() {
+  local scan_output scan_process scan_status=0
+  scan_output=$(mktemp) || deny_unverified
+  (gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified) >"$scan_output" 2>/dev/null &
+  scan_process=$!
+  while kill -0 "$scan_process" 2>/dev/null; do
+    if [ "$SECONDS" -ge "$AUTONOMY_GATE_SCAN_DEADLINE_SECONDS" ]; then
+      kill "$scan_process" 2>/dev/null || true
+      rm -f "$scan_output"
+      deny_unverified
+    fi
+    sleep 0.1
+  done
+  wait "$scan_process" || scan_status=$?
+  if [ "$scan_status" -ne 0 ]; then
+    rm -f "$scan_output"
+    deny_unverified
+  fi
+  cat "$scan_output"
+  rm -f "$scan_output"
+}
+
 PROTECTED_HIT=''
 case "$GAIA_HOOK_TOOL_NAME" in
   AskUserQuestion)
@@ -403,7 +442,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
         ;;
       *)
         if gaia_hook_is_command_tool "$GAIA_HOOK_TOOL_NAME"; then
-          [ -z "$GAIA_HOOK_COMMAND" ] || gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified
+          [ -z "$GAIA_HOOK_COMMAND" ] || bash_gate_within_deadline
         else
           [ -z "$GAIA_HOOK_FILE_PATH" ] || ! is_protected "$GAIA_HOOK_FILE_PATH" || deny_protected
         fi
