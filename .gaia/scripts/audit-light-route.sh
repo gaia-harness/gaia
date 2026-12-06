@@ -6,9 +6,10 @@
 #   audit-light-route.sh --root <abs-checkout-root> --member <name> [--check]
 #   audit-light-route.sh --root <abs-checkout-root> --first-dispatch [--base <sha>]
 #
-# --base <sha> anchors --first-dispatch on the base the audit reviews from
-# instead of resolving the main reference; a sha that is not an ancestor of
-# HEAD routes full anchor-unresolved.
+# --base <sha> anchors the merge-base path below, which --first-dispatch always
+# takes, on the base the audit reviews from instead of resolving the main
+# reference; a sha that is not an ancestor of HEAD routes full
+# anchor-unresolved.
 # --first-dispatch is the audit driver's route question: it takes no --member
 # (the quick member is implied), persists nothing (as --check), skips the
 # member digest, and takes the merge-base path below, ignoring any
