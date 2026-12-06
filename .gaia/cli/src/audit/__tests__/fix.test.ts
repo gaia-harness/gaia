@@ -1,5 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
+import {excludeUntracked} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import type {World} from './fix-world.js';
@@ -490,6 +491,19 @@ describe('repairFinalGate', () => {
 
     await expect(repairFinalGate(flowContext(effects, call))).rejects.toEqual(
       new AuditStop('parked', 'final gate: e2e')
+    );
+  });
+});
+
+describe('excludeUntracked', () => {
+  test('excludes untracked output in the exclude file git reports for the tree', () => {
+    const world = newWorld({untracked: ['uploads/a.png', 'uploads/b.png']});
+    const effects = worldEffects(world);
+
+    excludeUntracked(flowContext(effects, scriptedCalls([]).call));
+
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe(
+      '/uploads/a.png\n/uploads/b.png\n'
     );
   });
 });

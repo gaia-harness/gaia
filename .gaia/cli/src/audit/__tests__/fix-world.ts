@@ -93,7 +93,11 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
 
   if (joined === 'rev-parse HEAD') return ok(`${world.head}\n`);
   if (joined === 'rev-parse HEAD^{tree}') return ok('tree-0\n');
-  if (joined.includes('--git-common-dir')) return ok(`${ROOT}/.git\n`);
+
+  if (joined === 'rev-parse --path-format=absolute --git-path info/exclude') {
+    return ok(`${ROOT}/.git/info/exclude\n`);
+  }
+
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
   if (joined === 'diff --name-only HEAD') return ok(world.changed.join('\n'));
 

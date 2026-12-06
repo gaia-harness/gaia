@@ -90,13 +90,15 @@ export const excludeUntracked = (context: FlowContext): void => {
 
   if (untracked.length === 0) return;
 
-  const commonDirectory = gitText(
+  // `--git-path` maps `info/exclude` into the common dir, so a linked
+  // worktree's exclude is the one git reads.
+  const exclude = gitText(
     context,
     'rev-parse',
     '--path-format=absolute',
-    '--git-common-dir'
+    '--git-path',
+    'info/exclude'
   );
-  const exclude = path.join(commonDirectory, 'info', 'exclude');
 
   context.effects.mkdir(path.dirname(exclude));
   context.effects.appendFile(

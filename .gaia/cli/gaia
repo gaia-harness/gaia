@@ -28855,13 +28855,13 @@ var resetTree = (context) => {
 var excludeUntracked = (context) => {
   const untracked = untrackedPaths(context);
   if (untracked.length === 0) return;
-  const commonDirectory = gitText(
+  const exclude = gitText(
     context,
     "rev-parse",
     "--path-format=absolute",
-    "--git-common-dir"
+    "--git-path",
+    "info/exclude"
   );
-  const exclude = path15.join(commonDirectory, "info", "exclude");
   context.effects.mkdir(path15.dirname(exclude));
   context.effects.appendFile(
     exclude,
