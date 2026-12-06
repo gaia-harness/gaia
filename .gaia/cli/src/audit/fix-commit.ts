@@ -10,6 +10,7 @@ import {
   FixAbandoned,
   readResult,
   trackedChanges,
+  untrackedPaths,
 } from './fix-session.js';
 import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
@@ -53,18 +54,8 @@ const excludePattern = (file: string): string => {
  * start is not hidden from the clone afterwards.
  */
 export const excludeUntracked = (context: FlowContext): void => {
-  // NUL-separated, since git quotes a non-ASCII path in its line output and a
-  // quoted path matches nothing; a path the block fails to hide is one the
-  // tree reset's clean deletes.
-  const untracked = git(
-    context,
-    'ls-files',
-    '--others',
-    '--exclude-standard',
-    '-z'
-  )
-    .stdout.split('\0')
-    .filter((file) => file !== '');
+  // A path the block fails to hide is one the tree reset's clean deletes.
+  const untracked = untrackedPaths(context);
 
   if (untracked.length === 0) return;
 

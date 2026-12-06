@@ -28307,6 +28307,9 @@ var makeTempDirectory = (context, purpose) => {
   }
   return directory;
 };
+var sleep = async (context, milliseconds) => new Promise((resolve) => {
+  context.effects.setTimer(milliseconds, resolve);
+});
 
 // src/audit/challenge.ts
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
@@ -28337,13 +28340,10 @@ var freshStep = (context, base) => {
   return `${base}-${attempt}`;
 };
 var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
-var wait = async (context, milliseconds) => new Promise((resolve) => {
-  context.effects.setTimer(milliseconds, resolve);
-});
 var callRetryingRateLimit = async (context, spec) => {
   const first = await context.call(spec);
   if (!first.isRateLimited) return first;
-  await wait(context, RATE_LIMIT_RETRY_MILLISECONDS);
+  await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
   const second = await context.call({ ...spec, step: `${spec.step}-retry` });
   if (second.isRateLimited) {
     throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
@@ -28683,6 +28683,9 @@ var FixAbandoned = class extends Error {
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var trackedChanges = (context) => lines(git2(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
+var untrackedPaths = (context) => splitZStream(
+  git2(context, ...gitZArgs("ls-files", ["--others", "--exclude-standard"])).stdout
+);
 var resetTree = (context) => {
   git2(context, "reset", "-q", "--hard", "HEAD");
   git2(context, "clean", "-fdq");
@@ -28907,13 +28910,7 @@ var excludePattern = (file2) => {
   return `/${escaped}`;
 };
 var excludeUntracked = (context) => {
-  const untracked = git2(
-    context,
-    "ls-files",
-    "--others",
-    "--exclude-standard",
-    "-z"
-  ).stdout.split("\0").filter((file2) => file2 !== "");
+  const untracked = untrackedPaths(context);
   if (untracked.length === 0) return;
   const exclude = excludeFile(context);
   const existing = context.effects.readFile(exclude) ?? "";
@@ -29334,9 +29331,6 @@ var failureLogTail = (context, row, logs) => {
   const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
-var sleep = async (context, milliseconds) => new Promise((resolve) => {
-  context.effects.setTimer(milliseconds, resolve);
-});
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var settledRows = async (context, head, baseline) => {
   const { before, required: required2 } = baseline;
@@ -29397,10 +29391,11 @@ var settlePreAuditCi = async (context) => {
   if (required2 === void 0) return;
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
     const rows = readRows(context, context.preAuditHead);
+    if (rows === void 0) return;
     const running = required2.filter(
-      (name) => rows?.some((row) => row.name === name && row.state === "pending") && !wasRed(rows, name) && stateOf(rows, name) !== "pass"
+      (name) => stateOf(rows, name) === "pending" && !wasRed(rows, name) && rows.some((row) => row.name === name)
     );
-    if (rows === void 0 || running.length === 0) return;
+    if (running.length === 0) return;
     logEvent(context, { attempt, kind: "pre-audit-ci-wait", running });
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   }
@@ -30492,32 +30487,26 @@ var signalFileSchema = external_exports.object({
   paths: external_exports.array(external_exports.string().min(1)),
   schema: external_exports.literal(1)
 });
-var machineryMatchers = () => [
-  ...trustedMachineryPaths.map(
-    (trusted) => (file2) => file2 === trusted || file2.startsWith(`${trusted}/`)
-  ),
-  (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE
-];
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || trustedMachineryPaths.some(
+  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
+);
 var MAXIMUM_NAMED_PATHS = 3;
 var configuredGlobs = (context) => {
   const text = context.effects.readFile(
     path23.join(context.machineryRoot, SIGNAL_FILE)
   );
   if (text === void 0) return [];
-  const parsed = signalFileSchema.safeParse(
-    (() => {
-      try {
-        return JSON.parse(text);
-      } catch {
-        return void 0;
-      }
-    })()
+  const invalid = new Error(
+    `${SIGNAL_FILE} at the merge base is not a valid signal file`
   );
-  if (!parsed.success) {
-    throw new Error(
-      `${SIGNAL_FILE} at the merge base is not a valid signal file`
-    );
+  let json2;
+  try {
+    json2 = JSON.parse(text);
+  } catch {
+    throw invalid;
   }
+  const parsed = signalFileSchema.safeParse(json2);
+  if (!parsed.success) throw invalid;
   return [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []];
 };
 var pathReasons = (context) => {
@@ -30531,9 +30520,8 @@ var pathReasons = (context) => {
   if (diff.exitCode !== 0) return ["the changed paths could not be read"];
   const globs = configuredGlobs(context);
   const configured = globs.length === 0 ? () => false : (0, import_picomatch2.default)(globs, { dot: true });
-  const machinery = machineryMatchers();
   const fired = lines(diff.stdout).filter(
-    (file2) => configured(file2) || machinery.some((matches) => matches(file2))
+    (file2) => configured(file2) || isMachinery(file2)
   );
   const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
   const more = fired.length - named.length;

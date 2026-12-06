@@ -21,6 +21,7 @@ const HOOK_COMMAND_PREFIX =
 
 type Settings = Record<string, unknown>;
 
+// Not step-helpers' isRecord: importing it here closes a cycle through model.ts.
 const isObject = (value: unknown): value is Settings =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 

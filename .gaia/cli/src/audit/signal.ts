@@ -28,14 +28,12 @@ const signalFileSchema = z.object({
  * signal file says. The file itself is machinery: a branch that edits it is
  * offered the full audit.
  */
-const machineryMatchers = (): ((file: string) => boolean)[] => [
-  ...trustedMachineryPaths.map(
-    (trusted) => (file: string) =>
-      file === trusted || file.startsWith(`${trusted}/`)
-  ),
-  (file: string) =>
-    file === '.gaia/autonomy-protected-paths.json' || file === SIGNAL_FILE,
-];
+const isMachinery = (file: string): boolean =>
+  file === '.gaia/autonomy-protected-paths.json' ||
+  file === SIGNAL_FILE ||
+  trustedMachineryPaths.some(
+    (trusted) => file === trusted || file.startsWith(`${trusted}/`)
+  );
 
 // Enough named paths for a human to judge the offer; the rest are counted.
 const MAXIMUM_NAMED_PATHS = 3;
@@ -50,21 +48,20 @@ const configuredGlobs = (context: FlowContext): string[] => {
 
   if (text === undefined) return [];
 
-  const parsed = signalFileSchema.safeParse(
-    (() => {
-      try {
-        return JSON.parse(text) as unknown;
-      } catch {
-        return undefined;
-      }
-    })()
+  const invalid = new Error(
+    `${SIGNAL_FILE} at the merge base is not a valid signal file`
   );
+  let json: unknown;
 
-  if (!parsed.success) {
-    throw new Error(
-      `${SIGNAL_FILE} at the merge base is not a valid signal file`
-    );
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw invalid;
   }
+
+  const parsed = signalFileSchema.safeParse(json);
+
+  if (!parsed.success) throw invalid;
 
   return [...parsed.data.paths, ...(parsed.data.maintainerPaths ?? [])];
 };
@@ -83,9 +80,8 @@ const pathReasons = (context: FlowContext): string[] => {
   const globs = configuredGlobs(context);
   const configured =
     globs.length === 0 ? () => false : picomatch(globs, {dot: true});
-  const machinery = machineryMatchers();
   const fired = lines(diff.stdout).filter(
-    (file) => configured(file) || machinery.some((matches) => matches(file))
+    (file) => configured(file) || isMachinery(file)
   );
   const named = fired
     .slice(0, MAXIMUM_NAMED_PATHS)

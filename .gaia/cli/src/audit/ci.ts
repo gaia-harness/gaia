@@ -8,6 +8,7 @@ import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
@@ -229,14 +230,6 @@ const failureLogTail = (
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
 
-const sleep = async (
-  context: FlowContext,
-  milliseconds: number
-): Promise<void> =>
-  new Promise((resolve) => {
-    context.effects.setTimer(milliseconds, resolve);
-  });
-
 const unreadable = (): AuditStop =>
   new AuditStop('parked', 'CI failed and its checks could not be read');
 
@@ -339,14 +332,17 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
     const rows = readRows(context, context.preAuditHead);
+
+    if (rows === undefined) return;
+
     const running = required.filter(
       (name) =>
-        rows?.some((row) => row.name === name && row.state === 'pending') &&
+        stateOf(rows, name) === 'pending' &&
         !wasRed(rows, name) &&
-        stateOf(rows, name) !== 'pass'
+        rows.some((row) => row.name === name)
     );
 
-    if (rows === undefined || running.length === 0) return;
+    if (running.length === 0) return;
 
     logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
