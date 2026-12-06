@@ -52,3 +52,15 @@ setup() {
   [ "$status" -eq 0 ] || return 1
   [ "$output" != "$(printf 'full\tanchor-unresolved')" ] || return 1
 }
+
+@test "--first-dispatch routes full refusal-newer on a refusal recorded on a range tree" {
+  head_tree="$(git -C "$FIXTURE" rev-parse 'HEAD^{tree}')"
+  mkdir -p "$FIXTURE/.gaia/local/audit"
+  jq -n --arg tree "$head_tree" \
+    '{digest: "d1", member: "code-audit-frontend", provenance: "refused", tree: $tree, version: "2.0.0", sha: "x", review: "full"}' \
+    >"$FIXTURE/.gaia/local/audit/d1.refused"
+  run --separate-stderr bash "$REPO_ROOT/.gaia/scripts/audit-light-route.sh" \
+    --root "$FIXTURE" --first-dispatch --base "$ROOT_SHA"
+  [ "$status" -eq 0 ] || return 1
+  [ "$output" = "$(printf 'full\trefusal-newer')" ] || return 1
+}

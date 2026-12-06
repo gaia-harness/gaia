@@ -42,7 +42,7 @@
     ".gaia/scripts/audit-dispositions-grade-lib.sh": 406,
     ".gaia/scripts/audit-fix-verify-check-lib.sh": 442,
     ".gaia/scripts/audit-fix-verify.sh": 464,
-    ".gaia/scripts/audit-light-route.sh": 702,
+    ".gaia/scripts/audit-light-route.sh": 704,
     ".gaia/scripts/audit-light-telemetry.sh": 576,
     ".gaia/scripts/audit-loop-eval.sh": 409,
     ".gaia/scripts/audit-loop-signals-lib.sh": 476,

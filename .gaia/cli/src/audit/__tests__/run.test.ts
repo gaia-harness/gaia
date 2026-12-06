@@ -314,6 +314,32 @@ describe('the judge', () => {
     expect(run.log.some((line) => line.startsWith('judge'))).toBe(false);
   });
 
+  test('a Critical whose redirect fix turns protected parks instead of ending clean', async () => {
+    const run = harness({
+      judge: {'fix-review-2#1': {decision: 'redirect'}},
+      reviews: atCap,
+    });
+    const original = run.steps.runFix;
+
+    run.steps.runFix = async (context, label, findings) => {
+      const outcome = await original(context, label, findings);
+
+      if (label.startsWith('judge-redirect')) {
+        for (const entry of findings) {
+          entry.outcome = 'protected';
+          entry.severity = 'Critical';
+        }
+      }
+
+      return outcome;
+    };
+
+    await parksWith(run, /only fix edits a protected path/);
+    expect(run.log).not.toContain(
+      'review judge-redirect-fix-review-2-1-fix-review c2...c3'
+    );
+  });
+
   test('a finding a fix holds out goes to the judge', async () => {
     const run = harness({
       heldOut: {review: [{...MAJOR, isSecurity: true}]},

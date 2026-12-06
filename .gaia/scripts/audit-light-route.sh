@@ -12,7 +12,9 @@
 # --first-dispatch is the audit driver's route question: it takes no --member
 # (the quick member is implied), persists nothing (as --check), skips the
 # member digest, and takes the merge-base path below, ignoring any
-# clearance or refusal, so the whole branch-own delta is measured.
+# clearance or refusal as an anchor so the whole branch-own delta is measured;
+# a refusal on a range tree or in the branch ledger still routes full
+# refusal-newer.
 #
 # stdout is exactly one line, `<route>\t<reason>`, and the exit is 0 whenever a
 # line was printed. Exit 2 is a usage error. Every consumer reads any non-zero

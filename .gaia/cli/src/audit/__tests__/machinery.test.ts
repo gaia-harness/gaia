@@ -63,6 +63,10 @@ const isProtected = (probe: string, globs: readonly string[]): boolean => {
 
 const SCRIPTS_FOLDER = '.gaia/scripts';
 const SOURCE_LINE = /^\s*(?:\.|source)\s+"?\$[^"\s]*\/([\w.-]+\.sh)/;
+// A library listed under $script_directory for a `for ... in` loop that
+// dot-sources the loop variable (other directories hold other libraries).
+const LOOP_LIBRARY_LINE =
+  /^\s*(?:for\s+\w+\s+in\s+)?"\$script_directory\/([\w.-]+\.sh)"/;
 
 // Every script under .gaia/scripts a trusted script sources, directly or
 // through another, plus the trusted scripts themselves.
@@ -79,7 +83,8 @@ const sourcedLibraries = (): string[] => {
       seen.add(name);
 
       for (const line of readFileSync(file, 'utf8').split('\n')) {
-        const sourced = SOURCE_LINE.exec(line)?.[1];
+        const sourced =
+          SOURCE_LINE.exec(line)?.[1] ?? LOOP_LIBRARY_LINE.exec(line)?.[1];
 
         if (sourced !== undefined) queue.push(sourced);
       }
@@ -115,6 +120,8 @@ describe('the trusted machinery set', () => {
 
     // The walk reaches libraries beyond the trusted list, or it read nothing.
     expect(libraries).toContain('audit-key-lib.sh');
+    // pr-review-bundle.sh sources this one through a loop variable.
+    expect(libraries).toContain('pr-body-sections-lib.sh');
     expect(
       libraries.filter(
         (name) =>

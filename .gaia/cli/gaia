@@ -30064,6 +30064,12 @@ var reviewFix = async (flow, step, fix) => {
   await flow.steps.challengeFindings(flow.context, found);
   return found;
 };
+var isProtectedCritical = (finding) => finding.outcome === "protected" && finding.severity === "Critical";
+var parkProtectedCritical = (finding) => {
+  throw park(
+    `${finding.id}: a confirmed Critical whose only fix edits a protected path`
+  );
+};
 var followRedirect = async (flow, finding, approach) => {
   const label = `judge-redirect-${pathSafe(finding.id)}`;
   finding.direction = approach;
@@ -30071,6 +30077,7 @@ var followRedirect = async (flow, finding, approach) => {
   if (!fix.isCommitted) {
     throw park(`the judge's redirect for ${finding.id} committed nothing`);
   }
+  if (isProtectedCritical(finding)) parkProtectedCritical(finding);
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
   const [stands] = confirmedFindings([...found, finding]);
   if (stands !== void 0) {
@@ -30084,15 +30091,9 @@ var followRedirect = async (flow, finding, approach) => {
 var judgeStanding = async (flow, why) => {
   const { context, heldOut, steps } = flow;
   const candidates = [.../* @__PURE__ */ new Set([...context.state.findings, ...heldOut])];
-  const protectedCritical = candidates.find(
-    (finding) => finding.outcome === "protected" && finding.severity === "Critical"
-  );
+  const protectedCritical = candidates.find(isProtectedCritical);
   heldOut.length = 0;
-  if (protectedCritical !== void 0) {
-    throw park(
-      `${protectedCritical.id}: a confirmed Critical whose only fix edits a protected path`
-    );
-  }
+  if (protectedCritical !== void 0) parkProtectedCritical(protectedCritical);
   const standing = confirmedFindings(candidates);
   for (const finding of standing) {
     if (finding.outcome === "open") {
@@ -30188,6 +30189,8 @@ var ciPath = async (flow) => {
   }
 };
 var settleLeftovers = (context) => {
+  const protectedCritical = context.state.findings.find(isProtectedCritical);
+  if (protectedCritical !== void 0) parkProtectedCritical(protectedCritical);
   const leftOpen = context.state.findings.find(
     (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
   );

@@ -27,6 +27,7 @@
     ".gaia/scripts/audit-light-route.sh",
     ".gaia/scripts/audit-frontend-oracles.sh",
     ".gaia/scripts/pr-review-bundle*.sh",
+    ".gaia/scripts/pr-body-sections-lib.sh",
     ".gaia/scripts/pr-review-guard.sh",
     ".gaia/scripts/pr-wait-merge*.sh",
     ".gaia/scripts/audit-key-lib.sh",
