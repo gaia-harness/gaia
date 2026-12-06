@@ -46,8 +46,8 @@ write_member() {
   "schemaVersion": 1,
   "name": "$1"$3,
   "globs": {
-    "tddUnitTests": [],
-    "tddStrictCandidates": [],
+    "unitTests": [],
+    "strictCandidates": [],
     "emergentTests": [],
     "preCommitSource": [],
     "doctorConfigs": [],

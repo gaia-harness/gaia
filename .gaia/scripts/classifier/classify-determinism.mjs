@@ -62,8 +62,8 @@ if (!filePath) {
 // strict-candidate key, or `{error}` carrying the reader's load error.
 const PACKAGES_PROGRAM = `. "$1" || exit 8
 if gaia_packages_load "$2"; then
-  gaia_package_globs tddStrictCandidates | jq -R . |
-    jq -cs --arg ere "$(gaia_package_globs_ere tddStrictCandidates)" '{ere: $ere, globs: .}'
+  gaia_package_globs strictCandidates | jq -R . |
+    jq -cs --arg ere "$(gaia_package_globs_ere strictCandidates)" '{ere: $ere, globs: .}'
 else
   jq -cn --arg error "$GAIA_PACKAGES_ERROR" '{error: $error}'
 fi`;
@@ -529,8 +529,7 @@ const checkAsyncIoExport = () => {
 // write happens once at the tail. Each arm's checks run for their addReason
 // side effects, so `reasons` is only complete once this returns.
 const classify = () => {
-  // A route test is neither strict nor emergent: the tdd skill gives it both
-  // the red step and the worthiness review, so it carries its own label.
+  // A route test is neither strict nor emergent, so it carries its own label.
   if (ROUTE_TEST_PATTERN.test(filePath)) {
     addReason('route test: a test under app/route-tests/<route>/tests/ is owed the worthiness review on both axes');
     return 'route';

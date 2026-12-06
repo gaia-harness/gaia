@@ -5,7 +5,7 @@ priority: 1
 date: 2026-06-23
 created: 2026-06-23
 updated: 2026-12-03
-tags: [decision, tdd, testing, audit, merge, quality]
+tags: [decision, testing, audit, merge, quality]
 ---
 
 # Worthiness Presence Gate
@@ -13,7 +13,7 @@ tags: [decision, tdd, testing, audit, merge, quality]
 A merge-time `gh pr merge` gate that requires each test in the worthiness selection a PR changes to
 carry a worthiness-ledger line matching its current content. It is the
 merge-time half of the [[Worthiness Audit]]: the evaluator judges each changed
-test and the shared worthiness step or the tdd skill's arm appends one ledger
+test and the shared worthiness step appends one ledger
 line per judged test; this gate
 enforces at merge that such a line exists for the content being merged. It sits
 alongside the [[PR Merge Workflow]]'s Code Audit Team gate, both deny
@@ -45,8 +45,8 @@ gating the merge on a judgement call.
 ## Honesty is not re-checked here
 
 The gate reads no verdict and re-runs no lint. What makes a test hollow is
-`.claude/doctrine/testing.md` (`## Honesty`), and a fresh-context reader judges
-it: the worthiness evaluator. Two
+`.claude/doctrine/testing.md` (`## What to test`, **Hollow test.**), and a
+fresh-context reader judges it: the worthiness evaluator. Two
 mechanical patterns also fail lint, at the [[Quality Gate]] and in CI: a
 call-through-only assertion (`vitest/prefer-called-with`) and a server or
 internals import (`no-restricted-imports`). No lint enforces the same-module-mock
@@ -71,7 +71,7 @@ whole-repo scope would demand a ledger line for every existing test and
 block every unrelated merge.
 
 Membership is decided by the worthiness selection library
-(`.claude/hooks/lib/worthiness-selection.sh`): a changed test file that a package's `emergentTests` or `tddUnitTests` globs name ([[Package Descriptor]]) and whose [[Determinism Classifier]] verdict (`.gaia/scripts/classifier/classify-determinism.mjs`) is `emergent`, `strict` or `route` is in scope (a `*.stories.tsx` is in scope through its own globs entry, one ledger line per base story and per attached `.test()`, and per story with a play and no tests; an old-format story file denies, see [[Stories as Tests]]).
+(`.claude/hooks/lib/worthiness-selection.sh`): a changed test file that a package's `emergentTests` or `unitTests` globs name ([[Package Descriptor]]) and whose [[Determinism Classifier]] verdict (`.gaia/scripts/classifier/classify-determinism.mjs`) is `emergent`, `strict` or `route` is in scope (a `*.stories.tsx` is in scope through its own globs entry, one ledger line per base story and per attached `.test()`, and per story with a play and no tests; an old-format story file denies, see [[Stories as Tests]]).
 
 When zero in-scope test files changed, the gate is a no-op and allows the merge.
 

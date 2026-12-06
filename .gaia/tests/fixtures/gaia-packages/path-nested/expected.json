@@ -3,7 +3,7 @@
   "source": "registry",
   "list": [["web", "apps/web"]],
   "globs": {
-    "tddUnitTests": {
+    "unitTests": {
       "match": ["apps/web/app/x.test.ts", "apps/web/app/a/x.test.tsx"],
       "noMatch": ["app/x.test.ts", "apps/app/x.test.ts", "apps/web/x.test.ts"]
     }

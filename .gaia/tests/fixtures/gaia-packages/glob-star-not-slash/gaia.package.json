@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "name": "frontend",
   "globs": {
-    "tddUnitTests": ["app/*.test.ts", "a?c/x.ts"],
-    "tddStrictCandidates": [
+    "unitTests": ["app/*.test.ts", "a?c/x.ts"],
+    "strictCandidates": [
       "app/utils/**",
       "app/services/**",
       "app/hooks/**",

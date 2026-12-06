@@ -5,7 +5,7 @@ priority: 1
 date: 2026-06-23
 created: 2026-06-23
 updated: 2026-11-08
-tags: [decision, tdd, hooks, quality, classifier]
+tags: [decision, hooks, quality, classifier]
 ---
 
 # Determinism Classifier
@@ -24,7 +24,7 @@ A file classifies **STRICT only when ALL of conditions 1 through 4 hold.** Faili
 
 ### Condition 1: path + hook/non-hook discriminator
 
-The file path matches the owning package's `tddStrictCandidates` globs, which the package descriptor declares ([[Package Descriptor]]). Any other path, and any path no registered package owns, classifies EMERGENT. The shipped `web` package's list is in `apps/web/gaia.package.json`.
+The file path matches the owning package's `strictCandidates` globs, which the package descriptor declares ([[Package Descriptor]]). Any other path, and any path no registered package owns, classifies EMERGENT. The shipped `web` package's list is in `apps/web/gaia.package.json`.
 
 A file that exports a `use*` symbol is a hook (even under a utilities folder the descriptor lists) and is judged by condition 3. Non-hook files skip condition 3.
 
@@ -74,6 +74,6 @@ The classifier is **file-granular**: it labels a whole file STRICT or EMERGENT a
 
 ## Consumers
 
-- The worthiness audit and the merge presence gate scope to the strict, emergent and `route` test files the worthiness selection names (the `emergentTests` and `tddUnitTests` globs, per [[Package Descriptor]]). The review judges strict files on honesty and worth; the classifier picks the judgment arm, not whether honesty is judged ([[Worthiness Audit]]).
+- The worthiness audit and the merge presence gate scope to the strict, emergent and `route` test files the worthiness selection names (the `emergentTests` and `unitTests` globs, per [[Package Descriptor]]). The review judges strict files on honesty and worth; the classifier picks the judgment arm, not whether honesty is judged ([[Worthiness Audit]]).
 
 The `{file, classification, reasons}` output shape and the emergent-signal set are a stable contract these consumers depend on.

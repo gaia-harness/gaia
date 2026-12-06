@@ -33,7 +33,7 @@ write_descriptor() {
   {
     printf '{"schemaVersion":1,"name":"%s",' "$2"
     if [ "${3:-}" = web ]; then printf '"stack":"web",'; fi
-    printf '"globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},'
+    printf '"globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},'
     printf '"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}\n'
   } >"$FIXTURE/$1/gaia.package.json"
 }

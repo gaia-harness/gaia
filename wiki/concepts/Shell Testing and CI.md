@@ -23,7 +23,7 @@ GAIA gives a project three things for the shell it writes: an audit member at th
 pnpm test:shell
 ```
 
-With no arguments the runner runs `tests/shell/`; with arguments it passes them to bats, so a single file runs while you iterate. It refuses to run, with one line naming the bash version it found, when the first `bash` on `PATH` is older than 4. `.claude/skills/tdd/references/tests-shell.md` owns the steps for putting bash 5 first on `PATH`, plus the suite layout and fixture conventions.
+With no arguments the runner runs `tests/shell/`; with arguments it passes them to bats, so a single file runs while you iterate. It refuses to run, with one line naming the bash version it found, when the first `bash` on `PATH` is older than 4. `.claude/doctrine/testing-shell.md` owns the steps for putting bash 5 first on `PATH`, plus the suite layout and fixture conventions.
 
 ## Assertions that can fail
 

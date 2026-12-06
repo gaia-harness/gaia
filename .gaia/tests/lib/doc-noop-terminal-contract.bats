@@ -9,7 +9,7 @@
 # the pre-merge audit gate (stop and surface, never inline fallback, because a
 # Code Audit Team member's clearance marker is that member's own attestation).
 # The worthiness step departs too, halting rather than letting its caller grade
-# its own code inline, and its tdd arm reports instead of halting.
+# its own code inline.
 # An undeclared deliberate exception is worse than drift: the safe-looking
 # reading of an unexplained difference is that the agreeing sites are right and
 # the odd one is stale, and acting on that turns a fail-closed merge gate into

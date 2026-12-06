@@ -147,7 +147,7 @@ describe('classifyPath', () => {
         // category 11 (maintainer-only project governance).
         cases: [
           ['app/components/Foo/index.tsx', 'owned'],
-          ['.claude/skills/tdd/SKILL.md', 'owned'],
+          ['.claude/skills/example/SKILL.md', 'owned'],
           ['tsconfig.json', 'owned'],
           ['CHANGELOG.md', 'owned'],
           ['README.md', 'owned'],
@@ -585,7 +585,7 @@ const seedManifestSandbox = (): {
     '.claude/commands/gaia-init.md': '# init\n',
     '.claude/commands/gaia-release.md': '# release-only\n', // excluded
     '.claude/settings.json': '{}\n',
-    '.claude/skills/tdd/SKILL.md': '# tdd\n',
+    '.claude/skills/example/SKILL.md': '# example\n',
     '.gaia/release-exclude': [
       '# comment',
       '.claude/commands/gaia-release.md',

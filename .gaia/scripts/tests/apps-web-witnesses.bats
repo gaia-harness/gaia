@@ -126,7 +126,7 @@ classify() {
   # The same web path under a registry whose member lacks `stack: web`.
   mkdir -p "$scratch/.gaia" "$scratch/apps/web"
   printf '%s\n' '[{"name":"web","path":"apps/web"}]' >"$scratch/.gaia/packages.json"
-  printf '%s\n' '{"schemaVersion":1,"name":"web","globs":{"tddUnitTests":[],"tddStrictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$scratch/apps/web/gaia.package.json"
+  printf '%s\n' '{"schemaVersion":1,"name":"web","globs":{"unitTests":[],"strictCandidates":[],"emergentTests":[],"preCommitSource":[],"doctorConfigs":[],"dependencyManifests":[]},"wiki":{"sourcePaths":[],"inventoryPaths":[],"flowPaths":[]}}' >"$scratch/apps/web/gaia.package.json"
   run classify "$scratch" "apps/web/app/languages/en/x.ts"
   [ "$output" = "none" ] || { echo "stack-less member: got '$output'"; return 1; }
   # And with the stack declared, the same scratch routes the path to language.

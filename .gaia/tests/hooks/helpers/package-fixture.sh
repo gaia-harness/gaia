@@ -39,8 +39,8 @@ write_package_descriptor() {
     name: "web",
     stack: "web",
     globs: {
-      tddUnitTests: $unit,
-      tddStrictCandidates: $strict,
+      unitTests: $unit,
+      strictCandidates: $strict,
       emergentTests: $emergent,
       preCommitSource: ["app/**", "test/**", ".storybook/**", ".playwright/**"],
       doctorConfigs: ["doctor.config.*", "react-doctor.config.*"],

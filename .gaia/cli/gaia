@@ -32822,8 +32822,8 @@ var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
 var CONTROL_CHARACTER2 = /[\u0000-\u001F\u007F]/;
 var GLOB_KEYS = [
-  "tddUnitTests",
-  "tddStrictCandidates",
+  "unitTests",
+  "strictCandidates",
   "emergentTests",
   "preCommitSource",
   "doctorConfigs",
@@ -32845,8 +32845,8 @@ var descriptorSchema = (expectedName) => external_exports.object({
     doctorConfigs: globList,
     emergentTests: globList,
     preCommitSource: globList,
-    tddStrictCandidates: globList,
-    tddUnitTests: globList
+    strictCandidates: globList,
+    unitTests: globList
   }),
   name: external_exports.literal(expectedName),
   schemaVersion: external_exports.literal(1),
@@ -49292,6 +49292,11 @@ var DECISIONS_FILE = ".gaia/update-decisions.json";
 var AUDIT_ROSTER_FILE = ".gaia/audit-ci.yml";
 var UPDATE_CACHE = ".gaia/local/cache/shared/update-gaia";
 var DESCRIPTOR_FILE = "gaia.package.json";
+var OLD_GLOB_KEY = /"tdd(StrictCandidates|UnitTests)"(?=\s*:)/gu;
+var renameGlobKeys = (text) => text.replaceAll(
+  OLD_GLOB_KEY,
+  (_match, rest) => `"${rest.charAt(0).toLowerCase()}${rest.slice(1)}"`
+);
 var done = (lines = []) => ({
   exit: EXIT_CODES.OK,
   lines
@@ -49586,6 +49591,19 @@ var updateDescriptor = (context, memberName) => {
     context.lines.push(reportLine("descriptor", relative));
   }
 };
+var renameDescriptorKeys = (context) => {
+  for (const entry of readRegistry2(context.root) ?? []) {
+    const relative = path93.posix.join(entry.path, DESCRIPTOR_FILE);
+    const before = readTextIfPresent(path93.join(context.root, relative));
+    if (before !== void 0 && writeIfChanged(context, {
+      after: renameGlobKeys(before),
+      before,
+      relative
+    })) {
+      context.lines.push(reportLine("glob-keys", relative));
+    }
+  }
+};
 var updatePackageName = (context) => {
   const relative = `${NEW_PACKAGE_ROOT}/package.json`;
   const before = readTextIfPresent(path93.join(context.root, relative));
@@ -49709,6 +49727,7 @@ var runMove = (workingDirectory) => {
     );
   }
   updateDescriptor(context, memberName);
+  renameDescriptorKeys(context);
   updatePackageName(context);
   markGeneratedSettings(context, memberName);
   const workspaceProblem = updateWorkspace(context);
@@ -49827,6 +49846,7 @@ import {
   lstatSync as lstatSync5,
   mkdirSync as mkdirSync23,
   readdirSync as readdirSync11,
+  readFileSync as readFileSync68,
   renameSync as renameSync6,
   rmSync as rmSync7,
   writeFileSync as writeFileSync13
@@ -49954,7 +49974,14 @@ var build = (root, source) => {
   )) {
     const target = path95.join(scratch, mapLeadingRoot(relative));
     mkdirSync23(path95.dirname(target), { recursive: true });
-    copyFileSync2(path95.join(tree, relative), target);
+    if (path95.basename(relative) === DESCRIPTOR_FILE) {
+      writeFileSync13(
+        target,
+        renameGlobKeys(readFileSync68(path95.join(tree, relative), "utf8"))
+      );
+    } else {
+      copyFileSync2(path95.join(tree, relative), target);
+    }
   }
   mkdirSync23(path95.join(scratch, ".gaia"), { recursive: true });
   writeFileSync13(
@@ -50207,7 +50234,7 @@ var run64 = (argv) => {
 
 // src/update/lockfile-command.ts
 import { execFileSync as execFileSync5 } from "node:child_process";
-import { existsSync as existsSync47, readFileSync as readFileSync68 } from "node:fs";
+import { existsSync as existsSync47, readFileSync as readFileSync69 } from "node:fs";
 import path97 from "node:path";
 
 // src/release/pnpm-member-strip.ts
@@ -50500,7 +50527,7 @@ var readWorkingTree = (root, relativePath) => {
   const absolute = path97.join(root, relativePath);
   if (!existsSync47(absolute)) return {};
   return parseText(
-    readFileSync68(absolute, "utf8"),
+    readFileSync69(absolute, "utf8"),
     relativePath.endsWith(".json") ? "json" : "yaml",
     relativePath
   );
@@ -50512,7 +50539,7 @@ var packageDirectories = (root) => {
   const registryPath = path97.join(root, ".gaia", "packages.json");
   if (existsSync47(registryPath)) {
     try {
-      const parsed = JSON.parse(readFileSync68(registryPath, "utf8"));
+      const parsed = JSON.parse(readFileSync69(registryPath, "utf8"));
       if (Array.isArray(parsed)) {
         registered = parsed.flatMap((entry) => {
           const entryPath2 = asRecord(entry).path;
@@ -50597,7 +50624,7 @@ var run65 = (argv) => {
 };
 
 // src/update/merge-audit-ci.ts
-import { existsSync as existsSync48, readFileSync as readFileSync69 } from "node:fs";
+import { existsSync as existsSync48, readFileSync as readFileSync70 } from "node:fs";
 import path98 from "node:path";
 var HELP_TEXT59 = `Usage: gaia update merge-audit-ci --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
@@ -50691,7 +50718,7 @@ var loadAuditCi = (absPath, role) => {
   }
   let parsed;
   try {
-    parsed = load(readFileSync69(absPath, "utf8"));
+    parsed = load(readFileSync70(absPath, "utf8"));
   } catch (error62) {
     return {
       code: "audit_ci_parse_failed",
@@ -50767,7 +50794,7 @@ var run66 = (argv, options = {}) => {
 };
 
 // src/update/merge-package.ts
-import { existsSync as existsSync49, readFileSync as readFileSync70 } from "node:fs";
+import { existsSync as existsSync49, readFileSync as readFileSync71 } from "node:fs";
 import path99 from "node:path";
 var HELP_TEXT60 = `Usage: gaia update merge-package --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
@@ -50883,7 +50910,7 @@ var loadPackage = (absPath, role) => {
   try {
     return {
       ok: true,
-      root: asRecord(JSON.parse(readFileSync70(absPath, "utf8")))
+      root: asRecord(JSON.parse(readFileSync71(absPath, "utf8")))
     };
   } catch (error62) {
     return {
@@ -50962,7 +50989,7 @@ var run67 = (argv, options = {}) => {
 };
 
 // src/update/merge-region.ts
-import { existsSync as existsSync50, readFileSync as readFileSync71 } from "node:fs";
+import { existsSync as existsSync50, readFileSync as readFileSync72 } from "node:fs";
 import path100 from "node:path";
 
 // src/update/region-markers.ts
@@ -51124,7 +51151,7 @@ var loadRegionFile = (absPath, role) => {
     };
   }
   try {
-    return { content: readFileSync71(absPath, "utf8"), ok: true };
+    return { content: readFileSync72(absPath, "utf8"), ok: true };
   } catch (error62) {
     return {
       code: "region_read_failed",
@@ -51186,7 +51213,7 @@ var run68 = (argv, options = {}) => {
 };
 
 // src/update/merge-workspace.ts
-import { existsSync as existsSync51, readFileSync as readFileSync72 } from "node:fs";
+import { existsSync as existsSync51, readFileSync as readFileSync73 } from "node:fs";
 import path101 from "node:path";
 var HELP_TEXT62 = `Usage: gaia update merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
@@ -51290,7 +51317,7 @@ var loadWorkspace = (absPath, role) => {
   }
   let parsed;
   try {
-    parsed = load(readFileSync72(absPath, "utf8"));
+    parsed = load(readFileSync73(absPath, "utf8"));
   } catch (error62) {
     return {
       code: "workspace_parse_failed",
@@ -51366,7 +51393,7 @@ var run69 = (argv, options = {}) => {
 };
 
 // src/update/regen-regions.ts
-import { existsSync as existsSync53, readFileSync as readFileSync74, realpathSync as realpathSync11 } from "node:fs";
+import { existsSync as existsSync53, readFileSync as readFileSync75, realpathSync as realpathSync11 } from "node:fs";
 import path106 from "node:path";
 
 // src/update/regen-regions-declaration.ts
@@ -51573,7 +51600,7 @@ import {
   lstatSync as lstatSync6,
   mkdirSync as mkdirSync24,
   readdirSync as readdirSync12,
-  readFileSync as readFileSync73,
+  readFileSync as readFileSync74,
   readlinkSync,
   rmSync as rmSync8,
   symlinkSync as symlinkSync2,
@@ -51645,7 +51672,7 @@ var collectScopeDigests = (root, scopeDirs) => {
       if (!stat.isFile()) return;
       let content;
       try {
-        content = readFileSync73(abs);
+        content = readFileSync74(abs);
       } catch {
         return;
       }
@@ -51988,7 +52015,7 @@ var loadRunInputs = (cwd, flags) => {
   }
   let manifestRaw;
   try {
-    manifestRaw = readFileSync74(manifestPath, "utf8");
+    manifestRaw = readFileSync75(manifestPath, "utf8");
   } catch (error62) {
     structuredError({
       code: "manifest_read_failed",
@@ -52505,7 +52532,7 @@ var findCandidates = (readings, harnessPaths) => {
 };
 
 // src/value-sets/policy.ts
-import { existsSync as existsSync54, readFileSync as readFileSync75 } from "node:fs";
+import { existsSync as existsSync54, readFileSync as readFileSync76 } from "node:fs";
 import path108 from "node:path";
 var VALUE_SETS_CONFIG_PATH = ".gaia/value-sets.json";
 var MANIFEST_PATH = ".gaia/manifest.json";
@@ -52514,7 +52541,7 @@ var isRecord6 = (value) => value !== null && typeof value === "object" && !Array
 var isFilled = (value) => typeof value === "string" && value.trim() !== "";
 var readText = (file2) => {
   try {
-    return readFileSync75(file2, "utf8");
+    return readFileSync76(file2, "utf8");
   } catch {
     return void 0;
   }
@@ -53294,7 +53321,7 @@ var formatCandidates = (candidates) => `${JSON.stringify(candidates, null, 2)}
 
 // src/value-sets/scope.ts
 var import_picomatch4 = __toESM(require_picomatch2(), 1);
-import { closeSync as closeSync4, lstatSync as lstatSync7, openSync as openSync4, readFileSync as readFileSync76, readSync as readSync2 } from "node:fs";
+import { closeSync as closeSync4, lstatSync as lstatSync7, openSync as openSync4, readFileSync as readFileSync77, readSync as readSync2 } from "node:fs";
 import path109 from "node:path";
 var EXCLUDED_DIRECTORIES = /* @__PURE__ */ new Set([
   ".git",
@@ -53380,7 +53407,7 @@ var readEntry = (root, relative) => {
   let bytes;
   try {
     language = languageOf(relative, absolute);
-    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync76(absolute);
+    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync77(absolute);
   } catch {
     return { ok: false, reason: `cannot read ${relative}` };
   }
@@ -53554,7 +53581,7 @@ var run72 = (argv) => runValueSets(argv, {
 });
 
 // src/wiki/broken-links.ts
-import { readFileSync as readFileSync77 } from "node:fs";
+import { readFileSync as readFileSync78 } from "node:fs";
 import path110 from "node:path";
 var HELP_TEXT66 = `Usage: gaia wiki broken-links [--json]
 
@@ -53583,7 +53610,7 @@ var buildTargetKeys = (cwd, corpus) => {
     if (!isArchived(relPath)) {
       keys.add(path110.posix.basename(relPath, ".md").toLowerCase());
       const { body } = parseFrontmatter(
-        readFileSync77(path110.join(cwd, relPath), "utf8")
+        readFileSync78(path110.join(cwd, relPath), "utf8")
       );
       const title = firstHeading(body);
       if (title !== void 0 && title !== "") keys.add(title.toLowerCase());
@@ -53630,7 +53657,7 @@ var findBrokenLinks = (cwd) => {
   for (const relPath of corpus.filter((entry) => !shouldSkipFile2(entry))) {
     const page = scanPage(
       relPath,
-      readFileSync77(path110.join(cwd, relPath), "utf8"),
+      readFileSync78(path110.join(cwd, relPath), "utf8"),
       keys
     );
     result.broken.push(...page.broken);
@@ -54047,11 +54074,11 @@ var queueAutoMerge = (options) => {
 };
 
 // src/wiki/util/statusline-cache.ts
-import { existsSync as existsSync56, readFileSync as readFileSync79 } from "node:fs";
+import { existsSync as existsSync56, readFileSync as readFileSync80 } from "node:fs";
 import path112 from "node:path";
 
 // src/wiki/state.ts
-import { existsSync as existsSync55, readdirSync as readdirSync13, readFileSync as readFileSync78, statSync as statSync15 } from "node:fs";
+import { existsSync as existsSync55, readdirSync as readdirSync13, readFileSync as readFileSync79, statSync as statSync15 } from "node:fs";
 import path111 from "node:path";
 
 // src/wiki/util/git.ts
@@ -54268,7 +54295,7 @@ var countDomainPages = (wikiRoot) => {
 };
 var readStateFile2 = (statePath) => {
   if (!existsSync55(statePath)) return null;
-  const raw = readFileSync78(statePath, "utf8");
+  const raw = readFileSync79(statePath, "utf8");
   try {
     return JSON.parse(raw);
   } catch {
@@ -54394,7 +54421,7 @@ var invalidateStatuslineCache = (repoRoot) => {
       CACHE_RELATIVE_PATH
     );
     if (!existsSync56(cachePath)) return;
-    const parsed = JSON.parse(readFileSync79(cachePath, "utf8"));
+    const parsed = JSON.parse(readFileSync80(cachePath, "utf8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
       return;
     atomicWriteFileSync(
@@ -54409,7 +54436,7 @@ var refreshWikiDriftInCache = (repoRoot) => {
   try {
     const mainRoot = resolveMainWorktreeRoot(repoRoot);
     const cachePath = path112.join(mainRoot, CACHE_RELATIVE_PATH);
-    const parsed = JSON.parse(readFileSync79(cachePath, "utf8"));
+    const parsed = JSON.parse(readFileSync80(cachePath, "utf8"));
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
       return null;
     const driftCount = computeWikiState(mainRoot).drift_count;
@@ -54769,7 +54796,7 @@ var parseConventionalCommitHeader = (subject) => {
 var isCommitType = (type) => COMMIT_TYPES.includes(type);
 
 // src/wiki/classify-paths.ts
-import { existsSync as existsSync57, readFileSync as readFileSync80 } from "node:fs";
+import { existsSync as existsSync57, readFileSync as readFileSync81 } from "node:fs";
 import path113 from "node:path";
 var defaultClassifyPaths = (repoRoot) => {
   const loaded = loadPackages(repoRoot);
@@ -54810,7 +54837,7 @@ var readClassifyPaths = (repoRoot) => {
   if (!existsSync57(target)) return defaults;
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync80(target, "utf8"));
+    parsed = JSON.parse(readFileSync81(target, "utf8"));
   } catch {
     return defaults;
   }
@@ -55123,7 +55150,7 @@ var run76 = (argv, options = {}) => {
 };
 
 // src/wiki/empty-sections.ts
-import { readFileSync as readFileSync81 } from "node:fs";
+import { readFileSync as readFileSync82 } from "node:fs";
 import path114 from "node:path";
 var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
 
@@ -55179,7 +55206,7 @@ var findInBody = (body, bodyLineOffset, relPath) => {
   });
 };
 var findEmptySections = (cwd) => collectWikiMarkdown(cwd).filter((filePath) => !isWikiScanExempt(filePath)).flatMap((filePath) => {
-  const content = readFileSync81(path114.join(cwd, filePath), "utf8");
+  const content = readFileSync82(path114.join(cwd, filePath), "utf8");
   const { body } = parseFrontmatter(content);
   const offset = content.split("\n").length - body.split("\n").length;
   return findInBody(body, offset, filePath);
@@ -55231,7 +55258,7 @@ var run77 = (argv, options = {}) => {
 };
 
 // src/wiki/frontmatter.ts
-import { readFileSync as readFileSync82 } from "node:fs";
+import { readFileSync as readFileSync83 } from "node:fs";
 import path115 from "node:path";
 var HELP_TEXT71 = `Usage: gaia wiki frontmatter [--json]
 
@@ -55247,7 +55274,7 @@ var findFrontmatterGaps = (cwd) => {
   const gaps = [];
   for (const filePath of collectWikiMarkdown(cwd)) {
     if (!isWikiScanExempt(filePath)) {
-      const content = readFileSync82(path115.join(cwd, filePath), "utf8");
+      const content = readFileSync83(path115.join(cwd, filePath), "utf8");
       const { frontmatter } = parseFrontmatter(content);
       const missing = REQUIRED_FIELDS.filter(
         (field2) => !hasField(frontmatter, field2)
@@ -55445,7 +55472,7 @@ var run79 = (argv, options = {}) => {
 };
 
 // src/wiki/state-bump.ts
-import { existsSync as existsSync59, readFileSync as readFileSync83 } from "node:fs";
+import { existsSync as existsSync59, readFileSync as readFileSync84 } from "node:fs";
 import path117 from "node:path";
 var HELP_TEXT73 = `Usage: gaia wiki state-bump <field> <value>
 
@@ -55526,7 +55553,7 @@ var run80 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const raw = readFileSync83(statePath, "utf8");
+  const raw = readFileSync84(statePath, "utf8");
   let parsed;
   try {
     parsed = JSON.parse(raw);

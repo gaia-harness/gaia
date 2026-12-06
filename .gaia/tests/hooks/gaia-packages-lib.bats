@@ -87,7 +87,7 @@ check_case() {
       failures=1
     fi
     # A failed load must answer as if nothing were loaded.
-    if [ -n "$(gaia_packages_list)" ] || [ -n "$(gaia_package_globs_ere tddUnitTests)" ]; then
+    if [ -n "$(gaia_packages_list)" ] || [ -n "$(gaia_package_globs_ere unitTests)" ]; then
       echo "failed load left state behind"
       failures=1
     fi
@@ -202,7 +202,7 @@ check_case() {
   gaia_packages_load "$BATS_TEST_TMPDIR/r" || status=$?
   [ "$status" -eq 0 ]
   [ -z "$GAIA_PACKAGES_ERROR" ]
-  [ -n "$(gaia_package_globs_ere tddUnitTests)" ]
+  [ -n "$(gaia_package_globs_ere unitTests)" ]
   gaia_package_globs_ere "$retired_key" >/dev/null 2>&1 || key_status=$?
   [ "$key_status" -eq 1 ]
 }
@@ -221,13 +221,13 @@ check_case() {
     materialize "$CORPUS/$bad" "$BATS_TEST_TMPDIR/$label-bad"
     gaia_packages_load "$BATS_TEST_TMPDIR/$label-good" || { echo "case $label: good load failed"; return 1; }
     case "$label" in
-      malformed-registry) [ -n "$(gaia_package_globs_ere tddUnitTests)" ] || { echo "case $label: good load gave no globs"; return 1; } ;;
+      malformed-registry) [ -n "$(gaia_package_globs_ere unitTests)" ] || { echo "case $label: good load gave no globs"; return 1; } ;;
       invalid-stack-descriptor) [ -n "$(gaia_packages_web_members)" ] || { echo "case $label: good load gave no web members"; return 1; } ;;
     esac
     status=0
     gaia_packages_load "$BATS_TEST_TMPDIR/$label-bad" || status=$?
     [ "$status" -eq "$expected_status" ] || { echo "case $label: status=$status"; return 1; }
-    [ -z "$(gaia_package_globs_ere tddUnitTests)" ] || { echo "case $label: globs survived"; return 1; }
+    [ -z "$(gaia_package_globs_ere unitTests)" ] || { echo "case $label: globs survived"; return 1; }
     [ -z "$(gaia_packages_list)" ] || { echo "case $label: list survived"; return 1; }
     [ -z "$(gaia_packages_web_members)" ] || { echo "case $label: web members survived"; return 1; }
   done
@@ -242,7 +242,7 @@ check_case() {
     root="$BATS_TEST_TMPDIR/$label"
     PATH="$shimmed_path" run bash -c 'command -v jq && exit 99
       . "$1"; status=0; gaia_packages_load "$2" || status=$?
-      printf "%s\n" "$status" "globs=$(gaia_package_globs_ere tddUnitTests)" "$GAIA_PACKAGES_ERROR"' _ "$LIBRARY" "$root"
+      printf "%s\n" "$status" "globs=$(gaia_package_globs_ere unitTests)" "$GAIA_PACKAGES_ERROR"' _ "$LIBRARY" "$root"
     [ "$status" -eq 0 ] || { echo "case $label: shim leaked jq or the shell failed: $output"; return 1; }
     [ "${lines[0]}" = 4 ] || { echo "case $label: load=${lines[0]}"; return 1; }
     [ "${lines[1]}" = "globs=" ] || { echo "case $label: fell back to ${lines[1]}"; return 1; }
@@ -258,7 +258,7 @@ check_case() {
   cp "$REPO_ROOT/apps/web/gaia.package.json" "$BATS_TEST_TMPDIR/absent/apps/web/"
   gaia_packages_load "$BATS_TEST_TMPDIR/absent"
   local ere
-  ere="$(gaia_package_globs_ere tddUnitTests)"
+  ere="$(gaia_package_globs_ere unitTests)"
   [[ "apps/web/app/utils/x.test.ts" =~ $ere ]]
   [[ "app/utils/x.test.ts" =~ $ere ]] && return 1
   true
@@ -268,10 +268,10 @@ check_case() {
   # shellcheck source=/dev/null
   . "$LIBRARY"
   local status=0
-  [ -z "$(gaia_package_globs tddStrictCandidates)" ]
+  [ -z "$(gaia_package_globs strictCandidates)" ]
   materialize "$CORPUS/two-packages" "$BATS_TEST_TMPDIR/r"
   gaia_packages_load "$BATS_TEST_TMPDIR/r"
-  run gaia_package_globs tddStrictCandidates
+  run gaia_package_globs strictCandidates
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 12 ]
   [ "${lines[0]}" = 'frontend/app/utils/**' ]
@@ -280,7 +280,7 @@ check_case() {
   # A package at `.` contributes its globs unjoined.
   materialize "$CORPUS/path-dot" "$BATS_TEST_TMPDIR/dot"
   gaia_packages_load "$BATS_TEST_TMPDIR/dot"
-  [ "$(gaia_package_globs tddUnitTests | head -1)" = 'app/**/*.test.ts' ]
+  [ "$(gaia_package_globs unitTests | head -1)" = 'app/**/*.test.ts' ]
   status=0
   gaia_package_globs notAKey >/dev/null 2>&1 || status=$?
   [ "$status" -eq 1 ]
@@ -346,18 +346,18 @@ check_case() {
     gaia_packages_load "$BATS_TEST_TMPDIR/$label" || { echo "case $label: load failed"; return 1; }
     case "$label" in
       mixed-registry)
-        for key in tddUnitTests tddStrictCandidates emergentTests preCommitSource doctorConfigs dependencyManifests; do
+        for key in unitTests strictCandidates emergentTests preCommitSource doctorConfigs dependencyManifests; do
           ere="$(gaia_package_globs_ere "$key")"
           [ -n "$ere" ] || { echo "case $label: $key ERE empty"; return 1; }
           [[ $ere == *"||"* ]] && { echo "case $label: $key has ||"; return 1; }
           [[ $ere == *"(|"* ]] && { echo "case $label: $key has (|"; return 1; }
           [[ $ere == *"|)"* ]] && { echo "case $label: $key has |)"; return 1; }
         done
-        ere="$(gaia_package_globs_ere tddUnitTests)"
+        ere="$(gaia_package_globs_ere unitTests)"
         [[ "packages/lib/src/a.test.ts" =~ $ere ]] && { echo "case $label: lib test matched"; return 1; }
         ;;
       single-member)
-        [ -z "$(gaia_package_globs_ere tddUnitTests)" ] || { echo "case $label: tddUnitTests not empty"; return 1; }
+        [ -z "$(gaia_package_globs_ere unitTests)" ] || { echo "case $label: unitTests not empty"; return 1; }
         [ "$(gaia_package_globs_ere preCommitSource)" = '^(packages/lib/.*)$' ] || { echo "case $label: preCommitSource"; return 1; }
         [ -z "$(gaia_packages_web_members)" ] || { echo "case $label: has a web member"; return 1; }
         for key in lib nope; do

@@ -5,12 +5,12 @@ priority: 1
 date: 2026-06-23
 created: 2026-06-23
 updated: 2026-12-03
-tags: [decision, tdd, testing, audit, quality]
+tags: [decision, testing, audit, quality]
 ---
 
 # Worthiness Audit
 
-An advisory review of the tests the worthiness selection names (the `emergentTests` and `tddUnitTests` globs, per [[Package Descriptor]]). An emergent test has no stable
+An advisory review of the tests the worthiness selection names (the `emergentTests` and `unitTests` globs, per [[Package Descriptor]]). An emergent test has no stable
 failing-then-passing run to gate on, so its honesty and worthiness come from a
 fresh-context reviewer. The reviewer
 **proposes** verdicts and **edits no files**; a human acts on every proposal.
@@ -20,7 +20,7 @@ fresh-context reviewer. The reviewer
 A component-interaction test, an async test, a layout test or an E2E test has no
 stable failing-then-passing run to observe. Without a mechanism, an emergent test that always
 passes (a tautology, a child-redundant re-prove, a platform-byte assertion, a
-behavior-rich component covered only by a tracer bullet) ships unchallenged and
+behavior-rich component covered only by one happy-path test) ships unchallenged and
 adds maintenance cost while catching none of its own component's bugs.
 
 ## Decision
@@ -38,13 +38,13 @@ who wrote the tests shares their blind spots.
 - **Worthiness**: the discriminator (a failure points at MY code, not a
   dependency), composition non-redundancy (the test asserts the seam, not a
   child's own output), no platform-output tests (the formatter's bytes belong to
-  the formatter), and non-triviality (a behavior-rich tracer-bullet
+  the formatter), and non-triviality (a behavior-rich happy-path-only
   test is incomplete).
 
 ### Verdicts
 
 `keep` clears both axes. `fix` is honest-but-flawed (implementation coupling,
-platform-byte assertion, or a behavior-rich tracer-bullet
+platform-byte assertion, or a behavior-rich happy-path-only
 test, which returns `fix`, not `keep`). `delete` is worthless or unfalsifiable
 and is **always human-gated**.
 
@@ -74,16 +74,9 @@ The composition rule compares a story's tests with its own children's stories. T
 
 The [[Determinism Classifier]] picks which judgment arm and evidence a test gets, not whether honesty is judged: a strict test's subject is deterministic, so a weak assertion there is a defect, not noise. Nothing proves mechanically that a strict test can fail, so the review is where it is checked that the test asserts the outcome that matters. Worth is judged against `.claude/doctrine/testing.md`; the criteria the reviewer applies are in `.claude/agents/worthiness-evaluator.md`. The verdict is `keep` or a human-gated `delete` naming the criterion, or a `fix` when the test fails the honesty axis.
 
-### Surfacing
+### Verdict routing
 
-On the tdd path, advisory findings never interrupt mid-implementation: they
-surface in the one end-of-task summary, capped (top-N by severity with a count,
-`delete` proposals before `fix` findings), and the skill repairs nothing. The
-work lifecycle and `/gaia-debt` run the pre-audit worthiness
-step (`.claude/skills/gaia/references/worthiness-step.md`), which sends a `fix`
-to a fresh fixer before the audit and asks a human to confirm each delete
-against its cited redundant sibling and subsuming seam assertion, rendered
-inline.
+The work lifecycle, `/gaia-debt` and the audit loop unit run the worthiness step (`.claude/skills/gaia/references/worthiness-step.md`), which owns what happens to each verdict.
 
 ## Audit ledger
 
@@ -115,7 +108,7 @@ Each verdict appends one line to an append-only ledger, per tree:
   prompt. Reads only the changed in-scope test files plus their sibling suites,
   judges both axes, returns `{keep, fix, delete}` per test, edits no files. The
   human-facing encoding of the same contract is
-  `apps/web/.claude/skills/tdd-react/references/tests-react.md` (the discriminator, composition,
+  `.claude/doctrine/testing-react.md` (the discriminator, composition,
   and platform rules).
 - `.gaia/scripts/audit-ledger/append-worthiness.mjs`: the ledger writer. Takes a
   repo-relative test path, a `fullName`, a verdict, and (for non-keep) an
@@ -127,9 +120,6 @@ Each verdict appends one line to an append-only ledger, per tree:
 - The shared worthiness step (`.claude/skills/gaia/references/worthiness-step.md`)
   owns dispatch and verdict routing for the work
   lifecycle and `/gaia-debt`; its `worthiness-step.sh record` is the only
-  caller of the ledger writer. The
-  tdd skill dispatches the reviewer through that page's tdd arm, which
-  dispatches and records only, so on the tdd path the review runs only when
-  that dispatch runs.
+  caller of the ledger writer.
 - The merge presence gate reads this ledger, recomputes each test's signal, and
   scopes to the same worthiness selection the review reads.

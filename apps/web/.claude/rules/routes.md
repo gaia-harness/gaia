@@ -15,4 +15,4 @@ Which data-loading variant a route exports is the rule in `apps/web/.claude/skil
 
 ## Route tests
 
-Which tests a route needs, at which layer, and how guards and security rows are proven: `.claude/doctrine/testing.md` (`## Guards and security rows`). How to write a route test: `apps/web/.claude/skills/tdd-react/references/tests-react.md`.
+Which tests a route needs, at which layer, and how guards and security rows are proven: `.claude/doctrine/testing.md` (`## Guards and security rows`). How to write a route test: `.claude/doctrine/testing-react.md`.

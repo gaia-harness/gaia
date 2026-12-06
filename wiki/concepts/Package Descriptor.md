@@ -13,7 +13,7 @@ GAIA is a monorepo: the harness (`.claude/`, `.gaia/`, `.githooks/`, `.github/`,
 ## The two files
 
 - **Registry, `.gaia/packages.json`.** A list of `{name, path}` entries, one per member. When the file is absent, the harness uses a built-in default registry that registers `web` at `apps/web/`. The default covers only the registry: its descriptor is still read from `apps/web/gaia.package.json`, so that file is the one copy of the default globs and an edit to it takes effect with or without a registry.
-- **Descriptor, `<member path>/gaia.package.json`.** Names the member and holds its glob lists: which files are unit tests, which are strict TDD candidates, which tests are emergent, which sources trigger the pre-commit gate, and where the member's dependency manifests and doctor config sit. Every `globs` key is required and each list may be empty. An empty list adds nothing to what that key matches, except an empty `preCommitSource`, which means any staged path in the member plans it. It also carries the `wiki` path lists the wiki tooling reads. Globs are member-relative. Two optional fields:
+- **Descriptor, `<member path>/gaia.package.json`.** Names the member and holds its glob lists: which files are unit tests, which sources are candidates for the strict classification, which tests are emergent, which sources trigger the pre-commit gate, and where the member's dependency manifests and doctor config sit. Every `globs` key is required and each list may be empty. An empty list adds nothing to what that key matches, except an empty `preCommitSource`, which means any staged path in the member plans it. It also carries the `wiki` path lists the wiki tooling reads. Globs are member-relative. Two optional fields:
   - `stack`: the only accepted value is `"web"`. It marks a React app, which gets the frontend tooling, rules and generated settings. Absent means not web.
   - `generatedSettings`: a boolean. A web-stack member always has generated settings; any other member has them only when this is `true`. Default `false`.
 
@@ -26,7 +26,7 @@ Two implementations of one contract, both pinned to the same shared conformance 
 - Bash, `.claude/hooks/lib/gaia-packages.sh`, for hooks and guard scripts. Node scripts outside the CLI, such as the determinism classifier, read the registry through it rather than carrying a reader of their own.
 - TypeScript, in the CLI source, for the CLI (scaffolds, wiki tooling, settings sync).
 
-Consumers include the TDD classifier ([[Determinism Classifier]]), the worthiness gate ([[Worthiness Presence Gate]]), the pre-commit plan ([[Pre-commit Hooks]]), and the wiki dead-path scan.
+Consumers include the [[Determinism Classifier]], the worthiness gate ([[Worthiness Presence Gate]]), the pre-commit plan ([[Pre-commit Hooks]]), and the wiki dead-path scan.
 
 ## Fail-closed rule
 

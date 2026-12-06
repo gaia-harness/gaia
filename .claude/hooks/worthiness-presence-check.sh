@@ -2,8 +2,8 @@
 # PreToolUse Bash hook: DENY `gh pr merge` when a test in scope the PR changed
 # has no worthiness-ledger line matching its CURRENT content. This is the
 # merge-time half of the worthiness audit: a fresh-context judge (the worthiness
-# evaluator) judges each test in scope, and the tdd skill's arm and the
-# worthiness step each append one ledger line per judged test
+# evaluator) judges each test in scope, and the worthiness step appends one
+# ledger line per judged test
 # (.gaia/scripts/audit-ledger/append-worthiness.mjs); this hook enforces at merge
 # that such a line exists for the content being merged. It sits ALONGSIDE
 # pr-merge-audit-check.sh: both gate `gh pr merge` and deny independently.
@@ -30,7 +30,7 @@
 # SCOPE. The gate scopes to the test files THIS PR changed (the diff against
 # the merge base with the default branch), not the whole repo's tests. A changed
 # test file is in scope when it matches the package descriptor's scope globs
-# (`emergentTests` and `tddUnitTests`, via .claude/hooks/lib/gaia-packages.sh,
+# (`emergentTests` and `unitTests`, via .claude/hooks/lib/gaia-packages.sh,
 # never a literal `app/` prefix) and the determinism classifier
 # (.gaia/scripts/classifier/classify-determinism.mjs) labels it `strict`,
 # `emergent` or `route`. A strict (deterministic) test is in scope

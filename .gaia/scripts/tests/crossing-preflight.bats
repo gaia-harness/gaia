@@ -43,7 +43,7 @@ make_repo() {
   git -C "$repo" config user.name Test
   git -C "$repo" config commit.gpgsign false
   printf '{\n  "name": "frontend",\n  "private": true\n}\n' >"$repo/$LEGACY/package.json"
-  printf '{\n  "schemaVersion": 1,\n  "name": "frontend",\n  "globs": {\n    "tddUnitTests": [],\n    "tddStrictCandidates": [],\n    "emergentTests": [],\n    "preCommitSource": [],\n    "doctorConfigs": [],\n    "dependencyManifests": []\n  },\n  "wiki": {\n    "sourcePaths": [],\n    "inventoryPaths": [],\n    "flowPaths": []\n  }\n}\n' \
+  printf '{\n  "schemaVersion": 1,\n  "name": "frontend",\n  "globs": {\n    "unitTests": [],\n    "strictCandidates": [],\n    "emergentTests": [],\n    "preCommitSource": [],\n    "doctorConfigs": [],\n    "dependencyManifests": []\n  },\n  "wiki": {\n    "sourcePaths": [],\n    "inventoryPaths": [],\n    "flowPaths": []\n  }\n}\n' \
     >"$repo/$LEGACY/gaia.package.json"
   printf 'export const x = 1;\n' >"$repo/$LEGACY/app/x.ts"
   printf '.env\n' >"$repo/$LEGACY/.gitignore"

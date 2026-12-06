@@ -2,7 +2,8 @@
  * `gaia update crossing rekey --baseline-tag <tag> [--extra-tag <tag>]...`:
  * writes a rekeyed copy of each named bundle tree, so the ordinary
  * three-way merge reads the moved app's files at their new paths instead of
- * as deletions, and rewrites the decision log's paths to match.
+ * as deletions, and rewrites the decision log's paths to match. Each
+ * copied descriptor gets its `globs` keys renamed too.
  *
  * It takes tags, never paths: the source is always a verified tree in the
  * update cache and the destination always sits beside it. A destination is
@@ -16,6 +17,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -25,12 +27,14 @@ import {atomicWriteFileSync} from '../util/atomic-write.js';
 import {
   compareCodeUnits,
   DECISIONS_FILE,
+  DESCRIPTOR_FILE,
   done,
   MANIFEST_FILE,
   mapLeadingRoot,
   NEW_PACKAGE_ROOT,
   NEW_PREFIX,
   readTextIfPresent,
+  renameGlobKeys,
   stop,
   topLevelOf,
   UPDATE_CACHE,
@@ -221,7 +225,17 @@ const build = (root: string, source: Source): string => {
     const target = path.join(scratch, mapLeadingRoot(relative));
 
     mkdirSync(path.dirname(target), {recursive: true});
-    copyFileSync(path.join(tree, relative), target);
+
+    // A baseline still naming the old `globs` keys would conflict with the
+    // renamed project on every customized list.
+    if (path.basename(relative) === DESCRIPTOR_FILE) {
+      writeFileSync(
+        target,
+        renameGlobKeys(readFileSync(path.join(tree, relative), 'utf8'))
+      );
+    } else {
+      copyFileSync(path.join(tree, relative), target);
+    }
   }
   mkdirSync(path.join(scratch, '.gaia'), {recursive: true});
   writeFileSync(

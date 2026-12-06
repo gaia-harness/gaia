@@ -20,7 +20,6 @@ setup() {
   REF="$REFERENCES/worthiness-step.md"
   LIFECYCLE="$REFERENCES/work-lifecycle.md"
   DEBT="$REFERENCES/debt.md"
-  TDD_SKILL="$REPO_ROOT/.claude/skills/tdd/SKILL.md"
   MERGE_WORKFLOW="$REPO_ROOT/wiki/concepts/PR Merge Workflow.md"
   H_LATE='## The late pass'
 }
@@ -122,7 +121,7 @@ markers_balanced() {
 
 @test "every changed page keeps maintainer-only markers balanced" {
   local file
-  for file in "$REF" "$LIFECYCLE" "$DEBT" "$TDD_SKILL" "$MERGE_WORKFLOW" \
+  for file in "$REF" "$LIFECYCLE" "$DEBT" "$MERGE_WORKFLOW" \
     "$REPO_ROOT/.claude/agents/worthiness-evaluator.md" \
     "$REPO_ROOT/wiki/decisions/Worthiness Audit.md" \
     "$REPO_ROOT/wiki/decisions/Worthiness Presence Gate.md" \

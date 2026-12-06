@@ -30,7 +30,7 @@ Touch only what's needed: don't improve adjacent code, don't refactor unbroken t
 
 ## 3. Test What Matters
 
-Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`. Test-first with `/tdd` is a tool for logic where it helps, not a rule.
+Write tests, not too many, mostly integration (the testing trophy). Which test to write and at which layer: `.claude/doctrine/testing.md`.
 
 ## 4. Always Verify Your Work
 

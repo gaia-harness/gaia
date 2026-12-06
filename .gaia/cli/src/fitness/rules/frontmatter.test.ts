@@ -106,7 +106,7 @@ describe('frontmatter rules', () => {
   test.each([
     [
       'flags a reserved word',
-      'name: claude-tdd',
+      'name: claude-example',
       'frontmatter.skill.name.reserved-word',
     ],
     [

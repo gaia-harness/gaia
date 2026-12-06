@@ -3,7 +3,7 @@
   "source": "registry",
   "list": [["frontend", "."]],
   "globs": {
-    "tddStrictCandidates": {
+    "strictCandidates": {
       "match": [
         "app/utils/a.ts",
         "app/utils/a/b/c.ts",
