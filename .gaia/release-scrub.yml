@@ -306,6 +306,11 @@ transforms:
           # file; on an adopter clone both are absent, which is what keeps the
           # rule off there. Anchored to the two bundled declarations.
           - "^var (MAINTAINER_MARKER_PATH|CEILINGS_PATH) = \"\\.claude/(rules/)?maintainers/[a-z-]+\\.(md|json)\";$"
+          # The audit's fix tier adds GAIA's own harness verification only
+          # where the maintainer marker is tracked at the merge base; on an
+          # adopter clone that step never runs. Anchored to the one bundled
+          # step declaration.
+          - "^\\s*args: \\[\"\\.gaia/tests/verify-harness\\.sh\", \"round\"\\],$"
           # The cross-file candidate script gates its GAIA-shipped edit arm on
           # the maintainer marker file existing; on an adopter clone the file
           # is absent, which keeps the arm off. Anchored to the one declaration.

@@ -3,14 +3,12 @@
  * review, fix, gates and CI wait.
  */
 import path from 'node:path';
+import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {buildBrief} from './brief.js';
 import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 import type {AuditFlow} from './index.js';
-
-const MAINTAINER_MARKER =
-  '.claude/rules/maintainers/harness-triage-threshold.md';
 
 // Read at the merge base, like the rest of the machinery: a branch that
 // deleted the marker would otherwise audit itself without the maintainer
@@ -18,7 +16,7 @@ const MAINTAINER_MARKER =
 const isMaintainerRepository = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>
 ): boolean =>
-  git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER}`)
+  git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
     .exitCode === 0;
 
 const isUnattendedAutonomy = (
