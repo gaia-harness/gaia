@@ -3,8 +3,8 @@
  * pre-merge audit as one command. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`.
  *
- * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage, a refused preflight or no
- * flow built, 1 driver or publish failure. A driver failure is still
+ * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
+ * driver or publish failure. A driver failure is still
  * published, as a park whose reason starts `driver error:`; only a failed
  * publish leaves the PR without a verdict.
  */
@@ -13,6 +13,7 @@ import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {parseValueFlags} from '../util/parse-value-flags.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {auditFlow} from './audit-flow.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
@@ -132,7 +133,7 @@ const refuseWhenStopped = (session: AuditSession): void => {
 export const runAudit = async (
   effects: Effects,
   options: AuditOptions,
-  flow: AuditFlow | undefined
+  flow: AuditFlow
 ): Promise<number> => {
   const checked = runPreflight(effects, options);
 
@@ -151,12 +152,6 @@ export const runAudit = async (
     kind: 'start',
     pr: options.pr,
   });
-
-  if (flow === undefined) {
-    process.stderr.write('gaia audit: audit flow not built yet\n');
-
-    return EXIT.refused;
-  }
 
   const calls: ModelCallRecord[] = [];
   const model: ModelContext = {
@@ -331,5 +326,5 @@ export const run = async (args: string[]): Promise<number> => {
     return EXIT.refused;
   }
 
-  return runAudit(realEffects, {...parsed.value, mainRoot}, undefined);
+  return runAudit(realEffects, {...parsed.value, mainRoot}, auditFlow);
 };

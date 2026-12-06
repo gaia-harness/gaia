@@ -242,7 +242,7 @@ describe('the fixer dispositions', () => {
     expect(target.notes.join(' ')).toMatch(/does not show/);
   });
 
-  test('a confirmed protected path records a Major and keeps a Critical open', async () => {
+  test('a confirmed protected path marks the finding protected at every severity', async () => {
     const entries = [
       {
         disposition: 'cannot_fix',
@@ -259,7 +259,7 @@ describe('the fixer dispositions', () => {
 
     expect(major.specs[0]?.prompt).toContain('protected_path');
     expect(major.target.outcome).toBe('protected');
-    expect(critical.target.outcome).toBe('open');
+    expect(critical.target.outcome).toBe('protected');
     expect(critical.target.notes[0]).toMatch(
       /^protected path: \.claude\/hooks\/x\.sh/
     );

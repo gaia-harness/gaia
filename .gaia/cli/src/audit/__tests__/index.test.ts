@@ -215,18 +215,6 @@ describe('runAudit', () => {
     expect(output.stderr).toContain(message);
   });
 
-  test('with no flow built it refuses after preflight, before any model call or GitHub write', async () => {
-    const effects = passingEffects();
-
-    await expect(runAudit(effects, OPTIONS, undefined)).resolves.toBe(2);
-    expect(output.stderr).toContain('audit flow not built yet');
-    expect(effects.spawned).toEqual([]);
-    expect(effects.files.has(RECORD)).toBe(false);
-    expect(
-      effects.runs.some((run) => run.command === 'gh' && run.args[0] === 'api')
-    ).toBe(false);
-  });
-
   test('a clean flow publishes clean and exits 0', async () => {
     const effects = passingEffects();
 

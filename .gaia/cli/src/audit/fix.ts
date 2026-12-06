@@ -35,7 +35,8 @@ export type FixOutcome = {
 };
 
 /** A finding about the PR body is recorded; the fixer never edits the body. */
-const PR_BODY_FILE = 'PR body';
+/** The `file` a finding about the PR description carries. */
+export const PR_BODY_FILE = 'PR body';
 
 // One repair per failing step, two per fix across steps: a third failure is
 // a fix that does not converge, and the judge rules on its findings instead.

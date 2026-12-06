@@ -1,0 +1,426 @@
+import {describe, expect, test} from 'vitest';
+import type {FixOutcome} from '../fix.js';
+import type {JudgeRuling} from '../judge.js';
+import {AuditStop} from '../model.js';
+import type {FlowSteps} from '../run.js';
+import {runFlow} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import {isCriticalOrMajor} from '../state.js';
+import {fakeEffects} from './fake-effects.js';
+import {finding, flowContext} from './fix-world.js';
+
+type Harness = {context: FlowContext; log: string[]; steps: FlowSteps};
+
+type Script = {
+  ci?: ScriptedCi[];
+  /** A fix of the round-1 findings that commits nothing. */
+  fixCommitsNothing?: boolean;
+  /** Findings each fix holds out for the judge, by fix label. */
+  heldOut?: Record<string, Partial<Finding>[]>;
+  /** What the judge rules, by finding id; refute when absent. */
+  judge?: Record<string, Partial<JudgeRuling>>;
+  prReview?: Partial<Finding>[];
+  /** Whether the final gate needed a repair commit. */
+  repairsFinalGate?: boolean;
+  /** Findings each review raises, by step label. */
+  reviews?: Record<string, Partial<Finding>[]>;
+  route?: 'full' | 'light';
+};
+
+type ScriptedCi =
+  {findings: Partial<Finding>[]; kind: 'new-failures'} | {kind: 'green'};
+
+const raise = (
+  context: FlowContext,
+  source: string,
+  partials: readonly Partial<Finding>[]
+): Finding[] => {
+  const raised = partials.map((partial, index) =>
+    finding({id: `${source}#${index + 1}`, source, ...partial})
+  );
+
+  context.state.findings.push(...raised);
+
+  return raised;
+};
+
+const harness = (script: Script): Harness => {
+  const log: string[] = [];
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('the bound never calls a model itself');
+  });
+  const ci = [...(script.ci ?? [])];
+  let commits = 0;
+
+  const fixOutcome = (label: string, isCommitted: boolean): FixOutcome => {
+    commits += isCommitted ? 1 : 0;
+
+    return {
+      after: `c${commits}`,
+      before: `c${commits - 1}`,
+      heldOut: raise(context, `${label}-held`, script.heldOut?.[label] ?? []),
+      isCommitted,
+    };
+  };
+
+  const steps: FlowSteps = {
+    challengeFindings: async (_context, findings) => {
+      log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
+    },
+    judgeFinding: async (_context, judged) => {
+      log.push(`judge ${judged.id}`);
+
+      return {
+        approach: 'another way',
+        asked: 'refute',
+        decision: 'refute',
+        evidence: 'src/a.ts:3',
+        reasoning: 'not reachable',
+        ...script.judge?.[judged.id],
+      };
+    },
+    repairFinalGate: async () => {
+      log.push('final gate');
+
+      return fixOutcome('final-gate', script.repairsFinalGate === true);
+    },
+    routeAudit: () => ({reason: 'test', route: script.route ?? 'full'}),
+    runFix: async (_context, label, findings) => {
+      log.push(`fix ${label}`);
+
+      for (const entry of findings) entry.outcome = 'fixed';
+
+      const isCommitted =
+        findings.length > 0 &&
+        !(label === 'review' && script.fixCommitsNothing === true);
+
+      return fixOutcome(label, isCommitted);
+    },
+    runOracles: () => {
+      log.push('oracles');
+
+      return '';
+    },
+    runPrReview: async () => {
+      log.push('pr review');
+
+      return raise(context, 'pr-review', script.prReview ?? []);
+    },
+    runReview: async (_context, step, range) => {
+      log.push(`review ${step} ${range}`);
+
+      return raise(context, step, script.reviews?.[step] ?? []);
+    },
+    runWorthiness: async () => {
+      log.push('worthiness');
+    },
+    waitForCi: async () => {
+      log.push('ci');
+
+      const next = ci.shift() ?? {kind: 'green'};
+
+      return next.kind === 'green' ?
+          next
+        : {findings: raise(context, 'ci', next.findings), kind: next.kind};
+    },
+  };
+
+  return {context, log, steps};
+};
+
+const parksWith = async (
+  {context, steps}: Harness,
+  reason: RegExp | string
+): Promise<void> => {
+  const stopped = await runFlow(context, steps).then(
+    () => undefined,
+    (error: unknown) => error
+  );
+
+  expect(stopped).toBeInstanceOf(AuditStop);
+  expect(stopped).toMatchObject({verdict: 'parked'});
+  expect((stopped as AuditStop).message).toMatch(reason);
+};
+
+const MAJOR = {severity: 'Major'} as const;
+const MINOR = {severity: 'Minor'} as const;
+
+const tail = ['final gate', 'oracles', 'worthiness', 'ci'];
+
+describe('the light route', () => {
+  test('fixes the Minors once with no challengers, then runs the gates and CI', async () => {
+    const run = harness({reviews: {review: [MINOR]}, route: 'light'});
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toEqual([
+      'review review base...HEAD',
+      'fix review',
+      ...tail,
+    ]);
+    expect(run.context.state.route).toBe('light');
+  });
+
+  test('switches to full when the review raises a Critical or Major', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.context.state.route).toBe('full');
+    expect(run.context.state.routeReason).toMatch(/switched to full/);
+    expect(run.log).toContain('challenge review#1');
+    expect(run.log).toContain('review fix-review-1 c0...c1');
+  });
+});
+
+describe('the full route', () => {
+  test('with nothing to fix runs no fix review', async () => {
+    const run = harness({});
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toEqual([
+      'review review base...HEAD',
+      'challenge ',
+      'fix review',
+      'pr review',
+      'challenge ',
+      ...tail,
+    ]);
+  });
+
+  test('a fix that commits nothing gets no fix review', async () => {
+    const run = harness({fixCommitsNothing: true, reviews: {review: [MAJOR]}});
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.some((line) => line.startsWith('review fix-review'))).toBe(
+      false
+    );
+  });
+
+  test('a clean first fix review ends the bound after one', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((line) => line.startsWith('review fix-review'))
+    ).toEqual(['review fix-review-1 c0...c1']);
+    expect(run.log.some((line) => line.startsWith('judge'))).toBe(false);
+  });
+
+  test('a Major in each of two fix reviews goes to the judge at the cap', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [MAJOR],
+        'fix-review-2': [MAJOR],
+        review: [MAJOR],
+      },
+    });
+
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((line) => line.startsWith('review fix-review'))
+    ).toEqual(['review fix-review-1 c0...c1', 'review fix-review-2 c1...c2']);
+    expect(run.log).toContain('judge fix-review-2#1');
+    expect(
+      run.context.state.findings.find((entry) => entry.id === 'fix-review-2#1')
+        ?.outcome
+    ).toBe('refuted');
+  });
+
+  test('Minors a fix review raises are fixed once and never reviewed again', async () => {
+    const run = harness({reviews: {'fix-review-1': [MINOR], review: [MAJOR]}});
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix fix-review-1-minors');
+    expect(
+      run.log.filter((line) => line.startsWith('review fix-review'))
+    ).toHaveLength(1);
+  });
+});
+
+describe('the judge', () => {
+  const atCap = {
+    'fix-review-1': [MAJOR],
+    'fix-review-2': [MAJOR],
+    review: [MAJOR],
+  };
+
+  test('a park ruling parks the audit with its reasoning', async () => {
+    const run = harness({
+      judge: {'fix-review-2#1': {decision: 'park', reasoning: 'a real defect'}},
+      reviews: atCap,
+    });
+
+    await parksWith(run, 'the judge parked fix-review-2#1: a real defect');
+    expect(run.log.some((line) => line.startsWith('fix judge-redirect'))).toBe(
+      false
+    );
+  });
+
+  test('a redirect fixes once with its direction and finishes clean when its fix review is clean', async () => {
+    const run = harness({
+      judge: {
+        'fix-review-2#1': {approach: 'guard the caller', decision: 'redirect'},
+      },
+      reviews: atCap,
+    });
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('fix judge-redirect-fix-review-2-1');
+    expect(run.log).toContain(
+      'review judge-redirect-fix-review-2-1-fix-review c2...c3'
+    );
+    expect(
+      run.context.state.findings.find((entry) => entry.id === 'fix-review-2#1')
+        ?.direction
+    ).toBe('guard the caller');
+  });
+
+  test('a redirect whose fix review confirms a Major parks with no second judging', async () => {
+    const run = harness({
+      judge: {'fix-review-2#1': {decision: 'redirect'}},
+      reviews: {
+        ...atCap,
+        'judge-redirect-fix-review-2-1-fix-review': [MAJOR],
+      },
+    });
+
+    await parksWith(run, /stands after the judge's redirect/);
+    expect(run.log.filter((line) => line.startsWith('judge'))).toHaveLength(1);
+  });
+
+  test('a protected Critical parks before any judging', async () => {
+    const run = harness({reviews: {review: [MAJOR]}});
+    const original = run.steps.runFix;
+
+    run.steps.runFix = async (context, label, findings) => {
+      const outcome = await original(context, label, findings);
+
+      for (const entry of findings) {
+        entry.outcome = 'protected';
+        entry.severity = 'Critical';
+      }
+
+      return outcome;
+    };
+
+    await parksWith(run, /only fix edits a protected path/);
+    expect(run.log.some((line) => line.startsWith('judge'))).toBe(false);
+  });
+
+  test('a finding a fix holds out goes to the judge', async () => {
+    const run = harness({
+      heldOut: {review: [{...MAJOR, isSecurity: true}]},
+      reviews: {review: [MAJOR]},
+    });
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('judge review-held#1');
+  });
+});
+
+describe('the PR review', () => {
+  test('records its Minors and PR-body findings and fixes its Majors with one fix review', async () => {
+    const run = harness({
+      prReview: [MINOR, {...MAJOR, file: 'PR body'}, MAJOR],
+    });
+
+    await runFlow(run.context, run.steps);
+
+    const outcomes = run.context.state.findings
+      .filter((entry) => entry.source === 'pr-review')
+      .map((entry) => entry.outcome);
+
+    expect(outcomes).toEqual(['recorded', 'recorded', 'fixed']);
+    expect(run.log).toContain('challenge pr-review#1,pr-review#3');
+    expect(run.log).toContain('fix pr-review');
+    expect(run.log).toContain('review pr-review-fix-review c0...c1');
+  });
+});
+
+describe('after the bound', () => {
+  test('a final-gate repair gets one fix review, then one worthiness pass, then CI', async () => {
+    const run = harness({repairsFinalGate: true});
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.slice(-6)).toEqual([
+      'final gate',
+      'review final-gate-fix-review c0...c1',
+      'challenge ',
+      'oracles',
+      'worthiness',
+      'ci',
+    ]);
+    expect(run.log.filter((line) => line === 'worthiness')).toHaveLength(1);
+  });
+
+  test('a new CI failure is fixed, reviewed once and passes on the second wait', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical'}],
+          kind: 'new-failures',
+        },
+        {kind: 'green'},
+      ],
+    });
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.slice(-5)).toEqual([
+      'ci',
+      'fix ci',
+      'review ci-fix-review c0...c1',
+      'challenge ',
+      'ci',
+    ]);
+  });
+
+  test('CI still red after its fix parks', async () => {
+    const red: ScriptedCi = {
+      findings: [{file: 'Lint', severity: 'Critical'}],
+      kind: 'new-failures',
+    };
+    const run = harness({ci: [red, red]});
+
+    await parksWith(run, /CI red/);
+    expect(run.log.filter((line) => line === 'ci')).toHaveLength(2);
+  });
+
+  test('a Minor still open at the end is recorded as a leftover, never parked', async () => {
+    const run = harness({});
+    const original = run.steps.runWorthiness;
+
+    run.steps.runWorthiness = async (context) => {
+      await original(context);
+      raise(context, 'late', [MINOR]);
+    };
+
+    await runFlow(run.context, run.steps);
+
+    expect(run.context.state.leftovers).toEqual([
+      expect.objectContaining({class: 'audit-recorded', path: 'src/a.ts'}),
+    ]);
+  });
+
+  test('a Critical or Major still open at the end parks', async () => {
+    const run = harness({});
+    const original = run.steps.runWorthiness;
+
+    run.steps.runWorthiness = async (context) => {
+      await original(context);
+      raise(context, 'late', [MAJOR]);
+    };
+
+    await parksWith(run, /left open: late#1/);
+    expect(run.context.state.findings.some(isCriticalOrMajor)).toBe(true);
+  });
+});

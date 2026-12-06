@@ -59,9 +59,9 @@ const applyCannotFix = (
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
-    // A Critical whose only repair is protected stays open so the run parks
-    // on it; a Minor or Major is recorded for a human and never parks.
-    if (finding.severity !== 'Critical') finding.outcome = 'protected';
+    // The flow parks on a protected Critical; a Minor or Major is recorded
+    // for a human and never parks.
+    finding.outcome = 'protected';
 
     return;
   }

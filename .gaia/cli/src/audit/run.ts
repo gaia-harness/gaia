@@ -1,0 +1,360 @@
+/**
+ * The audit's order and its bound. Full route: review, challengers, a fix, at
+ * most two fix reviews, then an independent judge for any confirmed Critical
+ * or Major still standing; the PR review's confirmed Critical and Major take
+ * one fix and one fix review. Light route: review, one fix, no challengers,
+ * unless the review raises a Critical or Major, which switches to full. Both
+ * then run the final gate, one worthiness pass and the CI wait. The flow
+ * returns on clean and throws `AuditStop` to park; nothing in it can add a
+ * round.
+ */
+import {challengeFindings, confirmedFindings, pathSafe} from './challenge.js';
+import {waitForCi} from './ci.js';
+import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
+import type {FixOutcome} from './fix.js';
+import {runOracles} from './gate.js';
+import {judgeFinding} from './judge.js';
+import {AuditStop} from './model.js';
+import {runPrReview} from './pr-review.js';
+import {runReview} from './review.js';
+import {routeAudit} from './route.js';
+import type {Finding, FlowContext} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
+import {runWorthiness} from './worthiness.js';
+
+/** The steps the bound orders; vitest swaps in fakes. */
+export type FlowSteps = {
+  challengeFindings: typeof challengeFindings;
+  judgeFinding: typeof judgeFinding;
+  repairFinalGate: typeof repairFinalGate;
+  routeAudit: typeof routeAudit;
+  runFix: typeof runFix;
+  runOracles: typeof runOracles;
+  runPrReview: typeof runPrReview;
+  runReview: typeof runReview;
+  runWorthiness: typeof runWorthiness;
+  waitForCi: typeof waitForCi;
+};
+
+export const flowSteps: FlowSteps = {
+  challengeFindings,
+  judgeFinding,
+  repairFinalGate,
+  routeAudit,
+  runFix,
+  runOracles,
+  runPrReview,
+  runReview,
+  runWorthiness,
+  waitForCi,
+};
+
+/** Fix reviews after the round-1 review's fix. */
+const MAXIMUM_FIX_REVIEWS = 2;
+
+const park = (reason: string): AuditStop => new AuditStop('parked', reason);
+
+const openFindings = (findings: readonly Finding[]): Finding[] =>
+  findings.filter((finding) => finding.outcome === 'open');
+
+type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
+
+const fixAndHold = async (
+  flow: Flow,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const fix = await flow.steps.runFix(flow.context, label, findings);
+
+  flow.heldOut.push(...fix.heldOut);
+
+  return fix;
+};
+
+// Reviews what `fix` committed and challenges what the review raised.
+const reviewFix = async (
+  flow: Flow,
+  step: string,
+  fix: FixOutcome
+): Promise<Finding[]> => {
+  const found = await flow.steps.runReview(
+    flow.context,
+    step,
+    `${fix.before}...${fix.after}`
+  );
+
+  await flow.steps.challengeFindings(flow.context, found);
+
+  return found;
+};
+
+// A redirect buys one fix and one fix review; a confirmed Critical or Major
+// after it parks, with no second judging.
+const followRedirect = async (
+  flow: Flow,
+  finding: Finding,
+  approach: string
+): Promise<void> => {
+  const label = `judge-redirect-${pathSafe(finding.id)}`;
+
+  finding.direction = approach;
+
+  const fix = await fixAndHold(flow, label, [finding]);
+
+  if (!fix.isCommitted) {
+    throw park(`the judge's redirect for ${finding.id} committed nothing`);
+  }
+
+  const found = await reviewFix(flow, `${label}-fix-review`, fix);
+  const [stands] = confirmedFindings([...found, finding]);
+
+  if (stands !== undefined) {
+    throw park(
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${stands.id}`
+    );
+  }
+
+  const minors = openFindings(found);
+
+  if (minors.length > 0) await fixAndHold(flow, `${label}-minors`, minors);
+};
+
+// Every confirmed Critical or Major left at the cap goes to the judge, who
+// can refute it with evidence, redirect the repair once, or park; never
+// accept it.
+const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
+  const {context, heldOut, steps} = flow;
+  const candidates = [...new Set([...context.state.findings, ...heldOut])];
+  const protectedCritical = candidates.find(
+    (finding) =>
+      finding.outcome === 'protected' && finding.severity === 'Critical'
+  );
+
+  heldOut.length = 0;
+
+  if (protectedCritical !== undefined) {
+    throw park(
+      `${protectedCritical.id}: a confirmed Critical whose only fix edits a protected path`
+    );
+  }
+
+  const standing = confirmedFindings(candidates);
+
+  for (const finding of standing) {
+    // A redirect edits the tree the next ruling reads, and an earlier
+    // redirect may already have settled this finding.
+    if (finding.outcome === 'open') {
+      // eslint-disable-next-line no-await-in-loop -- each ruling reads the tree the previous redirect left
+      const ruling = await steps.judgeFinding(context, finding, why);
+
+      if (ruling.decision === 'park') {
+        throw park(
+          `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+        );
+      }
+
+      if (ruling.decision === 'refute') {
+        finding.outcome = 'refuted';
+      } else {
+        // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
+        await followRedirect(flow, finding, ruling.approach);
+      }
+    }
+  }
+};
+
+type Bound = {label: string; maximumFixReviews: number};
+
+// One fix review of `fix`: the next fix when the bound goes on, undefined
+// when it stops.
+const fixReview = async (
+  flow: Flow,
+  {label, maximumFixReviews}: Bound,
+  {fix, review}: {fix: FixOutcome; review: number}
+): Promise<FixOutcome | undefined> => {
+  const {context} = flow;
+  const step =
+    maximumFixReviews === 1 ? `${label}-fix-review` : `fix-review-${review}`;
+  const found = await reviewFix(flow, step, fix);
+  const major = confirmedFindings(found);
+  const minors = openFindings(found).filter(
+    (finding) => !major.includes(finding)
+  );
+
+  if (major.length === 0 || review === maximumFixReviews) {
+    if (minors.length > 0) await fixAndHold(flow, `${step}-minors`, minors);
+
+    return undefined;
+  }
+
+  return fixAndHold(flow, step, [
+    ...confirmedFindings(context.state.findings),
+    ...minors,
+  ]);
+};
+
+// One review's findings through a fix and at most `maximumFixReviews` fix
+// reviews. Minors a fix review raises are fixed once, never reviewed again.
+const boundedFix = async (
+  flow: Flow,
+  findings: readonly Finding[],
+  bound: Bound
+): Promise<void> => {
+  const {label, maximumFixReviews} = bound;
+  let fix: FixOutcome | undefined = await fixAndHold(
+    flow,
+    label,
+    openFindings(findings)
+  );
+  let review = 1;
+
+  while (fix?.isCommitted === true && review <= maximumFixReviews) {
+    // eslint-disable-next-line no-await-in-loop -- each fix review reads the commit the previous fix made
+    fix = await fixReview(flow, bound, {fix, review});
+    review += 1;
+  }
+
+  await judgeStanding(
+    flow,
+    `${label}: still standing after ${maximumFixReviews} fix review${maximumFixReviews === 1 ? '' : 's'}`
+  );
+};
+
+const reviewOnce = async (
+  flow: Flow,
+  label: string,
+  fix: FixOutcome
+): Promise<void> => {
+  if (!fix.isCommitted) return;
+
+  await reviewFix(flow, `${label}-fix-review`, fix);
+  await judgeStanding(flow, `${label}: still standing after its fix review`);
+};
+
+// PR-review Critical and Major take the fix path with one fix review; its
+// Minors, polish and PR-body findings are recorded, never fixed.
+const prReviewPath = async (flow: Flow): Promise<void> => {
+  const {context, steps} = flow;
+  const found = await steps.runPrReview(context);
+
+  for (const finding of found.filter((entry) => entry.file === PR_BODY_FILE)) {
+    finding.outcome = 'recorded';
+  }
+
+  await steps.challengeFindings(context, openFindings(found));
+
+  for (const finding of openFindings(found)) {
+    if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
+  }
+
+  const major = confirmedFindings(found);
+
+  if (major.length > 0) {
+    await boundedFix(flow, major, {label: 'pr-review', maximumFixReviews: 1});
+  }
+};
+
+// A light review that raises a Critical or Major switches to the full route
+// with the same findings.
+const lightRoute = async (
+  flow: Flow,
+  findings: readonly Finding[]
+): Promise<boolean> => {
+  const {context} = flow;
+
+  if (findings.some(isCriticalOrMajor)) {
+    context.state.route = 'full';
+    context.state.routeReason = `${context.state.routeReason}; switched to full: the light review raised a Critical or Major`;
+    logEvent(context, {kind: 'route-switched'});
+
+    return false;
+  }
+
+  await fixAndHold(flow, 'review', openFindings(findings));
+  await judgeStanding(flow, 'a security test still failing after its fix');
+
+  return true;
+};
+
+const ciPath = async (flow: Flow): Promise<void> => {
+  const {context, steps} = flow;
+  const first = await steps.waitForCi(context);
+
+  if (first.kind === 'green') return;
+
+  const fix = await fixAndHold(flow, 'ci', first.findings);
+
+  await reviewOnce(flow, 'ci', fix);
+
+  const second = await steps.waitForCi(context);
+
+  if (second.kind === 'new-failures') {
+    throw park(`CI red: ${second.findings[0]?.summary ?? 'a required check'}`);
+  }
+};
+
+// Whatever is still open after the bound is recorded for a human, never
+// waved through: a Critical or Major left open parks.
+const settleLeftovers = (context: FlowContext): void => {
+  const leftOpen = context.state.findings.find(
+    (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
+  );
+
+  if (leftOpen !== undefined) {
+    throw park(
+      `a confirmed ${leftOpen.severity} was left open: ${leftOpen.id}`
+    );
+  }
+
+  for (const finding of context.state.findings) {
+    if (finding.outcome === 'open') finding.outcome = 'recorded';
+
+    if (
+      !finding.isSecurity &&
+      ['polish', 'protected', 'recorded'].includes(finding.outcome)
+    ) {
+      context.state.leftovers.push({
+        class: `audit-${finding.outcome}`,
+        line: finding.line ?? 0,
+        path: finding.file || '-',
+        summary: finding.summary,
+      });
+    }
+  }
+};
+
+/** Runs the audit after the brief: route, the bounded review and fix, the gates, CI. */
+export const runFlow = async (
+  context: FlowContext,
+  steps: FlowSteps = flowSteps
+): Promise<void> => {
+  const flow: Flow = {context, heldOut: [], steps};
+  const routed = steps.routeAudit(context);
+
+  context.state.route = routed.route;
+  context.state.routeReason = routed.reason;
+  logEvent(context, {kind: 'route', ...routed});
+
+  const findings = await steps.runReview(
+    context,
+    'review',
+    `${context.base}...HEAD`
+  );
+  const isLightDone =
+    routed.route === 'light' && (await lightRoute(flow, findings));
+
+  if (!isLightDone) {
+    await steps.challengeFindings(context, findings);
+    await boundedFix(flow, findings, {
+      label: 'review',
+      maximumFixReviews: MAXIMUM_FIX_REVIEWS,
+    });
+    await prReviewPath(flow);
+  }
+
+  await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
+  steps.runOracles(context);
+  await steps.runWorthiness(context);
+  await ciPath(flow);
+  settleLeftovers(context);
+};
