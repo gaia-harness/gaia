@@ -115,7 +115,7 @@ run_folder_listing() {
   while IFS= read -r path; do
     [ -z "$path" ] || excluded+=(-e "$path")
   done <<<"$exempt"
-  find "$run_folder" -type f | { grep -vxF "${excluded[@]}" || true; } | LC_ALL=C sort | listing_of_files "$main_root"
+  find "$run_folder" -type f | { grep -vxF ${excluded[@]+"${excluded[@]}"} || true; } | LC_ALL=C sort | listing_of_files "$main_root"
 }
 
 # listing_of_files <main-root>: folder_listing's JSON for the file paths on

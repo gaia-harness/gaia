@@ -162,3 +162,59 @@ export const writeChildIsolation = (
 
   return {instructionsFile, writeSettingsFile};
 };
+
+/**
+ * Writes the read-only child settings from `print_child_settings`, the single
+ * owner of the read-only allow rows and the guard hook.
+ */
+export const writeReadOnlySettings = (
+  effects: Effects,
+  {
+    auditFolder,
+    machineryRoot,
+    root,
+  }: {auditFolder: string; machineryRoot: string; root: string}
+): string => {
+  const library = path.join(
+    machineryRoot,
+    '.gaia/scripts/audit-code-review-child.sh'
+  );
+  const guard = path.join(
+    machineryRoot,
+    '.gaia/scripts/audit-code-review-guard.sh'
+  );
+  const attempt = path.join(auditFolder, 'read-only-attempt');
+  const settingsFile = path.join(auditFolder, 'read-only-settings.json');
+
+  effects.mkdir(attempt);
+
+  const printed = effects.run('bash', [
+    '-c',
+    '. "$1" && print_child_settings "$2" "$3" "$4"',
+    'print-child-settings',
+    library,
+    root,
+    attempt,
+    guard,
+  ]);
+
+  if (printed.exitCode !== 0 || printed.stdout.trim() === '') {
+    throw new Error(
+      `could not print the read-only child settings: ${printed.stderr.trim()}`
+    );
+  }
+
+  effects.writeFile(
+    settingsFile,
+    `${JSON.stringify(
+      mergeSettings(
+        baseProjectSettings(effects, machineryRoot),
+        JSON.parse(printed.stdout) as Record<string, unknown>
+      ),
+      undefined,
+      2
+    )}\n`
+  );
+
+  return settingsFile;
+};

@@ -19,14 +19,9 @@ import {auditFlow} from './audit-flow.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
-import {writeChildIsolation} from './isolation.js';
+import {writeChildIsolation, writeReadOnlySettings} from './isolation.js';
 import type {ModelContext} from './model.js';
-import {
-  AuditStop,
-  callModel,
-  deadlineSecondsFor,
-  writeReadOnlySettings,
-} from './model.js';
+import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {runPreflight} from './preflight.js';
 import {priceCalls, publishVerdict} from './publish.js';

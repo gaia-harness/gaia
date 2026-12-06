@@ -13,13 +13,13 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
-import {writeChildIsolation} from '../isolation.js';
+import {writeChildIsolation, writeReadOnlySettings} from '../isolation.js';
 import {
   machineryArchivePathspecs,
   materializeMachinery,
   trustedMachineryPaths,
 } from '../machinery.js';
-import {readPrompt, writeReadOnlySettings} from '../model.js';
+import {readPrompt} from '../model.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
