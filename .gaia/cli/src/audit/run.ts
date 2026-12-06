@@ -36,7 +36,7 @@ export type FlowSteps = {
   waitForCi: typeof waitForCi;
 };
 
-export const flowSteps: FlowSteps = {
+const flowSteps: FlowSteps = {
   challengeFindings,
   judgeFinding,
   repairFinalGate,

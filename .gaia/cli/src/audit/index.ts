@@ -40,7 +40,7 @@ import {killLiveChildren} from './supervise.js';
 export type AuditFlow = (session: AuditSession) => Promise<void>;
 
 /** One audit run as its flow sees it, after preflight. */
-export type AuditSession = {
+type AuditSession = {
   /** One supervised model call; its record joins `calls`. */
   call: StepCall;
   calls: ModelCallRecord[];

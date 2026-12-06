@@ -239,7 +239,7 @@ export const statusDescription = ({
 const PARK_DETAIL_MAX_BYTES = 2000;
 
 /** A park detail the park script accepts: never empty, never over its cap. */
-export const parkDetail = (reason: string): string => {
+const parkDetail = (reason: string): string => {
   const trimmed = reason.trim();
 
   if (trimmed === '') return 'the audit parked without a reason';

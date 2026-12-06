@@ -13,7 +13,7 @@ const ROUTER_SCRIPT = '.gaia/scripts/audit-light-route.sh';
 
 // The classifier reads only web app paths; a path outside them it never
 // judged, so the route cannot be light whatever it printed.
-export const WEB_APP_PREFIX = 'apps/web/';
+const WEB_APP_PREFIX = 'apps/web/';
 
 const full = (reason: string): Route => ({reason, route: 'full'});
 

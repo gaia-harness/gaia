@@ -43,15 +43,15 @@ export type World = {
   writerDelta: string[];
 };
 
-export const ROOT = '/tree';
+const ROOT = '/tree';
 
-export const MACHINERY = '/machinery';
+const MACHINERY = '/machinery';
 
 export const AUDIT = '/audit';
 
 export const SCRATCH = '/scratch';
 
-export const RESULT_FILE = `${SCRATCH}/fixer-result.json`;
+const RESULT_FILE = `${SCRATCH}/fixer-result.json`;
 
 const stepNames = new Map(
   [

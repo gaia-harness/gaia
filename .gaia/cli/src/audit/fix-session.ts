@@ -246,7 +246,7 @@ export const continueFixer = async (
  * Runs the pinned verifier's check on the fixer's latest result. A refusal
  * that lost a test or an assertion is recorded for the comment.
  */
-export const verify = (
+const verify = (
   session: FixSession,
   extraDeclared: readonly string[]
 ): {errors: string[]; isPassing: boolean} => {
