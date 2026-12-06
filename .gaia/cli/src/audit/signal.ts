@@ -8,10 +8,12 @@
 import picomatch from 'picomatch';
 import {z} from 'zod';
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import type {Effects} from './effects.js';
 import {trustedMachineryPaths} from './machinery.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
-import {git, lines} from './step-helpers.js';
+import {git} from './step-helpers.js';
 
 export const SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
 
@@ -40,39 +42,72 @@ const MAXIMUM_NAMED_PATHS = 3;
 
 export type FullAuditSignal = {isFired: boolean; reasons: string[]};
 
+type SignalGlobs = {globs: string[]; ok: true} | {message: string; ok: false};
+
+const invalidSignal = (detail: string): SignalGlobs => ({
+  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the full audit with --full, which does not read it`,
+  ok: false,
+});
+
 /** The signal file's globs at the merge base: none when it is absent there. */
-const configuredGlobs = (context: FlowContext): string[] => {
-  const text = context.effects.readFile(
-    path.join(context.machineryRoot, SIGNAL_FILE)
-  );
+const readSignalGlobs = (
+  effects: Effects,
+  machineryRoot: string
+): SignalGlobs => {
+  const text = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
 
-  if (text === undefined) return [];
+  if (text === undefined) return {globs: [], ok: true};
 
-  const invalid = new Error(
-    `${SIGNAL_FILE} at the merge base is not a valid signal file`
-  );
   let json: unknown;
 
   try {
     json = JSON.parse(text);
-  } catch {
-    throw invalid;
+  } catch (error) {
+    return invalidSignal(error instanceof Error ? error.message : 'bad JSON');
   }
 
   const parsed = signalFileSchema.safeParse(json);
 
-  if (!parsed.success) throw invalid;
+  if (!parsed.success) {
+    return invalidSignal(parsed.error.issues[0]?.message ?? 'bad schema');
+  }
 
-  return [...parsed.data.paths, ...(parsed.data.maintainerPaths ?? [])];
+  return {
+    globs: [...parsed.data.paths, ...(parsed.data.maintainerPaths ?? [])],
+    ok: true,
+  };
+};
+
+/**
+ * The refusal sentence for a malformed signal file at the merge base, or
+ * undefined when it is valid or absent. The preflight asks it before any
+ * model call is paid for.
+ */
+export const signalFileProblem = (
+  effects: Effects,
+  machineryRoot: string
+): string | undefined => {
+  const result = readSignalGlobs(effects, machineryRoot);
+
+  return result.ok ? undefined : result.message;
+};
+
+const configuredGlobs = (context: FlowContext): string[] => {
+  const result = readSignalGlobs(context.effects, context.machineryRoot);
+
+  if (!result.ok) throw new Error(result.message);
+
+  return result.globs;
 };
 
 const pathReasons = (context: FlowContext): string[] => {
   const diff = git(
     context,
-    'diff',
-    '--name-only',
-    '--no-renames',
-    `${context.base}...HEAD`
+    ...gitZArgs('diff', [
+      '--name-only',
+      '--no-renames',
+      `${context.base}...HEAD`,
+    ])
   );
 
   if (diff.exitCode !== 0) return ['the changed paths could not be read'];
@@ -80,7 +115,7 @@ const pathReasons = (context: FlowContext): string[] => {
   const globs = configuredGlobs(context);
   const configured =
     globs.length === 0 ? () => false : picomatch(globs, {dot: true});
-  const fired = lines(diff.stdout).filter(
+  const fired = splitZStream(diff.stdout).filter(
     (file) => configured(file) || isMachinery(file)
   );
   const named = fired

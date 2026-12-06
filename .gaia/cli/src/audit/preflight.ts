@@ -9,6 +9,7 @@ import path from 'node:path';
 import type {Effects} from './effects.js';
 import {materializeMachinery} from './machinery.js';
 import {isVersionAtLeast, readReviewConstant} from './model.js';
+import {signalFileProblem} from './signal.js';
 
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
@@ -116,7 +117,7 @@ export const runPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
-  const {mainRoot, pr, root} = options;
+  const {isFull, mainRoot, pr, root} = options;
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -200,9 +201,12 @@ export const runPreflight = (
     );
   }
 
-  const versionProblem = checkClaudeVersion(effects, machineryRoot);
+  // The full audit never reads the signal file, so only the slim one refuses.
+  const problem =
+    checkClaudeVersion(effects, machineryRoot) ??
+    (isFull ? undefined : signalFileProblem(effects, machineryRoot));
 
-  if (versionProblem !== undefined) return refuse(versionProblem);
+  if (problem !== undefined) return refuse(problem);
 
   const reviewTimeoutSeconds = Number(
     readReviewConstant(effects, machineryRoot, 'REVIEW_TIMEOUT_SECONDS')

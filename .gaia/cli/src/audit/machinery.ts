@@ -11,6 +11,7 @@
  * hands them the base's copies.
  */
 import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {Effects} from './effects.js';
 
 /**
@@ -71,6 +72,31 @@ const projectConventionPaths = [
   '.claude/settings.json',
 ] as const;
 
+/**
+ * A `CLAUDE.md` or `.claude/rules` file below the repository root, such as
+ * `apps/web/CLAUDE.md`: project memory loads these on demand when a child
+ * reads under their folder, which user-only setting sources turn off. The
+ * `.gaia` folder is the machinery's own and is never a convention source.
+ */
+const isNestedConventionFile = (file: string): boolean =>
+  !file.startsWith('.gaia/') &&
+  (/^.+\/CLAUDE\.md$/.test(file) || /^.+\/\.claude\/rules\/.+\.md$/.test(file));
+
+const nestedConventionFiles = (
+  effects: Effects,
+  {base, root}: {base: string; root: string}
+): string[] => {
+  const listed = effects.run('git', [
+    '-C',
+    root,
+    ...gitZArgs('ls-tree', ['-r', '--name-only', base]),
+  ]);
+
+  return listed.exitCode === 0 ?
+      splitZStream(listed.stdout).filter(isNestedConventionFile)
+    : [];
+};
+
 export type MachineryResult =
   {machineryRoot: string; ok: true} | {message: string; ok: false};
 
@@ -108,6 +134,8 @@ export const materializeMachinery = (
       ]).exitCode === 0
   );
 
+  const nested = nestedConventionFiles(effects, {base, root});
+
   effects.mkdir(machineryRoot);
 
   const extracted = effects.run('bash', [
@@ -120,6 +148,7 @@ export const materializeMachinery = (
     machineryRoot,
     ...machineryArchivePathspecs(),
     ...conventions,
+    ...nested.map((file) => `:(literal)${file}`),
   ]);
 
   if (extracted.exitCode !== 0) {

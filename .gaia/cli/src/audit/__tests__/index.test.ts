@@ -263,6 +263,29 @@ describe('runAudit', () => {
     expect(output.stderr).toContain(message);
   });
 
+  test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
+    'refuses a malformed signal file before any model call and names --full: %s',
+    async (signalFile) => {
+      const effects = passingEffects();
+
+      effects.files.set(
+        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/full-audit-signal.json',
+        signalFile
+      );
+
+      await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+      expect(output.stderr).toContain('not a valid signal file');
+      expect(output.stderr).toContain('--full');
+      expect(effects.spawned).toEqual([]);
+
+      output.stderr = '';
+
+      await expect(
+        runAudit(effects, {...OPTIONS, isFull: true}, async () => {})
+      ).resolves.toBe(0);
+    }
+  );
+
   test('refuses a --base that is not the pull request base', async () => {
     const effects = passingEffects();
 

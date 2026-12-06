@@ -77,15 +77,44 @@ const mergeSettings = (base: Settings, overlay: Settings): Settings => ({
   permissions: concatenateLists(base.permissions, overlay.permissions),
 });
 
+/**
+ * The provider keys of the developer's untracked `.claude/settings.local.json`.
+ * The local source is off for a child, and a provider set only there (a key
+ * helper, a base URL) would leave the child unable to reach the model. Its
+ * hooks and permissions stay out, and a branch cannot add the file: it is
+ * untracked.
+ */
+const localProviderSettings = (effects: Effects, root: string): Settings => {
+  const local = parseSettings(
+    effects.readFile(path.join(root, '.claude/settings.local.json')),
+    'your .claude/settings.local.json'
+  );
+
+  return {
+    ...(local.apiKeyHelper === undefined ?
+      {}
+    : {apiKeyHelper: local.apiKeyHelper}),
+    ...(local.env === undefined ? {} : {env: local.env}),
+  };
+};
+
 /** The merge base's project settings, its hooks run from the machinery copy. */
 const baseProjectSettings = (
   effects: Effects,
-  machineryRoot: string
+  {machineryRoot, root}: {machineryRoot: string; root: string}
 ): Settings => {
-  const settings = parseSettings(
+  const committed = parseSettings(
     effects.readFile(path.join(machineryRoot, '.claude/settings.json')),
     "the merge base's .claude/settings.json"
   );
+  const local = localProviderSettings(effects, root);
+  const settings: Settings = {
+    ...committed,
+    ...local,
+    ...(isObject(committed.env) && isObject(local.env) ?
+      {env: {...committed.env, ...local.env}}
+    : {}),
+  };
 
   if (settings.hooks === undefined) return settings;
 
@@ -99,28 +128,39 @@ const baseProjectSettings = (
 };
 
 /**
- * The merge base's `CLAUDE.md` and every `.claude/rules` file, each under a
- * heading naming its path. A path-scoped rule is included whole: a child
+ * The merge base's `CLAUDE.md` and every `.claude/rules` file, nested ones
+ * (`apps/web/CLAUDE.md`) included, each under a heading naming its path. A path-scoped rule is included whole: a child
  * cannot load it on demand once project sources are off.
  */
 const baseInstructions = (effects: Effects, machineryRoot: string): string => {
-  const rulesFolder = path.join(machineryRoot, '.claude/rules');
+  const rootInstructions = path.join(machineryRoot, 'CLAUDE.md');
+  // The `.gaia` folder holds the machinery itself, never a convention source.
   const listed = effects.run('find', [
-    rulesFolder,
+    machineryRoot,
+    '-path',
+    path.join(machineryRoot, '.gaia'),
+    '-prune',
+    '-o',
     '-type',
     'f',
+    '(',
     '-name',
-    '*.md',
+    'CLAUDE.md',
+    '-o',
+    '-path',
+    '*/.claude/rules/*.md',
+    ')',
+    '-print',
   ]);
-  const rules =
+  const others =
     listed.exitCode === 0 ?
       listed.stdout
         .split('\n')
-        .filter((file) => file !== '')
+        .filter((file) => file !== '' && file !== rootInstructions)
         .toSorted((first, second) => first.localeCompare(second))
     : [];
 
-  return [path.join(machineryRoot, 'CLAUDE.md'), ...rules]
+  return [rootInstructions, ...others]
     .map((file) => ({file, text: effects.readFile(file)}))
     .filter(
       (entry): entry is {file: string; text: string} => entry.text !== undefined
@@ -141,14 +181,18 @@ export type ChildIsolation = {
 /** Writes the write children's settings and the shared instructions file. */
 export const writeChildIsolation = (
   effects: Effects,
-  {auditFolder, machineryRoot}: {auditFolder: string; machineryRoot: string}
+  {
+    auditFolder,
+    machineryRoot,
+    root,
+  }: {auditFolder: string; machineryRoot: string; root: string}
 ): ChildIsolation => {
   const writeSettingsFile = path.join(auditFolder, 'write-settings.json');
   const instructions = baseInstructions(effects, machineryRoot);
 
   effects.writeFile(
     writeSettingsFile,
-    `${JSON.stringify(baseProjectSettings(effects, machineryRoot), undefined, 2)}\n`
+    `${JSON.stringify(baseProjectSettings(effects, {machineryRoot, root}), undefined, 2)}\n`
   );
 
   if (instructions === '') return {writeSettingsFile};
@@ -205,7 +249,7 @@ export const writeReadOnlySettings = (
     settingsFile,
     `${JSON.stringify(
       mergeSettings(
-        baseProjectSettings(effects, machineryRoot),
+        baseProjectSettings(effects, {machineryRoot, root}),
         JSON.parse(printed.stdout) as Record<string, unknown>
       ),
       undefined,

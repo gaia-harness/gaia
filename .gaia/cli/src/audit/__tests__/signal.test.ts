@@ -22,7 +22,7 @@ const signalFor = (
       command === 'git' && args.includes('--name-only') ?
         changed === 'unreadable' ?
           fail('bad revision')
-        : ok(`${changed.join('\n')}\n`)
+        : ok(`${changed.join('\0')}\0`)
       : undefined,
   });
   const signalFile =
@@ -101,6 +101,10 @@ describe('fullAuditSignal: changed paths', () => {
         signalFile: JSON.stringify(shipped),
       }).reasons
     ).toEqual(['pnpm-lock.yaml changed']);
+  });
+
+  test('a changed path with a non-ASCII byte still matches a signal glob', () => {
+    expect(signalFor(['packages/caf\u00E9/package.json']).isFired).toBe(true);
   });
 
   test('names three paths and counts the rest', () => {

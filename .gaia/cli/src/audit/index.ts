@@ -218,6 +218,7 @@ export const runAudit = async (
       writeChildIsolation(effects, {
         auditFolder: preflight.auditFolder,
         machineryRoot: preflight.machineryRoot,
+        root: options.root,
       })
     );
     model.readOnlySettingsFile = writeReadOnlySettings(effects, {
