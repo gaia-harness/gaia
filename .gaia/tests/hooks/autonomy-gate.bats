@@ -693,6 +693,10 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$slow/.gaia/"
   sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0/' "$slow/.claude/hooks/autonomy-gate.sh"
   [ "$(scan_deadline_value "$slow/.claude/hooks/autonomy-gate.sh")" = 0 ]
+  # A deadline of 0 alone races the kill against a scan that finishes in
+  # milliseconds; the slept scan cannot finish before the watchdog fires.
+  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (sleep 2; gaia_autonomy_bash_gate /' "$slow/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(sleep 2; gaia_autonomy_bash_gate ' "$slow/.claude/hooks/autonomy-gate.sh"
   switch_on
   echo "case: the real hook lets a read of a protected path through"
   bash_call 'cat .claude/hooks/x.sh'
