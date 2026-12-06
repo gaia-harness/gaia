@@ -153,7 +153,7 @@ test('capRows counts each row header against the cap', () => {
     text: text.repeat(100_000),
     ts: '2026-12-01T00:00:00Z',
   }));
-  const {kept} = capRows(rows, 1);
+  const {kept} = capRows(rows, 0);
 
   expect(kept).toHaveLength(1);
 });

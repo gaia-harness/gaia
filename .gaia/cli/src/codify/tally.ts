@@ -140,13 +140,6 @@ type GhPr = {
   number: number;
 };
 
-// GitHub's author associations for an account with write access to the
-// repository (the set lives in residue/leftovers.ts). Findings blocks are posted by the merge workflow under the
-// merging maintainer's own gh login, so these cover every real producer.
-// On a public repository anyone can comment, and the block's in-band
-// `auditor` field is self-declared, so a comment from any other association,
-// or with none, never reaches the tally: it could otherwise supersede a real
-// block or fabricate a recurring class.
 // tally-semantics:start
 // Findings the audit chose not to fix are not recurrence evidence, so the
 // tally skips the two PR-body sections `audit-dispositions-check.sh
@@ -234,7 +227,12 @@ const parseGhPr = (value: unknown): GhPr | null => {
     if (typeof comment === 'object' && comment !== null) {
       const {authorAssociation, body} = comment as Record<string, unknown>;
 
-      // Fails closed: a missing or unrecognized association is untrusted.
+      // Findings blocks are posted under the merging maintainer's own gh
+      // login, so the write-access associations cover every real producer.
+      // On a public repository anyone can comment, and the block's in-band
+      // `auditor` field is self-declared, so any other association could
+      // supersede a real block or fabricate a recurring class. Fails closed:
+      // a missing or unrecognized association is untrusted.
       if (
         typeof body === 'string' &&
         typeof authorAssociation === 'string' &&
