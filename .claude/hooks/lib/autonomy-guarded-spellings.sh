@@ -11,7 +11,7 @@
 #
 # Sourced only; does no work at source time. Bash 3.2 compatible.
 
-GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/')
+GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/' '.gaia/audit/prompts/')
 
 # gaia_autonomy_names_guarded_spelling <text>: rc 0 when the text contains any
 # guarded spelling, or when the list has no members (fail closed: the gate then
