@@ -13,6 +13,8 @@ import {isVersionAtLeast, readReviewConstant} from './model.js';
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
+  /** `--full`: the full audit, not the default slim one. */
+  isFull: boolean;
   mainRoot: string;
   pr: number;
   root: string;

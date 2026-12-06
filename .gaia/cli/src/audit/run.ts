@@ -36,7 +36,7 @@ export type FlowSteps = {
   waitForCi: typeof waitForCi;
 };
 
-const flowSteps: FlowSteps = {
+export const flowSteps: FlowSteps = {
   challengeFindings,
   judgeFinding,
   repairFinalGate,
@@ -300,7 +300,7 @@ const ciPath = async (flow: Flow): Promise<void> => {
 
 // Whatever is still open after the bound is recorded for a human, never
 // waved through: a Critical or Major left open parks.
-const settleLeftovers = (context: FlowContext): void => {
+export const settleLeftovers = (context: FlowContext): void => {
   const protectedCritical = context.state.findings.find(isProtectedCritical);
 
   if (protectedCritical !== undefined) parkProtectedCritical(protectedCritical);

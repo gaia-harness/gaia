@@ -317,3 +317,41 @@ marker_body() {
   [ "$status" -eq 1 ]
   [[ "$output" == 'PR review changed audit state: '*'.gaia/local/runs/feat-x/attempt/STATE.md' ]]
 }
+
+@test "compare ignores the audit's own call files and event log named by --exempt and stops on any other run-folder write" {
+  local audit_folder="$FIXTURE/.gaia/local/runs/feat-x/audit/t1"
+  mkdir -p "$audit_folder/calls"
+  printf '{"kind":"start"}\n' >"$audit_folder/events.jsonl"
+  "$GUARD" snapshot --root "$FIXTURE" --run-folder "$FIXTURE/.gaia/local/runs/feat-x" --pr 7 --out "$SNAPSHOT" \
+    --exempt "$audit_folder/calls/pr-review-1.prompt.txt" \
+    --exempt "$audit_folder/calls/pr-review-1.out.json" \
+    --exempt "$audit_folder/calls/pr-review-1.stderr.txt" \
+    --exempt "$audit_folder/events.jsonl"
+  printf '[]' >"$REVIEWER_OUTPUT"
+  printf 'prompt' >"$audit_folder/calls/pr-review-1.prompt.txt"
+  printf '{}' >"$audit_folder/calls/pr-review-1.out.json"
+  : >"$audit_folder/calls/pr-review-1.stderr.txt"
+  printf '{"kind":"model-call"}\n' >>"$audit_folder/events.jsonl"
+  run compare_after
+  [ "$status" -eq 0 ]
+  echo "case: another call's file is still guarded"
+  printf 'x' >"$audit_folder/calls/pr-review-2.out.json"
+  run compare_after
+  [ "$status" -eq 1 ]
+  [[ "$output" == 'PR review changed audit state: '*'audit/t1/calls/pr-review-2.out.json' ]]
+}
+
+@test "snapshot passes a run-folder listing past Linux's 128 KiB per-argument cap without putting it on jq's command line" {
+  # macOS has no per-argument cap, so a shim stands in for Linux's
+  # MAX_ARG_STRLEN: any single argument over 128 KiB fails as exec would.
+  local real_jq deep index
+  real_jq="$(command -v jq)"
+  printf '#!/usr/bin/env bash\nfor argument in "$@"; do [ "${#argument}" -le 131072 ] || { echo "jq: Argument list too long" >&2; exit 126; }; done\nexec "%s" "$@"\n' "$real_jq" >"$BATS_TEST_TMPDIR/bin/jq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  deep="$FIXTURE/.gaia/local/runs/feat-x/machinery/$(printf 'd%.0s' $(seq 1 200))"
+  mkdir -p "$deep"
+  for index in $(seq 1 500); do printf '%s' "$index" >"$deep/file-$index.txt"; done
+  run take_snapshot
+  [ "$status" -eq 0 ]
+  [ "$(jq '.state | length' "$SNAPSHOT")" -ge 500 ]
+}

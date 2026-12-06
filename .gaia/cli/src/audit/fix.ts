@@ -324,11 +324,13 @@ export const runFix = async (
 };
 
 /**
- * Runs the final tier; a failing step gets one repair (two in all), each
- * committed through a fix with its own fix tier. Still failing parks.
+ * Runs the final tier; a failing step gets one repair (`maximumRepairs` in
+ * all), each committed through a fix with its own fix tier. Still failing
+ * parks.
  */
 export const repairFinalGate = async (
-  context: FlowContext
+  context: FlowContext,
+  maximumRepairs = MAX_GATE_REPAIRS
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
   const repaired = new Set<string>();
@@ -339,7 +341,7 @@ export const repairFinalGate = async (
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
 
-    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+    if (repaired.has(failedStep) || repaired.size >= maximumRepairs) {
       throw new AuditStop('parked', `final gate: ${failedStep}`);
     }
 

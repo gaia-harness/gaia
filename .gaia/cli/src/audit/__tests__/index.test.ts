@@ -1,13 +1,20 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import type {AuditFlow} from '../index.js';
-import {parseAuditArguments, runAudit} from '../index.js';
+import {offerLine, parseAuditArguments, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
+import type {AuditState} from '../state.js';
+import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
-const OPTIONS: AuditOptions = {mainRoot: '/main', pr: 12, root: '/tree'};
+const OPTIONS: AuditOptions = {
+  isFull: false,
+  mainRoot: '/main',
+  pr: 12,
+  root: '/tree',
+};
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
 const isGh = (call: RunCall, ...head: string[]): boolean =>
@@ -143,7 +150,48 @@ describe('parseAuditArguments', () => {
         ['run', '--pr', '5', '--root', '/tree', '--base', 'dev'],
         '/x'
       )
-    ).toEqual({ok: true, value: {baseBranch: 'dev', pr: 5, root: '/tree'}});
+    ).toEqual({
+      ok: true,
+      value: {baseBranch: 'dev', isFull: false, pr: 5, root: '/tree'},
+    });
+  });
+
+  test('--full asks for the full audit instead of the slim default', () => {
+    expect(
+      parseAuditArguments(['run', '--full', '--pr', '5', '--root', '/t'], '/x')
+    ).toEqual({ok: true, value: {isFull: true, pr: 5, root: '/t'}});
+  });
+});
+
+const state = (overrides: Partial<AuditState>): AuditState => ({
+  ...emptyAuditState(),
+  ...overrides,
+});
+
+describe('offerLine', () => {
+  test('a slim audit names what fired, or that nothing did', () => {
+    expect(
+      offerLine(
+        state({
+          fullAuditSignal: {isFired: true, reasons: ['a changed', 'b changed']},
+          route: 'slim',
+        })
+      )
+    ).toBe('full audit offered: a changed; b changed');
+    expect(
+      offerLine(
+        state({fullAuditSignal: {isFired: false, reasons: []}, route: 'slim'})
+      )
+    ).toBe('full audit not offered');
+  });
+
+  test('an escalated or full audit, or one stopped before the signal, prints no offer', () => {
+    expect(
+      offerLine(
+        state({fullAuditSignal: {isFired: true, reasons: ['x']}, route: 'full'})
+      )
+    ).toBeUndefined();
+    expect(offerLine(state({route: 'slim'}))).toBeUndefined();
   });
 });
 

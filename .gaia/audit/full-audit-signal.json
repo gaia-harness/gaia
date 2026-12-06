@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "paths": [
+    ".github/workflows/**",
+    "**/package.json",
+    "pnpm-lock.yaml",
+    "**/migrations/**",
+    "**/auth/**",
+    "**/middleware/**",
+    "**/sessions.server/**",
+    "**/permissions/**",
+    "**/secrets/**"
+  ]
+}

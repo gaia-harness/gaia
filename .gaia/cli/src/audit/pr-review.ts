@@ -48,14 +48,32 @@ const buildBundle = (context: FlowContext, directory: string): string => {
 const guard = (
   context: FlowContext,
   args: readonly string[]
-): {exitCode: number; stdout: string} => {
+): {detail: string; exitCode: number} => {
   const result = context.effects.run('bash', [
     script(context, 'pr-review-guard.sh'),
     ...args,
   ]);
 
-  return {exitCode: result.exitCode, stdout: result.stdout.trim()};
+  // The guard prints a difference on stdout, but a command that failed under
+  // it (jq, gh) writes only to stderr; a reason missing both says nothing.
+  return {
+    detail: [result.stdout.trim(), result.stderr.trim()]
+      .filter((part) => part !== '')
+      .join('; '),
+    exitCode: result.exitCode,
+  };
 };
+
+/**
+ * The files the driver itself writes during the review's model call: the
+ * call's own files and the event row `callModel` appends. Nothing wider.
+ */
+const ownCallFiles = (context: FlowContext, step: string): string[] => [
+  ...['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
+    path.join(context.auditFolder, 'calls', `${step}.${suffix}`)
+  ),
+  path.join(context.auditFolder, 'events.jsonl'),
+];
 
 /** One reviewer call between a snapshot and a compare; the findings, if any. */
 const attemptReview = async (
@@ -66,6 +84,7 @@ const attemptReview = async (
   const before = path.join(paths.directory, `guard-before-${attempt}.json`);
   const after = path.join(paths.directory, `guard-after-${attempt}.json`);
   const output = path.join(paths.directory, 'pr-review.json');
+  const step = `pr-review-${attempt}`;
   const snapshot = guard(context, [
     'snapshot',
     '--root',
@@ -76,12 +95,16 @@ const attemptReview = async (
     String(context.pr),
     '--out',
     before,
+    ...ownCallFiles(context, step).flatMap((file) => ['--exempt', file]),
   ]);
 
   if (snapshot.exitCode !== 0) {
     throw new AuditStop(
       'parked',
-      `the tree could not be snapshotted for the PR review: ${snapshot.stdout}`
+      `the tree could not be snapshotted for the PR review: ${snapshot.detail}`.slice(
+        0,
+        280
+      )
     );
   }
 
@@ -93,7 +116,7 @@ const attemptReview = async (
       OUTPUT: output,
     }),
     shape: 'agentWrite',
-    step: `pr-review-${attempt}`,
+    step,
   });
 
   const compared = guard(context, [
@@ -109,7 +132,7 @@ const attemptReview = async (
   if (compared.exitCode !== 0) {
     throw new AuditStop(
       'parked',
-      `the PR reviewer changed the tree: ${compared.stdout}`.slice(0, 280)
+      `the PR reviewer changed the tree: ${compared.detail}`.slice(0, 280)
     );
   }
 

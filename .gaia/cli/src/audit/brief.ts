@@ -69,7 +69,7 @@ const captureRowSchema = z.looseObject({
 
 const distilledSchema = z.object({requirements: z.array(requirementSchema)});
 
-const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
+export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
 
 const rowText = (row: z.infer<typeof captureRowSchema>): string => {
   if (row.kind !== 'answer') return row.text ?? '';
