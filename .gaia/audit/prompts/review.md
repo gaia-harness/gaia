@@ -1,0 +1,1 @@
+Give each finding a "severity" field: "Critical" (wrong, or will produce broken work), "Major" (a significant gap or defect) or "Minor" (real but small). Give a finding that is a security defect "security": true.

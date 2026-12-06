@@ -29,6 +29,8 @@ export type CallSpec = {
   kind: string;
   model?: string;
   prompt: string;
+  /** A session id to continue, for a fixer or writer continuation. */
+  resume?: string;
   shape: CallShape;
   /** The file stem under `calls/`, unique per call in one audit. */
   step: string;
@@ -131,6 +133,7 @@ export const shapeArguments = (
 
   if (spec.model !== undefined) argv.push('--model', spec.model);
   if (spec.agent !== undefined) argv.push('--agent', spec.agent);
+  if (spec.resume !== undefined) argv.push('--resume', spec.resume);
   if (spec.jsonSchema !== undefined)
     argv.push('--json-schema', JSON.stringify(spec.jsonSchema));
 
@@ -303,16 +306,59 @@ export const callModel = async (
 };
 
 /**
+ * Reads `.gaia/audit/prompts/<name>.md` from the trusted machinery copy and
+ * fills each `{{KEY}}`. A placeholder left unfilled throws: a prompt that
+ * names a value the driver never supplies would send the model a literal
+ * `{{KEY}}`.
+ */
+export const readPrompt = (
+  {effects, machineryRoot}: {effects: Effects; machineryRoot: string},
+  name: string,
+  values: Readonly<Record<string, string>>
+): string => {
+  const file = path.join(machineryRoot, '.gaia/audit/prompts', `${name}.md`);
+  const template = effects.readFile(file);
+
+  if (template === undefined) {
+    throw new Error(`cannot read the ${name} prompt`);
+  }
+
+  // Checked on the template, not the result: a filled value may itself
+  // contain braces.
+  const missing = [...template.matchAll(/\{\{([A-Z_]+)\}\}/g)].find(
+    ([, key]) => key === undefined || !(key in values)
+  );
+
+  if (missing !== undefined) {
+    throw new Error(`the ${name} prompt needs a value for ${missing[1]}`);
+  }
+
+  return template.replaceAll(
+    /\{\{([A-Z_]+)\}\}/g,
+    (_whole, key: string) => values[key] ?? ''
+  );
+};
+
+/**
  * Writes the read-only child settings from `print_child_settings`, the single
  * owner of the read-only allow rows and the guard hook.
  */
 export const writeReadOnlySettings = (
   effects: Effects,
-  root: string,
-  auditFolder: string
+  {
+    auditFolder,
+    machineryRoot,
+    root,
+  }: {auditFolder: string; machineryRoot: string; root: string}
 ): string => {
-  const library = path.join(root, '.gaia/scripts/audit-code-review-child.sh');
-  const guard = path.join(root, '.gaia/scripts/audit-code-review-guard.sh');
+  const library = path.join(
+    machineryRoot,
+    '.gaia/scripts/audit-code-review-child.sh'
+  );
+  const guard = path.join(
+    machineryRoot,
+    '.gaia/scripts/audit-code-review-guard.sh'
+  );
   const attempt = path.join(auditFolder, 'read-only-attempt');
   const settingsFile = path.join(auditFolder, 'read-only-settings.json');
 

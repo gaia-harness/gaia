@@ -1,0 +1,175 @@
+/**
+ * The worthiness pass: one pass after the audit's last commit, over the tests
+ * the audit's own change touched. Verdicts are recorded only. A `fix` or
+ * `delete` becomes a leftover for `/gaia-residue`, never an edit, and the
+ * merge-time presence check stays the independent second gate.
+ */
+import path from 'node:path';
+import {readPrompt} from './model.js';
+import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
+
+type RouteElement = {
+  artifact: null | string;
+  file: string;
+  firstLine: number;
+  fullName: string;
+  route: string;
+  signal: string;
+};
+
+// Routes the pass has nothing more to do with: a verdict that keeps the test,
+// a test already settled, and one still waiting for the evaluator.
+const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
+
+const isRouteElement = (value: unknown): value is RouteElement => {
+  if (value === null || typeof value !== 'object') return false;
+
+  const element = value as Record<string, unknown>;
+
+  return (
+    typeof element.file === 'string' &&
+    typeof element.fullName === 'string' &&
+    typeof element.route === 'string'
+  );
+};
+
+const parseRoutes = (text: string): RouteElement[] | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(text === '' ? '[]' : text);
+
+    return Array.isArray(parsed) ? parsed.filter(isRouteElement) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const stepScript = (context: FlowContext): string =>
+  path.join(context.machineryRoot, '.gaia/scripts/worthiness-step.sh');
+
+const runStep = (
+  context: FlowContext,
+  verb: string,
+  args: readonly string[]
+): ReturnType<FlowContext['effects']['run']> =>
+  context.effects.run('bash', [stepScript(context), verb, ...args]);
+
+const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
+  const routed = runStep(context, 'route', [
+    '--root',
+    context.root,
+    '--run-folder',
+    context.runFolder,
+  ]);
+  const elements =
+    routed.exitCode === 0 ? parseRoutes(routed.stdout) : undefined;
+
+  if (elements === undefined) {
+    context.state.tests.push(
+      `worthiness: route did not answer (exit ${routed.exitCode}): ${routed.stderr.trim().slice(-200)}`
+    );
+  }
+
+  return elements;
+};
+
+const evaluate = async (
+  context: FlowContext,
+  elements: readonly RouteElement[]
+): Promise<void> => {
+  const toEvaluate = elements.filter(({route}) => route === 'evaluate');
+  const folder = path.join(context.auditFolder, 'worthiness');
+  const routeFile = path.join(folder, 'route.json');
+  const verdictFile = path.join(folder, 'verdicts.json');
+
+  context.effects.mkdir(folder);
+  context.effects.writeFile(routeFile, JSON.stringify(elements));
+
+  const result = await context.call({
+    agent: 'worthiness-evaluator',
+    kind: 'worthiness',
+    prompt: readPrompt(context, 'worthiness', {
+      TESTS: toEvaluate
+        .map(({file, fullName}) => `Test: ${file} › ${fullName}`)
+        .join('\n'),
+      VERDICT_FILE: verdictFile,
+    }),
+    shape: 'agentWrite',
+    step: 'worthiness',
+  });
+  const recorded = runStep(context, 'record', [
+    '--root',
+    context.root,
+    '--verdicts',
+    verdictFile,
+    '--expect',
+    routeFile,
+  ]);
+
+  context.state.tests.push(
+    `worthiness: evaluated ${toEvaluate.length}, evaluator ${result.isOk ? 'ok' : 'failed'}, record exit ${recorded.exitCode}`
+  );
+};
+
+const settleAsLeftover = (
+  context: FlowContext,
+  element: RouteElement
+): void => {
+  const reason = element.artifact ?? element.route;
+  const firstLine = element.firstLine > 0 ? element.firstLine : 1;
+
+  runStep(context, 'settle', [
+    '--run-folder',
+    context.runFolder,
+    '--file',
+    element.file,
+    '--full-name',
+    element.fullName,
+    '--signal',
+    element.signal,
+    '--as',
+    'residual',
+    '--first-line',
+    String(firstLine),
+    '--reason',
+    reason,
+  ]);
+  context.state.leftovers.push({
+    class: `worthiness/${element.route}`,
+    line: firstLine,
+    path: element.file,
+    summary: `${element.fullName}: ${reason}`,
+  });
+};
+
+/** Runs the one worthiness pass; a script that cannot answer is recorded, never parked. */
+export const runWorthiness = async (context: FlowContext): Promise<void> => {
+  runStep(context, 'prune', [
+    '--root',
+    context.root,
+    '--run-folder',
+    context.runFolder,
+  ]);
+
+  let elements = routeOnce(context);
+
+  if (elements === undefined) return;
+
+  if (elements.some(({route}) => route === 'evaluate')) {
+    await evaluate(context, elements);
+    elements = routeOnce(context) ?? [];
+  }
+
+  const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
+
+  for (const element of pending) settleAsLeftover(context, element);
+
+  context.state.tests.push(
+    `worthiness: ${elements.length} tests routed, ${pending.length} recorded as leftovers`
+  );
+  logEvent(context, {
+    kind: 'worthiness',
+    leftovers: pending.length,
+    routed: elements.length,
+  });
+};

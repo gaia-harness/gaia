@@ -4,7 +4,10 @@ import {z} from 'zod';
  * record, and the event log.
  */
 import path from 'node:path';
+import type {LeftoverEntry} from '../residue/leftovers.js';
+import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
+import type {CallResult, CallSpec} from './model.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -39,17 +42,27 @@ export type CaptureKind = (typeof captureKinds)[number];
 export type Finding = {
   category: string;
   challenger?: ChallengerVerdict;
+  /** The challenger's verdict line, as it wrote it. */
+  challengerText?: string;
+  /** The required repair approach: a dispute's quoted requirement or a judge's redirect. */
+  direction?: string;
+  failureScenario: string;
   file: string;
   id: string;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   line?: number;
+  /** What each step said about it, oldest first; the judge reads them. */
+  notes: string[];
   outcome: FindingOutcome;
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
 };
+
+/** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
+export type Leftover = LeftoverEntry;
 
 /** One supervised model call, as the comment's cost table reads it. */
 export type ModelCallRecord = {
@@ -67,9 +80,6 @@ export type ModelCallRecord = {
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
 
-/** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
-export type {LeftoverEntry as Leftover} from '../residue/leftovers.js';
-
 export const requirementSchema = z.object({
   id: z.string(),
   source: z.string(),
@@ -80,6 +90,8 @@ export type RecordRoute = (typeof recordRoutes)[number];
 
 export type Requirement = z.infer<typeof requirementSchema>;
 
+export type Severity = (typeof severities)[number];
+
 export type TokenBuckets = {
   cache_read: number;
   cache_write_1h: number;
@@ -87,8 +99,6 @@ export type TokenBuckets = {
   fresh_input: number;
   output: number;
 };
-
-type Severity = (typeof severities)[number];
 
 /**
  * The verdict record, one per audited head. Its fields are snake_case for a
@@ -121,4 +131,93 @@ export const appendEvent = (
     path.join(auditFolder, 'events.jsonl'),
     `${JSON.stringify(row)}\n`
   );
+};
+
+/** What a flow records as it goes; a park or an error keeps what it had. */
+export type AuditState = {
+  ciPreexisting: string[];
+  findings: Finding[];
+  fixes: FixRecord[];
+  leftovers: Leftover[];
+  oracles: string;
+  requirementQuestions: string[];
+  requirements: Requirement[];
+  route: RecordRoute;
+  routeReason: string;
+  rulings: string[];
+  sources: BriefSources | undefined;
+  tests: string[];
+};
+
+/** One fix as the run recorded it, for the judge and the comment. */
+export type FixRecord = {
+  after: string;
+  before: string;
+  isCommitted: boolean;
+  label: string;
+  outcome: string;
+  round: number;
+};
+
+/** One model call as a step asks for it; the session adds the deadline. */
+export type StepCall = (
+  spec: Omit<CallSpec, 'deadlineSeconds'>
+) => Promise<CallResult>;
+
+export const emptyAuditState = (): AuditState => ({
+  ciPreexisting: [],
+  findings: [],
+  fixes: [],
+  leftovers: [],
+  oracles: '',
+  requirementQuestions: [],
+  requirements: [],
+  route: 'none',
+  routeReason: 'not routed',
+  rulings: [],
+  sources: undefined,
+  tests: [],
+});
+
+/** Everything a flow step reads: one audit's facts, its calls and its state. */
+export type FlowContext = {
+  auditFolder: string;
+  /** The merge base every review range starts from. */
+  base: string;
+  /** Absolute path of `brief.md`, which every judging call reads. */
+  briefFile: string;
+  call: StepCall;
+  effects: Effects;
+  /** The brief lists at least one requirement. */
+  hasRequirements: boolean;
+  /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
+  isMaintainerRepo: boolean;
+  /** Unattended with the autonomy switch on: protected paths are recorded, not fixed. */
+  isUnattendedAutonomy: boolean;
+  /**
+   * The trusted copy of the audit's prompts, checklists and scripts, taken
+   * from the merge base: every prompt read and machinery script run resolves
+   * here, never in the audited tree.
+   */
+  machineryRoot: string;
+  mainRoot: string;
+  pr: number;
+  /** The head when the audit started, for telling new CI failures apart. */
+  preAuditHead: string;
+  /** The audited worktree. */
+  root: string;
+  runFolder: string;
+  state: AuditState;
+};
+
+/** Critical and Major findings are challenged and can reach the judge. */
+export const isCriticalOrMajor = (finding: Finding): boolean =>
+  finding.severity === 'Critical' || finding.severity === 'Major';
+
+/** Appends one event to the audit's log through a flow context. */
+export const logEvent = (
+  context: Pick<FlowContext, 'auditFolder' | 'effects'>,
+  event: Record<string, unknown> & {kind: string}
+): void => {
+  appendEvent(context.effects, context.auditFolder, event);
 };

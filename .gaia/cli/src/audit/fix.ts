@@ -1,0 +1,375 @@
+/**
+ * One fix: the fixer under the verifier, the security writer, the fix-tier
+ * gate with its repairs, then the commit and the dispositions read back.
+ * Also the final gate's repair loop.
+ */
+import path from 'node:path';
+import {applyDispositions, commitAndPush, findingClass} from './fix-commit.js';
+import {repairWriterFile, runSecurityWriters} from './fix-security.js';
+import type {FixSession} from './fix-session.js';
+import {
+  callFixer,
+  continueFixer,
+  declaredPaths,
+  excludeUntracked,
+  FixAbandoned,
+  readResult,
+  resetTree,
+  sha256,
+  trackedChanges,
+  verifyWithRetry,
+} from './fix-session.js';
+import {runBounded, runGate} from './gate.js';
+import {AuditStop, readPrompt} from './model.js';
+import {addFindings} from './review.js';
+import type {Finding, FixRecord, FlowContext} from './state.js';
+import {logEvent} from './state.js';
+import {gitText, makeTempDirectory} from './step-helpers.js';
+
+export type FixOutcome = {
+  after: string;
+  before: string;
+  /** Majors raised for security tests still red after one code fix. */
+  heldOut: Finding[];
+  isCommitted: boolean;
+};
+
+/** A finding about the PR body is recorded; the fixer never edits the body. */
+const PR_BODY_FILE = 'PR body';
+
+// One repair per failing step, two per fix across steps: a third failure is
+// a fix that does not converge, and the judge rules on its findings instead.
+const MAX_GATE_REPAIRS = 2;
+
+const BASELINE_TIMEOUT_SECONDS = 600;
+
+const writeDispositions = (
+  context: FlowContext,
+  file: string,
+  {
+    findings,
+    round,
+    tree,
+  }: {findings: readonly Finding[]; round: number; tree: string}
+): string => {
+  const text = `${JSON.stringify(
+    {
+      enforcement_paths_allowed: [],
+      entries: findings.map((finding) => ({
+        direction: finding.direction ?? '',
+        disposition: 'fix',
+        failure_mode: finding.failureScenario,
+        finding_class: findingClass(finding),
+        line: finding.line ?? 0,
+        member: 'code-review',
+        path: finding.file || 'unknown',
+        reason: finding.source,
+        severity: finding.severity,
+        suggested_fix: '',
+        title: finding.summary,
+      })),
+      root: context.root,
+      round,
+      schema: 1,
+      tree,
+    },
+    undefined,
+    2
+  )}\n`;
+
+  context.effects.writeFile(file, text);
+
+  return sha256(text);
+};
+
+const openSession = (
+  context: FlowContext,
+  round: number,
+  findings: readonly Finding[]
+): FixSession => {
+  const folder = path.join(context.auditFolder, `fix-${round}`);
+
+  context.effects.mkdir(folder);
+  excludeUntracked(context);
+
+  const scratch = makeTempDirectory(context, "the fixer's scratch folder");
+
+  const dispositionsFile = path.join(folder, 'dispositions.json');
+  const tree = gitText(context, 'rev-parse', 'HEAD^{tree}');
+  const dispositionsSha = writeDispositions(context, dispositionsFile, {
+    findings,
+    round,
+    tree,
+  });
+  const baselineFile = path.join(folder, 'baseline.json');
+  const baseline = runBounded(context, BASELINE_TIMEOUT_SECONDS, [
+    'bash',
+    path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),
+    'baseline',
+    '--root',
+    context.root,
+    '--round',
+    String(round),
+    '--out',
+    baselineFile,
+  ]);
+
+  if (baseline.exitCode !== 0) {
+    const output = (baseline.stdout + baseline.stderr).trim().slice(-300);
+
+    throw new Error(
+      `fix ${round} baseline refused (exit ${baseline.exitCode}): ${output}`
+    );
+  }
+
+  return {
+    attempts: 0,
+    baselineFile,
+    baselineSha: sha256(context.effects.readFile(baselineFile) ?? ''),
+    context,
+    dispositionsFile,
+    dispositionsSha,
+    fixerSession: undefined,
+    folder,
+    hasUsedVerifierRetry: false,
+    heldOut: [],
+    resultFile: path.join(scratch, 'fixer-result.json'),
+    round,
+    scratch,
+    securityPaths: [],
+    verifierScript: path.join(
+      folder,
+      `verifier-bin-${round}`,
+      'audit-fix-verify.sh'
+    ),
+    writers: new Map(),
+  };
+};
+
+const isIdle = (session: FixSession): boolean =>
+  trackedChanges(session.context).length === 0 &&
+  !(readResult(session)?.entries ?? []).some(
+    (entry) => entry.disposition === 'fixed' || entry.disposition === 'disputed'
+  );
+
+/** The fix tier after the fix, each failing step repaired once, two in all. */
+const gateWithRepairs = async (session: FixSession): Promise<void> => {
+  const repaired = new Set<string>();
+  let gate = runGate(session.context, 'fix', `fix-${session.round}-1`);
+
+  while (!gate.isPassing) {
+    const failedStep = gate.failedStep ?? 'unknown';
+
+    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+      throw new FixAbandoned(`gate failed at ${failedStep}`);
+    }
+
+    repaired.add(failedStep);
+
+    const log = session.context.effects.readFile(gate.logFile) ?? '';
+    const writerFiles = session.securityPaths.filter(
+      (file) => session.writers.has(file) && log.includes(file)
+    );
+
+    if (writerFiles.length > 0) {
+      for (const file of writerFiles) {
+        // eslint-disable-next-line no-await-in-loop -- each writer repair is checked against the tree the one before it left
+        await repairWriterFile(session, file, {
+          failedStep,
+          logFile: gate.logFile,
+        });
+      }
+    } else {
+      const declared = declaredPaths(session);
+      const gatePaths = trackedChanges(session.context).filter(
+        (file) => !declared.includes(file)
+      );
+
+      // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
+      await continueFixer(session, 'fixer-gate', {
+        LOG: gate.logFile,
+        STEP: failedStep,
+      });
+      // eslint-disable-next-line no-await-in-loop -- the verifier judges the repair just made
+      await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
+    }
+
+    gate = runGate(
+      session.context,
+      'fix',
+      `fix-${session.round}-${repaired.size + 1}`
+    );
+  }
+};
+
+const fixAndCommit = async (
+  session: FixSession,
+  {
+    findings,
+    label,
+    record,
+  }: {findings: readonly Finding[]; label: string; record: FixRecord}
+): Promise<void> => {
+  const protectedPrompt =
+    session.context.isUnattendedAutonomy ?
+      `\n${readPrompt(session.context, 'fixer-protected-path', {})}`
+    : '';
+
+  await callFixer(
+    session,
+    readPrompt(session.context, 'fixer', {
+      BRIEF_FILE: session.context.briefFile,
+      DISPOSITIONS: session.dispositionsFile,
+      RESULT: session.resultFile,
+      ROOT: session.context.root,
+      ROUND: String(session.round),
+      TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
+    }) + protectedPrompt
+  );
+
+  if (isIdle(session)) {
+    logEvent(session.context, {kind: 'fixer-idle', round: session.round});
+    await continueFixer(session, 'fixer-idle', {});
+  }
+
+  await verifyWithRetry(session, []);
+  await runSecurityWriters(
+    session,
+    readResult(session)?.securityBehaviors ?? []
+  );
+  await gateWithRepairs(session);
+
+  const committedPaths = commitAndPush(session, label, record);
+
+  await applyDispositions(session, findings, committedPaths);
+  logEvent(session.context, {
+    fixed: findings.filter((finding) => finding.outcome === 'fixed').length,
+    head: record.after,
+    kind: 'fix',
+    label,
+    outcome: record.outcome,
+    round: session.round,
+  });
+};
+
+/**
+ * Fixes the open findings in `findings` once and commits the repair. A
+ * finding about the PR body is recorded, never fixed.
+ */
+export const runFix = async (
+  context: FlowContext,
+  label: string,
+  findings: readonly Finding[]
+): Promise<FixOutcome> => {
+  const before = gitText(context, 'rev-parse', 'HEAD');
+  const open = findings.filter((finding) => finding.outcome === 'open');
+
+  for (const finding of open.filter(
+    (candidate) => candidate.file === PR_BODY_FILE
+  )) {
+    finding.outcome = 'recorded';
+    finding.notes.push('a PR body finding: recorded, not fixed by the fixer');
+  }
+
+  const targets = open.filter((finding) => finding.file !== PR_BODY_FILE);
+
+  if (targets.length === 0) {
+    return {after: before, before, heldOut: [], isCommitted: false};
+  }
+
+  const record: FixRecord = {
+    after: before,
+    before,
+    isCommitted: false,
+    label,
+    outcome: 'started',
+    round: context.state.fixes.length + 1,
+  };
+
+  context.state.fixes.push(record);
+
+  const session = openSession(context, record.round, targets);
+
+  try {
+    await fixAndCommit(session, {findings: targets, label, record});
+  } catch (error) {
+    if (!(error instanceof FixAbandoned)) throw error;
+
+    resetTree(context);
+    record.outcome = `not committed: ${error.message}`;
+
+    for (const finding of targets.filter(
+      (candidate) => candidate.outcome === 'open'
+    )) {
+      finding.notes.push(`fix ${record.round} failed: ${error.message}`);
+    }
+
+    logEvent(context, {
+      kind: 'fix-abandoned',
+      round: record.round,
+      why: error.message,
+    });
+  }
+
+  return {
+    after: record.after,
+    before,
+    heldOut: session.heldOut,
+    isCommitted: record.isCommitted,
+  };
+};
+
+/**
+ * Runs the final tier; a failing step gets one repair (two in all), each
+ * committed through a fix with its own fix tier. Still failing parks.
+ */
+export const repairFinalGate = async (
+  context: FlowContext
+): Promise<FixOutcome> => {
+  const before = gitText(context, 'rev-parse', 'HEAD');
+  const repaired = new Set<string>();
+  const heldOut: Finding[] = [];
+  const repairs: Finding[] = [];
+  let gate = runGate(context, 'final', 'final-1');
+
+  while (!gate.isPassing) {
+    const failedStep = gate.failedStep ?? 'unknown';
+
+    if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
+      throw new AuditStop('parked', `final gate: ${failedStep}`);
+    }
+
+    repaired.add(failedStep);
+    const [repair] = addFindings(context, 'final-gate', [
+      {
+        failure_scenario: `the final gate fails at its ${failedStep} step; the log is ${gate.logFile}, read its end`,
+        file: '',
+        severity: 'Major',
+        summary: `the final gate fails at its ${failedStep} step`,
+      },
+    ]);
+
+    if (repair !== undefined) {
+      repairs.push(repair);
+      repair.challenger = 'stands';
+      repair.challengerText = 'a failing gate step is not challenged';
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- the final tier reruns on the repair this fix commits
+    const outcome = await runFix(context, 'final-gate', repair ? [repair] : []);
+
+    heldOut.push(...outcome.heldOut);
+    gate = runGate(context, 'final', `final-${repaired.size + 1}`);
+  }
+
+  // A step that now passes was repaired, whatever the fixer's own entry said.
+  for (const finding of repairs.filter(
+    (candidate) => candidate.outcome === 'open'
+  )) {
+    finding.outcome = 'fixed';
+  }
+
+  const after = gitText(context, 'rev-parse', 'HEAD');
+
+  return {after, before, heldOut, isCommitted: after !== before};
+};

@@ -1,0 +1,20 @@
+You are the independent judge of a code audit that reached its stop bound. You have a fresh context and edit nothing. The requirements are in {{BRIEF_FILE}}; when it records no requirement, judge against the pull request description and the code. Read whatever code you need; use git (log, show, diff) to read history.
+
+The finding still standing ({{WHY}}):
+{{FINDING}}
+
+The audit's fix attempts, as commit ranges you can read with `git show` or `git diff`:
+{{FIXES}}
+
+The challenger's verdict on it: {{CHALLENGER}}
+
+The fix reviews' findings so far:
+{{REVIEWS}}
+
+Decide exactly one:
+
+- refute: the finding is wrong. Only with concrete counter-evidence: put the `file:line` of a guard, a test or a code path that proves the failure cannot occur in `evidence`, quoting it. Without a `file:line`, you may not refute.
+- redirect: the finding is real and a different repair would fix it. Put that approach, named concretely (what to change, where, and why it differs from the attempts above), in `approach`. The audit makes one last fix with it.
+- park: the finding is real or unsettled and no repair you can name will close it. The pull request is not merged; a human decides.
+
+You can never accept the finding and let the pull request merge with it. Put your reasoning in `reasoning`.

@@ -1,0 +1,114 @@
+import {expect, test} from 'vitest';
+import type {ProcessResult} from '../../util/run-process.js';
+import {routeAudit} from '../route.js';
+import type {FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+const flowContext = (effects: FakeEffects): FlowContext => ({
+  auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
+  base: 'base-sha',
+  briefFile: '/main/.gaia/local/runs/feat/x/audit/t/brief.md',
+  call: async () => {
+    throw new Error('no model call expected');
+  },
+  effects,
+  hasRequirements: true,
+  isMaintainerRepo: false,
+  isUnattendedAutonomy: false,
+  machineryRoot: '/machinery',
+  mainRoot: '/main',
+  pr: 12,
+  preAuditHead: 'head-sha',
+  root: '/tree',
+  runFolder: '/main/.gaia/local/runs/feat/x',
+  state: emptyAuditState(),
+});
+
+const answering =
+  (classifier: ProcessResult, changed: ProcessResult = ok('')) =>
+  (call: RunCall): ProcessResult | undefined => {
+    if (call.command === 'bash') return classifier;
+    if (call.command === 'git') return changed;
+
+    return undefined;
+  };
+
+const route = (classifier: ProcessResult, changed?: ProcessResult) => {
+  const effects = fakeEffects({onRun: answering(classifier, changed)});
+
+  return {effects, result: routeAudit(flowContext(effects))};
+};
+
+test('a light classifier line with only web app paths routes light and runs the trusted router copy', () => {
+  const {effects, result} = route(
+    ok('light\tquick-eligible\n'),
+    ok('apps/web/app/components/card/index.tsx\napps/web/app/notes.md\n')
+  );
+
+  expect(result).toEqual({reason: 'quick-eligible', route: 'light'});
+  expect(effects.runs.map(({args, command}) => [command, ...args])).toEqual([
+    [
+      'bash',
+      '/machinery/.gaia/scripts/audit-light-route.sh',
+      '--root',
+      '/tree',
+      '--first-dispatch',
+    ],
+    ['git', '-C', '/tree', 'diff', '--name-only', 'base-sha...HEAD'],
+  ]);
+});
+
+test('a full classifier line routes full with its reason', () => {
+  expect(route(ok('full\tover-cap\n')).result).toEqual({
+    reason: 'over-cap',
+    route: 'full',
+  });
+});
+
+test('a classifier error routes full and says why', () => {
+  expect(route(fail('boom', 2)).result).toEqual({
+    reason: 'the route classifier exited 2',
+    route: 'full',
+  });
+});
+
+test.each([
+  ['an unknown decision', 'maybe\tquick-eligible\n'],
+  ['no reason', 'light\n'],
+  ['an extra field', 'light\tquick-eligible\textra\n'],
+  ['two lines', 'light\tquick-eligible\nfull\tover-cap\n'],
+  ['no output', ''],
+])('an unparseable classifier line (%s) routes full', (_name, stdout) => {
+  expect(route(ok(stdout)).result).toEqual({
+    reason: 'the route classifier printed an unreadable line',
+    route: 'full',
+  });
+});
+
+test('light from the classifier with a path outside the web app routes full naming the path', () => {
+  expect(
+    route(
+      ok('light\tquick-eligible\n'),
+      ok('apps/web/app/notes.md\n.gaia/scripts/x.sh\n')
+    ).result
+  ).toEqual({
+    reason: '.gaia/scripts/x.sh is outside the web app',
+    route: 'full',
+  });
+});
+
+test('light from the classifier with unreadable changed paths routes full', () => {
+  expect(route(ok('light\tquick-eligible\n'), fail()).result).toEqual({
+    reason: 'the changed paths could not be read',
+    route: 'full',
+  });
+});
+
+test('light from the classifier with no changed path routes full', () => {
+  expect(route(ok('light\tquick-eligible\n'), ok('')).result).toEqual({
+    reason: 'the branch changes no path',
+    route: 'full',
+  });
+});

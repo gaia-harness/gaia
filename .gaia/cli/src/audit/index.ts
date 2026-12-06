@@ -13,11 +13,10 @@ import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {parseValueFlags} from '../util/parse-value-flags.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
-import type {BriefSources} from './brief.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
-import type {CallResult, CallSpec, ModelContext} from './model.js';
+import type {ModelContext} from './model.js';
 import {
   AuditStop,
   callModel,
@@ -28,47 +27,33 @@ import type {AuditOptions, Preflight} from './preflight.js';
 import {runPreflight} from './preflight.js';
 import {priceCalls, publishVerdict} from './publish.js';
 import type {
-  Finding,
-  Leftover,
+  AuditState,
   ModelCallRecord,
-  RecordRoute,
   RecordVerdict,
-  Requirement,
+  StepCall,
 } from './state.js';
-import {appendEvent} from './state.js';
+import {appendEvent, emptyAuditState} from './state.js';
 import {killLiveChildren} from './supervise.js';
 
 /** The audit's order and bound; it returns on clean and throws to stop. */
 export type AuditFlow = (session: AuditSession) => Promise<void>;
 
-type AuditSession = {
+/** One audit run as its flow sees it, after preflight. */
+export type AuditSession = {
   /** One supervised model call; its record joins `calls`. */
-  call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>;
+  call: StepCall;
   calls: ModelCallRecord[];
   effects: Effects;
   /** Set by the driver's signal: no further model call may spawn. */
   isInterrupted: boolean;
+  /** Set when the flow has ended: no further model call may spawn. */
+  isStopped: boolean;
   model: ModelContext;
   options: AuditOptions;
-  /** Calls started and not yet settled, so an interrupt can wait them out. */
+  /** Calls started and not yet settled, so a stop can wait them out. */
   pendingCalls: Set<Promise<unknown>>;
   preflight: Preflight;
   state: AuditState;
-};
-
-/** What a flow records as it goes; a park or an error keeps what it had. */
-type AuditState = {
-  ciPreexisting: string[];
-  findings: Finding[];
-  leftovers: Leftover[];
-  oracles: string;
-  requirementQuestions: string[];
-  requirements: Requirement[];
-  route: RecordRoute;
-  routeReason: string;
-  rulings: string[];
-  sources: BriefSources | undefined;
-  tests: string[];
 };
 
 const EXIT = {
@@ -81,20 +66,6 @@ const EXIT = {
 
 const USAGE =
   'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]\n';
-
-const emptyState = (): AuditState => ({
-  ciPreexisting: [],
-  findings: [],
-  leftovers: [],
-  oracles: '',
-  requirementQuestions: [],
-  requirements: [],
-  route: 'none',
-  routeReason: 'not routed',
-  rulings: [],
-  sources: undefined,
-  tests: [],
-});
 
 type Stop = {exitCode: number; reason: string; verdict: RecordVerdict};
 
@@ -117,9 +88,11 @@ const stopFor = (error: unknown): Stop => {
 };
 
 // Resolves on the flow's own end; rejects with an interrupting AuditStop the
-// moment the driver gets SIGINT or SIGTERM, after killing every live child's
-// group and letting the killed calls settle, so each joins `calls`. The flow
-// is not cancelled, but `session.call` refuses to spawn once interrupted.
+// moment the driver gets SIGINT or SIGTERM. However the flow ends, a call it
+// started and never awaited (a sibling of one that failed) may still be
+// running: `session.call` stops spawning, every live child's group is killed,
+// and the killed calls settle, so each joins `calls` before anything
+// publishes. The flow itself is not cancelled.
 const runUntilSignal = async (
   session: AuditSession,
   flow: AuditFlow
@@ -135,20 +108,23 @@ const runUntilSignal = async (
 
   try {
     await Promise.race([flow(session), interrupted]);
-  } catch (error: unknown) {
-    if (session.isInterrupted) {
-      await Promise.allSettled(session.pendingCalls);
-    }
-
-    throw error;
   } finally {
+    session.isStopped = true;
     handler.remove?.();
+    // The signal handler already killed every group, and no call spawns
+    // after it.
+    if (!session.isInterrupted) killLiveChildren(session.model, 'SIGKILL');
+    await Promise.allSettled(session.pendingCalls);
   }
 };
 
-const refuseWhenInterrupted = (session: AuditSession): void => {
+const refuseWhenStopped = (session: AuditSession): void => {
   if (session.isInterrupted) {
     throw new AuditStop('interrupted', 'the driver was interrupted');
+  }
+
+  if (session.isStopped) {
+    throw new Error('a model call started after the audit flow ended');
   }
 };
 
@@ -196,7 +172,7 @@ export const runAudit = async (
 
   const session: AuditSession = {
     call: async (spec) => {
-      refuseWhenInterrupted(session);
+      refuseWhenStopped(session);
 
       const running = callModel(model, {
         ...spec,
@@ -211,7 +187,7 @@ export const runAudit = async (
       try {
         const result = await running;
 
-        refuseWhenInterrupted(session);
+        refuseWhenStopped(session);
 
         return result;
       } finally {
@@ -221,20 +197,21 @@ export const runAudit = async (
     calls,
     effects,
     isInterrupted: false,
+    isStopped: false,
     model,
     options,
     pendingCalls: new Set(),
     preflight,
-    state: emptyState(),
+    state: emptyAuditState(),
   };
   let stop: Stop = {exitCode: EXIT.clean, reason: '', verdict: 'clean'};
 
   try {
-    model.readOnlySettingsFile = writeReadOnlySettings(
-      effects,
-      options.root,
-      preflight.auditFolder
-    );
+    model.readOnlySettingsFile = writeReadOnlySettings(effects, {
+      auditFolder: preflight.auditFolder,
+      machineryRoot: preflight.machineryRoot,
+      root: options.root,
+    });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
     stop = stopFor(error);
@@ -247,7 +224,12 @@ export const runAudit = async (
   const summary: AuditSummary = {
     ...session.state,
     callCostsUsd: priceCalls(
-      {effects, mainRoot: options.mainRoot, root: options.root},
+      {
+        effects,
+        machineryRoot: preflight.machineryRoot,
+        mainRoot: options.mainRoot,
+        root: options.root,
+      },
       calls,
       effects.now().toISOString().slice(0, 10)
     ),
@@ -266,6 +248,7 @@ export const runAudit = async (
         auditFolder: preflight.auditFolder,
         base: preflight.base,
         effects,
+        machineryRoot: preflight.machineryRoot,
         mainRoot: options.mainRoot,
         pr: options.pr,
         root: options.root,

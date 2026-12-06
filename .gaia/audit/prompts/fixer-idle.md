@@ -1,0 +1,1 @@
+You changed no file and repaired no entry. Repair the entries now with the Edit tool, one file at a time (a hook that blocked another tool does not block Edit), then rewrite {{RESULT}}. cannot_fix is only for a defect no change in scope can repair.

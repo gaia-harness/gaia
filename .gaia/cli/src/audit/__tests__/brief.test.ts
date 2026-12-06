@@ -48,6 +48,7 @@ const withCaptures = (effects: FakeEffects): FakeEffects => {
 const input = (effects: FakeEffects): BriefInput => ({
   auditFolder: FOLDER,
   effects,
+  machineryRoot: '/machinery',
   mainRoot: '/main',
   pr: 12,
   root: '/tree',
@@ -166,9 +167,13 @@ describe('redactSecrets', () => {
       onRun: () => ok('{"hookSpecificOutput":{"permissionDecision":"deny"}}'),
     });
 
-    expect(redactSecrets(effects, '/tree', requirements)[0]?.text).toBe(
-      '[redacted: held a secret]'
-    );
+    expect(
+      redactSecrets(
+        effects,
+        {machineryRoot: '/tree', root: '/tree'},
+        requirements
+      )[0]?.text
+    ).toBe('[redacted: held a secret]');
   });
 
   test('a hook that cannot run redacts too', () => {
@@ -176,21 +181,29 @@ describe('redactSecrets', () => {
       onRun: () => ({exitCode: 127, stderr: 'no bash', stdout: ''}),
     });
 
-    expect(redactSecrets(effects, '/tree', requirements)[0]?.text).toBe(
-      '[redacted: held a secret]'
-    );
+    expect(
+      redactSecrets(
+        effects,
+        {machineryRoot: '/tree', root: '/tree'},
+        requirements
+      )[0]?.text
+    ).toBe('[redacted: held a secret]');
   });
 
   test('a requirement the hook allows is kept', () => {
-    expect(redactSecrets(fakeEffects(), '/tree', requirements)).toEqual(
-      requirements
-    );
+    expect(
+      redactSecrets(
+        fakeEffects(),
+        {machineryRoot: '/tree', root: '/tree'},
+        requirements
+      )
+    ).toEqual(requirements);
   });
 });
 
 const template = (effects: FakeEffects): FakeEffects => {
   effects.files.set(
-    '/tree/.gaia/audit/prompts/distiller.md',
+    '/machinery/.gaia/audit/prompts/distiller.md',
     'Read {{INPUT_FILE}} whole.'
   );
 

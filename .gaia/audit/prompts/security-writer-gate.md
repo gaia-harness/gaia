@@ -1,0 +1,1 @@
+The quality gate failed at its {{STEP}} step on {{FILE}}, a test you wrote. The log is {{LOG}}; read its end. Fix your file's type and lint problems without loosening what it asserts; edit no other file.

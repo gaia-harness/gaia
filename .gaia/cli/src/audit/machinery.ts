@@ -1,0 +1,102 @@
+/**
+ * The audit's trusted machinery: the prompts, checklists and scripts that
+ * decide a verdict. The driver loads every one of them from the merge base,
+ * never from the branch it audits, so a branch that weakens its own review
+ * prompt or the read-only child's allow rows is still audited by the base's
+ * copy. A path missing at the base refuses the audit rather than falling back
+ * to the branch's copy.
+ */
+import path from 'node:path';
+import type {Effects} from './effects.js';
+
+/**
+ * Every file or folder the driver reads or runs to judge a change. Each must
+ * also be in the autonomy protected set (`.gaia/autonomy-protected-paths.json`,
+ * checked by a test), so an unattended fix cannot merge a weakened copy.
+ */
+export const trustedMachineryPaths = [
+  '.gaia/audit/prompts',
+  '.gaia/audit/checklists',
+  '.gaia/scripts/audit-code-review.sh',
+  '.gaia/scripts/audit-code-review-child.sh',
+  '.gaia/scripts/audit-code-review-guard.sh',
+  '.gaia/scripts/audit-fix-verify.sh',
+  '.gaia/scripts/audit-light-route.sh',
+  '.gaia/scripts/audit-frontend-oracles.sh',
+  '.gaia/scripts/autonomy-lib.sh',
+  '.gaia/scripts/autonomy-park.sh',
+  '.gaia/scripts/machine-local-ref-lib.sh',
+  '.gaia/scripts/pr-review-bundle.sh',
+  '.gaia/scripts/pr-review-guard.sh',
+  '.gaia/scripts/pr-wait-merge.sh',
+  '.gaia/scripts/token-pricing-lib.sh',
+  '.gaia/scripts/usage.sh',
+  '.gaia/scripts/worthiness-step.sh',
+  '.claude/hooks/block-secrets-write.sh',
+  '.claude/hooks/lib/cross-repo-refusal.sh',
+] as const;
+
+/**
+ * What the copy holds: each trusted path's top two path segments, whole, so
+ * the libraries a script sources beside itself resolve in the copy, plus
+ * `.gaia`'s own top-level files, which scripts read relative to their folder
+ * (`../autonomy-park-reasons.json`).
+ */
+export const machineryArchivePathspecs = (): string[] => [
+  ...new Set(
+    trustedMachineryPaths.map((trusted) =>
+      trusted.split('/').slice(0, 2).join('/')
+    )
+  ),
+  ':(glob).gaia/*',
+];
+
+export type MachineryResult =
+  {machineryRoot: string; ok: true} | {message: string; ok: false};
+
+/**
+ * Copies the trusted machinery as it stands at `base` into
+ * `<auditFolder>/machinery/`, laid out as in the repository.
+ */
+export const materializeMachinery = (
+  effects: Effects,
+  input: {auditFolder: string; base: string; root: string}
+): MachineryResult => {
+  const {auditFolder, base, root} = input;
+  const missing = trustedMachineryPaths.filter(
+    (trusted) =>
+      effects.run('git', ['-C', root, 'cat-file', '-e', `${base}:${trusted}`])
+        .exitCode !== 0
+  );
+
+  if (missing.length > 0) {
+    return {
+      message: `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing at the merge base ${base.slice(0, 9)}; the audit loads its machinery from there, never from the branch, so merge the change that adds it first`,
+      ok: false,
+    };
+  }
+
+  const machineryRoot = path.join(auditFolder, 'machinery');
+
+  effects.mkdir(machineryRoot);
+
+  const extracted = effects.run('bash', [
+    '-c',
+    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
+    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
+    'materialize-machinery',
+    root,
+    base,
+    machineryRoot,
+    ...machineryArchivePathspecs(),
+  ]);
+
+  if (extracted.exitCode !== 0) {
+    return {
+      message: `cannot copy the audit machinery from the merge base: ${extracted.stderr.trim()}`,
+      ok: false,
+    };
+  }
+
+  return {machineryRoot, ok: true};
+};

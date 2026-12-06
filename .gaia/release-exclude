@@ -27,6 +27,11 @@
 .claude/agents/code-audit-maintainer-shell.md
 .claude/agents/code-audit-maintainer-node.md
 .claude/commands/distribution-vet.md
+# The audit review's maintainer checklists: defect lists for GAIA's own
+# framework shell and CLI TypeScript, appended only in the maintainer repo,
+# so an adopter clone would carry lists nothing appends.
+.gaia/audit/checklists/maintainer-shell.md
+.gaia/audit/checklists/maintainer-node.md
 # verify-required-checks.sh declares the required_status_checks the GAIA team's own
 # branch ruleset must enforce (job names like "Audit CI Tests" that only exist
 # on maintainer-only, release-excluded workflows); an adopter clone has no such

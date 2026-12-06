@@ -1,0 +1,143 @@
+/**
+ * The PR review: one read-only reviewer over a bundle of the whole pull
+ * request, with the brief standing in as its spec. Its findings take the same
+ * path as the code review's. A finding about the PR body stays in the list;
+ * the fix step records it.
+ */
+import path from 'node:path';
+import {AuditStop, readPrompt} from './model.js';
+import {addFindings} from './review.js';
+import type {Finding, FlowContext} from './state.js';
+import {logEvent} from './state.js';
+import {callStep, makeTempDirectory, parseArray} from './step-helpers.js';
+
+const ATTEMPTS = 2;
+
+const script = (context: FlowContext, name: string): string =>
+  path.join(context.machineryRoot, '.gaia/scripts', name);
+
+const buildBundle = (context: FlowContext, directory: string): string => {
+  const bundle = path.join(directory, 'bundle');
+  const built = context.effects.run('bash', [
+    script(context, 'pr-review-bundle.sh'),
+    '--root',
+    context.root,
+    '--pr',
+    String(context.pr),
+    '--out',
+    bundle,
+  ]);
+
+  if (built.exitCode !== 0) {
+    const detail = `${built.stdout}${built.stderr}`.trim().slice(0, 200);
+
+    throw new AuditStop(
+      'parked',
+      `the PR review bundle failed (exit ${built.exitCode}): ${detail}`
+    );
+  }
+
+  // The bundle's spec is the issues' text; the audit judges against the brief.
+  const brief = context.effects.readFile(context.briefFile) ?? '';
+
+  context.effects.writeFile(path.join(bundle, 'spec.md'), brief);
+
+  return bundle;
+};
+
+const guard = (
+  context: FlowContext,
+  args: readonly string[]
+): {exitCode: number; stdout: string} => {
+  const result = context.effects.run('bash', [
+    script(context, 'pr-review-guard.sh'),
+    ...args,
+  ]);
+
+  return {exitCode: result.exitCode, stdout: result.stdout.trim()};
+};
+
+/** One reviewer call between a snapshot and a compare; the findings, if any. */
+const attemptReview = async (
+  context: FlowContext,
+  paths: {bundle: string; directory: string},
+  attempt: number
+): Promise<undefined | unknown[]> => {
+  const before = path.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path.join(paths.directory, `guard-after-${attempt}.json`);
+  const output = path.join(paths.directory, 'pr-review.json');
+  const snapshot = guard(context, [
+    'snapshot',
+    '--root',
+    context.root,
+    '--run-folder',
+    context.runFolder,
+    '--pr',
+    String(context.pr),
+    '--out',
+    before,
+  ]);
+
+  if (snapshot.exitCode !== 0) {
+    throw new AuditStop(
+      'parked',
+      `the tree could not be snapshotted for the PR review: ${snapshot.stdout}`
+    );
+  }
+
+  await callStep(context, {
+    agent: 'pr-reviewer',
+    kind: 'pr-review',
+    prompt: readPrompt(context, 'pr-review', {
+      BUNDLE: paths.bundle,
+      OUTPUT: output,
+    }),
+    shape: 'agentWrite',
+    step: `pr-review-${attempt}`,
+  });
+
+  const compared = guard(context, [
+    'compare',
+    '--before',
+    before,
+    '--after',
+    after,
+    '--output-file',
+    output,
+  ]);
+
+  if (compared.exitCode !== 0) {
+    throw new AuditStop(
+      'parked',
+      `the PR reviewer changed the tree: ${compared.stdout}`.slice(0, 280)
+    );
+  }
+
+  return parseArray(context.effects.readFile(output) ?? '');
+};
+
+/** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
+export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
+  const directory = makeTempDirectory(context, 'the PR review');
+  const bundle = buildBundle(context, directory);
+
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    // Attempts are sequential on purpose: the second runs only after the first
+    // wrote nothing.
+    // eslint-disable-next-line no-await-in-loop -- a retry follows the failure
+    const raw = await attemptReview(context, {bundle, directory}, attempt);
+
+    if (raw !== undefined) {
+      const findings = addFindings(context, 'pr-review', raw);
+
+      logEvent(context, {findings: findings.length, kind: 'pr-review'});
+
+      return findings;
+    }
+  }
+
+  throw new AuditStop(
+    'parked',
+    'the PR reviewer wrote no findings array twice'
+  );
+};

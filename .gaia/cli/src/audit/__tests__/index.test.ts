@@ -4,7 +4,7 @@ import {parseAuditArguments, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {mainRoot: '/main', pr: 12, root: '/tree'};
@@ -70,7 +70,7 @@ const passingEffects = (
   });
 
   effects.files.set(
-    '/tree/.gaia/scripts/audit-code-review.sh',
+    '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/scripts/audit-code-review.sh',
     'REVIEW_TIMEOUT_SECONDS=1080\nREVIEW_VERSION_FLOOR=2.1.296\n'
   );
 
@@ -106,8 +106,10 @@ afterEach(() => {
 });
 
 const parkCall = (effects: FakeEffects): RunCall | undefined =>
-  effects.runs.find((run) =>
-    run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+  effects.runs.find(
+    (run) =>
+      run.command === 'bash' &&
+      run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
   );
 
 const recordOf = (effects: FakeEffects): {reason: string; verdict: string} =>
@@ -156,7 +158,9 @@ describe('runAudit', () => {
       'gaia audit: refused: claude 2.1.100; the audit needs 2.1.296 or later'
     );
     expect(effects.spawned).toEqual([]);
-    expect(effects.runs.some((run) => run.command === 'gh')).toBe(false);
+    expect(
+      effects.runs.some((run) => run.command === 'gh' && run.args[0] === 'api')
+    ).toBe(false);
   });
 
   test.each<
@@ -316,6 +320,52 @@ describe('runAudit', () => {
     expect(effects.spawned).toHaveLength(1);
     expect(
       [...effects.files.values()].some((text) => text.includes('1 model calls'))
+    ).toBe(true);
+  });
+
+  test('a flow that stops while a sibling call still runs kills that child before publishing', async () => {
+    const effects = passingEffects();
+    const recordSpawn = effects.spawnDetached;
+    const recordKill = effects.killGroup;
+    const children = [pendingChild(501), pendingChild(502)];
+    let published = false;
+
+    effects.spawnDetached = (spec) => {
+      recordSpawn(spec);
+
+      return children[effects.spawned.length - 1] ?? pendingChild(0);
+    };
+
+    effects.killGroup = (pid, signal) => {
+      recordKill(pid, signal);
+      expect(published).toBe(false);
+      children.find((child) => child.pid === pid)?.finish(137);
+    };
+
+    const flow: AuditFlow = async (session) => {
+      const slow = session.call(callSpec('slow'));
+      const quick = session.call(callSpec('quick'));
+
+      children[1]?.finish(0);
+      await quick;
+      // The killed call returns after the flow ended, so it rejects; the
+      // driver never awaits a call the flow abandoned.
+      slow.catch(() => {});
+
+      throw new AuditStop('parked', 'a finding stands');
+    };
+
+    const exitCode = await runAudit(effects, OPTIONS, flow);
+
+    published = true;
+    expect(exitCode).toBe(3);
+    expect(effects.signals).toEqual([{pid: 501, signal: 'SIGKILL'}]);
+    expect(recordOf(effects)).toMatchObject({
+      reason: 'a finding stands',
+      verdict: 'parked',
+    });
+    expect(
+      [...effects.files.values()].some((text) => text.includes('2 model calls'))
     ).toBe(true);
   });
 

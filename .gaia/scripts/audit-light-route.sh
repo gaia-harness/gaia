@@ -4,6 +4,12 @@
 # dispatch the member itself (`full`), from the roster and git state alone.
 #
 #   audit-light-route.sh --root <abs-checkout-root> --member <name> [--check]
+#   audit-light-route.sh --root <abs-checkout-root> --first-dispatch
+#
+# --first-dispatch is the audit driver's route question: it takes no --member
+# (the quick member is implied), persists nothing (as --check), skips the
+# member digest, and goes straight to the merge-base path below whatever
+# clearances or refusals exist, so the whole branch-own delta is measured.
 #
 # stdout is exactly one line, `<route>\t<reason>`, and the exit is 0 whenever a
 # line was printed. Exit 2 is a usage error. Every consumer reads any non-zero
@@ -132,6 +138,7 @@ apps/web/app/**/*.stories.tsx'
 
 _light_route_usage() {
   printf 'usage: audit-light-route.sh --root <abs-checkout-root> --member <name> [--check]\n' >&2
+  printf '       audit-light-route.sh --root <abs-checkout-root> --first-dispatch\n' >&2
 }
 
 # The single source of the fence nonce. A bats case sources this file and
@@ -384,7 +391,7 @@ light_route_main() {
   root=""
   member=""
   check_only="false"
-  local root_seen=0 member_seen=0
+  local first_dispatch="false" root_seen=0 member_seen=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root | --member)
@@ -393,9 +400,16 @@ light_route_main() {
         shift 2
         ;;
       --check) check_only="true"; shift ;;
+      --first-dispatch) first_dispatch="true"; shift ;;
       *) printf 'audit-light-route: unknown argument: %s\n' "$1" >&2; _light_route_usage; exit 2 ;;
     esac
   done
+  if [ "$first_dispatch" = "true" ]; then
+    [ "$member_seen" -eq 0 ] || { printf 'audit-light-route: --first-dispatch takes no --member\n' >&2; _light_route_usage; exit 2; }
+    member="$QUICK_MEMBER"
+    member_seen=1
+    check_only="true"
+  fi
   [ "$root_seen" -eq 1 ] && [ "$member_seen" -eq 1 ] || { _light_route_usage; exit 2; }
   case "$root" in /*) ;; *) printf 'audit-light-route: --root must be absolute\n' >&2; exit 2 ;; esac
   # The member names the record and input file paths.
@@ -417,12 +431,18 @@ light_route_main() {
 
   local digest_lines digest_line
   digest=""
-  digest_lines="$(audit_branch_digests_local "$root" 2>/dev/null)" || digest_lines=""
-  while IFS= read -r digest_line; do
-    [ "${digest_line%%"$TAB"*}" = "$member" ] && digest="${digest_line#*"$TAB"}"
-  done <<<"$digest_lines"
-  case "$digest" in *[!0-9a-f]* | '') _light_route_degraded ;; esac
-  [ "${#digest}" -eq 64 ] || _light_route_degraded
+  if [ "$first_dispatch" = "true" ]; then
+    # The digest only keys the record and the reviewer input header, and this
+    # mode writes neither.
+    digest="first-dispatch"
+  else
+    digest_lines="$(audit_branch_digests_local "$root" 2>/dev/null)" || digest_lines=""
+    while IFS= read -r digest_line; do
+      [ "${digest_line%%"$TAB"*}" = "$member" ] && digest="${digest_line#*"$TAB"}"
+    done <<<"$digest_lines"
+    case "$digest" in *[!0-9a-f]* | '') _light_route_degraded ;; esac
+    [ "${#digest}" -eq 64 ] || _light_route_degraded
+  fi
   head_sha="$(git -C "$root" rev-parse --verify --quiet HEAD 2>/dev/null)" || _light_route_degraded
   head_tree="$(git -C "$root" rev-parse --verify --quiet 'HEAD^{tree}' 2>/dev/null)" || _light_route_degraded
   scratch_directory="$(mktemp -d 2>/dev/null)" || _light_route_degraded
@@ -475,7 +495,11 @@ light_route_main() {
   # excluded, whose tree carries this member's earned full clearance or its
   # refusal, either at the current version.
   local main_reference=""
-  _light_route_resolve_anchor
+  if [ "$first_dispatch" = "true" ]; then
+    _light_route_enter_merge_base
+  else
+    _light_route_resolve_anchor
+  fi
 
   # A refusal anchor brings its open findings. Anything the router cannot read
   # or cannot call safe counts as security, so a cheap reviewer never signs off

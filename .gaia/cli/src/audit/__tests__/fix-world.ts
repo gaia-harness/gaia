@@ -1,0 +1,392 @@
+import {readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import type {ProcessResult} from '../../util/run-process.js';
+import {
+  finalTierSteps,
+  fixTierSteps,
+  maintainerFixTierSteps,
+  valueSetsStep,
+} from '../gate.js';
+import type {CallResult, CallSpec} from '../model.js';
+import type {Finding, FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+
+/** A scripted repository: what git, the verifier and the gate answer. */
+export type World = {
+  /** Paths the whole audited change touched, for the final tier. */
+  auditChanged: string[];
+  changed: string[];
+  commitExit: number;
+  /** Per gate step name, exit codes in order; a missing entry passes. */
+  gate: Record<string, number[]>;
+  gateOutput: Record<string, string>;
+  head: string;
+  /** Repo-relative paths the protected-path matcher confirms. */
+  protectedPaths: string[];
+  pushExit: number;
+  /** Bounded runs, as argv. */
+  runs: string[][];
+  securityRuns: number[];
+  staged: string[];
+  untracked: string[];
+  /** Per verifier check, its errors; an empty list passes. */
+  verdicts: string[][];
+  writerChecks: number[];
+  writerDelta: string[];
+};
+
+export const ROOT = '/tree';
+
+export const MACHINERY = '/machinery';
+
+export const AUDIT = '/audit';
+
+export const SCRATCH = '/scratch';
+
+export const RESULT_FILE = `${SCRATCH}/fixer-result.json`;
+
+const stepNames = new Map(
+  [
+    valueSetsStep,
+    ...fixTierSteps,
+    ...maintainerFixTierSteps,
+    ...finalTierSteps,
+  ].map((step) => [[step.command, ...step.args].join(' '), step.name])
+);
+
+export const newWorld = (overrides: Partial<World> = {}): World => ({
+  auditChanged: ['src/a.ts'],
+  changed: [],
+  commitExit: 0,
+  gate: {},
+  gateOutput: {},
+  head: 'head-1',
+  protectedPaths: [],
+  pushExit: 0,
+  runs: [],
+  securityRuns: [],
+  staged: [],
+  untracked: [],
+  verdicts: [],
+  writerChecks: [],
+  writerDelta: [],
+  ...overrides,
+});
+
+const exit = (code: number, stdout = ''): ProcessResult => ({
+  exitCode: code,
+  stderr: code === 0 ? '' : 'refused',
+  stdout,
+});
+
+const answerGit = (world: World, args: readonly string[]): ProcessResult => {
+  const joined = args.join(' ');
+
+  if (joined === 'rev-parse HEAD') return ok(`${world.head}\n`);
+  if (joined === 'rev-parse HEAD^{tree}') return ok('tree-0\n');
+  if (joined.includes('--git-common-dir')) return ok(`${ROOT}/.git\n`);
+  if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
+  if (joined === 'diff --name-only HEAD') return ok(world.changed.join('\n'));
+
+  if (joined.startsWith('ls-files --others')) {
+    return ok(world.untracked.join('\n'));
+  }
+
+  if (joined === 'diff --cached --name-only') {
+    return ok(world.staged.join('\n'));
+  }
+
+  if (joined.startsWith('diff --name-only base...HEAD')) {
+    return ok(world.auditChanged.join('\n'));
+  }
+
+  if (joined.startsWith('add -A -- ')) {
+    const file = args[3] ?? '';
+
+    if (world.changed.includes(file) || world.untracked.includes(file)) {
+      world.staged.push(file);
+    }
+
+    return ok();
+  }
+  if (joined === 'write-tree') return ok('tree-snapshot\n');
+  if (joined.startsWith('diff-tree')) return ok(world.writerDelta.join('\n'));
+  if (joined.startsWith('cat-file')) return exit(1);
+
+  if (joined.startsWith('reset')) {
+    world.changed = [];
+    world.staged = [];
+  }
+
+  return ok();
+};
+
+const answerVerifier = (
+  world: World,
+  effects: FakeEffects,
+  argv: readonly string[]
+): ProcessResult => {
+  if (argv[2] === 'baseline') {
+    const out = argv[argv.indexOf('--out') + 1] ?? '';
+
+    effects.files.set(out, '{"schema":1}');
+
+    return ok();
+  }
+
+  if (argv.includes('--writer-snapshot')) {
+    return exit(world.writerChecks.shift() ?? 0);
+  }
+
+  const errors = world.verdicts.shift() ?? [];
+  const out = argv[argv.indexOf('--out') + 1] ?? '';
+
+  effects.files.set(
+    out,
+    JSON.stringify({
+      errors: errors.map((error) => {
+        const [kind, detail] = error.split(': ');
+
+        return {detail, kind};
+      }),
+    })
+  );
+
+  return exit(errors.length === 0 ? 0 : 1);
+};
+
+const answerBounded = (
+  world: World,
+  effects: FakeEffects,
+  argv: readonly string[]
+): ProcessResult => {
+  world.runs.push([...argv]);
+
+  if (String(argv[1]).endsWith('audit-fix-verify.sh')) {
+    return answerVerifier(world, effects, argv);
+  }
+
+  if (argv[0] === 'git' && argv.includes('commit')) {
+    if (world.commitExit === 0) {
+      world.head = 'head-2';
+      world.changed = [];
+      world.staged = [];
+    }
+
+    return exit(world.commitExit);
+  }
+
+  if (argv[0] === 'git' && argv.includes('push')) return exit(world.pushExit);
+
+  if (argv.includes('vitest') || argv.includes('playwright')) {
+    return exit(world.securityRuns.shift() ?? 0);
+  }
+
+  const name = stepNames.get(argv.join(' '));
+
+  if (name !== undefined) {
+    const code = world.gate[name]?.shift() ?? 0;
+
+    return exit(code, code === 0 ? '' : (world.gateOutput[name] ?? 'failed'));
+  }
+
+  return ok();
+};
+
+const promptFiles = (): Map<string, string> => {
+  const directory = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../../../../audit/prompts'
+  );
+
+  return new Map(
+    readdirSync(directory).map((name) => [
+      `${MACHINERY}/.gaia/audit/prompts/${name}`,
+      readFileSync(path.join(directory, name), 'utf8'),
+    ])
+  );
+};
+
+export const worldEffects = (world: World): FakeEffects => {
+  const effects: FakeEffects = fakeEffects({
+    onRun: (call: RunCall) => {
+      const {args, command} = call;
+
+      if (command === 'git') return answerGit(world, args.slice(2));
+      if (command === 'mktemp') return ok(`${SCRATCH}\n`);
+
+      if (command === 'bash' && args[2] === 'bounded-run') {
+        return answerBounded(world, effects, args.slice(4));
+      }
+
+      if (command === 'bash' && args[2] === 'confirm-protected-path') {
+        return exit(world.protectedPaths.includes(args[5] ?? '') ? 0 : 1);
+      }
+
+      return undefined;
+    },
+  });
+
+  for (const [file, text] of promptFiles()) effects.files.set(file, text);
+
+  return effects;
+};
+
+export type ScriptedCall = (
+  spec: Omit<CallSpec, 'deadlineSeconds'>
+) => Partial<CallResult> | undefined;
+
+/** A `call` that runs one scripted step per model call, in order. */
+export const scriptedCalls = (steps: ScriptedCall[]) => {
+  const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
+
+  const call = async (
+    spec: Omit<CallSpec, 'deadlineSeconds'>
+  ): Promise<CallResult> => {
+    specs.push(spec);
+
+    const step = steps.shift();
+
+    if (step === undefined) throw new Error(`unexpected call ${spec.step}`);
+
+    return {
+      isOk: true,
+      isRateLimited: false,
+      record: {
+        cliCostUsd: 0,
+        exitCode: 0,
+        kind: spec.kind,
+        model: 'sonnet',
+        sessionId: `${spec.kind}-session`,
+        step: spec.step,
+        usageByModel: {},
+        wallSeconds: 1,
+      },
+      result: '',
+      structured: undefined,
+      ...step(spec),
+    };
+  };
+
+  return {call, specs};
+};
+
+export const flowContext = (
+  effects: FakeEffects,
+  call: FlowContext['call'],
+  overrides: Partial<FlowContext> = {}
+): FlowContext => ({
+  auditFolder: AUDIT,
+  base: 'base',
+  briefFile: `${AUDIT}/brief.md`,
+  call,
+  effects,
+  hasRequirements: true,
+  isMaintainerRepo: false,
+  isUnattendedAutonomy: false,
+  machineryRoot: MACHINERY,
+  mainRoot: '/main',
+  pr: 7,
+  preAuditHead: 'head-1',
+  root: ROOT,
+  runFolder: '/run',
+  state: emptyAuditState(),
+  ...overrides,
+});
+
+export const finding = (overrides: Partial<Finding> = {}): Finding => ({
+  category: 'defect',
+  failureScenario: 'it breaks',
+  file: 'src/a.ts',
+  id: 'review#1',
+  isSecurity: false,
+  line: 3,
+  notes: [],
+  outcome: 'open',
+  severity: 'Major',
+  source: 'review',
+  summary: 'a defect',
+  ...overrides,
+});
+
+type Entry = {
+  changed_paths?: string[];
+  disposition: string;
+  finding_class?: string;
+  protected_path?: string;
+  reason?: string;
+};
+
+/**
+ * A fixer step: it edits `changes` and writes its result with `entries`
+ * (default: the first finding fixed) and any security behaviors.
+ */
+export const fixer =
+  (
+    world: World,
+    effects: FakeEffects,
+    options: {
+      behaviors?: {behavior: string; kind: string}[];
+      changes?: string[];
+      entries?: Entry[];
+    } = {}
+  ): ScriptedCall =>
+  () => {
+    const changes = options.changes ?? ['src/a.ts'];
+
+    world.changed.push(
+      ...changes.filter((file) => !world.changed.includes(file))
+    );
+    effects.files.set(
+      RESULT_FILE,
+      JSON.stringify({
+        changed_paths: changes,
+        results: (
+          options.entries ?? [{changed_paths: changes, disposition: 'fixed'}]
+        ).map((entry) => ({finding_class: 'defect/review#1', ...entry})),
+        reverted_paths: [],
+        schema: 1,
+        security_behaviors: options.behaviors ?? [],
+      })
+    );
+
+    return undefined;
+  };
+
+/** A fixer continuation that changes nothing. */
+export const idle: ScriptedCall = () => undefined;
+
+/** A security writer step that writes `file` and reports it. */
+export const writer =
+  (
+    world: World,
+    effects: FakeEffects,
+    report: {file?: string; reason?: string; status: string}
+  ): ScriptedCall =>
+  (spec) => {
+    const reportFile = /Report: (\S+)/.exec(spec.prompt)?.[1] ?? '';
+
+    if (report.file !== undefined) world.untracked.push(report.file);
+    effects.files.set(
+      reportFile,
+      JSON.stringify([
+        {
+          behavior: 'only owners read',
+          file: report.file ?? '',
+          reason: report.reason ?? '',
+          status: report.status,
+          title: 'refuses a stranger',
+        },
+      ])
+    );
+
+    return undefined;
+  };
+
+export const ranGateSteps = (world: World): string[] =>
+  world.runs
+    .map((argv) => stepNames.get(argv.join(' ')))
+    .filter((name): name is string => name !== undefined);
