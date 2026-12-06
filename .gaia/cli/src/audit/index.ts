@@ -19,7 +19,11 @@ import {auditFlow} from './audit-flow.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
-import {writeChildIsolation, writeReadOnlySettings} from './isolation.js';
+import {
+  removeChildSettings,
+  writeChildIsolation,
+  writeReadOnlySettings,
+} from './isolation.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
 import type {AuditOptions, Preflight} from './preflight.js';
@@ -218,12 +222,13 @@ export const runAudit = async (
       writeChildIsolation(effects, {
         auditFolder: preflight.auditFolder,
         machineryRoot: preflight.machineryRoot,
-        root: options.root,
+        mainRoot: options.mainRoot,
       })
     );
     model.readOnlySettingsFile = writeReadOnlySettings(effects, {
       auditFolder: preflight.auditFolder,
       machineryRoot: preflight.machineryRoot,
+      mainRoot: options.mainRoot,
       root: options.root,
     });
     await runUntilSignal(session, flow);
@@ -231,6 +236,8 @@ export const runAudit = async (
     stop = stopFor(error);
     appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
   }
+
+  removeChildSettings(effects, preflight.auditFolder);
 
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])

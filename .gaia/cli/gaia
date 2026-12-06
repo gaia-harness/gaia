@@ -30702,8 +30702,12 @@ var realEffects = {
     };
   },
   spawnDetached: spawnDetachedReal,
-  writeFile: (filePath, text) => {
-    atomicWriteFileSync(filePath, text);
+  writeFile: (filePath, text, mode) => {
+    atomicWriteFileSync(
+      filePath,
+      text,
+      mode === void 0 ? void 0 : { mode }
+    );
   }
 };
 
@@ -30713,6 +30717,7 @@ var HOOK_COMMAND_PREFIX = (
   // eslint-disable-next-line no-template-curly-in-string -- a shell expansion inside the registered command, not a template
   '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/'
 );
+var OWNER_ONLY = 384;
 var isObject2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var parseSettings = (text, what) => {
   if (text === void 0) return {};
@@ -30744,22 +30749,31 @@ var mergeSettings = (base, overlay) => ({
   hooks: concatenateLists(base.hooks, overlay.hooks),
   permissions: concatenateLists(base.permissions, overlay.permissions)
 });
-var localProviderSettings = (effects, root) => {
+var LOCAL_SETTINGS = ".claude/settings.local.json";
+var localProviderSettings = (effects, mainRoot) => {
+  const tracked = effects.run("git", [
+    "-C",
+    mainRoot,
+    "ls-files",
+    "--error-unmatch",
+    LOCAL_SETTINGS
+  ]);
+  if (tracked.exitCode === 0) return {};
   const local = parseSettings(
-    effects.readFile(path24.join(root, ".claude/settings.local.json")),
-    "your .claude/settings.local.json"
+    effects.readFile(path24.join(mainRoot, LOCAL_SETTINGS)),
+    `your ${LOCAL_SETTINGS}`
   );
   return {
     ...local.apiKeyHelper === void 0 ? {} : { apiKeyHelper: local.apiKeyHelper },
     ...local.env === void 0 ? {} : { env: local.env }
   };
 };
-var baseProjectSettings = (effects, { machineryRoot, root }) => {
+var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
   const committed = parseSettings(
     effects.readFile(path24.join(machineryRoot, ".claude/settings.json")),
     "the merge base's .claude/settings.json"
   );
-  const local = localProviderSettings(effects, root);
+  const local = localProviderSettings(effects, mainRoot);
   const settings = {
     ...committed,
     ...local,
@@ -30803,17 +30817,25 @@ ${text.trim()}
 `
   ).join("\n");
 };
+var removeChildSettings = (effects, auditFolder) => {
+  effects.run("rm", [
+    "-f",
+    path24.join(auditFolder, "write-settings.json"),
+    path24.join(auditFolder, "read-only-settings.json")
+  ]);
+};
 var writeChildIsolation = (effects, {
   auditFolder,
   machineryRoot,
-  root
+  mainRoot
 }) => {
   const writeSettingsFile = path24.join(auditFolder, "write-settings.json");
   const instructions = baseInstructions(effects, machineryRoot);
   effects.writeFile(
     writeSettingsFile,
-    `${JSON.stringify(baseProjectSettings(effects, { machineryRoot, root }), void 0, 2)}
-`
+    `${JSON.stringify(baseProjectSettings(effects, { machineryRoot, mainRoot }), void 0, 2)}
+`,
+    OWNER_ONLY
   );
   if (instructions === "") return { writeSettingsFile };
   const instructionsFile = path24.join(auditFolder, "instructions.md");
@@ -30823,6 +30845,7 @@ var writeChildIsolation = (effects, {
 var writeReadOnlySettings = (effects, {
   auditFolder,
   machineryRoot,
+  mainRoot,
   root
 }) => {
   const library = path24.join(
@@ -30854,13 +30877,14 @@ var writeReadOnlySettings = (effects, {
     settingsFile,
     `${JSON.stringify(
       mergeSettings(
-        baseProjectSettings(effects, { machineryRoot, root }),
+        baseProjectSettings(effects, { machineryRoot, mainRoot }),
         JSON.parse(printed.stdout)
       ),
       void 0,
       2
     )}
-`
+`,
+    OWNER_ONLY
   );
   return settingsFile;
 };
@@ -31693,12 +31717,13 @@ var runAudit = async (effects, options, flow) => {
       writeChildIsolation(effects, {
         auditFolder: preflight.auditFolder,
         machineryRoot: preflight.machineryRoot,
-        root: options.root
+        mainRoot: options.mainRoot
       })
     );
     model.readOnlySettingsFile = writeReadOnlySettings(effects, {
       auditFolder: preflight.auditFolder,
       machineryRoot: preflight.machineryRoot,
+      mainRoot: options.mainRoot,
       root: options.root
     });
     await runUntilSignal(session, flow);
@@ -31706,6 +31731,7 @@ var runAudit = async (effects, options, flow) => {
     stop2 = stopFor(error62);
     appendEvent(effects, preflight.auditFolder, { kind: "stop", ...stop2 });
   }
+  removeChildSettings(effects, preflight.auditFolder);
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
   const summary = {
     ...session.state,

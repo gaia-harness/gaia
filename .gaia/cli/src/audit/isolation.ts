@@ -19,6 +19,9 @@ const HOOK_COMMAND_PREFIX =
   // eslint-disable-next-line no-template-curly-in-string -- a shell expansion inside the registered command, not a template
   '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';
 
+/** The settings files can carry the developer's provider env, so only the owner reads them. */
+const OWNER_ONLY = 0o600;
+
 type Settings = Record<string, unknown>;
 
 // Not step-helpers' isRecord: importing it here closes a cycle through model.ts.
@@ -77,17 +80,33 @@ const mergeSettings = (base: Settings, overlay: Settings): Settings => ({
   permissions: concatenateLists(base.permissions, overlay.permissions),
 });
 
+const LOCAL_SETTINGS = '.claude/settings.local.json';
+
 /**
- * The provider keys of the developer's untracked `.claude/settings.local.json`.
- * The local source is off for a child, and a provider set only there (a key
- * helper, a base URL) would leave the child unable to reach the model. Its
- * hooks and permissions stay out, and a branch cannot add the file: it is
- * untracked.
+ * The provider keys of the developer's untracked `.claude/settings.local.json`
+ * in the MAIN checkout, never the audited tree: a branch can force-add the
+ * file, and a linked worktree has none. The local source is off for a child,
+ * and a provider set only there (a key helper, a base URL) would leave the
+ * child unable to reach the model. Its hooks and permissions stay out, and a
+ * copy tracked in the main checkout is ignored, since a branch controls it.
  */
-const localProviderSettings = (effects: Effects, root: string): Settings => {
+const localProviderSettings = (
+  effects: Effects,
+  mainRoot: string
+): Settings => {
+  const tracked = effects.run('git', [
+    '-C',
+    mainRoot,
+    'ls-files',
+    '--error-unmatch',
+    LOCAL_SETTINGS,
+  ]);
+
+  if (tracked.exitCode === 0) return {};
+
   const local = parseSettings(
-    effects.readFile(path.join(root, '.claude/settings.local.json')),
-    'your .claude/settings.local.json'
+    effects.readFile(path.join(mainRoot, LOCAL_SETTINGS)),
+    `your ${LOCAL_SETTINGS}`
   );
 
   return {
@@ -101,13 +120,13 @@ const localProviderSettings = (effects: Effects, root: string): Settings => {
 /** The merge base's project settings, its hooks run from the machinery copy. */
 const baseProjectSettings = (
   effects: Effects,
-  {machineryRoot, root}: {machineryRoot: string; root: string}
+  {machineryRoot, mainRoot}: {machineryRoot: string; mainRoot: string}
 ): Settings => {
   const committed = parseSettings(
     effects.readFile(path.join(machineryRoot, '.claude/settings.json')),
     "the merge base's .claude/settings.json"
   );
-  const local = localProviderSettings(effects, root);
+  const local = localProviderSettings(effects, mainRoot);
   const settings: Settings = {
     ...committed,
     ...local,
@@ -178,21 +197,34 @@ export type ChildIsolation = {
   writeSettingsFile: string;
 };
 
+/** Deletes the settings files that carry the local provider env, once the audit ends. */
+export const removeChildSettings = (
+  effects: Effects,
+  auditFolder: string
+): void => {
+  effects.run('rm', [
+    '-f',
+    path.join(auditFolder, 'write-settings.json'),
+    path.join(auditFolder, 'read-only-settings.json'),
+  ]);
+};
+
 /** Writes the write children's settings and the shared instructions file. */
 export const writeChildIsolation = (
   effects: Effects,
   {
     auditFolder,
     machineryRoot,
-    root,
-  }: {auditFolder: string; machineryRoot: string; root: string}
+    mainRoot,
+  }: {auditFolder: string; machineryRoot: string; mainRoot: string}
 ): ChildIsolation => {
   const writeSettingsFile = path.join(auditFolder, 'write-settings.json');
   const instructions = baseInstructions(effects, machineryRoot);
 
   effects.writeFile(
     writeSettingsFile,
-    `${JSON.stringify(baseProjectSettings(effects, {machineryRoot, root}), undefined, 2)}\n`
+    `${JSON.stringify(baseProjectSettings(effects, {machineryRoot, mainRoot}), undefined, 2)}\n`,
+    OWNER_ONLY
   );
 
   if (instructions === '') return {writeSettingsFile};
@@ -213,8 +245,14 @@ export const writeReadOnlySettings = (
   {
     auditFolder,
     machineryRoot,
+    mainRoot,
     root,
-  }: {auditFolder: string; machineryRoot: string; root: string}
+  }: {
+    auditFolder: string;
+    machineryRoot: string;
+    mainRoot: string;
+    root: string;
+  }
 ): string => {
   const library = path.join(
     machineryRoot,
@@ -249,12 +287,13 @@ export const writeReadOnlySettings = (
     settingsFile,
     `${JSON.stringify(
       mergeSettings(
-        baseProjectSettings(effects, {machineryRoot, root}),
+        baseProjectSettings(effects, {machineryRoot, mainRoot}),
         JSON.parse(printed.stdout) as Record<string, unknown>
       ),
       undefined,
       2
-    )}\n`
+    )}\n`,
+    OWNER_ONLY
   );
 
   return settingsFile;
