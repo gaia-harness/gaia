@@ -70,6 +70,16 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world).at(-1)).toBe('verify-harness');
   });
 
+  test('the maintainer repo runs the harness round on a shell-only fix', () => {
+    const {context, world} = gateIn(['.gaia/scripts/x.sh'], {
+      isMaintainerRepo: true,
+    });
+
+    runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toEqual(['value-sets', 'verify-harness']);
+  });
+
   test('the first failing step stops the gate and is logged under its header', () => {
     const {context, effects, world} = gateIn(['src/a.ts'], {gate: {lint: [1]}});
     const result = runGate(context, 'fix', 'fix-1-1');

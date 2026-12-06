@@ -5,6 +5,7 @@
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {buildBrief} from './brief.js';
+import {releaseExcluded} from './fix-commit.js';
 import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {git} from './step-helpers.js';
@@ -60,7 +61,7 @@ export const auditFlow: AuditFlow = async (session) => {
     root: options.root,
   };
 
-  await runFlow({
+  const context: FlowContext = {
     ...roots,
     auditFolder: preflight.auditFolder,
     briefFile: brief.briefFile,
@@ -73,5 +74,11 @@ export const auditFlow: AuditFlow = async (session) => {
     preAuditHead: preflight.preAuditHead,
     runFolder: preflight.runFolder,
     state,
-  });
+  };
+
+  try {
+    await runFlow(context);
+  } finally {
+    releaseExcluded(context);
+  }
 };

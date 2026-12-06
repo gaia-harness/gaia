@@ -153,7 +153,14 @@ test('the review is one read-only Opus call over the range with the brief and se
   expect(prompt).toContain('"security": true');
   expect(prompt).not.toContain('{{');
   expect(effects.runs).toContainEqual({
-    args: ['-C', '/tree', 'diff', '--name-only', 'base-sha...HEAD'],
+    args: [
+      '-C',
+      '/tree',
+      'diff',
+      '--name-only',
+      '--no-renames',
+      'base-sha...HEAD',
+    ],
     command: 'git',
     options: undefined,
   });

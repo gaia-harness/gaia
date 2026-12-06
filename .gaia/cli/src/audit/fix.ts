@@ -4,14 +4,18 @@
  * Also the final gate's repair loop.
  */
 import path from 'node:path';
-import {applyDispositions, commitAndPush, findingClass} from './fix-commit.js';
+import {
+  applyDispositions,
+  commitAndPush,
+  excludeUntracked,
+  findingClass,
+} from './fix-commit.js';
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
   callFixer,
   continueFixer,
   declaredPaths,
-  excludeUntracked,
   FixAbandoned,
   readResult,
   resetTree,

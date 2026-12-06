@@ -70,7 +70,7 @@ export type SecurityBehavior = {behavior: string; kind: string};
 const VERIFIER_TIMEOUT_SECONDS = 600;
 
 export const trackedChanges = (context: FlowContext): string[] =>
-  lines(git(context, 'diff', '--name-only', 'HEAD').stdout);
+  lines(git(context, 'diff', '--name-only', '--no-renames', 'HEAD').stdout);
 
 export const untrackedPaths = (context: FlowContext): string[] =>
   lines(git(context, 'ls-files', '--others', '--exclude-standard').stdout);
@@ -78,34 +78,6 @@ export const untrackedPaths = (context: FlowContext): string[] =>
 export const resetTree = (context: FlowContext): void => {
   git(context, 'reset', '-q', '--hard', 'HEAD');
   git(context, 'clean', '-fdq');
-};
-
-/**
- * Runtime output a test run leaves untracked (an upload folder) would make
- * every baseline refuse a dirty tree; it is excluded locally in the git
- * common dir's `info/exclude`, never committed.
- */
-export const excludeUntracked = (context: FlowContext): void => {
-  const untracked = untrackedPaths(context);
-
-  if (untracked.length === 0) return;
-
-  // `--git-path` maps `info/exclude` into the common dir, so a linked
-  // worktree's exclude is the one git reads.
-  const exclude = gitText(
-    context,
-    'rev-parse',
-    '--path-format=absolute',
-    '--git-path',
-    'info/exclude'
-  );
-
-  context.effects.mkdir(path.dirname(exclude));
-  context.effects.appendFile(
-    exclude,
-    untracked.map((file) => `/${file}\n`).join('')
-  );
-  logEvent(context, {count: untracked.length, kind: 'excluded-untracked'});
 };
 
 /**

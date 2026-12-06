@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
-import {excludeUntracked} from '../fix-session.js';
+import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import type {World} from './fix-world.js';
@@ -164,6 +164,19 @@ describe('runFix', () => {
     expect(context.state.fixes[0]?.outcome).toMatch(/^not committed: verifier/);
   });
 
+  test('a git add that refuses abandons the fix', async () => {
+    const world = newWorld({addExit: 128});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const target = finding();
+    const outcome = await runFix(context, 'round-1', [target]);
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(resets(effects.runs)).toBe(1);
+    expect(context.state.fixes[0]?.outcome).toMatch(/git add refused/);
+  });
+
   test('a commit a hook refuses abandons the fix', async () => {
     const world = newWorld({commitExit: 1});
     const effects = worldEffects(world);
@@ -202,14 +215,32 @@ const runWith = async (
 };
 
 describe('the fixer dispositions', () => {
-  test('a polish dispute is recorded as polish', async () => {
-    const {target} = await runWith([
-      {disposition: 'disputed', reason: 'polish: rename only'},
-    ]);
+  test('a polish dispute is recorded as polish on a Minor', async () => {
+    const {target} = await runWith(
+      [{disposition: 'disputed', reason: 'polish: rename only'}],
+      finding({severity: 'Minor'})
+    );
 
     expect(target.outcome).toBe('polish');
     expect(settleDispute).not.toHaveBeenCalled();
   });
+
+  test.each(['Critical', 'Major'] as const)(
+    'a polish dispute of a %s goes to the dispute call',
+    async (severity) => {
+      const {target} = await runWith(
+        [{disposition: 'disputed', reason: 'polish: rename only'}],
+        finding({severity})
+      );
+
+      expect(target.outcome).not.toBe('polish');
+      expect(settleDispute).toHaveBeenCalledWith(
+        expect.anything(),
+        target,
+        'polish: rename only'
+      );
+    }
+  );
 
   test('any other dispute goes to the dispute call', async () => {
     const {target} = await runWith([
@@ -291,6 +322,8 @@ describe('the security writer', () => {
   test('a written test that passes is committed with the fix', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
     const {call, specs} = scriptedCalls([
       fixer(world, effects, {behaviors}),
       writer(world, effects, {file: testFile, status: 'written'}),
@@ -314,6 +347,31 @@ describe('the security writer', () => {
       'app/routes/x.test.ts',
     ]);
     expect(context.state.tests[0]).toMatch(/^security test passing/);
+  });
+
+  test('a written test runs from the package that owns it', async () => {
+    const cliTestFile = '.gaia/cli/src/audit/__tests__/x.test.ts';
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/.gaia/cli/package.json', '{}');
+
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: cliTestFile, status: 'written'}),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(world.runs).toContainEqual([
+      'pnpm',
+      '-C',
+      '.gaia/cli',
+      'exec',
+      'vitest',
+      'run',
+      'src/audit/__tests__/x.test.ts',
+    ]);
   });
 
   test('a writer edit refused twice is held out', async () => {
@@ -496,14 +554,20 @@ describe('repairFinalGate', () => {
 });
 
 describe('excludeUntracked', () => {
-  test('excludes untracked output in the exclude file git reports for the tree', () => {
+  test('excludes untracked output in the exclude file git reports for the tree, and releases it', () => {
     const world = newWorld({untracked: ['uploads/a.png', 'uploads/b.png']});
     const effects = worldEffects(world);
+    const context = flowContext(effects, scriptedCalls([]).call);
 
-    excludeUntracked(flowContext(effects, scriptedCalls([]).call));
+    effects.files.set('/tree/.git/info/exclude', '/mine.log\n');
+    excludeUntracked(context);
 
     expect(effects.files.get('/tree/.git/info/exclude')).toBe(
-      '/uploads/a.png\n/uploads/b.png\n'
+      '/mine.log\n# gaia audit exclusions start audit\n/uploads/a.png\n/uploads/b.png\n# gaia audit exclusions end audit\n'
     );
+
+    releaseExcluded(context);
+
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log\n');
   });
 });

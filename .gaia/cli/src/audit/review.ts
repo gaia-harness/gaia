@@ -95,6 +95,7 @@ const changedPathsOf = (
     context.root,
     'diff',
     '--name-only',
+    '--no-renames',
     range,
   ]);
 

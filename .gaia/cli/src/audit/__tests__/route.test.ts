@@ -55,8 +55,18 @@ test('a light classifier line with only web app paths routes light and runs the 
       '--root',
       '/tree',
       '--first-dispatch',
+      '--base',
+      'base-sha',
     ],
-    ['git', '-C', '/tree', 'diff', '--name-only', 'base-sha...HEAD'],
+    [
+      'git',
+      '-C',
+      '/tree',
+      'diff',
+      '--name-only',
+      '--no-renames',
+      'base-sha...HEAD',
+    ],
   ]);
 });
 

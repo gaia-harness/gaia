@@ -101,6 +101,10 @@ const stripMarkup = (text: string): string => {
   return text.slice(start, end);
 };
 
+// A reply that echoes the option list before answering carries lines like
+// `REFUTED: <evidence>`; the placeholder is not a verdict.
+const PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+
 /** The first line of `reply` that opens with a keyword, and that keyword. */
 const findVerdict = <Keyword extends string>(
   reply: string,
@@ -113,7 +117,17 @@ const findVerdict = <Keyword extends string>(
         !/[\w-]/.test(line.charAt(candidate.length))
     );
 
-    if (keyword !== undefined) return {keyword, line};
+    if (
+      keyword !== undefined &&
+      !PLACEHOLDER_DETAIL.test(
+        line
+          .slice(keyword.length)
+          .replace(/^\s*:?\s*/, '')
+          .trim()
+      )
+    ) {
+      return {keyword, line};
+    }
   }
 
   return undefined;
@@ -322,7 +336,10 @@ export const settleDispute = async (
     finding.direction = verdictDetail(line) || line;
   } else if (keyword === 'BRIEF-CONTRADICTS') {
     finding.outcome = 'disputed';
-  } else if (isCriticalOrMajor(finding) && finding.challenger === 'stands') {
+  } else if (
+    isCriticalOrMajor(finding) &&
+    (finding.challenger === 'stands' || finding.challenger === 'downgrade')
+  ) {
     finding.outcome = 'open';
   } else {
     finding.outcome = 'recorded';

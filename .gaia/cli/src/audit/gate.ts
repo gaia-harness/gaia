@@ -124,12 +124,18 @@ const changedPaths = (
   tier: GateTier
 ): string[] | undefined => {
   if (tier === 'final') {
-    const diff = git(context, 'diff', '--name-only', `${context.base}...HEAD`);
+    const diff = git(
+      context,
+      'diff',
+      '--name-only',
+      '--no-renames',
+      `${context.base}...HEAD`
+    );
 
     return diff.exitCode === 0 ? lines(diff.stdout) : undefined;
   }
 
-  const tracked = git(context, 'diff', '--name-only', 'HEAD');
+  const tracked = git(context, 'diff', '--name-only', '--no-renames', 'HEAD');
   const untracked = git(context, 'ls-files', '--others', '--exclude-standard');
 
   if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return undefined;
@@ -164,7 +170,17 @@ const tierSteps = (
   const isAffecting = isGateAffecting(context, tier, paths);
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
-  if (!isAffecting) return [valueSetsStep];
+
+  // The harness round covers shell, bats and hook files no frontend pattern
+  // selects, so it runs on any non-empty maintainer delta.
+  if (!isAffecting) {
+    const hasDelta = paths === undefined || paths.length > 0;
+
+    return [
+      valueSetsStep,
+      ...(context.isMaintainerRepo && hasDelta ? maintainerFixTierSteps : []),
+    ];
+  }
 
   return [
     valueSetsStep,

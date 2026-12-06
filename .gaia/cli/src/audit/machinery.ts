@@ -29,6 +29,7 @@ export const trustedMachineryPaths = [
   '.gaia/scripts/pr-review-bundle.sh',
   '.gaia/scripts/pr-review-guard.sh',
   '.gaia/scripts/pr-wait-merge.sh',
+  '.gaia/scripts/pr-wait-merge-green-lib.sh',
   '.gaia/scripts/token-pricing-lib.sh',
   '.gaia/scripts/usage.sh',
   '.gaia/scripts/worthiness-step.sh',

@@ -61,6 +61,34 @@ const isProtected = (probe: string, globs: readonly string[]): boolean => {
   }
 };
 
+const SCRIPTS_FOLDER = '.gaia/scripts';
+const SOURCE_LINE = /^\s*(?:\.|source)\s+"?\$[^"\s]*\/([\w.-]+\.sh)/;
+
+// Every script under .gaia/scripts a trusted script sources, directly or
+// through another, plus the trusted scripts themselves.
+const sourcedLibraries = (): string[] => {
+  const queue = trustedMachineryPaths
+    .filter((trusted) => trusted.startsWith(`${SCRIPTS_FOLDER}/`))
+    .map((trusted) => path.basename(trusted));
+  const seen = new Set<string>();
+
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    const file = path.join(REPOSITORY_ROOT, SCRIPTS_FOLDER, name);
+
+    if (!seen.has(name) && existsSync(file)) {
+      seen.add(name);
+
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        const sourced = SOURCE_LINE.exec(line)?.[1];
+
+        if (sourced !== undefined) queue.push(sourced);
+      }
+    }
+  }
+
+  return [...seen];
+};
+
 describe('the trusted machinery set', () => {
   test('every trusted path exists in this checkout', () => {
     expect(trustedMachineryPaths.length).toBeGreaterThan(0);
@@ -78,6 +106,22 @@ describe('the trusted machinery set', () => {
       expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);
     }
   );
+
+  test('every library a trusted script sources is in the autonomy protected set', () => {
+    const libraries = sourcedLibraries().filter(
+      (name) =>
+        !trustedMachineryPaths.includes(`${SCRIPTS_FOLDER}/${name}` as never)
+    );
+
+    // The walk reaches libraries beyond the trusted list, or it read nothing.
+    expect(libraries).toContain('audit-key-lib.sh');
+    expect(
+      libraries.filter(
+        (name) =>
+          !isProtected(`${SCRIPTS_FOLDER}/${name}`, protectedRootGlobs())
+      )
+    ).toEqual([]);
+  });
 
   test('the matcher refuses a path outside the protected set', () => {
     expect(isProtected('apps/web/app/root.tsx', protectedRootGlobs())).toBe(

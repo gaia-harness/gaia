@@ -342,6 +342,20 @@ describe('applyChallengerReply', () => {
       'r#1 (src/a.ts:12): Q1 vs Q2',
     ]);
   });
+
+  test('an echoed option list does not refute: the real verdict line after it counts', () => {
+    const context = flowContext(replyingCall({}).call);
+    const target = finding('r#1', 'Critical');
+
+    applyChallengerReply(
+      context,
+      target,
+      'Options:\nREFUTED: <evidence>\nSTANDS: <reason>\n\nSTANDS: the guard is missing'
+    );
+
+    expect(target.challenger).toBe('stands');
+    expect(target.outcome).toBe('open');
+  });
 });
 
 test('confirmedFindings keeps open Critical and Major only', () => {
@@ -408,6 +422,14 @@ describe('settleDispute', () => {
 
     expect(target.outcome).toBe('open');
     expect(context.state.requirementQuestions).toEqual([]);
+  });
+
+  test('BRIEF-SILENT on a challenger-downgraded Major leaves it open for the judge', async () => {
+    const target = finding('r#1', 'Major', {challenger: 'downgrade'});
+
+    await dispute('BRIEF-SILENT: needs a rule', target);
+
+    expect(target.outcome).toBe('open');
   });
 
   test('BRIEF-SILENT on a Minor, or no verdict line, records an open question', async () => {

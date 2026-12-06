@@ -16,6 +16,7 @@ import {fakeEffects, ok} from './fake-effects.js';
 
 /** A scripted repository: what git, the verifier and the gate answer. */
 export type World = {
+  addExit: number;
   /** Paths the whole audited change touched, for the final tier. */
   auditChanged: string[];
   changed: string[];
@@ -62,6 +63,7 @@ const stepNames = new Map(
 );
 
 export const newWorld = (overrides: Partial<World> = {}): World => ({
+  addExit: 0,
   auditChanged: ['src/a.ts'],
   changed: [],
   commitExit: 0,
@@ -88,6 +90,18 @@ const exit = (code: number, stdout = ''): ProcessResult => ({
   stdout,
 });
 
+const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
+  const file = args[3] ?? '';
+
+  if (world.addExit !== 0) return exit(world.addExit);
+
+  if (world.changed.includes(file) || world.untracked.includes(file)) {
+    world.staged.push(file);
+  }
+
+  return ok();
+};
+
 const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   const joined = args.join(' ');
 
@@ -99,7 +113,8 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   }
 
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
-  if (joined === 'diff --name-only HEAD') return ok(world.changed.join('\n'));
+  if (joined === 'diff --name-only --no-renames HEAD')
+    return ok(world.changed.join('\n'));
 
   if (joined.startsWith('ls-files --others')) {
     return ok(world.untracked.join('\n'));
@@ -109,19 +124,12 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
     return ok(world.staged.join('\n'));
   }
 
-  if (joined.startsWith('diff --name-only base...HEAD')) {
+  if (joined.startsWith('diff --name-only --no-renames base...HEAD')) {
     return ok(world.auditChanged.join('\n'));
   }
 
-  if (joined.startsWith('add -A -- ')) {
-    const file = args[3] ?? '';
+  if (joined.startsWith('add -A -- ')) return answerAdd(world, args);
 
-    if (world.changed.includes(file) || world.untracked.includes(file)) {
-      world.staged.push(file);
-    }
-
-    return ok();
-  }
   if (joined === 'write-tree') return ok('tree-snapshot\n');
   if (joined.startsWith('diff-tree')) return ok(world.writerDelta.join('\n'));
   if (joined.startsWith('cat-file')) return exit(1);

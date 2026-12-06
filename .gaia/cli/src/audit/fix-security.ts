@@ -15,7 +15,7 @@ import {
 import {runBounded} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
-import {WEB_APP_PREFIX} from './route.js';
+import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
 
@@ -91,15 +91,36 @@ const revertDelta = (session: FixSession, snapshot: string): void => {
   for (const file of changed) restoreFromTree(session, snapshot, file);
 };
 
+/** The nearest folder at or above `file` that holds a package.json, with `file` relative to it. */
+const owningPackage = (
+  context: FlowContext,
+  file: string
+): {directory: string; relative: string} => {
+  let directory = path.dirname(file);
+
+  while (directory !== '.' && directory !== '/') {
+    if (
+      context.effects.readFile(
+        path.join(context.root, directory, 'package.json')
+      ) !== undefined
+    ) {
+      return {directory, relative: path.relative(directory, file)};
+    }
+
+    directory = path.dirname(directory);
+  }
+
+  return {directory: '.', relative: file};
+};
+
 /** Runs one written test by its path: bats, Playwright or vitest. */
 const runSecurityTest = (session: FixSession, file: string): boolean => {
-  const relative =
-    file.startsWith(WEB_APP_PREFIX) ? file.slice(WEB_APP_PREFIX.length) : file;
+  const {directory, relative} = owningPackage(session.context, file);
   const [command, args]: [string, string[]] =
     file.endsWith('.bats') ? ['pnpm', ['test:shell', file]]
     : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
-      ['pnpm', ['-C', 'apps/web', 'exec', 'playwright', 'test', relative]]
-    : ['pnpm', ['-C', 'apps/web', 'exec', 'vitest', 'run', relative]];
+      ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
+    : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
   const result = runBounded(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
     command,
     ...args,

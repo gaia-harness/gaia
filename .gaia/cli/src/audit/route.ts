@@ -25,6 +25,8 @@ export const routeAudit = (context: FlowContext): Route => {
     '--root',
     root,
     '--first-dispatch',
+    '--base',
+    base,
   ]);
 
   if (routed.exitCode !== 0) {
@@ -51,6 +53,7 @@ export const routeAudit = (context: FlowContext): Route => {
     root,
     'diff',
     '--name-only',
+    '--no-renames',
     `${base}...HEAD`,
   ]);
 

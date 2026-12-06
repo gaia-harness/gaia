@@ -7,20 +7,82 @@ import {settleDispute} from './challenge.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {
   declaredPaths,
-  excludeUntracked,
   FixAbandoned,
   readResult,
   trackedChanges,
+  untrackedPaths,
 } from './fix-session.js';
 import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
 
 // The commit runs the pre-commit hooks, which run their own gate steps.
 const COMMIT_TIMEOUT_SECONDS = 1800;
 const PUSH_TIMEOUT_SECONDS = 600;
+
+const excludeFile = (context: FlowContext): string =>
+  // `--git-path` maps `info/exclude` into the common dir, so a linked
+  // worktree's exclude is the one git reads.
+  gitText(
+    context,
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'info/exclude'
+  );
+
+const excludeStart = (context: FlowContext): string =>
+  `# gaia audit exclusions start ${path.basename(context.auditFolder)}`;
+const excludeEnd = (context: FlowContext): string =>
+  `# gaia audit exclusions end ${path.basename(context.auditFolder)}`;
+
+/**
+ * Runtime output a test run leaves untracked (an upload folder) would make
+ * every baseline refuse a dirty tree; it is excluded locally in the git
+ * common dir's `info/exclude` for the length of the audit, never committed,
+ * and `releaseExcluded` removes it, so a work-in-progress file present at the
+ * start is not hidden from the clone afterwards.
+ */
+export const excludeUntracked = (context: FlowContext): void => {
+  const untracked = untrackedPaths(context);
+
+  if (untracked.length === 0) return;
+
+  const exclude = excludeFile(context);
+
+  context.effects.mkdir(path.dirname(exclude));
+  context.effects.appendFile(
+    exclude,
+    [
+      excludeStart(context),
+      ...untracked.map((file) => `/${file}`),
+      excludeEnd(context),
+      '',
+    ].join('\n')
+  );
+  logEvent(context, {count: untracked.length, kind: 'excluded-untracked'});
+};
+
+/** Removes every exclusion block this audit's `excludeUntracked` appended. */
+export const releaseExcluded = (context: FlowContext): void => {
+  const exclude = excludeFile(context);
+  const text = context.effects.readFile(exclude);
+
+  if (text === undefined) return;
+
+  const kept: string[] = [];
+  let isInsideBlock = false;
+
+  for (const line of text.split('\n')) {
+    if (line === excludeStart(context)) isInsideBlock = true;
+    else if (line === excludeEnd(context)) isInsideBlock = false;
+    else if (!isInsideBlock) kept.push(line);
+  }
+
+  context.effects.writeFile(exclude, kept.join('\n'));
+};
 
 /** The dispositions entry key the fixer copies back for a finding. */
 export const findingClass = (finding: Finding): string =>
@@ -92,8 +154,11 @@ const applyEntry = async (
     }
   } else if (
     entry.disposition === 'disputed' &&
+    !isCriticalOrMajor(finding) &&
     /^polish\b/i.test(entry.reason)
   ) {
+    // A Critical or Major never takes the polish label: it goes to the
+    // dispute call, so the fixer's self-label cannot wave it past the judge.
     finding.outcome = 'polish';
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === 'disputed') {
@@ -135,7 +200,16 @@ export const commitAndPush = (
     ...trackedChanges(session.context),
   ]);
 
-  if (paths.size > 0) git(session.context, 'add', '-A', '--', ...paths);
+  if (paths.size > 0) {
+    const added = git(session.context, 'add', '-A', '--', ...paths);
+
+    // A path that matches nothing makes git stage none of the list.
+    if (added.exitCode !== 0) {
+      throw new FixAbandoned(
+        `git add refused: ${added.stderr.trim().slice(-300)}`
+      );
+    }
+  }
 
   const staged = lines(
     git(session.context, 'diff', '--cached', '--name-only').stdout
