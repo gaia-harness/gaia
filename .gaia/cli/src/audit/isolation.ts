@@ -51,8 +51,8 @@ const HOOKS_SEGMENT = '.claude/hooks/';
 /**
  * Points every hook registration that resolves into the audited tree at the
  * merge base's copy. A registration that still names the hooks folder once the
- * known project-root spellings are rewritten is refused: it would run the
- * branch's own script inside every child.
+ * known project-root spellings are rewritten is refused: it may resolve into
+ * the audited tree and run the branch's own script inside every child.
  */
 const rewriteHookCommand = (command: string, hooksFolder: string): string => {
   const rewritten = command
