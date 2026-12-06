@@ -25,7 +25,8 @@ const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 
 const LOG_TAIL_LINES = 60;
 
-// The audit's own status is not a CI check: it is posted last, by the merge.
+// The audit's own status is not a CI check: the driver's publish step posts
+// it after the flow ends.
 const AUDIT_STATUS = 'GAIA-Audit';
 
 const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);

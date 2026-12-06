@@ -194,7 +194,8 @@ const fixReview = async (
 };
 
 // One review's findings through a fix and at most `maximumFixReviews` fix
-// reviews. Minors a fix review raises are fixed once, never reviewed again.
+// reviews. Minors a fix review raises join the next fix; they are reviewed
+// again only when a Critical or Major shares that fix.
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],

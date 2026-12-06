@@ -1,5 +1,5 @@
 /**
- * The `$0` dry run: the bound with every real step module over a scripted
+ * A zero-cost dry run: the bound with every real step module over a scripted
  * repository and a scripted model, so no child, network call or token is
  * spent. Each scenario walks the whole flow from route to leftovers.
  */

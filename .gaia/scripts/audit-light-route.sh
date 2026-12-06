@@ -8,8 +8,8 @@
 #
 # --first-dispatch is the audit driver's route question: it takes no --member
 # (the quick member is implied), persists nothing (as --check), skips the
-# member digest, and goes straight to the merge-base path below whatever
-# clearances or refusals exist, so the whole branch-own delta is measured.
+# member digest, and takes the merge-base path below, ignoring any
+# clearance or refusal, so the whole branch-own delta is measured.
 #
 # stdout is exactly one line, `<route>\t<reason>`, and the exit is 0 whenever a
 # line was printed. Exit 2 is a usage error. Every consumer reads any non-zero

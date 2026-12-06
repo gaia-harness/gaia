@@ -34,8 +34,7 @@ export type FixOutcome = {
   isCommitted: boolean;
 };
 
-/** A finding about the PR body is recorded; the fixer never edits the body. */
-/** The `file` a finding about the PR description carries. */
+/** The `file` of a finding about the PR body: recorded, never fixed, since the fixer never edits the body. */
 export const PR_BODY_FILE = 'PR body';
 
 // One repair per failing step, two per fix across steps: a third failure is

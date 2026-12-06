@@ -1,7 +1,8 @@
 /**
  * The audit's route: `light` only when the quick classifier clears the whole
  * branch and every changed path is in the web app; anything it cannot
- * establish is `full`, because a wrong `light` skips the challengers.
+ * establish is `full`, because a wrong `light` skips the challengers, the
+ * fix reviews and the PR review.
  */
 import path from 'node:path';
 import type {FlowContext} from './state.js';
