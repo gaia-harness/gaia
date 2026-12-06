@@ -4,9 +4,11 @@
  * never from the branch it audits, so a branch that weakens its own review
  * prompt or the read-only child's allow rows is still audited by the base's
  * copy. A path missing at the base refuses the audit rather than falling back
- * to the branch's copy. The audited tree's own CLAUDE.md, `.claude/rules` and
- * project settings still load into each child, because a child runs with the
- * audited root as its working directory.
+ * to the branch's copy. The project conventions and settings each child
+ * would otherwise load from the audited tree (`CLAUDE.md`, `.claude/rules`,
+ * `.claude/settings.json` and the hooks it registers) come from the merge base
+ * too: children start with only user setting sources, and `writeChildIsolation`
+ * hands them the base's copies.
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
@@ -58,6 +60,17 @@ export const machineryArchivePathspecs = (): string[] => [
   ':(glob).gaia/*',
 ];
 
+/**
+ * The audited tree's conventions and settings, copied from the merge base
+ * when they exist there. Unlike the trusted paths these are optional: a repo
+ * without a `CLAUDE.md` still gets audited.
+ */
+export const projectConventionPaths = [
+  'CLAUDE.md',
+  '.claude/rules',
+  '.claude/settings.json',
+] as const;
+
 export type MachineryResult =
   {machineryRoot: string; ok: true} | {message: string; ok: false};
 
@@ -84,6 +97,16 @@ export const materializeMachinery = (
   }
 
   const machineryRoot = path.join(auditFolder, 'machinery');
+  const conventions = projectConventionPaths.filter(
+    (convention) =>
+      effects.run('git', [
+        '-C',
+        root,
+        'cat-file',
+        '-e',
+        `${base}:${convention}`,
+      ]).exitCode === 0
+  );
 
   effects.mkdir(machineryRoot);
 
@@ -96,6 +119,7 @@ export const materializeMachinery = (
     base,
     machineryRoot,
     ...machineryArchivePathspecs(),
+    ...conventions,
   ]);
 
   if (extracted.exitCode !== 0) {

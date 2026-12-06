@@ -1,7 +1,9 @@
 /**
- * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]`: the
- * pre-merge audit as one command. Once a flow runs, the last stdout line is
- * `audit <verdict> head <sha>`.
+ * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]`:
+ * the pre-merge audit as one command, slim unless `--full`. Once a flow runs,
+ * the last stdout line is `audit <verdict> head <sha>`; after a slim audit
+ * the line before it is `full audit offered: <reasons>` or `full audit not
+ * offered`.
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
  * driver or publish failure. A driver failure is still
@@ -17,6 +19,7 @@ import {auditFlow} from './audit-flow.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
+import {writeChildIsolation} from './isolation.js';
 import type {ModelContext} from './model.js';
 import {
   AuditStop,
@@ -66,7 +69,18 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]\n';
+
+/** The offer line a slim audit prints before its verdict line. */
+export const offerLine = (state: AuditState): string | undefined => {
+  const signal = state.fullAuditSignal;
+
+  if (state.route !== 'slim' || signal === undefined) return undefined;
+
+  return signal.isFired ?
+      `full audit offered: ${signal.reasons.join('; ')}`
+    : 'full audit not offered';
+};
 
 type Stop = {exitCode: number; reason: string; verdict: RecordVerdict};
 
@@ -164,6 +178,7 @@ export const runAudit = async (
     },
     readOnlySettingsFile: '',
     root: options.root,
+    writeSettingsFile: '',
   };
 
   const session: AuditSession = {
@@ -203,6 +218,13 @@ export const runAudit = async (
   let stop: Stop = {exitCode: EXIT.clean, reason: '', verdict: 'clean'};
 
   try {
+    Object.assign(
+      model,
+      writeChildIsolation(effects, {
+        auditFolder: preflight.auditFolder,
+        machineryRoot: preflight.machineryRoot,
+      })
+    );
     model.readOnlySettingsFile = writeReadOnlySettings(effects, {
       auditFolder: preflight.auditFolder,
       machineryRoot: preflight.machineryRoot,
@@ -263,6 +285,10 @@ export const runAudit = async (
     exitCode = EXIT.driverFailure;
   }
 
+  const offer = offerLine(session.state);
+
+  if (offer !== undefined) process.stdout.write(`${offer}\n`);
+
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 
   return exitCode;
@@ -270,16 +296,23 @@ export const runAudit = async (
 
 const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>]`. */
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--full]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
 ):
   | {message: string; ok: false}
-  | {ok: true; value: {baseBranch?: string; pr: number; root: string}} => {
+  | {
+      ok: true;
+      value: {baseBranch?: string; isFull: boolean; pr: number; root: string};
+    } => {
   if (argv[0] !== 'run') return {message: 'expected `run`', ok: false};
 
-  const parsed = parseValueFlags(argv.slice(1), FLAGS);
+  const rest = argv.slice(1);
+  const parsed = parseValueFlags(
+    rest.filter((argument) => argument !== '--full'),
+    FLAGS
+  );
 
   if (!parsed.ok) return parsed;
   if (parsed.state.json) return {message: 'unknown flag: --json', ok: false};
@@ -298,6 +331,7 @@ export const parseAuditArguments = (
     ok: true,
     value: {
       ...(base === undefined ? {} : {baseBranch: base}),
+      isFull: rest.includes('--full'),
       pr: Number(pr),
       root: root ?? resolveRepoRoot(currentDirectory),
     },

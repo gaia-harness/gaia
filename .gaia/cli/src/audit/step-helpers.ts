@@ -73,3 +73,12 @@ export const makeTempDirectory = (
 
   return directory;
 };
+
+/** Resolves after `milliseconds` on the flow's clock. */
+export const sleep = async (
+  context: Pick<FlowContext, 'effects'>,
+  milliseconds: number
+): Promise<void> =>
+  new Promise((resolve) => {
+    context.effects.setTimer(milliseconds, resolve);
+  });

@@ -21,7 +21,7 @@ const judgeOutputSchema = z.object({
   reasoning: z.string(),
 });
 
-const JUDGE_OUTPUT_SCHEMA = z.toJSONSchema(judgeOutputSchema);
+export const JUDGE_OUTPUT_SCHEMA = z.toJSONSchema(judgeOutputSchema);
 
 // What the judge returned, read leniently: an unknown decision is still
 // recorded as what it asked for before it is read as a park.

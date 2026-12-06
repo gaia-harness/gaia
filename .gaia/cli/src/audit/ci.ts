@@ -8,6 +8,7 @@ import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
@@ -229,18 +230,57 @@ const failureLogTail = (
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
 
-const classifyFailures = (context: FlowContext): CiResult => {
+const unreadable = (): AuditStop =>
+  new AuditStop('parked', 'CI failed and its checks could not be read');
+
+/**
+ * The wait script stops at the first required failure. When every failure
+ * was already red before the audit, the other required checks may still be
+ * running, so this keeps reading until none is pending or the bound runs out:
+ * calling CI clean at that moment would pass checks nobody saw finish.
+ */
+const settledRows = async (
+  context: FlowContext,
+  head: string,
+  baseline: {before: readonly CheckRow[]; required: readonly string[]}
+): Promise<CheckRow[]> => {
+  const {before, required} = baseline;
+
+  for (let attempt = 1; ; attempt += 1) {
+    const now = readRows(context, head);
+
+    if (now === undefined) throw unreadable();
+
+    const isAnyBlamed = required.some(
+      (name) => stateOf(now, name) === 'fail' && !wasRed(before, name)
+    );
+    const isAnyPending = required.some(
+      (name) => stateOf(now, name) === 'pending'
+    );
+
+    if (isAnyBlamed || !isAnyPending) return now;
+
+    if (attempt >= WAIT_ATTEMPTS) {
+      throw new AuditStop('parked', 'CI did not finish');
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+  }
+};
+
+const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
   const required = readRequiredNames(context);
   const head = context.effects
     .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
     .stdout.trim();
-  const now = head === '' ? undefined : readRows(context, head);
   const before = readRows(context, context.preAuditHead);
 
-  if (required === undefined || now === undefined || before === undefined) {
-    throw new AuditStop('parked', 'CI failed and its checks could not be read');
+  if (required === undefined || head === '' || before === undefined) {
+    throw unreadable();
   }
 
+  const now = await settledRows(context, head, {before, required});
   const failing = required.filter((name) => stateOf(now, name) === 'fail');
   const blamed = failing.filter((name) => !wasRed(before, name));
   const preexisting = failing.filter((name) => wasRed(before, name));
@@ -272,6 +312,42 @@ const classifyFailures = (context: FlowContext): CiResult => {
   }));
 
   return {findings: addFindings(context, 'ci', raw), kind: 'new-failures'};
+};
+
+/**
+ * Waits, once, for the required checks still running at the head the audit
+ * started from, before the audit's first push. That push cancels them, and a
+ * cancelled run is no verdict, so a failure already there would be blamed on
+ * the audit. A check with no run yet is not waited for: it may never start.
+ * At the bound the push goes ahead, and a cancelled check is blamed as before.
+ */
+export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
+  if (context.state.isPreAuditCiSettled) return;
+
+  context.state.isPreAuditCiSettled = true;
+
+  const required = readRequiredNames(context);
+
+  if (required === undefined) return;
+
+  for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
+    const rows = readRows(context, context.preAuditHead);
+
+    if (rows === undefined) return;
+
+    const running = required.filter(
+      (name) =>
+        stateOf(rows, name) === 'pending' &&
+        !wasRed(rows, name) &&
+        rows.some((row) => row.name === name)
+    );
+
+    if (running.length === 0) return;
+
+    logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
+    // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+  }
 };
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */

@@ -1,0 +1,164 @@
+/**
+ * What each audit child loads in place of the audited tree's own project
+ * sources. A child starts with `--setting-sources user`, so the branch's
+ * `CLAUDE.md`, `.claude/rules`, settings and hooks never reach it; it gets
+ * the merge base's copies from the machinery folder instead. The child still
+ * reads the audited tree's files: isolation decides which instructions and
+ * hooks load, not what a child may read.
+ */
+import path from 'node:path';
+import type {Effects} from './effects.js';
+
+/**
+ * The prefix every hook registration in `.claude/settings.json` starts with
+ * (`check-hook-command-rooting.sh` enforces the form). It resolves to the
+ * child's working tree, the audited branch; the rewrite points it at the
+ * merge base's copy of the hooks.
+ */
+const HOOK_COMMAND_PREFIX =
+  // eslint-disable-next-line no-template-curly-in-string -- a shell expansion inside the registered command, not a template
+  '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';
+
+type Settings = Record<string, unknown>;
+
+// Not step-helpers' isRecord: importing it here closes a cycle through model.ts.
+const isObject = (value: unknown): value is Settings =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const parseSettings = (text: string | undefined, what: string): Settings => {
+  if (text === undefined) return {};
+
+  try {
+    const parsed: unknown = JSON.parse(text);
+
+    if (isObject(parsed)) return parsed;
+  } catch {
+    // Reported below with the file named.
+  }
+
+  throw new Error(`${what} is not a JSON object`);
+};
+
+const rewriteHookCommands = (hooks: unknown, hooksFolder: string): unknown =>
+  JSON.parse(
+    JSON.stringify(hooks ?? {}, (key, value: unknown) =>
+      key === 'command' && typeof value === 'string' ?
+        value.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
+      : value
+    )
+  );
+
+const concatenateLists = (first: unknown, second: unknown): unknown => {
+  if (!isObject(first) || !isObject(second)) return second ?? first;
+
+  const merged: Settings = {...first};
+
+  for (const [key, value] of Object.entries(second)) {
+    const existing = merged[key];
+
+    merged[key] =
+      Array.isArray(existing) && Array.isArray(value) ?
+        [...(existing as unknown[]), ...(value as unknown[])]
+      : value;
+  }
+
+  return merged;
+};
+
+/**
+ * `overlay` laid over `base` the way Claude Code merges two setting sources:
+ * hook events and permission lists concatenate, any other key the overlay
+ * sets wins.
+ */
+export const mergeSettings = (base: Settings, overlay: Settings): Settings => ({
+  ...base,
+  ...overlay,
+  hooks: concatenateLists(base.hooks, overlay.hooks),
+  permissions: concatenateLists(base.permissions, overlay.permissions),
+});
+
+/** The merge base's project settings, its hooks run from the machinery copy. */
+export const baseProjectSettings = (
+  effects: Effects,
+  machineryRoot: string
+): Settings => {
+  const settings = parseSettings(
+    effects.readFile(path.join(machineryRoot, '.claude/settings.json')),
+    "the merge base's .claude/settings.json"
+  );
+
+  if (settings.hooks === undefined) return settings;
+
+  return {
+    ...settings,
+    hooks: rewriteHookCommands(
+      settings.hooks,
+      path.join(machineryRoot, '.claude/hooks')
+    ),
+  };
+};
+
+/**
+ * The merge base's `CLAUDE.md` and every `.claude/rules` file, each under a
+ * heading naming its path. A path-scoped rule is included whole: a child
+ * cannot load it on demand once project sources are off.
+ */
+export const baseInstructions = (
+  effects: Effects,
+  machineryRoot: string
+): string => {
+  const rulesFolder = path.join(machineryRoot, '.claude/rules');
+  const listed = effects.run('find', [
+    rulesFolder,
+    '-type',
+    'f',
+    '-name',
+    '*.md',
+  ]);
+  const rules =
+    listed.exitCode === 0 ?
+      listed.stdout
+        .split('\n')
+        .filter((file) => file !== '')
+        .toSorted((first, second) => first.localeCompare(second))
+    : [];
+
+  return [path.join(machineryRoot, 'CLAUDE.md'), ...rules]
+    .map((file) => ({file, text: effects.readFile(file)}))
+    .filter(
+      (entry): entry is {file: string; text: string} => entry.text !== undefined
+    )
+    .map(
+      ({file, text}) =>
+        `# ${path.relative(machineryRoot, file)}\n\n${text.trim()}\n`
+    )
+    .join('\n');
+};
+
+export type ChildIsolation = {
+  /** Absent when the merge base has no `CLAUDE.md` and no rules. */
+  instructionsFile?: string;
+  writeSettingsFile: string;
+};
+
+/** Writes the write children's settings and the shared instructions file. */
+export const writeChildIsolation = (
+  effects: Effects,
+  {auditFolder, machineryRoot}: {auditFolder: string; machineryRoot: string}
+): ChildIsolation => {
+  const writeSettingsFile = path.join(auditFolder, 'write-settings.json');
+  const instructions = baseInstructions(effects, machineryRoot);
+
+  effects.writeFile(
+    writeSettingsFile,
+    `${JSON.stringify(baseProjectSettings(effects, machineryRoot), undefined, 2)}\n`
+  );
+
+  if (instructions === '') return {writeSettingsFile};
+
+  const instructionsFile = path.join(auditFolder, 'instructions.md');
+
+  effects.writeFile(instructionsFile, instructions);
+
+  return {instructionsFile, writeSettingsFile};
+};

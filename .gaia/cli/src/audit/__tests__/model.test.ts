@@ -31,7 +31,14 @@ const contextFor = (effects: FakeEffects): ModelContext => ({
   machineryRoot: '/machinery',
   readOnlySettingsFile: '/settings.json',
   root: '/tree',
+  writeSettingsFile: '/write-settings.json',
 });
+
+const FILES = {
+  instructionsFile: '/instructions.md',
+  readOnlySettingsFile: '/s.json',
+  writeSettingsFile: '/w.json',
+};
 
 // A child that writes `output` as its JSON result and exits `code`.
 const childWriting =
@@ -84,7 +91,11 @@ test('deadlineSecondsFor: review takes the script deadline, fix steps twice the 
 
 describe('shapeArguments', () => {
   test('a read-only call is restricted to the read tools under the printed settings', () => {
-    expect(shapeArguments(spec({model: 'sonnet'}), '/s.json')).toEqual([
+    expect(shapeArguments(spec({model: 'sonnet'}), FILES)).toEqual([
+      '--setting-sources',
+      'user',
+      '--append-system-prompt-file',
+      '/instructions.md',
       '--model',
       'sonnet',
       '--permission-mode',
@@ -98,8 +109,8 @@ describe('shapeArguments', () => {
   });
 
   test('only an agent-write call bypasses permissions', () => {
-    const write = shapeArguments(spec({shape: 'agentWrite'}), '/s.json');
-    const read = shapeArguments(spec({shape: 'agentRead'}), '/s.json');
+    const write = shapeArguments(spec({shape: 'agentWrite'}), FILES);
+    const read = shapeArguments(spec({shape: 'agentRead'}), FILES);
 
     expect(write).toContain('bypassPermissions');
     expect(read).not.toContain('bypassPermissions');
@@ -107,12 +118,36 @@ describe('shapeArguments', () => {
   });
 
   test('an agent-read call runs under the printed read-only settings, not its own allow list', () => {
-    const read = shapeArguments(spec({shape: 'agentRead'}), '/s.json');
+    const read = shapeArguments(spec({shape: 'agentRead'}), FILES);
 
     expect(read.slice(read.indexOf('--settings'))).toEqual([
       '--settings',
       '/s.json',
     ]);
+  });
+
+  test.each(['readOnly', 'agentRead', 'agentWrite'] as const)(
+    'a %s child loads no project setting source, so the audited branch adds no instructions or hooks',
+    (shape) => {
+      const argv = shapeArguments(spec({shape}), FILES);
+
+      expect(argv.slice(0, 2)).toEqual(['--setting-sources', 'user']);
+      expect(argv[argv.indexOf('--append-system-prompt-file') + 1]).toBe(
+        '/instructions.md'
+      );
+      expect(argv[argv.indexOf('--settings') + 1]).toBe(
+        shape === 'agentWrite' ? '/w.json' : '/s.json'
+      );
+    }
+  );
+
+  test('a merge base with no CLAUDE.md and no rules appends no instructions', () => {
+    expect(
+      shapeArguments(spec(), {
+        readOnlySettingsFile: '/s.json',
+        writeSettingsFile: '/w.json',
+      })
+    ).not.toContain('--append-system-prompt-file');
   });
 });
 

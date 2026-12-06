@@ -13,6 +13,8 @@ import {isVersionAtLeast, readReviewConstant} from './model.js';
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
+  /** `--full`: the full audit, not the default slim one. */
+  isFull: boolean;
   mainRoot: string;
   pr: number;
   root: string;
@@ -88,20 +90,26 @@ const isSameRepository = (
     {cwd: root}
   ).exitCode === 1;
 
+// Read from the main checkout, never the audited tree: the trusted machinery
+// copy does not exist yet, and the key names the folder the audit writes to,
+// so a key that leaves the runs folder is refused.
 const normalizedBranch = (
   effects: Effects,
-  root: string,
+  mainRoot: string,
   branch: string
-): string =>
-  effects
+): string => {
+  const key = effects
     .run('bash', [
       '-c',
       '. "$1" && gaia_branch_normalize "$2"',
       'branch-normalize',
-      path.join(root, '.gaia/scripts/branch-name-lib.sh'),
+      path.join(mainRoot, '.gaia/scripts/branch-name-lib.sh'),
       branch,
     ])
     .stdout.trim();
+
+  return key.startsWith('/') || key.split('/').includes('..') ? '' : key;
+};
 
 /** Checks every precondition, then resolves the base and the audit folder. */
 export const runPreflight = (
@@ -138,7 +146,18 @@ export const runPreflight = (
     );
   }
 
-  const baseBranch = options.baseBranch ?? parsed.data.baseRefName;
+  // The base picks the merge base the trusted machinery is copied from, so
+  // it is always the pull request's own.
+  if (
+    options.baseBranch !== undefined &&
+    options.baseBranch !== parsed.data.baseRefName
+  ) {
+    return refuse(
+      `--base ${options.baseBranch} is not PR ${pr}'s base ${parsed.data.baseRefName}`
+    );
+  }
+
+  const baseBranch = parsed.data.baseRefName;
 
   effects.run('git', ['-C', root, 'fetch', '--no-tags', 'origin', baseBranch]);
 
@@ -154,7 +173,7 @@ export const runPreflight = (
     return refuse(`no merge base with origin/${baseBranch}`);
   }
 
-  const branchKey = normalizedBranch(effects, root, branch);
+  const branchKey = normalizedBranch(effects, mainRoot, branch);
 
   if (branchKey === '') return refuse(`cannot normalize branch ${branch}`);
 

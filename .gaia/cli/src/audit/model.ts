@@ -7,6 +7,7 @@
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
+import {baseProjectSettings, mergeSettings} from './isolation.js';
 import {agentDefinitionArgument} from './machinery.js';
 import type {ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent} from './state.js';
@@ -38,18 +39,28 @@ export type CallSpec = {
   tools?: string;
 };
 
+/** The settings and instructions files every child shape draws on. */
+export type ChildFiles = Pick<
+  ModelContext,
+  'instructionsFile' | 'readOnlySettingsFile' | 'writeSettingsFile'
+>;
+
 export type ModelContext = {
   auditFolder: string;
   children: ChildRegistry;
   effects: Effects;
+  /** The merge base's CLAUDE.md and rules, appended to every child's prompt. */
+  instructionsFile?: string;
   /** The merge-base copy of the trusted machinery, where agent definitions load from. */
   machineryRoot: string;
   /** Told of each call's record before the tree check can park the audit. */
   onRecord?: (record: ModelCallRecord) => void;
-  /** The settings file `print_child_settings` wrote for read-only calls. */
+  /** The read-only rows from `print_child_settings` over the base's settings. */
   readOnlySettingsFile: string;
   /** The audited worktree: every child's cwd. */
   root: string;
+  /** The base's project settings, for the children that write. */
+  writeSettingsFile: string;
 };
 
 /** The child shapes: what a call may touch decides its flags. */
@@ -127,18 +138,33 @@ export const isVersionAtLeast = (version: string, floor: string): boolean => {
   return true;
 };
 
-/** The shape's flags, after the shared `-p <prompt>` head. */
-export const shapeArguments = (
-  spec: CallSpec,
-  readOnlySettingsFile: string
-): string[] => {
-  const argv: string[] = [];
+/**
+ * The shape's flags, after the shared `-p <prompt>` head. Every shape loads
+ * user setting sources only, so nothing the audited branch adds to its
+ * project instructions, settings or hooks reaches a child; the base's copies
+ * come in through `--settings` and the instructions file.
+ */
+export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
+  const {instructionsFile, readOnlySettingsFile, writeSettingsFile} = files;
+  const argv: string[] = ['--setting-sources', 'user'];
+
+  if (instructionsFile !== undefined) {
+    argv.push('--append-system-prompt-file', instructionsFile);
+  }
 
   if (spec.model !== undefined) argv.push('--model', spec.model);
   if (spec.agent !== undefined) argv.push('--agent', spec.agent);
   if (spec.resume !== undefined) argv.push('--resume', spec.resume);
-  if (spec.jsonSchema !== undefined)
-    argv.push('--json-schema', JSON.stringify(spec.jsonSchema));
+
+  if (spec.jsonSchema !== undefined) {
+    // Zod's draft 2020-12 `$schema` key makes the CLI refuse the whole
+    // schema: it resolves no meta-schema by that URI.
+    const schema = Object.fromEntries(
+      Object.entries(spec.jsonSchema).filter(([key]) => key !== '$schema')
+    );
+
+    argv.push('--json-schema', JSON.stringify(schema));
+  }
 
   if (spec.shape === 'readOnly') {
     argv.push(
@@ -162,7 +188,12 @@ export const shapeArguments = (
       readOnlySettingsFile
     );
   } else {
-    argv.push('--permission-mode', 'bypassPermissions');
+    argv.push(
+      '--permission-mode',
+      'bypassPermissions',
+      '--settings',
+      writeSettingsFile
+    );
   }
 
   if (spec.tools !== undefined) argv.push('--tools', spec.tools);
@@ -227,13 +258,21 @@ const parseChildOutput = (text: string | undefined): ChildOutput => {
   }
 };
 
-/** Branch, HEAD, tree and porcelain: a read-only call must leave all four. */
-const snapshotTree = (effects: Effects, root: string): string =>
+/**
+ * Branch, HEAD, tree and porcelain: a read-only call must leave all four.
+ * `untracked: 'no'` leaves out untracked files, for a call allowed to run
+ * tests that write their own output.
+ */
+export const snapshotTree = (
+  effects: Effects,
+  root: string,
+  untracked: 'all' | 'no' = 'all'
+): string =>
   [
     ['branch', '--show-current'],
     ['rev-parse', 'HEAD'],
     ['rev-parse', 'HEAD^{tree}'],
-    ['status', '--porcelain', '--untracked-files=all'],
+    ['status', '--porcelain', `--untracked-files=${untracked}`],
   ]
     .map((args) => effects.run('git', ['-C', root, ...args]).stdout)
     .join('\0');
@@ -243,8 +282,7 @@ export const callModel = async (
   context: ModelContext,
   spec: CallSpec
 ): Promise<CallResult> => {
-  const {auditFolder, effects, machineryRoot, readOnlySettingsFile, root} =
-    context;
+  const {auditFolder, effects, machineryRoot, root} = context;
   const base = path.join(auditFolder, 'calls', spec.step);
   const isReading = spec.shape !== 'agentWrite';
   const before = isReading ? snapshotTree(effects, root) : '';
@@ -259,7 +297,7 @@ export const callModel = async (
     '--output-format',
     'json',
     '--strict-mcp-config',
-    ...shapeArguments(spec, readOnlySettingsFile),
+    ...shapeArguments(spec, context),
     ...(spec.agent === undefined ?
       []
     : [
@@ -393,7 +431,17 @@ export const writeReadOnlySettings = (
     );
   }
 
-  effects.writeFile(settingsFile, printed.stdout);
+  effects.writeFile(
+    settingsFile,
+    `${JSON.stringify(
+      mergeSettings(
+        baseProjectSettings(effects, machineryRoot),
+        JSON.parse(printed.stdout) as Record<string, unknown>
+      ),
+      undefined,
+      2
+    )}\n`
+  );
 
   return settingsFile;
 };

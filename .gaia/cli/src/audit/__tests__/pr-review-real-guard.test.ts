@@ -1,0 +1,142 @@
+import {afterEach, beforeEach, expect, test} from 'vitest';
+import {execFileSync} from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import type {DetachedSpec, Effects} from '../effects.js';
+import {realEffects} from '../effects.js';
+import type {ModelContext} from '../model.js';
+import {callModel} from '../model.js';
+import {runPrReview} from '../pr-review.js';
+import type {FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+
+// The real guard script and prompts: this suite closes the gap a fake guard
+// leaves, where the driver's own call files land in the run folder between
+// the snapshot and the compare.
+const REPOSITORY = path.resolve(import.meta.dirname, '../../../../..');
+
+let scratch = '';
+let savedPath = '';
+
+beforeEach(() => {
+  scratch = mkdtempSync(path.join(tmpdir(), 'pr-review-real-guard-'));
+  savedPath = process.env.PATH ?? '';
+});
+
+afterEach(() => {
+  process.env.PATH = savedPath;
+  rmSync(scratch, {force: true, recursive: true});
+});
+
+const git = (root: string, ...args: string[]): void => {
+  execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
+};
+
+/** A fixture repository, a fake `gh`, and the flow context around them. */
+const setup = (
+  onChild: (spec: DetachedSpec) => void
+): {context: FlowContext; runFolder: string} => {
+  const root = path.join(scratch, 'repo');
+  const runFolder = path.join(root, '.gaia/local/runs/feat-x');
+  const auditFolder = path.join(runFolder, 'audit/t1');
+  const bin = path.join(scratch, 'bin');
+
+  mkdirSync(auditFolder, {recursive: true});
+  mkdirSync(bin);
+  git(root, 'init', '-q');
+  git(root, 'config', 'user.email', 't@example.com');
+  git(root, 'config', 'user.name', 't');
+  writeFileSync(path.join(root, '.gitignore'), '.gaia/local/\n');
+  writeFileSync(path.join(root, 'a.md'), 'a\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'init');
+  writeFileSync(path.join(auditFolder, 'events.jsonl'), '');
+  writeFileSync(path.join(scratch, 'brief.md'), 'the brief');
+  // `pr view` answers the base branch; every other call, the statuses.
+  writeFileSync(
+    path.join(bin, 'gh'),
+    // eslint-disable-next-line no-template-curly-in-string -- a bash parameter expansion in the fake gh, not a template
+    '#!/usr/bin/env bash\n[ "${1:-}" = pr ] && { echo main; exit 0; }\nprintf \'[]\'\n'
+  );
+  chmodSync(path.join(bin, 'gh'), 0o755);
+  process.env.PATH = `${bin}:${savedPath}`;
+
+  const effects: Effects = {
+    ...realEffects,
+    run: (command, args, options) => {
+      if (!args[0]?.endsWith('pr-review-bundle.sh')) {
+        return realEffects.run(command, args, options);
+      }
+
+      mkdirSync(args[args.indexOf('--out') + 1] ?? '', {recursive: true});
+
+      return {exitCode: 0, stderr: '', stdout: ''};
+    },
+    spawnDetached: (spec) => {
+      onChild(spec);
+      writeFileSync(spec.stdoutFile, '{"result":"","session_id":"s"}');
+      writeFileSync(spec.stderrFile, '');
+
+      return {exited: Promise.resolve({code: 0, signal: null}), pid: 0};
+    },
+  };
+  const model: ModelContext = {
+    auditFolder,
+    children: new Set(),
+    effects,
+    machineryRoot: REPOSITORY,
+    readOnlySettingsFile: '',
+    root,
+    writeSettingsFile: '',
+  };
+
+  return {
+    context: {
+      auditFolder,
+      base: 'HEAD',
+      briefFile: path.join(scratch, 'brief.md'),
+      call: async (spec) => callModel(model, {...spec, deadlineSeconds: 60}),
+      effects,
+      hasRequirements: true,
+      isMaintainerRepo: false,
+      isUnattendedAutonomy: false,
+      machineryRoot: REPOSITORY,
+      mainRoot: root,
+      pr: 7,
+      preAuditHead: 'HEAD',
+      root,
+      runFolder,
+      state: emptyAuditState(),
+    },
+    runFolder,
+  };
+};
+
+const outputPath = (spec: DetachedSpec): string =>
+  /Output: (\S+)/.exec(spec.args[1] ?? '')?.[1] ?? '';
+
+test('the real guard passes the driver its own call files and event row', async () => {
+  const {context} = setup((spec) => {
+    writeFileSync(outputPath(spec), '[]');
+  });
+
+  await expect(runPrReview(context)).resolves.toEqual([]);
+});
+
+test('the real guard still stops on a reviewer write to any other run-folder file', async () => {
+  const {context, runFolder} = setup((spec) => {
+    writeFileSync(outputPath(spec), '[]');
+    writeFileSync(path.join(runFolder, 'audit/t1/brief.md'), 'rewritten');
+  });
+
+  await expect(runPrReview(context)).rejects.toThrow(
+    /changed audit state: .*audit\/t1\/brief\.md/
+  );
+});
