@@ -671,6 +671,60 @@ padded_past_cap() {
   [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
 }
 
+# scan_deadline_value <hook>: the hook's AUTONOMY_GATE_SCAN_DEADLINE_SECONDS.
+scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0-9]*\)$/\1/p' "$1"; }
+
+@test "the gate's registration blocks on a hook failure and times out after the gate's own scan deadline" {
+  local deadline registration
+  deadline=$(scan_deadline_value "$REPO_ROOT/.claude/hooks/autonomy-gate.sh")
+  [ -n "$deadline" ]
+  registration=$(jq -c '[.hooks.PreToolUse[].hooks[] | select(.command | endswith("/.claude/hooks/autonomy-gate.sh\""))]' "$REPO_ROOT/.claude/settings.json")
+  [ "$(jq length <<<"$registration")" -eq 1 ]
+  [ "$(jq -r '.[0].onFailure' <<<"$registration")" = block ]
+  [ "$(jq -r '.[0].timeout' <<<"$registration")" -gt "$deadline" ]
+}
+
+# bats test_tags=protected
+@test "a Bash scan that outruns the gate's deadline is denied with the Edit or Write retry, not let through" {
+  local slow="$BATS_TEST_TMPDIR/slow"
+  mkdir -p "$slow/.claude" "$slow/.gaia"
+  cp -R "$REPO_ROOT/.claude/hooks" "$slow/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$slow/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$slow/.gaia/"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0/' "$slow/.claude/hooks/autonomy-gate.sh"
+  [ "$(scan_deadline_value "$slow/.claude/hooks/autonomy-gate.sh")" = 0 ]
+  # A deadline of 0 alone races the kill against a scan that finishes in
+  # milliseconds; the slept scan cannot finish before the watchdog fires.
+  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (sleep 2; gaia_autonomy_bash_gate /' "$slow/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(sleep 2; gaia_autonomy_bash_gate ' "$slow/.claude/hooks/autonomy-gate.sh"
+  switch_on
+  echo "case: the real hook lets a read of a protected path through"
+  bash_call 'cat .claude/hooks/x.sh'
+  silent
+  echo "case: past the deadline the same read is refused"
+  call Bash '{"command":"cat .claude/hooks/x.sh"}' "$MAIN" "$slow/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
+}
+
+# bats test_tags=protected
+@test "a Bash scan that fails inside the deadline is denied, not let through as an allow" {
+  local crashing="$BATS_TEST_TMPDIR/crashing"
+  mkdir -p "$crashing/.claude" "$crashing/.gaia"
+  cp -R "$REPO_ROOT/.claude/hooks" "$crashing/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$crashing/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$crashing/.gaia/"
+  # The scan child exits 1 at once: no kill, far inside the real deadline, and
+  # no output, which would read as an allow if the failure were not denied.
+  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (exit 1; gaia_autonomy_bash_gate /' "$crashing/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(exit 1; gaia_autonomy_bash_gate ' "$crashing/.claude/hooks/autonomy-gate.sh"
+  [ "$(scan_deadline_value "$crashing/.claude/hooks/autonomy-gate.sh")" -gt 0 ]
+  switch_on
+  call Bash '{"command":"cat .claude/hooks/x.sh"}' "$MAIN" "$crashing/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
+}
+
 @test "a refusal on the default branch names a park command that parks there, and a detached HEAD reports there is no branch to park" {
   switch_on
   git -C "$MAIN" checkout -q main
