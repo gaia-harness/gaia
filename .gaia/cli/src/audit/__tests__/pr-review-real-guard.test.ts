@@ -140,3 +140,20 @@ test('the real guard still stops on a reviewer write to any other run-folder fil
     /changed audit state: .*audit\/t1\/brief\.md/
   );
 });
+
+test('a guard that fails writing only to stderr parks with the stderr text as the reason', async () => {
+  const {context} = setup(() => {});
+  const {run} = context.effects;
+
+  context.effects = {
+    ...context.effects,
+    run: (command, args, options) =>
+      args[0]?.endsWith('pr-review-guard.sh') ?
+        {exitCode: 126, stderr: 'jq: Permission denied\n', stdout: ''}
+      : run(command, args, options),
+  };
+
+  await expect(runPrReview(context)).rejects.toMatchObject({
+    message: expect.stringContaining('jq: Permission denied') as string,
+  });
+});

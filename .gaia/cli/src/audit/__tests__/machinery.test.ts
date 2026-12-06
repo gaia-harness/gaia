@@ -223,6 +223,13 @@ describe('materializeMachinery', () => {
   });
 });
 
+const registration = (command: string): string =>
+  JSON.stringify({
+    hooks: {
+      PreToolUse: [{hooks: [{command, type: 'command'}], matcher: 'Edit'}],
+    },
+  });
+
 const gitIn = (root: string, ...args: string[]): string =>
   execFileSync(
     'git',
@@ -431,6 +438,69 @@ describe('a branch that weakens the audit machinery', () => {
       );
       expect(settings).not.toContain('branch-hook.sh');
     }
+  });
+
+  // The child settings built for a registration, or the refusal message.
+  const isolate = (
+    command: string
+  ): {machineryRoot: string; refusal?: string; settings: string} => {
+    const input = weakenedBranch((root) => {
+      writeIn(root, '.claude/settings.json', registration(command));
+    });
+    const machinery = materializeMachinery(realEffects, input);
+    const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
+
+    try {
+      const {writeSettingsFile} = writeChildIsolation(realEffects, {
+        auditFolder: input.auditFolder,
+        machineryRoot,
+        mainRoot: input.root,
+      });
+
+      return {
+        machineryRoot,
+        settings: readFileSync(writeSettingsFile, 'utf8'),
+      };
+    } catch (error) {
+      return {
+        machineryRoot,
+        refusal: error instanceof Error ? error.message : String(error),
+        settings: '',
+      };
+    }
+  };
+
+  describe('a hook registration that resolves into the audited tree', () => {
+    test.each([
+      // eslint-disable-next-line no-template-curly-in-string -- shell expansions inside registered commands, not templates
+      '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/x.sh"',
+      '"$CLAUDE_PROJECT_DIR"/.claude/hooks/x.sh',
+      '$CLAUDE_PROJECT_DIR/.claude/hooks/x.sh',
+      // eslint-disable-next-line no-template-curly-in-string -- shell expansions inside registered commands, not templates
+      '${CLAUDE_PROJECT_DIR}/.claude/hooks/x.sh',
+    ])('%s is rewritten to the merge base copy', (command) => {
+      const {machineryRoot, refusal, settings} = isolate(command);
+      const withoutBase = settings.replaceAll(machineryRoot, '<base>');
+
+      expect(machineryRoot).not.toBe('');
+      expect(refusal).toBeUndefined();
+      expect(settings).toContain(machineryRoot);
+      expect(withoutBase).not.toContain('CLAUDE_PROJECT_DIR');
+      expect(withoutBase).not.toContain('show-toplevel');
+      expect(withoutBase.replaceAll('<base>/.claude/hooks', '')).not.toContain(
+        '.claude/hooks'
+      );
+    });
+
+    test.each(['.claude/hooks/x.sh', 'bash .claude/hooks/x.sh'])(
+      '%s is refused, never written into the child settings',
+      (command) => {
+        const {refusal, settings} = isolate(command);
+
+        expect(refusal).toMatch(/cannot point at the base copy/);
+        expect(settings).toBe('');
+      }
+    );
   });
 
   test("writes the child settings that carry the developer's provider env owner-only, and removeChildSettings deletes them", () => {

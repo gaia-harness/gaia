@@ -30728,10 +30728,24 @@ var parseSettings = (text, what) => {
   }
   throw new Error(`${what} is not a JSON object`);
 };
+var PROJECT_DIR_HOOKS = /(")?\$\{?CLAUDE_PROJECT_DIR\}?(")?\/\.claude\/hooks\//g;
+var HOOKS_SEGMENT = ".claude/hooks/";
+var rewriteHookCommand = (command, hooksFolder) => {
+  const rewritten = command.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`).replaceAll(
+    PROJECT_DIR_HOOKS,
+    (_match, open2, close) => open2 === void 0 ? `"${hooksFolder}"/` : `"${hooksFolder}${close === void 0 ? "" : '"'}/`
+  );
+  if (rewritten.split(`${hooksFolder}/`).join("").includes(HOOKS_SEGMENT)) {
+    throw new Error(
+      `the merge base's .claude/settings.json registers a hook this audit cannot point at the base copy: ${command}`
+    );
+  }
+  return rewritten;
+};
 var rewriteHookCommands = (hooks, hooksFolder) => JSON.parse(
   JSON.stringify(
     hooks ?? {},
-    (key, value) => key === "command" && typeof value === "string" ? value.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`) : value
+    (key, value) => key === "command" && typeof value === "string" ? rewriteHookCommand(value, hooksFolder) : value
   )
 );
 var concatenateLists = (first, second) => {

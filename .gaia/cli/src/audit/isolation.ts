@@ -42,11 +42,41 @@ const parseSettings = (text: string | undefined, what: string): Settings => {
   throw new Error(`${what} is not a JSON object`);
 };
 
+// Claude Code's documented project-root spelling, with or without braces and quotes.
+const PROJECT_DIR_HOOKS =
+  /(")?\$\{?CLAUDE_PROJECT_DIR\}?(")?\/\.claude\/hooks\//g;
+
+const HOOKS_SEGMENT = '.claude/hooks/';
+
+/**
+ * Points every hook registration that resolves into the audited tree at the
+ * merge base's copy. A registration that still names the hooks folder once the
+ * known project-root spellings are rewritten is refused: it would run the
+ * branch's own script inside every child.
+ */
+const rewriteHookCommand = (command: string, hooksFolder: string): string => {
+  const rewritten = command
+    .replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
+    .replaceAll(PROJECT_DIR_HOOKS, (_match, open?: string, close?: string) =>
+      open === undefined ?
+        `"${hooksFolder}"/`
+      : `"${hooksFolder}${close === undefined ? '' : '"'}/`
+    );
+
+  if (rewritten.split(`${hooksFolder}/`).join('').includes(HOOKS_SEGMENT)) {
+    throw new Error(
+      `the merge base's .claude/settings.json registers a hook this audit cannot point at the base copy: ${command}`
+    );
+  }
+
+  return rewritten;
+};
+
 const rewriteHookCommands = (hooks: unknown, hooksFolder: string): unknown =>
   JSON.parse(
     JSON.stringify(hooks ?? {}, (key, value: unknown) =>
       key === 'command' && typeof value === 'string' ?
-        value.replace(HOOK_COMMAND_PREFIX, `"${hooksFolder}/`)
+        rewriteHookCommand(value, hooksFolder)
       : value
     )
   );
