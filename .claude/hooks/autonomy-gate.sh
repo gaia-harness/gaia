@@ -77,8 +77,8 @@
 # AskUserQuestion: with jq absent the switch reads as off, so it is allowed). A
 # Bash or Monitor scan that fails or outruns AUTONOMY_GATE_SCAN_DEADLINE_SECONDS
 # is denied with deny_unverified. A hook that still times out, crashes or
-# prints bad output is refused by its registration's onFailure "block", never
-# let through. A deny is JSON on stdout with exit 0.
+# prints bad output is refused by its registration's onFailure "block". A deny
+# is JSON on stdout with exit 0.
 #
 # Bash 3.2 compatible.
 set -euo pipefail
@@ -399,7 +399,7 @@ AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 
 # bash_gate_within_deadline: run the Bash arm's scan in a child and relay its
 # deny, or allow when it prints none. A child still running at the deadline is
-# killed (that child alone, by its PID) and the call denied; so is a child that
+# killed and the call denied; so is a child that
 # fails, since an unfinished scan has verified nothing. The child writes to a
 # file rather than to this hook's stdout, so a grandchild it leaves running
 # cannot hold the hook's output open past the kill.
