@@ -147,9 +147,10 @@ const baseProjectSettings = (
 };
 
 /**
- * The merge base's `CLAUDE.md` and every `.claude/rules` file, nested ones
- * (`apps/web/CLAUDE.md`) included, each under a heading naming its path. A path-scoped rule is included whole: a child
- * cannot load it on demand once project sources are off.
+ * Every `CLAUDE.md` and `.claude/rules` file at the merge base, at any depth
+ * (`apps/web/CLAUDE.md`), root `CLAUDE.md` first, each under a heading naming
+ * its path. A path-scoped rule is included whole: a child cannot load it on
+ * demand once project sources are off.
  */
 const baseInstructions = (effects: Effects, machineryRoot: string): string => {
   const rootInstructions = path.join(machineryRoot, 'CLAUDE.md');
@@ -236,7 +237,6 @@ export const writeChildIsolation = (
   return {instructionsFile, writeSettingsFile};
 };
 
-/** `settings` without its permission rows, so none of its allow rows survive. */
 const withoutPermissions = (settings: Settings): Settings => {
   const rest: Settings = {...settings};
 

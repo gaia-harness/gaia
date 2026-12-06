@@ -433,7 +433,7 @@ describe('a branch that weakens the audit machinery', () => {
     }
   });
 
-  test("writes the child settings that carry the developer's provider env owner-only and deletes them when the audit ends", () => {
+  test("writes the child settings that carry the developer's provider env owner-only, and removeChildSettings deletes them", () => {
     const input = weakenedBranch();
     const mainRoot = mkdtempSync(path.join(tmpdir(), 'machinery-main-'));
 
