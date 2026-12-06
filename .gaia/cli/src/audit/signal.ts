@@ -15,7 +15,10 @@ import {git, lines} from './step-helpers.js';
 
 export const SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
 
+// `maintainerPaths` names the audit's own source, which only GAIA's repo has;
+// the release strips the key, so the shipped bundle and file never name it.
 const signalFileSchema = z.object({
+  maintainerPaths: z.array(z.string().min(1)).optional(),
   paths: z.array(z.string().min(1)),
   schema: z.literal(1),
 });
@@ -30,7 +33,6 @@ const machineryMatchers = (): ((file: string) => boolean)[] => [
     (trusted) => (file: string) =>
       file === trusted || file.startsWith(`${trusted}/`)
   ),
-  picomatch('.gaia/cli/src/audit/**', {dot: true}),
   (file: string) =>
     file === '.gaia/autonomy-protected-paths.json' || file === SIGNAL_FILE,
 ];
@@ -64,7 +66,7 @@ const configuredGlobs = (context: FlowContext): string[] => {
     );
   }
 
-  return parsed.data.paths;
+  return [...parsed.data.paths, ...(parsed.data.maintainerPaths ?? [])];
 };
 
 const pathReasons = (context: FlowContext): string[] => {

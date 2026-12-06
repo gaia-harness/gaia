@@ -10,5 +10,6 @@
     "**/sessions.server/**",
     "**/permissions/**",
     "**/secrets/**"
-  ]
+  ],
+  "maintainerPaths": [".gaia/cli/src/audit/**"]
 }

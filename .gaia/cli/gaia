@@ -30425,6 +30425,7 @@ var import_picomatch2 = __toESM(require_picomatch2(), 1);
 import path23 from "node:path";
 var SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
 var signalFileSchema = external_exports.object({
+  maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
   paths: external_exports.array(external_exports.string().min(1)),
   schema: external_exports.literal(1)
 });
@@ -30432,7 +30433,6 @@ var machineryMatchers = () => [
   ...trustedMachineryPaths.map(
     (trusted) => (file2) => file2 === trusted || file2.startsWith(`${trusted}/`)
   ),
-  (0, import_picomatch2.default)(".gaia/cli/src/audit/**", { dot: true }),
   (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE
 ];
 var MAXIMUM_NAMED_PATHS = 3;
@@ -30455,7 +30455,7 @@ var configuredGlobs = (context) => {
       `${SIGNAL_FILE} at the merge base is not a valid signal file`
     );
   }
-  return parsed.data.paths;
+  return [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []];
 };
 var pathReasons = (context) => {
   const diff = git2(
