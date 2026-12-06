@@ -29061,11 +29061,9 @@ var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var LOG_TAIL_LINES = 60;
 var AUDIT_STATUS = "GAIA-Audit";
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
+var STOPPED_CONCLUSIONS = /* @__PURE__ */ new Set(["action_required", "cancelled", "stale"]);
 var FAILING_CONCLUSIONS = /* @__PURE__ */ new Set([
-  "action_required",
-  "cancelled",
   "failure",
-  "stale",
   "startup_failure",
   "timed_out"
 ]);
@@ -29080,6 +29078,7 @@ var parseLines = (text) => text.split("\n").filter((line) => line.trim() !== "")
 var checkRunState = (conclusion) => {
   if (typeof conclusion !== "string") return "pending";
   if (PASSING_CONCLUSIONS.has(conclusion)) return "pass";
+  if (STOPPED_CONCLUSIONS.has(conclusion)) return "stopped";
   return FAILING_CONCLUSIONS.has(conclusion) ? "fail" : "pending";
 };
 var commitStatusState = (state) => {
@@ -29103,14 +29102,15 @@ var readRows = (context, sha) => {
   };
   const runs = read(
     "check-runs",
-    ".check_runs[] | {name, state: .conclusion, url: .details_url}"
+    ".check_runs[] | {id, name, state: .conclusion, url: .details_url}"
   );
   const statuses = read(
     "statuses",
-    ".[] | {name: .context, state, url: .target_url}"
+    ".[] | {id, name: .context, state, url: .target_url}"
   );
   if (runs === void 0 || statuses === void 0) return void 0;
   const toRow = (toState) => (row) => ({
+    id: typeof row.id === "number" ? row.id : 0,
     name: String(row.name),
     state: toState(row.state),
     url: typeof row.url === "string" ? row.url : ""
@@ -29120,9 +29120,21 @@ var readRows = (context, sha) => {
     ...parseLines(statuses).map(toRow(commitStatusState))
   ];
 };
+var wasRed = (rows, name) => {
+  const finished = rows.filter(
+    (row) => row.name === name && (row.state === "fail" || row.state === "pass")
+  );
+  const newest = finished.reduce(
+    (best, row) => best === void 0 || row.id >= best.id ? row : best,
+    void 0
+  );
+  return newest?.state === "fail";
+};
 var stateOf = (rows, name) => {
   const own2 = rows.filter((row) => row.name === name);
-  if (own2.some((row) => row.state === "fail")) return "fail";
+  if (own2.some((row) => row.state === "fail" || row.state === "stopped")) {
+    return "fail";
+  }
   return own2.some((row) => row.state === "pass") ? "pass" : "pending";
 };
 var readRequiredNames = (context) => {
@@ -29186,10 +29198,8 @@ var classifyFailures = (context) => {
     throw new AuditStop("parked", "CI failed and its checks could not be read");
   }
   const failing2 = required2.filter((name) => stateOf(now, name) === "fail");
-  const blamed = failing2.filter((name) => stateOf(before, name) !== "fail");
-  const preexisting = failing2.filter(
-    (name) => stateOf(before, name) === "fail"
-  );
+  const blamed = failing2.filter((name) => !wasRed(before, name));
+  const preexisting = failing2.filter((name) => wasRed(before, name));
   for (const name of preexisting) {
     if (!context.state.ciPreexisting.includes(name)) {
       context.state.ciPreexisting.push(name);
@@ -29202,7 +29212,9 @@ var classifyFailures = (context) => {
     category: "ci",
     failure_scenario: failureLogTail(
       context,
-      now.find((row) => row.name === name && row.state === "fail"),
+      now.find(
+        (row) => row.name === name && (row.state === "fail" || row.state === "stopped")
+      ),
       logs
     ),
     file: name,

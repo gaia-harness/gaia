@@ -140,6 +140,40 @@ describe('waitForCi', () => {
     expect(context.state.ciPreexisting).toEqual(['test']);
   });
 
+  test('blames a check that was only cancelled before the audit', async () => {
+    const {context} = setup({
+      heads: {
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
+        [OLD_HEAD]: {runs: [checkRun('cancelled', '1')]},
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      kind: 'new-failures',
+    });
+    expect(context.state.ciPreexisting).toEqual([]);
+  });
+
+  test('blames a check that failed then passed on a rerun before the audit', async () => {
+    const {context} = setup({
+      heads: {
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
+        [OLD_HEAD]: {
+          runs: [
+            {...checkRun('success', '2'), id: 20},
+            {...checkRun('failure', '1'), id: 10},
+          ],
+        },
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      kind: 'new-failures',
+    });
+  });
+
   test('reads a failing commit status too', async () => {
     const {context} = setup({
       heads: {

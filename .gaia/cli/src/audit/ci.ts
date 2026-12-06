@@ -12,9 +12,16 @@ import {logEvent} from './state.js';
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
 
-type CheckRow = {name: string; state: CheckState; url: string};
+type CheckRow = {
+  id: number;
+  name: string;
+  state: CheckState;
+  url: string;
+};
 
-type CheckState = 'fail' | 'pass' | 'pending';
+// 'stopped' is a run that never finished (cancelled, stale, action_required):
+// it fails the head it sits on but is no evidence the check was red.
+type CheckState = 'fail' | 'pass' | 'pending' | 'stopped';
 
 // 45 minutes bounds a full CI run with room for a queue, and a wait past it
 // holds the whole audit open. The script sleeps between reads only, so
@@ -31,11 +38,10 @@ const AUDIT_STATUS = 'GAIA-Audit';
 
 const PASSING_CONCLUSIONS = new Set(['neutral', 'skipped', 'success']);
 
+const STOPPED_CONCLUSIONS = new Set(['action_required', 'cancelled', 'stale']);
+
 const FAILING_CONCLUSIONS = new Set([
-  'action_required',
-  'cancelled',
   'failure',
-  'stale',
   'startup_failure',
   'timed_out',
 ]);
@@ -59,6 +65,8 @@ const parseLines = (text: string): Record<string, unknown>[] =>
 const checkRunState = (conclusion: unknown): CheckState => {
   if (typeof conclusion !== 'string') return 'pending';
   if (PASSING_CONCLUSIONS.has(conclusion)) return 'pass';
+
+  if (STOPPED_CONCLUSIONS.has(conclusion)) return 'stopped';
 
   return FAILING_CONCLUSIONS.has(conclusion) ? 'fail' : 'pending';
 };
@@ -90,11 +98,11 @@ const readRows = (
   };
   const runs = read(
     'check-runs',
-    '.check_runs[] | {name, state: .conclusion, url: .details_url}'
+    '.check_runs[] | {id, name, state: .conclusion, url: .details_url}'
   );
   const statuses = read(
     'statuses',
-    '.[] | {name: .context, state, url: .target_url}'
+    '.[] | {id, name: .context, state, url: .target_url}'
   );
 
   if (runs === undefined || statuses === undefined) return undefined;
@@ -102,6 +110,7 @@ const readRows = (
   const toRow =
     (toState: (value: unknown) => CheckState) =>
     (row: Record<string, unknown>): CheckRow => ({
+      id: typeof row.id === 'number' ? row.id : 0,
       name: String(row.name),
       state: toState(row.state),
       url: typeof row.url === 'string' ? row.url : '',
@@ -113,11 +122,30 @@ const readRows = (
   ];
 };
 
-/** A name fails when any of its rows fails, passes when any passes. */
+/**
+ * Whether a check was already red at a head: its newest finished run (newest
+ * id, a later row on a tie) concluded in failure. A cancelled run is no
+ * verdict, and a rerun that passed supersedes the failure it reran.
+ */
+const wasRed = (rows: readonly CheckRow[], name: string): boolean => {
+  const finished = rows.filter(
+    (row) => row.name === name && (row.state === 'fail' || row.state === 'pass')
+  );
+  const newest = finished.reduce<CheckRow | undefined>(
+    (best, row) => (best === undefined || row.id >= best.id ? row : best),
+    undefined
+  );
+
+  return newest?.state === 'fail';
+};
+
+/** A name fails when any of its rows fails or stopped, passes when any passes. */
 const stateOf = (rows: readonly CheckRow[], name: string): CheckState => {
   const own = rows.filter((row) => row.name === name);
 
-  if (own.some((row) => row.state === 'fail')) return 'fail';
+  if (own.some((row) => row.state === 'fail' || row.state === 'stopped')) {
+    return 'fail';
+  }
 
   return own.some((row) => row.state === 'pass') ? 'pass' : 'pending';
 };
@@ -214,10 +242,8 @@ const classifyFailures = (context: FlowContext): CiResult => {
   }
 
   const failing = required.filter((name) => stateOf(now, name) === 'fail');
-  const blamed = failing.filter((name) => stateOf(before, name) !== 'fail');
-  const preexisting = failing.filter(
-    (name) => stateOf(before, name) === 'fail'
-  );
+  const blamed = failing.filter((name) => !wasRed(before, name));
+  const preexisting = failing.filter((name) => wasRed(before, name));
 
   for (const name of preexisting) {
     if (!context.state.ciPreexisting.includes(name)) {
@@ -234,7 +260,10 @@ const classifyFailures = (context: FlowContext): CiResult => {
     category: 'ci',
     failure_scenario: failureLogTail(
       context,
-      now.find((row) => row.name === name && row.state === 'fail'),
+      now.find(
+        (row) =>
+          row.name === name && (row.state === 'fail' || row.state === 'stopped')
+      ),
       logs
     ),
     file: name,
