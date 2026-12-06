@@ -29219,7 +29219,7 @@ var classifyFailures = (context) => {
     ),
     file: name,
     severity: "Critical",
-    summary: `required check ${name} was not failing before the audit and fails now`
+    summary: `required check ${name} was not red before the audit and fails now`
   }));
   return { findings: addFindings(context, "ci", raw), kind: "new-failures" };
 };

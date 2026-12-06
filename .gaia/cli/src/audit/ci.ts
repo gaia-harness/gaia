@@ -1,6 +1,6 @@
 /**
- * The CI wait after the audit's last push. A required check that was not
- * failing at the head the audit started from and fails now is the audit's to
+ * The CI wait after the audit's last push. A required check that was not red
+ * (`wasRed`) at the head the audit started from and fails now is the audit's to
  * fix; one that was already red then is listed and never blamed on it.
  */
 import path from 'node:path';
@@ -268,7 +268,7 @@ const classifyFailures = (context: FlowContext): CiResult => {
     ),
     file: name,
     severity: 'Critical',
-    summary: `required check ${name} was not failing before the audit and fails now`,
+    summary: `required check ${name} was not red before the audit and fails now`,
   }));
 
   return {findings: addFindings(context, 'ci', raw), kind: 'new-failures'};
