@@ -300,7 +300,7 @@ export const publishVerdict = (
   const repository = repositoryName(effects, root);
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
-  // local head ahead of the PR head parks on the PR head, and the park script
+  // local head that is not the PR head parks on the PR head, and the park script
   // then pushes the branch.
   let statusHead = summary.head;
 

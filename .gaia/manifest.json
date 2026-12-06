@@ -229,6 +229,7 @@
     ".claude/skills/update-gaia/SKILL.md": "owned",
     ".editorconfig": "owned",
     ".gaia/audit-ci.yml": "shared",
+    ".gaia/audit/prompts/distiller.md": "owned",
     ".gaia/autonomy-human-only-headers.json": "owned",
     ".gaia/autonomy-park-reasons.json": "owned",
     ".gaia/autonomy-protected-paths.json": "owned",
@@ -904,7 +905,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-05T20:18:56.089Z",
+  "generated": "2026-12-06T01:49:58.579Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
