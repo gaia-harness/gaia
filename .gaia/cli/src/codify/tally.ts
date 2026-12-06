@@ -26,6 +26,7 @@
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {KEY_PATTERN, parseKey} from '../residue/key.js';
+import {TRUSTED_AUTHOR_ASSOCIATIONS} from '../residue/leftovers.js';
 import {readProjectFindingClassesChecked} from '../schemas/finding-class.js';
 import {readReviewSnapshot} from '../schemas/review-snapshot.js';
 import {structuredError} from '../stderr.js';
@@ -140,18 +141,12 @@ type GhPr = {
 };
 
 // GitHub's author associations for an account with write access to the
-// repository. Findings blocks are posted by the merge workflow under the
+// repository (the set lives in residue/leftovers.ts). Findings blocks are posted by the merge workflow under the
 // merging maintainer's own gh login, so these cover every real producer.
 // On a public repository anyone can comment, and the block's in-band
 // `auditor` field is self-declared, so a comment from any other association,
 // or with none, never reaches the tally: it could otherwise supersede a real
 // block or fabricate a recurring class.
-const TRUSTED_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
-  'COLLABORATOR',
-  'MEMBER',
-  'OWNER',
-]);
-
 // tally-semantics:start
 // Findings the audit chose not to fix are not recurrence evidence, so the
 // tally skips the two PR-body sections `audit-dispositions-check.sh

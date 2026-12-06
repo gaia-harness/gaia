@@ -10,8 +10,15 @@ import {CANON_ACCEPT} from './attribution.js';
 /** The first line of the summary comment; the driver finds it by this. */
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
 
-/** Authors who can write to the repository; a stranger's comment is not read. */
-const TRUSTED_ASSOCIATIONS = new Set(['COLLABORATOR', 'MEMBER', 'OWNER']);
+/**
+ * Authors who can write to the repository; a stranger's comment is not read.
+ * The one definition: the codify tally imports it too.
+ */
+export const TRUSTED_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
+  'COLLABORATOR',
+  'MEMBER',
+  'OWNER',
+]);
 
 const LEFTOVERS_START = '<!-- gaia-audit-leftovers:start -->';
 
@@ -42,7 +49,7 @@ export const extractLeftovers = (comments: readonly PrComment[]): string =>
 
       if (
         !text.startsWith(SUMMARY_MARKER) ||
-        !TRUSTED_ASSOCIATIONS.has(authorAssociation ?? '')
+        !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? '')
       )
         return [];
 
