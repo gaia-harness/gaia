@@ -4,7 +4,9 @@
  * never from the branch it audits, so a branch that weakens its own review
  * prompt or the read-only child's allow rows is still audited by the base's
  * copy. A path missing at the base refuses the audit rather than falling back
- * to the branch's copy.
+ * to the branch's copy. The audited tree's own CLAUDE.md, `.claude/rules` and
+ * project settings still load into each child, because a child runs with the
+ * audited root as its working directory.
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
