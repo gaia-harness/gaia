@@ -408,9 +408,9 @@ bash_gate_within_deadline() {
   scan_output=$(mktemp) || deny_unverified
   (gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified) >"$scan_output" 2>/dev/null &
   scan_process=$!
-  # The watchdog kills the scan at the deadline; a scan that finishes first
-  # returns at once, because wait needs no polling tick. Its streams are
-  # closed so the sleep it leaves behind cannot hold the hook's output open.
+  # A watchdog rather than a poll loop: wait returns the moment a faster scan
+  # exits. The watchdog's streams go to /dev/null so the sleep it leaves
+  # behind when killed cannot hold the hook's output open.
   remaining_seconds=$((AUTONOMY_GATE_SCAN_DEADLINE_SECONDS - SECONDS))
   [ "$remaining_seconds" -ge 0 ] || remaining_seconds=0
   (sleep "$remaining_seconds"; kill "$scan_process" 2>/dev/null) >/dev/null 2>&1 </dev/null &
