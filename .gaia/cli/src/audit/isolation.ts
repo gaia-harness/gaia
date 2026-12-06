@@ -70,7 +70,7 @@ const concatenateLists = (first: unknown, second: unknown): unknown => {
  * hook events and permission lists concatenate, any other key the overlay
  * sets wins.
  */
-export const mergeSettings = (base: Settings, overlay: Settings): Settings => ({
+const mergeSettings = (base: Settings, overlay: Settings): Settings => ({
   ...base,
   ...overlay,
   hooks: concatenateLists(base.hooks, overlay.hooks),
@@ -78,7 +78,7 @@ export const mergeSettings = (base: Settings, overlay: Settings): Settings => ({
 });
 
 /** The merge base's project settings, its hooks run from the machinery copy. */
-export const baseProjectSettings = (
+const baseProjectSettings = (
   effects: Effects,
   machineryRoot: string
 ): Settings => {
@@ -103,10 +103,7 @@ export const baseProjectSettings = (
  * heading naming its path. A path-scoped rule is included whole: a child
  * cannot load it on demand once project sources are off.
  */
-export const baseInstructions = (
-  effects: Effects,
-  machineryRoot: string
-): string => {
+const baseInstructions = (effects: Effects, machineryRoot: string): string => {
   const rulesFolder = path.join(machineryRoot, '.claude/rules');
   const listed = effects.run('find', [
     rulesFolder,

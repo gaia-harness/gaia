@@ -65,7 +65,7 @@ export const machineryArchivePathspecs = (): string[] => [
  * when they exist there. Unlike the trusted paths these are optional: a repo
  * without a `CLAUDE.md` still gets audited.
  */
-export const projectConventionPaths = [
+const projectConventionPaths = [
   'CLAUDE.md',
   '.claude/rules',
   '.claude/settings.json',
