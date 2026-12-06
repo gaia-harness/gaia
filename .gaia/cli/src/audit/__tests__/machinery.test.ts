@@ -322,6 +322,47 @@ describe('a branch that weakens the audit machinery', () => {
     expect(settings).not.toContain(WEAKENED_ROW);
   });
 
+  test("keeps the merge base's allow rows out of the read-only child settings", () => {
+    const input = weakenedBranch((root) => {
+      writeIn(
+        root,
+        '.claude/settings.json',
+        JSON.stringify({permissions: {allow: ['Bash(pnpm install:*)']}})
+      );
+    });
+    const machinery = materializeMachinery(realEffects, input);
+    const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
+    const written = JSON.parse(
+      readFileSync(
+        writeReadOnlySettings(realEffects, {
+          ...input,
+          machineryRoot,
+          mainRoot: input.root,
+        }),
+        'utf8'
+      )
+    ) as {permissions: {allow: string[]}};
+    const printed = JSON.parse(
+      execFileSync(
+        'bash',
+        [
+          '-c',
+          '. "$1" && print_child_settings "$2" "$3" "$4"',
+          'print-child-settings',
+          path.join(machineryRoot, CHILD_LIBRARY),
+          input.root,
+          path.join(input.auditFolder, 'read-only-attempt'),
+          path.join(machineryRoot, '.gaia/scripts/audit-code-review-guard.sh'),
+        ],
+        {encoding: 'utf8'}
+      )
+    ) as {permissions: {allow: string[]}};
+
+    expect(printed.permissions.allow).toContain('Read');
+    expect(written.permissions.allow).toEqual(printed.permissions.allow);
+    expect(written.permissions.allow).not.toContain('Bash(pnpm install:*)');
+  });
+
   test("loads the merge base's CLAUDE.md, rules and hooks into children, never a branch's own rule or hook", () => {
     const input = weakenedBranch((root) => {
       writeIn(root, 'CLAUDE.md', 'Base conventions.\n');

@@ -30842,6 +30842,11 @@ var writeChildIsolation = (effects, {
   effects.writeFile(instructionsFile, instructions);
   return { instructionsFile, writeSettingsFile };
 };
+var withoutPermissions = (settings) => {
+  const rest = { ...settings };
+  delete rest.permissions;
+  return rest;
+};
 var writeReadOnlySettings = (effects, {
   auditFolder,
   machineryRoot,
@@ -30877,7 +30882,9 @@ var writeReadOnlySettings = (effects, {
     settingsFile,
     `${JSON.stringify(
       mergeSettings(
-        baseProjectSettings(effects, { machineryRoot, mainRoot }),
+        withoutPermissions(
+          baseProjectSettings(effects, { machineryRoot, mainRoot })
+        ),
         JSON.parse(printed.stdout)
       ),
       void 0,

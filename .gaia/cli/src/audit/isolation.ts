@@ -236,9 +236,19 @@ export const writeChildIsolation = (
   return {instructionsFile, writeSettingsFile};
 };
 
+/** `settings` without its permission rows, so none of its allow rows survive. */
+const withoutPermissions = (settings: Settings): Settings => {
+  const rest: Settings = {...settings};
+
+  delete rest.permissions;
+
+  return rest;
+};
+
 /**
  * Writes the read-only child settings from `print_child_settings`, the single
- * owner of the read-only allow rows and the guard hook.
+ * owner of the read-only allow rows and the guard hook. The merge base's own
+ * permission rows are left out, so its allow list never widens them.
  */
 export const writeReadOnlySettings = (
   effects: Effects,
@@ -287,7 +297,9 @@ export const writeReadOnlySettings = (
     settingsFile,
     `${JSON.stringify(
       mergeSettings(
-        baseProjectSettings(effects, {machineryRoot, mainRoot}),
+        withoutPermissions(
+          baseProjectSettings(effects, {machineryRoot, mainRoot})
+        ),
         JSON.parse(printed.stdout) as Record<string, unknown>
       ),
       undefined,
