@@ -707,6 +707,24 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
 }
 
+# bats test_tags=protected
+@test "a Bash scan that fails inside the deadline is denied, not let through as an allow" {
+  local crashing="$BATS_TEST_TMPDIR/crashing"
+  mkdir -p "$crashing/.claude" "$crashing/.gaia"
+  cp -R "$REPO_ROOT/.claude/hooks" "$crashing/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$crashing/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$crashing/.gaia/"
+  # The scan child exits 1 at once: no kill, far inside the real deadline, and
+  # no output, which would read as an allow if the failure were not denied.
+  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (exit 1; gaia_autonomy_bash_gate /' "$crashing/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(exit 1; gaia_autonomy_bash_gate ' "$crashing/.claude/hooks/autonomy-gate.sh"
+  [ "$(scan_deadline_value "$crashing/.claude/hooks/autonomy-gate.sh")" -gt 0 ]
+  switch_on
+  call Bash '{"command":"cat .claude/hooks/x.sh"}' "$MAIN" "$crashing/.claude/hooks/autonomy-gate.sh"
+  denied
+  [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
+}
+
 @test "a refusal on the default branch names a park command that parks there, and a detached HEAD reports there is no branch to park" {
   switch_on
   git -C "$MAIN" checkout -q main
