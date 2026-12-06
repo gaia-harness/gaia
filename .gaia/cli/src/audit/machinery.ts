@@ -7,7 +7,7 @@
  * to the branch's copy. The project conventions and settings each child
  * would otherwise load from the audited tree (`CLAUDE.md`, `.claude/rules`,
  * `.claude/settings.json` and the hooks it registers) come from the merge base
- * too: children start with only user setting sources, and `childIsolation`
+ * too: children start with only user setting sources, and `writeChildIsolation`
  * hands them the base's copies.
  */
 import path from 'node:path';

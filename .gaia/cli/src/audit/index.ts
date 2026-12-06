@@ -3,7 +3,7 @@
  * the pre-merge audit as one command, slim unless `--full`. Once a flow runs,
  * the last stdout line is `audit <verdict> head <sha>`; after a slim audit
  * the line before it is `full audit offered: <reasons>` or `full audit not
- * offered`, which the PR Merge Workflow turns into its offer.
+ * offered`.
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
  * driver or publish failure. A driver failure is still

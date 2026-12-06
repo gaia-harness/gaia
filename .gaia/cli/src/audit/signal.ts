@@ -1,5 +1,3 @@
-import picomatch from 'picomatch';
-import {z} from 'zod';
 /**
  * Whether the full audit is offered after the slim one: a changed path in the
  * adopter's signal file or in the audit's own machinery, or a Critical, Major
@@ -7,6 +5,8 @@ import {z} from 'zod';
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to it takes effect only once it merges.
  */
+import picomatch from 'picomatch';
+import {z} from 'zod';
 import path from 'node:path';
 import {trustedMachineryPaths} from './machinery.js';
 import type {Finding, FlowContext} from './state.js';
