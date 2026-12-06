@@ -102,3 +102,20 @@ audit_rows() {
     [ "$stderr" = 'usage pr: --auditors takes comma-separated names of lowercase letters, digits and dashes' ]
   done
 }
+
+@test "--exclude-sessions drops exactly the listed sessions' segments; a bad id or unreadable file is refused" {
+  segment '"agent_type":"main",' 2026-10-01T10:50:00Z 700000 7000
+  sed -i.bak '$ s/"session_id":"s1"/"session_id":"child-2"/' "$TELEMETRY_DIRECTORY/usage.jsonl"
+  run run_usage pr --key branch:feat/audit --json
+  [ "$(jq -c '.sum.total' <<<"$output")" = 2828000 ] || { echo "case no exclusion: total" >&2; printf '%s\n' "$output" >&2; return 1; }
+  printf 'child-2\n\nunused-id' >"$BATS_TEST_TMPDIR/excluded"
+  run run_usage pr --key branch:feat/audit --exclude-sessions "$BATS_TEST_TMPDIR/excluded" --json
+  [ "$status" -eq 0 ] || { echo "case exclusion: status $status" >&2; return 1; }
+  [ "$(jq -c '.sum.total' <<<"$output")" = 2121000 ] || { echo "case exclusion: total" >&2; printf '%s\n' "$output" >&2; return 1; }
+  printf 'a"b\n' >"$BATS_TEST_TMPDIR/bad"
+  run --separate-stderr run_usage pr --key branch:feat/audit --exclude-sessions "$BATS_TEST_TMPDIR/bad"
+  [ "$stderr" = 'usage pr: --exclude-sessions holds an invalid session id' ] || { echo "case bad id: $stderr" >&2; return 1; }
+  [ -z "$output" ] || { echo "case bad id printed a box" >&2; return 1; }
+  run --separate-stderr run_usage pr --key branch:feat/audit --exclude-sessions "$BATS_TEST_TMPDIR/absent"
+  [ "$stderr" = 'usage pr: --exclude-sessions file is not readable' ] || { echo "case unreadable: $stderr" >&2; return 1; }
+}

@@ -1,0 +1,255 @@
+import {describe, expect, test} from 'vitest';
+import type {DetachedSpec} from '../effects.js';
+import type {CallSpec, ModelContext} from '../model.js';
+import {
+  AuditStop,
+  callModel,
+  deadlineSecondsFor,
+  isVersionAtLeast,
+  readReviewConstant,
+  shapeArguments,
+  usageBuckets,
+} from '../model.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+
+const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
+
+const spec = (overrides: Partial<CallSpec> = {}): CallSpec => ({
+  deadlineSeconds: 900,
+  kind: 'distiller',
+  prompt: 'distill',
+  shape: 'readOnly',
+  step: 'distiller-1',
+  ...overrides,
+});
+
+const contextFor = (effects: FakeEffects): ModelContext => ({
+  auditFolder: FOLDER,
+  children: new Set(),
+  effects,
+  readOnlySettingsFile: '/settings.json',
+  root: '/tree',
+});
+
+// A child that writes `output` as its JSON result and exits `code`.
+const childWriting =
+  (output: object, code = 0) =>
+  (spec_: DetachedSpec, effects: FakeEffects) => {
+    effects.files.set(spec_.stdoutFile, JSON.stringify(output));
+
+    return {exited: Promise.resolve({code, signal: null}), pid: 900};
+  };
+
+describe('isVersionAtLeast', () => {
+  test.each([
+    ['2.1.90 (Claude Code)', '2.1.90', true],
+    ['2.1.100 (Claude Code)', '2.1.90', true],
+    ['2.2.0', '2.1.90', true],
+    ['2.1.89 (Claude Code)', '2.1.90', false],
+    ['1.9.99', '2.0', false],
+    ['', '2.1.90', false],
+    ['not a version', '2.1.90', false],
+  ])('%s against floor %s is %s', (version, floor, expected) => {
+    expect(isVersionAtLeast(version, floor)).toBe(expected);
+  });
+});
+
+test('readReviewConstant reads a NAME=value line of the review script and nothing looser', () => {
+  const effects = fakeEffects();
+
+  effects.files.set(
+    '/tree/.gaia/scripts/audit-code-review.sh',
+    '# REVIEW_TIMEOUT_SECONDS=1\nREVIEW_VERSION_FLOOR=2.1.90\nREVIEW_TIMEOUT_SECONDS=1200\n'
+  );
+
+  expect(readReviewConstant(effects, '/tree', 'REVIEW_VERSION_FLOOR')).toBe(
+    '2.1.90'
+  );
+  expect(readReviewConstant(effects, '/tree', 'REVIEW_TIMEOUT_SECONDS')).toBe(
+    '1200'
+  );
+  expect(
+    readReviewConstant(fakeEffects(), '/tree', 'REVIEW_VERSION_FLOOR')
+  ).toBeUndefined();
+});
+
+test('deadlineSecondsFor: review takes the script deadline, fix steps twice the default', () => {
+  expect(deadlineSecondsFor('review', 1200)).toBe(1200);
+  expect(deadlineSecondsFor('fixer', 1200)).toBe(1800);
+  expect(deadlineSecondsFor('security-writer', 1200)).toBe(1800);
+  expect(deadlineSecondsFor('distiller', 1200)).toBe(900);
+});
+
+describe('shapeArguments', () => {
+  test('a read-only call is restricted to the read tools under the printed settings', () => {
+    expect(shapeArguments(spec({model: 'sonnet'}), '/s.json')).toEqual([
+      '--model',
+      'sonnet',
+      '--permission-mode',
+      'dontAsk',
+      '--restricted',
+      '--tools',
+      'Read,Grep,Glob,Bash',
+      '--settings',
+      '/s.json',
+    ]);
+  });
+
+  test('only an agent-write call bypasses permissions', () => {
+    const write = shapeArguments(spec({shape: 'agentWrite'}), '/s.json');
+    const read = shapeArguments(spec({shape: 'agentRead'}), '/s.json');
+
+    expect(write).toContain('bypassPermissions');
+    expect(read).not.toContain('bypassPermissions');
+    expect(read).toContain('dontAsk');
+  });
+
+  test('an agent-read call runs under the printed read-only settings, not its own allow list', () => {
+    const read = shapeArguments(spec({shape: 'agentRead'}), '/s.json');
+
+    expect(read.slice(read.indexOf('--settings'))).toEqual([
+      '--settings',
+      '/s.json',
+    ]);
+  });
+});
+
+test('usageBuckets maps the CLI usage to ledger buckets, deriving 5m writes when only a total is given', () => {
+  expect(
+    usageBuckets({
+      'claude-sonnet-5-5': {
+        cacheCreationEphemeral1hInputTokens: 30,
+        cacheCreationInputTokens: 100,
+        cacheReadInputTokens: 7,
+        inputTokens: 5,
+        outputTokens: 9,
+      },
+    })
+  ).toEqual({
+    'claude-sonnet-5-5': {
+      cache_read: 7,
+      cache_write_1h: 30,
+      cache_write_5m: 70,
+      fresh_input: 5,
+      output: 9,
+    },
+  });
+  expect(usageBuckets(null)).toEqual({});
+});
+
+describe('callModel', () => {
+  test('every child runs claude detached with GAIA_AUDIT_CHILD=1 and its record joins the event log', async () => {
+    const effects = fakeEffects({
+      onSpawn: childWriting({
+        result: 'done',
+        session_id: 'child-1',
+        structured_output: {requirements: []},
+        total_cost_usd: 0.5,
+      }),
+    });
+
+    const result = await callModel(contextFor(effects), spec());
+
+    expect(effects.spawned).toHaveLength(1);
+    expect(effects.spawned[0]?.command).toBe('claude');
+    expect(effects.spawned[0]?.env.GAIA_AUDIT_CHILD).toBe('1');
+    expect(effects.spawned[0]?.cwd).toBe('/tree');
+    expect(result.isOk).toBe(true);
+    expect(result.structured).toEqual({requirements: []});
+    expect(result.record).toMatchObject({
+      cliCostUsd: 0.5,
+      exitCode: 0,
+      sessionId: 'child-1',
+      step: 'distiller-1',
+    });
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      '"kind":"model-call"'
+    );
+  });
+
+  test('a failed child whose result names a rate limit is flagged rate-limited', async () => {
+    const effects = fakeEffects({
+      onSpawn: childWriting(
+        {is_error: true, result: 'API Error: 429 rate_limit_error'},
+        1
+      ),
+    });
+
+    const result = await callModel(contextFor(effects), spec());
+
+    expect(result).toMatchObject({isOk: false, isRateLimited: true});
+  });
+
+  test('a failed child with any other error is not rate-limited', async () => {
+    const effects = fakeEffects({
+      onSpawn: childWriting({is_error: true, result: 'tool failed'}, 1),
+    });
+
+    const result = await callModel(contextFor(effects), spec());
+
+    expect(result).toMatchObject({isOk: false, isRateLimited: false});
+  });
+
+  test('a read-only call that changes the tree parks the audit', async () => {
+    let spawned = false;
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        spawned && args.includes('--porcelain') ? ok(' M a.ts') : undefined,
+      onSpawn: (spec_, fake) => {
+        spawned = true;
+
+        return childWriting({result: ''})(spec_, fake);
+      },
+    });
+
+    await expect(callModel(contextFor(effects), spec())).rejects.toEqual(
+      new AuditStop('parked', 'a read-only step changed the tree')
+    );
+  });
+
+  test('a call that trips the tree check still hands its record to the session', async () => {
+    let spawned = false;
+    const records: string[] = [];
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        spawned && args.includes('--porcelain') ? ok(' M a.ts') : undefined,
+      onSpawn: (spec_, fake) => {
+        spawned = true;
+
+        return childWriting({result: '', session_id: 'child-9'})(spec_, fake);
+      },
+    });
+
+    await expect(
+      callModel(
+        {
+          ...contextFor(effects),
+          onRecord: (record) => records.push(record.sessionId),
+        },
+        spec()
+      )
+    ).rejects.toBeInstanceOf(AuditStop);
+    expect(records).toEqual(['child-9']);
+  });
+
+  test('a write call may change the tree', async () => {
+    let spawned = false;
+    const effects = fakeEffects({
+      onRun: ({args}) =>
+        spawned && args.includes('--porcelain') ? ok(' M a.ts') : undefined,
+      onSpawn: (spec_, fake) => {
+        spawned = true;
+
+        return childWriting({result: 'fixed'})(spec_, fake);
+      },
+    });
+
+    const result = await callModel(
+      contextFor(effects),
+      spec({kind: 'fixer', shape: 'agentWrite', step: 'fixer-1'})
+    );
+
+    expect(result.isOk).toBe(true);
+  });
+});

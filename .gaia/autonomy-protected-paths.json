@@ -21,6 +21,11 @@
     ".gaia/scripts/gaia-next.sh",
     ".gaia/scripts/audit-budget-lib.sh",
     ".gaia/scripts/audit-loop-automatic-lib.sh",
+    ".gaia/audit/prompts/**",
+    ".gaia/scripts/audit-code-review*.sh",
+    ".gaia/scripts/token-pricing-lib.sh",
+    ".gaia/scripts/machine-local-ref-lib.sh",
+    ".gaia/scripts/usage.sh",
     "CLAUDE.md",
     "CLAUDE.local.md"
   ],

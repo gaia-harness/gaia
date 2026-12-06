@@ -53,8 +53,10 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   unlink <child-ref> <parent-ref>                   tombstone an edge
   declare <research:slug|init:slug> [--session <sid>] [--at <iso>]
   pr [<pr>] [--branch <raw> | --key <branch-ref>] [--merged-at <iso>] [--partial] [--unconfirmed]
-     [--auditors <name>[,<name>...]] [--json]       the PR's cost box; --auditors splits it into
-                                                    Execute and Audit rows, --json prints the view
+     [--auditors <name>[,<name>...]] [--exclude-sessions <file>] [--json]
+                                                    the PR's cost box; --auditors splits it into
+                                                    Execute and Audit rows, --exclude-sessions drops
+                                                    the sessions the file lists, --json prints the view
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root
@@ -91,7 +93,7 @@ _is_iso() { [[ "${1-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}
 
 MAIN_ROOT="" TELEMETRY_DIRECTORY="" RATE_TABLE="" PROJECTS_ROOT="" SESSION="" SIDECHAIN=false
 SOURCE="" MERGE="" PR_NUMBER="" BRANCH="" KEY="" MERGED_AT="" AT="" PARTIAL=0 UNCONFIRMED=0
-LINE=0 BOX=0 QUIET=0 JSON=0 AUDITORS="" AUDITORS_GIVEN=0 WORKFLOW="" ISSUE_NUMBER="" START_ISO=""
+LINE=0 BOX=0 QUIET=0 JSON=0 AUDITORS="" AUDITORS_GIVEN=0 WORKFLOW="" ISSUE_NUMBER="" START_ISO="" EXCLUDE_SESSIONS_FILE=""
 ARGS=()
 
 # rc 2 on a malformed flag; the caller decides whether that exits 2 or 0.
@@ -109,7 +111,8 @@ _parse() {
       --quiet) QUIET=1; shift; continue ;;
       --json) JSON=1; shift; continue ;;
       --main-root | --telemetry-dir | --rate-table | --projects-root | --session | --source | \
-        --merge | --pr | --branch | --key | --merged-at | --at | --auditors | --workflow | --issue | --start)
+        --merge | --pr | --branch | --key | --merged-at | --at | --auditors | --workflow | --issue | --start | \
+        --exclude-sessions)
         [ $# -ge 2 ] || { _error "$flag needs a value"; return 2; }
         # WORKFLOW, ISSUE_NUMBER and START_ISO are read by usage-record-lib.sh, which shell-lint's
         # chunked lint pass follows only when both files land in one chunk.
@@ -121,6 +124,7 @@ _parse() {
           --key) KEY="$2" ;; --merged-at) MERGED_AT="$2" ;; --at) AT="$2" ;;
           --auditors) AUDITORS="$2" AUDITORS_GIVEN=1 ;;
           --workflow) WORKFLOW="$2" ;; --issue) ISSUE_NUMBER="$2" ;; --start) START_ISO="$2" ;;
+          --exclude-sessions) EXCLUDE_SESSIONS_FILE="$2" ;;
         esac
         shift 2 ;;
       --) shift; while [ $# -gt 0 ]; do ARGS[${#ARGS[@]}]="$1"; shift; done ;;
@@ -146,7 +150,7 @@ _keys() { gaia_usage_keys_json "${MAIN_ROOT:-.}" "$TELEMETRY_DIRECTORY/usage.jso
 # jq refuses to compile a def that names an unbound global, so every call
 # binds all of them: the stores as $usage_store and $links_store, plus $keys, $rates, $pr, $key,
 # $reference and $auditors from the shell globals below.
-KEYS='{}' RATES=null PR_JSON=null AUDITORS_JSON=null
+KEYS='{}' RATES=null PR_JSON=null AUDITORS_JSON=null EXCLUDED_JSON='{}'
 _jq_store() {
   local filter="$1" usage_file="$TELEMETRY_DIRECTORY/usage.jsonl" links_file="$TELEMETRY_DIRECTORY/links.jsonl"
   shift
@@ -160,7 +164,7 @@ _jq_store() {
   # argv, where Linux refuses any one argument over 128 KiB. Bound ahead of the
   # defs, it is the $keys their bodies name, as the global was.
   jq -n --rawfile usage_store "$usage_file" --rawfile links_store "$links_file" --rawfile _keysraw /dev/fd/3 --argjson rates "$RATES" \
-    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --argjson auditors "$AUDITORS_JSON" "$@" \
+    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --argjson auditors "$AUDITORS_JSON" --argjson excluded "$EXCLUDED_JSON" "$@" \
     "(\$_keysraw | fromjson) as \$keys | $GAIA_USAGE_JQ_DEFS$pricing$GAIA_USAGE_RESOLVE_JQ$GAIA_USAGE_MODEL_JQ$GAIA_USAGE_VIEW_JQ $filter" \
     3<<<"$KEYS"
 }
@@ -350,7 +354,7 @@ _readout() {
   local view="$1" legacy="$2" render="$3" view_json hooks=0 unflushed
   shift 3
   view_json="$(gaia_usage_memo_readout "$TELEMETRY_DIRECTORY" "$MAIN_ROOT" "$RATE_TABLE" "$view" \
-    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --argjson auditors "$AUDITORS_JSON")" || {
+    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --argjson auditors "$AUDITORS_JSON" --argjson excluded "$EXCLUDED_JSON")" || {
     gaia_usage_memo_trace "fallback=legacy"
     _readout_legacy "$legacy" "$render" "$@"
     return 0
@@ -376,8 +380,21 @@ subcommand_pr() {
   if [ "$AUDITORS_GIVEN" = 1 ]; then
     AUDITORS_JSON="$(_auditors_json "$AUDITORS")" || { _error "--auditors takes comma-separated names of lowercase letters, digits and dashes"; return 0; }
   fi
-  _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $auditors)' \
-    'usage_view_pr($pr; (if $key == "" then null else $key end); $auditors)' usage_render_pr \
+  # The audit driver passes its own children's sessions, so the build cost it
+  # posts is the work's alone. A validated id needs no JSON escaping, so the
+  # set is written as a literal object.
+  local excluded='' session_id
+  if [ -n "$EXCLUDE_SESSIONS_FILE" ]; then
+    [ -r "$EXCLUDE_SESSIONS_FILE" ] || { _error "--exclude-sessions file is not readable"; return 0; }
+    while IFS= read -r session_id || [ -n "$session_id" ]; do
+      [ -n "$session_id" ] || continue
+      gaia_usage_valid_reference "session:$session_id" || { _error "--exclude-sessions holds an invalid session id"; return 0; }
+      excluded="$excluded\"$session_id\":true,"
+    done <"$EXCLUDE_SESSIONS_FILE"
+  fi
+  EXCLUDED_JSON="{${excluded%,}}"
+  _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $auditors; $excluded)' \
+    'usage_view_pr($pr; (if $key == "" then null else $key end); $auditors; $excluded)' usage_render_pr \
     "$PARTIAL" "$UNCONFIRMED" "$BRANCH" "$JSON"
 }
 

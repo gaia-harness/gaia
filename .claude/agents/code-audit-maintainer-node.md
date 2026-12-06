@@ -17,6 +17,7 @@ You audit the framework's own Node/CLI TypeScript, the code behind GAIA's CLI: r
 - `.gaia/cli/templates/**/*.tmpl`
 - `.gaia/cli/src/**/*.snap`
 - `.gaia/cli/templates/.gitkeep`
+- `.gaia/audit/prompts/**`
 - `.gaia/cli/test-fixtures/migrate-csf4/**`
 - `.gaia/cli/src/classifier/fixtures/**`
 - `.gaia/cli/package.json`
