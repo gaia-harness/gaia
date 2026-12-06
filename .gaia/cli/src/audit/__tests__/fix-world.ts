@@ -117,7 +117,7 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
     return ok(world.changed.join('\n'));
 
   if (joined.startsWith('ls-files --others')) {
-    return ok(world.untracked.join('\n'));
+    return ok(world.untracked.join(args.includes('-z') ? '\0' : '\n'));
   }
 
   if (joined === 'diff --cached --name-only') {

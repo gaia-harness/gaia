@@ -141,6 +141,8 @@ export type AuditState = {
   fixes: FixRecord[];
   /** Set by the slim flow: whether the full audit is offered, and why. */
   fullAuditSignal: FullAuditSignal | undefined;
+  /** Whether the pre-audit head's CI was waited out before the first push. */
+  isPreAuditCiSettled: boolean;
   leftovers: Leftover[];
   oracles: string;
   requirementQuestions: string[];
@@ -172,6 +174,7 @@ export const emptyAuditState = (): AuditState => ({
   findings: [],
   fixes: [],
   fullAuditSignal: undefined,
+  isPreAuditCiSettled: false,
   leftovers: [],
   oracles: '',
   requirementQuestions: [],

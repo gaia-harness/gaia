@@ -27654,6 +27654,7 @@ var emptyAuditState = () => ({
   findings: [],
   fixes: [],
   fullAuditSignal: void 0,
+  isPreAuditCiSettled: false,
   leftovers: [],
   oracles: "",
   requirementQuestions: [],
@@ -27804,11 +27805,11 @@ var parseChildOutput = (text) => {
     return {};
   }
 };
-var snapshotTree = (effects, root) => [
+var snapshotTree = (effects, root, untracked = "all") => [
   ["branch", "--show-current"],
   ["rev-parse", "HEAD"],
   ["rev-parse", "HEAD^{tree}"],
-  ["status", "--porcelain", "--untracked-files=all"]
+  ["status", "--porcelain", `--untracked-files=${untracked}`]
 ].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
 var callModel = async (context, spec) => {
   const { auditFolder, effects, machineryRoot, root } = context;
@@ -27970,13 +27971,16 @@ var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
   ],
   { cwd: root }
 ).exitCode === 1;
-var normalizedBranch = (effects, root, branch) => effects.run("bash", [
-  "-c",
-  '. "$1" && gaia_branch_normalize "$2"',
-  "branch-normalize",
-  path10.join(root, ".gaia/scripts/branch-name-lib.sh"),
-  branch
-]).stdout.trim();
+var normalizedBranch = (effects, mainRoot, branch) => {
+  const key = effects.run("bash", [
+    "-c",
+    '. "$1" && gaia_branch_normalize "$2"',
+    "branch-normalize",
+    path10.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
+    branch
+  ]).stdout.trim();
+  return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
+};
 var runPreflight = (effects, options) => {
   const { mainRoot, pr, root } = options;
   if (git(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
@@ -28000,7 +28004,12 @@ var runPreflight = (effects, options) => {
       `local HEAD ${head.slice(0, 9)} is not PR ${pr}'s head ${parsed.data.headRefOid.slice(0, 9)}; push or pull first`
     );
   }
-  const baseBranch = options.baseBranch ?? parsed.data.baseRefName;
+  if (options.baseBranch !== void 0 && options.baseBranch !== parsed.data.baseRefName) {
+    return refuse(
+      `--base ${options.baseBranch} is not PR ${pr}'s base ${parsed.data.baseRefName}`
+    );
+  }
+  const baseBranch = parsed.data.baseRefName;
   effects.run("git", ["-C", root, "fetch", "--no-tags", "origin", baseBranch]);
   const mergeBase = effects.run("git", [
     "-C",
@@ -28012,7 +28021,7 @@ var runPreflight = (effects, options) => {
   if (mergeBase.exitCode !== 0) {
     return refuse(`no merge base with origin/${baseBranch}`);
   }
-  const branchKey = normalizedBranch(effects, root, branch);
+  const branchKey = normalizedBranch(effects, mainRoot, branch);
   if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
   const runFolder = path10.join(mainRoot, ".gaia/local/runs", branchKey);
   const auditFolder = path10.join(
@@ -28674,7 +28683,6 @@ var FixAbandoned = class extends Error {
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var trackedChanges = (context) => lines(git2(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
-var untrackedPaths = (context) => lines(git2(context, "ls-files", "--others", "--exclude-standard").stdout);
 var resetTree = (context) => {
   git2(context, "reset", "-q", "--hard", "HEAD");
   git2(context, "clean", "-fdq");
@@ -28894,16 +28902,29 @@ var excludeFile = (context) => (
 );
 var excludeStart = (context) => `# gaia audit exclusions start ${path15.basename(context.auditFolder)}`;
 var excludeEnd = (context) => `# gaia audit exclusions end ${path15.basename(context.auditFolder)}`;
+var excludePattern = (file2) => {
+  const escaped = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
+  return `/${escaped}`;
+};
 var excludeUntracked = (context) => {
-  const untracked = untrackedPaths(context);
+  const untracked = git2(
+    context,
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z"
+  ).stdout.split("\0").filter((file2) => file2 !== "");
   if (untracked.length === 0) return;
   const exclude = excludeFile(context);
+  const existing = context.effects.readFile(exclude) ?? "";
   context.effects.mkdir(path15.dirname(exclude));
   context.effects.appendFile(
     exclude,
     [
+      // A last line with no newline would swallow the start marker.
+      ...existing === "" || existing.endsWith("\n") ? [] : [""],
       excludeStart(context),
-      ...untracked.map((file2) => `/${file2}`),
+      ...untracked.map((file2) => excludePattern(file2)),
       excludeEnd(context),
       ""
     ].join("\n")
@@ -29313,14 +29334,36 @@ var failureLogTail = (context, row, logs) => {
   const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
-var classifyFailures = (context) => {
+var sleep = async (context, milliseconds) => new Promise((resolve) => {
+  context.effects.setTimer(milliseconds, resolve);
+});
+var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
+var settledRows = async (context, head, baseline) => {
+  const { before, required: required2 } = baseline;
+  for (let attempt = 1; ; attempt += 1) {
+    const now = readRows(context, head);
+    if (now === void 0) throw unreadable();
+    const isAnyBlamed = required2.some(
+      (name) => stateOf(now, name) === "fail" && !wasRed(before, name)
+    );
+    const isAnyPending = required2.some(
+      (name) => stateOf(now, name) === "pending"
+    );
+    if (isAnyBlamed || !isAnyPending) return now;
+    if (attempt >= WAIT_ATTEMPTS) {
+      throw new AuditStop("parked", "CI did not finish");
+    }
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
+  }
+};
+var classifyFailures = async (context) => {
   const required2 = readRequiredNames(context);
   const head = context.effects.run("git", ["-C", context.root, "rev-parse", "HEAD"]).stdout.trim();
-  const now = head === "" ? void 0 : readRows(context, head);
   const before = readRows(context, context.preAuditHead);
-  if (required2 === void 0 || now === void 0 || before === void 0) {
-    throw new AuditStop("parked", "CI failed and its checks could not be read");
+  if (required2 === void 0 || head === "" || before === void 0) {
+    throw unreadable();
   }
+  const now = await settledRows(context, head, { before, required: required2 });
   const failing2 = required2.filter((name) => stateOf(now, name) === "fail");
   const blamed = failing2.filter((name) => !wasRed(before, name));
   const preexisting = failing2.filter((name) => wasRed(before, name));
@@ -29346,6 +29389,21 @@ var classifyFailures = (context) => {
     summary: `required check ${name} was not red before the audit and fails now`
   }));
   return { findings: addFindings(context, "ci", raw), kind: "new-failures" };
+};
+var settlePreAuditCi = async (context) => {
+  if (context.state.isPreAuditCiSettled) return;
+  context.state.isPreAuditCiSettled = true;
+  const required2 = readRequiredNames(context);
+  if (required2 === void 0) return;
+  for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
+    const rows = readRows(context, context.preAuditHead);
+    const running = required2.filter(
+      (name) => rows?.some((row) => row.name === name && row.state === "pending") && !wasRed(rows, name) && stateOf(rows, name) !== "pass"
+    );
+    if (rows === void 0 || running.length === 0) return;
+    logEvent(context, { attempt, kind: "pre-audit-ci-wait", running });
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
+  }
 };
 var waitForCi = async (context) => {
   const waited = context.effects.run(
@@ -29758,6 +29816,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
+  await settlePreAuditCi(session.context);
   const committedPaths = commitAndPush(session, label, record2);
   await applyDispositions(session, findings, committedPaths);
   logEvent(session.context, {
@@ -29795,8 +29854,8 @@ var runFix = async (context, label, findings) => {
   try {
     await fixAndCommit(session, { findings: targets, label, record: record2 });
   } catch (error62) {
-    if (!(error62 instanceof FixAbandoned)) throw error62;
     resetTree(context);
+    if (!(error62 instanceof FixAbandoned)) throw error62;
     record2.outcome = `not committed: ${error62.message}`;
     for (const finding of targets.filter(
       (candidate2) => candidate2.outcome === "open"
@@ -30143,6 +30202,7 @@ var evaluate = async (context, elements) => {
   const verdictFile = path22.join(folder, "verdicts.json");
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
+  const before = snapshotTree(context.effects, context.root, "no");
   const result = await context.call({
     agent: "worthiness-evaluator",
     kind: "worthiness",
@@ -30153,6 +30213,9 @@ var evaluate = async (context, elements) => {
     shape: "agentWrite",
     step: "worthiness"
   });
+  if (snapshotTree(context.effects, context.root, "no") !== before) {
+    throw new AuditStop("parked", "the worthiness evaluator changed the tree");
+  }
   const recorded = runStep(context, "record", [
     "--root",
     context.root,
@@ -47272,13 +47335,13 @@ var parsersShapeMessage = (file2, singular) => `cannot read the schema fields in
   ([prefix]) => prefix
 ).join(" ")}`;
 var readFieldBlock = (source, singular, file2) => {
-  const unreadable = { error: parsersShapeMessage(file2, singular) };
+  const unreadable2 = { error: parsersShapeMessage(file2, singular) };
   const lines2 = source.split("\n");
   const open2 = lines2.indexOf(`export const ${singular}Schema = z.object({`);
-  if (open2 === -1) return unreadable;
+  if (open2 === -1) return unreadable2;
   const fields = [];
   for (const line of lines2.slice(open2 + 1)) {
-    if (line === "});") return fields.length > 0 ? { fields } : unreadable;
+    if (line === "});") return fields.length > 0 ? { fields } : unreadable2;
     const match = FIELD_LINE_PATTERN.exec(line);
     const field2 = match?.[1] === void 0 || match[2] === void 0 ? null : parseField(match[1], match[2]);
     if (field2 === null) {
@@ -47288,7 +47351,7 @@ var readFieldBlock = (source, singular, file2) => {
     }
     fields.push(field2);
   }
-  return unreadable;
+  return unreadable2;
 };
 var exportsName = (source, name) => new RegExp(
   String.raw`\bexport\s+(?:async\s+)?(?:const|function)\s+${name}\b`,

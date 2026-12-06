@@ -263,6 +263,41 @@ describe('runAudit', () => {
     expect(output.stderr).toContain(message);
   });
 
+  test('refuses a --base that is not the pull request base', async () => {
+    const effects = passingEffects();
+
+    await expect(
+      runAudit(effects, {...OPTIONS, baseBranch: 'dev'}, async () => {})
+    ).resolves.toBe(2);
+    expect(output.stderr).toContain("--base dev is not PR 12's base main");
+  });
+
+  test('normalizes the branch with the main checkout library, never the audited tree', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(
+      effects.runs.find((run) =>
+        bashScript(run).includes('gaia_branch_normalize')
+      )?.args
+    ).toContain('/main/.gaia/scripts/branch-name-lib.sh');
+  });
+
+  test.each(['../../escape', '/abs/key'])(
+    'refuses a branch key that leaves the runs folder: %s',
+    async (key) => {
+      const effects = passingEffects((call) =>
+        bashScript(call).includes('gaia_branch_normalize') ?
+          ok(`${key}\n`)
+        : undefined
+      );
+
+      await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+      expect(output.stderr).toContain('cannot normalize branch');
+    }
+  );
+
   test('a clean flow publishes clean and exits 0', async () => {
     const effects = passingEffects();
 

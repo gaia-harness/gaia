@@ -258,13 +258,21 @@ const parseChildOutput = (text: string | undefined): ChildOutput => {
   }
 };
 
-/** Branch, HEAD, tree and porcelain: a read-only call must leave all four. */
-const snapshotTree = (effects: Effects, root: string): string =>
+/**
+ * Branch, HEAD, tree and porcelain: a read-only call must leave all four.
+ * `untracked: 'no'` leaves out untracked files, for a call allowed to run
+ * tests that write their own output.
+ */
+export const snapshotTree = (
+  effects: Effects,
+  root: string,
+  untracked: 'all' | 'no' = 'all'
+): string =>
   [
     ['branch', '--show-current'],
     ['rev-parse', 'HEAD'],
     ['rev-parse', 'HEAD^{tree}'],
-    ['status', '--porcelain', '--untracked-files=all'],
+    ['status', '--porcelain', `--untracked-files=${untracked}`],
   ]
     .map((args) => effects.run('git', ['-C', root, ...args]).stdout)
     .join('\0');

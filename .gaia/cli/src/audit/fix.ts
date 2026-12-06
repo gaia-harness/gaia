@@ -4,6 +4,7 @@
  * Also the final gate's repair loop.
  */
 import path from 'node:path';
+import {settlePreAuditCi} from './ci.js';
 import {
   applyDispositions,
   commitAndPush,
@@ -243,6 +244,8 @@ const fixAndCommit = async (
   );
   await gateWithRepairs(session);
 
+  await settlePreAuditCi(session.context);
+
   const committedPaths = commitAndPush(session, label, record);
 
   await applyDispositions(session, findings, committedPaths);
@@ -297,9 +300,12 @@ export const runFix = async (
   try {
     await fixAndCommit(session, {findings: targets, label, record});
   } catch (error) {
+    // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
+    // fixer's uncommitted edits; the next run would start on them.
+    resetTree(context);
+
     if (!(error instanceof FixAbandoned)) throw error;
 
-    resetTree(context);
     record.outcome = `not committed: ${error.message}`;
 
     for (const finding of targets.filter(
