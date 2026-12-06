@@ -7,6 +7,7 @@
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
+import {agentDefinitionArgument} from './machinery.js';
 import type {ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
@@ -41,6 +42,8 @@ export type ModelContext = {
   auditFolder: string;
   children: ChildRegistry;
   effects: Effects;
+  /** The merge-base copy of the trusted machinery, where agent definitions load from. */
+  machineryRoot: string;
   /** Told of each call's record before the tree check can park the audit. */
   onRecord?: (record: ModelCallRecord) => void;
   /** The settings file `print_child_settings` wrote for read-only calls. */
@@ -240,7 +243,8 @@ export const callModel = async (
   context: ModelContext,
   spec: CallSpec
 ): Promise<CallResult> => {
-  const {auditFolder, effects, readOnlySettingsFile, root} = context;
+  const {auditFolder, effects, machineryRoot, readOnlySettingsFile, root} =
+    context;
   const base = path.join(auditFolder, 'calls', spec.step);
   const isReading = spec.shape !== 'agentWrite';
   const before = isReading ? snapshotTree(effects, root) : '';
@@ -256,6 +260,15 @@ export const callModel = async (
     'json',
     '--strict-mcp-config',
     ...shapeArguments(spec, readOnlySettingsFile),
+    ...(spec.agent === undefined ?
+      []
+    : [
+        '--agents',
+        agentDefinitionArgument(effects, {
+          machineryRoot,
+          name: spec.agent,
+        }),
+      ]),
   ];
   const exitCode = await superviseChild(
     context,

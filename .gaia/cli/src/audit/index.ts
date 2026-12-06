@@ -158,6 +158,7 @@ export const runAudit = async (
     auditFolder: preflight.auditFolder,
     children: new Set(),
     effects,
+    machineryRoot: preflight.machineryRoot,
     onRecord: (record) => {
       calls.push(record);
     },

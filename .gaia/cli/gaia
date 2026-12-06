@@ -27425,10 +27425,101 @@ function date4(params) {
 import path10 from "node:path";
 
 // src/audit/model.ts
-import path7 from "node:path";
+import path8 from "node:path";
+
+// src/audit/machinery.ts
+import path6 from "node:path";
+var trustedMachineryPaths = [
+  ".gaia/audit/prompts",
+  ".gaia/audit/checklists",
+  ".gaia/scripts/audit-code-review.sh",
+  ".gaia/scripts/audit-code-review-child.sh",
+  ".gaia/scripts/audit-code-review-guard.sh",
+  ".gaia/scripts/audit-fix-verify.sh",
+  ".gaia/scripts/audit-light-route.sh",
+  ".gaia/scripts/audit-frontend-oracles.sh",
+  ".gaia/scripts/autonomy-lib.sh",
+  ".gaia/scripts/autonomy-park.sh",
+  ".gaia/scripts/machine-local-ref-lib.sh",
+  ".gaia/scripts/pr-review-bundle.sh",
+  ".gaia/scripts/pr-review-guard.sh",
+  ".gaia/scripts/pr-wait-merge.sh",
+  ".gaia/scripts/pr-wait-merge-green-lib.sh",
+  ".gaia/scripts/token-pricing-lib.sh",
+  ".gaia/scripts/usage.sh",
+  ".gaia/scripts/worthiness-step.sh",
+  ".claude/agents/audit-refuter.md",
+  ".claude/agents/pr-reviewer.md",
+  ".claude/agents/security-test-writer.md",
+  ".claude/agents/worthiness-evaluator.md",
+  ".claude/hooks/block-secrets-write.sh",
+  ".claude/hooks/lib/cross-repo-refusal.sh"
+];
+var machineryArchivePathspecs = () => [
+  ...new Set(
+    trustedMachineryPaths.map(
+      (trusted) => trusted.split("/").slice(0, 2).join("/")
+    )
+  ),
+  ":(glob).gaia/*"
+];
+var materializeMachinery = (effects, input2) => {
+  const { auditFolder, base, root } = input2;
+  const missing = trustedMachineryPaths.filter(
+    (trusted) => effects.run("git", ["-C", root, "cat-file", "-e", `${base}:${trusted}`]).exitCode !== 0
+  );
+  if (missing.length > 0) {
+    return {
+      message: `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing at the merge base ${base.slice(0, 9)}; the audit loads its machinery from there, never from the branch, so merge the change that adds it first`,
+      ok: false
+    };
+  }
+  const machineryRoot = path6.join(auditFolder, "machinery");
+  effects.mkdir(machineryRoot);
+  const extracted = effects.run("bash", [
+    "-c",
+    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
+    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
+    "materialize-machinery",
+    root,
+    base,
+    machineryRoot,
+    ...machineryArchivePathspecs()
+  ]);
+  if (extracted.exitCode !== 0) {
+    return {
+      message: `cannot copy the audit machinery from the merge base: ${extracted.stderr.trim()}`,
+      ok: false
+    };
+  }
+  return { machineryRoot, ok: true };
+};
+var unquote = (value) => value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1).replaceAll("''", "'") : value;
+var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
+  const text = effects.readFile(
+    path6.join(machineryRoot, ".claude/agents", `${name}.md`)
+  );
+  const parts = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text ?? "");
+  if (parts?.[1] === void 0) {
+    throw new Error(`cannot read the ${name} agent definition`);
+  }
+  const fields = new Map(
+    parts[1].split("\n").map((line) => /^([a-z]+):(.*)$/.exec(line)).filter((match) => match !== null).map((match) => [match[1] ?? "", unquote((match[2] ?? "").trim())])
+  );
+  const tools = fields.get("tools");
+  const model = fields.get("model");
+  return JSON.stringify({
+    [name]: {
+      description: fields.get("description") ?? name,
+      ...model === void 0 ? {} : { model },
+      prompt: (parts[2] ?? "").trim(),
+      ...tools === void 0 ? {} : { tools: tools.split(",").map((tool) => tool.trim()) }
+    }
+  });
+};
 
 // src/audit/state.ts
-import path6 from "node:path";
+import path7 from "node:path";
 var recordVerdicts = ["clean", "interrupted", "parked"];
 var severities = ["Critical", "Major", "Minor"];
 var captureKinds = ["answer", "message", "prompt"];
@@ -27454,7 +27545,7 @@ var auditRecordSchema = external_exports.strictObject({
 var appendEvent = (effects, auditFolder, event) => {
   const row = { time: effects.now().toISOString(), ...event };
   effects.appendFile(
-    path6.join(auditFolder, "events.jsonl"),
+    path7.join(auditFolder, "events.jsonl"),
     `${JSON.stringify(row)}
 `
   );
@@ -27520,7 +27611,7 @@ var FIX_KINDS = /* @__PURE__ */ new Set(["fixer", "security-writer"]);
 var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
 var REVIEW_SCRIPT = ".gaia/scripts/audit-code-review.sh";
 var readReviewConstant = (effects, root, name) => {
-  const text = effects.readFile(path7.join(root, REVIEW_SCRIPT));
+  const text = effects.readFile(path8.join(root, REVIEW_SCRIPT));
   const match = new RegExp(`^${name}=([0-9.]+)$`, "m").exec(text ?? "");
   return match?.[1];
 };
@@ -27607,12 +27698,12 @@ var snapshotTree = (effects, root) => [
   ["status", "--porcelain", "--untracked-files=all"]
 ].map((args) => effects.run("git", ["-C", root, ...args]).stdout).join("\0");
 var callModel = async (context, spec) => {
-  const { auditFolder, effects, readOnlySettingsFile, root } = context;
-  const base = path7.join(auditFolder, "calls", spec.step);
+  const { auditFolder, effects, machineryRoot, readOnlySettingsFile, root } = context;
+  const base = path8.join(auditFolder, "calls", spec.step);
   const isReading = spec.shape !== "agentWrite";
   const before = isReading ? snapshotTree(effects, root) : "";
   const started = effects.now().getTime();
-  effects.mkdir(path7.dirname(base));
+  effects.mkdir(path8.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
   const argv = [
     "-p",
@@ -27620,7 +27711,14 @@ var callModel = async (context, spec) => {
     "--output-format",
     "json",
     "--strict-mcp-config",
-    ...shapeArguments(spec, readOnlySettingsFile)
+    ...shapeArguments(spec, readOnlySettingsFile),
+    ...spec.agent === void 0 ? [] : [
+      "--agents",
+      agentDefinitionArgument(effects, {
+        machineryRoot,
+        name: spec.agent
+      })
+    ]
   ];
   const exitCode = await superviseChild(
     context,
@@ -27665,7 +27763,7 @@ var callModel = async (context, spec) => {
   };
 };
 var readPrompt = ({ effects, machineryRoot }, name, values) => {
-  const file2 = path7.join(machineryRoot, ".gaia/audit/prompts", `${name}.md`);
+  const file2 = path8.join(machineryRoot, ".gaia/audit/prompts", `${name}.md`);
   const template = effects.readFile(file2);
   if (template === void 0) {
     throw new Error(`cannot read the ${name} prompt`);
@@ -27686,16 +27784,16 @@ var writeReadOnlySettings = (effects, {
   machineryRoot,
   root
 }) => {
-  const library = path7.join(
+  const library = path8.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-child.sh"
   );
-  const guard2 = path7.join(
+  const guard2 = path8.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-guard.sh"
   );
-  const attempt = path7.join(auditFolder, "read-only-attempt");
-  const settingsFile = path7.join(auditFolder, "read-only-settings.json");
+  const attempt = path8.join(auditFolder, "read-only-attempt");
+  const settingsFile = path8.join(auditFolder, "read-only-settings.json");
   effects.mkdir(attempt);
   const printed = effects.run("bash", [
     "-c",
@@ -27717,72 +27815,6 @@ var writeReadOnlySettings = (effects, {
 
 // src/audit/preflight.ts
 import path9 from "node:path";
-
-// src/audit/machinery.ts
-import path8 from "node:path";
-var trustedMachineryPaths = [
-  ".gaia/audit/prompts",
-  ".gaia/audit/checklists",
-  ".gaia/scripts/audit-code-review.sh",
-  ".gaia/scripts/audit-code-review-child.sh",
-  ".gaia/scripts/audit-code-review-guard.sh",
-  ".gaia/scripts/audit-fix-verify.sh",
-  ".gaia/scripts/audit-light-route.sh",
-  ".gaia/scripts/audit-frontend-oracles.sh",
-  ".gaia/scripts/autonomy-lib.sh",
-  ".gaia/scripts/autonomy-park.sh",
-  ".gaia/scripts/machine-local-ref-lib.sh",
-  ".gaia/scripts/pr-review-bundle.sh",
-  ".gaia/scripts/pr-review-guard.sh",
-  ".gaia/scripts/pr-wait-merge.sh",
-  ".gaia/scripts/pr-wait-merge-green-lib.sh",
-  ".gaia/scripts/token-pricing-lib.sh",
-  ".gaia/scripts/usage.sh",
-  ".gaia/scripts/worthiness-step.sh",
-  ".claude/hooks/block-secrets-write.sh",
-  ".claude/hooks/lib/cross-repo-refusal.sh"
-];
-var machineryArchivePathspecs = () => [
-  ...new Set(
-    trustedMachineryPaths.map(
-      (trusted) => trusted.split("/").slice(0, 2).join("/")
-    )
-  ),
-  ":(glob).gaia/*"
-];
-var materializeMachinery = (effects, input2) => {
-  const { auditFolder, base, root } = input2;
-  const missing = trustedMachineryPaths.filter(
-    (trusted) => effects.run("git", ["-C", root, "cat-file", "-e", `${base}:${trusted}`]).exitCode !== 0
-  );
-  if (missing.length > 0) {
-    return {
-      message: `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} missing at the merge base ${base.slice(0, 9)}; the audit loads its machinery from there, never from the branch, so merge the change that adds it first`,
-      ok: false
-    };
-  }
-  const machineryRoot = path8.join(auditFolder, "machinery");
-  effects.mkdir(machineryRoot);
-  const extracted = effects.run("bash", [
-    "-c",
-    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
-    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
-    "materialize-machinery",
-    root,
-    base,
-    machineryRoot,
-    ...machineryArchivePathspecs()
-  ]);
-  if (extracted.exitCode !== 0) {
-    return {
-      message: `cannot copy the audit machinery from the merge base: ${extracted.stderr.trim()}`,
-      ok: false
-    };
-  }
-  return { machineryRoot, ok: true };
-};
-
-// src/audit/preflight.ts
 var pullRequestSchema = external_exports.object({
   baseRefName: external_exports.string(),
   headRefOid: external_exports.string(),
@@ -31225,6 +31257,7 @@ var runAudit = async (effects, options, flow) => {
     auditFolder: preflight.auditFolder,
     children: /* @__PURE__ */ new Set(),
     effects,
+    machineryRoot: preflight.machineryRoot,
     onRecord: (record2) => {
       calls.push(record2);
     },

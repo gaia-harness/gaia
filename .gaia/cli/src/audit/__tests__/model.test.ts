@@ -28,6 +28,7 @@ const contextFor = (effects: FakeEffects): ModelContext => ({
   auditFolder: FOLDER,
   children: new Set(),
   effects,
+  machineryRoot: '/machinery',
   readOnlySettingsFile: '/settings.json',
   root: '/tree',
 });
@@ -166,6 +167,41 @@ describe('callModel', () => {
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       '"kind":"model-call"'
     );
+  });
+
+  test('a named agent runs from the merge-base definition, never the audited tree copy', async () => {
+    const effects = fakeEffects({onSpawn: childWriting({result: 'done'})});
+
+    effects.files.set(
+      '/machinery/.claude/agents/audit-refuter.md',
+      "---\nname: audit-refuter\ndescription: 'Base''s refuter'\nmodel: sonnet\ntools: Bash, Read\n---\n\nRefute it.\n"
+    );
+    effects.files.set(
+      '/tree/.claude/agents/audit-refuter.md',
+      '---\nname: audit-refuter\n---\nWeakened.'
+    );
+
+    await callModel(contextFor(effects), spec({agent: 'audit-refuter'}));
+
+    const args = effects.spawned[0]?.args ?? [];
+
+    expect(args).toContain('--agent');
+    expect(JSON.parse(args[args.indexOf('--agents') + 1] ?? '')).toEqual({
+      'audit-refuter': {
+        description: "Base's refuter",
+        model: 'sonnet',
+        prompt: 'Refute it.',
+        tools: ['Bash', 'Read'],
+      },
+    });
+  });
+
+  test('a named agent missing from the machinery copy throws instead of falling back', async () => {
+    const effects = fakeEffects({onSpawn: childWriting({result: 'done'})});
+
+    await expect(
+      callModel(contextFor(effects), spec({agent: 'audit-refuter'}))
+    ).rejects.toThrow('cannot read the audit-refuter agent definition');
   });
 
   test('a failed child whose result names a rate limit is flagged rate-limited', async () => {

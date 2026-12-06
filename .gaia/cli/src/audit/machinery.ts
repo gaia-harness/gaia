@@ -1,6 +1,6 @@
 /**
- * The audit's trusted machinery: the prompts, checklists and scripts that
- * decide a verdict. The driver loads every one of them from the merge base,
+ * The audit's trusted machinery: the prompts, checklists, scripts and agent
+ * definitions that decide a verdict. The driver loads every one of them from the merge base,
  * never from the branch it audits, so a branch that weakens its own review
  * prompt or the read-only child's allow rows is still audited by the base's
  * copy. A path missing at the base refuses the audit rather than falling back
@@ -33,6 +33,10 @@ export const trustedMachineryPaths = [
   '.gaia/scripts/token-pricing-lib.sh',
   '.gaia/scripts/usage.sh',
   '.gaia/scripts/worthiness-step.sh',
+  '.claude/agents/audit-refuter.md',
+  '.claude/agents/pr-reviewer.md',
+  '.claude/agents/security-test-writer.md',
+  '.claude/agents/worthiness-evaluator.md',
   '.claude/hooks/block-secrets-write.sh',
   '.claude/hooks/lib/cross-repo-refusal.sh',
 ] as const;
@@ -100,4 +104,50 @@ export const materializeMachinery = (
   }
 
   return {machineryRoot, ok: true};
+};
+
+const unquote = (value: string): string =>
+  value.startsWith("'") && value.endsWith("'") ?
+    value.slice(1, -1).replaceAll("''", "'")
+  : value;
+
+/**
+ * The `--agents` JSON for one agent definition read from the machinery copy.
+ * `claude --agent <name>` alone resolves the name in the audited tree, so a
+ * branch's own edit of the definition would judge that branch; a definition
+ * given on the command line outranks the project's.
+ */
+export const agentDefinitionArgument = (
+  effects: Effects,
+  {machineryRoot, name}: {machineryRoot: string; name: string}
+): string => {
+  const text = effects.readFile(
+    path.join(machineryRoot, '.claude/agents', `${name}.md`)
+  );
+  const parts = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text ?? '');
+
+  if (parts?.[1] === undefined) {
+    throw new Error(`cannot read the ${name} agent definition`);
+  }
+
+  const fields = new Map(
+    parts[1]
+      .split('\n')
+      .map((line) => /^([a-z]+):(.*)$/.exec(line))
+      .filter((match) => match !== null)
+      .map((match) => [match[1] ?? '', unquote((match[2] ?? '').trim())])
+  );
+  const tools = fields.get('tools');
+  const model = fields.get('model');
+
+  return JSON.stringify({
+    [name]: {
+      description: fields.get('description') ?? name,
+      ...(model === undefined ? {} : {model}),
+      prompt: (parts[2] ?? '').trim(),
+      ...(tools === undefined ?
+        {}
+      : {tools: tools.split(',').map((tool) => tool.trim())}),
+    },
+  });
 };

@@ -140,6 +140,7 @@ describe('the trusted machinery set', () => {
     expect(machineryArchivePathspecs()).toEqual([
       '.gaia/audit',
       '.gaia/scripts',
+      '.claude/agents',
       '.claude/hooks',
       ':(glob).gaia/*',
     ]);
