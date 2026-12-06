@@ -1,0 +1,202 @@
+/**
+ * The `$0` dry run: the bound with every real step module over a scripted
+ * repository and a scripted model, so no child, network call or token is
+ * spent. Each scenario walks the whole flow from route to leftovers.
+ */
+import {describe, expect, test} from 'vitest';
+import {finalTierSteps, fixTierSteps, valueSetsStep} from '../gate.js';
+import {AuditStop} from '../model.js';
+import {runFlow} from '../run.js';
+import type {FakeEffects} from './fake-effects.js';
+import type {ScriptedCall} from './fix-world.js';
+import {
+  fixer,
+  flowContext,
+  idle,
+  newWorld,
+  ranGateSteps,
+  SCRATCH,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
+
+const SHELL_ITEM = 'A bats assertion that cannot fail';
+
+/** A review answer: prose, then its findings as a fenced JSON array. */
+const reviewSays =
+  (findings: object[]): ScriptedCall =>
+  () => ({
+    result: `Reviewed.\n\n\`\`\`json\n${JSON.stringify(findings)}\n\`\`\`\n`,
+  });
+
+const challengerSays =
+  (verdict: string): ScriptedCall =>
+  () => ({result: `${verdict}\n`});
+
+/** The PR reviewer writes its array to the output file its prompt names. */
+const prReviewerWrites =
+  (effects: FakeEffects, findings: object[]): ScriptedCall =>
+  () => {
+    effects.files.set(`${SCRATCH}/pr-review.json`, JSON.stringify(findings));
+
+    return undefined;
+  };
+
+const testElement = (route: string): object => ({
+  artifact: null,
+  file: 'src/a.test.ts',
+  firstLine: 4,
+  fullName: 'reads a',
+  route,
+  signal: 'test',
+});
+
+const major = {
+  failure_scenario: 'a null id crashes the reader',
+  file: 'src/a.ts',
+  line: 3,
+  severity: 'Major',
+  summary: 'the reader dereferences a null id',
+};
+
+const minor = {
+  failure_scenario: 'a reader misreads the name',
+  file: 'src/a.ts',
+  line: 9,
+  severity: 'Minor',
+  summary: 'a vague name',
+};
+
+describe('the audit flow, dry run', () => {
+  test('full route: a Major is challenged, fixed and re-reviewed; the rest of the flow runs once', async () => {
+    const world = newWorld({
+      auditChanged: ['src/a.ts', 'scripts/b.sh'],
+      route: 'full\tthe branch touches a shell script',
+      worthinessRoutes: [[testElement('evaluate')], [testElement('fix')]],
+    });
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      reviewSays([major, minor]),
+      challengerSays('STANDS: the null id is reachable from the form'),
+      fixer(world, effects, {
+        entries: [
+          {disposition: 'fixed', finding_class: 'defect/review#1'},
+          {disposition: 'fixed', finding_class: 'defect/review#2'},
+        ],
+      }),
+      reviewSays([]),
+      prReviewerWrites(effects, []),
+      idle,
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFlow(context);
+
+    expect(specs.map((spec) => spec.step)).toEqual([
+      'review',
+      'challenge-review-1',
+      'fixer-1-1',
+      'fix-review-1',
+      'pr-review-1',
+      'worthiness',
+    ]);
+    expect(specs[0]?.prompt).toMatch(
+      /^\/code-review high --max-findings all base\.\.\.HEAD/
+    );
+    expect(specs[0]?.prompt).toContain(SHELL_ITEM);
+    expect(specs[3]?.prompt).toMatch(
+      /^\/code-review high --max-findings all head-1\.\.\.head-2/
+    );
+    expect(context.state.route).toBe('full');
+    expect(
+      context.state.findings.map(({id, outcome}) => [id, outcome])
+    ).toEqual([
+      ['review#1', 'fixed'],
+      ['review#2', 'fixed'],
+    ]);
+    expect(context.state.fixes.map((fix) => fix.outcome)).toEqual([
+      'committed',
+    ]);
+    expect(ranGateSteps(world)).toEqual(
+      [valueSetsStep, ...fixTierSteps, ...finalTierSteps].map(
+        (step) => step.name
+      )
+    );
+    expect(context.state.leftovers).toEqual([
+      {
+        class: 'worthiness/fix',
+        line: 4,
+        path: 'src/a.test.ts',
+        summary: 'reads a: fix',
+      },
+    ]);
+    expect(effects.spawned).toEqual([]);
+  });
+
+  test('light route: one review, one fix, no challenger, and CI green ends it', async () => {
+    const world = newWorld({
+      auditChanged: ['apps/web/app/a.tsx'],
+      route: 'light\tsmall web app change',
+    });
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      reviewSays([{...minor, file: 'apps/web/app/a.tsx'}]),
+      fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFlow(context);
+
+    expect(specs.map((spec) => spec.step)).toEqual(['review', 'fixer-1-1']);
+    expect(context.state.route).toBe('light');
+    expect(context.state.findings.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+    ]);
+  });
+
+  test('a Critical still standing after both fix reviews goes to the judge, whose park stops the flow before the PR review', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const critical = {...major, severity: 'Critical'};
+    const fixes = (findingClass: string): ScriptedCall =>
+      fixer(world, effects, {
+        entries: [{disposition: 'fixed', finding_class: findingClass}],
+      });
+    const {call, specs} = scriptedCalls([
+      reviewSays([critical]),
+      challengerSays('STANDS'),
+      fixes('defect/review#1'),
+      reviewSays([critical]),
+      challengerSays('STANDS'),
+      fixes('defect/fix-review-1#1'),
+      reviewSays([critical]),
+      challengerSays('STANDS'),
+      () => ({
+        structured: {
+          approach: '',
+          decision: 'park',
+          evidence: '',
+          reasoning: 'every repair breaks the documented contract',
+        },
+      }),
+    ]);
+
+    await expect(runFlow(flowContext(effects, call))).rejects.toEqual(
+      new AuditStop(
+        'parked',
+        'the judge parked fix-review-2#1: every repair breaks the documented contract'
+      )
+    );
+    expect(specs.map((spec) => spec.step)).toEqual([
+      'review',
+      'challenge-review-1',
+      'fixer-1-1',
+      'fix-review-1',
+      'challenge-fix-review-1-1',
+      'fixer-2-1',
+      'fix-review-2',
+      'challenge-fix-review-2-1',
+      'judge-fix-review-2-1',
+    ]);
+  });
+});

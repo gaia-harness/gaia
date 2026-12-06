@@ -27,6 +27,8 @@ export type World = {
   /** Repo-relative paths the protected-path matcher confirms. */
   protectedPaths: string[];
   pushExit: number;
+  /** The route classifier's one line. */
+  route: string;
   /** Bounded runs, as argv. */
   runs: string[][];
   securityRuns: number[];
@@ -34,6 +36,8 @@ export type World = {
   untracked: string[];
   /** Per verifier check, its errors; an empty list passes. */
   verdicts: string[][];
+  /** Each worthiness `route` answer, in order; a missing one is empty. */
+  worthinessRoutes: object[][];
   writerChecks: number[];
   writerDelta: string[];
 };
@@ -66,11 +70,13 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   head: 'head-1',
   protectedPaths: [],
   pushExit: 0,
+  route: 'full\tthe world routes full',
   runs: [],
   securityRuns: [],
   staged: [],
   untracked: [],
   verdicts: [],
+  worthinessRoutes: [],
   writerChecks: [],
   writerDelta: [],
   ...overrides,
@@ -196,19 +202,28 @@ const answerBounded = (
   return ok();
 };
 
-const promptFiles = (): Map<string, string> => {
-  const directory = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../../../audit/prompts'
-  );
+const MACHINERY_FOLDERS = ['prompts', 'checklists'] as const;
 
-  return new Map(
-    readdirSync(directory).map((name) => [
-      `${MACHINERY}/.gaia/audit/prompts/${name}`,
+/** The shipped prompts and checklists, keyed by their machinery-copy path. */
+const machineryFiles = new Map(
+  MACHINERY_FOLDERS.flatMap((folder) => {
+    const directory = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../audit',
+      folder
+    );
+
+    return readdirSync(directory).map((name): [string, string] => [
+      `${MACHINERY}/.gaia/audit/${folder}/${name}`,
       readFileSync(path.join(directory, name), 'utf8'),
-    ])
-  );
-};
+    ]);
+  })
+);
+
+const checklistListing = [...machineryFiles.keys()]
+  .filter((file) => file.includes('/checklists/'))
+  .map((file) => path.basename(file))
+  .join('\n');
 
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
@@ -217,6 +232,15 @@ export const worldEffects = (world: World): FakeEffects => {
 
       if (command === 'git') return answerGit(world, args.slice(2));
       if (command === 'mktemp') return ok(`${SCRATCH}\n`);
+      if (command === 'ls') return ok(checklistListing);
+
+      if (args[0]?.endsWith('audit-light-route.sh')) {
+        return ok(`${world.route}\n`);
+      }
+
+      if (args[0]?.endsWith('worthiness-step.sh') && args[1] === 'route') {
+        return ok(JSON.stringify(world.worthinessRoutes.shift() ?? []));
+      }
 
       if (command === 'bash' && args[2] === 'bounded-run') {
         return answerBounded(world, effects, args.slice(4));
@@ -230,7 +254,7 @@ export const worldEffects = (world: World): FakeEffects => {
     },
   });
 
-  for (const [file, text] of promptFiles()) effects.files.set(file, text);
+  for (const [file, text] of machineryFiles) effects.files.set(file, text);
 
   return effects;
 };
