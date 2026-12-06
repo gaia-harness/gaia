@@ -182,6 +182,11 @@ const readPullRequest = (
   return {description: stripGaiaSpans(parsed.body ?? ''), issues};
 };
 
+// What renderDistillerInput adds around a row's text: the `## n. kind at ts`
+// header, its blank lines and the trailing blank line. The index is counted
+// at seven digits, far past any real row count.
+const ROW_FRAMING_CHARACTERS = 20;
+
 /** Drops the oldest rows until the whole input fits under the cap. */
 export const capRows = (
   rows: readonly CaptureRow[],
@@ -192,7 +197,11 @@ export const capRows = (
   let used = 0;
 
   for (const row of rows.toReversed()) {
-    used += row.text.length;
+    used +=
+      row.text.length +
+      row.kind.length +
+      row.ts.length +
+      ROW_FRAMING_CHARACTERS;
     if (used > budget) break;
     kept.unshift(row);
   }

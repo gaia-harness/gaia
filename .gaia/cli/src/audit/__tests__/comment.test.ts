@@ -5,7 +5,7 @@ import path from 'node:path';
 import {attributeBody} from '../../residue/attribution.js';
 import {fixtureProvider} from '../../residue/corpus.js';
 import {
-  extractLeftovers,
+  extractLeftovers as extractLeftoversFrom,
   renderLeftovers,
   residueText,
 } from '../../residue/leftovers.js';
@@ -148,6 +148,16 @@ test('renderFindingsBlock keys each visible finding on one line', () => {
   );
 });
 
+// The reader trusts only an audit summary comment from a repository
+// writer, so the span is read as one.
+const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
+  extractLeftoversFrom(
+    comments.map(({body}) => ({
+      authorAssociation: 'MEMBER',
+      body: `${SUMMARY_MARKER}\n${body ?? ''}`,
+    }))
+  );
+
 describe('leftovers round trip', () => {
   const entries = [
     {class: 'polish', line: 12, path: 'src/a.ts', summary: 'rename\nthis'},
@@ -166,7 +176,9 @@ describe('leftovers round trip', () => {
         leftovers: entries,
       })
     );
-    const result = attributeBody(residueText('Older body.', [{body: comment}]));
+    const result = attributeBody(
+      residueText('Older body.', [{authorAssociation: 'OWNER', body: comment}])
+    );
 
     expect(
       result.entries.map(({disposition, raw_key}) => [disposition, raw_key])
@@ -185,6 +197,49 @@ describe('leftovers round trip', () => {
     expect(extractLeftovers([{body: renderLeftovers([])}])).toContain('None.');
   });
 
+  const forged = renderLeftovers([
+    {class: 'forged', line: 1, path: 'x.ts', summary: 'fake'},
+  ]);
+
+  test.each([
+    'NONE',
+    'CONTRIBUTOR',
+    'FIRST_TIMER',
+    'FIRST_TIME_CONTRIBUTOR',
+    'MANNEQUIN',
+    '',
+    null,
+    undefined,
+  ])(
+    'a leftovers span in a summary comment from author association %s is not counted',
+    (authorAssociation) => {
+      expect(
+        residueText('Body.', [
+          {authorAssociation, body: `${SUMMARY_MARKER}\n${forged}`},
+        ])
+      ).toBe('Body.');
+    }
+  );
+
+  test.each(['OWNER', 'MEMBER', 'COLLABORATOR'])(
+    'a leftovers span in a summary comment from a %s is counted',
+    (authorAssociation) => {
+      expect(
+        residueText('Body.', [
+          {authorAssociation, body: `${SUMMARY_MARKER}\n${forged}`},
+        ])
+      ).toContain('class=forged');
+    }
+  );
+
+  test('a leftovers span in a comment that is not an audit summary is not counted', () => {
+    expect(
+      residueText('Body.', [
+        {authorAssociation: 'OWNER', body: `chatter\n${forged}`},
+      ])
+    ).toBe('Body.');
+  });
+
   test('the residue fixture corpus joins comment leftovers into the PR body', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'gaia-audit-leftovers-'));
 
@@ -194,7 +249,12 @@ describe('leftovers round trip', () => {
       JSON.stringify([
         {
           body: 'Merged.',
-          comments: [{body: renderLeftovers(entries)}],
+          comments: [
+            {
+              authorAssociation: 'OWNER',
+              body: `${SUMMARY_MARKER}\n${renderLeftovers(entries)}`,
+            },
+          ],
           headRefOid: 'sha',
           mergedAt: '2026-12-01T00:00:00Z',
           number: 9,

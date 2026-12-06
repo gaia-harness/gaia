@@ -24666,10 +24666,14 @@ var attributeBodyWith = (body, predicates) => {
 var attributeBody = (body) => attributeBodyWith(body, DEFAULT_PREDICATES);
 
 // src/residue/leftovers.ts
+var SUMMARY_MARKER = "<!-- gaia-audit-summary -->";
+var TRUSTED_ASSOCIATIONS = /* @__PURE__ */ new Set(["COLLABORATOR", "MEMBER", "OWNER"]);
 var LEFTOVERS_START = "<!-- gaia-audit-leftovers:start -->";
 var LEFTOVERS_END = "<!-- gaia-audit-leftovers:end -->";
-var extractLeftovers = (comments) => comments.flatMap(({ body }) => {
+var extractLeftovers = (comments) => comments.flatMap(({ authorAssociation, body }) => {
   const text = body ?? "";
+  if (!text.startsWith(SUMMARY_MARKER) || !TRUSTED_ASSOCIATIONS.has(authorAssociation ?? ""))
+    return [];
   const start = text.indexOf(LEFTOVERS_START);
   const end = text.indexOf(LEFTOVERS_END, start);
   return start === -1 || end === -1 ? [] : [text.slice(start + LEFTOVERS_START.length, end).trim()];
@@ -24710,7 +24714,6 @@ var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
 var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
 
 // src/audit/comment.ts
-var SUMMARY_MARKER = "<!-- gaia-audit-summary -->";
 var FINDINGS_START = "<!-- gaia-audit-findings:start -->";
 var FINDINGS_END = "<!-- gaia-audit-findings:end -->";
 var money = (dollars) => `$${dollars.toFixed(2)}`;

@@ -7,6 +7,12 @@
  */
 import {CANON_ACCEPT} from './attribution.js';
 
+/** The first line of the summary comment; the driver finds it by this. */
+export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
+
+/** Authors who can write to the repository; a stranger's comment is not read. */
+const TRUSTED_ASSOCIATIONS = new Set(['COLLABORATOR', 'MEMBER', 'OWNER']);
+
 const LEFTOVERS_START = '<!-- gaia-audit-leftovers:start -->';
 
 const LEFTOVERS_END = '<!-- gaia-audit-leftovers:end -->';
@@ -18,13 +24,28 @@ export type LeftoverEntry = {
   summary: string;
 };
 
-/** The span's inner text in every comment that carries one, joined. */
-export const extractLeftovers = (
-  comments: readonly {body?: null | string}[]
-): string =>
+export type PrComment = {
+  authorAssociation?: null | string;
+  body?: null | string;
+};
+
+/**
+ * The span's inner text in every audit summary comment that carries one,
+ * joined. Only a comment that opens with the summary marker and comes from a
+ * repository writer counts: anyone can comment on a pull request, and a span
+ * in their comment must not read as the audit's own record.
+ */
+export const extractLeftovers = (comments: readonly PrComment[]): string =>
   comments
-    .flatMap(({body}) => {
+    .flatMap(({authorAssociation, body}) => {
       const text = body ?? '';
+
+      if (
+        !text.startsWith(SUMMARY_MARKER) ||
+        !TRUSTED_ASSOCIATIONS.has(authorAssociation ?? '')
+      )
+        return [];
+
       const start = text.indexOf(LEFTOVERS_START);
       const end = text.indexOf(LEFTOVERS_END, start);
 
@@ -37,7 +58,7 @@ export const extractLeftovers = (
 /** The text the residue tally attributes: the body, then any leftovers. */
 export const residueText = (
   body: string,
-  comments: readonly {body?: null | string}[] | undefined
+  comments: readonly PrComment[] | undefined
 ): string => {
   const leftovers = extractLeftovers(comments ?? []);
 

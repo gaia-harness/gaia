@@ -12,6 +12,7 @@ import path from 'node:path';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
 import {readMergedPrWindow} from '../util/merged-pr-window.js';
 import {runGh} from '../util/run-process.js';
+import type {PrComment} from './leftovers.js';
 import {residueText} from './leftovers.js';
 
 export type CorpusProvider = {
@@ -47,7 +48,7 @@ type PrRecord = {
 };
 
 /** A merged PR as read, before its audit leftovers join its body. */
-type RawPrRecord = PrRecord & {comments?: {body?: null | string}[]};
+type RawPrRecord = PrRecord & {comments?: PrComment[]};
 
 // The audit records leftovers in its summary comment, older PRs in their
 // body; attribution reads one text holding both.

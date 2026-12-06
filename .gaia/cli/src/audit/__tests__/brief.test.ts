@@ -136,14 +136,26 @@ test('stripGaiaSpans removes GAIA marker spans and stray markers only', () => {
 test('capRows keeps the newest rows that fit and reports the dropped count', () => {
   const rows = ['old', 'mid', 'new'].map((text) => ({
     kind: 'prompt' as const,
-    // 300,000 characters each: two fill the 600,000-character budget.
-    text: text.repeat(100_000),
+    // 297,000 characters each: two fit the 600,000-character budget.
+    text: text.repeat(99_000),
     ts: text,
   }));
   const {dropped, kept} = capRows(rows, 0);
 
   expect(dropped).toBe(1);
   expect(kept.map((kept_) => kept_.ts)).toEqual(['mid', 'new']);
+});
+
+test('capRows counts each row header against the cap', () => {
+  const rows = ['old', 'mid', 'new'].map((text) => ({
+    kind: 'prompt' as const,
+    // Exactly two rows of text fit; the headers push the second out.
+    text: text.repeat(100_000),
+    ts: '2026-12-01T00:00:00Z',
+  }));
+  const {kept} = capRows(rows, 1);
+
+  expect(kept).toHaveLength(1);
 });
 
 describe('redactSecrets', () => {

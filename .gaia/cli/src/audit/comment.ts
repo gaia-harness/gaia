@@ -4,7 +4,7 @@
  * appear only as a count.
  */
 import path from 'node:path';
-import {renderLeftovers} from '../residue/leftovers.js';
+import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
 import type {Effects} from './effects.js';
@@ -18,8 +18,7 @@ import type {
 } from './state.js';
 import {appendEvent, severities} from './state.js';
 
-/** The first line of the summary comment; the driver finds it by this. */
-export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
+export {SUMMARY_MARKER};
 
 export const FINDINGS_START = '<!-- gaia-audit-findings:start -->';
 
