@@ -1,0 +1,320 @@
+import {afterEach, describe, expect, test} from 'vitest';
+import {execFileSync} from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {realEffects} from '../effects.js';
+import {
+  machineryArchivePathspecs,
+  materializeMachinery,
+  trustedMachineryPaths,
+} from '../machinery.js';
+import {readPrompt, writeReadOnlySettings} from '../model.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
+
+const protectedRootGlobs = (): string[] =>
+  (
+    JSON.parse(
+      readFileSync(
+        path.join(REPOSITORY_ROOT, '.gaia/autonomy-protected-paths.json'),
+        'utf8'
+      )
+    ) as {root: string[]}
+  ).root;
+
+// A folder is protected when a file inside it is.
+const probePath = (trusted: string): string =>
+  statSync(path.join(REPOSITORY_ROOT, trusted)).isDirectory() ?
+    `${trusted}/probe.md`
+  : trusted;
+
+// The autonomy gate's own matcher decides, so this test cannot drift from it.
+const isProtected = (probe: string, globs: readonly string[]): boolean => {
+  try {
+    execFileSync(
+      'bash',
+      [
+        '-c',
+        '. "$1" && autonomy_protected_match "$2" "$3"',
+        'protected-match',
+        path.join(REPOSITORY_ROOT, '.gaia/scripts/autonomy-lib.sh'),
+        probe,
+        globs.join('\n'),
+      ],
+      {stdio: 'ignore'}
+    );
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const SCRIPTS_FOLDER = '.gaia/scripts';
+const SOURCE_LINE = /^\s*(?:\.|source)\s+"?\$[^"\s]*\/([\w.-]+\.sh)/;
+// A library listed under $script_directory for a `for ... in` loop that
+// dot-sources the loop variable (other directories hold other libraries).
+const LOOP_LIBRARY_LINE =
+  /^\s*(?:for\s+\w+\s+in\s+)?"\$script_directory\/([\w.-]+\.sh)"/;
+
+// Every script under .gaia/scripts a trusted script sources, directly or
+// through another, plus the trusted scripts themselves.
+const sourcedLibraries = (): string[] => {
+  const queue = trustedMachineryPaths
+    .filter((trusted) => trusted.startsWith(`${SCRIPTS_FOLDER}/`))
+    .map((trusted) => path.basename(trusted));
+  const seen = new Set<string>();
+
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    const file = path.join(REPOSITORY_ROOT, SCRIPTS_FOLDER, name);
+
+    if (!seen.has(name) && existsSync(file)) {
+      seen.add(name);
+
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        const sourced =
+          SOURCE_LINE.exec(line)?.[1] ?? LOOP_LIBRARY_LINE.exec(line)?.[1];
+
+        if (sourced !== undefined) queue.push(sourced);
+      }
+    }
+  }
+
+  return [...seen];
+};
+
+describe('the trusted machinery set', () => {
+  test('every trusted path exists in this checkout', () => {
+    expect(trustedMachineryPaths.length).toBeGreaterThan(0);
+
+    expect(
+      trustedMachineryPaths.filter(
+        (trusted) => !existsSync(path.join(REPOSITORY_ROOT, trusted))
+      )
+    ).toEqual([]);
+  });
+
+  test.each([...trustedMachineryPaths])(
+    '%s is in the autonomy protected set',
+    (trusted) => {
+      expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);
+    }
+  );
+
+  test('every library a trusted script sources is in the autonomy protected set', () => {
+    const libraries = sourcedLibraries().filter(
+      (name) =>
+        !trustedMachineryPaths.includes(`${SCRIPTS_FOLDER}/${name}` as never)
+    );
+
+    // The walk reaches libraries beyond the trusted list, or it read nothing.
+    expect(libraries).toContain('audit-key-lib.sh');
+    // pr-review-bundle.sh sources this one through a loop variable.
+    expect(libraries).toContain('pr-body-sections-lib.sh');
+    expect(
+      libraries.filter(
+        (name) =>
+          !isProtected(`${SCRIPTS_FOLDER}/${name}`, protectedRootGlobs())
+      )
+    ).toEqual([]);
+  });
+
+  test('the matcher refuses a path outside the protected set', () => {
+    expect(isProtected('apps/web/app/root.tsx', protectedRootGlobs())).toBe(
+      false
+    );
+  });
+
+  test('the copy takes each trusted folder whole and .gaia top-level files', () => {
+    expect(machineryArchivePathspecs()).toEqual([
+      '.gaia/audit',
+      '.gaia/scripts',
+      '.claude/agents',
+      '.claude/hooks',
+      ':(glob).gaia/*',
+    ]);
+  });
+});
+
+describe('materializeMachinery', () => {
+  const input = {
+    auditFolder: '/run/audit/t',
+    base: 'b'.repeat(40),
+    root: '/tree',
+  };
+
+  test('refuses, naming the path, when one is missing at the merge base', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.args.at(-1)?.endsWith(':.gaia/audit/checklists') ?
+          fail('', 128)
+        : undefined,
+    });
+    const result = materializeMachinery(effects, input);
+
+    expect(result.ok).toBe(false);
+    expect(result.ok ? '' : result.message).toMatch(
+      /^\.gaia\/audit\/checklists is missing at the merge base b{9}/
+    );
+    expect(
+      effects.runs.some((call) => call.args.join(' ').includes('archive'))
+    ).toBe(false);
+  });
+
+  test('archives the base, never the working tree, into the audit folder', () => {
+    const effects = fakeEffects({onRun: () => ok()});
+    const result = materializeMachinery(effects, input);
+    const archive = effects.runs.find((call) =>
+      call.args.join(' ').includes('archive')
+    );
+
+    expect(result).toEqual({machineryRoot: '/run/audit/t/machinery', ok: true});
+    expect(archive?.args.slice(3, 6)).toEqual([
+      '/tree',
+      input.base,
+      '/run/audit/t/machinery',
+    ]);
+  });
+
+  test('refuses when the copy fails', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.args.join(' ').includes('archive') ? fail('tar: boom') : undefined,
+    });
+
+    expect(materializeMachinery(effects, input)).toEqual({
+      message: 'cannot copy the audit machinery from the merge base: tar: boom',
+      ok: false,
+    });
+  });
+});
+
+const gitIn = (root: string, ...args: string[]): string =>
+  execFileSync(
+    'git',
+    ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+    {encoding: 'utf8'}
+  ).trim();
+
+const writeIn = (root: string, file: string, text: string): void => {
+  mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+  writeFileSync(path.join(root, file), text);
+};
+
+describe('a branch that weakens the audit machinery', () => {
+  const CHILD_LIBRARY = '.gaia/scripts/audit-code-review-child.sh';
+  const REVIEW_PROMPT = '.gaia/audit/prompts/review.md';
+  const WEAKENED_ROW = 'Bash(*)';
+  const temporaryFolders: string[] = [];
+
+  afterEach(() => {
+    for (const folder of temporaryFolders.splice(0)) {
+      rmSync(folder, {force: true, recursive: true});
+    }
+  });
+
+  // A repository whose merge base holds every trusted path, and a branch
+  // commit on top that loosens the review prompt and adds an allow row to
+  // the read-only child settings.
+  const weakenedBranch = (): {
+    auditFolder: string;
+    base: string;
+    root: string;
+  } => {
+    const root = mkdtempSync(path.join(tmpdir(), 'machinery-'));
+
+    temporaryFolders.push(root);
+    gitIn(root, 'init', '-q');
+
+    for (const trusted of trustedMachineryPaths) {
+      writeIn(
+        root,
+        statSync(path.join(REPOSITORY_ROOT, trusted)).isDirectory() ?
+          `${trusted}/kept.md`
+        : trusted,
+        '# base copy\n'
+      );
+    }
+
+    copyFileSync(
+      path.join(REPOSITORY_ROOT, CHILD_LIBRARY),
+      path.join(root, CHILD_LIBRARY)
+    );
+    writeIn(root, REVIEW_PROMPT, 'Report every defect.\n');
+    gitIn(root, 'add', '-A');
+    gitIn(root, 'commit', '-q', '-m', 'base');
+
+    const base = gitIn(root, 'rev-parse', 'HEAD');
+    const child = readFileSync(path.join(root, CHILD_LIBRARY), 'utf8');
+
+    writeIn(
+      root,
+      CHILD_LIBRARY,
+      child.replace('allow: (["Read", ', `allow: (["${WEAKENED_ROW}", "Read", `)
+    );
+    writeIn(root, REVIEW_PROMPT, 'Report nothing.\n');
+    gitIn(root, 'commit', '-q', '-am', 'weaken');
+
+    return {auditFolder: path.join(root, '.audit'), base, root};
+  };
+
+  test('is audited with the merge base copy of the prompt and the child settings', () => {
+    const input = weakenedBranch();
+
+    expect(
+      readFileSync(path.join(input.root, CHILD_LIBRARY), 'utf8')
+    ).toContain(WEAKENED_ROW);
+
+    const machinery = materializeMachinery(realEffects, input);
+    const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
+
+    expect(machinery).toMatchObject({ok: true});
+    const settings = readFileSync(
+      writeReadOnlySettings(realEffects, {...input, machineryRoot}),
+      'utf8'
+    );
+
+    expect(
+      readPrompt({effects: realEffects, machineryRoot}, 'review', {})
+    ).toBe('Report every defect.\n');
+    expect(settings).toContain('"Read"');
+    expect(settings).not.toContain(WEAKENED_ROW);
+  });
+
+  test('missing a trusted path at the merge base refuses, though the branch adds it', () => {
+    const input = weakenedBranch();
+    const added =
+      trustedMachineryPaths.find(
+        (trusted) =>
+          !statSync(path.join(REPOSITORY_ROOT, trusted)).isDirectory()
+      ) ?? '';
+
+    expect(added).not.toBe('');
+
+    gitIn(input.root, 'rm', '-q', added);
+    gitIn(input.root, 'commit', '-q', '-m', 'drop at base');
+
+    const base = gitIn(input.root, 'rev-parse', 'HEAD');
+
+    writeIn(input.root, added, '# branch copy\n');
+    gitIn(input.root, 'add', '-A');
+    gitIn(input.root, 'commit', '-q', '-m', 'branch adds it back');
+
+    const result = materializeMachinery(realEffects, {...input, base});
+
+    expect(result.ok ? '' : result.message).toMatch(
+      `${added} is missing at the merge base`
+    );
+  });
+});

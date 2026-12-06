@@ -1,0 +1,155 @@
+/**
+ * The audit's trusted machinery: the prompts, checklists, scripts and agent
+ * definitions that decide a verdict. The driver loads every one of them from the merge base,
+ * never from the branch it audits, so a branch that weakens its own review
+ * prompt or the read-only child's allow rows is still audited by the base's
+ * copy. A path missing at the base refuses the audit rather than falling back
+ * to the branch's copy. The audited tree's own CLAUDE.md, `.claude/rules` and
+ * project settings still load into each child, because a child runs with the
+ * audited root as its working directory.
+ */
+import path from 'node:path';
+import type {Effects} from './effects.js';
+
+/**
+ * Every file or folder the driver reads or runs to judge a change. Each must
+ * also be in the autonomy protected set (`.gaia/autonomy-protected-paths.json`,
+ * checked by a test), so an unattended fix cannot merge a weakened copy.
+ */
+export const trustedMachineryPaths = [
+  '.gaia/audit/prompts',
+  '.gaia/audit/checklists',
+  '.gaia/scripts/audit-code-review.sh',
+  '.gaia/scripts/audit-code-review-child.sh',
+  '.gaia/scripts/audit-code-review-guard.sh',
+  '.gaia/scripts/audit-fix-verify.sh',
+  '.gaia/scripts/audit-light-route.sh',
+  '.gaia/scripts/audit-frontend-oracles.sh',
+  '.gaia/scripts/autonomy-lib.sh',
+  '.gaia/scripts/autonomy-park.sh',
+  '.gaia/scripts/machine-local-ref-lib.sh',
+  '.gaia/scripts/pr-review-bundle.sh',
+  '.gaia/scripts/pr-review-guard.sh',
+  '.gaia/scripts/pr-wait-merge.sh',
+  '.gaia/scripts/pr-wait-merge-green-lib.sh',
+  '.gaia/scripts/token-pricing-lib.sh',
+  '.gaia/scripts/usage.sh',
+  '.gaia/scripts/worthiness-step.sh',
+  '.claude/agents/audit-refuter.md',
+  '.claude/agents/pr-reviewer.md',
+  '.claude/agents/security-test-writer.md',
+  '.claude/agents/worthiness-evaluator.md',
+  '.claude/hooks/block-secrets-write.sh',
+  '.claude/hooks/lib/cross-repo-refusal.sh',
+] as const;
+
+/**
+ * What the copy holds: each trusted path's top two path segments, whole, so
+ * the libraries a script sources beside itself resolve in the copy, plus
+ * `.gaia`'s own top-level files, which scripts read relative to their folder
+ * (`../autonomy-park-reasons.json`).
+ */
+export const machineryArchivePathspecs = (): string[] => [
+  ...new Set(
+    trustedMachineryPaths.map((trusted) =>
+      trusted.split('/').slice(0, 2).join('/')
+    )
+  ),
+  ':(glob).gaia/*',
+];
+
+export type MachineryResult =
+  {machineryRoot: string; ok: true} | {message: string; ok: false};
+
+/**
+ * Copies the trusted machinery as it stands at `base` into
+ * `<auditFolder>/machinery/`, laid out as in the repository.
+ */
+export const materializeMachinery = (
+  effects: Effects,
+  input: {auditFolder: string; base: string; root: string}
+): MachineryResult => {
+  const {auditFolder, base, root} = input;
+  const missing = trustedMachineryPaths.filter(
+    (trusted) =>
+      effects.run('git', ['-C', root, 'cat-file', '-e', `${base}:${trusted}`])
+        .exitCode !== 0
+  );
+
+  if (missing.length > 0) {
+    return {
+      message: `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing at the merge base ${base.slice(0, 9)}; the audit loads its machinery from there, never from the branch, so merge the change that adds it first`,
+      ok: false,
+    };
+  }
+
+  const machineryRoot = path.join(auditFolder, 'machinery');
+
+  effects.mkdir(machineryRoot);
+
+  const extracted = effects.run('bash', [
+    '-c',
+    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
+    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
+    'materialize-machinery',
+    root,
+    base,
+    machineryRoot,
+    ...machineryArchivePathspecs(),
+  ]);
+
+  if (extracted.exitCode !== 0) {
+    return {
+      message: `cannot copy the audit machinery from the merge base: ${extracted.stderr.trim()}`,
+      ok: false,
+    };
+  }
+
+  return {machineryRoot, ok: true};
+};
+
+const unquote = (value: string): string =>
+  value.startsWith("'") && value.endsWith("'") ?
+    value.slice(1, -1).replaceAll("''", "'")
+  : value;
+
+/**
+ * The `--agents` JSON for one agent definition read from the machinery copy.
+ * `claude --agent <name>` alone resolves the name in the audited tree, so a
+ * branch's own edit of the definition would judge that branch; a definition
+ * given on the command line outranks the project's.
+ */
+export const agentDefinitionArgument = (
+  effects: Effects,
+  {machineryRoot, name}: {machineryRoot: string; name: string}
+): string => {
+  const text = effects.readFile(
+    path.join(machineryRoot, '.claude/agents', `${name}.md`)
+  );
+  const parts = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text ?? '');
+
+  if (parts?.[1] === undefined) {
+    throw new Error(`cannot read the ${name} agent definition`);
+  }
+
+  const fields = new Map(
+    parts[1]
+      .split('\n')
+      .map((line) => /^([a-z]+):(.*)$/.exec(line))
+      .filter((match) => match !== null)
+      .map((match) => [match[1] ?? '', unquote((match[2] ?? '').trim())])
+  );
+  const tools = fields.get('tools');
+  const model = fields.get('model');
+
+  return JSON.stringify({
+    [name]: {
+      description: fields.get('description') ?? name,
+      ...(model === undefined ? {} : {model}),
+      prompt: (parts[2] ?? '').trim(),
+      ...(tools === undefined ?
+        {}
+      : {tools: tools.split(',').map((tool) => tool.trim())}),
+    },
+  });
+};

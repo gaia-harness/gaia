@@ -1,0 +1,1 @@
+The quality gate failed at its {{STEP}} step. The log is {{LOG}}; read its end. Repair the cause within the findings' scope (a test the security writer wrote is not yours: leave it), then rewrite {{RESULT}}.

@@ -1,0 +1,321 @@
+/**
+ * The security test writer inside a fix: one writer per security behavior
+ * the fixer declared, its own delta checked for lost tests, each written test
+ * run, and a test still red after one code fix held out for the judge.
+ */
+import path from 'node:path';
+import type {FixSession, SecurityBehavior} from './fix-session.js';
+import {
+  continueFixer,
+  readJson,
+  restoreFromTree,
+  verifyWithRetry,
+  workingTreeId,
+} from './fix-session.js';
+import {runBounded} from './gate.js';
+import {readPrompt} from './model.js';
+import {addFindings} from './review.js';
+import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
+import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
+
+type WrittenTest = {
+  behavior: string;
+  file: string;
+  reason: string;
+  status: string;
+  title: string;
+};
+
+// A browser suite or a bats file can take many minutes; a test past these is
+// wedged and reads as red.
+const SECURITY_TEST_TIMEOUT_SECONDS = 1800;
+const WRITER_CHECK_TIMEOUT_SECONDS = 600;
+
+const readReport = (session: FixSession, file: string): WrittenTest[] => {
+  const raw = readJson(session, file);
+
+  return (Array.isArray(raw) ? raw : [])
+    .filter(
+      (entry): entry is Record<string, unknown> =>
+        entry !== null && typeof entry === 'object'
+    )
+    .map((entry) => ({
+      behavior: stringOrEmpty(entry.behavior),
+      file: stringOrEmpty(entry.file),
+      reason: stringOrEmpty(entry.reason),
+      status: stringOrEmpty(entry.status),
+      title: stringOrEmpty(entry.title),
+    }));
+};
+
+/**
+ * The lost-test check alone on what changed since `snapshot`, literals
+ * masked and with no license: a writer may never remove a test.
+ */
+const checkWriterDelta = (
+  session: FixSession,
+  snapshot: string
+): {errors: string; isPassing: boolean} => {
+  const result = runBounded(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
+    'bash',
+    session.verifierScript,
+    'check',
+    '--root',
+    session.context.root,
+    '--writer-snapshot',
+    snapshot,
+  ]);
+
+  return {
+    errors: `${result.stderr}${result.stdout}`.trim(),
+    isPassing: result.exitCode === 0,
+  };
+};
+
+/** Puts back everything that changed since `snapshot`. */
+const revertDelta = (session: FixSession, snapshot: string): void => {
+  const now = workingTreeId(session, 'revert');
+  const changed = lines(
+    git(
+      session.context,
+      'diff-tree',
+      '-r',
+      '--name-only',
+      '--no-renames',
+      snapshot,
+      now
+    ).stdout
+  );
+
+  for (const file of changed) restoreFromTree(session, snapshot, file);
+};
+
+/** The nearest folder at or above `file` that holds a package.json, with `file` relative to it. */
+const owningPackage = (
+  context: FlowContext,
+  file: string
+): {directory: string; relative: string} => {
+  let directory = path.dirname(file);
+
+  while (directory !== '.' && directory !== '/') {
+    if (
+      context.effects.readFile(
+        path.join(context.root, directory, 'package.json')
+      ) !== undefined
+    ) {
+      return {directory, relative: path.relative(directory, file)};
+    }
+
+    directory = path.dirname(directory);
+  }
+
+  return {directory: '.', relative: file};
+};
+
+/** Runs one written test by its path: bats, Playwright or vitest. */
+const runSecurityTest = (session: FixSession, file: string): boolean => {
+  const {directory, relative} = owningPackage(session.context, file);
+  const [command, args]: [string, string[]] =
+    file.endsWith('.bats') ? ['pnpm', ['test:shell', file]]
+    : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
+      ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
+    : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
+  const result = runBounded(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
+    command,
+    ...args,
+  ]);
+  const isPassing = result.exitCode === 0;
+
+  logEvent(session.context, {file, isPassing, kind: 'security-test'});
+
+  return isPassing;
+};
+
+const holdOutRedTest = (
+  session: FixSession,
+  test: WrittenTest,
+  snapshot: string
+): void => {
+  restoreFromTree(session, snapshot, test.file);
+  session.securityPaths = session.securityPaths.filter(
+    (file) => file !== test.file
+  );
+  session.context.state.tests.push(
+    `security test failing after one code fix, held out of the commit: ${test.file} › ${test.title}`
+  );
+
+  const [standing] = addFindings(
+    session.context,
+    `security-test-${session.round}`,
+    [
+      {
+        failure_scenario: test.behavior,
+        file: test.file,
+        severity: 'Major',
+        summary: `security test fails after one code fix: ${test.title}`,
+      },
+    ]
+  );
+
+  if (standing !== undefined) {
+    standing.challenger = 'stands';
+    standing.challengerText = 'a failing security test is not challenged';
+    session.heldOut.push(standing);
+  }
+};
+
+const runWrittenTest = async (
+  session: FixSession,
+  test: WrittenTest,
+  snapshot: string
+): Promise<void> => {
+  if (runSecurityTest(session, test.file)) {
+    session.context.state.tests.push(
+      `security test passing: ${test.file} › ${test.title}`
+    );
+
+    return;
+  }
+
+  await continueFixer(session, 'fixer-security-red', {
+    FILE: test.file,
+    TITLE: test.title,
+  });
+  await verifyWithRetry(session, session.securityPaths);
+
+  if (runSecurityTest(session, test.file)) {
+    session.context.state.tests.push(
+      `security test passing after one code fix: ${test.file} › ${test.title}`
+    );
+
+    return;
+  }
+
+  holdOutRedTest(session, test, snapshot);
+};
+
+const writeOne = async (
+  session: FixSession,
+  behavior: SecurityBehavior,
+  index: number
+): Promise<void> => {
+  const snapshot = workingTreeId(session, `writer-${index}`);
+  const report = path.join(session.scratch, `security-${index}.json`);
+  const step = `security-${session.round}-${index}`;
+  const values = {
+    BEHAVIOR: behavior.behavior,
+    KIND: behavior.kind,
+    REPORT: report,
+    ROOT: session.context.root,
+  };
+  const first = await callStep(session.context, {
+    agent: 'security-test-writer',
+    kind: 'security-writer',
+    prompt: readPrompt(session.context, 'security-writer', values),
+    shape: 'agentWrite',
+    step,
+  });
+  const writerSession = first.record.sessionId;
+  let delta = checkWriterDelta(session, snapshot);
+
+  if (!delta.isPassing) {
+    await callStep(session.context, {
+      agent: 'security-test-writer',
+      kind: 'security-writer',
+      prompt: readPrompt(session.context, 'security-writer-refused', {
+        ERRORS: delta.errors,
+        REPORT: report,
+      }),
+      resume: writerSession || undefined,
+      shape: 'agentWrite',
+      step: `${step}-retry`,
+    });
+    delta = checkWriterDelta(session, snapshot);
+  }
+
+  if (!delta.isPassing) {
+    revertDelta(session, snapshot);
+    session.context.state.tests.push(
+      `writer edit refused: ${behavior.behavior}`
+    );
+    logEvent(session.context, {
+      behavior: behavior.behavior,
+      kind: 'writer-refused',
+    });
+
+    return;
+  }
+
+  const reported = readReport(session, report);
+  const written = reported.filter(
+    (test) => test.status === 'written' && test.file !== ''
+  );
+  const notWritten =
+    reported.length > 0 ?
+      reported.filter((test) => !written.includes(test))
+    : [{reason: 'no report'}];
+
+  for (const test of notWritten) {
+    session.context.state.tests.push(
+      `security test cannot_write (${behavior.kind}): ${behavior.behavior}: ${test.reason || 'no reason given'}`
+    );
+  }
+
+  for (const test of written) {
+    session.securityPaths.push(test.file);
+    session.writers.set(test.file, {session: writerSession, snapshot});
+    // eslint-disable-next-line no-await-in-loop -- each test's code fix edits the tree the next test runs against
+    await runWrittenTest(
+      session,
+      {...test, behavior: test.behavior || behavior.behavior},
+      snapshot
+    );
+  }
+};
+
+/** One security writer per declared behavior, in order. */
+export const runSecurityWriters = async (
+  session: FixSession,
+  behaviors: readonly SecurityBehavior[]
+): Promise<void> => {
+  for (const [index, behavior] of behaviors.entries()) {
+    // eslint-disable-next-line no-await-in-loop -- each writer's snapshot must include the tests the writer before it wrote
+    await writeOne(session, behavior, index + 1);
+  }
+};
+
+/**
+ * Sends a gate failure in a writer's own test back to that writer, then
+ * checks its edit; a refused edit holds the test out.
+ */
+export const repairWriterFile = async (
+  session: FixSession,
+  file: string,
+  gate: {failedStep: string; logFile: string}
+): Promise<void> => {
+  const writer = session.writers.get(file);
+
+  if (writer === undefined) return;
+
+  const before = workingTreeId(session, `writer-gate-${session.attempts}`);
+
+  await callStep(session.context, {
+    agent: 'security-test-writer',
+    kind: 'security-writer',
+    prompt: readPrompt(session.context, 'security-writer-gate', {
+      FILE: file,
+      LOG: gate.logFile,
+      STEP: gate.failedStep,
+    }),
+    resume: writer.session || undefined,
+    shape: 'agentWrite',
+    step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
+  });
+
+  if (checkWriterDelta(session, before).isPassing) return;
+
+  restoreFromTree(session, writer.snapshot, file);
+  session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
+  session.context.state.tests.push(`writer edit refused: ${file}`);
+};

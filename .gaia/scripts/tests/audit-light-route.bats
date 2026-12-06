@@ -1992,3 +1992,54 @@ mb_signal_case() {
   [ "$status" -ne 0 ]
   grep -qF 'BATS_TEST_TMPDIR is unset' <<<"$output"
 }
+
+# --- --first-dispatch: the audit driver's route question -------------------
+
+# first_dispatch_route [extra args]: run the sandbox's router in first-dispatch mode.
+first_dispatch_route() {
+  run bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --first-dispatch "$@"
+}
+
+@test "--first-dispatch routes a small web-only change light quick-eligible" {
+  mb_component_base
+  mb_line "$MB_COMPONENT" replace 26 '      Submit'
+  first_dispatch_route
+  expect_route light quick-eligible
+}
+
+@test "--first-dispatch routes a change over the quick cap full over-cap" {
+  cap_set_base 10
+  cap_set_branch 10 extra
+  first_dispatch_route
+  expect_route full over-cap
+}
+
+@test "--first-dispatch takes the merge-base path although a full clearance could anchor" {
+  lsb_from_template cleared-frontend
+  lsb_commit apps/web/app/notes.md "one line"
+  first_dispatch_route
+  expect_route full quick-path
+}
+
+@test "--first-dispatch writes no route record, reviewer input or telemetry" {
+  lsb_init --maintainer
+  lsb_commit "$MB_COMPONENT" "$(mb_component_text)" || return 1
+  first_dispatch_route
+  [ "$status" -eq 0 ] || return 1
+  [ -e "$(light_directory)" ] && return 1
+  [ -e "$(telemetry_log)" ] && return 1
+  rm -rf "$BATS_TEST_TMPDIR/lsb-repo" "$BATS_TEST_TMPDIR/lsb-origin.git"
+  mb_component_base
+  mb_line "$MB_COMPONENT" replace 26 '      Submit'
+  first_dispatch_route
+  expect_route light quick-eligible || return 1
+  [ -e "$(light_directory)" ] && return 1
+  true
+}
+
+@test "--first-dispatch with --member is a usage error" {
+  mb_component_base
+  first_dispatch_route --member "$FRONTEND"
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- '--first-dispatch takes no --member' <<<"$output"
+}

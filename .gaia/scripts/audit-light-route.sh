@@ -4,6 +4,18 @@
 # dispatch the member itself (`full`), from the roster and git state alone.
 #
 #   audit-light-route.sh --root <abs-checkout-root> --member <name> [--check]
+#   audit-light-route.sh --root <abs-checkout-root> --first-dispatch [--base <sha>]
+#
+# --base <sha> anchors the merge-base path below, which --first-dispatch always
+# takes, on the base the audit reviews from instead of resolving the main
+# reference; a sha that is not an ancestor of HEAD routes full
+# anchor-unresolved.
+# --first-dispatch is the audit driver's route question: it takes no --member
+# (the quick member is implied), persists nothing (as --check), skips the
+# member digest, and takes the merge-base path below, ignoring any
+# clearance or refusal as an anchor so the whole branch-own delta is measured;
+# a refusal on a range tree or in the branch ledger still routes full
+# refusal-newer.
 #
 # stdout is exactly one line, `<route>\t<reason>`, and the exit is 0 whenever a
 # line was printed. Exit 2 is a usage error. Every consumer reads any non-zero
@@ -132,6 +144,7 @@ apps/web/app/**/*.stories.tsx'
 
 _light_route_usage() {
   printf 'usage: audit-light-route.sh --root <abs-checkout-root> --member <name> [--check]\n' >&2
+  printf '       audit-light-route.sh --root <abs-checkout-root> --first-dispatch [--base <sha>]\n' >&2
 }
 
 # The single source of the fence nonce. A bats case sources this file and
@@ -248,8 +261,15 @@ _light_route_enter_merge_base() {
   [ "$cap" -le "$QUICK_LINE_CAP" ] || cap="$QUICK_LINE_CAP"
   local merge_base commits sha commit_tree range_trees scan scan_line recorded_tree
   local ledger ledger_status branch_slug_value
-  main_reference="$(light_route_main_reference "$root" 2>/dev/null)" || _light_route_finish full anchor-unresolved
-  merge_base="$(git -C "$root" merge-base "$main_reference" HEAD 2>/dev/null)" || _light_route_finish full anchor-unresolved
+  if [ -n "$base_override" ]; then
+    # The audit reviews from this sha, so this is the delta measured.
+    main_reference="$base_override"
+    git -C "$root" merge-base --is-ancestor "$base_override" HEAD 2>/dev/null || _light_route_finish full anchor-unresolved
+    merge_base="$(git -C "$root" rev-parse --verify --quiet "${base_override}^{commit}" 2>/dev/null)" || _light_route_finish full anchor-unresolved
+  else
+    main_reference="$(light_route_main_reference "$root" 2>/dev/null)" || _light_route_finish full anchor-unresolved
+    merge_base="$(git -C "$root" merge-base "$main_reference" HEAD 2>/dev/null)" || _light_route_finish full anchor-unresolved
+  fi
   [ -n "$merge_base" ] || _light_route_finish full anchor-unresolved
   anchor_sha="$merge_base"
   anchor_tree="$(git -C "$root" rev-parse --verify --quiet "${merge_base}^{tree}" 2>/dev/null)" \
@@ -384,18 +404,30 @@ light_route_main() {
   root=""
   member=""
   check_only="false"
-  local root_seen=0 member_seen=0
+  local first_dispatch="false" root_seen=0 member_seen=0
+  base_override=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
-      --root | --member)
+      --root | --member | --base)
         [ "$#" -ge 2 ] && [ -n "$2" ] || { printf 'audit-light-route: %s requires a value\n' "$1" >&2; _light_route_usage; exit 2; }
-        if [ "$1" = "--root" ]; then root="$2"; root_seen=1; else member="$2"; member_seen=1; fi
+        case "$1" in
+          --root) root="$2"; root_seen=1 ;;
+          --base) base_override="$2" ;;
+          *) member="$2"; member_seen=1 ;;
+        esac
         shift 2
         ;;
       --check) check_only="true"; shift ;;
+      --first-dispatch) first_dispatch="true"; shift ;;
       *) printf 'audit-light-route: unknown argument: %s\n' "$1" >&2; _light_route_usage; exit 2 ;;
     esac
   done
+  if [ "$first_dispatch" = "true" ]; then
+    [ "$member_seen" -eq 0 ] || { printf 'audit-light-route: --first-dispatch takes no --member\n' >&2; _light_route_usage; exit 2; }
+    member="$QUICK_MEMBER"
+    member_seen=1
+    check_only="true"
+  fi
   [ "$root_seen" -eq 1 ] && [ "$member_seen" -eq 1 ] || { _light_route_usage; exit 2; }
   case "$root" in /*) ;; *) printf 'audit-light-route: --root must be absolute\n' >&2; exit 2 ;; esac
   # The member names the record and input file paths.
@@ -417,12 +449,18 @@ light_route_main() {
 
   local digest_lines digest_line
   digest=""
-  digest_lines="$(audit_branch_digests_local "$root" 2>/dev/null)" || digest_lines=""
-  while IFS= read -r digest_line; do
-    [ "${digest_line%%"$TAB"*}" = "$member" ] && digest="${digest_line#*"$TAB"}"
-  done <<<"$digest_lines"
-  case "$digest" in *[!0-9a-f]* | '') _light_route_degraded ;; esac
-  [ "${#digest}" -eq 64 ] || _light_route_degraded
+  if [ "$first_dispatch" = "true" ]; then
+    # The digest only keys the record and the reviewer input header, and this
+    # mode writes neither.
+    digest="first-dispatch"
+  else
+    digest_lines="$(audit_branch_digests_local "$root" 2>/dev/null)" || digest_lines=""
+    while IFS= read -r digest_line; do
+      [ "${digest_line%%"$TAB"*}" = "$member" ] && digest="${digest_line#*"$TAB"}"
+    done <<<"$digest_lines"
+    case "$digest" in *[!0-9a-f]* | '') _light_route_degraded ;; esac
+    [ "${#digest}" -eq 64 ] || _light_route_degraded
+  fi
   head_sha="$(git -C "$root" rev-parse --verify --quiet HEAD 2>/dev/null)" || _light_route_degraded
   head_tree="$(git -C "$root" rev-parse --verify --quiet 'HEAD^{tree}' 2>/dev/null)" || _light_route_degraded
   scratch_directory="$(mktemp -d 2>/dev/null)" || _light_route_degraded
@@ -475,7 +513,11 @@ light_route_main() {
   # excluded, whose tree carries this member's earned full clearance or its
   # refusal, either at the current version.
   local main_reference=""
-  _light_route_resolve_anchor
+  if [ "$first_dispatch" = "true" ]; then
+    _light_route_enter_merge_base
+  else
+    _light_route_resolve_anchor
+  fi
 
   # A refusal anchor brings its open findings. Anything the router cannot read
   # or cannot call safe counts as security, so a cheap reviewer never signs off

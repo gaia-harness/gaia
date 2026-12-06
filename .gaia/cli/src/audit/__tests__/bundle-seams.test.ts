@@ -9,9 +9,9 @@ const SEAM_NAMES = ['AV1_STUB', 'AV1_GATE_STUB', 'AV1_NO_GH'];
 
 const CLI_ROOT = path.resolve(import.meta.dirname, '../../..');
 
-test('the adopter bundle carries the audit', () => {
+test('the adopter bundle carries the audit flow', () => {
   expect(readFileSync(path.join(CLI_ROOT, 'gaia'), 'utf8')).toContain(
-    'audit flow not built yet'
+    'a confirmed Critical whose only fix edits a protected path'
   );
 });
 

@@ -1,0 +1,154 @@
+import {z} from 'zod';
+/**
+ * The judge: one fresh read-only call on a Critical or Major still standing
+ * at the audit's bound. It refutes, redirects or parks; it never accepts.
+ */
+import {findingLocation, freshStep, pathSafe} from './challenge.js';
+import {readPrompt} from './model.js';
+import {parseJson} from './preflight.js';
+import type {Finding, FlowContext} from './state.js';
+import {logEvent} from './state.js';
+import {callStep} from './step-helpers.js';
+
+const judgeDecisions = ['park', 'redirect', 'refute'] as const;
+
+type JudgeDecision = (typeof judgeDecisions)[number];
+
+const judgeOutputSchema = z.object({
+  approach: z.string(),
+  decision: z.literal(judgeDecisions),
+  evidence: z.string(),
+  reasoning: z.string(),
+});
+
+const JUDGE_OUTPUT_SCHEMA = z.toJSONSchema(judgeOutputSchema);
+
+// What the judge returned, read leniently: an unknown decision is still
+// recorded as what it asked for before it is read as a park.
+const judgeReplySchema = judgeOutputSchema
+  .extend({decision: z.string()})
+  .partial();
+
+const RULING_REASONING_LIMIT = 600;
+
+/** The judge's ruling: `asked` is what it returned, `decision` what stands. */
+export type JudgeRuling = {
+  approach: string;
+  asked: string;
+  decision: JudgeDecision;
+  evidence: string;
+  reasoning: string;
+};
+
+// A finding's source is the step label of the review that raised it, and
+// every fix review's label, a redirect's included, carries `fix-review`.
+const isFixReviewFinding = (finding: Finding): boolean =>
+  finding.source.includes('fix-review');
+
+const readReply = (
+  structured: unknown,
+  text: string
+): z.infer<typeof judgeReplySchema> => {
+  const fromStructured = judgeReplySchema.safeParse(structured);
+
+  if (structured !== undefined && fromStructured.success) {
+    return fromStructured.data;
+  }
+
+  const openBrace = text.indexOf('{');
+  const closeBrace = text.lastIndexOf('}');
+  const fromText = judgeReplySchema.safeParse(
+    openBrace === -1 || closeBrace < openBrace ?
+      undefined
+    : parseJson(text.slice(openBrace, closeBrace + 1))
+  );
+
+  return fromText.success ? fromText.data : {};
+};
+
+const standingDecision = (
+  reply: z.infer<typeof judgeReplySchema>
+): JudgeDecision => {
+  const decision = judgeDecisions.find((value) => value === reply.decision);
+
+  if (decision === 'refute' && !/[\w./-]:\d/.test(reply.evidence ?? '')) {
+    return 'park';
+  }
+
+  if (decision === 'redirect' && (reply.approach ?? '').trim() === '') {
+    return 'park';
+  }
+
+  return decision ?? 'park';
+};
+
+/** Asks the judge to rule on `finding`, recording the ruling line. */
+export const judgeFinding = async (
+  context: FlowContext,
+  finding: Finding,
+  why: string
+): Promise<JudgeRuling> => {
+  const fixes =
+    context.state.fixes
+      .filter((fix) => fix.isCommitted)
+      .map((fix) => `${fix.before}..${fix.after} (${fix.label})`)
+      .join('\n') || 'none committed';
+  const reviews = context.state.findings
+    .filter(isFixReviewFinding)
+    .map(({file, line, outcome, severity, source, summary}) => ({
+      file,
+      line,
+      outcome,
+      severity,
+      source,
+      summary,
+    }));
+  const step = freshStep(context, `judge-${pathSafe(finding.id)}`);
+  const result = await callStep(context, {
+    jsonSchema: JUDGE_OUTPUT_SCHEMA,
+    kind: 'judge',
+    model: 'opus',
+    prompt: readPrompt(context, 'judge', {
+      BRIEF_FILE: context.briefFile,
+      CHALLENGER: finding.challengerText ?? 'none',
+      FINDING: JSON.stringify(
+        {
+          failure_scenario: finding.failureScenario,
+          file: finding.file,
+          line: finding.line,
+          notes: finding.notes,
+          severity: finding.severity,
+          summary: finding.summary,
+        },
+        undefined,
+        2
+      ),
+      FIXES: fixes,
+      REVIEWS: JSON.stringify(reviews, undefined, 2),
+      WHY: why,
+    }),
+    shape: 'readOnly',
+    step,
+  });
+
+  const reply = readReply(result.structured, result.result);
+  const ruling: JudgeRuling = {
+    approach: reply.approach ?? '',
+    asked: reply.decision ?? 'none',
+    decision: standingDecision(reply),
+    evidence: reply.evidence ?? '',
+    reasoning: reply.reasoning ?? '',
+  };
+
+  context.state.rulings.push(
+    `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${ruling.reasoning.slice(0, RULING_REASONING_LIMIT)}`
+  );
+  logEvent(context, {
+    asked: ruling.asked,
+    decision: ruling.decision,
+    finding: finding.id,
+    kind: 'judge',
+  });
+
+  return ruling;
+};

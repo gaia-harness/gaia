@@ -23,6 +23,8 @@ export type Brief = {
 export type BriefInput = {
   auditFolder: string;
   effects: Effects;
+  /** The trusted machinery copy (machinery.ts). */
+  machineryRoot: string;
   mainRoot: string;
   pr: number;
   root: string;
@@ -256,10 +258,10 @@ const renderDistillerInput = (
  */
 export const redactSecrets = (
   effects: Effects,
-  root: string,
+  {machineryRoot, root}: {machineryRoot: string; root: string},
   requirements: readonly Requirement[]
 ): Requirement[] => {
-  const hook = path.join(root, '.claude/hooks/block-secrets-write.sh');
+  const hook = path.join(machineryRoot, '.claude/hooks/block-secrets-write.sh');
 
   return requirements.map((requirement) => {
     const payload = JSON.stringify({
@@ -325,7 +327,8 @@ export const buildBrief = async (
   input: BriefInput,
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>
 ): Promise<Brief> => {
-  const {auditFolder, effects, mainRoot, pr, root, runFolder} = input;
+  const {auditFolder, effects, machineryRoot, mainRoot, pr, root, runFolder} =
+    input;
   const {rows, sessions} = readCaptureRows(effects, mainRoot, runFolder);
   const context = readPullRequest(effects, root, pr);
   const fixed = renderDistillerInput([], context, 0).length;
@@ -345,7 +348,7 @@ export const buildBrief = async (
   if (hasSource) {
     const inputFile = path.join(auditFolder, 'distiller-input.md');
     const template = effects.readFile(
-      path.join(root, '.gaia/audit/prompts/distiller.md')
+      path.join(machineryRoot, '.gaia/audit/prompts/distiller.md')
     );
 
     if (template === undefined) {
@@ -355,7 +358,7 @@ export const buildBrief = async (
     effects.writeFile(inputFile, renderDistillerInput(kept, context, dropped));
     requirements = redactSecrets(
       effects,
-      root,
+      {machineryRoot, root},
       await distill(call, template.replaceAll('{{INPUT_FILE}}', inputFile))
     );
   }

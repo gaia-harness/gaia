@@ -1,0 +1,75 @@
+/**
+ * Small helpers every audit flow step shares: git against the audited tree,
+ * reading untyped model output, one model call, and a temp directory.
+ */
+import type {ProcessResult} from '../util/run-process.js';
+import type {CallResult, CallSpec} from './model.js';
+import {AuditStop} from './model.js';
+import type {FlowContext} from './state.js';
+
+export const git = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  ...args: string[]
+): ProcessResult => context.effects.run('git', ['-C', context.root, ...args]);
+
+/** A git read the step cannot go on without; a failure is a driver error. */
+export const gitText = (context: FlowContext, ...args: string[]): string => {
+  const result = git(context, ...args);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${result.stderr.trim()}`);
+  }
+
+  return result.stdout.trim();
+};
+
+export const lines = (text: string): string[] =>
+  text.split('\n').filter((line) => line !== '');
+
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+export const stringOrEmpty = (value: unknown): string =>
+  typeof value === 'string' ? value : '';
+
+export const parseArray = (candidate: string): undefined | unknown[] => {
+  try {
+    const value: unknown = JSON.parse(candidate);
+
+    return Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** One model call; a rate-limited child stops the audit as interrupted. */
+export const callStep = async (
+  context: FlowContext,
+  spec: Omit<CallSpec, 'deadlineSeconds'>
+): Promise<CallResult> => {
+  const result = await context.call(spec);
+
+  if (result.isRateLimited) {
+    throw new AuditStop('interrupted', `${spec.step} hit a rate limit`);
+  }
+
+  return result;
+};
+
+/** A fresh temp directory outside `.gaia/local`, which some scripts refuse. */
+export const makeTempDirectory = (
+  context: FlowContext,
+  purpose: string
+): string => {
+  const made = context.effects.run('mktemp', ['-d']);
+  const directory = made.stdout.trim();
+
+  if (made.exitCode !== 0 || directory === '') {
+    throw new AuditStop(
+      'parked',
+      `could not make a temp directory for ${purpose}`
+    );
+  }
+
+  return directory;
+};

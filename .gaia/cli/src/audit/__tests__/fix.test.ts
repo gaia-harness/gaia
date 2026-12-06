@@ -1,0 +1,573 @@
+import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {settleDispute} from '../challenge.js';
+import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
+import {repairFinalGate, runFix} from '../fix.js';
+import {AuditStop} from '../model.js';
+import type {World} from './fix-world.js';
+import {
+  AUDIT,
+  finding,
+  fixer,
+  flowContext,
+  idle,
+  newWorld,
+  ranGateSteps,
+  scriptedCalls,
+  worldEffects,
+  writer,
+} from './fix-world.js';
+
+vi.mock('../challenge.js', () => ({settleDispute: vi.fn(async () => {})}));
+
+beforeEach(() => {
+  vi.mocked(settleDispute).mockClear();
+});
+
+const commits = (world: World): string[][] =>
+  world.runs.filter((argv) => argv[0] === 'git' && argv.includes('commit'));
+
+const resets = (effectsRuns: {args: readonly string[]}[]): number =>
+  effectsRuns.filter((call) => call.args.includes('reset')).length;
+
+describe('runFix', () => {
+  test('a fixed finding is committed through the hooks and pushed', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const target = finding({direction: 'use the guard'});
+    const outcome = await runFix(context, 'round-1', [target]);
+
+    expect(outcome).toEqual({
+      after: 'head-2',
+      before: 'head-1',
+      heldOut: [],
+      isCommitted: true,
+    });
+    expect(target.outcome).toBe('fixed');
+    expect(specs[0]).toMatchObject({
+      kind: 'fixer',
+      model: 'sonnet',
+      shape: 'agentWrite',
+      tools: 'Read,Edit,Write,Bash,Grep,Glob',
+    });
+    expect(specs[0]?.prompt).toContain(`Read ${AUDIT}/brief.md in full`);
+    expect(specs[0]?.prompt).not.toContain('protected_path');
+    expect(commits(world)[0]).toContain('fix(audit): address round 1 findings');
+    expect(commits(world)[0]).not.toContain('--no-verify');
+    expect(world.runs).toContainEqual([
+      'git',
+      '-C',
+      '/tree',
+      'push',
+      'origin',
+      'HEAD',
+    ]);
+    expect(ranGateSteps(world)).toEqual([
+      'value-sets',
+      'typecheck',
+      'lint',
+      'unit',
+    ]);
+    expect(
+      JSON.parse(effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? '')
+        .entries[0]
+    ).toMatchObject({
+      direction: 'use the guard',
+      finding_class: 'defect/review#1',
+      path: 'src/a.ts',
+      severity: 'Major',
+    });
+    expect(context.state.fixes).toEqual([
+      {
+        after: 'head-2',
+        before: 'head-1',
+        isCommitted: true,
+        label: 'round-1',
+        outcome: 'committed',
+        round: 1,
+      },
+    ]);
+  });
+
+  test('a finding on the PR body is recorded and no fixer runs', async () => {
+    const world = newWorld();
+    const {call, specs} = scriptedCalls([]);
+    const context = flowContext(worldEffects(world), call);
+    const target = finding({file: 'PR body'});
+    const outcome = await runFix(context, 'round-1', [target]);
+
+    expect(target.outcome).toBe('recorded');
+    expect(outcome.isCommitted).toBe(false);
+    expect(specs).toHaveLength(0);
+    expect(context.state.fixes).toHaveLength(0);
+  });
+
+  test('an idle fixer gets one continuation in its own session', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([idle, fixer(world, effects)]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(outcome.isCommitted).toBe(true);
+    expect(specs[1]?.resume).toBe('fixer-session');
+    expect(specs[1]?.prompt).toContain('You changed no file');
+  });
+
+  test('a rate-limited fixer stops the audit as interrupted', async () => {
+    const world = newWorld();
+    const {call} = scriptedCalls([() => ({isOk: false, isRateLimited: true})]);
+
+    await expect(
+      runFix(flowContext(worldEffects(world), call), 'round-1', [finding()])
+    ).rejects.toEqual(
+      new AuditStop('interrupted', 'fixer-1-1 hit a rate limit')
+    );
+  });
+
+  test('a verifier refusal gets one continuation and records a lost test', async () => {
+    const world = newWorld({verdicts: [['test-deleted: src/a.test.ts'], []]});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(outcome.isCommitted).toBe(true);
+    expect(specs[1]?.prompt).toContain('test-deleted: src/a.test.ts');
+    expect(context.state.tests).toEqual([
+      'fix 1 refused: test-deleted: src/a.test.ts',
+    ]);
+  });
+
+  test('a second verifier refusal abandons the fix and resets the tree', async () => {
+    const world = newWorld({
+      verdicts: [['undeclared-path: x'], ['undeclared-path: x']],
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const target = finding();
+    const outcome = await runFix(context, 'round-1', [target]);
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(target.outcome).toBe('open');
+    expect(resets(effects.runs)).toBe(1);
+    expect(commits(world)).toHaveLength(0);
+    expect(context.state.fixes[0]?.outcome).toMatch(/^not committed: verifier/);
+  });
+
+  test('a git add that refuses abandons the fix', async () => {
+    const world = newWorld({addExit: 128});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const target = finding();
+    const outcome = await runFix(context, 'round-1', [target]);
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(resets(effects.runs)).toBe(1);
+    expect(context.state.fixes[0]?.outcome).toMatch(/git add refused/);
+  });
+
+  test('a commit a hook refuses abandons the fix', async () => {
+    const world = newWorld({commitExit: 1});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const target = finding();
+    const outcome = await runFix(context, 'round-1', [target]);
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(target.outcome).toBe('open');
+    expect(resets(effects.runs)).toBe(1);
+    expect(context.state.fixes[0]?.outcome).toMatch(/commit refused/);
+  });
+});
+
+const runWith = async (
+  entries: {
+    changed_paths?: string[];
+    disposition: string;
+    protected_path?: string;
+    reason?: string;
+  }[],
+  target = finding(),
+  autonomy = false
+) => {
+  const world = newWorld({protectedPaths: ['.claude/hooks/x.sh']});
+  const effects = worldEffects(world);
+  const {call, specs} = scriptedCalls([fixer(world, effects, {entries})]);
+  const context = flowContext(effects, call, {
+    isUnattendedAutonomy: autonomy,
+  });
+
+  await runFix(context, 'round-1', [target]);
+
+  return {context, specs, target};
+};
+
+describe('the fixer dispositions', () => {
+  test('a polish dispute is recorded as polish on a Minor', async () => {
+    const {target} = await runWith(
+      [{disposition: 'disputed', reason: 'polish: rename only'}],
+      finding({severity: 'Minor'})
+    );
+
+    expect(target.outcome).toBe('polish');
+    expect(settleDispute).not.toHaveBeenCalled();
+  });
+
+  test.each(['Critical', 'Major'] as const)(
+    'a polish dispute of a %s goes to the dispute call',
+    async (severity) => {
+      const {target} = await runWith(
+        [{disposition: 'disputed', reason: 'polish: rename only'}],
+        finding({severity})
+      );
+
+      expect(target.outcome).not.toBe('polish');
+      expect(settleDispute).toHaveBeenCalledWith(
+        expect.anything(),
+        target,
+        'polish: rename only'
+      );
+    }
+  );
+
+  test('any other dispute goes to the dispute call', async () => {
+    const {target} = await runWith([
+      {disposition: 'disputed', reason: 'the brief says otherwise'},
+    ]);
+
+    expect(settleDispute).toHaveBeenCalledWith(
+      expect.anything(),
+      target,
+      'the brief says otherwise'
+    );
+  });
+
+  test('cannot_fix keeps a Major open and records a Minor', async () => {
+    const major = await runWith([{disposition: 'cannot_fix', reason: 'no'}]);
+    const minor = await runWith(
+      [{disposition: 'cannot_fix', reason: 'no'}],
+      finding({severity: 'Minor'})
+    );
+
+    expect(major.target.outcome).toBe('open');
+    expect(minor.target.outcome).toBe('recorded');
+  });
+
+  test('a fixed claim the committed tree does not show reopens', async () => {
+    const {target} = await runWith([
+      {changed_paths: ['src/elsewhere.ts'], disposition: 'fixed'},
+    ]);
+
+    expect(target.outcome).toBe('open');
+    expect(target.notes.join(' ')).toMatch(/does not show/);
+  });
+
+  test('a confirmed protected path marks the finding protected at every severity', async () => {
+    const entries = [
+      {
+        disposition: 'cannot_fix',
+        protected_path: '.claude/hooks/x.sh',
+        reason: 'hook edit',
+      },
+    ];
+    const major = await runWith(entries, finding(), true);
+    const critical = await runWith(
+      entries,
+      finding({severity: 'Critical'}),
+      true
+    );
+
+    expect(major.specs[0]?.prompt).toContain('protected_path');
+    expect(major.target.outcome).toBe('protected');
+    expect(critical.target.outcome).toBe('protected');
+    expect(critical.target.notes[0]).toMatch(
+      /^protected path: \.claude\/hooks\/x\.sh/
+    );
+  });
+
+  test('an unconfirmed protected path is an ordinary cannot_fix', async () => {
+    const {target} = await runWith(
+      [
+        {
+          disposition: 'cannot_fix',
+          protected_path: 'src/free.ts',
+          reason: 'not really',
+        },
+      ],
+      finding({severity: 'Minor'}),
+      true
+    );
+
+    expect(target.outcome).toBe('recorded');
+    expect(target.notes[0]).toMatch(/^cannot_fix/);
+  });
+});
+
+describe('the security writer', () => {
+  const behaviors = [{behavior: 'only owners read', kind: 'access'}];
+  const testFile = 'apps/web/app/routes/x.test.ts';
+
+  test('a written test that passes is committed with the fix', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs[1]).toMatchObject({
+      agent: 'security-test-writer',
+      kind: 'security-writer',
+      shape: 'agentWrite',
+    });
+    expect(outcome.isCommitted).toBe(true);
+    expect(world.runs).toContainEqual([
+      'pnpm',
+      '-C',
+      'apps/web',
+      'exec',
+      'vitest',
+      'run',
+      'app/routes/x.test.ts',
+    ]);
+    expect(context.state.tests[0]).toMatch(/^security test passing/);
+  });
+
+  test('a written test runs from the package that owns it', async () => {
+    const cliTestFile = '.gaia/cli/src/audit/__tests__/x.test.ts';
+    const world = newWorld();
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/.gaia/cli/package.json', '{}');
+
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: cliTestFile, status: 'written'}),
+    ]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(world.runs).toContainEqual([
+      'pnpm',
+      '-C',
+      '.gaia/cli',
+      'exec',
+      'vitest',
+      'run',
+      'src/audit/__tests__/x.test.ts',
+    ]);
+  });
+
+  test('a writer edit refused twice is held out', async () => {
+    const world = newWorld({writerChecks: [1, 1], writerDelta: [testFile]});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      idle,
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(specs[2]?.resume).toBe('security-writer-session');
+    expect(context.state.tests).toEqual([
+      'writer edit refused: only owners read',
+    ]);
+    expect(effects.runs.some((run) => run.command === 'rm')).toBe(true);
+  });
+
+  test('a test red after one code fix is held out for the judge', async () => {
+    const world = newWorld({securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs[2]?.prompt).toContain('A security test written for this fix');
+    expect(outcome.heldOut).toHaveLength(1);
+    expect(outcome.heldOut[0]).toMatchObject({
+      challenger: 'stands',
+      file: testFile,
+      severity: 'Major',
+    });
+    expect(context.state.findings).toContain(outcome.heldOut[0]);
+    expect(context.state.tests[0]).toMatch(/held out of the commit/);
+  });
+
+  test('cannot_write is recorded', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {
+        reason: 'no entry point',
+        status: 'cannot_write',
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(context.state.tests).toEqual([
+      'security test cannot_write (access): only owners read: no entry point',
+    ]);
+  });
+});
+
+describe('the fix-tier gate', () => {
+  test('a failing step gets one fixer repair', async () => {
+    const world = newWorld({gate: {unit: [1]}});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[1]?.prompt).toContain('failed at its unit step');
+    expect(outcome.isCommitted).toBe(true);
+  });
+
+  test('the same step failing after its repair abandons the fix', async () => {
+    const world = newWorld({gate: {unit: [1, 1]}});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const target = finding({severity: 'Critical'});
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      target,
+    ]);
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(target.outcome).toBe('open');
+  });
+
+  test('a fix gets at most two repairs across steps', async () => {
+    const world = newWorld({gate: {lint: [1], typecheck: [1], unit: [1]}});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(specs).toHaveLength(3);
+    expect(outcome.isCommitted).toBe(false);
+    expect(context.state.fixes[0]?.outcome).toBe(
+      'not committed: gate failed at unit'
+    );
+  });
+
+  test("a failure naming a writer's test goes back to that writer", async () => {
+    const testFile = 'apps/web/app/routes/x.test.ts';
+    const world = newWorld({
+      gate: {lint: [1]},
+      gateOutput: {lint: `${testFile}: unused variable`},
+    });
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [{behavior: 'only owners read', kind: 'access'}],
+      }),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      idle,
+    ]);
+    const outcome = await runFix(flowContext(effects, call), 'round-1', [
+      finding(),
+    ]);
+
+    expect(specs[2]).toMatchObject({
+      agent: 'security-test-writer',
+      resume: 'security-writer-session',
+    });
+    expect(specs[2]?.prompt).toContain(
+      `failed at its lint step on ${testFile}`
+    );
+    expect(outcome.isCommitted).toBe(true);
+  });
+});
+
+describe('repairFinalGate', () => {
+  test('a passing final tier commits nothing', async () => {
+    const world = newWorld();
+    const {call, specs} = scriptedCalls([]);
+    const outcome = await repairFinalGate(
+      flowContext(worldEffects(world), call)
+    );
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(specs).toHaveLength(0);
+    expect(ranGateSteps(world)).toEqual(['e2e', 'dev-smoke', 'build']);
+  });
+
+  test('a failing step is repaired through a committed fix', async () => {
+    const world = newWorld({gate: {build: [1]}});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects, {entries: []})]);
+    const context = flowContext(effects, call);
+    const outcome = await repairFinalGate(context);
+
+    expect(outcome).toMatchObject({after: 'head-2', isCommitted: true});
+    expect(specs[0]?.prompt).toContain('dispositions.json');
+    expect(context.state.findings[0]).toMatchObject({
+      outcome: 'fixed',
+      source: 'final-gate',
+    });
+  });
+
+  test('a step still failing after its repair parks', async () => {
+    const world = newWorld({gate: {e2e: [1, 1]}});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects, {entries: []})]);
+
+    await expect(repairFinalGate(flowContext(effects, call))).rejects.toEqual(
+      new AuditStop('parked', 'final gate: e2e')
+    );
+  });
+});
+
+describe('excludeUntracked', () => {
+  test('excludes untracked output in the exclude file git reports for the tree, and releases it', () => {
+    const world = newWorld({untracked: ['uploads/a.png', 'uploads/b.png']});
+    const effects = worldEffects(world);
+    const context = flowContext(effects, scriptedCalls([]).call);
+
+    effects.files.set('/tree/.git/info/exclude', '/mine.log\n');
+    excludeUntracked(context);
+
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe(
+      '/mine.log\n# gaia audit exclusions start audit\n/uploads/a.png\n/uploads/b.png\n# gaia audit exclusions end audit\n'
+    );
+
+    releaseExcluded(context);
+
+    expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log\n');
+  });
+});

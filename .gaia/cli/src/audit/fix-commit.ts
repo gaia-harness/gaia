@@ -1,0 +1,263 @@
+/**
+ * The end of a fix: the commit and push of the repair, then the fixer's
+ * dispositions read back onto the findings it was given.
+ */
+import path from 'node:path';
+import {settleDispute} from './challenge.js';
+import type {FixerEntry, FixSession} from './fix-session.js';
+import {
+  declaredPaths,
+  FixAbandoned,
+  readResult,
+  trackedChanges,
+  untrackedPaths,
+} from './fix-session.js';
+import {runBounded} from './gate.js';
+import {AuditStop} from './model.js';
+import type {Finding, FixRecord, FlowContext} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
+import {git, gitText, lines} from './step-helpers.js';
+
+// The commit runs the pre-commit hooks, which run their own gate steps.
+const COMMIT_TIMEOUT_SECONDS = 1800;
+const PUSH_TIMEOUT_SECONDS = 600;
+
+const excludeFile = (context: FlowContext): string =>
+  // `--git-path` maps `info/exclude` into the common dir, so a linked
+  // worktree's exclude is the one git reads.
+  gitText(
+    context,
+    'rev-parse',
+    '--path-format=absolute',
+    '--git-path',
+    'info/exclude'
+  );
+
+const excludeStart = (context: FlowContext): string =>
+  `# gaia audit exclusions start ${path.basename(context.auditFolder)}`;
+const excludeEnd = (context: FlowContext): string =>
+  `# gaia audit exclusions end ${path.basename(context.auditFolder)}`;
+
+/**
+ * Runtime output a test run leaves untracked (an upload folder) would make
+ * every baseline refuse a dirty tree; it is excluded locally in the git
+ * common dir's `info/exclude` for the length of the audit, never committed,
+ * and `releaseExcluded` removes it, so a work-in-progress file present at the
+ * start is not hidden from the clone afterwards.
+ */
+export const excludeUntracked = (context: FlowContext): void => {
+  const untracked = untrackedPaths(context);
+
+  if (untracked.length === 0) return;
+
+  const exclude = excludeFile(context);
+
+  context.effects.mkdir(path.dirname(exclude));
+  context.effects.appendFile(
+    exclude,
+    [
+      excludeStart(context),
+      ...untracked.map((file) => `/${file}`),
+      excludeEnd(context),
+      '',
+    ].join('\n')
+  );
+  logEvent(context, {count: untracked.length, kind: 'excluded-untracked'});
+};
+
+/** Removes every exclusion block this audit's `excludeUntracked` appended. */
+export const releaseExcluded = (context: FlowContext): void => {
+  const exclude = excludeFile(context);
+  const text = context.effects.readFile(exclude);
+
+  if (text === undefined) return;
+
+  const kept: string[] = [];
+  let isInsideBlock = false;
+
+  for (const line of text.split('\n')) {
+    if (line === excludeStart(context)) isInsideBlock = true;
+    else if (line === excludeEnd(context)) isInsideBlock = false;
+    else if (!isInsideBlock) kept.push(line);
+  }
+
+  context.effects.writeFile(exclude, kept.join('\n'));
+};
+
+/** The dispositions entry key the fixer copies back for a finding. */
+export const findingClass = (finding: Finding): string =>
+  `defect/${finding.id}`;
+
+const isProtectedPath = (context: FlowContext, file: string): boolean => {
+  const relative =
+    file.startsWith(`${context.root}/`) ?
+      file.slice(context.root.length + 1)
+    : file.replace(/^\.\//, '');
+
+  if (relative === '' || relative.startsWith('/')) return false;
+
+  return (
+    context.effects.run('bash', [
+      '-c',
+      '. "$1" && globs=$(autonomy_protected_globs "$2") && autonomy_protected_match "$3" "$globs"',
+      'confirm-protected-path',
+      path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
+      context.root,
+      relative,
+    ]).exitCode === 0
+  );
+};
+
+const applyCannotFix = (
+  context: FlowContext,
+  finding: Finding,
+  entry: {protectedPath: string; reason: string}
+): void => {
+  if (
+    context.isUnattendedAutonomy &&
+    entry.protectedPath !== '' &&
+    isProtectedPath(context, entry.protectedPath)
+  ) {
+    finding.notes.push(
+      `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
+    );
+    // The flow parks on a protected Critical; a Minor or Major is recorded
+    // for a human and never parks.
+    finding.outcome = 'protected';
+
+    return;
+  }
+
+  finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
+  // A Critical or Major the fixer could not repair stays open for the judge.
+  if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
+};
+
+const applyEntry = async (
+  session: FixSession,
+  finding: Finding,
+  {
+    committedPaths,
+    entry,
+  }: {committedPaths: readonly string[]; entry: FixerEntry}
+): Promise<void> => {
+  if (entry.disposition === 'fixed') {
+    const claimed =
+      entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
+
+    if (claimed.some((file) => committedPaths.includes(file))) {
+      finding.outcome = 'fixed';
+    } else {
+      finding.notes.push(
+        `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
+      );
+    }
+  } else if (
+    entry.disposition === 'disputed' &&
+    !isCriticalOrMajor(finding) &&
+    /^polish\b/i.test(entry.reason)
+  ) {
+    // A Critical or Major never takes the polish label: it goes to the
+    // dispute call, so the fixer's self-label cannot wave it past the judge.
+    finding.outcome = 'polish';
+    finding.notes.push(entry.reason.slice(0, 400));
+  } else if (entry.disposition === 'disputed') {
+    await settleDispute(session.context, finding, entry.reason);
+  } else {
+    applyCannotFix(session.context, finding, entry);
+  }
+};
+
+/** Reads the fixer's dispositions back onto the findings. */
+export const applyDispositions = async (
+  session: FixSession,
+  findings: readonly Finding[],
+  committedPaths: readonly string[]
+): Promise<void> => {
+  for (const entry of readResult(session)?.entries ?? []) {
+    const finding = findings.find(
+      (candidate) => findingClass(candidate) === entry.findingClass
+    );
+
+    if (finding !== undefined) {
+      // eslint-disable-next-line no-await-in-loop -- disputes are settled one at a time, each its own refuter call
+      await applyEntry(session, finding, {committedPaths, entry});
+    }
+  }
+};
+
+/**
+ * Stages the declared and changed paths, commits through the hooks and
+ * pushes; returns the committed paths, none when nothing was staged.
+ */
+export const commitAndPush = (
+  session: FixSession,
+  label: string,
+  record: FixRecord
+): string[] => {
+  const paths = new Set([
+    ...declaredPaths(session),
+    ...trackedChanges(session.context),
+  ]);
+
+  if (paths.size > 0) {
+    const added = git(session.context, 'add', '-A', '--', ...paths);
+
+    // A path that matches nothing makes git stage none of the list.
+    if (added.exitCode !== 0) {
+      throw new FixAbandoned(
+        `git add refused: ${added.stderr.trim().slice(-300)}`
+      );
+    }
+  }
+
+  const staged = lines(
+    git(session.context, 'diff', '--cached', '--name-only').stdout
+  );
+
+  if (staged.length === 0) {
+    record.outcome = 'nothing to commit';
+
+    return [];
+  }
+
+  const commit = runBounded(session.context, COMMIT_TIMEOUT_SECONDS, [
+    'git',
+    '-C',
+    session.context.root,
+    'commit',
+    '-q',
+    '-m',
+    `fix(audit): address ${label.replaceAll('-', ' ')} findings`,
+  ]);
+
+  if (commit.exitCode !== 0) {
+    const output = (commit.stdout + commit.stderr).trim().slice(-300);
+
+    throw new FixAbandoned(`commit refused: ${output}`);
+  }
+
+  record.after = gitText(session.context, 'rev-parse', 'HEAD');
+  record.isCommitted = true;
+  record.outcome = 'committed';
+
+  excludeUntracked(session.context);
+
+  const push = runBounded(session.context, PUSH_TIMEOUT_SECONDS, [
+    'git',
+    '-C',
+    session.context.root,
+    'push',
+    'origin',
+    'HEAD',
+  ]);
+
+  if (push.exitCode !== 0) {
+    throw new AuditStop(
+      'parked',
+      `could not push the fix commit: ${push.stderr.trim().slice(-200)}`
+    );
+  }
+
+  return staged;
+};

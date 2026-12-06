@@ -232,12 +232,13 @@ export const scrubForGitHub = (
   context: {
     auditFolder: string;
     effects: Effects;
+    machineryRoot: string;
     mainRoot: string;
     root: string;
   },
   text: string
 ): string => {
-  const {auditFolder, effects, mainRoot, root} = context;
+  const {auditFolder, effects, machineryRoot, mainRoot, root} = context;
   let scrubbed = text;
 
   // A worktree lives under the main checkout, so its longer path goes first.
@@ -247,7 +248,11 @@ export const scrubForGitHub = (
 
   const scan = effects.run(
     'bash',
-    [path.join(root, '.gaia/scripts/machine-local-ref-lib.sh'), 'text', '-'],
+    [
+      path.join(machineryRoot, '.gaia/scripts/machine-local-ref-lib.sh'),
+      'text',
+      '-',
+    ],
     {cwd: root, input: scrubbed}
   );
 

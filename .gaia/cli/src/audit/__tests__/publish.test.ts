@@ -24,6 +24,7 @@ const contextFor = (effects: FakeEffects): PublishContext => ({
   auditFolder: FOLDER,
   base: 'b'.repeat(40),
   effects,
+  machineryRoot: '/machinery',
   mainRoot: '/main',
   pr: 12,
   root: '/main/.claude/worktrees/x',
@@ -67,6 +68,16 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
 const isGh = (call: RunCall, ...head: string[]): boolean =>
   call.command === 'gh' &&
   head.every((part, index) => call.args[index] === part);
+
+// The park script refuses an empty or over-long detail with exit 2; the
+// failure status has posted by then, so the detail is fixed before either.
+const parkDetail = (effects: FakeEffects): string | undefined => {
+  const args = effects.runs.find((run) =>
+    run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+  )?.args;
+
+  return args?.[args.indexOf('--detail') + 1];
+};
 
 describe('writeRecord', () => {
   test('writes record-<head>.json under the protected directory', () => {
@@ -303,6 +314,31 @@ describe('publishVerdict', () => {
         run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
       )?.args
     ).toEqual(expect.arrayContaining(['--reason', 'audit', '--pr', '12']));
+  });
+
+  test('an empty park reason still parks with a detail the park script accepts', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({reason: '', verdict: 'parked'})
+    );
+
+    expect(parkDetail(effects)).toBe('the audit parked without a reason');
+  });
+
+  test('an over-long park reason is cut to the park script limit', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({reason: 'é'.repeat(3000), verdict: 'parked'})
+    );
+
+    const detail = parkDetail(effects) ?? '';
+
+    expect(Buffer.byteLength(detail)).toBeLessThanOrEqual(2000);
+    expect(detail.startsWith('éé')).toBe(true);
   });
 
   test('interrupted: record and comment only, no status, cost or park', () => {

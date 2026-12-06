@@ -1,11 +1,13 @@
 import {z} from 'zod';
 /**
  * What must hold before an audit starts, each refusal one plain sentence:
- * a recent enough claude, a clean tree on a branch, the PR open, same-repo,
- * and at the local head. Then the base and the audit folder.
+ * a clean tree on a branch and the PR open at the local head. Then the base,
+ * the audit folder and the trusted machinery copied from the base; then,
+ * read from that copy, a same-repo PR and a recent enough claude.
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
+import {materializeMachinery} from './machinery.js';
 import {isVersionAtLeast, readReviewConstant} from './model.js';
 
 export type AuditOptions = {
@@ -21,6 +23,8 @@ export type Preflight = {
   /** The merge base the audit reviews from. */
   base: string;
   branch: string;
+  /** The trusted machinery copy taken from the merge base (machinery.ts). */
+  machineryRoot: string;
   /** The head when the audit started, for telling new CI failures apart. */
   preAuditHead: string;
   reviewTimeoutSeconds: number;
@@ -69,7 +73,7 @@ const checkClaudeVersion = (
 // Anything but a same-repo answer refuses.
 const isSameRepository = (
   effects: Effects,
-  root: string,
+  {machineryRoot, root}: {machineryRoot: string; root: string},
   pr: number
 ): boolean =>
   effects.run(
@@ -78,7 +82,7 @@ const isSameRepository = (
       '-c',
       '. "$1" && gaia_pr_is_cross_repository "$2"',
       'cross-repo',
-      path.join(root, '.claude/hooks/lib/cross-repo-refusal.sh'),
+      path.join(machineryRoot, '.claude/hooks/lib/cross-repo-refusal.sh'),
       String(pr),
     ],
     {cwd: root}
@@ -105,17 +109,6 @@ export const runPreflight = (
   options: AuditOptions
 ): PreflightResult => {
   const {mainRoot, pr, root} = options;
-  const versionProblem = checkClaudeVersion(effects, root);
-
-  if (versionProblem !== undefined) return refuse(versionProblem);
-
-  const reviewTimeoutSeconds = Number(
-    readReviewConstant(effects, root, 'REVIEW_TIMEOUT_SECONDS')
-  );
-
-  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
-    return refuse('cannot read the review deadline');
-  }
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -136,12 +129,6 @@ export const runPreflight = (
 
   if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);
   if (parsed.data.state !== 'OPEN') return refuse(`PR ${pr} is not open`);
-
-  if (!isSameRepository(effects, root, pr)) {
-    return refuse(
-      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
-    );
-  }
 
   const head = git(effects, root, ['rev-parse', 'HEAD']);
 
@@ -178,14 +165,41 @@ export const runPreflight = (
     effects.now().toISOString().replaceAll(':', '-')
   );
 
+  const base = mergeBase.stdout.trim();
+
   effects.mkdir(auditFolder);
+
+  const machinery = materializeMachinery(effects, {auditFolder, base, root});
+
+  if (!machinery.ok) return refuse(machinery.message);
+
+  const {machineryRoot} = machinery;
+
+  if (!isSameRepository(effects, {machineryRoot, root}, pr)) {
+    return refuse(
+      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
+    );
+  }
+
+  const versionProblem = checkClaudeVersion(effects, machineryRoot);
+
+  if (versionProblem !== undefined) return refuse(versionProblem);
+
+  const reviewTimeoutSeconds = Number(
+    readReviewConstant(effects, machineryRoot, 'REVIEW_TIMEOUT_SECONDS')
+  );
+
+  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
+    return refuse('cannot read the review deadline');
+  }
 
   return {
     ok: true,
     value: {
       auditFolder,
-      base: mergeBase.stdout.trim(),
+      base,
       branch,
+      machineryRoot,
       preAuditHead: head,
       reviewTimeoutSeconds,
       runFolder,

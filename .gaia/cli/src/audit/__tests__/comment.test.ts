@@ -21,10 +21,12 @@ import type {Finding} from '../state.js';
 
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
   category: 'correctness',
+  failureScenario: '',
   file: 'src/a.ts',
   id: 'F1',
   isSecurity: false,
   line: 4,
+  notes: [],
   outcome: 'fixed',
   severity: 'Major',
   source: 'review',

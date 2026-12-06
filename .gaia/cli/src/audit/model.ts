@@ -7,6 +7,7 @@
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
+import {agentDefinitionArgument} from './machinery.js';
 import type {ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
@@ -29,6 +30,8 @@ export type CallSpec = {
   kind: string;
   model?: string;
   prompt: string;
+  /** A session id to continue, for a fixer or writer continuation. */
+  resume?: string;
   shape: CallShape;
   /** The file stem under `calls/`, unique per call in one audit. */
   step: string;
@@ -39,6 +42,8 @@ export type ModelContext = {
   auditFolder: string;
   children: ChildRegistry;
   effects: Effects;
+  /** The merge-base copy of the trusted machinery, where agent definitions load from. */
+  machineryRoot: string;
   /** Told of each call's record before the tree check can park the audit. */
   onRecord?: (record: ModelCallRecord) => void;
   /** The settings file `print_child_settings` wrote for read-only calls. */
@@ -131,6 +136,7 @@ export const shapeArguments = (
 
   if (spec.model !== undefined) argv.push('--model', spec.model);
   if (spec.agent !== undefined) argv.push('--agent', spec.agent);
+  if (spec.resume !== undefined) argv.push('--resume', spec.resume);
   if (spec.jsonSchema !== undefined)
     argv.push('--json-schema', JSON.stringify(spec.jsonSchema));
 
@@ -237,7 +243,8 @@ export const callModel = async (
   context: ModelContext,
   spec: CallSpec
 ): Promise<CallResult> => {
-  const {auditFolder, effects, readOnlySettingsFile, root} = context;
+  const {auditFolder, effects, machineryRoot, readOnlySettingsFile, root} =
+    context;
   const base = path.join(auditFolder, 'calls', spec.step);
   const isReading = spec.shape !== 'agentWrite';
   const before = isReading ? snapshotTree(effects, root) : '';
@@ -253,6 +260,15 @@ export const callModel = async (
     'json',
     '--strict-mcp-config',
     ...shapeArguments(spec, readOnlySettingsFile),
+    ...(spec.agent === undefined ?
+      []
+    : [
+        '--agents',
+        agentDefinitionArgument(effects, {
+          machineryRoot,
+          name: spec.agent,
+        }),
+      ]),
   ];
   const exitCode = await superviseChild(
     context,
@@ -303,16 +319,59 @@ export const callModel = async (
 };
 
 /**
+ * Reads `.gaia/audit/prompts/<name>.md` from the trusted machinery copy and
+ * fills each `{{KEY}}`. A placeholder left unfilled throws: a prompt that
+ * names a value the driver never supplies would send the model a literal
+ * `{{KEY}}`.
+ */
+export const readPrompt = (
+  {effects, machineryRoot}: {effects: Effects; machineryRoot: string},
+  name: string,
+  values: Readonly<Record<string, string>>
+): string => {
+  const file = path.join(machineryRoot, '.gaia/audit/prompts', `${name}.md`);
+  const template = effects.readFile(file);
+
+  if (template === undefined) {
+    throw new Error(`cannot read the ${name} prompt`);
+  }
+
+  // Checked on the template, not the result: a filled value may itself
+  // contain braces.
+  const missing = [...template.matchAll(/\{\{([A-Z_]+)\}\}/g)].find(
+    ([, key]) => key === undefined || !(key in values)
+  );
+
+  if (missing !== undefined) {
+    throw new Error(`the ${name} prompt needs a value for ${missing[1]}`);
+  }
+
+  return template.replaceAll(
+    /\{\{([A-Z_]+)\}\}/g,
+    (_whole, key: string) => values[key] ?? ''
+  );
+};
+
+/**
  * Writes the read-only child settings from `print_child_settings`, the single
  * owner of the read-only allow rows and the guard hook.
  */
 export const writeReadOnlySettings = (
   effects: Effects,
-  root: string,
-  auditFolder: string
+  {
+    auditFolder,
+    machineryRoot,
+    root,
+  }: {auditFolder: string; machineryRoot: string; root: string}
 ): string => {
-  const library = path.join(root, '.gaia/scripts/audit-code-review-child.sh');
-  const guard = path.join(root, '.gaia/scripts/audit-code-review-guard.sh');
+  const library = path.join(
+    machineryRoot,
+    '.gaia/scripts/audit-code-review-child.sh'
+  );
+  const guard = path.join(
+    machineryRoot,
+    '.gaia/scripts/audit-code-review-guard.sh'
+  );
   const attempt = path.join(auditFolder, 'read-only-attempt');
   const settingsFile = path.join(auditFolder, 'read-only-settings.json');
 

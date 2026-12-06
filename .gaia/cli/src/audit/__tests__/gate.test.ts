@@ -1,0 +1,182 @@
+import {describe, expect, test} from 'vitest';
+import {GATE_PATH_PATTERN, runGate, runOracles} from '../gate.js';
+import {
+  AUDIT,
+  flowContext,
+  newWorld,
+  ranGateSteps,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
+
+const gateIn = (
+  changed: string[],
+  options: {
+    auditChanged?: string[];
+    gate?: Record<string, number[]>;
+    isMaintainerRepo?: boolean;
+  } = {}
+) => {
+  const world = newWorld({
+    auditChanged: options.auditChanged ?? changed,
+    changed,
+    gate: options.gate ?? {},
+  });
+  const effects = worldEffects(world);
+  const context = flowContext(effects, scriptedCalls([]).call, {
+    isMaintainerRepo: options.isMaintainerRepo ?? false,
+  });
+
+  return {context, effects, world};
+};
+
+describe('runGate fix tier', () => {
+  test('a markdown-only fix runs value sets alone', () => {
+    const {context, world} = gateIn(['wiki/page.md', '.claude/rules/x.md']);
+
+    expect(runGate(context, 'fix', 'fix-1-1').isPassing).toBe(true);
+    expect(ranGateSteps(world)).toEqual(['value-sets']);
+  });
+
+  test('a source change runs value sets, typecheck, lint and unit', () => {
+    const {context, world} = gateIn(['src/a.ts']);
+
+    runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toEqual([
+      'value-sets',
+      'typecheck',
+      'lint',
+      'unit',
+    ]);
+  });
+
+  test('a gate-affecting config change runs the full tier', () => {
+    const {context, world} = gateIn([
+      'apps/web/vitest.config.ts',
+      'packages/x/gaia.package.json',
+    ]);
+
+    runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toContain('unit');
+  });
+
+  test('the maintainer repo adds the harness round', () => {
+    const {context, world} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
+
+    runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world).at(-1)).toBe('verify-harness');
+  });
+
+  test('the maintainer repo runs the harness round on a shell-only fix', () => {
+    const {context, world} = gateIn(['.gaia/scripts/x.sh'], {
+      isMaintainerRepo: true,
+    });
+
+    runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toEqual(['value-sets', 'verify-harness']);
+  });
+
+  test('the first failing step stops the gate and is logged under its header', () => {
+    const {context, effects, world} = gateIn(['src/a.ts'], {gate: {lint: [1]}});
+    const result = runGate(context, 'fix', 'fix-1-1');
+
+    expect(result).toEqual({
+      failedStep: 'lint',
+      isPassing: false,
+      logFile: `${AUDIT}/gate-fix-1-1.log`,
+    });
+    expect(ranGateSteps(world)).toEqual(['value-sets', 'typecheck', 'lint']);
+    expect(effects.files.get(result.logFile)).toMatch(
+      /===== lint: pnpm lint\n[\s\S]*===== lint exit 1\n$/
+    );
+  });
+
+  test('every step runs under a deadline', () => {
+    const {context, effects} = gateIn(['src/a.ts']);
+
+    runGate(context, 'fix', 'fix-1-1');
+
+    const bounded = effects.runs.filter((run) => run.args[2] === 'bounded-run');
+
+    expect(bounded).toHaveLength(4);
+    expect(bounded.every((run) => Number(run.args[3]) > 0)).toBe(true);
+  });
+});
+
+describe('runGate final tier', () => {
+  test('an audited source change runs e2e, dev smoke and build', () => {
+    const {context, world} = gateIn([], {auditChanged: ['apps/web/app/x.tsx']});
+
+    runGate(context, 'final', 'final-1');
+
+    expect(ranGateSteps(world)).toEqual(['e2e', 'dev-smoke', 'build']);
+  });
+
+  test('an audited change with no source runs nothing', () => {
+    const {context, world} = gateIn([], {auditChanged: ['wiki/x.md']});
+
+    expect(runGate(context, 'final', 'final-1').isPassing).toBe(true);
+    expect(ranGateSteps(world)).toEqual([]);
+  });
+
+  test('in the maintainer repo a CLI-only change skips the web steps', () => {
+    const {context, world} = gateIn([], {
+      auditChanged: ['.gaia/cli/src/audit/fix.ts'],
+      isMaintainerRepo: true,
+    });
+
+    runGate(context, 'final', 'final-1');
+
+    expect(ranGateSteps(world)).toEqual([]);
+  });
+});
+
+test('the path pattern matches the page skip list', () => {
+  const matches = [
+    'a.tsx',
+    'x/y.css',
+    'package.json',
+    'apps/web/package.json',
+    'pnpm-lock.yaml',
+    'tsconfig.base.json',
+    'apps/web/eslint.config.mjs',
+    '.gaia/packages.json',
+  ];
+
+  expect(matches.filter((file) => GATE_PATH_PATTERN.test(file))).toEqual(
+    matches
+  );
+  expect(
+    ['README.md', 'wiki/a.md', 'image.png'].some((file) =>
+      GATE_PATH_PATTERN.test(file)
+    )
+  ).toBe(false);
+});
+
+test('runOracles runs the trusted script and stores its table', () => {
+  const {context, effects} = gateIn([]);
+  const table = '| Oracle | Status | Result | Output |';
+
+  effects.run = (command, args) => {
+    effects.runs.push({args, command});
+
+    return {exitCode: 0, stderr: '', stdout: `${table}\n`};
+  };
+
+  expect(runOracles(context)).toBe(table);
+  expect(context.state.oracles).toBe(table);
+  expect(effects.runs[0]?.args.slice(4)).toEqual([
+    'bash',
+    '/machinery/.gaia/scripts/audit-frontend-oracles.sh',
+    '--root',
+    '/tree',
+    '--base',
+    'base',
+    '--out',
+    `${AUDIT}/oracles`,
+  ]);
+});

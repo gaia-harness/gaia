@@ -1,0 +1,159 @@
+import {describe, expect, test} from 'vitest';
+import type {CallResult, CallSpec} from '../model.js';
+import type {FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import {runWorthiness} from '../worthiness.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+const element = (route: string, extra: object = {}): object => ({
+  artifact: null,
+  file: 'a.test.ts',
+  firstLine: 5,
+  fullName: 'does a thing',
+  route,
+  signal: 'test',
+  ...extra,
+});
+
+const setup = (options: {
+  recordExit?: number;
+  routes: (number | object[])[];
+}): {
+  calls: Omit<CallSpec, 'deadlineSeconds'>[];
+  context: FlowContext;
+  effects: FakeEffects;
+  verbs: string[];
+} => {
+  const verbs: string[] = [];
+  const routes = [...options.routes];
+  const effects = fakeEffects({
+    onRun: (call: RunCall) => {
+      const verb = call.args[1] ?? '';
+
+      verbs.push(verb);
+
+      if (verb === 'route') {
+        const next = routes.shift() ?? [];
+
+        return typeof next === 'number' ?
+            fail('extractor refused', next)
+          : ok(JSON.stringify(next));
+      }
+
+      if (verb === 'record' && options.recordExit !== undefined) {
+        return fail('missing verdict', options.recordExit);
+      }
+
+      return ok();
+    },
+  });
+  const calls: Omit<CallSpec, 'deadlineSeconds'>[] = [];
+
+  effects.files.set(
+    '/machinery/.gaia/audit/prompts/worthiness.md',
+    'Verdict file: {{VERDICT_FILE}} (a JSON file)\n{{TESTS}}\n'
+  );
+
+  const context: FlowContext = {
+    auditFolder: '/audit',
+    base: 'base',
+    briefFile: '/brief.md',
+    call: async (spec) => {
+      calls.push(spec);
+
+      return {
+        isOk: true,
+        isRateLimited: false,
+        record: {} as CallResult['record'],
+        result: '',
+        structured: undefined,
+      };
+    },
+    effects,
+    hasRequirements: true,
+    isMaintainerRepo: true,
+    isUnattendedAutonomy: false,
+    machineryRoot: '/machinery',
+    mainRoot: '/main',
+    pr: 7,
+    preAuditHead: 'a'.repeat(40),
+    root: '/tree',
+    runFolder: '/run',
+    state: emptyAuditState(),
+  };
+
+  return {calls, context, effects, verbs};
+};
+
+describe('runWorthiness', () => {
+  test('evaluates, records, routes again, and leaves a keep alone', async () => {
+    const {calls, context, effects, verbs} = setup({
+      routes: [[element('evaluate')], [element('keep')]],
+    });
+
+    await runWorthiness(context);
+
+    expect(verbs).toEqual(['prune', 'route', 'record', 'route']);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      agent: 'worthiness-evaluator',
+      kind: 'worthiness',
+      shape: 'agentWrite',
+    });
+    expect(calls[0]?.prompt).toContain('Test: a.test.ts › does a thing');
+    expect(effects.files.has('/audit/worthiness/route.json')).toBe(true);
+    expect(context.state.leftovers).toEqual([]);
+  });
+
+  test('turns a fix and a delete verdict into leftovers without editing', async () => {
+    const {context, verbs} = setup({
+      routes: [
+        [element('evaluate'), element('evaluate', {fullName: 'other'})],
+        [
+          element('fix', {artifact: 'asserts nothing'}),
+          element('delete', {artifact: 'redundant', fullName: 'other'}),
+        ],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(context.state.leftovers).toEqual([
+      {
+        class: 'worthiness/fix',
+        line: 5,
+        path: 'a.test.ts',
+        summary: 'does a thing: asserts nothing',
+      },
+      {
+        class: 'worthiness/delete',
+        line: 5,
+        path: 'a.test.ts',
+        summary: 'other: redundant',
+      },
+    ]);
+    expect(verbs.filter((verb) => verb === 'settle')).toHaveLength(2);
+    expect(context.state.tests.at(-1)).toContain('2 recorded as leftovers');
+  });
+
+  test('records a record failure and carries on', async () => {
+    const {context} = setup({
+      recordExit: 1,
+      routes: [[element('evaluate')], [element('evaluate')]],
+    });
+
+    await runWorthiness(context);
+
+    expect(context.state.tests.join('\n')).toContain('record exit 1');
+  });
+
+  test('records a route failure and does not park', async () => {
+    const {calls, context} = setup({routes: [3]});
+
+    await runWorthiness(context);
+
+    expect(calls).toHaveLength(0);
+    expect(context.state.tests[0]).toContain('route did not answer (exit 3)');
+  });
+});

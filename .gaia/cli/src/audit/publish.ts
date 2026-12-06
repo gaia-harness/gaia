@@ -16,6 +16,8 @@ export type PublishContext = {
   auditFolder: string;
   base: string;
   effects: Effects;
+  /** The trusted machinery copy (machinery.ts). */
+  machineryRoot: string;
   mainRoot: string;
   pr: number;
   root: string;
@@ -59,11 +61,14 @@ export const writeRecord = (
 
 /** Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order. */
 export const priceCalls = (
-  context: Pick<PublishContext, 'effects' | 'mainRoot' | 'root'>,
+  context: Pick<
+    PublishContext,
+    'effects' | 'machineryRoot' | 'mainRoot' | 'root'
+  >,
   calls: readonly ModelCallRecord[],
   date: string
 ): number[] => {
-  const {effects, mainRoot, root} = context;
+  const {effects, machineryRoot, mainRoot, root} = context;
   const rows = calls.map((call) => ({by_model: call.usageByModel, ts: date}));
   const priced = effects.run(
     'bash',
@@ -71,7 +76,7 @@ export const priceCalls = (
       '-c',
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
       'price-calls',
-      path.join(root, '.gaia/scripts/token-pricing-lib.sh'),
+      path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
       mainRoot,
     ],
     {cwd: root, input: JSON.stringify(rows)}
@@ -160,7 +165,7 @@ export const replaceBuildCost = (
   context: PublishContext,
   calls: readonly ModelCallRecord[]
 ): void => {
-  const {auditFolder, effects, pr, root} = context;
+  const {auditFolder, effects, machineryRoot, pr, root} = context;
   const excluded = path.join(auditFolder, 'child-sessions.txt');
 
   effects.writeFile(
@@ -175,7 +180,7 @@ export const replaceBuildCost = (
   const usage = effects.run(
     'bash',
     [
-      path.join(root, '.gaia/scripts/usage.sh'),
+      path.join(machineryRoot, '.gaia/scripts/usage.sh'),
       'pr',
       String(pr),
       '--exclude-sessions',
@@ -228,13 +233,36 @@ export const statusDescription = ({
   : `parked: ${reason}`
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
+// `autonomy-park.sh` refuses an empty detail or one over 2000 characters with
+// exit 2. Counted in UTF-8 bytes, the most a character count under any locale
+// can be, so the cut holds whatever locale the script runs in.
+const PARK_DETAIL_MAX_BYTES = 2000;
+
+/** A park detail the park script accepts: never empty, never over its cap. */
+const parkDetail = (reason: string): string => {
+  const trimmed = reason.trim();
+
+  if (trimmed === '') return 'the audit parked without a reason';
+
+  let detail = '';
+  let bytes = 0;
+
+  for (const character of trimmed) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > PARK_DETAIL_MAX_BYTES) break;
+    detail += character;
+  }
+
+  return detail;
+};
+
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {repository: string; statusHead: string},
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
   const {repository, statusHead} = target;
-  const {effects, pr, root} = context;
+  const {effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
@@ -271,13 +299,13 @@ const postStatusAndHandOff = (
     effects.run(
       'bash',
       [
-        path.join(root, '.gaia/scripts/autonomy-park.sh'),
+        path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh'),
         '--reason',
         'audit',
         '--pr',
         String(pr),
         '--detail',
-        scrubForGitHub(context, summary.reason),
+        parkDetail(scrubForGitHub(context, summary.reason)),
         '--root',
         root,
       ],

@@ -1,0 +1,254 @@
+import picomatch from 'picomatch';
+/**
+ * The review: one read-only `/code-review` call over a commit range, with the
+ * brief, the severity request and every checklist whose globs the range
+ * touches appended, and its findings added to the audit's state.
+ */
+import path from 'node:path';
+import {splitFrontmatter} from '../fitness/markdown.js';
+import {AuditStop, readPrompt} from './model.js';
+import type {Finding, FlowContext, Severity} from './state.js';
+import {logEvent, severities} from './state.js';
+import {callStep, parseArray, stringOrEmpty} from './step-helpers.js';
+
+const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
+
+type Checklist = {
+  body: string;
+  isMaintainerOnly: boolean;
+  matches: (changedPath: string) => boolean;
+  name: string;
+};
+
+const readChecklist = (context: FlowContext, fileName: string): Checklist => {
+  const file = path.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const text = context.effects.readFile(file);
+
+  if (text === undefined) {
+    throw new Error(`cannot read the ${fileName} checklist`);
+  }
+
+  const frontmatter = splitFrontmatter(text);
+  const {audience, globs} = frontmatter.data;
+
+  if (
+    !frontmatter.ok ||
+    !Array.isArray(globs) ||
+    globs.length === 0 ||
+    !globs.every((glob) => typeof glob === 'string') ||
+    (audience !== 'all' && audience !== 'maintainer')
+  ) {
+    throw new Error(`the ${fileName} checklist has no valid globs or audience`);
+  }
+
+  return {
+    body: text
+      .split('\n')
+      .slice(frontmatter.bodyStartLine - 1)
+      .join('\n')
+      .trim(),
+    isMaintainerOnly: audience === 'maintainer',
+    matches: picomatch(globs, {dot: true}),
+    name: fileName,
+  };
+};
+
+/**
+ * The checklists for the changed paths, the ones every repo gets ahead of the
+ * maintainer ones: the maintainer shell list points back at the shell items,
+ * so those must come first.
+ */
+const matchedChecklists = (
+  context: FlowContext,
+  changedPaths: readonly string[]
+): Checklist[] => {
+  const directory = path.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const listed = context.effects.run('ls', ['-1', directory]);
+
+  if (listed.exitCode !== 0) {
+    throw new Error('cannot list the review checklists');
+  }
+
+  return listed.stdout
+    .split('\n')
+    .filter((fileName) => fileName.endsWith('.md'))
+    .toSorted((first, second) => first.localeCompare(second))
+    .map((fileName) => readChecklist(context, fileName))
+    .filter(
+      (checklist) =>
+        (!checklist.isMaintainerOnly || context.isMaintainerRepo) &&
+        changedPaths.some((changedPath) => checklist.matches(changedPath))
+    )
+    .toSorted(
+      (first, second) =>
+        Number(first.isMaintainerOnly) - Number(second.isMaintainerOnly)
+    );
+};
+
+const changedPathsOf = (
+  context: FlowContext,
+  step: string,
+  range: string
+): string[] => {
+  const changed = context.effects.run('git', [
+    '-C',
+    context.root,
+    'diff',
+    '--name-only',
+    '--no-renames',
+    range,
+  ]);
+
+  if (changed.exitCode !== 0) {
+    throw new AuditStop(
+      'parked',
+      `${step}: the paths ${range} changed could not be read`
+    );
+  }
+
+  return changed.stdout.split('\n').filter((line) => line !== '');
+};
+
+const reviewPrompt = (
+  context: FlowContext,
+  step: string,
+  range: string
+): string => {
+  const {briefFile, hasRequirements} = context;
+  const checklists = matchedChecklists(
+    context,
+    changedPathsOf(context, step, range)
+  );
+
+  return [
+    `/code-review high --max-findings all ${range}`,
+    ...(hasRequirements ?
+      [
+        readPrompt(context, 'review-brief', {
+          BRIEF_FILE: briefFile,
+        }).trim(),
+      ]
+    : []),
+    readPrompt(context, 'review', {}).trim(),
+    ...checklists.map(({body}) => body),
+  ].join('\n\n');
+};
+
+/**
+ * The last JSON array in a review's text: the last fenced block that parses
+ * as one, else the text from the last line opening with `[` to the last `]`.
+ */
+const lastJsonArray = (text: string): undefined | unknown[] => {
+  const fenced = [...text.matchAll(/```(?:json)?[ \t]*\n([\s\S]*?)```/g)]
+    .map((match) => match[1] ?? '')
+    .toReversed();
+
+  for (const candidate of fenced) {
+    const parsed = parseArray(candidate);
+
+    if (parsed !== undefined) return parsed;
+  }
+
+  const lineStart = text.lastIndexOf('\n[');
+
+  if (lineStart !== -1) {
+    return parseArray(text.slice(lineStart + 1, text.lastIndexOf(']') + 1));
+  }
+
+  return text.startsWith('[') ?
+      parseArray(text.slice(0, text.lastIndexOf(']') + 1))
+    : undefined;
+};
+
+const readSeverity = (value: unknown): Severity =>
+  severities.find(
+    (tier) =>
+      typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
+  ) ?? 'Major';
+
+/**
+ * Adds a reviewer's raw findings to the audit's state as open findings and
+ * returns them; an unknown severity reads as Major so it is challenged.
+ */
+export const addFindings = (
+  context: FlowContext,
+  source: string,
+  raw: readonly unknown[]
+): Finding[] => {
+  const {findings} = context.state;
+  let count = findings.filter((finding) => finding.source === source).length;
+  const added = raw
+    .filter(
+      (entry): entry is Record<string, unknown> =>
+        entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+    )
+    .map((entry): Finding => {
+      count += 1;
+
+      return {
+        category: stringOrEmpty(entry.category) || 'defect',
+        failureScenario: stringOrEmpty(entry.failure_scenario),
+        file: stringOrEmpty(entry.file),
+        id: `${source}#${count}`,
+        isSecurity: entry.security === true,
+        line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
+        notes: [],
+        outcome: 'open',
+        severity: readSeverity(entry.severity),
+        source,
+        summary: stringOrEmpty(entry.summary),
+      };
+    });
+
+  findings.push(...added);
+
+  return added;
+};
+
+/** Reviews `range` once, retrying an unreadable answer once before parking. */
+export const runReview = async (
+  context: FlowContext,
+  step: string,
+  range: string
+): Promise<Finding[]> => {
+  const prompt = reviewPrompt(context, step, range);
+
+  for (const attempt of [step, `${step}-retry`]) {
+    // eslint-disable-next-line no-await-in-loop -- the retry runs only after the first answer proves unreadable
+    const result = await callStep(context, {
+      kind: 'review',
+      model: 'opus',
+      prompt,
+      shape: 'readOnly',
+      step: attempt,
+    });
+
+    const raw = result.isOk ? lastJsonArray(result.result) : undefined;
+
+    if (raw !== undefined) {
+      const findings = addFindings(context, step, raw);
+
+      logEvent(context, {
+        bySeverity: Object.fromEntries(
+          severities.map((tier) => [
+            tier,
+            findings.filter((finding) => finding.severity === tier).length,
+          ])
+        ),
+        findings: findings.length,
+        kind: 'review',
+        range,
+        step,
+      });
+
+      return findings;
+    }
+
+    logEvent(context, {kind: 'review-unreadable', step: attempt});
+  }
+
+  throw new AuditStop(
+    'parked',
+    `${step}: the review returned no findings list twice`
+  );
+};
