@@ -149,7 +149,7 @@ test('renderFindingsBlock keys each visible finding on one line', () => {
 });
 
 // The reader trusts only an audit summary comment from a repository
-// writer, so the span is read as one.
+// writer, so this helper wraps each body as a MEMBER's summary comment.
 const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
   extractLeftoversFrom(
     comments.map(({body}) => ({
@@ -222,7 +222,7 @@ describe('leftovers round trip', () => {
   );
 
   test.each(['OWNER', 'MEMBER', 'COLLABORATOR'])(
-    'a leftovers span in a summary comment from a %s is counted',
+    'a leftovers span in a summary comment from author association %s is counted',
     (authorAssociation) => {
       expect(
         residueText('Body.', [

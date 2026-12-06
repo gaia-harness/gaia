@@ -12,7 +12,7 @@ export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
 
 /**
  * Authors who can write to the repository; a stranger's comment is not read.
- * The one definition: the codify tally imports it too.
+ * The codify tally imports it too.
  */
 export const TRUSTED_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
   'COLLABORATOR',

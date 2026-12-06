@@ -1,6 +1,6 @@
 You distill the requirements for one pull request. An audit judges the change against your list, so a missing requirement lets a violation through, and a requirement you invent blocks correct work.
 
-Read {{INPUT_FILE}} to its end. One Read call returns only a bounded part from the top, and the newest captures, which override earlier ones, sit near the end. So page it: Read with `offset` and `limit`, each call starting where the last stopped, until a call returns the last line or nothing. Do not reason about requirements before you have read the whole file. It holds, in this order:
+Read {{INPUT_FILE}} to its end. One Read call returns only a bounded part from the top, and the newest captures, which override earlier ones, sit at the end of the captures section. Page it with `offset` and `limit` until a call returns nothing, and only then extract requirements. It holds, in this order:
 
 - `# Captures, oldest first`: the user's prompts (`prompt`), the user's menu answers (`answer`), and messages other sessions sent to this one (`message`).
 - One `# issue #<n>` section for each issue the pull request closes.

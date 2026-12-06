@@ -183,8 +183,8 @@ const readPullRequest = (
 };
 
 // What renderDistillerInput adds around a row's text: the `## n. kind at ts`
-// header, its blank lines and the trailing blank line. The index is counted
-// at seven digits, far past any real row count.
+// header and the four newlines around the row. The index is counted at
+// seven digits, far past any real row count.
 const ROW_FRAMING_CHARACTERS = 20;
 
 /** Drops the oldest rows until the whole input fits under the cap. */
