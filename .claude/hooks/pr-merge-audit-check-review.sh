@@ -34,14 +34,18 @@ gate_require_pr_review() {
   # A release pull request needs no review record. The base is the merge base
   # of the record's own base and head, never a local ref, so a branch cannot
   # pick the base its release claim is measured against. The title test keeps
-  # the base lookup off every other pull request.
-  case "$pr_record_title" in "chore(release): v"*) gate_resolve_base ;; esac
-  if [ "$gate_anchor" = pr-record ] && [ -n "$gate_base" ] \
-     && [ -f "$_library_directory/pr-review-waiver.sh" ] && . "$_library_directory/pr-review-waiver.sh" \
-     && release_merge_base="$(git -C "$tree_root" merge-base "$gate_base" "$pr_record_head" 2>/dev/null)" \
-     && pr_review_release_waived "$tree_root" "$pr_record_title" "$release_merge_base" "$pr_record_head"; then
-    return 0
-  fi
+  # the merge-base lookup and the waiver check off every other pull request.
+  case "$pr_record_title" in
+    "chore(release): v"*)
+      gate_resolve_base
+      if [ "$gate_anchor" = pr-record ] && [ -n "$gate_base" ] \
+         && [ -f "$_library_directory/pr-review-waiver.sh" ] && . "$_library_directory/pr-review-waiver.sh" \
+         && release_merge_base="$(git -C "$tree_root" merge-base "$gate_base" "$pr_record_head" 2>/dev/null)" \
+         && pr_review_release_waived "$tree_root" "$pr_record_title" "$release_merge_base" "$pr_record_head"; then
+        return 0
+      fi
+      ;;
+  esac
   review_record="$(pr_review_load_record "$root" "$pr_record_head_ref")"
   gate_resolve_base
   if [ "$gate_anchor" = pr-record ] && [ -n "$pr_record_base" ]; then

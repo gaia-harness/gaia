@@ -39,7 +39,7 @@ audit_post_bypass_status() {
     '' | *[!0-9]*) failure="'${pr_number}' is not a pull request number" ;;
   esac
 
-  if [ -z "$failure" ] && ! command -v gh >/dev/null 2>&1; then
+  if [ -z "$failure" ] && ! type -P gh >/dev/null 2>&1; then
     failure='gh is not on PATH'
   fi
 

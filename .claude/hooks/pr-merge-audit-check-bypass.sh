@@ -44,7 +44,7 @@ resolve_pr_record() {
   [ -z "$pr_record_read" ] || return 0
   pr_record_read=yes
 
-  command -v gh >/dev/null 2>&1 || return 0
+  type -P gh >/dev/null 2>&1 || return 0
   pr_record=$(gh pr view --json title,baseRefName,headRefOid,headRefName,number,files,body 2>/dev/null || true)
   [ -n "$pr_record" ] || return 0
 
@@ -302,7 +302,7 @@ check_out_of_scope_pr() {
 # the status a clean audit posted on the same head. Any failure answers no.
 github_status_cleared() {
   local repository state
-  command -v gh >/dev/null 2>&1 || return 1
+  type -P gh >/dev/null 2>&1 || return 1
   repository="${GITHUB_REPOSITORY:-}"
   [ -n "$repository" ] || repository=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)
   case "$repository" in */*) ;; *) return 1 ;; esac
