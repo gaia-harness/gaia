@@ -254,6 +254,33 @@ CASES
   true
 }
 
+# bats test_tags=protected
+@test "both bypasses deny, naming pull-or-push, when the record's head is not local HEAD" {
+  local moved_head='0123456789abcdef0123456789abcdef01234567'
+
+  echo "case: out of scope"
+  mgf_commit "wiki/page.md" "doc"
+  mgf_record 12 false "docs: page" "wiki/page.md"
+  mgf_run_merge 'gh pr merge 12 --squash'
+  assert_allowed || return 1
+  jq -c --arg head "$moved_head" '.headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
+  mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
+  mgf_run_merge 'gh pr merge 12 --squash'
+  assert_denied || return 1
+  reason | grep -qF -- 'is not the head the pull request records' || return 1
+  reason | grep -qF -- 'git pull' || return 1
+
+  echo "case: chore(deps)"
+  chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
+  mgf_run_merge
+  assert_allowed || return 1
+  jq -c --arg head "$moved_head" '.headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
+  mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- 'is not the head the pull request records'
+}
+
 # chore_deps_row <title> <commit path> <record paths...>: one chore(deps) case.
 chore_deps_row() {
   local title="$1" commit_path="$2"

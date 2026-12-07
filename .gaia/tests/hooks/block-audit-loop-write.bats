@@ -252,13 +252,11 @@ run_without_jq() {
 
 # --- gate inputs: context readings, override, recorder execution ---
 
-# Every deny names the guard and carries both answer channels; the class
+# Every deny names the guard; the class
 # fragment tells the four messages apart.
 assert_denied_class() {
   assert_denied_by_json
   grep -qF -- 'block-audit-loop-write.sh' <<<"$output"
-  grep -qF -- 'AskUserQuestion' <<<"$output"
-  grep -qF -- 'audit-grant' <<<"$output"
   grep -qF -- "$1" <<<"$output"
 }
 
@@ -729,16 +727,16 @@ assert_reaper_denied() {
 
 # --- deny text, every class ---
 
-@test "each deny message names the guard, its class and both answer channels" {
+@test "each deny message names the guard, and its class, and none points a human at a checkpoint answer" {
   local row frag class_name fragments
-  local channels='block-audit-loop-write.sh;AskUserQuestion;audit-grant'
+  local channels='block-audit-loop-write.sh'
   local rows=(
     "Bash~rm $STATE~~state;outside Claude Code"
     "Bash~echo x > $STATE~~state;redirects into it;only as quoted text"
-    "Write~$STATE~~state;$channels;audit-accept"
+    "Write~$STATE~~state;$channels"
     "Write~$CONTEXT_FILE~~;$channels"
-    "Write~$OVERRIDE~~override;$channels;audit-accept;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
-    "Write~$NEW_STATE~~folder;$channels;audit-accept"
+    "Write~$OVERRIDE~~override;$channels;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
+    "Write~$NEW_STATE~~folder;$channels"
     "Bash~bash $ASK_RECORDER~~;$channels"
   )
   for row in "${rows[@]}"; do
@@ -755,6 +753,10 @@ assert_reaper_denied() {
     for frag in "${fragments[@]:1}"; do
       grep -qF -- "$frag" <<<"$output"
     done
+    if grep -qF -e 'audit-grant' -e 'audit-accept' <<<"$output"; then
+      echo "deny still names a checkpoint answer: $row" >&2
+      return 1
+    fi
   done
 }
 

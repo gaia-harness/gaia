@@ -5,8 +5,9 @@
 # The audit is one command, `gaia audit run --pr <n>` (wiki/concepts/Audit
 # Driver.md). It ends by writing a verdict record for the head it audited,
 # <main checkout>/.gaia/local/protected/audit/record-<head>.json, a path
-# Claude's own tools cannot write
-# (block-audit-loop-write.sh). This gate allows a merge of pull request <n> only
+# Claude's own tool writes cannot reach (block-audit-loop-write.sh); any process
+# Claude launches, including the branch's own CLI bundle, can still write it.
+# Neither bypass below reads the PR review record. This gate allows a merge of pull request <n> only
 # when the record for <n>'s current head, as `gh pr view <n>` reports it,
 # exists, parses, says `clean`, and names <n> and that head. Every read error
 # denies. A push after the audit moves the head and so needs a new audit.
@@ -304,6 +305,11 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null; then
   # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   if [ "$chore_deps_unbound" -eq 1 ]; then
     gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
+    exit 0
+  fi
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
+  if [ "$bypass_head_unbound" -eq 1 ]; then
+    gate_deny_stale_head_bypass 'it is out of audit scope or a manifest-only chore(deps) bump'
     exit 0
   fi
 fi

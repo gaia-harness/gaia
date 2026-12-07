@@ -79,6 +79,22 @@ gate_resolve_members() {
 To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, fix what its stderr names, and retry. Or run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
 }
 
+# gate_bypass_head_is_bound: does the pull request's recorded head equal the
+# local HEAD both bypasses classify? A bypass reads the ACTING tree's diff, so
+# when another machine has pushed since, the head the remote would merge is not
+# the one classified and a bypass would clear content nobody looked at. An empty
+# recorded head is no answer: it fails without the flag and the record check
+# decides. A differing head sets $bypass_head_unbound so the gate denies with
+# the pull-or-push instruction rather than an unexplained record deny.
+bypass_head_unbound=0
+gate_bypass_head_is_bound() {
+  resolve_pr_record
+  [ -n "$pr_record_head" ] || return 1
+  [ "$pr_record_head" = "$sha" ] && return 0
+  bypass_head_unbound=1
+  return 1
+}
+
 # chore(deps) bypass: PRs whose title matches `^chore\(deps(-dev)?\):` AND
 # whose recorded file list is confined to a dependency manifest are
 # pre-verified by the /update-deps wrapper's local quality gate (typecheck +
@@ -119,6 +135,7 @@ check_chore_deps_pr() {
     chore_deps_unbound=1
     return 1
   fi
+  gate_bypass_head_is_bound || return 1
   return 0
 }
 
@@ -263,6 +280,10 @@ check_out_of_scope_pr() {
     return 1
   fi
 
+  # The record's head must be the head classified above (see
+  # gate_bypass_head_is_bound). The empty-change-set arm already required it.
+  gate_bypass_head_is_bound || return 1
+
   return 0
 }
 
@@ -278,6 +299,14 @@ github_status_cleared() {
   state=$(gh api "repos/${repository}/commits/${sha}/statuses" \
     --jq 'map(select(.context == "GAIA-Audit")) | first | .state' 2>/dev/null || true)
   [ "$state" = success ]
+}
+
+# gate_deny_stale_head_bypass <what qualifies>: the deny for a bypass whose
+# classification read local HEAD while the pull request records another head.
+gate_deny_stale_head_bypass() {
+  gate_emit_deny "PR merge gate: this checkout's pull request ${pr_record_number:-<unknown>} needs no audit ($1), but local HEAD ${sha:0:12} is not the head the pull request records, ${pr_record_head:0:12}. The bypass classified a diff the merge would not land, so it did not fire.
+
+To unblock: \`git pull\` if the remote moved ahead, or push this branch if it is ahead, so local HEAD is the pull request's head, then retry the merge."
 }
 
 # gate_post_bypass_stamp <description>: post the GAIA-Audit bypass status for
