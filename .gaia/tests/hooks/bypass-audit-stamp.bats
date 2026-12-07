@@ -211,7 +211,7 @@ assert_no_branches_call() {
   [ "$status" -eq 0 ] || return 1
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || return 1
   reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
-  grep -qF -- 'is not the head the pull request records' <<<"$reason" || return 1
+  grep -qF -- 'which was not classified, so the bypass did not fire' <<<"$reason" || return 1
   grep -qF -- 'git pull' <<<"$reason" || return 1
   grep -qF -- 'push this branch' <<<"$reason"
 }

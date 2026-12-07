@@ -69,7 +69,7 @@ Quick check:
 git diff --cached --name-only -z | .gaia/cli/gaia audit gate-paths
 ```
 
-It prints the staged paths that affect the gate. Exit 1 means none did: skip to the commit step. Exit 0, or any other exit, runs the gate, so an error never skips it.
+It prints the staged paths that affect the gate. Exit 40 means none did: skip to the commit step. Exit 0, or any other exit (1 included, which Node and the CLI router emit on a crash), runs the gate, so an error never skips it.
 
 <!-- gaia:maintainer-only:start -->
 Steps 3 to 5 run across the workspace, so any Quick check match runs them, and a `.gaia/cli/**` match is covered there because the CLI is a recursive member. Steps 6 to 8 exercise the web app only, so a match under `.gaia/cli/`, `.gaia/tests/`, or `.gaia/scripts/` does not select them: those paths are not the web app, which is also why `.gaia/scripts/precommit-packages.sh` runs no web check for them. Pipe the Quick check's output through the frontend filter and run steps 6 to 8 only when a path survives.

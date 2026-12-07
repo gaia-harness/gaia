@@ -27,7 +27,7 @@ test('prints the gate-affecting paths and exits 0 when one matches', () => {
   });
 });
 
-test('prints nothing and exits 1 when no path matches, or none is given', () => {
+test('prints nothing and exits the skip code when no path matches, or none is given', () => {
   expect(runWith('wiki/a.md\n.claude/rules/a.md\n')).toEqual({
     code: GATE_PATHS_EXIT.noMatch,
     written: '',
@@ -48,4 +48,6 @@ test('an unreadable stdin or an argument exits 2, never the skip code', () => {
   expect(unreadable).toBe(GATE_PATHS_EXIT.error);
   expect(runWith('a.ts\n', ['--json']).code).toBe(GATE_PATHS_EXIT.error);
   expect(GATE_PATHS_EXIT.error).not.toBe(GATE_PATHS_EXIT.noMatch);
+  // 1 is what Node and the CLI router exit with on a crash; it must never skip.
+  expect(GATE_PATHS_EXIT.noMatch).not.toBe(1);
 });

@@ -80,7 +80,7 @@ run_page_command() {
   quick_check="$(page_block "Quick check")"
   [ -n "$quick_check" ]
   run bash -c 'cd "$1" && bash -c "$2"' _ "$TREE" "$quick_check"
-  [ "$status" -eq 1 ] || { echo "quick check exit $status: $output"; return 1; }
+  [ "$status" -eq 40 ] || { echo "quick check exit $status: $output"; return 1; }
   [ -z "$output" ] || { echo "quick check selected: $output"; return 1; }
 
   # Only wiki pages staged on a clean tree: the step exits 0.

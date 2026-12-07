@@ -267,7 +267,7 @@ CASES
   mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
   mgf_run_merge 'gh pr merge 12 --squash'
   assert_denied || return 1
-  reason | grep -qF -- 'is not the head the pull request records' || return 1
+  reason | grep -qF -- 'which was not classified, so the bypass did not fire' || return 1
   reason | grep -qF -- 'git pull' || return 1
 
   echo "case: chore(deps)"
@@ -278,7 +278,7 @@ CASES
   mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
   mgf_run_merge
   assert_denied || return 1
-  reason | grep -qF -- 'is not the head the pull request records' || return 1
+  reason | grep -qF -- 'which was not classified, so the bypass did not fire' || return 1
   reason | grep -qF -- 'git pull'
 }
 

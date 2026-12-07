@@ -39,14 +39,14 @@ workflow_filter_pattern() {
 }
 
 # gate_quick_selects <path>: the Quality Gate's Quick check, `gaia audit
-# gate-paths` in this checkout's bundle, selects the path (exit 0); exit 1 is
+# gate-paths` in this checkout's bundle, selects the path (exit 0); exit 40 is
 # a skip and anything else fails the case.
 gate_quick_selects() {
   local status=0
   printf '%s\n' "$1" | "$REPO_ROOT/.gaia/cli/gaia" audit gate-paths >/dev/null || status=$?
   case "$status" in
     0) return 0 ;;
-    1) return 1 ;;
+    40) return 1 ;;
     *) printf 'gate-paths exited %s on %s\n' "$status" "$1" >&2; return 2 ;;
   esac
 }

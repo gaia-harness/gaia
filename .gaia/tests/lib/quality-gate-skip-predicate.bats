@@ -60,7 +60,7 @@ staged_selection() {
   (cd "$TMP_REPO" && bash -c "$command")
 }
 
-@test "the Quality Gate quick-check command exits 0 and selects a commit staging only apps/web package.json or tsconfig.json, the package registry files or root package.json, and exits 1 skipping wiki and rules markdown" {
+@test "the Quality Gate quick-check command exits 0 and selects a commit staging only apps/web package.json or tsconfig.json, the package registry files or root package.json, and exits 40 skipping wiki and rules markdown" {
   local command row paths expected
   command="$(page_quick_check)"
   [ -n "$command" ] || { echo "quick-check block is empty"; return 1; }
@@ -77,7 +77,7 @@ staged_selection() {
     if [ "$expected" = select ]; then
       [ "$status" -eq 0 ] && [ -n "$output" ] || { echo "row $row: gate skipped (exit $status)"; return 1; }
     else
-      [ "$status" -eq 1 ] && [ -z "$output" ] || { echo "row $row: gate selected '$output' (exit $status)"; return 1; }
+      [ "$status" -eq 40 ] && [ -z "$output" ] || { echo "row $row: gate selected '$output' (exit $status)"; return 1; }
     fi
   done
 }

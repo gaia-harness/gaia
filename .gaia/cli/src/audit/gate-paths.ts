@@ -3,16 +3,16 @@
  * paths on stdin, newline- or NUL-separated, and prints the ones
  * GATE_PATH_PATTERN matches, one per line.
  *
- * Exit: 0 a path matched (run the gate), 1 none matched (skip it), 2 usage
- * or an unreadable stdin. Any exit but 1 runs the gate, so an error never
- * skips it.
+ * Exit: 0 a path matched (run the gate), 40 none matched (skip it), 2 usage
+ * or an unreadable stdin. Only 40 skips the gate: 1 is what Node and the CLI
+ * router exit with on a crash, so the skip code is one neither emits.
  */
 import {readFileSync} from 'node:fs';
 import {structuredError} from '../stderr.js';
 import {selectGatePaths} from './gate.js';
 
 /** The exit codes the Quality Gate's Quick check reads. */
-export const GATE_PATHS_EXIT = {error: 2, match: 0, noMatch: 1} as const;
+export const GATE_PATHS_EXIT = {error: 2, match: 0, noMatch: 40} as const;
 
 type GatePathsIo = {
   readStdin: () => string;

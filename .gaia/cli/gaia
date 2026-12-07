@@ -30714,7 +30714,7 @@ var realEffects = {
 
 // src/audit/gate-paths.ts
 import { readFileSync as readFileSync4 } from "node:fs";
-var GATE_PATHS_EXIT = { error: 2, match: 0, noMatch: 1 };
+var GATE_PATHS_EXIT = { error: 2, match: 0, noMatch: 40 };
 var realIo = {
   readStdin: () => readFileSync4(0, "utf8"),
   write: (text) => {
