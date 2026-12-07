@@ -300,7 +300,7 @@ EOF
     return 1
   fi
   if [ "$section" != "$(pr_review_render_section "$record")" ]; then
-    printf 'PR body section missing or stale on PR #%s; re-render it with bash .gaia/scripts/pr-review-gate.sh publish --root . --pr %s\n' "$pr" "$pr"
+    printf 'PR body section missing or stale on PR #%s; re-render it with `bash .gaia/scripts/pr-review-gate.sh publish --root . --pr %s`\n' "$pr" "$pr"
     return 1
   fi
 

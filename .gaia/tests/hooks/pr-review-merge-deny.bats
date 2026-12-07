@@ -164,7 +164,7 @@ assert_review_denied() {
   out_of_scope_pull_request
   plant_review ran "[$(finding_json dismiss none)]" '[]'
   mgf_run_merge "gh pr merge 12 --squash"
-  assert_review_denied "BLOCKED: PR review: PR body section missing or stale on PR #12; re-render it with bash .gaia/scripts/pr-review-gate.sh publish --root . --pr 12." || { echo "row stale section: wrong decision"; return 1; }
+  assert_review_denied "BLOCKED: PR review: PR body section missing or stale on PR #12; re-render it with \`bash .gaia/scripts/pr-review-gate.sh publish --root . --pr 12\`." || { echo "row stale section: wrong decision"; return 1; }
 
   # Row: a chore(deps) manifest-only pull request with no record is denied
   # and stamped with nothing.

@@ -15,7 +15,7 @@ export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
 
 export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 
-// `usage.sh pr --line` takes the ledger lock before it reads; a held lock or a stalled jq would otherwise hang publish
+// The readout runs with no session to flush, so it takes no lock; a stalled jq would still hang publish
 // with no verdict posted. Two minutes is well past a normal readout.
 const USAGE_TIMEOUT_SECONDS = 120;
 
