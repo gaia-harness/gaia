@@ -8,6 +8,9 @@ tags: [concept, ci, review]
 
 # Audit Gate Reference
 
+> [!warning]
+> This is not how a merge is gated: `.claude/hooks/pr-merge-audit-check.sh` checks only the audit driver's verdict record ([[PR Merge Workflow]], [[Audit Driver]]). This page describes the marker handshake of the audit loop the merge workflow no longer runs; no marker, status or review record on it clears a merge.
+
 This page is reference for the marker handshake: the signals the merge hook accepts, the bypass stamp, the re-run carry-forward ledger, the findings block, and the accepted limits of a status-based gate. Read it when a gate decision needs explaining. The runbook is [[PR Merge Workflow]]; the audit loop unit's procedure is [[Audit Round Procedure]], which holds the marker key.
 
 ### 3. Marker handshake

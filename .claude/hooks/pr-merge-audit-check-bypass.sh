@@ -124,8 +124,8 @@ check_chore_deps_pr() {
 
 # gate_resolve_base: resolve, ONCE per run, the diff base that scopes this pull
 # request's own changes, together with the provenance that says how much that
-# base deserves to be trusted. Both bypasses below read $gate_trust,
-# $gate_anchor and $gate_base and nothing else, so the two cannot drift.
+# base deserves to be trusted. The out-of-scope bypass below reads $gate_trust,
+# $gate_anchor and $gate_base and nothing else.
 #
 # The resolution itself lives in the shared library
 # (.claude/hooks/lib/audit-base-provenance.sh), the one place tree-wide that
@@ -147,7 +147,7 @@ check_chore_deps_pr() {
 # the PR would not already concede. The shared resolver reads no environment
 # variable naming a base branch on any path.
 #
-# Both checks below scope their diff to a merge base, and the branch that merge
+# The out-of-scope check below scopes its diff to a merge base, and the branch that merge
 # base is taken against decides what "this PR changes" means. The remote's
 # advertised default is that branch only when the PR targets it: a PR stacked on
 # another branch merges into THAT branch, and diffing against the default hands

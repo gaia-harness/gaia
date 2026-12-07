@@ -169,7 +169,7 @@ ${run_hint}"
 ${run_hint}"
   fi
   if [ "$record_verdict" != clean ]; then
-    gate_emit_deny "PR merge gate: the audit of pull request ${number} at head ${head:0:12} ended ${record_verdict}, not clean: ${record_reason:-no reason recorded}. Report the park to the user; do not merge. After the cause is fixed and pushed, run the audit again.
+    gate_emit_deny "PR merge gate: the audit of pull request ${number} at head ${head:0:12} ended ${record_verdict}, not clean: ${record_reason:-no reason recorded}. Report it to the user; do not merge. Fix and push the cause, unless the run was interrupted, then run the audit again.
 
 ${run_hint}"
   fi

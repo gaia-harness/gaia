@@ -37,10 +37,10 @@ Then publish from the worktree. Every run that reaches this point is a worktree 
 
 <!-- gaia:maintainer-only:start -->
 
-On a manifest-only run, first run `bash .gaia/scripts/resolve-audit-members.sh`; when it names a member other than `code-audit-frontend`, the `chore(deps)` bypass does not apply, so run the audit per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`. Whenever the run changed `.gaia/cli/package.json`, `code-audit-maintainer-node` is among them. If the `pnpm -C .gaia/cli bundle` rebuild moved a committed `.gaia/cli` bundle file (Phase 8's `git add -A` picks up only a bundle that actually moved), the diff is NOT manifest-only, so the audit is owed too. Skip it and no `GAIA-Audit` status is posted, so the queued merge waits indefinitely.
+On a manifest-only run, first run `bash .gaia/scripts/resolve-audit-members.sh`; when it names a member other than `code-audit-frontend`, the `chore(deps)` bypass does not apply, so run the audit per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`. Whenever the run changed `.gaia/cli/package.json`, `code-audit-maintainer-node` is among them. If the `pnpm -C .gaia/cli bundle` rebuild moved a committed `.gaia/cli` bundle file (Phase 8's `git add -A` picks up only a bundle that actually moved), the diff is NOT manifest-only, so the audit is owed too. Skip it and the merge hook denies `gh pr merge`, since no clean audit record covers the head.
 <!-- gaia:maintainer-only:end -->
 
-On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR's review runs inside the audit.
+On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR takes none (the full route runs its own, the slim audit none).
 
 ```bash
 gh pr merge <N> --squash --delete-branch --auto

@@ -784,6 +784,7 @@
     "wiki/concepts/Accessibility.md": "wiki-owned",
     "wiki/concepts/API Service Pattern.md": "wiki-owned",
     "wiki/concepts/Audit Disposition and Debt Fix.md": "wiki-owned",
+    "wiki/concepts/Audit Driver.md": "wiki-owned",
     "wiki/concepts/Audit Gate Reference.md": "wiki-owned",
     "wiki/concepts/Audit Loop Continues On Its Own Unless A Human Decision Is At Stake.md": "wiki-owned",
     "wiki/concepts/Audit Round Procedure.md": "wiki-owned",
@@ -921,7 +922,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-07T01:07:34.605Z",
+  "generated": "2026-12-07T01:26:05.145Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

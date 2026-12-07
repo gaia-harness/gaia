@@ -11,7 +11,9 @@
 # exists, parses, says `clean`, and names <n> and that head. Every read error
 # denies. A push after the audit moves the head and so needs a new audit.
 #
-# Checked in this order, the first that decides wins:
+# Checked in this order, the first that decides wins. Ahead of all four, while
+# the autonomy switch is live, may_merge not true denies every merge
+# (pr-merge-audit-check-unattended.sh).
 #
 #   1. Fork refusal. A cross-repository pull request is denied outright, before
 #      anything the acting tree carries is read or run: once a fork head is
@@ -227,7 +229,7 @@ gate_emit_deny() {
   exit 0
 }
 
-# The gate's checks live in two siblings beside this file:
+# The gate's remaining checks live in two more siblings beside this file:
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
 # A gate missing one would decide a merge without the check it holds, so each

@@ -213,7 +213,7 @@ It commits everything, pushes, opens the PR as a draft and prints the PR number 
 
 **Audit handshake.** Read `wiki/concepts/PR Merge Workflow.md`; do not merge from memory. Decide per its `## Run the audit` whether the PR needs the audit, and run it when it does; a named member means this run's heal diff reached an audited surface. The audit posts the `GAIA-Audit` status itself.
 
-**PR review.** On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR's review runs inside the audit.
+**PR review.** On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR takes none (the full route runs its own, the slim audit none).
 
 **Merge.** As its own Bash call, never through a script, so the local merge gate and every merge-keyed hook fire:
 
