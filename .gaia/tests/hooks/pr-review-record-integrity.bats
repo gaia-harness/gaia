@@ -3,9 +3,9 @@
 # The PR review record's findings are fixed once written, and not-run needs
 # two closed no-op attempts and a stated reason. A write outside the record
 # script and an unearned not-run are each driven into the guard's failing
-# state, through the record script and the gate script. The merge gate no
-# longer reads this record: it checks the audit driver's record
-# (pr-merge-audit-check.bats).
+# state, through the record script and the gate script. The merge hook still
+# reads this record on both bypasses; its rows live in
+# pr-review-merge-deny.bats.
 #
 # Records are written in the C1 layout, the digest computed from its stated
 # definition.
