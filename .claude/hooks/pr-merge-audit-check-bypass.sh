@@ -306,7 +306,7 @@ github_status_cleared() {
 # gate_deny_stale_head_bypass <what qualifies>: the deny for a bypass that would
 # fire but for the pull request recording a head other than local HEAD.
 gate_deny_stale_head_bypass() {
-  gate_emit_deny "PR merge gate: this checkout's pull request ${pr_record_number:-<unknown>} needs no audit ($1), but it records head ${pr_record_head:0:12}, not local HEAD ${sha:0:12}, so the bypass did not fire.
+  gate_emit_deny "PR merge gate: this checkout's pull request ${pr_record_number:-<unknown>} would bypass the audit ($1), but it records head ${pr_record_head:0:12}, not local HEAD ${sha:0:12}, so the bypass did not fire.
 
 To unblock: \`git pull\` if the remote moved ahead, or push this branch if it is ahead, so local HEAD is the pull request's head, then retry the merge."
 }
