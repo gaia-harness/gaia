@@ -941,31 +941,37 @@ readonly OWN_AWK='
     # read it can see inside the scope and refuses a declaration it cannot
     # bound.
 
-    # The literal paths one enumeration reads, space-separated and relative to
-    # the repository, a glob kept as written; FAILED when an operand is not
-    # literal, and "" for the whole repository.
-    function enumerated_paths(text, idiom,   name, base, result, piece)  {
-      result = ""
-      for (name in is_root) {
-        if (idiom_priority(text, name) != idiom) { continue }
-        base = evaluated_path("$" name, 0)
-        if (base == FAILED) { return FAILED }
-        piece = root_operands(text, name, idiom, base)
-        if (piece == FAILED) { return FAILED }
-        result = result " " piece
-      }
-      sub(/^ /, "", result)
-      return result
-    }
-    # The operand words of one idiom over one root variable.
-    function root_operands(text, name, idiom, base,   rest, word_count, words, w, word, result, after_separator, seen) {
+    # Fills scoped_path[1..scoped_count] with every path the git listings, git
+    # greps, finds and glob loops over a real root on one logical line read,
+    # relative to the repository, a glob kept as written and "" for the whole
+    # repository. Every read on the line is walked, not only the one that made
+    # it a hit. 0 when a read cannot be held to literal paths, or none could
+    # be read at all.
+    function scoped_reads(text,   rest, segment, after, base, path, word_count, words, w, word, idiom, after_separator, seen, rooted, unrooted, globbed, pending_count, pending_paths, p) {
+      scoped_count = 0
       rest = text
-      result = ""
-      if (idiom == 1 || idiom == 2) {
-        sub("^.*-C[ \t]+\"?\\$\\{?" name "\\}?\"?", "", rest)
-        if (idiom == 1) { sub(/^.*(^|[ \t])ls-files([ \t]|$)/, "", rest) } else { sub(/^.*(^|[ \t])grep([ \t]|$)/, "", rest) }
-        if (match(rest, /[|;&)<>]/)) { rest = substr(rest, 1, RSTART - 1) }
-        word_count = split(rest, words, /[ \t]+/)
+      while (match(rest, /(^|[^A-Za-z0-9_.-])git[ \t]+/)) {
+        segment = substr(rest, RSTART + RLENGTH)
+        rest = segment
+        if (match(segment, /[|;&)<>]/)) { segment = substr(segment, 1, RSTART - 1) }
+        if (!match(segment, /(^|[ \t])-C[ \t]+[^ \t]+/)) { continue }
+        word = substr(segment, RSTART, RLENGTH)
+        after = substr(segment, RSTART + RLENGTH)
+        sub(/^[ \t]*-C[ \t]+/, "", word)
+        base = root_word_path(word)
+        if (base == NOT_ROOTED) { continue }
+        if (base == FAILED || after ~ /(^|[ \t])-C[ \t]/) { return 0 }
+        if (after ~ /(^|[ \t])ls-files([ \t]|$)/) {
+          if (base == "" && names_only(after)) { continue }
+          idiom = 1
+          sub(/^.*(^|[ \t])ls-files([ \t]|$)/, "", after)
+        } else if (after ~ /(^|[ \t])grep([ \t]|$)/) {
+          idiom = 2
+          sub(/^.*(^|[ \t])grep([ \t]|$)/, "", after)
+        } else {
+          continue
+        }
+        word_count = split(after, words, /[ \t]+/)
         after_separator = (idiom == 1)
         seen = 0
         for (w = 1; w <= word_count; w++) {
@@ -975,46 +981,103 @@ readonly OWN_AWK='
           if (!after_separator || (idiom == 1 && word ~ /^-/)) {
             # An ls-files option taking a separate argument, or any word of a
             # git grep before --, could be a path this cannot tell apart.
-            if (idiom == 1 && word ~ /^-(x|X|-exclude|-exclude-from|-exclude-per-directory|-format|-with-tree)$/) { return FAILED }
+            if (idiom == 1 && word ~ /^-(x|X|-exclude|-exclude-from|-exclude-per-directory|-format|-with-tree)$/) { return 0 }
             continue
           }
           gsub(/["\047]/, "", word)
-          if (word ~ /[$`]/ || word ~ /^:/) { return FAILED }
-          result = result " " joined_operand(base, word)
+          if (word ~ /[$`]/ || word ~ /^:/) { return 0 }
+          path = joined_operand(base, word)
+          if (path == FAILED) { return 0 }
+          scoped_path[++scoped_count] = path
           seen = 1
         }
-        if (idiom == 2 && !after_separator) { return FAILED }
-        if (!seen) { result = " " base }
-        sub(/^ /, "", result)
-        return result
+        if (idiom == 2 && !after_separator) { return 0 }
+        if (!seen) { scoped_path[++scoped_count] = base }
       }
-      if (idiom == 3) {
-        if (!match(rest, "find[ \t]+\"?\\$\\{?" name "\\}?[^ \t]*")) { return FAILED }
-        word = substr(rest, RSTART, RLENGTH)
-        sub(/^find[ \t]+/, "", word)
-        return root_tail_operand(word, name, base)
+      # Every start path of a find, up to its first expression word.
+      rest = text
+      while (match(rest, /(^|[^A-Za-z0-9_.-])find[ \t]+/)) {
+        segment = substr(rest, RSTART + RLENGTH)
+        rest = segment
+        if (match(segment, /[|;&)<>]/)) { segment = substr(segment, 1, RSTART - 1) }
+        word_count = split(segment, words, /[ \t]+/)
+        rooted = 0
+        unrooted = 0
+        pending_count = 0
+        for (w = 1; w <= word_count; w++) {
+          word = words[w]
+          if (word == "") { continue }
+          if (word ~ /^\\?[-(!,]/) { break }
+          path = root_word_path(word)
+          if (path == FAILED) { return 0 }
+          if (path == NOT_ROOTED) {
+            gsub(/["\047]/, "", word)
+            if (!fixture_reference(word)) { unrooted = 1 }
+            continue
+          }
+          rooted = 1
+          if (path ~ /(^|\/)fixtures(\/|$)/) { continue }
+          pending_paths[++pending_count] = path
+        }
+        if (!rooted) { continue }
+        if (unrooted) { return 0 }
+        for (p = 1; p <= pending_count; p++) { scoped_path[++scoped_count] = pending_paths[p] }
       }
-      sub(/^.*[ \t]in[ \t]+/, "", rest)
-      sub(/;.*$/, "", rest)
-      word_count = split(rest, words, /[ \t]+/)
-      for (w = 1; w <= word_count; w++) {
-        if (!refers(words[w], name)) { continue }
-        word = root_tail_operand(words[w], name, base)
-        if (word == FAILED) { return FAILED }
-        result = result " " word
+      # Every rooted word of a glob loop whose list globs below a root.
+      rest = text
+      while (match(rest, /(^|[^A-Za-z0-9_])for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in[ \t]+/)) {
+        segment = substr(rest, RSTART + RLENGTH)
+        rest = segment
+        if (match(segment, /;|[ \t]do([ \t]|$)/)) { segment = substr(segment, 1, RSTART - 1) }
+        word_count = split(segment, words, /[ \t]+/)
+        globbed = 0
+        pending_count = 0
+        for (w = 1; w <= word_count; w++) {
+          if (words[w] == "") { continue }
+          path = root_word_path(words[w])
+          if (path == NOT_ROOTED) { continue }
+          if (path == FAILED) { return 0 }
+          if (path ~ /(^|\/)fixtures\//) { continue }
+          if (path ~ /\*/) { globbed = 1 }
+          pending_paths[++pending_count] = path
+        }
+        if (!globbed) { continue }
+        for (p = 1; p <= pending_count; p++) { scoped_path[++scoped_count] = pending_paths[p] }
       }
-      sub(/^ /, "", result)
-      return result
+      return scoped_count > 0
     }
-    # "$ROOT"/a/b* or "$ROOT/a/b*": the path after the root variable.
-    function root_tail_operand(word, name, base,   tail) {
+    # The repository-relative path a word names when it starts with a
+    # real-root variable ("" for the root itself); NOT_ROOTED when it starts
+    # with none, FAILED when the variable or the tail after it is not literal.
+    function root_word_path(word,   name, base, tail) {
       gsub(/["\047]/, "", word)
-      if (!match(word, "^\\$\\{?" name "\\}?")) { return FAILED }
+      if (!match(word, /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)) { return NOT_ROOTED }
+      name = substr(word, RSTART, RLENGTH)
       tail = substr(word, RLENGTH + 1)
-      if (tail ~ /[$`]/) { return FAILED }
+      gsub(/[${}]/, "", name)
+      if (!(name in is_root)) { return NOT_ROOTED }
+      if (reassigned_value(name, 0)) { return FAILED }
+      base = evaluated_path("$" name, 0)
+      if (base == FAILED || tail ~ /[$`]/) { return FAILED }
       if (tail == "") { return base }
       if (tail !~ /^\//) { return FAILED }
       return joined_operand(base, substr(tail, 2))
+    }
+    # 1 when the variable, or one its value is built from, is assigned two
+    # different values in the suite. evaluated_path reads only the first
+    # assignment, which need not be the one a read in another test or helper
+    # sees, so such a read is not literal.
+    function reassigned_value(name, depth,   rest, inner) {
+      if (depth > 8 || (name in conflicting_value)) { return 1 }
+      if (!(name in first_value)) { return 0 }
+      rest = first_value[name]
+      while (match(rest, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) {
+        inner = substr(rest, RSTART, RLENGTH)
+        rest = substr(rest, RSTART + RLENGTH)
+        gsub(/[${]/, "", inner)
+        if (inner != name && reassigned_value(inner, depth + 1)) { return 1 }
+      }
+      return 0
     }
     function joined_operand(base, path) {
       sub(/^\.\//, "", path)
@@ -1055,16 +1118,52 @@ readonly OWN_AWK='
           finding(FNR, "read scope operand \"" words[w] "\" is not a repository-relative directory ending in / or a file path")
           continue
         }
+        # The runner matches an operand with no trailing / as one file, so a
+        # directory spelled that way would never meet a change under it.
+        if (words[w] in is_directory) {
+          finding(FNR, "read scope operand \"" words[w] "\" names a directory; end it with / so a change under it meets the scope")
+          continue
+        }
         scope_operand[++scope_count] = words[w]
       }
       if (scope_count == 0) { finding(FNR, "the read scope line names no path") }
     }
-    function check_read_scope(   h, t, paths, path_count, path_list, q, any_marked) {
+    # 1 when the text calls the function: a whole word, not a definition.
+    function calls_function(text, function_name,   pattern) {
+      pattern = function_name
+      gsub(/\./, "\\.", pattern)
+      return text ~ ("(^|[^A-Za-z0-9_:.-])" pattern "([^A-Za-z0-9_:.-]|$)") && text !~ ("(^|[ \t])" pattern "[ \t]*\\(\\)")
+    }
+    # Marks every suite function that holds an outside-body hit, or calls one
+    # that does, as reaching a read; a test calling one of them is credited
+    # with that read.
+    function mark_reaching_functions(   changed, function_name, known) {
+      changed = 1
+      while (changed) {
+        changed = 0
+        for (function_name in function_body) {
+          if (function_name in reaching_function) { continue }
+          for (known in reaching_function) {
+            if (calls_function(function_body[function_name], known)) { reaching_function[function_name] = 1; changed = 1; break }
+          }
+        }
+      }
+      if (("setup" in reaching_function) || ("setup_file" in reaching_function)) { setup_hit = 1 }
+    }
+    function test_reaches_outside_hit(t,   known) {
+      if (setup_hit) { return 1 }
+      for (known in reaching_function) {
+        if (calls_function(test_body[t], known)) { return 1 }
+      }
+      return 0
+    }
+    function check_read_scope(   h, t, q, any_marked) {
       any_marked = 0
+      mark_reaching_functions()
       for (t = 1; t <= test_count; t++) {
         if (!test_marked_at[t]) { continue }
         any_marked = 1
-        if (!test_has_hit[t] && !outside_hit) {
+        if (!test_has_hit[t] && !test_reaches_outside_hit(t)) {
           finding(test_line_at[t], "test \"" test_name_at[t] "\" carries the whole-tree mark, but this guard sees no read in it to hold to the declared read scope (line " scope_line "); remove the read scope line")
         }
       }
@@ -1076,19 +1175,15 @@ readonly OWN_AWK='
           finding(hit_line[h], "reaches the tracked tree through " hit_label[h] ", so its reads cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
           continue
         }
-        paths = enumerated_paths(hit_text_at[h], hit_kind_at[h])
-        if (paths == FAILED) {
+        if (!scoped_reads(hit_text_at[h])) {
           finding(hit_line[h], "the " hit_label[h] " operand is not a literal path, so it cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
           continue
         }
-        if (paths == "") {
-          finding(hit_line[h], "the " hit_label[h] " reads the whole repository, outside the declared read scope (line " scope_line "); remove the read scope line")
-          continue
-        }
-        path_count = split(paths, path_list, " ")
-        for (q = 1; q <= path_count; q++) {
-          if (!within_scope(path_list[q])) {
-            finding(hit_line[h], "the " hit_label[h] " reads " path_list[q] ", outside the declared read scope (line " scope_line ")")
+        for (q = 1; q <= scoped_count; q++) {
+          if (scoped_path[q] == "") {
+            finding(hit_line[h], "the " hit_label[h] " reads the whole repository, outside the declared read scope (line " scope_line "); remove the read scope line")
+          } else if (!within_scope(scoped_path[q])) {
+            finding(hit_line[h], "the " hit_label[h] " reads " scoped_path[q] ", outside the declared read scope (line " scope_line ")")
           }
         }
       }
@@ -1120,8 +1215,11 @@ readonly OWN_AWK='
         assigned_value[assigned_count] = substr(statement, equals_position + 1)
         if (!(assigned_name[assigned_count] in first_value)) {
           first_value[assigned_name[assigned_count]] = assigned_value[assigned_count]
+        } else if (first_value[assigned_name[assigned_count]] != assigned_value[assigned_count]) {
+          conflicting_value[assigned_name[assigned_count]] = 1
         }
       }
+      for (i = 1; i <= logical_count; i++) { start_to_logical[logical_start[i]] = i }
       changed = 1
       while (changed) {
         changed = 0
@@ -1281,6 +1379,7 @@ readonly OWN_AWK='
       idiom_label[9] = "a script that scans its own tree, run with no argument"
       idiom_label[10] = "a path built from <root> and a name"
       FAILED = "\001"
+      NOT_ROOTED = "\002"
       heredoc_open = ""
       tracked_loaded = 0
       suite_known = (suite_relative != "")
@@ -1291,7 +1390,7 @@ readonly OWN_AWK='
       pending_test_marked = 0; test_mark_line = 0
       file_tag_whole_tree = 0; file_mark_line = 0
       hit_count = 0
-      scope_line = 0; scope_count = 0; outside_hit = 0
+      scope_line = 0; scope_count = 0; setup_hit = 0
     }
     NR == FNR {
       gaia_scan_prepass($0)
@@ -1339,6 +1438,7 @@ readonly OWN_AWK='
       } else if (physical ~ read_scope_pattern) {
         read_scope_line(physical)
       }
+      if (test_count > 0 && gaia_scan_in_test()) { test_body[test_count] = test_body[test_count] physical "\n" }
       if (!(FNR in hit_idiom) || gaia_scan_skip()) { next }
       hit_count++
       hit_line[hit_count] = FNR
@@ -1349,7 +1449,18 @@ readonly OWN_AWK='
       hit_waived[hit_count] = gaia_scan_suppressed("whole-tree-mark-guard")
       hit_kind_at[hit_count] = hit_kind[FNR]
       hit_text_at[hit_count] = hit_text[FNR]
-      if (hit_in_test[hit_count]) { test_has_hit[test_count] = 1 } else { outside_hit = 1 }
+      if (hit_in_test[hit_count]) {
+        test_has_hit[test_count] = 1
+      } else {
+        # Setup and top-level code run before every test; a helper credits
+        # only the tests that call it.
+        hit_block = line_block[start_to_logical[FNR]]
+        if (hit_block ~ /^function:/ && hit_block !~ /^function:(setup|setup_file)$/) {
+          reaching_function[substr(hit_block, 10)] = 1
+        } else {
+          setup_hit = 1
+        }
+      }
     }
     END {
       if (test_mark_line) {

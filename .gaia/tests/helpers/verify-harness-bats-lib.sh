@@ -306,8 +306,7 @@ verify_run_bats_step() {
 # cannot be read counts as a difference, so doubt never trusts the base.
 verify_dependency_reading_items() {
   local tree="$1" merge_base="$2" items="$3" item suite_path
-  git -C "$tree" diff --quiet "$merge_base" -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' \
-    2>/dev/null && return 0
+  verify_dependency_manifest_differs "$tree" "$merge_base" || return 0
   while IFS= read -r item; do
     suite_path="${item%%: *}"
     [ -f "$tree/$suite_path" ] && grep -qE "$verify_installed_dependencies_mark_pattern" "$tree/$suite_path" \
@@ -323,12 +322,13 @@ verify_read_scope_misses() {
   local tree="$1" suite="$2" delta_file="$3" scope_line operand delta_path
   local -a operands
   scope_line="$(grep -m 1 -E "$verify_whole_tree_read_scope_pattern" "$tree/$suite" 2>/dev/null)" || return 1
-  scope_line="${scope_line#"# whole-tree-reads:"}"
+  scope_line="${scope_line#"${verify_whole_tree_read_scope_pattern#^}"}"
+  scope_line="${scope_line%$'\r'}"
   read -r -a operands <<<"$scope_line"
   [ "${#operands[@]}" -gt 0 ] || return 1
   for operand in "${operands[@]}"; do
     case "$operand" in
-      /* | *[*?[\\\"\'\$\`]* | ../* | */../* | ./* | */./* | .. | .) return 1 ;;
+      /* | *[*?[\\\"\'\$\`]* | ../* | */../* | */.. | ./* | */./* | */. | .. | .) return 1 ;;
     esac
   done
   while IFS= read -r -d '' delta_path; do

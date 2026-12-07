@@ -77,6 +77,8 @@ expect_finding() {
   expect_clean "a declared file" || return 1
   write_suite '.gaia/scripts/' 'SCRIPTS="$ROOT/.gaia/scripts"' 'for f in "$SCRIPTS"/scan*.sh; do [ -f "$f" ]; done'
   expect_clean "a root variable that names a directory below the root" || return 1
+  write_suite '.claude/' 'run git -C "$ROOT/.claude" ls-files -z -- agents/'
+  expect_clean "git -C a directory below the root, its pathspec joined below it" || return 1
 
   write_suite '.claude/' 'run git -C "$ROOT" ls-files -z -- wiki/'
   expect_finding "an ls-files operand outside the scope" 'reads wiki/, outside the declared read scope' || return 1
@@ -84,6 +86,14 @@ expect_finding() {
   expect_finding "a glob loop outside the scope" 'reads .claude/agents/*.md, outside the declared read scope' || return 1
   write_suite 'wiki/' 'run git -C "$ROOT" ls-files -z -- "*.md"'
   expect_finding "a pathspec glob over the whole tree" 'reads *.md, outside the declared read scope' || return 1
+  write_suite 'wiki/' 'run find "$ROOT/wiki" "$ROOT/.claude/agents" -name "*.md"'
+  expect_finding "a find's second start path outside the scope" 'reads .claude/agents, outside the declared read scope' || return 1
+  write_suite 'wiki/' 'a="$(git -C "$ROOT" ls-files -z -- .gaia/)"; b="$(git -C "$ROOT" ls-files -z -- wiki/)"'
+  expect_finding "the first of two listings on one line outside the scope" 'reads .gaia/, outside the declared read scope' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/.claude/*.md; do git -C "$ROOT" ls-files -z -- wiki/; done'
+  expect_finding "a glob loop beside a listing on one line outside the scope" 'reads .claude/*.md, outside the declared read scope' || return 1
+  write_suite '.claude/agents/' 'run git -C "$ROOT/.claude" ls-files -z --'
+  expect_finding "git -C a directory below the root with no pathspec" 'reads .claude, outside the declared read scope' || return 1
 }
 
 # bats test_tags=protected
@@ -100,6 +110,15 @@ expect_finding() {
   expect_finding "find at the root" 'reads the whole repository' || return 1
   write_suite 'wiki/' 'run cat "$BATS_TEST_TMPDIR/x"'
   expect_finding "a marked test with no read the guard sees" 'this guard sees no read in it' || return 1
+  write_suite 'wiki/' 'dir="$ROOT/wiki"' 'dir="$ROOT/.gaia/scripts"' 'for f in "$dir"/*.sh; do [ -f "$f" ]; done'
+  expect_finding "a root variable assigned two different paths" 'operand is not a literal path' || return 1
+
+  write_suite 'wiki/' 'run cat "$BATS_TEST_TMPDIR/x"'
+  printf '%s\n' 'list_pages() {' '  git -C "$ROOT" ls-files -z -- wiki/' '}' >>"$SUITE"
+  expect_finding "a marked test that calls no helper holding a read" 'this guard sees no read in it' || return 1
+  write_suite 'wiki/' 'run list_pages'
+  printf '%s\n' 'list_pages() {' '  git -C "$ROOT" ls-files -z -- wiki/' '}' >>"$SUITE"
+  expect_clean "a marked test that calls the helper holding its read" || return 1
 }
 
 @test "the guard checks the scope line itself: placement, operands, a second line, an unmarked suite" {
@@ -117,6 +136,10 @@ expect_finding() {
   write_suite 'wiki/' 'run git -C "$ROOT" ls-files -z -- wiki/'
   grep -v 'test_tags' "$SUITE" >"$SUITE.unmarked" && mv "$SUITE.unmarked" "$SUITE"
   expect_finding "no marked test" 'a read scope line in a suite with no whole-tree-marked test' || return 1
+  # The guard knows a tracked directory only from a repository's index.
+  git -C "$TREE" init -q && git -C "$TREE" add -A || return 1
+  write_suite 'wiki' 'run git -C "$ROOT" ls-files -z -- wiki/'
+  expect_finding "a tracked directory with no trailing /" 'read scope operand "wiki" names a directory' || return 1
 }
 
 @test "the reader skips a declared suite only when no delta path falls inside its scope" {
@@ -132,6 +155,9 @@ expect_finding() {
     'no scope line||notes/b.md' \
     'glob operand|*.md|notes/b.md' \
     'absolute operand|/wiki/|notes/b.md' \
+    'trailing .. operand|wiki/..|notes/b.md' \
+    'trailing . operand|wiki/.|notes/b.md' \
+    "carriage return line ending|wiki/"$'\r'"|wiki/page.md" \
     'empty delta|wiki/|'; do
     IFS='|' read -r label scope paths <<<"$row"
     write_suite "$scope" 'run git -C "$ROOT" ls-files -z -- wiki/'

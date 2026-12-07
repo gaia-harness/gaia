@@ -27,8 +27,8 @@
 # absent at the base, a base re-run that cannot start, a bats suite that fails
 # to load at HEAD but runs at the base, and a bats test the base fails with a
 # different statement text all stay new failures. A base failure in a suite that
-# reads the installed dependencies, on a branch that changes a dependency
-# manifest, is UNVERIFIED-BASE: the base ran on the branch's linked
+# reads the installed dependencies, or in a knip step, on a branch that changes
+# a dependency manifest, is UNVERIFIED-BASE: the base ran on the branch's linked
 # dependencies, so it says nothing about main.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
@@ -408,13 +408,22 @@ verify_report_outcome() {
   rm -f "$reproduced_items" "$new_items" "$unverified_items"
 }
 
+# verify_dependency_manifest_differs <tree> <merge-base>: succeed when the tree
+# differs from the merge base in a dependency manifest. The base worktree runs
+# on the tree's linked dependencies, so a base failure of a check that reads
+# them then says nothing about main. A diff that cannot be read counts as a
+# difference, so doubt never trusts the base.
+verify_dependency_manifest_differs() {
+  ! git -C "$1" diff --quiet "$2" -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' 2>/dev/null
+}
+
 # verify_run_check <kind> <tree> <merge-base|""> <label-suffix> <reproduce-prefix>
 # Runs one non-bats check, re-runs it on the merge base when it fails, and
 # reports. Sets verify_last_check_status to the HEAD run's exit status.
 verify_run_check() {
   local kind="$1" tree="$2" merge_base="$3" label_suffix="$4" reproduce_prefix="$5"
   local label output_file head_items base_items base_tree base_output start_seconds elapsed
-  local base_status="" base_elapsed=0 short_base=""
+  local base_status="" base_elapsed=0 short_base="" untrusted_items=""
   label="$(verify_label_for "$kind")$label_suffix"
   output_file="$(mktemp "$run_temporary_directory/output.XXXXXX")"
   start_seconds="$SECONDS"
@@ -442,9 +451,20 @@ verify_run_check() {
       verify_no_base_reason="the merge-base worktree could not be created"
     fi
   fi
+  # knip runs from the installed dependencies, so a knip bump that breaks it
+  # at HEAD breaks the base re-run, linked to the same ones, the same way. Every
+  # item, and the whole check when knip printed none, is then untrusted.
+  case "$kind" in
+    cli-knip | web-knip)
+      if [ -n "$base_status" ] && verify_dependency_manifest_differs "$tree" "$merge_base"; then
+        untrusted_items="$(mktemp "$run_temporary_directory/items.XXXXXX")"
+        { cat "$head_items"; printf '%s\n' "$label"; } | LC_ALL=C sort -u >"$untrusted_items"
+      fi
+      ;;
+  esac
   local failures_before="$new_failure_count"
   verify_report_outcome "$label" "$elapsed" "$head_items" "$base_items" "$base_status" "$base_elapsed" \
-    "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
+    "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")" "$untrusted_items"
   # A new runtime-dependency leak refuses the push, and Claude is blocked from
   # --no-verify, so name the ways forward. A pre-existing one lets the push
   # through and needs no hint.

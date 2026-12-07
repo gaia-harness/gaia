@@ -131,7 +131,8 @@ write_two_statement_suite() {
   printf '{"name":"fixture","version":"1.0.0"}\n' >package.json
   vhf_control deps-probe "broken on main"
   vhf_control whole-one "broken on main"
-  vhf_commit "main fails the dependency probe and a whole-tree test"
+  vhf_control knip "staleExport  src/old.ts:3:14"
+  vhf_commit "main fails the dependency probe, a whole-tree test and knip"
   vhf_branch
   printf '{"name":"fixture","version":"2.0.0"}\n' >package.json
   printf 'x two\n' >src/x-input.txt
@@ -141,6 +142,10 @@ write_two_statement_suite() {
   has_line '^UNVERIFIED-BASE  bats selected: '
   block_has 'UNVERIFIED-BASE  bats selected' '  suites/deps.bats: deps probe'
   block_has 'UNVERIFIED-BASE  bats selected' 'clean main install'
+  # knip runs from the installed dependencies, so its base re-run is untrusted too.
+  has_line '^UNVERIFIED-BASE  knip \(\.gaia/cli\): '
+  block_has 'UNVERIFIED-BASE  knip (.gaia/cli)' '  Unused exports: staleExport src/old.ts'
+  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
   # A suite that reads no installed dependencies still trusts the base.
   has_line '^PRE-EXISTING  bats whole-tree: '
   block_after 'PRE-EXISTING  bats selected' | grep -qF 'deps probe' && return 1
@@ -152,4 +157,5 @@ write_two_statement_suite() {
   [ "$status" -eq 0 ]
   grep -qF 'UNVERIFIED-BASE' <<<"$output" && return 1
   block_has 'PRE-EXISTING  bats selected' '  suites/deps.bats: deps probe'
+  has_line '^PRE-EXISTING  knip \(\.gaia/cli\): '
 }
