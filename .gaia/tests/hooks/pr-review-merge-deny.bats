@@ -277,8 +277,12 @@ assert_review_allowed() {
   fresh_merge
   assert_review_denied "BLOCKED: PR review: record findings changed after outcome on PR #12." || { echo "row tampered: wrong decision"; return 1; }
 
-  # Row: the merge runs from a checkout on another branch; the record is found
-  # through the pull request's headRefName. Without the record there it denies.
+  # Row: the merge runs from a local branch whose name differs from the pull
+  # request's head branch. The real gh resolves a numberless `pr view` through
+  # the branch's upstream, so the local branch tracks feat/x the way such a
+  # checkout does; the stub answers PR 12 whatever it is asked, so this row
+  # pins only that the record is keyed by headRefName, never the local branch
+  # name. Without the record there it denies.
   row_fixture other-branch-checkout || return 1
   out_of_scope_pull_request
   jq -c '.headRefName = "feat/x"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
@@ -286,7 +290,9 @@ assert_review_allowed() {
   record="$(review_record_json 12 "$(git -C "$REPO" rev-parse HEAD)" ran "[$(finding_json dismiss none)]")"
   write_review "$record" feat/x
   set_review_section "$record"
-  git -C "$REPO" checkout -q -b unrelated-branch
+  git -C "$REPO" checkout -q -b local-name
+  git -C "$REPO" config branch.local-name.remote origin
+  git -C "$REPO" config branch.local-name.merge refs/heads/feat/x
   fresh_merge
   assert_review_allowed || { echo "row other branch: the record under feat/x was not found"; return 1; }
   rm -f "$(review_record_file feat/x)"
@@ -300,7 +306,7 @@ assert_review_allowed() {
   head="$(git -C "$REPO" rev-parse HEAD)"
   mgf_commit "wiki/page.md" "doc two"
   second_head="$(git -C "$REPO" rev-parse HEAD)"
-  label="$(git -C "$REPO" rev-parse --short=7 HEAD)"
+  label="${second_head:0:7}"
   mgf_record 12 false "docs: page" "wiki/page.md"
   record="$(review_record_json 12 "$head" ran '[]')"
   write_review "$record"
