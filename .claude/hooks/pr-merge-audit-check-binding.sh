@@ -12,6 +12,18 @@
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
 
+# gate_gh_failure_hint: the next step a deny on a failed gh answer names. The
+# parent's gh wrapper refuses every call once the hook has spent
+# $gate_gh_budget_seconds, and every caller drops gh's stderr, so without this
+# a spent budget would read as an auth or network failure.
+gate_gh_failure_hint() {
+  if [ "$SECONDS" -ge "$gate_gh_budget_seconds" ]; then
+    printf 'This hook spent its %ss gh time budget, so gh did not run' "$gate_gh_budget_seconds"
+  else
+    printf '%s' "Check gh (\`gh auth status\`, the network)"
+  fi
+}
+
 # gate_merge_command_readable: can this gate read the merge command exactly?
 #
 # Everything read about the command comes from the shared scanner in
@@ -172,7 +184,7 @@ ${gate_spelling_help}"
   else
     resolve_pr_record
     number="$pr_record_number"
-    [ -n "$number" ] || gate_emit_deny "PR merge gate: the merge names no pull request and gh returned none for the current branch, so there is no audit record to check. Check gh (\`gh auth status\`, the network), or name the pull request by number, and retry."
+    [ -n "$number" ] || gate_emit_deny "PR merge gate: the merge names no pull request and gh returned none for the current branch, so there is no audit record to check. $(gate_gh_failure_hint), or name the pull request by number, and retry."
   fi
 
   run_hint="Run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr ${number}\` (wiki/concepts/PR Merge Workflow.md, ## Run the audit), and merge once its last line reads \`audit clean\`."
@@ -188,7 +200,7 @@ ${gate_spelling_help}"
     pr_answer=$(gh pr view "$number" --json headRefOid,baseRefName --jq '.headRefOid + " " + .baseRefName' 2>/dev/null) || pr_answer=""
     read -r head base_ref <<<"$pr_answer" || true
   fi
-  [[ $head =~ ^[0-9a-f]{40}$ ]] || gate_emit_deny "PR merge gate: cannot read a full commit sha for the head of pull request ${number} from GitHub (got '${head}'), so it cannot find that head's audit record, and it denies. Check gh (\`gh auth status\`, the network) and retry."
+  [[ $head =~ ^[0-9a-f]{40}$ ]] || gate_emit_deny "PR merge gate: cannot read a full commit sha for the head of pull request ${number} from GitHub (got '${head}'), so it cannot find that head's audit record, and it denies. $(gate_gh_failure_hint) and retry."
 
   record_file="${root}/.gaia/local/protected/audit/record-${head}.json"
   if [ ! -f "$record_file" ]; then

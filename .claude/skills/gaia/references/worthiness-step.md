@@ -2,7 +2,7 @@
 
 Contents: When it runs; The step (route, evaluate, fix, judge again, delete, file, report); The late pass.
 
-This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle, `/gaia-debt` and the audit loop unit follow it. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
+This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle and `/gaia-debt` follow it. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
 
 ## When it runs
 
@@ -80,7 +80,7 @@ Residuals, refused deletes and filings go in the caller's summary.
 
 ## The late pass
 
-After `gaia audit run` ends `audit clean` and before the merge, the main thread runs `route` again, because the audit's own worthiness pass records verdicts and fixes nothing, so a test it judged `fix` or `delete` reaches the merge unrepaired. The late pass recommends a residual, so the clean audit stays the last word. Each route value has one arm:
+After `gaia audit run` ends `audit clean` and before the merge, the main thread runs `route` again, because a test can still reach it unjudged: one the audit's worthiness pass left at `evaluate` (its evaluator failed) or never routed (`route` did not answer). The audit already recorded every other non-`keep` verdict as a residual. The late pass recommends a residual, so the clean audit stays the last word. Each route value has one arm:
 
 - `keep`, `settled`: nothing.
 - `evaluate`: the Evaluate step. It moves no HEAD. Route again afterwards.

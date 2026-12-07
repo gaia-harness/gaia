@@ -233,8 +233,8 @@ done
 # this gate open. Both bounds are wall-clock ($SECONDS, from process start),
 # not the shared runner's `sleep 0.1` tick count, which oversleeps under load.
 # A call is cut just past _audit_github_deadline_seconds (at most 15 s), and no
-# call starts after gate_gh_budget_seconds, so the run ends about 216 s in,
-# inside the 240 s registered timeout whatever the local work cost. A cut or
+# call starts after gate_gh_budget_seconds, so gh calls end by about 216 s,
+# leaving the rest of the 240 s registered timeout for local work. A cut or
 # unstarted call answers 124, which every caller reads as no answer.
 gate_gh_budget_seconds=200
 # shellcheck disable=SC2329  # invoked by name: every later `gh` call in this hook and its sourced files resolves here
@@ -322,7 +322,7 @@ fi
 if _fork_deny_reason=$(gaia_cross_repo_deny_reason "$_fork_check_reference" '' \
   'PR merge gate: ' \
   "PR merge gate: cannot tell whether pull request ${_fork_check_reference:-for the current branch}" \
-  "so it denies rather than risk merging one. Check gh (\`gh auth status\`, the network) and retry." \
+  "so it denies rather than risk merging one. $(gate_gh_failure_hint) and retry." \
   "$gate_arm_note"); then
   jq -n --arg reason "$_fork_deny_reason" '{
     hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}

@@ -268,5 +268,8 @@ plant_record() {
   [ "$status" -eq 0 ] || return 1
   [ "$(decision_of)" = "deny" ] || return 1
   [ -s "$BATS_TEST_TMPDIR/gh-calls.log" ] && return 1
+  # The deny names the spent budget, not gh auth or the network.
+  grep -qF 'spent its 200s gh time budget' <<<"$output" || return 1
+  grep -qF 'gh auth status' <<<"$output" && return 1
   true
 }
