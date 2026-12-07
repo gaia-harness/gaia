@@ -2,7 +2,7 @@
 
 Contents: Placeholders; 1. Skip a review that already ran; 2. Read the required checks once; 3. Build the bundle and open the record; 4. Dispatch the reviewer; 5. Dispose every finding; 6. Route each fix; 7. Publish and confirm; Unattended runs.
 
-This page owns the PR review's procedure for a pull request `gaia audit run` does not audit: one read-only, unanchored `pr-reviewer` dispatch per pull request, the record of its outcome, the main thread's disposition of each finding and the route each fix takes. Never run this page for a pull request `gaia audit run` audits: an audit on the full route runs its own PR review, and the slim and light routes by design run none (`wiki/concepts/Audit Driver.md`, `## Routes`). `gaia wiki chain finish` refuses until this page's review is complete. The reviewer's judgment is `.claude/agents/pr-reviewer.md`. Each script's header owns its arguments, output lines and exit codes; this page names the calls and their order.
+This page owns the PR review's procedure for a pull request `gaia audit run` does not audit: one read-only, unanchored `pr-reviewer` dispatch per pull request, the record of its outcome, the main thread's disposition of each finding and the route each fix takes. Never run this page for a pull request `gaia audit run` audits: an audit on the full route runs its own PR review, and the slim and light routes by design run none (`wiki/concepts/Audit Driver.md`, `## Routes`). The `GAIA-Audit` status poster and `gaia wiki chain finish` refuse until this page's review is complete; the merge hook does not read it. The reviewer's judgment is `.claude/agents/pr-reviewer.md`. Each script's header owns its arguments, output lines and exit codes; this page names the calls and their order.
 
 ## Placeholders
 
