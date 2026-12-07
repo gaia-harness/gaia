@@ -104,8 +104,8 @@ gate_empty_is_decisive() {
   return 0
 }
 
-# gate_merge_flags_bind_head <number> <head>: deny unless the merge command
-# binds GitHub to <head>, the head whose record cleared it. A
+# gate_merge_flags_bind_head <number> <head>: deny a merge command that names
+# another head than <head>, the head whose record cleared it. A
 # `--match-head-commit` must name it; `--auto` must carry one, since
 # auto-merge lands whatever head the pull request holds when its checks pass,
 # and a push after this check would merge a head no audit cleared. A plain

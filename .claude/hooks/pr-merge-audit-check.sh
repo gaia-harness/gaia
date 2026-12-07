@@ -225,9 +225,9 @@ done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
 
-# Every gh call from here on, the sourced libraries' included, runs through
-# this function and so under the per-call bound of the runner in
-# audit-base-provenance.sh. gh has no request timeout of its own, and the
+# Every gh call from here on, the sourced libraries' included, runs under the
+# per-call bound of the runner in audit-base-provenance.sh: through this
+# function, or through the runner directly (_audit_github_query). gh has no request timeout of its own, and the
 # harness lets a hook that times out pass its merge, so one hung call would
 # fail this gate open. A call past the bound answers as a failed call, which
 # every caller already reads as no answer. The hook's registered timeout in
@@ -256,7 +256,7 @@ gate_emit_deny() {
   exit 0
 }
 
-# The gate's remaining checks live in two more siblings beside this file:
+# The gate's remaining checks live in three more siblings beside this file:
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
 #   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes

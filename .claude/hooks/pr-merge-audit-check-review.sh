@@ -2,7 +2,7 @@
 # pr-merge-audit-check-review.sh: the PR review a bypassed pull request owes before its merge.
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
-# its own. It reads the parent's globals ($root, $tree_root, $gate_arm_note),
+# its own. It reads the parent's globals ($root, $tree_root, $_library_directory),
 # the libraries the parent loaded, and resolve_pr_record and gate_resolve_base
 # from the bypass sibling. An audited pull request owes no review here: the
 # audit driver runs its own on the routes that have one.
@@ -50,7 +50,7 @@ gate_require_pr_review() {
   if ! review_reason="$(pr_review_verdict "$review_record" "$pr_record_number" "$pr_record_body" 1 "$tree_root" "$pr_record_head" "$base_tip")"; then
     case "$review_reason" in
       "no review record for PR #"*)
-        gate_emit_deny "BLOCKED: PR review: no review record for PR #${pr_record_number}. A pull request that bypasses the audit still owes one independent review: run it (wiki/concepts/PR Merge Workflow.md, ## Run the audit), dispose every finding, then retry gh pr merge."
+        gate_emit_deny "BLOCKED: PR review: no review record for PR #${pr_record_number}. A pull request that bypasses the audit still owes one independent review: run it (.claude/skills/gaia/references/pr-review.md), dispose every finding, then retry gh pr merge."
         ;;
       "commits after the review on PR #"*)
         gate_emit_deny "BLOCKED: PR review: ${review_reason}"
