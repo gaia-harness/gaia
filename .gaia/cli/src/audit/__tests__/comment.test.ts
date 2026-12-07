@@ -9,11 +9,11 @@ import {
   renderLeftovers,
   residueText,
 } from '../../residue/leftovers.js';
+import {modelDisplayName} from '../comment-format.js';
 import type {AuditSummary} from '../comment.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
-  modelDisplayName,
   renderComment,
   renderFindingsBlock,
   SUMMARY_MARKER,
@@ -361,6 +361,36 @@ describe('renderComment', () => {
       '| Oracle | Result |\n| --- | --- |\n| knip | 2 issues |\n| dependency advisories | output kept on the auditing machine |\n| semgrep | 3 hits |'
     );
     expect(text).not.toContain('see output');
+  });
+
+  test('an oracle result with a scope note keeps the note and still points at no dropped column', () => {
+    const text = renderComment(
+      summary({
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '|---|---|---|---|',
+          '| react-doctor | ran | see output (scope unresolved; ran anyway) | /out/rd.json |',
+        ].join('\n'),
+        route: 'specialist',
+      })
+    );
+
+    expect(text).toContain(
+      '| react-doctor | output kept on the auditing machine (scope unresolved; ran anyway) |'
+    );
+    expect(text).not.toContain('see output');
+  });
+
+  test('a clean run whose every finding was diverted never opens with no findings', () => {
+    const text = renderComment(
+      summary({
+        findings: [finding({isSecurity: true}), finding({isSecurity: true})],
+      })
+    );
+
+    expect(text).toContain(
+      '**Audit** of `4e7beff99`: no findings shown; 2 security findings diverted.'
+    );
   });
 
   test('a finding summary cannot break its table row', () => {

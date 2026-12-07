@@ -1,0 +1,118 @@
+import {isSpecialistAudit, listAnd, plural} from './comment-format.js';
+/** Why the specialist audit ran or was offered, as the audit comment words it. */
+import type {AuditSummary} from './comment.js';
+import type {SpecialistAuditSignal} from './signal.js';
+
+// Enough named paths for a human to see what fired; the rest are counted.
+const NAMED_SIGNAL_PATHS = 2;
+
+const firedPathsClause = (paths: readonly string[]): string => {
+  const named = paths.slice(0, NAMED_SIGNAL_PATHS).map((file) => `\`${file}\``);
+  const more = paths.length - named.length;
+  const list = (more > 0 ? [...named, `${more} more`] : named).join(', ');
+
+  return paths.length === 1 ?
+      `1 changed path is audit machinery or in the signal file (${list})`
+    : `${paths.length} changed paths are audit machinery or in the signal file (${list})`;
+};
+
+const raisedClause = (signal: SpecialistAuditSignal): string | undefined => {
+  const {critical, major, security} = signal.findingCounts;
+  const parts = [
+    critical > 0 ? `${critical} Critical` : '',
+    major > 0 ? `${major} Major` : '',
+    security > 0 ? `${security} security` : '',
+  ].filter((part) => part !== '');
+  const count = critical + major + security;
+
+  return parts.length === 0 ?
+      undefined
+    : `the review raised ${listAnd(parts)} finding${count === 1 ? '' : 's'}`;
+};
+
+// The signal's reasons as clauses: the fired paths, worded by `pathsText`,
+// then the findings the review raised.
+const signalReasons = (
+  signal: SpecialistAuditSignal,
+  pathsText: (paths: readonly string[]) => string
+): string[] => {
+  const raised = raisedClause(signal);
+  const {firedPaths} = signal;
+  const paths =
+    firedPaths === undefined ? ['the changed paths could not be read']
+    : firedPaths.length > 0 ? [pathsText(firedPaths)]
+    : [];
+
+  return [...paths, ...(raised === undefined ? [] : [raised])];
+};
+
+const escalationLine = (signal: SpecialistAuditSignal): string => {
+  const reasons = signalReasons(
+    signal,
+    (paths) => `${plural(paths.length, 'signal path')} changed`
+  );
+
+  return `Run after the audit, because no one was there to offer it to: ${listAnd(reasons)}.`;
+};
+
+const offerLine = (signal: SpecialistAuditSignal): string => {
+  if (!signal.isFired) {
+    return 'Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.';
+  }
+
+  const reasons = signalReasons(signal, firedPathsClause);
+  const kinds =
+    reasons.length === 1 ?
+      '1 kind of reason'
+    : `${reasons.length} kinds of reason`;
+
+  return `**Specialist audit offered** for ${kinds}: ${reasons.join(', and ')}.`;
+};
+
+/**
+ * Why the specialist audit ran or was offered: a light route, an unattended
+ * escalation (the default flow set the signal), the flag, or the offer.
+ */
+export const offerLines = (summary: AuditSummary): string[] => {
+  const signal = summary.specialistAuditSignal;
+
+  if (summary.route === 'light') {
+    return [
+      `Light route: ${summary.routeReason}; challengers, fix reviews and the PR review were skipped.`,
+    ];
+  }
+
+  if (isSpecialistAudit(summary)) {
+    return [
+      signal === undefined ?
+        'Asked for with `--specialist`.'
+      : escalationLine(signal),
+    ];
+  }
+
+  return signal === undefined ? [] : [offerLine(signal)];
+};
+
+/** The run line's `offered=` and `reasons=` fields. */
+export const offeredFields = (summary: AuditSummary): string => {
+  const signal = summary.specialistAuditSignal;
+
+  if (signal === undefined) {
+    return isSpecialistAudit(summary) ?
+        'offered=asked reasons=flag'
+      : 'offered=no reasons=none';
+  }
+
+  const {critical, major, security} = signal.findingCounts;
+  const reasons = [
+    ...(signal.firedPaths === undefined ? ['paths:unreadable'] : []),
+    ...(signal.firedPaths !== undefined && signal.firedPaths.length > 0 ?
+      [`paths:${signal.firedPaths.length}`]
+    : []),
+    ...(critical > 0 ? [`critical:${critical}`] : []),
+    ...(major > 0 ? [`major:${major}`] : []),
+    ...(security > 0 ? [`security:${security}`] : []),
+  ];
+
+  return `offered=${signal.isFired ? 'yes' : 'no'} reasons=${reasons.join(',') || 'none'}`;
+};

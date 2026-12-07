@@ -1,0 +1,184 @@
+/**
+ * The build-cost block the audit writes into the PR body: the build's own
+ * cost from `usage.sh pr --line`, with the audit's child sessions excluded.
+ */
+import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
+import {scrubForGitHub} from './comment.js';
+import {runBounded} from './gate.js';
+import type {PublishContext} from './publish.js';
+import type {ModelCallRecord} from './state.js';
+import {appendEvent} from './state.js';
+import {succeeded} from './step-helpers.js';
+
+export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
+
+export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
+
+// `usage.sh pr --line` takes the ledger lock and flushes unfinished sessions
+// before it reads; a held lock or a stalled jq would otherwise hang publish
+// with no verdict posted. Two minutes is well past a normal readout.
+const USAGE_TIMEOUT_SECONDS = 120;
+
+// One GitHub round trip; a minute covers a slow API without hanging publish.
+const GH_TIMEOUT_SECONDS = 60;
+
+// `runBounded` reports a deadline as exit 124.
+const TIMED_OUT_EXIT = 124;
+
+// Tail of the marker lines kept in the run log beside the matched error line.
+const MARKER_TAIL_CHARACTERS = 1000;
+
+// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`,
+// applied to one line at a time. `[ \t\n\v\f\r]` is its `[[:space:]]` in the C
+// locale; JS `\s` would also take Unicode spaces (NBSP, BOM, U+3000) the lib
+// does not count. `\r` also covers the carriage return that lib drops first.
+const HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
+
+/**
+ * The PR body without its head stamp. The stamp says the body's prose was
+ * re-read at a head; only the hand-posted status of a PR the merge hook
+ * bypasses checks it, and the audit's own fix commits would leave it naming
+ * a head before them.
+ */
+export const withoutHeadStamp = (body: string): string =>
+  body
+    .split('\n')
+    .filter((line) => !HEAD_STAMP_LINE.test(line))
+    .join('\n')
+    .trimEnd();
+
+/** The PR body with the build-cost block replaced, or appended once. */
+export const withBuildCost = (body: string, block: string): string => {
+  const start = body.indexOf(BUILD_COST_START);
+  const end = body.indexOf(BUILD_COST_END, start);
+
+  if (start === -1 || end === -1) return `${body.trimEnd()}\n\n${block}\n`;
+
+  return `${body.slice(0, start)}${block}${body.slice(end + BUILD_COST_END.length)}`;
+};
+
+// `usage.sh` prints a refused flag or argument as `usage <subcommand>: ...` on
+// stderr and still exits 0; a merge-base copy older than `--line` does that.
+const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
+
+const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
+
+const READOUT_FAILED =
+  "Unavailable: the usage readout failed; its error is in the audit's run log.";
+
+const isReadoutFailed = (usage: ProcessResult): boolean =>
+  usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr);
+
+const buildCostFigure = (usage: ProcessResult): string => {
+  // A readout cut off at the deadline may have printed a partial figure.
+  if (usage.exitCode === TIMED_OUT_EXIT) return READOUT_FAILED;
+
+  const stdout = usage.stdout.trim();
+
+  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
+    return 'Unavailable: usage tracking is inactive on the auditing machine.';
+  }
+
+  if (stdout !== '') return stdout;
+
+  if (isReadoutFailed(usage)) return READOUT_FAILED;
+
+  return 'Unavailable: the usage ledger holds no record for this pull request.';
+};
+
+// Why a figure is low or missing stays in the run log; the body carries the
+// figure. A failed readout is always logged, so the body's pointer at the run
+// log is never empty, and its error line survives a long marker tail.
+const logUsageMarkers = (
+  context: PublishContext,
+  usage: ProcessResult
+): void => {
+  const markers = usage.stderr.trim();
+
+  if (markers === '' && !isReadoutFailed(usage)) return;
+
+  const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0];
+
+  appendEvent(context.effects, context.auditFolder, {
+    ...(errorLine === undefined ? {} : {error: errorLine}),
+    exit_code: usage.exitCode,
+    kind: 'build-cost-markers',
+    markers: markers.slice(-MARKER_TAIL_CHARACTERS),
+  });
+};
+
+/**
+ * Writes the build's own cost into the PR body: `usage.sh pr --line`, with the
+ * audit's child sessions excluded, so the figure is the work, not the audit.
+ */
+export const replaceBuildCost = (
+  context: PublishContext,
+  calls: readonly ModelCallRecord[]
+): void => {
+  const {auditFolder, effects, machineryRoot, pr} = context;
+  const excluded = path.join(auditFolder, 'child-sessions.txt');
+
+  effects.writeFile(
+    excluded,
+    calls
+      .map((call) => call.sessionId)
+      .filter((id) => id !== '')
+      .map((id) => `${id}\n`)
+      .join('')
+  );
+
+  const usage = runBounded(
+    // The driver inherits the session id of the session that started it, which
+    // may still be writing its transcript. With the id set, `--line` flushes
+    // that session as finished and records a partial trailing message group.
+    {...context, env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined}},
+    USAGE_TIMEOUT_SECONDS,
+    [
+      'bash',
+      path.join(machineryRoot, '.gaia/scripts/usage.sh'),
+      'pr',
+      String(pr),
+      '--exclude-sessions',
+      excluded,
+      '--line',
+    ]
+  );
+
+  logUsageMarkers(context, usage);
+
+  const figure = buildCostFigure(usage);
+  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
+  const view = succeeded(
+    'gh pr view',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'view',
+      String(pr),
+      '--json',
+      'body',
+      '--jq',
+      '.body',
+    ])
+  );
+
+  const bodyFile = path.join(auditFolder, 'pr-body.md');
+
+  effects.writeFile(
+    bodyFile,
+    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, '')), block)
+  );
+
+  succeeded(
+    'gh pr edit',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'edit',
+      String(pr),
+      '--body-file',
+      bodyFile,
+    ])
+  );
+};

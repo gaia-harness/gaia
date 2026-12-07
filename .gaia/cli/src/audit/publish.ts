@@ -4,13 +4,14 @@
  * status, and the park.
  */
 import path from 'node:path';
-import type {ProcessResult} from '../util/run-process.js';
+import {replaceBuildCost} from './build-cost.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub, SUMMARY_MARKER} from './comment.js';
 import type {Effects} from './effects.js';
 import {parseJson} from './preflight.js';
 import type {AuditRecord, ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent, auditRecordSchema} from './state.js';
+import {succeeded} from './step-helpers.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -23,21 +24,8 @@ export type PublishContext = {
   root: string;
 };
 
-export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
-
-export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
-
 // GitHub refuses a status description over 140 characters.
 const STATUS_DESCRIPTION_LIMIT = 139;
-
-/** The result, or a throw of `<label> failed: <stderr>` on a non-zero exit. */
-const succeeded = (label: string, result: ProcessResult): ProcessResult => {
-  if (result.exitCode !== 0) {
-    throw new Error(`${label} failed: ${result.stderr.trim()}`);
-  }
-
-  return result;
-};
 
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>
@@ -197,130 +185,6 @@ export const upsertSummaryComment = (
   succeeded(
     'posting the summary comment',
     effects.run('gh', [...write, '-F', `body=@${bodyFile}`], {cwd: root})
-  );
-};
-
-// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`,
-// applied to one line at a time: `\s` is its `[[:space:]]`, and also takes the
-// `\r` that lib drops before matching.
-const HEAD_STAMP_LINE = /^\s*<!--\s*gaia-pr-body-head:/;
-
-/**
- * The PR body without its head stamp. The stamp says the body's prose was
- * re-read at a head; only the hand-posted status of a PR the merge hook
- * bypasses checks it, and the audit's own fix commits would leave it naming
- * a head before them.
- */
-export const withoutHeadStamp = (body: string): string =>
-  body
-    .split('\n')
-    .filter((line) => !HEAD_STAMP_LINE.test(line))
-    .join('\n')
-    .trimEnd();
-
-/** The PR body with the build-cost block replaced, or appended once. */
-export const withBuildCost = (body: string, block: string): string => {
-  const start = body.indexOf(BUILD_COST_START);
-  const end = body.indexOf(BUILD_COST_END, start);
-
-  if (start === -1 || end === -1) return `${body.trimEnd()}\n\n${block}\n`;
-
-  return `${body.slice(0, start)}${block}${body.slice(end + BUILD_COST_END.length)}`;
-};
-
-// `usage.sh` prints a refused flag or argument as `usage <subcommand>: ...` on
-// stderr and still exits 0; a merge-base copy older than `--line` does that.
-const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: /m;
-
-const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
-
-const buildCostFigure = (usage: {
-  exitCode: number;
-  stderr: string;
-  stdout: string;
-}): string => {
-  const stdout = usage.stdout.trim();
-
-  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
-    return 'Unavailable: usage tracking is inactive on the auditing machine.';
-  }
-
-  if (stdout !== '') return stdout;
-
-  if (usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr)) {
-    return "Unavailable: the usage readout failed; its error is in the audit's run log.";
-  }
-
-  return 'Unavailable: the usage ledger holds no record for this pull request.';
-};
-
-/**
- * Writes the build's own cost into the PR body: `usage.sh pr --line`, with the
- * audit's child sessions excluded, so the figure is the work, not the audit.
- */
-export const replaceBuildCost = (
-  context: PublishContext,
-  calls: readonly ModelCallRecord[]
-): void => {
-  const {auditFolder, effects, machineryRoot, pr, root} = context;
-  const excluded = path.join(auditFolder, 'child-sessions.txt');
-
-  effects.writeFile(
-    excluded,
-    calls
-      .map((call) => call.sessionId)
-      .filter((id) => id !== '')
-      .map((id) => `${id}\n`)
-      .join('')
-  );
-
-  const usage = effects.run(
-    'bash',
-    [
-      path.join(machineryRoot, '.gaia/scripts/usage.sh'),
-      'pr',
-      String(pr),
-      '--exclude-sessions',
-      excluded,
-      '--line',
-    ],
-    // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. With the id set, `--line` flushes
-    // that session as finished and records a partial trailing message group.
-    {cwd: root, env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined}}
-  );
-
-  // Why a figure is low stays in the run log; the body carries the figure.
-  if (usage.stderr.trim() !== '') {
-    appendEvent(effects, auditFolder, {
-      kind: 'build-cost-markers',
-      markers: usage.stderr.trim().slice(-1000),
-    });
-  }
-
-  const figure = buildCostFigure(usage);
-  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
-  const view = succeeded(
-    'gh pr view',
-    effects.run(
-      'gh',
-      ['pr', 'view', String(pr), '--json', 'body', '--jq', '.body'],
-      {cwd: root}
-    )
-  );
-
-  const bodyFile = path.join(auditFolder, 'pr-body.md');
-
-  effects.writeFile(
-    bodyFile,
-    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, '')), block)
-  );
-
-  succeeded(
-    'gh pr edit',
-    effects.run('gh', ['pr', 'edit', String(pr), '--body-file', bodyFile], {
-      cwd: root,
-    })
   );
 };
 

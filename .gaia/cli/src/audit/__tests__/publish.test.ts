@@ -1,18 +1,20 @@
 import {describe, expect, test} from 'vitest';
+import {
+  BUILD_COST_END,
+  BUILD_COST_START,
+  replaceBuildCost,
+  withBuildCost,
+  withoutHeadStamp,
+} from '../build-cost.js';
 import type {AuditSummary} from '../comment.js';
 import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
 import type {PublishContext} from '../publish.js';
 import {
-  BUILD_COST_END,
-  BUILD_COST_START,
   priceCalls,
   publishVerdict,
   recordDirectory,
-  replaceBuildCost,
   statusDescription,
   upsertSummaryComment,
-  withBuildCost,
-  withoutHeadStamp,
   writeRecord,
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
@@ -71,9 +73,24 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
   ...overrides,
 });
 
-const isGh = (call: RunCall, ...head: string[]): boolean =>
-  call.command === 'gh' &&
-  head.every((part, index) => call.args[index] === part);
+// The command a call runs, with a bounded run's deadline wrapper taken off.
+const argvOf = (call: RunCall): readonly string[] =>
+  call.command === 'bash' && call.args[2] === 'bounded-run' ?
+    call.args.slice(4)
+  : [call.command, ...call.args];
+
+const isGh = (call: RunCall, ...head: string[]): boolean => {
+  const [command, ...args] = argvOf(call);
+
+  return command === 'gh' && head.every((part, index) => args[index] === part);
+};
+
+// `bash <machinery>/usage.sh pr ...`, run under a deadline.
+const isUsage = (call: RunCall): boolean => {
+  const argv = argvOf(call);
+
+  return argv[0] === 'bash' && argv[2] === 'pr';
+};
 
 // The park script refuses an empty or over-long detail with exit 2; the
 // failure status has posted by then, so the detail is fixed before either.
@@ -210,7 +227,7 @@ describe('upsertSummaryComment', () => {
 test('replaceBuildCost excludes the audit children and writes the figure into the body block', () => {
   const effects = fakeEffects({
     onRun: (call) => {
-      if (call.command === 'bash' && call.args[1] === 'pr') {
+      if (isUsage(call)) {
         return {
           exitCode: 0,
           stderr: '! 1 session not yet flushed\n',
@@ -247,7 +264,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
     'child-a\nchild-b\n'
   );
   expect(
-    effects.runs.find((run) => run.args[1] === 'pr')?.args.slice(1)
+    argvOf(effects.runs.find(isUsage) ?? {args: [], command: ''}).slice(2)
   ).toEqual([
     'pr',
     '12',
@@ -279,7 +296,7 @@ test('replaceBuildCost reads usage without the starting session id, so it never 
     else process.env.CLAUDE_CODE_SESSION_ID = previous;
   }
 
-  const usage = effects.runs.find((run) => run.args[1] === 'pr');
+  const usage = effects.runs.find(isUsage);
 
   expect(usage?.options?.env).toBeDefined();
   expect(usage?.options?.env?.CLAUDE_CODE_SESSION_ID).toBeUndefined();
@@ -292,7 +309,7 @@ const buildCostBodyFor = (usage: {
 }): string => {
   const effects = fakeEffects({
     onRun: (call) => {
-      if (call.command === 'bash' && call.args[1] === 'pr') return usage;
+      if (isUsage(call)) return usage;
 
       if (isGh(call, 'pr', 'view')) return ok('Description.\n');
 
@@ -303,6 +320,20 @@ const buildCostBodyFor = (usage: {
   replaceBuildCost(contextFor(effects), []);
 
   return effects.files.get(`${FOLDER}/pr-body.md`) ?? '';
+};
+
+const buildCostEventsFor = (usage: {
+  exitCode: number;
+  stderr: string;
+  stdout: string;
+}): string => {
+  const effects = fakeEffects({
+    onRun: (call) => (isUsage(call) ? usage : undefined),
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  return effects.files.get(`${FOLDER}/events.jsonl`) ?? '';
 };
 
 describe('replaceBuildCost when usage prints no figure', () => {
@@ -337,6 +368,56 @@ describe('replaceBuildCost when usage prints no figure', () => {
       'Unavailable: the usage ledger holds no record for this pull request.'
     );
   });
+
+  test('a readout past its deadline says the readout failed, never a partial figure', () => {
+    const body = bodyFor({
+      exitCode: 124,
+      stderr: '',
+      stdout: 'At least 1.0M',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('At least 1.0M');
+  });
+});
+
+describe('replaceBuildCost logs a failed readout the body points at', () => {
+  test('a non-zero exit with no stderr still logs the exit code', () => {
+    const events = buildCostEventsFor({exitCode: 1, stderr: '', stdout: ''});
+
+    expect(events).toContain('"kind":"build-cost-markers"');
+    expect(events).toContain('"exit_code":1');
+  });
+
+  test('the usage error line survives a marker tail longer than the log keeps', () => {
+    const events = buildCostEventsFor({
+      exitCode: 0,
+      stderr: `usage pr: unknown flag --line\n${'  ! a marker line\n'.repeat(200)}`,
+      stdout: '',
+    });
+
+    expect(events).toContain('"error":"usage pr: unknown flag --line"');
+  });
+});
+
+test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
+  const effects = fakeEffects({
+    onRun: (call) =>
+      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  const bounded = effects.runs
+    .filter((run) => run.args[2] === 'bounded-run')
+    .map((run) => argvOf(run).slice(0, 3));
+
+  expect(bounded).toEqual([
+    ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
+    ['gh', 'pr', 'view'],
+    ['gh', 'pr', 'edit'],
+  ]);
+  expect(effects.runs.filter((run) => run.command === 'gh')).toEqual([]);
 });
 
 test('statusDescription stays under the GitHub limit', () => {
@@ -472,6 +553,12 @@ describe('withoutHeadStamp', () => {
         'Summary.\r\n\n\v<!--\fgaia-pr-body-head: abc -->\r\nMore.\r\n'
       )
     ).toBe('Summary.\r\n\nMore.');
+  });
+
+  test('keeps a line led by a Unicode space the shell lib does not count as a stamp', () => {
+    expect(withoutHeadStamp('Summary.\n <!-- gaia-pr-body-head: abc -->')).toBe(
+      'Summary.\n <!-- gaia-pr-body-head: abc -->'
+    );
   });
 
   test('a body with no stamp is unchanged', () => {

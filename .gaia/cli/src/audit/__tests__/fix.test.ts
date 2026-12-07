@@ -484,6 +484,92 @@ describe('the security writer', () => {
     expect(events).toContain('"behavior":"only owners read"');
     expect(events).toContain('"reason":"no entry point"');
   });
+
+  test('a kind outside access, forgery and secret never reaches the public notes', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [
+          {
+            behavior: 'only owners read',
+            kind: 'IDOR on /api/admin/users lets any user read',
+          },
+        ],
+      }),
+      writer(world, effects, {
+        reason: 'no entry point',
+        status: 'cannot_write',
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(context.state.tests).toEqual([
+      'A security test could not be written.',
+    ]);
+  });
+
+  const freeTextKind = 'IDOR on /api/admin/users lets any user read';
+
+  test.for<{
+    note: string;
+    path: string;
+    status: string;
+    worldOptions: Partial<World>;
+  }>([
+    {
+      note: 'A security test could not be written.',
+      path: 'cannot_write',
+      status: 'cannot_write',
+      worldOptions: {},
+    },
+    {
+      note: 'A security test edit was refused and reverted.',
+      path: 'a refused edit',
+      status: 'written',
+      worldOptions: {writerChecks: [1, 1], writerDelta: [testFile]},
+    },
+  ])(
+    'a kind outside access, forgery and secret never reaches the public PR comment ($path)',
+    async ({note, status, worldOptions}) => {
+      const world = newWorld(worldOptions);
+      const effects = worldEffects(world);
+      const {call, specs} = scriptedCalls([
+        fixer(world, effects, {
+          behaviors: [{behavior: 'only owners read', kind: freeTextKind}],
+        }),
+        writer(world, effects, {
+          file: testFile,
+          reason: 'no entry point',
+          status,
+        }),
+        idle,
+      ]);
+      const context = flowContext(effects, call);
+
+      await runFix(context, 'round-1', [finding()]);
+
+      expect(specs[1]?.prompt).toContain(freeTextKind);
+      expect(context.state.tests).toEqual([note]);
+
+      const comment = renderComment({
+        ...context.state,
+        calls: [],
+        head: 'a'.repeat(40),
+        isSpecialistRequested: false,
+        pricedCalls: [],
+        reason: '',
+        verdict: 'clean',
+        wallSeconds: 1,
+      });
+
+      expect(comment).toContain(note);
+      expect(comment).not.toContain(freeTextKind);
+      expect(comment).not.toContain('/api/admin/users');
+    }
+  );
 });
 
 describe('the fix-tier gate', () => {

@@ -5,7 +5,7 @@
  * steps each audit tier runs.
  */
 import path from 'node:path';
-import type {ProcessResult} from '../util/run-process.js';
+import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, lines} from './step-helpers.js';
@@ -106,16 +106,19 @@ const BOUNDED_RUN_SCRIPT = [
   'exit "$status"',
 ].join('\n');
 
-/** Runs `argv` in the audited root under a deadline (exit 124 past it). */
+/**
+ * Runs `argv` in the audited root under a deadline (exit 124 past it), with
+ * `context.env` as its environment when given.
+ */
 export const runBounded = (
-  context: Pick<FlowContext, 'effects' | 'root'>,
+  context: Pick<FlowContext, 'effects' | 'root'> & Pick<RunOptions, 'env'>,
   timeoutSeconds: number,
   argv: readonly string[]
 ): ProcessResult =>
   context.effects.run(
     'bash',
     ['-c', BOUNDED_RUN_SCRIPT, 'bounded-run', String(timeoutSeconds), ...argv],
-    {cwd: context.root}
+    {cwd: context.root, env: context.env}
   );
 
 /**

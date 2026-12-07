@@ -13,8 +13,6 @@
     ".claude/hooks/local-janitor.sh": 528,
     ".claude/hooks/provision-worktree.sh": 615,
     ".claude/hooks/workflow-doctrine-inject.sh": 586,
-    ".gaia/cli/src/audit/comment.ts": 660,
-    ".gaia/cli/src/audit/publish.ts": 497,
     ".gaia/cli/src/codify/compute-tally.ts": 427,
     ".gaia/cli/src/codify/tally.ts": 462,
     ".gaia/cli/src/fitness/apply.ts": 461,
