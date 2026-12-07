@@ -177,7 +177,8 @@ esac
 
 # shellcheck source=.gaia/tests/helpers/verify-harness-bats-lib.sh
 . "$_gaia_guard_script_directory/helpers/verify-harness-bats-lib.sh" 2>/dev/null
-if [ -z "${verify_whole_tree_file_mark_pattern:-}" ] || [ -z "${verify_whole_tree_test_mark_pattern:-}" ]; then
+if [ -z "${verify_whole_tree_file_mark_pattern:-}" ] || [ -z "${verify_whole_tree_test_mark_pattern:-}" ] \
+  || [ -z "${verify_whole_tree_read_scope_pattern:-}" ]; then
   echo "whole-tree-mark-guard: the mark patterns did not load from $_gaia_guard_script_directory/helpers/verify-harness-bats-lib.sh" >&2
   exit 2
 fi
@@ -924,6 +925,175 @@ readonly OWN_AWK='
       }
     }
 
+    function record_hit(i, idiom) {
+      hit_idiom[logical_start[i]] = idiom_label[idiom]
+      hit_kind[logical_start[i]] = idiom
+      hit_text[logical_start[i]] = logical_text[i]
+    }
+
+    # ---- the declared read scope -------------------------------------------
+    #
+    # A suite may declare the tracked paths its whole-tree tests read, on the
+    # line read_scope_pattern matches (the runner reads the same line through
+    # .gaia/tests/helpers/verify-harness-bats-lib.sh). Each operand is a
+    # directory ending in "/" or one file. Delta mode in the runner skips a
+    # declared suite whose scope misses the delta, so this guard holds every
+    # read it can see inside the scope and refuses a declaration it cannot
+    # bound.
+
+    # The literal paths one enumeration reads, space-separated and relative to
+    # the repository, a glob kept as written; FAILED when an operand is not
+    # literal, and "" for the whole repository.
+    function enumerated_paths(text, idiom,   name, base, result, piece)  {
+      result = ""
+      for (name in is_root) {
+        if (idiom_priority(text, name) != idiom) { continue }
+        base = evaluated_path("$" name, 0)
+        if (base == FAILED) { return FAILED }
+        piece = root_operands(text, name, idiom, base)
+        if (piece == FAILED) { return FAILED }
+        result = result " " piece
+      }
+      sub(/^ /, "", result)
+      return result
+    }
+    # The operand words of one idiom over one root variable.
+    function root_operands(text, name, idiom, base,   rest, word_count, words, w, word, result, after_separator, seen) {
+      rest = text
+      result = ""
+      if (idiom == 1 || idiom == 2) {
+        sub("^.*-C[ \t]+\"?\\$\\{?" name "\\}?\"?", "", rest)
+        if (idiom == 1) { sub(/^.*(^|[ \t])ls-files([ \t]|$)/, "", rest) } else { sub(/^.*(^|[ \t])grep([ \t]|$)/, "", rest) }
+        if (match(rest, /[|;&)<>]/)) { rest = substr(rest, 1, RSTART - 1) }
+        word_count = split(rest, words, /[ \t]+/)
+        after_separator = (idiom == 1)
+        seen = 0
+        for (w = 1; w <= word_count; w++) {
+          word = words[w]
+          if (word == "") { continue }
+          if (word == "--") { after_separator = 1; continue }
+          if (!after_separator || (idiom == 1 && word ~ /^-/)) {
+            # An ls-files option taking a separate argument, or any word of a
+            # git grep before --, could be a path this cannot tell apart.
+            if (idiom == 1 && word ~ /^-(x|X|-exclude|-exclude-from|-exclude-per-directory|-format|-with-tree)$/) { return FAILED }
+            continue
+          }
+          gsub(/["\047]/, "", word)
+          if (word ~ /[$`]/ || word ~ /^:/) { return FAILED }
+          result = result " " joined_operand(base, word)
+          seen = 1
+        }
+        if (idiom == 2 && !after_separator) { return FAILED }
+        if (!seen) { result = " " base }
+        sub(/^ /, "", result)
+        return result
+      }
+      if (idiom == 3) {
+        if (!match(rest, "find[ \t]+\"?\\$\\{?" name "\\}?[^ \t]*")) { return FAILED }
+        word = substr(rest, RSTART, RLENGTH)
+        sub(/^find[ \t]+/, "", word)
+        return root_tail_operand(word, name, base)
+      }
+      sub(/^.*[ \t]in[ \t]+/, "", rest)
+      sub(/;.*$/, "", rest)
+      word_count = split(rest, words, /[ \t]+/)
+      for (w = 1; w <= word_count; w++) {
+        if (!refers(words[w], name)) { continue }
+        word = root_tail_operand(words[w], name, base)
+        if (word == FAILED) { return FAILED }
+        result = result " " word
+      }
+      sub(/^ /, "", result)
+      return result
+    }
+    # "$ROOT"/a/b* or "$ROOT/a/b*": the path after the root variable.
+    function root_tail_operand(word, name, base,   tail) {
+      gsub(/["\047]/, "", word)
+      if (!match(word, "^\\$\\{?" name "\\}?")) { return FAILED }
+      tail = substr(word, RLENGTH + 1)
+      if (tail ~ /[$`]/) { return FAILED }
+      if (tail == "") { return base }
+      if (tail !~ /^\//) { return FAILED }
+      return joined_operand(base, substr(tail, 2))
+    }
+    function joined_operand(base, path) {
+      sub(/^\.\//, "", path)
+      if (path ~ /(^|\/)\.\.(\/|$)/) { return FAILED }
+      return (base == "") ? path : base "/" path
+    }
+    # 1 when the declared operands hold every path the enumerated pattern can
+    # name: the literal prefix of the pattern, before its first glob character,
+    # lies under a declared directory, or the pattern is a declared file.
+    function within_scope(pattern,   literal, d) {
+      if (pattern == FAILED) { return 0 }
+      literal = pattern
+      if (match(literal, /[*?[]/)) { literal = substr(literal, 1, RSTART - 1) } else { literal = literal "/" }
+      for (d = 1; d <= scope_count; d++) {
+        if (scope_operand[d] ~ /\/$/) {
+          if (index(literal, scope_operand[d]) == 1) { return 1 }
+        } else if (pattern == scope_operand[d]) {
+          return 1
+        }
+      }
+      return 0
+    }
+    function read_scope_line(text,   rest, word_count, words, w) {
+      if (scope_line) {
+        finding(FNR, "a second read scope line; a suite declares its read scope once")
+        return
+      }
+      scope_line = FNR
+      if (test_count > 0) {
+        finding(FNR, "the read scope line sits after the first @test; move it before the first test")
+      }
+      rest = text
+      sub(read_scope_pattern, "", rest)
+      word_count = split(rest, words, /[ \t]+/)
+      for (w = 1; w <= word_count; w++) {
+        if (words[w] == "") { continue }
+        if (words[w] ~ /[*?[$`"\047\\]/ || words[w] ~ /^\// || words[w] ~ /(^|\/)\.\.?(\/|$)/) {
+          finding(FNR, "read scope operand \"" words[w] "\" is not a repository-relative directory ending in / or a file path")
+          continue
+        }
+        scope_operand[++scope_count] = words[w]
+      }
+      if (scope_count == 0) { finding(FNR, "the read scope line names no path") }
+    }
+    function check_read_scope(   h, t, paths, path_count, path_list, q, any_marked) {
+      any_marked = 0
+      for (t = 1; t <= test_count; t++) {
+        if (!test_marked_at[t]) { continue }
+        any_marked = 1
+        if (!test_has_hit[t] && !outside_hit) {
+          finding(test_line_at[t], "test \"" test_name_at[t] "\" carries the whole-tree mark, but this guard sees no read in it to hold to the declared read scope (line " scope_line "); remove the read scope line")
+        }
+      }
+      if (!any_marked) {
+        finding(scope_line, "a read scope line in a suite with no whole-tree-marked test; remove it")
+      }
+      for (h = 1; h <= hit_count; h++) {
+        if (hit_kind_at[h] >= 5) {
+          finding(hit_line[h], "reaches the tracked tree through " hit_label[h] ", so its reads cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
+          continue
+        }
+        paths = enumerated_paths(hit_text_at[h], hit_kind_at[h])
+        if (paths == FAILED) {
+          finding(hit_line[h], "the " hit_label[h] " operand is not a literal path, so it cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
+          continue
+        }
+        if (paths == "") {
+          finding(hit_line[h], "the " hit_label[h] " reads the whole repository, outside the declared read scope (line " scope_line "); remove the read scope line")
+          continue
+        }
+        path_count = split(paths, path_list, " ")
+        for (q = 1; q <= path_count; q++) {
+          if (!within_scope(path_list[q])) {
+            finding(hit_line[h], "the " hit_label[h] " reads " path_list[q] ", outside the declared read scope (line " scope_line ")")
+          }
+        }
+      }
+    }
+
     # End of pass 1: the real-root fixpoint, then every hit keyed by the first
     # physical line of its logical line.
     function find_hits(   i, statement, equals_position, assigned_count, assigned_name, assigned_value, a, name, value, joins, known, changed, best, priority, function_name) {
@@ -979,7 +1149,7 @@ readonly OWN_AWK='
           priority = idiom_priority(logical_text[i], name)
           if (priority > 0 && (best == 0 || priority < best)) { best = priority }
         }
-        if (best > 0) { hit_idiom[logical_start[i]] = idiom_label[best] }
+        if (best > 0) { record_hit(i, best) }
       }
       assign_blocks()
       read_functions(FILENAME, suite_known ? suite_directory : FAILED, 1, 0)
@@ -1020,7 +1190,7 @@ readonly OWN_AWK='
       for (i = 1; i <= logical_count; i++) {
         if (is_comment(logical_text[i]) || logical_heredoc[i] || (logical_start[i] in hit_idiom)) { continue }
         best = call_hop(i)
-        if (best > 0) { hit_idiom[logical_start[i]] = idiom_label[best] }
+        if (best > 0) { record_hit(i, best) }
       }
       hits_found = 1
     }
@@ -1121,6 +1291,7 @@ readonly OWN_AWK='
       pending_test_marked = 0; test_mark_line = 0
       file_tag_whole_tree = 0; file_mark_line = 0
       hit_count = 0
+      scope_line = 0; scope_count = 0; outside_hit = 0
     }
     NR == FNR {
       gaia_scan_prepass($0)
@@ -1154,6 +1325,9 @@ readonly OWN_AWK='
         test_count++
         current_test = name
         current_test_marked = (pending_test_marked || file_tag_whole_tree)
+        test_name_at[test_count] = name
+        test_line_at[test_count] = FNR
+        test_marked_at[test_count] = current_test_marked
         if (!current_test_marked) { every_test_marked = 0 }
         if (!file_tag_whole_tree) { every_test_file_marked = 0 }
         pending_test_marked = 0
@@ -1162,6 +1336,8 @@ readonly OWN_AWK='
         command = physical
         sub(/^[ \t]*#[ \t]*bats[ \t]+/, "", command)
         read_tag_line(physical, command)
+      } else if (physical ~ read_scope_pattern) {
+        read_scope_line(physical)
       }
       if (!(FNR in hit_idiom) || gaia_scan_skip()) { next }
       hit_count++
@@ -1171,12 +1347,16 @@ readonly OWN_AWK='
       hit_test[hit_count] = current_test
       hit_test_marked[hit_count] = current_test_marked
       hit_waived[hit_count] = gaia_scan_suppressed("whole-tree-mark-guard")
+      hit_kind_at[hit_count] = hit_kind[FNR]
+      hit_text_at[hit_count] = hit_text[FNR]
+      if (hit_in_test[hit_count]) { test_has_hit[test_count] = 1 } else { outside_hit = 1 }
     }
     END {
       if (test_mark_line) {
         finding(test_mark_line, "the whole-tree test mark has no @test after it, so bats never applies it")
       }
       if (gaia_scan_end(file, 1, "whole-tree-mark-guard", 0, 0)) { findings++ }
+      if (scope_line) { check_read_scope() }
       file_marked = (test_count > 0) ? every_test_file_marked : file_tag_whole_tree
       for (h = 1; h <= hit_count; h++) {
         if (hit_waived[h] || file_marked) { continue }
@@ -1229,6 +1409,7 @@ for suite_path in ${scan_paths[@]+"${scan_paths[@]}"}; do
     -v root="$root" -v suite_relative="$suite_relative" \
     -v file_mark_pattern="$verify_whole_tree_file_mark_pattern" \
     -v test_mark_pattern="$verify_whole_tree_test_mark_pattern" \
+    -v read_scope_pattern="$verify_whole_tree_read_scope_pattern" \
     "$GAIA_GUARD_AWK$OWN_AWK" "$suite_path" "$suite_path"
   scan_status=$?
   case "$scan_status" in

@@ -17,6 +17,13 @@ verify_whole_tree_file_mark_pattern='^# bats file_tags=([^,]*,)*whole-tree(,|$)'
 verify_whole_tree_test_mark_pattern='^# bats test_tags=([^,]*,)*whole-tree(,|$)'
 verify_whole_tree_mark_pattern='^# bats (file|test)_tags=([^,]*,)*whole-tree(,|$)'
 
+# A marked suite's declared read scope: one line before the first @test whose
+# operands, after the prefix, are each a repository-relative directory ending
+# in "/" or one file. Delta mode skips a declared suite whose scope misses the
+# delta; the mark guard holds every read it can see inside the scope and
+# refuses a declaration it cannot bound.
+verify_whole_tree_read_scope_pattern='^# whole-tree-reads:'
+
 # The installed-dependencies mark, file-level only: a suite whose tests read the
 # installed node_modules carries it, and the change-scoped legs run such a suite
 # in full on a dependency bump. The mark guard derives the set and reads this.
@@ -306,6 +313,33 @@ verify_dependency_reading_items() {
     [ -f "$tree/$suite_path" ] && grep -qE "$verify_installed_dependencies_mark_pattern" "$tree/$suite_path" \
       && printf '%s\n' "$item"
   done <"$items" | LC_ALL=C sort -u
+}
+
+# verify_read_scope_misses <tree> <suite> <NUL-delimited delta file>: succeed
+# only when the suite declares a read scope and no delta path falls inside it.
+# Fails, so the suite runs, on no declaration, an operand the guard would
+# refuse, or an unreadable file.
+verify_read_scope_misses() {
+  local tree="$1" suite="$2" delta_file="$3" scope_line operand delta_path
+  local -a operands
+  scope_line="$(grep -m 1 -E "$verify_whole_tree_read_scope_pattern" "$tree/$suite" 2>/dev/null)" || return 1
+  scope_line="${scope_line#"# whole-tree-reads:"}"
+  read -r -a operands <<<"$scope_line"
+  [ "${#operands[@]}" -gt 0 ] || return 1
+  for operand in "${operands[@]}"; do
+    case "$operand" in
+      /* | *[*?[\\\"\'\$\`]* | ../* | */../* | ./* | */./* | .. | .) return 1 ;;
+    esac
+  done
+  while IFS= read -r -d '' delta_path; do
+    for operand in "${operands[@]}"; do
+      case "$operand" in
+        */) [ "${delta_path#"$operand"}" != "$delta_path" ] && return 1 ;;
+        *) [ "$delta_path" = "$operand" ] && return 1 ;;
+      esac
+    done
+  done <"$delta_file"
+  return 0
 }
 
 # verify_marked_suites <tree>: every tracked suite carrying the whole-tree mark.

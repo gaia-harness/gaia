@@ -38,8 +38,9 @@
 #
 # Delta mode verifies only what changed since the branch's last pass record:
 # shell-lint and the change selector over <recorded head>..HEAD, plus
-# line-limit, knip, the distribution checks and every whole-tree-marked test, the
-# set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
+# line-limit, knip, the distribution checks and the whole-tree-marked tests:
+# every marked suite but one whose declared read scope (the
+# verify_whole_tree_read_scope_pattern line) misses the delta. It runs branch mode instead,
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
 # pass: each non-empty delta_fallback_reason assignment in the delta-mode
 # decision block below is one such case. A record a delta writes carries
@@ -416,6 +417,7 @@ else
   # the change selector picks suites over it.
   round_delta_arguments=()
   verify_round_delta_file=""
+  delta_paths_read=0
   if [ "$mode" = round ] || [ "$mode" = delta ]; then
     if [ "$mode" = delta ]; then
       round_delta_arguments=("$delta_base" HEAD)
@@ -431,8 +433,10 @@ else
       delta_description="the root commit"
     fi
     verify_round_delta_file="$run_temporary_directory/round-delta"
+    delta_paths_read=1
     if ! verify_git -c core.quotepath=false diff --name-only --no-renames -z \
       ${round_delta_arguments[@]+"${round_delta_arguments[@]}"} -- >"$verify_round_delta_file" 2>/dev/null; then
+      delta_paths_read=0
       # Fail wide: an unread delta lints the whole tree rather than nothing.
       printf 'WARN  the %s delta could not be read; shell-lint covers the whole tree\n' "$mode"
       verify_round_delta_file=""
@@ -526,6 +530,23 @@ else
       marked_discovered_count=$(wc -l <"$marked_suites")
       LC_ALL=C comm -23 "$marked_suites" "$selected_suites" >"$marked_suites.only"
       mv "$marked_suites.only" "$marked_suites"
+      # Delta mode drops a marked suite whose declared read scope misses the
+      # delta. Branch mode keeps the whole set, and an unread delta keeps it
+      # too: an empty path list would miss every scope.
+      if [ "$mode" = delta ] && [ "$delta_paths_read" -eq 1 ]; then
+        : >"$marked_suites.in-scope"
+        scope_skipped_count=0
+        while IFS= read -r marked_suite; do
+          if verify_read_scope_misses "$verified_root" "$marked_suite" "$run_temporary_directory/round-delta"; then
+            scope_skipped_count=$((scope_skipped_count + 1))
+          else
+            printf '%s\n' "$marked_suite" >>"$marked_suites.in-scope"
+          fi
+        done <"$marked_suites"
+        mv "$marked_suites.in-scope" "$marked_suites"
+        [ "$scope_skipped_count" -gt 0 ] \
+          && printf 'NOTE  bats whole-tree: %s marked suite(s) not run: each declared read scope misses the delta\n' "$scope_skipped_count"
+      fi
     fi
 
     if [ "$marked_discovery_failed" -eq 1 ]; then
@@ -537,7 +558,9 @@ else
     elif [ "$run_whole_tree" -eq 0 ]; then
       verify_skip "bats whole-tree" "$whole_tree_skip_reason"
     elif [ ! -s "$marked_suites" ]; then
-      if [ "${marked_discovered_count:-0}" -gt 0 ]; then
+      if [ "${scope_skipped_count:-0}" -gt 0 ]; then
+        verify_skip "bats whole-tree" "every marked suite left to run declares a read scope the delta misses"
+      elif [ "${marked_discovered_count:-0}" -gt 0 ]; then
         verify_skip "bats whole-tree" "every marked suite runs in full under bats selected"
       else
         verify_skip "bats whole-tree" "no tracked suite carries the whole-tree mark"
