@@ -264,9 +264,9 @@ gaia_gh_subcommand_index() {
 # `--match-head-commit` value. Both are read only from flag positions, so a
 # lookalike word that is another flag's value (`-t --match-head-commit=<x>`)
 # is never one of them. Returns 0 when it read the merge invocation
-# completely, any of the four left empty, 1 when it abstains: the tool call's
-# first command is not the merge, or the merge carries a flag shape this
-# parser does not model.
+# completely, each variable at its default when the merge does not carry it,
+# 1 when it abstains: the tool call's first command is not the merge, or the
+# merge carries a flag shape this parser does not model.
 #
 # The cost of the first-command requirement is that `<something> && <merge>`
 # in one tool call is not read. That shape is not how this repository merges
