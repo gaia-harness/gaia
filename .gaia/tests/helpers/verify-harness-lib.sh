@@ -238,8 +238,8 @@ verify_execute_check() {
       return "$line_limit_status"
       ;;
     cli-knip)
-      # Colour off: knip colours its headings when FORCE_COLOR or CI is set,
-      # and verify_extract_items reads the plain headings.
+      # Colour off: knip colours its headings when FORCE_COLOR=1, and
+      # verify_extract_items reads the plain headings.
       # shellcheck disable=SC2086
       (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $verify_cli_knip_command) >"$output_file" 2>&1 </dev/null
       ;;
