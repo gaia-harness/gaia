@@ -106,10 +106,9 @@ gate_empty_is_decisive() {
 
 # gate_merge_flags_bind_head <number> <head>: deny a merge command that names
 # a head other than <head>, the head whose record cleared it, or runs `--auto`
-# without naming it. A
-# `--match-head-commit` must name it; `--auto` must carry one, since
-# auto-merge lands whatever head the pull request holds when its checks pass,
-# and a push after this check would merge a head no audit cleared. A plain
+# without naming it: auto-merge lands whatever head the pull request holds
+# when its checks pass, and a push after this check would merge a head no
+# audit cleared. A plain
 # merge without the flag is bound only by the moment between this check and
 # gh's call, a race this gate accepts. The words split on whitespace exactly as
 # the shell does, because gate_merge_command_readable already refused every
