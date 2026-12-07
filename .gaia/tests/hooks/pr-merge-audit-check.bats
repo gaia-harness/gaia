@@ -420,6 +420,31 @@ CASES
   done
 }
 
+# The out-of-scope classifier allowlists all of .claude/, so a hook or settings
+# change passes it; only the member that owns the file keeps the bypass shut.
+# bats test_tags=protected
+@test "a member-owned change under an allowlisted folder needs an audit record (case table)" {
+  local row cases=0
+  for row in .claude/settings.json .claude/hooks/probe-hook.sh; do
+    echo "case: $row"
+    cases=$((cases + 1))
+    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
+    mgf_init
+    write_builtin_descriptor "$REPO"
+    mgf_commit "$row" "{}"
+    mgf_record 12 false "chore: x" "$row"
+    mgf_run_merge
+    assert_denied || return 1
+    reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for a member-owned change" >&2; return 1; }
+    mgf_audit_record 12 clean >/dev/null
+    mgf_run_merge
+    assert_allowed || return 1
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted on the audited allow" >&2; return 1; }
+  done
+  [ "$cases" -eq 2 ]
+}
+
 # The diff is docs-only, so the out-of-scope bypass would allow it with a
 # working resolver: here only the record check can decide.
 # bats test_tags=protected
@@ -434,6 +459,41 @@ CASES
   mgf_run_merge
   assert_allowed || return 1
   [ "$(mgf_post_count)" -eq 0 ]
+}
+
+# The resolver is replaced by one that answers an empty member set, exit 0, so
+# only the roster's own ownership of a changed path can keep the bypass shut.
+# Each case first proves that resolver lets a docs-only diff bypass (allow, a
+# stamp POST), so the later deny comes from the owned path alone.
+# bats test_tags=protected
+@test "an empty member set never fires the out-of-scope bypass on a roster-owned path (case table)" {
+  local row posts_before owner cases=0
+  for row in .claude/hooks/probe-hook.sh .claude/settings.json; do
+    echo "case: $row"
+    cases=$((cases + 1))
+    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
+    mgf_init
+    write_builtin_descriptor "$REPO"
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$REPO/.gaia/scripts/resolve-audit-members.sh"
+    chmod +x "$REPO/.gaia/scripts/resolve-audit-members.sh"
+
+    mgf_commit "docs/guide.md" "guide"
+    mgf_record 12 false "docs: guide" "docs/guide.md"
+    mgf_run_merge
+    assert_allowed || return 1
+    posts_before="$(mgf_post_count)"
+    [ "$posts_before" -ge 1 ] || { echo "control allow posted no bypass stamp" >&2; return 1; }
+
+    mgf_commit "$row" "{}"
+    owner="$(bash -c '. "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" && audit_owner_for_path "$2"' _ "$REPO" "$row")"
+    [ -n "$owner" ] || { echo "fixture: $row has no roster owner" >&2; return 1; }
+    mgf_record 12 false "docs: guide" "docs/guide.md" "$row"
+    mgf_run_merge
+    assert_denied || return 1
+    reason | grep -qF -- "has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted for a roster-owned change" >&2; return 1; }
+  done
+  [ "$cases" -eq 2 ]
 }
 
 # Each case first proves the out-of-scope bypass fires (allow, one stamp POST)
@@ -545,6 +605,49 @@ CASES
   reason | grep -qF -- 'needs no audit' && { printf 'the unbound deny replaced the --auto deny: %s\n' "$(reason)" >&2; return 1; }
   mgf_run_merge "gh pr merge 31 --auto --squash --match-head-commit ${other_github_head}"
   assert_allowed
+}
+
+# A record check that dies before printing a decision (here SIGKILLed at its
+# base-ancestry read, the last step before its allow) must not reach the
+# harness as an allow: an empty answer from a dead check is not a clean record.
+# The git wrapper kills only its own parent, the record check's subshell, and
+# only on the ancestry read against a remote-tracking ref, so every other git
+# call runs the real git.
+# bats test_tags=protected
+@test "an unbound bypass denies when the record check dies without printing a decision" {
+  local other_github_head='0123456789abcdef0123456789abcdef01234567' real_git wrapper_directory kill_log
+  mgf_commit "wiki/page.md" "doc"
+  mgf_record 12 false "docs: page" "wiki/page.md"
+  jq -c --arg head "$other_github_head" '.number = 31 | .headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
+  mgf_audit_record 31 clean "$other_github_head" >/dev/null
+
+  # Control: unharmed, the record check clears the merge.
+  mgf_run_merge 'gh pr merge 31 --squash'
+  assert_allowed || { echo "control: the clean record did not clear the merge" >&2; return 1; }
+
+  real_git="$(command -v git)"
+  wrapper_directory="$BATS_TEST_TMPDIR/git-killer"
+  kill_log="$wrapper_directory/killed"
+  mkdir -p "$wrapper_directory"
+  cat > "$wrapper_directory/git" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" merge-base --is-ancestor "*" refs/remotes/origin/"*)
+    printf '%s\n' "\$PPID" >> "$kill_log"
+    kill -KILL "\$PPID"
+    exit 1
+    ;;
+esac
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$wrapper_directory/git"
+  : > "$MGF_GH_LOG"
+  PATH="$wrapper_directory:$PATH" mgf_run_merge 'gh pr merge 31 --squash'
+
+  [ -s "$kill_log" ] || { echo "the record check never reached its ancestry read; the fault was not injected" >&2; return 1; }
+  assert_denied || return 1
+  reason | grep -qF -- 'failed (exit 137) before it reached a decision' || { printf 'deny does not name the dead record check: %s\n' "$(reason)" >&2; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "a status was posted for a merge the record check never decided" >&2; return 1; }
 }
 
 # bats test_tags=protected

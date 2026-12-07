@@ -277,6 +277,14 @@ check_out_of_scope_pr() {
     audit_out_of_scope_allowlisted "$path" || return 1
   done <<< "$changed"
 
+  # The member resolver's empty answer is not taken on trust: it also answers
+  # empty, exit 0, when its own base does not resolve. Any path in this diff
+  # that a roster member owns (a hook or script under an allowlisted folder)
+  # needs that member's audit.
+  local owned_paths
+  owned_paths="$(printf '%s\n' "$changed" | audit_owners_for_paths | awk -F'\t' '$2 != "-" { print $1 }')" || return 1
+  [ -z "$owned_paths" ] || return 1
+
   # Bind to the pull request the COMMAND names, for the reason the chore(deps)
   # bypass above gives: every path checked so far belongs to the CURRENT
   # BRANCH's change set, which need not be the change set of the pull request

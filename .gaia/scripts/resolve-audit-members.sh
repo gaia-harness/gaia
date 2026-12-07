@@ -27,8 +27,9 @@
 #   Exit 0 covers every ANSWERABLE query, including an empty diff, an
 #   unresolvable diff base, and an unknown flag, so consumers can parse stdout
 #   unconditionally there. Exit 2 means the query is UNANSWERABLE: the audited
-#   root does not resolve, from --root or from cwd, or its .gaia/audit-ci.yml
-#   has no `auditors:` roster. Nothing lands on stdout and
+#   root does not resolve, from --root or from cwd, its .gaia/audit-ci.yml
+#   has no `auditors:` roster, or the classifier libraries beside this script
+#   do not load. Nothing lands on stdout and
 #   one diagnostic line lands on stderr. A caller must never read a non-zero
 #   exit as an empty member set: "I could not answer" is not "nobody is owed",
 #   and a gate that conflates them clears a diff no dispatched member read.
@@ -80,8 +81,9 @@ print_usage() {
 Usage: resolve-audit-members.sh [--root <path>] [--base <ref>]
   Emits the dispatched auditor member set (one name per line, sorted) for the
   current branch's diff. Empty output = entire diff out of scope. Exit 0 on
-  every answerable query; exit 2 when the audited root does not resolve or
-  its .gaia/audit-ci.yml has no auditors: roster.
+  every answerable query; exit 2 when the audited root does not resolve, its
+  .gaia/audit-ci.yml has no auditors: roster, or the classifier libraries
+  beside this script do not load.
 USAGE
 }
 
@@ -148,17 +150,21 @@ fi
 #
 # Resolved from this script's OWN on-disk location, never cwd, never
 # $repo_root: the bats suites run this script with cwd inside a sandbox that
-# has no .claude/ at all. Absent or unreadable module: this resolver is a
-# query, not a gate, so it fails safe to its existing empty-stdout contract
-# rather than crash. (The merge gate, not this resolver, is where an absent
-# module must deny.)
+# has no .claude/ at all. Absent or unreadable module: the query is
+# unanswerable, so it exits 2 like every other unanswerable query. An empty
+# exit 0 here would tell the merge gate that no member is owed, and its
+# out-of-scope bypass would clear a hook or script change nobody audited.
 # Bracketed in `set +e` because errexit is armed above: a module that is present
 # but unparseable abandons the shell AT the load, so an `-f` test ahead of it
-# proves nothing and the fail-safe below is never reached. Testing what the
-# modules DEFINE routes absent and unparseable to the same empty-stdout exit.
+# proves nothing and the exit below is never reached. Testing what the
+# modules DEFINE routes absent and unparseable to the same exit.
+library_load_failed() {
+  echo "resolve-audit-members: cannot load the ownership classifier from .claude/hooks/lib beside this script; restore it (it ships with the framework)" >&2
+  exit 2
+}
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.claude/hooks/lib" 2>/dev/null && pwd)" || true
 if [ -z "$_library_directory" ]; then
-  exit 0
+  library_load_failed
 fi
 set +e
 # shellcheck source=/dev/null
@@ -170,10 +176,10 @@ set -e
 # A truncated copy parses as far as the truncation and defines every function
 # ahead of it, so a probe of an early export answers yes for a copy missing what
 # the call it gates will itself reach, and the run then dies at that inner call
-# instead of taking the empty-stdout exit. The last definition is the one probe
+# instead of taking the unanswerable exit. The last definition is the one probe
 # that needs no reasoning about which internal call goes how deep.
-type audit_owners_for_paths >/dev/null 2>&1 || exit 0
-type audit_local_base_reference >/dev/null 2>&1 || exit 0
+type audit_owners_for_paths >/dev/null 2>&1 || library_load_failed
+type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
 if ! audit_scope_init "$repo_root" 2>/dev/null; then
   echo "resolve-audit-members: ${repo_root}/.gaia/audit-ci.yml has no auditors: roster; restore the auditors: block from the copy of .gaia/audit-ci.yml GAIA ships" >&2

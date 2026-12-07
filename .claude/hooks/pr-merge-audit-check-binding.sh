@@ -247,6 +247,19 @@ ${run_hint}"
   return 0
 }
 
+# gate_relay_record_decision <decision> <exit status>: print the deny a
+# subshell run of gate_require_clean_record produced, and exit. A subshell that
+# died before printing one (a `set -u` abort, a jq failure, a killed child)
+# leaves no deny, and relayed as is its blank line would reach the harness as
+# an allow, so the gate denies instead.
+gate_relay_record_decision() {
+  if [ "$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$1" 2>/dev/null)" = deny ]; then
+    printf '%s\n' "$1"
+    exit 0
+  fi
+  gate_emit_deny "PR merge gate: the audit record check for this merge failed (exit $2) before it reached a decision, so the gate denies rather than allow a merge nothing checked. Retry the merge; if this repeats, report it as a gate defect."
+}
+
 # gate_deny_unclean_bypass_record: a bypass never stamps success over the
 # driver's own verdict for the same head. When an audit of local HEAD parked
 # or was interrupted, its failure stands and the merge denies; a record that

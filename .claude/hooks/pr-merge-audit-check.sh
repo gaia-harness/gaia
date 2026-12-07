@@ -381,7 +381,7 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
       *' has no audit record for its head '* \
         | *'cannot read the merge command well enough to tell which pull request it targets'* \
         | *'not a pull request number, and this gate checks a record only'*) ;;
-      *) printf '%s\n' "$_gate_record_decision"; exit 0 ;;
+      *) gate_relay_record_decision "$_gate_record_decision" "$_gate_record_decision_exit" ;;
     esac
     if [ "$out_of_scope_unbound" -eq 1 ]; then
       gate_deny_unbound_bypass 'every path it changes is outside audit scope'
