@@ -1194,10 +1194,11 @@ own_awk_functions() {
   # resolve_paths and the functions they call), not tokenizing.
   # The declared read scope adds check_read_scope, enumerated_paths,
   # joined_operand, read_scope_line, record_hit, root_operands,
-  # root_tail_operand and within_scope. They split the text of a hit the
-  # scan already located into operand words and hold each against the
-  # declared paths, refusing an operand they cannot read as a literal path;
-  # they keep no quote or heredoc state of their own.
+  # root_tail_operand and within_scope. record_hit keeps the text of each hit
+  # the scan located and read_scope_line reads the declaration; the rest split
+  # a hit's text into operand words and hold each against the declared paths,
+  # refusing an operand they cannot read as a literal path. None keeps quote
+  # or heredoc state of its own.
   actual="$(own_awk_functions "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh")"
   expected="$(printf '%s\n' assign_blocks bats_applies_whole_tree builds_suffix_path call_hop check_read_scope collect_line default_tree_script earlier_points_at_fixture enumerated_paths evaluated_path find_hits finding fixture_expression fixture_reference fixture_tree handed_to helper_reaches heredoc_word idiom_priority is_comment joined_operand joined_path literal_tail load_tracked masked_single_quotes moves_away names_only names_root normalize_path parameter_aliases parent_of read_functions read_scope_line read_tag_line record_hit refers resolve_paths root_operands root_reassigned root_tail_operand runs_from scans_own_tree statement_points_at_fixture test_name_of within_scope)"
   [ "$actual" = "$expected" ]
