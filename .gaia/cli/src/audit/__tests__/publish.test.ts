@@ -5,12 +5,14 @@ import type {PublishContext} from '../publish.js';
 import {
   BUILD_COST_END,
   BUILD_COST_START,
+  priceCalls,
   publishVerdict,
   recordDirectory,
   replaceBuildCost,
   statusDescription,
   upsertSummaryComment,
   withBuildCost,
+  withoutHeadStamp,
   writeRecord,
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
@@ -36,7 +38,7 @@ const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   head: HEAD,
   pr: 12,
   reason: '',
-  route: 'full',
+  route: 'specialist',
   route_reason: 'default',
   schema: 1,
   verdict: 'clean',
@@ -45,21 +47,24 @@ const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
 });
 
 const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
-  callCostsUsd: [],
   calls: [],
   ciPreexisting: [],
   findings: [],
   head: HEAD,
   leftovers: [],
   oracles: '',
+  pricedCalls: [],
   reason: '',
   requirementQuestions: [],
   requirements: [],
-  route: 'full',
+  route: 'specialist',
   routeReason: 'default',
   rulings: [],
+  securityTests: [],
   sources: undefined,
+  specialistAuditSignal: undefined,
   tests: [],
+  testValue: undefined,
   verdict: 'clean',
   wallSeconds: 0,
   ...overrides,
@@ -205,10 +210,16 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
   const effects = fakeEffects({
     onRun: (call) => {
       if (call.command === 'bash' && call.args[1] === 'pr') {
-        return ok('Cost: 1.0M tokens, $2.00, 10m0s\n');
+        return {
+          exitCode: 0,
+          stderr: '! 1 session not yet flushed\n',
+          stdout: 'At least 1.0M tokens, $2.00, 10m00s.\n',
+        };
       }
 
-      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+      if (isGh(call, 'pr', 'view')) {
+        return ok('Description.\n<!-- gaia-pr-body-head: abc -->\n');
+      }
 
       return undefined;
     },
@@ -217,6 +228,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
     cliCostUsd: 0,
     exitCode: 0,
     kind: 'review',
+    label: 'Review',
     model: 'opus',
     sessionId: 'child-a',
     step: 'review-1',
@@ -235,9 +247,18 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
   );
   expect(
     effects.runs.find((run) => run.args[1] === 'pr')?.args.slice(1)
-  ).toEqual(['pr', '12', '--exclude-sessions', `${FOLDER}/child-sessions.txt`]);
+  ).toEqual([
+    'pr',
+    '12',
+    '--exclude-sessions',
+    `${FOLDER}/child-sessions.txt`,
+    '--line',
+  ]);
   expect(effects.files.get(`${FOLDER}/pr-body.md`)).toBe(
-    `Description.\n\n${BUILD_COST_START}\n## Build cost\n\nCost: 1.0M tokens, $2.00, 10m0s\n${BUILD_COST_END}\n`
+    `Description.\n\n${BUILD_COST_START}\n## Build cost\n\nAt least 1.0M tokens, $2.00, 10m00s. The audit's own cost is in its comment.\n${BUILD_COST_END}\n`
+  );
+  expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+    'not yet flushed'
   );
 });
 
@@ -356,5 +377,64 @@ describe('publishVerdict', () => {
       effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
     ).toBe(false);
     expect(effects.runs.some((run) => isGh(run, 'pr', 'edit'))).toBe(false);
+  });
+});
+
+describe('withoutHeadStamp', () => {
+  test('drops every head stamp line and keeps the rest of the body', () => {
+    expect(
+      withoutHeadStamp(
+        'Summary.\n<!-- gaia-pr-body-head: abc -->\nMore.\n  <!-- gaia-pr-body-head: def -->\n'
+      )
+    ).toBe('Summary.\nMore.');
+  });
+
+  test('a body with no stamp is unchanged', () => {
+    expect(withoutHeadStamp('Summary.\n\nMore.')).toBe('Summary.\n\nMore.');
+  });
+});
+
+describe('priceCalls', () => {
+  const call = {
+    cliCostUsd: 3,
+    exitCode: 0,
+    kind: 'review',
+    label: 'Review',
+    model: 'opus',
+    sessionId: 's',
+    step: 'review-1',
+    usageByModel: {
+      'claude-haiku-4-5': {
+        cache_read: 0,
+        cache_write_1h: 0,
+        cache_write_5m: 0,
+        fresh_input: 900,
+        output: 0,
+      },
+      'claude-opus-5-5': {
+        cache_read: 0,
+        cache_write_1h: 0,
+        cache_write_5m: 0,
+        fresh_input: 100,
+        output: 0,
+      },
+    },
+    wallSeconds: 1,
+  };
+
+  test('each model is priced on its own row and the costliest names the call', () => {
+    const effects = fakeEffects({onRun: () => ok('[0.1,2.5]\n')});
+
+    expect(priceCalls(contextFor(effects), [call], '2026-12-08')).toEqual([
+      {costUsd: 2.6, model: 'claude-opus-5-5'},
+    ]);
+  });
+
+  test('when pricing fails the CLI figure stands and the most tokens name the model', () => {
+    const effects = fakeEffects({onRun: () => fail('no rates')});
+
+    expect(priceCalls(contextFor(effects), [call], '2026-12-08')).toEqual([
+      {costUsd: 3, model: 'claude-haiku-4-5'},
+    ]);
   });
 });

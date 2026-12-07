@@ -70,17 +70,17 @@ test('a light classifier line with only web app paths routes light and runs the 
   ]);
 });
 
-test('a full classifier line routes full with its reason', () => {
+test('a not-light classifier line routes specialist with its reason', () => {
   expect(route(ok('full\tover-cap\n')).result).toEqual({
     reason: 'over-cap',
-    route: 'full',
+    route: 'specialist',
   });
 });
 
-test('a classifier error routes full and says why', () => {
+test('a classifier error routes specialist and says why', () => {
   expect(route(fail('boom', 2)).result).toEqual({
     reason: 'the route classifier exited 2',
-    route: 'full',
+    route: 'specialist',
   });
 });
 
@@ -90,14 +90,14 @@ test.each([
   ['an extra field', 'light\tquick-eligible\textra\n'],
   ['two lines', 'light\tquick-eligible\nfull\tover-cap\n'],
   ['no output', ''],
-])('an unparseable classifier line (%s) routes full', (_name, stdout) => {
+])('an unparseable classifier line (%s) routes specialist', (_name, stdout) => {
   expect(route(ok(stdout)).result).toEqual({
     reason: 'the route classifier printed an unreadable line',
-    route: 'full',
+    route: 'specialist',
   });
 });
 
-test('light from the classifier with a path outside the web app routes full naming the path', () => {
+test('light from the classifier with a path outside the web app routes specialist naming the path', () => {
   expect(
     route(
       ok('light\tquick-eligible\n'),
@@ -105,20 +105,20 @@ test('light from the classifier with a path outside the web app routes full nami
     ).result
   ).toEqual({
     reason: '.gaia/scripts/x.sh is outside the web app',
-    route: 'full',
+    route: 'specialist',
   });
 });
 
-test('light from the classifier with unreadable changed paths routes full', () => {
+test('light from the classifier with unreadable changed paths routes specialist', () => {
   expect(route(ok('light\tquick-eligible\n'), fail()).result).toEqual({
     reason: 'the changed paths could not be read',
-    route: 'full',
+    route: 'specialist',
   });
 });
 
-test('light from the classifier with no changed path routes full', () => {
+test('light from the classifier with no changed path routes specialist', () => {
   expect(route(ok('light\tquick-eligible\n'), ok('')).result).toEqual({
     reason: 'the branch changes no path',
-    route: 'full',
+    route: 'specialist',
   });
 });

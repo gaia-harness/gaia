@@ -141,9 +141,11 @@ const holdOutRedTest = (
   session.securityPaths = session.securityPaths.filter(
     (file) => file !== test.file
   );
-  session.context.state.tests.push(
-    `security test failing after one code fix, held out of the commit: ${test.file} › ${test.title}`
-  );
+  session.context.state.securityTests.push({
+    file: test.file,
+    status: 'held-out',
+    title: test.title,
+  });
 
   const [standing] = addFindings(
     session.context,
@@ -171,9 +173,11 @@ const runWrittenTest = async (
   snapshot: string
 ): Promise<void> => {
   if (runSecurityTest(session, test.file)) {
-    session.context.state.tests.push(
-      `security test passing: ${test.file} › ${test.title}`
-    );
+    session.context.state.securityTests.push({
+      file: test.file,
+      status: 'passing',
+      title: test.title,
+    });
 
     return;
   }
@@ -185,9 +189,11 @@ const runWrittenTest = async (
   await verifyWithRetry(session, session.securityPaths);
 
   if (runSecurityTest(session, test.file)) {
-    session.context.state.tests.push(
-      `security test passing after one code fix: ${test.file} › ${test.title}`
-    );
+    session.context.state.securityTests.push({
+      file: test.file,
+      status: 'passing-after-fix',
+      title: test.title,
+    });
 
     return;
   }
@@ -209,9 +215,11 @@ const writeOne = async (
     REPORT: report,
     ROOT: session.context.root,
   };
+  const label = `Security tests ${index}`;
   const first = await callStep(session.context, {
     agent: 'security-test-writer',
     kind: 'security-writer',
+    label,
     prompt: readPrompt(session.context, 'security-writer', values),
     shape: 'agentWrite',
     step,
@@ -223,6 +231,7 @@ const writeOne = async (
     await callStep(session.context, {
       agent: 'security-test-writer',
       kind: 'security-writer',
+      label: `${label} (retry)`,
       prompt: readPrompt(session.context, 'security-writer-refused', {
         ERRORS: delta.errors,
         REPORT: report,
@@ -237,7 +246,7 @@ const writeOne = async (
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
     session.context.state.tests.push(
-      `writer edit refused: ${behavior.behavior}`
+      `A security test edit was refused and reverted: ${behavior.behavior}`
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
@@ -258,7 +267,7 @@ const writeOne = async (
 
   for (const test of notWritten) {
     session.context.state.tests.push(
-      `security test cannot_write (${behavior.kind}): ${behavior.behavior}: ${test.reason || 'no reason given'}`
+      `A security test could not be written (${behavior.kind}): ${behavior.behavior}: ${test.reason || 'no reason given'}`
     );
   }
 
@@ -303,6 +312,7 @@ export const repairWriterFile = async (
   await callStep(session.context, {
     agent: 'security-test-writer',
     kind: 'security-writer',
+    label: 'Security test check',
     prompt: readPrompt(session.context, 'security-writer-gate', {
       FILE: file,
       LOG: gate.logFile,
@@ -317,5 +327,7 @@ export const repairWriterFile = async (
 
   restoreFromTree(session, writer.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
-  session.context.state.tests.push(`writer edit refused: ${file}`);
+  session.context.state.tests.push(
+    `A security test repair was refused and reverted: ${file}`
+  );
 };

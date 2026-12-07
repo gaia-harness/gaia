@@ -9,7 +9,7 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub, SUMMARY_MARKER} from './comment.js';
 import type {Effects} from './effects.js';
 import {parseJson} from './preflight.js';
-import type {AuditRecord, ModelCallRecord} from './state.js';
+import type {AuditRecord, ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent, auditRecordSchema} from './state.js';
 
 export type PublishContext = {
@@ -59,7 +59,29 @@ export const writeRecord = (
   return file;
 };
 
-/** Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order. */
+/** One call's ledger-priced dollars and the model that carried most of them. */
+export type PricedCall = {costUsd: number; model: string};
+
+const tokenTotal = (buckets: TokenBuckets): number =>
+  Object.values(buckets).reduce((sum, count) => sum + count, 0);
+
+// Priced dollars per model, or token totals when pricing failed: either way
+// the largest names the call's model.
+const largestModel = (
+  call: ModelCallRecord,
+  weights: readonly (readonly [string, number])[]
+): string =>
+  weights.reduce<readonly [string, number] | undefined>(
+    (best, entry) => (best === undefined || entry[1] > best[1] ? entry : best),
+    undefined
+  )?.[0] ?? call.model;
+
+/**
+ * Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order,
+ * each with its costliest model. Each model of a call is priced on its own
+ * row so the costliest is known; when pricing fails, the CLI's own figure
+ * stands and the model with the most tokens is named.
+ */
 export const priceCalls = (
   context: Pick<
     PublishContext,
@@ -67,9 +89,15 @@ export const priceCalls = (
   >,
   calls: readonly ModelCallRecord[],
   date: string
-): number[] => {
+): PricedCall[] => {
   const {effects, machineryRoot, mainRoot, root} = context;
-  const rows = calls.map((call) => ({by_model: call.usageByModel, ts: date}));
+  const perModel = calls.map((call) => Object.entries(call.usageByModel));
+  const rows = perModel.flatMap((entries) =>
+    entries.map(([model, buckets]) => ({
+      by_model: {[model]: buckets},
+      ts: date,
+    }))
+  );
   const priced = effects.run(
     'bash',
     [
@@ -81,12 +109,37 @@ export const priceCalls = (
     ],
     {cwd: root, input: JSON.stringify(rows)}
   );
-
   const dollars = parseJson(priced.stdout);
 
-  return Array.isArray(dollars) && dollars.length === calls.length ?
-      dollars.map(Number)
-    : calls.map((call) => call.cliCostUsd);
+  if (!Array.isArray(dollars) || dollars.length !== rows.length) {
+    return calls.map((call, index) => ({
+      costUsd: call.cliCostUsd,
+      model: largestModel(
+        call,
+        (perModel[index] ?? []).map(([model, buckets]) => [
+          model,
+          tokenTotal(buckets),
+        ])
+      ),
+    }));
+  }
+
+  let next = 0;
+
+  return calls.map((call, index) => {
+    const weights = (perModel[index] ?? []).map(([model]) => {
+      const cost = Number(dollars[next]);
+
+      next += 1;
+
+      return [model, Number.isFinite(cost) ? cost : 0] as const;
+    });
+
+    return {
+      costUsd: weights.reduce((sum, [, cost]) => sum + cost, 0),
+      model: largestModel(call, weights),
+    };
+  });
 };
 
 const repositoryName = (effects: Effects, root: string): string => {
@@ -147,6 +200,18 @@ export const upsertSummaryComment = (
   );
 };
 
+// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`.
+const HEAD_STAMP_LINE = /^[ \t]*<!--[ \t]*gaia-pr-body-head:.*$\n?/gm;
+
+/**
+ * The PR body without its head stamp. The stamp says the body's prose was
+ * re-read at a head; only the hand-posted status of a PR the merge hook
+ * bypasses checks it, and the audit's own fix commits would leave it naming
+ * a head before them.
+ */
+export const withoutHeadStamp = (body: string): string =>
+  body.replaceAll(HEAD_STAMP_LINE, '').trimEnd();
+
 /** The PR body with the build-cost block replaced, or appended once. */
 export const withBuildCost = (body: string, block: string): string => {
   const start = body.indexOf(BUILD_COST_START);
@@ -158,8 +223,9 @@ export const withBuildCost = (body: string, block: string): string => {
 };
 
 /**
- * Writes the build's own cost into the PR body: `usage.sh pr` with the
- * audit's child sessions excluded, so the figure is the work, not the audit.
+ * Writes the build's own cost into the PR body: `usage.sh pr --line`, which
+ * flushes this session first, with the audit's child sessions excluded, so
+ * the figure is the work, not the audit.
  */
 export const replaceBuildCost = (
   context: PublishContext,
@@ -185,13 +251,23 @@ export const replaceBuildCost = (
       String(pr),
       '--exclude-sessions',
       excluded,
+      '--line',
     ],
     {cwd: root}
   );
+
+  // Why a figure is low stays in the run log; the body carries the figure.
+  if (usage.stderr.trim() !== '') {
+    appendEvent(effects, auditFolder, {
+      kind: 'build-cost-markers',
+      markers: usage.stderr.trim().slice(-1000),
+    });
+  }
+
   const figure =
     usage.stdout.trim() ||
-    'unavailable: the usage ledger holds no record for this pull request';
-  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)}\n${BUILD_COST_END}`;
+    'Unavailable: the usage ledger holds no record for this pull request.';
+  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
   const view = succeeded(
     'gh pr view',
     effects.run(
@@ -205,7 +281,7 @@ export const replaceBuildCost = (
 
   effects.writeFile(
     bodyFile,
-    withBuildCost(view.stdout.replace(/\n$/, ''), block)
+    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, '')), block)
   );
 
   succeeded(

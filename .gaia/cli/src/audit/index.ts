@@ -1,9 +1,9 @@
 /**
- * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]`:
- * the pre-merge audit as one command, slim unless `--full`. Once a flow runs,
- * the last stdout line is `audit <verdict> head <sha>`; after a slim audit
- * the line before it is `full audit offered: <reasons>` or `full audit not
- * offered`.
+ * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
+ * [--specialist]`: the pre-merge audit as one command, the default audit
+ * unless `--specialist`. Once a flow runs, the last stdout line is
+ * `audit <verdict> head <sha>`; after a default audit the line before it is
+ * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
  * driver or publish failure. A driver failure is still
@@ -69,17 +69,17 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]\n       gaia audit gate-paths < <changed paths>\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]\n       gaia audit gate-paths < <changed paths>\n';
 
-/** The offer line a slim audit prints before its verdict line. */
+/** The offer line a default audit prints before its verdict line. */
 export const offerLine = (state: AuditState): string | undefined => {
-  const signal = state.fullAuditSignal;
+  const signal = state.specialistAuditSignal;
 
-  if (state.route !== 'slim' || signal === undefined) return undefined;
+  if (state.route !== 'default' || signal === undefined) return undefined;
 
   return signal.isFired ?
-      `full audit offered: ${signal.reasons.join('; ')}`
-    : 'full audit not offered';
+      `specialist audit offered: ${signal.reasons.join('; ')}`
+    : 'specialist audit not offered';
 };
 
 type Stop = {exitCode: number; reason: string; verdict: RecordVerdict};
@@ -245,7 +245,9 @@ export const runAudit = async (
     .stdout.trim();
   const summary: AuditSummary = {
     ...session.state,
-    callCostsUsd: priceCalls(
+    calls,
+    head,
+    pricedCalls: priceCalls(
       {
         effects,
         machineryRoot: preflight.machineryRoot,
@@ -255,8 +257,6 @@ export const runAudit = async (
       calls,
       effects.now().toISOString().slice(0, 10)
     ),
-    calls,
-    head,
     reason: stop.reason,
     verdict: stop.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),
@@ -300,7 +300,9 @@ export const runAudit = async (
 
 const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--full]`. */
+const SPECIALIST_FLAG = '--specialist';
+
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
@@ -308,13 +310,18 @@ export const parseAuditArguments = (
   | {message: string; ok: false}
   | {
       ok: true;
-      value: {baseBranch?: string; isFull: boolean; pr: number; root: string};
+      value: {
+        baseBranch?: string;
+        isSpecialist: boolean;
+        pr: number;
+        root: string;
+      };
     } => {
   if (argv[0] !== 'run') return {message: 'expected `run`', ok: false};
 
   const rest = argv.slice(1);
   const parsed = parseValueFlags(
-    rest.filter((argument) => argument !== '--full'),
+    rest.filter((argument) => argument !== SPECIALIST_FLAG),
     FLAGS
   );
 
@@ -335,7 +342,7 @@ export const parseAuditArguments = (
     ok: true,
     value: {
       ...(base === undefined ? {} : {baseBranch: base}),
-      isFull: rest.includes('--full'),
+      isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),
       root: root ?? resolveRepoRoot(currentDirectory),
     },

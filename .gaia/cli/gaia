@@ -8904,18 +8904,18 @@ function finalizeIssue(iss, ctx, config2) {
   }
   const schemaError = iss.schema !== iss.inst ? iss.schema?._zod.def?.error : void 0;
   const message = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config2.customError?.(iss)) ?? unwrapMessage(config2.localeError?.(iss)) ?? "Invalid input";
-  const full2 = {};
+  const full = {};
   for (const k of Object.keys(iss)) {
     if (k === "inst" || k === "schema" || k === "continue" || k === "input" || k === "__proto__")
       continue;
-    full2[k] = iss[k];
+    full[k] = iss[k];
   }
-  full2.path ?? (full2.path = []);
-  full2.message = message;
+  full.path ?? (full.path = []);
+  full.message = message;
   if (ctx?.reportInput) {
-    full2.input = iss.input;
+    full.input = iss.input;
   }
-  return full2;
+  return full;
 }
 function getSizableOrigin(input2) {
   if (input2 instanceof Set)
@@ -18415,8 +18415,8 @@ var error43 = () => {
       case "not_multiple_of":
         return `N\xFAmero inv\xE1lido: deve ser m\xFAltiplo de ${issue2.divisor}`;
       case "unrecognized_keys": {
-        const plural2 = issue2.keys.length > 1 ? "s" : "";
-        return `Chave${plural2} inv\xE1lida${plural2}: ${joinValues(issue2.keys, ", ")}`;
+        const plural3 = issue2.keys.length > 1 ? "s" : "";
+        return `Chave${plural3} inv\xE1lida${plural3}: ${joinValues(issue2.keys, ", ")}`;
       }
       case "invalid_key":
         return `Entrada inv\xE1lida n${translateOriginWithArticle(issue2.origin, "definite")}`;
@@ -18560,8 +18560,8 @@ var error44 = () => {
       case "not_multiple_of":
         return `N\xFAmero inv\xE1lido: deve ser m\xFAltiplo de ${issue2.divisor}`;
       case "unrecognized_keys": {
-        const plural2 = issue2.keys.length > 1 ? "s" : "";
-        return `Chave${plural2} inv\xE1lida${plural2}: ${joinValues(issue2.keys, ", ")}`;
+        const plural3 = issue2.keys.length > 1 ? "s" : "";
+        return `Chave${plural3} inv\xE1lida${plural3}: ${joinValues(issue2.keys, ", ")}`;
       }
       case "invalid_key":
         return `Entrada inv\xE1lida n${translateOriginWithArticle(issue2.origin, "definite")}`;
@@ -27548,8 +27548,17 @@ var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
 import path7 from "node:path";
 var recordVerdicts = ["clean", "interrupted", "parked"];
 var severities = ["Critical", "Major", "Minor"];
+var findingOutcomes = [
+  "fixed",
+  "refuted",
+  "disputed",
+  "recorded",
+  "polish",
+  "open",
+  "protected"
+];
 var captureKinds = ["answer", "message", "prompt"];
-var auditRoutes = ["full", "light", "slim"];
+var auditRoutes = ["default", "light", "specialist"];
 var recordRoutes = [...auditRoutes, "none"];
 var requirementSchema = external_exports.object({
   id: external_exports.string(),
@@ -27580,7 +27589,6 @@ var emptyAuditState = () => ({
   ciPreexisting: [],
   findings: [],
   fixes: [],
-  fullAuditSignal: void 0,
   isPreAuditCiSettled: false,
   leftovers: [],
   oracles: "",
@@ -27589,8 +27597,11 @@ var emptyAuditState = () => ({
   route: "none",
   routeReason: "not routed",
   rulings: [],
+  securityTests: [],
   sources: void 0,
-  tests: []
+  specialistAuditSignal: void 0,
+  tests: [],
+  testValue: void 0
 });
 var isCriticalOrMajor = (finding) => finding.severity === "Critical" || finding.severity === "Major";
 var logEvent = (context, event) => {
@@ -27779,6 +27790,7 @@ var callModel = async (context, spec) => {
     cliCostUsd: output2.total_cost_usd ?? 0,
     exitCode,
     kind: spec.kind,
+    label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : "default"),
     sessionId: output2.session_id ?? "",
     step: spec.step,
@@ -27871,7 +27883,7 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
 });
 
 // src/audit/signal.ts
-var SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
+var SIGNAL_FILE = ".gaia/audit/specialist-audit-signal.json";
 var signalFileSchema = external_exports.object({
   maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
   paths: external_exports.array(external_exports.string().min(1)),
@@ -27882,7 +27894,7 @@ var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || 
 );
 var MAXIMUM_NAMED_PATHS = 3;
 var invalidSignal = (detail) => ({
-  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the full audit with --full, which does not read it`,
+  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
   ok: false
 });
 var readSignalGlobs = (effects, machineryRoot) => {
@@ -27912,7 +27924,7 @@ var configuredGlobs = (context) => {
   if (!result.ok) throw new Error(result.message);
   return result.globs;
 };
-var pathReasons = (context) => {
+var firedPathsOf = (context) => {
   const diff = git(
     context,
     ...gitZArgs("diff", [
@@ -27921,29 +27933,47 @@ var pathReasons = (context) => {
       `${context.base}...HEAD`
     ])
   );
-  if (diff.exitCode !== 0) return ["the changed paths could not be read"];
+  if (diff.exitCode !== 0) return void 0;
   const globs = configuredGlobs(context);
   const configured = globs.length === 0 ? () => false : (0, import_picomatch.default)(globs, { dot: true });
-  const fired = splitZStream(diff.stdout).filter(
+  return splitZStream(diff.stdout).filter(
     (file2) => configured(file2) || isMachinery(file2)
   );
+};
+var pathReasons = (fired) => {
+  if (fired === void 0) return ["the changed paths could not be read"];
   const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
   const more = fired.length - named.length;
   return more > 0 ? [...named, `${more} more signal paths changed`] : named;
 };
 var findingReasons = (findings) => {
-  const severe = findings.filter((finding) => !finding.isSecurity && isCriticalOrMajor(finding)).map(
-    (finding) => `the slim review raised a ${finding.severity}: ${finding.id}`
-  );
+  const severe = findings.filter((finding) => !finding.isSecurity && isCriticalOrMajor(finding)).map((finding) => `the review raised a ${finding.severity}: ${finding.id}`);
   const security = findings.filter((finding) => finding.isSecurity).length;
   return security > 0 ? [
     ...severe,
-    `the slim review raised ${security} security finding${security === 1 ? "" : "s"}`
+    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
   ] : severe;
 };
-var fullAuditSignal = (context, findings) => {
-  const reasons = [...pathReasons(context), ...findingReasons(findings)];
-  return { isFired: reasons.length > 0, reasons };
+var countWhere = (findings, keep) => findings.filter(keep).length;
+var specialistAuditSignal = (context, findings) => {
+  const firedPaths = firedPathsOf(context);
+  const reasons = [...pathReasons(firedPaths), ...findingReasons(findings)];
+  return {
+    findingCounts: {
+      critical: countWhere(
+        findings,
+        (finding) => !finding.isSecurity && finding.severity === "Critical"
+      ),
+      major: countWhere(
+        findings,
+        (finding) => !finding.isSecurity && finding.severity === "Major"
+      ),
+      security: countWhere(findings, (finding) => finding.isSecurity)
+    },
+    firedPaths,
+    isFired: reasons.length > 0,
+    reasons
+  };
 };
 
 // src/audit/preflight.ts
@@ -27989,7 +28019,7 @@ var normalizedBranch = (effects, mainRoot, branch) => {
   return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
 };
 var runPreflight = (effects, options) => {
-  const { isFull, mainRoot, pr, root } = options;
+  const { isSpecialist, mainRoot, pr, root } = options;
   if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
     return refuse("commit or discard tracked changes first");
   }
@@ -28046,7 +28076,7 @@ var runPreflight = (effects, options) => {
       `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
     );
   }
-  const problem = checkClaudeVersion(effects, machineryRoot) ?? (isFull ? void 0 : signalFileProblem(effects, machineryRoot));
+  const problem = checkClaudeVersion(effects, machineryRoot) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot));
   if (problem !== void 0) return refuse(problem);
   const reviewTimeoutSeconds = Number(
     readReviewConstant(effects, machineryRoot, "REVIEW_TIMEOUT_SECONDS")
@@ -28211,10 +28241,11 @@ ${NO_REQUIREMENTS_LINE}
 ${requirements.map(requirementLine).join("\n")}
 `;
 var distill = async (call, prompt) => {
-  const attempt = async (step) => {
+  const attempt = async (step, label) => {
     const result = await call({
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
       kind: "distiller",
+      label,
       model: "sonnet",
       prompt,
       shape: "readOnly",
@@ -28226,7 +28257,7 @@ var distill = async (call, prompt) => {
     const parsed = distilledSchema.safeParse(result.structured);
     return result.isOk && parsed.success ? parsed.data.requirements : void 0;
   };
-  const requirements = await attempt("distiller-1") ?? await attempt("distiller-2");
+  const requirements = await attempt("distiller-1", "Brief") ?? await attempt("distiller-2", "Brief (retry)");
   if (requirements === void 0) {
     throw new AuditStop(
       "parked",
@@ -28270,753 +28301,8 @@ var buildBrief = async (input2, call) => {
   return { briefFile, requirements, sources };
 };
 
-// src/audit/fix-commit.ts
-import path15 from "node:path";
-
-// src/audit/challenge.ts
-import path12 from "node:path";
-var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
-var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
-var VERDICT_TEXT_LIMIT = 600;
-var NOTE_TEXT_LIMIT = 300;
-var challengerKeywords = [
-  "DOWNGRADE",
-  "REFUTED",
-  "REQUIREMENT-CONFLICT",
-  "STANDS"
-];
-var disputeKeywords = [
-  "BRIEF-CONTRADICTS",
-  "BRIEF-REQUIRES",
-  "BRIEF-SILENT"
-];
-var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
-var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
-var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
-var freshStep = (context, base) => {
-  const isTaken = (step) => context.effects.readFile(
-    path12.join(context.auditFolder, "calls", `${step}.prompt.txt`)
-  ) !== void 0;
-  if (!isTaken(base)) return base;
-  let attempt = 2;
-  while (isTaken(`${base}-${attempt}`)) attempt += 1;
-  return `${base}-${attempt}`;
-};
-var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
-var callRetryingRateLimit = async (context, spec) => {
-  const first = await context.call(spec);
-  if (!first.isRateLimited) return first;
-  await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
-  const second = await context.call({ ...spec, step: `${spec.step}-retry` });
-  if (second.isRateLimited) {
-    throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
-  }
-  return second;
-};
-var stripMarkup = (text) => {
-  let start = 0;
-  let end = text.length;
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-  return text.slice(start, end);
-};
-var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
-var findVerdict = (reply, keywords) => {
-  for (const line of reply.split("\n").map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
-    );
-    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
-      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
-    )) {
-      return { keyword, line };
-    }
-  }
-  return void 0;
-};
-var verdictDetail = (line) => {
-  const colon = line.indexOf(":");
-  return (colon === -1 ? line : line.slice(colon + 1)).trim();
-};
-var severityRank = (severity) => severities.indexOf(severity);
-var downgradedSeverity = (current, line) => {
-  const rest = line.slice("DOWNGRADE".length);
-  const named = [...rest.matchAll(/\b(?:Critical|Major|Minor)\b/gi)].map(
-    ([word]) => severities.find((tier) => tier.toLowerCase() === word.toLowerCase())
-  ).find(
-    (tier) => tier !== void 0 && severityRank(tier) > severityRank(current)
-  );
-  return named ?? "Minor";
-};
-var applyChallengerReply = (context, finding, reply) => {
-  const verdict = findVerdict(reply, challengerKeywords);
-  const keyword = verdict?.keyword ?? "STANDS";
-  const line = (verdict?.line ?? "STANDS (no verdict line)").slice(
-    0,
-    VERDICT_TEXT_LIMIT
-  );
-  finding.challengerText = line;
-  if (keyword === "REFUTED") {
-    finding.challenger = "refuted";
-    finding.outcome = "refuted";
-  } else if (keyword === "DOWNGRADE") {
-    const from = finding.severity;
-    finding.challenger = "downgrade";
-    finding.severity = downgradedSeverity(from, line);
-    finding.notes.push(
-      `challenger downgraded it from ${from} to ${finding.severity}`
-    );
-  } else if (keyword === "REQUIREMENT-CONFLICT") {
-    finding.challenger = "requirement-conflict";
-    const question = `${finding.id} (${findingLocation(finding)}): ${verdictDetail(line)}`;
-    context.state.requirementQuestions.push(question);
-    finding.notes.push(`challenger: requirement conflict: ${question}`);
-    if (isCriticalOrMajor(finding)) {
-      logEvent(context, {
-        finding: finding.id,
-        kind: "challenger",
-        verdict: finding.challenger
-      });
-      return `the ${finding.severity} finding ${finding.id} conflicts with a stated requirement: every repair breaks another`;
-    }
-    finding.outcome = "recorded";
-  } else {
-    finding.challenger = "stands";
-  }
-  logEvent(context, {
-    finding: finding.id,
-    kind: "challenger",
-    severity: finding.severity,
-    verdict: finding.challenger
-  });
-  return void 0;
-};
-var challengeOne = async (context, finding) => {
-  const result = await callRetryingRateLimit(context, {
-    agent: "audit-refuter",
-    kind: "challenger",
-    prompt: readPrompt(context, "challenger", {
-      BRIEF_FILE: context.briefFile,
-      LOCATION: findingLocation(finding),
-      RANGE: `${context.base}...HEAD`,
-      SCENARIO: finding.failureScenario,
-      SEVERITY: finding.severity,
-      SUMMARY: finding.summary
-    }),
-    shape: "agentRead",
-    step: freshStep(context, `challenge-${pathSafe(finding.id)}`)
-  });
-  return applyChallengerReply(context, finding, result.result);
-};
-var confirmedFindings = (findings) => findings.filter(
-  (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
-);
-var challengeFindings = async (context, findings) => {
-  const queue = confirmedFindings(findings);
-  const parkReasons = [];
-  const failures = [];
-  let next = 0;
-  const worker = async () => {
-    const finding = queue[next];
-    if (finding === void 0 || parkReasons.length > 0 || failures.length > 0) {
-      return;
-    }
-    next += 1;
-    try {
-      const reason = await challengeOne(context, finding);
-      if (reason !== void 0) parkReasons.push(reason);
-    } catch (error62) {
-      failures.push(error62);
-    }
-    await worker();
-  };
-  await Promise.allSettled(
-    Array.from(
-      { length: Math.min(MAXIMUM_CONCURRENT_CHALLENGERS, queue.length) },
-      worker
-    )
-  );
-  const [parkReason] = parkReasons;
-  if (parkReason !== void 0) throw new AuditStop("parked", parkReason);
-  if (failures.length > 0) throw failures[0];
-};
-var settleDispute = async (context, finding, reason) => {
-  const step = freshStep(context, `dispute-${pathSafe(finding.id)}`);
-  const result = await callStep(context, {
-    agent: "audit-refuter",
-    kind: "dispute",
-    prompt: readPrompt(context, "dispute", {
-      BRIEF_FILE: context.briefFile,
-      LOCATION: findingLocation(finding),
-      REASON: reason,
-      SCENARIO: finding.failureScenario,
-      SUMMARY: finding.summary
-    }),
-    shape: "agentRead",
-    step
-  });
-  const verdict = findVerdict(result.result, disputeKeywords);
-  const keyword = verdict?.keyword ?? "BRIEF-SILENT";
-  const line = verdict?.line ?? "BRIEF-SILENT (no verdict line)";
-  finding.notes.push(
-    `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${line.slice(0, NOTE_TEXT_LIMIT)}`
-  );
-  if (keyword === "BRIEF-REQUIRES") {
-    finding.outcome = "open";
-    finding.direction = verdictDetail(line) || line;
-  } else if (keyword === "BRIEF-CONTRADICTS") {
-    finding.outcome = "disputed";
-  } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade")) {
-    finding.outcome = "open";
-  } else {
-    finding.outcome = "recorded";
-    context.state.requirementQuestions.push(
-      `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
-    );
-  }
-  logEvent(context, {
-    finding: finding.id,
-    kind: "dispute",
-    outcome: finding.outcome,
-    verdict: keyword
-  });
-};
-
-// src/audit/fix-session.ts
-import { createHash } from "node:crypto";
-import path14 from "node:path";
-
-// src/audit/gate.ts
-import path13 from "node:path";
-var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
-var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
-var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
-var valueSetsStep = {
-  args: ["value-sets"],
-  command: ".gaia/cli/gaia",
-  name: "value-sets",
-  timeoutSeconds: 300
-};
-var fixTierSteps = [
-  {
-    args: ["typecheck"],
-    command: "pnpm",
-    name: "typecheck",
-    timeoutSeconds: 900
-  },
-  { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 },
-  { args: ["test:ci"], command: "pnpm", name: "unit", timeoutSeconds: 1800 }
-];
-var maintainerFixTierSteps = [
-  {
-    args: [".gaia/tests/verify-harness.sh", "round"],
-    command: "bash",
-    name: "verify-harness",
-    timeoutSeconds: 3600
-  }
-];
-var finalTierSteps = [
-  { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
-  {
-    args: [".gaia/scripts/dev-smoke.sh"],
-    command: "bash",
-    name: "dev-smoke",
-    timeoutSeconds: 600
-  },
-  { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
-];
-var ORACLES_TIMEOUT_SECONDS = 1200;
-var LOG_TAIL_CHARACTERS = 2e4;
-var BOUNDED_RUN_SCRIPT = [
-  "set -m",
-  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
-  '"${@:2}" &',
-  "child=$!",
-  '( sleep "$1"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
-  "watcher=$!",
-  'wait "$child"',
-  "status=$?",
-  'kill -- "-$watcher" 2>/dev/null',
-  '[ "$SECONDS" -lt "$1" ] || exit 124',
-  'exit "$status"'
-].join("\n");
-var runBounded = (context, timeoutSeconds, argv) => context.effects.run(
-  "bash",
-  ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
-  { cwd: context.root }
-);
-var changedPaths = (context, tier) => {
-  if (tier === "final") {
-    const diff = git(
-      context,
-      "diff",
-      "--name-only",
-      "--no-renames",
-      `${context.base}...HEAD`
-    );
-    return diff.exitCode === 0 ? lines(diff.stdout) : void 0;
-  }
-  const tracked = git(context, "diff", "--name-only", "--no-renames", "HEAD");
-  const untracked = git(context, "ls-files", "--others", "--exclude-standard");
-  if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return void 0;
-  return [...lines(tracked.stdout), ...lines(untracked.stdout)];
-};
-var isGateAffecting = (context, tier, paths) => {
-  if (paths === void 0) return true;
-  const affecting = selectGatePaths(paths);
-  if (tier === "final" && context.isMaintainerRepo) {
-    return affecting.some(
-      (file2) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file2)
-    );
-  }
-  return affecting.length > 0;
-};
-var tierSteps = (context, tier, paths) => {
-  const isAffecting = isGateAffecting(context, tier, paths);
-  if (tier === "final") return isAffecting ? finalTierSteps : [];
-  if (!isAffecting) {
-    const hasDelta = paths === void 0 || paths.length > 0;
-    return [
-      valueSetsStep,
-      ...context.isMaintainerRepo && hasDelta ? maintainerFixTierSteps : []
-    ];
-  }
-  return [
-    valueSetsStep,
-    ...fixTierSteps,
-    ...context.isMaintainerRepo ? maintainerFixTierSteps : []
-  ];
-};
-var runGate = (context, tier, label) => {
-  const logFile = path13.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
-  for (const step of steps) {
-    context.effects.appendFile(
-      logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
-`
-    );
-    const result = runBounded(context, step.timeoutSeconds, [
-      step.command,
-      ...step.args
-    ]);
-    context.effects.appendFile(
-      logFile,
-      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
-${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
-===== ${step.name} exit ${result.exitCode}
-`
-    );
-    if (result.exitCode !== 0) {
-      logEvent(context, { failed: step.name, kind: "gate", label, tier });
-      return { failedStep: step.name, isPassing: false, logFile };
-    }
-  }
-  logEvent(context, {
-    kind: "gate",
-    label,
-    passed: steps.map((step) => step.name).join(","),
-    tier
-  });
-  return { isPassing: true, logFile };
-};
-var runOracles = (context) => {
-  const script2 = path13.join(
-    context.machineryRoot,
-    ".gaia/scripts/audit-frontend-oracles.sh"
-  );
-  const result = runBounded(context, ORACLES_TIMEOUT_SECONDS, [
-    "bash",
-    script2,
-    "--root",
-    context.root,
-    "--base",
-    context.base,
-    "--out",
-    path13.join(context.auditFolder, "oracles")
-  ]);
-  const table = result.stdout.trim();
-  context.state.oracles = table;
-  logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
-  return table;
-};
-
-// src/audit/fix-session.ts
-var FixAbandoned = class extends Error {
-};
-var lostTestKinds = ["assertion-removed", "test-deleted"];
-var VERIFIER_TIMEOUT_SECONDS = 600;
-var trackedChanges = (context) => lines(git(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
-var untrackedPaths = (context) => splitZStream(
-  git(context, ...gitZArgs("ls-files", ["--others", "--exclude-standard"])).stdout
-);
-var resetTree = (context) => {
-  git(context, "reset", "-q", "--hard", "HEAD");
-  git(context, "clean", "-fdq");
-};
-var workingTreeId = (session, name) => {
-  const indexFile = path14.join(session.folder, `index-${name}`);
-  const realIndex = gitText(
-    session.context,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-path",
-    "index"
-  );
-  const options = { env: { ...process.env, GIT_INDEX_FILE: indexFile } };
-  session.context.effects.run("cp", [realIndex, indexFile]);
-  const added = session.context.effects.run(
-    "git",
-    ["-C", session.context.root, "add", "-A"],
-    options
-  );
-  const written = session.context.effects.run(
-    "git",
-    ["-C", session.context.root, "write-tree"],
-    options
-  );
-  if (added.exitCode !== 0 || written.exitCode !== 0) {
-    throw new Error(
-      `could not snapshot the working tree: ${added.stderr}${written.stderr}`.trim()
-    );
-  }
-  return written.stdout.trim();
-};
-var restoreFromTree = (session, tree, file2) => {
-  if (git(session.context, "cat-file", "-e", `${tree}:${file2}`).exitCode === 0) {
-    git(
-      session.context,
-      "restore",
-      `--source=${tree}`,
-      "--worktree",
-      "--",
-      file2
-    );
-  } else {
-    session.context.effects.run("rm", [
-      "-f",
-      "--",
-      path14.join(session.context.root, file2)
-    ]);
-  }
-};
-var sha256 = (text) => createHash("sha256").update(text).digest("hex");
-var readJson = (session, file2) => {
-  try {
-    return JSON.parse(session.context.effects.readFile(file2) ?? "");
-  } catch {
-    return void 0;
-  }
-};
-var strings = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
-var readResult = (session) => {
-  const raw = readJson(session, session.resultFile);
-  if (!isRecord(raw)) return void 0;
-  return {
-    changedPaths: strings(raw.changed_paths),
-    entries: (Array.isArray(raw.results) ? raw.results : []).filter(isRecord).map((entry) => ({
-      changedPaths: strings(entry.changed_paths),
-      disposition: stringOrEmpty(entry.disposition),
-      findingClass: stringOrEmpty(entry.finding_class),
-      protectedPath: stringOrEmpty(entry.protected_path),
-      reason: stringOrEmpty(entry.reason)
-    })),
-    revertedPaths: strings(raw.reverted_paths),
-    securityBehaviors: (Array.isArray(raw.security_behaviors) ? raw.security_behaviors : []).filter(isRecord).map((entry) => ({
-      behavior: stringOrEmpty(entry.behavior),
-      kind: stringOrEmpty(entry.kind)
-    })).filter((entry) => entry.behavior !== "")
-  };
-};
-var declaredPaths = (session) => {
-  const result = readResult(session);
-  return [
-    .../* @__PURE__ */ new Set([
-      ...result?.changedPaths ?? [],
-      ...result?.revertedPaths ?? [],
-      ...result?.entries.flatMap((entry) => entry.changedPaths) ?? [],
-      ...session.securityPaths
-    ])
-  ];
-};
-var callFixer = async (session, prompt) => {
-  session.attempts += 1;
-  const result = await callStep(session.context, {
-    kind: "fixer",
-    model: "sonnet",
-    prompt,
-    resume: session.fixerSession,
-    shape: "agentWrite",
-    step: `fixer-${session.round}-${session.attempts}`,
-    tools: "Read,Edit,Write,Bash,Grep,Glob"
-  });
-  if (session.fixerSession === void 0 && result.record.sessionId !== "") {
-    session.fixerSession = result.record.sessionId;
-  }
-  return result;
-};
-var continueFixer = async (session, name, values) => callFixer(
-  session,
-  readPrompt(session.context, name, {
-    RESULT: session.resultFile,
-    ...values
-  })
-);
-var verify = (session, extraDeclared) => {
-  const raw = readJson(session, session.resultFile);
-  if (!isRecord(raw)) {
-    return {
-      errors: ["missing-result: the fixer wrote no result file"],
-      isPassing: false
-    };
-  }
-  session.context.effects.writeFile(
-    session.resultFile,
-    `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
-`
-  );
-  const out = path14.join(session.folder, `verifier-${session.attempts}.json`);
-  const args = [
-    session.verifierScript,
-    "check",
-    "--root",
-    session.context.root,
-    "--round",
-    String(session.round),
-    "--attempt",
-    String(session.attempts),
-    "--dispositions",
-    session.dispositionsFile,
-    "--dispositions-sha",
-    session.dispositionsSha,
-    "--baseline",
-    session.baselineFile,
-    "--baseline-sha",
-    session.baselineSha,
-    "--result",
-    session.resultFile,
-    "--out",
-    out
-  ];
-  if (extraDeclared.length > 0) {
-    const extraFile = path14.join(
-      session.folder,
-      `extra-${session.attempts}.paths`
-    );
-    session.context.effects.writeFile(
-      extraFile,
-      `${extraDeclared.join("\n")}
-`
-    );
-    args.push("--extra-declared", extraFile);
-  }
-  const check2 = runBounded(session.context, VERIFIER_TIMEOUT_SECONDS, [
-    "bash",
-    ...args
-  ]);
-  const report2 = readJson(session, out);
-  const errors = (isRecord(report2) && Array.isArray(report2.errors) ? report2.errors : []).filter(isRecord).map(
-    (error62) => `${stringOrEmpty(error62.kind)}: ${stringOrEmpty(error62.detail)}`
-  );
-  if (check2.exitCode !== 0 && errors.length === 0) {
-    errors.push(
-      `verifier exit ${check2.exitCode}: ${check2.stderr.trim().slice(-300)}`
-    );
-  }
-  for (const error62 of errors) {
-    if (lostTestKinds.some((kind) => error62.startsWith(`${kind}:`))) {
-      session.context.state.tests.push(
-        `fix ${session.round} refused: ${error62}`
-      );
-    }
-  }
-  logEvent(session.context, {
-    attempt: session.attempts,
-    errors: errors.slice(0, 5).join(" | "),
-    isPassing: check2.exitCode === 0,
-    kind: "verify",
-    round: session.round
-  });
-  return { errors, isPassing: check2.exitCode === 0 };
-};
-var verifyWithRetry = async (session, extraDeclared) => {
-  let verdict = verify(session, extraDeclared);
-  if (verdict.isPassing) return;
-  if (!session.hasUsedVerifierRetry) {
-    session.hasUsedVerifierRetry = true;
-    await continueFixer(session, "fixer-verifier", {
-      ERRORS: verdict.errors.join("\n")
-    });
-    verdict = verify(session, extraDeclared);
-    if (verdict.isPassing) return;
-  }
-  throw new FixAbandoned(`verifier: ${verdict.errors.slice(0, 3).join("; ")}`);
-};
-
-// src/audit/fix-commit.ts
-var COMMIT_TIMEOUT_SECONDS = 1800;
-var PUSH_TIMEOUT_SECONDS = 600;
-var excludeFile = (context) => (
-  // `--git-path` maps `info/exclude` into the common dir, so a linked
-  // worktree's exclude is the one git reads.
-  gitText(
-    context,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-path",
-    "info/exclude"
-  )
-);
-var excludeStart = (context) => `# gaia audit exclusions start ${path15.basename(context.auditFolder)}`;
-var excludeEnd = (context) => `# gaia audit exclusions end ${path15.basename(context.auditFolder)}`;
-var excludePattern = (file2) => {
-  const escaped = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
-  return `/${escaped}`;
-};
-var excludeUntracked = (context) => {
-  const untracked = untrackedPaths(context);
-  if (untracked.length === 0) return;
-  const exclude = excludeFile(context);
-  const existing = context.effects.readFile(exclude) ?? "";
-  context.effects.mkdir(path15.dirname(exclude));
-  context.effects.appendFile(
-    exclude,
-    [
-      // A last line with no newline would swallow the start marker.
-      ...existing === "" || existing.endsWith("\n") ? [] : [""],
-      excludeStart(context),
-      ...untracked.map((file2) => excludePattern(file2)),
-      excludeEnd(context),
-      ""
-    ].join("\n")
-  );
-  logEvent(context, { count: untracked.length, kind: "excluded-untracked" });
-};
-var releaseExcluded = (context) => {
-  const exclude = excludeFile(context);
-  const text = context.effects.readFile(exclude);
-  if (text === void 0) return;
-  const kept = [];
-  let isInsideBlock = false;
-  for (const line of text.split("\n")) {
-    if (line === excludeStart(context)) isInsideBlock = true;
-    else if (line === excludeEnd(context)) isInsideBlock = false;
-    else if (!isInsideBlock) kept.push(line);
-  }
-  context.effects.writeFile(exclude, kept.join("\n"));
-};
-var findingClass = (finding) => `defect/${finding.id}`;
-var isProtectedPath = (context, file2) => {
-  const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
-  if (relative === "" || relative.startsWith("/")) return false;
-  return context.effects.run("bash", [
-    "-c",
-    '. "$1" && globs=$(autonomy_protected_globs "$2") && autonomy_protected_match "$3" "$globs"',
-    "confirm-protected-path",
-    path15.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
-    context.root,
-    relative
-  ]).exitCode === 0;
-};
-var applyCannotFix = (context, finding, entry) => {
-  if (context.isUnattendedAutonomy && entry.protectedPath !== "" && isProtectedPath(context, entry.protectedPath)) {
-    finding.notes.push(
-      `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
-    );
-    finding.outcome = "protected";
-    return;
-  }
-  finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
-  if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
-};
-var applyEntry = async (session, finding, {
-  committedPaths,
-  entry
-}) => {
-  if (entry.disposition === "fixed") {
-    const claimed = entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
-    if (claimed.some((file2) => committedPaths.includes(file2))) {
-      finding.outcome = "fixed";
-    } else {
-      finding.notes.push(
-        `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
-      );
-    }
-  } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && /^polish\b/i.test(entry.reason)) {
-    finding.outcome = "polish";
-    finding.notes.push(entry.reason.slice(0, 400));
-  } else if (entry.disposition === "disputed") {
-    await settleDispute(session.context, finding, entry.reason);
-  } else {
-    applyCannotFix(session.context, finding, entry);
-  }
-};
-var applyDispositions = async (session, findings, committedPaths) => {
-  for (const entry of readResult(session)?.entries ?? []) {
-    const finding = findings.find(
-      (candidate2) => findingClass(candidate2) === entry.findingClass
-    );
-    if (finding !== void 0) {
-      await applyEntry(session, finding, { committedPaths, entry });
-    }
-  }
-};
-var commitAndPush = (session, label, record2) => {
-  const paths = /* @__PURE__ */ new Set([
-    ...declaredPaths(session),
-    ...trackedChanges(session.context)
-  ]);
-  if (paths.size > 0) {
-    const added = git(session.context, "add", "-A", "--", ...paths);
-    if (added.exitCode !== 0) {
-      throw new FixAbandoned(
-        `git add refused: ${added.stderr.trim().slice(-300)}`
-      );
-    }
-  }
-  const staged = lines(
-    git(session.context, "diff", "--cached", "--name-only").stdout
-  );
-  if (staged.length === 0) {
-    record2.outcome = "nothing to commit";
-    return [];
-  }
-  const commit2 = runBounded(session.context, COMMIT_TIMEOUT_SECONDS, [
-    "git",
-    "-C",
-    session.context.root,
-    "commit",
-    "-q",
-    "-m",
-    `fix(audit): address ${label.replaceAll("-", " ")} findings`
-  ]);
-  if (commit2.exitCode !== 0) {
-    const output2 = (commit2.stdout + commit2.stderr).trim().slice(-300);
-    throw new FixAbandoned(`commit refused: ${output2}`);
-  }
-  record2.after = gitText(session.context, "rev-parse", "HEAD");
-  record2.isCommitted = true;
-  record2.outcome = "committed";
-  excludeUntracked(session.context);
-  const push = runBounded(session.context, PUSH_TIMEOUT_SECONDS, [
-    "git",
-    "-C",
-    session.context.root,
-    "push",
-    "origin",
-    "HEAD"
-  ]);
-  if (push.exitCode !== 0) {
-    throw new AuditStop(
-      "parked",
-      `could not push the fix commit: ${push.stderr.trim().slice(-200)}`
-    );
-  }
-  return staged;
-};
-
 // src/audit/ci.ts
-import path17 from "node:path";
+import path13 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -29099,10 +28385,10 @@ var stateOf = (rows, name) => {
 
 // src/audit/review.ts
 var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path16 from "node:path";
+import path12 from "node:path";
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
-  const file2 = path16.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const file2 = path12.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
   const text = context.effects.readFile(file2);
   if (text === void 0) {
     throw new Error(`cannot read the ${fileName} checklist`);
@@ -29120,7 +28406,7 @@ var readChecklist = (context, fileName) => {
   };
 };
 var matchedChecklists = (context, changedPaths2) => {
-  const directory = path16.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const directory = path12.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
@@ -29204,15 +28490,20 @@ var addFindings = (context, source, raw) => {
   findings.push(...added);
   return added;
 };
-var runReview = async (context, step, range) => {
+var runReview = async (context, { label, step }, range) => {
   const prompt = reviewPrompt(context, step, range);
-  for (const attempt of [step, `${step}-retry`]) {
+  const attempts = [
+    { label, step },
+    { label: `${label} (retry)`, step: `${step}-retry` }
+  ];
+  for (const attempt of attempts) {
     const result = await callStep(context, {
       kind: "review",
+      label: attempt.label,
       model: "opus",
       prompt,
       shape: "readOnly",
-      step: attempt
+      step: attempt.step
     });
     const raw = result.isOk ? lastJsonArray(result.result) : void 0;
     if (raw !== void 0) {
@@ -29231,7 +28522,7 @@ var runReview = async (context, step, range) => {
       });
       return findings;
     }
-    logEvent(context, { kind: "review-unreadable", step: attempt });
+    logEvent(context, { kind: "review-unreadable", step: attempt.step });
   }
   throw new AuditStop(
     "parked",
@@ -29267,7 +28558,7 @@ var readRequiredNames = (context) => {
       "-c",
       'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
       "read-required",
-      path17.join(
+      path13.join(
         context.machineryRoot,
         ".gaia/scripts/pr-wait-merge-green-lib.sh"
       ),
@@ -29370,7 +28661,7 @@ var waitForCi = async (context) => {
   const waited = context.effects.run(
     "bash",
     [
-      path17.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+      path13.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
       "--pr",
       String(context.pr),
       "--until-green",
@@ -29411,6 +28702,763 @@ var waitForCi = async (context) => {
 
 // src/audit/fix.ts
 import path19 from "node:path";
+
+// src/audit/fix-commit.ts
+import path17 from "node:path";
+
+// src/audit/challenge.ts
+import path14 from "node:path";
+var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
+var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
+var VERDICT_TEXT_LIMIT = 600;
+var NOTE_TEXT_LIMIT = 300;
+var challengerKeywords = [
+  "DOWNGRADE",
+  "REFUTED",
+  "REQUIREMENT-CONFLICT",
+  "STANDS"
+];
+var disputeKeywords = [
+  "BRIEF-CONTRADICTS",
+  "BRIEF-REQUIRES",
+  "BRIEF-SILENT"
+];
+var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
+var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
+var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
+var freshStep = (context, base) => {
+  const isTaken = (step) => context.effects.readFile(
+    path14.join(context.auditFolder, "calls", `${step}.prompt.txt`)
+  ) !== void 0;
+  if (!isTaken(base)) return base;
+  let attempt = 2;
+  while (isTaken(`${base}-${attempt}`)) attempt += 1;
+  return `${base}-${attempt}`;
+};
+var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
+var callRetryingRateLimit = async (context, spec) => {
+  const first = await context.call(spec);
+  if (!first.isRateLimited) return first;
+  await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
+  const second = await context.call({
+    ...spec,
+    label: `${spec.label} (retry)`,
+    step: `${spec.step}-retry`
+  });
+  if (second.isRateLimited) {
+    throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
+  }
+  return second;
+};
+var stripMarkup = (text) => {
+  let start = 0;
+  let end = text.length;
+  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
+  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+};
+var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+var findVerdict = (reply, keywords) => {
+  for (const line of reply.split("\n").map(stripMarkup)) {
+    const keyword = keywords.find(
+      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
+    );
+    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
+      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
+    )) {
+      return { keyword, line };
+    }
+  }
+  return void 0;
+};
+var verdictDetail = (line) => {
+  const colon = line.indexOf(":");
+  return (colon === -1 ? line : line.slice(colon + 1)).trim();
+};
+var severityRank = (severity) => severities.indexOf(severity);
+var downgradedSeverity = (current, line) => {
+  const rest = line.slice("DOWNGRADE".length);
+  const named = [...rest.matchAll(/\b(?:Critical|Major|Minor)\b/gi)].map(
+    ([word]) => severities.find((tier) => tier.toLowerCase() === word.toLowerCase())
+  ).find(
+    (tier) => tier !== void 0 && severityRank(tier) > severityRank(current)
+  );
+  return named ?? "Minor";
+};
+var applyChallengerReply = (context, finding, reply) => {
+  const verdict = findVerdict(reply, challengerKeywords);
+  const keyword = verdict?.keyword ?? "STANDS";
+  const line = (verdict?.line ?? "STANDS (no verdict line)").slice(
+    0,
+    VERDICT_TEXT_LIMIT
+  );
+  finding.challengerText = line;
+  if (keyword === "REFUTED") {
+    finding.challenger = "refuted";
+    finding.outcome = "refuted";
+  } else if (keyword === "DOWNGRADE") {
+    const from = finding.severity;
+    finding.challenger = "downgrade";
+    finding.severity = downgradedSeverity(from, line);
+    finding.notes.push(
+      `challenger downgraded it from ${from} to ${finding.severity}`
+    );
+  } else if (keyword === "REQUIREMENT-CONFLICT") {
+    finding.challenger = "requirement-conflict";
+    const question = `${finding.id} (${findingLocation(finding)}): ${verdictDetail(line)}`;
+    context.state.requirementQuestions.push(question);
+    finding.notes.push(`challenger: requirement conflict: ${question}`);
+    if (isCriticalOrMajor(finding)) {
+      logEvent(context, {
+        finding: finding.id,
+        kind: "challenger",
+        verdict: finding.challenger
+      });
+      return `the ${finding.severity} finding ${finding.id} conflicts with a stated requirement: every repair breaks another`;
+    }
+    finding.outcome = "recorded";
+  } else {
+    finding.challenger = "stands";
+  }
+  logEvent(context, {
+    finding: finding.id,
+    kind: "challenger",
+    severity: finding.severity,
+    verdict: finding.challenger
+  });
+  return void 0;
+};
+var challengeOne = async (context, finding) => {
+  const result = await callRetryingRateLimit(context, {
+    agent: "audit-refuter",
+    kind: "challenger",
+    label: `Second look: ${finding.id}`,
+    prompt: readPrompt(context, "challenger", {
+      BRIEF_FILE: context.briefFile,
+      LOCATION: findingLocation(finding),
+      RANGE: `${context.base}...HEAD`,
+      SCENARIO: finding.failureScenario,
+      SEVERITY: finding.severity,
+      SUMMARY: finding.summary
+    }),
+    shape: "agentRead",
+    step: freshStep(context, `challenge-${pathSafe(finding.id)}`)
+  });
+  return applyChallengerReply(context, finding, result.result);
+};
+var confirmedFindings = (findings) => findings.filter(
+  (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
+);
+var challengeFindings = async (context, findings) => {
+  const queue = confirmedFindings(findings);
+  const parkReasons = [];
+  const failures = [];
+  let next = 0;
+  const worker = async () => {
+    const finding = queue[next];
+    if (finding === void 0 || parkReasons.length > 0 || failures.length > 0) {
+      return;
+    }
+    next += 1;
+    try {
+      const reason = await challengeOne(context, finding);
+      if (reason !== void 0) parkReasons.push(reason);
+    } catch (error62) {
+      failures.push(error62);
+    }
+    await worker();
+  };
+  await Promise.allSettled(
+    Array.from(
+      { length: Math.min(MAXIMUM_CONCURRENT_CHALLENGERS, queue.length) },
+      worker
+    )
+  );
+  const [parkReason] = parkReasons;
+  if (parkReason !== void 0) throw new AuditStop("parked", parkReason);
+  if (failures.length > 0) throw failures[0];
+};
+var settleDispute = async (context, finding, reason) => {
+  const step = freshStep(context, `dispute-${pathSafe(finding.id)}`);
+  const result = await callStep(context, {
+    agent: "audit-refuter",
+    kind: "dispute",
+    label: `Dispute: ${finding.id}`,
+    prompt: readPrompt(context, "dispute", {
+      BRIEF_FILE: context.briefFile,
+      LOCATION: findingLocation(finding),
+      REASON: reason,
+      SCENARIO: finding.failureScenario,
+      SUMMARY: finding.summary
+    }),
+    shape: "agentRead",
+    step
+  });
+  const verdict = findVerdict(result.result, disputeKeywords);
+  const keyword = verdict?.keyword ?? "BRIEF-SILENT";
+  const line = verdict?.line ?? "BRIEF-SILENT (no verdict line)";
+  finding.notes.push(
+    `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${line.slice(0, NOTE_TEXT_LIMIT)}`
+  );
+  if (keyword === "BRIEF-REQUIRES") {
+    finding.outcome = "open";
+    finding.direction = verdictDetail(line) || line;
+  } else if (keyword === "BRIEF-CONTRADICTS") {
+    finding.outcome = "disputed";
+  } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade")) {
+    finding.outcome = "open";
+  } else {
+    finding.outcome = "recorded";
+    context.state.requirementQuestions.push(
+      `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
+    );
+  }
+  logEvent(context, {
+    finding: finding.id,
+    kind: "dispute",
+    outcome: finding.outcome,
+    verdict: keyword
+  });
+};
+
+// src/audit/fix-session.ts
+import { createHash } from "node:crypto";
+import path16 from "node:path";
+
+// src/audit/gate.ts
+import path15 from "node:path";
+var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
+var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
+var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
+var valueSetsStep = {
+  args: ["value-sets"],
+  command: ".gaia/cli/gaia",
+  name: "value-sets",
+  timeoutSeconds: 300
+};
+var fixTierSteps = [
+  {
+    args: ["typecheck"],
+    command: "pnpm",
+    name: "typecheck",
+    timeoutSeconds: 900
+  },
+  { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 },
+  { args: ["test:ci"], command: "pnpm", name: "unit", timeoutSeconds: 1800 }
+];
+var maintainerFixTierSteps = [
+  {
+    args: [".gaia/tests/verify-harness.sh", "round"],
+    command: "bash",
+    name: "verify-harness",
+    timeoutSeconds: 3600
+  }
+];
+var finalTierSteps = [
+  { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
+  {
+    args: [".gaia/scripts/dev-smoke.sh"],
+    command: "bash",
+    name: "dev-smoke",
+    timeoutSeconds: 600
+  },
+  { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
+];
+var ORACLES_TIMEOUT_SECONDS = 1200;
+var LOG_TAIL_CHARACTERS = 2e4;
+var BOUNDED_RUN_SCRIPT = [
+  "set -m",
+  // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
+  '"${@:2}" &',
+  "child=$!",
+  '( sleep "$1"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
+  "watcher=$!",
+  'wait "$child"',
+  "status=$?",
+  'kill -- "-$watcher" 2>/dev/null',
+  '[ "$SECONDS" -lt "$1" ] || exit 124',
+  'exit "$status"'
+].join("\n");
+var runBounded = (context, timeoutSeconds, argv) => context.effects.run(
+  "bash",
+  ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
+  { cwd: context.root }
+);
+var changedPaths = (context, tier) => {
+  if (tier === "final") {
+    const diff = git(
+      context,
+      "diff",
+      "--name-only",
+      "--no-renames",
+      `${context.base}...HEAD`
+    );
+    return diff.exitCode === 0 ? lines(diff.stdout) : void 0;
+  }
+  const tracked = git(context, "diff", "--name-only", "--no-renames", "HEAD");
+  const untracked = git(context, "ls-files", "--others", "--exclude-standard");
+  if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return void 0;
+  return [...lines(tracked.stdout), ...lines(untracked.stdout)];
+};
+var isGateAffecting = (context, tier, paths) => {
+  if (paths === void 0) return true;
+  const affecting = selectGatePaths(paths);
+  if (tier === "final" && context.isMaintainerRepo) {
+    return affecting.some(
+      (file2) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file2)
+    );
+  }
+  return affecting.length > 0;
+};
+var tierSteps = (context, tier, paths) => {
+  const isAffecting = isGateAffecting(context, tier, paths);
+  if (tier === "final") return isAffecting ? finalTierSteps : [];
+  if (!isAffecting) {
+    const hasDelta = paths === void 0 || paths.length > 0;
+    return [
+      valueSetsStep,
+      ...context.isMaintainerRepo && hasDelta ? maintainerFixTierSteps : []
+    ];
+  }
+  return [
+    valueSetsStep,
+    ...fixTierSteps,
+    ...context.isMaintainerRepo ? maintainerFixTierSteps : []
+  ];
+};
+var runGate = (context, tier, label) => {
+  const logFile = path15.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, tier, changedPaths(context, tier));
+  for (const step of steps) {
+    context.effects.appendFile(
+      logFile,
+      `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
+`
+    );
+    const result = runBounded(context, step.timeoutSeconds, [
+      step.command,
+      ...step.args
+    ]);
+    context.effects.appendFile(
+      logFile,
+      `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
+${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
+===== ${step.name} exit ${result.exitCode}
+`
+    );
+    if (result.exitCode !== 0) {
+      logEvent(context, { failed: step.name, kind: "gate", label, tier });
+      return { failedStep: step.name, isPassing: false, logFile };
+    }
+  }
+  logEvent(context, {
+    kind: "gate",
+    label,
+    passed: steps.map((step) => step.name).join(","),
+    tier
+  });
+  return { isPassing: true, logFile };
+};
+var runOracles = (context) => {
+  const script2 = path15.join(
+    context.machineryRoot,
+    ".gaia/scripts/audit-frontend-oracles.sh"
+  );
+  const result = runBounded(context, ORACLES_TIMEOUT_SECONDS, [
+    "bash",
+    script2,
+    "--root",
+    context.root,
+    "--base",
+    context.base,
+    "--out",
+    path15.join(context.auditFolder, "oracles")
+  ]);
+  const table = result.stdout.trim();
+  context.state.oracles = table;
+  logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
+  return table;
+};
+
+// src/audit/fix-session.ts
+var FixAbandoned = class extends Error {
+};
+var lostTestKinds = ["assertion-removed", "test-deleted"];
+var VERIFIER_TIMEOUT_SECONDS = 600;
+var trackedChanges = (context) => lines(git(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
+var untrackedPaths = (context) => splitZStream(
+  git(context, ...gitZArgs("ls-files", ["--others", "--exclude-standard"])).stdout
+);
+var resetTree = (context) => {
+  git(context, "reset", "-q", "--hard", "HEAD");
+  git(context, "clean", "-fdq");
+};
+var workingTreeId = (session, name) => {
+  const indexFile = path16.join(session.folder, `index-${name}`);
+  const realIndex = gitText(
+    session.context,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "index"
+  );
+  const options = { env: { ...process.env, GIT_INDEX_FILE: indexFile } };
+  session.context.effects.run("cp", [realIndex, indexFile]);
+  const added = session.context.effects.run(
+    "git",
+    ["-C", session.context.root, "add", "-A"],
+    options
+  );
+  const written = session.context.effects.run(
+    "git",
+    ["-C", session.context.root, "write-tree"],
+    options
+  );
+  if (added.exitCode !== 0 || written.exitCode !== 0) {
+    throw new Error(
+      `could not snapshot the working tree: ${added.stderr}${written.stderr}`.trim()
+    );
+  }
+  return written.stdout.trim();
+};
+var restoreFromTree = (session, tree, file2) => {
+  if (git(session.context, "cat-file", "-e", `${tree}:${file2}`).exitCode === 0) {
+    git(
+      session.context,
+      "restore",
+      `--source=${tree}`,
+      "--worktree",
+      "--",
+      file2
+    );
+  } else {
+    session.context.effects.run("rm", [
+      "-f",
+      "--",
+      path16.join(session.context.root, file2)
+    ]);
+  }
+};
+var sha256 = (text) => createHash("sha256").update(text).digest("hex");
+var readJson = (session, file2) => {
+  try {
+    return JSON.parse(session.context.effects.readFile(file2) ?? "");
+  } catch {
+    return void 0;
+  }
+};
+var strings = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+var readResult = (session) => {
+  const raw = readJson(session, session.resultFile);
+  if (!isRecord(raw)) return void 0;
+  return {
+    changedPaths: strings(raw.changed_paths),
+    entries: (Array.isArray(raw.results) ? raw.results : []).filter(isRecord).map((entry) => ({
+      changedPaths: strings(entry.changed_paths),
+      disposition: stringOrEmpty(entry.disposition),
+      findingClass: stringOrEmpty(entry.finding_class),
+      protectedPath: stringOrEmpty(entry.protected_path),
+      reason: stringOrEmpty(entry.reason)
+    })),
+    revertedPaths: strings(raw.reverted_paths),
+    securityBehaviors: (Array.isArray(raw.security_behaviors) ? raw.security_behaviors : []).filter(isRecord).map((entry) => ({
+      behavior: stringOrEmpty(entry.behavior),
+      kind: stringOrEmpty(entry.kind)
+    })).filter((entry) => entry.behavior !== "")
+  };
+};
+var declaredPaths = (session) => {
+  const result = readResult(session);
+  return [
+    .../* @__PURE__ */ new Set([
+      ...result?.changedPaths ?? [],
+      ...result?.revertedPaths ?? [],
+      ...result?.entries.flatMap((entry) => entry.changedPaths) ?? [],
+      ...session.securityPaths
+    ])
+  ];
+};
+var fixerLabel = (round, attempt) => {
+  const pass = attempt === 1 ? "" : attempt === 2 ? " (second pass)" : ` (pass ${attempt})`;
+  const roundText = round > 1 ? `, round ${round}` : "";
+  return `Fix${roundText}${pass}`;
+};
+var callFixer = async (session, prompt) => {
+  session.attempts += 1;
+  const result = await callStep(session.context, {
+    kind: "fixer",
+    label: fixerLabel(session.round, session.attempts),
+    model: "sonnet",
+    prompt,
+    resume: session.fixerSession,
+    shape: "agentWrite",
+    step: `fixer-${session.round}-${session.attempts}`,
+    tools: "Read,Edit,Write,Bash,Grep,Glob"
+  });
+  if (session.fixerSession === void 0 && result.record.sessionId !== "") {
+    session.fixerSession = result.record.sessionId;
+  }
+  return result;
+};
+var continueFixer = async (session, name, values) => callFixer(
+  session,
+  readPrompt(session.context, name, {
+    RESULT: session.resultFile,
+    ...values
+  })
+);
+var verify = (session, extraDeclared) => {
+  const raw = readJson(session, session.resultFile);
+  if (!isRecord(raw)) {
+    return {
+      errors: ["missing-result: the fixer wrote no result file"],
+      isPassing: false
+    };
+  }
+  session.context.effects.writeFile(
+    session.resultFile,
+    `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
+`
+  );
+  const out = path16.join(session.folder, `verifier-${session.attempts}.json`);
+  const args = [
+    session.verifierScript,
+    "check",
+    "--root",
+    session.context.root,
+    "--round",
+    String(session.round),
+    "--attempt",
+    String(session.attempts),
+    "--dispositions",
+    session.dispositionsFile,
+    "--dispositions-sha",
+    session.dispositionsSha,
+    "--baseline",
+    session.baselineFile,
+    "--baseline-sha",
+    session.baselineSha,
+    "--result",
+    session.resultFile,
+    "--out",
+    out
+  ];
+  if (extraDeclared.length > 0) {
+    const extraFile = path16.join(
+      session.folder,
+      `extra-${session.attempts}.paths`
+    );
+    session.context.effects.writeFile(
+      extraFile,
+      `${extraDeclared.join("\n")}
+`
+    );
+    args.push("--extra-declared", extraFile);
+  }
+  const check2 = runBounded(session.context, VERIFIER_TIMEOUT_SECONDS, [
+    "bash",
+    ...args
+  ]);
+  const report2 = readJson(session, out);
+  const errors = (isRecord(report2) && Array.isArray(report2.errors) ? report2.errors : []).filter(isRecord).map(
+    (error62) => `${stringOrEmpty(error62.kind)}: ${stringOrEmpty(error62.detail)}`
+  );
+  if (check2.exitCode !== 0 && errors.length === 0) {
+    errors.push(
+      `verifier exit ${check2.exitCode}: ${check2.stderr.trim().slice(-300)}`
+    );
+  }
+  for (const error62 of errors) {
+    if (lostTestKinds.some((kind) => error62.startsWith(`${kind}:`))) {
+      session.context.state.tests.push(
+        `Fix round ${session.round} was refused: ${error62}`
+      );
+    }
+  }
+  logEvent(session.context, {
+    attempt: session.attempts,
+    errors: errors.slice(0, 5).join(" | "),
+    isPassing: check2.exitCode === 0,
+    kind: "verify",
+    round: session.round
+  });
+  return { errors, isPassing: check2.exitCode === 0 };
+};
+var verifyWithRetry = async (session, extraDeclared) => {
+  let verdict = verify(session, extraDeclared);
+  if (verdict.isPassing) return;
+  if (!session.hasUsedVerifierRetry) {
+    session.hasUsedVerifierRetry = true;
+    await continueFixer(session, "fixer-verifier", {
+      ERRORS: verdict.errors.join("\n")
+    });
+    verdict = verify(session, extraDeclared);
+    if (verdict.isPassing) return;
+  }
+  throw new FixAbandoned(`verifier: ${verdict.errors.slice(0, 3).join("; ")}`);
+};
+
+// src/audit/fix-commit.ts
+var COMMIT_TIMEOUT_SECONDS = 1800;
+var PUSH_TIMEOUT_SECONDS = 600;
+var excludeFile = (context) => (
+  // `--git-path` maps `info/exclude` into the common dir, so a linked
+  // worktree's exclude is the one git reads.
+  gitText(
+    context,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "info/exclude"
+  )
+);
+var excludeStart = (context) => `# gaia audit exclusions start ${path17.basename(context.auditFolder)}`;
+var excludeEnd = (context) => `# gaia audit exclusions end ${path17.basename(context.auditFolder)}`;
+var excludePattern = (file2) => {
+  const escaped = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
+  return `/${escaped}`;
+};
+var excludeUntracked = (context) => {
+  const untracked = untrackedPaths(context);
+  if (untracked.length === 0) return;
+  const exclude = excludeFile(context);
+  const existing = context.effects.readFile(exclude) ?? "";
+  context.effects.mkdir(path17.dirname(exclude));
+  context.effects.appendFile(
+    exclude,
+    [
+      // A last line with no newline would swallow the start marker.
+      ...existing === "" || existing.endsWith("\n") ? [] : [""],
+      excludeStart(context),
+      ...untracked.map((file2) => excludePattern(file2)),
+      excludeEnd(context),
+      ""
+    ].join("\n")
+  );
+  logEvent(context, { count: untracked.length, kind: "excluded-untracked" });
+};
+var releaseExcluded = (context) => {
+  const exclude = excludeFile(context);
+  const text = context.effects.readFile(exclude);
+  if (text === void 0) return;
+  const kept = [];
+  let isInsideBlock = false;
+  for (const line of text.split("\n")) {
+    if (line === excludeStart(context)) isInsideBlock = true;
+    else if (line === excludeEnd(context)) isInsideBlock = false;
+    else if (!isInsideBlock) kept.push(line);
+  }
+  context.effects.writeFile(exclude, kept.join("\n"));
+};
+var findingClass = (finding) => `defect/${finding.id}`;
+var isProtectedPath = (context, file2) => {
+  const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+  if (relative === "" || relative.startsWith("/")) return false;
+  return context.effects.run("bash", [
+    "-c",
+    '. "$1" && globs=$(autonomy_protected_globs "$2") && autonomy_protected_match "$3" "$globs"',
+    "confirm-protected-path",
+    path17.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+    context.root,
+    relative
+  ]).exitCode === 0;
+};
+var applyCannotFix = (context, finding, entry) => {
+  if (context.isUnattendedAutonomy && entry.protectedPath !== "" && isProtectedPath(context, entry.protectedPath)) {
+    finding.notes.push(
+      `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
+    );
+    finding.outcome = "protected";
+    return;
+  }
+  finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
+  if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
+};
+var applyEntry = async (session, finding, {
+  committedPaths,
+  entry
+}) => {
+  if (entry.disposition === "fixed") {
+    const claimed = entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
+    if (claimed.some((file2) => committedPaths.includes(file2))) {
+      finding.outcome = "fixed";
+    } else {
+      finding.notes.push(
+        `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
+      );
+    }
+  } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && /^polish\b/i.test(entry.reason)) {
+    finding.outcome = "polish";
+    finding.notes.push(entry.reason.slice(0, 400));
+  } else if (entry.disposition === "disputed") {
+    await settleDispute(session.context, finding, entry.reason);
+  } else {
+    applyCannotFix(session.context, finding, entry);
+  }
+};
+var applyDispositions = async (session, findings, committedPaths) => {
+  for (const entry of readResult(session)?.entries ?? []) {
+    const finding = findings.find(
+      (candidate2) => findingClass(candidate2) === entry.findingClass
+    );
+    if (finding !== void 0) {
+      await applyEntry(session, finding, { committedPaths, entry });
+    }
+  }
+};
+var commitAndPush = (session, label, record2) => {
+  const paths = /* @__PURE__ */ new Set([
+    ...declaredPaths(session),
+    ...trackedChanges(session.context)
+  ]);
+  if (paths.size > 0) {
+    const added = git(session.context, "add", "-A", "--", ...paths);
+    if (added.exitCode !== 0) {
+      throw new FixAbandoned(
+        `git add refused: ${added.stderr.trim().slice(-300)}`
+      );
+    }
+  }
+  const staged = lines(
+    git(session.context, "diff", "--cached", "--name-only").stdout
+  );
+  if (staged.length === 0) {
+    record2.outcome = "nothing to commit";
+    return [];
+  }
+  const commit2 = runBounded(session.context, COMMIT_TIMEOUT_SECONDS, [
+    "git",
+    "-C",
+    session.context.root,
+    "commit",
+    "-q",
+    "-m",
+    `fix(audit): address ${label.replaceAll("-", " ")} findings`
+  ]);
+  if (commit2.exitCode !== 0) {
+    const output2 = (commit2.stdout + commit2.stderr).trim().slice(-300);
+    throw new FixAbandoned(`commit refused: ${output2}`);
+  }
+  record2.after = gitText(session.context, "rev-parse", "HEAD");
+  record2.isCommitted = true;
+  record2.outcome = "committed";
+  excludeUntracked(session.context);
+  const push = runBounded(session.context, PUSH_TIMEOUT_SECONDS, [
+    "git",
+    "-C",
+    session.context.root,
+    "push",
+    "origin",
+    "HEAD"
+  ]);
+  if (push.exitCode !== 0) {
+    throw new AuditStop(
+      "parked",
+      `could not push the fix commit: ${push.stderr.trim().slice(-200)}`
+    );
+  }
+  return staged;
+};
 
 // src/audit/fix-security.ts
 import path18 from "node:path";
@@ -29486,9 +29534,11 @@ var holdOutRedTest = (session, test, snapshot) => {
   session.securityPaths = session.securityPaths.filter(
     (file2) => file2 !== test.file
   );
-  session.context.state.tests.push(
-    `security test failing after one code fix, held out of the commit: ${test.file} \u203A ${test.title}`
-  );
+  session.context.state.securityTests.push({
+    file: test.file,
+    status: "held-out",
+    title: test.title
+  });
   const [standing] = addFindings(
     session.context,
     `security-test-${session.round}`,
@@ -29509,9 +29559,11 @@ var holdOutRedTest = (session, test, snapshot) => {
 };
 var runWrittenTest = async (session, test, snapshot) => {
   if (runSecurityTest(session, test.file)) {
-    session.context.state.tests.push(
-      `security test passing: ${test.file} \u203A ${test.title}`
-    );
+    session.context.state.securityTests.push({
+      file: test.file,
+      status: "passing",
+      title: test.title
+    });
     return;
   }
   await continueFixer(session, "fixer-security-red", {
@@ -29520,9 +29572,11 @@ var runWrittenTest = async (session, test, snapshot) => {
   });
   await verifyWithRetry(session, session.securityPaths);
   if (runSecurityTest(session, test.file)) {
-    session.context.state.tests.push(
-      `security test passing after one code fix: ${test.file} \u203A ${test.title}`
-    );
+    session.context.state.securityTests.push({
+      file: test.file,
+      status: "passing-after-fix",
+      title: test.title
+    });
     return;
   }
   holdOutRedTest(session, test, snapshot);
@@ -29537,9 +29591,11 @@ var writeOne = async (session, behavior, index) => {
     REPORT: report2,
     ROOT: session.context.root
   };
+  const label = `Security tests ${index}`;
   const first = await callStep(session.context, {
     agent: "security-test-writer",
     kind: "security-writer",
+    label,
     prompt: readPrompt(session.context, "security-writer", values),
     shape: "agentWrite",
     step
@@ -29550,6 +29606,7 @@ var writeOne = async (session, behavior, index) => {
     await callStep(session.context, {
       agent: "security-test-writer",
       kind: "security-writer",
+      label: `${label} (retry)`,
       prompt: readPrompt(session.context, "security-writer-refused", {
         ERRORS: delta.errors,
         REPORT: report2
@@ -29563,7 +29620,7 @@ var writeOne = async (session, behavior, index) => {
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
     session.context.state.tests.push(
-      `writer edit refused: ${behavior.behavior}`
+      `A security test edit was refused and reverted: ${behavior.behavior}`
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
@@ -29578,7 +29635,7 @@ var writeOne = async (session, behavior, index) => {
   const notWritten = reported.length > 0 ? reported.filter((test) => !written.includes(test)) : [{ reason: "no report" }];
   for (const test of notWritten) {
     session.context.state.tests.push(
-      `security test cannot_write (${behavior.kind}): ${behavior.behavior}: ${test.reason || "no reason given"}`
+      `A security test could not be written (${behavior.kind}): ${behavior.behavior}: ${test.reason || "no reason given"}`
     );
   }
   for (const test of written) {
@@ -29603,6 +29660,7 @@ var repairWriterFile = async (session, file2, gate) => {
   await callStep(session.context, {
     agent: "security-test-writer",
     kind: "security-writer",
+    label: "Security test check",
     prompt: readPrompt(session.context, "security-writer-gate", {
       FILE: file2,
       LOG: gate.logFile,
@@ -29615,7 +29673,9 @@ var repairWriterFile = async (session, file2, gate) => {
   if (checkWriterDelta(session, before).isPassing) return;
   restoreFromTree(session, writer.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
-  session.context.state.tests.push(`writer edit refused: ${file2}`);
+  session.context.state.tests.push(
+    `A security test repair was refused and reverted: ${file2}`
+  );
 };
 
 // src/audit/fix.ts
@@ -29922,6 +29982,7 @@ var judgeFinding = async (context, finding, why) => {
   const result = await callStep(context, {
     jsonSchema: JUDGE_OUTPUT_SCHEMA,
     kind: "judge",
+    label: `Judge: ${finding.id}`,
     model: "opus",
     prompt: readPrompt(context, "judge", {
       BRIEF_FILE: context.briefFile,
@@ -30036,6 +30097,7 @@ var attemptReview = async (context, paths, attempt) => {
   await callStep(context, {
     agent: "pr-reviewer",
     kind: "pr-review",
+    label: "PR review",
     prompt: readPrompt(context, "pr-review", {
       BUNDLE: paths.bundle,
       OUTPUT: output2
@@ -30080,8 +30142,12 @@ var runPrReview = async (context) => {
 // src/audit/route.ts
 import path21 from "node:path";
 var ROUTER_SCRIPT = ".gaia/scripts/audit-light-route.sh";
+var CLASSIFIER_NOT_LIGHT = "full";
 var WEB_APP_PREFIX = "apps/web/";
-var full = (reason) => ({ reason, route: "full" });
+var specialist = (reason) => ({
+  reason,
+  route: "specialist"
+});
 var routeAudit = (context) => {
   const { base, effects, machineryRoot, root } = context;
   const routed = effects.run("bash", [
@@ -30093,14 +30159,14 @@ var routeAudit = (context) => {
     base
   ]);
   if (routed.exitCode !== 0) {
-    return full(`the route classifier exited ${routed.exitCode}`);
+    return specialist(`the route classifier exited ${routed.exitCode}`);
   }
   const lines2 = routed.stdout.trim().split("\n");
   const [decision, reason, ...rest] = (lines2[0] ?? "").split("	");
-  if (lines2.length !== 1 || rest.length > 0 || decision !== "full" && decision !== "light" || reason === void 0 || reason === "") {
-    return full("the route classifier printed an unreadable line");
+  if (lines2.length !== 1 || rest.length > 0 || decision !== CLASSIFIER_NOT_LIGHT && decision !== "light" || reason === void 0 || reason === "") {
+    return specialist("the route classifier printed an unreadable line");
   }
-  if (decision === "full") return full(reason);
+  if (decision === CLASSIFIER_NOT_LIGHT) return specialist(reason);
   const changed2 = effects.run("git", [
     "-C",
     root,
@@ -30110,15 +30176,15 @@ var routeAudit = (context) => {
     `${base}...HEAD`
   ]);
   if (changed2.exitCode !== 0) {
-    return full("the changed paths could not be read");
+    return specialist("the changed paths could not be read");
   }
   const paths = changed2.stdout.split("\n").filter((line) => line !== "");
   const outside = paths.find(
     (changedPath) => !changedPath.startsWith(WEB_APP_PREFIX)
   );
-  if (paths.length === 0) return full("the branch changes no path");
+  if (paths.length === 0) return specialist("the branch changes no path");
   if (outside !== void 0) {
-    return full(`${outside} is outside the web app`);
+    return specialist(`${outside} is outside the web app`);
   }
   return { reason, route: "light" };
 };
@@ -30150,9 +30216,9 @@ var routeOnce = (context) => {
   ]);
   const elements = routed.exitCode === 0 ? parseRoutes(routed.stdout) : void 0;
   if (elements === void 0) {
-    context.state.tests.push(
-      `worthiness: route did not answer (exit ${routed.exitCode}): ${routed.stderr.trim().slice(-200)}`
-    );
+    context.state.testValue = {
+      failure: `its route step exited ${routed.exitCode}: ${routed.stderr.trim().slice(-200)}`
+    };
   }
   return elements;
 };
@@ -30167,6 +30233,7 @@ var evaluate = async (context, elements) => {
   const result = await context.call({
     agent: "worthiness-evaluator",
     kind: "worthiness",
+    label: "Test value check",
     prompt: readPrompt(context, "worthiness", {
       TESTS: toEvaluate.map(({ file: file2, fullName }) => `Test: ${file2} \u203A ${fullName}`).join("\n"),
       VERDICT_FILE: verdictFile
@@ -30185,9 +30252,17 @@ var evaluate = async (context, elements) => {
     "--expect",
     routeFile
   ]);
-  context.state.tests.push(
-    `worthiness: evaluated ${toEvaluate.length}, evaluator ${result.isOk ? "ok" : "failed"}, record exit ${recorded.exitCode}`
-  );
+  logEvent(context, {
+    evaluated: toEvaluate.length,
+    isEvaluatorOk: result.isOk,
+    kind: "worthiness-evaluated",
+    recordExit: recorded.exitCode
+  });
+  if (!result.isOk || recorded.exitCode !== 0) {
+    context.state.tests.push(
+      `The test value check's evaluator ${result.isOk ? "answered" : "failed"} and its record step exited ${recorded.exitCode}.`
+    );
+  }
 };
 var settleAsLeftover = (context, element2) => {
   const reason = element2.artifact ?? element2.route;
@@ -30230,9 +30305,10 @@ var runWorthiness = async (context) => {
   }
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   for (const element2 of pending) settleAsLeftover(context, element2);
-  context.state.tests.push(
-    `worthiness: ${elements.length} tests routed, ${pending.length} recorded as leftovers`
-  );
+  context.state.testValue = {
+    checked: elements.length,
+    recorded: pending.length
+  };
   logEvent(context, {
     kind: "worthiness",
     leftovers: pending.length,
@@ -30264,7 +30340,7 @@ var fixAndHold = async (flow, label, findings) => {
 var reviewFix = async (flow, step, fix) => {
   const found = await flow.steps.runReview(
     flow.context,
-    step,
+    { label: "Fix review", step },
     `${fix.before}...${fix.after}`
   );
   await flow.steps.challengeFindings(flow.context, found);
@@ -30374,8 +30450,8 @@ var prReviewPath = async (flow) => {
 var lightRoute = async (flow, findings) => {
   const { context } = flow;
   if (findings.some(isCriticalOrMajor)) {
-    context.state.route = "full";
-    context.state.routeReason = `${context.state.routeReason}; switched to full: the light review raised a Critical or Major`;
+    context.state.route = "specialist";
+    context.state.routeReason = `${context.state.routeReason}; switched to specialist: the light review raised a Critical or Major`;
     logEvent(context, { kind: "route-switched" });
     return false;
   }
@@ -30425,7 +30501,7 @@ var runFlow = async (context, steps = flowSteps) => {
   logEvent(context, { kind: "route", ...routed });
   const findings = await steps.runReview(
     context,
-    "review",
+    { label: "Review", step: "review" },
     `${context.base}...HEAD`
   );
   const isLightDone = routed.route === "light" && await lightRoute(flow, findings);
@@ -30444,26 +30520,26 @@ var runFlow = async (context, steps = flowSteps) => {
   settleLeftovers(context);
 };
 
-// src/audit/slim.ts
-var slimSteps = {
-  fullAuditSignal,
+// src/audit/default-flow.ts
+var defaultFlowSteps = {
   repairFinalGate,
   runFix,
-  runFullFlow: runFlow,
   runReview,
+  runSpecialistFlow: runFlow,
   runWorthiness,
+  specialistAuditSignal,
   waitForCi
 };
-var SLIM_FINAL_GATE_REPAIRS = 1;
+var DEFAULT_FINAL_GATE_REPAIRS = 1;
 var escalate = async (context, steps, reasons) => {
-  const reason = `slim, then full: ${reasons.join("; ")}`;
+  const reason = `audit, then specialist: ${reasons.join("; ")}`;
   logEvent(context, { kind: "escalated", reasons });
-  await steps.runFullFlow(context, {
+  await steps.runSpecialistFlow(context, {
     ...flowSteps,
-    routeAudit: () => ({ reason, route: "full" })
+    routeAudit: () => ({ reason, route: "specialist" })
   });
 };
-var slimCi = async (context, steps) => {
+var defaultCi = async (context, steps) => {
   const first = await steps.waitForCi(context);
   if (first.kind === "green") return;
   await steps.runFix(context, "ci", first.findings);
@@ -30475,28 +30551,28 @@ var slimCi = async (context, steps) => {
     );
   }
 };
-var runSlimFlow = async (context, steps = slimSteps) => {
-  context.state.route = "slim";
+var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
+  context.state.route = "default";
   context.state.routeReason = "one review, one fix, one gate";
-  logEvent(context, { kind: "route", route: "slim" });
+  logEvent(context, { kind: "route", route: "default" });
   const findings = await steps.runReview(
     context,
-    "slim-review",
+    { label: "Review", step: "first-review" },
     `${context.base}...HEAD`
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
-  const signal = steps.fullAuditSignal(context, findings);
-  context.state.fullAuditSignal = signal;
-  logEvent(context, { kind: "full-audit-signal", ...signal });
+  const signal = steps.specialistAuditSignal(context, findings);
+  context.state.specialistAuditSignal = signal;
+  logEvent(context, { kind: "specialist-audit-signal", ...signal });
   if (signal.isFired && context.isUnattendedAutonomy) {
     await escalate(context, steps, signal.reasons);
     return;
   }
-  context.state.routeReason = signal.isFired ? `full audit offered: ${signal.reasons.join("; ")}` : "full audit not offered: no signal fired";
-  await steps.repairFinalGate(context, SLIM_FINAL_GATE_REPAIRS);
+  context.state.routeReason = signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered: no signal fired";
+  await steps.repairFinalGate(context, DEFAULT_FINAL_GATE_REPAIRS);
   await steps.runWorthiness(context);
-  await slimCi(context, steps);
+  await defaultCi(context, steps);
   settleLeftovers(context);
 };
 
@@ -30550,7 +30626,7 @@ var auditFlow = async (session) => {
     state
   };
   try {
-    await (options.isFull ? runFlow(context) : runSlimFlow(context));
+    await (options.isSpecialist ? runFlow(context) : runDefaultFlow(context));
   } finally {
     releaseExcluded(context);
   }
@@ -31239,45 +31315,145 @@ var renderLeftovers = (entries) => {
 // src/audit/comment.ts
 var FINDINGS_START = "<!-- gaia-audit-findings:start -->";
 var FINDINGS_END = "<!-- gaia-audit-findings:end -->";
+var SECONDS_PER_HOUR = 3600;
+var SECONDS_PER_MINUTE = 60;
+var NAMED_SIGNAL_PATHS = 2;
 var money = (dollars) => `$${dollars.toFixed(2)}`;
-var duration3 = (seconds) => `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+var twoDigits = (value) => String(value).padStart(2, "0");
+var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
 var cell = (text) => text.replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
-var bullets = (items, empty) => items.length === 0 ? [`- ${empty}`] : items.map((item) => `- ${item}`);
 var where = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
-var verdictLine = (summary) => {
-  const reason = summary.reason === "" ? "" : `: ${summary.reason}`;
-  return [
-    `## GAIA audit: ${summary.verdict}${reason}`,
-    "",
-    `Head \`${summary.head}\`. Route: **${summary.route}** (${summary.routeReason}).`
-  ];
+var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
+var listOr = (items) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1) ?? ""}`;
+var modelDisplayName = (id) => {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (match === null) return id;
+  const [, family = "", major = "", minor] = match;
+  const version2 = minor === void 0 ? major : `${major}.${minor}`;
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version2}`;
 };
-var sourcesLine = (sources) => {
-  if (sources === void 0) return "Sources: none read.";
-  const issueList = sources.issues.map((number4) => `#${number4}`).join(", ");
+var sourceLabel = (source) => {
+  if (source.includes("fix-review")) return "Fix review";
+  if (source === "pr-review") return "PR review";
+  if (source === "ci") return "CI";
+  if (source === "final-gate") return "Final gate";
+  if (source.startsWith("security-test")) return "Security test";
+  if (source.endsWith("review")) return "Review";
+  return source;
+};
+var isSpecialistRoute = (route) => route === "light" || route === "specialist";
+var findingsOutcome = (findings) => {
+  if (findings.length === 0) return "no findings";
+  const tiers = new Set(findings.map((finding) => finding.severity));
+  const [only] = tiers;
+  const noun = tiers.size === 1 && only !== void 0 ? plural2(findings.length, `${only} finding`) : plural2(findings.length, "finding");
+  const counts = findingOutcomes.map(
+    (outcome) => [
+      outcome,
+      findings.filter((finding) => finding.outcome === outcome).length
+    ]
+  ).filter(([, count]) => count > 0);
+  const [first] = counts;
+  if (counts.length === 1 && first !== void 0) {
+    return findings.length === 1 ? `${noun}, ${first[0]}` : `${noun}, all ${first[0]}`;
+  }
+  const tally = counts.map(([outcome, count]) => `${count} ${outcome}`).join(", ");
+  return `${noun}; ${tally}`;
+};
+var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
+var openingLines = (summary) => {
+  const name = isSpecialistRoute(summary.route) ? "Specialist audit" : "Audit";
+  const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
+  const figures = `${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}, ${plural2(summary.calls.length, "model call")}.`;
+  const line = summary.verdict === "clean" ? `${subject}: ${findingsOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason || "no reason was recorded"}.`;
+  return [`## GAIA audit: ${summary.verdict}`, "", line];
+};
+var firedPathsClause = (paths) => {
+  const named = paths.slice(0, NAMED_SIGNAL_PATHS).map((file2) => `\`${file2}\``);
+  const more = paths.length - named.length;
+  const list = (more > 0 ? [...named, `${more} more`] : named).join(", ");
+  return paths.length === 1 ? `1 changed path is audit machinery or in the signal file (${list})` : `${paths.length} changed paths are audit machinery or in the signal file (${list})`;
+};
+var raisedClause = (signal) => {
+  const { critical, major, security } = signal.findingCounts;
   const parts = [
-    `${sources.captureRows} captured rows from ${sources.sessions} sessions`,
-    sources.issues.length === 0 ? "no closing issues" : `issues ${issueList}`,
-    sources.usedPrDescription ? "the PR description" : "no PR description"
-  ];
-  const dropped = sources.droppedRows === 0 ? "" : ` The ${sources.droppedRows} oldest captured rows were left out to fit the input cap.`;
-  return `Sources: ${parts.join(", ")}.${dropped}`;
+    critical > 0 ? `${critical} Critical` : "",
+    major > 0 ? `${major} Major` : "",
+    security > 0 ? `${security} security` : ""
+  ].filter((part) => part !== "");
+  const count = critical + major + security;
+  return parts.length === 0 ? void 0 : `the review raised ${listAnd(parts)} finding${count === 1 ? "" : "s"}`;
 };
-var requirementSection = (summary) => [
-  "### Requirements judged against",
-  "",
-  sourcesLine(summary.sources),
-  "",
-  ...summary.requirements.length === 0 ? [NO_REQUIREMENTS_LINE] : summary.requirements.map(
-    (requirement) => requirementLine({ ...requirement, text: cell(requirement.text) })
-  )
-];
+var signalReasons = (signal, pathsText) => {
+  const raised = raisedClause(signal);
+  const { firedPaths } = signal;
+  const paths = firedPaths === void 0 ? ["the changed paths could not be read"] : firedPaths.length > 0 ? [pathsText(firedPaths)] : [];
+  return [...paths, ...raised === void 0 ? [] : [raised]];
+};
+var escalationLine = (signal) => {
+  const reasons = signalReasons(
+    signal,
+    (paths) => `${plural2(paths.length, "signal path")} changed`
+  );
+  return `Run after the audit, because no one was there to offer it to: ${listAnd(reasons)}.`;
+};
+var offerLine = (signal) => {
+  if (!signal.isFired) {
+    return "Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.";
+  }
+  const reasons = signalReasons(signal, firedPathsClause);
+  const kinds = reasons.length === 1 ? "1 kind of reason" : `${reasons.length} kinds of reason`;
+  return `**Specialist audit offered** for ${kinds}: ${reasons.join(", and ")}.`;
+};
+var offerLines = (summary) => {
+  const signal = summary.specialistAuditSignal;
+  if (summary.route === "light") {
+    return [
+      `Light route: ${summary.routeReason}; challengers, fix reviews and the PR review were skipped.`
+    ];
+  }
+  if (summary.route === "specialist") {
+    return [
+      signal === void 0 ? "Asked for with `--specialist`." : escalationLine(signal)
+    ];
+  }
+  return signal === void 0 ? [] : [offerLine(signal)];
+};
+var sourcesText = (sources) => {
+  const issueReferences = sources.issues.map((number4) => `#${number4}`);
+  const issues = sources.issues.length === 0 ? [] : [
+    `${sources.issues.length === 1 ? "issue" : "issues"} ${listAnd(issueReferences)}`
+  ];
+  const captured2 = sources.captureRows === 0 ? "no captured prompts" : `${plural2(sources.captureRows, "captured prompt")} from ${plural2(sources.sessions, "session")}`;
+  const items = [
+    ...sources.usedPrDescription ? ["the PR description"] : [],
+    ...issues,
+    captured2
+  ];
+  const noIssues = sources.issues.length === 0 ? "; no closing issues" : "";
+  const dropped = sources.droppedRows === 0 ? "" : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
+  return `${listAnd(items)}${noIssues}.${dropped}`;
+};
+var judgedAgainstLines = (summary) => {
+  const read = summary.sources === void 0 ? "nothing; the audit stopped before reading its sources." : sourcesText(summary.sources);
+  const count = summary.requirements.length;
+  if (count === 0) {
+    return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];
+  }
+  return [
+    `**Judged against:** ${read} ${plural2(count, "requirement")}:`,
+    ...summary.requirements.map(
+      (requirement) => requirementLine({ ...requirement, text: cell(requirement.text) })
+    )
+  ];
+};
 var findingSection = (findings) => {
   const visible = findings.filter((finding) => !finding.isSecurity);
   const rows = severities.flatMap(
     (severity) => visible.filter((finding) => finding.severity === severity).map((finding) => {
       const challenger = finding.challenger === void 0 ? "" : `; challenger ${finding.challenger}`;
-      return `| ${severity} | \`${cell(where(finding))}\` | ${cell(finding.summary)} | ${finding.source} | ${finding.outcome}${challenger} |`;
+      return `| ${severity} | \`${cell(where(finding))}\` | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
     })
   );
   return [
@@ -31288,86 +31464,179 @@ var findingSection = (findings) => {
     ...rows.length === 0 ? ["| - | - | none | - | - |"] : rows
   ];
 };
-var costSection = (summary) => {
-  const total = summary.callCostsUsd.reduce((sum, cost) => sum + cost, 0);
-  const rows = summary.calls.map(
-    (call, index) => `| ${call.step} | ${call.model} | ${money(summary.callCostsUsd[index] ?? 0)} | ${duration3(call.wallSeconds)} |`
-  );
+var HELD_OUT_ONE = "fails after one code fix and was held out of the commit";
+var HELD_OUT_MANY = "fail after one code fix and were held out of the commit";
+var securityTestsOutcome = (tests) => {
+  const heldOut = tests.filter((test) => test.status === "held-out").length;
+  const passing = tests.length - heldOut;
+  if (tests.length === 1)
+    return heldOut === 1 ? `it ${HELD_OUT_ONE}` : "it passes";
+  if (heldOut === 0) return "all pass";
+  if (passing === 0) return `all ${HELD_OUT_MANY}`;
+  return `${passing} pass, ${heldOut} ${heldOut === 1 ? HELD_OUT_ONE : HELD_OUT_MANY}`;
+};
+var securityTestsLine = (tests) => `The audit wrote ${plural2(tests.length, "security test")} for the fixes; ${securityTestsOutcome(tests)}.`;
+var testValueLine = (testValue) => {
+  if (testValue === void 0) return "Test value check: did not run.";
+  if ("failure" in testValue) {
+    return `Test value check: could not run; ${cell(testValue.failure)}.`;
+  }
+  if (testValue.checked === 0) {
+    return "Test value check: no changed test needed one.";
+  }
+  const recorded = testValue.recorded === 0 ? "none recorded as a residual" : `${testValue.recorded} recorded as a residual (below)`;
+  return `Test value check: ${plural2(testValue.checked, "changed test")} checked; ${recorded}.`;
+};
+var testsSection = (summary) => {
+  const written = summary.securityTests;
+  const notes = summary.tests.map((note) => `- ${cell(note)}`);
+  const noteLines = notes.length === 0 ? [] : ["", ...notes];
+  if (written.length === 0) {
+    return [
+      "### Tests",
+      "",
+      `The audit wrote no tests. ${testValueLine(summary.testValue)}`,
+      ...noteLines
+    ];
+  }
   return [
-    "### Cost and time",
+    "### Tests",
     "",
-    `Audit model cost ${money(total)}, wall ${duration3(summary.wallSeconds)}, ${summary.calls.length} model calls.`,
+    securityTestsLine(written),
+    ...written.map(
+      (test) => `- \`${cell(test.file)}\`: ${cell(test.title)}${test.status === "held-out" ? " (held out)" : ""}`
+    ),
+    "",
+    testValueLine(summary.testValue),
+    ...noteLines
+  ];
+};
+var oracleNames = {
+  advisories: "dependency advisories",
+  knip: "knip",
+  "react-doctor": "react-doctor"
+};
+var oracleSection = (oracles) => {
+  const lines2 = oracles.split("\n");
+  const rows = lines2.flatMap((line) => {
+    const fields = line.split("|").map((field2) => field2.trim());
+    const [, oracle = "", status = "", result = ""] = fields;
+    const name = oracleNames[oracle];
+    if (name === void 0) return [];
+    return [
+      `| ${name} | ${cell(status.startsWith("ran") ? result : status)} |`
+    ];
+  });
+  const blank = lines2.findIndex((line) => line.trim() === "");
+  const advisories = blank === -1 ? [] : lines2.slice(blank);
+  return [
+    "### Oracles (advisory)",
+    "",
+    ...rows.length === 0 ? [oracles] : ["| Oracle | Result |", "| --- | --- |", ...rows, ...advisories]
+  ];
+};
+var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", ...items.map((item) => `- ${item}`), ""];
+var costSection = (summary) => {
+  const rows = summary.calls.map((call, index) => {
+    const priced = summary.pricedCalls[index];
+    return `| ${cell(call.label)} | ${cell(modelDisplayName(priced?.model ?? call.model))} | ${money(priced?.costUsd ?? 0)} | ${duration3(call.wallSeconds)} |`;
+  });
+  return [
+    "<details><summary>Cost and time</summary>",
     "",
     "| Step | Model | Cost | Time |",
     "| --- | --- | --- | --- |",
-    ...rows.length === 0 ? ["| - | - | - | - |"] : rows
+    ...rows.length === 0 ? ["| - | - | - | - |"] : rows,
+    "",
+    "</details>"
   ];
 };
 var keyValue = (text) => text.trim().replaceAll(/\s+/g, "-") || "none";
-var renderFindingsBlock = (findings) => {
-  const visible = findings.filter((finding) => !finding.isSecurity);
-  const diverted = findings.length - visible.length;
+var offeredFields = (summary) => {
+  const signal = summary.specialistAuditSignal;
+  if (signal === void 0) {
+    return isSpecialistRoute(summary.route) ? "offered=asked reasons=flag" : "offered=no reasons=none";
+  }
+  const { critical, major, security } = signal.findingCounts;
+  const reasons = [
+    ...signal.firedPaths === void 0 ? ["paths:unreadable"] : [],
+    ...signal.firedPaths !== void 0 && signal.firedPaths.length > 0 ? [`paths:${signal.firedPaths.length}`] : [],
+    ...critical > 0 ? [`critical:${critical}`] : [],
+    ...major > 0 ? [`major:${major}`] : [],
+    ...security > 0 ? [`security:${security}`] : []
+  ];
+  return `offered=${signal.isFired ? "yes" : "no"} reasons=${reasons.join(",") || "none"}`;
+};
+var runLine = (summary) => {
+  const audit = isSpecialistRoute(summary.route) ? "specialist" : "default";
+  return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
+};
+var renderFindingsBlock = (summary) => {
+  const visible = summary.findings.filter((finding) => !finding.isSecurity);
+  const diverted = summary.findings.length - visible.length;
   return [
     FINDINGS_START,
+    runLine(summary),
     ...visible.map(
-      (finding) => `<!-- gaia-audit-finding: v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
+      (finding) => `<!-- gaia-audit-finding: v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
     ),
     `<!-- gaia-audit-diverted: ${diverted} -->`,
     FINDINGS_END
   ].join("\n");
 };
+var emptySections = (summary, polish) => {
+  const isSpecialist = isSpecialistRoute(summary.route);
+  return [
+    ...isSpecialist && summary.rulings.length === 0 ? ["challenger or judge rulings"] : [],
+    ...polish.length === 0 ? ["polish"] : [],
+    ...summary.requirementQuestions.length === 0 ? ["open requirement questions"] : [],
+    ...isSpecialist && summary.oracles === "" ? ["oracles"] : [],
+    ...summary.ciPreexisting.length === 0 ? ["checks already red before the audit"] : []
+  ];
+};
 var renderComment = (summary) => {
-  const polish = summary.findings.filter(
-    (finding) => finding.outcome === "polish" && !finding.isSecurity
-  );
-  const diverted = summary.findings.filter((finding) => finding.isSecurity);
+  const isSpecialist = isSpecialistRoute(summary.route);
+  const polish = summary.findings.filter((finding) => finding.outcome === "polish" && !finding.isSecurity).map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`);
+  const diverted = summary.findings.filter(
+    (finding) => finding.isSecurity
+  ).length;
+  const empty = emptySections(summary, polish);
+  const offer = offerLines(summary);
   const lines2 = [
     SUMMARY_MARKER,
-    ...verdictLine(summary),
+    ...openingLines(summary),
     "",
-    ...requirementSection(summary),
+    ...offer.length === 0 ? [] : [...offer, ""],
+    ...judgedAgainstLines(summary),
     "",
     ...findingSection(summary.findings),
     "",
-    "### Polish recorded (not fixed)",
-    "",
-    ...bullets(
-      polish.map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`),
-      "none"
+    ...isSpecialist ? bulletSection("### Challenger and judge rulings", summary.rulings) : [],
+    ...bulletSection(
+      "### Open requirement questions",
+      summary.requirementQuestions
     ),
+    ...bulletSection("### Polish recorded (not fixed)", polish),
+    ...testsSection(summary),
     "",
-    "### Open requirement questions",
-    "",
-    ...bullets(summary.requirementQuestions, "none"),
-    "",
-    "### Challenger and judge rulings",
-    "",
-    ...bullets(summary.rulings, "none"),
-    "",
-    "### Tests",
-    "",
-    ...bullets(summary.tests, "none"),
-    "",
-    "### CI",
-    "",
-    ...bullets(
-      summary.ciPreexisting.map(
-        (check2) => `${check2}: already red before the audit`
-      ),
-      "no check was red before the audit"
+    ...isSpecialist && summary.oracles !== "" ? [...oracleSection(summary.oracles), ""] : [],
+    ...bulletSection(
+      "### Checks already red before the audit",
+      summary.ciPreexisting.map(cell)
     ),
-    "",
-    "### Oracles (advisory)",
-    "",
-    summary.oracles === "" ? "- none ran" : summary.oracles,
-    "",
+    ...empty.length === 0 ? [] : [
+      `Nothing to report for ${listOr(empty)}.${isSpecialist ? "" : " Challenger rulings and oracles belong to the specialist audit, which did not run."}`,
+      ""
+    ],
+    ...diverted === 0 ? [] : [
+      `Diverted security findings: ${diverted} (recorded locally, not shown).`,
+      ""
+    ],
     ...costSection(summary),
-    "",
-    `Diverted security findings: ${diverted.length}.`,
     "",
     renderLeftovers(summary.leftovers),
     "",
-    renderFindingsBlock(summary.findings)
+    renderFindingsBlock(summary)
   ];
   return `${lines2.join("\n")}
 `;
@@ -31421,9 +31690,20 @@ var writeRecord = (effects, mainRoot, record2) => {
 `);
   return file2;
 };
+var tokenTotal = (buckets) => Object.values(buckets).reduce((sum, count) => sum + count, 0);
+var largestModel = (call, weights) => weights.reduce(
+  (best, entry) => best === void 0 || entry[1] > best[1] ? entry : best,
+  void 0
+)?.[0] ?? call.model;
 var priceCalls = (context, calls, date5) => {
   const { effects, machineryRoot, mainRoot, root } = context;
-  const rows = calls.map((call) => ({ by_model: call.usageByModel, ts: date5 }));
+  const perModel = calls.map((call) => Object.entries(call.usageByModel));
+  const rows = perModel.flatMap(
+    (entries) => entries.map(([model, buckets]) => ({
+      by_model: { [model]: buckets },
+      ts: date5
+    }))
+  );
   const priced = effects.run(
     "bash",
     [
@@ -31436,7 +31716,30 @@ var priceCalls = (context, calls, date5) => {
     { cwd: root, input: JSON.stringify(rows) }
   );
   const dollars = parseJson(priced.stdout);
-  return Array.isArray(dollars) && dollars.length === calls.length ? dollars.map(Number) : calls.map((call) => call.cliCostUsd);
+  if (!Array.isArray(dollars) || dollars.length !== rows.length) {
+    return calls.map((call, index) => ({
+      costUsd: call.cliCostUsd,
+      model: largestModel(
+        call,
+        (perModel[index] ?? []).map(([model, buckets]) => [
+          model,
+          tokenTotal(buckets)
+        ])
+      )
+    }));
+  }
+  let next = 0;
+  return calls.map((call, index) => {
+    const weights = (perModel[index] ?? []).map(([model]) => {
+      const cost = Number(dollars[next]);
+      next += 1;
+      return [model, Number.isFinite(cost) ? cost : 0];
+    });
+    return {
+      costUsd: weights.reduce((sum, [, cost]) => sum + cost, 0),
+      model: largestModel(call, weights)
+    };
+  });
 };
 var repositoryName = (effects, root) => {
   const view = succeeded(
@@ -31481,6 +31784,8 @@ var upsertSummaryComment = (context, repository, body) => {
     effects.run("gh", [...write, "-F", `body=@${bodyFile}`], { cwd: root })
   );
 };
+var HEAD_STAMP_LINE = /^[ \t]*<!--[ \t]*gaia-pr-body-head:.*$\n?/gm;
+var withoutHeadStamp = (body) => body.replaceAll(HEAD_STAMP_LINE, "").trimEnd();
 var withBuildCost = (body, block2) => {
   const start = body.indexOf(BUILD_COST_START);
   const end = body.indexOf(BUILD_COST_END, start);
@@ -31505,15 +31810,22 @@ var replaceBuildCost = (context, calls) => {
       "pr",
       String(pr),
       "--exclude-sessions",
-      excluded
+      excluded,
+      "--line"
     ],
     { cwd: root }
   );
-  const figure = usage.stdout.trim() || "unavailable: the usage ledger holds no record for this pull request";
+  if (usage.stderr.trim() !== "") {
+    appendEvent(effects, auditFolder, {
+      kind: "build-cost-markers",
+      markers: usage.stderr.trim().slice(-1e3)
+    });
+  }
+  const figure = usage.stdout.trim() || "Unavailable: the usage ledger holds no record for this pull request.";
   const block2 = `${BUILD_COST_START}
 ## Build cost
 
-${scrubForGitHub(context, figure)}
+${scrubForGitHub(context, figure)} The audit's own cost is in its comment.
 ${BUILD_COST_END}`;
   const view = succeeded(
     "gh pr view",
@@ -31526,7 +31838,7 @@ ${BUILD_COST_END}`;
   const bodyFile = path26.join(auditFolder, "pr-body.md");
   effects.writeFile(
     bodyFile,
-    withBuildCost(view.stdout.replace(/\n$/, ""), block2)
+    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, "")), block2)
   );
   succeeded(
     "gh pr edit",
@@ -31664,11 +31976,11 @@ var EXIT = {
   parked: 3,
   refused: 2
 };
-var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]\n       gaia audit gate-paths < <changed paths>\n";
-var offerLine = (state) => {
-  const signal = state.fullAuditSignal;
-  if (state.route !== "slim" || signal === void 0) return void 0;
-  return signal.isFired ? `full audit offered: ${signal.reasons.join("; ")}` : "full audit not offered";
+var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]\n       gaia audit gate-paths < <changed paths>\n";
+var offerLine2 = (state) => {
+  const signal = state.specialistAuditSignal;
+  if (state.route !== "default" || signal === void 0) return void 0;
+  return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
 };
 var stopFor = (error62) => {
   const message = error62 instanceof Error ? error62.message : String(error62);
@@ -31793,7 +32105,9 @@ var runAudit = async (effects, options, flow) => {
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
   const summary = {
     ...session.state,
-    callCostsUsd: priceCalls(
+    calls,
+    head,
+    pricedCalls: priceCalls(
       {
         effects,
         machineryRoot: preflight.machineryRoot,
@@ -31803,8 +32117,6 @@ var runAudit = async (effects, options, flow) => {
       calls,
       effects.now().toISOString().slice(0, 10)
     ),
-    calls,
-    head,
     reason: stop2.reason,
     verdict: stop2.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1e3)
@@ -31835,7 +32147,7 @@ var runAudit = async (effects, options, flow) => {
 `);
     exitCode = EXIT.driverFailure;
   }
-  const offer = offerLine(session.state);
+  const offer = offerLine2(session.state);
   if (offer !== void 0) process.stdout.write(`${offer}
 `);
   process.stdout.write(`audit ${verdict} head ${head}
@@ -31843,11 +32155,12 @@ var runAudit = async (effects, options, flow) => {
   return exitCode;
 };
 var FLAGS = { "--base": "base", "--pr": "pr", "--root": "root" };
+var SPECIALIST_FLAG = "--specialist";
 var parseAuditArguments = (argv, currentDirectory) => {
   if (argv[0] !== "run") return { message: "expected `run`", ok: false };
   const rest = argv.slice(1);
   const parsed = parseValueFlags(
-    rest.filter((argument) => argument !== "--full"),
+    rest.filter((argument) => argument !== SPECIALIST_FLAG),
     FLAGS
   );
   if (!parsed.ok) return parsed;
@@ -31863,7 +32176,7 @@ var parseAuditArguments = (argv, currentDirectory) => {
     ok: true,
     value: {
       ...base === void 0 ? {} : { baseBranch: base },
-      isFull: rest.includes("--full"),
+      isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),
       root: root ?? resolveRepoRoot(currentDirectory)
     }
@@ -47008,17 +47321,17 @@ var formMarkup = (context, text) => {
   return `${open2}${fields}${close}`;
 };
 var itemVariable = (context) => {
-  const { plural: plural2, singular } = context.binding.derived;
-  return singular === plural2 ? "entry" : singular;
+  const { plural: plural3, singular } = context.binding.derived;
+  return singular === plural3 ? "entry" : singular;
 };
 var listMarkup = (context) => {
   const item = itemVariable(context);
-  const { plural: plural2 } = context.binding.derived;
+  const { plural: plural3 } = context.binding.derived;
   const label = linkLabelField(context).name;
   const href = `{\`/${context.slug}/\${${item}.id}\`}`;
   return block(
     '        <ul className="flex flex-col gap-2">',
-    `          {${plural2}.map((${item}) => (`,
+    `          {${plural3}.map((${item}) => (`,
     `            <li key={${item}.id}>`,
     `              <Link className="underline" to=${href}>`,
     `                {${item}.${label}}`,
@@ -47080,7 +47393,7 @@ var pageImportLines = (context, hasBoolean) => {
   ].join("\n");
 };
 var dataReadLines = (context) => {
-  const { plural: plural2, singular } = context.binding.derived;
+  const { plural: plural3, singular } = context.binding.derived;
   if (context.flags.data !== "query") {
     return block(
       `  const {${context.calls.dataKey}} = useLoaderData<LoaderData>();`
@@ -47088,7 +47401,7 @@ var dataReadLines = (context) => {
   }
   if (isList(context)) {
     return block(
-      `  const {data: ${plural2}} = useSuspenseQuery(${plural2}Query());`
+      `  const {data: ${plural3}} = useSuspenseQuery(${plural3}Query());`
     );
   }
   return block(
@@ -47420,12 +47733,12 @@ import path89 from "node:path";
 var DATA_VARIANTS = ["server", "client", "query"];
 var ROUTE_SHAPES = ["list", "detail"];
 var deriveRouteCalls = (shape, derived2) => {
-  const { Plural, plural: plural2, Singular, singular } = derived2;
+  const { Plural, plural: plural3, Singular, singular } = derived2;
   return shape === "list" ? {
-    dataKey: plural2,
+    dataKey: plural3,
     getter: `getAll${Plural}`,
     mutation: `create${Singular}`,
-    query: `${plural2}Query`
+    query: `${plural3}Query`
   } : {
     dataKey: singular,
     getter: `get${Singular}ById`,

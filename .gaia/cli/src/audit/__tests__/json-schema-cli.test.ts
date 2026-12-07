@@ -16,6 +16,7 @@ const schemaArgument = (jsonSchema: object): string => {
       deadlineSeconds: 60,
       jsonSchema,
       kind: 'distiller',
+      label: 'Test',
       prompt: 'x',
       shape: 'readOnly',
       step: 's',

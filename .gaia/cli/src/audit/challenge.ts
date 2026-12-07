@@ -74,7 +74,11 @@ const callRetryingRateLimit = async (
 
   await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
 
-  const second = await context.call({...spec, step: `${spec.step}-retry`});
+  const second = await context.call({
+    ...spec,
+    label: `${spec.label} (retry)`,
+    step: `${spec.step}-retry`,
+  });
 
   if (second.isRateLimited) {
     throw new AuditStop('interrupted', `${spec.step} hit a rate limit`);
@@ -218,6 +222,7 @@ const challengeOne = async (
   const result = await callRetryingRateLimit(context, {
     agent: 'audit-refuter',
     kind: 'challenger',
+    label: `Second look: ${finding.id}`,
     prompt: readPrompt(context, 'challenger', {
       BRIEF_FILE: context.briefFile,
       LOCATION: findingLocation(finding),
@@ -304,6 +309,7 @@ export const settleDispute = async (
   const result = await callStep(context, {
     agent: 'audit-refuter',
     kind: 'dispute',
+    label: `Dispute: ${finding.id}`,
     prompt: readPrompt(context, 'dispute', {
       BRIEF_FILE: context.briefFile,
       LOCATION: findingLocation(finding),

@@ -441,6 +441,29 @@ usage_render_pr() {
   _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"}
 }
 
+# usage_render_pr_line <view-json> <hooks_ok> <unflushed> <flush_incomplete 0|1>:
+# the PR's figure as one sentence for its body, `At least ` first when it is
+# known to be low (the flush still running at its cap, an unpriced model, spend
+# before coverage, capture hooks not registered). The markers that say why go
+# to stderr, so the body carries the figure alone. Prints nothing on stdout
+# when the branch is unresolved.
+usage_render_pr_line() {
+  local view_json="$1" hooks="$2" unflushed="$3" flush_incomplete="$4" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
+  IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
+      (.sum.usd // "null"), (.elapsed_seconds // 0), (.active_seconds // "-"), (.active_lower_bound // false), (.lower_bound // false),
+      ((.lower_bound // false) or ((.sum.unpriced // []) | length > 0))] | @tsv' <<<"$view_json")
+  local -a extra=()
+  [ "$flush_incomplete" = 0 ] || extra[${#extra[@]}]="$(usage_note_flush_incomplete 'the same usage.sh pr command')"
+  [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
+  [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
+  _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
+  [ "$key" != - ] || return 0
+  line="$(gaia_usage_cost_line "$tokens" "$dollars" "$elapsed" "$active" "$active_lower_bound")"
+  line="${line#Cost: }"
+  if [ "$flush_incomplete" = 1 ] || [ "$is_low" = true ] || [ "$hooks" != 1 ]; then line="At least $line"; fi
+  printf '%s.\n' "$line"
+}
+
 usage_render_initiative() {
   local view_json="$1" hooks="$2" unflushed="$3" coverage_start root i root_count node_reference total_tokens usd explicit_marker
   coverage_start="$(jq -r '.coverage // "none"' <<<"$view_json")"

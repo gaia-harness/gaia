@@ -111,6 +111,7 @@ const attemptReview = async (
   await callStep(context, {
     agent: 'pr-reviewer',
     kind: 'pr-review',
+    label: 'PR review',
     prompt: readPrompt(context, 'pr-review', {
       BUNDLE: paths.bundle,
       OUTPUT: output,

@@ -65,9 +65,9 @@ const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
     routed.exitCode === 0 ? parseRoutes(routed.stdout) : undefined;
 
   if (elements === undefined) {
-    context.state.tests.push(
-      `worthiness: route did not answer (exit ${routed.exitCode}): ${routed.stderr.trim().slice(-200)}`
-    );
+    context.state.testValue = {
+      failure: `its route step exited ${routed.exitCode}: ${routed.stderr.trim().slice(-200)}`,
+    };
   }
 
   return elements;
@@ -91,6 +91,7 @@ const evaluate = async (
   const result = await context.call({
     agent: 'worthiness-evaluator',
     kind: 'worthiness',
+    label: 'Test value check',
     prompt: readPrompt(context, 'worthiness', {
       TESTS: toEvaluate
         .map(({file, fullName}) => `Test: ${file} › ${fullName}`)
@@ -114,9 +115,18 @@ const evaluate = async (
     routeFile,
   ]);
 
-  context.state.tests.push(
-    `worthiness: evaluated ${toEvaluate.length}, evaluator ${result.isOk ? 'ok' : 'failed'}, record exit ${recorded.exitCode}`
-  );
+  logEvent(context, {
+    evaluated: toEvaluate.length,
+    isEvaluatorOk: result.isOk,
+    kind: 'worthiness-evaluated',
+    recordExit: recorded.exitCode,
+  });
+
+  if (!result.isOk || recorded.exitCode !== 0) {
+    context.state.tests.push(
+      `The test value check's evaluator ${result.isOk ? 'answered' : 'failed'} and its record step exited ${recorded.exitCode}.`
+    );
+  }
 };
 
 const settleAsLeftover = (
@@ -172,9 +182,10 @@ export const runWorthiness = async (context: FlowContext): Promise<void> => {
 
   for (const element of pending) settleAsLeftover(context, element);
 
-  context.state.tests.push(
-    `worthiness: ${elements.length} tests routed, ${pending.length} recorded as leftovers`
-  );
+  context.state.testValue = {
+    checked: elements.length,
+    recorded: pending.length,
+  };
   logEvent(context, {
     kind: 'worthiness',
     leftovers: pending.length,

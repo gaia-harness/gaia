@@ -1,6 +1,7 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
 import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
+import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
 import type {World} from './fix-world.js';
@@ -144,7 +145,7 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(true);
     expect(specs[1]?.prompt).toContain('test-deleted: src/a.test.ts');
     expect(context.state.tests).toEqual([
-      'fix 1 refused: test-deleted: src/a.test.ts',
+      'Fix round 1 was refused: test-deleted: src/a.test.ts',
     ]);
   });
 
@@ -350,7 +351,9 @@ describe('the security writer', () => {
       'run',
       'app/routes/x.test.ts',
     ]);
-    expect(context.state.tests[0]).toMatch(/^security test passing/);
+    expect(context.state.securityTests).toEqual([
+      expect.objectContaining({file: testFile, status: 'passing'}),
+    ]);
   });
 
   test('a written test runs from the package that owns it', async () => {
@@ -392,7 +395,7 @@ describe('the security writer', () => {
 
     expect(specs[2]?.resume).toBe('security-writer-session');
     expect(context.state.tests).toEqual([
-      'writer edit refused: only owners read',
+      'A security test edit was refused and reverted: only owners read',
     ]);
     expect(effects.runs.some((run) => run.command === 'rm')).toBe(true);
   });
@@ -416,7 +419,9 @@ describe('the security writer', () => {
       severity: 'Major',
     });
     expect(context.state.findings).toContain(outcome.heldOut[0]);
-    expect(context.state.tests[0]).toMatch(/held out of the commit/);
+    expect(context.state.securityTests).toEqual([
+      expect.objectContaining({file: testFile, status: 'held-out'}),
+    ]);
   });
 
   test('cannot_write is recorded', async () => {
@@ -434,7 +439,7 @@ describe('the security writer', () => {
     await runFix(context, 'round-1', [finding()]);
 
     expect(context.state.tests).toEqual([
-      'security test cannot_write (access): only owners read: no entry point',
+      'A security test could not be written (access): only owners read: no entry point',
     ]);
   });
 });
@@ -607,4 +612,14 @@ describe('excludeUntracked', () => {
 
     expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log\n');
   });
+});
+
+test.each([
+  [1, 1, 'Fix'],
+  [1, 2, 'Fix (second pass)'],
+  [1, 3, 'Fix (pass 3)'],
+  [2, 1, 'Fix, round 2'],
+  [2, 2, 'Fix, round 2 (second pass)'],
+])('fixer round %i attempt %i is labelled %s', (round, attempt, label) => {
+  expect(fixerLabel(round, attempt)).toBe(label);
 });

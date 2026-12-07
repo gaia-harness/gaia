@@ -83,6 +83,7 @@ const callResult = (overrides: Partial<CallResult>): CallResult => ({
     cliCostUsd: 0,
     exitCode: 0,
     kind: 'distiller',
+    label: 'Test',
     model: 'sonnet',
     sessionId: 'd',
     step: 'distiller-1',

@@ -117,11 +117,11 @@ transforms:
     keys:
       - "skillOverrides.release-notes"
 
-  # The full-audit signal's globs over the audit driver's own source, which
+  # The specialist-audit signal's globs over the audit driver's own source, which
   # only GAIA's repo has: shipped, they name a release-excluded path.
   - type: json-strip
     paths:
-      - ".gaia/audit/full-audit-signal.json"
+      - ".gaia/audit/specialist-audit-signal.json"
     keys:
       - "maintainerPaths"
 

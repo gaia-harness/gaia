@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 #
-# The Code Audit Team row of the per-PR box (`usage.sh pr ... --auditors`):
+# The Code Audit Team row of the per-PR box (`usage.sh pr ... --auditors`), and
+# the one-sentence figure `--line` prints for the PR body:
 # it sums the in-window branch segments whose agent_type is a listed name, and
 # a segment with no agent_type stays out of that sum, lands in Execute, and is
 # counted for the lower-bound marker. Figures are hand-added literals: opus at $2 per
@@ -118,4 +119,15 @@ audit_rows() {
   [ -z "$output" ] || { echo "case bad id printed a box" >&2; return 1; }
   run --separate-stderr run_usage pr --key branch:feat/audit --exclude-sessions "$BATS_TEST_TMPDIR/absent"
   [ "$stderr" = 'usage pr: --exclude-sessions file is not readable' ] || { echo "case unreadable: $stderr" >&2; return 1; }
+}
+
+@test "--line prints the figure as one sentence, At least when it is a lower bound, its markers on stderr only" {
+  run --separate-stderr run_usage pr --key branch:feat/audit --line
+  [ "$status" -eq 0 ] || { echo "case line: status $status" >&2; return 1; }
+  [ "$output" = 'At least 2.1M tokens, $4.41, 50m0s.' ] || { echo "case line: stdout" >&2; printf '%s\n' "$output" >&2; return 1; }
+  grep -qF '! lower bound' <<<"$stderr" || { echo "case line: no marker on stderr" >&2; printf '%s\n' "$stderr" >&2; return 1; }
+  grep -qF '!' <<<"$output" && { echo "case line: a marker on stdout" >&2; return 1; }
+  run --separate-stderr run_usage pr --key branch:feat/audit --line --json
+  [ "$stderr" = 'usage pr: --line and --json are exclusive' ] || { echo "case line json: $stderr" >&2; return 1; }
+  [ -z "$output" ]
 }

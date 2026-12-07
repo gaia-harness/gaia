@@ -43,7 +43,7 @@ setup() {
 
   run pr_review_render_section "$record"
   [ "$status" -eq 0 ] || return 1
-  case "$output" in *"- Major security finding -> fixed"*) ;; *) return 1 ;; esac
+  case "$output" in *"| Major | security finding | (recorded locally, not shown) | fixed |"*) ;; *) return 1 ;; esac
   case "$output" in *SECRETSUMMARY*) return 1 ;; esac
   case "$output" in *SECRETSCENARIO*) return 1 ;; esac
   case "$output" in *"a.sh"*) return 1 ;; esac
@@ -70,7 +70,7 @@ setup() {
 
   run pr_review_render_section "$record"
   [ "$status" -eq 0 ] || return 1
-  case "$output" in *"- Major security finding -> dismissed"*) ;; *) return 1 ;; esac
+  case "$output" in *"| Major | security finding | (recorded locally, not shown) | dismissed |"*) ;; *) return 1 ;; esac
   case "$output" in *SECRETREASON*) return 1 ;; esac
   case "$output" in *SECRETSUMMARY*) return 1 ;; esac
 }

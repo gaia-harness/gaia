@@ -14,8 +14,8 @@ import {signalFileProblem} from './signal.js';
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
-  /** `--full`: the full audit, not the default slim one. */
-  isFull: boolean;
+  /** `--specialist`: the specialist audit, not the default one. */
+  isSpecialist: boolean;
   mainRoot: string;
   pr: number;
   root: string;
@@ -117,7 +117,7 @@ export const runPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
-  const {isFull, mainRoot, pr, root} = options;
+  const {isSpecialist, mainRoot, pr, root} = options;
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -201,10 +201,11 @@ export const runPreflight = (
     );
   }
 
-  // The full audit never reads the signal file, so only the slim one refuses.
+  // The specialist audit never reads the signal file, so only the default
+  // one refuses.
   const problem =
     checkClaudeVersion(effects, machineryRoot) ??
-    (isFull ? undefined : signalFileProblem(effects, machineryRoot));
+    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot));
 
   if (problem !== undefined) return refuse(problem);
 

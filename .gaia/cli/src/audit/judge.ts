@@ -107,6 +107,7 @@ export const judgeFinding = async (
   const result = await callStep(context, {
     jsonSchema: JUDGE_OUTPUT_SCHEMA,
     kind: 'judge',
+    label: `Judge: ${finding.id}`,
     model: 'opus',
     prompt: readPrompt(context, 'judge', {
       BRIEF_FILE: context.briefFile,

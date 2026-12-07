@@ -156,7 +156,7 @@ describe('runWorthiness', () => {
       },
     ]);
     expect(verbs.filter((verb) => verb === 'settle')).toHaveLength(2);
-    expect(context.state.tests.at(-1)).toContain('2 recorded as leftovers');
+    expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
   });
 
   test('records a record failure and carries on', async () => {
@@ -167,7 +167,9 @@ describe('runWorthiness', () => {
 
     await runWorthiness(context);
 
-    expect(context.state.tests.join('\n')).toContain('record exit 1');
+    expect(context.state.tests.join('\n')).toContain(
+      'its record step exited 1'
+    );
   });
 
   test('records a route failure and does not park', async () => {
@@ -176,6 +178,8 @@ describe('runWorthiness', () => {
     await runWorthiness(context);
 
     expect(calls).toHaveLength(0);
-    expect(context.state.tests[0]).toContain('route did not answer (exit 3)');
+    expect(context.state.testValue).toEqual({
+      failure: expect.stringContaining('its route step exited 3'),
+    });
   });
 });

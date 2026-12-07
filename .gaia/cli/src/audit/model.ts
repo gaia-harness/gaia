@@ -28,6 +28,8 @@ export type CallSpec = {
   jsonSchema?: object;
   /** The log label: review, distiller, fixer, ... */
   kind: string;
+  /** The step's display name in the comment's cost table. */
+  label: string;
   model?: string;
   prompt: string;
   /** A session id to continue, for a fixer or writer continuation. */
@@ -326,6 +328,7 @@ export const callModel = async (
     cliCostUsd: output.total_cost_usd ?? 0,
     exitCode,
     kind: spec.kind,
+    label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
     sessionId: output.session_id ?? '',
     step: spec.step,

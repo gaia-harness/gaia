@@ -289,7 +289,7 @@ open_record() {
   [ "$(jq -r '.spec' "$RUN_FOLDER/pr-review.json")" = none ] || return 1
   run bash "$SCRIPTS/pr-review-gate.sh" section --run-folder "$RUN_FOLDER"
   [ "$status" -eq 0 ] || return 1
-  grep -qxF 'Coverage: no spec.' <<<"$output" || return 1
+  grep -qE '^Reviewed head `[0-9a-f]{9}`; coverage: no spec\.$' <<<"$output" || return 1
 }
 
 @test "an absent CHANGELOG or PR template is named absent" {

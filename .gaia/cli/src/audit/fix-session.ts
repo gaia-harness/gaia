@@ -210,6 +210,20 @@ export const declaredPaths = (session: FixSession): string[] => {
   ];
 };
 
+/**
+ * The cost-table name of fixer call `attempt` in fix round `round`: "Fix",
+ * "Fix (second pass)", "Fix, round 2".
+ */
+export const fixerLabel = (round: number, attempt: number): string => {
+  const pass =
+    attempt === 1 ? ''
+    : attempt === 2 ? ' (second pass)'
+    : ` (pass ${attempt})`;
+  const roundText = round > 1 ? `, round ${round}` : '';
+
+  return `Fix${roundText}${pass}`;
+};
+
 /** The fixer's first call, or a continuation of its session. */
 export const callFixer = async (
   session: FixSession,
@@ -219,6 +233,7 @@ export const callFixer = async (
 
   const result = await callStep(session.context, {
     kind: 'fixer',
+    label: fixerLabel(session.round, session.attempts),
     model: 'sonnet',
     prompt,
     resume: session.fixerSession,
@@ -330,7 +345,7 @@ const verify = (
   for (const error of errors) {
     if (lostTestKinds.some((kind) => error.startsWith(`${kind}:`))) {
       session.context.state.tests.push(
-        `fix ${session.round} refused: ${error}`
+        `Fix round ${session.round} was refused: ${error}`
       );
     }
   }

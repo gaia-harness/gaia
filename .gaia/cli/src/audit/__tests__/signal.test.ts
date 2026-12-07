@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {fullAuditSignal, SIGNAL_FILE} from '../signal.js';
+import {SIGNAL_FILE, specialistAuditSignal} from '../signal.js';
 import type {Finding} from '../state.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -16,7 +16,7 @@ const SHIPPED_SIGNAL = readFileSync(path.join(REPO_ROOT, SIGNAL_FILE), 'utf8');
 const signalFor = (
   changed: 'unreadable' | string[],
   options: {findings?: Finding[]; signalFile?: null | string} = {}
-): ReturnType<typeof fullAuditSignal> => {
+): ReturnType<typeof specialistAuditSignal> => {
   const effects = fakeEffects({
     onRun: ({args, command}) =>
       command === 'git' && args.includes('--name-only') ?
@@ -32,7 +32,7 @@ const signalFor = (
     effects.files.set(`/machinery/${SIGNAL_FILE}`, signalFile);
   }
 
-  return fullAuditSignal(
+  return specialistAuditSignal(
     flowContext(effects, async () => {
       throw new Error('the signal never calls a model');
     }),
@@ -40,9 +40,11 @@ const signalFor = (
   );
 };
 
-describe('fullAuditSignal: changed paths', () => {
+describe('specialistAuditSignal: changed paths', () => {
   test('nothing fires on an ordinary change', () => {
     expect(signalFor(['apps/web/app/components/button.tsx'])).toEqual({
+      findingCounts: {critical: 0, major: 0, security: 0},
+      firedPaths: [],
       isFired: false,
       reasons: [],
     });
@@ -57,6 +59,8 @@ describe('fullAuditSignal: changed paths', () => {
     'apps/web/app/sessions.server/store.ts',
   ])('the shipped config fires on %s', (file) => {
     expect(signalFor([file])).toEqual({
+      findingCounts: {critical: 0, major: 0, security: 0},
+      firedPaths: [file],
       isFired: true,
       reasons: [`${file} changed`],
     });
@@ -85,9 +89,11 @@ describe('fullAuditSignal: changed paths', () => {
   });
 
   test('the maintainer-only key fires on the audit driver source in this repo', () => {
-    expect(signalFor(['.gaia/cli/src/audit/slim.ts'])).toEqual({
+    expect(signalFor(['.gaia/cli/src/audit/default-flow.ts'])).toEqual({
+      findingCounts: {critical: 0, major: 0, security: 0},
+      firedPaths: ['.gaia/cli/src/audit/default-flow.ts'],
       isFired: true,
-      reasons: ['.gaia/cli/src/audit/slim.ts changed'],
+      reasons: ['.gaia/cli/src/audit/default-flow.ts changed'],
     });
   });
 
@@ -97,7 +103,7 @@ describe('fullAuditSignal: changed paths', () => {
     delete shipped.maintainerPaths;
 
     expect(
-      signalFor(['.gaia/cli/src/audit/slim.ts', 'pnpm-lock.yaml'], {
+      signalFor(['.gaia/cli/src/audit/default-flow.ts', 'pnpm-lock.yaml'], {
         signalFile: JSON.stringify(shipped),
       }).reasons
     ).toEqual(['pnpm-lock.yaml changed']);
@@ -126,6 +132,8 @@ describe('fullAuditSignal: changed paths', () => {
 
   test('an unreadable diff fires rather than passing silently', () => {
     expect(signalFor('unreadable')).toEqual({
+      findingCounts: {critical: 0, major: 0, security: 0},
+      firedPaths: undefined,
       isFired: true,
       reasons: ['the changed paths could not be read'],
     });
@@ -155,29 +163,27 @@ describe('fullAuditSignal: changed paths', () => {
   );
 });
 
-describe('fullAuditSignal: slim findings', () => {
+describe('specialistAuditSignal: review findings', () => {
   test('a Critical or Major fires and is named', () => {
     expect(
       signalFor([], {
         findings: [
-          finding({id: 'slim-review#1', severity: 'Major'}),
-          finding({id: 'slim-review#2', severity: 'Minor'}),
+          finding({id: 'first-review#1', severity: 'Major'}),
+          finding({id: 'first-review#2', severity: 'Minor'}),
         ],
       }).reasons
-    ).toEqual(['the slim review raised a Major: slim-review#1']);
+    ).toEqual(['the review raised a Major: first-review#1']);
   });
 
   test('a security finding fires by count only, never by detail', () => {
     const signal = signalFor([], {
       findings: [
-        finding({id: 'slim-review#1', isSecurity: true, severity: 'Major'}),
-        finding({id: 'slim-review#2', isSecurity: true, severity: 'Minor'}),
+        finding({id: 'first-review#1', isSecurity: true, severity: 'Major'}),
+        finding({id: 'first-review#2', isSecurity: true, severity: 'Minor'}),
       ],
     });
 
-    expect(signal.reasons).toEqual([
-      'the slim review raised 2 security findings',
-    ]);
+    expect(signal.reasons).toEqual(['the review raised 2 security findings']);
   });
 
   test('Minor findings alone do not fire', () => {

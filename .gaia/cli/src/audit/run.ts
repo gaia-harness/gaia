@@ -1,12 +1,12 @@
 /**
- * The audit's order and its bound. Full route: review, challengers, a fix, at
- * most two fix reviews, then an independent judge for any confirmed Critical
- * or Major still standing; the PR review's confirmed Critical and Major take
- * one fix and one fix review. Light route: review, one fix, no challengers,
- * unless the review raises a Critical or Major, which switches to full. Both
- * then run the final gate, one worthiness pass and the CI wait. The flow
- * returns on clean and throws `AuditStop` to park; nothing in it can add a
- * round.
+ * The specialist audit's order and its bound. Specialist route: review,
+ * challengers, a fix, at most two fix reviews, then an independent judge for
+ * any confirmed Critical or Major still standing; the PR review's confirmed
+ * Critical and Major take one fix and one fix review. Light route: review,
+ * one fix, no challengers, unless the review raises a Critical or Major,
+ * which switches to the specialist route. Both then run the final gate, one
+ * worthiness pass and the CI wait. The flow returns on clean and throws
+ * `AuditStop` to park; nothing in it can add a round.
  */
 import {challengeFindings, confirmedFindings, pathSafe} from './challenge.js';
 import {waitForCi} from './ci.js';
@@ -79,7 +79,7 @@ const reviewFix = async (
 ): Promise<Finding[]> => {
   const found = await flow.steps.runReview(
     flow.context,
-    step,
+    {label: 'Fix review', step},
     `${fix.before}...${fix.after}`
   );
 
@@ -259,8 +259,8 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
   }
 };
 
-// A light review that raises a Critical or Major switches to the full route
-// with the same findings.
+// A light review that raises a Critical or Major switches to the specialist
+// route with the same findings.
 const lightRoute = async (
   flow: Flow,
   findings: readonly Finding[]
@@ -268,8 +268,8 @@ const lightRoute = async (
   const {context} = flow;
 
   if (findings.some(isCriticalOrMajor)) {
-    context.state.route = 'full';
-    context.state.routeReason = `${context.state.routeReason}; switched to full: the light review raised a Critical or Major`;
+    context.state.route = 'specialist';
+    context.state.routeReason = `${context.state.routeReason}; switched to specialist: the light review raised a Critical or Major`;
     logEvent(context, {kind: 'route-switched'});
 
     return false;
@@ -346,7 +346,7 @@ export const runFlow = async (
 
   const findings = await steps.runReview(
     context,
-    'review',
+    {label: 'Review', step: 'review'},
     `${context.base}...HEAD`
   );
   const isLightDone =

@@ -60,12 +60,12 @@ export const ADOPTER_OWNED_SENTINELS: ReadonlySet<string> = new Set([
 // The frontend's token values (`app/styles/theme.css`) and shadcn config
 // (`components.json`) are `shared` because an adopter edits them to rebrand
 // and to add ui components, so /update-gaia merges; `ui/<name>.tsx` stay `owned`.
-// The full-audit signal's globs are `shared` because adopters tune them.
+// The specialist-audit signal's globs are `shared` because adopters tune them.
 const SHARED = new Set([
   '.claude/rules/typescript.md',
   '.claude/settings.json',
   '.gaia/audit-ci.yml',
-  '.gaia/audit/full-audit-signal.json',
+  '.gaia/audit/specialist-audit-signal.json',
   '.github/FUNDING.yml',
   'apps/web/.claude/settings.overlay.json',
   'apps/web/app/styles/theme.css',
