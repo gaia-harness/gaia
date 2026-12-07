@@ -66,6 +66,30 @@ describe('specialistAuditSignal: changed paths', () => {
     });
   });
 
+  test('a merge base older than the rename still fires on the signal file under its previous name', () => {
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'git' && args.includes('--name-only') ?
+          ok('pnpm-lock.yaml\0')
+        : undefined,
+    });
+
+    effects.files.set(
+      '/machinery/.gaia/audit/full-audit-signal.json',
+      SHIPPED_SIGNAL
+    );
+
+    const signal = specialistAuditSignal(
+      flowContext(effects, async () => {
+        throw new Error('the signal never calls a model');
+      }),
+      []
+    );
+
+    expect(signal.firedPaths).toEqual(['pnpm-lock.yaml']);
+    expect(signal.isFired).toBe(true);
+  });
+
   test('a filename containing "session" outside an auth path does not fire', () => {
     expect(signalFor(['.gaia/cli/src/fix-session.ts']).isFired).toBe(false);
   });

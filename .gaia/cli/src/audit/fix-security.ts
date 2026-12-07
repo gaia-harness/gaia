@@ -162,9 +162,11 @@ const holdOutRedTest = (
       {
         failure_scenario: test.behavior,
         file: test.file,
+        // A held-out test marks a gap the fix did not close, and its file
+        // name often names that gap, so the finding is diverted like any
+        // security finding: the public comment carries only its count.
+        security: true,
         severity: 'Major',
-        // The summary reaches the public PR comment; the title, which
-        // describes the open gap, stays in the local securityTests record.
         summary: 'security test fails after one code fix',
       },
     ]
@@ -345,6 +347,6 @@ export const repairWriterFile = async (
   restoreFromTree(session, writer.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
   session.context.state.tests.push(
-    `A security test repair was refused and reverted: ${file}`
+    'A security test repair was refused and reverted.'
   );
 };

@@ -1,10 +1,11 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
-import {renderComment} from '../comment.js';
+import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
 import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
+import {settleLeftovers} from '../run.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -19,7 +20,10 @@ import {
   writer,
 } from './fix-world.js';
 
-vi.mock('../challenge.js', () => ({settleDispute: vi.fn(async () => {})}));
+vi.mock(import('../challenge.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  settleDispute: vi.fn(async () => {}),
+}));
 
 beforeEach(() => {
   vi.mocked(settleDispute).mockClear();
@@ -459,6 +463,69 @@ describe('the security writer', () => {
 
     expect(comment).toContain(`- \`${testFile}\` (held out)`);
     expect(comment).not.toContain(title);
+    expect(comment).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
+  });
+
+  test('a held-out security test finding keeps its path out of the findings table, finding markers and leftovers', async () => {
+    const world = newWorld({securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(outcome.heldOut).toEqual([
+      expect.objectContaining({file: testFile}),
+    ]);
+    expect(context.state.findings).toContain(outcome.heldOut[0]);
+
+    // The outcome settleLeftovers carries a finding into the leftovers with,
+    // so only the diversion keeps this one out of them.
+    for (const held of outcome.heldOut) held.outcome = 'recorded';
+    settleLeftovers(context);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    const between = (start: string, end: string): string => {
+      const from = comment.indexOf(start);
+      const to = comment.indexOf(end, from);
+
+      expect(from).toBeGreaterThanOrEqual(0);
+      expect(to).toBeGreaterThan(from);
+
+      return comment.slice(from, to);
+    };
+    const findingsTable = between('### Findings', '\n\n');
+    const findingMarkers = between(FINDINGS_START, FINDINGS_END);
+    const leftovers = between(
+      '<!-- gaia-audit-leftovers:start -->',
+      '<!-- gaia-audit-leftovers:end -->'
+    );
+
+    expect(findingsTable).not.toContain(testFile);
+    expect(findingMarkers).not.toContain(testFile);
+    expect(findingMarkers).toContain('<!-- gaia-audit-diverted: 1 -->');
+    expect(leftovers).not.toContain(testFile);
+    expect(
+      context.state.leftovers.some((leftover) => leftover.path === testFile)
+    ).toBe(false);
+    expect(comment).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
   });
 
   test('cannot_write is recorded', async () => {

@@ -27901,22 +27901,28 @@ var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || 
   (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
 );
 var MAXIMUM_NAMED_PATHS = 3;
-var invalidSignal = (detail) => ({
-  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
+var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
+var invalidSignal = (file2, detail) => ({
+  message: `${file2} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
   ok: false
 });
 var readSignalGlobs = (effects, machineryRoot) => {
-  const text = effects.readFile(path9.join(machineryRoot, SIGNAL_FILE));
+  const current = effects.readFile(path9.join(machineryRoot, SIGNAL_FILE));
+  const file2 = current === void 0 ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
+  const text = current ?? effects.readFile(path9.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
   if (text === void 0) return { globs: [], ok: true };
   let json2;
   try {
     json2 = JSON.parse(text);
   } catch (error62) {
-    return invalidSignal(error62 instanceof Error ? error62.message : "bad JSON");
+    return invalidSignal(
+      file2,
+      error62 instanceof Error ? error62.message : "bad JSON"
+    );
   }
   const parsed = signalFileSchema.safeParse(json2);
   if (!parsed.success) {
-    return invalidSignal(parsed.error.issues[0]?.message ?? "bad schema");
+    return invalidSignal(file2, parsed.error.issues[0]?.message ?? "bad schema");
   }
   return {
     globs: [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []],
@@ -29563,9 +29569,11 @@ var holdOutRedTest = (session, test, snapshot) => {
       {
         failure_scenario: test.behavior,
         file: test.file,
+        // A held-out test marks a gap the fix did not close, and its file
+        // name often names that gap, so the finding is diverted like any
+        // security finding: the public comment carries only its count.
+        security: true,
         severity: "Major",
-        // The summary reaches the public PR comment; the title, which
-        // describes the open gap, stays in the local securityTests record.
         summary: "security test fails after one code fix"
       }
     ]
@@ -29698,7 +29706,7 @@ var repairWriterFile = async (session, file2, gate) => {
   restoreFromTree(session, writer.snapshot, file2);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file2);
   session.context.state.tests.push(
-    `A security test repair was refused and reverted: ${file2}`
+    "A security test repair was refused and reverted."
   );
 };
 
@@ -31655,13 +31663,14 @@ var renderFindingsBlock = (summary) => {
 var emptySections = (summary, polish) => {
   const isSpecialist = isSpecialistAudit(summary);
   return [
-    ...isSpecialist && summary.rulings.length === 0 ? ["challenger or judge rulings"] : [],
+    ...summary.route === "specialist" && summary.rulings.length === 0 ? ["challenger or judge rulings"] : [],
     ...polish.length === 0 ? ["polish"] : [],
     ...summary.requirementQuestions.length === 0 ? ["open requirement questions"] : [],
     ...isSpecialist && summary.oracles === "" ? ["oracles"] : [],
     ...summary.ciPreexisting.length === 0 ? ["checks already red before the audit"] : []
   ];
 };
+var emptyLead = (verdict) => verdict === "clean" ? "Nothing to report for" : "Nothing recorded before the audit stopped for";
 var renderComment = (summary) => {
   const isSpecialist = isSpecialistAudit(summary);
   const polish = summary.findings.filter((finding) => finding.outcome === "polish" && !finding.isSecurity).map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`);
@@ -31693,7 +31702,7 @@ var renderComment = (summary) => {
       summary.ciPreexisting.map(cell)
     ),
     ...empty.length === 0 ? [] : [
-      `Nothing to report for ${listOr(empty)}.${isSpecialist ? "" : " Challenger rulings and oracles belong to the specialist audit, which did not run."}`,
+      `${emptyLead(summary.verdict)} ${listOr(empty)}.${isSpecialist ? "" : " Challenger rulings and oracles belong to the specialist audit, which did not run."}`,
       ""
     ],
     ...diverted === 0 ? [] : [
@@ -31761,21 +31770,24 @@ ${block2}
 var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 var USAGE_INACTIVE_PREFIX = "usage tracking inactive";
 var READOUT_FAILED = "Unavailable: the usage readout failed; its error is in the audit's run log.";
-var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr);
+var NOT_ONE_SENTENCE = "usage readout printed something other than one sentence";
+var isOneSentence = (stdout) => !stdout.includes("\n") && stdout.endsWith(".");
+var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_INACTIVE_PREFIX) && !isOneSentence(stdout);
+var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
 var buildCostFigure = (usage) => {
   if (usage.exitCode === TIMED_OUT_EXIT2) return READOUT_FAILED;
   const stdout = usage.stdout.trim();
   if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
     return "Unavailable: usage tracking is inactive on the auditing machine.";
   }
-  if (stdout !== "") return stdout;
+  if (stdout !== "") return isOneSentence(stdout) ? stdout : READOUT_FAILED;
   if (isReadoutFailed(usage)) return READOUT_FAILED;
   return "Unavailable: the usage ledger holds no record for this pull request.";
 };
 var logUsageMarkers = (context, usage) => {
   const markers = usage.stderr.trim();
   if (markers === "" && !isReadoutFailed(usage)) return;
-  const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0];
+  const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ?? (isUnexpectedFigure(usage.stdout.trim()) ? NOT_ONE_SENTENCE : void 0);
   appendEvent(context.effects, context.auditFolder, {
     ...errorLine === void 0 ? {} : { error: errorLine },
     exit_code: usage.exitCode,
@@ -32235,7 +32247,7 @@ var runAudit = async (effects, options, flow) => {
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1e3)
   };
   let { exitCode } = stop2;
-  let { verdict } = stop2;
+  let verdict = stop2.verdict;
   try {
     verdict = publishVerdict(
       {
@@ -32259,6 +32271,7 @@ var runAudit = async (effects, options, flow) => {
     process.stderr.write(`gaia audit: publishing failed: ${message}
 `);
     exitCode = EXIT.driverFailure;
+    verdict = "publish-failed";
   }
   const offer = offerLine2(session.state);
   if (offer !== void 0) process.stdout.write(`${offer}

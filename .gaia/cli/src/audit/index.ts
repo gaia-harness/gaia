@@ -7,8 +7,9 @@
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
  * driver or publish failure. A driver failure is still
- * published, as a park whose reason starts `driver error:`; only a failed
- * publish leaves the PR without a verdict.
+ * published, as a park whose reason starts `driver error:`. A failed publish
+ * prints `audit publish-failed head <sha>`: the PR may carry no verdict, or a
+ * clean status on a PR `gh pr ready` failed to take out of draft.
  */
 import path from 'node:path';
 import {structuredError} from '../stderr.js';
@@ -263,7 +264,7 @@ export const runAudit = async (
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),
   };
   let {exitCode} = stop;
-  let {verdict} = stop;
+  let verdict: 'publish-failed' | RecordVerdict = stop.verdict;
 
   try {
     verdict = publishVerdict(
@@ -288,6 +289,10 @@ export const runAudit = async (
     });
     process.stderr.write(`gaia audit: publishing failed: ${message}\n`);
     exitCode = EXIT.driverFailure;
+    // The publish may have stopped after the status (a failed `gh pr ready`
+    // leaves a clean status on a draft), so the line never claims the verdict
+    // was handed off.
+    verdict = 'publish-failed';
   }
 
   const offer = offerLine(session.state);

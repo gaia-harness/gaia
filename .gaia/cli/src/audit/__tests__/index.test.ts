@@ -491,5 +491,7 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(1);
     expect(output.stderr).toContain('publishing failed');
+    expect(output.stdout).toContain(`audit publish-failed head ${HEAD}\n`);
+    expect(output.stdout).not.toContain('audit clean');
   });
 });

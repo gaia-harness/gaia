@@ -452,7 +452,9 @@ usage_render_pr_line() {
   local view_json="$1" hooks="$2" unflushed="$3" flush_incomplete="$4" key tokens dollars elapsed active active_lower_bound lower_bound is_low audit_predate line
   IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low audit_predate < <(jq -r '[(.key // "-"), (.sum.total // 0),
       (.sum.usd // "null"), (.elapsed_seconds // 0), (.active_seconds // "-"), (.active_lower_bound // false), (.lower_bound // false),
-      ((.lower_bound // false) or ((.sum.unpriced // []) | length > 0) or ((.audit.predate // 0) > 0)), (.audit.predate // 0)] | @tsv' <<<"$view_json")
+      ((.lower_bound // false) or ((.sum.unpriced // []) | length > 0) or ((.audit.predate // 0) > 0)), (.audit.predate // 0)] | @tsv' <<<"$view_json") || key=""
+  # An unreadable view leaves every field empty: the error line, never a figure built from nothing.
+  [ -n "$key" ] || { printf 'usage pr: could not read the usage view\n' >&2; return 0; }
   local -a extra=()
   [ "$flush_incomplete" = 0 ] || extra[${#extra[@]}]="$(usage_note_flush_incomplete 'the same usage.sh pr command')"
   [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"

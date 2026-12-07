@@ -242,7 +242,8 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
 };
 
 // The sections a run left empty fold into one line; the specialist-only ones
-// are named only when the specialist audit ran.
+// are named only when the specialist audit ran. Challengers run only on the
+// specialist route: the light route skips them.
 const emptySections = (
   summary: AuditSummary,
   polish: readonly string[]
@@ -250,7 +251,7 @@ const emptySections = (
   const isSpecialist = isSpecialistAudit(summary);
 
   return [
-    ...(isSpecialist && summary.rulings.length === 0 ?
+    ...(summary.route === 'specialist' && summary.rulings.length === 0 ?
       ['challenger or judge rulings']
     : []),
     ...(polish.length === 0 ? ['polish'] : []),
@@ -263,6 +264,13 @@ const emptySections = (
     : []),
   ];
 };
+
+// A run that stopped early may never have reached the review or CI, so it
+// claims only that nothing was recorded, not that all was clear.
+const emptyLead = (verdict: AuditSummary['verdict']): string =>
+  verdict === 'clean' ?
+    'Nothing to report for'
+  : 'Nothing recorded before the audit stopped for';
 
 /** The whole summary comment, marker first. */
 export const renderComment = (summary: AuditSummary): string => {
@@ -304,7 +312,7 @@ export const renderComment = (summary: AuditSummary): string => {
     ...(empty.length === 0 ?
       []
     : [
-        `Nothing to report for ${listOr(empty)}.${isSpecialist ? '' : ' Challenger rulings and oracles belong to the specialist audit, which did not run.'}`,
+        `${emptyLead(summary.verdict)} ${listOr(empty)}.${isSpecialist ? '' : ' Challenger rulings and oracles belong to the specialist audit, which did not run.'}`,
         '',
       ]),
     ...(diverted === 0 ?

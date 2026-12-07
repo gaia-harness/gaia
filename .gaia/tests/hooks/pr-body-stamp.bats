@@ -69,6 +69,12 @@ $(stamp_of "$HEAD_SHA")" 0 "*"
 @test "a line led by NBSP is not a stamp under a UTF-8 locale, matching the audit's filter" {
   local nbsp_line body
   nbsp_line="$(printf '\xc2\xa0%s' "$(stamp_of "$OLD_SHA")")"
+  # The case only proves the C-locale pin where a UTF-8 grep would count NBSP
+  # as `[[:space:]]` (BSD grep); glibc's does not, and a missing locale falls
+  # back to C, so there the case passes with or without the pin.
+  if ! printf '%s\n' "$nbsp_line" | LC_ALL=en_US.UTF-8 grep -qE -- '^[[:space:]]*<!--' 2>/dev/null; then
+    skip "this grep does not count NBSP as [[:space:]] under en_US.UTF-8"
+  fi
   body="Summary.
 $nbsp_line
 $(stamp_of "$HEAD_SHA")"

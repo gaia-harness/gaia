@@ -54,8 +54,13 @@ export type SpecialistAuditSignal = {
 
 type SignalGlobs = {globs: string[]; ok: true} | {message: string; ok: false};
 
-const invalidSignal = (detail: string): SignalGlobs => ({
-  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
+// The signal file's name before the rename. A branch whose merge base predates
+// it has only this copy there, and reading nothing would silently drop every
+// configured path from the offer.
+const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
+
+const invalidSignal = (file: string, detail: string): SignalGlobs => ({
+  message: `${file} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
   ok: false,
 });
 
@@ -64,7 +69,10 @@ const readSignalGlobs = (
   effects: Effects,
   machineryRoot: string
 ): SignalGlobs => {
-  const text = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
+  const current = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
+  const file = current === undefined ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
+  const text =
+    current ?? effects.readFile(path.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
 
   if (text === undefined) return {globs: [], ok: true};
 
@@ -73,13 +81,16 @@ const readSignalGlobs = (
   try {
     json = JSON.parse(text);
   } catch (error) {
-    return invalidSignal(error instanceof Error ? error.message : 'bad JSON');
+    return invalidSignal(
+      file,
+      error instanceof Error ? error.message : 'bad JSON'
+    );
   }
 
   const parsed = signalFileSchema.safeParse(json);
 
   if (!parsed.success) {
-    return invalidSignal(parsed.error.issues[0]?.message ?? 'bad schema');
+    return invalidSignal(file, parsed.error.issues[0]?.message ?? 'bad schema');
   }
 
   return {

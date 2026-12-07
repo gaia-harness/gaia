@@ -15,8 +15,7 @@ export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
 
 export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 
-// `usage.sh pr --line` takes the ledger lock and flushes unfinished sessions
-// before it reads; a held lock or a stalled jq would otherwise hang publish
+// `usage.sh pr --line` takes the ledger lock before it reads; a held lock or a stalled jq would otherwise hang publish
 // with no verdict posted. Two minutes is well past a normal readout.
 const USAGE_TIMEOUT_SECONDS = 120;
 
@@ -59,7 +58,7 @@ export const withBuildCost = (body: string, block: string): string => {
 };
 
 // `usage.sh` prints a refused flag or argument as `usage <subcommand>: ...` on
-// stderr and still exits 0; a merge-base copy older than `--line` does that.
+// stderr and still exits 0.
 const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 
 const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
@@ -67,8 +66,24 @@ const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
 const READOUT_FAILED =
   "Unavailable: the usage readout failed; its error is in the audit's run log.";
 
+const NOT_ONE_SENTENCE =
+  'usage readout printed something other than one sentence';
+
+// `--line` prints one sentence ending in a period. A merge-base copy older
+// than `pr --line` accepts the flag as a global one, ignores it for `pr`, and
+// prints the multi-line cost box with exit 0 and no error line.
+const isOneSentence = (stdout: string): boolean =>
+  !stdout.includes('\n') && stdout.endsWith('.');
+
+const isUnexpectedFigure = (stdout: string): boolean =>
+  stdout !== '' &&
+  !stdout.startsWith(USAGE_INACTIVE_PREFIX) &&
+  !isOneSentence(stdout);
+
 const isReadoutFailed = (usage: ProcessResult): boolean =>
-  usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr);
+  usage.exitCode !== 0 ||
+  USAGE_ERROR_LINE.test(usage.stderr) ||
+  isUnexpectedFigure(usage.stdout.trim());
 
 const buildCostFigure = (usage: ProcessResult): string => {
   // A readout cut off at the deadline may have printed a partial figure.
@@ -80,7 +95,7 @@ const buildCostFigure = (usage: ProcessResult): string => {
     return 'Unavailable: usage tracking is inactive on the auditing machine.';
   }
 
-  if (stdout !== '') return stdout;
+  if (stdout !== '') return isOneSentence(stdout) ? stdout : READOUT_FAILED;
 
   if (isReadoutFailed(usage)) return READOUT_FAILED;
 
@@ -98,7 +113,9 @@ const logUsageMarkers = (
 
   if (markers === '' && !isReadoutFailed(usage)) return;
 
-  const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0];
+  const errorLine =
+    USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ??
+    (isUnexpectedFigure(usage.stdout.trim()) ? NOT_ONE_SENTENCE : undefined);
 
   appendEvent(context.effects, context.auditFolder, {
     ...(errorLine === undefined ? {} : {error: errorLine}),

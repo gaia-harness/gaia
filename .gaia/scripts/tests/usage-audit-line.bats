@@ -146,3 +146,14 @@ audit_rows() {
   [ "$output" = 'At least 1.2M tokens, $3.10, 40m0s.' ] || { echo "case predate: $output" >&2; return 1; }
   grep -qF '! lower bound: 1 segment(s) predate agent fields' <<<"$stderr" || { echo "case predate stderr: $stderr" >&2; return 1; }
 }
+
+@test "--line prints no figure and a usage error line when the view cannot be read" {
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/usage-lib.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/usage-render-lib.sh"
+  run --separate-stderr usage_render_pr_line 'not json' 1 "" 0
+  [ "$status" -eq 0 ] || { echo "case malformed: status $status" >&2; return 1; }
+  [ -z "$output" ] || { echo "case malformed: stdout $output" >&2; return 1; }
+  grep -qxF 'usage pr: could not read the usage view' <<<"$stderr" || { echo "case malformed: stderr $stderr" >&2; return 1; }
+}

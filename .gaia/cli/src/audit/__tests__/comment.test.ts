@@ -273,6 +273,24 @@ describe('renderComment', () => {
     expect(text).not.toContain('which did not run');
   });
 
+  test('the light route never folds challenger rulings into nothing to report', () => {
+    const text = renderComment(summary({route: 'light'}));
+
+    expect(text).toMatch(/Nothing to report for [^\n]*polish/);
+    expect(text).not.toMatch(/Nothing to report for[^\n]*rulings/);
+  });
+
+  test('a run that stopped early says nothing was recorded, never nothing to report', () => {
+    const text = renderComment(
+      summary({reason: 'interrupted', verdict: 'interrupted'})
+    );
+
+    expect(text).toContain(
+      'Nothing recorded before the audit stopped for polish, open requirement questions or checks already red before the audit.'
+    );
+    expect(text).not.toContain('Nothing to report');
+  });
+
   test('oracles that did not finish are reported, not folded into nothing to report', () => {
     const note =
       'The oracle script did not finish (exit 124); an oracle it did not reach did not run.';

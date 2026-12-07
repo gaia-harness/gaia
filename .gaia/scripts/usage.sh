@@ -57,8 +57,10 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
                                                     the PR's cost box; --auditors splits it into
                                                     Execute and Audit rows, --exclude-sessions drops
                                                     the sessions the file lists, --json prints the view,
-                                                    --line flushes first and prints the figure as one
-                                                    sentence, its markers on stderr
+                                                    --line flushes the session CLAUDE_CODE_SESSION_ID
+                                                    names, if any, and prints the figure as one
+                                                    sentence ("At least" when transcripts are still
+                                                    unflushed), its markers on stderr
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root

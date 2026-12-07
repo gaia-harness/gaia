@@ -378,6 +378,21 @@ describe('replaceBuildCost when usage prints no figure', () => {
     );
   });
 
+  test('a cost box from a copy older than `pr --line` says the readout failed, never the box', () => {
+    const body = bodyFor({
+      exitCode: 0,
+      stderr: '',
+      stdout:
+        'PR #7 Cost\n  Total 1.0M tokens\n  ! capture hooks not registered\n',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('PR #7 Cost');
+    expect(
+      buildCostEventsFor({exitCode: 0, stderr: '', stdout: 'PR #7 Cost\n'})
+    ).toContain('"kind":"build-cost-markers"');
+  });
+
   test('a readout past its deadline says the readout failed, never a partial figure', () => {
     const body = bodyFor({
       exitCode: 124,
