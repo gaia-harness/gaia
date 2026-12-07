@@ -427,7 +427,7 @@ Every path that ends a `/gaia-codify` run appends exactly one cost record, the r
 - **Stop without changes** at the plan question.
 - Publish's no-change stop (no approval, decline or suppression was recorded, or `git status --porcelain` came back empty).
 - Publish's unsafe-repo-state stop.
-- Publish's terminal outcomes, on an approval, decline-only or suppression-only run alike: `MERGED` after cleanup, a merge still queued when the wait's window closes, a "Leave open" the human chose, a "Stop and file" the human chose at the audit's branch checkpoint, a failing check, a pull request closed without merging, a merge wait that refused because it read nothing, or a non-zero-exit STOP on a `git` or `gh` command.
+- Publish's terminal outcomes, on an approval, decline-only or suppression-only run alike: `MERGED` after cleanup, a merge still queued when the wait's window closes, a "Leave open" the human chose, an audit that parked, a failing check, a pull request closed without merging, a merge wait that refused because it read nothing, or a non-zero-exit STOP on a `git` or `gh` command.
 
 On the publish path the record is written once, at one of those outcomes, and its `Cost:` line is the last thing the run prints. Opening the PR is not a run end: the audit, the checks, and the merge question still follow it.
 

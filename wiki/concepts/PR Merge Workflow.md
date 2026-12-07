@@ -33,7 +33,7 @@ The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits f
 - **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` names no Code Audit Team member and every changed path is outside audit scope. An in-scope path no member owns still owes the audit. The resolver lists changed files without rename detection, so a rename counts both its old and its new path.
 - **A `chore(deps)` manifest-only bump**: the resolver names no member but `code-audit-frontend`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
 
-Every other pull request runs the steps below, in order.
+Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`). Every other pull request runs the steps below, in order.
 
 #### Before the first dispatch: verify your own work
 
@@ -107,10 +107,6 @@ Run it in the background with its output redirected to a log, and wait for the n
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: light routing appends one event per route to `.gaia/local/telemetry/audit-light-routing.jsonl` in the main checkout, and `bash .gaia/scripts/audit-light-telemetry.sh tally` prints the engagement and escalation rates. The script is release-excluded and writes nothing outside this repo.
 <!-- gaia:maintainer-only:end -->
-
-### In-flight PRs at the cutover
-
-Hooks run from each worktree's own `.claude/hooks`, so a branch keeps the merge gate it was cut with until it catches up with main. A PR whose old audit loop is already running finishes on the old gate. Any other open PR catches up with main first, then runs `gaia audit run`. Markers under `.gaia/local/audit/` and loop state under `.gaia/local/protected/audit-loop/` count toward no merge.
 
 ### 4. Merge
 

@@ -233,6 +233,19 @@ CASES
   done
 }
 
+# The diff is docs-only, so the out-of-scope bypass would allow it: only the
+# unanswerable-resolver deny can deny here.
+# bats test_tags=protected
+@test "a member resolver that cannot answer denies an out-of-scope diff" {
+  printf '#!/usr/bin/env bash\nexit 2\n' > "$REPO/.gaia/scripts/resolve-audit-members.sh"
+  mgf_commit "docs/guide.md" "guide"
+  mgf_record 12 false "docs: guide" "docs/guide.md"
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "member resolver cannot answer" || return 1
+  reason | grep -qF -- "exited 2"
+}
+
 # bats test_tags=protected
 @test "out-of-scope: the bypass denies a merge naming a pull request other than the record's" {
   mgf_commit "wiki/page.md" "doc"
