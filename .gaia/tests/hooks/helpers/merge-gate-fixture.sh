@@ -180,7 +180,7 @@ mgf_record() {
   printf '%s\n' "$@" | jq -R -s -c \
     --argjson number "$number" --argjson is_cross_repository "$cross" --arg title "$title" --arg head_object_id "$head" --arg base_branch "$base_branch" --arg head_ref "$head_ref" \
     '{number: $number, isCrossRepository: $is_cross_repository, title: $title, baseRefName: $base_branch, headRefOid: $head_object_id, headRefName: $head_ref,
-      body: ("Summary.\n\n<!-- gaia-pr-body-head: " + $head_object_id + " -->\n\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head_object_id + "\nNo findings.\n<!-- gaia:pr-review:end -->"),
+      body: ("Summary.\n\n<!-- gaia-pr-body-head: " + $head_object_id + " -->\n\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `" + $head_object_id[0:9] + "`.\n\nNo findings.\n<!-- gaia:pr-review:end -->"),
       files: (split("\n") | map(select(length > 0)) | map({path: .}))}' \
     > "$MGF_STUB_DIRECTORY/record.json"
   # Opt-in: a suite whose allows rest on a complete review sets

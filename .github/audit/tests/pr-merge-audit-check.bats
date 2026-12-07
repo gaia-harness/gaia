@@ -98,7 +98,7 @@ case "$args" in
   *baseRefName*)
     jq -n --arg base_reference "$(cat "$base_reference_file")" --arg head "$(git rev-parse HEAD)" \
       '{title:"", baseRefName:$base_reference, number:12, headRefOid:$head, headRefName:"feature",
-        body:("<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head + "\nNo findings.\n<!-- gaia:pr-review:end -->")}'
+        body:("<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `" + $head[0:9] + "`.\n\nNo findings.\n<!-- gaia:pr-review:end -->")}'
     ;;
   "repo view"*)
     printf 'gaia-react/gaia\n'

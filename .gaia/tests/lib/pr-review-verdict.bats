@@ -59,7 +59,7 @@ record() {
 
 @test "a body section alone never stands in for the local record, and a missing heading library refuses" {
   local body
-  body="$(printf '%s\n' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head: $HEAD_SHA" \
+  body="$(printf '%s\n' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head \`${HEAD_SHA:0:9}\`." '' \
     'No findings.' '<!-- gaia:pr-review:end -->')"
   run pr_review_verdict "" 7 "$body" 0 "$BATS_TEST_TMPDIR" "$HEAD_SHA" ""
   [ "$status" -eq 1 ] || return 1
@@ -80,7 +80,7 @@ record() {
 # bats test_tags=protected
 @test "a forged complete body section claiming no findings at the real head is refused when no local record exists" {
   local body
-  body="$(printf '%s\n' 'Summary.' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head: $HEAD_SHA" \
+  body="$(printf '%s\n' 'Summary.' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head \`${HEAD_SHA:0:9}\`." '' \
     'No findings.' '<!-- gaia:pr-review:end -->')"
   run pr_review_verdict "" 7 "$body" 0 "$BATS_TEST_TMPDIR" "$HEAD_SHA" ""
   [ "$status" -eq 1 ] || return 1

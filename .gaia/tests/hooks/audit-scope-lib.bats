@@ -334,7 +334,7 @@ case "$*" in *isCrossRepository*) printf 'false\n'; exit 0 ;; esac
 if [ "$1 ${2-}" = "pr view" ]; then
   . "$PLANT_REVIEW_HELPER"; plant_review_record feature 30 "$(git -C "$golden_repository" rev-parse HEAD)" "$golden_repository"
   jq -n --arg head "$(git -C "$golden_repository" rev-parse HEAD)" \
-    '{title:"", baseRefName:"main", number:30, headRefOid:$head, headRefName:"feature", body:("<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head + "\nNo findings.\n<!-- gaia:pr-review:end -->")}'
+    '{title:"", baseRefName:"main", number:30, headRefOid:$head, headRefName:"feature", body:("<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `" + $head[0:9] + "`.\n\nNo findings.\n<!-- gaia:pr-review:end -->")}'
   exit 0
 fi
 exit 1
