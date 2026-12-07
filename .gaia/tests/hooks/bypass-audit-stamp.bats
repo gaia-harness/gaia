@@ -216,6 +216,74 @@ assert_no_branches_call() {
   grep -qF -- 'push this branch' <<<"$reason"
 }
 
+# Every bypass arm binds the recorded head before it calls the stamp, so the
+# stamp's own head check is unreachable through the whole hook. These rows call
+# the stamp the way the hook does: its real sibling and stamp library, the
+# hook's own gate_emit_deny lifted from its text, $sha at local HEAD, and the
+# logging gh stub answering the record.
+#
+# run_stamp <description>: gate_post_bypass_stamp <description> in $REPO.
+run_stamp() {
+  # shellcheck disable=SC2016 # the inner bash expands its own positionals
+  run --separate-stderr bash -c '
+    set -uo pipefail
+    cd "$1" || exit 98
+    gate_arm_note=""
+    eval "$(awk "/^gate_emit_deny\\(\\) \\{/,/^}/" "$2")"
+    command -v gate_emit_deny >/dev/null 2>&1 || { echo "the hook defines no gate_emit_deny" >&2; exit 97; }
+    . "$3/audit-bypass-stamp.sh"
+    . "$(dirname "$2")/pr-merge-audit-check-bypass.sh"
+    sha=$(git rev-parse HEAD)
+    gate_post_bypass_stamp "$4"
+  ' _ "$REPO" "$MGF_HOOK" "$MGF_LIBRARY_DIRECTORY" "$1"
+}
+
+# Columns: bypass, how the recorded head differs from local HEAD.
+STAMP_UNBOUND_HEAD_CASES='out-of-scope|local-ahead
+out-of-scope|remote-ahead
+out-of-scope|no-recorded-head
+chore-deps|local-ahead
+chore-deps|remote-ahead
+chore-deps|no-recorded-head'
+
+# bats test_tags=protected
+@test "a bypass reaching the status stamp with a recorded head other than local HEAD is denied, with no POST and no ready flip (case table)" {
+  local bypass head_state description label cases=0
+  while IFS='|' read -r bypass head_state; do
+    label="$bypass/$head_state"
+    cases=$((cases + 1))
+    row_fixture "${bypass}-${head_state}" || { echo "case $label: fixture failed"; return 1; }
+    case "$bypass" in
+      out-of-scope) out_of_scope_pull_request; description='skipped: out of scope' ;;
+      chore-deps) chore_deps_pull_request; description='skipped: chore(deps) manifest-only' ;;
+    esac
+    case "$head_state" in
+      local-ahead) mgf_commit "wiki/other.md" "unpushed" ;;
+      remote-ahead)
+        jq -c --arg head "$ABSENT_BASE_TIP" '.headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
+        mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
+        ;;
+      no-recorded-head)
+        jq -c '.headRefOid = null' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
+        mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
+        ;;
+    esac
+    # Non-vacuity: the record names pull request 12 and a head that is not local HEAD.
+    [ "$(jq -r '.number' "$MGF_STUB_DIRECTORY/record.json")" = 12 ] || { echo "case $label: the record names no pull request"; return 1; }
+    [ "$(jq -r '.headRefOid // ""' "$MGF_STUB_DIRECTORY/record.json")" = "$(git -C "$REPO" rev-parse HEAD)" ] \
+      && { echo "case $label: the recorded head is local HEAD"; return 1; }
+
+    run_stamp "$description"
+    [ "$status" -eq 0 ] || { echo "case $label: status=$status stderr=$stderr"; return 1; }
+    [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] \
+      || { echo "case $label: not denied, stdout: $output"; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "case $label: a status was posted"; return 1; }
+    grep -qF -- 'pr ready' "$MGF_GH_LOG" && { echo "case $label: the pull request was flipped ready"; return 1; }
+    grep -qF -- 'headRefOid' "$MGF_GH_LOG" || { echo "case $label: the stamp never read the record"; return 1; }
+  done <<<"$STAMP_UNBOUND_HEAD_CASES"
+  [ "$cases" -gt 0 ] && [ "$cases" -eq "$(grep -c . <<<"$STAMP_UNBOUND_HEAD_CASES")" ]
+}
+
 # The head GitHub reports on a numbered read after the classification is a
 # commit nobody classified: the stamp must still land on local HEAD.
 moved_head_after_record() {

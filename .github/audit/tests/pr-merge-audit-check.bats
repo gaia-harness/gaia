@@ -47,9 +47,12 @@ setup() {
 
   # Feature branch with an in-scope (app/) change, so the out-of-scope bypass
   # fails closed and the merge requires an audit signal.
-  # No .gaia/scripts/resolve-audit-members.sh is present in the sandbox, so
-  # the hook always takes its legacy zero-dispatch path, and the GitHub
-  # commit status fallback is the deciding signal.
+  # The member resolver is a stub naming no member, untracked so it never
+  # enters a diff: the gate denies when the resolver is absent, and these
+  # cases pin the diff scoping, not member dispatch.
+  mkdir -p "$SANDBOX/.gaia/scripts"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"
+  chmod +x "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"
   catchup_add_origin "$SANDBOX" main --feature feature || return 1
   echo "export const x = 1;" > "$SANDBOX/app/x.ts"
   git -C "$SANDBOX" add app/x.ts

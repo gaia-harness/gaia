@@ -298,20 +298,26 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null; then
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi
+  # A bypass that qualified but did not bind says nothing about the pull
+  # request the merge names, which may hold a clean record of its own (another
+  # pull request merged from this checkout, or this one's moved head). The
+  # record check decides first, in a subshell so its deny does not end the
+  # hook: no output is its allow. Only when it denies does the more specific
+  # unbound or stale-head deny replace its text.
   # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
-  if [ "$out_of_scope_unbound" -eq 1 ]; then
-    gate_deny_unbound_bypass 'every path it changes is outside audit scope'
-    exit 0
-  fi
-  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
-  if [ "$chore_deps_unbound" -eq 1 ]; then
-    gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
-    exit 0
-  fi
-  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
-  if [ "$bypass_head_unbound" -eq 1 ]; then
+  if [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
+    _gate_record_decision_exit=0
+    _gate_record_decision="$(gate_require_clean_record)" || _gate_record_decision_exit=$?
+    if [ "$_gate_record_decision_exit" -eq 0 ] && [ -z "$_gate_record_decision" ]; then
+      exit 0
+    fi
+    if [ "$out_of_scope_unbound" -eq 1 ]; then
+      gate_deny_unbound_bypass 'every path it changes is outside audit scope'
+    fi
+    if [ "$chore_deps_unbound" -eq 1 ]; then
+      gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
+    fi
     gate_deny_stale_head_bypass 'it is out of audit scope or a manifest-only chore(deps) bump'
-    exit 0
   fi
 fi
 

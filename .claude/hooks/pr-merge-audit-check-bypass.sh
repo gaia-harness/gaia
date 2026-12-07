@@ -63,14 +63,19 @@ resolve_pr_record() {
 # dispatches by. An empty set is what lets the out-of-scope bypass fire: the
 # classifier's allowlist takes whole folders (.claude/, .gaia/), and a member
 # owns paths inside them (hooks, scripts), so the allowlist alone would clear a
-# hook change with no audit. An absent resolver reads as an empty set. A
-# resolver that exits non-zero denies the merge: an unanswerable member query
-# is not an empty set. The `cd` lives in a command substitution, so it never
-# reaches the rest of the hook.
+# hook change with no audit. A resolver that is absent, not executable, or
+# exits non-zero denies the merge: an unanswerable member query is not an empty
+# set, and a branch can drop the resolver or its exec bit as easily as break
+# it. The `cd` lives in a command substitution, so it never reaches the rest of
+# the hook.
 gate_members=""
 gate_resolve_members() {
   local resolver_exit_status=0
-  [ -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ] || return 0
+  if [ ! -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ]; then
+    gate_emit_deny "PR merge gate: the Code Audit Team member resolver is missing or not executable in the tree at ${tree_root} (.gaia/scripts/resolve-audit-members.sh), so this gate cannot tell which members HEAD ${sha:0:12} dispatches. An unknown member set is not an empty one, so neither bypass can fire, and this gate denies rather than guess.
+
+To unblock: restore .gaia/scripts/resolve-audit-members.sh with its exec bit (it ships with the framework) and retry. Or run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
+  fi
   gate_members="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
     || resolver_exit_status=$?
   [ "$resolver_exit_status" -eq 0 ] && return 0
@@ -314,18 +319,18 @@ To unblock: \`git pull\` if the remote moved ahead, or push this branch if it is
 # gate_post_bypass_stamp <description>: post the GAIA-Audit bypass status for
 # the pull request this run classified. Every caller has already established,
 # through gate_command_names_the_record_pr, that the merge names the record's pull
-# request, so the record's number is the one to stamp. The record's head must
-# also be local HEAD, the content the classification read; otherwise the
-# status would attest a head nobody classified, so it is skipped with the
-# manual command instead. The POST goes to that verified sha ($sha), never to a
-# second read of the pull request head, which a push could have moved.
+# request, so the record's number is the one to stamp, and through
+# gate_bypass_head_is_bound, or gate_empty_is_decisive on the empty-range arm,
+# that the record's head is local HEAD, the content the classification read.
+# A caller reaching here without both is a bypass that fired unbound, so the
+# gate denies rather than allow a merge whose stamp would attest a head nobody
+# classified. The POST goes to that verified sha ($sha), never to a second read
+# of the pull request head, which a push could have moved.
 gate_post_bypass_stamp() {
   local description="$1"
   resolve_pr_record
   if [ -z "$pr_record_number" ] || [ "$pr_record_head" != "$sha" ]; then
-    printf 'GAIA-Audit bypass status not posted: pull request %s records head %s, not local HEAD %s, so this gate did not classify the head GitHub would mark. Push the branch and retry the merge, or post it by hand once the head is the classified one: gh api -X POST repos/{owner}/{repo}/statuses/<sha> -f state=success -f context=GAIA-Audit -f description='"'"'%s'"'"'\n' \
-      "${pr_record_number:-<unknown>}" "${pr_record_head:-<unknown>}" "$sha" "$description" >&2
-    return 0
+    gate_emit_deny "PR merge gate: a bypass (${description}) fired for pull request ${pr_record_number:-<unknown>} at recorded head ${pr_record_head:0:12}, but that is not local HEAD ${sha:0:12}, so it was never bound to the head it classified. This is a gate defect, and it denies rather than allow the merge. Report it, then run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
   fi
   audit_post_bypass_status "$pr_record_number" "$sha" "$description"
 }

@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-11-25
-updated: 2026-12-03
+updated: 2026-12-07
 promoted_at: 2026-11-25T09:37:31Z
 promoted_hash: sha256:66d8ac0316c37212db97f0ce6aa9bc5f3db1f1bc2b65d8f0c9202695dc6d7bb5
 pr_number: 3841
@@ -11,13 +11,13 @@ tags: [promoted, decisions]
 
 # PR Review Step
 
-A pull request the merge hook bypasses (out of audit scope, or a manifest-only `chore(deps)` bump) gets one independent, read-only review of the whole PR before it merges, by the `pr-reviewer` agent; of audited pull requests, the full audit route runs its own and the slim and light routes run none ([[Audit Driver]]). [[PR Merge Workflow]] `## Run the audit` owns when it runs, `.claude/skills/gaia/references/pr-review.md` owns the procedure, and `.claude/hooks/lib/pr-review-verdict.sh` owns what a complete review record is. This page records the choices behind that design and why each was made.
+A pull request the merge hook bypasses (out of audit scope, or a manifest-only `chore(deps)` bump) is owed one independent, read-only review of the whole PR before it merges, by the `pr-reviewer` agent; of audited pull requests, the full audit route runs its own and the slim and light routes run none ([[Audit Driver]]). [[PR Merge Workflow]] `## Run the audit` owns when it runs, `.claude/skills/gaia/references/pr-review.md` owns the procedure, and `.claude/hooks/lib/pr-review-verdict.sh` owns what a complete review record is. This page records the choices behind that design and why each was made.
 
 ## Decisions
 
 - **Why a whole-PR reviewer at all.** The Code Audit Team reviews by remit: each member clears its own paths and lenses, and nothing reads the PR as one artifact against what it was meant to do. A completion criterion with no coverage, a body that overstates the change, a test that proves nothing, or a stale CHANGELOG line could all reach the human merge reviewer with every gate green, and a PR wholly outside audit scope reached the human with no reader at all.
 - **Unanchored by construction.** The reviewer gets only a bundle built by `.gaia/scripts/pr-review-bundle.sh`: the changed files, the closed issues' requirements, the PR body with the audit-written sections stripped, the relevant rules, and the CHANGELOG and PR template. A hook denies its reads of audit state. A reviewer that saw the audit's conclusions would re-find what the audit already found and miss the PR-level gaps it exists to catch.
-- **It gates the merge.** The `GAIA-Audit` success poster and `gaia wiki chain finish` both refuse until the local record is complete, because GitHub auto-merge completes on the status alone and the wiki chain posts its own stamp without the poster. The merge hook's bypass stamp reads no review record. The gate reads only completeness (a record, a disposition per finding, fixes recorded fixed, a current PR-body section), never a finding's content or severity.
+- **It gates the status poster and the wiki chain, not `gh pr merge`.** The `GAIA-Audit` success poster and `gaia wiki chain finish` both refuse until the local record is complete, because GitHub auto-merge completes on the status alone and the wiki chain posts its own stamp without the poster. A bypassed pull request merged with `gh pr merge` reaches neither: the merge hook posts its own bypass stamp and reads no review record, so nothing enforces the review on that path, and only the merge workflow's instruction runs it. Those two gates read only completeness (a record, a disposition per finding, fixes recorded fixed, a current PR-body section), never a finding's content or severity.
 - **The record is local.** The PR body section must match the local record but never serves as a substitute for it, because it can be edited independently. From another clone, or without the original review data, the poster and the wiki chain refuse until the review runs again on that machine.
 - **Fixes go through a human and the audit, never the reviewer.** A `fix` on a path a member owns stops for a human, who repairs it, and the PR then runs `gaia audit run`, whose review covers the repair. A `fix` on a path no member owns stops for a human as well. PR-body findings go to the body-truth rewrite.
 - **Once per PR.** The review runs at the merge step and never re-runs on its own fixes, so it cannot loop. A second silent dispatch stops for a human rather than being done inline, because an inline review by the main thread would be anchored on the ledger.

@@ -137,8 +137,15 @@ ${gate_spelling_help}"
 
   run_hint="Run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr ${number}\` (wiki/concepts/PR Merge Workflow.md, ## Run the audit), and merge once its last line reads \`audit clean\`."
 
+  # gh has no request timeout and the harness lets a timed-out hook's merge
+  # through, so a head the pull-request record already read for this same
+  # number is reused rather than fetched again (resolve_pr_record's memo).
   head=""
-  command -v gh >/dev/null 2>&1 && head=$(gh pr view "$number" --json headRefOid --jq .headRefOid 2>/dev/null) || head=""
+  if [ -n "$pr_record_read" ] && [ "$pr_record_number" = "$number" ] && [ -n "$pr_record_head" ]; then
+    head="$pr_record_head"
+  else
+    command -v gh >/dev/null 2>&1 && head=$(gh pr view "$number" --json headRefOid --jq .headRefOid 2>/dev/null) || head=""
+  fi
   [[ $head =~ ^[0-9a-f]{40}$ ]] || gate_emit_deny "PR merge gate: cannot read a full commit sha for the head of pull request ${number} from GitHub (got '${head}'), so it cannot find that head's audit record, and it denies. Check gh (\`gh auth status\`, the network) and retry."
 
   record_file="${root}/.gaia/local/protected/audit/record-${head}.json"

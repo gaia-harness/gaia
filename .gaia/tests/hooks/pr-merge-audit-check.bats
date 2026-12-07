@@ -102,6 +102,7 @@ row_record() {
     github-head)
       mgf_audit_record 12 clean >/dev/null
       jq -c '.headRefOid = "0123456789abcdef0123456789abcdef01234567"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
+      cp "$MGF_STUB_DIRECTORY/numbered-record.json" "$MGF_STUB_DIRECTORY/record.json"
       ;;
   esac
 }
@@ -122,10 +123,12 @@ github-head|deny|has no audit record for its head 0123456789ab'
   local row expected needle cases=0
   mgf_commit "apps/web/app/w.ts" "export const w = 0"
   in_scope_pr
+  cp "$MGF_STUB_DIRECTORY/record.json" "$BATS_TEST_TMPDIR/original-record.json"
   while IFS='|' read -r row expected needle; do
     echo "case: $row"
     cases=$((cases + 1))
     rm -rf "$REPO/.gaia/local/protected/audit" "$MGF_STUB_DIRECTORY/numbered-record.json"
+    cp "$BATS_TEST_TMPDIR/original-record.json" "$MGF_STUB_DIRECTORY/record.json"
     row_record "$row"
     mgf_run_merge 'gh pr merge 12 --squash'
     if [ "$expected" = allow ]; then
@@ -143,6 +146,11 @@ github-head|deny|has no audit record for its head 0123456789ab'
   in_scope_pr
   worktree="$BATS_TEST_TMPDIR/linked"
   git -C "$REPO" worktree add --quiet --detach "$worktree" HEAD
+  # The fixture's resolver and its libraries are untracked, so the new tree
+  # lacks them, and the gate denies a tree with no resolver.
+  mkdir -p "$worktree/.gaia/scripts" "$worktree/.claude/hooks/lib"
+  cp -R "$REPO/.gaia/scripts/." "$worktree/.gaia/scripts/"
+  cp -R "$REPO/.claude/hooks/lib/." "$worktree/.claude/hooks/lib/"
   mkdir -p "$worktree/.gaia/local/protected/audit"
   cp "$(mgf_audit_record 12 clean)" "$worktree/.gaia/local/protected/audit/"
   rm -rf "$REPO/.gaia/local/protected/audit"
@@ -159,15 +167,20 @@ github-head|deny|has no audit record for its head 0123456789ab'
   local row
   in_scope_pr
   mgf_audit_record 12 clean >/dev/null
+  cp "$MGF_STUB_DIRECTORY/record.json" "$BATS_TEST_TMPDIR/original-record.json"
   for row in gh-fails empty not-a-sha short-sha; do
     echo "case: $row"
     rm -f "$MGF_STUB_DIRECTORY/pr-view-fails" "$MGF_STUB_DIRECTORY/numbered-record.json"
+    cp "$BATS_TEST_TMPDIR/original-record.json" "$MGF_STUB_DIRECTORY/record.json"
+    # GitHub answers one head per pull request, so the unnumbered and the
+    # numbered read both carry the malformed one.
     case "$row" in
       gh-fails) printf 'gh: could not resolve to a PullRequest\n' > "$MGF_STUB_DIRECTORY/pr-view-fails" ;;
-      empty) jq -c '.headRefOid = ""' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json" ;;
-      not-a-sha) jq -c '.headRefOid = "0123456789abcdef0123456789abcdef0123456z"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json" ;;
-      short-sha) jq -c '.headRefOid = "0123456789abcdef"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json" ;;
+      empty) jq -c '.headRefOid = ""' "$BATS_TEST_TMPDIR/original-record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json" ;;
+      not-a-sha) jq -c '.headRefOid = "0123456789abcdef0123456789abcdef0123456z"' "$BATS_TEST_TMPDIR/original-record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json" ;;
+      short-sha) jq -c '.headRefOid = "0123456789abcdef"' "$BATS_TEST_TMPDIR/original-record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json" ;;
     esac
+    [ ! -f "$MGF_STUB_DIRECTORY/numbered-record.json" ] || cp "$MGF_STUB_DIRECTORY/numbered-record.json" "$MGF_STUB_DIRECTORY/record.json"
     # A clean record keyed to the malformed head, so only the head check denies.
     case "$row" in
       not-a-sha | short-sha)
@@ -196,6 +209,135 @@ github-head|deny|has no audit record for its head 0123456789ab'
   mgf_audit_record 31 clean 0123456789abcdef0123456789abcdef01234567 >/dev/null
   mgf_run_merge 'gh pr merge 31 --squash'
   assert_allowed
+}
+
+# gh carries no timeout, so each extra read widens the window in which a hung
+# hook lets the merge through.
+@test "the record check reuses the head the pull-request record already read for the same number" {
+  in_scope_pr
+  mgf_audit_record 12 clean >/dev/null
+  : > "$MGF_GH_LOG"
+  mgf_run_merge 'gh pr merge 12 --squash'
+  assert_allowed || return 1
+  grep -q -- '^pr view --json .*headRefOid' "$MGF_GH_LOG" || return 1
+  grep -qE -- '^pr view 12 .*headRefOid' "$MGF_GH_LOG" && return 1
+  true
+}
+
+# A checkout whose own pull request qualifies for a bypass that does not bind
+# (the merge names another number, or the head moved) still lets the record
+# check decide: a clean record for the named pull request's GitHub head clears
+# the merge, and only a record deny takes the unbound or stale-head text.
+@test "an unbound or stale-head bypass falls to the record check, which allows a clean record (case table)" {
+  local row
+  for row in other-pr-clean other-pr-missing stale-head-clean stale-head-missing; do
+    echo "case: $row"
+    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
+    mgf_init
+    write_builtin_descriptor "$REPO"
+    mgf_commit "wiki/page.md" "doc"
+    mgf_record 12 false "docs: page" "wiki/page.md"
+    case "$row" in
+      other-pr-*)
+        jq -c '.number = 31 | .headRefOid = "0123456789abcdef0123456789abcdef01234567"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
+        [ "$row" = other-pr-missing ] || mgf_audit_record 31 clean 0123456789abcdef0123456789abcdef01234567 >/dev/null
+        mgf_run_merge 'gh pr merge 31 --squash'
+        ;;
+      stale-head-*)
+        [ "$row" = stale-head-missing ] || mgf_audit_record 12 clean >/dev/null
+        mgf_commit "wiki/other.md" "unpushed"
+        mgf_run_merge 'gh pr merge 12 --squash'
+        ;;
+    esac
+    case "$row" in
+      *-clean)
+        assert_allowed || return 1
+        [ "$(mgf_post_count)" -eq 0 ] || return 1
+        ;;
+      other-pr-missing)
+        assert_denied || return 1
+        reason | grep -qF -- 'needs no audit' || return 1
+        ;;
+      stale-head-missing)
+        assert_denied || return 1
+        reason | grep -qF -- 'not local HEAD' || return 1
+        ;;
+    esac
+  done
+}
+
+# A checkout whose own pull request qualifies for a bypass that does not bind
+# (the merge names another number, or the recorded head is not local HEAD)
+# lets the record check decide for the named pull request's GitHub head: a
+# clean record for that head clears the merge, and anything else denies,
+# including a clean record for some other head or pull request. No bypass
+# stamp is posted either way, since no bypass fired.
+# Columns: bypass, how it is unbound, which record exists, expected outcome,
+# and text a deny's reason must carry, where one is pinned.
+UNBOUND_BYPASS_CASES='out-of-scope|other-pr|named-github-head|allow
+out-of-scope|other-pr|none|deny|needs no audit
+out-of-scope|other-pr|current-branch-local-head|deny
+out-of-scope|stale-head|named-github-head|allow
+out-of-scope|stale-head|none|deny|not local HEAD
+out-of-scope|stale-head|current-branch-local-head|deny
+chore-deps|other-pr|named-github-head|allow
+chore-deps|other-pr|none|deny
+chore-deps|other-pr|current-branch-local-head|deny
+chore-deps|stale-head|named-github-head|allow
+chore-deps|stale-head|none|deny
+chore-deps|stale-head|current-branch-local-head|deny'
+
+# bats test_tags=protected
+@test "an unbound or stale-head bypass falls to the record check for the named pull request's GitHub head (case table)" {
+  local bypass unbound record expected needle command_line named_github_head cases=0
+  local other_github_head='0123456789abcdef0123456789abcdef01234567'
+  while IFS='|' read -r bypass unbound record expected needle; do
+    echo "case: $bypass $unbound $record -> $expected"
+    cases=$((cases + 1))
+    case "$bypass" in
+      out-of-scope)
+        rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
+        mgf_init
+        write_builtin_descriptor "$REPO"
+        mgf_commit "wiki/page.md" "doc"
+        mgf_record 12 false "docs: page" "wiki/page.md"
+        ;;
+      chore-deps)
+        chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
+        ;;
+    esac
+    # Control: bound, the bypass qualifies and allows with no record.
+    if [ "$bypass" = chore-deps ]; then mgf_run_merge 'gh pr merge --squash'; else mgf_run_merge 'gh pr merge 12 --squash'; fi
+    assert_allowed || { echo "control: the bypass did not qualify" >&2; return 1; }
+    : > "$MGF_GH_LOG"
+    case "$unbound" in
+      other-pr)
+        jq -c --arg head "$other_github_head" '.number = 31 | .headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
+        named_github_head="$other_github_head"
+        command_line='gh pr merge 31 --squash'
+        [ "$record" != named-github-head ] || mgf_audit_record 31 clean "$named_github_head" >/dev/null
+        ;;
+      stale-head)
+        named_github_head="$(git -C "$REPO" rev-parse HEAD)"
+        [ "$record" != named-github-head ] || mgf_audit_record 12 clean "$named_github_head" >/dev/null
+        mgf_commit "wiki/other.md" "unpushed"
+        command_line='gh pr merge 12 --squash'
+        ;;
+    esac
+    # A clean record for the checkout's own pull request at local HEAD, which
+    # is not the named pull request's GitHub head.
+    [ "$record" != current-branch-local-head ] || mgf_audit_record 12 clean >/dev/null
+    [ "$(git -C "$REPO" rev-parse HEAD)" != "$named_github_head" ] || { echo "local HEAD is the named GitHub head; the case is not unbound" >&2; return 1; }
+    mgf_run_merge "$command_line"
+    if [ "$expected" = allow ]; then
+      assert_allowed || return 1
+    else
+      assert_denied || return 1
+      [ -z "$needle" ] || reason | grep -qF -- "$needle" || { printf 'reason lacks %s: %s\n' "$needle" "$(reason)" >&2; return 1; }
+    fi
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an unbound bypass" >&2; return 1; }
+  done <<<"$UNBOUND_BYPASS_CASES"
+  [ "$cases" -eq "$(grep -c . <<<"$UNBOUND_BYPASS_CASES")" ]
 }
 
 @test "a merge the gate cannot read exactly denies even with a clean record (case table)" {
@@ -244,6 +386,37 @@ CASES
   assert_denied || return 1
   reason | grep -qF -- "member resolver cannot answer" || return 1
   reason | grep -qF -- "exited 2"
+}
+
+# Each case first proves the out-of-scope bypass fires (allow, one stamp POST)
+# with the resolver intact, so the later deny can only come from the resolver
+# being gone or unrunnable, and the POST count staying put proves no bypass
+# fired on the unknown member set.
+# bats test_tags=protected
+@test "a missing or non-executable member resolver denies an out-of-scope diff and fires no bypass (case table)" {
+  local row resolver posts_before cases=0
+  resolver="$REPO/.gaia/scripts/resolve-audit-members.sh"
+  mgf_commit "docs/guide.md" "guide"
+  mgf_record 12 false "docs: guide" "docs/guide.md"
+  for row in missing not-executable; do
+    echo "case: $row"
+    cases=$((cases + 1))
+    cp "$MGF_REPO_ROOT/.gaia/scripts/resolve-audit-members.sh" "$resolver"
+    chmod +x "$resolver"
+    mgf_run_merge
+    assert_allowed || return 1
+    posts_before="$(mgf_post_count)"
+    [ "$posts_before" -ge 1 ] || { echo "control allow posted no bypass stamp" >&2; return 1; }
+    case "$row" in
+      missing) rm -f "$resolver" ;;
+      not-executable) chmod -x "$resolver" ;;
+    esac
+    mgf_run_merge
+    assert_denied || return 1
+    reason | grep -qF -- ".gaia/scripts/resolve-audit-members.sh" || { printf 'reason lacks the resolver path: %s\n' "$(reason)" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted on the deny" >&2; return 1; }
+  done
+  [ "$cases" -eq 2 ]
 }
 
 # bats test_tags=protected
@@ -434,11 +607,15 @@ stage_hooks_copy() {
   stage_hooks_copy "$BATS_TEST_TMPDIR/staged-control"
   mgf_run_merge 'gh pr merge 12 --squash' "$BATS_TEST_TMPDIR/staged-control/.claude/hooks/pr-merge-audit-check.sh"
   assert_allowed || return 1
-  for library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh; do
+  for library in audit-scope.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh cross-repo-refusal.sh audit-bypass-stamp.sh verb-arming.sh main-root-lib.sh; do
     echo "case: $library"
     stage="$BATS_TEST_TMPDIR/staged-$library"
     stage_hooks_copy "$stage"
-    rm -f "$stage/.claude/hooks/lib/$library"
+    if [ "$library" = main-root-lib.sh ]; then
+      rm -f "$stage/.gaia/scripts/$library"
+    else
+      rm -f "$stage/.claude/hooks/lib/$library"
+    fi
     mgf_run_merge 'gh pr merge 12 --squash' "$stage/.claude/hooks/pr-merge-audit-check.sh"
     assert_denied || return 1
     reason | grep -qF -- "$library" || return 1
