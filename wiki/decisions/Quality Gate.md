@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [decision, ci, quality]
 ---
 
@@ -108,5 +108,5 @@ This page is the source of truth for quality gate steps, the full gate and the s
 See [[Pre-commit Hooks]], [[Workflow Doctrine]] (the gate runs once per commit, on the main thread; a /gaia-debt budget batch runs it once over its combined staged diff before its per-part commits), [[PR Merge Workflow]], [[Claude Hooks]] (the source-edit and Bash safeguards keep `.env`, lockfile, secrets, and destructive-git footguns out of the staged surface before the gate ever runs).
 
 <!-- gaia:maintainer-only:start -->
-The Forensics Triage Workflow runs its own CI gate (`.github/forensics/run-quality-gate.sh`, whose header lists its steps) on every auto-fix branch; gate failure abandons the branch and demotes the issue to `needs-human` instead of opening a partial PR. That gate is distinct from the developer Quality Gate above: it adds `pnpm knip` because it runs post-task against a complete tree, whereas the dev gate omits knip (see `wiki/dependencies/knip.md`).
+The Forensics Triage Workflow runs its own CI gate (`.github/forensics/run-quality-gate.sh`, whose header lists its steps) on every auto-fix branch; gate failure abandons the branch and demotes the issue to `needs-human` instead of opening a partial PR. That gate is distinct from the developer Quality Gate above: it adds `pnpm knip` because it runs post-task against a complete tree, whereas the dev gate omits knip (see `wiki/dependencies/knip.md`). In this repository `verify-harness.sh` runs both knip steps CI requires before the audit.
 <!-- gaia:maintainer-only:end -->

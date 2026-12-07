@@ -7,7 +7,10 @@
 # feature branch checked out. It carries:
 #
 #   - stub checks at the real relative paths (shell-lint, build-staging, 01,
-#     02; the fitness CLI stub, which reports in JSON, is vhf_write_fitness_stub).
+#     02; the fitness CLI stub, which reports in JSON, is vhf_write_fitness_stub;
+#     the two knip steps are a pnpm shim on VHF_SHIM that accepts only CI's
+#     two invocations, logs `knip` for the CLI's and `web-knip` for the web
+#     app's, and prints the control file as knip findings).
 #     Each resolves its root from the working directory, logs
 #     "<name>|<toplevel>" to $VERIFY_FIXTURE_LOG, and fails, printing the
 #     file's content as its diagnostic, when the tracked control/<name> file is
@@ -25,7 +28,7 @@
 # tracked. Everything lands under $BATS_TEST_TMPDIR.
 #
 # Variables set: VHF_ROOT (physical root), VHF_ORIGIN, VHF_SHIM (a stub
-# linter and a logging bats), VERIFY_FIXTURE_LOG (exported), VHF_RECORD
+# linter, a stub pnpm and a logging bats), VERIFY_FIXTURE_LOG (exported), VHF_RECORD
 # (the feature branch's pass record path).
 #
 # vhf_init leaves the feature branch feat/verify checked out; with
@@ -201,7 +204,7 @@ vhf_init() {
   printf 's2\n' >"$VHF_ROOT/.claude/rules/s2-rule.md"
   printf 'page\n' >"$VHF_ROOT/apps/web/app/page.txt"
   # Tracked and empty, so a test's uncommitted edit to one is a tracked change.
-  for script_name in shell-lint line-limit build-staging 01-files-present 02-marker-strip; do
+  for script_name in shell-lint line-limit knip web-knip build-staging 01-files-present 02-marker-strip; do
     : >"$VHF_ROOT/control/$script_name"
   done
 
@@ -214,7 +217,27 @@ vhf_init() {
 printf 'bats-process|%s\n' "\$*" >>"\${VERIFY_FIXTURE_LOG:?}"
 exec "$real_bats" "\$@"
 EOF
-  chmod +x "$VHF_SHIM/shellcheck" "$VHF_SHIM/bats"
+  # Untracked and empty: the runner only asks whether each member is installed.
+  mkdir -p "$VHF_ROOT/.gaia/cli/node_modules" "$VHF_ROOT/apps/web/node_modules"
+  cat >"$VHF_SHIM/pnpm" <<'EOF'
+#!/usr/bin/env bash
+toplevel="$(git rev-parse --show-toplevel)"
+case "$*" in
+  "-C .gaia/cli knip") control_name=knip ;;
+  knip) control_name=web-knip ;;
+  *)
+    printf 'pnpm shim: unexpected arguments: %s\n' "$*" >&2
+    exit 99
+    ;;
+esac
+printf '%s|%s\n' "$control_name" "$toplevel" >>"${VERIFY_FIXTURE_LOG:?}"
+if [ -s "$toplevel/control/$control_name" ]; then
+  printf 'Unused exports (1)\n'
+  cat "$toplevel/control/$control_name"
+  exit 1
+fi
+EOF
+  chmod +x "$VHF_SHIM/shellcheck" "$VHF_SHIM/bats" "$VHF_SHIM/pnpm"
 
   vhf_commit base || return 1
   vhf_git remote add origin "$VHF_ORIGIN" && vhf_git push -q origin main 2>/dev/null || return 1
@@ -242,7 +265,7 @@ vhf_empty_candidates() {
 # the current PATH except the named ones. Each name links to its first
 # executable non-directory entry on PATH, as PATH lookup resolves it, so a
 # non-executable file or a directory earlier on PATH never shadows the command.
-# The linter is always the stub, and naming it removes even that.
+# The linter and pnpm are always the stubs, and naming one removes even that.
 vhf_path_without() {
   local farm="$BATS_TEST_TMPDIR/farm" path_directory command_path omitted
   local -a links
@@ -267,6 +290,8 @@ vhf_path_without() {
   IFS="$saved_ifs"
   rm -f "$farm/shellcheck"
   cp "$VHF_SHIM/shellcheck" "$farm/shellcheck"
+  rm -f "$farm/pnpm"
+  cp "$VHF_SHIM/pnpm" "$farm/pnpm"
   for omitted in "$@"; do
     rm -f "${farm:?}/$omitted"
   done

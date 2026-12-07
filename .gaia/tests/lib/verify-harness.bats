@@ -390,6 +390,33 @@ STUB
   every_label_is SKIP line-limit
   every_label_is PASS shell-lint 01-files-present
   chmod +x .gaia/cli/gaia
+
+  begin_case "a missing pnpm skips only the two knip steps and says so"
+  farm="$(vhf_path_without pnpm)"
+  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  [ "$status" -eq 0 ]
+  has 'WARN  pnpm not found: install with npm install -g pnpm; CI remains the only check for knip (.gaia/cli), knip (apps/web)'
+  every_label_is SKIP 'knip \(\.gaia/cli\)' 'knip \(apps/web\)'
+  every_label_is PASS shell-lint line-limit 01-files-present
+  [ -z "$(vhf_log_entries knip)" ]
+  [ -z "$(vhf_log_entries web-knip)" ]
+
+  begin_case "an uninstalled member skips only its own knip step and says so"
+  rmdir .gaia/cli/node_modules
+  run_runner round
+  [ "$status" -eq 0 ]
+  has 'WARN  .gaia/cli/node_modules not found: install with pnpm install; CI remains the only check for knip (.gaia/cli)'
+  every_label_is SKIP 'knip \(\.gaia/cli\)'
+  every_label_is PASS shell-lint line-limit 'knip \(apps/web\)'
+  [ -z "$(vhf_log_entries knip)" ]
+  mkdir .gaia/cli/node_modules
+  rmdir apps/web/node_modules
+  run_runner round
+  [ "$status" -eq 0 ]
+  has 'WARN  apps/web/node_modules not found: install with pnpm install; CI remains the only check for knip (apps/web)'
+  every_label_is SKIP 'knip \(apps/web\)'
+  every_label_is PASS 'knip \(\.gaia/cli\)'
+  mkdir apps/web/node_modules
 }
 
 # A bash that reports major version 3 to bats5.sh's probe and runs the real
@@ -447,6 +474,26 @@ EOF
     = "fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json" ]
   vhf_git checkout -q -- control/line-limit
 
+  begin_case "round mode fails an uncommitted knip finding with CI's command, run at the root"
+  vhf_control knip "scratchUnusedExport  src/exit.ts:24:14"
+  run_runner round
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
+  has 'scratchUnusedExport  src/exit.ts:24:14'
+  has '  reproduce: pnpm -C .gaia/cli knip'
+  [ "$(vhf_log_entries knip | sed -n 1p)" = "$VHF_ROOT" ]
+  vhf_git checkout -q -- control/knip
+
+  begin_case "round mode fails an uncommitted web knip finding with CI's command, run at the root"
+  vhf_control web-knip "unusedHelper  app/utils/helper.ts:3:14"
+  run_runner round
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
+  has 'unusedHelper  app/utils/helper.ts:3:14'
+  has '  reproduce: pnpm knip'
+  [ "$(vhf_log_entries web-knip | sed -n 1p)" = "$VHF_ROOT" ]
+  vhf_git checkout -q -- control/web-knip
+
   begin_case "a shell-lint failure names the check, the file and the reproduce command"
   vhf_control shell-lint "$(printf 'In scripts/broken-lint.sh line 3:\necho $unquoted\n     ^-- SC2086 (info): Double quote to prevent globbing.')"
   vhf_commit "a lint finding"
@@ -455,6 +502,23 @@ EOF
   has_line '^FAIL  shell-lint \([0-9]+s\)$'
   has 'scripts/broken-lint.sh'
   has '  reproduce: bash .gaia/tests/shell-lint.sh'
+}
+
+@test "a knip finding main already has is pre-existing even after it moves lines, and a new one fails" {
+  fixture --no-branch
+  vhf_control knip "staleExport  src/old.ts:3:14"
+  vhf_commit "main carries a knip finding"
+  vhf_branch
+  vhf_control knip "$(printf 'staleExport  src/old.ts:9:14\nfreshExport  src/new.ts:1:14')"
+  vhf_commit "the branch moves it and adds another"
+  run_runner branch
+  [ "$status" -eq 1 ]
+  has_line '^PRE-EXISTING  knip \(\.gaia/cli\): also fails on merge base'
+  has '  Unused exports: staleExport src/old.ts'
+  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
+  has '  Unused exports: freshExport src/new.ts'
+  # The base re-run ran in its own worktree, not the checkout under check.
+  [ "$(vhf_log_entries knip | sort -u | wc -l | tr -d ' ')" = 2 ]
 }
 
 # real_fitness_cli: swap the stub for the committed CLI and give the fixture

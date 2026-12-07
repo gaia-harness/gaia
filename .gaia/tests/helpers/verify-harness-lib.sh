@@ -40,6 +40,12 @@ verify_empty_tree_object=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # tree's own suppression file, not the base branch's, so a pull request that
 # suppresses its own breach passes here and still fails CI.
 verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json'
+# CI's two Knip steps, copied verbatim: the CLI's (the `cli-tests` workflow)
+# and the web app's (the `tests` workflow). CI runs each only when its own
+# `code` path filter matches; each takes seconds, so this runs both on every
+# change rather than keep a second copy of either filter.
+verify_cli_knip_command='pnpm -C .gaia/cli knip'
+verify_web_knip_command='pnpm knip'
 # Raw failure output past this many lines is cut, with a pointer to the
 # reproduce command; a full shell-lint report can run to hundreds of lines.
 verify_detail_line_limit=200
@@ -181,6 +187,8 @@ verify_label_for() {
   case "$1" in
     shell-lint) printf 'shell-lint' ;;
     line-limit) printf 'line-limit' ;;
+    cli-knip) printf 'knip (.gaia/cli)' ;;
+    web-knip) printf 'knip (apps/web)' ;;
     leak) printf 'release-scrub leak check' ;;
     files-present) printf '01-files-present' ;;
     marker-strip) printf '02-marker-strip' ;;
@@ -191,6 +199,8 @@ verify_reproduce_for() {
   case "$1" in
     shell-lint) printf 'bash %s' "$verify_shell_lint_script" ;;
     line-limit) printf '%s' "$verify_line_limit_command" ;;
+    cli-knip) printf '%s' "$verify_cli_knip_command" ;;
+    web-knip) printf '%s' "$verify_web_knip_command" ;;
     leak) printf 'bash .gaia/tests/distribution/lib/build-staging.sh "$(mktemp -d)"' ;;
     files-present) printf 'bash .gaia/tests/distribution/01-files-present.sh' ;;
     marker-strip) printf 'bash .gaia/tests/distribution/02-marker-strip.sh' ;;
@@ -227,6 +237,14 @@ verify_execute_check() {
         >>"$output_file" 2>/dev/null || cat "$output_file.json" >>"$output_file"
       return "$line_limit_status"
       ;;
+    cli-knip)
+      # shellcheck disable=SC2086
+      (cd "$tree" && $verify_cli_knip_command) >"$output_file" 2>&1 </dev/null
+      ;;
+    web-knip)
+      # shellcheck disable=SC2086
+      (cd "$tree" && $verify_web_knip_command) >"$output_file" 2>&1 </dev/null
+      ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
       (cd "$tree" && bash .gaia/tests/distribution/lib/build-staging.sh "$staging_directory") >"$output_file" 2>&1 </dev/null
@@ -260,6 +278,16 @@ verify_extract_items() {
       ;;
     line-limit)
       sed -n -E 's/^([^ :]+):[0-9]+ [^ ]+: .*$/\1/p' "$output_file" | LC_ALL=C sort -u
+      ;;
+    cli-knip | web-knip)
+      # Each finding row under its "<kind> (<count>)" heading, the position
+      # dropped so a line shift between HEAD and the base still matches.
+      # Configuration hints never fail the step, so they are no item.
+      awk '
+        /^[A-Z][^()]* \([0-9]+\)$/ { section = $0; sub(/ \([0-9]+\)$/, "", section); next }
+        section == "" || section == "Configuration hints" || /^[$ ]/ || /ELIFECYCLE/ || NF == 0 { next }
+        { line = $0; gsub(/:[0-9]+:[0-9]+/, "", line); gsub(/[ \t]+/, " ", line); print section ": " line }
+      ' "$output_file" | LC_ALL=C sort -u
       ;;
     *)
       verify_normalize_distribution_output "$tree" "$output_file"

@@ -18,7 +18,9 @@
 # an input of the gate's own verdict; the folded guards its header names over
 # the same delta, the rest over the whole tree),
 # line-limit (branch, round: the
-# fitness lint's harness line-limit rule alone), the release-scrub leak check
+# fitness lint's harness line-limit rule alone), knip over .gaia/cli and
+# over apps/web (every mode but push: CI's two Knip steps), the release-scrub
+# leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then the bats tests carrying the whole-tree mark (branch) and the suites the
 # change selector picks (branch, round). A mark is per file (every test in the
@@ -36,7 +38,7 @@
 #
 # Delta mode verifies only what changed since the branch's last pass record:
 # shell-lint and the change selector over <recorded head>..HEAD, plus
-# line-limit, the distribution checks and every whole-tree-marked test, the
+# line-limit, knip, the distribution checks and every whole-tree-marked test, the
 # set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
 # pass: each non-empty delta_fallback_reason assignment in the delta-mode
@@ -249,6 +251,7 @@ node_missing=0
 jq_missing=0
 rsync_missing=0
 bats_missing=0
+pnpm_missing=0
 if [ "$mode" != push ] && tool_missing shellcheck; then
   shellcheck_missing=1
   warn_missing_tool shellcheck 'brew install shellcheck' 'the shellcheck and bash-3.2 parse passes of shell-lint'
@@ -268,6 +271,10 @@ fi
 if tool_missing rsync; then
   rsync_missing=1
   warn_missing_tool rsync 'brew install rsync' 'release-scrub leak check, 01-files-present, 02-marker-strip'
+fi
+if [ "$mode" != push ] && tool_missing pnpm; then
+  pnpm_missing=1
+  warn_missing_tool pnpm 'npm install -g pnpm' 'knip (.gaia/cli), knip (apps/web)'
 fi
 if [ "$mode" != push ] && tool_missing bats; then
   bats_missing=1
@@ -365,7 +372,7 @@ if [ -n "$release_bookkeeping" ]; then
     printf '  reproduce: node .gaia/cli/gaia-maintainer release manifest --check\n'
     new_failure_count=$((new_failure_count + 1))
   fi
-  for release_skipped_step in shell-lint line-limit 'distribution checks' 'bats whole-tree' 'bats selected'; do
+  for release_skipped_step in shell-lint line-limit 'knip (.gaia/cli)' 'knip (apps/web)' 'distribution checks' 'bats whole-tree' 'bats selected'; do
     verify_skip "$release_skipped_step" "release bookkeeping only"
   done
 elif [ "$mode" = push ]; then
@@ -456,6 +463,20 @@ else
   else
     verify_run_check line-limit "$verified_root" "$merge_base" "" ""
   fi
+  for knip_kind in cli-knip web-knip; do
+    knip_label="$(verify_label_for "$knip_kind")"
+    knip_member=.gaia/cli
+    [ "$knip_kind" = web-knip ] && knip_member=apps/web
+    if [ "$pnpm_missing" -eq 1 ]; then
+      verify_skip "$knip_label" "pnpm not found"
+    elif [ ! -d "$verified_root/$knip_member/node_modules" ]; then
+      printf 'WARN  %s/node_modules not found: install with pnpm install; CI remains the only check for %s\n' \
+        "$knip_member" "$knip_label"
+      verify_skip "$knip_label" "$knip_member/node_modules not found"
+    else
+      verify_run_check "$knip_kind" "$verified_root" "$merge_base" "" ""
+    fi
+  done
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
 
   # Bats selection.
