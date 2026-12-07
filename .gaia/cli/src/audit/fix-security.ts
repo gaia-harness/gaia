@@ -247,8 +247,10 @@ const writeOne = async (
 
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
+    // The behavior describes the vulnerability being fixed, so it stays in
+    // the local event log; the tests notes reach the public PR comment.
     session.context.state.tests.push(
-      `A security test edit was refused and reverted: ${behavior.behavior}`
+      `A security test edit was refused and reverted (${behavior.kind}).`
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
@@ -269,8 +271,13 @@ const writeOne = async (
 
   for (const test of notWritten) {
     session.context.state.tests.push(
-      `A security test could not be written (${behavior.kind}): ${behavior.behavior}: ${test.reason || 'no reason given'}`
+      `A security test could not be written (${behavior.kind}).`
     );
+    logEvent(session.context, {
+      behavior: behavior.behavior,
+      kind: 'writer-cannot-write',
+      reason: test.reason || 'no reason given',
+    });
   }
 
   for (const test of written) {

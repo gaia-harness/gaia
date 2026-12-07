@@ -183,12 +183,15 @@ export const runWorthiness = async (context: FlowContext): Promise<void> => {
   }
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
+  // Still `evaluate` after the evaluator ran: it gave no verdict for these.
+  const unjudged = elements.filter(({route}) => route === 'evaluate').length;
 
   for (const element of pending) settleAsLeftover(context, element);
 
   context.state.testValue = {
-    checked: elements.length,
+    checked: elements.length - unjudged,
     recorded: pending.length,
+    ...(unjudged > 0 ? {unjudged} : {}),
   };
   logEvent(context, {
     kind: 'worthiness',

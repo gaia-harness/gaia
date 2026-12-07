@@ -318,6 +318,51 @@ describe('renderComment', () => {
     expect(text).toContain('<!-- gaia-audit-diverted: 1 -->');
   });
 
+  test('the opening line counts only the findings the table shows', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding(),
+          finding({id: 'F2', isSecurity: true, outcome: 'refuted'}),
+        ],
+      })
+    );
+
+    expect(text).toContain('**Audit** of `4e7beff99`: 1 Major finding, fixed.');
+    expect(text).not.toContain('refuted');
+  });
+
+  test('tests the evaluator gave no verdict for are reported as not judged', () => {
+    const text = renderComment(
+      summary({testValue: {checked: 0, recorded: 0, unjudged: 4}})
+    );
+
+    expect(text).toContain(
+      'Test value check: 0 changed tests checked; none recorded as a residual; 4 changed tests not judged, because the evaluator gave no verdict.'
+    );
+    expect(text).not.toContain('no changed test needed one');
+  });
+
+  test('an oracle row the comment has no name for still shows, and no result points at a dropped column', () => {
+    const text = renderComment(
+      summary({
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '|---|---|---|---|',
+          '| knip | ran | 2 issues | /out/knip.json |',
+          '| advisories | ran (exit 0) | see output | /out/advisories.json |',
+          '| semgrep | ran | 3 hits | /out/semgrep.txt |',
+        ].join('\n'),
+        route: 'specialist',
+      })
+    );
+
+    expect(text).toContain(
+      '| Oracle | Result |\n| --- | --- |\n| knip | 2 issues |\n| dependency advisories | output kept on the auditing machine |\n| semgrep | 3 hits |'
+    );
+    expect(text).not.toContain('see output');
+  });
+
   test('a finding summary cannot break its table row', () => {
     expect(renderComment(summary({findings: [finding()]}))).toContain(
       [

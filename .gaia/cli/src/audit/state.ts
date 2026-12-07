@@ -189,7 +189,13 @@ export type StepCall = (
 ) => Promise<CallResult>;
 
 export type TestValueRecord =
-  {checked: number; recorded: number} | {failure: string};
+  | {
+      checked: number;
+      recorded: number;
+      /** Tests the evaluator gave no verdict for; absent when there are none. */
+      unjudged?: number;
+    }
+  | {failure: string};
 
 export const emptyAuditState = (): AuditState => ({
   ciPreexisting: [],

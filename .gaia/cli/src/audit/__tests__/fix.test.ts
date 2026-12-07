@@ -396,8 +396,11 @@ describe('the security writer', () => {
 
     expect(specs[2]?.resume).toBe('security-writer-session');
     expect(context.state.tests).toEqual([
-      'A security test edit was refused and reverted: only owners read',
+      'A security test edit was refused and reverted (access).',
     ]);
+    expect(effects.files.get(`${AUDIT}/events.jsonl`)).toContain(
+      '"behavior":"only owners read"'
+    );
     expect(effects.runs.some((run) => run.command === 'rm')).toBe(true);
   });
 
@@ -473,8 +476,13 @@ describe('the security writer', () => {
     await runFix(context, 'round-1', [finding()]);
 
     expect(context.state.tests).toEqual([
-      'A security test could not be written (access): only owners read: no entry point',
+      'A security test could not be written (access).',
     ]);
+
+    const events = effects.files.get(`${AUDIT}/events.jsonl`) ?? '';
+
+    expect(events).toContain('"behavior":"only owners read"');
+    expect(events).toContain('"reason":"no entry point"');
   });
 });
 

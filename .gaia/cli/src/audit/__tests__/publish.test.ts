@@ -263,6 +263,82 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
   );
 });
 
+test('replaceBuildCost reads usage without the starting session id, so it never flushes a live session as finished', () => {
+  const effects = fakeEffects({
+    onRun: (call) =>
+      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+  });
+  const previous = process.env.CLAUDE_CODE_SESSION_ID;
+
+  process.env.CLAUDE_CODE_SESSION_ID = 'main-session';
+
+  try {
+    replaceBuildCost(contextFor(effects), []);
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+    else process.env.CLAUDE_CODE_SESSION_ID = previous;
+  }
+
+  const usage = effects.runs.find((run) => run.args[1] === 'pr');
+
+  expect(usage?.options?.env).toBeDefined();
+  expect(usage?.options?.env?.CLAUDE_CODE_SESSION_ID).toBeUndefined();
+});
+
+const buildCostBodyFor = (usage: {
+  exitCode: number;
+  stderr: string;
+  stdout: string;
+}): string => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (call.command === 'bash' && call.args[1] === 'pr') return usage;
+
+      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+
+      return undefined;
+    },
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  return effects.files.get(`${FOLDER}/pr-body.md`) ?? '';
+};
+
+describe('replaceBuildCost when usage prints no figure', () => {
+  const bodyFor = buildCostBodyFor;
+
+  test('a refused flag says the readout failed, not that the ledger is empty', () => {
+    const body = bodyFor({
+      exitCode: 0,
+      stderr: 'usage pr: unknown flag --line\n',
+      stdout: '',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('holds no record');
+  });
+
+  test('the inactive line is not printed as the figure', () => {
+    const body = bodyFor({
+      exitCode: 0,
+      stderr: '',
+      stdout: 'usage tracking inactive: jq not found\n',
+    });
+
+    expect(body).toContain(
+      'Unavailable: usage tracking is inactive on the auditing machine.'
+    );
+    expect(body).not.toContain('jq not found');
+  });
+
+  test('an empty readout with no error says the ledger holds no record', () => {
+    expect(bodyFor({exitCode: 0, stderr: '', stdout: ''})).toContain(
+      'Unavailable: the usage ledger holds no record for this pull request.'
+    );
+  });
+});
+
 test('statusDescription stays under the GitHub limit', () => {
   expect(
     statusDescription({
@@ -388,6 +464,14 @@ describe('withoutHeadStamp', () => {
         'Summary.\n<!-- gaia-pr-body-head: abc -->\nMore.\n  <!-- gaia-pr-body-head: def -->\n'
       )
     ).toBe('Summary.\nMore.');
+  });
+
+  test('drops a stamp the shell lib counts in a CRLF body with other leading whitespace', () => {
+    expect(
+      withoutHeadStamp(
+        'Summary.\r\n\n\v<!--\fgaia-pr-body-head: abc -->\r\nMore.\r\n'
+      )
+    ).toBe('Summary.\r\n\nMore.');
   });
 
   test('a body with no stamp is unchanged', () => {

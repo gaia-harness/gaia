@@ -159,6 +159,24 @@ describe('runWorthiness', () => {
     expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
   });
 
+  test('a test still routed to evaluate after the evaluator ran counts as unjudged, not checked', async () => {
+    const {context} = setup({
+      routes: [
+        [element('evaluate'), element('evaluate', {fullName: 'other'})],
+        [element('keep'), element('evaluate', {fullName: 'other'})],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(context.state.testValue).toEqual({
+      checked: 1,
+      recorded: 0,
+      unjudged: 1,
+    });
+    expect(context.state.leftovers).toEqual([]);
+  });
+
   test('records a record failure and carries on', async () => {
     const {context} = setup({
       recordExit: 1,

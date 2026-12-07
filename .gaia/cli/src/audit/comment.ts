@@ -172,7 +172,7 @@ const openingLines = (summary: AuditSummary): string[] => {
   const figures = `${money(totalCost(summary))}, ${duration(summary.wallSeconds)}, ${plural(summary.calls.length, 'model call')}.`;
   const line =
     summary.verdict === 'clean' ?
-      `${subject}: ${findingsOutcome(summary.findings)}. ${figures}`
+      `${subject}: ${findingsOutcome(summary.findings.filter((finding) => !finding.isSecurity))}. ${figures}`
     : `${subject}: ${summary.verdict} because ${summary.reason || 'no reason was recorded'}.`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
@@ -358,7 +358,9 @@ const testValueLine = (testValue: TestValueRecord | undefined): string => {
     return `Test value check: could not run; ${cell(testValue.failure)}.`;
   }
 
-  if (testValue.checked === 0) {
+  const unjudgedCount = testValue.unjudged ?? 0;
+
+  if (testValue.checked === 0 && unjudgedCount === 0) {
     return 'Test value check: no changed test needed one.';
   }
 
@@ -366,8 +368,12 @@ const testValueLine = (testValue: TestValueRecord | undefined): string => {
     testValue.recorded === 0 ?
       'none recorded as a residual'
     : `${testValue.recorded} recorded as a residual (below)`;
+  const unjudged =
+    unjudgedCount === 0 ? '' : (
+      `; ${plural(unjudgedCount, 'changed test')} not judged, because the evaluator gave no verdict`
+    );
 
-  return `Test value check: ${plural(testValue.checked, 'changed test')} checked; ${recorded}.`;
+  return `Test value check: ${plural(testValue.checked, 'changed test')} checked; ${recorded}${unjudged}.`;
 };
 
 const testsSection = (summary: AuditSummary): string[] => {
@@ -406,23 +412,33 @@ const oracleNames: Readonly<Record<string, string>> = {
   'react-doctor': 'react-doctor',
 };
 
+// The oracle script's own pointer at its Output column, which the comment drops.
+const SEE_OUTPUT = 'see output';
+
 // The oracle script prints `| Oracle | Status | Result | Output |`, then any
 // surfaced advisories as their own table after a blank line. The comment
-// keeps one Result column: Output names a file on the auditing machine.
+// keeps one Result column: Output names a file on the auditing machine. A row
+// the script gains, or an adopter adds, prints under its own name.
 const oracleSection = (oracles: string): string[] => {
   const lines = oracles.split('\n');
-  const rows = lines.flatMap((line) => {
+  const blank = lines.findIndex((line) => line.trim() === '');
+  const statusTable = blank === -1 ? lines : lines.slice(0, blank);
+  const rows = statusTable.flatMap((line) => {
+    if (!line.trim().startsWith('|')) return [];
+
     const fields = line.split('|').map((field) => field.trim());
     const [, oracle = '', status = '', result = ''] = fields;
-    const name = oracleNames[oracle];
 
-    if (name === undefined) return [];
+    if (oracle === '' || oracle === 'Oracle' || /^:?-+:?$/.test(oracle)) {
+      return [];
+    }
+
+    const shown = status.startsWith('ran') ? result : status;
 
     return [
-      `| ${name} | ${cell(status.startsWith('ran') ? result : status)} |`,
+      `| ${cell(oracleNames[oracle] ?? oracle)} | ${cell(shown === SEE_OUTPUT ? 'output kept on the auditing machine' : shown)} |`,
     ];
   });
-  const blank = lines.findIndex((line) => line.trim() === '');
   const advisories = blank === -1 ? [] : lines.slice(blank);
 
   return [

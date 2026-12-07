@@ -200,8 +200,10 @@ export const upsertSummaryComment = (
   );
 };
 
-// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`.
-const HEAD_STAMP_LINE = /^[ \t]*<!--[ \t]*gaia-pr-body-head:.*$\n?/gm;
+// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`,
+// applied to one line at a time: `\s` is its `[[:space:]]`, and also takes the
+// `\r` that lib drops before matching.
+const HEAD_STAMP_LINE = /^\s*<!--\s*gaia-pr-body-head:/;
 
 /**
  * The PR body without its head stamp. The stamp says the body's prose was
@@ -210,7 +212,11 @@ const HEAD_STAMP_LINE = /^[ \t]*<!--[ \t]*gaia-pr-body-head:.*$\n?/gm;
  * a head before them.
  */
 export const withoutHeadStamp = (body: string): string =>
-  body.replaceAll(HEAD_STAMP_LINE, '').trimEnd();
+  body
+    .split('\n')
+    .filter((line) => !HEAD_STAMP_LINE.test(line))
+    .join('\n')
+    .trimEnd();
 
 /** The PR body with the build-cost block replaced, or appended once. */
 export const withBuildCost = (body: string, block: string): string => {
@@ -222,10 +228,35 @@ export const withBuildCost = (body: string, block: string): string => {
   return `${body.slice(0, start)}${block}${body.slice(end + BUILD_COST_END.length)}`;
 };
 
+// `usage.sh` prints a refused flag or argument as `usage <subcommand>: ...` on
+// stderr and still exits 0; a merge-base copy older than `--line` does that.
+const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: /m;
+
+const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
+
+const buildCostFigure = (usage: {
+  exitCode: number;
+  stderr: string;
+  stdout: string;
+}): string => {
+  const stdout = usage.stdout.trim();
+
+  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
+    return 'Unavailable: usage tracking is inactive on the auditing machine.';
+  }
+
+  if (stdout !== '') return stdout;
+
+  if (usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr)) {
+    return "Unavailable: the usage readout failed; its error is in the audit's run log.";
+  }
+
+  return 'Unavailable: the usage ledger holds no record for this pull request.';
+};
+
 /**
- * Writes the build's own cost into the PR body: `usage.sh pr --line`, which
- * flushes this session first, with the audit's child sessions excluded, so
- * the figure is the work, not the audit.
+ * Writes the build's own cost into the PR body: `usage.sh pr --line`, with the
+ * audit's child sessions excluded, so the figure is the work, not the audit.
  */
 export const replaceBuildCost = (
   context: PublishContext,
@@ -253,7 +284,10 @@ export const replaceBuildCost = (
       excluded,
       '--line',
     ],
-    {cwd: root}
+    // The driver inherits the session id of the session that started it, which
+    // may still be writing its transcript. With the id set, `--line` flushes
+    // that session as finished and records a partial trailing message group.
+    {cwd: root, env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined}}
   );
 
   // Why a figure is low stays in the run log; the body carries the figure.
@@ -264,9 +298,7 @@ export const replaceBuildCost = (
     });
   }
 
-  const figure =
-    usage.stdout.trim() ||
-    'Unavailable: the usage ledger holds no record for this pull request.';
+  const figure = buildCostFigure(usage);
   const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
   const view = succeeded(
     'gh pr view',

@@ -29625,7 +29625,7 @@ var writeOne = async (session, behavior, index) => {
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
     session.context.state.tests.push(
-      `A security test edit was refused and reverted: ${behavior.behavior}`
+      `A security test edit was refused and reverted (${behavior.kind}).`
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
@@ -29640,8 +29640,13 @@ var writeOne = async (session, behavior, index) => {
   const notWritten = reported.length > 0 ? reported.filter((test) => !written.includes(test)) : [{ reason: "no report" }];
   for (const test of notWritten) {
     session.context.state.tests.push(
-      `A security test could not be written (${behavior.kind}): ${behavior.behavior}: ${test.reason || "no reason given"}`
+      `A security test could not be written (${behavior.kind}).`
     );
+    logEvent(session.context, {
+      behavior: behavior.behavior,
+      kind: "writer-cannot-write",
+      reason: test.reason || "no reason given"
+    });
   }
   for (const test of written) {
     session.securityPaths.push(test.file);
@@ -30310,10 +30315,12 @@ var runWorthiness = async (context) => {
     if (elements === void 0) return;
   }
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
+  const unjudged = elements.filter(({ route }) => route === "evaluate").length;
   for (const element2 of pending) settleAsLeftover(context, element2);
   context.state.testValue = {
-    checked: elements.length,
-    recorded: pending.length
+    checked: elements.length - unjudged,
+    recorded: pending.length,
+    ...unjudged > 0 ? { unjudged } : {}
   };
   logEvent(context, {
     kind: "worthiness",
@@ -31373,7 +31380,7 @@ var openingLines = (summary) => {
   const name = isSpecialistAudit(summary) ? "Specialist audit" : "Audit";
   const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
   const figures = `${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}, ${plural2(summary.calls.length, "model call")}.`;
-  const line = summary.verdict === "clean" ? `${subject}: ${findingsOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason || "no reason was recorded"}.`;
+  const line = summary.verdict === "clean" ? `${subject}: ${findingsOutcome(summary.findings.filter((finding) => !finding.isSecurity))}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason || "no reason was recorded"}.`;
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var firedPathsClause = (paths) => {
@@ -31488,11 +31495,13 @@ var testValueLine = (testValue) => {
   if ("failure" in testValue) {
     return `Test value check: could not run; ${cell(testValue.failure)}.`;
   }
-  if (testValue.checked === 0) {
+  const unjudgedCount = testValue.unjudged ?? 0;
+  if (testValue.checked === 0 && unjudgedCount === 0) {
     return "Test value check: no changed test needed one.";
   }
   const recorded = testValue.recorded === 0 ? "none recorded as a residual" : `${testValue.recorded} recorded as a residual (below)`;
-  return `Test value check: ${plural2(testValue.checked, "changed test")} checked; ${recorded}.`;
+  const unjudged = unjudgedCount === 0 ? "" : `; ${plural2(unjudgedCount, "changed test")} not judged, because the evaluator gave no verdict`;
+  return `Test value check: ${plural2(testValue.checked, "changed test")} checked; ${recorded}${unjudged}.`;
 };
 var testsSection = (summary) => {
   const written = summary.securityTests;
@@ -31525,18 +31534,23 @@ var oracleNames = {
   knip: "knip",
   "react-doctor": "react-doctor"
 };
+var SEE_OUTPUT = "see output";
 var oracleSection = (oracles) => {
   const lines2 = oracles.split("\n");
-  const rows = lines2.flatMap((line) => {
+  const blank = lines2.findIndex((line) => line.trim() === "");
+  const statusTable = blank === -1 ? lines2 : lines2.slice(0, blank);
+  const rows = statusTable.flatMap((line) => {
+    if (!line.trim().startsWith("|")) return [];
     const fields = line.split("|").map((field2) => field2.trim());
     const [, oracle = "", status = "", result = ""] = fields;
-    const name = oracleNames[oracle];
-    if (name === void 0) return [];
+    if (oracle === "" || oracle === "Oracle" || /^:?-+:?$/.test(oracle)) {
+      return [];
+    }
+    const shown = status.startsWith("ran") ? result : status;
     return [
-      `| ${name} | ${cell(status.startsWith("ran") ? result : status)} |`
+      `| ${cell(oracleNames[oracle] ?? oracle)} | ${cell(shown === SEE_OUTPUT ? "output kept on the auditing machine" : shown)} |`
     ];
   });
-  const blank = lines2.findIndex((line) => line.trim() === "");
   const advisories = blank === -1 ? [] : lines2.slice(blank);
   return [
     "### Oracles (advisory)",
@@ -31793,8 +31807,8 @@ var upsertSummaryComment = (context, repository, body) => {
     effects.run("gh", [...write, "-F", `body=@${bodyFile}`], { cwd: root })
   );
 };
-var HEAD_STAMP_LINE = /^[ \t]*<!--[ \t]*gaia-pr-body-head:.*$\n?/gm;
-var withoutHeadStamp = (body) => body.replaceAll(HEAD_STAMP_LINE, "").trimEnd();
+var HEAD_STAMP_LINE = /^\s*<!--\s*gaia-pr-body-head:/;
+var withoutHeadStamp = (body) => body.split("\n").filter((line) => !HEAD_STAMP_LINE.test(line)).join("\n").trimEnd();
 var withBuildCost = (body, block2) => {
   const start = body.indexOf(BUILD_COST_START);
   const end = body.indexOf(BUILD_COST_END, start);
@@ -31803,6 +31817,19 @@ var withBuildCost = (body, block2) => {
 ${block2}
 `;
   return `${body.slice(0, start)}${block2}${body.slice(end + BUILD_COST_END.length)}`;
+};
+var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: /m;
+var USAGE_INACTIVE_PREFIX = "usage tracking inactive";
+var buildCostFigure = (usage) => {
+  const stdout = usage.stdout.trim();
+  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
+    return "Unavailable: usage tracking is inactive on the auditing machine.";
+  }
+  if (stdout !== "") return stdout;
+  if (usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr)) {
+    return "Unavailable: the usage readout failed; its error is in the audit's run log.";
+  }
+  return "Unavailable: the usage ledger holds no record for this pull request.";
 };
 var replaceBuildCost = (context, calls) => {
   const { auditFolder, effects, machineryRoot, pr, root } = context;
@@ -31822,7 +31849,10 @@ var replaceBuildCost = (context, calls) => {
       excluded,
       "--line"
     ],
-    { cwd: root }
+    // The driver inherits the session id of the session that started it, which
+    // may still be writing its transcript. With the id set, `--line` flushes
+    // that session as finished and records a partial trailing message group.
+    { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 } }
   );
   if (usage.stderr.trim() !== "") {
     appendEvent(effects, auditFolder, {
@@ -31830,7 +31860,7 @@ var replaceBuildCost = (context, calls) => {
       markers: usage.stderr.trim().slice(-1e3)
     });
   }
-  const figure = usage.stdout.trim() || "Unavailable: the usage ledger holds no record for this pull request.";
+  const figure = buildCostFigure(usage);
   const block2 = `${BUILD_COST_START}
 ## Build cost
 
