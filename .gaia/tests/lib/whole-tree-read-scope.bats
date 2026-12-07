@@ -112,6 +112,18 @@ expect_finding() {
   expect_finding "a marked test with no read the guard sees" 'this guard sees no read in it' || return 1
   write_suite 'wiki/' 'dir="$ROOT/wiki"' 'dir="$ROOT/.gaia/scripts"' 'for f in "$dir"/*.sh; do [ -f "$f" ]; done'
   expect_finding "a root variable assigned two different paths" 'operand is not a literal path' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do scan_tree "$ROOT"; done'
+  expect_finding "an in-scope glob loop beside a helper handed the root" 'beside its glob loop' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do bash "$ROOT/.gaia/scripts/scanner.sh" "$ROOT"; done'
+  expect_finding "an in-scope glob loop beside a script handed the root" 'beside its glob loop' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do :; done; find -L "$ROOT" -name "*.sh"'
+  expect_finding "a find with a leading -L option beside an in-scope glob loop" 'reads the whole repository' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do :; done; cd "$ROOT" && git ls-files -z --'
+  expect_finding "a listing with no -C, after changing into the root" 'operand is not a literal path' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do :; done; git --work-tree="$ROOT" ls-files -z --'
+  expect_finding "a listing that names the root through --work-tree" 'operand is not a literal path' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do :; done; cd "$ROOT" && find . -name "*.sh"'
+  expect_finding "a find run after changing into the root" 'operand is not a literal path' || return 1
 
   write_suite 'wiki/' 'run cat "$BATS_TEST_TMPDIR/x"'
   printf '%s\n' 'list_pages() {' '  git -C "$ROOT" ls-files -z -- wiki/' '}' >>"$SUITE"
@@ -157,6 +169,7 @@ expect_finding() {
     'absolute operand|/wiki/|notes/b.md' \
     'trailing .. operand|wiki/..|notes/b.md' \
     'trailing . operand|wiki/.|notes/b.md' \
+    'directory operand with no trailing /|wiki|notes/b.md' \
     "carriage return line ending|wiki/"$'\r'"|wiki/page.md" \
     'empty delta|wiki/|'; do
     IFS='|' read -r label scope paths <<<"$row"
@@ -170,4 +183,7 @@ expect_finding() {
     run verify_read_scope_misses "$TREE" .gaia/tests/lib/scoped.bats "$delta"
     [ "$status" -eq "$expected" ] || { printf 'case %s: expected %s, got %s\n' "$label" "$expected" "$status" >&2; return 1; }
   done
+  write_suite 'wiki/' 'run git -C "$ROOT" ls-files -z -- wiki/'
+  run verify_read_scope_misses "$TREE" .gaia/tests/lib/scoped.bats "$BATS_TEST_TMPDIR/no-such-delta"
+  [ "$status" -eq 1 ] || { printf 'case unreadable delta file: expected 1, got %s\n' "$status" >&2; return 1; }
 }

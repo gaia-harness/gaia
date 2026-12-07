@@ -94,6 +94,8 @@ record_field() {
   run_runner delta
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
   has 'NOTE  bats whole-tree: 1 marked suite(s) not run: each declared read scope misses the delta'
+  jq -e '.skipped | any(. == "bats whole-tree (read scope): not run, each declared read scope misses the delta: suites/scoped.bats")' \
+    "$VHF_RECORD" >/dev/null || { jq . "$VHF_RECORD" >&2; return 1; }
   [ -z "$(vhf_suite_runs suites/scoped.bats "$VHF_ROOT")" ]
   [ -n "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT")" ]
   : >"$VERIFY_FIXTURE_LOG"

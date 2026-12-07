@@ -232,7 +232,19 @@ case "$*" in
 esac
 printf '%s|%s\n' "$control_name" "$toplevel" >>"${VERIFY_FIXTURE_LOG:?}"
 if [ -s "$toplevel/control/$control_name" ]; then
-  printf 'Unused exports (1)\n'
+  # A control file whose first line is `#raw` prints the rest with no
+  # heading, as an output the item parser cannot read. Otherwise the heading
+  # is coloured the way knip colours it: when FORCE_COLOR is set and NO_COLOR
+  # is not.
+  if [ "$(head -n 1 "$toplevel/control/$control_name")" = '#raw' ]; then
+    tail -n +2 "$toplevel/control/$control_name"
+    exit 1
+  fi
+  if [ -n "${FORCE_COLOR:-}" ] && [ "$FORCE_COLOR" != 0 ] && [ -z "${NO_COLOR:-}" ]; then
+    printf '\033[33m\033[4mUnused exports\033[24m (1)\033[39m\n'
+  else
+    printf 'Unused exports (1)\n'
+  fi
   cat "$toplevel/control/$control_name"
   exit 1
 fi

@@ -945,16 +945,27 @@ readonly OWN_AWK='
     # greps, finds and glob loops over a real root on one logical line read,
     # relative to the repository, a glob kept as written and "" for the whole
     # repository. Every read on the line is walked, not only the one that made
-    # it a hit. 0 when a read cannot be held to literal paths, or none could
-    # be read at all.
-    function scoped_reads(text,   rest, segment, after, base, path, word_count, words, w, word, idiom, after_separator, seen, rooted, unrooted, globbed, pending_count, pending_paths, p) {
+    # it a hit. 0 when a read cannot be held to literal paths, when a git or
+    # find call these loops do not model sits on the line (a git listing or
+    # grep with no -C, a call over a root they cannot place, a find run after
+    # changing into a root), or when none could be read at all.
+    function scoped_reads(text,   rest, segment, after, base, path, word_count, words, w, word, idiom, after_separator, seen, rooted, unrooted, globbed, pending_count, pending_paths, p, enters_root, known) {
       scoped_count = 0
+      enters_root = 0
+      for (known in is_root) {
+        if (text ~ ("(^|[^A-Za-z0-9_-])(cd|pushd)[ \t]+\"?\\$\\{?" known "([^A-Za-z0-9_]|$)")) { enters_root = 1; break }
+      }
       rest = text
       while (match(rest, /(^|[^A-Za-z0-9_.-])git[ \t]+/)) {
         segment = substr(rest, RSTART + RLENGTH)
         rest = segment
         if (match(segment, /[|;&)<>]/)) { segment = substr(segment, 1, RSTART - 1) }
-        if (!match(segment, /(^|[ \t])-C[ \t]+[^ \t]+/)) { continue }
+        if (!match(segment, /(^|[ \t])-C[ \t]+[^ \t]+/)) {
+          # A listing or grep over whatever tree the shell sits in, or a call
+          # that names a root some other way (--work-tree, --git-dir).
+          if (segment ~ /(^|[ \t])(ls-files|grep)([ \t]|$)/ || refers_any_root(segment)) { return 0 }
+          continue
+        }
         word = substr(segment, RSTART, RLENGTH)
         after = substr(segment, RSTART + RLENGTH)
         sub(/^[ \t]*-C[ \t]+/, "", word)
@@ -1004,7 +1015,15 @@ readonly OWN_AWK='
         rooted = 0
         unrooted = 0
         pending_count = 0
+        # find options that come before the start paths: -H, -L, -P, -O<n>,
+        # and -D with its argument.
         for (w = 1; w <= word_count; w++) {
+          if (words[w] == "") { continue }
+          if (words[w] ~ /^-[HLP]+$/ || words[w] ~ /^-O[0-9]*$/) { continue }
+          if (words[w] == "-D") { w++; continue }
+          break
+        }
+        for (; w <= word_count; w++) {
           word = words[w]
           if (word == "") { continue }
           if (word ~ /^\\?[-(!,]/) { break }
@@ -1019,7 +1038,12 @@ readonly OWN_AWK='
           if (path ~ /(^|\/)fixtures(\/|$)/) { continue }
           pending_paths[++pending_count] = path
         }
-        if (!rooted) { continue }
+        if (!rooted) {
+          # A find over a root this loop could not place as a start path, or
+          # one run after changing into a root, reads a tree it cannot bound.
+          if (refers_any_root(segment) || enters_root) { return 0 }
+          continue
+        }
         if (unrooted) { return 0 }
         for (p = 1; p <= pending_count; p++) { scoped_path[++scoped_count] = pending_paths[p] }
       }
@@ -1045,6 +1069,12 @@ readonly OWN_AWK='
         for (p = 1; p <= pending_count; p++) { scoped_path[++scoped_count] = pending_paths[p] }
       }
       return scoped_count > 0
+    }
+    function refers_any_root(text,   known) {
+      for (known in is_root) {
+        if (refers(text, known)) { return 1 }
+      }
+      return 0
     }
     # The repository-relative path a word names when it starts with a
     # real-root variable ("" for the root itself); NOT_ROOTED when it starts
@@ -1174,6 +1204,10 @@ readonly OWN_AWK='
           finding(hit_line[h], "reaches the tracked tree through " hit_label[h] ", so its reads cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
           continue
         }
+        if (hit_hop_at[h] != "") {
+          finding(hit_line[h], "reaches the tracked tree through " hit_hop_at[h] " beside its " hit_label[h] ", so its reads cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
+          continue
+        }
         if (!scoped_reads(hit_text_at[h])) {
           finding(hit_line[h], "the " hit_label[h] " operand is not a literal path, so it cannot be held to the declared read scope (line " scope_line "); remove the read scope line")
           continue
@@ -1285,9 +1319,17 @@ readonly OWN_AWK='
         if (function_suite[function_name] && builds_suffix_path(function_name)) { suffix_builder[function_name] = 1 }
       }
       for (i = 1; i <= logical_count; i++) {
-        if (is_comment(logical_text[i]) || logical_heredoc[i] || (logical_start[i] in hit_idiom)) { continue }
+        if (is_comment(logical_text[i]) || logical_heredoc[i]) { continue }
         best = call_hop(i)
-        if (best > 0) { record_hit(i, best) }
+        if (best == 0) { continue }
+        # A line with a direct read keeps that hit for the mark check, but a
+        # hop beside it still reaches past any read scope, so the scope check
+        # reads it too.
+        if (logical_start[i] in hit_idiom) {
+          scope_hop[logical_start[i]] = idiom_label[best]
+        } else {
+          record_hit(i, best)
+        }
       }
       hits_found = 1
     }
@@ -1448,6 +1490,7 @@ readonly OWN_AWK='
       hit_waived[hit_count] = gaia_scan_suppressed("whole-tree-mark-guard")
       hit_kind_at[hit_count] = hit_kind[FNR]
       hit_text_at[hit_count] = hit_text[FNR]
+      hit_hop_at[hit_count] = (FNR in scope_hop) ? scope_hop[FNR] : ""
       if (hit_in_test[hit_count]) {
         test_has_hit[test_count] = 1
       } else {

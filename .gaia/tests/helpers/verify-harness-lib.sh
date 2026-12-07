@@ -238,12 +238,14 @@ verify_execute_check() {
       return "$line_limit_status"
       ;;
     cli-knip)
+      # Colour off: knip colours its headings when FORCE_COLOR or CI is set,
+      # and verify_extract_items reads the plain headings.
       # shellcheck disable=SC2086
-      (cd "$tree" && $verify_cli_knip_command) >"$output_file" 2>&1 </dev/null
+      (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $verify_cli_knip_command) >"$output_file" 2>&1 </dev/null
       ;;
     web-knip)
       # shellcheck disable=SC2086
-      (cd "$tree" && $verify_web_knip_command) >"$output_file" 2>&1 </dev/null
+      (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $verify_web_knip_command) >"$output_file" 2>&1 </dev/null
       ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
@@ -282,10 +284,13 @@ verify_extract_items() {
     cli-knip | web-knip)
       # Each finding row under its "<kind> (<count>)" heading, the position
       # dropped so a line shift between HEAD and the base still matches.
-      # Configuration hints never fail the step, so they are no item.
+      # Configuration hints never fail the step, so they are no item, and
+      # neither is a pnpm trailer line. Colour codes are stripped in case one
+      # gets through.
       awk '
+        { gsub(/\033\[[0-9;]*m/, "") }
         /^[A-Z][^()]* \([0-9]+\)$/ { section = $0; sub(/ \([0-9]+\)$/, "", section); next }
-        section == "" || section == "Configuration hints" || /^[$ ]/ || /ELIFECYCLE/ || NF == 0 { next }
+        section == "" || section == "Configuration hints" || /^[$ ]/ || /ELIFECYCLE/ || /ERR_PNPM/ || NF == 0 { next }
         { line = $0; gsub(/:[0-9]+:[0-9]+/, "", line); gsub(/[ \t]+/, " ", line); print section ": " line }
       ' "$output_file" | LC_ALL=C sort -u
       ;;
@@ -438,6 +443,17 @@ verify_run_check() {
   base_items="$(mktemp "$run_temporary_directory/items.XXXXXX")"
   verify_extract_items "$kind" "$tree" "$output_file" >"$head_items"
   verify_no_base_reason="no merge base with refs/remotes/origin/main"
+  # Failing knip output with no finding the parser could read would make the
+  # whole step the one item, so any red base run would mark it pre-existing
+  # and hide every new finding: fail it without a base comparison.
+  case "$kind" in
+    cli-knip | web-knip)
+      if [ ! -s "$head_items" ] && [ -s "$output_file" ]; then
+        merge_base=""
+        verify_no_base_reason="knip printed no finding this run could parse, so the merge base cannot show which are new"
+      fi
+      ;;
+  esac
   if [ -n "$merge_base" ]; then
     if base_tree="$(verify_base_worktree "$merge_base")"; then
       short_base="$(verify_short_sha "$merge_base")"

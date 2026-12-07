@@ -159,3 +159,33 @@ write_two_statement_suite() {
   block_has 'PRE-EXISTING  bats selected' '  suites/deps.bats: deps probe'
   has_line '^PRE-EXISTING  knip \(\.gaia/cli\): '
 }
+
+@test "a failing knip output with no readable finding fails, even when the merge base fails knip too" {
+  fixture --no-branch
+  vhf_control knip $'#raw\nstaleExport  src/old.ts:3:14'
+  vhf_commit "main fails knip with output the parser cannot read"
+  vhf_branch
+  vhf_control knip $'#raw\nstaleExport  src/old.ts:3:14\nfreshExport  src/new.ts:1:1'
+  vhf_commit "the branch adds a finding"
+  run_runner branch
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
+  has 'knip printed no finding this run could parse'
+  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
+  true
+}
+
+@test "coloured knip headings still yield items, so a new finding fails beside a pre-existing one" {
+  export FORCE_COLOR=1
+  unset NO_COLOR
+  fixture --no-branch
+  vhf_control knip "staleExport  src/old.ts:3:14"
+  vhf_commit "main fails knip"
+  vhf_branch
+  vhf_control knip $'staleExport  src/old.ts:3:14\nfreshExport  src/new.ts:1:1'
+  vhf_commit "the branch adds a finding"
+  run_runner branch
+  [ "$status" -eq 1 ]
+  block_has 'PRE-EXISTING  knip (.gaia/cli)' '  Unused exports: staleExport src/old.ts'
+  block_has 'FAIL  knip (.gaia/cli)' '  Unused exports: freshExport src/new.ts'
+}

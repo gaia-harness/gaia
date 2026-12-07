@@ -328,8 +328,13 @@ verify_read_scope_misses() {
   for operand in "${operands[@]}"; do
     case "$operand" in
       /* | *[*?[\\\"\'\$\`]* | ../* | */../* | */.. | ./* | */./* | */. | .. | .) return 1 ;;
+      */) ;;
+      # A directory spelled without the trailing / would be matched as one
+      # file, so no change under it would ever meet the scope.
+      *) [ -d "$tree/$operand" ] && return 1 ;;
     esac
   done
+  [ -r "$delta_file" ] || return 1
   while IFS= read -r -d '' delta_path; do
     for operand in "${operands[@]}"; do
       case "$operand" in

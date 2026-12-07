@@ -536,16 +536,23 @@ else
       if [ "$mode" = delta ] && [ "$delta_paths_read" -eq 1 ]; then
         : >"$marked_suites.in-scope"
         scope_skipped_count=0
+        scope_skipped_suites=""
         while IFS= read -r marked_suite; do
           if verify_read_scope_misses "$verified_root" "$marked_suite" "$run_temporary_directory/round-delta"; then
             scope_skipped_count=$((scope_skipped_count + 1))
+            scope_skipped_suites="${scope_skipped_suites:+$scope_skipped_suites, }$marked_suite"
           else
             printf '%s\n' "$marked_suite" >>"$marked_suites.in-scope"
           fi
         done <"$marked_suites"
         mv "$marked_suites.in-scope" "$marked_suites"
-        [ "$scope_skipped_count" -gt 0 ] \
-          && printf 'NOTE  bats whole-tree: %s marked suite(s) not run: each declared read scope misses the delta\n' "$scope_skipped_count"
+        if [ "$scope_skipped_count" -gt 0 ]; then
+          printf 'NOTE  bats whole-tree: %s marked suite(s) not run: each declared read scope misses the delta\n' "$scope_skipped_count"
+          # The pass record names them, so a reader of the record can tell
+          # which whole-tree suites this head never ran.
+          printf 'bats whole-tree (read scope): not run, each declared read scope misses the delta: %s\n' \
+            "$scope_skipped_suites" >>"$skipped_list_file"
+        fi
       fi
     fi
 

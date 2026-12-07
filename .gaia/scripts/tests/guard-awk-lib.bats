@@ -1194,7 +1194,7 @@ own_awk_functions() {
   # resolve_paths and the functions they call), not tokenizing.
   # The declared read scope adds calls_function, check_read_scope,
   # joined_operand, mark_reaching_functions, read_scope_line,
-  # reassigned_value, record_hit, root_word_path, scoped_reads,
+  # reassigned_value, record_hit, refers_any_root, root_word_path, scoped_reads,
   # test_reaches_outside_hit and within_scope. record_hit keeps the text of
   # each hit the scan located and read_scope_line reads the declaration;
   # scoped_reads and the operand helpers split a hit's text into operand words
@@ -1202,7 +1202,7 @@ own_awk_functions() {
   # read as a literal path; the call helpers credit a test with a read in a
   # helper it calls. None keeps quote or heredoc state of its own.
   actual="$(own_awk_functions "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh")"
-  expected="$(printf '%s\n' assign_blocks bats_applies_whole_tree builds_suffix_path call_hop calls_function check_read_scope collect_line default_tree_script earlier_points_at_fixture evaluated_path find_hits finding fixture_expression fixture_reference fixture_tree handed_to helper_reaches heredoc_word idiom_priority is_comment joined_operand joined_path literal_tail load_tracked mark_reaching_functions masked_single_quotes moves_away names_only names_root normalize_path parameter_aliases parent_of read_functions read_scope_line read_tag_line reassigned_value record_hit refers resolve_paths root_reassigned root_word_path runs_from scans_own_tree scoped_reads statement_points_at_fixture test_name_of test_reaches_outside_hit within_scope)"
+  expected="$(printf '%s\n' assign_blocks bats_applies_whole_tree builds_suffix_path call_hop calls_function check_read_scope collect_line default_tree_script earlier_points_at_fixture evaluated_path find_hits finding fixture_expression fixture_reference fixture_tree handed_to helper_reaches heredoc_word idiom_priority is_comment joined_operand joined_path literal_tail load_tracked mark_reaching_functions masked_single_quotes moves_away names_only names_root normalize_path parameter_aliases parent_of read_functions read_scope_line read_tag_line reassigned_value record_hit refers refers_any_root resolve_paths root_reassigned root_word_path runs_from scans_own_tree scoped_reads statement_points_at_fixture test_name_of test_reaches_outside_hit within_scope)"
   [ "$actual" = "$expected" ]
 
   actual="$(own_awk_functions "$REPO_ROOT/.gaia/scripts/tests/fixtures/stub-guard.sh")"
