@@ -66,6 +66,19 @@ $(stamp_of "$HEAD_SHA")" 0 "*"
   done
 }
 
+@test "a line led by NBSP is not a stamp under a UTF-8 locale, matching the audit's filter" {
+  local nbsp_line body
+  nbsp_line="$(printf '\xc2\xa0%s' "$(stamp_of "$OLD_SHA")")"
+  body="Summary.
+$nbsp_line
+$(stamp_of "$HEAD_SHA")"
+  LC_ALL=en_US.UTF-8 run verdict "$body" "$HEAD_SHA"
+  [ "$status" -eq 0 ]
+  LC_ALL=en_US.UTF-8 run restamp "$body" "$HEAD_SHA"
+  [ "$status" -eq 0 ]
+  grep -qF -- "$nbsp_line" <<<"$output"
+}
+
 @test "restamp keeps every other line, is idempotent and moves only the stamp" {
   local body once twice
   body="Summary.

@@ -20,6 +20,7 @@ import {
 import {offeredFields, offerLines} from './comment-offer.js';
 import {costSection, oracleSection, testsSection} from './comment-tables.js';
 import type {Effects} from './effects.js';
+import {runBounded} from './gate.js';
 import type {PricedCall} from './publish.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
@@ -324,6 +325,13 @@ export const renderComment = (summary: AuditSummary): string => {
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
 
+// One grep pass over a comment-sized text; a stall would hang publish.
+const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
+
+// `machine-local-ref-lib.sh text` exits 2 when it cannot scan; `runBounded`
+// exits 124 at its deadline. Either leaves the scan's hits unknown.
+const SCAN_FAILED_EXITS = new Set([2, 124]);
+
 /**
  * Text bound for GitHub, with every machine-local reference replaced: the
  * checkout paths, and each hit `machine-local-ref-lib.sh text` reports. A
@@ -347,17 +355,17 @@ export const scrubForGitHub = (
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  const scan = effects.run(
-    'bash',
-    [
+  const scan = runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
       path.join(machineryRoot, '.gaia/scripts/machine-local-ref-lib.sh'),
       'text',
       '-',
     ],
-    {cwd: root, input: scrubbed}
-  );
+    input: scrubbed,
+  });
 
-  if (scan.exitCode === 2) {
+  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {
       kind: 'scrub-scan-failed',
       stderr: scan.stderr.slice(-500),

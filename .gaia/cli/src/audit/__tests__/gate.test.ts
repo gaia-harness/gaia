@@ -1,5 +1,8 @@
 import {describe, expect, test} from 'vitest';
-import {GATE_PATH_PATTERN, runGate, runOracles} from '../gate.js';
+import {tmpdir} from 'node:os';
+import {realEffects} from '../effects.js';
+import {GATE_PATH_PATTERN, runBounded, runGate, runOracles} from '../gate.js';
+import {fakeEffects} from './fake-effects.js';
 import {
   AUDIT,
   flowContext,
@@ -104,6 +107,32 @@ describe('runGate fix tier', () => {
 
     expect(bounded).toHaveLength(4);
     expect(bounded.every((run) => Number(run.args[3]) > 0)).toBe(true);
+  });
+});
+
+describe('runBounded', () => {
+  test('a run past its deadline exits 124 and says so on stderr', () => {
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 1, [
+      'sleep',
+      '10',
+    ]);
+
+    expect(result.exitCode).toBe(124);
+    expect(result.stderr.trim()).toBe('timed out after 1s');
+  });
+
+  test('takes the environment only from the command, never from the context', () => {
+    const effects = fakeEffects();
+    const context = {effects, env: {LEAKED: '1'}, root: '/tree'};
+
+    runBounded(context, 5, ['true']);
+    runBounded(context, 5, {argv: ['true'], env: {CHOSEN: '1'}, input: 'in'});
+
+    expect(effects.runs.map((run) => run.options?.env)).toEqual([
+      undefined,
+      {CHOSEN: '1'},
+    ]);
+    expect(effects.runs[1]?.options?.input).toBe('in');
   });
 });
 

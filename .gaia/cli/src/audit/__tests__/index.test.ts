@@ -6,7 +6,7 @@ import type {AuditOptions} from '../preflight.js';
 import type {AuditState} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {
@@ -17,9 +17,11 @@ const OPTIONS: AuditOptions = {
 };
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
-const isGh = (call: RunCall, ...head: string[]): boolean =>
-  call.command === 'gh' &&
-  head.every((part, index) => call.args[index] === part);
+const isGh = (call: RunCall, ...head: string[]): boolean => {
+  const [command, ...args] = argvOf(call);
+
+  return command === 'gh' && head.every((part, index) => args[index] === part);
+};
 
 const bashScript = (call: RunCall): string =>
   call.command === 'bash' ? call.args.join(' ') : '';

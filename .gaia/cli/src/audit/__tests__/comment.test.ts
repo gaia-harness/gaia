@@ -381,6 +381,23 @@ describe('renderComment', () => {
     expect(text).not.toContain('see output');
   });
 
+  test('a failed oracle shows its status and keeps the scope note from its result', () => {
+    const text = renderComment(
+      summary({
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '|---|---|---|---|',
+          '| knip | failed (exit 1) | see output (scope unresolved; ran anyway) | /out/knip.json |',
+        ].join('\n'),
+        route: 'specialist',
+      })
+    );
+
+    expect(text).toContain(
+      '| knip | failed (exit 1) (scope unresolved; ran anyway) |'
+    );
+  });
+
   test('a clean run whose every finding was diverted never opens with no findings', () => {
     const text = renderComment(
       summary({

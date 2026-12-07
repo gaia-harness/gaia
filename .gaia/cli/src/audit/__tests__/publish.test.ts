@@ -19,7 +19,7 @@ import {
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
@@ -72,12 +72,6 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
   wallSeconds: 0,
   ...overrides,
 });
-
-// The command a call runs, with a bounded run's deadline wrapper taken off.
-const argvOf = (call: RunCall): readonly string[] =>
-  call.command === 'bash' && call.args[2] === 'bounded-run' ?
-    call.args.slice(4)
-  : [call.command, ...call.args];
 
 const isGh = (call: RunCall, ...head: string[]): boolean => {
   const [command, ...args] = argvOf(call);
@@ -153,6 +147,20 @@ describe('scrubForGitHub', () => {
       'scrub-scan-failed'
     );
   });
+
+  test('a scan cut off at its deadline runs bounded and is logged', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 124, stderr: 'timed out after 60s', stdout: ''}),
+    });
+
+    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
+      'at [local path]/x'
+    );
+    expect(effects.runs[0]?.args[2]).toBe('bounded-run');
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'timed out after 60s'
+    );
+  });
 });
 
 describe('withBuildCost', () => {
@@ -221,6 +229,7 @@ describe('upsertSummaryComment', () => {
       'POST',
       'repos/o/r/issues/12/comments',
     ]);
+    expect(effects.runs.at(-1)?.options?.timeoutSeconds).toBeGreaterThan(0);
   });
 });
 
@@ -414,6 +423,7 @@ test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
 
   expect(bounded).toEqual([
     ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
+    ['bash', '/machinery/.gaia/scripts/machine-local-ref-lib.sh', 'text'],
     ['gh', 'pr', 'view'],
     ['gh', 'pr', 'edit'],
   ]);
@@ -519,6 +529,41 @@ describe('publishVerdict', () => {
     expect(Buffer.byteLength(detail)).toBeLessThanOrEqual(2000);
     expect(detail.startsWith('éé')).toBe(true);
   });
+
+  test('a failed gh pr ready after a clean status fails the publish with its cause', () => {
+    const answer = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) => (isGh(call, 'pr', 'ready') ? fail('', 1) : answer(call)),
+    });
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'gh pr ready failed: exit 1'
+    );
+  });
+
+  test.each(['clean', 'parked'] as const)(
+    '%s: every GitHub call and the park run under a deadline',
+    (verdict) => {
+      const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+      publishVerdict(contextFor(effects), summary({reason: 'x', verdict}));
+
+      const ghCalls = effects.runs.filter((run) => argvOf(run)[0] === 'gh');
+      const parkCalls = effects.runs.filter((run) =>
+        run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+      );
+
+      expect(ghCalls.length).toBeGreaterThanOrEqual(5);
+      expect(parkCalls).toHaveLength(verdict === 'parked' ? 1 : 0);
+      expect(
+        [...ghCalls, ...parkCalls].every(
+          (run) =>
+            run.args[2] === 'bounded-run' ||
+            (run.options?.timeoutSeconds ?? 0) > 0
+        )
+      ).toBe(true);
+    }
+  );
 
   test('interrupted: record and comment only, no status, cost or park', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});

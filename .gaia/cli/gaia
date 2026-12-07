@@ -27851,7 +27851,9 @@ var gitText = (context, ...args) => {
 };
 var succeeded = (label, result) => {
   if (result.exitCode !== 0) {
-    throw new Error(`${label} failed: ${result.stderr.trim()}`);
+    const stderr = result.stderr.trim();
+    const cause = stderr === "" ? `exit ${result.exitCode}` : stderr;
+    throw new Error(`${label} failed: ${cause}`);
   }
   return result;
 };
@@ -28982,14 +28984,18 @@ var BOUNDED_RUN_SCRIPT = [
   'wait "$child"',
   "status=$?",
   'kill -- "-$watcher" 2>/dev/null',
-  '[ "$SECONDS" -lt "$1" ] || exit 124',
+  // A caller that reports only stderr would otherwise print no cause at all.
+  String.raw`[ "$SECONDS" -lt "$1" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"'
 ].join("\n");
-var runBounded = (context, timeoutSeconds, argv) => context.effects.run(
-  "bash",
-  ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
-  { cwd: context.root, env: context.env }
-);
+var runBounded = (context, timeoutSeconds, command) => {
+  const { argv, env, input: input2 } = Array.isArray(command) ? { argv: command } : command;
+  return context.effects.run(
+    "bash",
+    ["-c", BOUNDED_RUN_SCRIPT, "bounded-run", String(timeoutSeconds), ...argv],
+    { cwd: context.root, env, input: input2 }
+  );
+};
 var changedPaths = (context, tier) => {
   if (tier === "final") {
     const diff = git(
@@ -30665,6 +30671,7 @@ import {
 
 // src/util/run-process.ts
 import { spawn, spawnSync } from "node:child_process";
+var TIMED_OUT_EXIT = 124;
 var run = (command, args, options = {}) => {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? process.cwd(),
@@ -30675,8 +30682,18 @@ var run = (command, args, options = {}) => {
     // plain exit 1. `codify-tally`'s 90-day `gh pr list --json comments`
     // window runs past 1 MiB, so the default reads it as a gh failure.
     maxBuffer: MAX_GIT_BUFFER_BYTES,
-    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"]
+    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
+    timeout: options.timeoutSeconds === void 0 ? void 0 : options.timeoutSeconds * 1e3
   });
+  const spawnError = result.error;
+  if (options.timeoutSeconds !== void 0 && spawnError?.code === "ETIMEDOUT") {
+    return {
+      exitCode: TIMED_OUT_EXIT,
+      stderr: `timed out after ${options.timeoutSeconds}s`,
+      // A timed-out child did spawn, so its partial stdout is set.
+      stdout: result.stdout
+    };
+  }
   const exitCode = result.status ?? 1;
   const stdout = result.stdout;
   const stderr = result.stderr;
@@ -31484,6 +31501,7 @@ var oracleNames = {
   "react-doctor": "react-doctor"
 };
 var SEE_OUTPUT = "see output";
+var SCOPE_NOTE = " (scope unresolved; ran anyway)";
 var resultText = (shown) => shown.startsWith(SEE_OUTPUT) ? `output kept on the auditing machine${shown.slice(SEE_OUTPUT.length)}` : shown;
 var oracleSection = (oracles) => {
   const lines2 = oracles.split("\n");
@@ -31496,7 +31514,8 @@ var oracleSection = (oracles) => {
     if (oracle === "" || oracle === "Oracle" || /^:?-+:?$/.test(oracle)) {
       return [];
     }
-    const shown = status.startsWith("ran") ? result : status;
+    const note = result.endsWith(SCOPE_NOTE) ? SCOPE_NOTE : "";
+    const shown = status.startsWith("ran") ? result : `${status}${note}`;
     return [
       `| ${cell(oracleNames[oracle] ?? oracle)} | ${cell(resultText(shown))} |`
     ];
@@ -31691,22 +31710,24 @@ var renderComment = (summary) => {
 `;
 };
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
+var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
+var SCAN_FAILED_EXITS = /* @__PURE__ */ new Set([2, 124]);
 var scrubForGitHub = (context, text) => {
   const { auditFolder, effects, machineryRoot, mainRoot, root } = context;
   let scrubbed = text;
   for (const prefix of [root, mainRoot]) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
-  const scan = effects.run(
-    "bash",
-    [
+  const scan = runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
+    argv: [
+      "bash",
       path25.join(machineryRoot, ".gaia/scripts/machine-local-ref-lib.sh"),
       "text",
       "-"
     ],
-    { cwd: root, input: scrubbed }
-  );
-  if (scan.exitCode === 2) {
+    input: scrubbed
+  });
+  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {
       kind: "scrub-scan-failed",
       stderr: scan.stderr.slice(-500)
@@ -31724,7 +31745,7 @@ var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
 var BUILD_COST_END = "<!-- gaia-build-cost:end -->";
 var USAGE_TIMEOUT_SECONDS = 120;
 var GH_TIMEOUT_SECONDS = 60;
-var TIMED_OUT_EXIT = 124;
+var TIMED_OUT_EXIT2 = 124;
 var MARKER_TAIL_CHARACTERS = 1e3;
 var HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
 var withoutHeadStamp = (body) => body.split("\n").filter((line) => !HEAD_STAMP_LINE.test(line)).join("\n").trimEnd();
@@ -31742,7 +31763,7 @@ var USAGE_INACTIVE_PREFIX = "usage tracking inactive";
 var READOUT_FAILED = "Unavailable: the usage readout failed; its error is in the audit's run log.";
 var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr);
 var buildCostFigure = (usage) => {
-  if (usage.exitCode === TIMED_OUT_EXIT) return READOUT_FAILED;
+  if (usage.exitCode === TIMED_OUT_EXIT2) return READOUT_FAILED;
   const stdout = usage.stdout.trim();
   if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
     return "Unavailable: usage tracking is inactive on the auditing machine.";
@@ -31770,13 +31791,8 @@ var replaceBuildCost = (context, calls) => {
     calls.map((call) => call.sessionId).filter((id) => id !== "").map((id) => `${id}
 `).join("")
   );
-  const usage = runBounded(
-    // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. With the id set, `--line` flushes
-    // that session as finished and records a partial trailing message group.
-    { ...context, env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 } },
-    USAGE_TIMEOUT_SECONDS,
-    [
+  const usage = runBounded(context, USAGE_TIMEOUT_SECONDS, {
+    argv: [
       "bash",
       path26.join(machineryRoot, ".gaia/scripts/usage.sh"),
       "pr",
@@ -31784,8 +31800,12 @@ var replaceBuildCost = (context, calls) => {
       "--exclude-sessions",
       excluded,
       "--line"
-    ]
-  );
+    ],
+    // The driver inherits the session id of the session that started it, which
+    // may still be writing its transcript. With the id set, `--line` flushes
+    // that session as finished and records a partial trailing message group.
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 }
+  });
   logUsageMarkers(context, usage);
   const figure = buildCostFigure(usage);
   const block2 = `${BUILD_COST_START}
@@ -31825,6 +31845,8 @@ ${BUILD_COST_END}`;
 };
 
 // src/audit/publish.ts
+var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
+var PARK_TIMEOUT_SECONDS = 600;
 var STATUS_DESCRIPTION_LIMIT = 139;
 var recordDirectory = (mainRoot) => path27.join(mainRoot, ".gaia/local/protected/audit");
 var writeRecord = (effects, mainRoot, record2) => {
@@ -31887,14 +31909,18 @@ var priceCalls = (context, calls, date5) => {
     };
   });
 };
-var repositoryName = (effects, root) => {
+var repositoryName = (context) => {
   const view = succeeded(
     "gh repo view",
-    effects.run(
+    runBounded(context, GH_TIMEOUT_SECONDS, [
       "gh",
-      ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
-      { cwd: root }
-    )
+      "repo",
+      "view",
+      "--json",
+      "nameWithOwner",
+      "--jq",
+      ".nameWithOwner"
+    ])
   );
   const name = view.stdout.trim();
   if (name === "") throw new Error("gh repo view failed: no repository name");
@@ -31906,17 +31932,14 @@ var upsertSummaryComment = (context, repository, body) => {
   effects.writeFile(bodyFile, body);
   const found = succeeded(
     "looking up the summary comment",
-    effects.run(
+    runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
       "gh",
-      [
-        "api",
-        `repos/${repository}/issues/${pr}/comments`,
-        "--paginate",
-        "--jq",
-        `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`
-      ],
-      { cwd: root }
-    )
+      "api",
+      `repos/${repository}/issues/${pr}/comments`,
+      "--paginate",
+      "--jq",
+      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`
+    ])
   );
   const existing = found.stdout.trim().split("\n", 1)[0] ?? "";
   const write = existing === "" ? ["api", "--method", "POST", `repos/${repository}/issues/${pr}/comments`] : [
@@ -31927,7 +31950,11 @@ var upsertSummaryComment = (context, repository, body) => {
   ];
   succeeded(
     "posting the summary comment",
-    effects.run("gh", [...write, "-F", `body=@${bodyFile}`], { cwd: root })
+    // One gh call with no grandchild, so the spawn's own deadline bounds it.
+    effects.run("gh", [...write, "-F", `body=@${bodyFile}`], {
+      cwd: root,
+      timeoutSeconds: GH_TIMEOUT_SECONDS
+    })
   );
 };
 var statusDescription = ({
@@ -31955,57 +31982,59 @@ var postStatusAndHandOff = (context, target, summary) => {
   const gaiaVersion = (effects.readFile(path27.join(root, ".gaia/VERSION")) ?? "").trim();
   succeeded(
     "posting GAIA-Audit",
-    effects.run(
+    runBounded(context, GH_TIMEOUT_SECONDS, [
       "gh",
-      [
-        "api",
-        "--method",
-        "POST",
-        `repos/${repository}/statuses/${statusHead}`,
-        "-f",
-        `state=${summary.verdict === "clean" ? "success" : "failure"}`,
-        "-f",
-        "context=GAIA-Audit",
-        "-f",
-        `description=${statusDescription({ gaiaVersion, head: summary.head, reason: scrubForGitHub(context, summary.reason), verdict: summary.verdict })}`
-      ],
-      { cwd: root }
-    )
+      "api",
+      "--method",
+      "POST",
+      `repos/${repository}/statuses/${statusHead}`,
+      "-f",
+      `state=${summary.verdict === "clean" ? "success" : "failure"}`,
+      "-f",
+      "context=GAIA-Audit",
+      "-f",
+      `description=${statusDescription({ gaiaVersion, head: summary.head, reason: scrubForGitHub(context, summary.reason), verdict: summary.verdict })}`
+    ])
   );
   if (summary.verdict === "clean") {
-    effects.run("gh", ["pr", "ready", String(pr)], { cwd: root });
+    succeeded(
+      "gh pr ready",
+      runBounded(context, GH_TIMEOUT_SECONDS, ["gh", "pr", "ready", String(pr)])
+    );
     return;
   }
   succeeded(
     "the park",
-    effects.run(
+    runBounded(context, PARK_TIMEOUT_SECONDS, [
       "bash",
-      [
-        path27.join(machineryRoot, ".gaia/scripts/autonomy-park.sh"),
-        "--reason",
-        "audit",
-        "--pr",
-        String(pr),
-        "--detail",
-        parkDetail(scrubForGitHub(context, summary.reason)),
-        "--root",
-        root
-      ],
-      { cwd: root }
-    )
+      path27.join(machineryRoot, ".gaia/scripts/autonomy-park.sh"),
+      "--reason",
+      "audit",
+      "--pr",
+      String(pr),
+      "--detail",
+      parkDetail(scrubForGitHub(context, summary.reason)),
+      "--root",
+      root
+    ])
   );
 };
 var publishVerdict = (context, summary) => {
-  const { auditFolder, base, effects, mainRoot, pr, root } = context;
-  const repository = repositoryName(effects, root);
+  const { auditFolder, base, effects, mainRoot, pr } = context;
+  const repository = repositoryName(context);
   let published = summary;
   let statusHead = summary.head;
   if (summary.verdict !== "interrupted") {
-    const view = effects.run(
+    const view = runBounded(context, GH_TIMEOUT_SECONDS, [
       "gh",
-      ["pr", "view", String(pr), "--json", "headRefOid", "--jq", ".headRefOid"],
-      { cwd: root }
-    );
+      "pr",
+      "view",
+      String(pr),
+      "--json",
+      "headRefOid",
+      "--jq",
+      ".headRefOid"
+    ]);
     const prHead = view.stdout.trim();
     if (prHead !== summary.head) {
       published = {

@@ -20,8 +20,8 @@ export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 // with no verdict posted. Two minutes is well past a normal readout.
 const USAGE_TIMEOUT_SECONDS = 120;
 
-// One GitHub round trip; a minute covers a slow API without hanging publish.
-const GH_TIMEOUT_SECONDS = 60;
+/** One GitHub round trip; a minute covers a slow API without hanging publish. */
+export const GH_TIMEOUT_SECONDS = 60;
 
 // `runBounded` reports a deadline as exit 124.
 const TIMED_OUT_EXIT = 124;
@@ -128,13 +128,8 @@ export const replaceBuildCost = (
       .join('')
   );
 
-  const usage = runBounded(
-    // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. With the id set, `--line` flushes
-    // that session as finished and records a partial trailing message group.
-    {...context, env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined}},
-    USAGE_TIMEOUT_SECONDS,
-    [
+  const usage = runBounded(context, USAGE_TIMEOUT_SECONDS, {
+    argv: [
       'bash',
       path.join(machineryRoot, '.gaia/scripts/usage.sh'),
       'pr',
@@ -142,8 +137,12 @@ export const replaceBuildCost = (
       '--exclude-sessions',
       excluded,
       '--line',
-    ]
-  );
+    ],
+    // The driver inherits the session id of the session that started it, which
+    // may still be writing its transcript. With the id set, `--line` flushes
+    // that session as finished and records a partial trailing message group.
+    env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
+  });
 
   logUsageMarkers(context, usage);
 

@@ -102,24 +102,35 @@ const BOUNDED_RUN_SCRIPT = [
   'wait "$child"',
   'status=$?',
   'kill -- "-$watcher" 2>/dev/null',
-  '[ "$SECONDS" -lt "$1" ] || exit 124',
+  // A caller that reports only stderr would otherwise print no cause at all.
+  String.raw`[ "$SECONDS" -lt "$1" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"',
 ].join('\n');
 
+/** A bounded command with the environment or stdin it runs with. */
+type BoundedCommand = Pick<RunOptions, 'env' | 'input'> & {
+  argv: readonly string[];
+};
+
 /**
- * Runs `argv` in the audited root under a deadline (exit 124 past it), with
- * `context.env` as its environment when given.
+ * Runs a command in the audited root under a deadline (exit 124 past it, with
+ * `timed out after <n>s` on stderr). Its environment and stdin come only from
+ * the command, never from the context.
  */
 export const runBounded = (
-  context: Pick<FlowContext, 'effects' | 'root'> & Pick<RunOptions, 'env'>,
+  context: Pick<FlowContext, 'effects' | 'root'>,
   timeoutSeconds: number,
-  argv: readonly string[]
-): ProcessResult =>
-  context.effects.run(
+  command: BoundedCommand | readonly string[]
+): ProcessResult => {
+  const {argv, env, input}: BoundedCommand =
+    Array.isArray(command) ? {argv: command} : (command as BoundedCommand);
+
+  return context.effects.run(
     'bash',
     ['-c', BOUNDED_RUN_SCRIPT, 'bounded-run', String(timeoutSeconds), ...argv],
-    {cwd: context.root, env: context.env}
+    {cwd: context.root, env, input}
   );
+};
 
 /**
  * The paths the tier judges: for the fix tier, the uncommitted delta

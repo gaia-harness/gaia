@@ -8,7 +8,7 @@ import {
   setupSandbox,
 } from '../setup/__tests__/sandbox.js';
 import type {Sandbox} from '../setup/__tests__/sandbox.js';
-import {defaultRunner, runGhAsync, runGit} from './run-process.js';
+import {defaultRunner, run, runGhAsync, runGit} from './run-process.js';
 
 describe('runGhAsync wrapper', () => {
   let sandbox: Sandbox;
@@ -109,6 +109,15 @@ describe('runGit', () => {
 
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).not.toBe('');
+  });
+});
+
+describe('run', () => {
+  test('a child past timeoutSeconds is stopped and reports exit 124 with the deadline', () => {
+    const result = run('sleep', ['10'], {timeoutSeconds: 1});
+
+    expect(result.exitCode).toBe(124);
+    expect(result.stderr).toBe('timed out after 1s');
   });
 });
 

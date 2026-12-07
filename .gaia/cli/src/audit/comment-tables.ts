@@ -90,9 +90,13 @@ const oracleNames: Readonly<Record<string, string>> = {
 };
 
 // The oracle script's own pointer at its Output column, which the comment
-// drops. `audit-frontend-oracles.sh` may append a note to it (` (scope
-// unresolved; ran anyway)`), so it is matched as a prefix and the note kept.
+// drops. `audit-frontend-oracles.sh` may append a note to it, so it is
+// matched as a prefix and the note kept.
 const SEE_OUTPUT = 'see output';
+
+// The note `audit-frontend-oracles.sh` appends to a gated oracle's Result. A
+// row that shows its Status instead carries the note over from the Result.
+const SCOPE_NOTE = ' (scope unresolved; ran anyway)';
 
 const resultText = (shown: string): string =>
   shown.startsWith(SEE_OUTPUT) ?
@@ -117,7 +121,8 @@ export const oracleSection = (oracles: string): string[] => {
       return [];
     }
 
-    const shown = status.startsWith('ran') ? result : status;
+    const note = result.endsWith(SCOPE_NOTE) ? SCOPE_NOTE : '';
+    const shown = status.startsWith('ran') ? result : `${status}${note}`;
 
     return [
       `| ${cell(oracleNames[oracle] ?? oracle)} | ${cell(resultText(shown))} |`,

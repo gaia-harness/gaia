@@ -4,10 +4,11 @@
  * status, and the park.
  */
 import path from 'node:path';
-import {replaceBuildCost} from './build-cost.js';
+import {GH_TIMEOUT_SECONDS, replaceBuildCost} from './build-cost.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub, SUMMARY_MARKER} from './comment.js';
 import type {Effects} from './effects.js';
+import {runBounded} from './gate.js';
 import {parseJson} from './preflight.js';
 import type {AuditRecord, ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent, auditRecordSchema} from './state.js';
@@ -23,6 +24,12 @@ export type PublishContext = {
   pr: number;
   root: string;
 };
+
+// `--paginate` makes one round trip per page of comments.
+const COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
+
+// The park script pushes the branch, which runs the pre-push hook.
+const PARK_TIMEOUT_SECONDS = 600;
 
 // GitHub refuses a status description over 140 characters.
 const STATUS_DESCRIPTION_LIMIT = 139;
@@ -130,14 +137,18 @@ export const priceCalls = (
   });
 };
 
-const repositoryName = (effects: Effects, root: string): string => {
+const repositoryName = (context: PublishContext): string => {
   const view = succeeded(
     'gh repo view',
-    effects.run(
+    runBounded(context, GH_TIMEOUT_SECONDS, [
       'gh',
-      ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
-      {cwd: root}
-    )
+      'repo',
+      'view',
+      '--json',
+      'nameWithOwner',
+      '--jq',
+      '.nameWithOwner',
+    ])
   );
   const name = view.stdout.trim();
 
@@ -159,17 +170,14 @@ export const upsertSummaryComment = (
 
   const found = succeeded(
     'looking up the summary comment',
-    effects.run(
+    runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
       'gh',
-      [
-        'api',
-        `repos/${repository}/issues/${pr}/comments`,
-        '--paginate',
-        '--jq',
-        `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
-      ],
-      {cwd: root}
-    )
+      'api',
+      `repos/${repository}/issues/${pr}/comments`,
+      '--paginate',
+      '--jq',
+      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
+    ])
   );
   const existing = found.stdout.trim().split('\n', 1)[0] ?? '';
   // -F reads the body from the file behind @; -f would post the path itself.
@@ -184,7 +192,11 @@ export const upsertSummaryComment = (
       ];
   succeeded(
     'posting the summary comment',
-    effects.run('gh', [...write, '-F', `body=@${bodyFile}`], {cwd: root})
+    // One gh call with no grandchild, so the spawn's own deadline bounds it.
+    effects.run('gh', [...write, '-F', `body=@${bodyFile}`], {
+      cwd: root,
+      timeoutSeconds: GH_TIMEOUT_SECONDS,
+    })
   );
 };
 
@@ -240,26 +252,27 @@ const postStatusAndHandOff = (
   ).trim();
   succeeded(
     'posting GAIA-Audit',
-    effects.run(
+    runBounded(context, GH_TIMEOUT_SECONDS, [
       'gh',
-      [
-        'api',
-        '--method',
-        'POST',
-        `repos/${repository}/statuses/${statusHead}`,
-        '-f',
-        `state=${summary.verdict === 'clean' ? 'success' : 'failure'}`,
-        '-f',
-        'context=GAIA-Audit',
-        '-f',
-        `description=${statusDescription({gaiaVersion, head: summary.head, reason: scrubForGitHub(context, summary.reason), verdict: summary.verdict})}`,
-      ],
-      {cwd: root}
-    )
+      'api',
+      '--method',
+      'POST',
+      `repos/${repository}/statuses/${statusHead}`,
+      '-f',
+      `state=${summary.verdict === 'clean' ? 'success' : 'failure'}`,
+      '-f',
+      'context=GAIA-Audit',
+      '-f',
+      `description=${statusDescription({gaiaVersion, head: summary.head, reason: scrubForGitHub(context, summary.reason), verdict: summary.verdict})}`,
+    ])
   );
 
   if (summary.verdict === 'clean') {
-    effects.run('gh', ['pr', 'ready', String(pr)], {cwd: root});
+    // A draft left after a clean status fails the run, so it is not missed.
+    succeeded(
+      'gh pr ready',
+      runBounded(context, GH_TIMEOUT_SECONDS, ['gh', 'pr', 'ready', String(pr)])
+    );
 
     return;
   }
@@ -268,21 +281,18 @@ const postStatusAndHandOff = (
   // accepts this call; it pushes, comments and marks the branch parked.
   succeeded(
     'the park',
-    effects.run(
+    runBounded(context, PARK_TIMEOUT_SECONDS, [
       'bash',
-      [
-        path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh'),
-        '--reason',
-        'audit',
-        '--pr',
-        String(pr),
-        '--detail',
-        parkDetail(scrubForGitHub(context, summary.reason)),
-        '--root',
-        root,
-      ],
-      {cwd: root}
-    )
+      path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh'),
+      '--reason',
+      'audit',
+      '--pr',
+      String(pr),
+      '--detail',
+      parkDetail(scrubForGitHub(context, summary.reason)),
+      '--root',
+      root,
+    ])
   );
 };
 
@@ -296,8 +306,8 @@ export const publishVerdict = (
   context: PublishContext,
   summary: AuditSummary
 ): AuditSummary => {
-  const {auditFolder, base, effects, mainRoot, pr, root} = context;
-  const repository = repositoryName(effects, root);
+  const {auditFolder, base, effects, mainRoot, pr} = context;
+  const repository = repositoryName(context);
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
@@ -305,11 +315,16 @@ export const publishVerdict = (
   let statusHead = summary.head;
 
   if (summary.verdict !== 'interrupted') {
-    const view = effects.run(
+    const view = runBounded(context, GH_TIMEOUT_SECONDS, [
       'gh',
-      ['pr', 'view', String(pr), '--json', 'headRefOid', '--jq', '.headRefOid'],
-      {cwd: root}
-    );
+      'pr',
+      'view',
+      String(pr),
+      '--json',
+      'headRefOid',
+      '--jq',
+      '.headRefOid',
+    ]);
     const prHead = view.stdout.trim();
 
     if (prHead !== summary.head) {
