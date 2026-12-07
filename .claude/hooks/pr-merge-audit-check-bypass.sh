@@ -85,10 +85,9 @@ To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, 
 # one classified and the bypass would clear content nobody looked at. The
 # chore(deps) bypass reads the record's title and file list but takes the same
 # binding, so neither fires when the recorded head differs from local HEAD. An
-# empty
-# recorded head is no answer: it fails without the flag and the record check
-# decides. A differing head sets $bypass_head_unbound so the gate denies with
-# the pull-or-push instruction rather than an unexplained record deny.
+# empty recorded head is no answer: it fails without the flag and the record
+# check decides. A differing head sets $bypass_head_unbound so the gate denies
+# with the pull-or-push instruction rather than an unexplained record deny.
 bypass_head_unbound=0
 gate_bypass_head_is_bound() {
   resolve_pr_record

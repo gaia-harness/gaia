@@ -212,7 +212,8 @@ assert_no_branches_call() {
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || return 1
   reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
   grep -qF -- 'is not the head the pull request records' <<<"$reason" || return 1
-  grep -qF -- 'git pull' <<<"$reason"
+  grep -qF -- 'git pull' <<<"$reason" || return 1
+  grep -qF -- 'push this branch' <<<"$reason"
 }
 
 # The head GitHub reports on a numbered read after the classification is a
