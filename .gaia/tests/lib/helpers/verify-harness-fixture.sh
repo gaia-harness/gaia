@@ -233,9 +233,7 @@ esac
 printf '%s|%s\n' "$control_name" "$toplevel" >>"${VERIFY_FIXTURE_LOG:?}"
 if [ -s "$toplevel/control/$control_name" ]; then
   # A control file whose first line is `#raw` prints the rest with no
-  # heading, as an output the item parser cannot read. Otherwise the heading
-  # is coloured when FORCE_COLOR is set to anything but 0 and NO_COLOR is
-  # unset.
+  # heading, as an output the item parser cannot read.
   if [ "$(head -n 1 "$toplevel/control/$control_name")" = '#raw' ]; then
     tail -n +2 "$toplevel/control/$control_name"
     exit 1
