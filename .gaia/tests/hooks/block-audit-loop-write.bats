@@ -252,8 +252,7 @@ run_without_jq() {
 
 # --- gate inputs: context readings, override, recorder execution ---
 
-# Every deny names the guard; the class
-# fragment tells the four messages apart.
+# Every deny names the guard; the class fragment tells the four messages apart.
 assert_denied_class() {
   assert_denied_by_json
   grep -qF -- 'block-audit-loop-write.sh' <<<"$output"
@@ -727,7 +726,7 @@ assert_reaper_denied() {
 
 # --- deny text, every class ---
 
-@test "each deny message names the guard, and its class, and none points a human at a checkpoint answer" {
+@test "each deny message names the guard and its class and no checkpoint answer" {
   local row frag class_name fragments
   local channels='block-audit-loop-write.sh'
   local rows=(

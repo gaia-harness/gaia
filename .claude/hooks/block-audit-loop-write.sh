@@ -24,8 +24,8 @@
 # human), so Claude writing either would move the checkpoint line.
 # The merge gate allows a merge on the audit driver's clean record alone, so a
 # record Claude wrote would clear a merge no audit cleared; the driver writes
-# it as its own process. This guard reads only the command text of Claude's own
-# tool calls, so it stops those writes and no more: any process Claude
+# it as its own process. This guard reads only the input of Claude's own tool
+# calls, so it stops those writes and no more: any process Claude
 # launches, including the branch's own CLI bundle or a script Claude wrote and
 # then ran, can still write the record.
 # The dispatch checkpoint trusts each session's rate-limit reading (the

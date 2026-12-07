@@ -278,7 +278,8 @@ CASES
   mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
   mgf_run_merge
   assert_denied || return 1
-  reason | grep -qF -- 'is not the head the pull request records'
+  reason | grep -qF -- 'is not the head the pull request records' || return 1
+  reason | grep -qF -- 'git pull'
 }
 
 # chore_deps_row <title> <commit path> <record paths...>: one chore(deps) case.

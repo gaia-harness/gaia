@@ -79,10 +79,12 @@ gate_resolve_members() {
 To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, fix what its stderr names, and retry. Or run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
 }
 
-# gate_bypass_head_is_bound: does the pull request's recorded head equal the
-# local HEAD both bypasses classify? A bypass reads the ACTING tree's diff, so
-# when another machine has pushed since, the head the remote would merge is not
-# the one classified and a bypass would clear content nobody looked at. An empty
+# gate_bypass_head_is_bound: does the pull request's recorded head equal local
+# HEAD? The out-of-scope bypass classifies the ACTING tree's diff, so when
+# another machine has pushed since, the head the remote would merge is not the
+# one classified and the bypass would clear content nobody looked at. The
+# chore(deps) bypass reads the record's file list but takes the same binding, so
+# neither fires for a head local HEAD is not. An empty
 # recorded head is no answer: it fails without the flag and the record check
 # decides. A differing head sets $bypass_head_unbound so the gate denies with
 # the pull-or-push instruction rather than an unexplained record deny.
@@ -304,7 +306,7 @@ github_status_cleared() {
 # gate_deny_stale_head_bypass <what qualifies>: the deny for a bypass whose
 # classification read local HEAD while the pull request records another head.
 gate_deny_stale_head_bypass() {
-  gate_emit_deny "PR merge gate: this checkout's pull request ${pr_record_number:-<unknown>} needs no audit ($1), but local HEAD ${sha:0:12} is not the head the pull request records, ${pr_record_head:0:12}. The bypass classified a diff the merge would not land, so it did not fire.
+  gate_emit_deny "PR merge gate: this checkout's pull request ${pr_record_number:-<unknown>} needs no audit ($1), but local HEAD ${sha:0:12} is not the head the pull request records, ${pr_record_head:0:12}. A bypass fires only when local HEAD is the pull request's head, so it did not fire.
 
 To unblock: \`git pull\` if the remote moved ahead, or push this branch if it is ahead, so local HEAD is the pull request's head, then retry the merge."
 }

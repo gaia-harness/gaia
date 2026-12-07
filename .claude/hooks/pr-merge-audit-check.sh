@@ -7,10 +7,11 @@
 # <main checkout>/.gaia/local/protected/audit/record-<head>.json, a path
 # Claude's own tool writes cannot reach (block-audit-loop-write.sh); any process
 # Claude launches, including the branch's own CLI bundle, can still write it.
-# Neither bypass below reads the PR review record. This gate allows a merge of pull request <n> only
+# This gate allows a merge of pull request <n> only
 # when the record for <n>'s current head, as `gh pr view <n>` reports it,
 # exists, parses, says `clean`, and names <n> and that head. Every read error
-# denies. A push after the audit moves the head and so needs a new audit.
+# denies. A push after the audit moves the head and so needs a new audit. This
+# gate reads no PR review record (wiki/decisions/PR Review Step.md).
 #
 # Checked in this order, the first that decides wins. Ahead of all four, while
 # the autonomy switch is live, may_merge not true denies every merge
