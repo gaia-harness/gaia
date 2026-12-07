@@ -99,7 +99,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-bypass-stamp.sh'   # the merge gate's bypass stamp
   '.claude/hooks/lib/pr-review-waiver.sh'     # whether a release owes the merge gate no PR review record
   '.gaia/scripts/chore-deps-skip.sh'          # the dependency-update bypass the merge gate runs
-  '.gaia/scripts/resolve-audit-members.sh'    # the member set the merge gate's bypass checks
+  '.gaia/scripts/resolve-audit-members.sh'    # the member set both merge-gate bypasses test
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the autonomy gate's protected-path check
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting
