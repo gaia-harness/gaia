@@ -13,7 +13,7 @@
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
 
 # gate_gh_failure_hint: the one sentence a deny on a failed gh answer adds: the
-# spent gh budget when that is the cause, else a check of gh. The parent's gh wrapper refuses every call once the hook has spent
+# spent gh budget once $SECONDS reaches it, else a check of gh. The parent's gh wrapper refuses every call once the hook has spent
 # $gate_gh_budget_seconds, and the pull-request record and head lookups drop
 # gh's stderr, so without this a spent budget would read as an auth or network
 # failure.
