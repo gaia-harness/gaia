@@ -104,14 +104,50 @@ gate_empty_is_decisive() {
   return 0
 }
 
+# gate_merge_flags_bind_head <number> <head>: deny unless the merge command
+# binds GitHub to <head>, the head whose record cleared it. A
+# `--match-head-commit` must name it; `--auto` must carry one, since
+# auto-merge lands whatever head the pull request holds when its checks pass,
+# and a push after this check would merge a head no audit cleared. A plain
+# merge without the flag is bound only by the moment between this check and
+# gh's call, a race this gate accepts. The words split on whitespace exactly as
+# the shell does, because gate_merge_command_readable already refused every
+# quote and expansion.
+gate_merge_flags_bind_head() {
+  local number="$1" expected_head="$2" word previous="" auto=0 match=""
+  local -a words
+  read -r -a words <<<"$command_line"
+  for word in "${words[@]}"; do
+    [ "$previous" != --match-head-commit ] || match="$word"
+    case "$word" in
+      --auto) auto=1 ;;
+      --match-head-commit=*) match="${word#*=}" ;;
+    esac
+    previous="$word"
+  done
+  if [ -n "$match" ] && [ "$match" != "$expected_head" ]; then
+    gate_emit_deny "PR merge gate: the merge names --match-head-commit ${match}, but the audited head of pull request ${number} is ${expected_head}, so it does not clear this merge. Name the audited head:
+  gh pr merge ${number} --squash --match-head-commit ${expected_head}"
+  fi
+  if [ "$auto" -eq 1 ] && [ -z "$match" ]; then
+    gate_emit_deny "PR merge gate: --auto merges whatever head pull request ${number} holds when its checks pass, so it must name the audited head:
+  gh pr merge ${number} --auto --squash --match-head-commit ${expected_head}"
+  fi
+  return 0
+}
+
 # gate_require_clean_record: return when the audit driver's record for the
 # named pull request's current head says clean; otherwise print the deny and
 # exit. The head comes from GitHub (`gh pr view <n>`), never local HEAD: the
 # merge lands what GitHub holds, and a push after the audit must need a new one.
 # The record's own `pr` and `head` fields are compared too, so a record copied
-# or renamed onto another head's path does not clear it.
+# or renamed onto another head's path does not clear it, and its `base`, the
+# merge base the audit reviewed from, must lie on the pull request's current
+# base branch, so a retarget after the audit needs a new one. The PR body's
+# head stamp is not checked: the driver commits its own fixes and writes no
+# stamp.
 gate_require_clean_record() {
-  local number head record_file record_pr record_head record_verdict record_reason
+  local number head base_ref pr_answer record_file record_pr record_head record_base record_verdict record_reason
   local run_hint
 
   if ! gate_merge_command_readable; then
@@ -137,14 +173,16 @@ ${gate_spelling_help}"
 
   run_hint="Run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr ${number}\` (wiki/concepts/PR Merge Workflow.md, ## Run the audit), and merge once its last line reads \`audit clean\`."
 
-  # gh has no request timeout and the harness lets a timed-out hook's merge
-  # through, so a head the pull-request record already read for this same
-  # number is reused rather than fetched again (resolve_pr_record's memo).
-  head=""
+  # A head and base the pull-request record already read for this same number
+  # are reused rather than fetched again (resolve_pr_record's memo): each gh
+  # call can cost the whole per-call bound on a hung network.
+  head="" base_ref=""
   if [ -n "$pr_record_read" ] && [ "$pr_record_number" = "$number" ] && [ -n "$pr_record_head" ]; then
     head="$pr_record_head"
+    base_ref="$pr_record_base"
   else
-    command -v gh >/dev/null 2>&1 && head=$(gh pr view "$number" --json headRefOid --jq .headRefOid 2>/dev/null) || head=""
+    pr_answer=$(gh pr view "$number" --json headRefOid,baseRefName --jq '.headRefOid + " " + .baseRefName' 2>/dev/null) || pr_answer=""
+    read -r head base_ref <<<"$pr_answer" || true
   fi
   [[ $head =~ ^[0-9a-f]{40}$ ]] || gate_emit_deny "PR merge gate: cannot read a full commit sha for the head of pull request ${number} from GitHub (got '${head}'), so it cannot find that head's audit record, and it denies. Check gh (\`gh auth status\`, the network) and retry."
 
@@ -155,10 +193,10 @@ ${gate_spelling_help}"
 ${run_hint}"
   fi
 
-  record_pr="" record_head="" record_verdict="" record_reason=""
-  # One read of the four fields. The separator is the unit separator, not a tab:
+  record_pr="" record_head="" record_base="" record_verdict="" record_reason=""
+  # One read of the five fields. The separator is the unit separator, not a tab:
   # a whitespace IFS collapses an empty field and would shift the ones after it.
-  IFS=$'\037' read -r record_pr record_head record_verdict record_reason < <(jq -r 'select(type == "object" and (.pr | type) == "number" and (.head | type) == "string" and (.verdict | type) == "string") | [(.pr | tostring), .head, .verdict, (.reason // "" | tostring)] | join("\u001f")' "$record_file" 2>/dev/null)
+  IFS=$'\037' read -r record_pr record_head record_base record_verdict record_reason < <(jq -r 'select(type == "object" and (.pr | type) == "number" and (.head | type) == "string" and (.base | type) == "string" and (.verdict | type) == "string") | [(.pr | tostring), .head, .base, .verdict, (.reason // "" | tostring)] | join("\u001f")' "$record_file" 2>/dev/null)
   if [ -z "$record_pr" ]; then
     gate_emit_deny "PR merge gate: the audit record ${record_file} does not parse as a record, so it denies. Only the audit driver writes it.
 
@@ -180,5 +218,26 @@ ${run_hint}"
 
 ${run_hint}"
   fi
+  # The ancestry test reads the main checkout's remote-tracking ref, which the
+  # driver fetched for this audit; a ref that is missing denies.
+  if [ -z "$base_ref" ] || ! [[ $record_base =~ ^[0-9a-f]{40}$ ]] \
+     || ! git -C "$root" merge-base --is-ancestor "$record_base" "refs/remotes/origin/${base_ref}" 2>/dev/null; then
+    gate_emit_deny "PR merge gate: the audit of pull request ${number} reviewed from merge base ${record_base:0:12}, which is not on its base branch '${base_ref:-unreadable}' (origin/${base_ref:-?}). The pull request was retargeted after the audit, or that branch is not fetched, so the audit did not review what this merge lands. Run \`git fetch origin ${base_ref:-<base>}\` if it is not fetched, and retry; otherwise run the audit again.
+
+${run_hint}"
+  fi
+  gate_merge_flags_bind_head "$number" "$head"
   return 0
+}
+
+# gate_deny_unclean_bypass_record: a bypass never stamps success over the
+# driver's own verdict for the same head. When an audit of local HEAD parked
+# or was interrupted, its failure stands and the merge denies; a record that
+# does not parse denies too. No record lets the bypass go on.
+gate_deny_unclean_bypass_record() {
+  local record_file="${root}/.gaia/local/protected/audit/record-${sha}.json" record_verdict
+  [ -f "$record_file" ] || return 0
+  record_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$record_file" 2>/dev/null)" || record_verdict=""
+  [ "$record_verdict" = clean ] && return 0
+  gate_emit_deny "PR merge gate: this pull request needs no audit, but an audit of its head ${sha:0:12} ended ${record_verdict:-with a record that does not parse} (${record_file}), and a bypass does not override that verdict. Report it to the user; do not merge. Fix and push the cause, or run the audit again until it ends clean, then retry."
 }

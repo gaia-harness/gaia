@@ -16,7 +16,8 @@
 #
 # `gh` is mocked on a prepended PATH: the fork query answers false, the
 # unnumbered PR-record read answers an empty title (so chore(deps) never
-# fires) with the base ref a test declared, and a numbered `gh pr view <n>`
+# fires) with the base ref a test declared and a body whose PR review section
+# names the sandbox HEAD, and a numbered `gh pr view <n>`
 # answers the sandbox HEAD as the pull request's head. The base lookup answers
 # from a bare origin (the catch-up fixture).
 #
@@ -95,7 +96,8 @@ case "$args" in
     ;;
   *baseRefName*)
     jq -n --arg base_reference "$(cat "$base_reference_file")" --arg head "$(git rev-parse HEAD)" \
-      '{title:"", baseRefName:$base_reference, number:12, headRefOid:$head}'
+      '{title:"", baseRefName:$base_reference, number:12, headRefOid:$head, headRefName:"feature",
+        body:("<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head + "\nNo findings.\n<!-- gaia:pr-review:end -->")}'
     ;;
   "repo view"*)
     printf 'gaia-react/gaia\n'
@@ -164,6 +166,10 @@ decision_of() {
 @test "out-of-scope bypass scopes the diff to the PR's own base: own base allows, unresolvable base and bare local branch deny" {
   install_gh_array_mock '[]'
   restack_on_release
+  # A bypassed pull request still owes its PR review: plant a complete one, so
+  # each case turns on the diff scoping alone.
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/plant-review-record.sh"
+  plant_review_record feature 12 "$(git -C "$SANDBOX" rev-parse HEAD)" "$SANDBOX"
 
   echo "case: merge hook: the out-of-scope bypass scopes the diff to the PR's own base branch"
   set_pr_base_reference release
@@ -195,12 +201,14 @@ decision_of() {
   [ "$(decision_of)" = "deny" ]
 }
 
-# plant_record <verdict> [<head>]: the audit driver's record for pull request 12.
+# plant_record <verdict> [<head>]: the audit driver's record for pull request 12,
+# reviewed from the merge base of <head> with origin/main, as the gate requires.
 plant_record() {
-  local head="${2:-$(git -C "$SANDBOX" rev-parse HEAD)}"
+  local head="${2:-$(git -C "$SANDBOX" rev-parse HEAD)}" base
+  base="$(git -C "$SANDBOX" merge-base "$head" refs/remotes/origin/main)"
   mkdir -p "$SANDBOX/.gaia/local/protected/audit"
-  jq -n --arg head "$head" --arg verdict "$1" \
-    '{audit_folder: "/audit", base: "main", head: $head, pr: 12, reason: "r", route: "full", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
+  jq -n --arg head "$head" --arg verdict "$1" --arg base "$base" \
+    '{audit_folder: "/audit", base: $base, head: $head, pr: 12, reason: "r", route: "full", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
     > "$SANDBOX/.gaia/local/protected/audit/record-${head}.json"
 }
 

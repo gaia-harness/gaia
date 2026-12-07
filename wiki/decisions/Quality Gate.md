@@ -66,7 +66,7 @@ Pure markdown, `.claude/**`, `wiki/**`, image, or other non-source-affecting com
 Quick check:
 
 ```bash
-git diff --cached --name-only -z >"${TMPDIR:-/tmp}/gaia-quick-check.$$" && .gaia/cli/gaia audit gate-paths < <(cat "${TMPDIR:-/tmp}/gaia-quick-check.$$" && rm -f "${TMPDIR:-/tmp}/gaia-quick-check.$$")
+quick_check_list="$(mktemp)" && git diff --cached --name-only -z >"$quick_check_list" && "$(git rev-parse --show-toplevel)/.gaia/cli/gaia" audit gate-paths <"$quick_check_list"; quick_check_status=$?; rm -f "$quick_check_list"; (exit "$quick_check_status")
 ```
 
 It prints the staged paths that affect the gate. Exit 40 means none did: skip to the commit step. Any other exit, 0 included, runs the gate, so an error never skips it. The paths pass through a file rather than a pipe because gate-paths exits 40 on empty input, so behind a pipe a failed `git diff` would read as a skip; here a failed `git diff` ends the command with its own status.

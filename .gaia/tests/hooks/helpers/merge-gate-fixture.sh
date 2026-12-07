@@ -91,6 +91,17 @@ case "$1 ${2-}" in
   "auth "*) exit 0 ;;
   "repo view") answer '{"nameWithOwner":"test-owner/test-repo"}'; exit 0 ;;
   "pr view")
+    # pr-view-head-fails and pr-view-head-hangs touch only the reads that ask
+    # for the head, so the fork check's read still answers.
+    case " $* " in
+      *headRefOid*)
+        [ ! -f "$stub_directory/pr-view-head-hangs" ] || { sleep 4242; exit 1; }
+        if [ -f "$stub_directory/pr-view-head-fails" ]; then
+          cat "$stub_directory/pr-view-head-fails" >&2
+          exit 1
+        fi
+        ;;
+    esac
     if [ -f "$stub_directory/pr-view-fails" ]; then
       cat "$stub_directory/pr-view-fails" >&2
       exit 1
@@ -185,14 +196,18 @@ mgf_record() {
 # mgf_audit_record <number> <verdict> [<head>] [<record-pr>]: the audit
 # driver's verdict record for <head> (default REPO's HEAD) in the main
 # checkout's protected store, in the shape .gaia/cli/src/audit/state.ts
-# validates, naming <record-pr> (default <number>). Prints its path.
+# validates, naming <record-pr> (default <number>) and, as its base, the merge
+# base of <head> (of REPO's HEAD when <head> is no local commit) with the base
+# branch's remote-tracking ref. Prints its path.
 mgf_audit_record() {
-  local number="$1" verdict="$2" head="${3:-}" record_pr="${4:-$1}" path
+  local number="$1" verdict="$2" head="${3:-}" record_pr="${4:-$1}" path base
   [ -n "$head" ] || head="$(git -C "$REPO" rev-parse HEAD)"
+  base="$(git -C "$REPO" merge-base "$head" "refs/remotes/origin/${CATCHUP_BASE_BRANCH:-main}" 2>/dev/null)" \
+    || base="$(git -C "$REPO" merge-base HEAD "refs/remotes/origin/${CATCHUP_BASE_BRANCH:-main}")"
   path="$REPO/.gaia/local/protected/audit/record-${head}.json"
   mkdir -p "$REPO/.gaia/local/protected/audit"
-  jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" \
-    '{audit_folder: "/audit", base: "main", head: $head, pr: $pr,
+  jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" --arg base "$base" \
+    '{audit_folder: "/audit", base: $base, head: $head, pr: $pr,
       reason: (if $verdict == "clean" then "every finding fixed" else "the fix did not converge" end),
       route: "full", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
   printf '%s\n' "$path"

@@ -228,9 +228,9 @@ _audit_github_fail() {
   return 5
 }
 
-# _audit_github_deadline_seconds: 15 seconds per function call. It sits well
-# under the hook timeout (the merge hooks set none, so Claude Code's default
-# applies) and leaves room for the two gh calls a gate run makes.
+# _audit_github_deadline_seconds: 15 seconds per gh call. The merge gate
+# bounds every gh call it makes with it, and its registered hook timeout sits
+# above the sum of those bounds.
 # GAIA_AUDIT_GH_DEADLINE_SECONDS may only lower it (an integer from 1 to 15;
 # anything else is ignored), which keeps the expiry path testable
 # without a quarter-minute wait.
@@ -245,10 +245,10 @@ _audit_github_deadline_seconds() {
   printf '%s' "$seconds"
 }
 
-# _audit_github_run <output-file> <gh-argument>...
+# _audit_github_run <output-file> <error-file> <gh-argument>...
 #
 # Runs gh prompt-free in its own process group, writes its stdout to
-# <output-file>, and kills the whole group when the deadline passes, so a
+# <output-file> and its stderr to <error-file> (/dev/null to drop it), and kills the whole group when the deadline passes, so a
 # hung gh and anything it spawned leave no orphan. Job control is switched on
 # inside a subshell only (bash 3.2 gives a background job its own process
 # group that way), never in the caller's shell.
@@ -256,14 +256,16 @@ _audit_github_deadline_seconds() {
 # return: gh's own exit status; 124 when the deadline expired; 127 when gh is
 # not on PATH.
 _audit_github_run() {
-  local output_file="$1" run_status
-  shift
-  command -v gh >/dev/null 2>&1 || return 127
+  local output_file="$1" error_file="$2" run_status
+  shift 2
+  # `command gh`, never a bare `gh`: the merge gate defines a `gh` function that
+  # routes every call through this runner, and a bare name would recurse.
+  type -P gh >/dev/null 2>&1 || return 127
   (
     set -m
     local tick_limit tick=0 gh_pid
     tick_limit=$(( $(_audit_github_deadline_seconds) * 10 ))
-    GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 gh "$@" >"$output_file" 2>/dev/null </dev/null &
+    GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 command gh "$@" >"$output_file" 2>"$error_file" </dev/null &
     gh_pid=$!
     while kill -0 "$gh_pid" 2>/dev/null; do
       if [ "$tick" -ge "$tick_limit" ]; then
@@ -292,7 +294,7 @@ _audit_github_query() {
   shift 2
   output_file="$(mktemp "${TMPDIR:-/tmp}/audit-github.XXXXXX")" \
     || { _audit_github_fail "cannot create a temporary file for ${description}"; return; }
-  ( cd "$root" 2>/dev/null && _audit_github_run "$output_file" "$@" )
+  ( cd "$root" 2>/dev/null && _audit_github_run "$output_file" /dev/null "$@" )
   run_status=$?
   answer="$(cat "$output_file" 2>/dev/null)"
   rm -f "$output_file"

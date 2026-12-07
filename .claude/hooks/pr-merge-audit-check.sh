@@ -9,9 +9,11 @@
 # Claude launches, including the branch's own CLI bundle, can still write it.
 # This gate allows a merge of pull request <n> only
 # when the record for <n>'s current head, as `gh pr view <n>` reports it,
-# exists, parses, says `clean`, and names <n> and that head. Every read error
-# denies. A push after the audit moves the head and so needs a new audit. This
-# gate reads no PR review record (wiki/decisions/PR Review Step.md).
+# exists, parses, says `clean`, names <n> and that head, and was audited from a
+# merge base on <n>'s current base branch. Every read error denies. A push
+# after the audit moves the head and so needs a new audit; an `--auto` merge
+# must name the audited head with `--match-head-commit`
+# (pr-merge-audit-check-binding.sh).
 #
 # Checked in this order, the first that decides wins. Ahead of all four, while
 # the autonomy switch is live, may_merge not true denies every merge
@@ -37,8 +39,12 @@
 #      (.gaia/scripts/chore-deps-skip.sh). /update-deps runs the full quality
 #      gate before pushing.
 #
-#   A member resolver that cannot answer denies: an unknown member set is not
-#   an empty one.
+#   A member resolver that cannot answer turns both bypasses off: an unknown
+#   member set is not an empty one. The record check still decides.
+#
+#   Either bypass denies when the driver's record for local HEAD exists and is
+#   not clean, and when the pull request's review record is incomplete
+#   (pr-merge-audit-check-review.sh), before it posts any stamp.
 #
 #   4. The record check above.
 #
@@ -219,6 +225,25 @@ done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
 
+# Every gh call from here on, the sourced libraries' included, runs through
+# this function and so under the per-call bound of the runner in
+# audit-base-provenance.sh. gh has no request timeout of its own, and the
+# harness lets a hook that times out pass its merge, so one hung call would
+# fail this gate open. A call past the bound answers as a failed call, which
+# every caller already reads as no answer. The hook's registered timeout in
+# .claude/settings.json sits above the sum of the calls one run can make.
+gh() {
+  local output_file error_file run_status
+  output_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || return 1
+  error_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || { rm -f "$output_file"; return 1; }
+  _audit_github_run "$output_file" "$error_file" "$@"
+  run_status=$?
+  cat "$output_file" 2>/dev/null
+  cat "$error_file" >&2 2>/dev/null
+  rm -f "$output_file" "$error_file"
+  return "$run_status"
+}
+
 # gate_emit_deny <reason>: print the deny decision for <reason> and exit.
 gate_emit_deny() {
   jq -n --arg reason "$1$gate_arm_note" '{
@@ -234,13 +259,15 @@ gate_emit_deny() {
 # The gate's remaining checks live in two more siblings beside this file:
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
+#   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes
 # A gate missing one would decide a merge without the check it holds, so each
 # must exist and define its last function once sourced (bash 3.2 can stop part
 # way through a file it cannot parse and carry on), or the gate denies.
 _gate_sibling_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || _gate_sibling_directory=''
 _gate_sibling_spans='
-  binding:gate_require_clean_record
+  binding:gate_deny_unclean_bypass_record
   bypass:gate_post_bypass_stamp
+  review:gate_require_pr_review
 '
 for _gate_sibling_span in $_gate_sibling_spans; do
   _gate_sibling_file="${_gate_sibling_directory}/pr-merge-audit-check-${_gate_sibling_span%%:*}.sh"
@@ -285,16 +312,19 @@ root="$(gaia_resolve_main_root 2>/dev/null)" || root=""
 [ -n "$root" ] || root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 tree_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
-# 2 and 3. The bypasses need a checkout to classify and a parsed roster; with
-# neither they do not fire, and the record check decides. Each first asks which
-# Code Audit Team members the diff dispatches (gate_resolve_members).
-if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null; then
-  gate_resolve_members
+# 2 and 3. The bypasses need a checkout to classify, a parsed roster and an
+# answer from the member resolver; without all three they do not fire, and the
+# record check decides.
+if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_members; then
   if [ -z "$gate_members" ] && check_out_of_scope_pr; then
+    gate_deny_unclean_bypass_record
+    gate_require_pr_review
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
     exit 0
   fi
   if { [ -z "$gate_members" ] || [ "$gate_members" = code-audit-frontend ]; } && check_chore_deps_pr; then
+    gate_deny_unclean_bypass_record
+    gate_require_pr_review
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi
@@ -302,8 +332,10 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null; then
   # request the merge names, which may hold a clean record of its own (another
   # pull request merged from this checkout, or this one's moved head). The
   # record check decides first, in a subshell so its deny does not end the
-  # hook: no output is its allow. Only when it denies does the more specific
-  # unbound or stale-head deny replace its text.
+  # hook: no output is its allow. A deny for a record that ended parked or
+  # interrupted stands as it is, since pulling or respelling would not clear
+  # it; any other deny is replaced by the more specific unbound or stale-head
+  # one.
   # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   if [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
     _gate_record_decision_exit=0
@@ -311,6 +343,9 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null; then
     if [ "$_gate_record_decision_exit" -eq 0 ] && [ -z "$_gate_record_decision" ]; then
       exit 0
     fi
+    case "$_gate_record_decision" in
+      *', not clean: '*) printf '%s\n' "$_gate_record_decision"; exit 0 ;;
+    esac
     if [ "$out_of_scope_unbound" -eq 1 ]; then
       gate_deny_unbound_bypass 'every path it changes is outside audit scope'
     fi

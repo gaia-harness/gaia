@@ -10,8 +10,8 @@
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
 
 # resolve_pr_record: read this pull request's record once into
-# $pr_record_title, $pr_record_base, $pr_record_head, $pr_record_number and
-# $pr_record_files. Memoized on $pr_record_read, which is what distinguishes
+# $pr_record_title, $pr_record_base, $pr_record_head, $pr_record_number,
+# $pr_record_files, $pr_record_body and $pr_record_head_ref. Memoized on $pr_record_read, which is what distinguishes
 # "not read yet" from "read, and the answer was nothing".
 #
 # One read rather than one per field. `gh` carries no request timeout of its
@@ -20,8 +20,9 @@
 # failure (no gh, no auth, no PR for this branch, network error) leaves every
 # field empty and each consumer takes its own no-answer path.
 #
-# The consumers are the two bypasses, the bypass stamp, and
-# gate_command_names_the_record_pr.
+# The consumers are the two bypasses, the bypass stamp, the PR review check,
+# gate_command_names_the_record_pr, and the record check's head and base when
+# the merge names this same pull request.
 #
 # Every field is initialized HERE, at parent level, and that placement is
 # load-bearing rather than cosmetic. This script runs under `set -uo
@@ -37,12 +38,14 @@ pr_record_base=""
 pr_record_head=""
 pr_record_number=""
 pr_record_files=""
+pr_record_body=""
+pr_record_head_ref=""
 resolve_pr_record() {
   [ -z "$pr_record_read" ] || return 0
   pr_record_read=yes
 
   command -v gh >/dev/null 2>&1 || return 0
-  pr_record=$(gh pr view --json title,baseRefName,headRefOid,number,files 2>/dev/null || true)
+  pr_record=$(gh pr view --json title,baseRefName,headRefOid,headRefName,number,files,body 2>/dev/null || true)
   [ -n "$pr_record" ] || return 0
 
   # `// ""` so a JSON null reaches the callers as the same empty string an
@@ -55,6 +58,8 @@ resolve_pr_record() {
   pr_record_head=$(printf '%s' "$pr_record" | jq -r '.headRefOid // ""' 2>/dev/null || true)
   pr_record_number=$(printf '%s' "$pr_record" | jq -r '.number // ""' 2>/dev/null || true)
   pr_record_files=$(printf '%s' "$pr_record" | jq -r '(.files // [])[] | .path // empty' 2>/dev/null || true)
+  pr_record_body=$(printf '%s' "$pr_record" | jq -r '.body // ""' 2>/dev/null || true)
+  pr_record_head_ref=$(printf '%s' "$pr_record" | jq -r '.headRefName // ""' 2>/dev/null || true)
 }
 
 # gate_resolve_members: set $gate_members to the Code Audit Team members this
@@ -64,24 +69,22 @@ resolve_pr_record() {
 # classifier's allowlist takes whole folders (.claude/, .gaia/), and a member
 # owns paths inside them (hooks, scripts), so the allowlist alone would clear a
 # hook change with no audit. A resolver that is absent, not executable, or
-# exits non-zero denies the merge: an unanswerable member query is not an empty
-# set, and a branch can drop the resolver or its exec bit as easily as break
-# it. The `cd` lives in a command substitution, so it never reaches the rest of
-# the hook.
+# exits non-zero returns 1: an unanswerable member query is not an empty set,
+# so neither bypass fires and the record check decides, which never needs the
+# member set. The `cd` lives in a command substitution, so it never reaches the
+# rest of the hook.
 gate_members=""
 gate_resolve_members() {
   local resolver_exit_status=0
   if [ ! -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ]; then
-    gate_emit_deny "PR merge gate: the Code Audit Team member resolver is missing or not executable in the tree at ${tree_root} (.gaia/scripts/resolve-audit-members.sh), so this gate cannot tell which members HEAD ${sha:0:12} dispatches. An unknown member set is not an empty one, so neither bypass can fire, and this gate denies rather than guess.
-
-To unblock: restore .gaia/scripts/resolve-audit-members.sh with its exec bit (it ships with the framework) and retry."
+    echo "PR merge gate: the Code Audit Team member resolver is missing or not executable in the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
+    return 1
   fi
   gate_members="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
     || resolver_exit_status=$?
   [ "$resolver_exit_status" -eq 0 ] && return 0
-  gate_emit_deny "PR merge gate: the Code Audit Team member resolver cannot answer for HEAD ${sha:0:12}: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}. An unknown member set is not an empty one, so neither bypass can fire, and this gate denies rather than guess.
-
-To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, fix what its stderr names, and retry."
+  echo "PR merge gate: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
+  return 1
 }
 
 # gate_bypass_head_is_bound: does the pull request's recorded head equal local

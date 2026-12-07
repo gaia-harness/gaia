@@ -52,7 +52,7 @@ The slim audit prints the offer line before its verdict line. Unattended, a fire
 
 Once a flow runs, it publishes one verdict, `clean`, `parked` or `interrupted`:
 
-- **The verdict record**, `<main checkout>/.gaia/local/protected/audit/record-<head>.json`, which Claude's tools cannot write. The merge gate reads it ([[PR Merge Workflow]]).
+- **The verdict record**, `<main checkout>/.gaia/local/protected/audit/record-<head>.json`, which Claude's tools cannot write. The merge gate reads it ([[PR Merge Workflow]]) and checks no head stamp in the PR body, since the driver commits its own fixes and writes none.
 - **The summary comment** on the PR, edited in place on a rerun, and the build-cost block in the PR body.
 - **The `GAIA-Audit` status** on the head, then `gh pr ready` on clean, or the park on parked (`autonomy-park.sh --reason audit`, which pushes, comments and marks the branch parked).
 
