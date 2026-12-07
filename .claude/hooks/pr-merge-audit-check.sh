@@ -322,7 +322,7 @@ fi
 if _fork_deny_reason=$(gaia_cross_repo_deny_reason "$_fork_check_reference" '' \
   'PR merge gate: ' \
   "PR merge gate: cannot tell whether pull request ${_fork_check_reference:-for the current branch}" \
-  "so it denies rather than risk merging one. $(gate_gh_failure_hint) and retry." \
+  "so it denies rather than risk merging one. $(gate_gh_failure_hint) Retry." \
   "$gate_arm_note"); then
   jq -n --arg reason "$_fork_deny_reason" '{
     hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
