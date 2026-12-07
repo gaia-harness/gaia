@@ -239,3 +239,34 @@ plant_record() {
   run run_hook
   [ "$(decision_of)" = "deny" ]
 }
+
+# bats test_tags=protected
+@test "time budget: once the hook has run 200 seconds it starts no gh call and denies a merge a clean record would allow" {
+  install_gh_array_mock '[]'
+  # Wrap the mock so every gh invocation leaves a line in a call log.
+  mv "$GH_BIN/gh" "$GH_BIN/gh-answers"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/gh-calls.log" "$GH_BIN/gh-answers" > "$GH_BIN/gh"
+  chmod +x "$GH_BIN/gh"
+  plant_record clean
+
+  echo "case: merge hook: inside its time budget a clean record allows"
+  : > "$BATS_TEST_TMPDIR/gh-calls.log"
+  run run_hook
+  [ "$status" -eq 0 ] || return 1
+  [ "$(decision_of)" = "allow" ] || return 1
+  # The mock is reachable: the allowed run did call gh.
+  [ -s "$BATS_TEST_TMPDIR/gh-calls.log" ] || return 1
+
+  echo "case: merge hook: a hook that has already run 200 seconds denies without calling gh"
+  # bash reads SECONDS from its environment as the time already elapsed, so the
+  # hook starts with its whole gh budget spent.
+  : > "$BATS_TEST_TMPDIR/gh-calls.log"
+  local input
+  input=$(jq -nc '{tool_name:"Bash",tool_input:{command:"gh pr merge --squash"}}')
+  run bash -c 'cd "$1" && printf "%s" "$2" | env SECONDS=200 "$3" 2>/dev/null' _ "$SANDBOX" "$input" "$SCRIPT"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(decision_of)" = "deny" ] || return 1
+  [ -s "$BATS_TEST_TMPDIR/gh-calls.log" ] && return 1
+  true
+}

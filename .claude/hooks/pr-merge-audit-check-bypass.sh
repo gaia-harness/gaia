@@ -64,8 +64,8 @@ resolve_pr_record() {
 
 # gate_resolve_members: set $gate_members to the Code Audit Team members this
 # diff dispatches, one per line, from the ACTING tree's resolver
-# (.gaia/scripts/resolve-audit-members.sh), the same one the audit loop
-# dispatches by. An empty set is what lets the out-of-scope bypass fire: the
+# (.gaia/scripts/resolve-audit-members.sh), the same one PR Merge Workflow's
+# out-of-scope rule names. An empty set is what lets the out-of-scope bypass fire: the
 # classifier's allowlist takes whole folders (.claude/, .gaia/), and a member
 # owns paths inside them (hooks, scripts), so the allowlist alone would clear a
 # hook change with no audit. A resolver that is absent, not executable, or

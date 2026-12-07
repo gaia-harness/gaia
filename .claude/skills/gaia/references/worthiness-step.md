@@ -80,7 +80,7 @@ Residuals, refused deletes and filings go in the caller's summary.
 
 ## The late pass
 
-After a `clean` audit unit and before the `GAIA-Audit` status, the main thread runs `route` again, because a test can still reach it unjudged: a unit that stopped before its round's worthiness step, or a commit made outside a unit. The late pass recommends a residual, so the clean round stays the last word. Each route value has one arm:
+After `gaia audit run` ends `audit clean` and before the merge, the main thread runs `route` again, because the audit's own worthiness pass records verdicts and fixes nothing, so a test it judged `fix` or `delete` reaches the merge unrepaired. The late pass recommends a residual, so the clean audit stays the last word. Each route value has one arm:
 
 - `keep`, `settled`: nothing.
 - `evaluate`: the Evaluate step. It moves no HEAD. Route again afterwards.

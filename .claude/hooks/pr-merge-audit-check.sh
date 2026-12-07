@@ -227,20 +227,43 @@ done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
 
-# Every gh call from here on, the sourced libraries' included, runs under the
-# per-call bound of the runner in audit-base-provenance.sh: through this
-# function, or through the runner directly (_audit_github_query). gh has no
-# request timeout of its own, and the harness lets a hook that times out pass
-# its merge, so one hung call would fail this gate open. A call past the bound
-# answers as a failed call, which every caller already reads as no answer. The
-# hook's registered timeout in .claude/settings.json sits above the sum of the
-# calls one run can make.
+# Every gh call from here on, the sourced libraries' included, runs through
+# this function; none reaches the shared runner's direct entry points. The
+# harness lets a hook that times out pass its merge, so a hung call would fail
+# this gate open. Both bounds are wall-clock ($SECONDS, from process start),
+# not the shared runner's `sleep 0.1` tick count, which oversleeps under load.
+# A call is cut just past _audit_github_deadline_seconds (at most 15 s), and no
+# call starts after gate_gh_budget_seconds, so the run ends about 216 s in,
+# inside the 240 s registered timeout whatever the local work cost. A cut or
+# unstarted call answers 124, which every caller reads as no answer.
+gate_gh_budget_seconds=200
 # shellcheck disable=SC2329  # invoked by name: every later `gh` call in this hook and its sourced files resolves here
 gh() {
   local output_file error_file run_status
+  if [ "$SECONDS" -ge "$gate_gh_budget_seconds" ]; then
+    printf 'PR merge gate: gh not run: this hook has used its %ss time budget\n' "$gate_gh_budget_seconds" >&2
+    return 124
+  fi
+  type -P gh >/dev/null 2>&1 || return 127
   output_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || return 1
   error_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || { rm -f "$output_file"; return 1; }
-  _audit_github_run "$output_file" "$error_file" "$@"
+  # Job control in the subshell only gives gh its own process group (bash 3.2 too).
+  (
+    set -m
+    local deadline started gh_pid
+    deadline=$(_audit_github_deadline_seconds)
+    started=$SECONDS
+    GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 command gh "$@" >"$output_file" 2>"$error_file" </dev/null &
+    gh_pid=$!
+    while kill -0 "$gh_pid" 2>/dev/null; do
+      if [ $((SECONDS - started)) -gt "$deadline" ]; then
+        kill -TERM -- "-$gh_pid" 2>/dev/null; sleep 0.2; kill -KILL -- "-$gh_pid" 2>/dev/null
+        wait "$gh_pid" 2>/dev/null; exit 124
+      fi
+      sleep 0.1
+    done
+    wait "$gh_pid"
+  ) 2>/dev/null
   run_status=$?
   cat "$output_file" 2>/dev/null
   cat "$error_file" >&2 2>/dev/null
@@ -343,10 +366,10 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
   # request the merge names, which may hold a clean record of its own (another
   # pull request merged from this checkout, or this one's moved head). The
   # record check decides first, in a subshell so its deny does not end the
-  # hook: no output is its allow. A deny for a record that ended parked or
-  # interrupted stands as it is, since pulling or respelling would not clear
-  # it; any other deny is replaced by the more specific unbound or stale-head
-  # one.
+  # hook: no output is its allow. The unbound or stale-head deny replaces only
+  # the no-record deny (its remedy, an audit, is not owed) and the unreadable-
+  # target denies (the binding failure itself). Any other record deny (parked,
+  # --auto naming no head, unfetched base) names its own fix, so it stands.
   # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   if [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
     _gate_record_decision_exit=0
@@ -355,7 +378,10 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
       exit 0
     fi
     case "$_gate_record_decision" in
-      *', not clean: '*) printf '%s\n' "$_gate_record_decision"; exit 0 ;;
+      *' has no audit record for its head '* \
+        | *'cannot read the merge command well enough to tell which pull request it targets'* \
+        | *'not a pull request number, and this gate checks a record only'*) ;;
+      *) printf '%s\n' "$_gate_record_decision"; exit 0 ;;
     esac
     if [ "$out_of_scope_unbound" -eq 1 ]; then
       gate_deny_unbound_bypass 'every path it changes is outside audit scope'

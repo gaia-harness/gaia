@@ -529,6 +529,24 @@ CASES
   true
 }
 
+# The unbound deny replaces only the record check's no-record and
+# unreadable-target denies. A record deny with its own remedy, here the
+# --auto binding of a pull request that holds a clean record, reaches the
+# user as it is, or a retry of the same command meets the same deny.
+@test "an unbound bypass passes the record check's --auto deny through, naming the head that binds" {
+  local other_github_head='0123456789abcdef0123456789abcdef01234567'
+  mgf_commit "wiki/page.md" "doc"
+  mgf_record 12 false "docs: page" "wiki/page.md"
+  jq -c --arg head "$other_github_head" '.number = 31 | .headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
+  mgf_audit_record 31 clean "$other_github_head" >/dev/null
+  mgf_run_merge 'gh pr merge 31 --auto --squash'
+  assert_denied || return 1
+  reason | grep -qF -- "--match-head-commit ${other_github_head}" || { printf 'deny does not name the binding head: %s\n' "$(reason)" >&2; return 1; }
+  reason | grep -qF -- 'needs no audit' && { printf 'the unbound deny replaced the --auto deny: %s\n' "$(reason)" >&2; return 1; }
+  mgf_run_merge "gh pr merge 31 --auto --squash --match-head-commit ${other_github_head}"
+  assert_allowed
+}
+
 # bats test_tags=protected
 @test "both bypasses deny, naming pull-or-push, when the record's head is not local HEAD" {
   local moved_head='0123456789abcdef0123456789abcdef01234567'
@@ -661,6 +679,121 @@ chore_deps_row() {
   assert_denied
 }
 
+# On an empty range this gate scopes to local HEAD, so on a checkout synced to
+# its base every merge would see an empty change set. Each row breaks one
+# conjunct of gate_empty_is_decisive and must deny with no stamp: the merge
+# names another pull request (the command binding), and the record's base
+# branch is not fetched so the base falls to the default branch (the pr-record
+# anchor). With no remote-tracking ref at all the base is local, which the
+# anchor and the trust level both refuse; a pr-record anchor is only ever
+# reached through a verified remote ref, so no row isolates the trust level.
+@test "an empty range permits only when every conjunct holds (case table)" {
+  local row command_line cases=0
+  git -C "$REPO" reset --quiet --hard main
+  mgf_record 12 false "chore: nothing"
+  cp "$MGF_STUB_DIRECTORY/record.json" "$BATS_TEST_TMPDIR/original-record.json"
+  echo "case: control"
+  mgf_run_merge 'gh pr merge 12 --squash'
+  assert_allowed || return 1
+  for row in other-pr unfetched-base local-base; do
+    echo "case: $row"
+    cases=$((cases + 1))
+    cp "$BATS_TEST_TMPDIR/original-record.json" "$MGF_STUB_DIRECTORY/record.json"
+    command_line='gh pr merge 12 --squash'
+    case "$row" in
+      other-pr) command_line='gh pr merge 31 --squash' ;;
+      unfetched-base)
+        jq -c '.baseRefName = "release"' "$BATS_TEST_TMPDIR/original-record.json" > "$MGF_STUB_DIRECTORY/record.json"
+        ;;
+      local-base)
+        git -C "$REPO" symbolic-ref --delete refs/remotes/origin/HEAD
+        git -C "$REPO" update-ref -d refs/remotes/origin/main
+        ;;
+    esac
+    : > "$MGF_GH_LOG"
+    mgf_run_merge "$command_line"
+    assert_denied || return 1
+    grep -qF -- 'the base-to-HEAD range is empty' <<<"$stderr" && { printf 'the empty range decided row %s\n' "$row" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted on row $row" >&2; return 1; }
+  done
+  [ "$cases" -eq 3 ]
+}
+
+# Every allow is a silent exit 0: an explicit allow would short-circuit the
+# permission system for every merge this gate sees.
+@test "the gate emits no permissionDecision allow at all" {
+  local gate_file checked=0
+  for gate_file in "$MGF_HOOK" "${MGF_HOOK%.sh}"-*.sh; do
+    [ -f "$gate_file" ] || continue
+    checked=$((checked + 1))
+    grep -qE -- 'permissionDecision"?[[:space:]]*:[[:space:]]*\\?"allow' "$gate_file" && { echo "$gate_file emits an allow" >&2; return 1; }
+  done
+  [ "$checked" -gt 1 ]
+}
+
+# The repo-scope verdict covers the whole tool call: a foreign command or a
+# cd that may not move the merge never carries a home merge past the gate.
+@test "a foreign command or cd in the same call never exempts a home merge (case table)" {
+  local other command_line cases=0
+  in_scope_pr
+  git -C "$REPO" remote set-url origin https://github.com/gaia-react/gaia.git
+  other="$BATS_TEST_TMPDIR/other-repository"
+  git init --quiet --initial-branch=main "$other"
+  for command_line in \
+    'gh pr merge 5 -R other-org/other-repo && gh pr merge 12 --squash' \
+    'gh pr merge 5 -R other-org/other-repo; gh pr merge 12 --squash' \
+    'gh pr view 5 -R other-org/other-repo && gh pr merge 12 --squash' \
+    "$(printf '(\ncd %s\n)\ngh pr merge 12 --squash' "$other")" \
+    "$(printf 'false && # c\ncd %s\ngh pr merge 12 --squash' "$other")"; do
+    echo "case: $command_line"
+    cases=$((cases + 1))
+    mgf_run_merge "$command_line"
+    assert_denied || return 1
+  done
+  [ "$cases" -eq 5 ]
+}
+
+# Which shapes reach the gate. A merge the shell may run arms and denies (PR 12
+# has no record); a merge that is provably data, or no merge at all, never arms.
+@test "arming: which command shapes reach the gate (case table)" {
+  local index cases=0
+  local -a commands expected
+  in_scope_pr
+  commands=(
+    $'gh pr merge 12 --squash\nEOF\n'
+    $'echo hi\ngh pr merge 12 --squash\n'
+    $'gh pr create --title t --body "$(cat <<EOF\nSee `gh pr merge 12 --squash`.\nEOF\n)"'
+    $'gh pr create --title t --body "$(cat <<\'EOF\'\nSee `gh pr merge 12 --squash`.\nEOF\n)"'
+    $'gh pr comment 5 --body \'see `gh pr merge 12 --squash`\''
+    $'cat > f.txt <<EOF\ngh pr merge 12 --squash\nEOF\n'"'x'"
+    'git merge --ff-only origin/main'
+  )
+  expected=(deny deny deny allow allow allow allow)
+  [ "${#commands[@]}" -eq "${#expected[@]}" ]
+  for index in "${!commands[@]}"; do
+    echo "case $index: ${commands[$index]}"
+    cases=$((cases + 1))
+    mgf_run_merge "${commands[$index]}"
+    if [ "${expected[$index]}" = allow ]; then
+      assert_allowed || return 1
+    else
+      assert_denied || return 1
+    fi
+  done
+  [ "$cases" -eq "${#expected[@]}" ]
+}
+
+# The payload reader is loaded before the gate knows whether the call is a
+# merge, so its absence blocks loudly (exit 2) rather than reading no command.
+@test "a missing payload reader blocks a merge with exit 2, naming the library" {
+  stage_hooks_copy "$BATS_TEST_TMPDIR/staged-reader"
+  rm -f "$BATS_TEST_TMPDIR/staged-reader/.claude/hooks/lib/hook-payload.sh"
+  in_scope_pr
+  mgf_run_merge 'gh pr merge 12 --squash' "$BATS_TEST_TMPDIR/staged-reader/.claude/hooks/pr-merge-audit-check.sh"
+  [ "$status" -eq 2 ]
+  grep -qF -- 'BLOCKED: pr-merge-audit-check.sh cannot load lib/hook-payload.sh' <<<"$stderr"
+}
+
 @test "a --repo or -R naming another repository exits before the gate; this repository is still gated" {
   in_scope_pr
   git -C "$REPO" remote set-url origin https://github.com/gaia-react/gaia.git
@@ -690,21 +823,23 @@ chore_deps_row() {
 @test "arming: a large non-merge command does not pay an unbounded scan" {
   # The arming scan's cost grows faster than its input and every `gh` call
   # reaches it, so an unbounded scan stalls ordinary Bash calls (about 40s at
-  # 128KB against about 100ms bounded). The ceiling separates the two without
-  # pinning either machine's timing. The command starts `gh ` so the pre-filter
+  # 128KB against about 100ms bounded). At 256KB an unbounded scan costs more
+  # than twice that while a bounded one stays near a second, so a 30s ceiling sits far
+  # above the bounded run under the verify runner's or CI's parallel load and
+  # far below the unbounded one. The command starts `gh ` so the pre-filter
   # admits it and it pays the scan, and word 1 is not `pr`, so it never arms.
   # The command reaches the hook through files: Linux caps one argument at
   # 128KB.
   local command_file payload_file start elapsed
   command_file="$BATS_TEST_TMPDIR/large-command.txt"
   payload_file="$BATS_TEST_TMPDIR/large-payload.json"
-  printf 'gh %s' "$(head -c 131072 < /dev/zero | tr '\0' 'x')" > "$command_file"
+  printf 'gh %s' "$(head -c 262144 < /dev/zero | tr '\0' 'x')" > "$command_file"
   jq -n --rawfile command_line "$command_file" '{tool_name: "Bash", tool_input: {command: $command_line}}' > "$payload_file"
   start=$SECONDS
   run bash -c 'cd "$1" && bash "$3" < "$2"' _ "$REPO" "$payload_file" "$MGF_HOOK"
   elapsed=$(( SECONDS - start ))
   [ "$status" -eq 0 ]
-  [ "$elapsed" -lt 10 ]
+  [ "$elapsed" -lt 30 ]
 }
 
 @test "a non-arming Bash payload spawns exactly one jq process" {
