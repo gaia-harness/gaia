@@ -78,8 +78,11 @@
 # 3 branch or delta mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
-# Branch mode removes the branch's pass record and its chain before it runs;
-# branch and delta mode write a new record only on exit 0 with jq installed:
+# Branch mode removes the branch's pass record and its chain before it runs.
+# A delta that falls back to branch mode keeps them until its own record
+# replaces them, so after a failed fallback the next delta still extends the
+# last pass. Branch and delta mode write a new record only on exit 0 with jq
+# installed:
 #   <main-root>/.gaia/local/protected/verify-pass/<branch-key>.json
 # The audit-loop dispatch gate reads it through the read-only
 # .gaia/tests/helpers/verify-pass-record.sh. The writer lives inline below and
@@ -332,10 +335,6 @@ if [ "$mode" = delta ]; then
     printf 'FALLBACK  %s: running branch mode\n' "$delta_fallback_reason"
     mode=branch
     delta_base=""
-    if [ -n "$record_path" ]; then
-      rm -f "$record_path"
-      rm -rf "${record_path%.json}.chain"
-    fi
   else
     printf 'EXTENDS  the pass recorded for %s\n' "$(verify_short_sha "$delta_base")"
   fi
@@ -604,6 +603,9 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
           preexisting: ($preexisting | split("\n") | map(select(length > 0))),
           flaky: ($flaky | split("\n") | map(select(length > 0)))}' >"$record_temporary" \
       && mv -f "$record_temporary" "$record_path"; then
+      # A branch record starts a new chain; only a delta's fallback reaches
+      # here with the earlier one still on disk.
+      [ "$mode" = branch ] && rm -rf "${record_path%.json}.chain"
       printf 'Pass record written: %s\n' "$record_path"
     else
       [ -n "$record_temporary" ] && rm -f "$record_temporary"

@@ -94,6 +94,29 @@ record_field() {
   [ ! -e "$CHAIN_DIRECTORY/$passed_head.json" ]
 }
 
+@test "a failing delta that fell back keeps the pass, so the fix's re-check extends it" {
+  branch_pass
+  local passed_head
+  passed_head="$(vhf_git rev-parse HEAD)"
+  # Y: a harness path forces the fallback, and a red suite fails it.
+  printf 'broken\n' >"$VHF_ROOT/control/s1-input"
+  change tools/transient-lib.sh '# a shared library'
+  change src/s1-input.txt 's1 changed' 'a commit that turns a suite red'
+  run_runner delta
+  [ "$status" -eq 1 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has 'FALLBACK  the delta touches harness scope'
+  [ "$(record_field head)" = "$passed_head" ]
+  # Z: the fix drops the harness path and turns the suite green.
+  rm -f "$VHF_ROOT/control/s1-input"
+  vhf_git rm -q tools/transient-lib.sh
+  vhf_commit 'the fix'
+  run_runner delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has "EXTENDS  the pass recorded for $(vhf_git rev-parse --short "$passed_head")"
+  grep -qF FALLBACK <<<"$output" && { printf 'unexpected fallback:\n%s\n' "$output" >&2; return 1; }
+  [ "$(record_field extends)" = "$passed_head" ]
+}
+
 @test "each condition the earlier pass cannot speak for falls back to branch mode" {
   local row passed_head
   for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself refused-record dependency-scope bats-runner classifier-failure; do
