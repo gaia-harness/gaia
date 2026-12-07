@@ -263,8 +263,8 @@ gaia_gh_subcommand_index() {
 # gate that binds auto-merge), and GAIA_GH_MERGE_MATCH_HEAD to its last
 # `--match-head-commit` value. Both are read only from flag positions, so a
 # lookalike word that is another flag's value (`-t --match-head-commit=<x>`)
-# is never one of them. Returns 0 when both are populated from a
-# merge invocation it read completely, 1 when it abstains: the tool call's
+# is never one of them. Returns 0 when it read the merge invocation
+# completely, any of the four left empty, 1 when it abstains: the tool call's
 # first command is not the merge, or the merge carries a flag shape this
 # parser does not model.
 #

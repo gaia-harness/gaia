@@ -478,7 +478,7 @@ CASES
   [ "$(mgf_post_count)" -eq 1 ]
 }
 
-# Each bypass row is crossed with every --auto spelling that does not name
+# Each bypass row is crossed with these --auto spellings that do not name
 # local HEAD: no flag, the `=true` form, a flag naming another head, and local
 # HEAD carried only as a --subject value, which binds nothing. Each must deny
 # with no stamp POST; a bound --auto then allows, so the denies come from the

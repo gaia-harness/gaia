@@ -106,7 +106,7 @@ gate_empty_is_decisive() {
 
 # gate_merge_flags_bind_head <number> <head> [<head label>]: deny a merge
 # command whose `--match-head-commit` names a head other than <head>, the head
-# that cleared it, or that runs `--auto` without that flag. An empty <number>
+# the record or the bypass cleared, or that runs `--auto` without that flag. An empty <number>
 # (a bypass whose pull request record carried none) leaves the number out of
 # the suggested command, since gh takes no prose in that slot. <head label>
 # names what cleared <head>; a bypass passes its own, because "the audited

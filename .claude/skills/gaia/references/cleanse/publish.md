@@ -45,7 +45,7 @@ Every command below runs from `RESOLVED_ROOT`, on `<CLEANSE_BRANCH>`, whichever 
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
    ```
 
-   `--auto` queues the merge behind required checks, bound to `<HEAD>`, the pull request's full head sha (`wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`) (the oracle check before `gh pr create` already confirmed whether a marker is owed). Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<CLEANSE_BRANCH>`. Every arm but `CONFLICTING` ends the run. (Run ends here.)
+   `--auto` queues the merge behind required checks, bound to `<HEAD>`, the pull request's full head sha. Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<CLEANSE_BRANCH>`. Every arm but `CONFLICTING` ends the run. (Run ends here.)
 
 ## Failure handling
 

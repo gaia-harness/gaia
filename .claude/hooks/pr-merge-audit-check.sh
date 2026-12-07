@@ -44,8 +44,9 @@
 #
 #   Either bypass denies when the driver's record for local HEAD exists and is
 #   not clean, when the pull request's review record is incomplete
-#   (pr-merge-audit-check-review.sh), and when an `--auto` merge does not name
-#   local HEAD with `--match-head-commit`, before it posts any stamp.
+#   (pr-merge-audit-check-review.sh), and when the merge's `--match-head-commit`
+#   names a head other than local HEAD or it runs `--auto` without that flag,
+#   before it posts any stamp.
 #
 #   4. The record check above.
 #
