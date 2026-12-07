@@ -200,15 +200,19 @@ assert_no_branches_call() {
   [ "$(mgf_post_count)" -eq 0 ]
 }
 
-@test "no stamp when the pull request's recorded head is not local HEAD, and the reason names the manual command" {
+@test "no stamp and a deny naming pull-or-push when the pull request's recorded head is not local HEAD" {
+  local reason
   mgf_commit "wiki/page.md" "doc"
   mgf_record 12 false "docs: page" "wiki/page.md"
   mgf_commit "wiki/other.md" "unpushed"
 
   mgf_run_merge "gh pr merge 12 --squash"
-  [ "$(mgf_post_count)" -eq 0 ]
-  grep -qF -- 'GAIA-Audit bypass status not posted' <<<"$stderr" || return 1
-  grep -qF -- 'gh api -X POST' <<<"$stderr" || return 1
+  [ "$(mgf_post_count)" -eq 0 ] || return 1
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || return 1
+  reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
+  grep -qF -- 'is not the head the pull request records' <<<"$reason" || return 1
+  grep -qF -- 'git pull' <<<"$reason"
 }
 
 # The head GitHub reports on a numbered read after the classification is a

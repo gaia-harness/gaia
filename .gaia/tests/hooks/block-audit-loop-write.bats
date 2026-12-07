@@ -726,7 +726,7 @@ assert_reaper_denied() {
 
 # --- deny text, every class ---
 
-@test "each deny message names the guard and its class and no checkpoint answer" {
+@test "each deny message carries its class fragments and names no checkpoint answer" {
   local row frag class_name fragments
   local channels='block-audit-loop-write.sh'
   local rows=(
