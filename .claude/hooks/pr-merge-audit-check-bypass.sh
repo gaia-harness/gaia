@@ -74,14 +74,14 @@ gate_resolve_members() {
   if [ ! -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ]; then
     gate_emit_deny "PR merge gate: the Code Audit Team member resolver is missing or not executable in the tree at ${tree_root} (.gaia/scripts/resolve-audit-members.sh), so this gate cannot tell which members HEAD ${sha:0:12} dispatches. An unknown member set is not an empty one, so neither bypass can fire, and this gate denies rather than guess.
 
-To unblock: restore .gaia/scripts/resolve-audit-members.sh with its exec bit (it ships with the framework) and retry. Or run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
+To unblock: restore .gaia/scripts/resolve-audit-members.sh with its exec bit (it ships with the framework) and retry."
   fi
   gate_members="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
     || resolver_exit_status=$?
   [ "$resolver_exit_status" -eq 0 ] && return 0
   gate_emit_deny "PR merge gate: the Code Audit Team member resolver cannot answer for HEAD ${sha:0:12}: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}. An unknown member set is not an empty one, so neither bypass can fire, and this gate denies rather than guess.
 
-To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, fix what its stderr names, and retry. Or run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
+To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, fix what its stderr names, and retry."
 }
 
 # gate_bypass_head_is_bound: does the pull request's recorded head equal local
@@ -330,7 +330,8 @@ gate_post_bypass_stamp() {
   local description="$1"
   resolve_pr_record
   if [ -z "$pr_record_number" ] || [ "$pr_record_head" != "$sha" ]; then
-    gate_emit_deny "PR merge gate: a bypass (${description}) fired for pull request ${pr_record_number:-<unknown>} at recorded head ${pr_record_head:0:12}, but that is not local HEAD ${sha:0:12}, so it was never bound to the head it classified. This is a gate defect, and it denies rather than allow the merge. Report it, then run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
+    local recorded_head="${pr_record_head:0:12}"
+    gate_emit_deny "PR merge gate: a bypass (${description}) fired for pull request ${pr_record_number:-<unknown>} at recorded head ${recorded_head:-<none>}, but that is not local HEAD ${sha:0:12}, so it was never bound to the head it classified. This is a gate defect, and it denies rather than allow the merge. Report it, then run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
   fi
   audit_post_bypass_status "$pr_record_number" "$sha" "$description"
 }

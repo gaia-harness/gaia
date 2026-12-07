@@ -225,48 +225,6 @@ github-head|deny|has no audit record for its head 0123456789ab'
 }
 
 # A checkout whose own pull request qualifies for a bypass that does not bind
-# (the merge names another number, or the head moved) still lets the record
-# check decide: a clean record for the named pull request's GitHub head clears
-# the merge, and only a record deny takes the unbound or stale-head text.
-@test "an unbound or stale-head bypass falls to the record check, which allows a clean record (case table)" {
-  local row
-  for row in other-pr-clean other-pr-missing stale-head-clean stale-head-missing; do
-    echo "case: $row"
-    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
-    mgf_init
-    write_builtin_descriptor "$REPO"
-    mgf_commit "wiki/page.md" "doc"
-    mgf_record 12 false "docs: page" "wiki/page.md"
-    case "$row" in
-      other-pr-*)
-        jq -c '.number = 31 | .headRefOid = "0123456789abcdef0123456789abcdef01234567"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/numbered-record.json"
-        [ "$row" = other-pr-missing ] || mgf_audit_record 31 clean 0123456789abcdef0123456789abcdef01234567 >/dev/null
-        mgf_run_merge 'gh pr merge 31 --squash'
-        ;;
-      stale-head-*)
-        [ "$row" = stale-head-missing ] || mgf_audit_record 12 clean >/dev/null
-        mgf_commit "wiki/other.md" "unpushed"
-        mgf_run_merge 'gh pr merge 12 --squash'
-        ;;
-    esac
-    case "$row" in
-      *-clean)
-        assert_allowed || return 1
-        [ "$(mgf_post_count)" -eq 0 ] || return 1
-        ;;
-      other-pr-missing)
-        assert_denied || return 1
-        reason | grep -qF -- 'needs no audit' || return 1
-        ;;
-      stale-head-missing)
-        assert_denied || return 1
-        reason | grep -qF -- 'not local HEAD' || return 1
-        ;;
-    esac
-  done
-}
-
-# A checkout whose own pull request qualifies for a bypass that does not bind
 # (the merge names another number, or the recorded head is not local HEAD)
 # lets the record check decide for the named pull request's GitHub head: a
 # clean record for that head clears the merge, and anything else denies,
