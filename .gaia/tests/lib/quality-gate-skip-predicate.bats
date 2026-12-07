@@ -19,8 +19,9 @@ teardown() {
   rm -rf "$TMP_REPO"
 }
 
-# The fenced block that follows the "Quick check:" line, its relative CLI
-# path pinned to this checkout's bundle since the command runs in a temp repo.
+# The fenced block that follows the "Quick check:" line, its CLI path pinned to
+# this checkout's bundle since the command runs in a temp repo: the snippet's
+# repository-root prefix would resolve to the temp repo, which has no bundle.
 page_quick_check() {
   local command
   command="$(awk '
@@ -29,6 +30,7 @@ page_quick_check() {
     in_block && /^```$/ { exit }
     in_block { print }
   ' "$PAGE")"
+  command="${command//'$(git rev-parse --show-toplevel)/'/}"
   printf '%s\n' "${command//.gaia\/cli\/gaia/$REPO_ROOT/.gaia/cli/gaia}"
 }
 

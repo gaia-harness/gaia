@@ -227,11 +227,13 @@ done
 
 # Every gh call from here on, the sourced libraries' included, runs under the
 # per-call bound of the runner in audit-base-provenance.sh: through this
-# function, or through the runner directly (_audit_github_query). gh has no request timeout of its own, and the
-# harness lets a hook that times out pass its merge, so one hung call would
-# fail this gate open. A call past the bound answers as a failed call, which
-# every caller already reads as no answer. The hook's registered timeout in
-# .claude/settings.json sits above the sum of the calls one run can make.
+# function, or through the runner directly (_audit_github_query). gh has no
+# request timeout of its own, and the harness lets a hook that times out pass
+# its merge, so one hung call would fail this gate open. A call past the bound
+# answers as a failed call, which every caller already reads as no answer. The
+# hook's registered timeout in .claude/settings.json sits above the sum of the
+# calls one run can make.
+# shellcheck disable=SC2329  # invoked by name: every later `gh` call in this hook and its sourced files resolves here
 gh() {
   local output_file error_file run_status
   output_file="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-gh.XXXXXX")" || return 1
