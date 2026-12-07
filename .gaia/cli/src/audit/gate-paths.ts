@@ -1,7 +1,8 @@
 /**
  * `gaia audit gate-paths`: the Quality Gate's Quick check. Reads changed
- * paths on stdin, newline- or NUL-separated, and prints the ones
- * GATE_PATH_PATTERN matches, one per line.
+ * paths on stdin, NUL-separated when stdin holds a NUL (`git diff -z`, where a
+ * path may itself contain a newline) and newline-separated otherwise, and
+ * prints the ones GATE_PATH_PATTERN matches, one per line.
  *
  * Exit: 0 a path matched (run the gate), 40 none matched (skip it), 2 usage
  * or an unreadable stdin. Only 40 skips the gate: 1 is what Node and the CLI
@@ -53,7 +54,9 @@ export const runGatePaths = (
     return GATE_PATHS_EXIT.error;
   }
 
-  const selected = selectGatePaths(input.split(/[\n\0]/));
+  const selected = selectGatePaths(
+    input.split(input.includes('\0') ? '\0' : '\n')
+  );
 
   if (selected.length === 0) return GATE_PATHS_EXIT.noMatch;
 
