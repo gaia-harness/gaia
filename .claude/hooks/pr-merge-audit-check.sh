@@ -325,7 +325,8 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
     # The bypass clears local HEAD only, so an --auto merge must be bound to it
     # exactly as the record path binds the audited head.
     resolve_pr_record
-    gate_merge_flags_bind_head "${pr_record_number:-for the current branch}" "$sha"
+    # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
+    gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
     exit 0
   fi
@@ -333,7 +334,7 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
     gate_deny_unclean_bypass_record
     gate_require_pr_review
     resolve_pr_record
-    gate_merge_flags_bind_head "${pr_record_number:-for the current branch}" "$sha"
+    gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi

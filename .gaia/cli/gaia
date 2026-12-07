@@ -57113,7 +57113,24 @@ var queueAutoMerge = (options) => {
     );
     return { failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND };
   }
-  const mergeArgs = ["pr", "merge", "--squash", "--auto", "--delete-branch"];
+  const head = runner("git", ["rev-parse", "HEAD"], { cwd: repoRoot });
+  const headSha2 = commandSucceeded(head) ? safeOutput4(head.stdout).trim() : "";
+  if (headSha2 === "") {
+    process.stderr.write(
+      `chain finish: could not read the head commit of ${branch}; auto-merge is not queued
+`
+    );
+    return { failureCode: UNEXPECTED_EXIT10 };
+  }
+  const mergeArgs = [
+    "pr",
+    "merge",
+    "--squash",
+    "--auto",
+    "--delete-branch",
+    "--match-head-commit",
+    headSha2
+  ];
   const merge2 = runner("gh", mergeArgs, { cwd: repoRoot });
   if (!commandSucceeded(merge2)) return failure2(merge2, "gh", mergeArgs);
   return { artifact };

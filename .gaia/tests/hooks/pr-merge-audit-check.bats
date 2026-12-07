@@ -507,6 +507,9 @@ CASES
       mgf_run_merge "$command_line"
       assert_denied || return 1
       reason | grep -qF -- "--match-head-commit ${head}" || { printf 'deny does not name local HEAD as the binding head: %s\n' "$(reason)" >&2; return 1; }
+      reason | grep -qF -- 'gh pr merge 12 ' || { printf 'deny does not suggest a command naming the pull request: %s\n' "$(reason)" >&2; return 1; }
+      reason | grep -qF -- 'the head this bypass cleared' || { printf 'deny does not word the head as the bypass head: %s\n' "$(reason)" >&2; return 1; }
+      reason | grep -qF -- 'audited head' && { printf 'a bypass deny calls the head audited: %s\n' "$(reason)" >&2; return 1; }
       [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted on the deny" >&2; return 1; }
     done
     echo "case: $row auto-bound"

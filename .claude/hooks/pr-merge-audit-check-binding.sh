@@ -104,9 +104,13 @@ gate_empty_is_decisive() {
   return 0
 }
 
-# gate_merge_flags_bind_head <number> <head>: deny a merge command whose
-# `--match-head-commit` names a head other than <head>, the head whose record
-# cleared it, or that runs `--auto` without that flag: auto-merge lands
+# gate_merge_flags_bind_head <number> <head> [<head label>]: deny a merge
+# command whose `--match-head-commit` names a head other than <head>, the head
+# that cleared it, or that runs `--auto` without that flag. An empty <number>
+# (a bypass whose pull request record carried none) leaves the number out of
+# the suggested command, since gh takes no prose in that slot. <head label>
+# names what cleared <head>; a bypass passes its own, because "the audited
+# head" sends the reader to an audit the bypass says is not owed. Auto-merge lands
 # whatever head the pull request holds when its checks pass, and a push after
 # this check would merge a head no audit cleared. A plain merge without the
 # flag is bound only by the moment between this check and gh's call, a race
@@ -116,18 +120,22 @@ gate_empty_is_decisive() {
 # scanner cannot read denies here too, so no caller can reach the binding
 # without it.
 gate_merge_flags_bind_head() {
-  local number="$1" expected_head="$2" auto match
-  gate_merge_command_readable || gate_emit_deny "PR merge gate: this gate cannot read the merge command well enough to tell whether it binds the head of pull request ${number}.
+  local number="$1" expected_head="$2" head_label="${3:-the audited head}" auto match pull_request command_number=""
+  pull_request="the current branch's pull request"
+  if [ -n "$number" ]; then
+    pull_request="pull request ${number}" command_number=" ${number}"
+  fi
+  gate_merge_command_readable || gate_emit_deny "PR merge gate: this gate cannot read the merge command well enough to tell whether it binds the head of ${pull_request}.
 
 ${gate_spelling_help}"
   auto="$GAIA_GH_MERGE_AUTO" match="$GAIA_GH_MERGE_MATCH_HEAD"
   if [ -n "$match" ] && [ "$match" != "$expected_head" ]; then
-    gate_emit_deny "PR merge gate: the merge names --match-head-commit ${match}, but the audited head of pull request ${number} is ${expected_head}, so it does not clear this merge. Name the audited head:
-  gh pr merge ${number} --squash --match-head-commit ${expected_head}"
+    gate_emit_deny "PR merge gate: the merge names --match-head-commit ${match}, but ${head_label} of ${pull_request} is ${expected_head}, so it does not clear this merge. Name ${head_label}:
+  gh pr merge${command_number} --squash --match-head-commit ${expected_head}"
   fi
   if [ "$auto" -eq 1 ] && [ -z "$match" ]; then
-    gate_emit_deny "PR merge gate: --auto merges whatever head pull request ${number} holds when its checks pass, so it must name the audited head:
-  gh pr merge ${number} --auto --squash --match-head-commit ${expected_head}"
+    gate_emit_deny "PR merge gate: --auto merges whatever head ${pull_request} holds when its checks pass, so it must name ${head_label}:
+  gh pr merge${command_number} --auto --squash --match-head-commit ${expected_head}"
   fi
   return 0
 }

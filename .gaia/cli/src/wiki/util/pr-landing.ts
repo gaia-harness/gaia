@@ -213,7 +213,30 @@ export const queueAutoMerge = (
     return {failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND};
   }
 
-  const mergeArgs = ['pr', 'merge', '--squash', '--auto', '--delete-branch'];
+  // Bound to the pushed head the stamp classified: auto-merge lands whatever
+  // head the PR holds when its checks pass, so a later push to the branch
+  // would otherwise merge a head nothing classified wherever GAIA-Audit is
+  // not a required context. No readable head means no unbound merge.
+  const head = runner('git', ['rev-parse', 'HEAD'], {cwd: repoRoot});
+  const headSha = stepOk(head) ? safeOutput(head.stdout).trim() : '';
+
+  if (headSha === '') {
+    process.stderr.write(
+      `chain finish: could not read the head commit of ${branch}; auto-merge is not queued\n`
+    );
+
+    return {failureCode: UNEXPECTED_EXIT};
+  }
+
+  const mergeArgs = [
+    'pr',
+    'merge',
+    '--squash',
+    '--auto',
+    '--delete-branch',
+    '--match-head-commit',
+    headSha,
+  ];
   const merge = runner('gh', mergeArgs, {cwd: repoRoot});
 
   if (!stepOk(merge)) return failure(merge, 'gh', mergeArgs);
