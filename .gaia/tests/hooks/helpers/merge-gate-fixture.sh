@@ -209,7 +209,7 @@ mgf_audit_record() {
   jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" --arg base "$base" \
     '{audit_folder: "/audit", base: $base, head: $head, pr: $pr,
       reason: (if $verdict == "clean" then "every finding fixed" else "the fix did not converge" end),
-      route: "full", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
+      route: "specialist", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
   printf '%s\n' "$path"
 }
 

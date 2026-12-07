@@ -180,3 +180,15 @@ test('runOracles runs the trusted script and stores its table', () => {
     `${AUDIT}/oracles`,
   ]);
 });
+
+test('runOracles records a script that did not finish', () => {
+  const {context, effects} = gateIn([]);
+
+  effects.run = () => ({exitCode: 124, stderr: 'timed out', stdout: ''});
+
+  runOracles(context);
+
+  expect(context.state.oracles).toBe(
+    'The oracle script did not finish (exit 124); an oracle it did not reach did not run.'
+  );
+});

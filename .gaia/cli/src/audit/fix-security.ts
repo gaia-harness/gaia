@@ -155,7 +155,9 @@ const holdOutRedTest = (
         failure_scenario: test.behavior,
         file: test.file,
         severity: 'Major',
-        summary: `security test fails after one code fix: ${test.title}`,
+        // The summary reaches the public PR comment; the title, which
+        // describes the open gap, stays in the local securityTests record.
+        summary: 'security test fails after one code fix',
       },
     ]
   );

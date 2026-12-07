@@ -131,3 +131,18 @@ audit_rows() {
   [ "$stderr" = 'usage pr: --line and --json are exclusive' ] || { echo "case line json: $stderr" >&2; return 1; }
   [ -z "$output" ]
 }
+
+@test "--line says At least when transcripts are unflushed or segments predate the agent fields, and not otherwise" {
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/usage-lib.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/usage-render-lib.sh"
+  local view='{"key":"branch:x","sum":{"total":1200000,"usd":3.1,"unpriced":[]},"elapsed_seconds":2400,"lower_bound":false}'
+  run --separate-stderr usage_render_pr_line "$view" 1 "" 0
+  [ "$output" = '1.2M tokens, $3.10, 40m0s.' ] || { echo "case exact: $output" >&2; return 1; }
+  run --separate-stderr usage_render_pr_line "$view" 1 "$(printf '2\t500')" 0
+  [ "$output" = 'At least 1.2M tokens, $3.10, 40m0s.' ] || { echo "case unflushed: $output" >&2; return 1; }
+  run --separate-stderr usage_render_pr_line "$(jq -c '. + {audit: {predate: 1}}' <<<"$view")" 1 "" 0
+  [ "$output" = 'At least 1.2M tokens, $3.10, 40m0s.' ] || { echo "case predate: $output" >&2; return 1; }
+  grep -qF '! lower bound: 1 segment(s) predate agent fields' <<<"$stderr" || { echo "case predate stderr: $stderr" >&2; return 1; }
+}

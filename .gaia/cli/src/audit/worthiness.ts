@@ -175,7 +175,11 @@ export const runWorthiness = async (context: FlowContext): Promise<void> => {
 
   if (elements.some(({route}) => route === 'evaluate')) {
     await evaluate(context, elements);
-    elements = routeOnce(context) ?? [];
+    elements = routeOnce(context);
+
+    // routeOnce has recorded the failure; overwriting it with a count would
+    // say no test needed checking while the evaluated ones went unjudged.
+    if (elements === undefined) return;
   }
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));

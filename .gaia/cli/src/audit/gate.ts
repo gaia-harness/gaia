@@ -258,7 +258,17 @@ export const runOracles = (context: FlowContext): string => {
     '--out',
     path.join(context.auditFolder, 'oracles'),
   ]);
-  const table = result.stdout.trim();
+  // A timeout or failure must not read as a clean run: the comment folds an
+  // empty table into "nothing to report".
+  const failure =
+    result.exitCode === 0 ?
+      []
+    : [
+        `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`,
+      ];
+  const table = [result.stdout.trim(), ...failure]
+    .filter((part) => part !== '')
+    .join('\n\n');
 
   context.state.oracles = table;
   logEvent(context, {exitCode: result.exitCode, kind: 'oracles'});

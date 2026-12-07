@@ -1,5 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
+import {renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
 import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
@@ -422,6 +423,39 @@ describe('the security writer', () => {
     expect(context.state.securityTests).toEqual([
       expect.objectContaining({file: testFile, status: 'held-out'}),
     ]);
+  });
+
+  test('the PR comment names a held-out security test by file only, never by title', async () => {
+    const world = newWorld({securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    const title = 'refuses a stranger';
+
+    expect(context.state.securityTests).toEqual([
+      {file: testFile, status: 'held-out', title},
+    ]);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).toContain(`- \`${testFile}\` (held out)`);
+    expect(comment).not.toContain(title);
   });
 
   test('cannot_write is recorded', async () => {

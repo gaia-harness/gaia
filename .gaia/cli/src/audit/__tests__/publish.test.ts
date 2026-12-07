@@ -51,6 +51,7 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
   ciPreexisting: [],
   findings: [],
   head: HEAD,
+  isSpecialistRequested: false,
   leftovers: [],
   oracles: '',
   pricedCalls: [],

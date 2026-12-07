@@ -29074,7 +29074,10 @@ var runOracles = (context) => {
     "--out",
     path15.join(context.auditFolder, "oracles")
   ]);
-  const table = result.stdout.trim();
+  const failure2 = result.exitCode === 0 ? [] : [
+    `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
+  ];
+  const table = [result.stdout.trim(), ...failure2].filter((part) => part !== "").join("\n\n");
   context.state.oracles = table;
   logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
   return table;
@@ -29547,7 +29550,9 @@ var holdOutRedTest = (session, test, snapshot) => {
         failure_scenario: test.behavior,
         file: test.file,
         severity: "Major",
-        summary: `security test fails after one code fix: ${test.title}`
+        // The summary reaches the public PR comment; the title, which
+        // describes the open gap, stays in the local securityTests record.
+        summary: "security test fails after one code fix"
       }
     ]
   );
@@ -30301,7 +30306,8 @@ var runWorthiness = async (context) => {
   if (elements === void 0) return;
   if (elements.some(({ route }) => route === "evaluate")) {
     await evaluate(context, elements);
-    elements = routeOnce(context) ?? [];
+    elements = routeOnce(context);
+    if (elements === void 0) return;
   }
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   for (const element2 of pending) settleAsLeftover(context, element2);
@@ -31343,6 +31349,7 @@ var sourceLabel = (source) => {
   return source;
 };
 var isSpecialistRoute = (route) => route === "light" || route === "specialist";
+var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
 var findingsOutcome = (findings) => {
   if (findings.length === 0) return "no findings";
   const tiers = new Set(findings.map((finding) => finding.severity));
@@ -31363,7 +31370,7 @@ var findingsOutcome = (findings) => {
 };
 var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
 var openingLines = (summary) => {
-  const name = isSpecialistRoute(summary.route) ? "Specialist audit" : "Audit";
+  const name = isSpecialistAudit(summary) ? "Specialist audit" : "Audit";
   const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
   const figures = `${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}, ${plural2(summary.calls.length, "model call")}.`;
   const line = summary.verdict === "clean" ? `${subject}: ${findingsOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason || "no reason was recorded"}.`;
@@ -31413,7 +31420,7 @@ var offerLines = (summary) => {
       `Light route: ${summary.routeReason}; challengers, fix reviews and the PR review were skipped.`
     ];
   }
-  if (summary.route === "specialist") {
+  if (isSpecialistAudit(summary)) {
     return [
       signal === void 0 ? "Asked for with `--specialist`." : escalationLine(signal)
     ];
@@ -31503,8 +31510,10 @@ var testsSection = (summary) => {
     "### Tests",
     "",
     securityTestsLine(written),
+    // A security test's title describes the finding it guards, which stays
+    // local like the finding itself, so the comment names only the file.
     ...written.map(
-      (test) => `- \`${cell(test.file)}\`: ${cell(test.title)}${test.status === "held-out" ? " (held out)" : ""}`
+      (test) => `- \`${cell(test.file)}\`${test.status === "held-out" ? " (held out)" : ""}`
     ),
     "",
     testValueLine(summary.testValue),
@@ -31555,7 +31564,7 @@ var keyValue = (text) => text.trim().replaceAll(/\s+/g, "-") || "none";
 var offeredFields = (summary) => {
   const signal = summary.specialistAuditSignal;
   if (signal === void 0) {
-    return isSpecialistRoute(summary.route) ? "offered=asked reasons=flag" : "offered=no reasons=none";
+    return isSpecialistAudit(summary) ? "offered=asked reasons=flag" : "offered=no reasons=none";
   }
   const { critical, major, security } = signal.findingCounts;
   const reasons = [
@@ -31568,7 +31577,7 @@ var offeredFields = (summary) => {
   return `offered=${signal.isFired ? "yes" : "no"} reasons=${reasons.join(",") || "none"}`;
 };
 var runLine = (summary) => {
-  const audit = isSpecialistRoute(summary.route) ? "specialist" : "default";
+  const audit = isSpecialistAudit(summary) ? "specialist" : "default";
   return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 };
 var renderFindingsBlock = (summary) => {
@@ -31585,7 +31594,7 @@ var renderFindingsBlock = (summary) => {
   ].join("\n");
 };
 var emptySections = (summary, polish) => {
-  const isSpecialist = isSpecialistRoute(summary.route);
+  const isSpecialist = isSpecialistAudit(summary);
   return [
     ...isSpecialist && summary.rulings.length === 0 ? ["challenger or judge rulings"] : [],
     ...polish.length === 0 ? ["polish"] : [],
@@ -31595,7 +31604,7 @@ var emptySections = (summary, polish) => {
   ];
 };
 var renderComment = (summary) => {
-  const isSpecialist = isSpecialistRoute(summary.route);
+  const isSpecialist = isSpecialistAudit(summary);
   const polish = summary.findings.filter((finding) => finding.outcome === "polish" && !finding.isSecurity).map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`);
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
@@ -32107,6 +32116,7 @@ var runAudit = async (effects, options, flow) => {
     ...session.state,
     calls,
     head,
+    isSpecialistRequested: options.isSpecialist,
     pricedCalls: priceCalls(
       {
         effects,
@@ -59118,7 +59128,7 @@ var run82 = async (argv) => {
 // src/index.ts
 var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
 
-  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]
+  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]
   audit gate-paths < <changed paths>
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]

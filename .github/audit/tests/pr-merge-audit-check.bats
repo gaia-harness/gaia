@@ -209,7 +209,7 @@ plant_record() {
   base="$(git -C "$SANDBOX" merge-base "$head" refs/remotes/origin/main)"
   mkdir -p "$SANDBOX/.gaia/local/protected/audit"
   jq -n --arg head "$head" --arg verdict "$1" --arg base "$base" \
-    '{audit_folder: "/audit", base: $base, head: $head, pr: 12, reason: "r", route: "full", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
+    '{audit_folder: "/audit", base: $base, head: $head, pr: 12, reason: "r", route: "specialist", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
     > "$SANDBOX/.gaia/local/protected/audit/record-${head}.json"
 }
 

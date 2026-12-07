@@ -70,6 +70,7 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
   ciPreexisting: [],
   findings: [],
   head: '4e7beff99'.padEnd(40, '0'),
+  isSpecialistRequested: false,
   leftovers: [],
   oracles: '',
   pricedCalls: [
@@ -176,8 +177,9 @@ describe('renderComment', () => {
       '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review raised 2 Major findings.'
     );
     expect(text).toContain(
-      'The audit wrote 2 security tests for the fixes; all pass.\n- `t/a.bats`: denies a\n- `t/b.bats`: denies b'
+      'The audit wrote 2 security tests for the fixes; all pass.\n- `t/a.bats`\n- `t/b.bats`\n'
     );
+    expect(text).not.toContain('denies a');
     expect(text).toContain('offered=yes reasons=paths:3,major:2');
     expect(text).toContain(
       '<!-- gaia-audit-finding: v1 severity=Major outcome=fixed category=correctness source=review path=src/a.ts line=4 -->'
@@ -219,7 +221,8 @@ describe('renderComment', () => {
     expect(text).toContain(
       'The audit wrote 1 security test for the fixes; it fails after one code fix and was held out of the commit.'
     );
-    expect(text).toContain('(held out)');
+    expect(text).toContain('- `t/a.bats` (held out)');
+    expect(text).not.toContain('refuses a quote');
     expect(text).toContain(
       'Test value check: 4 changed tests checked; 1 recorded as a residual (below).'
     );
@@ -251,6 +254,32 @@ describe('renderComment', () => {
     expect(text).toContain(
       'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review raised 7 Major findings.'
     );
+  });
+
+  test('a --specialist run that stopped before routing is named a specialist audit', () => {
+    const text = renderComment(
+      summary({
+        isSpecialistRequested: true,
+        reason: 'the brief could not be written',
+        route: 'none',
+        specialistAuditSignal: undefined,
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain('**Specialist audit** of `4e7beff99`: parked');
+    expect(text).toContain('Asked for with `--specialist`.');
+    expect(text).toContain('audit=specialist verdict=parked offered=asked');
+    expect(text).not.toContain('which did not run');
+  });
+
+  test('oracles that did not finish are reported, not folded into nothing to report', () => {
+    const note =
+      'The oracle script did not finish (exit 124); an oracle it did not reach did not run.';
+    const text = renderComment(summary({oracles: note, route: 'specialist'}));
+
+    expect(text).toContain(`### Oracles (advisory)\n\n${note}`);
+    expect(text).not.toMatch(/Nothing to report for[^\n]*oracles/);
   });
 
   test('a parked audit opens with its reason instead of figures', () => {

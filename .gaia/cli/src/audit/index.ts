@@ -247,6 +247,7 @@ export const runAudit = async (
     ...session.state,
     calls,
     head,
+    isSpecialistRequested: options.isSpecialist,
     pricedCalls: priceCalls(
       {
         effects,

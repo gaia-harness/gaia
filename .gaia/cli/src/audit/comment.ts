@@ -33,6 +33,8 @@ export type AuditSummary = {
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
   head: string;
+  /** `--specialist` was given; names the audit when it stopped before routing. */
+  isSpecialistRequested: boolean;
   leftovers: readonly Leftover[];
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
@@ -123,6 +125,11 @@ const sourceLabel = (source: string): string => {
 const isSpecialistRoute = (route: RecordRoute): boolean =>
   route === 'light' || route === 'specialist';
 
+// A run that stopped before routing is still the audit that was asked for.
+const isSpecialistAudit = (summary: AuditSummary): boolean =>
+  isSpecialistRoute(summary.route) ||
+  (summary.route === 'none' && summary.isSpecialistRequested);
+
 const findingsOutcome = (findings: readonly Finding[]): string => {
   if (findings.length === 0) return 'no findings';
 
@@ -160,7 +167,7 @@ const totalCost = (summary: AuditSummary): number =>
   summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
 
 const openingLines = (summary: AuditSummary): string[] => {
-  const name = isSpecialistRoute(summary.route) ? 'Specialist audit' : 'Audit';
+  const name = isSpecialistAudit(summary) ? 'Specialist audit' : 'Audit';
   const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
   const figures = `${money(totalCost(summary))}, ${duration(summary.wallSeconds)}, ${plural(summary.calls.length, 'model call')}.`;
   const line =
@@ -245,7 +252,7 @@ const offerLines = (summary: AuditSummary): string[] => {
     ];
   }
 
-  if (summary.route === 'specialist') {
+  if (isSpecialistAudit(summary)) {
     return [
       signal === undefined ?
         'Asked for with `--specialist`.'
@@ -381,9 +388,11 @@ const testsSection = (summary: AuditSummary): string[] => {
     '### Tests',
     '',
     securityTestsLine(written),
+    // A security test's title describes the finding it guards, which stays
+    // local like the finding itself, so the comment names only the file.
     ...written.map(
       (test) =>
-        `- \`${cell(test.file)}\`: ${cell(test.title)}${test.status === 'held-out' ? ' (held out)' : ''}`
+        `- \`${cell(test.file)}\`${test.status === 'held-out' ? ' (held out)' : ''}`
     ),
     '',
     testValueLine(summary.testValue),
@@ -456,7 +465,7 @@ const offeredFields = (summary: AuditSummary): string => {
   const signal = summary.specialistAuditSignal;
 
   if (signal === undefined) {
-    return isSpecialistRoute(summary.route) ?
+    return isSpecialistAudit(summary) ?
         'offered=asked reasons=flag'
       : 'offered=no reasons=none';
   }
@@ -476,7 +485,7 @@ const offeredFields = (summary: AuditSummary): string => {
 };
 
 const runLine = (summary: AuditSummary): string => {
-  const audit = isSpecialistRoute(summary.route) ? 'specialist' : 'default';
+  const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';
 
   return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 };
@@ -504,7 +513,7 @@ const emptySections = (
   summary: AuditSummary,
   polish: readonly string[]
 ): string[] => {
-  const isSpecialist = isSpecialistRoute(summary.route);
+  const isSpecialist = isSpecialistAudit(summary);
 
   return [
     ...(isSpecialist && summary.rulings.length === 0 ?
@@ -523,7 +532,7 @@ const emptySections = (
 
 /** The whole summary comment, marker first. */
 export const renderComment = (summary: AuditSummary): string => {
-  const isSpecialist = isSpecialistRoute(summary.route);
+  const isSpecialist = isSpecialistAudit(summary);
   const polish = summary.findings
     .filter((finding) => finding.outcome === 'polish' && !finding.isSecurity)
     .map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`);
