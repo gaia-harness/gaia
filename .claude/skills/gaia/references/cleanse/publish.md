@@ -23,7 +23,7 @@ Every command below runs from `RESOLVED_ROOT`, on `<CLEANSE_BRANCH>`, whichever 
    git commit -F <commit-message-file>
    ```
 
-   Subject: `chore(audit): <concise summary of what was pruned / shrunk / promoted>`. The diff is expected to touch only out-of-scope surfaces (`wiki/`, `.claude/`, root `CLAUDE.md`), but do not assume the out-of-scope bypass: before `gh pr merge`, resolve the members per `wiki/concepts/PR Merge Workflow.md` `## Who audits: the dispatched member set` and run whatever audit it owes. An audit edit to a nested `CLAUDE.md` under an in-scope path such as `apps/web/app/` is the case that defeats the bypass. Run the Quality Gate before committing; `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which of its steps a docs-only audit diff skips.
+   Subject: `chore(audit): <concise summary of what was pruned / shrunk / promoted>`. The diff is expected to touch only out-of-scope surfaces (`wiki/`, `.claude/`, root `CLAUDE.md`), but do not assume the out-of-scope bypass: before `gh pr merge`, decide per `wiki/concepts/PR Merge Workflow.md` `## Run the audit` whether the PR needs the audit, and run it when it does. An audit edit to a nested `CLAUDE.md` under an in-scope path such as `apps/web/app/` is the case that defeats the bypass. Run the Quality Gate before committing; `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which of its steps a docs-only audit diff skips.
    <!-- gaia:maintainer-only:start -->
 
    Then clear the **CHANGELOG gate** per `wiki/concepts/PR Merge Workflow.md`: decide whether the change warrants a `## [Unreleased]` entry (pure pruning / consolidation is usually an internal, no-entry change; a rule or concept-page behavior change is worthy) and, if so, land it on the branch before merging (HEAD moves, so any bypass/marker must still cover the new HEAD). Scrubbed from adopter bundles.
@@ -39,13 +39,13 @@ Every command below runs from `RESOLVED_ROOT`, on `<CLEANSE_BRANCH>`, whichever 
    bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
    ```
 
-   Then run the PR review per `wiki/concepts/PR Merge Workflow.md` `#### PR review`, then the merge:
+   Then, on a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` (an audited PR takes none), then the merge:
 
    ```bash
-   gh pr merge <N> --squash --delete-branch --auto
+   gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
    ```
 
-   `--auto` queues the merge behind required checks (the oracle check before `gh pr create` already confirmed whether a marker is owed). Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<CLEANSE_BRANCH>`. Every arm but `CONFLICTING` ends the run. (Run ends here.)
+   `--auto` queues the merge behind required checks, bound to `<HEAD>`, the pull request's full head sha. Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<CLEANSE_BRANCH>`. Every arm but `CONFLICTING` ends the run. (Run ends here.)
 
 ## Failure handling
 

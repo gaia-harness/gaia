@@ -19,14 +19,19 @@ teardown() {
   rm -rf "$TMP_REPO"
 }
 
-# The fenced block that follows the "Quick check:" line.
+# The fenced block that follows the "Quick check:" line, its CLI path pinned to
+# this checkout's bundle since the command runs in a temp repo: the snippet's
+# repository-root prefix would resolve to the temp repo, which has no bundle.
 page_quick_check() {
-  awk '
+  local command
+  command="$(awk '
     /^Quick check:$/ { armed = 1; next }
     armed && /^```bash$/ { in_block = 1; next }
     in_block && /^```$/ { exit }
     in_block { print }
-  ' "$PAGE"
+  ' "$PAGE")"
+  command="${command//'$(git rev-parse --show-toplevel)/'/}"
+  printf '%s\n' "${command//.gaia\/cli\/gaia/$REPO_ROOT/.gaia/cli/gaia}"
 }
 
 # The maintainer-only fenced block that follows the "Frontend filter:" line,
@@ -54,10 +59,10 @@ staged_selection() {
     printf '{}\n' >"$TMP_REPO/$path"
     git -C "$TMP_REPO" add -- "$path"
   done
-  (cd "$TMP_REPO" && bash -c "$command") || true
+  (cd "$TMP_REPO" && bash -c "$command")
 }
 
-@test "the Quality Gate quick-check command selects a commit staging only apps/web package.json or tsconfig.json, the package registry files or root package.json, and skips wiki and rules markdown" {
+@test "the Quality Gate quick-check command exits 0 and selects a commit staging only apps/web package.json or tsconfig.json, the package registry files or root package.json, and exits 40 skipping wiki and rules markdown" {
   local command row paths expected
   command="$(page_quick_check)"
   [ -n "$command" ] || { echo "quick-check block is empty"; return 1; }
@@ -72,9 +77,9 @@ staged_selection() {
     # shellcheck disable=SC2086
     run staged_selection "$command" $paths
     if [ "$expected" = select ]; then
-      [ -n "$output" ] || { echo "row $row: gate skipped"; return 1; }
+      [ "$status" -eq 0 ] && [ -n "$output" ] || { echo "row $row: gate skipped (exit $status)"; return 1; }
     else
-      [ -z "$output" ] || { echo "row $row: gate selected '$output'"; return 1; }
+      [ "$status" -eq 40 ] && [ -z "$output" ] || { echo "row $row: gate selected '$output' (exit $status)"; return 1; }
     fi
   done
 }

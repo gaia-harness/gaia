@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # End-to-end proof that the light-routing pieces compose: the router, the
-# light-marker script, the clearance writer, the merge gate, the base
+# light-marker script, the clearance writer, the base
 # resolver, the rounds record, the loop-bound hook and the telemetry, all
 # driven from one sandbox repository's own copies of the scripts. The reviewer
 # agent cannot be dispatched from a suite, so canned verdict replies built from
@@ -91,21 +91,6 @@ assert_no_marker() {
   [ ! -e "$(marker_path)" ] || { printf 'unexpected marker %s\n' "$(marker_path)" >&2; return 1; }
 }
 
-# assert_gate_allows / assert_gate_denies: the merge gate's verdict for the
-# sandbox's current tree.
-assert_gate_allows() {
-  lsb_run_merge_hook 41
-  [ "$status" -eq 0 ] || { printf 'gate status %s: %s\n' "$status" "$output" >&2; return 1; }
-  grep -qF '"permissionDecision": "deny"' <<<"$output" && { printf 'gate denied: %s\n' "$output" >&2; return 1; }
-  true
-}
-
-assert_gate_denies() {
-  lsb_run_merge_hook 41
-  [ "$status" -eq 0 ] || { printf 'gate status %s: %s\n' "$status" "$output" >&2; return 1; }
-  grep -qF '"permissionDecision": "deny"' <<<"$output" || { printf 'gate did not deny: %s\n' "$output" >&2; return 1; }
-}
-
 # prepare_light [--maintainer]: a full clearance, then an owned Markdown-only
 # commit inside the cap, routed light.
 prepare_light() {
@@ -144,7 +129,7 @@ record_for_frontend() {
   printf '%s/%s.%s.route.json' "$(light_directory)" "$(lsb_member_digest "$FRONTEND")" "$FRONTEND"
 }
 
-@test "the landing-page string change routes light quick-eligible on a first dispatch, a clean reply clears it and the merge gate passes on that marker alone" {
+@test "the landing-page string change routes light quick-eligible on a first dispatch, a clean reply clears it with one earned light marker" {
   lsb_init
   lsb_main_base_begin
   lsb_commit "$QUICK_ENGLISH" "$(quick_locale_text Hello)"
@@ -152,7 +137,6 @@ record_for_frontend() {
   lsb_main_base_end
   lsb_commit "$QUICK_ENGLISH" "$(quick_locale_text Welcome)"
   lsb_commit "$QUICK_JAPANESE" "$(quick_locale_text ようこそ)"
-  assert_gate_denies
   lsb_route "$FRONTEND"
   expect_line "$(printf 'light\tquick-eligible')"
   grep -qxF 'anchor_kind: merge-base' "$(route_input_path)"
@@ -161,27 +145,23 @@ record_for_frontend() {
   expect_line "light-cleared"
   [ "$(jq -r '[.provenance, .review] | join(" ")' "$(marker_path)")" = "earned light" ]
   [ "$(find "$(audit_directory)" -maxdepth 1 -name '*.ok' | wc -l | tr -d ' ')" = "1" ]
-  assert_gate_allows
 }
 
-@test "a refused branch repaired by a small delta clears light against the refusal's findings, and the merge gate allows it" {
+@test "a refused branch repaired by a small delta clears light against the refusal's findings" {
   lsb_init
   lsb_commit_lines apps/web/app/notes.md 5 line
   lsb_refuse_with_findings "$FRONTEND" "[$(lsb_finding apps/web/app/notes.md 2 major false)]"
-  assert_gate_denies
   lsb_commit_lines apps/web/app/notes.md 5 fixed
-  assert_gate_denies
   lsb_route "$FRONTEND"
   expect_line "$(printf 'light\trefusal-anchored')"
   grep -qxF 'open_findings: 1' "$(route_input_path)"
   clear_through_light
   expect_line "light-cleared"
   [ "$(jq -r '[.provenance, .review] | join(" ")' "$(marker_path)")" = "earned light" ]
-  assert_gate_allows
 }
 
-@test "a reply that does not clear leaves no marker and the merge gate keeps denying: a minor note on a quick-eligible route, an escalate on a light-eligible route" {
-  # case: a quick route whose reply carries a minor note is refused, the router still sends the delta to the reviewer, and the merge gate keeps denying
+@test "a reply that does not clear leaves no marker: a minor note on a quick-eligible route, an escalate on a light-eligible route" {
+  # case: a quick route whose reply carries a minor note is refused, the router still sends the delta to the reviewer
   lsb_init
   lsb_main_base_begin
   lsb_commit "$QUICK_ENGLISH" "$(quick_locale_text Hello)"
@@ -197,18 +177,15 @@ record_for_frontend() {
   assert_no_marker
   lsb_route "$FRONTEND" --check
   expect_line "$(printf 'light\tquick-eligible')"
-  assert_gate_denies
   clear_through_light
   expect_line "light-cleared"
-  assert_gate_allows
 
-  # case: an escalate reply leaves no marker for the current digest and the merge gate denies
+  # case: an escalate reply leaves no marker for the current digest
   rm -rf "$BATS_TEST_TMPDIR/lsb-repo" "$BATS_TEST_TMPDIR/lsb-origin.git"
   prepare_light
   escalate_through_light
   expect_full escalate
   assert_no_marker
-  assert_gate_denies
 }
 
 # --- anchoring ---------------------------------------------------------------------
@@ -358,19 +335,16 @@ recorded_rounds() {
   [ "$(jq -r '.history.rounds[1].members | join(",")' "$ALF_STATE")" = "$FRONTEND" ]
 }
 
-@test "after a clean catch-up the base's content is trusted and the small branch commit clears light and passes the gate" {
+@test "after a clean catch-up the base's content is trusted and the small branch commit clears light" {
   lsb_init
   lsb_catchup_init
   lsb_full_clearance "$FRONTEND"
   lsb_catchup_base_commit tools/sw.js "self.x = 1"
   lsb_catch_up
-  assert_gate_allows
   lsb_catchup_branch_commit apps/web/app/notes.md "$(printf 'one\ntwo\nthree')"
-  assert_gate_denies
   lsb_route "$FRONTEND"
   expect_light_eligible
   grep -qF 'tools/sw.js' "$(route_input_path)" && return 1
   clear_through_light
   expect_line "light-cleared"
-  assert_gate_allows
 }

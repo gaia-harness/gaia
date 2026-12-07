@@ -252,13 +252,10 @@ run_without_jq() {
 
 # --- gate inputs: context readings, override, recorder execution ---
 
-# Every deny names the guard and carries both answer channels; the class
-# fragment tells the four messages apart.
+# Every deny names the guard; the class fragment tells the four messages apart.
 assert_denied_class() {
   assert_denied_by_json
   grep -qF -- 'block-audit-loop-write.sh' <<<"$output"
-  grep -qF -- 'AskUserQuestion' <<<"$output"
-  grep -qF -- 'audit-grant' <<<"$output"
   grep -qF -- "$1" <<<"$output"
 }
 
@@ -409,6 +406,46 @@ assert_denied_class() {
   run_edit Edit "$worktree_spend" "$WORKTREE"
   assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
   for row in "Bash~cat $spend~~" "Bash~jq . $worktree_spend~$WORKTREE~"; do
+    echo "case: $row"
+    parse_row "$row"
+    run_as "$row_tool" "$row_input" "$row_cwd"
+    assert_row_allowed
+  done
+}
+
+# The merge gate trusts these records, so a written one would clear a merge
+# no audit cleared.
+# bats test_tags=protected
+@test "the audit driver's verdict records are never written by an edit tool, Bash or Monitor, and reading them is allowed" {
+  local row
+  local head=0123456789abcdef0123456789abcdef01234567
+  local record="$MAIN/.gaia/local/protected/audit/record-$head.json"
+  local worktree_record="$WORKTREE/.gaia/local/protected/audit/record-$head.json"
+  mkdir -p "${record%/*}"
+  local rows=(
+    "Write~$record~~"
+    "Write~$worktree_record~$WORKTREE~"
+    "Write~.gaia/local/protected/audit/record-$head.json~$WORKTREE~"
+    "MultiEdit~$record~~"
+    "Bash~echo '{\"verdict\":\"clean\"}' > $record~~"
+    "Bash~printf '{}' >.gaia/local/protected/audit/record-$head.json~$WORKTREE~"
+    "Bash~jq -n '{verdict: \"clean\"}' | tee $worktree_record~$WORKTREE~"
+    "Bash~cp /tmp/record.json $record~~"
+    "Bash~mv /tmp/record.json $record~~"
+    "Bash~rm -rf ${record%/*}~~"
+    "Monitor~echo '{}' > $record~~"
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    parse_row "$row"
+    run_as "$row_tool" "$row_input" "$row_cwd"
+    assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
+  done
+  printf '{}' >"$record"
+  echo "case: Edit of an existing record"
+  run_edit Edit "$worktree_record" "$WORKTREE"
+  assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
+  for row in "Bash~cat $record~~" "Bash~jq -r .verdict $worktree_record~$WORKTREE~"; do
     echo "case: $row"
     parse_row "$row"
     run_as "$row_tool" "$row_input" "$row_cwd"
@@ -689,16 +726,16 @@ assert_reaper_denied() {
 
 # --- deny text, every class ---
 
-@test "each deny message names the guard, its class and both answer channels" {
+@test "each deny message carries its class fragments and names no checkpoint answer" {
   local row frag class_name fragments
-  local channels='block-audit-loop-write.sh;AskUserQuestion;audit-grant'
+  local channels='block-audit-loop-write.sh'
   local rows=(
-    "Bash~rm $STATE~~state;The branch checkpoint;outside Claude Code"
+    "Bash~rm $STATE~~state;outside Claude Code"
     "Bash~echo x > $STATE~~state;redirects into it;only as quoted text"
-    "Write~$STATE~~state;$channels;audit-accept;#### The branch checkpoint"
+    "Write~$STATE~~state;$channels"
     "Write~$CONTEXT_FILE~~;$channels"
-    "Write~$OVERRIDE~~override;$channels;audit-accept;#### The branch checkpoint;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
-    "Write~$NEW_STATE~~folder;$channels;audit-accept;#### The branch checkpoint"
+    "Write~$OVERRIDE~~override;$channels;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
+    "Write~$NEW_STATE~~folder;$channels"
     "Bash~bash $ASK_RECORDER~~;$channels"
   )
   for row in "${rows[@]}"; do
@@ -715,6 +752,10 @@ assert_reaper_denied() {
     for frag in "${fragments[@]:1}"; do
       grep -qF -- "$frag" <<<"$output"
     done
+    if grep -qF -e 'audit-grant' -e 'audit-accept' <<<"$output"; then
+      echo "deny still names a checkpoint answer: $row" >&2
+      return 1
+    fi
   done
 }
 

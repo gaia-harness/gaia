@@ -149,19 +149,15 @@ Then stamp the body, `<N>` being the number at the end of the URL `gh pr create`
 bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 ```
 
-### 9. Code Audit Team + marker handshake
+### 9. Audit
 
-Resolve the members first (`bash .gaia/scripts/resolve-audit-members.sh`). Empty output on a bookkeeping-only release is the fast path: the audit scope reads the same predicate as CI, every changed path is out of audit scope, and the merge gate's out-of-scope bypass clears Step 10's merge and posts the stamp itself, so no unit is dispatched and no marker is owed. Go to Step 10.
+Resolve the members first (`bash .gaia/scripts/resolve-audit-members.sh`). Empty output on a bookkeeping-only release is the fast path: the audit scope reads the same predicate as CI, every changed path is out of audit scope, and the merge gate's out-of-scope bypass clears Step 10's merge and posts the stamp itself, so no audit runs. Go to Step 10.
 
-Otherwise the release PR is **not** exempt from the merge gate, `.claude/hooks/pr-merge-audit-check.sh` denies `gh pr merge` until every dispatched Code Audit Team member holds a marker for its current branch-own digest and the PR review record is complete. Resolve the members (`bash .gaia/scripts/resolve-audit-members.sh`), then dispatch the `audit-loop-unit` agent per `wiki/concepts/PR Merge Workflow.md` `## Dispatch the audit loop unit`: the unit runs the members, fixes every Critical and Major finding, pushes (the tree changes), and repeats on the new HEAD until every member writes its marker (see `wiki/concepts/Audit Round Procedure.md` `#### Marker key` for the marker filename, keyed to the member's branch-own digest, not the tree sha). Post the status per `#### Posting the status last` before the merge. Knip / react-doctor advisories never block the marker.
-
-Members re-audit from the re-run carry-forward ledger, whose keying, accounting and absent-or-stale fallback `.claude/hooks/lib/audit-member-protocol.md` `## Re-run carry-forward ledger` owns; the fixer is briefed from the round's dispositions file, not the ledger.
-
-Members write their markers only; they do not post the `GAIA-Audit` success status. Once `wiki/concepts/PR Merge Workflow.md` `#### Posting the status last` conditions hold, post it yourself, `bash .claude/hooks/post-audit-status.sh <path to a current member marker>`, before Step 10's merge; otherwise `--auto` queues against a required check nothing ever posts.
+Otherwise the release PR is **not** exempt from the merge gate, `.claude/hooks/pr-merge-audit-check.sh` denies `gh pr merge` until the audit's `clean` verdict record covers the PR's head. Run the audit per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`: it fixes what it confirms, pushes (the tree changes), and posts the `GAIA-Audit` status on the head it ends on. Knip / react-doctor advisories never block it.
 
 ### 10. Merge the PR
 
-A bookkeeping-only release (the fast path Step 9 names) needs no PR review: the merge gate waives it. Any other release PR runs the PR review per `wiki/concepts/PR Merge Workflow.md` `#### PR review` before the merge.
+A bookkeeping-only release (the fast path Step 9 names) needs no PR review. Any other release PR is reviewed only inside an audit that takes the full route; the default slim audit runs no PR review.
 
 Main must be green at the release pull request's base first; on non-zero, STOP and relay the refusal as in Step 1:
 
@@ -170,11 +166,13 @@ bash .gaia/scripts/verify-main-green.sh
 ```
 
 ```bash
-gh pr merge <N> --squash --auto --delete-branch
+gh pr merge <N> --squash --auto --delete-branch --match-head-commit <HEAD>
 # --squash: the repository allows squash merges only. --auto is mandatory:
 # base-branch protection rejects a merge without it, and the Vitest/Playwright
 # + Chromatic checks take a few minutes. --auto queues the merge; GitHub
-# completes it once checks pass.
+# completes it once checks pass. <HEAD> is the release PR's full head sha;
+# the merge hook denies --auto without it. See wiki/concepts/PR Merge Workflow.md,
+# ## Post-merge verification before cleanup.
 ```
 
 Then run the merge wait, with a 20-attempt bound in place of its default 5, since the release checks run longer:

@@ -369,10 +369,12 @@ DIGEST_ONLY_CALLERS='.claude/hooks/lib/post-audit-status-gates.sh
 # maintainer members write. audit-code-review-handover.sh classifies only a review's
 # findings, and decide opens no new review on a branch already changing .gaia/VERSION. A
 # review first assigned after a later bump classifies unarmed, which can only over-review
-# a shipped file; that effect is read from the code, not run.
+# a shipped file; that effect is read from the code, not run. The merge gate only
+# parses the roster; its bypass sibling arms the context before it classifies.
 EXEMPT_CONSUMERS='.gaia/scripts/verify-audit-roster-coverage.sh
 .gaia/scripts/audit-triage-lib.sh
-.gaia/scripts/audit-code-review-handover.sh'
+.gaia/scripts/audit-code-review-handover.sh
+.claude/hooks/pr-merge-audit-check.sh'
 
 # _non_comment_mentions <file> <extended-regex>: exit 0 when a non-comment line
 # names the pattern.
@@ -409,7 +411,7 @@ release_context_violations() {
   [ -z "$output" ] || { printf '%s\n' "$output" >&2; return 1; }
   # The arming consumers are present in the enumeration.
   local file
-  for file in .gaia/scripts/resolve-audit-members.sh .claude/hooks/lib/audit-digest.sh .claude/hooks/pr-merge-audit-check-context.sh \
+  for file in .gaia/scripts/resolve-audit-members.sh .claude/hooks/lib/audit-digest.sh .claude/hooks/pr-merge-audit-check-bypass.sh \
     .gaia/scripts/audit-light-route.sh .gaia/scripts/audit-resolve-scope.sh; do
     _non_comment_mentions "$REPO_ROOT/$file" 'audit_scope_release_context'
   done

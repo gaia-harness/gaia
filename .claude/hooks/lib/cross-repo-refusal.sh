@@ -47,7 +47,7 @@ gaia_pr_is_cross_repository() {
       ;;
   esac
 
-  if ! command -v gh >/dev/null 2>&1; then
+  if ! type -P gh >/dev/null 2>&1; then
     GAIA_CROSS_REPO_GH_ERROR='gh is not on PATH'
     return 2
   fi

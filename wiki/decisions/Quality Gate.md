@@ -4,13 +4,13 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-07
 tags: [decision, ci, quality]
 ---
 
 # Decision: Mandatory Quality Gate
 
-Every change must pass the Quality Gate. Pre-commit hooks enforce a subset; Claude runs the full pipeline below before any `git commit`, except that an audit fix round may run [the smaller gate](#the-smaller-gate); **when the gate has nothing to check**, only the value-set step runs.
+Every change must pass the Quality Gate. Pre-commit hooks enforce a subset; Claude runs the full pipeline below before any `git commit`, except that the audit runs its own tiers ([the audit's tiers](#the-audits-tiers)); **when the gate has nothing to check**, only the value-set step runs.
 
 ## Steps
 
@@ -39,7 +39,7 @@ The contract lives at the repo root. Steps 3 to 5 are root scripts that run acro
    Unattended, the workflow halts naming the reason. The script's header documents the exit codes.
 8. `pnpm build` (`pnpm -C apps/web build`): confirms production build.
 9. **Fix all warnings before reporting**: never hand off with known warnings.
-10. **Stop and report**: ask for approval with `AskUserQuestion` (header `Commit`, `Commit` (Recommended) or `Hold for review`), except inside a workflow whose own instructions commit without stopping: the audit fix round ([[Audit Round Procedure#The fix round: fixer, verifier, gate]]), the worthiness step's fix commit (`.claude/skills/gaia/references/worthiness-step.md`), `/gaia-debt`, and `/gaia-init`'s init commit.
+10. **Stop and report**: ask for approval with `AskUserQuestion` (header `Commit`, `Commit` (Recommended) or `Hold for review`), except inside a workflow whose own instructions commit without stopping: the audit's fix commits (`gaia audit run`, [[Audit Driver]]), the worthiness step's fix commit (`.claude/skills/gaia/references/worthiness-step.md`), `/gaia-debt`, and `/gaia-init`'s init commit.
 
 | Step          | Result |
 | ------------- | ------ |
@@ -66,8 +66,10 @@ Pure markdown, `.claude/**`, `wiki/**`, image, or other non-source-affecting com
 Quick check:
 
 ```bash
-git diff --cached --name-only -z | tr '\0' '\n' | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia/packages\.json|([^/]+/)*gaia\.package\.json)$'
+(quick_check_list="$(mktemp)" && git diff --cached --name-only -z >"$quick_check_list" && "$(git rev-parse --show-toplevel)/.gaia/cli/gaia" audit gate-paths <"$quick_check_list"; quick_check_status=$?; rm -f "$quick_check_list"; exit "$quick_check_status")
 ```
+
+It prints the staged paths that affect the gate. Exit 40 means none did: skip to the commit step. Any other exit, 0 included, runs the gate, so an error never skips it. The paths pass through a file rather than a pipe because gate-paths exits 40 on empty input, so behind a pipe a failed `git diff` would read as a skip; here a failed `git diff` ends the command with its own status.
 
 <!-- gaia:maintainer-only:start -->
 Steps 3 to 5 run across the workspace, so any Quick check match runs them, and a `.gaia/cli/**` match is covered there because the CLI is a recursive member. Steps 6 to 8 exercise the web app only, so a match under `.gaia/cli/`, `.gaia/tests/`, or `.gaia/scripts/` does not select them: those paths are not the web app, which is also why `.gaia/scripts/precommit-packages.sh` runs no web check for them. Pipe the Quick check's output through the frontend filter and run steps 6 to 8 only when a path survives.
@@ -79,9 +81,13 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 ```
 <!-- gaia:maintainer-only:end -->
 
+## The audit's tiers
+
+`gaia audit run` runs this page's steps in two tiers, a fix tier after each of its fixes and a final tier once before its worthiness pass, and runs neither step 1 nor step 2.
+
 ## The smaller gate
 
-Inside an audit fix round whose `bash .gaia/scripts/audit-gate-owed.sh choose` prints `smaller`, run every step of this page, the value-set step included, except step 1, which a fix round skips, and steps 6, 7 and 8 (Playwright, the dev smoke test, the production build); the skip logic above still applies. Report each deferred step as owed in the result table, not as not run. Those three steps run once on the final tree before the audit status posts, and that run of step 7 passes and stops exactly as step 7 says. A Major, Critical or security fix, and a fix entry with no sidecar row, takes the full gate. `.gaia/scripts/audit-gate-owed.sh`'s header owns the owed record and the rule that picks the gate; [[PR Merge Workflow]] owns when the owed run happens.
+Inside a fix round of the audit loop the merge workflow no longer runs (`gaia audit run` uses [[#The audit's tiers]]) whose `bash .gaia/scripts/audit-gate-owed.sh choose` prints `smaller`, run every step of this page, the value-set step included, except step 1, which a fix round skips, and steps 6, 7 and 8 (Playwright, the dev smoke test, the production build); the skip logic above still applies. Report each deferred step as owed in the result table, not as not run. Those three steps run once on the final tree before the audit status posts, and that run of step 7 passes and stops exactly as step 7 says. A Major, Critical or security fix, and a fix entry with no sidecar row, takes the full gate. `.gaia/scripts/audit-gate-owed.sh`'s header owns the owed record and the rule that picks the gate.
 
 <!-- gaia:maintainer-only:start -->
 The maintainer `bash .gaia/tests/verify-harness.sh round` step is unchanged: the smaller gate does not shorten it.
@@ -97,7 +103,7 @@ Localization: all user-facing strings must be localized; no hardcoded strings in
 
 ## Source of truth
 
-This page is the source of truth for quality gate steps, the full gate and the smaller gate alike; no other page defines a gate the audit unit runs. The always-loaded `.claude/rules/quality-gate.md` rule points commits at this page.
+This page is the source of truth for quality gate steps, the full gate and the smaller gate alike; the audit owns only how its tiers group them. The always-loaded `.claude/rules/quality-gate.md` rule points commits at this page.
 
 See [[Pre-commit Hooks]], [[Workflow Doctrine]] (the gate runs once per commit, on the main thread; a /gaia-debt budget batch runs it once over its combined staged diff before its per-part commits), [[PR Merge Workflow]], [[Claude Hooks]] (the source-edit and Bash safeguards keep `.env`, lockfile, secrets, and destructive-git footguns out of the staged surface before the gate ever runs).
 

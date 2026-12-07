@@ -1,52 +1,33 @@
 #!/usr/bin/env bats
 
 # Tests for .claude/hooks/pr-merge-audit-check.sh (the PreToolUse Bash hook
-# that blocks `gh pr merge` until a code-review-audit signal exists for HEAD).
+# that blocks `gh pr merge` until the audit driver's record clears the pull
+# request's current head, or the pull request is out of audit scope).
 #
-# The hook lives under .claude/hooks/, but its fixture sits here in
+# The hook lives under .claude/hooks/, but this fixture sits in
 # .github/audit/tests/ so it runs in the same audit-ci-tests.yml suite as the
-# other GAIA-Audit status readers.
+# other GAIA-Audit readers.
 #
-# The hook reads a tool-call JSON on stdin (.tool_name, .tool_input.command).
-# It denies by printing a permissionDecision: deny JSON; it allows by exiting 0
-# with NO output. Each test runs the hook with cwd inside an isolated git
-# sandbox on a FEATURE branch off main (so the merge-base diff is non-empty)
-# whose diff carries an in-scope path (app/), keeping the marker mandatory so
-# the out-of-scope bypass does not fire and the GitHub commit status fallback
-# is the deciding signal.
+# The hook reads a tool-call JSON on stdin and denies by printing a
+# permissionDecision: deny JSON; it allows by exiting 0 with NO output. Each
+# test runs the hook with cwd inside an isolated git sandbox on a FEATURE
+# branch off main whose diff carries an in-scope path (app/), so the
+# out-of-scope bypass does not fire unless a test restacks the branch.
 #
-# The status fallback path is exercised by mocking `gh` on a prepended PATH.
-# The mock returns a full JSON statuses array and runs the hook's real `--jq`
-# expression (which includes the state == "success" filter), so a pending
-# status is filtered out exactly as the hook filters it. The mock also answers
-# the single PR-record read the hook makes, `gh pr view --json
-# title,baseRefName`: an empty title, so the chore(deps) bypass never fires,
-# and whatever base ref a test declared, if any. The fork query the hook asks
-# first (`--json isCrossRepository`) always answers `false`.
+# `gh` is mocked on a prepended PATH: the fork query answers false, the
+# unnumbered PR-record read answers an empty title (so chore(deps) never
+# fires) with the base ref a test declared and a body whose PR review section
+# names the sandbox HEAD, and a numbered `gh pr view <n>`
+# answers the sandbox HEAD as the pull request's head. The base lookup answers
+# from a bare origin (the catch-up fixture).
 #
-# The status description is three positional fields, "<version>
-# <frontend-digest> <tree>": field 2 is the frontend branch-own digest, the
-# validity key the hook compares; field 3 (tree) is a plain data field, never
-# compared. current_frontend_digest() computes the SAME digest the hook itself
-# would, via the real digest engine over the sandbox's merge base with the base
-# tip the mocked gh reports, so fixtures never hand-derive a value that could
-# drift from the hook's own computation.
-#
-# The sandbox carries a bare origin (the catch-up fixture) and the mocked gh
-# answers the base lookup from it: the hook reads the base branch name from
-# the PR record and the base tip from GitHub, never from a local ref.
-#
-# The @test names below are this suite's index of what it pins; a numbered
-# coverage list up here only drifts behind them.
+# The @test names below are this suite's index of what it pins.
 
 setup() {
-  PLANT_REVIEW_HELPER="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/plant-review-record.sh"
-  export PLANT_REVIEW_HELPER
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-roster.sh"
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/catchup-fixture.sh"
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   SCRIPT="$THIS_DIRECTORY/../../../.claude/hooks/pr-merge-audit-check.sh"
-  LIBRARY_DIRECTORY="$( cd "$THIS_DIRECTORY/../../../.claude/hooks/lib" && pwd )"
   [ -x "$SCRIPT" ]
   command -v jq >/dev/null 2>&1 || skip "jq not available"
 
@@ -67,9 +48,13 @@ setup() {
 
   # Feature branch with an in-scope (app/) change, so the out-of-scope bypass
   # fails closed and the merge requires an audit signal.
-  # No .gaia/scripts/resolve-audit-members.sh is present in the sandbox, so
-  # the hook always takes its legacy zero-dispatch path, and the GitHub
-  # commit status fallback is the deciding signal.
+  # The member resolver is a stub naming no member, untracked so it never
+  # enters a diff: an absent resolver turns the bypasses off and leaves the
+  # record check to decide, so the stub keeps the out-of-scope cases reachable,
+  # and these cases pin the diff scoping, not member dispatch.
+  mkdir -p "$SANDBOX/.gaia/scripts"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"
+  chmod +x "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"
   catchup_add_origin "$SANDBOX" main --feature feature || return 1
   echo "export const x = 1;" > "$SANDBOX/app/x.ts"
   git -C "$SANDBOX" add app/x.ts
@@ -87,31 +72,8 @@ run_hook() {
   ( cd "$SANDBOX" && printf '%s' "$input" | "$SCRIPT" 2>/dev/null )
 }
 
-current_tree() {
-  git -C "$SANDBOX" rev-parse "HEAD^{tree}"
-}
-
-# The frontend member's content digest for the SANDBOX's current HEAD,
-# computed via the real digest engine (never hand-derived), so it is always
-# the SAME value pr-merge-audit-check.sh itself would compute.
-current_frontend_digest() {
-  local tip
-  tip="$(git -C "$CATCHUP_ORIGIN" rev-parse refs/heads/main)"
-  bash -c '. "$1"; merge_base="$(audit_branch_patch_merge_base "$2" "$3")" && audit_branch_member_digest "$2" code-audit-frontend "$merge_base"' \
-    _ "$LIBRARY_DIRECTORY/audit-digest.sh" "$SANDBOX" "$tip"
-}
-
-# Install a fake `gh` on a prepended PATH. It dispatches on argv:
-#   - `gh api .../statuses --jq <expr>` → run the real jq (with the hook's own
-#     state-filtered expression) against the crafted statuses array.
-#   - `gh pr view --json title,baseRefName` → the PR record the hook reads once:
-#     an empty title (so chore(deps) never fires), the PR number and whatever
-#     base ref the test declared (main unless it declared another).
-#   - `gh repo view` and `gh api repos/.../branches/<base>` → the repository
-#     and the tip of the bare origin's branch, the base lookup the digest needs.
-#   - anything else                     → empty.
-# Returns the full JSON array so the hook's --jq state filter is what decides.
-# Also sets GITHUB_REPOSITORY so the hook skips `gh repo view`.
+# Install the fake `gh` described in the header. Also sets GITHUB_REPOSITORY
+# so the hook skips `gh repo view`.
 install_gh_array_mock() {
   local payload="$1"
   GH_BIN="$BATS_TEST_TMPDIR/bin"
@@ -130,17 +92,13 @@ case "$args" in
   *isCrossRepository*)
     printf 'false\n'
     ;;
+  "pr view "[0-9]*)
+    git rev-parse HEAD
+    ;;
   *baseRefName*)
-    # The hook reads the record once, both fields in one call. The title is
-    # always empty, so the chore(deps) bypass never fires; the base ref is
-    # empty unless a test declared one, which makes the hook fall back to the
-    # remote's advertised default exactly as it does with no PR at all. The
-    # head is the sandbox HEAD the hook runs in, with a body stamped for it and
-    # carrying a complete PR review section for that head, so the review gate
-    # passes and each row is decided by the reason it tests.
-    . "$PLANT_REVIEW_HELPER"; plant_review_record feature 12 "$(git rev-parse HEAD)" "$PWD"
     jq -n --arg base_reference "$(cat "$base_reference_file")" --arg head "$(git rev-parse HEAD)" \
-      '{title:"", baseRefName:$base_reference, number:12, headRefOid:$head, headRefName:"feature", body:"<!-- gaia-pr-body-head: \($head) -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: \($head)\nNo findings.\n<!-- gaia:pr-review:end -->"}'
+      '{title:"", baseRefName:$base_reference, number:12, headRefOid:$head, headRefName:"feature",
+        body:("<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head + "\nNo findings.\n<!-- gaia:pr-review:end -->")}'
     ;;
   "repo view"*)
     printf 'gaia-react/gaia\n'
@@ -209,6 +167,10 @@ decision_of() {
 @test "out-of-scope bypass scopes the diff to the PR's own base: own base allows, unresolvable base and bare local branch deny" {
   install_gh_array_mock '[]'
   restack_on_release
+  # A bypassed pull request still owes its PR review: plant a complete one, so
+  # each case turns on the diff scoping alone.
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/plant-review-record.sh"
+  plant_review_record feature 12 "$(git -C "$SANDBOX" rev-parse HEAD)" "$SANDBOX"
 
   echo "case: merge hook: the out-of-scope bypass scopes the diff to the PR's own base branch"
   set_pr_base_reference release
@@ -219,7 +181,7 @@ decision_of() {
 
   echo "case: merge hook: an unresolvable PR base falls back to the default branch and still denies"
   # No base ref beyond the default: the diff widens back to the default branch,
-  # which carries the in-scope app/ change, so the marker stays mandatory.
+  # which carries the in-scope app/ change, so the audit record stays mandatory.
   set_pr_base_reference main
   run run_hook
   [ "$status" -eq 0 ] || return 1
@@ -240,31 +202,74 @@ decision_of() {
   [ "$(decision_of)" = "deny" ]
 }
 
-# GitHub's list endpoint returns statuses newest first, and the hook takes the
-# newest GAIA-Audit entry whatever its state. Each case: label, the statuses
-# array (DIGEST and TREE stand for the current values), the expected decision.
-STATUS_CASES='merge hook: pending GAIA-Audit status with matching version+digest denies gh pr merge|[{"context":"GAIA-Audit","state":"pending","description":"1.2.3 DIGEST TREE"}]|deny
-merge hook: success GAIA-Audit status with matching version+digest allows gh pr merge|[{"context":"GAIA-Audit","state":"success","description":"1.2.3 DIGEST TREE"}]|allow
-merge hook: no signal at all denies gh pr merge|[]|deny
-merge hook: newest GAIA-Audit failure shadows an older matching success, denies gh pr merge|[{"context":"GAIA-Audit","state":"failure","description":"1.2.3 DIGEST TREE"},{"context":"GAIA-Audit","state":"success","description":"1.2.3 DIGEST TREE"}]|deny
-merge hook: newest GAIA-Audit success over an older entry allows gh pr merge|[{"context":"GAIA-Audit","state":"success","description":"1.2.3 DIGEST TREE"},{"context":"GAIA-Audit","state":"failure","description":"1.2.3 DIGEST TREE"}]|allow'
+# plant_record <verdict> [<head>]: the audit driver's record for pull request 12,
+# reviewed from the merge base of <head> with origin/main, as the gate requires.
+plant_record() {
+  local head="${2:-$(git -C "$SANDBOX" rev-parse HEAD)}" base
+  base="$(git -C "$SANDBOX" merge-base "$head" refs/remotes/origin/main)"
+  mkdir -p "$SANDBOX/.gaia/local/protected/audit"
+  jq -n --arg head "$head" --arg verdict "$1" --arg base "$base" \
+    '{audit_folder: "/audit", base: $base, head: $head, pr: 12, reason: "r", route: "full", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
+    > "$SANDBOX/.gaia/local/protected/audit/record-${head}.json"
+}
 
 # bats test_tags=protected
-@test "GAIA-Audit status fallback: pending, failure-shadowing and absent status deny; success and newest-first success allow" {
-  local tree digest cases=0
-  tree=$(current_tree)
-  digest=$(current_frontend_digest)
-  [ -n "$digest" ] || return 1
+@test "audit record: a clean record for the current head allows; parked, missing and stale-head records deny" {
   install_gh_array_mock '[]'
 
-  while IFS='|' read -r label statuses expected; do
-    echo "case: $label"
-    cases=$((cases + 1))
-    statuses="${statuses//DIGEST/$digest}"
-    printf '%s' "${statuses//TREE/$tree}" > "$BATS_TEST_TMPDIR/gh-statuses.json"
-    run run_hook
-    [ "$status" -eq 0 ] || return 1
-    [ "$(decision_of)" = "$expected" ] || return 1
-  done <<<"$STATUS_CASES"
-  [ "$cases" -eq 5 ]
+  echo "case: merge hook: no record denies"
+  run run_hook
+  [ "$status" -eq 0 ] || return 1
+  [ "$(decision_of)" = "deny" ] || return 1
+
+  echo "case: merge hook: a parked record denies"
+  plant_record parked
+  run run_hook
+  [ "$(decision_of)" = "deny" ] || return 1
+
+  echo "case: merge hook: a clean record allows"
+  plant_record clean
+  run run_hook
+  [ "$(decision_of)" = "allow" ] || return 1
+
+  echo "case: merge hook: a push after the audit leaves the record on a stale head and denies"
+  echo "export const y = 2;" > "$SANDBOX/app/y.ts"
+  git -C "$SANDBOX" add app/y.ts
+  git -C "$SANDBOX" commit --quiet -m "feat: add y"
+  run run_hook
+  [ "$(decision_of)" = "deny" ]
+}
+
+# bats test_tags=protected
+@test "time budget: once the hook has run 200 seconds it starts no gh call and denies a merge a clean record would allow" {
+  install_gh_array_mock '[]'
+  # Wrap the mock so every gh invocation leaves a line in a call log.
+  mv "$GH_BIN/gh" "$GH_BIN/gh-answers"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/gh-calls.log" "$GH_BIN/gh-answers" > "$GH_BIN/gh"
+  chmod +x "$GH_BIN/gh"
+  plant_record clean
+
+  echo "case: merge hook: inside its time budget a clean record allows"
+  : > "$BATS_TEST_TMPDIR/gh-calls.log"
+  run run_hook
+  [ "$status" -eq 0 ] || return 1
+  [ "$(decision_of)" = "allow" ] || return 1
+  # The mock is reachable: the allowed run did call gh.
+  [ -s "$BATS_TEST_TMPDIR/gh-calls.log" ] || return 1
+
+  echo "case: merge hook: a hook that has already run 200 seconds denies without calling gh"
+  # bash reads SECONDS from its environment as the time already elapsed, so the
+  # hook starts with its whole gh budget spent.
+  : > "$BATS_TEST_TMPDIR/gh-calls.log"
+  local input
+  input=$(jq -nc '{tool_name:"Bash",tool_input:{command:"gh pr merge --squash"}}')
+  run bash -c 'cd "$1" && printf "%s" "$2" | env SECONDS=200 "$3" 2>/dev/null' _ "$SANDBOX" "$input" "$SCRIPT"
+  [ "$status" -eq 0 ] || return 1
+  [ "$(decision_of)" = "deny" ] || return 1
+  [ -s "$BATS_TEST_TMPDIR/gh-calls.log" ] && return 1
+  # The deny names the spent budget, not gh auth or the network.
+  grep -qF 'spent its 200s gh time budget' <<<"$output" || return 1
+  grep -qF 'gh auth status' <<<"$output" && return 1
+  true
 }

@@ -123,12 +123,10 @@ const PATH_PREFIXES = ['.gaia/', '.claude/', '.github/'] as const;
  * adjudicated against this allowlist as that directory rather than as the
  * longer token its literal spelling would produce.
  *
- *   - `.github/workflows`: named in `.claude/hooks/pr-merge-audit-check-dispatch.sh`'s
- *     merge-gate error message as an example in-scope path, alongside
- *     `apps/web/app/`, `apps/web/test/`, `configs`. The directory is release-excluded; the reference is
- *     descriptive, not an invocation. An inline-ignore comment cannot annotate
- *     the occurrence because it lives inside a multi-line quoted `reason="..."`
- *     string that renders to the operator, hence this central allowlist.
+ *   - `.github/workflows`: named in `.claude/hooks/pr-merge-audit-check-bypass.sh`
+ *     as an example in-scope path, alongside `apps/web/app/`, `apps/web/test/`,
+ *     `configs`. The directory is release-excluded; the reference is
+ *     descriptive, not an invocation.
  *   - `.claude/projects`: Claude Code's own global per-project directory,
  *     `$HOME/.claude/projects`, referenced by `knowledge-inventory.sh` and
  *     `notebook-lib-paths.sh` to locate a project's auto-memory directory. It

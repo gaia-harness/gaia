@@ -725,7 +725,7 @@ describe('wiki chain', () => {
         c.startsWith('gh pr create')
       );
       const prMergeIndex = ordered.indexOf(
-        'gh pr merge --squash --auto --delete-branch'
+        'gh pr merge --squash --auto --delete-branch --match-head-commit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
       );
       expect(pushIndex).toBeGreaterThanOrEqual(0);
       expect(prCreateIndex).toBeGreaterThan(pushIndex);
@@ -1377,7 +1377,7 @@ describe('wiki chain', () => {
         c.includes(`/statuses/${HEAD_SHA}`)
       );
       const mergeIndex = ordered.indexOf(
-        'gh pr merge --squash --auto --delete-branch'
+        `gh pr merge --squash --auto --delete-branch --match-head-commit ${HEAD_SHA}`
       );
       expect(statusCalls(recorded)).toHaveLength(1);
       expect(stampIndex).toBeGreaterThan(createIndex);
@@ -1399,7 +1399,7 @@ describe('wiki chain', () => {
       );
       const readyIndex = ordered.indexOf(`gh pr ready ${BRANCH}`);
       const mergeIndex = ordered.indexOf(
-        'gh pr merge --squash --auto --delete-branch'
+        `gh pr merge --squash --auto --delete-branch --match-head-commit ${HEAD_SHA}`
       );
       expect(ordered[createIndex]).toContain(' --draft ');
       expect(readyIndex).toBeGreaterThan(stampIndex);
@@ -1491,6 +1491,93 @@ describe('wiki chain', () => {
       expect(stdio.errors.join('')).toContain('GraphQL: forbidden');
       expect(stdio.errors.join('')).toContain(`gh pr ready ${BRANCH}`);
     });
+
+    test('an unreadable head commit queues no auto-merge, so none is unbound', () => {
+      sandbox = setupSandbox();
+      const recorded: RecordedCall[] = [];
+      const inner = finishRunner(recorded);
+
+      const runner: CommandRunner = (command, args, spawnOptions) => {
+        if (command === 'git' && args.join(' ') === 'rev-parse HEAD') {
+          recorded.push({args: [...args], command});
+
+          return failResult(128, 'fatal: ambiguous argument HEAD');
+        }
+
+        return inner(command, args, spawnOptions);
+      };
+
+      expect(finishLanding(sandbox.root, runner)).not.toBe(0);
+      expect(mergeCalls(recorded)).toHaveLength(0);
+      expect(stdio.errors.join('')).toContain('auto-merge is not queued');
+    });
+
+    test.for(
+      Array.of<{
+        headRead: SpawnSyncReturns<string>;
+        isQueued: boolean;
+        name: string;
+      }>(
+        {
+          headRead: okResult(`${HEAD_SHA}\n`),
+          isQueued: true,
+          name: 'a readable head',
+        },
+        {
+          headRead: failResult(128, 'fatal: ambiguous argument HEAD'),
+          isQueued: false,
+          name: 'a head read that fails',
+        },
+        {
+          headRead: okResult(''),
+          isQueued: false,
+          name: 'a head read that prints nothing',
+        },
+        {
+          headRead: okResult('  \n'),
+          isQueued: false,
+          name: 'a head read that prints only whitespace',
+        }
+      )
+    )(
+      'auto-merge is queued only bound to the pushed head, never unbound: $name',
+      ({headRead, isQueued}) => {
+        sandbox = setupSandbox();
+        const recorded: RecordedCall[] = [];
+        const inner = finishRunner(recorded);
+
+        const runner: CommandRunner = (command, args, spawnOptions) => {
+          if (command === 'git' && args.join(' ') === 'rev-parse HEAD') {
+            recorded.push({args: [...args], command});
+
+            return headRead;
+          }
+
+          return inner(command, args, spawnOptions);
+        };
+
+        const exit = finishLanding(sandbox.root, runner);
+        const merges = mergeCalls(recorded);
+        const pushed = gitCalls(recorded).some(
+          (call) => call.args.join(' ') === `push -u origin ${BRANCH}`
+        );
+
+        expect(pushed).toBe(true);
+
+        for (const merge of merges) {
+          const flagIndex = merge.args.indexOf('--match-head-commit');
+
+          expect(flagIndex).toBeGreaterThanOrEqual(0);
+          expect(merge.args[flagIndex + 1]).toBe(HEAD_SHA);
+        }
+
+        expect(exit === 0).toBe(isQueued);
+        expect(merges).toHaveLength(Number(isQueued));
+        expect(stdio.errors.join('').includes('auto-merge is not queued')).toBe(
+          !isQueued
+        );
+      }
+    );
 
     test.each(
       Array.of<{

@@ -79,9 +79,27 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-machinery.sh'      # the digest's machinery path list, loaded from the tree
   '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the digest keys, loaded from the tree
   '.claude/hooks/lib/audit-base-provenance.sh' # the digest's base and provenance resolution, loaded from the tree
-  '.claude/hooks/lib/audit-clearance.sh'      # the marker reader the default stop and the merge gate trust
-  '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate
+  '.claude/hooks/lib/audit-clearance.sh'      # the marker reader the default stop trusts
+  '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
+  '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
+  '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
+  '.claude/hooks/pr-merge-audit-check-bypass.sh'     # the merge gate's bypasses and their stamp
+  '.claude/hooks/pr-merge-audit-check-review.sh'     # the PR review a bypassed merge owes
+  '.claude/hooks/pr-merge-audit-check-unattended.sh' # the merge gate's unattended arm
   '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the checkpoint and the merge gate apply
+  '.claude/hooks/lib/verb-arming.sh'          # whether the merge gate arms on a tool call
+  '.claude/hooks/lib/verb-arming-walk.sh'     # that decision's data-proof walk and liveness scan
+  '.claude/hooks/lib/verb-arming-view.sh'     # that walk's heredoc view
+  '.claude/hooks/lib/verb-arming-live-helpers.sh' # the liveness scan's helpers
+  '.claude/hooks/lib/verb-arming-live-view.sh'    # the liveness scan's entry point
+  '.claude/hooks/lib/repo-scope.sh'           # whether the merge gate's command targets another repository
+  '.claude/hooks/lib/repo-scope-segment.sh'   # that check's per-command classifier
+  '.claude/hooks/lib/repo-scope-scan.sh'      # the merge scan the gate binds the head and --auto with
+  '.claude/hooks/lib/repo-scope-home.sh'      # sourced with repo-scope.sh into the merge gate
+  '.claude/hooks/lib/audit-bypass-stamp.sh'   # the merge gate's bypass stamp
+  '.claude/hooks/lib/pr-review-waiver.sh'     # whether a release owes the merge gate no PR review record
+  '.gaia/scripts/chore-deps-skip.sh'          # the dependency-update bypass the merge gate runs
+  '.gaia/scripts/resolve-audit-members.sh'    # the member set both merge-gate bypasses test
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the autonomy gate's protected-path check
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting

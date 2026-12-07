@@ -169,9 +169,8 @@ last_definition() {
   [ "$probed_prov" = "$last_prov" ]
 }
 
-@test "pr-merge-audit-check.sh sources audit-scope.sh and audit-machinery.sh, and calls audit_scope_init once" {
+@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init once" {
   grep -qF -- "audit-scope.sh" "$HOOK_TEXT" || return 1
-  grep -qF -- "audit-machinery.sh" "$HOOK_TEXT" || return 1
   count="$(count_invocations "$HOOK_TEXT" audit_scope_init)"
   [ "$count" -eq 1 ]
 }
@@ -463,8 +462,8 @@ golden_run_hook() {
   grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
   # The classifier-specific deny text, not the arming library's: proves the
   # gate reached the classifier check rather than denying earlier for an
-  # unrelated reason (audit finding DP-008).
-  grep -qF -- 'cannot load the ownership classifier' <<<"$output" || return 1
+  # unrelated reason.
+  grep -qF -- 'cannot load .claude/hooks/lib/audit-scope.sh' <<<"$output" || return 1
 }
 
 # ---------------------------------------------------------------------------

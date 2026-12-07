@@ -7,6 +7,7 @@
 #   <main>/.gaia/local/protected/                       hook-only and human-only state
 #     protected/audit-loop/                             state: history + allowance
 #     protected/checkpoint-override.json                the per-machine override
+#     protected/audit/                                  the audit driver's verdict records
 #   <main>/.gaia/local/cache/shared/context/            per-session context readings
 #   <main>/.gaia/local/cache/shared/rate-limits/        per-session rate-limit readings
 #   <main>/.gaia/local/cache/rate-limit-checkpoint/     per-session checkpoint markers
@@ -20,10 +21,13 @@
 # could write the files through its own tools it could forge an allowance or
 # reset the history. The bound hook also trusts the context readings (the
 # statusline writes one per render) and the override (written only by a
-# human), so Claude writing either would move the checkpoint line. A
-# checkpoint is answered by the pinned AskUserQuestion or by a human typing
-# `audit-grant <n>` or `audit-accept`; both reach the state through a hook,
-# never a tool call.
+# human), so Claude writing either would move the checkpoint line.
+# The merge gate allows a merge on the audit driver's clean record alone, so a
+# record Claude wrote would clear a merge no audit cleared; the driver writes
+# it as its own process. This guard reads only the input of Claude's own tool
+# calls, so it stops those writes and no more: any process Claude
+# launches, including the branch's own CLI bundle or a script Claude wrote and
+# then ran, can still write the record.
 # The dispatch checkpoint trusts each session's rate-limit reading (the
 # statusline writes it through the CLI's library) and its marker, and the 7-day
 # bands trust the plan tier in the account profile, so Claude writing a reading

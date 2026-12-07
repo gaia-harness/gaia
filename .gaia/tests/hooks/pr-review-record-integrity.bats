@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 #
-# The PR review record has one writer, is keyed to one pull request and its
-# reviewed head, and its findings are fixed once written. A write outside the
-# record script, a record for another pull request, an unearned not-run, a
-# merge from another branch's checkout, a commit after the review and a body
-# section read as the record are each driven into the guard's failing state.
+# The PR review record's findings are fixed once written, and not-run needs
+# two closed no-op attempts and a stated reason. A write outside the record
+# script and an unearned not-run are each driven into the guard's failing
+# state, through the record script and the gate script. The merge hook
+# reads this record on both bypasses; its rows live in
+# pr-review-merge-deny.bats.
 #
-# Every merge case drives the real hook (.claude/hooks/pr-merge-audit-check.sh)
-# with the logging gh stub (helpers/merge-gate-fixture.sh). Records are written
-# in the C1 layout, the digest computed from its stated definition.
+# Records are written in the C1 layout, the digest computed from its stated
+# definition.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-review-record-integrity.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.
@@ -25,7 +25,6 @@ setup() {
   row_fixture_used=0
   RECORD_SCRIPT="$MGF_REPO_ROOT/.gaia/scripts/pr-review-record.sh"
   GATE_SCRIPT="$MGF_REPO_ROOT/.gaia/scripts/pr-review-gate.sh"
-  VERDICT_LIBRARY="$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh"
 }
 
 row_fixture() {
@@ -77,75 +76,26 @@ write_record() {
   printf '%s\n' "$1" > "$2"
 }
 
-# set_body <findings-json-array> [<reviewed-head>]: the pull request body
-# carries the head stamp plus the section rendered from <findings> for the
-# reviewed head.
-set_body() {
-  local head section body
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  section="$(bash -c '. "$1"; pr_review_render_section "$2"' _ "$VERDICT_LIBRARY" "$(record_json 12 "${2:-$head}" ran "$1")")"
-  body="Summary.
-
-<!-- gaia-pr-body-head: ${head} -->
-
-${section}"
-  jq -c --arg body "$body" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
-  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
-}
-
-strip_review_section() {
-  local head
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  jq -c --arg body "Summary.
-
-<!-- gaia-pr-body-head: ${head} -->" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
-  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
-}
-
-set_head_ref() {
-  jq -c --arg ref "$1" '.headRefName = $ref' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
-  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
-}
-
 out_of_scope_pull_request() {
   mgf_commit "wiki/page.md" "doc"
   mgf_record 12 false "docs: page" "wiki/page.md"
 }
 
-# fresh_merge: run the merge with an empty gh log, so a status posted by an
-# earlier allowed merge in the same sandbox never reads as this one's.
-fresh_merge() {
-  : > "$MGF_GH_LOG"
-  mgf_run_merge "gh pr merge 12 --squash"
-}
-
-assert_review_denied() {
-  assert_denied_by_json || return 1
-  grep -qF -- "$1" <<<"$output" || { printf 'expected the reason [%s], got: %s\n' "$1" "$output" >&2; return 1; }
-  [ "$(mgf_post_count)" -eq 0 ] || { printf 'a status was posted on a denied merge:\n%s\n' "$(mgf_post_lines)" >&2; return 1; }
-}
-
-assert_allowed() {
-  [ "$status" -eq 0 ] && [ -z "$output" ] || { printf 'expected allow, got status %s: %s\n' "$status" "$output" >&2; return 1; }
-}
-
 # bats test_tags=protected
-@test "the record has one writer, one PR and findings fixed once written, and the merge hook denies a record that breaks any of these" {
-  local missing="BLOCKED: PR review: no review record for PR #12. Run the PR review (wiki/concepts/PR Merge Workflow.md, #### PR review), dispose every finding, and re-post GAIA-Audit if a fix moved HEAD."
-  local head record file folder second_head label
+@test "the record's findings are fixed once written and not-run must be earned, at the record and gate scripts" {
+  local head record file folder
 
   # Row: a finding removed by a write outside the record script. The record
-  # script refuses its next read, the gate script and the merge hook treat the
-  # pull request as undecided.
+  # script refuses its next read and the gate script treats the pull request
+  # as undecided.
   row_fixture tampered-findings || return 1
   out_of_scope_pull_request
   head="$(git -C "$REPO" rev-parse HEAD)"
   record="$(record_json 12 "$head" ran "[$(finding_json pr-1 dismiss),$(finding_json pr-2 dismiss)]")"
   file="$(record_file)"
   write_record "$record" "$file"
-  set_body "[$(finding_json pr-1 dismiss),$(finding_json pr-2 dismiss)]"
-  fresh_merge
-  assert_allowed || { echo "row tampered: the untouched record was not allowed"; return 1; }
+  run bash "$RECORD_SCRIPT" read --run-folder "$(dirname "$file")"
+  [ "$status" -eq 0 ] || { echo "row tampered: the untouched record did not read: $output"; return 1; }
   jq -c 'del(.findings[1])' <<<"$record" > "$file.next"
   mv "$file.next" "$file"
   run bash "$RECORD_SCRIPT" read --run-folder "$(dirname "$file")"
@@ -154,18 +104,6 @@ assert_allowed() {
   run bash "$GATE_SCRIPT" check --root "$REPO" --pr 12 --out-of-scope
   [ "$status" -eq 1 ] || { echo "row tampered: gate check exited $status: $output"; return 1; }
   grep -qF "record findings changed after outcome" <<<"$output" || { echo "row tampered: gate check gave: $output"; return 1; }
-  fresh_merge
-  assert_review_denied "BLOCKED: PR review: record findings changed after outcome on PR #12." || { echo "row tampered: merge not denied"; return 1; }
-
-  # Row: the run folder of the head branch holds a record keyed to PR 49; the
-  # pull request is 12, so it has no record and the body section is absent.
-  row_fixture other-pr-record || return 1
-  out_of_scope_pull_request
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  write_record "$(record_json 49 "$head" ran '[]')" "$(record_file)"
-  strip_review_section
-  fresh_merge
-  assert_review_denied "$missing" || { echo "row other pr: wrong decision"; return 1; }
 
   # Row: not-run is refused with no dispatch attempt recorded, and with a
   # reason outside the two stated ones; the record is left open both times.
@@ -184,70 +122,4 @@ assert_allowed() {
   [ "$status" -eq 1 ] || { echo "row not-run unknown reason: exited $status: $output"; return 1; }
   grep -qF "unknown not-run reason" <<<"$output" || { echo "row not-run unknown reason: gave: $output"; return 1; }
   [ "$(jq -r '.outcome' "$file")" = null ] || { echo "row not-run: a refused call still wrote the outcome"; return 1; }
-
-  # Row: the merge runs from a checkout on another branch; the record is found
-  # through the pull request's headRefName normalized the way the run folder
-  # is (feat+x -> feat/x). Without the record there it is denied.
-  row_fixture other-branch-checkout || return 1
-  out_of_scope_pull_request
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  set_head_ref feat/x
-  write_record "$(record_json 12 "$head" ran "[$(finding_json pr-1 dismiss)]")" "$(record_file feat/x)"
-  set_body "[$(finding_json pr-1 dismiss)]"
-  git -C "$REPO" checkout -q -b unrelated-branch
-  fresh_merge
-  assert_allowed || { echo "row other branch: record under feat/x not found"; return 1; }
-  rm -f "$(record_file feat/x)"
-  strip_review_section
-  fresh_merge
-  assert_review_denied "$missing" || { echo "row other branch: missing record not denied"; return 1; }
-
-  # Row: a commit after the reviewed head that the review did not make and
-  # that is not a merge of the base is denied; listed as a review fix commit
-  # it is allowed.
-  row_fixture commit-after-review || return 1
-  out_of_scope_pull_request
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  write_record "$(record_json 12 "$head" ran '[]')" "$(record_file)"
-  mgf_commit "wiki/page.md" "doc two"
-  second_head="$(git -C "$REPO" rev-parse HEAD)"
-  label="$(git -C "$REPO" rev-parse --short=7 HEAD)"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  set_body '[]' "$head"
-  fresh_merge
-  assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}" || { echo "row commit after review: wrong decision"; return 1; }
-  write_record "$(record_json 12 "$head" ran '[]' "[\"$second_head\"]")" "$(record_file)"
-  fresh_merge
-  assert_allowed || { echo "row commit after review: a listed review fix commit was denied"; return 1; }
-
-  # Row: the local record is absent and the body section shows every finding
-  # disposed at the reviewed head: the section is never read as the record, so
-  # the merge is denied however complete the section is.
-  row_fixture body-section-no-record || return 1
-  out_of_scope_pull_request
-  set_body "[$(finding_json pr-1 dismiss)]"
-  fresh_merge
-  assert_review_denied "$missing" || { echo "row body only: a complete section stood in for the record"; return 1; }
-
-  # Row: both exist and disagree; the local record wins. It holds an undecided
-  # finding while the body section shows none, so a read of the body would
-  # allow.
-  row_fixture local-record-wins || return 1
-  out_of_scope_pull_request
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  write_record "$(record_json 12 "$head" ran "[$(finding_json pr-1 none)]")" "$(record_file)"
-  set_body '[]'
-  fresh_merge
-  assert_review_denied "BLOCKED: PR review: 1 finding has no disposition on PR #12." || { echo "row local wins: wrong decision"; return 1; }
-}
-
-# bats test_tags=protected
-@test "a forged complete body section claiming no findings at the real head never stands in for a missing record at the merge hook" {
-  local missing="BLOCKED: PR review: no review record for PR #12. Run the PR review (wiki/concepts/PR Merge Workflow.md, #### PR review), dispose every finding, and re-post GAIA-Audit if a fix moved HEAD."
-  out_of_scope_pull_request
-  set_body '[]'
-  grep -qF -- "No findings." "$MGF_STUB_DIRECTORY/record.json" || { echo "the forged section is not in the stubbed body"; return 1; }
-  [ ! -e "$(record_file)" ] || return 1
-  fresh_merge
-  assert_review_denied "$missing"
 }

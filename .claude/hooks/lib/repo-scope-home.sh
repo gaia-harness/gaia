@@ -121,6 +121,36 @@ repo_slug_is_foreign() {
   return 1
 }
 
+# Whole-command form, for a consumer with no scanner of its own. It reads the
+# merge invocation with the first-command merge scan (repo-scope-scan.sh) and
+# hands its `-R`/`--repo` value to the slug comparison above.
+#
+# Every abstention of the scan's is foreign here, which is this entry point's
+# safe direction: a tool call whose first command is not the merge carries a
+# prefix that decides which repository the merge lands in, and a flag shape
+# the parser does not model can name another repository outright. Neither is
+# a value this entry point parsed, so neither is one it lets a caller act on.
+#
+# That covers the redirections a regex over the raw text cannot: a leading
+# `cd`, a `pushd`, a subshell `(cd ...`, a `cd` to a path that does not
+# resolve. It equally covers a `-R` belonging to a LATER command in the same
+# tool call (`gh pr merge 42 && grep -R app/routes .`), which no shape test on
+# the value can tell from gh's own repository flag, since a path argument
+# carries a slash exactly as a slug does. The scan tells them apart by knowing
+# which command the flag belongs to, and a merge that carries none reads home
+# because it is the first command, so nothing redirected cwd ahead of it.
+command_targets_foreign_repo_slug() {
+  local command_text="$1"
+
+  gaia_scan_gh_merge "$command_text" || return 0
+
+  # An empty value means the merge named no explicit target. The comparison
+  # reads that as home, which is correct here precisely because the scan
+  # proved the merge is the first command in the tool call.
+  if repo_slug_is_foreign "$GAIA_GH_MERGE_REPO"; then return 0; fi
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # URL-reference form of the act-on-home question, shared by the same two
 # consumers.

@@ -19,6 +19,7 @@ import {auditFlow} from './audit-flow.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
+import {runGatePaths} from './gate-paths.js';
 import {
   removeChildSettings,
   writeChildIsolation,
@@ -68,7 +69,7 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--full]\n       gaia audit gate-paths < <changed paths>\n';
 
 /** The offer line a slim audit prints before its verdict line. */
 export const offerLine = (state: AuditState): string | undefined => {
@@ -343,6 +344,8 @@ export const parseAuditArguments = (
 
 /** The `audit` subcommand. */
 export const run = async (args: string[]): Promise<number> => {
+  if (args[0] === 'gate-paths') return runGatePaths(args.slice(1));
+
   const parsed = parseAuditArguments(args, process.cwd());
 
   if (!parsed.ok) {

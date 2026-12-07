@@ -355,13 +355,6 @@ lsb_escalate_reply() {
   _lsb_reply "$1" escalate
 }
 
-# lsb_merge_payload <pr-number>: a PreToolUse Bash payload for
-# `gh pr merge <pr-number>`, the shape the merge-gate suite builds.
-lsb_merge_payload() {
-  jq -n -c --arg command_line "gh pr merge $1 --squash --delete-branch" --arg cwd "$LSB_ROOT" \
-    '{tool_name: "Bash", tool_input: {command: $command_line}, cwd: $cwd}'
-}
-
 # lsb_seed_loop_state <member>: one recorded audit-loop round for <member> at
 # HEAD, standing in for the bound hook's record of the full round that earned
 # the anchor.
@@ -380,22 +373,3 @@ lsb_seed_loop_state() {
   alf_add_round "[\"$1\"]"
 }
 
-# lsb_run_merge_hook <pr-number>: run the sandbox's merge gate on that payload
-# from the sandbox root, with a gh stub on PATH for this one run, through
-# bats' `run`.
-lsb_run_merge_hook() {
-  local stub_directory="$BATS_TEST_TMPDIR/lsb-gh-bin" base_tip head
-  # shellcheck source=.gaia/tests/helpers/gh-base-stub.sh
-  . "$LSB_REPO_ROOT/.gaia/tests/helpers/gh-base-stub.sh" || return 1
-  gh_base_stub_install "$stub_directory" || return 1
-  # The gate takes the PR's base branch name and tip from GitHub, so the stub
-  # answers both from the sandbox's own remote-tracking base. The PR head is
-  # the sandbox HEAD, with a body stamped for it, as GitHub records them.
-  base_tip="$(lsb_git rev-parse refs/remotes/origin/main)" || return 1
-  head="$(lsb_git rev-parse HEAD)" || return 1
-  run env PATH="$stub_directory:$PATH" GH_STUB_BASE_BRANCH=main GH_STUB_BASE_TIP="$base_tip" \
-    GH_STUB_REPOSITORY=gaia-react/gaia GH_STUB_STATUSES_JSON='[]' \
-    GH_STUB_PR_JSON="$(jq -n -c --arg number "$1" --arg head "$head" --arg branch "$LSB_BRANCH" '{title: "", number: $number, headRefOid: $head, headRefName: $branch, body: "<!-- gaia-pr-body-head: \($head) -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: \($head)\nNo findings.\n<!-- gaia:pr-review:end -->"}')" \
-    bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ \
-    "$LSB_ROOT" "$(lsb_merge_payload "$1")" "$LSB_ROOT/.claude/hooks/pr-merge-audit-check.sh"
-}

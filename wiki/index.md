@@ -152,7 +152,8 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Forensics]]: read-only bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
 - [[Git Workflow]]
-- [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-dispatch verification, dispatching the audit loop unit, the branch checkpoint, the status post, the merge and the post-merge cleanup.
+- [[PR Merge Workflow]]: the main-thread merge runbook: fork-PR refusal, pre-audit verification, running `gaia audit run` and acting on its verdict, the merge and the post-merge cleanup.
+- [[Audit Driver]]: what `gaia audit run` does: the slim, full and light routes, the bounded review, challenge, fix and fix-review flow, the judge, the PR review, disputes, the full-audit signal, the verdict record and the `GAIA-Audit` status.
 - [[Audit Round Procedure]]: the audit loop unit's only procedure source: member dispatch, light routing, the fix round, dispositions, cross-remit findings and the marker key.
 - [[Audit Gate Reference]]: the marker handshake reference: merge-hook signals, the bypass stamp, the re-run carry-forward ledger, the findings block and the accepted limits of a status-based gate.
 - [[Single-session First-time Onboarding|Single-session first-time onboarding]]

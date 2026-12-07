@@ -1,9 +1,8 @@
 #!/usr/bin/env bats
 #
 # The PR body's head stamp: the library (.claude/hooks/lib/pr-body-stamp.sh),
-# the script that writes and checks it (.gaia/scripts/pr-body-stamp.sh), and
-# the merge gate's refusal of a stale one on an audited allow. The poster's
-# refusal lives with its other cases in post-audit-status.bats.
+# and the script that writes and checks it (.gaia/scripts/pr-body-stamp.sh).
+# The poster's refusal lives with its other cases in post-audit-status.bats.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-body-stamp.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.
@@ -189,74 +188,3 @@ $(stamp_of "$OLD_SHA")"
   [ "$status" -eq 0 ]
 }
 
-# --- the merge gate ----------------------------------------------------------
-
-gate_setup() {
-  . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  . "$REPO_ROOT/.gaia/tests/helpers/audit-roster.sh"
-  . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
-  . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
-  mgf_init
-  write_builtin_descriptor "$REPO"
-}
-
-# set_record_body <body>: replace the recorded pull request's body, keeping a
-# complete PR review section for its head so only the stamp decides the case.
-set_record_body() {
-  jq -c --arg body "$1" '.body = ($body + "\n\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + .headRefOid + "\nNo findings.\n<!-- gaia:pr-review:end -->")' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
-  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
-  plant_current_review_record
-}
-
-# plant_current_review_record: the local record the merge gate requires, for
-# the recorded pull request's current head (the section above never stands in).
-plant_current_review_record() {
-  . "$REPO_ROOT/.gaia/tests/helpers/plant-review-record.sh"
-  plant_review_record "$(jq -r '.headRefName' "$MGF_STUB_DIRECTORY/record.json")" 12 "$(jq -r '.headRefOid' "$MGF_STUB_DIRECTORY/record.json")" "$REPO"
-}
-
-marker_cleared_app_pr() {
-  mgf_commit "apps/web/app/x.ts" "export const x = 1"
-  mgf_record 12 false "feat: x" "apps/web/app/x.ts"
-  mgf_marker code-audit-frontend >/dev/null
-  plant_current_review_record
-}
-
-# bats test_tags=protected
-@test "gate: a stamp for an older head denies the marker-cleared merge, naming the write command" {
-  gate_setup
-  marker_cleared_app_pr
-  set_record_body "Summary.
-$(stamp_of "$OLD_SHA")"
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_denied_by_json
-  grep -qF -- 'not for head' <<<"$output" || return 1
-  grep -qF -- '.gaia/scripts/pr-body-stamp.sh write' <<<"$output" || return 1
-}
-
-@test "merge gate stamp table: current allowed, no stamp denied, bypass merge not held" {
-  # One fixture: the audited rows run on a marker-cleared app pull request, then
-  # the bypass row drops that commit and records a docs-only one instead.
-  gate_setup
-  marker_cleared_app_pr
-
-  # Row: a marker-cleared merge with a current stamp is allowed.
-  mgf_run_merge "gh pr merge 12 --squash"
-  [ "$status" -eq 0 ] || { echo "row current stamp: status $status" >&2; return 1; }
-  [ -z "$output" ] || { echo "row current stamp: printed [$output]" >&2; return 1; }
-
-  # Row: a body with no stamp denies the marker-cleared merge.
-  set_record_body "Summary."
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_denied_by_json || { echo "row no stamp: not denied" >&2; return 1; }
-  grep -qF -- 'carries no head stamp' <<<"$output" || { echo "row no stamp: reason missing" >&2; return 1; }
-
-  # Row: a bypass merge is not held to the stamp.
-  git -C "$REPO" reset --quiet --hard HEAD~1
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-  set_record_body "Summary."
-  mgf_run_merge "gh pr merge 12 --squash"
-  [ "$status" -eq 0 ] || { echo "row bypass: status $status" >&2; return 1; }
-  [ -z "$output" ] || { echo "row bypass: printed [$output]" >&2; return 1; }
-}

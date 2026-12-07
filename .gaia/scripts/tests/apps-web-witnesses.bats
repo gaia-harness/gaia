@@ -38,16 +38,21 @@ workflow_filter_pattern() {
   printf '%s\n' "$lines"
 }
 
-# gate_quick_pattern / gate_filter_pattern: the Quality Gate page's Quick check
-# and frontend filter regexes.
-gate_page() { printf '%s\n' "$REPO_ROOT/wiki/decisions/Quality Gate.md"; }
-
-gate_quick_pattern() {
-  local value
-  value="$(grep -m1 '^git diff --cached --name-only' "$(gate_page)" | sed "s/.*grep -E '\\(.*\\)'\$/\\1/")"
-  [ -n "$value" ] || return 1
-  printf '%s\n' "$value"
+# gate_quick_selects <path>: the Quality Gate's Quick check, `gaia audit
+# gate-paths` in this checkout's bundle, selects the path (exit 0); exit 40 is
+# a skip and anything else fails the case.
+gate_quick_selects() {
+  local status=0
+  printf '%s\n' "$1" | "$REPO_ROOT/.gaia/cli/gaia" audit gate-paths >/dev/null || status=$?
+  case "$status" in
+    0) return 0 ;;
+    40) return 1 ;;
+    *) printf 'gate-paths exited %s on %s\n' "$status" "$1" >&2; return 2 ;;
+  esac
 }
+
+# gate_filter_pattern: the Quality Gate page's frontend filter regex.
+gate_page() { printf '%s\n' "$REPO_ROOT/wiki/decisions/Quality Gate.md"; }
 
 gate_filter_pattern() {
   local value
@@ -230,9 +235,7 @@ ports_directory() {
 # --- Quality Gate Quick check -------------------------------------------------
 
 @test "quality gate quick check: matches manifests, configs and sources at any member depth, not docs or assets" {
-  local pattern path
-  pattern="$(gate_quick_pattern)"
-  [ -n "$pattern" ]
+  local path status
   for path in \
     apps/web/package.json \
     packages/x/tsconfig.json \
@@ -245,10 +248,12 @@ ports_directory() {
     .gaia/packages.json \
     package.json \
     pnpm-lock.yaml; do
-    matches "$pattern" "$path" || { printf 'no match: %s\n' "$path" >&2; return 1; }
+    gate_quick_selects "$path" || { printf 'no match: %s\n' "$path" >&2; return 1; }
   done
   for path in wiki/index.md README.md .claude/settings.json apps/web/public/logo.png apps/web/app/x.md; do
-    matches "$pattern" "$path" && { printf 'unexpected match: %s\n' "$path" >&2; return 1; }
+    status=0
+    gate_quick_selects "$path" || status=$?
+    [ "$status" -eq 1 ] || { printf 'not skipped (%s): %s\n' "$status" "$path" >&2; return 1; }
   done
   return 0
 }

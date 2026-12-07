@@ -48,8 +48,8 @@ page_value_set_command() {
   value_set_command="$(page_value_set_command)"
   [ -n "$value_set_command" ] || { echo "value-set command not found on the page"; return 1; }
 
-  run bash -c 'cd "$1" && { bash -c "$2" || true; }' _ "$TREE" "$quick_check"
-  [ "$status" -eq 0 ]
+  run bash -c 'cd "$1" && bash -c "$2"' _ "$TREE" "$quick_check"
+  [ "$status" -eq 40 ] || { echo "quick check exit $status: $output"; return 1; }
   [ -z "$output" ] || { echo "quick check selected: $output"; return 1; }
 
   run bash -c 'cd "$1" && bash -c "$2"' _ "$TREE" "$value_set_command"

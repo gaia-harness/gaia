@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-27
-updated: 2026-12-03
+updated: 2026-12-07
 promoted_at: 2026-11-26T18:13:03Z
 promoted_hash: sha256:ecbc890b0d7d3af1a820b6d8e65f203fcf0a84c9c7bf3b61fe6c891bd8a449e3
 pr_number: 3876
@@ -10,7 +10,10 @@ tags: [promoted, concepts]
 ---
 # Audit loop continues on its own unless a human decision is at stake
 
-The pre-merge audit loop's bound hook (`.claude/hooks/audit-loop-bound.sh`) answers a branch checkpoint itself when no human decision is at stake, and asks a human only for a real decision or past a human-set round cap. The rule lives in `.gaia/scripts/audit-loop-automatic-lib.sh`; the hook supplies its inputs and records the outcome. The rule never reads the autonomy switch.
+> [!warning]
+> This is not how a pull request is audited: the audit is `gaia audit run` ([[Audit Driver]], run per [[PR Merge Workflow#Run the audit]]), which has no branch checkpoint. The bound hook below is not registered, so nothing on this page runs, and no answer to a checkpoint is recorded.
+
+The audit loop's bound hook (`.claude/hooks/audit-loop-bound.sh`), when registered, answers a branch checkpoint itself when no human decision is at stake, and asks a human only for a real decision or past a human-set round cap. The rule lives in `.gaia/scripts/audit-loop-automatic-lib.sh`; the hook supplies its inputs and records the outcome. The rule never reads the autonomy switch.
 
 ## Behavior
 

@@ -45,7 +45,7 @@ opening() {
   [ ${#before_exit} -lt ${#before_writer} ]
 }
 
-@test "gaia-next.md: only the no-progress pr bullet runs the give-up writer, and it excludes a pushed commit, a merge, a close, a checks-running ending, a park and a hand-off checkpoint" {
+@test "gaia-next.md: only the no-progress pr bullet runs the give-up writer, and it excludes a pushed commit, a merge, a close, a checks-running ending, and a park" {
   local bullet lead
   [ "$(grep -c 'gaia-next-give-up.sh' "$COMMAND_FILE")" -eq 1 ]
   [ "$(grep -c 'autonomy-park.sh --reason' "$COMMAND_FILE")" -eq 1 ]
@@ -53,8 +53,7 @@ opening() {
   [[ "$bullet" == *'gaia-next-give-up.sh'* ]]
   [[ "$bullet" == *'no commit pushed, and the PR neither merged nor closed'* ]]
   [[ "$bullet" == *'no required check still running'* ]]
-  [[ "$bullet" == *'no audit hand-off checkpoint'* ]]
-  for lead in 'The job finished' 'A pr job that ended with its required' 'A pr job that hits' 'A park:'; do
+  for lead in 'The job finished' 'A pr job that ended with its required' 'A park:'; do
     bullet=$(ending "$lead")
     [ -n "$bullet" ] || { echo "no bullet: $lead"; return 1; }
     [[ "$bullet" == *gaia-next-give-up.sh* ]] && { echo "writer in: $lead"; return 1; }
@@ -65,7 +64,7 @@ opening() {
 
 @test "gaia-next.md: each continuing ending's bullet schedules the next wake 60 seconds out in its own text, and the park bullet does what autonomy-park.sh prints and starts no other job before that wake, scheduling no work on the parked item" {
   local bullet lead
-  for lead in 'The job finished' 'A pr job that ended with no progress' 'A pr job that hits' 'A park:'; do
+  for lead in 'The job finished' 'A pr job that ended with no progress' 'A park:'; do
     bullet=$(ending "$lead")
     [ -n "$bullet" ] || { echo "no bullet: $lead"; return 1; }
     [[ "$bullet" == *'In a self-paced `/loop`'*'`ScheduleWakeup` with `delaySeconds` 60'* ]] || { echo "no 60s wake in: $lead"; return 1; }

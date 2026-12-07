@@ -81,15 +81,21 @@ tools: Bash, Read'
 }
 
 # bats test_tags=whole-tree
-@test "the refuter body and the reference dispatch prompt each carry the three verdict tokens" {
-  local token file
-  for file in "$REFUTER" "$REFERENCE"; do
-    for token in 'REFUTED (cannot occur)' 'DOWNGRADE (occurs but smaller)' 'STANDS (no concrete counter-evidence found)'; do
-      grep -qF -- "$token" "$file" || {
-        echo "$file is missing: $token" >&2
-        return 1
-      }
-    done
+# The refuter serves two dispatchers that spell the verdict lines differently,
+# so its body names each verdict and defers to the prompt's exact spelling.
+@test "the reference dispatch prompt spells the three verdict tokens and the refuter body defers to it" {
+  local token
+  for token in 'REFUTED (cannot occur)' 'DOWNGRADE (occurs but smaller)' 'STANDS (no concrete counter-evidence found)'; do
+    grep -qF -- "$token" "$REFERENCE" || {
+      echo "$REFERENCE is missing: $token" >&2
+      return 1
+    }
+  done
+  for token in '- REFUTED:' '- DOWNGRADE:' 'the verdict is STANDS' 'use its exact spelling'; do
+    grep -qF -- "$token" "$REFUTER" || {
+      echo "$REFUTER is missing: $token" >&2
+      return 1
+    }
   done
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 21-workspace-gate.sh
 # distribution-runner: exclusive
-# distribution-runner: paths package.json pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json .claude/hooks/lib/gaia-packages.sh .gaia/scripts/gate-member-warnings.sh wiki/decisions/Quality* .gaia/tests/distribution/lib/**
+# distribution-runner: paths package.json pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json .claude/hooks/lib/gaia-packages.sh .gaia/scripts/gate-member-warnings.sh wiki/decisions/Quality* .gaia/tests/distribution/lib/** .gaia/cli/gaia .gaia/cli/src/audit/gate.ts .gaia/cli/src/audit/gate-paths.ts
 #
 # The root gate across members that are not the web app, run with the staged
 # bundle's own root scripts and gate tooling. Two members run Vitest, a third
@@ -136,14 +136,24 @@ fi
 
 # --- 5. Quick check ----------------------------------------------------------
 
-QUICK_CHECK="$(awk '/^Quick check:/ { found = 1 } found && /^git diff --cached/ { print; exit }' "$STAGING/wiki/decisions/Quality Gate.md")"
+# The whole fenced block after "Quick check:", with the repository-root prefix
+# dropped: the command runs in the fixture, which has no bundle of its own, so
+# its CLI path is pinned to the staged one below.
+QUICK_CHECK="$(awk '
+  /^Quick check:$/ { armed = 1; next }
+  armed && /^```bash$/ { in_block = 1; next }
+  in_block && /^```$/ { exit }
+  in_block { print }
+' "$STAGING/wiki/decisions/Quality Gate.md")"
+# shellcheck disable=SC2016  # the pattern is the page's literal text, never expanded
+QUICK_CHECK="${QUICK_CHECK//'$(git rev-parse --show-toplevel)/'/}"
 [ -n "$QUICK_CHECK" ] || { fail "the staged Quality Gate page carries no Quick check command"; exit 1; }
 printf '{"compilerOptions":{}}\n' >"$FIXTURE/packages/gamma/tsconfig.json"
 for staged_path in apps/web/package.json packages/gamma/tsconfig.json; do
   git -C "$FIXTURE" reset -q
   printf '\n' >>"$FIXTURE/$staged_path"
   git -C "$FIXTURE" add -- "$staged_path"
-  selected="$(cd "$FIXTURE" && eval "$QUICK_CHECK" || true)"
+  selected="$(cd "$FIXTURE" && eval "${QUICK_CHECK//.gaia\/cli\/gaia/$STAGING/.gaia/cli/gaia}" || true)"
   [ "$selected" = "$staged_path" ] \
     || { fail "the Quick check selected '$selected' with only $staged_path staged"; exit 1; }
 done

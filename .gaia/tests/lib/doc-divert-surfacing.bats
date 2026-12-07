@@ -17,7 +17,6 @@
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   AGENT="$ROOT/.claude/agents/audit-loop-unit.md"
-  PAGE="$ROOT/wiki/concepts/PR Merge Workflow.md"
 }
 
 # assert_pinned <file> <literal>: the literal is present in the file.
@@ -29,11 +28,6 @@ assert_pinned() {
   assert_pinned "$AGENT" '`diverted_count` (integer), `diverted_records` (array of record paths)'
   assert_pinned "$AGENT" 'The report carries no diverted finding detail (diverts render as a count and record paths only): never a diverted finding'"'"'s key, class, path, title or reason.'
   assert_pinned "$AGENT" 'A diverted finding appears nowhere outside the filing script'"'"'s local record'
-}
-
-@test "UAT-038: the runbook surfaces a non-zero diverted count to the human before the status posts, then merges without stopping" {
-  assert_pinned "$PAGE" 'surface that count and the `diverted_records` paths to the human before the status is posted, then post and merge without stopping.'
-  assert_pinned "$PAGE" 'and nothing about it goes into a PR body, comment or status.'
 }
 
 @test "UAT-005: the unit re-files every retry file each round and records filing_pending" {

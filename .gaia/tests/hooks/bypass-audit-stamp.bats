@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 #
 # The merge gate's GAIA-Audit bypass stamp (.claude/hooks/pr-merge-audit-check.sh
-# with .claude/hooks/lib/audit-bypass-stamp.sh), and the marker path it leaves
-# to post-audit-status.sh.
+# with .claude/hooks/lib/audit-bypass-stamp.sh).
 #
 # A pull request the gate clears through a bypass (out of scope, or a
-# manifest-only chore(deps)) has no member marker, so the gate itself posts the
+# manifest-only chore(deps)) has no audit record, so the gate itself posts the
 # GAIA-Audit status branch protection waits on, immediately before the allow.
 # The refusal state is the other half and the one that must hold: no POST on a
-# deny, and none for a pull request cleared by a marker rather than a bypass.
+# deny, and none for a pull request cleared by its audit record rather than a
+# bypass.
 #
 # Every case drives the real hook with a logging gh stub
 # (helpers/merge-gate-fixture.sh) and asserts on the stub's log.
@@ -181,7 +181,7 @@ assert_no_branches_call() {
 
 # --- the refusal state ----------------------------------------------------------
 
-@test "UAT-011: an in-scope pull request with no marker is denied and nothing is posted" {
+@test "UAT-011: an in-scope pull request with no audit record is denied and nothing is posted" {
   mgf_commit "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
 
@@ -190,35 +190,98 @@ assert_no_branches_call() {
   [ "$(mgf_post_count)" -eq 0 ]
 }
 
-@test "UAT-011: an in-scope pull request cleared by its member marker is allowed with no bypass POST" {
+@test "UAT-011: an in-scope pull request cleared by its audit record is allowed with no bypass POST" {
   mgf_commit "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
-  mgf_marker code-audit-frontend >/dev/null
+  mgf_audit_record 12 clean >/dev/null
 
   mgf_run_merge "gh pr merge 12 --squash"
   assert_allowed_silently
   [ "$(mgf_post_count)" -eq 0 ]
 }
 
-@test "UAT-011: an ownerless in-scope pull request cleared by the legacy marker is allowed with no bypass POST" {
-  mgf_commit "Makefile" "all:"
-  mgf_record 12 false "build: makefile" "Makefile"
-  mgf_marker code-audit-frontend >/dev/null
-
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_allowed_silently
-  [ "$(mgf_post_count)" -eq 0 ]
-}
-
-@test "no stamp when the pull request's recorded head is not local HEAD, and the reason names the manual command" {
+@test "no stamp and a deny naming pull-or-push when the pull request's recorded head is not local HEAD" {
+  local reason
   mgf_commit "wiki/page.md" "doc"
   mgf_record 12 false "docs: page" "wiki/page.md"
   mgf_commit "wiki/other.md" "unpushed"
 
   mgf_run_merge "gh pr merge 12 --squash"
-  [ "$(mgf_post_count)" -eq 0 ]
-  grep -qF -- 'GAIA-Audit bypass status not posted' <<<"$stderr" || return 1
-  grep -qF -- 'gh api -X POST' <<<"$stderr" || return 1
+  [ "$(mgf_post_count)" -eq 0 ] || return 1
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] || return 1
+  reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")"
+  grep -qF -- 'not local HEAD' <<<"$reason" || return 1
+  grep -qF -- 'git pull' <<<"$reason" || return 1
+  grep -qF -- 'push this branch' <<<"$reason"
+}
+
+# Every bypass arm binds the recorded head before it calls the stamp, so the
+# stamp's own head check is unreachable through the whole hook. These rows call
+# the stamp the way the hook does: its real sibling and stamp library, the
+# hook's own gate_emit_deny lifted from its text, $sha at local HEAD, and the
+# logging gh stub answering the record.
+#
+# run_stamp <description>: gate_post_bypass_stamp <description> in $REPO.
+run_stamp() {
+  # shellcheck disable=SC2016 # the inner bash expands its own positionals
+  run --separate-stderr bash -c '
+    set -uo pipefail
+    cd "$1" || exit 98
+    gate_arm_note=""
+    eval "$(awk "/^gate_emit_deny\\(\\) \\{/,/^}/" "$2")"
+    command -v gate_emit_deny >/dev/null 2>&1 || { echo "the hook defines no gate_emit_deny" >&2; exit 97; }
+    . "$3/audit-bypass-stamp.sh"
+    . "$(dirname "$2")/pr-merge-audit-check-bypass.sh"
+    sha=$(git rev-parse HEAD)
+    gate_post_bypass_stamp "$4"
+  ' _ "$REPO" "$MGF_HOOK" "$MGF_LIBRARY_DIRECTORY" "$1"
+}
+
+# Columns: bypass, how the recorded head differs from local HEAD.
+STAMP_UNBOUND_HEAD_CASES='out-of-scope|local-ahead
+out-of-scope|remote-ahead
+out-of-scope|no-recorded-head
+chore-deps|local-ahead
+chore-deps|remote-ahead
+chore-deps|no-recorded-head'
+
+# bats test_tags=protected
+@test "a bypass reaching the status stamp with a recorded head other than local HEAD is denied, with no POST and no ready flip (case table)" {
+  local bypass head_state description label cases=0
+  while IFS='|' read -r bypass head_state; do
+    label="$bypass/$head_state"
+    cases=$((cases + 1))
+    row_fixture "${bypass}-${head_state}" || { echo "case $label: fixture failed"; return 1; }
+    case "$bypass" in
+      out-of-scope) out_of_scope_pull_request; description='skipped: out of scope' ;;
+      chore-deps) chore_deps_pull_request; description='skipped: chore(deps) manifest-only' ;;
+    esac
+    case "$head_state" in
+      local-ahead) mgf_commit "wiki/other.md" "unpushed" ;;
+      remote-ahead)
+        jq -c --arg head "$ABSENT_BASE_TIP" '.headRefOid = $head' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
+        mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
+        ;;
+      no-recorded-head)
+        jq -c '.headRefOid = null' "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/moved.json"
+        mv "$BATS_TEST_TMPDIR/moved.json" "$MGF_STUB_DIRECTORY/record.json"
+        ;;
+    esac
+    # Non-vacuity: the record names pull request 12 and a head that is not local HEAD.
+    [ "$(jq -r '.number' "$MGF_STUB_DIRECTORY/record.json")" = 12 ] || { echo "case $label: the record names no pull request"; return 1; }
+    [ "$(jq -r '.headRefOid // ""' "$MGF_STUB_DIRECTORY/record.json")" = "$(git -C "$REPO" rev-parse HEAD)" ] \
+      && { echo "case $label: the recorded head is local HEAD"; return 1; }
+
+    run_stamp "$description"
+    [ "$status" -eq 0 ] || { echo "case $label: status=$status stderr=$stderr"; return 1; }
+    [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ] \
+      || { echo "case $label: not denied, stdout: $output"; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "case $label: a status was posted"; return 1; }
+    grep -qF -- 'pr ready' "$MGF_GH_LOG" && { echo "case $label: the pull request was flipped ready"; return 1; }
+    grep -qF -- 'headRefOid' "$MGF_GH_LOG" || { echo "case $label: the stamp never read the record"; return 1; }
+  done <<<"$STAMP_UNBOUND_HEAD_CASES"
+  [ "$cases" -gt 0 ] && [ "$cases" -eq "$(grep -c . <<<"$STAMP_UNBOUND_HEAD_CASES")" ]
 }
 
 # The head GitHub reports on a numbered read after the classification is a
@@ -300,7 +363,7 @@ uat_004_fixture() {
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
 }
 
-@test "UAT-004: a stale audit workflow, with or without default_mode: ci: the marker allows the merge and post-audit-status.sh posts" {
+@test "UAT-004: a stale audit workflow, with or without default_mode: ci: the audit record allows the merge and post-audit-status.sh posts" {
   local row label default_mode marker
   # A: stale workflow, no default_mode. B: stale workflow, default_mode: ci.
   for row in "A|" "B|ci"; do
@@ -313,6 +376,7 @@ uat_004_fixture() {
       grep -qx "default_mode: $default_mode" "$REPO/.gaia/audit-ci.yml" || { echo "case $label: default_mode missing"; return 1; }
     fi
     marker="$(mgf_marker code-audit-frontend)"
+    mgf_audit_record 12 clean >/dev/null
 
     mgf_run_merge "gh pr merge 12 --squash"
     assert_allowed_silently || { echo "case $label: not allowed silently"; return 1; }

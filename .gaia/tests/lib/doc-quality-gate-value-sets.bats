@@ -56,7 +56,7 @@ run_page_command() {
 # bats test_tags=whole-tree
 @test "the value-set step runs on every commit before the skip decision and in the smaller gate, blocks on a duplicate, and leaves the Quick check unchanged" {
   local scratch="$BATS_TEST_TMPDIR/scratch" folder="$BATS_TEST_TMPDIR/run" repository="$BATS_TEST_TMPDIR/repo"
-  local paragraph quick_check page_pattern script_pattern smaller output_text
+  local paragraph quick_check smaller
 
   # The page states the step, the command and the blocking exit codes, before the skip logic.
   paragraph="$(page_value_sets_paragraph)"
@@ -79,8 +79,9 @@ run_page_command() {
   # The Quick check matches nothing for that staged set.
   quick_check="$(page_block "Quick check")"
   [ -n "$quick_check" ]
-  output_text="$(cd "$TREE" && bash -c "$quick_check" || true)"
-  [ -z "$output_text" ] || { echo "quick check selected: $output_text"; return 1; }
+  run bash -c 'cd "$1" && bash -c "$2"' _ "$TREE" "$quick_check"
+  [ "$status" -eq 40 ] || { echo "quick check exit $status: $output"; return 1; }
+  [ -z "$output" ] || { echo "quick check selected: $output"; return 1; }
 
   # Only wiki pages staged on a clean tree: the step exits 0.
   git -C "$TREE" reset -q
@@ -94,12 +95,6 @@ run_page_command() {
   smaller="$(awk '/^## The smaller gate/ { armed = 1; next } armed && /^## / { exit } armed { print }' "$PAGE")"
   printf '%s\n' "$smaller" | grep -qF 'the value-set step included' || { echo "smaller gate drops the step"; return 1; }
   printf '%s\n' "$smaller" | grep -qE 'steps 6, 7 and 8 \(Playwright, the dev smoke test, the production build\)' || { echo "deferred list changed"; return 1; }
-
-  # The Quick check equals the script's pattern.
-  page_pattern="$(printf '%s\n' "$quick_check" | sed -n "s/.*grep -E '\(.*\)'\$/\1/p")"
-  script_pattern="$(sed -n "s/^GATE_QUICK_CHECK_PATTERN='\(.*\)'\$/\1/p" "$SCRIPT")"
-  [ -n "$page_pattern" ]
-  [ "$page_pattern" = "$script_pattern" ]
 
   # A round the script routes to the smaller gate gets the gate stated above.
   mkdir -p "$scratch" "$folder" "$repository"

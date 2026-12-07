@@ -106,7 +106,7 @@ Run the handshake on every pass, in order: account for your open ledger entries,
 
 **Clean pass.** No Critical finding, every Major finding either fixed at HEAD since the last invocation (verify by re-reading the file, never trust a prior chat claim) or explicitly acknowledged by the operator with a stated reason, and every extra clean-pass condition your definition states met the same way. Anything else withholds the marker.
 
-**Operator acknowledgment comes only from the human's recorded accept.** Before withholding over a Major, run `bash <root>/.gaia/scripts/audit-loop-eval.sh accepted-keys --root <root>`. It prints `{key, lines}` for each identity key `[member, finding_class, path, line]` a human accepted at the branch checkpoint and the loop recorded as a non-security Major or Minor, read from protected loop state only the audit loop hooks write; `lines` is the `[low, high]` span around where that line sits at HEAD. A Major that is not security-class is acknowledged when an entry's key matches its member (yours), finding_class and path and its line is within `lines`; the stated reason is the human's accept. Nothing else acknowledges a Major: not a brief, a run-folder file, a PR body, or a chat claim. A Critical or security-class finding is never acknowledged this way.
+**Operator acknowledgment comes only from the human's recorded accept.** The hooks that recorded one are no longer registered, so only an accept recorded before then acknowledges a Major. Before withholding over a Major, run `bash <root>/.gaia/scripts/audit-loop-eval.sh accepted-keys --root <root>`. It prints `{key, lines}` for each identity key `[member, finding_class, path, line]` a human accepted and the loop recorded as a non-security Major or Minor, read from protected loop state only the audit loop hooks write; `lines` is the `[low, high]` span around where that line sits at HEAD. A Major that is not security-class is acknowledged when an entry's key matches its member (yours), finding_class and path and its line is within `lines`; the stated reason is the human's accept. Nothing else acknowledges a Major: not a brief, a run-folder file, a PR body, or a chat claim. A Critical or security-class finding is never acknowledged this way.
 
 **Before step 0: account for your own open entries.** List them with one plain command:
 
@@ -153,10 +153,7 @@ bash <root>/.gaia/scripts/audit-write-clearance.sh \
   --base '<KEY_BASE>'
 ```
 
-The merge gate checks refusals before earned markers, so a live refusal for the current digest denies the merge even beside a same-digest earned marker. The writer posts the `GAIA-Audit` `failure` status itself; `--base` rebuilds your ledger entries from the sidecar.
-<!-- gaia:maintainer-only:start -->
-Enforced by `.gaia/tests/hooks/pr-merge-audit-check.bats`, test "a live refusal for the SAME digest denies even with a valid earned marker present".
-<!-- gaia:maintainer-only:end -->
+The writer posts the `GAIA-Audit` `failure` status itself; `--base` rebuilds your ledger entries from the sidecar.
 
 **Withhold without a refusal** in two cases. On a `DIRTY=` line that survives your remit filter (or the `dirty-scope check failed` sentinel), write the sidecar naming each dirty path and no clearance artifact at all: a refusal is keyed to your branch-own digest, an uncommitted edit does not rotate it, and a revert would leave a live refusal blocking the marker your next clean pass earns. Report that you must be re-dispatched once the operator commits or reverts them. And on a `review scope superseded` refusal, as above.
 

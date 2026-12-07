@@ -2,13 +2,13 @@
 
 Contents: When it runs; The step (route, evaluate, fix, judge again, delete, file, report); The late pass.
 
-This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle, `/gaia-debt` and the audit loop unit follow it. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
+This page owns the worthiness audit's dispatch and verdict routing. The work lifecycle and `/gaia-debt` follow it. Which test to write and at which layer is `.claude/doctrine/testing.md`. The evaluator's judgment is `.claude/agents/worthiness-evaluator.md`; the merge-time presence check that backs this step up is `wiki/decisions/Worthiness Presence Gate.md`.
 
 ## When it runs
 
 The work lifecycle and `/gaia-debt` run this step. When `route` returns an empty result (no in-scope test changed on the branch), the step ends there with no evaluator dispatch; the merge-time presence gate allows such a branch.
 
-The caller's main thread runs the step once the draft PR is open, before the audit's pre-dispatch verification and before the first member dispatch, so a fix the step makes never rotates a clearance a member already earned. The audit loop unit runs it again after each round that commits, before the next member wave or the unit's stop (`wiki/concepts/Audit Round Procedure.md`, `#### The fix round: fixer, verifier, gate`).
+The caller's main thread runs the step once the draft PR is open, before the pre-audit verification and `gaia audit run`, so a fix the step makes lands before the audit. The audit runs its own worthiness pass, which records verdicts and fixes nothing (`wiki/concepts/Audit Driver.md`).
 
 <!-- gaia:maintainer-only:start -->
 In this repo a fix commit lands first.
@@ -80,12 +80,12 @@ Residuals, refused deletes and filings go in the caller's summary.
 
 ## The late pass
 
-After a `clean` audit unit and before the `GAIA-Audit` status, the main thread runs `route` again, because a test can still reach it unjudged: a unit that stopped before its round's worthiness step, or a commit made outside a unit. The late pass recommends a residual, so the clean round stays the last word. Each route value has one arm:
+After `gaia audit run` ends `audit clean` and before the merge, the main thread runs `route` again, because a test can still reach it unjudged: one the audit's worthiness pass left at `evaluate` (its evaluator failed) or never routed (`route` did not answer). The audit already recorded every other non-`keep` verdict as a residual. The late pass recommends a residual, so the clean audit stays the last word. Each route value has one arm:
 
 - `keep`, `settled`: nothing.
 - `evaluate`: the Evaluate step. It moves no HEAD. Route again afterwards.
 - `file`: the File step.
 - `residual`: `settle --as residual --first-line <firstLine> --reason <artifact>`, from the element.
-- `fix`, `delete`: a `delete` element with `authored: false` is not the branch's test, so it takes the File step like a `file` element, never a residual, and stays off the list. With a human, print the other tests as one review list (`.claude/rules/user-questions.md`), each with its evidence and the recommendation to record it as a residual, then ask `Accept all as recommended (Recommended)` or `Revise`. The `Revise` description states that a repair reopens the audit: a Full re-dispatch of the owning member, one more audit unit and one CI cycle. The question never offers tech debt. A test left as recommended, or any test in an unattended run, takes `settle --as residual` as above, and those settles run first. Then the Fix step takes only the tests the human picked to repair, followed by the Judge again step; a picked delete goes straight to the Delete step's fixer, Quality Gate, commit and push. Either then takes a unit dispatch per `wiki/concepts/PR Merge Workflow.md` `## Dispatch the audit loop unit`.
+- `fix`, `delete`: a `delete` element with `authored: false` is not the branch's test, so it takes the File step like a `file` element, never a residual, and stays off the list. With a human, print the other tests as one review list (`.claude/rules/user-questions.md`), each with its evidence and the recommendation to record it as a residual, then ask `Accept all as recommended (Recommended)` or `Revise`. The `Revise` description states that a repair moves the head, so the audit runs again. The question never offers tech debt. A test left as recommended, or any test in an unattended run, takes `settle --as residual` as above, and those settles run first. Then the Fix step takes only the tests the human picked to repair, followed by the Judge again step; a picked delete goes straight to the Delete step's fixer, Quality Gate, commit and push. Either moves the head, so the audit runs again per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`.
 
-A residual decided here reaches the PR body through the status post's rewrite (`wiki/concepts/PR Merge Workflow.md` `#### Posting the status last`).
+A residual decided here is recorded for `/gaia-residue`.

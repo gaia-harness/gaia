@@ -1,13 +1,14 @@
 #!/usr/bin/env bats
 #
 # The Quality Gate page is the one home of the smaller gate the audit unit runs.
-# The page and audit-gate-owed.sh each carry the Quick check and frontend filter
-# patterns; they must stay equal.
+# audit-gate-owed.sh carries the Quick check pattern gate.ts owns, and the
+# frontend filter the page owns; each copy must stay equal to its owner.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   PAGE="$REPO_ROOT/wiki/decisions/Quality Gate.md"
   SCRIPT="$REPO_ROOT/.gaia/scripts/audit-gate-owed.sh"
+  GATE="$REPO_ROOT/.gaia/cli/src/audit/gate.ts"
 }
 
 # The fenced block that follows the given label line (as in
@@ -21,8 +22,9 @@ page_block() {
   ' "$PAGE"
 }
 
-page_quick_check_pattern() {
-  page_block "Quick check" | sed -n "s/.*grep -E '\(.*\)'\$/\1/p"
+# GATE_PATH_PATTERN's regex literal, its escaped slashes unescaped for grep -E.
+gate_quick_check_pattern() {
+  sed -n '/^export const GATE_PATH_PATTERN =$/{n;s|^  /\(.*\)/;$|\1|;s|\\/|/|g;p;}' "$GATE"
 }
 
 page_frontend_filter_pattern() {
@@ -33,10 +35,10 @@ script_pattern() {
   sed -n "s/^$1='\(.*\)'\$/\1/p" "$SCRIPT"
 }
 
-@test "the page Quick check pattern equals the script's" {
-  page="$(page_quick_check_pattern)"
-  [ -n "$page" ]
-  [ "$page" = "$(script_pattern GATE_QUICK_CHECK_PATTERN)" ]
+@test "gate.ts's Quick check pattern equals the script's" {
+  gate="$(gate_quick_check_pattern)"
+  [ -n "$gate" ]
+  [ "$gate" = "$(script_pattern GATE_QUICK_CHECK_PATTERN)" ]
 }
 
 @test "the page frontend filter equals the script's" {

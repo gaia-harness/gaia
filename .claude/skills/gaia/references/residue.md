@@ -254,7 +254,7 @@ gh pr create --draft --title "<commit subject>" --body-file <pr-body-file>
 bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 ```
 
-Before any `gh pr merge`, resolve the members per `wiki/concepts/PR Merge Workflow.md` `## Who audits: the dispatched member set` and run whatever audit it owes. Where the out-of-scope bypass applies, the merge hook posts the status itself only for a `gh pr merge <N>` run as its own command: a merge sharing its tool call with anything else (a `cd` before it, a pipe into `tail`) denies until it is respelled.
+Before any `gh pr merge`, decide per `wiki/concepts/PR Merge Workflow.md` `## Run the audit` whether the PR needs the audit, and run it when it does. Where the out-of-scope bypass applies, the merge hook posts the status itself only for a `gh pr merge <N>` run as its own command: a merge sharing its tool call with anything else (a `cd` before it, a pipe into `tail`) denies until it is respelled.
 
 **Merge decision.** Ask once via `AskUserQuestion` whether to merge:
 
@@ -265,7 +265,7 @@ Before any `gh pr merge`, resolve the members per `wiki/concepts/PR Merge Workfl
   2. `{ label: "Leave open", description: "Keep the PR open; you merge it after review." }`
 - **Recommended:** mark `Merge` ` (Recommended)`.
 
-**Merge** → drive it to merge through `wiki/concepts/PR Merge Workflow.md` (read it, don't merge from memory): `gh pr merge <N> --squash --delete-branch --auto`, then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<RESIDUE_BRANCH>`. Every arm but `CONFLICTING` ends the run and writes its cost record (`## Cost record (run end)`).
+**Merge** → drive it to merge through `wiki/concepts/PR Merge Workflow.md` (read it, don't merge from memory): `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>` (`<HEAD>`: the pull request's full head sha, per that page's `## Post-merge verification before cleanup`), then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<RESIDUE_BRANCH>`. Every arm but `CONFLICTING` ends the run and writes its cost record (`## Cost record (run end)`).
 
 **Leave open** → report the PR URL, name the worktree path under `RESOLVED_MODE=worktree`, and stop.
 

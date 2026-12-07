@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# Registration of the audit loop hooks in .claude/settings.json, the state
+# Registration of the audit hooks in .claude/settings.json, the state
 # registry entry that classifies their state, and the one behavioral claim that
 # depends on which events register what: a session-lifecycle event never
 # changes a branch's audit state.
@@ -34,26 +34,16 @@ setup() {
 # Each registered row is "<event filter>^<hook>"; each absence or shape row is
 # a jq program that must exit 0 over the settings file. The retired counter's
 # name is spelled as a character class so this file never holds it.
-@test "settings.json registers each audit hook on its events" {
+@test "settings.json registers the audit write guard on its events and none of the old loop's hooks" {
   local row event_filter hook_name
   local registered_rows=(
-    '.hooks.PreToolUse[] | select(.matcher == "Agent|Task")^audit-loop-bound.sh'
-    '.hooks.UserPromptSubmit[]^audit-loop-grant.sh'
-    '.hooks.PostToolUse[] | select(.matcher == "AskUserQuestion")^audit-loop-ask-grant.sh'
     '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit")^block-audit-loop-write.sh'
     '.hooks.PreToolUse[] | select(.matcher == "Bash|Monitor")^block-audit-loop-write.sh'
-    '.hooks.PreToolUse[] | select(.matcher == "ScheduleWakeup|CronCreate|RemoteTrigger|SendMessage")^block-scheduled-audit-line.sh'
   )
   local shape_rows=(
-    '[.hooks.PreToolUse[] | select(.matcher == "Agent|Task") | .hooks[].command] | any(test("block-fourth[-]audit-round")) | not'
+    '[.hooks[][]?.hooks[]?.command] | any(test("audit-loop-bound[.]sh|audit-loop-grant[.]sh|audit-loop-ask-grant[.]sh|block-scheduled-audit-line[.]sh|block-fourth[-]audit-round")) | not'
     '[.hooks.SessionStart[]?.hooks[]?.command] | length > 0'
-    '[.hooks.SessionStart[]?.hooks[]?.command] | any(test("audit-loop|block-fourth[-]audit-round")) | not'
     '[.hooks.SessionStart[] | select(.matcher == "clear")] | length == 0'
-    '[.hooks.PostToolUse[] | select(.matcher == "AskUserQuestion") | .hooks[]
-      | select(.command | test("audit-loop-ask-grant[.]sh"))] | length == 1
-      and all(.[]; (.command | startswith("\"$(git rev-parse --show-toplevel")) and (.timeout | type == "number" and . >= 10))'
-    '[.hooks | to_entries[] | .key as $event | .value[] | .matcher as $m | .hooks[]
-      | select(.command | test("audit-loop-ask-grant[.]sh")) | [$event, $m]] == [["PostToolUse", "AskUserQuestion"]]'
   )
   for row in "${registered_rows[@]}"; do
     echo "case: registered $row"
@@ -65,23 +55,6 @@ setup() {
     run jq -e "$row" "$SETTINGS"
     [ "$status" -eq 0 ]
   done
-}
-
-# --- settings: the registered timeout outlasts the hook's own deadline -------
-
-# The bound hook gives up at its internal deadline and then answers; a
-# registration timeout at or below that value lets the harness kill the hook
-# first, which reads as a non-blocking error (the call proceeds). Both values
-# are read, never assumed, and the case fails when either cannot be read.
-@test "the Agent|Task timeout is at least the bound hook's deadline plus 5" {
-  local deadline timeout
-  deadline="$(sed -n 's/^GAIA_AUDIT_LOOP_DEADLINE_DEFAULT=\([0-9][0-9]*\)$/\1/p' "$BOUND_HOOK")"
-  case "$deadline" in '' | *[!0-9]* | *"
-"*) printf 'cannot read a single numeric deadline from %s: [%s]\n' "$BOUND_HOOK" "$deadline" >&2; return 1 ;; esac
-  timeout="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Agent|Task") | .hooks[]
-      | select(.command | test("audit-loop-bound[.]sh")) | .timeout] | first // "" | tostring' "$SETTINGS")"
-  case "$timeout" in '' | null | *[!0-9]*) printf 'the bound hook registration carries no numeric timeout: [%s]\n' "$timeout" >&2; return 1 ;; esac
-  [ "$timeout" -ge $((deadline + 5)) ] || { printf 'timeout %s < deadline %s + 5\n' "$timeout" "$deadline" >&2; return 1; }
 }
 
 # --- registry -----------------------------------------------------------------

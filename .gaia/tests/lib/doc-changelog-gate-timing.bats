@@ -52,9 +52,9 @@ marked_only() {
 gate_names_both_moments() {
   local section
   section=$(section_text "$1" "$H_GATE")
-  grep -qF -- '**Before the first audit dispatch: decide and land.**' <<<"$section" || return 1
+  grep -qF -- '**Before `gaia audit run`: decide and land.**' <<<"$section" || return 1
   grep -qF -- '**At merge: verify only.**' <<<"$section" || return 1
-  grep -qF -- '`fix_count` above 0' <<<"$section"
+  grep -qF -- 'When the audit committed fixes' <<<"$section"
 }
 
 # merge_step_verifies <file>
@@ -64,7 +64,7 @@ merge_step_verifies() {
 
 # rule_lands_before_audit <file>
 rule_lands_before_audit() {
-  grep -qF -- 'before the first audit dispatch' "$1" || return 1
+  grep -qF -- 'before `gaia audit run`' "$1" || return 1
   grep -qF -- 'only when the entry is missing or false' "$1"
 }
 
@@ -76,7 +76,7 @@ rule_lands_before_audit() {
 
 # ---------- the gate's two moments ----------
 
-@test "the gate section names both moments and the fix_count trigger" {
+@test "the gate section names both moments and the audit-fix trigger" {
   gate_names_both_moments "$MERGE_WORKFLOW"
 }
 

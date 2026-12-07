@@ -258,10 +258,15 @@ gaia_gh_subcommand_index() {
 # Sets GAIA_GH_MERGE_REFERENCE to the pull-request reference the merge names (empty
 # when it names none, which is gh's current-branch default) and
 # GAIA_GH_MERGE_REPO to its `-R`/`--repo` value (empty when it carries none,
-# which means gh resolves from cwd). Returns 0 when both are populated from a
-# merge invocation it read completely, 1 when it abstains: the tool call's
-# first command is not the merge, or the merge carries a flag shape this
-# parser does not model.
+# which means gh resolves from cwd), GAIA_GH_MERGE_AUTO to 1 when it carries
+# `--auto` in any spelling (`--auto=<anything>` counts, the safe direction for a
+# gate that binds auto-merge), and GAIA_GH_MERGE_MATCH_HEAD to its last
+# `--match-head-commit` value. Both are read only from flag positions, so a
+# lookalike word that is another flag's value (`-t --match-head-commit=<x>`)
+# is never one of them. Returns 0 when it read the merge invocation
+# completely, each variable at its default when the merge does not carry it,
+# 1 when it abstains: the tool call's first command is not the merge, or the
+# merge carries a flag shape this parser does not model.
 #
 # The cost of the first-command requirement is that `<something> && <merge>`
 # in one tool call is not read. That shape is not how this repository merges
@@ -270,6 +275,8 @@ gaia_gh_subcommand_index() {
 # repository the command never named.
 GAIA_GH_MERGE_REFERENCE=""
 GAIA_GH_MERGE_REPO=""
+GAIA_GH_MERGE_AUTO=0
+GAIA_GH_MERGE_MATCH_HEAD=""
 
 gaia_scan_gh_merge() {
   local command_text="$1"
@@ -277,6 +284,8 @@ gaia_scan_gh_merge() {
 
   GAIA_GH_MERGE_REFERENCE=""
   GAIA_GH_MERGE_REPO=""
+  GAIA_GH_MERGE_AUTO=0
+  GAIA_GH_MERGE_MATCH_HEAD=""
 
   gaia_scan_first_command "$command_text" || return 1
   # The first command has to BE the merge; a caller's arming match only proved
@@ -305,7 +314,10 @@ gaia_scan_gh_merge() {
     i=$((i + 1))
     if [ "$skip_next" = 1 ]; then
       skip_next=0
-      [ "$skip_flag" = repo ] && GAIA_GH_MERGE_REPO="$token"
+      case "$skip_flag" in
+        repo) GAIA_GH_MERGE_REPO="$token" ;;
+        match) GAIA_GH_MERGE_MATCH_HEAD="$token" ;;
+      esac
       skip_flag=""
       continue
     fi
@@ -331,6 +343,10 @@ gaia_scan_gh_merge() {
       -*=*)
         # `--flag=value` carries its value in the same word.
         flag="${token%%=*}"
+        case "$flag" in
+          --auto) GAIA_GH_MERGE_AUTO=1 ;;
+          --match-head-commit) GAIA_GH_MERGE_MATCH_HEAD="${token#*=}" ;;
+        esac
         case "$value_flags" in
           *" $flag "*)
             case "$flag" in
@@ -348,11 +364,13 @@ gaia_scan_gh_merge() {
         GAIA_GH_MERGE_REPO="${token#-R}"
         ;;
       -*)
+        [ "$token" = --auto ] && GAIA_GH_MERGE_AUTO=1
         case "$value_flags" in
           *" $token "*)
             skip_next=1
             case "$token" in
               -R|--repo) skip_flag=repo ;;
+              --match-head-commit) skip_flag=match ;;
             esac
             ;;
         esac
@@ -367,34 +385,4 @@ gaia_scan_gh_merge() {
     esac
   done
   return 0
-}
-
-# Whole-command form, for a consumer with no scanner of its own. It reads the
-# merge invocation with the scan above and hands its `-R`/`--repo` value to
-# the act-on-home slug comparison.
-#
-# Every abstention of the scan's is foreign here, which is this entry point's
-# safe direction: a tool call whose first command is not the merge carries a
-# prefix that decides which repository the merge lands in, and a flag shape
-# the parser does not model can name another repository outright. Neither is
-# a value this entry point parsed, so neither is one it lets a caller act on.
-#
-# That covers the redirections a regex over the raw text cannot: a leading
-# `cd`, a `pushd`, a subshell `(cd ...`, a `cd` to a path that does not
-# resolve. It equally covers a `-R` belonging to a LATER command in the same
-# tool call (`gh pr merge 42 && grep -R app/routes .`), which no shape test on
-# the value can tell from gh's own repository flag, since a path argument
-# carries a slash exactly as a slug does. The scan tells them apart by knowing
-# which command the flag belongs to, and a merge that carries none reads home
-# because it is the first command, so nothing redirected cwd ahead of it.
-command_targets_foreign_repo_slug() {
-  local command_text="$1"
-
-  gaia_scan_gh_merge "$command_text" || return 0
-
-  # An empty value means the merge named no explicit target. The comparison
-  # reads that as home, which is correct here precisely because the scan
-  # proved the merge is the first command in the tool call.
-  if repo_slug_is_foreign "$GAIA_GH_MERGE_REPO"; then return 0; fi
-  return 1
 }

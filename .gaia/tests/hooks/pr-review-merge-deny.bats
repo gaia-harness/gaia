@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
 #
-# The merge gate (.claude/hooks/pr-merge-audit-check.sh) denies `gh pr merge`
-# while the pull request's PR review record is missing, undecided, unfixed, not
-# run or stale, on every path that would otherwise allow, and posts no bypass
-# stamp for a pull request it denied.
+# The merge gate (.claude/hooks/pr-merge-audit-check.sh) denies a bypassed
+# `gh pr merge` (out of audit scope, or a manifest-only chore(deps) bump) while
+# the pull request's PR review record is missing, undecided, unfixed, not run
+# or stale, and posts no bypass stamp for a pull request it denied. An audited
+# pull request owes no review record here: the audit driver runs its own.
 #
 # Every case drives the real hook with the logging gh stub
 # (helpers/merge-gate-fixture.sh); the record is written the way the record
@@ -50,8 +51,8 @@ finding_json() {
 
 # plant_review <outcome> <findings-json-array> [<body-section-from-another-record>]:
 # write the record for pull request 12 at the sandbox HEAD, and give the pull
-# request a body carrying the stamp for HEAD plus the section rendered from the
-# record (or, when a third argument is given, from that other findings array).
+# request a body carrying the section rendered from the record (or, when a
+# third argument is given, from that other findings array).
 plant_review() {
   local outcome="$1" findings="$2" section_findings="${3:-$2}" head record record_file section body
   head="$(git -C "$REPO" rev-parse HEAD)"
@@ -68,8 +69,6 @@ plant_review() {
   section="$(bash -c '. "$1"; pr_review_render_section "$(jq -c --argjson findings "$3" ".findings = \$findings" <<<"$2")"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$record" "$section_findings")"
   body="Summary.
 
-<!-- gaia-pr-body-head: ${head} -->
-
 ${section}"
   jq -c --arg body "$body" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
   mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
@@ -77,11 +76,7 @@ ${section}"
 
 # strip_review_section: the pull request body with no PR review section.
 strip_review_section() {
-  local head
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  jq -c --arg body "Summary.
-
-<!-- gaia-pr-body-head: ${head} -->" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
+  jq -c '.body = "Summary."' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
   mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
 }
 
@@ -106,22 +101,32 @@ assert_review_denied() {
   [ "$(mgf_post_count)" -eq 0 ] || { printf 'a status was posted on a denied merge:\n%s\n' "$(mgf_post_lines)" >&2; return 1; }
 }
 
-@test "the merge is denied while the review record is missing, undecided, unfixed, not run or stale" {
-  local missing_text="BLOCKED: PR review: no review record for PR #12. Run the PR review (wiki/concepts/PR Merge Workflow.md, #### PR review), dispose every finding, and re-post GAIA-Audit if a fix moved HEAD."
+# bats test_tags=protected
+@test "a bypassed merge is denied while the review record is missing, undecided, unfixed, not run or stale" {
+  local missing_text="BLOCKED: PR review: no review record for PR #12."
   local label
 
-  # Row: an in-scope pull request with every member marker current and no
-  # review record is denied; with a complete record and section it is allowed.
-  row_fixture in-scope-missing || return 1
+  # Row: an audited pull request with a clean record and no review record is
+  # allowed; the bypass rows below are what owe the review here.
+  row_fixture in-scope-audited || return 1
   mgf_commit "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
-  mgf_marker code-audit-frontend >/dev/null
+  mgf_audit_record 12 clean >/dev/null
   strip_review_section
   mgf_run_merge "gh pr merge 12 --squash"
-  assert_review_denied "$missing_text" || { echo "row in-scope missing: wrong decision"; return 1; }
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row audited: not allowed: $output"; return 1; }
+
+  # Row: an out-of-scope pull request with no review record is denied; with a
+  # complete record and section it is allowed and stamped.
+  row_fixture out-of-scope-missing || return 1
+  out_of_scope_pull_request
+  strip_review_section
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "$missing_text" || { echo "row out-of-scope missing: wrong decision"; return 1; }
   plant_review ran '[]'
   mgf_run_merge "gh pr merge 12 --squash"
-  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row in-scope complete: not allowed: $output"; return 1; }
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row out-of-scope complete: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 1 ] || { echo "row out-of-scope complete: no stamp"; return 1; }
 
   # Row: an out-of-scope pull request with one undecided finding is denied and
   # posts no stamp.
@@ -180,18 +185,164 @@ assert_review_denied() {
   label="$(git -C "$REPO" rev-parse --short=7 HEAD)"
   jq -c --arg body "Summary.
 
-<!-- gaia-pr-body-head: $(git -C "$REPO" rev-parse HEAD) -->
-
 $(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$(bash -c '. "$1"; pr_review_record_path "$2" feature' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$REPO")")" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
   mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
   mgf_run_merge "gh pr merge 12 --squash"
   assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}" || { echo "row commit after review: wrong decision"; return 1; }
 }
 
+# review_record_json <pr> <reviewed-head> <outcome> <findings-json-array> [<review-fix-commits-json>]:
+# a record in the record script's layout, its digest from the verdict library.
+review_record_json() {
+  local record
+  record="$(jq -n -c --argjson pr "$1" --arg head "$2" --arg outcome "$3" --argjson findings "$4" --argjson fixes "${5:-[]}" '{
+    version: 1, pr: $pr, reviewed_head: $head, spec: "present",
+    spec_author_not_collaborator: false, changelog_present: true, attempts: [],
+    outcome: $outcome, not_run_reason: null,
+    findings: $findings, findings_sha256: "", review_fix_commits: $fixes}')"
+  bash -c '. "$1"; jq -c --arg digest "$(pr_review_findings_digest "$2")" ".findings_sha256 = \$digest" <<<"$2"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$record"
+}
+
+# review_record_file [<head-ref-name>]: where the record for that branch lives.
+review_record_file() {
+  bash -c '. "$1"; pr_review_record_path "$2" "$3"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$REPO" "${1:-feature}"
+}
+
+# write_review <record-json> [<head-ref-name>]: the record, on disk.
+write_review() {
+  local record_file
+  record_file="$(review_record_file "${2:-feature}")"
+  mkdir -p "$(dirname "$record_file")"
+  printf '%s\n' "$1" > "$record_file"
+}
+
+# set_review_section <record-json>: the pull request body carries the section
+# rendered from <record-json>.
+set_review_section() {
+  local section
+  section="$(bash -c '. "$1"; pr_review_render_section "$2"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$1")"
+  jq -c --arg body "Summary.
+
+${section}" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
+  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
+}
+
+# fresh_merge: the merge with an empty gh log, so a stamp an earlier allow in
+# the same sandbox posted never reads as this one's.
+fresh_merge() {
+  : > "$MGF_GH_LOG"
+  mgf_run_merge "gh pr merge 12 --squash"
+}
+
+assert_review_allowed() {
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { printf 'expected an allow, got status %s: %s\n' "$status" "$output" >&2; return 1; }
+  [ "$(mgf_post_count)" -eq 1 ] || { printf 'expected one bypass stamp, got:\n%s\n' "$(mgf_post_lines)" >&2; return 1; }
+}
+
+# The bypass reads the local review record, found by the pull request's own
+# number and head branch, and never the PR body section in its place.
+# bats test_tags=protected
+@test "a bypassed merge reads the local review record for this pull request and branch, never the body section" {
+  local missing_text="BLOCKED: PR review: no review record for PR #12."
+  local head second_head label record
+
+  # Row: no local record, and the body carries a complete section claiming no
+  # findings at the real head; the section never stands in for the record.
+  row_fixture forged-section || return 1
+  out_of_scope_pull_request
+  grep -qF -- "No findings." "$MGF_STUB_DIRECTORY/record.json" || { echo "row forged: the complete section is not in the stubbed body"; return 1; }
+  [ ! -e "$(review_record_file)" ] || { echo "row forged: a record exists"; return 1; }
+  fresh_merge
+  assert_review_denied "$missing_text" || { echo "row forged: a body section stood in for the record"; return 1; }
+
+  # Row: the branch's record is keyed to pull request 49, not 12.
+  row_fixture other-pr-record || return 1
+  out_of_scope_pull_request
+  record="$(review_record_json 49 "$(git -C "$REPO" rev-parse HEAD)" ran '[]')"
+  write_review "$record"
+  set_review_section "$record"
+  fresh_merge
+  assert_review_denied "$missing_text" || { echo "row other pr: wrong decision"; return 1; }
+
+  # Row: a finding removed by a write outside the record script. The untouched
+  # record allows; the tampered one denies.
+  row_fixture tampered-findings || return 1
+  out_of_scope_pull_request
+  record="$(review_record_json 12 "$(git -C "$REPO" rev-parse HEAD)" ran "[$(finding_json dismiss none),$(finding_json dismiss none)]")"
+  write_review "$record"
+  set_review_section "$record"
+  fresh_merge
+  assert_review_allowed || { echo "row tampered: the untouched record was not allowed"; return 1; }
+  write_review "$(jq -c 'del(.findings[1])' <<<"$record")"
+  fresh_merge
+  assert_review_denied "BLOCKED: PR review: record findings changed after outcome on PR #12." || { echo "row tampered: wrong decision"; return 1; }
+
+  # Row: the merge runs from a local branch whose name differs from the pull
+  # request's head branch. The real gh resolves a numberless `pr view` through
+  # the branch's upstream, so the local branch tracks feat/x the way such a
+  # checkout does; the stub answers PR 12 whatever it is asked, so this row
+  # pins only that the record is keyed by headRefName, never the local branch
+  # name. Without the record there it denies.
+  row_fixture other-branch-checkout || return 1
+  out_of_scope_pull_request
+  jq -c '.headRefName = "feat/x"' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
+  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
+  record="$(review_record_json 12 "$(git -C "$REPO" rev-parse HEAD)" ran "[$(finding_json dismiss none)]")"
+  write_review "$record" feat/x
+  set_review_section "$record"
+  git -C "$REPO" checkout -q -b local-name
+  git -C "$REPO" config branch.local-name.remote origin
+  git -C "$REPO" config branch.local-name.merge refs/heads/feat/x
+  fresh_merge
+  assert_review_allowed || { echo "row other branch: the record under feat/x was not found"; return 1; }
+  rm -f "$(review_record_file feat/x)"
+  fresh_merge
+  assert_review_denied "$missing_text" || { echo "row other branch: the missing record was not denied"; return 1; }
+
+  # Row: a commit after the reviewed head the review did not make denies;
+  # listed as a review fix commit it allows.
+  row_fixture commit-after-review || return 1
+  out_of_scope_pull_request
+  head="$(git -C "$REPO" rev-parse HEAD)"
+  mgf_commit "wiki/page.md" "doc two"
+  second_head="$(git -C "$REPO" rev-parse HEAD)"
+  label="${second_head:0:7}"
+  mgf_record 12 false "docs: page" "wiki/page.md"
+  record="$(review_record_json 12 "$head" ran '[]')"
+  write_review "$record"
+  set_review_section "$record"
+  fresh_merge
+  assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}" || { echo "row commit after review: wrong decision"; return 1; }
+  record="$(review_record_json 12 "$head" ran '[]' "[\"$second_head\"]")"
+  write_review "$record"
+  set_review_section "$record"
+  fresh_merge
+  assert_review_allowed || { echo "row commit after review: a listed review fix commit was denied"; return 1; }
+
+  # Row: the record and the body section disagree; the record wins. It holds
+  # an undecided finding while the section shows none, so a read of the body
+  # would allow.
+  row_fixture local-record-wins || return 1
+  out_of_scope_pull_request
+  head="$(git -C "$REPO" rev-parse HEAD)"
+  write_review "$(review_record_json 12 "$head" ran "[$(finding_json none none)]")"
+  set_review_section "$(review_record_json 12 "$head" ran '[]')"
+  fresh_merge
+  assert_review_denied "BLOCKED: PR review: 1 finding has no disposition on PR #12." || { echo "row local wins: wrong decision"; return 1; }
+
+  # Row: a finding disposed fix and recorded fixed, published, allows.
+  row_fixture fix-fixed || return 1
+  out_of_scope_pull_request
+  record="$(review_record_json 12 "$(git -C "$REPO" rev-parse HEAD)" ran "[$(finding_json fix fixed)]")"
+  write_review "$record"
+  set_review_section "$record"
+  fresh_merge
+  assert_review_allowed || { echo "row fix fixed: not allowed"; return 1; }
+}
+
 # release_pull_request [<extra-path>]: a release commit on the feature branch
 # over a base that already holds the bookkeeping files, with the real
-# bookkeeping predicate installed beside them. An extra path adds one more
-# commit that is not bookkeeping.
+# bookkeeping predicate installed beside them.
 release_pull_request() {
   . "$MGF_REPO_ROOT/.gaia/tests/helpers/release-bookkeeping-fixture.sh"
   git -C "$REPO" checkout -q main
@@ -203,8 +354,7 @@ release_pull_request() {
   release_bookkeeping_install_predicate "$REPO"
   cp "$MGF_LIBRARY_DIRECTORY/audit-scope-release.sh" "$REPO/.claude/hooks/lib/audit-scope-release.sh"
   release_bookkeeping_apply "$REPO"
-  [ -z "${1:-}" ] || mgf_commit "$1" "doc"
-  mgf_record 12 false "chore(release): v9.9.9" .gaia/VERSION .gaia/manifest.json package.json apps/web/package.json CHANGELOG.md ${1:+"$1"}
+  mgf_record 12 false "chore(release): v9.9.9" .gaia/VERSION .gaia/manifest.json package.json apps/web/package.json CHANGELOG.md
 }
 
 # bats test_tags=protected
@@ -216,12 +366,12 @@ release_pull_request() {
   mgf_run_merge "gh pr merge 12 --squash"
   [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row release bookkeeping: not allowed: $output"; return 1; }
 
-  # Row: the same title on a change that is more than bookkeeping, with no
-  # review record, is denied for the missing record.
+  # Row: the same title on a wiki-only change, which the out-of-scope bypass
+  # clears but which is no release, with no review record, is denied for the
+  # missing record.
   row_fixture release-title-only || return 1
-  release_pull_request wiki/page.md
-  mgf_marker code-audit-frontend >/dev/null
-  mgf_marker code-audit-maintainer-shell >/dev/null
+  mgf_commit "wiki/page.md" "doc"
+  mgf_record 12 false "chore(release): v9.9.9" "wiki/page.md"
   strip_review_section
   mgf_run_merge "gh pr merge 12 --squash"
   assert_review_denied "BLOCKED: PR review: no review record for PR #12." || { echo "row release title only: wrong decision"; return 1; }
@@ -230,8 +380,6 @@ release_pull_request() {
   row_fixture bookkeeping-other-title || return 1
   release_pull_request
   mgf_record 12 false "chore: bump versions" .gaia/VERSION .gaia/manifest.json package.json apps/web/package.json CHANGELOG.md
-  mgf_marker code-audit-frontend >/dev/null
-  mgf_marker code-audit-maintainer-shell >/dev/null
   strip_review_section
   mgf_run_merge "gh pr merge 12 --squash"
   assert_review_denied "BLOCKED: PR review: no review record for PR #12." || { echo "row other title: wrong decision"; return 1; }
