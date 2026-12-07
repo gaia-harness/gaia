@@ -27,7 +27,6 @@ setup() {
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/catchup-fixture.sh"
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   SCRIPT="$THIS_DIRECTORY/../../../.claude/hooks/pr-merge-audit-check.sh"
-  LIBRARY_DIRECTORY="$( cd "$THIS_DIRECTORY/../../../.claude/hooks/lib" && pwd )"
   [ -x "$SCRIPT" ]
   command -v jq >/dev/null 2>&1 || skip "jq not available"
 

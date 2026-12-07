@@ -294,10 +294,12 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null; then
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   if [ "$out_of_scope_unbound" -eq 1 ]; then
     gate_deny_unbound_bypass 'every path it changes is outside audit scope'
     exit 0
   fi
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   if [ "$chore_deps_unbound" -eq 1 ]; then
     gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
     exit 0

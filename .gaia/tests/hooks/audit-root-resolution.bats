@@ -190,10 +190,8 @@ setup() {
     cp "$REPO_ROOT/.gaia/scripts/$script_name" "$MAIN/.gaia/scripts/$script_name"
     chmod +x "$MAIN/.gaia/scripts/$script_name"
   done
-  for script_name in post-audit-status.sh; do
-    cp "$REPO_ROOT/.claude/hooks/$script_name" "$MAIN/.claude/hooks/$script_name"
-    chmod +x "$MAIN/.claude/hooks/$script_name"
-  done
+  cp "$REPO_ROOT/.claude/hooks/post-audit-status.sh" "$MAIN/.claude/hooks/post-audit-status.sh"
+  chmod +x "$MAIN/.claude/hooks/post-audit-status.sh"
   for script_name in audit-scope.sh audit-machinery.sh audit-clearance.sh audit-digest.sh audit-branch-patch.sh gaia-version.sh audit-base-provenance.sh \
            jq-availability.sh hook-payload.sh verb-arming.sh verb-arming-walk.sh \
            verb-arming-view.sh verb-arming-live-helpers.sh verb-arming-live-view.sh repo-scope.sh \
