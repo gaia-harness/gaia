@@ -565,8 +565,8 @@ tree_state() {
   [ -z "$output" ]
 }
 
-@test "cost: check-all over nine snapshotted rounds never calls the evaluator and is fast (DP-017)" {
-  local round shim="$BATS_TEST_TMPDIR/shim" start_milliseconds end_milliseconds count
+@test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq budget" {
+  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/jq-counter" real_jq jq_calls count
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
@@ -583,13 +583,20 @@ tree_state() {
   mkdir -p "$shim"
   cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-veto-lib.sh" "$SCRIPTS/audit-veto-spans-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
-  start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
-  run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
-  end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
+  # The bound counts jq calls, the grading work, not wall time: a wall-clock
+  # bound measures the machine's load as much as the script and failed under
+  # parallel verify load with nothing wrong. One more grade pass per snapshot
+  # adds about two calls a round, past the six-a-round ceiling.
+  real_jq="$(command -v jq)"
+  mkdir -p "$counter"
+  printf '#!/bin/sh\nprintf x >>"%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/jq-calls" "$real_jq" >"$counter/jq"
+  chmod +x "$counter/jq"
+  PATH="$counter:$PATH" run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
   [ ! -e "$BATS_TEST_TMPDIR/calls" ] || { echo "evaluator was called"; return 1; }
-  echo "check-all over 9 snapshots: $((end_milliseconds - start_milliseconds)) ms" >&3
-  [ $((end_milliseconds - start_milliseconds)) -lt 2000 ]
+  jq_calls="$(wc -c <"$BATS_TEST_TMPDIR/jq-calls" | tr -d ' ')"
+  echo "check-all over 9 snapshots: $jq_calls jq calls" >&3
+  [ "$jq_calls" -le $((6 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
 }
 
 # --- every finding disposed, divert, visibility, outcomes, triage, PR sections ---
