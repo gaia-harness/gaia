@@ -302,8 +302,7 @@ verify_run_bats_step() {
 
 # verify_dependency_reading_items <tree> <merge-base> <items>: the items whose
 # suite carries the installed-dependencies mark, sorted, when the tree differs
-# from the merge base in a dependency manifest; nothing otherwise. A diff that
-# cannot be read counts as a difference, so doubt never trusts the base.
+# from the merge base in a dependency manifest; nothing otherwise.
 verify_dependency_reading_items() {
   local tree="$1" merge_base="$2" items="$3" item suite_path
   verify_dependency_manifest_differs "$tree" "$merge_base" || return 0

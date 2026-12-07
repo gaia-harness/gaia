@@ -1134,9 +1134,8 @@ readonly OWN_AWK='
       gsub(/\./, "\\.", pattern)
       return text ~ ("(^|[^A-Za-z0-9_:.-])" pattern "([^A-Za-z0-9_:.-]|$)") && text !~ ("(^|[ \t])" pattern "[ \t]*\\(\\)")
     }
-    # Marks every suite function that holds an outside-body hit, or calls one
-    # that does, as reaching a read; a test calling one of them is credited
-    # with that read.
+    # Extends reaching_function to every suite function that calls a reaching
+    # one, and sets setup_hit when setup or setup_file reaches one.
     function mark_reaching_functions(   changed, function_name, known) {
       changed = 1
       while (changed) {
