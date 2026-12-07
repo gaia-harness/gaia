@@ -583,9 +583,8 @@ tree_state() {
   mkdir -p "$shim"
   cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-veto-lib.sh" "$SCRIPTS/audit-veto-spans-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
-  # The bound counts jq calls, the grading work, not wall time: a wall-clock
-  # bound measures the machine's load as much as the script and failed under
-  # parallel verify load with nothing wrong. One more grade pass per snapshot
+  # The bound counts jq calls, the grading work, not wall time, which measures
+  # the machine's load as much as the script. One more grade pass per snapshot
   # adds about two calls a round, past the six-a-round ceiling.
   real_jq="$(command -v jq)"
   mkdir -p "$counter"
