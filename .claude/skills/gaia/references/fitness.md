@@ -218,10 +218,10 @@ It commits everything, pushes, opens the PR as a draft and prints the PR number 
 **Merge.** As its own Bash call, never through a script, so the local merge gate and every merge-keyed hook fire:
 
 ```bash
-gh pr merge <N> --squash --delete-branch --auto
+gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
 ```
 
-`--auto` queues the merge behind required checks. Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<BRANCH>`. Every arm but `CONFLICTING` ends the run, recording cost with `--pr <N>` (see **Cost record (run end)**).
+`--auto` queues the merge behind required checks, bound to `<HEAD>`, the pull request's full head sha (`wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`). Then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`, with `<branch-name>` = `<BRANCH>`. Every arm but `CONFLICTING` ends the run, recording cost with `--pr <N>` (see **Cost record (run end)**).
 
 ---
 

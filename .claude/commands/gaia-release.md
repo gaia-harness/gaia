@@ -166,11 +166,13 @@ bash .gaia/scripts/verify-main-green.sh
 ```
 
 ```bash
-gh pr merge <N> --squash --auto --delete-branch
+gh pr merge <N> --squash --auto --delete-branch --match-head-commit <HEAD>
 # --squash: the repository allows squash merges only. --auto is mandatory:
 # base-branch protection rejects a merge without it, and the Vitest/Playwright
 # + Chromatic checks take a few minutes. --auto queues the merge; GitHub
-# completes it once checks pass.
+# completes it once checks pass. <HEAD> is the release PR's full head sha;
+# the merge hook denies --auto without it. See wiki/concepts/PR Merge Workflow.md,
+# ## Post-merge verification before cleanup.
 ```
 
 Then run the merge wait, with a 20-attempt bound in place of its default 5, since the release checks run longer:

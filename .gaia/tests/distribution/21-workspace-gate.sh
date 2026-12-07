@@ -136,7 +136,17 @@ fi
 
 # --- 5. Quick check ----------------------------------------------------------
 
-QUICK_CHECK="$(awk '/^Quick check:/ { found = 1 } found && /^git diff --cached/ { print; exit }' "$STAGING/wiki/decisions/Quality Gate.md")"
+# The whole fenced block after "Quick check:", with the repository-root prefix
+# dropped: the command runs in the fixture, which has no bundle of its own, so
+# its CLI path is pinned to the staged one below.
+QUICK_CHECK="$(awk '
+  /^Quick check:$/ { armed = 1; next }
+  armed && /^```bash$/ { in_block = 1; next }
+  in_block && /^```$/ { exit }
+  in_block { print }
+' "$STAGING/wiki/decisions/Quality Gate.md")"
+# shellcheck disable=SC2016  # the pattern is the page's literal text, never expanded
+QUICK_CHECK="${QUICK_CHECK//'$(git rev-parse --show-toplevel)/'/}"
 [ -n "$QUICK_CHECK" ] || { fail "the staged Quality Gate page carries no Quick check command"; exit 1; }
 printf '{"compilerOptions":{}}\n' >"$FIXTURE/packages/gamma/tsconfig.json"
 for staged_path in apps/web/package.json packages/gamma/tsconfig.json; do

@@ -35,6 +35,9 @@ The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits f
 
 Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`); the merge hook denies either bypass until the review record is complete. Every other pull request runs the steps below, in order.
 
+> [!warning]
+> Do not resume an old audit loop (`audit-loop-unit` and the `code-audit-*` member dispatches) in a session started on this version. No hook bounds its rounds, checks its dispatches or stops it at a checkpoint any more, so it spends without a stop, and its markers cannot clear the merge. Stop it and run `gaia audit run` on the pull request instead.
+
 #### Before the first dispatch: verify your own work
 
 The audit is the most expensive feedback in the workflow, and it is a **merge** gate. Its review, challengers and fix reviews each cost minutes whatever the diff size. Spending that to learn something a local check would have reported is a straight loss, because it consumes the review that should be finding what the author cannot see, and each fix it makes buys a fix review.
@@ -154,8 +157,10 @@ Writing the entry:
 Verification is identical under both isolation modes: poll the PR until it reports `MERGED`, and stop early on any state that means it never will.
 
 ```bash
-gh pr merge <N> --squash --delete-branch [--auto]
+gh pr merge <N> --squash --delete-branch [--auto --match-head-commit <HEAD>]
 ```
+
+**`--auto` names the head it may merge.** Auto-merge lands whatever head the pull request holds when its checks pass, so the merge hook denies `--auto` unless `--match-head-commit <HEAD>` names the head the audit record (or the out-of-scope or `chore(deps)` bypass) cleared. `<HEAD>` is the pull request's full head sha, which `git rev-parse HEAD` prints after the last push; paste it literally, since the hook refuses `$` and quotes in the merge command.
 
 Then wait. The wait is the reusable part, and it ships as a script: a caller that already issued its own `gh pr merge` runs only this line.
 

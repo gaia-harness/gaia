@@ -217,7 +217,10 @@ github-head|deny|has no audit record for its head 0123456789ab'
   elapsed=$((SECONDS - started))
   assert_denied || return 1
   reason | grep -qF -- 'cannot read a full commit sha for the head of pull request 12' || return 1
-  [ "$elapsed" -lt 10 ] || { echo "the hung read took ${elapsed}s" >&2; return 1; }
+  # 60s sits far above the hook's own work under parallel load and far below
+  # both the stub's 4242s sleep and the hook's registered timeout, so only an
+  # uncut hang reaches it.
+  [ "$elapsed" -lt 60 ] || { echo "the hung read took ${elapsed}s" >&2; return 1; }
 }
 
 # bats test_tags=protected
@@ -232,6 +235,20 @@ github-head|deny|has no audit record for its head 0123456789ab'
       auto-bound) command_line="gh pr merge 12 --auto --squash --match-head-commit ${head}" ;;
       bound) command_line="gh pr merge 12 --squash --match-head-commit ${head}" ;;
       other-head) command_line="gh pr merge 12 --squash --match-head-commit=${other}" ;;
+      auto-equals-unbound) command_line='gh pr merge 12 --auto=true --squash' ;;
+      auto-equals-false-unbound) command_line='gh pr merge 12 --auto=false --squash' ;;
+      auto-equals-other-head) command_line="gh pr merge 12 --auto=true --squash --match-head-commit ${other}" ;;
+      auto-equals-bound) command_line="gh pr merge 12 --auto=true --squash --match-head-commit ${head}" ;;
+      match-as-subject) command_line="gh pr merge 12 --auto -t --match-head-commit=${head} --squash" ;;
+      match-as-long-subject) command_line="gh pr merge 12 --auto --subject --match-head-commit=${head} --squash" ;;
+      match-as-body) command_line="gh pr merge 12 --auto -b --match-head-commit=${head} --squash" ;;
+      match-as-long-body) command_line="gh pr merge 12 --auto --body --match-head-commit=${head} --squash" ;;
+      match-as-body-file) command_line="gh pr merge 12 --auto -F --match-head-commit=${head} --squash" ;;
+      match-as-long-body-file) command_line="gh pr merge 12 --auto --body-file --match-head-commit=${head} --squash" ;;
+      match-as-author-email) command_line="gh pr merge 12 --auto -A --match-head-commit=${head} --squash" ;;
+      match-as-long-author-email) command_line="gh pr merge 12 --auto --author-email --match-head-commit=${head} --squash" ;;
+      subject-names-head-flag-names-other) command_line="gh pr merge 12 --squash -t --match-head-commit=${head} --match-head-commit ${other}" ;;
+      subject-names-other-flag-names-head) command_line="gh pr merge 12 --auto --squash -t --match-head-commit=${other} --match-head-commit ${head}" ;;
     esac
     echo "case: $row"
     mgf_run_merge "$command_line"
@@ -246,6 +263,20 @@ auto-unbound|deny|must name the audited head
 auto-bound|allow|
 bound|allow|
 other-head|deny|does not clear this merge
+auto-equals-unbound|deny|must name the audited head
+auto-equals-false-unbound|deny|must name the audited head
+auto-equals-other-head|deny|does not clear this merge
+auto-equals-bound|allow|
+match-as-subject|deny|must name the audited head
+match-as-long-subject|deny|must name the audited head
+match-as-body|deny|must name the audited head
+match-as-long-body|deny|must name the audited head
+match-as-body-file|deny|must name the audited head
+match-as-long-body-file|deny|must name the audited head
+match-as-author-email|deny|must name the audited head
+match-as-long-author-email|deny|must name the audited head
+subject-names-head-flag-names-other|deny|does not clear this merge
+subject-names-other-flag-names-head|allow|
 CASES
 }
 
@@ -445,6 +476,44 @@ CASES
   mgf_run_merge 'gh pr merge 31 --squash'
   assert_denied || return 1
   [ "$(mgf_post_count)" -eq 1 ]
+}
+
+# Each bypass row is crossed with every --auto spelling that does not name
+# local HEAD: no flag, the `=true` form, a flag naming another head, and local
+# HEAD carried only as a --subject value, which binds nothing. Each must deny
+# with no stamp POST; a bound --auto then allows, so the denies come from the
+# binding and not from a bypass that never fired.
+# bats test_tags=protected
+@test "both bypasses deny an --auto merge that does not name local HEAD, posting no stamp (case table)" {
+  local head row command_name command_line posts_before other='0123456789abcdef0123456789abcdef01234567' cases=0
+  for row in out-of-scope chore-deps; do
+    if [ "$row" = out-of-scope ]; then
+      mgf_commit "wiki/page.md" "doc"
+      mgf_record 12 false "docs: page" "wiki/page.md"
+    else
+      chore_deps_row "chore(deps): bump the github-actions group" package.json package.json pnpm-lock.yaml
+    fi
+    head="$(git -C "$REPO" rev-parse HEAD)"
+    for command_name in auto-unbound auto-equals-unbound auto-other-head auto-head-as-subject; do
+      echo "case: $row $command_name"
+      cases=$((cases + 1))
+      case "$command_name" in
+        auto-unbound) command_line='gh pr merge 12 --auto --squash' ;;
+        auto-equals-unbound) command_line='gh pr merge 12 --auto=true --squash' ;;
+        auto-other-head) command_line="gh pr merge 12 --auto --squash --match-head-commit ${other}" ;;
+        auto-head-as-subject) command_line="gh pr merge 12 --auto --squash --subject --match-head-commit=${head}" ;;
+      esac
+      posts_before="$(mgf_post_count)"
+      mgf_run_merge "$command_line"
+      assert_denied || return 1
+      reason | grep -qF -- "--match-head-commit ${head}" || { printf 'deny does not name local HEAD as the binding head: %s\n' "$(reason)" >&2; return 1; }
+      [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted on the deny" >&2; return 1; }
+    done
+    echo "case: $row auto-bound"
+    mgf_run_merge "gh pr merge 12 --auto --squash --match-head-commit ${head}"
+    assert_allowed || return 1
+  done
+  [ "$cases" -eq 8 ]
 }
 
 @test "an unbound bypass names the spelling that binds, not an audit" {

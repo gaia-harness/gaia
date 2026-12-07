@@ -49,8 +49,9 @@ setup() {
   # Feature branch with an in-scope (app/) change, so the out-of-scope bypass
   # fails closed and the merge requires an audit signal.
   # The member resolver is a stub naming no member, untracked so it never
-  # enters a diff: the gate denies when the resolver is absent, and these
-  # cases pin the diff scoping, not member dispatch.
+  # enters a diff: an absent resolver turns the bypasses off and leaves the
+  # record check to decide, so the stub keeps the out-of-scope cases reachable,
+  # and these cases pin the diff scoping, not member dispatch.
   mkdir -p "$SANDBOX/.gaia/scripts"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"
   chmod +x "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"

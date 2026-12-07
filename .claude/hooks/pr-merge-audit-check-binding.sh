@@ -110,21 +110,17 @@ gate_empty_is_decisive() {
 # whatever head the pull request holds when its checks pass, and a push after
 # this check would merge a head no audit cleared. A plain merge without the
 # flag is bound only by the moment between this check and gh's call, a race
-# this gate accepts. The words split on whitespace exactly as
-# the shell does, because gate_merge_command_readable already refused every
-# quote and expansion.
+# this gate accepts. Both flags come from the shared scanner, which knows
+# which flags take a value: a `--match-head-commit=<head>` word that is a
+# subject's value binds nothing, and `--auto=true` is still auto. A command the
+# scanner cannot read denies here too, so no caller can reach the binding
+# without it.
 gate_merge_flags_bind_head() {
-  local number="$1" expected_head="$2" word previous="" auto=0 match=""
-  local -a words
-  read -r -a words <<<"$command_line"
-  for word in "${words[@]}"; do
-    [ "$previous" != --match-head-commit ] || match="$word"
-    case "$word" in
-      --auto) auto=1 ;;
-      --match-head-commit=*) match="${word#*=}" ;;
-    esac
-    previous="$word"
-  done
+  local number="$1" expected_head="$2" auto match
+  gate_merge_command_readable || gate_emit_deny "PR merge gate: this gate cannot read the merge command well enough to tell whether it binds the head of pull request ${number}.
+
+${gate_spelling_help}"
+  auto="$GAIA_GH_MERGE_AUTO" match="$GAIA_GH_MERGE_MATCH_HEAD"
   if [ -n "$match" ] && [ "$match" != "$expected_head" ]; then
     gate_emit_deny "PR merge gate: the merge names --match-head-commit ${match}, but the audited head of pull request ${number} is ${expected_head}, so it does not clear this merge. Name the audited head:
   gh pr merge ${number} --squash --match-head-commit ${expected_head}"

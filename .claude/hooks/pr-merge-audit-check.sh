@@ -43,8 +43,9 @@
 #   member set is not an empty one. The record check still decides.
 #
 #   Either bypass denies when the driver's record for local HEAD exists and is
-#   not clean, and when the pull request's review record is incomplete
-#   (pr-merge-audit-check-review.sh), before it posts any stamp.
+#   not clean, when the pull request's review record is incomplete
+#   (pr-merge-audit-check-review.sh), and when an `--auto` merge does not name
+#   local HEAD with `--match-head-commit`, before it posts any stamp.
 #
 #   4. The record check above.
 #
@@ -321,12 +322,18 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
   if [ -z "$gate_members" ] && check_out_of_scope_pr; then
     gate_deny_unclean_bypass_record
     gate_require_pr_review
+    # The bypass clears local HEAD only, so an --auto merge must be bound to it
+    # exactly as the record path binds the audited head.
+    resolve_pr_record
+    gate_merge_flags_bind_head "${pr_record_number:-for the current branch}" "$sha"
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
     exit 0
   fi
   if { [ -z "$gate_members" ] || [ "$gate_members" = code-audit-frontend ]; } && check_chore_deps_pr; then
     gate_deny_unclean_bypass_record
     gate_require_pr_review
+    resolve_pr_record
+    gate_merge_flags_bind_head "${pr_record_number:-for the current branch}" "$sha"
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi

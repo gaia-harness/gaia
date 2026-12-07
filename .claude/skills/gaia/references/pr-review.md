@@ -16,7 +16,7 @@ The review runs once per pull request and never re-runs on its own fixes or on a
 bash .gaia/scripts/pr-review-record.sh read --run-folder <RUN_FOLDER>
 ```
 
-A record whose `pr` is `<N>` and whose `outcome` is `ran` means no dispatch: go to step 5 and continue from the first finding with no disposition, or the first `fix` finding not yet `fixed`. A record whose `outcome` is `not-run` is a stop a human decides (step 4's question). Exit 5 (unreadable, or findings changed after the outcome) stops `needs-human` with the printed line. No record, a record keyed to another PR, or one with no outcome yet (a session that ended mid-dispatch) continues at step 2. The PR body's section is never read as the record: `gaia wiki chain finish` refuses a pull request with no local record, so a run from a clone that lacks it runs the review there (`wiki/decisions/PR Review Step.md`).
+A record whose `pr` is `<N>` and whose `outcome` is `ran` means no dispatch: go to step 5 and continue from the first finding with no disposition, or the first `fix` finding not yet `fixed`. A record whose `outcome` is `not-run` is a stop a human decides (step 4's question). Exit 5 (unreadable, or findings changed after the outcome) stops `needs-human` with the printed line. No record, a record keyed to another PR, or one with no outcome yet (a session that ended mid-dispatch) continues at step 2. The PR body's section is never read as the record: the merge hook's bypasses and `gaia wiki chain finish` refuse a pull request with no local record, so a run from a clone that lacks it runs the review there (`wiki/decisions/PR Review Step.md`).
 
 ## 2. Read the required checks once
 
@@ -77,7 +77,7 @@ A no-op (classifier exit 1) or a schema refusal on attempt 1 re-dispatches once,
 bash .gaia/scripts/pr-review-record.sh not-run --run-folder <RUN_FOLDER> --reason "reviewer silent twice"
 ```
 
-This departs from `.claude/rules/subagent-dispatch.md`'s inline ending on purpose: a review written by the main thread would be anchored on the audit ledger, so a human decides instead. An interactive run asks one `AskUserQuestion` with header `PR review`, naming the not-run line, with options `Hold (Recommended)` (leave the PR open and stop) and `Retry review` (rebuild the bundle, reopen the record with `open --retry`, and dispatch again from item 1). `gaia wiki chain finish` stays refused while the record says not run.
+This departs from `.claude/rules/subagent-dispatch.md`'s inline ending on purpose: a review written by the main thread would be anchored on the audit ledger, so a human decides instead. An interactive run asks one `AskUserQuestion` with header `PR review`, naming the not-run line, with options `Hold (Recommended)` (leave the PR open and stop) and `Retry review` (rebuild the bundle, reopen the record with `open --retry`, and dispatch again from item 1). The merge hook's bypasses and `gaia wiki chain finish` stay refused while the record says not run.
 
 An `Agent` call refused because `pr-reviewer` is not a loaded agent dispatched nothing and is not a no-op. Record it and stop `needs-human`, telling the human to relaunch the session (Ctrl+C, then `claude`) so the agent definition loads:
 
@@ -143,7 +143,7 @@ Then confirm, with `--out-of-scope` on a PR the merge hook's out-of-scope bypass
 bash .gaia/scripts/pr-review-gate.sh check --root <RESOLVED_ROOT> --pr <N> [--out-of-scope]
 ```
 
-Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. `gaia wiki chain finish` reads the same verdict and refuses until it passes.
+Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. The merge hook's bypasses, the status poster and `gaia wiki chain finish` read the same verdict and refuse until it passes.
 
 ## Unattended runs
 

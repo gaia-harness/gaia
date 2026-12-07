@@ -43,10 +43,10 @@ On a manifest-only run, first run `bash .gaia/scripts/resolve-audit-members.sh`;
 On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR takes none.
 
 ```bash
-gh pr merge <N> --squash --delete-branch --auto
+gh pr merge <N> --squash --delete-branch --auto --match-head-commit <HEAD>
 ```
 
-`--auto` queues the merge so GitHub lands it once the required checks pass (or immediately if they are already green). If the repo has auto-merge disabled and `gh` rejects `--auto`, wait for the required checks to pass by reading `gh pr checks <N>` as a bounded series of single calls, not a shell loop (`.claude/hooks/block-handrolled-pr-poll.sh` denies a loop naming `gh pr checks` that reads no `mergeable`), then re-run the merge without `--auto`.
+`--auto` queues the merge so GitHub lands it once the required checks pass (or immediately if they are already green), bound to `<HEAD>`, the pull request's full head sha (`wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`). If the repo has auto-merge disabled and `gh` rejects `--auto`, wait for the required checks to pass by reading `gh pr checks <N>` as a bounded series of single calls, not a shell loop (`.claude/hooks/block-handrolled-pr-poll.sh` denies a loop naming `gh pr checks` that reads no `mergeable`), then re-run the merge without `--auto`.
 
 `gh pr merge` can exit success while the merge is still queued, so verify the terminal state before touching the local checkout: run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and follow the verdict arms in `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup`. Two arms carry this run's own detail:
 
