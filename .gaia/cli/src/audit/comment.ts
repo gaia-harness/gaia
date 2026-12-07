@@ -64,7 +64,7 @@ const money = (dollars: number): string => `$${dollars.toFixed(2)}`;
 const twoDigits = (value: number): string => String(value).padStart(2, '0');
 
 /** `4m10s` under an hour, `1h22m` from an hour up. */
-export const duration = (seconds: number): string =>
+const duration = (seconds: number): string =>
   seconds >= SECONDS_PER_HOUR ?
     `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE))}m`
   : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
@@ -109,7 +109,7 @@ export const modelDisplayName = (id: string): string => {
 };
 
 /** The step a finding came from, named as the cost table names it. */
-export const sourceLabel = (source: string): string => {
+const sourceLabel = (source: string): string => {
   if (source.includes('fix-review')) return 'Fix review';
   if (source === 'pr-review') return 'PR review';
   if (source === 'ci') return 'CI';
