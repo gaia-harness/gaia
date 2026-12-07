@@ -11,6 +11,7 @@ setup() {
 }
 
 # bats test_tags=whole-tree
+# whole-tree-reads: .gaia/statusline/
 @test "every tracked statusline script is executable in the index" {
   git -C "$REPO_ROOT" ls-files -s -z -- '.gaia/statusline/*.sh' >"$BATS_TEST_TMPDIR/index-entries"
   tracked_count=0

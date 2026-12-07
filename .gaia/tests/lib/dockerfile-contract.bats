@@ -40,6 +40,7 @@ copies_whole_context() {
   grep -qE '^COPY (--[a-z]+=[^ ]+ )*\. '
 }
 
+# whole-tree-reads: Dockerfile .dockerignore
 @test "Dockerfile deploys the web package from the root frozen install, ends with CMD pnpm start in /app, never copies the whole context into the final stage, never runs corepack, and installs pnpm only after the sha512 check" {
   local instructions last_cmd last_workdir last_line final_stage before_install
   instructions="$(dockerfile_instructions)"

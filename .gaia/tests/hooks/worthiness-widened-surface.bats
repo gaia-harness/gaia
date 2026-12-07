@@ -19,6 +19,7 @@
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
 # bats file_tags=installed-dependencies,whole-tree
+# whole-tree-reads: .gaia/scripts/
 
 bats_require_minimum_version 1.5.0
 

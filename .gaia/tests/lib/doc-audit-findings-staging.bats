@@ -62,6 +62,7 @@
 # Assertion style: .claude/rules/bats-assertions.md.
 
 # bats file_tags=whole-tree
+# whole-tree-reads: .claude/agents/
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
