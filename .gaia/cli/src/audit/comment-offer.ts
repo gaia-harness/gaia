@@ -1,5 +1,5 @@
-import {isSpecialistAudit, listAnd, plural} from './comment-format.js';
 /** Why the specialist audit ran or was offered, as the audit comment words it. */
+import {isSpecialistAudit, listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {SpecialistAuditSignal} from './signal.js';
 

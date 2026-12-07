@@ -1,3 +1,4 @@
+/** The audit comment's Tests, Oracles and Cost sections. */
 import {
   cell,
   duration,
@@ -5,7 +6,6 @@ import {
   money,
   plural,
 } from './comment-format.js';
-/** The audit comment's Tests, Oracles and Cost sections. */
 import type {AuditSummary} from './comment.js';
 import type {SecurityTestRecord, TestValueRecord} from './state.js';
 

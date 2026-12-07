@@ -108,10 +108,7 @@ const logUsageMarkers = (
   });
 };
 
-/**
- * Writes the build's own cost into the PR body: `usage.sh pr --line`, with the
- * audit's child sessions excluded, so the figure is the work, not the audit.
- */
+/** Writes the build-cost block into the PR body, dropping the head stamp. */
 export const replaceBuildCost = (
   context: PublishContext,
   calls: readonly ModelCallRecord[]
