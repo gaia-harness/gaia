@@ -23,7 +23,6 @@ setup() {
 cut_rows() {
   cat <<'ROWS'
 .claude/hooks/lib/audit-member-protocol.md|The marker is keyed to your branch-own digest|.gaia/scripts/tests/audit-catchup-merge.bats|a clean catch-up leaves every digest, every marker and the loop state alone
-.claude/hooks/lib/audit-member-protocol.md|The merge gate checks refusals before earned markers|.gaia/tests/hooks/pr-merge-audit-check.bats|a live refusal for the SAME digest denies even with a valid earned marker present
 .claude/hooks/lib/audit-member-protocol.md|Stage the array as a fresh `printf` redirect|.gaia/tests/lib/doc-audit-findings-staging.bats|no spec pipes the payload into the writer
 .claude/agents/code-audit-frontend.md|**Incremental scope.**|.github/audit/tests/resolve-audit-base.bats|reason token: member-refusal
 .claude/agents/code-audit-frontend.md|**The branch's own patch, at HEAD, is the whole point.**|.gaia/scripts/tests/audit-blend-scope.bats|a clean catch-up of the base rotates no digest
@@ -105,7 +104,7 @@ assert_no_enforcer_path_outside_blocks() {
     check_cut_row "$REPO_ROOT" "$row" || return 1
     count=$((count + 1))
   done < <(cut_rows)
-  [ "$count" -eq 5 ] || { echo "expected 5 rows, read $count" >&2; return 1; }
+  [ "$count" -eq 4 ] || { echo "expected 4 rows, read $count" >&2; return 1; }
 }
 
 # bats test_tags=whole-tree

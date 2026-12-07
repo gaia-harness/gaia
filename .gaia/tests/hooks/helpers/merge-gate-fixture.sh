@@ -182,6 +182,22 @@ mgf_record() {
   fi
 }
 
+# mgf_audit_record <number> <verdict> [<head>] [<record-pr>]: the audit
+# driver's verdict record for <head> (default REPO's HEAD) in the main
+# checkout's protected store, in the shape .gaia/cli/src/audit/state.ts
+# validates, naming <record-pr> (default <number>). Prints its path.
+mgf_audit_record() {
+  local number="$1" verdict="$2" head="${3:-}" record_pr="${4:-$1}" path
+  [ -n "$head" ] || head="$(git -C "$REPO" rev-parse HEAD)"
+  path="$REPO/.gaia/local/protected/audit/record-${head}.json"
+  mkdir -p "$REPO/.gaia/local/protected/audit"
+  jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" \
+    '{audit_folder: "/audit", base: "main", head: $head, pr: $pr,
+      reason: (if $verdict == "clean" then "every finding fixed" else "the fix did not converge" end),
+      route: "full", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
+  printf '%s\n' "$path"
+}
+
 # mgf_member_digest <member>: the member's branch-own digest for REPO's HEAD
 # against the tip GitHub reports for the base branch (the bare origin's), through the real
 # digest engine.

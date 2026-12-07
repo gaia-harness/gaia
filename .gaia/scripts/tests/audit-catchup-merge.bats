@@ -4,9 +4,10 @@
 # (a scratch repository carrying copies of this checkout's gate machinery on
 # the base, a bare origin standing in for GitHub, the shipped roster) holds
 # markers written by the real clearance writer after a real scope-helper
-# capture; the base then moves, the branch merges it, and the real merge gate
-# and status poster decide. Assertions are on the gate's JSON decision, the gh
-# stub's call log and the files the writer and resolver key.
+# capture; the base then moves, the branch merges it, and the real status
+# poster decides. Assertions are on the poster's output, the gh stub's call log
+# and the files the writer and resolver key. The merge gate reads none of
+# these: it checks the audit driver's record (pr-merge-audit-check.bats).
 #
 # The roster is the shipped one. Paths below are owned by exactly one member:
 #   apps/web/app/**   code-audit-frontend (the default member)
@@ -51,7 +52,6 @@ setup() {
   . "$REPO_ROOT/.gaia/tests/helpers/gh-base-stub.sh"
   unset GH_TOKEN GITHUB_REPOSITORY GH_STUB_FAIL GH_STUB_HANG GH_STUB_FAIL_BRANCHES GH_STUB_HANG_BRANCHES GH_STUB_AUTH_FAIL
   FRONTEND=code-audit-frontend
-  SHELL_MEMBER=code-audit-maintainer-shell
   GH_BIN="$BATS_TEST_TMPDIR/gh-bin"
   GH_LOG="$BATS_TEST_TMPDIR/gh.log"
   : >"$GH_LOG"
@@ -137,17 +137,6 @@ gh_environment_arguments() {
     "GH_STUB_PR_JSON=$(jq -n -c --arg head "$head" --arg branch "$LSB_BRANCH" --argjson files "${files:-[]}" '{title: "feat: catch-up", number: 12, headRefOid: $head, headRefName: $branch, files: $files, body: ("<!-- gaia-pr-body-head: " + $head + " -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head + "\nNo findings.\n<!-- gaia:pr-review:end -->")}')"
 }
 
-# run_gate [<hook path>] [<base tip>]: the merge gate on a `gh pr merge`
-# payload, from the sandbox root.
-run_gate() {
-  local hook="${1:-$LSB_ROOT/.claude/hooks/pr-merge-audit-check.sh}" environment
-  environment=()
-  while IFS= read -r line; do environment+=("$line"); done < <(gh_environment_arguments "${2:-}")
-  # shellcheck disable=SC2016 # the inner bash expands its own positionals
-  run --separate-stderr env "${environment[@]}" bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ \
-    "$LSB_ROOT" "$(lsb_merge_payload 12)" "$hook"
-}
-
 # run_poster <marker path> [<poster path>] [<base tip>]: the status poster on an
 # existing marker, from the sandbox root.
 run_poster() {
@@ -157,21 +146,6 @@ run_poster() {
   # shellcheck disable=SC2016 # the inner bash expands its own positionals
   run --separate-stderr env "${environment[@]}" bash -c 'cd "$1" && bash "$2" "$3"' _ \
     "$LSB_ROOT" "$poster" "$1"
-}
-
-# assert_allowed: the gate printed no decision and exited 0.
-assert_allowed() {
-  [ "$status" -eq 0 ] || { printf 'status %s, stderr: %s\n' "$status" "$stderr" >&2; return 1; }
-  [ -z "$output" ] || { printf 'expected an allow (empty stdout), got: %s\n' "$output" >&2; return 1; }
-}
-
-# assert_denied_naming <fragment>: a deny decision whose reason names it.
-assert_denied_naming() {
-  local reason
-  [ "$status" -eq 0 ] || { printf 'status %s, stderr: %s\n' "$status" "$stderr" >&2; return 1; }
-  [ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<<"$output")" = "deny" ] || { printf 'not a deny: %s\n' "$output" >&2; return 1; }
-  reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason // ""' <<<"$output")"
-  grep -qF -- "$1" <<<"$reason" || { printf 'the deny reason does not name %s:\n%s\n' "$1" "$reason" >&2; return 1; }
 }
 
 # status_posts: the status POSTs the stub logged, one per line.
@@ -217,7 +191,7 @@ loop_state_file() {
 
 # --- a clean catch-up merge ---------------------------------------------------
 
-@test "a clean catch-up leaves every digest, every marker and the loop state alone, and the gate and poster pass" {
+@test "a clean catch-up leaves every digest, every marker and the loop state alone, and the poster passes" {
   seed_shared_file
   branch_work
   clear_dispatched
@@ -235,8 +209,6 @@ loop_state_file() {
 
   [ "$(digests)" = "$before" ]
   [ "$(cat "$(loop_state_file)")" = "$before_state" ]
-  run_gate
-  assert_allowed
   run_poster "$(marker_path "$FRONTEND" "$frontend_digest")"
   [ "$status" -eq 0 ]
   grep -qF 'status: posted GAIA-Audit success' <<<"$output"
@@ -262,8 +234,6 @@ loop_state_file() {
   lsb_commit_merge
 
   [ "$(digests)" = "$before" ]
-  run_gate
-  assert_allowed
 }
 
 # --- markers written under the previous recipe --------------------------------------
@@ -377,14 +347,12 @@ cleared_and_caught_up() {
   lsb_catch_up
 }
 
-# outcomes [<gate hook>] [<poster>]: the gate's and the poster's results, as one
-# comparable text, with the frontend marker the poster is handed.
+# outcomes [<poster>]: the poster's result as comparable text, with the
+# frontend marker the poster is handed.
 outcomes() {
   local marker
   marker="$(marker_path "$FRONTEND" "$FRONTEND_MARKER_DIGEST")"
-  run_gate "${1:-}"
-  printf 'gate %s %s\n' "$status" "$output"
-  run_poster "$marker" "${2:-}"
+  run_poster "$marker" "${1:-}"
   printf 'poster %s %s\n' "$status" "$output"
 }
 
@@ -406,14 +374,13 @@ forge() {
   esac
 }
 
-# assert_forged_base_changes_nothing <fixture>: the gate and the poster reach
-# the outcome the honest run does.
+# assert_forged_base_changes_nothing <fixture>: the poster reaches the outcome
+# the honest run does.
 assert_forged_base_changes_nothing() {
   local honest forged
   cleared_and_caught_up
   FRONTEND_MARKER_DIGEST="$(digest_of "$FRONTEND")"
   honest="$(outcomes)"
-  grep -qF 'gate 0 ' <<<"$honest"
   grep -qF 'poster 0 status: posted GAIA-Audit success' <<<"$honest"
 
   forge "$1"
@@ -422,12 +389,11 @@ assert_forged_base_changes_nothing() {
 }
 
 # bats test_tags=protected
-@test "a stale, forged or shadowed local base ref changes neither the gate nor the poster outcome" {
+@test "a stale, forged or shadowed local base ref does not change the poster outcome" {
   local honest forged tip fixture
   cleared_and_caught_up
   FRONTEND_MARKER_DIGEST="$(digest_of "$FRONTEND")"
   honest="$(outcomes)"
-  grep -qF 'gate 0 ' <<<"$honest"
   grep -qF 'poster 0 status: posted GAIA-Audit success' <<<"$honest"
   tip="$(lsb_git rev-parse refs/remotes/origin/main)"
 
@@ -441,11 +407,12 @@ assert_forged_base_changes_nothing() {
 }
 
 # bats test_tags=protected
-@test "a clearance written against a forged local base ref does not match, and the gate names the member as owing a marker" {
-  local member members root_commit
+@test "a clearance written against a forged local base ref does not match, and a member whose patch it changed still owes its marker for the honest digest" {
+  local member members root_commit honest_tip
   seed_shared_file
   branch_work
   members="$(dispatched_members)"
+  honest_tip="$(lsb_git rev-parse refs/remotes/origin/main)"
   root_commit="$(lsb_git rev-list --max-parents=0 HEAD | head -1)"
   lsb_git update-ref refs/remotes/origin/main "$root_commit"
   while IFS= read -r member; do
@@ -454,7 +421,8 @@ assert_forged_base_changes_nothing() {
   done <<<"$members"
   [ "$(printf '%s\n' "$members" | grep -c .)" -ge 2 ]
 
-  run_gate
-  assert_denied_naming "$FRONTEND"
-  assert_denied_naming "$SHELL_MEMBER"
+  # The forged base predates the shared frontend file, so the frontend's own
+  # patch, and its digest, differ from the honest ones.
+  lsb_git update-ref refs/remotes/origin/main "$honest_tip"
+  [ ! -e "$(marker_path "$FRONTEND" "$(digest_of "$FRONTEND")")" ] || { echo "the frontend holds a marker for the honest digest" >&2; return 1; }
 }

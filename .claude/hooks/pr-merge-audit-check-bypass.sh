@@ -1,35 +1,210 @@
 #!/usr/bin/env bash
-# pr-merge-audit-check-bypass.sh: the out-of-scope bypass, the legacy clearance predicates, and the bypass status stamp.
+# pr-merge-audit-check-bypass.sh: the pull-request record, the out-of-scope and chore(deps) bypasses, and the bypass status stamp.
 #
-# One contiguous span of the merge gate, moved here unchanged.
-# pr-merge-audit-check.sh sources it from its own directory at the point the
-# span stood, so it runs in the same order over the same globals; it is never
-# run on its own. $root, the main checkout every marker path joins onto, is
-# the one the parent derives through main-root-lib.sh (gaia_resolve_main_root).
+# pr-merge-audit-check.sh sources it from its own directory; it is never run on
+# its own. It reads the parent's globals ($command_line, $sha, $tree_root,
+# $gate_arm_note) and the libraries the parent loaded.
 #
 # Bash 3.2 compatible (macOS-default bash).
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
 
+# resolve_pr_record: read this pull request's record once into
+# $pr_record_title, $pr_record_base, $pr_record_head, $pr_record_number and
+# $pr_record_files. Memoized on $pr_record_read, which is what distinguishes
+# "not read yet" from "read, and the answer was nothing".
+#
+# One read rather than one per field. `gh` carries no request timeout of its
+# own, so a second round-trip is a second OS-length stall on a blackholed
+# network, and the memo is what keeps every consumer to the first one. Every
+# failure (no gh, no auth, no PR for this branch, network error) leaves every
+# field empty and each consumer takes its own no-answer path.
+#
+# The consumers are the two bypasses, the bypass stamp, and
+# gate_command_names_the_record_pr.
+#
+# Every field is initialized HERE, at parent level, and that placement is
+# load-bearing rather than cosmetic. This script runs under `set -uo
+# pipefail`, and this function returns early before reaching any jq assignment
+# on its two most common paths: no `gh` on PATH, and a `gh` that answers with
+# nothing. A reader that dereferences $pr_record_head after either of those
+# returns would trip `set -u` and kill the hook outright, so the gate would emit
+# no JSON at all exactly where it owes a deny. Initializing inside the function
+# body would not fix that; the early returns sit above it.
+pr_record_read=""
+pr_record_title=""
+pr_record_base=""
+pr_record_head=""
+pr_record_number=""
+pr_record_files=""
+resolve_pr_record() {
+  [ -z "$pr_record_read" ] || return 0
+  pr_record_read=yes
+
+  command -v gh >/dev/null 2>&1 || return 0
+  pr_record=$(gh pr view --json title,baseRefName,headRefOid,number,files 2>/dev/null || true)
+  [ -n "$pr_record" ] || return 0
+
+  # `// ""` so a JSON null reaches the callers as the same empty string an
+  # absent record does; both are "no answer" and neither is a branch name nor a
+  # commit sha. A record carrying no head sha (an older stub, a trimmed
+  # response) therefore reads as no answer, which FAILS the record-bound
+  # conjunction below rather than passing it by default.
+  pr_record_title=$(printf '%s' "$pr_record" | jq -r '.title // ""' 2>/dev/null || true)
+  pr_record_base=$(printf '%s' "$pr_record" | jq -r '.baseRefName // ""' 2>/dev/null || true)
+  pr_record_head=$(printf '%s' "$pr_record" | jq -r '.headRefOid // ""' 2>/dev/null || true)
+  pr_record_number=$(printf '%s' "$pr_record" | jq -r '.number // ""' 2>/dev/null || true)
+  pr_record_files=$(printf '%s' "$pr_record" | jq -r '(.files // [])[] | .path // empty' 2>/dev/null || true)
+}
+
+# gate_resolve_members: set $gate_members to the Code Audit Team members this
+# diff dispatches, one per line, from the ACTING tree's resolver
+# (.gaia/scripts/resolve-audit-members.sh), the same one the audit loop
+# dispatches by. An empty set is what lets the out-of-scope bypass fire: the
+# classifier's allowlist takes whole folders (.claude/, .gaia/), and a member
+# owns paths inside them (hooks, scripts), so the allowlist alone would clear a
+# hook change with no audit. An absent resolver reads as an empty set. A
+# resolver that exits non-zero denies the merge: an unanswerable member query
+# is not an empty set. The `cd` lives in a command substitution, so it never
+# reaches the rest of the hook.
+gate_members=""
+gate_resolve_members() {
+  local resolver_exit_status=0
+  [ -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ] || return 0
+  gate_members="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
+    || resolver_exit_status=$?
+  [ "$resolver_exit_status" -eq 0 ] && return 0
+  gate_emit_deny "PR merge gate: the Code Audit Team member resolver cannot answer for HEAD ${sha:0:12}: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}. An unknown member set is not an empty one, so neither bypass can fire, and this gate denies rather than guess.
+
+To unblock: run \`bash .gaia/scripts/resolve-audit-members.sh\` from that tree, fix what its stderr names, and retry. Or run the audit, \`<main checkout>/.gaia/cli/gaia audit run --pr <N>\`, and merge once its last line reads \`audit clean\`."
+}
+
+# chore(deps) bypass: PRs whose title matches `^chore\(deps(-dev)?\):` AND
+# whose recorded file list is confined to a dependency manifest are
+# pre-verified by the /update-deps wrapper's local quality gate (typecheck +
+# lint + vitest + playwright + build), so the audit record requirement is
+# waived for this PR class. The predicate itself lives in one place,
+# .gaia/scripts/chore-deps-skip.sh, shared with the CI workflows that skip
+# the same pull requests. A dep-bump PR that also
+# carries a non-manifest path (a migration edit, a rebuilt bundle) does not
+# waive; it needs a clean audit record.
+#
+# The title and file list come from the shared PR-record read above. On any
+# failure (no gh, no auth, no PR for the current branch, network error, an
+# empty file list, or an unresolved repo root) the bypass does not fire and the
+# record check decides; the bypass is opt-in proof, not a fallback.
+#
+# Sets $chore_deps_unbound when the record qualifies and only the command
+# binding fails, so a deny can name the spelling that binds instead of
+# claiming the title or file list disqualified the pull request.
+chore_deps_unbound=0
+check_chore_deps_pr() {
+  resolve_pr_record
+  [ -n "$pr_record_title" ] || return 1
+  # tree_root, not root: the predicate is executable code, so it comes from the
+  # ACTING tree that carries it. root is the main checkout, which from a linked
+  # worktree is a different branch entirely and need not have the script at all.
+  [ -n "$tree_root" ] || return 1
+  [ "$(bash "$tree_root/.gaia/scripts/chore-deps-skip.sh" "$pr_record_title" <<<"$pr_record_files")" = "true" ] || return 1
+  # Bind the bypass to the pull request the COMMAND names. The title above came
+  # from `gh pr view` with no number, so on its own it proves a property of the
+  # CURRENT BRANCH's pull request while the merge being gated names one this
+  # function never parsed: from a checkout sitting on a dep-bump branch, a merge
+  # naming an arbitrary unaudited number cleared with no audit at all.
+  # A command carrying no positional still permits,
+  # since that is gh's current-branch default and therefore the very pull
+  # request the title was read for, which is what leaves the turnkey
+  # `gh pr merge --squash` dep-bump path unaffected.
+  if ! gate_command_names_the_record_pr; then
+    chore_deps_unbound=1
+    return 1
+  fi
+  return 0
+}
+
+# gate_resolve_base: resolve, ONCE per run, the diff base that scopes this pull
+# request's own changes, together with the provenance that says how much that
+# base deserves to be trusted. Both bypasses below read $gate_trust,
+# $gate_anchor and $gate_base and nothing else, so the two cannot drift.
+#
+# The resolution itself lives in the shared library
+# (.claude/hooks/lib/audit-base-provenance.sh), the one place tree-wide that
+# walks the supplied/record/default-branch ladder and the one definition of
+# whether an empty range at a given trust level is decisive. This gate owns no
+# copy of either.
+#
+# Every git call runs against $tree_root, the ACTING tree.
+#
+# The supplied-base argument is ALWAYS the empty string, deliberately. No
+# gate-side consumer accepts a base override and none may gain one: a
+# caller-chosen base is a caller-chosen diff, and a fail-closed check whose diff
+# the caller picks is not fail-closed.
+#
+# The answer comes from the pull request record, never from the environment. An
+# exported base-ref variable would let a caller shrink a fail-closed check's
+# diff until every remaining path looked out of scope; a PR's base ref is the
+# branch it actually merges into, so scoping to it concedes nothing that merging
+# the PR would not already concede. The shared resolver reads no environment
+# variable naming a base branch on any path.
+#
+# Both checks below scope their diff to a merge base, and the branch that merge
+# base is taken against decides what "this PR changes" means. The remote's
+# advertised default is that branch only when the PR targets it: a PR stacked on
+# another branch merges into THAT branch, and diffing against the default hands
+# the check the base branch's own history instead, denying a bypass the PR had
+# earned.
+#
+# When the record's remote-tracking ref does not verify (no gh, no auth, no PR
+# for this branch, network error, a base branch this checkout has never
+# fetched), the resolver falls through to the advertised default and reports
+# anchor `default-branch`. That is usually the wider diff but not always: a
+# backport forked from current main and targeting an older maintenance branch
+# merge-bases NEARER to HEAD against main than against its own base. It is the
+# safe direction regardless, for a reason that does not rest on the geometry.
+# Whatever the narrower answer drops sits on commits already merged to the
+# default branch, which is where they were already audited.
+#
+# That fall-through describes the ref-does-not-verify case ONLY. A record ref
+# that verifies but whose merge-base fails (unrelated histories, a shallow HEAD)
+# does not fall through at all: the resolver answers `unresolvable` with an
+# empty base and the bypass does not fire: falling through there would hand
+# the bypass a resolved, wider base where it must refuse.
+#
+# The memo is parent-level: call this function DIRECTLY, never inside a `$( )`.
+# Resolution stays lazy: it derives the base's provenance and its callers diff
+# the whole base-to-HEAD range, which the record check never needs.
+gate_provenance_read=""
+gate_trust=""
+gate_anchor=""
+gate_base=""
+gate_resolve_base() {
+  [ -z "$gate_provenance_read" ] || return 0
+  gate_provenance_read=yes
+
+  resolve_pr_record
+
+  local base_provenance
+  base_provenance="$(audit_resolve_base_provenance "$tree_root" pr-record "" "$pr_record_base")" || base_provenance=""
+  # An empty $base_provenance leaves all three fields empty, which every guard below reads
+  # as unresolvable and fails closed on.
+  IFS=$'\t' read -r gate_trust gate_anchor gate_base <<< "$base_provenance" || true
+}
+
 # Out-of-scope bypass: accept the merge when every file this PR changes lives
 # on a surface outside audit scope. The agent has no rules that apply to wiki,
 # instruction files, .gaia metadata, or prose, so there is nothing to audit and
-# no marker is required. The allowlist itself lives in the
-# shared classifier (audit_out_of_scope_allowlisted), the ONE place this
-# literal set is defined.
-# Legacy-gate only: a non-empty dispatched set never reaches this function; an in-scope path no
-# member owns dispatches nobody and lands here.
+# no audit record is required. The allowlist itself lives in the shared
+# classifier (audit_out_of_scope_allowlisted), the ONE place this literal set is
+# defined.
 #
 # Strict allowlist, evaluated fail-closed: the diff base must resolve, the diff
 # must be non-empty OR its emptiness must be decisive under
 # gate_empty_is_decisive above, and EVERY path must be out of scope. Any
 # unresolved base, diff error, or in-scope path (apps/web/app/, apps/web/test/, configs,
-# .github/workflows/) falls through to the normal deny. A PR that touches
-# auditable source therefore can never reach this bypass, it cannot mask an
-# audit that withheld its marker over unresolved findings, since that PR's diff
-# carries in-scope paths by definition; and a decisive empty range says the
-# merge introduces no content into its base at all, so there is nothing for a
-# withheld marker to have been withheld over. No dependence on a CI stamp; the
+# .github/workflows/) leaves the merge to the record check. A PR that touches
+# auditable source therefore can never reach this bypass, so it cannot mask an
+# audit that parked; and a decisive empty range says the merge introduces no
+# content into its base at all. No dependence on a CI stamp; the
 # one network read is the base branch behind gate_resolve_base() above, whose
 # failure widens the diff.
 #
@@ -49,10 +224,8 @@ check_out_of_scope_pr() {
   # emptiness arm below.
   changed="$(audit_provenance_changed_files "$tree_root" "$gate_base")" || return 1
 
-  # This runs before gate_require_digests arms the classifier, so arm it here
-  # against the same base: a release-bookkeeping change allowlists its paths
-  # only once the release context has seen it, and the member resolver that
-  # dispatched nobody armed the same way.
+  # Arm the classifier against the same base: a release-bookkeeping change
+  # allowlists its paths only once the release context has seen it.
   audit_scope_release_context "$tree_root" "$gate_base"
 
   if [ -z "$changed" ]; then
@@ -66,11 +239,11 @@ check_out_of_scope_pr() {
     # stderr, not a permissionDecision emission: an explicit allow would
     # short-circuit the permission system for every `gh pr merge` this gate
     # sees, which is a far larger concession than the one being made here.
-    echo "PR merge gate: no Code Audit Team marker required for HEAD ${sha:0:12}: the base-to-HEAD range is empty and the base carries ${gate_trust} provenance (anchor ${gate_anchor}, base ${gate_base:0:12})." >&2
+    echo "PR merge gate: no audit record required for HEAD ${sha:0:12}: the base-to-HEAD range is empty and the base carries ${gate_trust} provenance (anchor ${gate_anchor}, base ${gate_base:0:12})." >&2
     return 0
   fi
 
-  # First path the shared classifier does not allowlist makes the marker
+  # The first path the shared classifier does not allowlist makes the record
   # mandatory.
   while IFS= read -r path; do
     [ -n "$path" ] || continue
@@ -93,55 +266,18 @@ check_out_of_scope_pr() {
   return 0
 }
 
-# code-audit-frontend clearance: the chore(deps) waiver first, since it needs no
-# digest; then, with the digests derived, a live refusal for the current digest
-# (absolute, ahead of every earned signal), then the marker, then the GitHub
-# status. The waiver therefore outranks a refusal: honoring one needs the digest,
-# hence the GitHub base lookup, which a manifest-only bump never makes. Reused by
-# both the legacy gate and the member-aware gate below.
-# Records which signal cleared in $frontend_cleared_by, because only the
-# chore(deps) arm earns a bypass stamp.
-frontend_cleared_by=""
-frontend_cleared() {
-  frontend_cleared_by=""
-  # The chore(deps) waiver reads no digest, so it is asked first: a manifest-only
-  # dependency bump never reaches the base lookup the digest signals below make.
-  if check_chore_deps_pr; then
-    frontend_cleared_by=chore-deps
-    return 0
-  fi
-  gate_require_digests
-  [ "$frontend_refused" -eq 1 ] && return 1
-  if clearance_member_cleared "$root" "$frontend_digest" code-audit-frontend; then
-    frontend_cleared_by=marker
-    return 0
-  fi
-  if github_status_cleared; then
-    frontend_cleared_by=github-status
-    return 0
-  fi
-  return 1
-}
-
-# github_status_cleared [any-digest]: check_github_status, asked at most once
-# per run and form. The stamp decision asks the any-digest form, which needs no
-# digest, so a bypass pull request never derives one.
-github_status_answer=""
-github_status_any_digest_answer=""
+# github_status_cleared: does HEAD already carry a success GAIA-Audit status?
+# Asked only before posting an out-of-scope stamp, so a bypass never overwrites
+# the status a clean audit posted on the same head. Any failure answers no.
 github_status_cleared() {
-  if [ "${1:-}" = any-digest ]; then
-    if [ -z "$github_status_any_digest_answer" ]; then
-      github_status_any_digest_answer=no
-      check_github_status any-digest && github_status_any_digest_answer=yes
-    fi
-    [ "$github_status_any_digest_answer" = yes ]
-    return
-  fi
-  if [ -z "$github_status_answer" ]; then
-    github_status_answer=no
-    check_github_status && github_status_answer=yes
-  fi
-  [ "$github_status_answer" = yes ]
+  local repository state
+  command -v gh >/dev/null 2>&1 || return 1
+  repository="${GITHUB_REPOSITORY:-}"
+  [ -n "$repository" ] || repository=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)
+  case "$repository" in */*) ;; *) return 1 ;; esac
+  state=$(gh api "repos/${repository}/commits/${sha}/statuses" \
+    --jq 'map(select(.context == "GAIA-Audit")) | first | .state' 2>/dev/null || true)
+  [ "$state" = success ]
 }
 
 # gate_post_bypass_stamp <description>: post the GAIA-Audit bypass status for

@@ -114,7 +114,7 @@ A file's presence in the GAIA source tree (`gaia/.claude/commands/`, etc.) does 
 ## See also
 
 - [[Update Workflow]]: how adopters pull later releases into an initialized project without clobbering drift.
-- [[PR Merge Workflow]]: the audit + marker handshake and `--auto` merge pattern the release PR follows like any other.
+- [[PR Merge Workflow]]: the audit and `--auto` merge pattern the release PR follows like any other.
 - [[Quality Gate]]: must pass before `/gaia-release` will let you tag.
 - [[Wiki Sync]]: drift gate in `release preflight`; release is blocked until `wiki/.state.json` matches HEAD.
 - [[Bundle-time Scrub]]: rationale for the scrub transforms, the leak checks, and runtime-deps; what the system catches, what it does not.

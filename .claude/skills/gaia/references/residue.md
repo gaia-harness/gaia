@@ -254,7 +254,7 @@ gh pr create --draft --title "<commit subject>" --body-file <pr-body-file>
 bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 ```
 
-Before any `gh pr merge`, resolve the members per `wiki/concepts/PR Merge Workflow.md` `## Who audits: the dispatched member set` and run whatever audit it owes. Where the out-of-scope bypass applies, the merge hook posts the status itself only for a `gh pr merge <N>` run as its own command: a merge sharing its tool call with anything else (a `cd` before it, a pipe into `tail`) denies until it is respelled.
+Before any `gh pr merge`, decide per `wiki/concepts/PR Merge Workflow.md` `## Run the audit` whether the PR needs the audit, and run it when it does. Where the out-of-scope bypass applies, the merge hook posts the status itself only for a `gh pr merge <N>` run as its own command: a merge sharing its tool call with anything else (a `cd` before it, a pipe into `tail`) denies until it is respelled.
 
 **Merge decision.** Ask once via `AskUserQuestion` whether to merge:
 

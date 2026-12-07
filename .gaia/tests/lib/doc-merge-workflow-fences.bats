@@ -99,7 +99,7 @@ setup() {
 fence_table() {
   cat <<'TABLE'
 fork-check|--json isCrossRepository|static|reaches github.com for a live PR's fork flag
-audit-check-state|grep GAIA-Audit|static|reaches github.com for a live PR's check rows
+audit-run|gaia audit run --pr <N>|static|runs the audit driver against a live PR
 catchup-merge|git merge --no-edit "origin/$default_branch"|static|merges the default branch from origin into this checkout
 spawn-roster|resolve-audit-members.sh|exec|runs verbatim against this checkout
 noop-classify|audit-noop-detect.sh --shape audit-team-member|exec|runs against a fixture root, marker and sidecar
@@ -114,11 +114,9 @@ gate-paths|gate_snapshot() {|exec|runs against a fixture checkout with a stand-i
 fix-round-check|audit-fix-verify.sh round-check|exec|runs against a fixture run folder with and without a passing verifier output
 filing-reconcile|audit-dispositions-check.sh check-outcomes|static|needs a live round's dispositions file and the outcome file the filing script wrote against a live issue backend
 record-publish|audit-loop-record.sh --pr <N> --values-json -|static|rewrites a live PR's body
-checkpoint-brief|audit-loop-eval.sh brief --root|static|needs a branch history with recorded rounds and a pending checkpoint
 resume-drift|audit-fix-verify.sh drift --root|exec|runs against a fixture checkout before and after a stand-in fixer edit
 residual-enumerate|gh pr list --state merged|exec|the --jq PROGRAM TEXT is extracted and run against the committed residue-corpus fixture, standing in for the network call
 findings-block|post-findings-block.sh --pr|static|posts a comment to a live PR
-post-status|post-audit-status.sh <current-member-marker>|static|posts a commit status to a live PR head
 merge-and-poll|gh pr merge <N> --squash|static|merges a live PR
 merge-poll|pr-wait-merge.sh --pr <N>|static|waits on a live PR's merge state and required checks; the local-sync confirmation fence repeats the same line|2
 main-checkout-head|rev-parse --abbrev-ref HEAD|exec|read-only git plumbing, runs against a fixture checkout substituted for the placeholder

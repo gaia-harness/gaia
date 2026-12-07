@@ -416,6 +416,46 @@ assert_denied_class() {
   done
 }
 
+# The merge gate trusts these records, so a written one would clear a merge
+# no audit cleared.
+# bats test_tags=protected
+@test "the audit driver's verdict records are never written by an edit tool, Bash or Monitor, and reading them is allowed" {
+  local row
+  local head=0123456789abcdef0123456789abcdef01234567
+  local record="$MAIN/.gaia/local/protected/audit/record-$head.json"
+  local worktree_record="$WORKTREE/.gaia/local/protected/audit/record-$head.json"
+  mkdir -p "${record%/*}"
+  local rows=(
+    "Write~$record~~"
+    "Write~$worktree_record~$WORKTREE~"
+    "Write~.gaia/local/protected/audit/record-$head.json~$WORKTREE~"
+    "MultiEdit~$record~~"
+    "Bash~echo '{\"verdict\":\"clean\"}' > $record~~"
+    "Bash~printf '{}' >.gaia/local/protected/audit/record-$head.json~$WORKTREE~"
+    "Bash~jq -n '{verdict: \"clean\"}' | tee $worktree_record~$WORKTREE~"
+    "Bash~cp /tmp/record.json $record~~"
+    "Bash~mv /tmp/record.json $record~~"
+    "Bash~rm -rf ${record%/*}~~"
+    "Monitor~echo '{}' > $record~~"
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    parse_row "$row"
+    run_as "$row_tool" "$row_input" "$row_cwd"
+    assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
+  done
+  printf '{}' >"$record"
+  echo "case: Edit of an existing record"
+  run_edit Edit "$worktree_record" "$WORKTREE"
+  assert_denied_class 'Claude never creates, writes, edits, moves or deletes anything in it'
+  for row in "Bash~cat $record~~" "Bash~jq -r .verdict $worktree_record~$WORKTREE~"; do
+    echo "case: $row"
+    parse_row "$row"
+    run_as "$row_tool" "$row_input" "$row_cwd"
+    assert_row_allowed
+  done
+}
+
 @test "writes to settings files and the opt-ins file are allowed" {
   local row
   local rows=(
@@ -693,12 +733,12 @@ assert_reaper_denied() {
   local row frag class_name fragments
   local channels='block-audit-loop-write.sh;AskUserQuestion;audit-grant'
   local rows=(
-    "Bash~rm $STATE~~state;The branch checkpoint;outside Claude Code"
+    "Bash~rm $STATE~~state;outside Claude Code"
     "Bash~echo x > $STATE~~state;redirects into it;only as quoted text"
-    "Write~$STATE~~state;$channels;audit-accept;#### The branch checkpoint"
+    "Write~$STATE~~state;$channels;audit-accept"
     "Write~$CONTEXT_FILE~~;$channels"
-    "Write~$OVERRIDE~~override;$channels;audit-accept;#### The branch checkpoint;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
-    "Write~$NEW_STATE~~folder;$channels;audit-accept;#### The branch checkpoint"
+    "Write~$OVERRIDE~~override;$channels;audit-accept;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
+    "Write~$NEW_STATE~~folder;$channels;audit-accept"
     "Bash~bash $ASK_RECORDER~~;$channels"
   )
   for row in "${rows[@]}"; do

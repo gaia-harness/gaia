@@ -17,7 +17,6 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   ROUND_REL="wiki/concepts/Audit Round Procedure.md"
-  MERGE_REL="wiki/concepts/PR Merge Workflow.md"
 }
 
 # ---------- helpers ----------
@@ -71,27 +70,14 @@ check_audit_fixer_keeps_requirements() {
     'only when the code cannot be brought to it, return the entry disputed with a reason that starts `conflicts with requirement:` and quotes the requirement line.' || return 1
 }
 
-# A guard the fixer disputed reaches the human only through the checkpoint,
-# and only the fix round edits a file a finding names.
+# Only the fix round edits a file a finding names.
 check_disputes_stay_with_the_fixer() {
-  local disputes veto hands_off
-  disputes="$(joined "$(range_of "$1/$MERGE_REL" '**Disputed fix entries.**' '**The merge report.**')")"
-  need_text 'disputed fix entries paragraph' "$disputes" || return 1
-  in_order "$disputes" \
-    'goes to the human only through the branch checkpoint ([[#The branch checkpoint]]) or a question a `stop_reason` row asks; the main thread asks no question of its own about it.' \
-    'recommends adding it only when it quotes the line that requires it, from a `wiki/decisions/` page, or the code or docs.' || return 1
-  veto="$(joined "$(range_of "$1/$MERGE_REL" '**The waiver table and the veto.**' 'After a veto, rewrite')")"
-  need_text 'veto paragraph' "$veto" || return 1
-  in_order "$veto" \
-    'Only the loop'"'"'s fixer or a human writes that fix:' \
-    'the main thread may commit the fixer'"'"'s own uncommitted edits on a human'"'"'s answer at a `needs-human` stop,' \
-    'but never writes a new edit to satisfy a veto, by hand or through an agent outside the fix round.' || return 1
+  local hands_off
   hands_off="$(grep -F -- '- **During the loop the main thread never hand-edits a file a finding names.**' "$1/$ROUND_REL")"
   need_text 'hands-off bullet' "$hands_off" || return 1
   in_order "$hands_off" 'Nor does the unit, and neither dispatches any agent to edit one but the round'"'"'s fixer and the worthiness step'"'"'s fixer, which edits only the tests that step routes to it' || return 1
   in_order "$(joined "$(cat "$1/$ROUND_REL")")" \
-    'or states the rule where the fixer can cite it: in a `wiki/decisions/` page, or in the code or docs,' \
-    'What a question about such an entry may recommend: [[PR Merge Workflow#Dispatch the audit loop unit]].' || return 1
+    'or states the rule where the fixer can cite it: in a `wiki/decisions/` page, or in the code or docs,' || return 1
 }
 
 # Unless the entry's direction asks for it, the fixer never reverts a choice
@@ -129,6 +115,6 @@ check_stated_choice_goes_to_the_human() {
   green check_audit_fixer_keeps_requirements
 }
 
-@test "a disputed guard reaches the human only through the checkpoint and only the fix round edits" {
+@test "only the fix round edits a file a finding names" {
   green check_disputes_stay_with_the_fixer
 }

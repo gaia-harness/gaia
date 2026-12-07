@@ -153,10 +153,7 @@ bash <root>/.gaia/scripts/audit-write-clearance.sh \
   --base '<KEY_BASE>'
 ```
 
-The merge gate checks refusals before earned markers, so a live refusal for the current digest denies the merge even beside a same-digest earned marker. The writer posts the `GAIA-Audit` `failure` status itself; `--base` rebuilds your ledger entries from the sidecar.
-<!-- gaia:maintainer-only:start -->
-Enforced by `.gaia/tests/hooks/pr-merge-audit-check.bats`, test "a live refusal for the SAME digest denies even with a valid earned marker present".
-<!-- gaia:maintainer-only:end -->
+The writer posts the `GAIA-Audit` `failure` status itself; `--base` rebuilds your ledger entries from the sidecar.
 
 **Withhold without a refusal** in two cases. On a `DIRTY=` line that survives your remit filter (or the `dirty-scope check failed` sentinel), write the sidecar naming each dirty path and no clearance artifact at all: a refusal is keyed to your branch-own digest, an uncommitted edit does not rotate it, and a revert would leave a live refusal blocking the marker your next clean pass earns. Report that you must be re-dispatched once the operator commits or reverts them. And on a `review scope superseded` refusal, as above.
 

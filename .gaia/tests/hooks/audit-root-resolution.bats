@@ -34,8 +34,6 @@
 #   3  audit-member-digest.sh      --root flag
 #   4  audit-write-clearance.sh    --root flag, subdirectory rejection
 #   6  post-audit-status.sh        no root argument, caller anchors via cd
-#   7  pr-merge-audit-check.sh     no root argument, caller anchors via cd,
-#                                  FC-4's two independent roots
 #   8  agent handshake block       AUDIT_ROOT derivation (extracted from the
 #                                  agent's own fenced code block, never a
 #                                  hand-maintained copy)
@@ -192,9 +190,7 @@ setup() {
     cp "$REPO_ROOT/.gaia/scripts/$script_name" "$MAIN/.gaia/scripts/$script_name"
     chmod +x "$MAIN/.gaia/scripts/$script_name"
   done
-  for script_name in pr-merge-audit-check.sh pr-merge-audit-check-context.sh pr-merge-audit-check-signals.sh \
-           pr-merge-audit-check-binding.sh pr-merge-audit-check-bypass.sh pr-merge-audit-check-dispatch.sh \
-           pr-merge-audit-check-unattended.sh post-audit-status.sh; do
+  for script_name in post-audit-status.sh; do
     cp "$REPO_ROOT/.claude/hooks/$script_name" "$MAIN/.claude/hooks/$script_name"
     chmod +x "$MAIN/.claude/hooks/$script_name"
   done
@@ -247,7 +243,6 @@ setup() {
   SCRIPT_MEMBER_DIGEST="$MAIN/.gaia/scripts/audit-member-digest.sh"
   SCRIPT_WRITE_CLEARANCE="$MAIN/.gaia/scripts/audit-write-clearance.sh"
   HOOK_POST="$MAIN/.claude/hooks/post-audit-status.sh"
-  HOOK_MERGE="$MAIN/.claude/hooks/pr-merge-audit-check.sh"
   DIGEST_LIBRARY="$MAIN/.claude/hooks/lib/audit-digest.sh"
 
   # Roster-owned, non-machinery seed files: one per roster member (per
@@ -351,27 +346,6 @@ pool_snapshot() {
   ( cd "$audit_directory" && find . -type f | LC_ALL=C sort | while IFS= read -r pool_file; do printf '%s ' "$pool_file"; shasum "$pool_file" 2>/dev/null; done )
 }
 
-# write_marker_at <store_root> <digest_root> <member> -> the digest on stdout.
-# Writes a writer-shaped schema-4 earned clearance directly (mirrors
-# pr-merge-audit-check.bats's write_marker), keyed to <digest_root>'s content
-# but LANDING under <store_root>. The two roots are independent parameters on
-# purpose: stage 7 needs a marker keyed to WORKTREE's content but stored under
-# MAIN's separate pool, which the real writer script cannot produce (its
-# --root controls both digest and storage location together).
-write_marker_at() {
-  local store_root="$1" digest_root="$2" member="$3"
-  local digest sha tree infix flag
-  digest="$(digest_of "$digest_root" "$member")"
-  sha="$(git -C "$digest_root" rev-parse HEAD)"
-  tree="$(git -C "$digest_root" rev-parse "HEAD^{tree}")"
-  if [ "$member" = "code-audit-frontend" ]; then infix=""; flag="true"; else infix=".$member"; flag="false"; fi
-  mkdir -p "$store_root/.gaia/local/audit"
-  printf '{"version":"1.4.0","schema":4,"member":"%s","provenance":"earned","digest":"%s","tree":"%s","sha":"%s","audited_at":"2026-01-01T00:00:00Z","sidecar":%s}\n' \
-    "$member" "$digest" "$tree" "$sha" "$flag" \
-    > "$store_root/.gaia/local/audit/${digest}${infix}.ok"
-  printf '%s\n' "$digest"
-}
-
 # install_gh_stub: a `gh` on a fresh PATH-only directory that logs every
 # invocation's OWN $PWD (the load-bearing field, stage 6) plus its argv to
 # GH_LOG, then answers just enough to let post-audit-status.sh proceed:
@@ -397,80 +371,6 @@ case "\$1" in
 esac
 EOF
   chmod +x "$GH_BIN/gh"
-}
-
-# plant_review_record <root> <invoking-dir>: the local review record the merge gate requires
-# (a body section alone never stands in for it), complete with no findings for
-# the head the gh stub reports, under the run folder of branch `feature`. The
-# stub's pull request body carries the matching section.
-plant_review_record() {
-  local root="$1" head record
-  head="$(git -C "$2" rev-parse HEAD)"
-  record="$(bash -c '. "$1/.gaia/scripts/pr-body-sections-lib.sh"; . "$1/.claude/hooks/lib/pr-review-verdict.sh"
-    r="$(jq -n -c --arg head "$2" "{pr: 30, reviewed_head: \$head, spec: \"present\", outcome: \"ran\", findings: []}")"
-    jq -c --arg digest "$(pr_review_findings_digest "$r")" ".findings_sha256 = \$digest" <<<"$r"' _ "$MAIN" "$head")"
-  mkdir -p "$root/.gaia/local/runs/feature"
-  printf '%s\n' "$record" > "$root/.gaia/local/runs/feature/pr-review.json"
-}
-
-# invoke_merge_hook_in <dir> <payload-file>: run the merge gate from <dir>
-# with the stub above first on PATH. The gate asks gh whether the pull request
-# is a fork before it reads any marker, and denies when gh cannot answer, so
-# without the stub every case here would deny on the developer's own gh (or
-# its absence) before reaching the root question it exists to test.
-invoke_merge_hook_in() {
-  install_gh_stub
-  install_gate_base_lookup
-  plant_review_record "$MAIN" "$1"
-  [ ! -d "$WORKTREE" ] || plant_review_record "$WORKTREE" "$1"
-  PATH="$GH_BIN:$PATH" invoke_hook_in "$1" "$(cat "$2")" "$HOOK_MERGE"
-}
-
-# install_gate_base_lookup: make the stub above answer what the merge gate reads
-# to derive a digest. The gate takes the base branch name from the pull request
-# record and that branch's tip from GitHub, so `pr view` answers a record
-# naming main and the branches endpoint answers with the tip of the fixture's
-# bare origin. It replaces the stub wholesale: the poster stages still use the
-# one above, whose failing `pr view` they rely on.
-install_gate_base_lookup() {
-  cat > "$GH_BIN/gh" <<EOF
-#!/usr/bin/env bash
-printf '%s\t%s\n' "\$PWD" "\$*" >> "$GH_LOG"
-case "\$*" in *isCrossRepository*) printf 'false\n'; exit 0 ;; esac
-case "\$1" in
-  auth) exit 0 ;;
-  repo) printf 'test-owner/test-repo\n'; exit 0 ;;
-  pr) head="\$(git rev-parse HEAD 2>/dev/null)"
-      jq -n --arg head "\$head" '{title:"", baseRefName:"main", number:"30", headRefOid:\$head, headRefName:"feature", body:("<!-- gaia-pr-body-head: " + \$head + " -->\\n<!-- gaia:pr-review:start -->\\n## PR review\\n\\nReviewed head: " + \$head + "\\nNo findings.\\n<!-- gaia:pr-review:end -->")}'; exit 0 ;;
-  api)
-    case "\$*" in
-      *repos/*/branches/*) git -C "$CATCHUP_ORIGIN" rev-parse refs/heads/main; exit \$? ;;
-    esac
-    exit 0
-    ;;
-  *) exit 1 ;;
-esac
-EOF
-  chmod +x "$GH_BIN/gh"
-}
-
-# write_merge_payload -> a fresh PreToolUse JSON payload file for a
-# `gh pr merge` Bash call, the shape pr-merge-audit-check.sh reads on stdin.
-#
-# NO positional pull-request reference, deliberately. Every permit the gate
-# issues is bound to the pull request the command names, and this suite's stub
-# makes `gh pr view` FAIL on purpose, so a merge naming a number would deny for
-# want of a record on every case here. That would be the gate working, but it
-# would also stop this suite from testing what it is for: which ROOT a marker
-# is read from. An absent positional is gh's current-branch default, which the
-# binding permits outright without reaching the network, so root anchoring is
-# what decides each case again.
-write_merge_payload() {
-  local payload_file
-  payload_file="$(mktemp "$BATS_TEST_TMPDIR/merge-payload-XXXXXX")"
-  jq -n --arg command "gh pr merge --squash --delete-branch" \
-    '{tool_name: "Bash", tool_input: {command: $command}}' > "$payload_file"
-  printf '%s' "$payload_file"
 }
 
 # extract_audit_root_block <file>: pulls the fenced code block containing the
@@ -636,65 +536,6 @@ run_audit_root_block() {
   run bash -c 'export PATH="$1:$PATH"; bash "$2" "$3"' _ "$GH_BIN" "$HOOK_POST" "$marker"
   [ "$status" -eq 0 ]
   [ "$output" = "status: declined: repo slug unresolved" ]
-}
-
-# -----------------------------------------------------------------------------
-# Stage 7: pr-merge-audit-check.sh (anchor: caller cd, no root argument at
-# all). Instance 1. FC-4's two independent roots: main-anchored (WHERE a
-# clearance lives) and acting-tree (WHAT it attests to). Asserted separately,
-# per README.md FC-4 / task doc "Stage 7 in particular".
-# -----------------------------------------------------------------------------
-
-@test "stage 7 acting-tree root (digest), anchored on WORKTREE from OUTSIDE: the computed content digest is WORKTREE's, independent of where the store resolves" {
-  local worktree_frontend_digest main_frontend_digest payload
-  worktree_frontend_digest="$(digest_of "$WORKTREE" code-audit-frontend)"
-  main_frontend_digest="$(digest_of "$MAIN" code-audit-frontend)"
-  payload="$(write_merge_payload)"
-
-  invoke_merge_hook_in "$WORKTREE" "$payload"
-  [ "$status" -eq 0 ]
-  grep -qF -- "$worktree_frontend_digest" <<<"$output" || { echo "deny output does not name WORKTREE's frontend digest ($worktree_frontend_digest): $output" >&2; return 1; }
-  grep -qF -- "$main_frontend_digest" <<<"$output" && { echo "deny output names MAIN's digest instead of WORKTREE's" >&2; return 1; }
-  return 0
-}
-
-# bats test_tags=protected
-@test "stage 7 main-anchored root (store), anchored on WORKTREE from OUTSIDE: only a marker in MAIN's store keyed to WORKTREE's digest clears the merge" {
-  local row digest_root expected member_name digest payload main_digest worktree_digest
-  # The merge hook denies when any one member's marker misses, so the deny row
-  # proves the mismatch for every member only if each member's digest differs.
-  [ "${#ALL_MEMBERS[@]}" -gt 0 ]
-  for member_name in "${ALL_MEMBERS[@]}"; do
-    echo "case: $member_name digest differs between MAIN and WORKTREE"
-    main_digest="$(digest_of "$MAIN" "$member_name")"
-    worktree_digest="$(digest_of "$WORKTREE" "$member_name")"
-    [ -n "$main_digest" ]
-    [ -n "$worktree_digest" ]
-    [ "$main_digest" != "$worktree_digest" ]
-  done
-  # Rows are the root each marker is keyed to | the merge decision. MAIN's
-  # store is emptied before each row so no marker carries over.
-  local rows=(
-    "$WORKTREE|allow"
-    "$MAIN|deny"
-  )
-  for row in "${rows[@]}"; do
-    IFS='|' read -r digest_root expected <<<"$row"
-    echo "case: markers keyed to $digest_root, expect $expected"
-    rm -rf "$MAIN/.gaia/local/audit"
-    for member_name in "${ALL_MEMBERS[@]}"; do
-      digest="$(write_marker_at "$MAIN" "$digest_root" "$member_name")"
-    done
-    payload="$(write_merge_payload)"
-
-    invoke_merge_hook_in "$WORKTREE" "$payload"
-    [ "$status" -eq 0 ]
-    if [ "$expected" = allow ]; then
-      grep -qF -- '"permissionDecision": "deny"' <<<"$output" && { echo "expected allow, got deny: $output" >&2; return 1; }
-    else
-      grep -qF -- '"permissionDecision": "deny"' <<<"$output" || { echo "expected deny (wrong-digest marker must not clear), got allow: $output" >&2; return 1; }
-    fi
-  done
 }
 
 # -----------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # A pull request that changes only .claude/settings.json is audited on an
 # adopter roster: the shipped shell member owns the file, dispatches on an
-# ordinary branch and on a GAIA update branch, is routed to a full review by the
-# light router, and holds the merge gate until its clearance exists.
+# ordinary branch and on a GAIA update branch, and is routed to a full review
+# by the light router.
 #
 # The sandbox strips every maintainer-only block, as a release does. In this
 # repository the maintainer-only shell member claims the file first, so an
@@ -157,19 +157,4 @@ expect_route() {
   lsb_commit scripts/deploy.sh "$(printf '#!/usr/bin/env bash\necho one\necho two\necho changed')"
   lsb_route "$SHELL_MEMBER"
   expect_route light light-eligible
-}
-
-# bats test_tags=protected
-@test "the merge gate holds a settings-only change until the shell member clears it" {
-  build_base
-  commit_settings_change one
-  lsb_run_merge_hook 41
-  [ "$status" -eq 0 ]
-  grep -qF '"permissionDecision": "deny"' <<<"$output"
-  grep -qF "$SHELL_MEMBER" <<<"$output"
-  lsb_full_clearance "$SHELL_MEMBER"
-  lsb_run_merge_hook 41
-  [ "$status" -eq 0 ]
-  grep -qF '"permissionDecision": "deny"' <<<"$output" && return 1
-  true
 }

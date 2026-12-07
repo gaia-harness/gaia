@@ -1053,12 +1053,11 @@ release_branch() {
   grep -qF 'code review: ran; added 0, kept 0' "$BATS_TEST_TMPDIR/count-out.md"
 }
 
-@test "failure: with every member marker earned the merge gate allows with the record present or absent" {
+@test "failure: with a clean audit record the merge gate allows with the review record present or absent" {
   stand_in_behaves 'exit 3'
   failing_review
   prepare_gate
-  mgf_marker code-audit-frontend >/dev/null
-  mgf_marker code-audit-shell >/dev/null
+  mgf_audit_record 7 clean >/dev/null
   capture_gates
   local with_record="$GATE_RESULT"
   mv "$RECORD" "$RECORD.aside"

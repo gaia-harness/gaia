@@ -124,9 +124,6 @@
     ".claude/hooks/post-findings-block-on-merge.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-binding.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-bypass.sh": "owned",
-    ".claude/hooks/pr-merge-audit-check-context.sh": "owned",
-    ".claude/hooks/pr-merge-audit-check-dispatch.sh": "owned",
-    ".claude/hooks/pr-merge-audit-check-signals.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-unattended.sh": "owned",
     ".claude/hooks/pr-merge-audit-check.sh": "owned",
     ".claude/hooks/pr-merge-cost.sh": "owned",
@@ -924,7 +921,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-06T16:56:46.512Z",
+  "generated": "2026-12-07T01:07:34.605Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",

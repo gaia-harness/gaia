@@ -199,10 +199,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/audit-loop-grant.sh\""
-          },
-          {
-            "type": "command",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/prompt-capture.sh\"",
             "timeout": 10
           }
@@ -363,32 +359,11 @@
         ]
       },
       {
-        "matcher": "Agent|Task",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/audit-loop-bound.sh\"",
-            "timeout": 30,
-            "statusMessage": "Checking audit loop checkpoint…"
-          }
-        ]
-      },
-      {
         "matcher": "Agent|Task|Workflow",
         "hooks": [
           {
             "type": "command",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/rate-limit-checkpoint-inject.sh\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "ScheduleWakeup|CronCreate|RemoteTrigger|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/block-scheduled-audit-line.sh\"",
             "timeout": 10
           }
         ]
@@ -409,12 +384,6 @@
       {
         "matcher": "AskUserQuestion",
         "hooks": [
-          {
-            "type": "command",
-            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/audit-loop-ask-grant.sh\"",
-            "timeout": 15,
-            "statusMessage": "Recording audit checkpoint answer…"
-          },
           {
             "type": "command",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/prompt-capture.sh\"",

@@ -64,8 +64,6 @@ setup() {
   OWNER_RELATIVE_PATH='wiki/concepts/Code Review Audit Agent.md'
   # The one surface that departs from it, deliberately.
   GATE_RELATIVE_PATH='wiki/concepts/Audit Round Procedure.md'
-  # The runbook states the same stop for the unit file the main thread reads.
-  RUNBOOK_RELATIVE_PATH='wiki/concepts/PR Merge Workflow.md'
   OWNER="$ROOT/$OWNER_RELATIVE_PATH"
   GATE="$ROOT/$GATE_RELATIVE_PATH"
 
@@ -79,7 +77,6 @@ setup() {
     '.claude/rules/subagent-dispatch.md'
     'wiki/concepts/Code Review Audit Agent.md'
     'wiki/concepts/Audit Round Procedure.md'
-    'wiki/concepts/PR Merge Workflow.md'
   )
 
   TERMINAL_REGEX='second( consecutive)? no-op'
@@ -236,14 +233,6 @@ terminal_segments() {
     return 1
   }
   return 0
-}
-
-@test "the runbook's terminal statement stops for the human and does not fall back inline" {
-  local lines
-  lines="$(terminal_segments "$ROOT/$RUNBOOK_RELATIVE_PATH")"
-  [ -n "$lines" ] || { echo "no terminal statement read in $RUNBOOK_RELATIVE_PATH" >&2; return 1; }
-  printf '%s\n' "$lines" | grep -qi -- 'inline' && return 1
-  printf '%s\n' "$lines" | grep -qF -- 'for the human'
 }
 
 @test "the merge gate declares its departure as deliberate and names the owner" {

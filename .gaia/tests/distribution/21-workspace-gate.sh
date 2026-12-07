@@ -143,7 +143,7 @@ for staged_path in apps/web/package.json packages/gamma/tsconfig.json; do
   git -C "$FIXTURE" reset -q
   printf '\n' >>"$FIXTURE/$staged_path"
   git -C "$FIXTURE" add -- "$staged_path"
-  selected="$(cd "$FIXTURE" && eval "$QUICK_CHECK" || true)"
+  selected="$(cd "$FIXTURE" && eval "${QUICK_CHECK//.gaia\/cli\/gaia/$STAGING/.gaia/cli/gaia}" || true)"
   [ "$selected" = "$staged_path" ] \
     || { fail "the Quick check selected '$selected' with only $staged_path staged"; exit 1; }
 done

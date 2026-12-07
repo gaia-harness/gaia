@@ -211,13 +211,9 @@ It commits everything, pushes, opens the PR as a draft and prints the PR number 
 - **Open PR only** → record cost (pass-through with `<N>`), print the PR number and that the PR is a draft with no merge attempted, STOP.
 - **Publish** → continue below.
 
-**Audit handshake.** Read `wiki/concepts/PR Merge Workflow.md`; do not merge from memory. Resolve the members per its `## Who audits: the dispatched member set` and run whatever audit it owes; a named member means this run's heal diff reached an audited surface. Then post the status per `#### Posting the status last`:
+**Audit handshake.** Read `wiki/concepts/PR Merge Workflow.md`; do not merge from memory. Decide per its `## Run the audit` whether the PR needs the audit, and run it when it does; a named member means this run's heal diff reached an audited surface. The audit posts the `GAIA-Audit` status itself.
 
-```bash
-bash .claude/hooks/post-audit-status.sh <current-member-marker>
-```
-
-**PR review.** Run the PR review per `wiki/concepts/PR Merge Workflow.md` `#### PR review` before the merge.
+**PR review.** On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR's review runs inside the audit.
 
 **Merge.** As its own Bash call, never through a script, so the local merge gate and every merge-keyed hook fire:
 

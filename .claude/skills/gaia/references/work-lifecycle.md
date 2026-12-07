@@ -91,11 +91,11 @@ In worktree mode, every command runs from inside the worktree.
 
 ## 5b. Worthiness step
 
-Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the draft PR open and before the audit's pre-dispatch verification and the first member dispatch. The selection covers strict, route and emergent tests, and a branch that changes none of them routes to nothing and ends with no commit. Which test the work writes, and at which layer, is `.claude/doctrine/testing.md`.
+Read `.claude/skills/gaia/references/worthiness-step.md` and run it, with the draft PR open and before the pre-audit verification and `gaia audit run`. The selection covers strict, route and emergent tests, and a branch that changes none of them routes to nothing and ends with no commit. Which test the work writes, and at which layer, is `.claude/doctrine/testing.md`.
 
 ## 6. Audit
 
-Read `wiki/concepts/PR Merge Workflow.md` and run it, not a remembered version of it, to a posted `GAIA-Audit` success status. The full gate applies to an ad-hoc PR; there is no lighter path. The success post (`.claude/hooks/post-audit-status.sh`) marks the draft ready for review, so the session runs no `gh pr ready`. At the workflow's `#### PR review` step, follow `.claude/skills/gaia/references/pr-review.md`.
+Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit`, not a remembered version of it, to a `clean` verdict. An ad-hoc PR takes the same audit. A clean audit marks the draft ready for review, so the session runs no `gh pr ready`.
 
 When the request did not ask to merge, stop here. Report the PR URL as ready to merge, and leave the branch, the worktree and the PR in place. Merging a PR the request did not ask to merge waits for the user to ask; a later message asking to merge counts.
 

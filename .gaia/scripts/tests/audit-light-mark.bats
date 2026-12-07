@@ -284,7 +284,7 @@ light_sidecar_files() {
 # --- happy path -------------------------------------------------------------
 
 # bats test_tags=whole-tree
-@test "a clear verdict on the routed delta clears light with a marker, a light sidecar and a merge the gate allows" {
+@test "a clear verdict on the routed delta clears light with a marker and a light sidecar, leaving the full sidecar untouched" {
   prepare_light
   preseed_full_sidecar
   local full_sidecar before
@@ -299,10 +299,6 @@ light_sidecar_files() {
   [ "$(jq -c '[.review, .member, (.findings | length)]' "$(light_sidecar_files)")" = "[\"light\",\"$FRONTEND\",0]" ]
   [ "$(cksum <"$full_sidecar")" = "$before" ]
   [ "$(jq -r .review "$full_sidecar")" = "null" ]
-  lsb_run_merge_hook 41
-  [ "$status" -eq 0 ]
-  grep -qF '"permissionDecision": "deny"' <<<"$output" && return 1
-  true
 }
 
 # bats test_tags=whole-tree

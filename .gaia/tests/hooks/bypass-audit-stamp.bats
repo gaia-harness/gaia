@@ -1,14 +1,14 @@
 #!/usr/bin/env bats
 #
 # The merge gate's GAIA-Audit bypass stamp (.claude/hooks/pr-merge-audit-check.sh
-# with .claude/hooks/lib/audit-bypass-stamp.sh), and the marker path it leaves
-# to post-audit-status.sh.
+# with .claude/hooks/lib/audit-bypass-stamp.sh).
 #
 # A pull request the gate clears through a bypass (out of scope, or a
-# manifest-only chore(deps)) has no member marker, so the gate itself posts the
+# manifest-only chore(deps)) has no audit record, so the gate itself posts the
 # GAIA-Audit status branch protection waits on, immediately before the allow.
 # The refusal state is the other half and the one that must hold: no POST on a
-# deny, and none for a pull request cleared by a marker rather than a bypass.
+# deny, and none for a pull request cleared by its audit record rather than a
+# bypass.
 #
 # Every case drives the real hook with a logging gh stub
 # (helpers/merge-gate-fixture.sh) and asserts on the stub's log.
@@ -181,7 +181,7 @@ assert_no_branches_call() {
 
 # --- the refusal state ----------------------------------------------------------
 
-@test "UAT-011: an in-scope pull request with no marker is denied and nothing is posted" {
+@test "UAT-011: an in-scope pull request with no audit record is denied and nothing is posted" {
   mgf_commit "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
 
@@ -190,20 +190,10 @@ assert_no_branches_call() {
   [ "$(mgf_post_count)" -eq 0 ]
 }
 
-@test "UAT-011: an in-scope pull request cleared by its member marker is allowed with no bypass POST" {
+@test "UAT-011: an in-scope pull request cleared by its audit record is allowed with no bypass POST" {
   mgf_commit "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
-  mgf_marker code-audit-frontend >/dev/null
-
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_allowed_silently
-  [ "$(mgf_post_count)" -eq 0 ]
-}
-
-@test "UAT-011: an ownerless in-scope pull request cleared by the legacy marker is allowed with no bypass POST" {
-  mgf_commit "Makefile" "all:"
-  mgf_record 12 false "build: makefile" "Makefile"
-  mgf_marker code-audit-frontend >/dev/null
+  mgf_audit_record 12 clean >/dev/null
 
   mgf_run_merge "gh pr merge 12 --squash"
   assert_allowed_silently
@@ -300,7 +290,7 @@ uat_004_fixture() {
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
 }
 
-@test "UAT-004: a stale audit workflow, with or without default_mode: ci: the marker allows the merge and post-audit-status.sh posts" {
+@test "UAT-004: a stale audit workflow, with or without default_mode: ci: the audit record allows the merge and post-audit-status.sh posts" {
   local row label default_mode marker
   # A: stale workflow, no default_mode. B: stale workflow, default_mode: ci.
   for row in "A|" "B|ci"; do
@@ -313,6 +303,7 @@ uat_004_fixture() {
       grep -qx "default_mode: $default_mode" "$REPO/.gaia/audit-ci.yml" || { echo "case $label: default_mode missing"; return 1; }
     fi
     marker="$(mgf_marker code-audit-frontend)"
+    mgf_audit_record 12 clean >/dev/null
 
     mgf_run_merge "gh pr merge 12 --squash"
     assert_allowed_silently || { echo "case $label: not allowed silently"; return 1; }

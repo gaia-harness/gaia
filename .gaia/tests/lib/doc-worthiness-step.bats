@@ -46,8 +46,8 @@ late_arm_present() {
 
 # late_repairs_recommend_residual <file>: the late pass's fix and delete arm
 # recommends a residual, so a picker that takes the recommendation keeps the
-# clean round the last word; only a repair the human picks reaches the unit
-# dispatch, and an unattended run settles a residual.
+# clean round the last word; only a repair the human picks reaches a new
+# audit, and an unattended run settles a residual.
 late_repairs_recommend_residual() {
   local late bullet
   late=$(section_text "$1" "$H_LATE")
@@ -57,7 +57,7 @@ late_repairs_recommend_residual() {
   grep -qF -- 'the recommendation to record it as a residual' <<<"$bullet" || return 1
   grep -qF -- 'any test in an unattended run, takes `settle --as residual`' <<<"$bullet" || return 1
   grep -qF -- 'the Fix step takes only the tests the human picked to repair' <<<"$bullet" || return 1
-  grep -qF -- 'unit dispatch' <<<"$bullet" || return 1
+  grep -qF -- 'the audit runs again' <<<"$bullet" || return 1
   grep -qF -- 'and those settles run first' <<<"$bullet" || return 1
   grep -qF -- 'takes the File step like a `file` element, never a residual' <<<"$bullet" || return 1
   # Only the accept option may carry the label: strip it, then refuse any other.

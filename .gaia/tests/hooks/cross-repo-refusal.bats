@@ -211,14 +211,19 @@ refusal_message() {
     rm -f "$MGF_STUB_DIRECTORY/pr-view-fails"
     case "$label" in
       undecidable) printf 'HTTP 502: Bad Gateway (https://api.github.com/graphql)\n' > "$MGF_STUB_DIRECTORY/pr-view-fails" ;;
-      same-repo) mgf_record 34 false "docs: same repo" "wiki/page.md" ;;
+      # An in-scope manifest change under a chore(deps) title, so the gate runs
+      # the acting tree's chore(deps) predicate once the fork check passes.
+      same-repo)
+        mgf_commit "package.json" '{"name":"x","version":"1.0.1"}'
+        mgf_record 34 false "chore(deps): bump x from 1.0.0 to 1.0.1" "package.json"
+        ;;
     esac
     mgf_run_merge "${row#*|}"
     if [ "$label" = same-repo ]; then
       grep -qF -- 'comes from a fork' <<<"$output" && { echo "case $label: refused as a fork"; return 1; }
       # Positive control: the canary paths are paths the gate runs once the fork check passes.
       [ -e "$CANARY_LOG" ] || { echo "case $label: no canary ran, so the absence checks above prove nothing"; return 1; }
-      grep -qxF -- '.gaia/scripts/resolve-audit-members.sh' "$CANARY_LOG" || { echo "case $label: resolve-audit-members.sh canary not run: $(cat "$CANARY_LOG")"; return 1; }
+      grep -qxF -- '.gaia/scripts/chore-deps-skip.sh' "$CANARY_LOG" || { echo "case $label: chore-deps-skip.sh canary not run: $(cat "$CANARY_LOG")"; return 1; }
       continue
     fi
     [ "$status" -eq 0 ] || { echo "case $label: status=$status"; return 1; }

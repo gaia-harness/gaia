@@ -61,9 +61,9 @@ require_all() {
     'fitness sweeps, tuning trials, debt batches'
 }
 
-@test "the audit loop dispatch runs the reader and points at the doctrine without restating its policy" {
+@test "the audit run step runs the reader and points at the doctrine without restating its policy" {
   local merge_section
-  merge_section="$(awk '$0 == "## Dispatch the audit loop unit" { on = 1; next } on && /^## / { exit } on { print }' "$MERGE_PAGE")"
+  merge_section="$(awk '$0 == "## Run the audit" { on = 1; next } on && /^## / { exit } on { print }' "$MERGE_PAGE")"
   [ -n "$merge_section" ] || return 1
   printf '%s\n' "$merge_section" | grep -qF -- 'bash .gaia/scripts/rate-limits.sh read' || return 1
   printf '%s\n' "$merge_section" | grep -qF -- '.claude/doctrine/rate-limit-checkpoint.md' || return 1

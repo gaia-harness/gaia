@@ -35,8 +35,8 @@ set -uo pipefail
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Owned by the Quality Gate page's Quick check and, in the maintainer repo, its
-# frontend filter: keep both equal to the page.
+# Copies of the pattern `gaia audit gate-paths` applies and, in the maintainer
+# repo, the Quality Gate page's frontend filter: keep both equal.
 GATE_QUICK_CHECK_PATTERN='\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia/packages\.json|([^/]+/)*gaia\.package\.json)$'
 # gaia:maintainer-only:start
 GATE_FRONTEND_FILTER_PATTERN='^\.gaia/(cli|tests|scripts)/'
