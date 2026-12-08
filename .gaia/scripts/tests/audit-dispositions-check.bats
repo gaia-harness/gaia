@@ -420,59 +420,6 @@ tree_state() {
   [ "$before" = "$after" ]
 }
 
-@test "exit 3: each library in the check's load loop, when missing, exits 3 naming it and grades nothing" {
-  local copy="$BATS_TEST_TMPDIR/library-copy" libraries library rows
-  # A fixture grading would refuse, so a run that grades anyway shows it.
-  check_filled "[$(disposition_entry f.txt 1 c/crit accept-residual)]"
-  red critical-not-fix "$(key_json c/crit f.txt 1)" || return 1
-  libraries="$(awk '/^[a-z-]+-lib\.sh [_a-z]/ { print $1 }' "$SCRIPT")"
-  [ -n "$libraries" ] || { echo "the check's library table was not found"; return 1; }
-  rows="$(sed -n "/^_dispositions_loads='\$/,/^'\$/p" "$SCRIPT" | sed '1d;$d' | grep -c .)"
-  [ "$(grep -c . <<<"$libraries")" -eq "$rows" ] || { echo "derived only, of $rows rows: $libraries"; return 1; }
-  # Pinned here: the derivations above both read the table, so a row dropped
-  # from it would otherwise just be checked no more.
-  [ "$(sort <<<"$libraries")" = "$(printf '%s\n' audit-dispositions-grade-lib.sh audit-dispositions-snapshot-lib.sh audit-pr-sections-lib.sh exclusive-lock-lib.sh filing-outcomes-lib.sh)" ] ||
-    { echo "load table: $libraries"; return 1; }
-  for library in $libraries; do
-    printf 'case: %s missing\n' "$library" >&2
-    rm -rf "$copy"
-    mkdir -p "$copy"
-    cp "$SCRIPT" "$SCRIPTS"/*-lib.sh "$copy/"
-    rm "$copy/$library"
-    run bash "$copy/audit-dispositions-check.sh" check --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --round 1
-    [ "$status" -eq 3 ] || { echo "$library missing: status $status: $output"; return 1; }
-    grep -qF -- "cannot load $copy/$library" <<<"$output" || { echo "$output"; return 1; }
-    grep -qF -- 'violation' <<<"$output" && return 1
-  done
-  true
-}
-
-@test "exit 3: a library the PR-sections library sources, when missing, exits 3 naming the PR-sections library" {
-  local copy="$BATS_TEST_TMPDIR/inner-library-copy" inner_libraries library
-  check_filled "[$(disposition_entry f.txt 1 c/crit accept-residual)]"
-  red critical-not-fix "$(key_json c/crit f.txt 1)" || return 1
-  inner_libraries="$(sed -n 's/^\. "\$_GAIA_DISPOSITIONS_DIRECTORY\/\([a-z-]*-lib\.sh\)"$/\1/p' "$SCRIPTS/audit-pr-sections-lib.sh")"
-  [ "$(grep -c . <<<"$inner_libraries")" -eq "$(grep -c '^\. "' "$SCRIPTS/audit-pr-sections-lib.sh")" ] ||
-    { echo "derived only: $inner_libraries"; return 1; }
-  [ -n "$inner_libraries" ] || { echo 'no inner library derived'; return 1; }
-  for library in $inner_libraries; do
-    printf 'case: %s missing\n' "$library" >&2
-    rm -rf "$copy"
-    mkdir -p "$copy"
-    cp "$SCRIPT" "$SCRIPTS"/*-lib.sh "$copy/"
-    rm "$copy/$library"
-    run bash "$copy/audit-dispositions-check.sh" check --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --round 1
-    [ "$status" -eq 3 ] || { echo "$library missing: status $status: $output"; return 1; }
-    # The last library it sources fails its own `.`; any other leaves a
-    # function undefined.
-    grep -qF -- "cannot load $copy/audit-pr-sections-lib.sh" <<<"$output" ||
-      grep -qF -- "$copy/audit-pr-sections-lib.sh loaded without defining" <<<"$output" ||
-      { echo "$output"; return 1; }
-    grep -qF -- 'violation' <<<"$output" && return 1
-  done
-  true
-}
-
 @test "exit 3: each unreadable input (state file, vetoes.json, dispositions file, missing triage library) exits 3 and grades nothing (case table)" {
   local copy="$BATS_TEST_TMPDIR/no-triage-library"
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"

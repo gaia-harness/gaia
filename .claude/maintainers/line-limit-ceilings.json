@@ -38,7 +38,7 @@
     ".gaia/cli/src/update-deps/advisory-model.ts": 731,
     ".gaia/cli/src/wiki/chain.ts": 524,
     ".gaia/cli/src/wiki/commit-classify.ts": 639,
-    ".gaia/scripts/audit-dispositions-check.sh": 456,
+    ".gaia/scripts/audit-dispositions-check.sh": 440,
     ".gaia/scripts/audit-dispositions-grade-lib.sh": 406,
     ".gaia/scripts/audit-fix-verify-check-lib.sh": 442,
     ".gaia/scripts/audit-fix-verify.sh": 464,
