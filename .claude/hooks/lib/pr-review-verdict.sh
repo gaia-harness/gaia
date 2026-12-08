@@ -300,7 +300,8 @@ EOF
     return 1
   fi
   if [ "$section" != "$(pr_review_render_section "$record")" ]; then
-    printf 'PR body section missing or stale on PR #%s; re-render it with `bash .gaia/scripts/pr-review-gate.sh publish --root . --pr %s`\n' "$pr" "$pr"
+    # shellcheck disable=SC2016  # the backticks are literal Markdown around the command, not a substitution
+    printf 'PR body section missing or stale on PR #%s; re-render it by running `.gaia/scripts/pr-review-gate.sh publish --root . --pr %s` with bash\n' "$pr" "$pr"
     return 1
   fi
 
