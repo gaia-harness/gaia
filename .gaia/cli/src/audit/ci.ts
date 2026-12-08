@@ -6,11 +6,12 @@
 import path from 'node:path';
 import type {CheckRow} from './ci-checks.js';
 import {readRows, stateOf, wasRed} from './ci-checks.js';
+import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {sleep} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
@@ -50,26 +51,24 @@ const readRequiredNames = (context: CiReadContext): string[] | undefined => {
       '--jq',
       '.baseRefName',
     ],
-    {cwd: context.root}
+    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
   const baseBranch = base.stdout.trim();
 
   if (base.exitCode !== 0 || baseBranch === '') return undefined;
 
-  const declared = context.effects.run(
+  // The script's gh runs as a grandchild, so only a group stop bounds it.
+  const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
     'bash',
-    [
-      '-c',
-      'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
-      'read-required',
-      path.join(
-        context.machineryRoot,
-        '.gaia/scripts/pr-wait-merge-green-lib.sh'
-      ),
-      baseBranch,
-    ],
-    {cwd: context.root}
-  );
+    '-c',
+    'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
+    'read-required',
+    path.join(
+      context.machineryRoot,
+      '.gaia/scripts/pr-wait-merge-green-lib.sh'
+    ),
+    baseBranch,
+  ]);
 
   if (declared.exitCode !== 0) return undefined;
 
@@ -136,7 +135,12 @@ export const requiredChecksProblem = (
     return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
   }
 
-  const pending = required.find((name) => stateOf(rows, name) === 'pending');
+  // A check with no run on the head is not waited for, as in
+  // `settlePreAuditCi`: a path-filtered or renamed one never starts.
+  const pending = required.find(
+    (name) =>
+      stateOf(rows, name) === 'pending' && rows.some((row) => row.name === name)
+  );
 
   return pending === undefined ? undefined : (
       `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`

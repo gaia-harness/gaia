@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
-import {settlePreAuditCi, waitForCi} from '../ci.js';
+import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -342,6 +342,31 @@ const preAuditReads = (effects: FakeEffects): number =>
       command === 'gh' &&
       (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
   ).length;
+
+describe('requiredChecksProblem', () => {
+  test('judges a commit status by its newest post, and does not wait for a check with no run', () => {
+    const {context, effects} = setup({
+      heads: {
+        [OLD_HEAD]: {
+          statuses: [
+            {id: 2, name: 'test', state: 'success', url: ''},
+            {id: 1, name: 'test', state: 'failure', url: ''},
+          ],
+        },
+      },
+      required: ['test', 'path-filtered'],
+      wait: {exitCode: 0},
+    });
+
+    expect(requiredChecksProblem(context, OLD_HEAD)).toBeUndefined();
+    // No gh read of the start check may hang the audit.
+    expect(
+      effects.runs
+        .filter(({command}) => command === 'gh')
+        .map(({options}) => options?.timeoutSeconds === undefined)
+    ).toEqual([false, false, false]);
+  });
+});
 
 describe('settlePreAuditCi', () => {
   test('waits for a required check still running at the pre-audit head, once', async () => {

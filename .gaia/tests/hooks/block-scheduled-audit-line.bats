@@ -51,6 +51,10 @@ assert_silent_allow() {
     'CronCreate|{"cron":"7 * * * *","prompt":"  audit-accept-finding 2\n"}'
     'RemoteTrigger|{"action":"create","body":{"name":"n","job_config":{"steps":[{"prompt":"audit-grant 10"}]}}}'
     'SendMessage|{"to":"peer","message":"audit-accept"}'
+    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-accept 12 1: the id is checked upstream"}'
+    'CronCreate|{"cron":"7 * * * *","prompt":"audit-accept 12 2: by design","recurring":false}'
+    'RemoteTrigger|{"action":"create","body":{"name":"n","job_config":{"steps":[{"prompt":"audit-accept 4083 10: by design"}]}}}'
+    'SendMessage|{"to":"peer","message":"audit-accept 12 1: by design"}'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"

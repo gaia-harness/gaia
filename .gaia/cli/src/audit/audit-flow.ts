@@ -5,7 +5,12 @@
  */
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
-import {acceptedPark, acceptRuling, earlierAccepts} from './accept.js';
+import {
+  acceptedPark,
+  acceptRuling,
+  earlierAccepts,
+  readAccepts,
+} from './accept.js';
 import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-commit.js';
@@ -91,9 +96,12 @@ export const auditFlow: AuditFlow = async (session) => {
       mainRoot: options.mainRoot,
       pr: options.pr,
       root: options.root,
-      rulings: earlierAccepts(acceptContext, preflight.preAuditHead).map(
-        acceptRuling
-      ),
+      // This head's own accepts are rulings too: they cleared nothing above,
+      // and a person's ruling still binds the judging.
+      rulings: [
+        ...earlierAccepts(acceptContext, preflight.preAuditHead),
+        ...readAccepts(acceptContext, preflight.preAuditHead),
+      ].map(acceptRuling),
       runFolder: preflight.runFolder,
     },
     call

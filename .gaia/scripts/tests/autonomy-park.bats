@@ -32,8 +32,9 @@ setup() {
   export GH_EXISTING_COMMENT=""
   printf '%s\n' '#!/usr/bin/env bash' \
     'printf "%s\n" "$*" >> "$GH_LOG"' \
-    'if [ -n "$GH_STUB_FAIL" ]; then echo "gh: To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; fi' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then echo park-bot; exit 0; fi' \
     'if [ "$1" = api ] && [[ "$2" == */comments ]]; then printf "%s\n" "$GH_EXISTING_COMMENT"; exit 0; fi' \
+    'if [ -n "$GH_STUB_FAIL" ]; then echo "gh: To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; fi' \
     'while [ "$#" -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$GH_BODY"; [[ "$1" == body=@* ]] && cp "${1#body=@}" "$GH_BODY"; shift; done' > "$BIN/gh"
   chmod +x "$BIN/gh"
   export PATH="$BIN:$PATH"
@@ -150,6 +151,16 @@ no_side_effects() {
   [ "$status" -eq 0 ]
   grep -qxF '**A run on this pull request has a question only you can answer.**' "$GH_BODY"
   grep -qx 'Which name should the flag take?' "$GH_BODY"
+  # Its own marker, so a later audit or merge-ready park never edits over it.
+  [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park:question -->' ]
+}
+
+@test "a plan-style branch name does not trip the machine-local reference scan on a PR comment" {
+  git -C "$WORK" checkout -q -b feat/spec-123-login
+  park --reason merge-ready --pr 5
+  [ "$status" -eq 0 ]
+  grep -qF 'spec-123' "$GH_BODY" && return 1
+  grep -qx 'pr comment 5 --body-file .*' "$GH_LOG"
 }
 
 @test "--no-comment saves the state, pushes and writes the marker, with no gh call" {
@@ -196,6 +207,49 @@ no_side_effects() {
   [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park -->' ]
   park --reason merge-ready --pr 34
   [ "$status" -eq 0 ]
+  grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
+}
+
+# bats test_tags=protected
+@test "the park comment is edited in place only when this account wrote it, never another author's under the marker" {
+  # This gh runs the script's own --jq filter over $GH_COMMENTS, so the author
+  # check is the script's, not the stub's. An empty GH_LOGIN is a token that
+  # cannot name its account.
+  export GH_COMMENTS="$BATS_TEST_TMPDIR/comments.json"
+  export GH_LOGIN=park-bot
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then [ -n "$GH_LOGIN" ] || exit 1; echo "$GH_LOGIN"; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then while [ "$#" -gt 1 ] && [ "$1" != --jq ]; do shift; done; exec jq -r "$2" "$GH_COMMENTS"; fi' \
+    'while [ "$#" -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$GH_BODY"; [[ "$1" == body=@* ]] && cp "${1#body=@}" "$GH_BODY"; shift; done' > "$BIN/gh"
+
+  # Only forged comments: a new comment is posted and nothing is edited. One
+  # forger's login contains this account's.
+  jq -n '[{id: 1111, user: {login: "mallory"}, body: "<!-- gaia:autonomy-park -->\nforged"},
+          {id: 6666, user: {login: "park-bot-2"}, body: "<!-- gaia:autonomy-park -->\nforged"}]' > "$GH_COMMENTS"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -q -- '--method PATCH' "$GH_LOG" && return 1
+  grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
+
+  # This account's comment sits between forged ones, the newest forged: only its
+  # own is edited, and no second comment is posted.
+  rm -f "$GH_LOG" "$GH_BODY"
+  jq '.[:1] + [{id: 4242, user: {login: "park-bot"}, body: "<!-- gaia:autonomy-park -->\nearlier"}] + .[1:]' \
+    "$GH_COMMENTS" > "$GH_COMMENTS.new"
+  mv "$GH_COMMENTS.new" "$GH_COMMENTS"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- '--method PATCH' "$GH_LOG")" -eq 1 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -q '^pr comment' "$GH_LOG" && return 1
+  [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park -->' ]
+
+  # An account that cannot be named owns no comment it can prove: none is edited.
+  rm -f "$GH_LOG"
+  GH_LOGIN="" park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -q -- '--method PATCH' "$GH_LOG" && return 1
   grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
 }
 

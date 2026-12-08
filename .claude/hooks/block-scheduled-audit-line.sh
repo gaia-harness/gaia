@@ -81,7 +81,7 @@ fi
 found=""
 while IFS= read -r -d '' leaf; do
   case "$(gaia_loop_parse_line "$leaf")" in
-    "grant "* | accept | "accept-finding "* | "pr-review-accept "*)
+    "grant "* | accept | "accept-finding "* | "pr-review-accept "* | "accept-park "*)
       found=1
       break
       ;;
@@ -90,6 +90,6 @@ done <"$leaves_file"
 [ -n "$found" ] || exit 0
 
 grant_line="$(gaia_loop_grant_line 1)"
-reason="BLOCKED: only a human types an audit checkpoint answer (${grant_line% 1} <n>, $(gaia_loop_accept_line), audit-accept-finding <n>, pr-review-accept pr-<n>). A prompt or message Claude schedules or sends never carries one, because it would reach the grant recorder as if typed. Claude: do not retry by another tool or spelling; ask the person at the checkpoint."
+reason="BLOCKED: only a human types an audit checkpoint answer (${grant_line% 1} <n>, $(gaia_loop_accept_line), audit-accept-finding <n>, pr-review-accept pr-<n>, audit-accept <pr> <n>: <reason>). A prompt or message Claude schedules or sends never carries one, because it would reach the grant recorder as if typed. Claude: do not retry by another tool or spelling; ask the person at the checkpoint."
 jq -n --arg reason "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
 exit 0

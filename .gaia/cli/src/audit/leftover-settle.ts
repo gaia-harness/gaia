@@ -22,6 +22,25 @@ export const parkProtectedCritical = (findings: readonly Finding[]): void => {
   );
 };
 
+const isStanding = (finding: Finding): boolean =>
+  finding.discardedTestTargets !== undefined ||
+  (isCriticalOrMajor(finding) &&
+    (finding.outcome === 'open' || finding.outcome === 'protected'));
+
+/**
+ * What a person may accept after a park that stopped on `stopping`: accepting
+ * all of it clears the head, so it also holds every other Critical or Major
+ * still standing, which the throw that parked never named. A park that named
+ * none offers nothing.
+ */
+export const acceptableStopping = (
+  stopping: readonly Finding[],
+  findings: readonly Finding[]
+): readonly Finding[] =>
+  stopping.length === 0 ?
+    []
+  : [...new Set([...stopping, ...findings.filter(isStanding)])];
+
 /**
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks.

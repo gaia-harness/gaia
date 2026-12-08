@@ -1,17 +1,21 @@
 # shellcheck shell=bash
 #
 # Records a typed `audit-accept <pr> <n>: <reason>` for audit-loop-grant.sh,
-# which sources this file and defines `_gl_say`. Finding n comes from the
+# which sources this file after audit-loop-state-lib.sh (the lock) and defines
+# `_gl_say`. Finding n comes from the
 # stopping file `gaia audit run` wrote on its last park of that PR, never from
 # the prompt, and the accept lands in that head's `accept-<head>.json` beside
 # the verdict records. The driver reads it on its next run.
 
-# gaia_record_park_accept <main root> <parsed line> <session id>: always
-# answers through `_gl_say`, recorded or declined.
+# gaia_record_park_accept <main root> <parsed line> <session id>: answers
+# through `_gl_say`, recorded or declined, when audit-loop-grant.sh calls it.
+# Any other caller records nothing and gets rc 1: a shell that sourced this file
+# would otherwise record an accept nobody typed.
 gaia_record_park_accept() {
   local main="$1" parsed="$2" session_id="$3"
   local accept_pr accept_number accept_reason record_directory stopping_file accept_head
   local accept_finding accept_verdict accept_file accepted_before accepted_after accept_temporary recorded_message
+  [ "${BASH_SOURCE[1]-}" -ef "${BASH_SOURCE[0]%/*}/../audit-loop-grant.sh" ] || return 1
   read -r _ accept_pr accept_number accept_reason <<<"$parsed"
   case "$accept_reason" in
     *"<why this is by design>"*)
@@ -35,17 +39,33 @@ gaia_record_park_accept() {
     return 0
   fi
   accept_file="$record_directory/accept-$accept_head.json"
-  accepted_before="$(jq -c --argjson pr "$accept_pr" --arg head "$accept_head" 'select(.schema == 1 and .pr == $pr and .head == $head)' "$accept_file" 2>/dev/null)" || accepted_before=""
-  [ -n "$accepted_before" ] || accepted_before="$(jq -cn --argjson pr "$accept_pr" --arg head "$accept_head" '{schema: 1, pr: $pr, head: $head, accepted: []}')"
+  # Two sessions can type an accept for one head at once.
+  if ! gaia_loop_lock "$accept_file" "$(($(date +%s) + 5))"; then
+    _gl_say "Not recorded: the audit accept file is locked by another writer. Retry the line in a moment."
+    return 0
+  fi
+  if [ -e "$accept_file" ]; then
+    accepted_before="$(jq -c --argjson pr "$accept_pr" --arg head "$accept_head" 'select(.schema == 1 and .pr == $pr and .head == $head)' "$accept_file" 2>/dev/null)" || accepted_before=""
+    # Replacing it would drop the accepts it holds.
+    if [ -z "$accepted_before" ]; then
+      gaia_loop_unlock "$accept_file"
+      _gl_say "Not recorded: the audit accept file $accept_file does not parse as the accepts of this head, so it was left untouched. A human must repair it or move it aside outside Claude."
+      return 0
+    fi
+  else
+    accepted_before="$(jq -cn --argjson pr "$accept_pr" --arg head "$accept_head" '{schema: 1, pr: $pr, head: $head, accepted: []}')"
+  fi
   accepted_after="$(printf '%s' "$accepted_before" | jq -c --argjson finding "$accept_finding" --arg reason "$accept_reason" \
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg session_id "$session_id" \
     '.accepted += [{finding: $finding, reason: $reason, at: $at, session_id: $session_id}]' 2>/dev/null)" || accepted_after=""
   accept_temporary="$accept_file.tmp.$$"
   if [ -z "$accepted_after" ] || ! printf '%s\n' "$accepted_after" >"$accept_temporary" 2>/dev/null || ! mv "$accept_temporary" "$accept_file" 2>/dev/null; then
     rm -f "$accept_temporary" 2>/dev/null
+    gaia_loop_unlock "$accept_file"
     _gl_say "Not recorded: the audit accept file could not be written. Retry the line."
     return 0
   fi
+  gaia_loop_unlock "$accept_file"
   recorded_message="Recorded: audit-accept $accept_pr $accept_number for commit ${accept_head:0:7}. Run the audit again: it clears this head once every finding the park listed is accepted."
   _gl_say "$recorded_message" "$recorded_message Claude: the human typed this line. Do not edit the accept or the stopping file."
   return 0

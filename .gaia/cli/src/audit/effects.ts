@@ -15,6 +15,7 @@ import {
   readFileSync,
 } from 'node:fs';
 import {atomicWriteFileSync} from '../util/atomic-write.js';
+import {MAX_GIT_BUFFER_BYTES} from '../util/git-buffer.js';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import {run} from '../util/run-process.js';
 import type {ChildRegistry} from './supervise.js';
@@ -133,9 +134,10 @@ const runAsyncReal = async (
     const step: {
       deadline?: NodeJS.Timeout;
       exitCode?: number;
+      hasOverflowed: boolean;
       hasTimedOut: boolean;
       isSettled: boolean;
-    } = {hasTimedOut: false, isSettled: false};
+    } = {hasOverflowed: false, hasTimedOut: false, isSettled: false};
     const timers: NodeJS.Timeout[] = [];
 
     const stopGroup = (): void => {
@@ -165,12 +167,25 @@ const runAsyncReal = async (
       }, options.timeoutSeconds * 1000);
     }
 
-    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
-      output.stdout += chunk;
-    });
-    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
-      output.stderr += chunk;
-    });
+    // The same cap `run` puts on a stream: past it the output is dropped and
+    // the step stopped, so a flooding command cannot exhaust the driver.
+    const held = {stderr: 0, stdout: 0};
+
+    const collect =
+      (stream: 'stderr' | 'stdout') =>
+      (chunk: string): void => {
+        held[stream] += Buffer.byteLength(chunk);
+
+        if (held[stream] <= MAX_GIT_BUFFER_BYTES) {
+          output[stream] += chunk;
+        } else if (!step.hasOverflowed) {
+          step.hasOverflowed = true;
+          stopGroup();
+        }
+      };
+
+    child.stdout?.setEncoding('utf8').on('data', collect('stdout'));
+    child.stderr?.setEncoding('utf8').on('data', collect('stderr'));
     child.on('error', (error: Error) => {
       settle({exitCode: 127, stderr: error.message, stdout: ''});
     });
@@ -187,6 +202,16 @@ const runAsyncReal = async (
         settle({
           exitCode: TIMED_OUT_EXIT,
           stderr: `${output.stderr}timed out after ${options.timeoutSeconds}s\n`,
+          stdout: output.stdout,
+        });
+
+        return;
+      }
+
+      if (step.hasOverflowed) {
+        settle({
+          exitCode: 1,
+          stderr: `${output.stderr}output passed ${MAX_GIT_BUFFER_BYTES} bytes\n`,
           stdout: output.stdout,
         });
 

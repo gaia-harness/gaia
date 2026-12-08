@@ -22,7 +22,8 @@
 #      the reason's headline, the detail and how to resume, or with the text
 #      of --body-file (the audit driver's park comment); an `audit-checkpoint`
 #      comment carries the typed grant line, read from `audit-loop-eval.sh
-#      brief`. The comment is one per PR, edited in place under its marker.
+#      brief`. The comment is one per PR, edited in place under its marker (a
+#      `question` park keeps its own marker, so its own comment).
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
@@ -161,6 +162,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 comment_file="$scratch/comment.md"
 PARK_MARKER='<!-- gaia:autonomy-park -->'
+# An unanswered question keeps its own comment, so no later park edits over it.
+[ "$reason" != question ] || PARK_MARKER='<!-- gaia:autonomy-park:question -->'
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   if [ -n "$body_file" ]; then
     cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
@@ -218,12 +221,20 @@ fi
 
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   command -v gh >/dev/null 2>&1 || park_fail "gh is required to comment on PR #$pr and was not found on PATH"
-  # gh fills {owner}/{repo} from the checkout it runs in.
-  if ! existing_comment="$(cd "$tree_root" && gh api "repos/{owner}/{repo}/issues/$pr/comments" --paginate \
-    --jq ".[] | select((.body // \"\") | startswith(\"$PARK_MARKER\")) | .id" 2>&1)"; then
-    park_fail "gh pr comment on PR #$pr failed: $(printf '%s' "$existing_comment" | tail -n 1)"
+  # Only this account's own comment is edited: anyone can post one opening with
+  # the marker. A token that cannot name its account (a GitHub App's) posts a
+  # new comment instead.
+  login="$(cd "$tree_root" && gh api user --jq .login 2>/dev/null)" || login=""
+  existing_comment=""
+  if [[ "$login" =~ ^[A-Za-z0-9_-]+(\[bot\])?$ ]]; then
+    # gh fills {owner}/{repo} from the checkout it runs in.
+    if ! existing_comment="$(cd "$tree_root" && gh api "repos/{owner}/{repo}/issues/$pr/comments" --paginate \
+      --jq ".[] | select(.user.login == \"$login\" and ((.body // \"\") | startswith(\"$PARK_MARKER\"))) | .id" 2>&1)"; then
+      park_fail "cannot list the comments of PR #$pr: $(printf '%s' "$existing_comment" | tail -n 1)"
+    fi
   fi
-  existing_comment="${existing_comment%%$'\n'*}"
+  # The API lists oldest first.
+  existing_comment="${existing_comment##*$'\n'}"
   if [[ "$existing_comment" =~ ^[0-9]+$ ]]; then
     gh_command=(gh api --method PATCH "repos/{owner}/{repo}/issues/comments/$existing_comment" -F "body=@$comment_file")
   else

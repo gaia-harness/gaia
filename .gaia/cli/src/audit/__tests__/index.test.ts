@@ -1,12 +1,14 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import path from 'node:path';
 import {parseAuditArguments} from '../arguments.js';
+import {auditFlow} from '../audit-flow.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {offerLine, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
-import type {AuditState} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
@@ -455,6 +457,26 @@ describe('runAudit', () => {
     expect(parkCall(effects)).toBeUndefined();
   });
 
+  test('the record names a symlinked bundle as the merge gate does, not by its target', async () => {
+    const effects = passingEffects();
+    const target = '/main/.gaia/cli/dist/gaia';
+
+    await runAudit(
+      effects,
+      {
+        ...OPTIONS,
+        driver: target,
+        mainDriver: target,
+        recordedDriver: '/main/.gaia/cli/gaia',
+      },
+      async () => {}
+    );
+
+    expect(JSON.parse(effects.files.get(RECORD) ?? '{}')).toMatchObject({
+      driver: '/main/.gaia/cli/gaia',
+    });
+  });
+
   test('sources read to the end with no requirement in them warn on stderr too', async () => {
     const effects = passingEffects();
 
@@ -782,4 +804,90 @@ describe('progress', () => {
     );
     expect(output.stderr).toContain('gaia audit: Checks · 0 min · $0.00\n');
   });
+});
+
+const standingFinding = (
+  id: string,
+  severity: Finding['severity'],
+  outcome: Finding['outcome']
+): Finding => ({
+  category: 'defect',
+  failureScenario: 'a null id crashes the reader',
+  file: `src/${id}.ts`,
+  id,
+  isSecurity: false,
+  notes: [],
+  outcome,
+  severity,
+  source: 'review',
+  summary: `${id} dereferences a null id`,
+});
+
+describe('a park that stopped on findings', () => {
+  const named = standingFinding('named', 'Critical', 'protected');
+  const unnamed = [
+    standingFinding('open-critical', 'Critical', 'open'),
+    standingFinding('open-major', 'Major', 'open'),
+    standingFinding('protected-major', 'Major', 'protected'),
+  ];
+  const everyId = [named, ...unnamed].map(({id}) => id);
+
+  test.each<[string, string[], number, string]>([
+    ['only the finding the stop named', [named.id], 1, 'parked'],
+    ['every standing finding', everyId, 0, 'clean'],
+  ])(
+    'offers every standing Critical or Major, and a rerun after accepting %s ends accordingly',
+    async (_accepted, acceptedIds, exitCode, verdict) => {
+      const effects = passingEffects();
+      const records = path.dirname(RECORD);
+
+      await runAudit(effects, OPTIONS, async (session) => {
+        session.state.findings.push(...structuredClone([named, ...unnamed]));
+
+        throw new AuditStop(
+          'parked',
+          'a protected Critical',
+          session.state.findings.slice(0, 1)
+        );
+      });
+
+      const {findings} = JSON.parse(
+        effects.files.get(`${records}/stopping-12.json`) ?? '{}'
+      ) as {findings: {id: string}[]};
+
+      expect(findings.map(({id}) => id)).toHaveLength(everyId.length);
+      expect(findings.map(({id}) => id)).toEqual(
+        expect.arrayContaining(everyId)
+      );
+
+      effects.files.set(
+        `${records}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: findings
+            .filter(({id}) => acceptedIds.includes(id))
+            .map((finding) => ({
+              at: '2026-12-08T00:00:00Z',
+              finding,
+              reason: 'by design',
+            })),
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      // A head the accepts do not clear goes on to a model call.
+      await expect(
+        runAudit(effects, OPTIONS, async (session) =>
+          auditFlow({
+            ...session,
+            call: () => {
+              throw new Error('the head was not cleared');
+            },
+          })
+        )
+      ).resolves.toBe(exitCode);
+      expect(recordOf(effects).verdict).toBe(verdict);
+    }
+  );
 });

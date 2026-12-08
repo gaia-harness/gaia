@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {MAX_GIT_BUFFER_BYTES} from '../../util/git-buffer.js';
 import {realEffects} from '../effects.js';
 import {killLiveChildren} from '../supervise.js';
 
@@ -118,6 +119,20 @@ describe('realEffects.runAsync', () => {
 
     expect(Date.now() - started).toBeLessThan(SETTLE_BOUND_MILLISECONDS);
     expect(result).toEqual({exitCode: 0, stderr: '', stdout: 'done\n'});
+  }, 20_000);
+
+  test('a step that floods past the output cap is stopped and fails', async () => {
+    const started = Date.now();
+    const result = await realEffects.runAsync(
+      'bash',
+      ['-c', `head -c ${MAX_GIT_BUFFER_BYTES + 1} /dev/zero; exec sleep 30`],
+      {}
+    );
+
+    expect(Date.now() - started).toBeLessThan(SETTLE_BOUND_MILLISECONDS);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.length).toBeLessThanOrEqual(MAX_GIT_BUFFER_BYTES);
+    expect(result.stderr).toContain('output passed');
   }, 20_000);
 
   test('the step reads the input on its stdin', async () => {

@@ -30,12 +30,14 @@ import {
   writeChildIsolation,
   writeReadOnlySettings,
 } from './isolation.js';
+import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
 import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
+import {priceCalls} from './price-calls.js';
 import {createProgress, stageOf} from './progress.js';
-import {priceCalls, publishVerdict} from './publish.js';
+import {publishVerdict} from './publish.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
 import type {
@@ -227,7 +229,7 @@ export const runAudit = async (
       effects.now().toISOString().slice(0, 10)
     ),
     reason: stop.reason,
-    stoppingFindings: stop.stopping,
+    stoppingFindings: acceptableStopping(stop.stopping, session.state.findings),
     verdict: stop.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),
   };
@@ -239,7 +241,7 @@ export const runAudit = async (
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
-        driver: options.driver,
+        driver: options.recordedDriver ?? options.driver,
         effects,
         machineryRoot: preflight.machineryRoot,
         mainRoot: options.mainRoot,
@@ -282,7 +284,7 @@ export const runAudit = async (
   return exitCode;
 };
 
-// Symlinks resolved, so the comparison and the merge gate's agree.
+// Symlinks resolved, so one file reached by two paths compares equal.
 const realPathOrEmpty = (file: string): string => {
   try {
     return realpathSync(file);
@@ -328,6 +330,10 @@ export const run = async (args: string[]): Promise<number> => {
       driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
       mainDriver: realPathOrEmpty(path.join(mainRoot, '.gaia/cli/gaia')),
       mainRoot,
+      recordedDriver: path.join(
+        realPathOrEmpty(path.join(mainRoot, '.gaia/cli')),
+        'gaia'
+      ),
       root,
     },
     auditFlow

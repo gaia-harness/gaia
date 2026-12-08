@@ -1,9 +1,19 @@
 import {describe, expect, test} from 'vitest';
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {FALLBACK_PARK_DETAIL} from '../park.js';
+import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
-import {contextFor, HEAD, isGh, parkDetail, summary} from './publish-world.js';
+import {
+  contextFor,
+  FOLDER,
+  HEAD,
+  isGh,
+  parkDetail,
+  summary,
+} from './publish-world.js';
 
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
@@ -86,6 +96,137 @@ describe('a clean record is written only once publish has landed', () => {
 
     expect(recordVerdict(effects)).toBe('clean');
   });
+});
+
+const RECORDS = '/main/.gaia/local/protected/audit';
+
+describe('what an earlier park left behind', () => {
+  test('a clean publish that fails keeps the stopping file, so the accepts still clear the rerun', () => {
+    const effects = fakeEffects({
+      onRun: github((call) =>
+        isGh(call, 'pr', 'ready') ? fail('', 1) : undefined
+      ),
+    });
+
+    effects.files.set(`${RECORDS}/stopping-12.json`, 'the park');
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'gh pr ready failed'
+    );
+    expect(effects.files.get(`${RECORDS}/stopping-12.json`)).toBe('the park');
+  });
+
+  test('a run cleared by accepts keeps the security record and says what it judged against', () => {
+    const effects = fakeEffects({onRun: github()});
+
+    effects.files.set(`${RECORDS}/security-12.json`, 'the detail');
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        accepted: [
+          {
+            finding: {
+              file: 'src/a.ts',
+              id: 'review#1',
+              isSecurity: true,
+              number: 1,
+              severity: 'Major',
+              summary: 'a hole',
+            },
+            reason: 'by design',
+          },
+        ],
+      })
+    );
+
+    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe('the detail');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      '**Judged against:** nothing new; a person accepted every finding the last audit of this commit stopped on.'
+    );
+  });
+
+  test('a clean publish deletes the park comment, found under the marker the park script posts', () => {
+    const effects = fakeEffects({
+      onRun: github((call) => {
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        return (
+            argvOf(call).some((argument) =>
+              argument.includes(PARK_COMMENT_MARKER)
+            )
+          ) ?
+            ok('4242\n')
+          : undefined;
+      }),
+    });
+
+    publishVerdict(contextFor(effects), summary());
+
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'gh',
+      'api',
+      '--method',
+      'DELETE',
+      'repos/o/r/issues/comments/4242',
+    ]);
+    expect(
+      readFileSync(
+        new URL('../../../../scripts/autonomy-park.sh', import.meta.url),
+        'utf8'
+      )
+    ).toContain(`PARK_MARKER='${PARK_COMMENT_MARKER}'`);
+  });
+
+  test.each<[string, ReturnType<typeof ok>, string[]]>([
+    [
+      'the account is named',
+      ok('someone\n'),
+      ['repos/o/r/issues/comments/4242'],
+    ],
+    ['the account cannot be named', fail('', 1), []],
+  ])(
+    "a clean publish deletes only this account's park comments, never another author's under the marker: %s",
+    (_case, account, deleted) => {
+      const body = `${PARK_COMMENT_MARKER}\nparked`;
+      // One forger's login contains this account's.
+      const comments = [
+        {body, id: 1111, user: {login: 'mallory'}},
+        {body, id: 4242, user: {login: 'someone'}},
+        {body, id: 6666, user: {login: 'someone-else'}},
+      ];
+      const effects = fakeEffects({
+        onRun: github((call) => {
+          if (isGh(call, 'api', 'user')) return account;
+
+          const argv = argvOf(call);
+          const filter = argv[argv.indexOf('--jq') + 1];
+
+          // Real jq runs the driver's own filter, so the author check is the
+          // driver's, not the fake's.
+          return (
+              isGh(call, 'api', 'repos/o/r/issues/12/comments') &&
+                argv.includes('--jq')
+            ) ?
+              ok(
+                execFileSync('jq', ['-r', filter ?? ''], {
+                  encoding: 'utf8',
+                  input: JSON.stringify(comments),
+                })
+              )
+            : undefined;
+        }),
+      });
+
+      publishVerdict(contextFor(effects), summary());
+
+      expect(
+        effects.runs
+          .map(argvOf)
+          .filter((argv) => argv.includes('DELETE'))
+          .map((argv) => argv.at(-1))
+      ).toEqual(deleted);
+    }
+  );
 });
 
 describe('the park detail is checked before the failure status posts', () => {

@@ -16,7 +16,7 @@ import {signalFileProblem} from './signal.js';
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
-  /** The real path of the running bundle, written into the verdict record. */
+  /** The real path of the running bundle. */
   driver: string;
   /** `--progress`: print each stage to stderr. */
   isProgress: boolean;
@@ -26,6 +26,12 @@ export type AuditOptions = {
   mainDriver: string;
   mainRoot: string;
   pr: number;
+  /**
+   * The main bundle as the merge gate names it, its folder's real path plus
+   * `gaia`, so a symlinked bundle file still matches. Absent, `driver` is
+   * recorded.
+   */
+  recordedDriver?: string;
   root: string;
 };
 

@@ -6,7 +6,7 @@
 import path from 'node:path';
 import type {StoppingFinding} from './accept.js';
 import {numberStopping, writeStopping} from './accept.js';
-import {GH_TIMEOUT_SECONDS, replaceBuildCost} from './build-cost.js';
+import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub} from './comment.js';
@@ -14,23 +14,21 @@ import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {parkBlock, renderParkComment} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
-import {parseJson} from './preflight.js';
 import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
-import {repositoryName, upsertSummaryComment} from './publish-comments.js';
+import {
+  removeParkComment,
+  repositoryName,
+  upsertSummaryComment,
+} from './publish-comments.js';
 import {writeSecurityRecord} from './security-record.js';
-import type {
-  AuditRecord,
-  ModelCallRecord,
-  RecordVerdict,
-  TokenBuckets,
-} from './state.js';
+import type {AuditRecord, RecordVerdict} from './state.js';
 import {appendEvent, auditRecordSchema, recordDirectory} from './state.js';
-import {succeeded} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
 
 export type PublishContext = {
   auditFolder: string;
   base: string;
-  /** The running bundle's real path, recorded for the merge gate. */
+  /** The bundle that ran, named as the merge gate names it. */
   driver: string;
   effects: Effects;
   /** The trusted machinery copy (machinery.ts). */
@@ -44,10 +42,6 @@ export type PublishContext = {
 
 // The park script pushes the branch, which runs the pre-push hook.
 const PARK_TIMEOUT_SECONDS = 600;
-
-// One jq pass over the run's calls; a stall would hang publish before any
-// verdict is posted.
-const PRICING_TIMEOUT_SECONDS = 60;
 
 /** Writes `record-<head>.json`, validated against the record schema. */
 export const writeRecord = (
@@ -63,89 +57,6 @@ export const writeRecord = (
   effects.writeFile(file, `${JSON.stringify(valid, null, 2)}\n`);
 
   return file;
-};
-
-/** One call's ledger-priced dollars and the model that carried most of them. */
-export type PricedCall = {costUsd: number; model: string};
-
-const tokenTotal = (buckets: TokenBuckets): number =>
-  Object.values(buckets).reduce((sum, count) => sum + count, 0);
-
-// Priced dollars per model, or token totals when pricing failed: either way
-// the largest names the call's model.
-const largestModel = (
-  call: ModelCallRecord,
-  weights: readonly (readonly [string, number])[]
-): string =>
-  weights.reduce<readonly [string, number] | undefined>(
-    (best, entry) => (best === undefined || entry[1] > best[1] ? entry : best),
-    undefined
-  )?.[0] ?? call.model;
-
-/**
- * Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order,
- * each with its costliest model. Each model of a call is priced on its own
- * row so the costliest is known; when pricing fails, the CLI's own figure
- * stands and the model with the most tokens is named.
- */
-export const priceCalls = (
-  context: Pick<
-    PublishContext,
-    'effects' | 'machineryRoot' | 'mainRoot' | 'root'
-  >,
-  calls: readonly ModelCallRecord[],
-  date: string
-): PricedCall[] => {
-  const {effects, machineryRoot, mainRoot, root} = context;
-  const perModel = calls.map((call) => Object.entries(call.usageByModel));
-  const rows = perModel.flatMap((entries) =>
-    entries.map(([model, buckets]) => ({
-      by_model: {[model]: buckets},
-      ts: date,
-    }))
-  );
-  const priced = runBounded({effects, root}, PRICING_TIMEOUT_SECONDS, {
-    argv: [
-      'bash',
-      '-c',
-      '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
-      'price-calls',
-      path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
-      mainRoot,
-    ],
-    input: JSON.stringify(rows),
-  });
-  const dollars = parseJson(priced.stdout);
-
-  if (!Array.isArray(dollars) || dollars.length !== rows.length) {
-    return calls.map((call, index) => ({
-      costUsd: call.cliCostUsd,
-      model: largestModel(
-        call,
-        (perModel[index] ?? []).map(([model, buckets]) => [
-          model,
-          tokenTotal(buckets),
-        ])
-      ),
-    }));
-  }
-
-  let next = 0;
-
-  return calls.map((call, index) => {
-    const weights = (perModel[index] ?? []).map(([model]) => {
-      const cost = Number(dollars[next]);
-
-      next += 1;
-
-      return [model, Number.isFinite(cost) ? cost : 0] as const;
-    });
-
-    return {
-      costUsd: weights.reduce((sum, [, cost]) => sum + cost, 0),
-      model: largestModel(call, weights),
-    };
-  });
 };
 
 /** The GAIA-Audit status description for a verdict. */
@@ -339,8 +250,15 @@ export const publishVerdict = (
     : published.reason
   );
 
-  if (published.verdict !== 'interrupted') {
+  // A clean run empties the stopping file only once publish has landed, so a
+  // rerun after a failed one still clears the head on the accepts.
+  if (published.verdict === 'parked') {
     writeStopping({effects, mainRoot, pr}, published.head, stopping);
+  }
+
+  // A run cleared by accepts judged nothing: writing its empty list would
+  // erase the park's record of the accepted security findings.
+  if (published.verdict !== 'interrupted' && published.accepted.length === 0) {
     writeSecurityRecord(
       {effects, mainRoot, pr},
       published.head,
@@ -369,6 +287,12 @@ export const publishVerdict = (
 
   if (published.verdict === 'interrupted') return published;
 
+  // Only an unattended park writes the park comment anew; after any other
+  // verdict an earlier one is stale.
+  if (isClean || !published.isUnattended) {
+    removeParkComment(context, repository);
+  }
+
   replaceBuildCost(context, published.calls);
   postStatusAndHandOff(
     context,
@@ -379,7 +303,10 @@ export const publishVerdict = (
     }
   );
 
-  if (isClean) record('clean', published.reason);
+  if (isClean) {
+    record('clean', published.reason);
+    writeStopping({effects, mainRoot, pr}, published.head, stopping);
+  }
 
   return published;
 };

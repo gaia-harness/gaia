@@ -49,7 +49,7 @@ The sourced libraries under `.claude/hooks/lib/` are deliberately absent. They a
 | `block-pattern-kill.sh` | PreToolUse (Bash, Monitor) | Denies a process kill chosen by name or pattern, the enforcement half of `.claude/rules/no-pattern-kill.md`. |
 | `block-pr-create-without-draft.sh` | PreToolUse (Bash, Monitor) | Denies a `gh pr create` for this repository that does not open a draft, and names the `--draft` form. |
 | `block-rm-rf.sh` | PreToolUse (Bash, Monitor) | Denies a catastrophic `rm -rf` target, honoring the state registry's whitelist. |
-| `block-scheduled-audit-line.sh` | Not registered | Denies a call whose input holds a whole audit checkpoint line, so a prompt Claude schedules or sends never reaches the grant recorder as if typed. |
+| `block-scheduled-audit-line.sh` | Not registered | Denies a call whose input holds a whole audit checkpoint or accept line, so a prompt Claude schedules or sends never reaches the grant recorder as if typed. |
 | `block-secrets-write.sh` | PreToolUse (Edit\|Write\|MultiEdit) | Denies a write targeting a `.env` file, and a write whose content carries an obvious secret. |
 | `block-sensitive-read.sh` | PreToolUse (Bash, Monitor, Read, Grep) | Read-side guard for dotenv paths and for key, certificate, and credential paths, plus the bare environment-dump deny, across every tool that can reach one; a Monitor command is judged exactly as a Bash command. |
 | `block-settings-write.sh` | PreToolUse (Bash, Monitor) | Asks before a Bash or Monitor command writes a `.claude/settings.json`, on the target alone; the edit tools are covered by a `permissions.ask` rule. |

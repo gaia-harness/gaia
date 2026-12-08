@@ -211,6 +211,52 @@ describe('accepts', () => {
     expect(acceptedPark(acceptContext(effects), OTHER_HEAD)).toBeUndefined();
   });
 
+  test.each<[string, Partial<StoppingFinding>, boolean]>([
+    ['the same id, file and summary', {}, true],
+    ['the same number, file and summary, another id', {id: 'review#9'}, false],
+    [
+      'the same number, id and summary, another file',
+      {file: 'src/z.ts'},
+      false,
+    ],
+    [
+      'the same number, id and file, another summary',
+      {summary: 'the writer drops the last row'},
+      false,
+    ],
+  ])(
+    'an accept of a finding with %j clears the stopping finding only on a full match',
+    (_case, differences, isCleared) => {
+      const effects = fakeEffects();
+      const stopping = numberStopping([finding({})]);
+
+      effects.files.set(
+        STOPPING,
+        JSON.stringify({findings: stopping, head: HEAD, pr: 12, schema: 1})
+      );
+      effects.files.set(
+        `${RECORDS}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: [
+            {
+              at: '2026-12-08T00:00:00Z',
+              finding: {...stopping[0], ...differences},
+              reason: 'by design',
+            },
+          ],
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      expect(acceptedPark(acceptContext(effects), HEAD)).toEqual(
+        isCleared ? [{finding: stopping[0], reason: 'by design'}] : undefined
+      );
+      expect(effects.runs).toEqual([]);
+    }
+  );
+
   test('on another head become rulings, never clearing it', () => {
     const effects = fakeEffects({
       onRun: (call) =>
@@ -229,6 +275,50 @@ describe('accepts', () => {
         ({reason}) => reason
       )
     ).toEqual(['reason 1']);
+  });
+
+  test('a partial accept on the parked head enters the rerun brief as a ruling', async () => {
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    effects.files.set(
+      STOPPING,
+      JSON.stringify({
+        findings: numberStopping(parked.stoppingFindings),
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+    seedAccepts(effects, HEAD, [2]);
+
+    // The run stops at the review step, after the brief is written.
+    await expect(
+      auditFlow({
+        call: () => {
+          throw new Error('stop here');
+        },
+        effects,
+        options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+        preflight: {
+          auditFolder: FOLDER,
+          base: 'b'.repeat(40),
+          machineryRoot: '/machinery',
+          preAuditHead: HEAD,
+          runFolder: '/main/.gaia/local/runs/feat/x',
+        },
+        state: emptyAuditState(),
+      } as unknown as Parameters<typeof auditFlow>[0])
+    ).rejects.toThrow('cannot read the review prompt');
+
+    expect(effects.files.get(`${FOLDER}/brief.md`)).toContain(
+      'Their reason: reason 2'
+    );
   });
 
   test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {

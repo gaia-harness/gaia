@@ -3,12 +3,11 @@
  * GAIA-Audit status on the audited head, logs a `stage` event, and with
  * `--progress` prints one stderr line. Nothing reaches stdout.
  */
-import {GH_TIMEOUT_SECONDS} from './build-cost.js';
 import {money} from './comment-format.js';
 import type {Effects} from './effects.js';
 import {runBoundedAsync} from './gate.js';
 import {appendEvent} from './state.js';
-import {git} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, git} from './step-helpers.js';
 
 // GitHub refuses a status description over 140 characters.
 export const STATUS_DESCRIPTION_LIMIT = 139;

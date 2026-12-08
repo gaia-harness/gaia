@@ -2,9 +2,9 @@ import {z} from 'zod';
 /**
  * A person's accept of a parked finding as by design. On a park that stopped
  * on findings the driver writes them, numbered, to `stopping-<pr>.json` in
- * the protected record folder; every other publish except an interrupted one
- * empties that file, so an accept can only name a finding of the PR's last
- * park that no later publish has cleared. The UserPromptSubmit grant hook
+ * the protected record folder; any other park, and a clean publish once it
+ * lands, empties that file, so an accept can only name a finding of the PR's
+ * last park that no later publish has cleared. The UserPromptSubmit grant hook
  * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
  * the finding from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.
@@ -112,7 +112,11 @@ const readStopping = (
     : undefined;
 };
 
-const readAccepts = (context: AcceptContext, head: string): Acceptance[] => {
+/** The accepts a person recorded on `head`. */
+export const readAccepts = (
+  context: AcceptContext,
+  head: string
+): Acceptance[] => {
   const parsed = acceptFileSchema.safeParse(
     parseJson(
       context.effects.readFile(acceptFile(context.mainRoot, head)) ?? ''
@@ -130,8 +134,10 @@ const readAccepts = (context: AcceptContext, head: string): Acceptance[] => {
   return parsed.data.accepted.map(({finding, reason}) => ({finding, reason}));
 };
 
+// By content, never `number`: every park renumbers, and a later run reuses an
+// id (`review#1`) for another finding.
 const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
-  a.number === b.number && a.id === b.id;
+  a.id === b.id && a.file === b.file && a.summary === b.summary;
 
 /**
  * The accepts that clear `head`: defined only when the PR's last run parked

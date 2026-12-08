@@ -25,7 +25,7 @@ import {costSection, oracleSection, testsSection} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {acceptedLines} from './park-comment.js';
-import type {PricedCall} from './publish.js';
+import type {PricedCall} from './price-calls.js';
 import {isUnfixedSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {

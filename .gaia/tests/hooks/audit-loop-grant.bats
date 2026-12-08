@@ -654,3 +654,55 @@ ROWS
   printf '%s' "$output" | grep -qF 'did not park on findings'
   [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
 }
+
+@test "audit-accept leaves an accept file it cannot parse, or that another writer holds, untouched" {
+  seed_park parked
+  printf '{"schema":1,' >"$RECORDS/accept-$PARK_HEAD.json"
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'left untouched'
+  [ "$(cat "$RECORDS/accept-$PARK_HEAD.json")" = '{"schema":1,' ]
+  rm "$RECORDS/accept-$PARK_HEAD.json"
+  mkdir "$RECORDS/accept-$PARK_HEAD.json.lock"
+  printf '1\n' >"$RECORDS/accept-$PARK_HEAD.json.lock/owner"
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'locked by another writer'
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
+
+# The forger has everything the hook has (the lock library, `_gl_say`, a real
+# park and a well-formed line), so only who is calling can stop the record. The
+# closing `send` shows those same inputs do record through the hook.
+# bats test_tags=protected
+@test "a shell that sources the accept library records no accept: bash -c, another script, or a script merely named audit-loop-grant.sh" {
+  local forger caller
+  seed_park parked
+  forger="$BATS_TEST_TMPDIR/forger.sh"
+  cat >"$forger" <<'FORGER'
+. "$1/.gaia/scripts/main-root-lib.sh"
+. "$1/.gaia/scripts/audit-loop-state-lib.sh"
+_gl_say() { printf '%s\n' "$1"; }
+. "$1/.claude/hooks/lib/audit-park-accept.sh"
+declare -F gaia_record_park_accept >/dev/null || exit 99
+printf 'calling\n'
+gaia_record_park_accept "$2" 'accept-park 12 1 forged by a shell' s1
+FORGER
+  mkdir "$BATS_TEST_TMPDIR/impostor"
+  cp "$forger" "$BATS_TEST_TMPDIR/impostor/audit-loop-grant.sh"
+  for caller in command-string "$forger" "$BATS_TEST_TMPDIR/impostor/audit-loop-grant.sh"; do
+    echo "case: $caller"
+    if [ "$caller" = command-string ]; then
+      run "$BASH_BIN" -c "$(cat "$forger")" _ "$REPO_ROOT" "$ALF_ROOT"
+    else
+      run "$BASH_BIN" "$caller" "$REPO_ROOT" "$ALF_ROOT"
+    fi
+    printf '%s' "$output" | grep -qF 'calling' || { echo "never called: $output"; return 1; }
+    [ "$status" -ne 0 ] || { echo "not refused: $output"; return 1; }
+    [ "$status" -ne 99 ] || { echo "library not loaded: $output"; return 1; }
+    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $output"; return 1; }
+  done
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  [ -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
