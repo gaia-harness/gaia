@@ -98,7 +98,7 @@ record_field() {
   branch_pass
   local passed_head
   passed_head="$(vhf_git rev-parse HEAD)"
-  # Y: a harness path forces the fallback, and a red suite fails it.
+  # A harness path forces the fallback, and a red suite fails it.
   printf 'broken\n' >"$VHF_ROOT/control/s1-input"
   change tools/transient-lib.sh '# a shared library'
   change src/s1-input.txt 's1 changed' 'a commit that turns a suite red'
@@ -106,7 +106,7 @@ record_field() {
   [ "$status" -eq 1 ] || { printf '%s\n' "$output" >&2; return 1; }
   has 'FALLBACK  the delta touches harness scope'
   [ "$(record_field head)" = "$passed_head" ]
-  # Z: the fix drops the harness path and turns the suite green.
+  # The fix drops the harness path and turns the suite green.
   rm -f "$VHF_ROOT/control/s1-input"
   vhf_git rm -q tools/transient-lib.sh
   vhf_commit 'the fix'

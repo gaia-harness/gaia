@@ -630,10 +630,10 @@ tree_state() {
   # calls over the nine rounds. The ceiling of seven a round lets one added
   # call a round (61) through as harmless headroom, while grading each round
   # twice (77) fails. The count cannot tell a duplicated grade pass, also one
-  # call a round, from that harmless call. Work
-  # that is not a jq call (a git or awk call per finding, a lock wait) is held
-  # only by the wall-clock backstop, set well above a loaded machine's run so
-  # it catches a many-fold slowdown, not ordinary load. The backstop stretches
+  # call a round, from that harmless call. Work that is not a jq call (a git
+  # or awk call per finding, a lock wait) is held only by the wall-clock
+  # backstop, set well above a loaded machine's run so it catches a many-fold
+  # slowdown, not ordinary load. The backstop stretches
   # with the time a fixed batch of trivial jq starts takes just before the run:
   # that batch shares the machine's load with check-all and none of its code, so
   # a slowdown in check-all cannot raise its own bound.
