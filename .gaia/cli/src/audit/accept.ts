@@ -2,10 +2,10 @@ import {z} from 'zod';
 /**
  * A person's accept of a parked finding as by design. On a park that stopped
  * on findings the driver writes them, numbered, to `stopping-<pr>.json` in
- * the protected record folder; every other publish empties that file, so an
- * accept can only name a finding the last run on the PR stopped on. The
- * UserPromptSubmit grant hook (`.claude/hooks/audit-loop-grant.sh`) records a
- * typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
+ * the protected record folder; every other publish except an interrupted one
+ * empties that file, so an accept can only name a finding of the PR's last
+ * park that no later publish has cleared. The UserPromptSubmit grant hook
+ * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
  * the finding from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.
  */

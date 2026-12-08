@@ -31,7 +31,7 @@ gaia_record_park_accept() {
     return 0
   fi
   if [ -z "$accept_finding" ]; then
-    _gl_say "Not recorded: the last audit park on PR #$accept_pr has no finding numbered $accept_number. The park comment numbers them."
+    _gl_say "Not recorded: the last audit park on PR #$accept_pr lists no finding numbered $accept_number. Only a park that stopped on findings lists them, numbered in its comment."
     return 0
   fi
   accept_file="$record_directory/accept-$accept_head.json"

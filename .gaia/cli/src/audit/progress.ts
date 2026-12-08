@@ -1,8 +1,7 @@
 /**
  * The audit's progress while it runs. Each new stage posts a pending
  * GAIA-Audit status on the audited head, logs a `stage` event, and with
- * `--progress` prints one stderr line. Nothing reaches stdout, so a session
- * that reads only the verdict line takes in no more than before.
+ * `--progress` prints one stderr line. Nothing reaches stdout.
  */
 import {GH_TIMEOUT_SECONDS} from './build-cost.js';
 import {money} from './comment-format.js';
