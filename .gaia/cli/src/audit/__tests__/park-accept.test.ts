@@ -121,6 +121,36 @@ describe('a park that stopped on findings', () => {
     );
   });
 
+  test('the unfixed diverted security findings go to the local security record, with their detail', () => {
+    const effects = published({
+      ...parked,
+      findings: [
+        finding({id: 'review#3', isSecurity: true, outcome: 'fixed'}),
+        finding({id: 'review#4', isSecurity: true, outcome: 'recorded'}),
+        finding({id: 'review#5', outcome: 'recorded'}),
+      ],
+    });
+
+    expect(
+      JSON.parse(effects.files.get(`${RECORDS}/security-12.json`) ?? '{}')
+    ).toEqual({
+      findings: [
+        {
+          failureScenario: 'a null id crashes the reader',
+          file: 'src/a.ts',
+          id: 'review#4',
+          line: 3,
+          outcome: 'recorded',
+          severity: 'Major',
+          summary: 'the reader dereferences a null id',
+        },
+      ],
+      head: HEAD,
+      pr: 12,
+      schema: 1,
+    });
+  });
+
   test('a park on anything but findings offers no accept and empties the stopping file', () => {
     const effects = published({
       reason: 'CI red: lint',

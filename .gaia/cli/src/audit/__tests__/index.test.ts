@@ -355,6 +355,23 @@ describe('runAudit', () => {
     expect(parkCall(effects)).toBeUndefined();
   });
 
+  test('sources read to the end with no requirement in them warn on stderr too', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.sources = {
+        captureRows: 29,
+        droppedRows: 0,
+        issues: [7],
+        sessions: 2,
+        usedPrDescription: true,
+      };
+    });
+    expect(output.stderr).toContain(
+      'gaia audit: No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.\n'
+    );
+  });
+
   test('a parking flow publishes the park and exits 3', async () => {
     const effects = passingEffects();
     const flow = throwing(

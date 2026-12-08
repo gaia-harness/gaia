@@ -47,22 +47,30 @@ const emptySourcesText = (sources: BriefSources): string => {
   return items.length === 0 ? last : `${items.join(', ')} and ${last}`;
 };
 
+/**
+ * The warning for sources the distiller provably read to the end that held no
+ * requirement; undefined otherwise.
+ */
+export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
+  const {requirements, sources} = summary;
+  const emptySources = sources === undefined ? '' : emptySourcesText(sources);
+
+  return requirements.length === 0 && emptySources !== '' ?
+      `No requirement found in ${emptySources}; the audit judged against the code alone.`
+    : undefined;
+};
+
 /** The summary's "Judged against" lines: the sources read and the requirements. */
 export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   const read =
     summary.sources === undefined ?
       'nothing; the audit stopped before reading its sources.'
     : sourcesText(summary.sources);
-  const {requirements, sources} = summary;
+  const {requirements} = summary;
   const count = requirements.length;
-  const emptySources = sources === undefined ? '' : emptySourcesText(sources);
+  const emptyBrief = emptyBriefLine(summary);
 
-  // Sources the distiller provably read to the end, yet no requirement.
-  if (count === 0 && emptySources !== '') {
-    return [
-      `No requirement found in ${emptySources}; the audit judged against the code alone.`,
-    ];
-  }
+  if (emptyBrief !== undefined) return [emptyBrief];
 
   if (count === 0) {
     return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];

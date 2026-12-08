@@ -15,6 +15,7 @@ import {parkBlock, renderParkComment} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
 import {parseJson} from './preflight.js';
 import {repositoryName, upsertSummaryComment} from './publish-comments.js';
+import {writeSecurityRecord} from './security-record.js';
 import type {
   AuditRecord,
   ModelCallRecord,
@@ -332,6 +333,11 @@ export const publishVerdict = (
 
   if (published.verdict !== 'interrupted') {
     writeStopping({effects, mainRoot, pr}, published.head, stopping);
+    writeSecurityRecord(
+      {effects, mainRoot, pr},
+      published.head,
+      published.findings
+    );
   }
 
   upsertSummaryComment(

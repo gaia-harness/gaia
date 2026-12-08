@@ -373,6 +373,21 @@ describe('renderComment', () => {
     expect(text).toContain(`parked because ${shown}\n`);
   });
 
+  test('a diverted security finding the run did not fix is counted as not fixed', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({id: 'F1', isSecurity: true}),
+          finding({id: 'F2', isSecurity: true, outcome: 'recorded'}),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      'Diverted security findings: 2, 1 not fixed (recorded locally, not shown).'
+    );
+  });
+
   test('a diverted security finding appears only as a count', () => {
     const text = renderComment(
       summary({

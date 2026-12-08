@@ -494,7 +494,7 @@ describe('the security writer', () => {
     expect(comment).not.toContain(testFile);
     expect(comment).not.toContain(title);
     expect(comment).toContain(
-      'Diverted security findings: 1 (recorded locally, not shown).'
+      'Diverted security findings: 1, 1 not fixed (recorded locally, not shown).'
     );
   });
 
@@ -644,7 +644,7 @@ describe('the security writer', () => {
       context.state.leftovers.some((leftover) => leftover.path === testFile)
     ).toBe(false);
     expect(comment).toContain(
-      'Diverted security findings: 1 (recorded locally, not shown).'
+      'Diverted security findings: 1, 1 not fixed (recorded locally, not shown).'
     );
   });
 

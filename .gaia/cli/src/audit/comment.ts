@@ -26,6 +26,7 @@ import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {acceptedLines} from './park-comment.js';
 import type {PricedCall} from './publish.js';
+import {isUnfixedSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
   Finding,
@@ -251,6 +252,8 @@ export const renderComment = (
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
+  const unfixedCount = summary.findings.filter(isUnfixedSecurity).length;
+  const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
   const empty = emptySections(summary, polish);
   const offer = offerLines(summary);
   const lines = [
@@ -292,7 +295,7 @@ export const renderComment = (
     ...(diverted === 0 ?
       []
     : [
-        `Diverted security findings: ${diverted} (recorded locally, not shown).`,
+        `Diverted security findings: ${diverted}${unfixed} (recorded locally, not shown).`,
         '',
       ]),
     ...costSection(summary),

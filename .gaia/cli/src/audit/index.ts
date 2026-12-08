@@ -15,6 +15,7 @@ import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {parseAuditArguments} from './arguments.js';
 import {auditFlow} from './audit-flow.js';
+import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
@@ -327,6 +328,12 @@ export const runAudit = async (
     // leaves a clean status on a draft), so the line never claims the verdict
     // was handed off.
     verdict = 'publish-failed';
+  }
+
+  const emptyBrief = emptyBriefLine(summary);
+
+  if (emptyBrief !== undefined) {
+    process.stderr.write(`gaia audit: ${emptyBrief}\n`);
   }
 
   const offer = offerLine(session.state);
