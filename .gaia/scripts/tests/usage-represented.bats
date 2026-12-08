@@ -26,7 +26,6 @@ close() {
   printf '{"schema_version":1,"kind":"binding","type":"close","session_id":"s1","ts":"2026-10-01T11:00:00Z","ref":"%s","workflow":"%s","source":"record-command"}\n' "$1" "$2" >>"$TEL/usage.jsonl"
 }
 
-# whole-tree-reads: .gaia/scripts/
 @test "represented: exit 0 or 1 by close ref and workflow match, with nothing on stdout" {
   echo "case: exit 0 when a close with that ref and workflow is on the ledger, 1 when none is, and nothing on stdout"
   close command:gaia-wiki-20261001T110000Z-c3d4 gaia-wiki

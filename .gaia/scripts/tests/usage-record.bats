@@ -126,7 +126,6 @@ scratch_scripts() {
 
 # ---------- close, flush, Cost line ----------
 
-# whole-tree-reads: .gaia/scripts/
 @test "record flushes the session whole, appends one close after the new segments, and prints the Cost line last" {
   local main_path sidecar_path close_ts
   command_run_fixture sess-1

@@ -19,9 +19,8 @@
 # the same delta, the rest over the whole tree),
 # line-limit (branch, round: the
 # fitness lint's harness line-limit rule alone), knip over .gaia/cli and
-# over apps/web (every mode but push: CI's two Knip steps; branch and delta
-# mode fail a step whose member holds untracked, non-ignored files), the release-scrub
-# leak check
+# over apps/web (every mode but push: CI's two Knip steps, failing on any
+# finding as CI does, with no merge-base re-run), the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then the bats tests carrying the whole-tree mark (branch) and the suites the
 # change selector picks (branch, round). A mark is per file (every test in the
@@ -39,10 +38,8 @@
 #
 # Delta mode verifies only what changed since the branch's last pass record:
 # shell-lint and the change selector over <recorded head>..HEAD, plus
-# line-limit, knip, the distribution checks and the whole-tree-marked tests:
-# every marked suite but one whose declared read scope (the
-# verify_whole_tree_read_scope_pattern line) misses the delta, and every one
-# when a record in the chain never ran the whole-tree step. It runs branch mode instead,
+# line-limit, knip, the distribution checks and every whole-tree-marked test,
+# the set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
 # pass: each non-empty delta_fallback_reason assignment in the delta-mode
 # decision block below is one such case. A record a delta writes carries
@@ -60,9 +57,9 @@
 # counts as new. A bats test reproduces only when the base fails it with the
 # same statement text. A statement repeated verbatim within one test is not
 # told apart, so a failure at another copy of it reads as reproduced. A
-# reproduced failure in an installed-dependencies suite or a knip step, on a
-# branch that changes a dependency manifest, prints UNVERIFIED-BASE and fails
-# the run: the base runs on the branch's linked dependencies.
+# reproduced failure in an installed-dependencies suite, on a branch that
+# changes a dependency manifest, prints UNVERIFIED-BASE and fails the run: the
+# base runs on the branch's linked dependencies.
 #
 # A failing bats test is first re-run alone at HEAD, in the same tree, filtered
 # to the failing names the way the base re-run is. A wall-clock budget suite
@@ -419,7 +416,6 @@ else
   # the change selector picks suites over it.
   round_delta_arguments=()
   verify_round_delta_file=""
-  delta_paths_read=0
   if [ "$mode" = round ] || [ "$mode" = delta ]; then
     if [ "$mode" = delta ]; then
       round_delta_arguments=("$delta_base" HEAD)
@@ -435,10 +431,8 @@ else
       delta_description="the root commit"
     fi
     verify_round_delta_file="$run_temporary_directory/round-delta"
-    delta_paths_read=1
     if ! verify_git -c core.quotepath=false diff --name-only --no-renames -z \
       ${round_delta_arguments[@]+"${round_delta_arguments[@]}"} -- >"$verify_round_delta_file" 2>/dev/null; then
-      delta_paths_read=0
       # Fail wide: an unread delta lints the whole tree rather than nothing.
       printf 'WARN  the %s delta could not be read; shell-lint covers the whole tree\n' "$mode"
       verify_round_delta_file=""
@@ -479,18 +473,8 @@ else
       printf 'WARN  %s/node_modules not found: install with pnpm install; CI remains the only check for %s\n' \
         "$knip_member" "$knip_label"
       verify_skip "$knip_label" "$knip_member/node_modules not found"
-    elif [ "$mode" != round ] && knip_untracked="$(verify_git -c core.quotepath=false ls-files --others --exclude-standard -- "$knip_member" 2>/dev/null)" \
-      && [ -n "$knip_untracked" ]; then
-      # knip reads every file git does not ignore, and CI's checkout holds only
-      # tracked ones, so a scratch file can fail a step CI passes or hide a
-      # finding CI reports. A round's new files are untracked until its commit
-      # and are the change it verifies, so round mode runs over them.
-      printf 'FAIL  %s (0s)\n' "$knip_label"
-      printf '  knip would read untracked files CI never sees; commit, remove or ignore them, then re-run:\n'
-      printf '%s\n' "$knip_untracked" | head -n "$verify_detail_line_limit" | sed 's/^/    /'
-      new_failure_count=$((new_failure_count + 1))
     else
-      verify_run_check "$knip_kind" "$verified_root" "$merge_base" "" ""
+      verify_run_check "$knip_kind" "$verified_root" "" "" ""
     fi
   done
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
@@ -542,40 +526,6 @@ else
       marked_discovered_count=$(wc -l <"$marked_suites")
       LC_ALL=C comm -23 "$marked_suites" "$selected_suites" >"$marked_suites.only"
       mv "$marked_suites.only" "$marked_suites"
-      # Delta mode drops a marked suite whose declared read scope misses the
-      # delta. Branch mode keeps the whole set, and an unread delta keeps it
-      # too: an empty path list would miss every scope. So does a delta over a
-      # chain where some record never ran the whole-tree step, since a change
-      # in scope there was never tested.
-      scope_skipping=0
-      if [ "$mode" = delta ] && [ "$delta_paths_read" -eq 1 ]; then
-        if verify_chain_ran_whole_tree "$record_path"; then
-          scope_skipping=1
-        else
-          printf 'NOTE  bats whole-tree: a pass this delta extends did not run the whole-tree step, so every marked suite runs\n'
-        fi
-      fi
-      if [ "$scope_skipping" -eq 1 ]; then
-        : >"$marked_suites.in-scope"
-        scope_skipped_count=0
-        scope_skipped_suites=""
-        while IFS= read -r marked_suite; do
-          if verify_read_scope_misses "$verified_root" "$marked_suite" "$run_temporary_directory/round-delta"; then
-            scope_skipped_count=$((scope_skipped_count + 1))
-            scope_skipped_suites="${scope_skipped_suites:+$scope_skipped_suites, }$marked_suite"
-          else
-            printf '%s\n' "$marked_suite" >>"$marked_suites.in-scope"
-          fi
-        done <"$marked_suites"
-        mv "$marked_suites.in-scope" "$marked_suites"
-        if [ "$scope_skipped_count" -gt 0 ]; then
-          printf 'NOTE  bats whole-tree: %s marked suite(s) not run: each declared read scope misses the delta\n' "$scope_skipped_count"
-          # The pass record names them, so a reader of the record can tell
-          # which whole-tree suites this head never ran.
-          printf 'bats whole-tree (read scope): not run, each declared read scope misses the delta: %s\n' \
-            "$scope_skipped_suites" >>"$skipped_list_file"
-        fi
-      fi
     fi
 
     if [ "$marked_discovery_failed" -eq 1 ]; then
@@ -587,12 +537,10 @@ else
     elif [ "$run_whole_tree" -eq 0 ]; then
       verify_skip "bats whole-tree" "$whole_tree_skip_reason"
     elif [ ! -s "$marked_suites" ]; then
-      if [ "${scope_skipped_count:-0}" -gt 0 ]; then
-        verify_skip "bats whole-tree" "$verify_whole_tree_out_of_scope_reason"
-      elif [ "${marked_discovered_count:-0}" -gt 0 ]; then
-        verify_skip "bats whole-tree" "$verify_whole_tree_all_selected_reason"
+      if [ "${marked_discovered_count:-0}" -gt 0 ]; then
+        verify_skip "bats whole-tree" "every marked suite runs in full under bats selected"
       else
-        verify_skip "bats whole-tree" "$verify_whole_tree_none_marked_reason"
+        verify_skip "bats whole-tree" "no tracked suite carries the whole-tree mark"
       fi
     else
       verify_run_bats_step "bats whole-tree" "$verified_root" "$marked_suites" "$merge_base" whole-tree

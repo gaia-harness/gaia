@@ -86,7 +86,6 @@ row_figures() {
       print tokens + 0, price + 0 }' <<<"$1"
 }
 
-# whole-tree-reads: .gaia/scripts/
 @test "the box names the root without its key prefix and labels each run row with its workflow" {
   two_run_rows
   run run_usage initiative init:build-x --box

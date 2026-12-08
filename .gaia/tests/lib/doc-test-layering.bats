@@ -39,7 +39,6 @@ check_wikilinks() {
   done
 }
 
-# whole-tree-reads: wiki/
 @test "the index lists the page" {
   run grep -qF -- '[[Test Layering]]' "$INDEX"
   [ "$status" -eq 0 ]

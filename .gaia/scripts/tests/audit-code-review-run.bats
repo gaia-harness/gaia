@@ -146,7 +146,6 @@ settings_violations() {
     | .permissions.allow[] | select(. as $row | $permitted | index($row) == null)' <<<"$1"
 }
 
-# whole-tree-reads: .gaia/scripts/
 @test "the argv is the frozen set, one array, from the working root, environment inherited" {
   behave_clean
   run_review

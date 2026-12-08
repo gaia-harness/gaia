@@ -6,8 +6,7 @@
 #
 # Private to .gaia/tests/verify-harness.sh: the two bats steps. Sourced by that
 # runner after verify-harness-lib.sh, and by the whole-tree mark guard for the
-# three patterns only. Defines functions, the patterns and the whole-tree skip
-# reasons only. Maintainer-only:
+# three patterns only. Defines functions and the patterns only. Maintainer-only:
 # .gaia/tests is release-excluded wholesale.
 
 # The whole-tree mark, in its two spellings: a file tag marks every test in the
@@ -17,41 +16,6 @@
 verify_whole_tree_file_mark_pattern='^# bats file_tags=([^,]*,)*whole-tree(,|$)'
 verify_whole_tree_test_mark_pattern='^# bats test_tags=([^,]*,)*whole-tree(,|$)'
 verify_whole_tree_mark_pattern='^# bats (file|test)_tags=([^,]*,)*whole-tree(,|$)'
-
-# A marked suite's declared read scope: one line before the first @test whose
-# operands, after the prefix, are each a repository-relative directory ending
-# in "/" or one file. Delta mode skips a declared suite whose scope misses the
-# delta; the mark guard holds the reads it recognizes inside the scope, and
-# the author lists every other tracked input.
-verify_whole_tree_read_scope_pattern='^# whole-tree-reads:'
-
-# The whole-tree step's skip reasons that still leave every marked suite
-# verified at that head: each ran under bats selected, none existed, or each
-# declared a read scope the delta missed. Any other skip of the step means a
-# marked suite never ran there.
-verify_whole_tree_out_of_scope_reason='every marked suite left to run declares a read scope the delta misses'
-verify_whole_tree_all_selected_reason='every marked suite runs in full under bats selected'
-verify_whole_tree_none_marked_reason='no tracked suite carries the whole-tree mark'
-
-# verify_chain_ran_whole_tree <record>: succeed only when the pass record and
-# every record in its delta chain ran the whole-tree step or skipped it for a
-# reason above. A delta checks only its own paths against each read scope, so
-# a skipped suite is verified only if the record it extends ran it. A record
-# that cannot be read fails.
-verify_chain_ran_whole_tree() {
-  local record="$1" chain_record
-  [ -f "$record" ] || return 1
-  for chain_record in "$record" "${record%.json}.chain"/*.json; do
-    [ -f "$chain_record" ] || continue
-    jq -e \
-      --arg out_of_scope "$verify_whole_tree_out_of_scope_reason" \
-      --arg all_selected "$verify_whole_tree_all_selected_reason" \
-      --arg none_marked "$verify_whole_tree_none_marked_reason" \
-      '[(.skipped // [])[] | select(startswith("bats whole-tree: ")) | ltrimstr("bats whole-tree: ")
-        | select(. != $out_of_scope and . != $all_selected and . != $none_marked)] | length == 0' \
-      "$chain_record" >/dev/null 2>&1 || return 1
-  done
-}
 
 # The installed-dependencies mark, file-level only: a suite whose tests read the
 # installed node_modules carries it, and the change-scoped legs run such a suite
@@ -331,51 +295,17 @@ verify_run_bats_step() {
 
 # verify_dependency_reading_items <tree> <merge-base> <items>: the items whose
 # suite carries the installed-dependencies mark, sorted, when the tree differs
-# from the merge base in a dependency manifest; nothing otherwise.
+# from the merge base in a dependency manifest; nothing otherwise. A diff that
+# cannot be read counts as a difference, so doubt never trusts the base.
 verify_dependency_reading_items() {
   local tree="$1" merge_base="$2" items="$3" item suite_path
-  verify_dependency_manifest_differs "$tree" "$merge_base" || return 0
+  git -C "$tree" diff --quiet "$merge_base" -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' \
+    2>/dev/null && return 0
   while IFS= read -r item; do
     suite_path="${item%%: *}"
     [ -f "$tree/$suite_path" ] && grep -qE "$verify_installed_dependencies_mark_pattern" "$tree/$suite_path" \
       && printf '%s\n' "$item"
   done <"$items" | LC_ALL=C sort -u
-}
-
-# verify_read_scope_misses <tree> <suite> <NUL-delimited delta file>: succeed
-# only when the suite declares a read scope and no delta path falls inside it.
-# Fails, so the suite runs, on no declaration, an operand the guard would
-# refuse, or an unreadable file.
-verify_read_scope_misses() {
-  local tree="$1" suite="$2" delta_file="$3" scope_line operand delta_path
-  local -a operands
-  scope_line="$(grep -m 1 -E "$verify_whole_tree_read_scope_pattern" "$tree/$suite" 2>/dev/null)" || return 1
-  scope_line="${scope_line#"${verify_whole_tree_read_scope_pattern#^}"}"
-  scope_line="${scope_line%$'\r'}"
-  read -r -a operands <<<"$scope_line"
-  [ "${#operands[@]}" -gt 0 ] || return 1
-  for operand in "${operands[@]}"; do
-    # Only a plain path can equal or prefix the normalized paths git lists:
-    # brace, extglob or a doubled slash never meets one, so the suite would be
-    # skipped on every delta.
-    case "$operand" in
-      *[!A-Za-z0-9._@+/-]* | *//* | /* | ../* | */../* | */.. | ./* | */./* | */. | .. | .) return 1 ;;
-      */) ;;
-      # A directory spelled without the trailing / would be matched as one
-      # file, so no change under it would ever meet the scope.
-      *) [ -d "$tree/$operand" ] && return 1 ;;
-    esac
-  done
-  [ -r "$delta_file" ] || return 1
-  while IFS= read -r -d '' delta_path; do
-    for operand in "${operands[@]}"; do
-      case "$operand" in
-        */) [ "${delta_path#"$operand"}" != "$delta_path" ] && return 1 ;;
-        *) [ "$delta_path" = "$operand" ] && return 1 ;;
-      esac
-    done
-  done <"$delta_file"
-  return 0
 }
 
 # verify_marked_suites <tree>: every tracked suite carrying the whole-tree mark.

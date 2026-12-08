@@ -128,7 +128,6 @@ write_binding_cap_ledger() {
 
 # ---------- main-thread turns ----------
 
-# whole-tree-reads: .gaia/scripts/
 @test "two closed turns two hours apart count their two minutes of work, not the idle span between them" {
   segment s-two 10:00:00 12:01:00 - "$(facts 10:00:00 '"e":"cli","o":[0,7200],"c":[[0,60],[7200,60]],"d":[[60,60],[7260,60]]')"
   [ "$(figure_of s-two)" = '{"active_seconds":120,"active_lower_bound":false}' ]

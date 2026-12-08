@@ -45,7 +45,6 @@ workflow_records_its_run() {
 }
 
 # bats test_tags=whole-tree
-# whole-tree-reads: .claude/ .gaia/scripts/usage-lib.sh
 @test "every command workflow in the start set records its run" {
   local workflow playbooks missing=""
   playbooks="$(git -C "$REPO_ROOT" ls-files -z -- '.claude/*.md' | tr '\0' '\n' | sed "s|^|${REPO_ROOT}/|")"

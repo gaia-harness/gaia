@@ -9,9 +9,8 @@
 #   - stub checks at the real relative paths (shell-lint, build-staging, 01,
 #     02; the fitness CLI stub, which reports in JSON, is vhf_write_fitness_stub;
 #     the two knip steps are a pnpm shim on VHF_SHIM that accepts only CI's
-#     two invocations, logs `knip` for the CLI's and `web-knip` for the web
-#     app's, prints the control file as knip findings and writes them as the
-#     JSON report the runner reads its items from).
+#     two invocations and logs `knip` for the CLI's and `web-knip` for the
+#     web app's).
 #     Each resolves its root from the working directory, logs
 #     "<name>|<toplevel>" to $VERIFY_FIXTURE_LOG, and fails, printing the
 #     file's content as its diagnostic, when the tracked control/<name> file is
@@ -223,49 +222,17 @@ EOF
   cat >"$VHF_SHIM/pnpm" <<'EOF'
 #!/usr/bin/env bash
 toplevel="$(git rev-parse --show-toplevel)"
-reporter_arguments='--reporter symbols --reporter json --output-file json='
 case "$*" in
-  "-C .gaia/cli knip $reporter_arguments"*) control_name=knip ;;
-  "knip $reporter_arguments"*) control_name=web-knip ;;
+  "-C .gaia/cli knip") control_name=knip ;;
+  knip) control_name=web-knip ;;
   *)
     printf 'pnpm shim: unexpected arguments: %s\n' "$*" >&2
     exit 99
     ;;
 esac
-report_argument="${!#}"
-report_file="${report_argument#json=}"
-control="$toplevel/control/$control_name"
 printf '%s|%s\n' "$control_name" "$toplevel" >>"${VERIFY_FIXTURE_LOG:?}"
 if [ -s "$toplevel/control/$control_name" ]; then
-  # A control file whose first line is `#raw` prints the rest with no
-  # heading and writes no report, as a knip run whose findings cannot be
-  # read; `#silent` prints nothing and writes no report, as a knip run killed
-  # by a signal.
-  if [ "$(head -n 1 "$toplevel/control/$control_name")" = '#raw' ]; then
-    tail -n +2 "$toplevel/control/$control_name"
-    exit 1
-  fi
-  if [ "$(head -n 1 "$toplevel/control/$control_name")" = '#silent' ]; then
-    exit 137
-  fi
-  # Every other line is a finding, "<symbol>  <file>[:<line>[:<col>]]", which
-  # the report records; ` => <text>` after it sets the row the table prints
-  # instead, as knip's table shortens a row. A `#hint <text>` line is a tag
-  # hint, printed to stderr and never in the report.
-  if [ -n "${FORCE_COLOR:-}" ] && [ "$FORCE_COLOR" != 0 ] && [ -z "${NO_COLOR:-}" ]; then
-    printf '\033[33m\033[4mUnused exports\033[24m (1)\033[39m\n'
-  else
-    printf 'Unused exports (1)\n'
-  fi
-  grep -v '^#hint ' "$control" | sed -E 's/^.* => //'
-  if grep -q '^#hint ' "$control"; then
-    printf 'Tag hints (1)\n' >&2
-    sed -n 's/^#hint //p' "$control" >&2
-  fi
-  grep -v '^#hint ' "$control" | sed -E 's/ => .*$//' | jq -R -s '
-    [split("\n")[] | select(length > 0) | capture("^(?<name>[^ ]+) +(?<file>[^:]+)")]
-    | group_by(.file) | map({file: .[0].file, exports: map({name: .name})}) | {issues: .}
-  ' >"$report_file"
+  cat "$toplevel/control/$control_name"
   exit 1
 fi
 EOF

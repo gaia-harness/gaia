@@ -504,21 +504,17 @@ EOF
   has '  reproduce: bash .gaia/tests/shell-lint.sh'
 }
 
-@test "a knip finding main already has is pre-existing even after it moves lines, and a new one fails" {
+@test "a knip finding main already has still fails, as in CI, with no merge-base re-run" {
   fixture --no-branch
   vhf_control knip "staleExport  src/old.ts:3:14"
   vhf_commit "main carries a knip finding"
   vhf_branch
-  vhf_control knip "$(printf 'staleExport  src/old.ts:9:14\nfreshExport  src/new.ts:1:14')"
-  vhf_commit "the branch moves it and adds another"
   run_runner branch
   [ "$status" -eq 1 ]
-  has_line '^PRE-EXISTING  knip \(\.gaia/cli\): also fails on merge base'
-  has '  exports: staleExport src/old.ts'
   has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has '  exports: freshExport src/new.ts'
-  # The base re-run ran in its own worktree, not the checkout under check.
-  [ "$(vhf_log_entries knip | sort -u | wc -l | tr -d ' ')" = 2 ]
+  has '  (no merge-base re-run: knip fails on any finding, as CI does)'
+  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
+  [ "$(vhf_log_entries knip)" = "$VHF_ROOT" ]
 }
 
 # real_fitness_cli: swap the stub for the committed CLI and give the fixture

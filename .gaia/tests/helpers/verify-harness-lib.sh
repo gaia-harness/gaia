@@ -27,8 +27,8 @@
 # absent at the base, a base re-run that cannot start, a bats suite that fails
 # to load at HEAD but runs at the base, and a bats test the base fails with a
 # different statement text all stay new failures. A base failure in a suite that
-# reads the installed dependencies, or in a knip step, on a branch that changes
-# a dependency manifest, is UNVERIFIED-BASE: the base ran on the branch's linked
+# reads the installed dependencies, on a branch that changes a dependency
+# manifest, is UNVERIFIED-BASE: the base ran on the branch's linked
 # dependencies, so it says nothing about main.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
@@ -238,18 +238,10 @@ verify_execute_check() {
       return "$line_limit_status"
       ;;
     cli-knip | web-knip)
-      # The table reporter prints what a person reads; the JSON report is what
-      # verify_extract_items compares. The table shortens a row's path and
-      # symbol to fit the terminal by the widest row of its section, so one
-      # new finding changes how every other row prints, and its rows carry
-      # positions and hints that never fail the step. Colour off keeps the
-      # printed table plain when FORCE_COLOR=1 is inherited.
       knip_command="$verify_cli_knip_command"
       [ "$kind" = web-knip ] && knip_command="$verify_web_knip_command"
-      rm -f "$output_file.json"
       # shellcheck disable=SC2086
-      (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $knip_command --reporter symbols --reporter json \
-        --output-file "json=$output_file.json") >"$output_file" 2>&1 </dev/null
+      (cd "$tree" && $knip_command) >"$output_file" 2>&1 </dev/null
       ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
@@ -286,18 +278,8 @@ verify_extract_items() {
       sed -n -E 's/^([^ :]+):[0-9]+ [^ ]+: .*$/\1/p' "$output_file" | LC_ALL=C sort -u
       ;;
     cli-knip | web-knip)
-      # One item per finding in knip's JSON report, "<issue type>: <symbol>
-      # <file>", with no position, so a line shift between HEAD and the base
-      # still matches. A duplicate or cycle is its symbols joined. A report
-      # that is absent or unreadable yields nothing.
-      jq -r '
-        .issues[] | .file as $file | to_entries[]
-        | select(.key != "file" and .key != "owners" and (.value | type) == "array")
-        | .key as $type | .value[]
-        | (if type == "array" then (map(.name) | join(", "))
-           else .name + (if .namespace then " (" + .namespace + ")" else "" end) end) as $symbol
-        | "\($type): \($symbol) \($file)"
-      ' "$output_file.json" 2>/dev/null | LC_ALL=C sort -u
+      # No items: knip has no merge-base comparison, so the step itself is the
+      # one failure and its raw output is the detail.
       ;;
     *)
       verify_normalize_distribution_output "$tree" "$output_file"
@@ -391,10 +373,7 @@ verify_report_outcome() {
       "$label" "$short_base" "$elapsed"
     verify_indent "$unverified_items"
     printf '  merge-base re-run: %ss\n' "$base_elapsed"
-    case "$label" in
-      knip*) printf '  next: run %s on a clean main install; if it passes there, this branch broke it\n' "$reproduce" ;;
-      *) printf '  next: run these suites on a clean main install; if they pass there, this branch broke them\n' ;;
-    esac
+    printf '  next: run these suites on a clean main install; if they pass there, this branch broke them\n'
     printf '  reproduce: %s\n' "$reproduce"
   fi
   if [ -s "$new_items" ]; then
@@ -421,22 +400,13 @@ verify_report_outcome() {
   rm -f "$reproduced_items" "$new_items" "$unverified_items"
 }
 
-# verify_dependency_manifest_differs <tree> <merge-base>: succeed when the tree
-# differs from the merge base in a dependency manifest. The base worktree runs
-# on the tree's linked dependencies, so a base failure of a check that reads
-# them then says nothing about main. A diff that cannot be read counts as a
-# difference, so doubt never trusts the base.
-verify_dependency_manifest_differs() {
-  ! git -C "$1" diff --quiet "$2" -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' 2>/dev/null
-}
-
 # verify_run_check <kind> <tree> <merge-base|""> <label-suffix> <reproduce-prefix>
 # Runs one non-bats check, re-runs it on the merge base when it fails, and
 # reports. Sets verify_last_check_status to the HEAD run's exit status.
 verify_run_check() {
   local kind="$1" tree="$2" merge_base="$3" label_suffix="$4" reproduce_prefix="$5"
   local label output_file head_items base_items base_tree base_output start_seconds elapsed
-  local base_status="" base_elapsed=0 short_base="" untrusted_items=""
+  local base_status="" base_elapsed=0 short_base=""
   label="$(verify_label_for "$kind")$label_suffix"
   output_file="$(mktemp "$run_temporary_directory/output.XXXXXX")"
   start_seconds="$SECONDS"
@@ -451,17 +421,8 @@ verify_run_check() {
   base_items="$(mktemp "$run_temporary_directory/items.XXXXXX")"
   verify_extract_items "$kind" "$tree" "$output_file" >"$head_items"
   verify_no_base_reason="no merge base with refs/remotes/origin/main"
-  # A failing knip run with no finding read from its report would make the
-  # whole step the one item, so any red base run would mark it pre-existing
-  # and hide every new finding: fail it without a base comparison. That holds
-  # for a run that printed nothing too, such as one killed by a signal.
   case "$kind" in
-    cli-knip | web-knip)
-      if [ ! -s "$head_items" ]; then
-        merge_base=""
-        verify_no_base_reason="knip printed no finding this run could parse, so the merge base cannot show which are new"
-      fi
-      ;;
+    cli-knip | web-knip) verify_no_base_reason="knip fails on any finding, as CI does" ;;
   esac
   if [ -n "$merge_base" ]; then
     if base_tree="$(verify_base_worktree "$merge_base")"; then
@@ -476,20 +437,9 @@ verify_run_check() {
       verify_no_base_reason="the merge-base worktree could not be created"
     fi
   fi
-  # knip runs from the installed dependencies, so a knip bump that breaks it
-  # at HEAD breaks the base re-run, linked to the same ones, the same way. Every
-  # item, and the whole check when knip printed none, is then untrusted.
-  case "$kind" in
-    cli-knip | web-knip)
-      if [ -n "$base_status" ] && verify_dependency_manifest_differs "$tree" "$merge_base"; then
-        untrusted_items="$(mktemp "$run_temporary_directory/items.XXXXXX")"
-        { cat "$head_items"; printf '%s\n' "$label"; } | LC_ALL=C sort -u >"$untrusted_items"
-      fi
-      ;;
-  esac
   local failures_before="$new_failure_count"
   verify_report_outcome "$label" "$elapsed" "$head_items" "$base_items" "$base_status" "$base_elapsed" \
-    "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")" "$untrusted_items"
+    "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
   # A new runtime-dependency leak refuses the push, and Claude is blocked from
   # --no-verify, so name the ways forward. A pre-existing one lets the push
   # through and needs no hint.

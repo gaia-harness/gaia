@@ -12,7 +12,6 @@
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
 # bats file_tags=whole-tree
-# whole-tree-reads: .gaia/scripts/
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"

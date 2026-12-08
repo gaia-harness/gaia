@@ -62,7 +62,6 @@
 # is asserted as its own outcome rather than exempted, in the test below.
 
 # bats file_tags=whole-tree
-# whole-tree-reads: .claude/hooks/
 
 setup() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)

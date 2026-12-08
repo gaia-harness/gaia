@@ -131,8 +131,7 @@ write_two_statement_suite() {
   printf '{"name":"fixture","version":"1.0.0"}\n' >package.json
   vhf_control deps-probe "broken on main"
   vhf_control whole-one "broken on main"
-  vhf_control knip "staleExport  src/old.ts:3:14"
-  vhf_commit "main fails the dependency probe, a whole-tree test and knip"
+  vhf_commit "main fails the dependency probe and a whole-tree test"
   vhf_branch
   printf '{"name":"fixture","version":"2.0.0"}\n' >package.json
   printf 'x two\n' >src/x-input.txt
@@ -142,13 +141,6 @@ write_two_statement_suite() {
   has_line '^UNVERIFIED-BASE  bats selected: '
   block_has 'UNVERIFIED-BASE  bats selected' '  suites/deps.bats: deps probe'
   block_has 'UNVERIFIED-BASE  bats selected' 'clean main install'
-  # knip runs from the installed dependencies, so its base re-run is untrusted too.
-  has_line '^UNVERIFIED-BASE  knip \(\.gaia/cli\): '
-  block_has 'UNVERIFIED-BASE  knip (.gaia/cli)' '  exports: staleExport src/old.ts'
-  # knip has no suites, so its next step names its own command.
-  block_has 'UNVERIFIED-BASE  knip (.gaia/cli)' '  next: run pnpm -C .gaia/cli knip on a clean main install'
-  block_after 'UNVERIFIED-BASE  knip (.gaia/cli)' | grep -qF 'these suites' && return 1
-  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
   # A suite that reads no installed dependencies still trusts the base.
   has_line '^PRE-EXISTING  bats whole-tree: '
   block_after 'PRE-EXISTING  bats selected' | grep -qF 'deps probe' && return 1
@@ -160,78 +152,4 @@ write_two_statement_suite() {
   [ "$status" -eq 0 ]
   grep -qF 'UNVERIFIED-BASE' <<<"$output" && return 1
   block_has 'PRE-EXISTING  bats selected' '  suites/deps.bats: deps probe'
-  has_line '^PRE-EXISTING  knip \(\.gaia/cli\): '
-}
-
-@test "a failing knip output with no readable finding fails, even when the merge base fails knip too" {
-  fixture --no-branch
-  vhf_control knip $'#raw\nstaleExport  src/old.ts:3:14'
-  vhf_commit "main fails knip with output the parser cannot read"
-  vhf_branch
-  vhf_control knip $'#raw\nstaleExport  src/old.ts:3:14\nfreshExport  src/new.ts:1:1'
-  vhf_commit "the branch adds a finding"
-  run_runner branch
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has 'knip printed no finding this run could parse'
-  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
-  true
-}
-
-@test "a knip run killed with no output fails, even when the merge base fails knip too" {
-  fixture --no-branch
-  vhf_control knip "staleExport  src/old.ts:3:14"
-  vhf_commit "main fails knip"
-  vhf_branch
-  vhf_control knip '#silent'
-  vhf_commit "the branch's knip run dies"
-  run_runner branch
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has 'knip printed no finding this run could parse'
-  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
-  true
-}
-
-@test "knip items come from its report, so a shortened row, a position with no column and a tag hint never read as new" {
-  fixture --no-branch
-  vhf_control knip "staleExport  src/components/some/long/path/old.ts:3:14"
-  vhf_commit "main fails knip"
-  vhf_branch
-  vhf_control knip "$(printf '%s\n' \
-    'staleExport  src/components/some/long/path/old.ts:12 => staleExport  …/long/path/old.ts:12' \
-    'freshExport  src/new.ts:1:1' \
-    '#hint unusedTag  src/a.ts: foo → @internal')"
-  vhf_commit "the branch adds a finding wide enough to shorten the table"
-  run_runner branch
-  [ "$status" -eq 1 ]
-  block_has 'PRE-EXISTING  knip (.gaia/cli)' '  exports: staleExport src/components/some/long/path/old.ts'
-  block_has 'FAIL  knip (.gaia/cli)' '  exports: freshExport src/new.ts'
-  block_after 'FAIL  knip (.gaia/cli)' | grep -qE 'staleExport|unusedTag|Tag hints' && return 1
-  true
-}
-
-@test "an inherited FORCE_COLOR does not reach knip, so its printed table stays plain" {
-  export FORCE_COLOR=1
-  unset NO_COLOR
-  fixture
-  vhf_control knip "freshExport  src/new.ts:1:1"
-  vhf_commit "the branch adds a finding"
-  run_runner branch
-  [ "$status" -eq 1 ]
-  block_has 'FAIL  knip (.gaia/cli)' '  Unused exports (1)'
-  grep -q $'\033' <<<"$output" && return 1
-  true
-}
-
-@test "branch mode fails a knip step whose member holds an untracked file, without running knip" {
-  fixture
-  printf 'export const scratch = 1;\n' >apps/web/app/wip.tsx
-  run_runner branch
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(apps/web\) \(0s\)$'
-  block_has 'FAIL  knip (apps/web)' '    apps/web/app/wip.tsx'
-  has_line '^PASS  knip \(\.gaia/cli\) '
-  [ -z "$(vhf_log_entries web-knip)" ]
-  [ ! -e "$VHF_RECORD" ]
 }
