@@ -462,6 +462,27 @@ describe('publishVerdict', () => {
     ).toBe(false);
   });
 
+  test('the record carries the run cost the comment prices', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        pricedCalls: [
+          {costUsd: 1.234, model: 'claude-opus-5-5'},
+          {costUsd: 0.5, model: 'claude-sonnet-5-5'},
+        ],
+      })
+    );
+    expect(
+      JSON.parse(
+        effects.files.get(
+          `/main/.gaia/local/protected/audit/record-${HEAD}.json`
+        ) ?? '{}'
+      )
+    ).toMatchObject({cost_usd: 1.73});
+  });
+
   test('a PR head that moved turns clean into a park with the reason', () => {
     const effects = fakeEffects({onRun: githubAt('c'.repeat(40))});
     const published = publishVerdict(contextFor(effects), summary());

@@ -7,6 +7,7 @@ import path from 'node:path';
 import type {StoppingFinding} from './accept.js';
 import {numberStopping, writeStopping} from './accept.js';
 import {GH_TIMEOUT_SECONDS, replaceBuildCost} from './build-cost.js';
+import {totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub} from './comment.js';
 import type {Effects} from './effects.js';
@@ -313,6 +314,7 @@ export const publishVerdict = (
         }),
       audit_folder: auditFolder,
       base,
+      cost_usd: Number(totalCost(published).toFixed(2)),
       driver,
       head: published.head,
       pr,

@@ -60,8 +60,8 @@ export const freshStep = (context: FlowContext, base: string): string => {
   return `${base}-${attempt}`;
 };
 
-// A diverted security finding appears in public only as a count, never by id:
-// every label, reason and question that reaches the PR goes through these.
+// A diverted security finding never reaches the PR by id: labels, step names
+// and park reasons name it through these.
 export const publicName = (finding: Finding): string =>
   finding.isSecurity ? 'a security finding' : finding.id;
 

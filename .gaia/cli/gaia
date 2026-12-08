@@ -27635,6 +27635,8 @@ var auditRecordSchema = external_exports.strictObject({
   accepted: external_exports.array(external_exports.object({ id: external_exports.string(), reason: external_exports.string() })).optional(),
   audit_folder: external_exports.string(),
   base: external_exports.string(),
+  /** The run's model cost in USD, as the summary comment prices it. */
+  cost_usd: external_exports.number().nonnegative().optional(),
   /** The bundle that wrote the record; the merge gate requires the main checkout's. */
   driver: external_exports.string(),
   head: external_exports.string().regex(/^[0-9a-f]{40}$/),
@@ -32746,6 +32748,7 @@ var publishVerdict = (context, summary) => {
       },
       audit_folder: auditFolder,
       base,
+      cost_usd: Number(totalCost(published).toFixed(2)),
       driver,
       head: published.head,
       pr,

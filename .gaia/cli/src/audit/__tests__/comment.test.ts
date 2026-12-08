@@ -353,7 +353,7 @@ describe('renderComment', () => {
     );
   });
 
-  test('a reason that ends in a period does not end the opening line in two', () => {
+  test('a reason that ends in a period ends the opening line with one period', () => {
     const text = renderComment(
       summary({reason: 'the retry path is not covered.', verdict: 'parked'})
     );
