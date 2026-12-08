@@ -22,8 +22,9 @@
 #      the reason's headline, the detail and how to resume, or with the text
 #      of --body-file (the audit driver's park comment); an `audit-checkpoint`
 #      comment carries the typed grant line, read from `audit-loop-eval.sh
-#      brief`. The comment is one per PR, edited in place under its marker (a
-#      `question` park keeps its own marker, so its own comment).
+#      brief`. The comment is edited in place under its marker when this
+#      account wrote one, else posted anew (a `question` park keeps its own
+#      marker, so its own comment).
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
