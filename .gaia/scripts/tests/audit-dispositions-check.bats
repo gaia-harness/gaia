@@ -617,7 +617,7 @@ tree_state() {
   [ -z "$output" ]
 }
 
-@test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq, git and awk budgets" {
+@test "cost: check-all over nine snapshotted rounds never calls the evaluator and bounds its tool launches by count, not wall time" {
   local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" tool real_tool jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
   local other_tools='git awk sed grep sort uniq tr cut wc head tail cat mktemp rm mv cp mkdir dirname basename shasum sha256sum bash sh sleep date find xargs perl gh'
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"

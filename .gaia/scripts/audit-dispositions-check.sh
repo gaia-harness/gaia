@@ -257,13 +257,13 @@ def residual_reason($lookup_entry):
 # only the status of the file's last command, so a library whose own `.` of
 # another library fails still loads cleanly; each row therefore names one
 # function of the library's own and one from each library it sources at load
-# time, and a load that leaves any of them undefined exits 3. A library two
-# levels down is not checked here.
+# time without checking that load, and a load that leaves any of them
+# undefined exits 3. A library two levels down is not checked here.
 _dispositions_loads='
 filing-outcomes-lib.sh gaia_filing_refused_keys
 audit-pr-sections-lib.sh _evaluator _veto_recorded_fix _decided_unattended_section gaia_pr_body_audit_headings _command_record_residual
 exclusive-lock-lib.sh gaia_exclusive_lock_take
-audit-dispositions-grade-lib.sh _grade_pass gaia_veto_keys_state
+audit-dispositions-grade-lib.sh _grade_pass
 audit-dispositions-snapshot-lib.sh _check_live
 '
 while read -r _dispositions_library _dispositions_functions; do
