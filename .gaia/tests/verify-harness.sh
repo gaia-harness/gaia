@@ -80,8 +80,8 @@
 #
 # Branch mode removes the branch's pass record and its chain before it runs.
 # A delta that falls back to branch mode keeps them until its own record
-# replaces them, so after a failed fallback the next delta still extends the
-# last pass. Branch and delta mode write a new record only on exit 0 with jq
+# replaces them, so after a failed fallback a later delta extends the last pass
+# once the fallback's reason no longer holds. Branch and delta mode write a new record only on exit 0 with jq
 # installed:
 #   <main-root>/.gaia/local/protected/verify-pass/<branch-key>.json
 # The audit-loop dispatch gate reads it through the read-only

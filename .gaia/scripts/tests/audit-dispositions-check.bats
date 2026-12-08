@@ -613,7 +613,7 @@ tree_state() {
   [ -z "$output" ]
 }
 
-@test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq budget" {
+@test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq, git and awk budgets" {
   local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" tool real_tool jq_calls git_calls awk_calls count start_milliseconds end_milliseconds
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
@@ -636,9 +636,10 @@ tree_state() {
   # calls over the nine rounds. The ceiling of seven a round lets one added
   # call a round (61) through as harmless headroom, while grading each round
   # twice (77) fails. The count cannot tell a duplicated grade pass, also one
-  # call a round, from that harmless call. git and awk launches are counted the
-  # same way, so a call per finding fails too. Anything else (another process,
-  # a lock wait) is unbounded; the elapsed time is printed, never asserted.
+  # call a round, from that harmless call. git and awk launches are counted too,
+  # with a ceiling of one a round (the run measured none), so a call per
+  # finding fails. Anything else (another process, a lock wait) is unbounded;
+  # the elapsed time is printed, never asserted.
   mkdir -p "$counter"
   for tool in jq git awk; do
     real_tool="$(command -v "$tool")"
