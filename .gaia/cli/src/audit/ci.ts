@@ -6,6 +6,7 @@
 import path from 'node:path';
 import type {CheckRow} from './ci-checks.js';
 import {readRows, stateOf, wasRed} from './ci-checks.js';
+import {TIMED_OUT_EXIT} from './effects.js';
 import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
@@ -107,6 +108,7 @@ const failureLogTail = (
     logs.get(runId) ??
     context.effects.run('gh', ['run', 'view', runId, '--log-failed'], {
       cwd: context.root,
+      timeoutSeconds: GH_TIMEOUT_SECONDS,
     }).stdout;
 
   logs.set(runId, log);
@@ -308,7 +310,12 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
     );
   }
   if (waited.exitCode === 4) return classifyFailures(context);
-  if (waited.exitCode === 5) throw new AuditStop('parked', 'CI did not finish');
+
+  // The deadline's own exit is the same outcome as the script's bound: a hung
+  // wait must park, or nobody is told the pull request needs them.
+  if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT) {
+    throw new AuditStop('parked', 'CI did not finish');
+  }
 
   if (waited.exitCode === 6) {
     throw new AuditStop(

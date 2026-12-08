@@ -53,6 +53,8 @@ export type AuditSummary = {
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
   head: string;
+  /** No accept counts for this branch; see `AuditState`. */
+  isAcceptUnavailable?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */

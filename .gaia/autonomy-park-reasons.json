@@ -13,9 +13,9 @@
     "audit-checkpoint": {
       "summary": "an audit checkpoint",
       "headline": "The audit reached its round limit and needs your go-ahead.",
-      "resume": "The grant line below is retired and records nothing, so do not type it. Run the audit again from the checkout that holds this branch.",
+      "resume": "Run the audit again from the checkout that holds this branch.",
       "requires_pr": true,
-      "grant_line": true,
+      "grant_line": false,
       "requires_detail": false
     },
     "audit": {

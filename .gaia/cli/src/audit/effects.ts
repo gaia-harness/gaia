@@ -106,17 +106,37 @@ const killGroupReal = (pid: number, signal: GroupSignal): void => {
   }
 };
 
-// A deadline's exit code, as `timeout(1)` reports one.
-const TIMED_OUT_EXIT = 124;
+/** A deadline's exit code, as `timeout(1)` reports one. */
+export const TIMED_OUT_EXIT = 124;
 
 // Long enough for a test runner or dev server to flush and exit on TERM,
 // short enough that a wedged group stops soon after.
 const GROUP_KILL_GRACE_MILLISECONDS = 5000;
 
+const GROUP_POLL_MILLISECONDS = 100;
+
+// Past the KILL by a second: a group still answering then is only waiting to
+// be reaped, and the step settles rather than hang on it.
+const MAXIMUM_GROUP_POLLS =
+  (GROUP_KILL_GRACE_MILLISECONDS + 1000) / GROUP_POLL_MILLISECONDS;
+
+const isGroupAlive = (pid: number): boolean => {
+  if (pid <= 1) return false;
+
+  try {
+    process.kill(-pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 // The group is signalled again once the command itself exits: a grandchild
 // left in it (a test worker, a dev server) would hold the output pipes open,
-// and `close` would wait on it past any deadline. The group leaves `children`
-// only on `close`, so the driver's signal still reaches such a leftover.
+// and `close` would wait on it past any deadline. The step settles, and the
+// group leaves `children`, only once the group is gone: one that ignores TERM
+// with its output redirected closes no pipe, and only the KILL ends it.
 const runAsyncReal = async (
   command: string,
   args: readonly string[],
@@ -158,6 +178,20 @@ const runAsyncReal = async (
       resolve(result);
     };
 
+    const whenGroupGone = (done: () => void, polls = 0): void => {
+      if (!isGroupAlive(pid) || polls >= MAXIMUM_GROUP_POLLS) {
+        done();
+
+        return;
+      }
+
+      timers.push(
+        setTimeout(() => {
+          whenGroupGone(done, polls + 1);
+        }, GROUP_POLL_MILLISECONDS)
+      );
+    };
+
     if (pid > 1) options.children?.add(pid);
 
     if (options.timeoutSeconds !== undefined) {
@@ -197,7 +231,8 @@ const runAsyncReal = async (
       step.exitCode = code ?? 1;
       stopGroup();
     });
-    child.on('close', () => {
+
+    const settleClosed = (): void => {
       if (step.hasTimedOut) {
         settle({
           exitCode: TIMED_OUT_EXIT,
@@ -219,6 +254,10 @@ const runAsyncReal = async (
       }
 
       settle({exitCode: step.exitCode ?? 1, ...output});
+    };
+
+    child.on('close', () => {
+      whenGroupGone(settleClosed);
     });
 
     // A command that exits without reading its stdin must not fail the step.

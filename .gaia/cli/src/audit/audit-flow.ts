@@ -10,6 +10,7 @@ import {
   acceptRuling,
   didParkRunEveryStage,
   earlierAccepts,
+  isRecorderChanged,
   readAccepts,
 } from './accept.js';
 import {buildBrief} from './brief.js';
@@ -73,10 +74,15 @@ export const auditFlow: AuditFlow = async (session) => {
 
   state.isUnattended = autonomy.isActive || autonomy.isHeadless;
 
-  const accepted = acceptedPark(
-    {...acceptContext, base: preflight.base},
-    preflight.preAuditHead
-  );
+  state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
+
+  const accepted =
+    state.isAcceptUnavailable ? undefined : (
+      acceptedPark(
+        {...acceptContext, base: preflight.base},
+        preflight.preAuditHead
+      )
+    );
 
   // The same head and merge base the last run parked on, every stopping
   // finding accepted by a person. After a park that ran every stage there is
@@ -99,6 +105,16 @@ export const auditFlow: AuditFlow = async (session) => {
     }
   }
 
+  // This head's own accepts are rulings too: they did not end the run above,
+  // and a person's ruling still binds the judging.
+  const rulings =
+    state.isAcceptUnavailable ?
+      []
+    : [
+        ...earlierAccepts(acceptContext, preflight.preAuditHead),
+        ...readAccepts(acceptContext, preflight.preAuditHead),
+      ].map(acceptRuling);
+
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
@@ -107,12 +123,7 @@ export const auditFlow: AuditFlow = async (session) => {
       mainRoot: options.mainRoot,
       pr: options.pr,
       root: options.root,
-      // This head's own accepts are rulings too: they did not end the run
-      // above, and a person's ruling still binds the judging.
-      rulings: [
-        ...earlierAccepts(acceptContext, preflight.preAuditHead),
-        ...readAccepts(acceptContext, preflight.preAuditHead),
-      ].map(acceptRuling),
+      rulings,
       runFolder: preflight.runFolder,
     },
     call
@@ -126,7 +137,7 @@ export const auditFlow: AuditFlow = async (session) => {
     auditFolder: preflight.auditFolder,
     briefFile: brief.briefFile,
     call,
-    hasRequirements: brief.requirements.length > 0,
+    hasRequirements: brief.requirements.length > 0 || rulings.length > 0,
     isMaintainerRepo: isMaintainerRepository(roots),
     isUnattendedAutonomy: autonomy.isActive && autonomy.isHeadless,
     mainRoot: options.mainRoot,

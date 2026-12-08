@@ -144,3 +144,31 @@ assert_silent_allow() {
   send_raw "$(payload CronCreate '{"cron":"7 * * * *","prompt":"go"}' /work/audit-accept)" "$path_farm"
   [ "$status" -eq 0 ]
 }
+
+# bats test_tags=protected
+@test "a call carrying more keyword-bearing strings than the guard can check inside its timeout is denied before that timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/flood.json" registered_timeout last_prompt started elapsed
+  # A hook that outruns its registered timeout does not block, so a denial only
+  # counts when it arrives inside that timeout.
+  registered_timeout="$(jq -r '.hooks.PreToolUse[].hooks[] | select(.command | contains("block-scheduled-audit-line.sh")) | .timeout' "$REPO_ROOT/.claude/settings.json")"
+  [ "$registered_timeout" -gt 0 ]
+  # The flood alone, then the flood hiding a whole audit line behind it. The
+  # payload goes through a file: it is too long for one argument on Linux.
+  for last_prompt in 'the person types audit-grant 2' 'audit-accept'; do
+    echo "case: 10000 mentions, then '$last_prompt'"
+    jq -cn --arg last "$last_prompt" \
+      '{session_id: "s1", cwd: "/repo", hook_event_name: "PreToolUse", tool_name: "RemoteTrigger", tool_input: {action: "create", body: {name: "n", job_config: {steps: ([range(10000) | {prompt: "step \(.): the person types audit-grant 2"}] + [{prompt: $last}])}}}}' \
+      >"$payload_file"
+    started=$SECONDS
+    run bash -c 'cat "$1" | "$3" "$2"' _ "$payload_file" "$HOOK" "$BASH_BIN"
+    elapsed=$((SECONDS - started))
+    echo "status $status after ${elapsed}s of ${registered_timeout}s: $output"
+    # Either deny form refuses the call.
+    if [ "$status" -eq 2 ]; then
+      assert_blocked_by_exit
+    else
+      assert_denied_by_json
+    fi
+    [ "$elapsed" -lt "$registered_timeout" ]
+  done
+}

@@ -121,6 +121,23 @@ describe('realEffects.runAsync', () => {
     expect(result).toEqual({exitCode: 0, stderr: '', stdout: 'done\n'});
   }, 20_000);
 
+  test('a grandchild that ignores TERM with its output redirected is killed before the step settles', async () => {
+    const pidFile = path.join(scratch.directory, 'stubborn.pid');
+    const result = await realEffects.runAsync('bash', [
+      '-c',
+      `bash -c 'trap "" TERM; echo $$ > "${pidFile}"; sleep 30' >/dev/null 2>&1 & while [ ! -s "${pidFile}" ]; do sleep 0.05; done`,
+    ]);
+    const grandchild = Number(readFileSync(pidFile, 'utf8').trim());
+
+    expect(result.exitCode).toBe(0);
+    await vi.waitFor(
+      () => {
+        expect(isAlive(grandchild)).toBe(false);
+      },
+      {timeout: 2000}
+    );
+  }, 20_000);
+
   test('a step that floods past the output cap is stopped and fails', async () => {
     const started = Date.now();
     const result = await realEffects.runAsync(

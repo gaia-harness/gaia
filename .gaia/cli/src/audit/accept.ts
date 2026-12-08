@@ -62,6 +62,66 @@ type AcceptContext = {
   pr: number;
 };
 
+// What writes an accept: the hook, every library it loads on the way and the
+// settings that register it. All run from the audited branch's own tree.
+// subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATHS
+const PROTECTED_RECORDER_PATHS = [
+  '.claude/hooks/audit-loop-grant.sh',
+  '.claude/hooks/lib/audit-clearance.sh',
+  '.claude/hooks/lib/audit-park-accept.sh',
+  '.claude/settings.json',
+  '.gaia/scripts/audit-budget-lib.sh',
+  '.gaia/scripts/audit-key-lib.sh',
+  '.gaia/scripts/audit-loop-allowance-lib.sh',
+  '.gaia/scripts/audit-loop-automatic-lib.sh',
+  '.gaia/scripts/audit-loop-eval.sh',
+  '.gaia/scripts/audit-loop-report-lib.sh',
+  '.gaia/scripts/audit-loop-round-lib.sh',
+  '.gaia/scripts/audit-loop-signals-lib.sh',
+  '.gaia/scripts/audit-loop-state-lib.sh',
+  '.gaia/scripts/audit-loop-stop-lib.sh',
+  '.gaia/scripts/audit-triage-lib.sh',
+  '.gaia/scripts/audit-veto-lib.sh',
+  '.gaia/scripts/audit-veto-spans-lib.sh',
+  '.gaia/scripts/branch-authorship-lib.sh',
+  '.gaia/scripts/branch-name-lib.sh',
+  '.gaia/scripts/context-checkpoint-lib.sh',
+  '.gaia/scripts/exclusive-lock-lib.sh',
+  '.gaia/scripts/filing-outcomes-lib.sh',
+  '.gaia/scripts/main-root-lib.sh',
+];
+// The web app's settings register the hook too, for a session launched there.
+const RECORDER_PATHS = [
+  ...PROTECTED_RECORDER_PATHS,
+  'apps/web/.claude/settings.json',
+];
+
+/**
+ * Whether `head` changes what records an accept since the merge base. A
+ * branch's own recorder is code under review, so none of the pull request's
+ * accepts counts then; a diff that cannot be read counts as changed. An edit
+ * that is never committed is not seen.
+ */
+export const isRecorderChanged = (
+  {
+    base,
+    effects,
+    root,
+  }: {base: string; effects: Pick<Effects, 'run'>; root: string},
+  head: string
+): boolean =>
+  effects.run('git', [
+    '-C',
+    root,
+    'diff',
+    '--quiet',
+    '--no-renames',
+    base,
+    head,
+    '--',
+    ...RECORDER_PATHS,
+  ]).exitCode !== 0;
+
 const stoppingFile = (mainRoot: string, pr: number): string =>
   path.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
 

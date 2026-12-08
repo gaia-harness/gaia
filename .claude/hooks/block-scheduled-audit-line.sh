@@ -78,8 +78,19 @@ if ! printf '%s' "$payload" |
   exit 2
 fi
 
+# Each entry costs one fork, and a hook that outruns its registered timeout
+# does not block, so past this many entries (two per keyword-bearing leaf) the
+# call is refused unread. A real prompt or message carries a handful.
+maximum_entry_count=400
+
 found=""
+entry_count=0
 while IFS= read -r -d '' leaf; do
+  entry_count=$((entry_count + 1))
+  if [ "$entry_count" -gt "$maximum_entry_count" ]; then
+    printf 'BLOCKED: block-scheduled-audit-line.sh found too many strings naming an audit line to check in time, so this call cannot be checked. Send fewer in one call.\n' >&2
+    exit 2
+  fi
   case "$(gaia_loop_parse_line "$leaf")" in
     "grant "* | accept | "accept-finding "* | "pr-review-accept "* | "accept-park "*)
       found=1

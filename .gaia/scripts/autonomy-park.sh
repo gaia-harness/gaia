@@ -20,9 +20,9 @@
 #   2. pushes the branch to origin
 #   3. comments on the PR, when there is one and --no-comment is absent, with
 #      the reason's headline, the detail and how to resume, or with the text
-#      of --body-file (the audit driver's park comment); an `audit-checkpoint`
-#      comment carries the typed grant line, read from `audit-loop-eval.sh
-#      brief`. The comment is edited in place under its marker when the
+#      of --body-file (the audit driver's park comment); a reason whose
+#      `grant_line` is true adds the typed grant line, read from
+#      `audit-loop-eval.sh brief`. The comment is edited in place under its marker when the
 #      account `gh api user` names wrote one, else posted anew. A `question`
 #      park always posts anew, under its own marker. With --body-file, --detail
 #      feeds only STATE.md: it is neither posted nor scanned.

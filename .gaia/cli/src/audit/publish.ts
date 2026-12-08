@@ -87,6 +87,7 @@ const parkCommentArguments = (
   parkScript: string,
   park: {
     head: string;
+    isAcceptUnavailable?: boolean;
     isUnattended: boolean;
     reason: string;
     stopping: readonly StoppingFinding[];
@@ -107,7 +108,12 @@ const parkCommentArguments = (
     context,
     renderParkComment(
       {pr, time: effects.now()},
-      {findings: park.stopping, head: park.head, reason: park.reason}
+      {
+        findings: park.stopping,
+        head: park.head,
+        isAcceptUnavailable: park.isAcceptUnavailable,
+        reason: park.reason,
+      }
     )
   );
   const scan = scanMachineLocal(context, body);
@@ -129,13 +135,15 @@ const parkCommentArguments = (
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
+    /** Puts the "What you can do" block in the summary comment. */
+    postParkBlock: () => void;
     repository: string;
     statusHead: string;
     stopping: readonly StoppingFinding[];
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {repository, statusHead, stopping} = target;
+  const {postParkBlock, repository, statusHead, stopping} = target;
   const {effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
@@ -150,11 +158,18 @@ const postStatusAndHandOff = (
     summary.verdict === 'parked' ?
       parkCommentArguments(context, parkScript, {
         head: summary.head,
+        isAcceptUnavailable: summary.isAcceptUnavailable,
         isUnattended: summary.isUnattended,
         reason,
         stopping,
       })
     : [];
+
+  // A dropped park comment would leave the person with no way on: the summary
+  // comment, which left the block to it, takes it back.
+  if (summary.isUnattended && comment.includes('--no-comment')) {
+    postParkBlock();
+  }
 
   succeeded(
     'posting GAIA-Audit',
@@ -318,19 +333,26 @@ export const publishVerdict = (
     );
   }
 
-  upsertSummaryComment(
-    context,
-    repository,
-    scrubForGitHub(
+  const postSummary = (isWithParkBlock: boolean): void => {
+    upsertSummaryComment(
       context,
-      renderComment(
-        published,
-        published.verdict === 'parked' && !published.isUnattended ?
-          parkBlock(pr, stopping, published.reason)
-        : []
+      repository,
+      scrubForGitHub(
+        context,
+        renderComment(
+          published,
+          isWithParkBlock ?
+            parkBlock(pr, stopping, {
+              isAcceptUnavailable: published.isAcceptUnavailable,
+              reason: published.reason,
+            })
+          : []
+        )
       )
-    )
-  );
+    );
+  };
+
+  postSummary(published.verdict === 'parked' && !published.isUnattended);
   appendEvent(effects, auditFolder, {
     kind: 'published',
     reason: published.reason,
@@ -348,7 +370,14 @@ export const publishVerdict = (
   replaceBuildCost(context, published.calls);
   postStatusAndHandOff(
     context,
-    {repository, statusHead, stopping},
+    {
+      postParkBlock: () => {
+        postSummary(true);
+      },
+      repository,
+      statusHead,
+      stopping,
+    },
     {
       ...published,
       verdict: published.verdict,

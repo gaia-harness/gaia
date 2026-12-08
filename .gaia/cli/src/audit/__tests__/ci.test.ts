@@ -158,7 +158,7 @@ describe('waitForCi', () => {
   });
 
   test('blames a check that passed before and fails now', async () => {
-    const {context} = setup({
+    const {context, effects} = setup({
       heads: {
         [NEW_HEAD]: {runs: [checkRun('failure')]},
         [OLD_HEAD]: {runs: [checkRun('success', '1')]},
@@ -168,6 +168,11 @@ describe('waitForCi', () => {
     const result = await waitForCi(context);
 
     expect(result.kind).toBe('new-failures');
+    // A stalled log download is stopped like every other gh call.
+    expect(
+      effects.runs.find((run) => run.args.includes('--log-failed'))?.options
+        ?.timeoutSeconds
+    ).toBeGreaterThan(0);
 
     const findings = result.kind === 'new-failures' ? result.findings : [];
 
@@ -312,6 +317,7 @@ describe('waitForCi', () => {
 
   test.each([
     [5, 'CI did not finish'],
+    [124, 'CI did not finish'],
     [3, 'the base branch conflicts with the pull request'],
     [6, 'closed'],
     [2, 'refused'],

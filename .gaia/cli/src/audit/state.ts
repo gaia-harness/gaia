@@ -165,6 +165,8 @@ export type AuditState = {
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
+  /** The branch changes what records an accept, so no accept counts for it. */
+  isAcceptUnavailable?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
    * person's accepts may clear the head with nothing run again.
@@ -256,7 +258,7 @@ export type FlowContext = {
   briefFile: string;
   call: StepCall;
   effects: Effects;
-  /** The brief lists at least one requirement. */
+  /** The brief lists at least one requirement or a ruling by a person. */
   hasRequirements: boolean;
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;

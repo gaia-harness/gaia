@@ -157,6 +157,9 @@ describe('a park that stopped on findings', () => {
 
     expect(parkCall).toContain('--no-comment');
     expect(parkCall).not.toContain('--body-file');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'audit-accept 12 1: <why this is by design>'
+    );
   });
 
   test('a merge-base park script without the comment flags is handed the detail alone', () => {
@@ -379,8 +382,9 @@ describe('accepts', () => {
         },
         state: emptyAuditState(),
       } as unknown as Parameters<typeof auditFlow>[0])
-    ).rejects.toThrow('cannot read the review prompt');
+    ).rejects.toThrow('cannot read the review-brief prompt');
 
+    // The review reads the brief for a ruling alone, with no requirement.
     expect(effects.files.get(`${FOLDER}/brief.md`)).toContain(
       'Their reason: reason 2'
     );
@@ -417,10 +421,102 @@ describe('accepts', () => {
         },
         state,
       } as unknown as Parameters<typeof auditFlow>[0])
-    ).rejects.toThrow('cannot read the review prompt');
+    ).rejects.toThrow('cannot read the review-brief prompt');
 
     expect(state.accepted).toEqual(emptyAuditState().accepted);
   });
+
+  // The hook, every library it loads before it writes the accept, and the
+  // settings that register it: each runs from the audited branch's own tree.
+  test.each([
+    '.claude/hooks/audit-loop-grant.sh',
+    '.claude/hooks/lib/audit-park-accept.sh',
+    '.claude/settings.json',
+    'apps/web/.claude/settings.json',
+    '.gaia/scripts/audit-budget-lib.sh',
+    '.gaia/scripts/audit-key-lib.sh',
+    '.gaia/scripts/audit-loop-allowance-lib.sh',
+    '.gaia/scripts/audit-loop-automatic-lib.sh',
+    '.gaia/scripts/audit-loop-eval.sh',
+    '.gaia/scripts/audit-loop-report-lib.sh',
+    '.gaia/scripts/audit-loop-round-lib.sh',
+    '.gaia/scripts/audit-loop-signals-lib.sh',
+    '.gaia/scripts/audit-loop-state-lib.sh',
+    '.gaia/scripts/audit-loop-stop-lib.sh',
+    '.gaia/scripts/audit-triage-lib.sh',
+    '.gaia/scripts/audit-veto-lib.sh',
+    '.gaia/scripts/audit-veto-spans-lib.sh',
+    '.gaia/scripts/branch-authorship-lib.sh',
+    '.gaia/scripts/branch-name-lib.sh',
+    '.gaia/scripts/context-checkpoint-lib.sh',
+    '.gaia/scripts/exclusive-lock-lib.sh',
+    '.gaia/scripts/filing-outcomes-lib.sh',
+    '.gaia/scripts/main-root-lib.sh',
+  ])(
+    'a pull request that changes %s has no accept clear its parked head or enter its brief',
+    async (changed) => {
+      const effects = fakeEffects({
+        onRun: (call) => {
+          if (isGh(call, 'pr', 'view')) {
+            return ok(JSON.stringify({body: '', closingIssuesReferences: []}));
+          }
+
+          if (call.command === 'find') {
+            return ok(`${RECORDS}/accept-${OTHER_HEAD}.json\n`);
+          }
+
+          // Git as it answers when the pull request changes this one file: a
+          // diff limited to other paths comes back empty.
+          const paths = call.args.slice(call.args.indexOf('--') + 1);
+          const isSeen =
+            call.args.includes('diff') &&
+            (!call.args.includes('--') ||
+              paths.some(
+                (entry) => changed === entry || changed.startsWith(`${entry}/`)
+              ));
+
+          if (!isSeen) return undefined;
+
+          // Only a quiet diff reports a change through its exit code.
+          return call.args.includes('--quiet') ? fail('') : ok(`${changed}\n`);
+        },
+      });
+
+      effects.files.set(STOPPING, published(parked).files.get(STOPPING) ?? '');
+      // Every finding accepted on the parked head, and one on an earlier head.
+      seedAccepts(effects, HEAD, [1, 2]);
+      seedAccepts(effects, OTHER_HEAD, [1]);
+
+      const state = emptyAuditState();
+
+      // Reaching the review step is what shows the head was not cleared.
+      await expect(
+        auditFlow({
+          call: () => {
+            throw new Error('stop here');
+          },
+          effects,
+          options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+          preflight: {
+            auditFolder: FOLDER,
+            base: BASE,
+            machineryRoot: '/machinery',
+            preAuditHead: HEAD,
+            runFolder: '/main/.gaia/local/runs/feat/x',
+          },
+          state,
+        } as unknown as Parameters<typeof auditFlow>[0])
+      ).rejects.toThrow('cannot read the review');
+
+      expect(state.accepted).toEqual(emptyAuditState().accepted);
+
+      const brief = effects.files.get(`${FOLDER}/brief.md`);
+
+      expect(brief).toBeDefined();
+      expect(brief).not.toContain('reason 1');
+      expect(brief).not.toContain('reason 2');
+    }
+  );
 
   test('a rerun that accepts every finding of a park that cut the audit short ends only after the PR review, the final gate and the later stages', async () => {
     const ran: string[] = [];

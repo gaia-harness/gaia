@@ -690,7 +690,105 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'calls/fixer-1.prompt.txt',
     'calls/fixer-1.out.json',
     'calls/fixer-1.stderr.txt',
+    'child-sessions.txt',
+    'events.jsonl',
+    'fix-1/dispositions.json',
+    'fix-1/baseline.json',
+    'fix-1/extra-1.paths',
+    'fix-1/verifier-1.json',
+    'fix-1/verifier-bin-1/audit-fix-verify.sh',
+    'gate-fix-1.log',
+    'oracles/react-doctor.txt',
+    'oracles/knip.json',
+    'oracles/knip.err',
+    'oracles/advisories.log',
+    'park-comment.md',
+    'pr-body.md',
+    'pr-comment.md',
+    'read-only-attempt/guard-denials.jsonl',
+    'worthiness/route.json',
+    // The merge base copies, including a hook only the settings register.
+    ...trustedMachineryPaths.map(
+      (trusted) => `machinery/${probePath(trusted)}`
+    ),
+    'machinery/.claude/settings.json',
+    'machinery/.claude/hooks/registered-hook.sh',
   ])('is denied a file-tool edit of %s', (file) => {
     expect(isEditDenied(`${auditFolder}/${file}`)).toBe(true);
   });
+});
+
+// Claude Code applies a `Read` rule to every file-reading tool and reads a
+// leading `//` as an absolute path. No other rule form is counted here.
+const isReadDenied = (rules: readonly string[], file: string): boolean =>
+  rules.some((rule) => {
+    const glob = /^Read\(\/(\/.+)\)$/.exec(rule)?.[1];
+
+    return glob !== undefined && picomatch.isMatch(file, glob, {dot: true});
+  });
+
+describe("an audit child that reads other children's prompts and answers", () => {
+  const auditFolder = '/main/.gaia/local/runs/feat/x/audit/t';
+
+  // The `--settings` file a child of each shape is launched with.
+  const childDenyRules = (
+    shape: 'agentRead' | 'agentWrite' | 'readOnly'
+  ): string[] => {
+    // The read-only rows come from the real shell library, so it runs.
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'bash' ? realEffects.run(command, args) : undefined,
+    });
+    const input = {
+      auditFolder,
+      machineryRoot: REPOSITORY_ROOT,
+      mainRoot: '/main',
+    };
+    const {instructionsFile, writeSettingsFile} = writeChildIsolation(
+      effects,
+      input
+    );
+    const argv = shapeArguments(
+      {
+        deadlineSeconds: 900,
+        kind: 'fixer',
+        label: 'Fix',
+        prompt: 'fix',
+        shape,
+        step: 'fixer-1',
+      },
+      {
+        auditFolder,
+        instructionsFile,
+        readOnlySettingsFile: writeReadOnlySettings(effects, {
+          ...input,
+          root: '/worktree',
+        }),
+        writeSettingsFile,
+      }
+    );
+    const settings = JSON.parse(
+      effects.files.get(argv[argv.indexOf('--settings') + 1] ?? '') ?? '{}'
+    ) as {permissions?: {deny?: string[]}};
+
+    return settings.permissions?.deny ?? [];
+  };
+
+  describe.each(['readOnly', 'agentRead', 'agentWrite'] as const)(
+    'in the %s shape',
+    (shape) => {
+      test.each([
+        'calls/review.prompt.txt',
+        'calls/review.out.json',
+        'calls/review.stderr.txt',
+        'calls/fixer-1.prompt.txt',
+        'calls/fixer-1.out.json',
+        'calls/fixer-1.stderr.txt',
+      ])('is denied a file-tool read of %s', (file) => {
+        expect(
+          isReadDenied(childDenyRules(shape), `${auditFolder}/${file}`)
+        ).toBe(true);
+      });
+    }
+  );
 });

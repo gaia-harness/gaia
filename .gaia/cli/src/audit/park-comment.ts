@@ -51,8 +51,15 @@ const HIGHEST_ACCEPT_NUMBER = 99;
 
 const acceptBullet = (
   pr: number,
-  findings: readonly StoppingFinding[]
+  findings: readonly StoppingFinding[],
+  isAcceptUnavailable: boolean
 ): string[] => {
+  if (isAcceptUnavailable && findings.length > 0) {
+    return [
+      '- **Accepting is not available:** this pull request changes the files that record an accept, so none counts for it.',
+    ];
+  }
+
   if (findings.length > HIGHEST_ACCEPT_NUMBER) {
     return [
       `- **Accepting is not available:** this park lists ${findings.length} findings and an accept line numbers at most ${HIGHEST_ACCEPT_NUMBER}. Fix some and run the audit again.`,
@@ -77,7 +84,10 @@ const acceptBullet = (
 export const parkBlock = (
   pr: number,
   findings: readonly StoppingFinding[],
-  reason: string
+  {
+    isAcceptUnavailable = false,
+    reason,
+  }: {isAcceptUnavailable?: boolean; reason: string}
 ): string[] => [
   findings.length === 0 ?
     'It stopped before it could finish:'
@@ -89,7 +99,7 @@ export const parkBlock = (
   '',
   '- **Fix it**, push, and run the audit again.',
   '- **Disagree with it?** Say why in the PR description or an issue this PR closes. The next audit reads them, though a model still decides whether your reasoning covers this finding.',
-  ...acceptBullet(pr, findings),
+  ...acceptBullet(pr, findings, isAcceptUnavailable),
   '',
   'Run the audit again from the checkout that holds this branch:',
   '',
@@ -102,13 +112,19 @@ export const renderParkComment = (
   {
     findings,
     head,
+    isAcceptUnavailable,
     reason,
-  }: {findings: readonly StoppingFinding[]; head: string; reason: string}
+  }: {
+    findings: readonly StoppingFinding[];
+    head: string;
+    isAcceptUnavailable?: boolean;
+    reason: string;
+  }
 ): string =>
   `${[
     '**The audit stopped on this pull request and needs you.**',
     '',
-    ...parkBlock(pr, findings, reason),
+    ...parkBlock(pr, findings, {isAcceptUnavailable, reason}),
     '',
     `The full findings are in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;

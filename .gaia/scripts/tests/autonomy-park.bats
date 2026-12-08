@@ -88,7 +88,23 @@ no_side_effects() {
   grep -qx -- '- PR: #34' "$RUN_DIRECTORY/STATE.md"
 }
 
+# ask_for_grant_line: turns on `grant_line` for audit-checkpoint in the
+# fixture's reason codes. No shipped reason asks for one.
+ask_for_grant_line() {
+  jq '.reasons["audit-checkpoint"].grant_line = true' "$REASONS" > "$REASONS.edited" &&
+    mv "$REASONS.edited" "$REASONS"
+}
+
+@test "audit-checkpoint offers no grant line to type, since nothing records one" {
+  park --reason audit-checkpoint --pr 34
+  [ "$status" -eq 0 ]
+  grep -q 'audit-grant' "$GH_BODY" && return 1
+  grep -q 'Grant line' "$RUN_DIRECTORY/STATE.md" && return 1
+  true
+}
+
 @test "audit-checkpoint: the comment and the state carry the brief's grant line, fenced alone" {
+  ask_for_grant_line
   park --reason audit-checkpoint --pr 34
   [ "$status" -eq 0 ]
   [ "$(grep -n -x 'audit-grant 2' "$GH_BODY" | cut -d: -f1)" -gt 1 ]
@@ -98,6 +114,7 @@ no_side_effects() {
 }
 
 @test "audit-checkpoint with no audit loop state is refused before any side effect" {
+  ask_for_grant_line
   EVAL_GRANT_LINE="" park --reason audit-checkpoint --pr 34
   [ "$status" -eq 2 ]
   [[ "$output" == *"no grant line"* ]]
@@ -155,13 +172,9 @@ no_side_effects() {
   [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park:question -->' ]
 }
 
-@test "a plan-style branch name does not trip the machine-local reference scan on a PR comment" {
-  git -C "$WORK" checkout -q -b feat/spec-123-login
-  park --reason merge-ready --pr 5
-  [ "$status" -eq 0 ]
-  grep -qF 'spec-123' "$GH_BODY" && return 1
-  grep -qx 'pr comment 5 --body-file .*' "$GH_LOG"
-}
+# No case covers a plan-style branch name: the comment never carries the branch,
+# so the machine-local reference scan, which reads only the caller's text, never
+# sees one.
 
 @test "--no-comment saves the state, pushes and writes the marker, with no gh call" {
   park --reason audit --pr 34 --detail "final gate: typecheck" --no-comment
