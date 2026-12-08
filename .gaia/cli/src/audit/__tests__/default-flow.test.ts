@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import type {CiResult} from '../ci.js';
+import type {DefaultFlowSteps} from '../default-flow.js';
+import {runDefaultFlow} from '../default-flow.js';
 import {AuditStop} from '../model.js';
-import type {SlimSteps} from '../slim.js';
-import {runSlimFlow} from '../slim.js';
 import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -18,19 +18,18 @@ type Script = {
 
 const harness = (
   script: Script
-): {context: FlowContext; log: string[]; steps: SlimSteps} => {
+): {context: FlowContext; log: string[]; steps: DefaultFlowSteps} => {
   const log: string[] = [];
   const context = flowContext(
     fakeEffects(),
     async () => {
-      throw new Error('the slim flow never calls a model itself');
+      throw new Error('the default flow never calls a model itself');
     },
     {isUnattendedAutonomy: script.isUnattended ?? false}
   );
   const ci = [...(script.ci ?? [])];
   const reasons = script.signal ?? [];
-  const steps: SlimSteps = {
-    fullAuditSignal: () => ({isFired: reasons.length > 0, reasons}),
+  const steps: DefaultFlowSteps = {
     repairFinalGate: async (_context, maximumRepairs) => {
       log.push(`final-gate repairs<=${maximumRepairs}`);
 
@@ -45,12 +44,7 @@ const harness = (
 
       return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
     },
-    runFullFlow: async (flowContext_, steps_) => {
-      const routed = steps_?.routeAudit(flowContext_);
-
-      log.push(`full ${routed?.route}: ${routed?.reason}`);
-    },
-    runReview: async (_context, step) => {
+    runReview: async (_context, {step}) => {
       log.push(`review ${step}`);
 
       const raised = (script.review ?? []).map((partial, index) =>
@@ -61,9 +55,20 @@ const harness = (
 
       return raised;
     },
+    runSpecialistFlow: async (flowContext_, steps_) => {
+      const routed = steps_?.routeAudit(flowContext_);
+
+      log.push(`specialist ${routed?.route}: ${routed?.reason}`);
+    },
     runWorthiness: async () => {
       log.push('worthiness');
     },
+    specialistAuditSignal: () => ({
+      findingCounts: {critical: 0, major: 0, security: 0},
+      firedPaths: [],
+      isFired: reasons.length > 0,
+      reasons,
+    }),
     waitForCi: async () => {
       log.push('ci');
 
@@ -74,67 +79,67 @@ const harness = (
   return {context, log, steps};
 };
 
-describe('runSlimFlow', () => {
+describe('runDefaultFlow', () => {
   test('one review, one fix, the final gate with one repair, worthiness and CI, then clean', async () => {
     const {context, log, steps} = harness({review: [{severity: 'Minor'}]});
 
-    await runSlimFlow(context, steps);
+    await runDefaultFlow(context, steps);
 
     expect(log).toEqual([
-      'review slim-review',
-      'fix review slim-review#1',
+      'review first-review',
+      'fix review first-review#1',
       'final-gate repairs<=1',
       'worthiness',
       'ci',
     ]);
-    expect(context.state.route).toBe('slim');
+    expect(context.state.route).toBe('default');
     expect(context.state.routeReason).toBe(
-      'full audit not offered: no signal fired'
+      'specialist audit not offered: no signal fired'
     );
   });
 
   test('no findings means no fix', async () => {
     const {context, log, steps} = harness({});
 
-    await runSlimFlow(context, steps);
+    await runDefaultFlow(context, steps);
 
     expect(log[1]).toBe('final-gate repairs<=1');
   });
 
-  test('a fired signal attended finishes slim and names the offer, never escalating', async () => {
+  test('a fired signal attended finishes the audit and names the offer, never escalating', async () => {
     const {context, log, steps} = harness({
       signal: ['.github/workflows/ci.yml changed'],
     });
 
-    await runSlimFlow(context, steps);
+    await runDefaultFlow(context, steps);
 
-    expect(log.some((line) => line.startsWith('full'))).toBe(false);
+    expect(log.some((line) => line.startsWith('specialist'))).toBe(false);
     expect(context.state.routeReason).toBe(
-      'full audit offered: .github/workflows/ci.yml changed'
+      'specialist audit offered: .github/workflows/ci.yml changed'
     );
-    expect(context.state.fullAuditSignal?.isFired).toBe(true);
+    expect(context.state.specialistAuditSignal?.isFired).toBe(true);
   });
 
-  test('a fired signal unattended runs the full flow on top of the slim fix, instead of the slim tail', async () => {
+  test('a fired signal unattended runs the specialist flow on top of the audit fix, instead of the audit tail', async () => {
     const {context, log, steps} = harness({
       isUnattended: true,
       review: [{severity: 'Major'}],
-      signal: ['the slim review raised a Major: slim-review#1'],
+      signal: ['the review raised a Major: first-review#1'],
     });
 
-    await runSlimFlow(context, steps);
+    await runDefaultFlow(context, steps);
 
     expect(log).toEqual([
-      'review slim-review',
-      'fix review slim-review#1',
-      'full full: slim, then full: the slim review raised a Major: slim-review#1',
+      'review first-review',
+      'fix review first-review#1',
+      'specialist specialist: audit, then specialist: the review raised a Major: first-review#1',
     ]);
   });
 
-  test('no signal unattended stops at slim', async () => {
+  test('no signal unattended stops after the audit', async () => {
     const {context, log, steps} = harness({isUnattended: true});
 
-    await runSlimFlow(context, steps);
+    await runDefaultFlow(context, steps);
 
     expect(log.at(-1)).toBe('ci');
   });
@@ -145,8 +150,8 @@ describe('runSlimFlow', () => {
       review: [{severity: 'Critical'}],
     });
 
-    await expect(runSlimFlow(context, steps)).rejects.toThrow(
-      /a confirmed Critical was left open: slim-review#1/
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      /a confirmed Critical was left open: first-review#1/
     );
   });
 
@@ -157,7 +162,7 @@ describe('runSlimFlow', () => {
     };
     const {context, log, steps} = harness({ci: [failure, failure]});
 
-    await expect(runSlimFlow(context, steps)).rejects.toThrow(AuditStop);
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
     expect(log.slice(-3)).toEqual(['ci', 'fix ci ci#1', 'ci']);
   });
 });

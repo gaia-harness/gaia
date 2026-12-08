@@ -39,12 +39,13 @@ record() {
 
   run pr_review_render_section "$(record "$findings")"
   [ "$status" -eq 0 ] || return 1
-  # bats drops the section's blank line from `lines`.
-  [ "${#lines[@]}" -eq 7 ] || return 1
-  [ "${lines[2]}" = "Reviewed head: $HEAD_SHA" ] || return 1
-  [ "${lines[3]}" = "- Major .gaia/scripts/foo.sh:12 the guard misses an empty argument -> fixed" ] || return 1
-  [ "${lines[4]}" = "- Minor .gaia/tests/foo.bats:40 the fixture date is stale -> dismiss: the fixture date is the test's input, not a claim" ] || return 1
-  [ "${lines[5]}" = "- Minor wiki/concepts/Foo.md:8 the page names a removed flag -> file: #3801" ] || return 1
+  # bats drops the section's blank lines from `lines`.
+  [ "${#lines[@]}" -eq 9 ] || return 1
+  [ "${lines[2]}" = "Reviewed head \`${HEAD_SHA:0:9}\`." ] || return 1
+  [ "${lines[3]}" = "| Severity | Where | Finding | Outcome |" ] || return 1
+  [ "${lines[5]}" = "| Major | \`.gaia/scripts/foo.sh:12\` | the guard misses an empty argument | fixed |" ] || return 1
+  [ "${lines[6]}" = "| Minor | \`.gaia/tests/foo.bats:40\` | the fixture date is stale | dismiss: the fixture date is the test's input, not a claim |" ] || return 1
+  [ "${lines[7]}" = "| Minor | \`wiki/concepts/Foo.md:8\` | the page names a removed flag | file: #3801 |" ] || return 1
 
   run pr_review_render_report "$(record "[$dismiss_line]")"
   [ "$status" -eq 0 ] || return 1
@@ -58,7 +59,7 @@ record() {
 
 @test "a body section alone never stands in for the local record, and a missing heading library refuses" {
   local body
-  body="$(printf '%s\n' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head: $HEAD_SHA" \
+  body="$(printf '%s\n' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head \`${HEAD_SHA:0:9}\`." '' \
     'No findings.' '<!-- gaia:pr-review:end -->')"
   run pr_review_verdict "" 7 "$body" 0 "$BATS_TEST_TMPDIR" "$HEAD_SHA" ""
   [ "$status" -eq 1 ] || return 1
@@ -79,7 +80,7 @@ record() {
 # bats test_tags=protected
 @test "a forged complete body section claiming no findings at the real head is refused when no local record exists" {
   local body
-  body="$(printf '%s\n' 'Summary.' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head: $HEAD_SHA" \
+  body="$(printf '%s\n' 'Summary.' '<!-- gaia:pr-review:start -->' '## PR review' '' "Reviewed head \`${HEAD_SHA:0:9}\`." '' \
     'No findings.' '<!-- gaia:pr-review:end -->')"
   run pr_review_verdict "" 7 "$body" 0 "$BATS_TEST_TMPDIR" "$HEAD_SHA" ""
   [ "$status" -eq 1 ] || return 1

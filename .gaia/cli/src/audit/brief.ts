@@ -291,10 +291,14 @@ const distill = async (
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>,
   prompt: string
 ): Promise<Requirement[]> => {
-  const attempt = async (step: string): Promise<Requirement[] | undefined> => {
+  const attempt = async (
+    step: string,
+    label: string
+  ): Promise<Requirement[] | undefined> => {
     const result = await call({
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
       kind: 'distiller',
+      label,
       model: 'sonnet',
       prompt,
       shape: 'readOnly',
@@ -310,7 +314,8 @@ const distill = async (
     return result.isOk && parsed.success ? parsed.data.requirements : undefined;
   };
   const requirements =
-    (await attempt('distiller-1')) ?? (await attempt('distiller-2'));
+    (await attempt('distiller-1', 'Brief')) ??
+    (await attempt('distiller-2', 'Brief (retry)'));
 
   if (requirements === undefined) {
     throw new AuditStop(

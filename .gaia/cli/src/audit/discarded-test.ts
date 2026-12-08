@@ -1,0 +1,70 @@
+/**
+ * Held-out security tests an abandoned fix reset away: marking the findings
+ * they proved, clearing the mark when a later fix re-proves them, and parking
+ * on any that stay unproven.
+ */
+import type {FixSession} from './fix-session.js';
+import {AuditStop} from './model.js';
+import type {Finding, FlowContext} from './state.js';
+import {logEvent} from './state.js';
+
+/**
+ * For an abandoned fix: the reset deleted its held-out tests, so the findings
+ * they raised are recorded and never go to the judge. The hole each test
+ * proved is still in the branch, so the mark keeps the audit from ending clean.
+ */
+export const discardHeldOut = (
+  session: FixSession,
+  targets: readonly Finding[]
+): void => {
+  for (const finding of session.heldOut) {
+    finding.outcome = 'recorded';
+    finding.discardedTestTargets = targets.map((target) => target.id);
+  }
+
+  session.heldOut.length = 0;
+};
+
+/**
+ * For a committed fix: a discarded hole counts as closed only when this fix
+ * fixed every finding the abandoned one targeted and its own security tests
+ * all pass. A fix that wrote none proves nothing about the hole.
+ */
+export const clearReprovenTests = (
+  session: FixSession,
+  targets: readonly Finding[]
+): void => {
+  if (session.securityPaths.length === 0 || session.heldOut.length > 0) return;
+
+  const fixed = new Set(
+    targets
+      .filter((target) => target.outcome === 'fixed')
+      .map((target) => target.id)
+  );
+
+  for (const finding of session.context.state.findings) {
+    if (finding.discardedTestTargets?.every((id) => fixed.has(id)) === true) {
+      delete finding.discardedTestTargets;
+    }
+  }
+};
+
+/**
+ * Parks on a discarded hole no later fix re-proved. Call it only where no
+ * remaining step retries the findings, so no gate or CI wait is spent first.
+ */
+export const parkOnDiscardedTest = (context: FlowContext): void => {
+  const unproven = context.state.findings.find(
+    (finding) => finding.discardedTestTargets !== undefined
+  );
+
+  if (unproven === undefined) return;
+
+  // The park reason is published, so the id stays in the local log.
+  logEvent(context, {finding: unproven.id, kind: 'security-test-discarded'});
+
+  throw new AuditStop(
+    'parked',
+    'an abandoned fix discarded a failing security test (recorded locally)'
+  );
+};

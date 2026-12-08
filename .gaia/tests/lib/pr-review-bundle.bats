@@ -289,7 +289,29 @@ open_record() {
   [ "$(jq -r '.spec' "$RUN_FOLDER/pr-review.json")" = none ] || return 1
   run bash "$SCRIPTS/pr-review-gate.sh" section --run-folder "$RUN_FOLDER"
   [ "$status" -eq 0 ] || return 1
-  grep -qxF 'Coverage: no spec.' <<<"$output" || return 1
+  grep -qE '^Reviewed head `[0-9a-f]{9}`; coverage: no spec\.$' <<<"$output" || return 1
+}
+
+@test "a body line led by NBSP is not a stamp to the strip under a UTF-8 locale" {
+  local nbsp_line
+  nbsp_line="$(printf '\xc2\xa0<!-- gaia-pr-body-head: abc -->')"
+  # Only an awk that counts NBSP as `[[:space:]]` under UTF-8 (BSD) strips the
+  # line without the C-locale pin, so a recording shim asserts the pin itself.
+  local real_awk locale_log="$BATS_TEST_TMPDIR/awk-locale"
+  real_awk="$(command -v awk)"
+  mkdir -p "$BATS_TEST_TMPDIR/awk-shim"
+  printf '#!/bin/sh\nprintf "%%s\\n" "${LC_ALL:-}" >>"%s"\nexec "%s" "$@"\n' \
+    "$locale_log" "$real_awk" >"$BATS_TEST_TMPDIR/awk-shim/awk"
+  chmod +x "$BATS_TEST_TMPDIR/awk-shim/awk"
+  PATH="$BATS_TEST_TMPDIR/awk-shim:$PATH"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/pr-body-stamp.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/pr-review-bundle-lib.sh"
+  LC_ALL=en_US.UTF-8 run prb_strip_body <<<"$nbsp_line"
+  [ "$status" -eq 0 ] || return 1
+  [ "$output" = "$nbsp_line" ] || return 1
+  [ "$(cat "$locale_log")" = C ] || return 1
 }
 
 @test "an absent CHANGELOG or PR template is named absent" {

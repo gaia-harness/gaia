@@ -8,7 +8,7 @@ import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
-import type {FullAuditSignal} from './signal.js';
+import type {SpecialistAuditSignal} from './signal.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -20,20 +20,26 @@ export const severities = ['Critical', 'Major', 'Minor'] as const;
 type ChallengerVerdict =
   'downgrade' | 'refuted' | 'requirement-conflict' | 'stands';
 
-/** What happened to a finding by the end of the audit. */
-type FindingOutcome =
-  | 'disputed'
-  | 'fixed'
-  | 'open'
-  | 'polish'
-  | 'protected'
-  | 'recorded'
-  | 'refuted';
+/**
+ * What can happen to a finding by the end of the audit, in the order the PR
+ * comment tallies them.
+ */
+export const findingOutcomes = [
+  'fixed',
+  'refuted',
+  'disputed',
+  'recorded',
+  'polish',
+  'open',
+  'protected',
+] as const;
+
+type FindingOutcome = (typeof findingOutcomes)[number];
 
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
-const auditRoutes = ['full', 'light', 'slim'] as const;
+const auditRoutes = ['default', 'light', 'specialist'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
 const recordRoutes = [...auditRoutes, 'none'] as const;
@@ -47,6 +53,11 @@ export type Finding = {
   challengerText?: string;
   /** The required repair approach: a dispute's quoted requirement or a judge's redirect. */
   direction?: string;
+  /**
+   * Set when an abandoned fix reset away the failing test that proved this
+   * finding, holding the ids that fix targeted. While set, no clean verdict.
+   */
+  discardedTestTargets?: string[];
   failureScenario: string;
   file: string;
   id: string;
@@ -71,6 +82,8 @@ export type ModelCallRecord = {
   cliCostUsd: number;
   exitCode: number;
   kind: string;
+  /** The step's display name in the comment's cost table. */
+  label: string;
   model: string;
   sessionId: string;
   step: string;
@@ -139,8 +152,6 @@ export type AuditState = {
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
-  /** Set by the slim flow: whether the full audit is offered, and why. */
-  fullAuditSignal: FullAuditSignal | undefined;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
   leftovers: Leftover[];
@@ -150,8 +161,14 @@ export type AuditState = {
   route: RecordRoute;
   routeReason: string;
   rulings: string[];
+  securityTests: SecurityTestRecord[];
   sources: BriefSources | undefined;
+  /** Set by the default flow: whether the specialist audit is offered, and why. */
+  specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
+  /** The worthiness pass's tally, or why it could not run. */
+  testValue: TestValueRecord | undefined;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
@@ -164,16 +181,31 @@ export type FixRecord = {
   round: number;
 };
 
+/** One security test the audit wrote, and how it ended. */
+export type SecurityTestRecord = {
+  file: string;
+  status: 'held-out' | 'passing' | 'passing-after-fix';
+  title: string;
+};
+
 /** One model call as a step asks for it; the session adds the deadline. */
 export type StepCall = (
   spec: Omit<CallSpec, 'deadlineSeconds'>
 ) => Promise<CallResult>;
 
+export type TestValueRecord =
+  | {
+      checked: number;
+      recorded: number;
+      /** Tests the evaluator gave no verdict for; absent when there are none. */
+      unjudged?: number;
+    }
+  | {failure: string};
+
 export const emptyAuditState = (): AuditState => ({
   ciPreexisting: [],
   findings: [],
   fixes: [],
-  fullAuditSignal: undefined,
   isPreAuditCiSettled: false,
   leftovers: [],
   oracles: '',
@@ -182,8 +214,11 @@ export const emptyAuditState = (): AuditState => ({
   route: 'none',
   routeReason: 'not routed',
   rulings: [],
+  securityTests: [],
   sources: undefined,
+  specialistAuditSignal: undefined,
   tests: [],
+  testValue: undefined,
 });
 
 /** Everything a flow step reads: one audit's facts, its calls and its state. */

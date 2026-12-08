@@ -7,7 +7,24 @@ import path from 'node:path';
 import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
+import {
+  asSentenceEnd,
+  cell,
+  codeSpan,
+  duration,
+  isSpecialistAudit,
+  listAnd,
+  listOr,
+  money,
+  plural,
+  totalCost,
+} from './comment-format.js';
+import {offeredFields, offerLines} from './comment-offer.js';
+import {costSection, oracleSection, testsSection} from './comment-tables.js';
 import type {Effects} from './effects.js';
+import {runBounded} from './gate.js';
+import type {PricedCall} from './publish.js';
+import type {SpecialistAuditSignal} from './signal.js';
 import type {
   Finding,
   Leftover,
@@ -15,8 +32,10 @@ import type {
   RecordRoute,
   RecordVerdict,
   Requirement,
+  SecurityTestRecord,
+  TestValueRecord,
 } from './state.js';
-import {appendEvent, severities} from './state.js';
+import {appendEvent, findingOutcomes, severities} from './state.js';
 
 export {SUMMARY_MARKER};
 
@@ -25,81 +44,148 @@ export const FINDINGS_START = '<!-- gaia-audit-findings:start -->';
 export const FINDINGS_END = '<!-- gaia-audit-findings:end -->';
 
 export type AuditSummary = {
-  /** Ledger-priced dollars per call, in `calls` order. */
-  callCostsUsd: readonly number[];
   calls: readonly ModelCallRecord[];
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
   head: string;
+  /** `--specialist` was given; names the audit when it stopped before routing. */
+  isSpecialistRequested: boolean;
   leftovers: readonly Leftover[];
   oracles: string;
+  /** Ledger-priced dollars and costliest model per call, in `calls` order. */
+  pricedCalls: readonly PricedCall[];
   reason: string;
   requirementQuestions: readonly string[];
   requirements: readonly Requirement[];
   route: RecordRoute;
   routeReason: string;
   rulings: readonly string[];
+  securityTests: readonly SecurityTestRecord[];
   sources: BriefSources | undefined;
+  specialistAuditSignal: SpecialistAuditSignal | undefined;
   tests: readonly string[];
+  testValue: TestValueRecord | undefined;
   verdict: RecordVerdict;
   wallSeconds: number;
 };
 
-const money = (dollars: number): string => `$${dollars.toFixed(2)}`;
-
-const duration = (seconds: number): string =>
-  `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`;
-
-const cell = (text: string): string =>
-  text
-    .replaceAll('|', String.raw`\|`)
-    .replaceAll(/\s+/g, ' ')
-    .trim();
-
-const bullets = (items: readonly string[], empty: string): string[] =>
-  items.length === 0 ? [`- ${empty}`] : items.map((item) => `- ${item}`);
-
 const where = (finding: Finding): string =>
   finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
-const verdictLine = (summary: AuditSummary): string[] => {
-  const reason = summary.reason === '' ? '' : `: ${summary.reason}`;
+/** The step a finding came from, named as the cost table names it. */
+const sourceLabel = (source: string): string => {
+  if (source.includes('fix-review')) return 'Fix review';
+  if (source === 'pr-review') return 'PR review';
+  if (source === 'ci') return 'CI';
+  if (source === 'final-gate') return 'Final gate';
+  if (source.startsWith('security-test')) return 'Security test';
+  if (source.endsWith('review')) return 'Review';
 
-  return [
-    `## GAIA audit: ${summary.verdict}${reason}`,
-    '',
-    `Head \`${summary.head}\`. Route: **${summary.route}** (${summary.routeReason}).`,
-  ];
+  return source;
 };
 
-const sourcesLine = (sources: BriefSources | undefined): string => {
-  if (sources === undefined) return 'Sources: none read.';
+const findingsOutcome = (findings: readonly Finding[]): string => {
+  if (findings.length === 0) return 'no findings';
 
-  const issueList = sources.issues.map((number) => `#${number}`).join(', ');
-  const parts = [
-    `${sources.captureRows} captured rows from ${sources.sessions} sessions`,
-    sources.issues.length === 0 ? 'no closing issues' : `issues ${issueList}`,
-    sources.usedPrDescription ? 'the PR description' : 'no PR description',
+  const tiers = new Set(findings.map((finding) => finding.severity));
+  const [only] = tiers;
+  const noun =
+    tiers.size === 1 && only !== undefined ?
+      plural(findings.length, `${only} finding`)
+    : plural(findings.length, 'finding');
+  const counts = findingOutcomes
+    .map(
+      (outcome) =>
+        [
+          outcome,
+          findings.filter((finding) => finding.outcome === outcome).length,
+        ] as const
+    )
+    .filter(([, count]) => count > 0);
+  const [first] = counts;
+
+  if (counts.length === 1 && first !== undefined) {
+    return findings.length === 1 ?
+        `${noun}, ${first[0]}`
+      : `${noun}, all ${first[0]}`;
+  }
+
+  const tally = counts
+    .map(([outcome, count]) => `${count} ${outcome}`)
+    .join(', ');
+
+  return `${noun}; ${tally}`;
+};
+
+// The visible findings' outcome. A run whose every finding was diverted says
+// so rather than `no findings`, which the diverted count below contradicts.
+const openingOutcome = (findings: readonly Finding[]): string => {
+  const visible = findings.filter((finding) => !finding.isSecurity);
+  const diverted = findings.length - visible.length;
+
+  if (visible.length === 0 && diverted > 0) {
+    return `no findings shown; ${plural(diverted, 'security finding')} diverted`;
+  }
+
+  return findingsOutcome(visible);
+};
+
+const openingLines = (summary: AuditSummary): string[] => {
+  const name = isSpecialistAudit(summary) ? 'Specialist audit' : 'Audit';
+  const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
+  const figures = `${money(totalCost(summary))}, ${duration(summary.wallSeconds)}, ${plural(summary.calls.length, 'model call')}.`;
+  const line =
+    summary.verdict === 'clean' ?
+      `${subject}: ${openingOutcome(summary.findings)}. ${figures}`
+    : `${subject}: ${summary.verdict} because ${asSentenceEnd(summary.reason)}`;
+
+  return [`## GAIA audit: ${summary.verdict}`, '', line];
+};
+
+const sourcesText = (sources: BriefSources): string => {
+  const issueReferences = sources.issues.map((number) => `#${number}`);
+  const issues =
+    sources.issues.length === 0 ?
+      []
+    : [
+        `${sources.issues.length === 1 ? 'issue' : 'issues'} ${listAnd(issueReferences)}`,
+      ];
+  const captured =
+    sources.captureRows === 0 ?
+      'no captured prompts'
+    : `${plural(sources.captureRows, 'captured prompt')} from ${plural(sources.sessions, 'session')}`;
+  const items = [
+    ...(sources.usedPrDescription ? ['the PR description'] : []),
+    ...issues,
+    captured,
   ];
+  const noIssues = sources.issues.length === 0 ? '; no closing issues' : '';
   const dropped =
     sources.droppedRows === 0 ?
       ''
-    : ` The ${sources.droppedRows} oldest captured rows were left out to fit the input cap.`;
+    : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
 
-  return `Sources: ${parts.join(', ')}.${dropped}`;
+  return `${listAnd(items)}${noIssues}.${dropped}`;
 };
 
-const requirementSection = (summary: AuditSummary): string[] => [
-  '### Requirements judged against',
-  '',
-  sourcesLine(summary.sources),
-  '',
-  ...(summary.requirements.length === 0 ?
-    [NO_REQUIREMENTS_LINE]
-  : summary.requirements.map((requirement) =>
+const judgedAgainstLines = (summary: AuditSummary): string[] => {
+  const read =
+    summary.sources === undefined ?
+      'nothing; the audit stopped before reading its sources.'
+    : sourcesText(summary.sources);
+  const count = summary.requirements.length;
+
+  if (count === 0) {
+    return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];
+  }
+
+  return [
+    `**Judged against:** ${read} ${plural(count, 'requirement')}:`,
+    ...summary.requirements.map((requirement) =>
       requirementLine({...requirement, text: cell(requirement.text)})
-    )),
-];
+    ),
+  ];
+};
 
 const findingSection = (findings: readonly Finding[]): string[] => {
   const visible = findings.filter((finding) => !finding.isSecurity);
@@ -112,7 +198,7 @@ const findingSection = (findings: readonly Finding[]): string[] => {
             ''
           : `; challenger ${finding.challenger}`;
 
-        return `| ${severity} | \`${cell(where(finding))}\` | ${cell(finding.summary)} | ${finding.source} | ${finding.outcome}${challenger} |`;
+        return `| ${severity} | ${codeSpan(cell(where(finding)))} | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
       })
   );
 
@@ -125,103 +211,136 @@ const findingSection = (findings: readonly Finding[]): string[] => {
   ];
 };
 
-const costSection = (summary: AuditSummary): string[] => {
-  const total = summary.callCostsUsd.reduce((sum, cost) => sum + cost, 0);
-  const rows = summary.calls.map(
-    (call, index) =>
-      `| ${call.step} | ${call.model} | ${money(summary.callCostsUsd[index] ?? 0)} | ${duration(call.wallSeconds)} |`
-  );
-
-  return [
-    '### Cost and time',
-    '',
-    `Audit model cost ${money(total)}, wall ${duration(summary.wallSeconds)}, ${summary.calls.length} model calls.`,
-    '',
-    '| Step | Model | Cost | Time |',
-    '| --- | --- | --- | --- |',
-    ...(rows.length === 0 ? ['| - | - | - | - |'] : rows),
-  ];
-};
+const bulletSection = (heading: string, items: readonly string[]): string[] =>
+  items.length === 0 ?
+    []
+  : [heading, '', ...items.map((item) => `- ${item}`), ''];
 
 // A field value carries no space, so the key's fields split on spaces.
 const keyValue = (text: string): string =>
   text.trim().replaceAll(/\s+/g, '-') || 'none';
 
-/** The keyed findings span: one machine-readable line per visible finding. */
-export const renderFindingsBlock = (findings: readonly Finding[]): string => {
-  const visible = findings.filter((finding) => !finding.isSecurity);
-  const diverted = findings.length - visible.length;
+const runLine = (summary: AuditSummary): string => {
+  const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';
+
+  return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
+};
+
+/** The keyed findings span: the run's totals, then one line per visible finding. */
+export const renderFindingsBlock = (summary: AuditSummary): string => {
+  const visible = summary.findings.filter((finding) => !finding.isSecurity);
+  const diverted = summary.findings.length - visible.length;
 
   return [
     FINDINGS_START,
+    runLine(summary),
     ...visible.map(
       (finding) =>
-        `<!-- gaia-audit-finding: v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
+        `<!-- gaia-audit-finding: v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
     ),
     `<!-- gaia-audit-diverted: ${diverted} -->`,
     FINDINGS_END,
   ].join('\n');
 };
 
+// The sections a run left empty fold into one line; the specialist-only ones
+// are named only when the specialist audit ran. Challengers run only on the
+// specialist route: the light route skips them.
+const emptySections = (
+  summary: AuditSummary,
+  polish: readonly string[]
+): string[] => {
+  const isSpecialist = isSpecialistAudit(summary);
+
+  return [
+    ...(summary.route === 'specialist' && summary.rulings.length === 0 ?
+      ['challenger or judge rulings']
+    : []),
+    ...(polish.length === 0 ? ['polish'] : []),
+    ...(summary.requirementQuestions.length === 0 ?
+      ['open requirement questions']
+    : []),
+    ...(isSpecialist && summary.oracles === '' ? ['oracles'] : []),
+    ...(summary.ciPreexisting.length === 0 ?
+      ['checks already red before the audit']
+    : []),
+  ];
+};
+
+// A run that stopped early may never have reached the review or CI, so it
+// claims only that nothing was recorded, not that all was clear.
+const emptyLead = (verdict: AuditSummary['verdict']): string =>
+  verdict === 'clean' ?
+    'Nothing to report for'
+  : 'Nothing recorded before the audit stopped for';
+
 /** The whole summary comment, marker first. */
 export const renderComment = (summary: AuditSummary): string => {
-  const polish = summary.findings.filter(
-    (finding) => finding.outcome === 'polish' && !finding.isSecurity
-  );
-  const diverted = summary.findings.filter((finding) => finding.isSecurity);
+  const isSpecialist = isSpecialistAudit(summary);
+  const polish = summary.findings
+    .filter((finding) => finding.outcome === 'polish' && !finding.isSecurity)
+    .map((finding) => `${codeSpan(where(finding))} ${cell(finding.summary)}`);
+  const diverted = summary.findings.filter(
+    (finding) => finding.isSecurity
+  ).length;
+  const empty = emptySections(summary, polish);
+  const offer = offerLines(summary);
   const lines = [
     SUMMARY_MARKER,
-    ...verdictLine(summary),
+    ...openingLines(summary),
     '',
-    ...requirementSection(summary),
+    ...(offer.length === 0 ? [] : [...offer, '']),
+    ...judgedAgainstLines(summary),
     '',
     ...findingSection(summary.findings),
     '',
-    '### Polish recorded (not fixed)',
-    '',
-    ...bullets(
-      polish.map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`),
-      'none'
+    ...(isSpecialist ?
+      bulletSection('### Challenger and judge rulings', summary.rulings)
+    : []),
+    ...bulletSection(
+      '### Open requirement questions',
+      summary.requirementQuestions
     ),
+    ...bulletSection('### Polish recorded (not fixed)', polish),
+    ...testsSection(summary),
     '',
-    '### Open requirement questions',
-    '',
-    ...bullets(summary.requirementQuestions, 'none'),
-    '',
-    '### Challenger and judge rulings',
-    '',
-    ...bullets(summary.rulings, 'none'),
-    '',
-    '### Tests',
-    '',
-    ...bullets(summary.tests, 'none'),
-    '',
-    '### CI',
-    '',
-    ...bullets(
-      summary.ciPreexisting.map(
-        (check) => `${check}: already red before the audit`
-      ),
-      'no check was red before the audit'
+    ...(isSpecialist && summary.oracles !== '' ?
+      [...oracleSection(summary.oracles), '']
+    : []),
+    ...bulletSection(
+      '### Checks already red before the audit',
+      summary.ciPreexisting.map(cell)
     ),
-    '',
-    '### Oracles (advisory)',
-    '',
-    summary.oracles === '' ? '- none ran' : summary.oracles,
-    '',
+    ...(empty.length === 0 ?
+      []
+    : [
+        `${emptyLead(summary.verdict)} ${listOr(empty)}.${isSpecialist ? '' : ' Challenger rulings and oracles belong to the specialist audit, which did not run.'}`,
+        '',
+      ]),
+    ...(diverted === 0 ?
+      []
+    : [
+        `Diverted security findings: ${diverted} (recorded locally, not shown).`,
+        '',
+      ]),
     ...costSection(summary),
-    '',
-    `Diverted security findings: ${diverted.length}.`,
     '',
     renderLeftovers(summary.leftovers),
     '',
-    renderFindingsBlock(summary.findings),
+    renderFindingsBlock(summary),
   ];
 
   return `${lines.join('\n')}\n`;
 };
 
 const LOCAL_REFERENCE_PLACEHOLDER = '[local path]';
+
+// One grep pass over a comment-sized text; a stall would hang publish.
+const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
+
+// `machine-local-ref-lib.sh text` exits 2 when it cannot scan; `runBounded`
+// exits 124 at its deadline. Either leaves the scan's hits unknown.
+const SCAN_FAILED_EXITS = new Set([2, 124]);
 
 /**
  * Text bound for GitHub, with every machine-local reference replaced: the
@@ -246,17 +365,17 @@ export const scrubForGitHub = (
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  const scan = effects.run(
-    'bash',
-    [
+  const scan = runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
       path.join(machineryRoot, '.gaia/scripts/machine-local-ref-lib.sh'),
       'text',
       '-',
     ],
-    {cwd: root, input: scrubbed}
-  );
+    input: scrubbed,
+  });
 
-  if (scan.exitCode === 2) {
+  if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {
       kind: 'scrub-scan-failed',
       stderr: scan.stderr.slice(-500),

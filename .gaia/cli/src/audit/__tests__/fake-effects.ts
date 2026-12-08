@@ -23,6 +23,12 @@ export type RunCall = {
   options?: RunOptions;
 };
 
+/** The command a call runs, with a bounded run's deadline wrapper taken off. */
+export const argvOf = (call: RunCall): readonly string[] =>
+  call.command === 'bash' && call.args[2] === 'bounded-run' ?
+    call.args.slice(4)
+  : [call.command, ...call.args];
+
 type RunHandler = (call: RunCall) => ProcessResult | undefined;
 
 export const ok = (stdout = ''): ProcessResult => ({

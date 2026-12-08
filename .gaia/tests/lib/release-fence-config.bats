@@ -10,7 +10,7 @@
 #   S1     the scrub strips maintainer-only keys from both package.json files.
 #   S2     the scrub strips the release-notes skill override from the shipped
 #          root and frontend .claude/settings.json and keeps their siblings.
-#   S3     the scrub strips the full-audit signal's maintainer-only globs.
+#   S3     the scrub strips the specialist-audit signal's maintainer-only globs.
 #
 # Assertion style per .claude/rules/bats-assertions.md.
 #
@@ -114,8 +114,8 @@ manifest_keys() {
   done
 }
 
-@test "S3: the full-audit signal's maintainer-only globs are stripped from the shipped file and its adopter globs stay" {
-  signal=".gaia/audit/full-audit-signal.json"
+@test "S3: the specialist-audit signal's maintainer-only globs are stripped from the shipped file and its adopter globs stay" {
+  signal=".gaia/audit/specialist-audit-signal.json"
   staging="$BATS_TEST_TMPDIR/staging"
   mkdir -p "$staging/.gaia/audit"
   cp "$REPO_ROOT/$signal" "$staging/$signal"
@@ -125,7 +125,7 @@ manifest_keys() {
     /^  - type: /{ if (keep) exit; inblock = ($0 == "  - type: json-strip"); buf = ""; next }
     inblock && /^    paths:/{ buf = buf $0 "\n"; next }
     inblock && /^    keys:/{ buf = buf $0 "\n"; next }
-    inblock && /^      - /{ buf = buf $0 "\n"; if ($0 ~ /"\.gaia\/audit\/full-audit-signal\.json"/) keep = 1; next }
+    inblock && /^      - /{ buf = buf $0 "\n"; if ($0 ~ /"\.gaia\/audit\/specialist-audit-signal\.json"/) keep = 1; next }
     END { if (keep) printf "%s", buf }
   ' "$REPO_ROOT/.gaia/release-scrub.yml")"
   printf '%s\n' "$block" | grep -qF '"maintainerPaths"'

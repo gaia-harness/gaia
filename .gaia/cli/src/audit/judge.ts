@@ -3,7 +3,12 @@ import {z} from 'zod';
  * The judge: one fresh read-only call on a Critical or Major still standing
  * at the audit's bound. It refutes, redirects or parks; it never accepts.
  */
-import {findingLocation, freshStep, pathSafe} from './challenge.js';
+import {
+  findingLocation,
+  freshStep,
+  publicName,
+  publicStem,
+} from './challenge.js';
 import {readPrompt} from './model.js';
 import {parseJson} from './preflight.js';
 import type {Finding, FlowContext} from './state.js';
@@ -103,10 +108,11 @@ export const judgeFinding = async (
       source,
       summary,
     }));
-  const step = freshStep(context, `judge-${pathSafe(finding.id)}`);
+  const step = freshStep(context, `judge-${publicStem(context, finding)}`);
   const result = await callStep(context, {
     jsonSchema: JUDGE_OUTPUT_SCHEMA,
     kind: 'judge',
+    label: `Judge: ${publicName(finding)}`,
     model: 'opus',
     prompt: readPrompt(context, 'judge', {
       BRIEF_FILE: context.briefFile,
@@ -140,14 +146,21 @@ export const judgeFinding = async (
     reasoning: reply.reasoning ?? '',
   };
 
+  const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
+
+  // The rulings reach the public PR comment, so a security finding's line
+  // carries no id, location or model text; its reasoning stays in the log.
   context.state.rulings.push(
-    `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${ruling.reasoning.slice(0, RULING_REASONING_LIMIT)}`
+    finding.isSecurity ?
+      `Judge on a security finding: ${ruling.decision}.`
+    : `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
   );
   logEvent(context, {
     asked: ruling.asked,
     decision: ruling.decision,
     finding: finding.id,
     kind: 'judge',
+    ...(finding.isSecurity ? {reasoning} : {}),
   });
 
   return ruling;

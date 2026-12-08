@@ -18,6 +18,7 @@ const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 const spec = (overrides: Partial<CallSpec> = {}): CallSpec => ({
   deadlineSeconds: 900,
   kind: 'distiller',
+  label: 'Test',
   prompt: 'distill',
   shape: 'readOnly',
   step: 'distiller-1',

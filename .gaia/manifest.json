@@ -229,7 +229,7 @@
     ".gaia/audit-ci.yml": "shared",
     ".gaia/audit/checklists/github-workflows.md": "owned",
     ".gaia/audit/checklists/shell.md": "owned",
-    ".gaia/audit/full-audit-signal.json": "shared",
+    ".gaia/audit/specialist-audit-signal.json": "shared",
     ".gaia/audit/prompts/challenger.md": "owned",
     ".gaia/audit/prompts/dispute.md": "owned",
     ".gaia/audit/prompts/distiller.md": "owned",

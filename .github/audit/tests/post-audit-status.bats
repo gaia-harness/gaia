@@ -179,7 +179,7 @@ case "$1" in
         else
           . "$PLANT_REVIEW_HELPER"; plant_review_record feat/review-fixture 7 "$(cat "$pushed_head_file")"
           printf '<!-- gaia-pr-body-head: %s -->\n' "$(cat "$pushed_head_file")"
-          printf '<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: %s\nNo findings.\n<!-- gaia:pr-review:end -->\n' "$(cat "$pushed_head_file")"
+          printf '<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `%.9s`.\n\nNo findings.\n<!-- gaia:pr-review:end -->\n' "$(cat "$pushed_head_file")"
         fi
         exit 0
         ;;
@@ -771,7 +771,7 @@ ABSENT_TIP=0123456789abcdef0123456789abcdef01234567
 # $1 (default: the sandbox's origin/main). Call again after HEAD or the base moves.
 refresh_stub() {
   GH_STUB_BASE_TIP="${1:-$(git -C "$SANDBOX" rev-parse refs/remotes/origin/main)}"
-  GH_STUB_PR_JSON="$(jq -n --arg head "$(git -C "$SANDBOX" rev-parse HEAD)" '{headRefOid: $head, number: 7, headRefName: "feat/review-fixture", title: "", files: [], body: "<!-- gaia-pr-body-head: \($head) -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: \($head)\nNo findings.\n<!-- gaia:pr-review:end -->"}')"
+  GH_STUB_PR_JSON="$(jq -n --arg head "$(git -C "$SANDBOX" rev-parse HEAD)" '{headRefOid: $head, number: 7, headRefName: "feat/review-fixture", title: "", files: [], body: "<!-- gaia-pr-body-head: \($head) -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `\($head[0:9])`.\n\nNo findings.\n<!-- gaia:pr-review:end -->"}')"
   export GH_STUB_BASE_TIP GH_STUB_PR_JSON
   . "$THIS_DIRECTORY/../../../.gaia/tests/helpers/plant-review-record.sh"
   plant_review_record feat/review-fixture 7 "$(git -C "$SANDBOX" rev-parse HEAD)" "$SANDBOX"

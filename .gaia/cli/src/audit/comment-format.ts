@@ -1,0 +1,93 @@
+/** Text helpers the audit comment's sections share. */
+import type {AuditSummary} from './comment.js';
+import type {RecordRoute} from './state.js';
+
+const SECONDS_PER_HOUR = 3600;
+
+const SECONDS_PER_MINUTE = 60;
+
+export const money = (dollars: number): string => `$${dollars.toFixed(2)}`;
+
+const twoDigits = (value: number): string => String(value).padStart(2, '0');
+
+/** `4m10s` under an hour, `1h22m` from an hour up. */
+export const duration = (seconds: number): string =>
+  seconds >= SECONDS_PER_HOUR ?
+    `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE))}m`
+  : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
+
+/** Text safe inside one Markdown table cell. */
+export const cell = (text: string): string =>
+  text
+    .replaceAll('|', String.raw`\|`)
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+
+/**
+ * A Markdown code span around `text`, fenced longer than any backtick run
+ * inside it and padded so a backtick at either end is not read as the fence.
+ */
+export const codeSpan = (text: string): string => {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run) => run.length)
+  );
+
+  if (longestRun === 0) return `\`${text}\``;
+
+  const fence = '`'.repeat(longestRun + 1);
+
+  return `${fence} ${text} ${fence}`;
+};
+
+/**
+ * A stop reason closing a sentence: a run of periods or ellipses becomes one
+ * period, and a question or exclamation keeps its own mark.
+ */
+export const asSentenceEnd = (reason: string): string => {
+  const text = reason.trim() || 'no reason was recorded';
+  const stripped = text.replace(/(?<![.…])[.…]+$/, '') || text;
+
+  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
+};
+
+export const plural = (count: number, word: string): string =>
+  `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** `a`, `a and b`, `a, b, and c`. */
+export const listAnd = (items: readonly string[]): string =>
+  items.length <= 2 ?
+    items.join(' and ')
+  : `${items.slice(0, -1).join(', ')}, and ${items.at(-1) ?? ''}`;
+
+/** `a`, `a or b`, `a, b or c`. */
+export const listOr = (items: readonly string[]): string =>
+  items.length <= 1 ?
+    items.join('')
+  : `${items.slice(0, -1).join(', ')} or ${items.at(-1) ?? ''}`;
+
+/**
+ * A model id as a person reads it: `claude-sonnet-5-5` is `Sonnet 5.5`. An
+ * id that does not parse prints as recorded.
+ */
+export const modelDisplayName = (id: string): string => {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+
+  if (match === null) return id;
+
+  const [, family = '', major = '', minor] = match;
+  const version = minor === undefined ? major : `${major}.${minor}`;
+
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`;
+};
+
+const isSpecialistRoute = (route: RecordRoute): boolean =>
+  route === 'light' || route === 'specialist';
+
+/** The specialist audit ran, or was asked for and the run stopped before routing. */
+export const isSpecialistAudit = (summary: AuditSummary): boolean =>
+  isSpecialistRoute(summary.route) ||
+  (summary.route === 'none' && summary.isSpecialistRequested);
+
+export const totalCost = (summary: AuditSummary): number =>
+  summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);

@@ -324,9 +324,9 @@ auditors:
       # calls: a change to one changes what those calls are asked to do.
       - ".gaia/audit/prompts/**"
       - ".gaia/audit/checklists/**"
-      # The full-audit signal globs the driver reads: a change to one changes
-      # which pull requests the full audit is offered on.
-      - ".gaia/audit/full-audit-signal.json"
+      # The specialist-audit signal globs the driver reads: a change to one
+      # changes which pull requests the specialist audit is offered on.
+      - ".gaia/audit/specialist-audit-signal.json"
       # Story sources the migration repairs read as input (CSF3 originals and
       # the upstream codemod's output), stored under suffixes so no story
       # reader loads them; their contents decide what the repair tests prove.

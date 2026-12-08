@@ -26,6 +26,7 @@ const callResult = (overrides: Partial<CallResult>): CallResult => ({
     cliCostUsd: 0,
     exitCode: 0,
     kind: 'judge',
+    label: 'Test',
     model: 'opus',
     sessionId: 'j',
     step: 'judge',

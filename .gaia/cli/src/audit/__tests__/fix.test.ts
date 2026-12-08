@@ -1,8 +1,11 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
+import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
+import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
+import {settleLeftovers} from '../run.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -17,7 +20,10 @@ import {
   writer,
 } from './fix-world.js';
 
-vi.mock('../challenge.js', () => ({settleDispute: vi.fn(async () => {})}));
+vi.mock(import('../challenge.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  settleDispute: vi.fn(async () => {}),
+}));
 
 beforeEach(() => {
   vi.mocked(settleDispute).mockClear();
@@ -144,7 +150,29 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(true);
     expect(specs[1]?.prompt).toContain('test-deleted: src/a.test.ts');
     expect(context.state.tests).toEqual([
-      'fix 1 refused: test-deleted: src/a.test.ts',
+      'A fix attempt in round 1 was refused: it deleted a test.',
+    ]);
+  });
+
+  test('a test lost on both attempts is noted once, then the round is abandoned', async () => {
+    const world = newWorld({
+      verdicts: [
+        ['test-deleted: src/a.test.ts'],
+        ['test-deleted: src/a.test.ts'],
+      ],
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(context.state.tests).toEqual([
+      'A fix attempt in round 1 was refused: it deleted a test.',
+      'Fix round 1 was abandoned (the fix verifier refused it); none of its fixes was committed.',
     ]);
   });
 
@@ -350,7 +378,9 @@ describe('the security writer', () => {
       'run',
       'app/routes/x.test.ts',
     ]);
-    expect(context.state.tests[0]).toMatch(/^security test passing/);
+    expect(context.state.securityTests).toEqual([
+      expect.objectContaining({file: testFile, status: 'passing'}),
+    ]);
   });
 
   test('a written test runs from the package that owns it', async () => {
@@ -392,8 +422,11 @@ describe('the security writer', () => {
 
     expect(specs[2]?.resume).toBe('security-writer-session');
     expect(context.state.tests).toEqual([
-      'writer edit refused: only owners read',
+      'A security test edit was refused and reverted (access).',
     ]);
+    expect(effects.files.get(`${AUDIT}/events.jsonl`)).toContain(
+      '"behavior":"only owners read"'
+    );
     expect(effects.runs.some((run) => run.command === 'rm')).toBe(true);
   });
 
@@ -416,7 +449,196 @@ describe('the security writer', () => {
       severity: 'Major',
     });
     expect(context.state.findings).toContain(outcome.heldOut[0]);
-    expect(context.state.tests[0]).toMatch(/held out of the commit/);
+    expect(context.state.securityTests).toEqual([
+      expect.objectContaining({file: testFile, status: 'held-out'}),
+    ]);
+  });
+
+  test('the PR comment counts a held-out security test, never naming its file or title', async () => {
+    const world = newWorld({securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    const title = 'refuses a stranger';
+
+    expect(context.state.securityTests).toEqual([
+      {file: testFile, status: 'held-out', title},
+    ]);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).toContain(
+      'The audit wrote 1 security test for the fixes; it fails after one code fix and was held out of the commit.'
+    );
+    expect(comment).not.toContain(testFile);
+    expect(comment).not.toContain(title);
+    expect(comment).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
+  });
+
+  test('an abandoned fix round claims no security tests and says why it was abandoned', async () => {
+    const world = newWorld({gate: {unit: [1, 1]}});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(outcome.isCommitted).toBe(false);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).not.toContain('for the fixes');
+    expect(comment).not.toContain(testFile);
+    expect(comment).toContain(
+      '- Fix round 1 was abandoned (gate failed at unit); none of its fixes was committed.'
+    );
+  });
+
+  test('an abandoned fix round leaves no held-out finding standing for a test the reset deleted', async () => {
+    const world = newWorld({gate: {unit: [1, 1]}, securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+    const raised = context.state.findings.filter(
+      (entry) => entry.file === testFile
+    );
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(outcome.heldOut).toEqual([]);
+    expect(raised.map((entry) => entry.outcome)).toEqual(['recorded']);
+
+    // Even with every other finding settled, the proven hole blocks clean.
+    for (const entry of context.state.findings) {
+      if (entry.outcome === 'open') entry.outcome = 'fixed';
+    }
+
+    expect(() => {
+      settleLeftovers(context);
+    }).toThrow(
+      new AuditStop(
+        'parked',
+        'an abandoned fix discarded a failing security test (recorded locally)'
+      )
+    );
+    expect(effects.files.get(`${AUDIT}/events.jsonl`)).toContain(
+      `"finding":"${raised[0]?.id ?? ''}"`
+    );
+  });
+
+  test('an abandoned fix round publishes only the class of a commit refusal, never its output', async () => {
+    const world = newWorld({commitExit: 1});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const target = finding();
+
+    await runFix(context, 'round-1', [target]);
+
+    // The fixture's refused commit prints `refused`; the finding keeps it.
+    expect(target.notes).toContain('fix 1 failed: commit refused: refused');
+    expect(context.state.tests).toEqual([
+      'Fix round 1 was abandoned (commit refused); none of its fixes was committed.',
+    ]);
+  });
+
+  test('a held-out security test finding keeps its path out of the findings table, finding markers and leftovers', async () => {
+    const world = newWorld({securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(outcome.heldOut).toEqual([
+      expect.objectContaining({file: testFile}),
+    ]);
+    expect(context.state.findings).toContain(outcome.heldOut[0]);
+
+    // The outcome settleLeftovers carries a finding into the leftovers with,
+    // so only the diversion keeps this one out of them.
+    for (const held of outcome.heldOut) held.outcome = 'recorded';
+    settleLeftovers(context);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    const between = (start: string, end: string): string => {
+      const from = comment.indexOf(start);
+      const to = comment.indexOf(end, from);
+
+      expect(from).toBeGreaterThanOrEqual(0);
+      expect(to).toBeGreaterThan(from);
+
+      return comment.slice(from, to);
+    };
+    const findingsTable = between('### Findings', '\n\n');
+    const findingMarkers = between(FINDINGS_START, FINDINGS_END);
+    const leftovers = between(
+      '<!-- gaia-audit-leftovers:start -->',
+      '<!-- gaia-audit-leftovers:end -->'
+    );
+
+    expect(findingsTable).not.toContain(testFile);
+    expect(findingMarkers).not.toContain(testFile);
+    expect(findingMarkers).toContain('<!-- gaia-audit-diverted: 1 -->');
+    expect(leftovers).not.toContain(testFile);
+    expect(
+      context.state.leftovers.some((leftover) => leftover.path === testFile)
+    ).toBe(false);
+    expect(comment).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
   });
 
   test('cannot_write is recorded', async () => {
@@ -434,9 +656,100 @@ describe('the security writer', () => {
     await runFix(context, 'round-1', [finding()]);
 
     expect(context.state.tests).toEqual([
-      'security test cannot_write (access): only owners read: no entry point',
+      'A security test could not be written (access).',
+    ]);
+
+    const events = effects.files.get(`${AUDIT}/events.jsonl`) ?? '';
+
+    expect(events).toContain('"behavior":"only owners read"');
+    expect(events).toContain('"reason":"no entry point"');
+  });
+
+  test('a kind outside access, forgery and secret never reaches the public notes', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [
+          {
+            behavior: 'only owners read',
+            kind: 'IDOR on /api/admin/users lets any user read',
+          },
+        ],
+      }),
+      writer(world, effects, {
+        reason: 'no entry point',
+        status: 'cannot_write',
+      }),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(context.state.tests).toEqual([
+      'A security test could not be written.',
     ]);
   });
+
+  const freeTextKind = 'IDOR on /api/admin/users lets any user read';
+
+  test.for<{
+    note: string;
+    path: string;
+    status: string;
+    worldOptions: Partial<World>;
+  }>([
+    {
+      note: 'A security test could not be written.',
+      path: 'cannot_write',
+      status: 'cannot_write',
+      worldOptions: {},
+    },
+    {
+      note: 'A security test edit was refused and reverted.',
+      path: 'a refused edit',
+      status: 'written',
+      worldOptions: {writerChecks: [1, 1], writerDelta: [testFile]},
+    },
+  ])(
+    'a kind outside access, forgery and secret never reaches the public PR comment ($path)',
+    async ({note, status, worldOptions}) => {
+      const world = newWorld(worldOptions);
+      const effects = worldEffects(world);
+      const {call, specs} = scriptedCalls([
+        fixer(world, effects, {
+          behaviors: [{behavior: 'only owners read', kind: freeTextKind}],
+        }),
+        writer(world, effects, {
+          file: testFile,
+          reason: 'no entry point',
+          status,
+        }),
+        idle,
+      ]);
+      const context = flowContext(effects, call);
+
+      await runFix(context, 'round-1', [finding()]);
+
+      expect(specs[1]?.prompt).toContain(freeTextKind);
+      expect(context.state.tests).toEqual([note]);
+
+      const comment = renderComment({
+        ...context.state,
+        calls: [],
+        head: 'a'.repeat(40),
+        isSpecialistRequested: false,
+        pricedCalls: [],
+        reason: '',
+        verdict: 'clean',
+        wallSeconds: 1,
+      });
+
+      expect(comment).toContain(note);
+      expect(comment).not.toContain(freeTextKind);
+      expect(comment).not.toContain('/api/admin/users');
+    }
+  );
 });
 
 describe('the fix-tier gate', () => {
@@ -607,4 +920,14 @@ describe('excludeUntracked', () => {
 
     expect(effects.files.get('/tree/.git/info/exclude')).toBe('/mine.log\n');
   });
+});
+
+test.each([
+  [1, 1, 'Fix'],
+  [1, 2, 'Fix (second pass)'],
+  [1, 3, 'Fix (pass 3)'],
+  [2, 1, 'Fix, round 2'],
+  [2, 2, 'Fix, round 2 (second pass)'],
+])('fixer round %i attempt %i is labelled %s', (round, attempt, label) => {
+  expect(fixerLabel(round, attempt)).toBe(label);
 });

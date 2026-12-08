@@ -19,6 +19,14 @@ import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
 
+// The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
+const securityKinds: readonly string[] = ['access', 'forgery', 'secret'];
+
+// The fixer writes `kind` freely and it can describe the hole; the tests
+// notes reach the public PR comment, so only a known kind is named there.
+const kindNote = (kind: string): string =>
+  securityKinds.includes(kind) ? ` (${kind})` : '';
+
 type WrittenTest = {
   behavior: string;
   file: string;
@@ -141,9 +149,11 @@ const holdOutRedTest = (
   session.securityPaths = session.securityPaths.filter(
     (file) => file !== test.file
   );
-  session.context.state.tests.push(
-    `security test failing after one code fix, held out of the commit: ${test.file} › ${test.title}`
-  );
+  session.context.state.securityTests.push({
+    file: test.file,
+    status: 'held-out',
+    title: test.title,
+  });
 
   const [standing] = addFindings(
     session.context,
@@ -152,8 +162,12 @@ const holdOutRedTest = (
       {
         failure_scenario: test.behavior,
         file: test.file,
+        // A held-out test marks a gap the fix did not close, and its file
+        // name often names that gap, so the finding is diverted like any
+        // security finding: the public comment carries only its count.
+        security: true,
         severity: 'Major',
-        summary: `security test fails after one code fix: ${test.title}`,
+        summary: 'security test fails after one code fix',
       },
     ]
   );
@@ -171,9 +185,11 @@ const runWrittenTest = async (
   snapshot: string
 ): Promise<void> => {
   if (runSecurityTest(session, test.file)) {
-    session.context.state.tests.push(
-      `security test passing: ${test.file} › ${test.title}`
-    );
+    session.context.state.securityTests.push({
+      file: test.file,
+      status: 'passing',
+      title: test.title,
+    });
 
     return;
   }
@@ -185,9 +201,11 @@ const runWrittenTest = async (
   await verifyWithRetry(session, session.securityPaths);
 
   if (runSecurityTest(session, test.file)) {
-    session.context.state.tests.push(
-      `security test passing after one code fix: ${test.file} › ${test.title}`
-    );
+    session.context.state.securityTests.push({
+      file: test.file,
+      status: 'passing-after-fix',
+      title: test.title,
+    });
 
     return;
   }
@@ -209,9 +227,11 @@ const writeOne = async (
     REPORT: report,
     ROOT: session.context.root,
   };
+  const label = `Security tests ${index}`;
   const first = await callStep(session.context, {
     agent: 'security-test-writer',
     kind: 'security-writer',
+    label,
     prompt: readPrompt(session.context, 'security-writer', values),
     shape: 'agentWrite',
     step,
@@ -223,6 +243,7 @@ const writeOne = async (
     await callStep(session.context, {
       agent: 'security-test-writer',
       kind: 'security-writer',
+      label: `${label} (retry)`,
       prompt: readPrompt(session.context, 'security-writer-refused', {
         ERRORS: delta.errors,
         REPORT: report,
@@ -236,8 +257,10 @@ const writeOne = async (
 
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
+    // The behavior describes the vulnerability being fixed, so it stays in
+    // the local event log; the tests notes reach the public PR comment.
     session.context.state.tests.push(
-      `writer edit refused: ${behavior.behavior}`
+      `A security test edit was refused and reverted${kindNote(behavior.kind)}.`
     );
     logEvent(session.context, {
       behavior: behavior.behavior,
@@ -258,8 +281,13 @@ const writeOne = async (
 
   for (const test of notWritten) {
     session.context.state.tests.push(
-      `security test cannot_write (${behavior.kind}): ${behavior.behavior}: ${test.reason || 'no reason given'}`
+      `A security test could not be written${kindNote(behavior.kind)}.`
     );
+    logEvent(session.context, {
+      behavior: behavior.behavior,
+      kind: 'writer-cannot-write',
+      reason: test.reason || 'no reason given',
+    });
   }
 
   for (const test of written) {
@@ -303,6 +331,7 @@ export const repairWriterFile = async (
   await callStep(session.context, {
     agent: 'security-test-writer',
     kind: 'security-writer',
+    label: 'Security test check',
     prompt: readPrompt(session.context, 'security-writer-gate', {
       FILE: file,
       LOG: gate.logFile,
@@ -317,5 +346,7 @@ export const repairWriterFile = async (
 
   restoreFromTree(session, writer.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);
-  session.context.state.tests.push(`writer edit refused: ${file}`);
+  session.context.state.tests.push(
+    'A security test repair was refused and reverted.'
+  );
 };

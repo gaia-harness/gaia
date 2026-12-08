@@ -11,7 +11,7 @@ tags: [promoted, decisions]
 
 # PR Review Step
 
-A pull request the merge hook bypasses (out of audit scope, or a manifest-only `chore(deps)` bump) is owed one independent, read-only review of the whole PR before it merges, by the `pr-reviewer` agent; of audited pull requests, the full audit route runs its own and the slim and light routes run none ([[Audit Driver]]). [[PR Merge Workflow]] `## Run the audit` owns when it runs, `.claude/skills/gaia/references/pr-review.md` owns the procedure, and `.claude/hooks/lib/pr-review-verdict.sh` owns what a complete review record is. This page records the choices behind that design and why each was made.
+A pull request the merge hook bypasses (out of audit scope, or a manifest-only `chore(deps)` bump) is owed one independent, read-only review of the whole PR before it merges, by the `pr-reviewer` agent; of audited pull requests, the specialist route runs its own and the audit and the light route run none ([[Audit Driver]]). [[PR Merge Workflow]] `## Run the audit` owns when it runs, `.claude/skills/gaia/references/pr-review.md` owns the procedure, and `.claude/hooks/lib/pr-review-verdict.sh` owns what a complete review record is. This page records the choices behind that design and why each was made.
 
 ## Decisions
 

@@ -23,6 +23,24 @@ export const gitText = (context: FlowContext, ...args: string[]): string => {
   return result.stdout.trim();
 };
 
+/**
+ * The result, or a throw of `<label> failed: <stderr>` on a non-zero exit;
+ * `exit <code>` stands in for an empty stderr.
+ */
+export const succeeded = (
+  label: string,
+  result: ProcessResult
+): ProcessResult => {
+  if (result.exitCode !== 0) {
+    const stderr = result.stderr.trim();
+    const cause = stderr === '' ? `exit ${result.exitCode}` : stderr;
+
+    throw new Error(`${label} failed: ${cause}`);
+  }
+
+  return result;
+};
+
 export const lines = (text: string): string[] =>
   text.split('\n').filter((line) => line !== '');
 

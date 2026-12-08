@@ -45,7 +45,16 @@ export type RunOptions = {
   env?: Readonly<Record<string, string | undefined>>;
   /** Written to the child's stdin; without it stdin is closed. */
   input?: string;
+  /**
+   * Stops the child past this many seconds and reports exit 124 with
+   * `timed out after <n>s`. Only the direct child is signalled, so a command
+   * that leaves a grandchild holding its output needs the audit's bounded run.
+   */
+  timeoutSeconds?: number;
 };
+
+// A deadline's exit code, as `timeout(1)` reports one.
+const TIMED_OUT_EXIT = 124;
 
 type GhFailure = {
   exitCode: number;
@@ -91,7 +100,25 @@ export const run = (
     // window runs past 1 MiB, so the default reads it as a gh failure.
     maxBuffer: MAX_GIT_BUFFER_BYTES,
     stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    timeout:
+      options.timeoutSeconds === undefined ?
+        undefined
+      : options.timeoutSeconds * 1000,
   });
+
+  const spawnError: NodeJS.ErrnoException | undefined = result.error;
+
+  if (
+    options.timeoutSeconds !== undefined &&
+    spawnError?.code === 'ETIMEDOUT'
+  ) {
+    return {
+      exitCode: TIMED_OUT_EXIT,
+      stderr: `timed out after ${options.timeoutSeconds}s`,
+      // A timed-out child did spawn, so its partial stdout is set.
+      stdout: result.stdout,
+    };
+  }
 
   // spawnSync sets `status: null` on signal-terminated children; treat
   // that as exit code 1 so callers don't accidentally see it as success.

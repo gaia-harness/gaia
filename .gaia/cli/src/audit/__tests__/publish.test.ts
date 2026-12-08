@@ -1,21 +1,25 @@
 import {describe, expect, test} from 'vitest';
+import {
+  BUILD_COST_END,
+  BUILD_COST_START,
+  replaceBuildCost,
+  withBuildCost,
+  withoutHeadStamp,
+} from '../build-cost.js';
 import type {AuditSummary} from '../comment.js';
 import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
 import type {PublishContext} from '../publish.js';
 import {
-  BUILD_COST_END,
-  BUILD_COST_START,
+  priceCalls,
   publishVerdict,
   recordDirectory,
-  replaceBuildCost,
   statusDescription,
   upsertSummaryComment,
-  withBuildCost,
   writeRecord,
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
@@ -36,7 +40,7 @@ const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   head: HEAD,
   pr: 12,
   reason: '',
-  route: 'full',
+  route: 'specialist',
   route_reason: 'default',
   schema: 1,
   verdict: 'clean',
@@ -45,29 +49,42 @@ const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
 });
 
 const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
-  callCostsUsd: [],
   calls: [],
   ciPreexisting: [],
   findings: [],
   head: HEAD,
+  isSpecialistRequested: false,
   leftovers: [],
   oracles: '',
+  pricedCalls: [],
   reason: '',
   requirementQuestions: [],
   requirements: [],
-  route: 'full',
+  route: 'specialist',
   routeReason: 'default',
   rulings: [],
+  securityTests: [],
   sources: undefined,
+  specialistAuditSignal: undefined,
   tests: [],
+  testValue: undefined,
   verdict: 'clean',
   wallSeconds: 0,
   ...overrides,
 });
 
-const isGh = (call: RunCall, ...head: string[]): boolean =>
-  call.command === 'gh' &&
-  head.every((part, index) => call.args[index] === part);
+const isGh = (call: RunCall, ...head: string[]): boolean => {
+  const [command, ...args] = argvOf(call);
+
+  return command === 'gh' && head.every((part, index) => args[index] === part);
+};
+
+// `bash <machinery>/usage.sh pr ...`, run under a deadline.
+const isUsage = (call: RunCall): boolean => {
+  const argv = argvOf(call);
+
+  return argv[0] === 'bash' && argv[2] === 'pr';
+};
 
 // The park script refuses an empty or over-long detail with exit 2; the
 // failure status has posted by then, so the detail is fixed before either.
@@ -128,6 +145,20 @@ describe('scrubForGitHub', () => {
     );
     expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
       'scrub-scan-failed'
+    );
+  });
+
+  test('a scan cut off at its deadline runs bounded and is logged', () => {
+    const effects = fakeEffects({
+      onRun: () => ({exitCode: 124, stderr: 'timed out after 60s', stdout: ''}),
+    });
+
+    expect(scrubForGitHub(contextFor(effects), 'at /main/x')).toBe(
+      'at [local path]/x'
+    );
+    expect(effects.runs[0]?.args[2]).toBe('bounded-run');
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      'timed out after 60s'
     );
   });
 });
@@ -198,17 +229,24 @@ describe('upsertSummaryComment', () => {
       'POST',
       'repos/o/r/issues/12/comments',
     ]);
+    expect(effects.runs.at(-1)?.options?.timeoutSeconds).toBeGreaterThan(0);
   });
 });
 
 test('replaceBuildCost excludes the audit children and writes the figure into the body block', () => {
   const effects = fakeEffects({
     onRun: (call) => {
-      if (call.command === 'bash' && call.args[1] === 'pr') {
-        return ok('Cost: 1.0M tokens, $2.00, 10m0s\n');
+      if (isUsage(call)) {
+        return {
+          exitCode: 0,
+          stderr: '! 1 session not yet flushed\n',
+          stdout: 'At least 1.0M tokens, $2.00, 10m00s.\n',
+        };
       }
 
-      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+      if (isGh(call, 'pr', 'view')) {
+        return ok('Description.\n<!-- gaia-pr-body-head: abc -->\n');
+      }
 
       return undefined;
     },
@@ -217,6 +255,7 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
     cliCostUsd: 0,
     exitCode: 0,
     kind: 'review',
+    label: 'Review',
     model: 'opus',
     sessionId: 'child-a',
     step: 'review-1',
@@ -234,11 +273,187 @@ test('replaceBuildCost excludes the audit children and writes the figure into th
     'child-a\nchild-b\n'
   );
   expect(
-    effects.runs.find((run) => run.args[1] === 'pr')?.args.slice(1)
-  ).toEqual(['pr', '12', '--exclude-sessions', `${FOLDER}/child-sessions.txt`]);
+    argvOf(effects.runs.find(isUsage) ?? {args: [], command: ''}).slice(2)
+  ).toEqual([
+    'pr',
+    '12',
+    '--exclude-sessions',
+    `${FOLDER}/child-sessions.txt`,
+    '--line',
+  ]);
   expect(effects.files.get(`${FOLDER}/pr-body.md`)).toBe(
-    `Description.\n\n${BUILD_COST_START}\n## Build cost\n\nCost: 1.0M tokens, $2.00, 10m0s\n${BUILD_COST_END}\n`
+    `Description.\n\n${BUILD_COST_START}\n## Build cost\n\nAt least 1.0M tokens, $2.00, 10m00s. The audit's own cost is in its comment.\n${BUILD_COST_END}\n`
   );
+  expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+    'not yet flushed'
+  );
+});
+
+test('replaceBuildCost reads usage without the starting session id, so it never flushes a live session as finished', () => {
+  const effects = fakeEffects({
+    onRun: (call) =>
+      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+  });
+  const previous = process.env.CLAUDE_CODE_SESSION_ID;
+
+  process.env.CLAUDE_CODE_SESSION_ID = 'main-session';
+
+  try {
+    replaceBuildCost(contextFor(effects), []);
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+    else process.env.CLAUDE_CODE_SESSION_ID = previous;
+  }
+
+  const usage = effects.runs.find(isUsage);
+
+  expect(usage?.options?.env).toBeDefined();
+  expect(usage?.options?.env?.CLAUDE_CODE_SESSION_ID).toBeUndefined();
+});
+
+const buildCostBodyFor = (usage: {
+  exitCode: number;
+  stderr: string;
+  stdout: string;
+}): string => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (isUsage(call)) return usage;
+
+      if (isGh(call, 'pr', 'view')) return ok('Description.\n');
+
+      return undefined;
+    },
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  return effects.files.get(`${FOLDER}/pr-body.md`) ?? '';
+};
+
+const buildCostEventsFor = (usage: {
+  exitCode: number;
+  stderr: string;
+  stdout: string;
+}): string => {
+  const effects = fakeEffects({
+    onRun: (call) => (isUsage(call) ? usage : undefined),
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  return effects.files.get(`${FOLDER}/events.jsonl`) ?? '';
+};
+
+describe('replaceBuildCost when usage prints no figure', () => {
+  const bodyFor = buildCostBodyFor;
+
+  test('a refused flag says the readout failed, not that the ledger is empty', () => {
+    const body = bodyFor({
+      exitCode: 0,
+      stderr: 'usage pr: unknown flag --line\n',
+      stdout: '',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('holds no record');
+  });
+
+  test('the inactive line is not printed as the figure', () => {
+    const body = bodyFor({
+      exitCode: 0,
+      stderr: '',
+      stdout: 'usage tracking inactive: jq not found\n',
+    });
+
+    expect(body).toContain(
+      'Unavailable: usage tracking is inactive on the auditing machine.'
+    );
+    expect(body).not.toContain('jq not found');
+  });
+
+  test('an empty readout with no error says the ledger holds no record', () => {
+    expect(bodyFor({exitCode: 0, stderr: '', stdout: ''})).toContain(
+      'Unavailable: the usage ledger holds no record for this pull request.'
+    );
+  });
+
+  test('a cost box from a copy older than `pr --line` says the readout failed, never the box', () => {
+    const body = bodyFor({
+      exitCode: 0,
+      stderr: '',
+      stdout:
+        'PR #7 Cost\n  Total 1.0M tokens\n  ! capture hooks not registered\n',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('PR #7 Cost');
+    expect(
+      buildCostEventsFor({exitCode: 0, stderr: '', stdout: 'PR #7 Cost\n'})
+    ).toContain('"kind":"build-cost-markers"');
+  });
+
+  test('a readout past its deadline says the readout failed, never a partial figure', () => {
+    const body = bodyFor({
+      exitCode: 124,
+      stderr: '',
+      stdout: 'At least 1.0M',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('At least 1.0M');
+  });
+
+  test('a readout that prints a sentence and then exits non-zero says the readout failed, never the sentence', () => {
+    const body = bodyFor({
+      exitCode: 1,
+      stderr: '',
+      stdout: 'This pull request cost 1.0M tokens.\n',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('This pull request cost 1.0M tokens.');
+  });
+});
+
+describe('replaceBuildCost logs a failed readout the body points at', () => {
+  test('a non-zero exit with no stderr still logs the exit code', () => {
+    const events = buildCostEventsFor({exitCode: 1, stderr: '', stdout: ''});
+
+    expect(events).toContain('"kind":"build-cost-markers"');
+    expect(events).toContain('"exit_code":1');
+  });
+
+  test('the usage error line survives a marker tail longer than the log keeps', () => {
+    const events = buildCostEventsFor({
+      exitCode: 0,
+      stderr: `usage pr: unknown flag --line\n${'  ! a marker line\n'.repeat(200)}`,
+      stdout: '',
+    });
+
+    expect(events).toContain('"error":"usage pr: unknown flag --line"');
+  });
+});
+
+test('replaceBuildCost runs usage and both gh calls under a deadline', () => {
+  const effects = fakeEffects({
+    onRun: (call) =>
+      isGh(call, 'pr', 'view') ? ok('Description.\n') : undefined,
+  });
+
+  replaceBuildCost(contextFor(effects), []);
+
+  const bounded = effects.runs
+    .filter((run) => run.args[2] === 'bounded-run')
+    .map((run) => argvOf(run).slice(0, 3));
+
+  expect(bounded).toEqual([
+    ['bash', '/machinery/.gaia/scripts/usage.sh', 'pr'],
+    ['bash', '/machinery/.gaia/scripts/machine-local-ref-lib.sh', 'text'],
+    ['gh', 'pr', 'view'],
+    ['gh', 'pr', 'edit'],
+  ]);
+  expect(effects.runs.filter((run) => run.command === 'gh')).toEqual([]);
 });
 
 test('statusDescription stays under the GitHub limit', () => {
@@ -341,6 +556,41 @@ describe('publishVerdict', () => {
     expect(detail.startsWith('éé')).toBe(true);
   });
 
+  test('a failed gh pr ready after a clean status fails the publish with its cause', () => {
+    const answer = githubAt(HEAD);
+    const effects = fakeEffects({
+      onRun: (call) => (isGh(call, 'pr', 'ready') ? fail('', 1) : answer(call)),
+    });
+
+    expect(() => publishVerdict(contextFor(effects), summary())).toThrow(
+      'gh pr ready failed: exit 1'
+    );
+  });
+
+  test.each(['clean', 'parked'] as const)(
+    '%s: every GitHub call and the park run under a deadline',
+    (verdict) => {
+      const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+      publishVerdict(contextFor(effects), summary({reason: 'x', verdict}));
+
+      const ghCalls = effects.runs.filter((run) => argvOf(run)[0] === 'gh');
+      const parkCalls = effects.runs.filter((run) =>
+        run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
+      );
+
+      expect(ghCalls.length).toBeGreaterThanOrEqual(5);
+      expect(parkCalls).toHaveLength(verdict === 'parked' ? 1 : 0);
+      expect(
+        [...ghCalls, ...parkCalls].every(
+          (run) =>
+            run.args[2] === 'bounded-run' ||
+            (run.options?.timeoutSeconds ?? 0) > 0
+        )
+      ).toBe(true);
+    }
+  );
+
   test('interrupted: record and comment only, no status, cost or park', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 
@@ -356,5 +606,87 @@ describe('publishVerdict', () => {
       effects.runs.some((run) => run.args.includes('context=GAIA-Audit'))
     ).toBe(false);
     expect(effects.runs.some((run) => isGh(run, 'pr', 'edit'))).toBe(false);
+  });
+});
+
+describe('withoutHeadStamp', () => {
+  test('drops every head stamp line and keeps the rest of the body', () => {
+    expect(
+      withoutHeadStamp(
+        'Summary.\n<!-- gaia-pr-body-head: abc -->\nMore.\n  <!-- gaia-pr-body-head: def -->\n'
+      )
+    ).toBe('Summary.\nMore.');
+  });
+
+  test('drops a stamp the shell lib counts in a CRLF body with other leading whitespace', () => {
+    expect(
+      withoutHeadStamp(
+        'Summary.\r\n\n\v<!--\fgaia-pr-body-head: abc -->\r\nMore.\r\n'
+      )
+    ).toBe('Summary.\r\n\nMore.');
+  });
+
+  test('keeps a line led by a Unicode space the shell lib does not count as a stamp', () => {
+    expect(withoutHeadStamp('Summary.\n <!-- gaia-pr-body-head: abc -->')).toBe(
+      'Summary.\n <!-- gaia-pr-body-head: abc -->'
+    );
+  });
+
+  test('a body with no stamp is unchanged', () => {
+    expect(withoutHeadStamp('Summary.\n\nMore.')).toBe('Summary.\n\nMore.');
+  });
+});
+
+describe('priceCalls', () => {
+  const call = {
+    cliCostUsd: 3,
+    exitCode: 0,
+    kind: 'review',
+    label: 'Review',
+    model: 'opus',
+    sessionId: 's',
+    step: 'review-1',
+    usageByModel: {
+      'claude-haiku-4-5': {
+        cache_read: 0,
+        cache_write_1h: 0,
+        cache_write_5m: 0,
+        fresh_input: 900,
+        output: 0,
+      },
+      'claude-opus-5-5': {
+        cache_read: 0,
+        cache_write_1h: 0,
+        cache_write_5m: 0,
+        fresh_input: 100,
+        output: 0,
+      },
+    },
+    wallSeconds: 1,
+  };
+
+  test('each model is priced on its own row and the costliest names the call', () => {
+    const effects = fakeEffects({onRun: () => ok('[0.1,2.5]\n')});
+
+    expect(priceCalls(contextFor(effects), [call], '2026-12-08')).toEqual([
+      {costUsd: 2.6, model: 'claude-opus-5-5'},
+    ]);
+  });
+
+  test('pricing runs under a deadline, so a stall cannot hang publish', () => {
+    const effects = fakeEffects({onRun: () => ok('[0.1,2.5]\n')});
+
+    priceCalls(contextFor(effects), [call], '2026-12-08');
+
+    expect(effects.runs.map((run) => run.args[2])).toEqual(['bounded-run']);
+    expect(Number(effects.runs[0]?.args[3])).toBeGreaterThan(0);
+  });
+
+  test('when pricing fails the CLI figure stands and the most tokens name the model', () => {
+    const effects = fakeEffects({onRun: () => fail('no rates')});
+
+    expect(priceCalls(contextFor(effects), [call], '2026-12-08')).toEqual([
+      {costUsd: 3, model: 'claude-haiku-4-5'},
+    ]);
   });
 });

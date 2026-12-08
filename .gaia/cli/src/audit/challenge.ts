@@ -60,6 +60,26 @@ export const freshStep = (context: FlowContext, base: string): string => {
   return `${base}-${attempt}`;
 };
 
+// A diverted security finding appears in public only as a count, never by id:
+// every label, reason and question that reaches the PR goes through these.
+export const publicName = (finding: Finding): string =>
+  finding.isSecurity ? 'a security finding' : finding.id;
+
+/**
+ * The finding's part of a step name or fix label, which reach the PR in an
+ * interrupted reason and a commit message. A security finding takes its
+ * position in the local record, unique without being its id.
+ */
+export const publicStem = (context: FlowContext, finding: Finding): string =>
+  finding.isSecurity ?
+    `security-${context.state.findings.indexOf(finding) + 1}`
+  : pathSafe(finding.id);
+
+// The Open requirement questions line for a security finding; the full
+// question stays in the finding's notes.
+const SECURITY_QUESTION =
+  'A security finding raised a requirement question (recorded locally).';
+
 /** `file:line`, or the file alone when the finding names no line. */
 export const findingLocation = (finding: Finding): string =>
   finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
@@ -74,7 +94,11 @@ const callRetryingRateLimit = async (
 
   await sleep(context, RATE_LIMIT_RETRY_MILLISECONDS);
 
-  const second = await context.call({...spec, step: `${spec.step}-retry`});
+  const second = await context.call({
+    ...spec,
+    label: `${spec.label} (retry)`,
+    step: `${spec.step}-retry`,
+  });
 
   if (second.isRateLimited) {
     throw new AuditStop('interrupted', `${spec.step} hit a rate limit`);
@@ -183,7 +207,9 @@ export const applyChallengerReply = (
 
     const question = `${finding.id} (${findingLocation(finding)}): ${verdictDetail(line)}`;
 
-    context.state.requirementQuestions.push(question);
+    context.state.requirementQuestions.push(
+      finding.isSecurity ? SECURITY_QUESTION : question
+    );
     finding.notes.push(`challenger: requirement conflict: ${question}`);
 
     if (isCriticalOrMajor(finding)) {
@@ -193,7 +219,12 @@ export const applyChallengerReply = (
         verdict: finding.challenger,
       });
 
-      return `the ${finding.severity} finding ${finding.id} conflicts with a stated requirement: every repair breaks another`;
+      const subject =
+        finding.isSecurity ?
+          publicName(finding)
+        : `the ${finding.severity} finding ${finding.id}`;
+
+      return `${subject} conflicts with a stated requirement: every repair breaks another`;
     }
 
     finding.outcome = 'recorded';
@@ -218,6 +249,7 @@ const challengeOne = async (
   const result = await callRetryingRateLimit(context, {
     agent: 'audit-refuter',
     kind: 'challenger',
+    label: `Second look: ${publicName(finding)}`,
     prompt: readPrompt(context, 'challenger', {
       BRIEF_FILE: context.briefFile,
       LOCATION: findingLocation(finding),
@@ -227,7 +259,7 @@ const challengeOne = async (
       SUMMARY: finding.summary,
     }),
     shape: 'agentRead',
-    step: freshStep(context, `challenge-${pathSafe(finding.id)}`),
+    step: freshStep(context, `challenge-${publicStem(context, finding)}`),
   });
 
   return applyChallengerReply(context, finding, result.result);
@@ -300,10 +332,11 @@ export const settleDispute = async (
   finding: Finding,
   reason: string
 ): Promise<void> => {
-  const step = freshStep(context, `dispute-${pathSafe(finding.id)}`);
+  const step = freshStep(context, `dispute-${publicStem(context, finding)}`);
   const result = await callStep(context, {
     agent: 'audit-refuter',
     kind: 'dispute',
+    label: `Dispute: ${publicName(finding)}`,
     prompt: readPrompt(context, 'dispute', {
       BRIEF_FILE: context.briefFile,
       LOCATION: findingLocation(finding),
@@ -336,7 +369,9 @@ export const settleDispute = async (
   } else {
     finding.outcome = 'recorded';
     context.state.requirementQuestions.push(
-      `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
+      finding.isSecurity ? SECURITY_QUESTION : (
+        `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
+      )
     );
   }
 

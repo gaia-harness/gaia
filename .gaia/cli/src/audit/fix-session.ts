@@ -6,6 +6,7 @@
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import {runBounded} from './gate.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
@@ -20,11 +21,13 @@ import {
   stringOrEmpty,
 } from './step-helpers.js';
 
-/** Thrown inside a fix to abandon it: the tree is reset, findings stay open. */
-export class FixAbandoned extends Error {}
-
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
+
+const lostTestNotes = {
+  'assertion-removed': 'it removed a test assertion',
+  'test-deleted': 'it deleted a test',
+} satisfies Record<(typeof lostTestKinds)[number], string>;
 
 export type FixerEntry = {
   changedPaths: string[];
@@ -210,6 +213,20 @@ export const declaredPaths = (session: FixSession): string[] => {
   ];
 };
 
+/**
+ * The cost-table name of fixer call `attempt` in fix round `round`: "Fix",
+ * "Fix (second pass)", "Fix, round 2".
+ */
+export const fixerLabel = (round: number, attempt: number): string => {
+  const pass =
+    attempt === 1 ? ''
+    : attempt === 2 ? ' (second pass)'
+    : ` (pass ${attempt})`;
+  const roundText = round > 1 ? `, round ${round}` : '';
+
+  return `Fix${roundText}${pass}`;
+};
+
 /** The fixer's first call, or a continuation of its session. */
 export const callFixer = async (
   session: FixSession,
@@ -219,6 +236,7 @@ export const callFixer = async (
 
   const result = await callStep(session.context, {
     kind: 'fixer',
+    label: fixerLabel(session.round, session.attempts),
     model: 'sonnet',
     prompt,
     resume: session.fixerSession,
@@ -327,11 +345,16 @@ const verify = (
     );
   }
 
-  for (const error of errors) {
-    if (lostTestKinds.some((kind) => error.startsWith(`${kind}:`))) {
-      session.context.state.tests.push(
-        `fix ${session.round} refused: ${error}`
-      );
+  // The detail names the test, which can be a diverted finding's. The retry
+  // can pass, so the note says an attempt was refused, not the round.
+  for (const kind of lostTestKinds) {
+    const note = `A fix attempt in round ${session.round} was refused: ${lostTestNotes[kind]}.`;
+
+    if (
+      errors.some((error) => error.startsWith(`${kind}:`)) &&
+      !session.context.state.tests.includes(note)
+    ) {
+      session.context.state.tests.push(note);
     }
   }
 
@@ -368,5 +391,8 @@ export const verifyWithRetry = async (
     if (verdict.isPassing) return;
   }
 
-  throw new FixAbandoned(`verifier: ${verdict.errors.slice(0, 3).join('; ')}`);
+  throw new FixAbandoned(
+    `verifier: ${verdict.errors.slice(0, 3).join('; ')}`,
+    'the fix verifier refused it'
+  );
 };
