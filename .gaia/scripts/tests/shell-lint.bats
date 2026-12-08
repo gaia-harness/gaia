@@ -187,10 +187,9 @@ gate_pass_headers() {
 }
 
 # The one run of the real folded guards over the real tree in this suite, and
-# the reason it exists: shell-lint.yml is advisory and runs on pull requests
-# only, so without this test no required check and no push to main would give
-# the guards' verdict. `--only guards` keeps it free of the shellcheck binary
-# the CI bats legs do not install.
+# the reason it exists: shell-lint.yml has no push trigger, so without this test
+# no push to main would give the guards' verdict. `--only guards` keeps it free
+# of the shellcheck binary the CI bats legs do not install.
 # bats test_tags=whole-tree
 @test "the real folded guards pass over the real tree" {
   run bash "$GATE" --only guards

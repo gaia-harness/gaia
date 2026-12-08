@@ -153,12 +153,13 @@ PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 
 # The scripts group's anchors: suites given a bucket of their own before the
 # byte walk fills the rest, because where the walk would put them decides the
-# slowest leg. audit-light-route.bats runs the light-route script against a
-# fixture repository in every test, about three minutes on CI, one of the two
-# heaviest suites in the group. Left to the byte walk it can share a leg with
-# another heavy suite. Over seven legs, replayed against three CI
-# runs' per-file timings of one tree, anchoring it alone puts the slowest leg at
-# about 476 seconds against about 500 for the plain walk.
+# slowest leg. Each builds fixture state per test, so its minutes outrun its
+# bytes. Keep the group's largest file by bytes first: the walk puts it in the
+# first bucket, so any other first anchor stacks on it.
+# audit-light-route.bats is as heavy as audit-loop-eval.bats and is left
+# to the walk on purpose: an anchored file takes the bucket its position names
+# whatever that bucket already holds, and the replay over CI timings picks this
+# list over the lists that include it.
 #
 # What a bad draw breaks is the partition, not the estimate: a leg that stacks
 # the heavy suites gates the whole workflow, and past its cap a hung leg fails
@@ -175,7 +176,7 @@ PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 # bytes; the ordering below decides which bucket each named suite anchors, so
 # keep the list shorter than SCRIPTS_IDS and leave the walk a free bucket.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
-SCRIPTS_COST_OUTLIERS=(audit-light-route.bats)
+SCRIPTS_COST_OUTLIERS=(audit-dispositions-check.bats audit-loop-eval.bats audit-light-mark.bats)
 
 # The hooks group's cost outliers, under the same membership rule: one runs the
 # merge-gate hook against a fixture repository per case, one runs real git
