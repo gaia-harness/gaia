@@ -9,8 +9,14 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub, SUMMARY_MARKER} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {checkedParkDetail} from './park.js';
 import {parseJson} from './preflight.js';
-import type {AuditRecord, ModelCallRecord, TokenBuckets} from './state.js';
+import type {
+  AuditRecord,
+  ModelCallRecord,
+  RecordVerdict,
+  TokenBuckets,
+} from './state.js';
 import {appendEvent, auditRecordSchema} from './state.js';
 import {succeeded} from './step-helpers.js';
 
@@ -221,29 +227,6 @@ export const statusDescription = ({
   : `parked: ${reason}`
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
-// `autonomy-park.sh` refuses an empty detail or one over 2000 characters with
-// exit 2. Counted in UTF-8 bytes, the most a character count under any locale
-// can be, so the cut holds whatever locale the script runs in.
-const PARK_DETAIL_MAX_BYTES = 2000;
-
-/** A park detail the park script accepts: never empty, never over its cap. */
-const parkDetail = (reason: string): string => {
-  const trimmed = reason.trim();
-
-  if (trimmed === '') return 'the audit parked without a reason';
-
-  let detail = '';
-  let bytes = 0;
-
-  for (const character of trimmed) {
-    bytes += Buffer.byteLength(character);
-    if (bytes > PARK_DETAIL_MAX_BYTES) break;
-    detail += character;
-  }
-
-  return detail;
-};
-
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {repository: string; statusHead: string},
@@ -254,6 +237,12 @@ const postStatusAndHandOff = (
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
+  // Checked before the failure status posts: a detail the park script refuses
+  // would leave that status with no park behind it.
+  const detail =
+    summary.verdict === 'parked' ?
+      checkedParkDetail(context, scrubForGitHub(context, summary.reason))
+    : '';
   succeeded(
     'posting GAIA-Audit',
     runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -293,7 +282,7 @@ const postStatusAndHandOff = (
       '--pr',
       String(pr),
       '--detail',
-      parkDetail(scrubForGitHub(context, summary.reason)),
+      detail,
       '--root',
       root,
     ])
@@ -301,8 +290,9 @@ const postStatusAndHandOff = (
 };
 
 /**
- * Publishes a verdict. Clean and parked: the record, the comment, the build
- * cost, the status, then ready or park; when the PR's head is no longer the
+ * Publishes a verdict. Parked: the record, the comment, the build cost, the
+ * status, then the park. Clean: the same steps then ready, with the clean
+ * record written last over a parked one. When the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
  * and the comment only.
  */
@@ -341,18 +331,33 @@ export const publishVerdict = (
     }
   }
 
-  writeRecord(effects, mainRoot, {
-    audit_folder: auditFolder,
-    base,
-    head: published.head,
-    pr,
-    reason: published.reason,
-    route: published.route,
-    route_reason: published.routeReason,
-    schema: 1,
-    verdict: published.verdict,
-    written_at: effects.now().toISOString(),
-  });
+  const record = (verdict: RecordVerdict, reason: string): void => {
+    writeRecord(effects, mainRoot, {
+      audit_folder: auditFolder,
+      base,
+      head: published.head,
+      pr,
+      reason,
+      route: published.route,
+      route_reason: published.routeReason,
+      schema: 1,
+      verdict,
+      written_at: effects.now().toISOString(),
+    });
+  };
+
+  // The merge gate reads only the record, so a clean one is written last,
+  // once every GitHub step has landed. Until then the head's record says
+  // parked, which also replaces a clean record an earlier run left for it.
+  const isClean = published.verdict === 'clean';
+
+  record(
+    isClean ? 'parked' : published.verdict,
+    isClean ?
+      'publish did not finish: the comment, status or ready step failed'
+    : published.reason
+  );
+
   upsertSummaryComment(
     context,
     repository,
@@ -375,6 +380,8 @@ export const publishVerdict = (
       verdict: published.verdict,
     }
   );
+
+  if (isClean) record('clean', published.reason);
 
   return published;
 };

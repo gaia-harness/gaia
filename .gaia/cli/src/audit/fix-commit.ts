@@ -133,9 +133,10 @@ const applyCannotFix = (
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
-    // The flow parks on a protected Critical; a Minor or Major is recorded
-    // for a human and never parks.
-    finding.outcome = 'protected';
+    // The flow parks on a protected Critical. A protected Major stays open,
+    // so the judge rules on it like any other confirmed Major; a Minor is
+    // recorded for a human.
+    if (finding.severity !== 'Major') finding.outcome = 'protected';
 
     return;
   }

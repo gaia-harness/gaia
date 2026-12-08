@@ -113,7 +113,7 @@ describe('renderComment', () => {
         '',
         '**Audit** of `4e7beff99`: no findings. $1.12, 4m10s, 3 model calls.',
         '',
-        'Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.',
+        'Specialist audit not offered: no signal path changed, the review left no Critical or Major unfixed, and it raised no security finding.',
         '',
         '**Judged against:** the PR description and 12 captured prompts from 2 sessions; no closing issues. 3 requirements:',
         '- R1 (prompt): Keep the flag',
@@ -153,6 +153,23 @@ describe('renderComment', () => {
     );
   });
 
+  test('unfixed and security findings share one subject in the offer clause', () => {
+    const text = renderComment(
+      summary({
+        specialistAuditSignal: {
+          findingCounts: {critical: 1, major: 0, security: 2},
+          firedPaths: [],
+          isFired: true,
+          reasons: [],
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'the review left 1 Critical finding unfixed and raised 2 security findings.'
+    );
+  });
+
   test('fixed findings with a fired signal name the offer as counts and kinds of reason', () => {
     const text = renderComment(
       summary({
@@ -174,7 +191,7 @@ describe('renderComment', () => {
       '**Audit** of `4e7beff99`: 2 Major findings, all fixed. $1.12, 4m10s, 3 model calls.'
     );
     expect(text).toContain(
-      '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review raised 2 Major findings.'
+      '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review left 2 Major findings unfixed.'
     );
     expect(text).toContain(
       'The audit wrote 2 security tests for the fixes; all pass.\n- `t/a.bats`\n- `t/b.bats`\n'
@@ -252,7 +269,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review raised 7 Major findings.'
+      'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review left 7 Major findings unfixed.'
     );
   });
 

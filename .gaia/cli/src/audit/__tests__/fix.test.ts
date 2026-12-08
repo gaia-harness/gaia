@@ -306,7 +306,7 @@ describe('the fixer dispositions', () => {
     expect(target.notes.join(' ')).toMatch(/does not show/);
   });
 
-  test('a confirmed protected path marks the finding protected at every severity', async () => {
+  test('a confirmed protected path marks a Critical or Minor protected and keeps a Major open for the judge', async () => {
     const entries = [
       {
         disposition: 'cannot_fix',
@@ -321,9 +321,13 @@ describe('the fixer dispositions', () => {
       true
     );
 
+    const minor = await runWith(entries, finding({severity: 'Minor'}), true);
+
     expect(major.specs[0]?.prompt).toContain('protected_path');
-    expect(major.target.outcome).toBe('protected');
+    expect(major.target.outcome).toBe('open');
+    expect(major.target.notes[0]).toMatch(/^protected path: /);
     expect(critical.target.outcome).toBe('protected');
+    expect(minor.target.outcome).toBe('protected');
     expect(critical.target.notes[0]).toMatch(
       /^protected path: \.claude\/hooks\/x\.sh/
     );

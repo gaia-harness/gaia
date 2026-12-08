@@ -6,9 +6,7 @@ import {
   withBuildCost,
   withoutHeadStamp,
 } from '../build-cost.js';
-import type {AuditSummary} from '../comment.js';
 import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
-import type {PublishContext} from '../publish.js';
 import {
   priceCalls,
   publishVerdict,
@@ -18,21 +16,16 @@ import {
   writeRecord,
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
+import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
-
-const HEAD = 'a'.repeat(40);
-const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
-
-const contextFor = (effects: FakeEffects): PublishContext => ({
-  auditFolder: FOLDER,
-  base: 'b'.repeat(40),
-  effects,
-  machineryRoot: '/machinery',
-  mainRoot: '/main',
-  pr: 12,
-  root: '/main/.claude/worktrees/x',
-});
+import {
+  contextFor,
+  FOLDER,
+  HEAD,
+  isGh,
+  parkDetail,
+  summary,
+} from './publish-world.js';
 
 const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   audit_folder: FOLDER,
@@ -48,52 +41,11 @@ const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   ...overrides,
 });
 
-const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
-  calls: [],
-  ciPreexisting: [],
-  findings: [],
-  head: HEAD,
-  isSpecialistRequested: false,
-  leftovers: [],
-  oracles: '',
-  pricedCalls: [],
-  reason: '',
-  requirementQuestions: [],
-  requirements: [],
-  route: 'specialist',
-  routeReason: 'default',
-  rulings: [],
-  securityTests: [],
-  sources: undefined,
-  specialistAuditSignal: undefined,
-  tests: [],
-  testValue: undefined,
-  verdict: 'clean',
-  wallSeconds: 0,
-  ...overrides,
-});
-
-const isGh = (call: RunCall, ...head: string[]): boolean => {
-  const [command, ...args] = argvOf(call);
-
-  return command === 'gh' && head.every((part, index) => args[index] === part);
-};
-
 // `bash <machinery>/usage.sh pr ...`, run under a deadline.
 const isUsage = (call: RunCall): boolean => {
   const argv = argvOf(call);
 
   return argv[0] === 'bash' && argv[2] === 'pr';
-};
-
-// The park script refuses an empty or over-long detail with exit 2; the
-// failure status has posted by then, so the detail is fixed before either.
-const parkDetail = (effects: FakeEffects): string | undefined => {
-  const args = effects.runs.find((run) =>
-    run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
-  )?.args;
-
-  return args?.[args.indexOf('--detail') + 1];
 };
 
 describe('writeRecord', () => {

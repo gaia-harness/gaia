@@ -271,11 +271,15 @@ export const runFix = async (
     // fixer's uncommitted edits; the next run would start on them.
     resetTree(context);
 
+    // The reset discarded this round's security tests with its fixes, so the
+    // record drops them before any stop, an interrupt's included, publishes it.
+    if (!record.isCommitted) {
+      context.state.securityTests.splice(securityTestsBefore);
+    }
+
     if (!(error instanceof FixAbandoned)) throw error;
 
     record.outcome = `not committed: ${error.message}`;
-    // The reset discarded this round's security tests with its fixes.
-    context.state.securityTests.splice(securityTestsBefore);
     discardHeldOut(session, targets);
     context.state.tests.push(
       `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`

@@ -43,7 +43,10 @@ export type CallSpec = {
 /** The settings and instructions files every child shape draws on. */
 export type ChildFiles = Pick<
   ModelContext,
-  'instructionsFile' | 'readOnlySettingsFile' | 'writeSettingsFile'
+  | 'auditFolder'
+  | 'instructionsFile'
+  | 'readOnlySettingsFile'
+  | 'writeSettingsFile'
 >;
 
 export type ModelContext = {
@@ -146,8 +149,22 @@ export const isVersionAtLeast = (version: string, floor: string): boolean => {
  * come in through `--settings` and the instructions file.
  */
 export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
-  const {instructionsFile, readOnlySettingsFile, writeSettingsFile} = files;
-  const argv: string[] = ['--setting-sources', 'user'];
+  const {
+    auditFolder,
+    instructionsFile,
+    readOnlySettingsFile,
+    writeSettingsFile,
+  } = files;
+  // The audit folder holds the brief and the distiller's input. It sits in
+  // the main checkout, outside an audited worktree, and `--restricted` and
+  // `dontAsk` confine file tools to the working directories, so without it a
+  // worktree audit reads no requirements.
+  const argv: string[] = [
+    '--setting-sources',
+    'user',
+    '--add-dir',
+    auditFolder,
+  ];
 
   if (instructionsFile !== undefined) {
     argv.push('--append-system-prompt-file', instructionsFile);

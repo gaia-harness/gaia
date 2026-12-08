@@ -18,16 +18,24 @@ const firedPathsClause = (paths: readonly string[]): string => {
 
 const raisedClause = (signal: SpecialistAuditSignal): string | undefined => {
   const {critical, major, security} = signal.findingCounts;
-  const parts = [
+  const severe = [
     critical > 0 ? `${critical} Critical` : '',
     major > 0 ? `${major} Major` : '',
-    security > 0 ? `${security} security` : '',
   ].filter((part) => part !== '');
-  const count = critical + major + security;
+  const severeCount = critical + major;
+  // One subject for both clauses: "the review left ... and raised ...".
+  const predicates = [
+    severe.length > 0 ?
+      `left ${listAnd(severe)} finding${severeCount === 1 ? '' : 's'} unfixed`
+    : '',
+    security > 0 ?
+      `raised ${security} security finding${security === 1 ? '' : 's'}`
+    : '',
+  ].filter((predicate) => predicate !== '');
 
-  return parts.length === 0 ?
+  return predicates.length === 0 ?
       undefined
-    : `the review raised ${listAnd(parts)} finding${count === 1 ? '' : 's'}`;
+    : `the review ${listAnd(predicates)}`;
 };
 
 // The signal's reasons as clauses: the fired paths, worded by `pathsText`,
@@ -57,7 +65,7 @@ const escalationLine = (signal: SpecialistAuditSignal): string => {
 
 const offerLine = (signal: SpecialistAuditSignal): string => {
   if (!signal.isFired) {
-    return 'Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.';
+    return 'Specialist audit not offered: no signal path changed, the review left no Critical or Major unfixed, and it raised no security finding.';
   }
 
   const reasons = signalReasons(signal, firedPathsClause);

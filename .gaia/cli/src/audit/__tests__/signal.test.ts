@@ -197,7 +197,51 @@ describe('specialistAuditSignal: review findings', () => {
           finding({id: 'first-review#2', severity: 'Minor'}),
         ],
       }).reasons
-    ).toEqual(['the review raised a Major: first-review#1']);
+    ).toEqual(['the review left a Major unfixed (open): first-review#1']);
+  });
+
+  test.each(['fixed', 'refuted'] as const)(
+    'a %s Critical or Major does not fire',
+    (outcome) => {
+      const signal = signalFor([], {
+        findings: [
+          finding({id: 'first-review#1', outcome, severity: 'Critical'}),
+          finding({id: 'first-review#2', outcome, severity: 'Major'}),
+        ],
+      });
+
+      expect(signal.isFired).toBe(false);
+      expect(signal.findingCounts).toEqual({
+        critical: 0,
+        major: 0,
+        security: 0,
+      });
+    }
+  );
+
+  test.each(['open', 'disputed', 'protected', 'recorded'] as const)(
+    'a %s Major fires and is counted',
+    (outcome) => {
+      const signal = signalFor([], {
+        findings: [finding({id: 'first-review#1', outcome, severity: 'Major'})],
+      });
+
+      expect(signal.reasons).toEqual([
+        `the review left a Major unfixed (${outcome}): first-review#1`,
+      ]);
+      expect(signal.findingCounts.major).toBe(1);
+    }
+  );
+
+  test('a security finding fires whether fixed or not', () => {
+    const signal = signalFor([], {
+      findings: [
+        finding({isSecurity: true, outcome: 'fixed', severity: 'Major'}),
+        finding({isSecurity: true, outcome: 'open', severity: 'Minor'}),
+      ],
+    });
+
+    expect(signal.reasons).toEqual(['the review raised 2 security findings']);
   });
 
   test('a security finding fires by count only, never by detail', () => {

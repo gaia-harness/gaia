@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
+import type {ProcessResult} from '../util/run-process.js';
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
 import {
@@ -342,6 +343,24 @@ const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 // exits 124 at its deadline. Either leaves the scan's hits unknown.
 const SCAN_FAILED_EXITS = new Set([2, 124]);
 
+/** `machine-local-ref-lib.sh text` over `text`: exit 0 clean, 1 with hits. */
+export const scanMachineLocal = (
+  context: {effects: Effects; machineryRoot: string; root: string},
+  text: string
+): ProcessResult =>
+  runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
+      path.join(
+        context.machineryRoot,
+        '.gaia/scripts/machine-local-ref-lib.sh'
+      ),
+      'text',
+      '-',
+    ],
+    input: text,
+  });
+
 /**
  * Text bound for GitHub, with every machine-local reference replaced: the
  * checkout paths, and each hit `machine-local-ref-lib.sh text` reports. A
@@ -365,15 +384,7 @@ export const scrubForGitHub = (
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  const scan = runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
-    argv: [
-      'bash',
-      path.join(machineryRoot, '.gaia/scripts/machine-local-ref-lib.sh'),
-      'text',
-      '-',
-    ],
-    input: scrubbed,
-  });
+  const scan = scanMachineLocal({effects, machineryRoot, root}, scrubbed);
 
   if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {

@@ -27670,8 +27670,18 @@ var isVersionAtLeast = (version2, floor) => {
   return true;
 };
 var shapeArguments = (spec, files) => {
-  const { instructionsFile, readOnlySettingsFile, writeSettingsFile } = files;
-  const argv = ["--setting-sources", "user"];
+  const {
+    auditFolder,
+    instructionsFile,
+    readOnlySettingsFile,
+    writeSettingsFile
+  } = files;
+  const argv = [
+    "--setting-sources",
+    "user",
+    "--add-dir",
+    auditFolder
+  ];
   if (instructionsFile !== void 0) {
     argv.push("--append-system-prompt-file", instructionsFile);
   }
@@ -27960,8 +27970,15 @@ var pathReasons = (fired) => {
   const more = fired.length - named.length;
   return more > 0 ? [...named, `${more} more signal paths changed`] : named;
 };
-var findingReasons = (findings) => {
-  const severe = findings.filter((finding) => !finding.isSecurity && isCriticalOrMajor(finding)).map((finding) => `the review raised a ${finding.severity}: ${finding.id}`);
+var resolvedOutcomes = /* @__PURE__ */ new Set([
+  "fixed",
+  "refuted"
+]);
+var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
+var findingReasons = (unresolved, findings) => {
+  const severe = unresolved.map(
+    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+  );
   const security = findings.filter((finding) => finding.isSecurity).length;
   return security > 0 ? [
     ...severe,
@@ -27971,17 +27988,18 @@ var findingReasons = (findings) => {
 var countWhere = (findings, keep) => findings.filter(keep).length;
 var specialistAuditSignal = (context, findings) => {
   const firedPaths = firedPathsOf(context);
-  const reasons = [...pathReasons(firedPaths), ...findingReasons(findings)];
+  const unresolved = findings.filter(isUnresolvedSevere);
+  const reasons = [
+    ...pathReasons(firedPaths),
+    ...findingReasons(unresolved, findings)
+  ];
   return {
     findingCounts: {
       critical: countWhere(
-        findings,
-        (finding) => !finding.isSecurity && finding.severity === "Critical"
+        unresolved,
+        (finding) => finding.severity === "Critical"
       ),
-      major: countWhere(
-        findings,
-        (finding) => !finding.isSecurity && finding.severity === "Major"
-      ),
+      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
       security: countWhere(findings, (finding) => finding.isSecurity)
     },
     firedPaths,
@@ -29450,7 +29468,7 @@ var applyCannotFix = (context, finding, entry) => {
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
-    finding.outcome = "protected";
+    if (finding.severity !== "Major") finding.outcome = "protected";
     return;
   }
   finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
@@ -29975,9 +29993,11 @@ var runFix = async (context, label, findings) => {
     if (record2.isCommitted) clearReprovenTests(session, targets);
   } catch (error62) {
     resetTree(context);
+    if (!record2.isCommitted) {
+      context.state.securityTests.splice(securityTestsBefore);
+    }
     if (!(error62 instanceof FixAbandoned)) throw error62;
     record2.outcome = `not committed: ${error62.message}`;
-    context.state.securityTests.splice(securityTestsBefore);
     discardHeldOut(session, targets);
     context.state.tests.push(
       `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
@@ -31495,13 +31515,16 @@ var firedPathsClause = (paths) => {
 };
 var raisedClause = (signal) => {
   const { critical, major, security } = signal.findingCounts;
-  const parts = [
+  const severe = [
     critical > 0 ? `${critical} Critical` : "",
-    major > 0 ? `${major} Major` : "",
-    security > 0 ? `${security} security` : ""
+    major > 0 ? `${major} Major` : ""
   ].filter((part) => part !== "");
-  const count = critical + major + security;
-  return parts.length === 0 ? void 0 : `the review raised ${listAnd(parts)} finding${count === 1 ? "" : "s"}`;
+  const severeCount = critical + major;
+  const predicates = [
+    severe.length > 0 ? `left ${listAnd(severe)} finding${severeCount === 1 ? "" : "s"} unfixed` : "",
+    security > 0 ? `raised ${security} security finding${security === 1 ? "" : "s"}` : ""
+  ].filter((predicate) => predicate !== "");
+  return predicates.length === 0 ? void 0 : `the review ${listAnd(predicates)}`;
 };
 var signalReasons = (signal, pathsText) => {
   const raised = raisedClause(signal);
@@ -31518,7 +31541,7 @@ var escalationLine = (signal) => {
 };
 var offerLine = (signal) => {
   if (!signal.isFired) {
-    return "Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.";
+    return "Specialist audit not offered: no signal path changed, the review left no Critical or Major unfixed, and it raised no security finding.";
   }
   const reasons = signalReasons(signal, firedPathsClause);
   const kinds = reasons.length === 1 ? "1 kind of reason" : `${reasons.length} kinds of reason`;
@@ -31824,21 +31847,25 @@ var renderComment = (summary) => {
 var LOCAL_REFERENCE_PLACEHOLDER = "[local path]";
 var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 var SCAN_FAILED_EXITS = /* @__PURE__ */ new Set([2, 124]);
+var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
+  argv: [
+    "bash",
+    path25.join(
+      context.machineryRoot,
+      ".gaia/scripts/machine-local-ref-lib.sh"
+    ),
+    "text",
+    "-"
+  ],
+  input: text
+});
 var scrubForGitHub = (context, text) => {
   const { auditFolder, effects, machineryRoot, mainRoot, root } = context;
   let scrubbed = text;
   for (const prefix of [root, mainRoot]) {
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
-  const scan = runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
-    argv: [
-      "bash",
-      path25.join(machineryRoot, ".gaia/scripts/machine-local-ref-lib.sh"),
-      "text",
-      "-"
-    ],
-    input: scrubbed
-  });
+  const scan = scanMachineLocal({ effects, machineryRoot, root }, scrubbed);
   if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {
       kind: "scrub-scan-failed",
@@ -31956,6 +31983,33 @@ ${BUILD_COST_END}`;
       bodyFile
     ])
   );
+};
+
+// src/audit/park.ts
+var PARK_DETAIL_MAX_BYTES = 2e3;
+var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary comment on this pull request says why";
+var parkDetail = (reason) => {
+  const trimmed = reason.trim();
+  if (trimmed === "") return "the audit parked without a reason";
+  let detail = "";
+  let bytes = 0;
+  for (const character of trimmed) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > PARK_DETAIL_MAX_BYTES) break;
+    detail += character;
+  }
+  return detail;
+};
+var checkedParkDetail = (context, reason) => {
+  const detail = parkDetail(reason);
+  const scan = scanMachineLocal(context, `${detail}
+`);
+  if (scan.exitCode === 0) return detail;
+  appendEvent(context.effects, context.auditFolder, {
+    exitCode: scan.exitCode,
+    kind: "park-detail-replaced"
+  });
+  return FALLBACK_PARK_DETAIL;
 };
 
 // src/audit/publish.ts
@@ -32078,23 +32132,11 @@ var statusDescription = ({
   reason,
   verdict
 }) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
-var PARK_DETAIL_MAX_BYTES = 2e3;
-var parkDetail = (reason) => {
-  const trimmed = reason.trim();
-  if (trimmed === "") return "the audit parked without a reason";
-  let detail = "";
-  let bytes = 0;
-  for (const character of trimmed) {
-    bytes += Buffer.byteLength(character);
-    if (bytes > PARK_DETAIL_MAX_BYTES) break;
-    detail += character;
-  }
-  return detail;
-};
 var postStatusAndHandOff = (context, target, summary) => {
   const { repository, statusHead } = target;
   const { effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path27.join(root, ".gaia/VERSION")) ?? "").trim();
+  const detail = summary.verdict === "parked" ? checkedParkDetail(context, scrubForGitHub(context, summary.reason)) : "";
   succeeded(
     "posting GAIA-Audit",
     runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -32128,7 +32170,7 @@ var postStatusAndHandOff = (context, target, summary) => {
       "--pr",
       String(pr),
       "--detail",
-      parkDetail(scrubForGitHub(context, summary.reason)),
+      detail,
       "--root",
       root
     ])
@@ -32160,18 +32202,25 @@ var publishVerdict = (context, summary) => {
       statusHead = prHead || summary.head;
     }
   }
-  writeRecord(effects, mainRoot, {
-    audit_folder: auditFolder,
-    base,
-    head: published.head,
-    pr,
-    reason: published.reason,
-    route: published.route,
-    route_reason: published.routeReason,
-    schema: 1,
-    verdict: published.verdict,
-    written_at: effects.now().toISOString()
-  });
+  const record2 = (verdict, reason) => {
+    writeRecord(effects, mainRoot, {
+      audit_folder: auditFolder,
+      base,
+      head: published.head,
+      pr,
+      reason,
+      route: published.route,
+      route_reason: published.routeReason,
+      schema: 1,
+      verdict,
+      written_at: effects.now().toISOString()
+    });
+  };
+  const isClean = published.verdict === "clean";
+  record2(
+    isClean ? "parked" : published.verdict,
+    isClean ? "publish did not finish: the comment, status or ready step failed" : published.reason
+  );
   upsertSummaryComment(
     context,
     repository,
@@ -32192,6 +32241,7 @@ var publishVerdict = (context, summary) => {
       verdict: published.verdict
     }
   );
+  if (isClean) record2("clean", published.reason);
   return published;
 };
 

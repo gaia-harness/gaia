@@ -36,6 +36,7 @@ const contextFor = (effects: FakeEffects): ModelContext => ({
 });
 
 const FILES = {
+  auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
   instructionsFile: '/instructions.md',
   readOnlySettingsFile: '/s.json',
   writeSettingsFile: '/w.json',
@@ -95,6 +96,8 @@ describe('shapeArguments', () => {
     expect(shapeArguments(spec({model: 'sonnet'}), FILES)).toEqual([
       '--setting-sources',
       'user',
+      '--add-dir',
+      FILES.auditFolder,
       '--append-system-prompt-file',
       '/instructions.md',
       '--model',
@@ -142,9 +145,19 @@ describe('shapeArguments', () => {
     }
   );
 
+  test.each(['readOnly', 'agentRead', 'agentWrite'] as const)(
+    'a %s child can read the audit folder, which an audited worktree does not hold',
+    (shape) => {
+      const argv = shapeArguments(spec({shape}), FILES);
+
+      expect(argv[argv.indexOf('--add-dir') + 1]).toBe(FILES.auditFolder);
+    }
+  );
+
   test('a merge base with no CLAUDE.md and no rules appends no instructions', () => {
     expect(
       shapeArguments(spec(), {
+        auditFolder: '/audit',
         readOnlySettingsFile: '/s.json',
         writeSettingsFile: '/w.json',
       })

@@ -1,0 +1,61 @@
+import type {AuditSummary} from '../comment.js';
+import type {PublishContext} from '../publish.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {argvOf} from './fake-effects.js';
+
+/** The audited head every publish fixture uses. */
+export const HEAD = 'a'.repeat(40);
+
+export const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
+
+export const contextFor = (effects: FakeEffects): PublishContext => ({
+  auditFolder: FOLDER,
+  base: 'b'.repeat(40),
+  effects,
+  machineryRoot: '/machinery',
+  mainRoot: '/main',
+  pr: 12,
+  root: '/main/.claude/worktrees/x',
+});
+
+export const summary = (
+  overrides: Partial<AuditSummary> = {}
+): AuditSummary => ({
+  calls: [],
+  ciPreexisting: [],
+  findings: [],
+  head: HEAD,
+  isSpecialistRequested: false,
+  leftovers: [],
+  oracles: '',
+  pricedCalls: [],
+  reason: '',
+  requirementQuestions: [],
+  requirements: [],
+  route: 'specialist',
+  routeReason: 'default',
+  rulings: [],
+  securityTests: [],
+  sources: undefined,
+  specialistAuditSignal: undefined,
+  tests: [],
+  testValue: undefined,
+  verdict: 'clean',
+  wallSeconds: 0,
+  ...overrides,
+});
+
+export const isGh = (call: RunCall, ...head: string[]): boolean => {
+  const [command, ...args] = argvOf(call);
+
+  return command === 'gh' && head.every((part, index) => args[index] === part);
+};
+
+/** The `--detail` the park script was handed, if it ran. */
+export const parkDetail = (effects: FakeEffects): string | undefined => {
+  const args = effects.runs.find((run) =>
+    run.args.some((argument) => argument.endsWith('autonomy-park.sh'))
+  )?.args;
+
+  return args?.[args.indexOf('--detail') + 1];
+};
