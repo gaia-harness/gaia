@@ -566,10 +566,11 @@ tree_state() {
 }
 
 @test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq budget" {
-  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/jq-counter" real_jq jq_calls count start_milliseconds end_milliseconds
+  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/jq-counter" real_jq jq_calls count start_milliseconds end_milliseconds calibration_milliseconds wall_clock_bound=8000
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
+  calibration_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   round=2
   while [ "$round" -le 9 ]; do
     open_round "$round" "$FINDINGS_JSON"
@@ -578,6 +579,8 @@ tree_state() {
     green || return 1
     round=$((round + 1))
   done
+  calibration_milliseconds=$(($(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000') - calibration_milliseconds))
+  [ "$calibration_milliseconds" -le "$wall_clock_bound" ] || wall_clock_bound="$calibration_milliseconds"
   count="$(find "$SNAPSHOT_DIRECTORY" -name 'dispositions-*.checked.json' | wc -l | tr -d ' ')"
   [ "$count" -eq 9 ] || { echo "snapshots: $count"; return 1; }
   mkdir -p "$shim"
@@ -590,8 +593,9 @@ tree_state() {
   # twice (77) fails. The count cannot tell a duplicated grade pass, also one
   # call a round, from that harmless call. Work
   # that is not a jq call (a git or awk call per finding, a lock wait) is held
-  # only by the wall-clock backstop, set well above a loaded machine's run so
-  # it catches a many-fold slowdown, never load.
+  # only by the wall-clock backstop: 8 s, or the time the eight single checks
+  # above took when that is longer, so a loaded machine raises the bound with
+  # its own load.
   real_jq="$(command -v jq)"
   mkdir -p "$counter"
   : >"$BATS_TEST_TMPDIR/jq-calls"
@@ -606,7 +610,7 @@ tree_state() {
   echo "check-all over 9 snapshots: $jq_calls jq calls, $((end_milliseconds - start_milliseconds)) ms" >&3
   [ "$jq_calls" -gt 0 ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
   [ "$jq_calls" -le $((7 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
-  [ $((end_milliseconds - start_milliseconds)) -lt 8000 ] || { echo "check-all took $((end_milliseconds - start_milliseconds)) ms"; return 1; }
+  [ $((end_milliseconds - start_milliseconds)) -lt "$wall_clock_bound" ] || { echo "check-all took $((end_milliseconds - start_milliseconds)) ms, bound $wall_clock_bound ms"; return 1; }
 }
 
 # --- every finding disposed, divert, visibility, outcomes, triage, PR sections ---

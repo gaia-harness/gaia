@@ -364,14 +364,16 @@ STUB
   every_label_is SKIP 'bats whole-tree' 'bats selected'
   every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip
 
-  begin_case "a missing node skips only the line-limit step and says so"
+  begin_case "a missing node skips the line-limit and knip steps and says so"
   farm="$(vhf_path_without node)"
   run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
   [ "$status" -eq 0 ]
-  has 'WARN  node not found: install with brew install node; CI remains the only check for line-limit'
-  every_label_is SKIP line-limit
+  has 'WARN  node not found: install with brew install node; CI remains the only check for line-limit, knip (.gaia/cli), knip (apps/web)'
+  every_label_is SKIP line-limit 'knip \(\.gaia/cli\)' 'knip \(apps/web\)'
   every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip 'bats selected'
   [ -z "$(vhf_log_entries line-limit)" ]
+  [ -z "$(vhf_log_entries knip)" ]
+  [ -z "$(vhf_log_entries web-knip)" ]
 
   begin_case "a non-executable maintainer binary skips the three distribution checks and says so"
   chmod -x .gaia/cli/gaia-maintainer
@@ -500,6 +502,7 @@ EOF
   [ "$status" -eq 1 ]
   has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
   has 'Error: route config failed to load'
+  has '  (no merge-base re-run: react-router typegen failed, so knip did not run)'
   [ -z "$(vhf_log_entries web-knip)" ]
   rm -f "$VHF_ROOT/control/web-typegen"
 
@@ -522,6 +525,8 @@ EOF
   [ "$status" -eq 1 ]
   has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
   has '  (no merge-base re-run: knip fails on any finding, as CI does)'
+  has '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run'
+  has 'VERDICT  fail: 1 check(s) failed, including knip, which is never compared with the merge base'
   grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
   [ "$(vhf_log_entries knip)" = "$VHF_ROOT" ]
 }
@@ -685,7 +690,7 @@ release_fixture() {
   [ "$status" -eq 0 ]
   has 'RELEASE  bookkeeping 1.0.0 -> 1.1.0'
   has_line '^PASS  release manifest --check \([0-9]+s\)$'
-  every_label_is SKIP shell-lint 'distribution checks' 'bats whole-tree' 'bats selected'
+  every_label_is SKIP shell-lint 'knip \(\.gaia/cli\)' 'knip \(apps/web\)' 'distribution checks' 'bats whole-tree' 'bats selected'
   [ ! -s "$VERIFY_FIXTURE_LOG" ]
   [ -f "$VHF_RECORD" ]
 

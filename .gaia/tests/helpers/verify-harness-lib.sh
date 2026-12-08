@@ -20,6 +20,7 @@
 #   preexisting_list_file    "<label>" per PRE-EXISTING, for the pass record
 #   flaky_list_file          "<suite path>: <test name>" per FLAKY, for the record
 #   new_failure_count        checks with at least one failure absent on the base
+#   knip_failed              1 once a knip step fails, for the verdict wording
 #   jq_missing, rsync_missing  the runner's tool probes, read by the distribution step
 #
 # Pre-existing classification never downgrades on doubt: an item counts as
@@ -216,7 +217,7 @@ verify_reproduce_for() {
 # the check with the tree as the working directory. 01, 03 and their lib.sh
 # resolve the repository root from the working directory, not their own path.
 verify_execute_check() {
-  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status knip_command
+  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status knip_command knip_status
   case "$kind" in
     shell-lint)
       # A merge base whose gate predates --paths-from would exit 2 on it, and
@@ -245,13 +246,21 @@ verify_execute_check() {
     cli-knip | web-knip)
       knip_command="$verify_cli_knip_command"
       : >"$output_file"
+      verify_knip_failure_reason="knip fails on any finding, as CI does"
       if [ "$kind" = web-knip ]; then
         knip_command="$verify_web_knip_command"
         # shellcheck disable=SC2086
-        (cd "$tree" && $verify_web_typegen_command) >>"$output_file" 2>&1 </dev/null || return 1
+        if ! (cd "$tree" && $verify_web_typegen_command) >>"$output_file" 2>&1 </dev/null; then
+          verify_knip_failure_reason="react-router typegen failed, so knip did not run"
+          return 1
+        fi
       fi
       # shellcheck disable=SC2086
       (cd "$tree" && $knip_command) >>"$output_file" 2>&1 </dev/null
+      knip_status=$?
+      # knip exits 1 for findings; anything higher is a run that broke.
+      [ "$knip_status" -le 1 ] || verify_knip_failure_reason="knip did not finish: exit $knip_status"
+      return "$knip_status"
       ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
@@ -432,7 +441,10 @@ verify_run_check() {
   verify_extract_items "$kind" "$tree" "$output_file" >"$head_items"
   verify_no_base_reason="no merge base with refs/remotes/origin/main"
   case "$kind" in
-    cli-knip | web-knip) verify_no_base_reason="knip fails on any finding, as CI does" ;;
+    cli-knip | web-knip)
+      verify_no_base_reason="$verify_knip_failure_reason"
+      knip_failed=1
+      ;;
   esac
   if [ -n "$merge_base" ]; then
     if base_tree="$(verify_base_worktree "$merge_base")"; then
@@ -450,6 +462,13 @@ verify_run_check() {
   local failures_before="$new_failure_count"
   verify_report_outcome "$label" "$elapsed" "$head_items" "$base_items" "$base_status" "$base_elapsed" \
     "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
+  # knip reads the installed dependencies, which CI installs fresh and this
+  # checkout may not have.
+  case "$kind" in
+    cli-knip | web-knip)
+      printf '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run\n'
+      ;;
+  esac
   # A new runtime-dependency leak refuses the push, and Claude is blocked from
   # --no-verify, so name the ways forward. A pre-existing one lets the push
   # through and needs no hint.

@@ -77,7 +77,8 @@
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
-# Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
+# Exit: 0 no failure absent on the merge base and no knip failure; 1 at least
+# one of either; 2 usage error;
 # 3 branch or delta mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
@@ -200,6 +201,7 @@ flaky_list_file="$run_temporary_directory/flaky"
 : >"$preexisting_list_file"
 : >"$flaky_list_file"
 new_failure_count=0
+knip_failed=0
 
 # Called from verify_finish, the EXIT trap, once this point is reached.
 # shellcheck disable=SC2329
@@ -253,13 +255,14 @@ jq_missing=0
 rsync_missing=0
 bats_missing=0
 pnpm_missing=0
+knip_labels="$(verify_label_for cli-knip), $(verify_label_for web-knip)"
 if [ "$mode" != push ] && tool_missing shellcheck; then
   shellcheck_missing=1
   warn_missing_tool shellcheck 'brew install shellcheck' 'the shellcheck and bash-3.2 parse passes of shell-lint'
 fi
 if [ "$mode" != push ] && tool_missing node; then
   node_missing=1
-  warn_missing_tool node 'brew install node' 'line-limit'
+  warn_missing_tool node 'brew install node' "line-limit, $knip_labels"
 fi
 if tool_missing jq; then
   jq_missing=1
@@ -275,7 +278,7 @@ if tool_missing rsync; then
 fi
 if [ "$mode" != push ] && tool_missing pnpm; then
   pnpm_missing=1
-  warn_missing_tool pnpm 'npm install -g pnpm' 'knip (.gaia/cli), knip (apps/web)'
+  warn_missing_tool pnpm 'npm install -g pnpm' "$knip_labels"
 fi
 if [ "$mode" != push ] && tool_missing bats; then
   bats_missing=1
@@ -373,7 +376,7 @@ if [ -n "$release_bookkeeping" ]; then
     printf '  reproduce: node .gaia/cli/gaia-maintainer release manifest --check\n'
     new_failure_count=$((new_failure_count + 1))
   fi
-  for release_skipped_step in shell-lint line-limit 'knip (.gaia/cli)' 'knip (apps/web)' 'distribution checks' 'bats whole-tree' 'bats selected'; do
+  for release_skipped_step in shell-lint line-limit "$(verify_label_for cli-knip)" "$(verify_label_for web-knip)" 'distribution checks' 'bats whole-tree' 'bats selected'; do
     verify_skip "$release_skipped_step" "release bookkeeping only"
   done
 elif [ "$mode" = push ]; then
@@ -470,6 +473,8 @@ else
     [ "$knip_kind" = web-knip ] && knip_member=apps/web
     if [ "$pnpm_missing" -eq 1 ]; then
       verify_skip "$knip_label" "pnpm not found"
+    elif [ "$node_missing" -eq 1 ]; then
+      verify_skip "$knip_label" "node not found"
     elif [ ! -d "$verified_root/$knip_member/node_modules" ]; then
       printf 'WARN  %s/node_modules not found: install with pnpm install; CI remains the only check for %s\n' \
         "$knip_member" "$knip_label"
@@ -573,7 +578,11 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
-  printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
+  if [ "$knip_failed" -eq 1 ]; then
+    printf 'VERDICT  fail: %s check(s) failed, including knip, which is never compared with the merge base\n' "$new_failure_count"
+  else
+    printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
+  fi
   exit_status=1
 else
   printf 'VERDICT  verified: no failure absent on the merge base\n'
@@ -582,7 +591,7 @@ fi
 
 if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if [ "$exit_status" -ne 0 ]; then
-    printf 'No pass record written: the run has a failure absent on the merge base.\n'
+    printf 'No pass record written: the run failed (see VERDICT).\n'
   elif [ "$jq_missing" -eq 1 ]; then
     printf 'WARN  no pass record written: jq not found; the audit dispatch gate will deny until jq is installed (brew install jq) and branch mode is re-run\n'
   elif [ -z "$record_path" ]; then
