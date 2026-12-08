@@ -32179,10 +32179,10 @@ var parkBlock = (pr, findings, reason) => [
   "**What you can do**",
   "",
   "- **Fix it**, push, and run the audit again.",
-  "- **Disagree with it?** Say why in the PR description or the linked issue. The next audit reads them, though a model still decides whether your reasoning covers this finding.",
+  "- **Disagree with it?** Say why in the PR description or an issue this PR closes. The next audit reads them, though a model still decides whether your reasoning covers this finding.",
   ...acceptBullet(pr, findings),
   "",
-  "Run the audit again:",
+  "Run the audit again from the main checkout:",
   "",
   ...fence(`.gaia/cli/gaia audit run --pr ${pr}`)
 ];
