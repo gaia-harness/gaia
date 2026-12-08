@@ -46,6 +46,11 @@ verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --f
 # change rather than keep a second copy of either filter.
 verify_cli_knip_command='pnpm -C .gaia/cli knip'
 verify_web_knip_command='pnpm knip'
+# CI runs the web Knip step right after its Typecheck step, whose
+# `react-router typegen` writes the route type files under apps/web/.react-router.
+# Without them knip reports every `./+types/<route>` import as unresolved, so a
+# worktree whose typegen is stale or never ran would fail a branch CI passes.
+verify_web_typegen_command='pnpm -C apps/web exec react-router typegen'
 # Raw failure output past this many lines is cut, with a pointer to the
 # reproduce command; a full shell-lint report can run to hundreds of lines.
 verify_detail_line_limit=200
@@ -200,7 +205,7 @@ verify_reproduce_for() {
     shell-lint) printf 'bash %s' "$verify_shell_lint_script" ;;
     line-limit) printf '%s' "$verify_line_limit_command" ;;
     cli-knip) printf '%s' "$verify_cli_knip_command" ;;
-    web-knip) printf '%s' "$verify_web_knip_command" ;;
+    web-knip) printf '%s && %s' "$verify_web_typegen_command" "$verify_web_knip_command" ;;
     leak) printf 'bash .gaia/tests/distribution/lib/build-staging.sh "$(mktemp -d)"' ;;
     files-present) printf 'bash .gaia/tests/distribution/01-files-present.sh' ;;
     marker-strip) printf 'bash .gaia/tests/distribution/02-marker-strip.sh' ;;
@@ -239,9 +244,14 @@ verify_execute_check() {
       ;;
     cli-knip | web-knip)
       knip_command="$verify_cli_knip_command"
-      [ "$kind" = web-knip ] && knip_command="$verify_web_knip_command"
+      : >"$output_file"
+      if [ "$kind" = web-knip ]; then
+        knip_command="$verify_web_knip_command"
+        # shellcheck disable=SC2086
+        (cd "$tree" && $verify_web_typegen_command) >>"$output_file" 2>&1 </dev/null || return 1
+      fi
       # shellcheck disable=SC2086
-      (cd "$tree" && $knip_command) >"$output_file" 2>&1 </dev/null
+      (cd "$tree" && $knip_command) >>"$output_file" 2>&1 </dev/null
       ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1

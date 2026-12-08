@@ -490,9 +490,18 @@ EOF
   [ "$status" -eq 1 ]
   has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
   has 'unusedHelper  app/utils/helper.ts:3:14'
-  has '  reproduce: pnpm knip'
+  has '  reproduce: pnpm -C apps/web exec react-router typegen && pnpm knip'
   [ "$(vhf_log_entries web-knip | sed -n 1p)" = "$VHF_ROOT" ]
   vhf_git checkout -q -- control/web-knip
+
+  begin_case "a failing route typegen fails the web knip step without running knip"
+  vhf_control web-typegen "Error: route config failed to load"
+  run_runner round
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
+  has 'Error: route config failed to load'
+  [ -z "$(vhf_log_entries web-knip)" ]
+  rm -f "$VHF_ROOT/control/web-typegen"
 
   begin_case "a shell-lint failure names the check, the file and the reproduce command"
   vhf_control shell-lint "$(printf 'In scripts/broken-lint.sh line 3:\necho $unquoted\n     ^-- SC2086 (info): Double quote to prevent globbing.')"

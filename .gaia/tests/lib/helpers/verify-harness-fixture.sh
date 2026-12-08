@@ -9,8 +9,9 @@
 #   - stub checks at the real relative paths (shell-lint, build-staging, 01,
 #     02; the fitness CLI stub, which reports in JSON, is vhf_write_fitness_stub;
 #     the two knip steps are a pnpm shim on VHF_SHIM that accepts only CI's
-#     two invocations and logs `knip` for the CLI's and `web-knip` for the
-#     web app's).
+#     two knip invocations and the web app's route typegen, and logs `knip`
+#     for the CLI's, `web-typegen` for the typegen and `web-knip` for the
+#     web app's knip).
 #     Each resolves its root from the working directory, logs
 #     "<name>|<toplevel>" to $VERIFY_FIXTURE_LOG, and fails, printing the
 #     file's content as its diagnostic, when the tracked control/<name> file is
@@ -224,6 +225,7 @@ EOF
 toplevel="$(git rev-parse --show-toplevel)"
 case "$*" in
   "-C .gaia/cli knip") control_name=knip ;;
+  "-C apps/web exec react-router typegen") control_name=web-typegen ;;
   knip) control_name=web-knip ;;
   *)
     printf 'pnpm shim: unexpected arguments: %s\n' "$*" >&2

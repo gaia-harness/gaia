@@ -94,6 +94,10 @@ source_pass_record_helper() {
   [ "$(vhf_log_entries line-limit)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries knip)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries web-knip)" = "$VHF_ROOT" ]
+  # The route typegen runs at the root right before the web knip, as CI's
+  # Typecheck step does before its Knip step.
+  [ "$(vhf_log_entries web-typegen)" = "$VHF_ROOT" ]
+  [ "$(awk -F'|' '$1 == "web-typegen" || $1 == "web-knip" { printf "%s ", $1 }' "$VERIFY_FIXTURE_LOG")" = "web-typegen web-knip " ]
   [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]

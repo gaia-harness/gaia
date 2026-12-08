@@ -19,8 +19,9 @@
 # the same delta, the rest over the whole tree),
 # line-limit (branch, round: the
 # fitness lint's harness line-limit rule alone), knip over .gaia/cli and
-# over apps/web (every mode but push: CI's two Knip steps, failing on any
-# finding as CI does, with no merge-base re-run), the release-scrub leak check
+# over apps/web (every mode but push: CI's two Knip steps, the web one after
+# the route typegen CI runs before it, failing on any finding as CI does,
+# with no merge-base re-run), the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then the bats tests carrying the whole-tree mark (branch) and the suites the
 # change selector picks (branch, round). A mark is per file (every test in the
