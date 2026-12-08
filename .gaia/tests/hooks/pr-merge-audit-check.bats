@@ -608,7 +608,7 @@ CASES
 }
 
 # A record check that dies before printing a decision (here SIGKILLed at its
-# base-ancestry read, the last step before its allow) must not reach the
+# base-ancestry read) must not reach the
 # harness as an allow: an empty answer from a dead check is not a clean record.
 # The git wrapper kills only its own parent, the record check's subshell, and
 # only on the ancestry read against a remote-tracking ref, so every other git

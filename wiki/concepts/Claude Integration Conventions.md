@@ -146,7 +146,7 @@ Before any `git commit` that stages a file under `{PKG}/`, run these in order. F
 This gate adds to `.claude/rules/quality-gate.md`. Run its simplify and stop-and-report steps (`wiki/decisions/Quality Gate.md`) once for the whole commit, not once per gate.
 ```
 
-Steps 1 and 3 are scripts the pre-commit floor already requires of `{PKG}/package.json` (§6 step 5), so the gate and the hook run the same checks. Cross-link: [[Quality Gate]].
+Steps 1 and 3 are the member scripts the root gate already runs ([[Package Descriptor#Adding an app or package]]), so the two gates run the same checks. Cross-link: [[Quality Gate]].
 
 ## 9. API service layer swap
 
@@ -161,7 +161,7 @@ When replacing the default API layer (Ky + Zod) with Supabase, Firebase, GraphQL
 
 ## 10. Per-app CLAUDE.md hierarchy (monorepo)
 
-Per-package `CLAUDE.md` hierarchy (see section 6 step 3):
+Per-package `CLAUDE.md` hierarchy (see section 6, `Its own CLAUDE.md and .claude/`):
 
 - **Root `CLAUDE.md`**: monorepo overview, cross-cutting rules (wiki, memory discipline).
 - **`{CONTAINER}/{APP}/CLAUDE.md`**: only what no rule, skill, wiki page or `package.json` of the member owns, such as the path convention in `apps/web/CLAUDE.md`.

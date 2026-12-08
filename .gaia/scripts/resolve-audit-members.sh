@@ -28,8 +28,8 @@
 #   unresolvable diff base, and an unknown flag, so consumers can parse stdout
 #   unconditionally there. Exit 2 means the query is UNANSWERABLE: the audited
 #   root does not resolve, from --root or from cwd, its .gaia/audit-ci.yml
-#   has no `auditors:` roster, or the classifier libraries beside this script
-#   do not load. Nothing lands on stdout and
+#   has no `auditors:` roster, or the classifier libraries in this
+#   checkout's .claude/hooks/lib do not load. Nothing lands on stdout and
 #   one diagnostic line lands on stderr. A caller must never read a non-zero
 #   exit as an empty member set: "I could not answer" is not "nobody is owed",
 #   and a gate that conflates them clears a diff no dispatched member read.
@@ -83,7 +83,7 @@ Usage: resolve-audit-members.sh [--root <path>] [--base <ref>]
   current branch's diff. Empty output = entire diff out of scope. Exit 0 on
   every answerable query; exit 2 when the audited root does not resolve, its
   .gaia/audit-ci.yml has no auditors: roster, or the classifier libraries
-  beside this script do not load.
+  in this checkout's .claude/hooks/lib do not load.
 USAGE
 }
 
@@ -152,14 +152,13 @@ fi
 # $repo_root: the bats suites run this script with cwd inside a sandbox that
 # has no .claude/ at all. Absent or unreadable module: the query is
 # unanswerable, so it exits 2 like every other unanswerable query. An empty
-# exit 0 here would tell the merge gate that no member is owed, and its
-# out-of-scope bypass would clear a hook or script change nobody audited.
+# exit 0 here would read as "no member is owed".
 # Bracketed in `set +e` because errexit is armed above: a module that is present
 # but unparseable abandons the shell AT the load, so an `-f` test ahead of it
 # proves nothing and the exit below is never reached. Testing what the
 # modules DEFINE routes absent and unparseable to the same exit.
 library_load_failed() {
-  echo "resolve-audit-members: cannot load the ownership classifier from .claude/hooks/lib beside this script; restore it (it ships with the framework)" >&2
+  echo "resolve-audit-members: cannot load the ownership classifier from this checkout's .claude/hooks/lib; restore it (it ships with the framework)" >&2
   exit 2
 }
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.claude/hooks/lib" 2>/dev/null && pwd)" || true
