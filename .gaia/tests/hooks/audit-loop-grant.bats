@@ -763,3 +763,21 @@ FORGER
   printf '%s' "$output" | grep -qF 'Recorded: audit-accept 12 1'
   jq -e '(.accepted | length) == 1 and .accepted[0].finding.id == "review#1"' "$RECORDS/accept-$PARK_HEAD.json"
 }
+
+# The recorder writes the accept file that can clear a merge, so the audit's
+# own fixer must not edit any library it sources. The set is read from the
+# recorder's own source lines; the count catches a parse that reads short.
+# bats test_tags=protected
+@test "every library the recorder sources is in the fix verifier's ENFORCEMENT_PATHS" {
+  local sourced protected library missing=""
+  sourced="$(sed -n -E \
+    -e 's|^[[:space:]]*(if ! )?\. "\$_gl_scripts/([^"]+)".*|.gaia/scripts/\2|p' \
+    -e 's|^[[:space:]]*(if ! )?\. "\$_gl_hook_root/([^"]+)".*|\2|p' \
+    "$REPO_ROOT/.claude/hooks/audit-loop-grant.sh")"
+  [ "$(printf '%s\n' "$sourced" | grep -c .)" -eq 4 ] || { echo "sourced libraries read: $sourced"; return 1; }
+  protected="$(bash -c '. "$1" && printf "%s\n" "${ENFORCEMENT_PATHS[@]}"' _ "$REPO_ROOT/.gaia/scripts/audit-fix-verify-state-lib.sh")"
+  while IFS= read -r library; do
+    printf '%s\n' "$protected" | grep -qxF -- "$library" || missing="$missing $library"
+  done <<<"$sourced"
+  [ -z "$missing" ] || { echo "not in ENFORCEMENT_PATHS:$missing"; return 1; }
+}

@@ -21,6 +21,7 @@
 ENFORCEMENT_PATHS=(
   '.claude/hooks/audit-loop-bound.sh'         # denies a dispatch past the allowance
   '.claude/hooks/audit-loop-grant.sh'         # records the human's grant or accept line
+  '.claude/hooks/lib/audit-park-accept.sh'    # that hook's park-accept writer: the accept file can clear a merge
   '.claude/hooks/block-audit-loop-write.sh'   # keeps Claude off the branch state files
   '.claude/hooks/lib/audit-loop-write-scan.sh'   # that hook's path and command scan
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and context classes
