@@ -788,12 +788,12 @@ FORGER
 # bats test_tags=whole-tree,protected
 @test "every settings file registering the accept hooks, and each accept hook it registers, is in the fix verifier's ENFORCEMENT_PATHS" {
   local settings_file settings_files="" hooks="" protected path missing=""
-  while IFS= read -r settings_file; do
+  while IFS= read -r -d '' settings_file; do
     jq -e '[.hooks[]?[]?.hooks[]?.command | select(test("(audit-loop-grant|block-scheduled-audit-line)[.]sh"))] | length > 0' \
       "$REPO_ROOT/$settings_file" >/dev/null || continue
     settings_files="$settings_files$settings_file"$'\n'
     hooks="$hooks$(jq -r '.hooks[]?[]?.hooks[]?.command | capture("(?<script>[.]claude/hooks/(audit-loop-grant|block-scheduled-audit-line)[.]sh)").script' "$REPO_ROOT/$settings_file")"$'\n'
-  done < <(git -C "$REPO_ROOT" ls-files -- '*settings.json')
+  done < <(git -C "$REPO_ROOT" ls-files -z -- '*settings.json')
   hooks="$(printf '%s' "$hooks" | grep . | sort -u)"
   [ "$(printf '%s' "$settings_files" | grep -c .)" -eq 2 ] || { echo "settings files read: $settings_files"; return 1; }
   [ "$(printf '%s\n' "$hooks" | grep -c .)" -eq 2 ] || { echo "accept hooks read: $hooks"; return 1; }
