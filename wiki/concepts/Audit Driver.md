@@ -22,7 +22,7 @@ The requirement distiller turns the session captures, the PR description and the
 
 ## While it runs
 
-Each new stage posts a pending `GAIA-Audit progress` status on the audited head, `<stage> · <minutes> min · <cost>`, and logs a `stage` event; only the newest stage is posted, one post at a time. It is its own context because the CI wait holds on a pending `GAIA-Audit`. When the run ends, each pending head gets `success` where the verdict status landed and `error` anywhere else (a head a fix commit moved past, or any head after an interrupt or a failed publish), so none stays pending. `--progress` also prints each stage to stderr as `gaia audit: <description>`. Progress never reaches stdout.
+Each new stage posts a pending `GAIA-Audit progress` status on the audited head, `<stage> · <minutes> min · <cost>`, and logs a `stage` event; only the newest stage is posted, one post at a time. It is its own context because the CI wait holds on a pending `GAIA-Audit`. When the run ends, each pending head gets `success` where the verdict status landed and `error` anywhere else (a head a fix commit moved past, or any head after an interrupt or a publish that failed before posting its status), so none stays pending. `--progress` also prints each stage to stderr as `gaia audit: <description>`. Progress never reaches stdout.
 
 ## Routes
 
