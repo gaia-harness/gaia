@@ -23,7 +23,7 @@ export const SIGNAL_FILE = '.gaia/audit/specialist-audit-signal.json';
 const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
 
 // `maintainerPaths` names the audit's own source, which only GAIA's repo has;
-// the release strips the key, so the shipped bundle and file never name it.
+// the release strips the key from the shipped file.
 const signalFileSchema = z.object({
   maintainerPaths: z.array(z.string().min(1)).optional(),
   paths: z.array(z.string().min(1)),
