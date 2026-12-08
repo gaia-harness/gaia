@@ -157,9 +157,8 @@ PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 # bytes. Keep the group's largest file by bytes first: the walk puts it in the
 # first bucket, so any other first anchor stacks on it.
 # audit-light-route.bats is as heavy as audit-loop-eval.bats and is left
-# to the walk on purpose: an anchored file takes the bucket its position names
-# whatever that bucket already holds, and the replay over CI timings picks this
-# list over the lists that include it.
+# to the walk on purpose: the replay over CI timings picks this list over the
+# lists that include it.
 #
 # What a bad draw breaks is the partition, not the estimate: a leg that stacks
 # the heavy suites gates the whole workflow, and past its cap a hung leg fails
