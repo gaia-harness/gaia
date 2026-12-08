@@ -308,8 +308,9 @@ export const run = async (args: string[]): Promise<number> => {
   let root: string;
 
   try {
-    // A `--root` typed as "$PWD" from a subdirectory names that directory;
-    // every later read joins paths to the checkout's top level.
+    // Resolve `--root` to its checkout's top level: `--root "$PWD"` typed
+    // from a subdirectory names that directory, and later steps join
+    // repo-relative paths to the root or strip it as a prefix.
     root = resolveRepoRoot(parsed.value.root);
     mainRoot = resolveMainWorktreeRoot(root);
   } catch (error: unknown) {
