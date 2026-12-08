@@ -128,9 +128,14 @@ const postStatusAndHandOff = (
   // The driver itself never carries GAIA_AUDIT_CHILD, so the park script
   // accepts this call; it pushes and marks the branch parked. Unattended, it
   // also posts the park comment the driver renders; interactive, none.
-  let comment = ['--no-comment'];
+  const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
+  // The script comes from the merge base, and one that predates these flags
+  // refuses them: it takes the detail alone and writes its own comment.
+  const takesCommentFlags =
+    effects.readFile(parkScript)?.includes('--no-comment') ?? true;
+  let comment = takesCommentFlags ? ['--no-comment'] : [];
 
-  if (summary.isUnattended) {
+  if (takesCommentFlags && summary.isUnattended) {
     const bodyFile = path.join(auditFolder, 'park-comment.md');
 
     effects.writeFile(
@@ -150,7 +155,7 @@ const postStatusAndHandOff = (
     'the park',
     runBounded(context, PARK_TIMEOUT_SECONDS, [
       'bash',
-      path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh'),
+      parkScript,
       '--reason',
       'audit',
       '--pr',
@@ -253,7 +258,11 @@ export const publishVerdict = (
   // A clean run empties the stopping file only once publish has landed, so a
   // rerun after a failed one still clears the head on the accepts.
   if (published.verdict === 'parked') {
-    writeStopping({effects, mainRoot, pr}, published.head, stopping);
+    writeStopping(
+      {effects, mainRoot, pr},
+      {base, head: published.head},
+      stopping
+    );
   }
 
   // A run cleared by accepts judged nothing: writing its empty list would
@@ -305,7 +314,11 @@ export const publishVerdict = (
 
   if (isClean) {
     record('clean', published.reason);
-    writeStopping({effects, mainRoot, pr}, published.head, stopping);
+    writeStopping(
+      {effects, mainRoot, pr},
+      {base, head: published.head},
+      stopping
+    );
   }
 
   return published;

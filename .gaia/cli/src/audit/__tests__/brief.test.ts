@@ -216,11 +216,11 @@ describe('redactSecrets', () => {
   });
 });
 
-const template = (effects: FakeEffects): FakeEffects => {
-  effects.files.set(
-    '/machinery/.gaia/audit/prompts/distiller.md',
-    'Read {{INPUT_FILE}} whole.'
-  );
+const template = (
+  effects: FakeEffects,
+  text = 'Read {{INPUT_FILE}} whole.'
+): FakeEffects => {
+  effects.files.set('/machinery/.gaia/audit/prompts/distiller.md', text);
 
   return effects;
 };
@@ -299,8 +299,22 @@ describe('buildBrief', () => {
     );
   });
 
-  test('a reply without the input end marker is retried; twice parks the audit', async () => {
+  test('a merge-base prompt that never asks for the end marker is not held to it', async () => {
     const effects = template(fakeEffects({onRun: githubWith('Body.')}));
+    const {call, specs} = fakeCall([
+      callResult({structured: {endMarker: 'END-0', requirements: []}}),
+    ]);
+
+    await buildBrief(input(effects), call);
+
+    expect(specs).toHaveLength(1);
+  });
+
+  test('a reply without the input end marker is retried; twice parks the audit', async () => {
+    const effects = template(
+      fakeEffects({onRun: githubWith('Body.')}),
+      'Read {{INPUT_FILE}} whole, then return endMarker.'
+    );
     const recovered = fakeCall(
       [
         callResult({structured: {endMarker: 'END-0', requirements: []}}),

@@ -240,7 +240,7 @@ type DistillAttempt =
 const distill = async (
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>,
   prompt: string,
-  marker: string
+  marker: string | undefined
 ): Promise<Requirement[]> => {
   const attempt = async (
     step: string,
@@ -264,7 +264,7 @@ const distill = async (
 
     if (!result.isOk || !parsed.success) return {kind: 'invalid'};
 
-    return parsed.data.endMarker.trim() === marker ?
+    return marker === undefined || parsed.data.endMarker.trim() === marker ?
         {kind: 'ok', requirements: parsed.data.requirements}
       : {kind: 'unread'};
   };
@@ -334,7 +334,9 @@ export const buildBrief = async (
       await distill(
         call,
         template.replaceAll('{{INPUT_FILE}}', inputFile),
-        distillerInput.marker
+        // The prompt comes from the merge base, and one that never asks for
+        // the marker would have the distiller guess it.
+        template.includes('endMarker') ? distillerInput.marker : undefined
       )
     );
   }

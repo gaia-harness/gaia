@@ -1,7 +1,17 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {execFileSync} from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
+import {realEffects} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
 import {offerLine, runAudit} from '../index.js';
@@ -33,6 +43,19 @@ const isGh = (call: RunCall, ...head: string[]): boolean => {
 
 const bashScript = (call: RunCall): string =>
   call.command === 'bash' ? call.args.join(' ') : '';
+
+// A recent claude, and a running bundle that is the default branch's own.
+const toolAnswer = (call: RunCall): ReturnType<typeof ok> | undefined => {
+  if (call.command === 'claude') return ok('2.1.400 (Claude Code)\n');
+
+  return (
+      call.command === 'git' &&
+        (call.args.includes('hash-object') ||
+          call.args.at(-1) === 'origin/main:.gaia/cli/gaia')
+    ) ?
+      ok('bundle-blob\n')
+    : undefined;
+};
 
 const isCheckRunsRead = (call: RunCall): boolean =>
   isGh(call, 'api') && call.args.some((arg) => arg.endsWith('/check-runs'));
@@ -67,7 +90,9 @@ const passingEffects = (
       const answered = overrides(call);
 
       if (answered !== undefined) return answered;
-      if (call.command === 'claude') return ok('2.1.400 (Claude Code)\n');
+      const tool = toolAnswer(call);
+
+      if (tool !== undefined) return tool;
 
       if (call.command === 'git' && call.args.includes('--show-current')) {
         return ok('feat/x\n');
@@ -661,6 +686,147 @@ describe('runAudit', () => {
     expect(output.stdout).toContain(`audit publish-failed head ${HEAD}\n`);
     expect(output.stdout).not.toContain('audit clean');
   });
+});
+
+// Real git for the driver's content check: a bare origin whose default branch
+// holds the genuine bundle, and a main checkout of it. `GIT_*` is dropped so a
+// hook's environment or the user's config cannot redirect these repositories.
+const isolatedGitEnvironment = (): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+  ),
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_AUTHOR_NAME: 'test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'test',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+});
+
+type MainCheckout = {
+  bundle: string;
+  git: (...args: string[]) => void;
+  mainRoot: string;
+  remove: () => void;
+};
+
+const mainCheckout = (): MainCheckout => {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), 'gaia-driver-')));
+  const origin = path.join(folder, 'origin.git');
+  const mainRoot = path.join(folder, 'main');
+  const bundle = path.join(mainRoot, '.gaia/cli/gaia');
+
+  const git = (...args: string[]): void => {
+    execFileSync('git', ['-C', mainRoot, ...args], {
+      env: isolatedGitEnvironment(),
+      stdio: 'pipe',
+    });
+  };
+
+  mkdirSync(path.dirname(bundle), {recursive: true});
+  mkdirSync(origin);
+  execFileSync('git', ['init', '--bare', '--initial-branch=main', origin], {
+    env: isolatedGitEnvironment(),
+    stdio: 'pipe',
+  });
+  git('init', '--initial-branch=main');
+  writeFileSync(bundle, 'genuine driver\n');
+  git('add', '.');
+  git('commit', '-m', 'genuine');
+  git('remote', 'add', 'origin', origin);
+  git('push', 'origin', 'main');
+  git('remote', 'set-head', 'origin', 'main');
+
+  return {
+    bundle,
+    git,
+    mainRoot,
+    remove: () => {
+      rmSync(folder, {force: true, recursive: true});
+    },
+  };
+};
+
+// `passingEffects`, except that git in the main checkout is the real one.
+const effectsOnCheckout = (mainRoot: string): FakeEffects => {
+  const effects = passingEffects((call) =>
+    call.command === 'git' && call.args[1] === mainRoot ?
+      realEffects.run(call.command, call.args, {env: isolatedGitEnvironment()})
+    : undefined
+  );
+
+  effects.files.set(
+    `${mainRoot}/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/scripts/audit-code-review.sh`,
+    'REVIEW_TIMEOUT_SECONDS=1080\nREVIEW_VERSION_FLOOR=2.1.296\n'
+  );
+
+  return effects;
+};
+
+describe('the running driver content', () => {
+  test.each<[string, (checkout: MainCheckout) => void]>([
+    [
+      'overwritten in the working tree',
+      ({bundle}) => {
+        writeFileSync(bundle, 'forged driver\n');
+      },
+    ],
+    [
+      'committed on a pushed branch checked out there',
+      ({bundle, git}) => {
+        git('switch', '-c', 'feat/forged');
+        writeFileSync(bundle, 'forged driver\n');
+        git('commit', '-am', 'forged');
+        git('push', 'origin', 'feat/forged');
+      },
+    ],
+    [
+      'committed locally with the origin/main ref moved onto it',
+      ({bundle, git}) => {
+        writeFileSync(bundle, 'forged driver\n');
+        git('commit', '-am', 'forged');
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      },
+    ],
+  ])(
+    "is refused when it differs from origin's default branch: %s",
+    async (_name, forge) => {
+      const checkout = mainCheckout();
+      const {bundle, mainRoot} = checkout;
+      const options = {
+        ...OPTIONS,
+        driver: bundle,
+        mainDriver: bundle,
+        mainRoot,
+      };
+      const flow = vi.fn<AuditFlow>(async () => {});
+
+      try {
+        // The genuine bundle runs, so the refusal below is the forgery's.
+        await expect(
+          runAudit(effectsOnCheckout(mainRoot), options, flow)
+        ).resolves.toBe(0);
+
+        forge(checkout);
+        flow.mockClear();
+        output.stderr = '';
+        const effects = effectsOnCheckout(mainRoot);
+
+        await expect(runAudit(effects, options, flow)).resolves.toBe(2);
+        expect(output.stderr).toContain('gaia audit: refused:');
+        expect(output.stderr).toContain('.gaia/cli/gaia');
+        expect(flow).not.toHaveBeenCalled();
+        expect(effects.spawned).toEqual([]);
+        expect(
+          effects.runs.some(
+            (run) => run.command === 'gh' && run.args[0] === 'api'
+          )
+        ).toBe(false);
+      } finally {
+        checkout.remove();
+      }
+    }
+  );
 });
 
 // Every GAIA-Audit status the run posted, in order.

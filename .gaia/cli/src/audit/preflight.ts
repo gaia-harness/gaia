@@ -3,8 +3,9 @@ import {z} from 'zod';
  * What must hold before an audit starts, each refusal one plain sentence:
  * the running bundle the main checkout's own, then a clean tree on a branch
  * and the PR open at the local head. Then the base, the audit folder and the trusted machinery copied from the base; then,
- * read from that copy, a same-repo PR, a recent enough claude and every
- * required check green on the head.
+ * read from that copy, a same-repo PR, that bundle the default branch's
+ * committed one, a recent enough claude and every required check green on the
+ * head.
  */
 import path from 'node:path';
 import {requiredChecksProblem} from './ci.js';
@@ -126,6 +127,59 @@ const normalizedBranch = (
   return key.startsWith('/') || key.split('/').includes('..') ? '' : key;
 };
 
+const BUNDLE_PATH = '.gaia/cli/gaia';
+
+// `origin/HEAD` names the default branch; a clone without it gets the usual two.
+const defaultBranchRefs = (effects: Effects, mainRoot: string): string[] => {
+  const named = git(effects, mainRoot, [
+    'symbolic-ref',
+    '--quiet',
+    '--short',
+    'refs/remotes/origin/HEAD',
+  ]);
+
+  return named === '' ? ['origin/main', 'origin/master'] : [named];
+};
+
+// The path check alone trusts whatever file sits in the main checkout: a
+// branch's bundle copied over it, or the branch checked out there. So its
+// content must be the default branch's committed one. Refs are read here
+// rather than through the main checkout's scripts, which that branch could
+// have changed too.
+const driverContentProblem = (
+  effects: Effects,
+  {driver, mainRoot}: Pick<AuditOptions, 'driver' | 'mainRoot'>
+): string | undefined => {
+  const candidates = defaultBranchRefs(effects, mainRoot);
+  const running = git(effects, mainRoot, ['hash-object', '--', driver]);
+
+  for (const ref of candidates) {
+    effects.run('git', [
+      '-C',
+      mainRoot,
+      'fetch',
+      '--no-tags',
+      'origin',
+      ref.slice('origin/'.length),
+    ]);
+
+    const committed = git(effects, mainRoot, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `${ref}:${BUNDLE_PATH}`,
+    ]);
+
+    if (committed !== '') {
+      return committed === running ? undefined : (
+          `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again`
+        );
+    }
+  }
+
+  return `cannot read ${BUNDLE_PATH} on ${candidates.join(' or ')} to check the running driver against it`;
+};
+
 const checkPreflight = (
   effects: Effects,
   options: AuditOptions
@@ -217,6 +271,7 @@ const checkPreflight = (
   // The specialist audit never reads the signal file, so only the default
   // one refuses.
   const problem =
+    driverContentProblem(effects, options) ??
     checkClaudeVersion(effects, machineryRoot) ??
     (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
     requiredChecksProblem({effects, machineryRoot, pr, root}, head);

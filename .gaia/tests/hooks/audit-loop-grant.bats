@@ -598,7 +598,8 @@ seed_park() {
   jq -n --arg head "$PARK_HEAD" '{schema: 1, pr: 12, head: $head, findings: [
     {number: 1, id: "review#1", severity: "Major", file: "a.ts", line: 3, summary: "a null id crashes the reader", isSecurity: false},
     {number: 2, id: "review#2", severity: "Critical", file: "b.ts", summary: "held", isSecurity: true}]}' >"$RECORDS/stopping-12.json"
-  jq -n --arg verdict "$1" '{verdict: $verdict}' >"$RECORDS/record-$PARK_HEAD.json"
+  jq -n --arg verdict "$1" --arg audit_folder "$ALF_ROOT/.gaia/local/runs/feat/grant/audit/2026-12-08T00-00-00.000Z" \
+    '{verdict: $verdict, audit_folder: $audit_folder}' >"$RECORDS/record-$PARK_HEAD.json"
 }
 
 @test "audit-accept <pr> <n>: <reason> records finding n from the stopping file with the reason, and a second accept appends" {
@@ -669,6 +670,34 @@ ROWS
   [ "$status" -eq 0 ]
   printf '%s' "$output" | grep -qF 'locked by another writer'
   [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
+
+# bats test_tags=protected
+@test "audit-accept records nothing from a session off the parked audit's branch: another branch, a detached HEAD, or a linked worktree on another branch" {
+  local row session_directory other_tree
+  seed_park parked
+  other_tree="$BATS_TEST_TMPDIR/other-tree"
+  for row in another-branch detached-head linked-worktree; do
+    echo "case: $row"
+    session_directory="$ALF_ROOT"
+    case "$row" in
+      another-branch) alf_git checkout -q -b feat/other ;;
+      detached-head) alf_git checkout -q --detach feat/grant ;;
+      linked-worktree)
+        # The main checkout is back on the parked branch; only the session's tree is not.
+        alf_git checkout -q feat/grant
+        alf_git worktree add -q "$other_tree" feat/other
+        session_directory="$other_tree"
+        ;;
+    esac
+    send 'audit-accept 12 1: by design' "$session_directory"
+    [ "$status" -eq 0 ] || { echo "status: $output"; return 1; }
+    printf '%s' "$output" | grep -qF 'Not recorded' || { echo "not declined: $output"; return 1; }
+    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $output"; return 1; }
+  done
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  [ -e "$RECORDS/accept-$PARK_HEAD.json" ]
 }
 
 # The forger has everything the hook has (the lock library, `_gl_say`, a real

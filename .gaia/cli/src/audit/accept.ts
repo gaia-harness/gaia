@@ -30,6 +30,8 @@ const stoppingFindingSchema = z.object({
 export type StoppingFinding = z.infer<typeof stoppingFindingSchema>;
 
 const stoppingFileSchema = z.object({
+  /** The merge base the parked run reviewed from. */
+  base: z.string(),
   findings: z.array(stoppingFindingSchema),
   head: z.string(),
   pr: z.number().int().positive(),
@@ -89,12 +91,12 @@ export const numberStopping = (
  */
 export const writeStopping = (
   context: AcceptContext,
-  head: string,
+  {base, head}: {base: string; head: string},
   findings: readonly StoppingFinding[]
 ): void => {
   context.effects.writeFile(
     stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({findings, head, pr: context.pr, schema: 1}, null, 2)}\n`
+    `${JSON.stringify({base, findings, head, pr: context.pr, schema: 1}, null, 2)}\n`
   );
 };
 
@@ -141,15 +143,21 @@ const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
 
 /**
  * The accepts that clear `head`: defined only when the PR's last run parked
- * on findings at this head and a person accepted every one of them.
+ * on findings at this head, reviewed from this merge base, and a person
+ * accepted every one of them. A moved base changes the diff, which nobody
+ * reviewed.
  */
 export const acceptedPark = (
-  context: AcceptContext,
+  context: AcceptContext & {base: string},
   head: string
 ): Acceptance[] | undefined => {
   const stopping = readStopping(context);
 
-  if (stopping?.head !== head || stopping.findings.length === 0) {
+  if (
+    stopping?.head !== head ||
+    stopping.base !== context.base ||
+    stopping.findings.length === 0
+  ) {
     return undefined;
   }
 

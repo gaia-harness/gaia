@@ -210,6 +210,26 @@ no_side_effects() {
   grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
 }
 
+@test "a gh notice on stderr does not turn the in-place edit into a second comment" {
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then echo park-bot; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then echo 4242; echo "A new release of gh is available" >&2; exit 0; fi' > "$BIN/gh"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -q '^pr comment' "$GH_LOG" && return 1
+  true
+}
+
+@test "a second question park posts its own comment and leaves the first one standing" {
+  GH_EXISTING_COMMENT=4242 park --reason question --pr 9 --detail "Which name should the flag take?"
+  [ "$status" -eq 0 ]
+  grep -qx 'pr comment 9 --body-file .*' "$GH_LOG"
+  grep -q -- '--method PATCH' "$GH_LOG" && return 1
+  true
+}
+
 # bats test_tags=protected
 @test "the park comment is edited in place only when this account wrote it, never another author's under the marker" {
   # This gh runs the script's own --jq filter over $GH_COMMENTS, so the author

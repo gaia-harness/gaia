@@ -23,8 +23,8 @@
 #      of --body-file (the audit driver's park comment); an `audit-checkpoint`
 #      comment carries the typed grant line, read from `audit-loop-eval.sh
 #      brief`. The comment is edited in place under its marker when the
-#      account `gh api user` names wrote one, else posted anew (a `question`
-#      park keeps its own marker, so its own comment).
+#      account `gh api user` names wrote one, else posted anew. A `question`
+#      park always posts anew, under its own marker.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
@@ -163,7 +163,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 comment_file="$scratch/comment.md"
 PARK_MARKER='<!-- gaia:autonomy-park -->'
-# An unanswered question keeps its own comment, so no later park edits over it.
+# A question's marker is its own, so no later park of another reason edits over
+# it, and the comment step below never edits a question at all.
 [ "$reason" != question ] || PARK_MARKER='<!-- gaia:autonomy-park:question -->'
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   if [ -n "$body_file" ]; then
@@ -227,11 +228,13 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   # new comment instead.
   login="$(cd "$tree_root" && gh api user --jq .login 2>/dev/null)" || login=""
   existing_comment=""
-  if [[ "$login" =~ ^[A-Za-z0-9_-]+(\[bot\])?$ ]]; then
-    # gh fills {owner}/{repo} from the checkout it runs in.
+  # Editing an earlier question would erase one nobody has answered.
+  if [ "$reason" != question ] && [[ "$login" =~ ^[A-Za-z0-9_-]+(\[bot\])?$ ]]; then
+    # gh fills {owner}/{repo} from the checkout it runs in. Its stderr stays out
+    # of the ids: an update notice there would read as the newest one.
     if ! existing_comment="$(cd "$tree_root" && gh api "repos/{owner}/{repo}/issues/$pr/comments" --paginate \
-      --jq ".[] | select(.user.login == \"$login\" and ((.body // \"\") | startswith(\"$PARK_MARKER\"))) | .id" 2>&1)"; then
-      park_fail "cannot list the comments of PR #$pr: $(printf '%s' "$existing_comment" | tail -n 1)"
+      --jq ".[] | select(.user.login == \"$login\" and ((.body // \"\") | startswith(\"$PARK_MARKER\"))) | .id" 2>"$scratch/gh-stderr")"; then
+      park_fail "cannot list the comments of PR #$pr: $(tail -n 1 "$scratch/gh-stderr")"
     fi
   fi
   # The API lists oldest first.

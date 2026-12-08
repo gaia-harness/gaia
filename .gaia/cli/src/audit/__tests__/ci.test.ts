@@ -153,6 +153,8 @@ describe('waitForCi', () => {
 
     expect(args).toContain('--until-green');
     expect((attempts - 1) * interval).toBe(45 * 60);
+    // A gh call hung inside the script is stopped, past the script's own bound.
+    expect(effects.runs[0]?.options?.timeoutSeconds).toBeGreaterThan(45 * 60);
   });
 
   test('blames a check that passed before and fails now', async () => {

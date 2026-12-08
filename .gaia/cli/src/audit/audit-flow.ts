@@ -72,10 +72,13 @@ export const auditFlow: AuditFlow = async (session) => {
 
   state.isUnattended = autonomy.isActive || autonomy.isHeadless;
 
-  const accepted = acceptedPark(acceptContext, preflight.preAuditHead);
+  const accepted = acceptedPark(
+    {...acceptContext, base: preflight.base},
+    preflight.preAuditHead
+  );
 
-  // The same head the last run parked on, every stopping finding accepted
-  // by a person: nothing to judge again, so no model call.
+  // The same head and merge base the last run parked on, every stopping
+  // finding accepted by a person: nothing to judge again, so no model call.
   if (accepted !== undefined) {
     state.accepted = accepted;
     state.routeReason =

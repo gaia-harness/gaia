@@ -13,6 +13,7 @@ import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 const RECORDS = '/main/.gaia/local/protected/audit';
 const STOPPING = `${RECORDS}/stopping-12.json`;
 const OTHER_HEAD = 'c'.repeat(40);
+const BASE = 'b'.repeat(40);
 
 const finding = (overrides: Partial<Finding>): Finding => ({
   category: 'defect',
@@ -123,6 +124,25 @@ describe('a park that stopped on findings', () => {
     );
   });
 
+  test('a merge-base park script without the comment flags is handed the detail alone', () => {
+    const effects = fakeEffects({onRun: github});
+
+    effects.files.set(
+      '/machinery/.gaia/scripts/autonomy-park.sh',
+      'usage: autonomy-park.sh --reason <code> [--detail <text>]\n'
+    );
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).toContain('--detail');
+    expect(parkCall).not.toContain('--no-comment');
+    expect(parkCall).not.toContain('--body-file');
+  });
+
   test('the unfixed diverted security findings go to the local security record, with their detail', () => {
     const effects = published({
       ...parked,
@@ -170,6 +190,7 @@ describe('a park that stopped on findings', () => {
 });
 
 const acceptContext = (effects: FakeEffects) => ({
+  base: BASE,
   effects,
   mainRoot: '/main',
   pr: 12,
@@ -232,7 +253,13 @@ describe('accepts', () => {
 
       effects.files.set(
         STOPPING,
-        JSON.stringify({findings: stopping, head: HEAD, pr: 12, schema: 1})
+        JSON.stringify({
+          base: BASE,
+          findings: stopping,
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
       );
       effects.files.set(
         `${RECORDS}/accept-${HEAD}.json`,
@@ -289,6 +316,7 @@ describe('accepts', () => {
     effects.files.set(
       STOPPING,
       JSON.stringify({
+        base: BASE,
         findings: numberStopping(parked.stoppingFindings),
         head: HEAD,
         pr: 12,
@@ -319,6 +347,42 @@ describe('accepts', () => {
     expect(effects.files.get(`${FOLDER}/brief.md`)).toContain(
       'Their reason: reason 2'
     );
+  });
+
+  test('a rerun from another merge base than the park reviewed from clears nothing and goes to review', async () => {
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    // The stopping file as the park itself wrote it, reviewed from BASE.
+    effects.files.set(STOPPING, published(parked).files.get(STOPPING) ?? '');
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    const state = emptyAuditState();
+
+    await expect(
+      auditFlow({
+        call: () => {
+          throw new Error('stop here');
+        },
+        effects,
+        options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+        preflight: {
+          auditFolder: FOLDER,
+          base: 'd'.repeat(40),
+          machineryRoot: '/machinery',
+          preAuditHead: HEAD,
+          runFolder: '/main/.gaia/local/runs/feat/x',
+        },
+        state,
+      } as unknown as Parameters<typeof auditFlow>[0])
+    ).rejects.toThrow('cannot read the review prompt');
+
+    expect(state.accepted).toEqual(emptyAuditState().accepted);
   });
 
   test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {

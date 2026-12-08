@@ -28604,6 +28604,7 @@ var runReview = async (context, { label, step }, range) => {
 var WAIT_BOUND_MINUTES = 45;
 var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
+var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var LOG_TAIL_LINES = 60;
 var AUDIT_STATUS = "GAIA-Audit";
 var readRequiredNames = (context) => {
@@ -28754,7 +28755,7 @@ var waitForCi = async (context) => {
       "--interval",
       String(WAIT_INTERVAL_SECONDS)
     ],
-    { cwd: context.root }
+    { cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS }
   );
   logEvent(context, { exitCode: waited.exitCode, kind: "ci-wait" });
   if (waited.exitCode === 0) return { kind: "green" };
@@ -28936,6 +28937,40 @@ var normalizedBranch = (effects, mainRoot, branch) => {
   ]).stdout.trim();
   return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
 };
+var BUNDLE_PATH = ".gaia/cli/gaia";
+var defaultBranchRefs = (effects, mainRoot) => {
+  const named = git2(effects, mainRoot, [
+    "symbolic-ref",
+    "--quiet",
+    "--short",
+    "refs/remotes/origin/HEAD"
+  ]);
+  return named === "" ? ["origin/main", "origin/master"] : [named];
+};
+var driverContentProblem = (effects, { driver, mainRoot }) => {
+  const candidates = defaultBranchRefs(effects, mainRoot);
+  const running = git2(effects, mainRoot, ["hash-object", "--", driver]);
+  for (const ref of candidates) {
+    effects.run("git", [
+      "-C",
+      mainRoot,
+      "fetch",
+      "--no-tags",
+      "origin",
+      ref.slice("origin/".length)
+    ]);
+    const committed = git2(effects, mainRoot, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${ref}:${BUNDLE_PATH}`
+    ]);
+    if (committed !== "") {
+      return committed === running ? void 0 : `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again`;
+    }
+  }
+  return `cannot read ${BUNDLE_PATH} on ${candidates.join(" or ")} to check the running driver against it`;
+};
 var checkPreflight = (effects, options) => {
   const { isSpecialist, mainRoot, pr, root } = options;
   if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
@@ -28994,7 +29029,7 @@ var checkPreflight = (effects, options) => {
       `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
     );
   }
-  const problem = checkClaudeVersion(effects, machineryRoot) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head);
+  const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects, machineryRoot) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head);
   if (problem !== void 0) return refuse(problem);
   const reviewTimeoutSeconds = Number(
     readReviewConstant(effects, machineryRoot, "REVIEW_TIMEOUT_SECONDS")
@@ -29033,6 +29068,8 @@ var stoppingFindingSchema = external_exports.object({
   summary: external_exports.string()
 });
 var stoppingFileSchema = external_exports.object({
+  /** The merge base the parked run reviewed from. */
+  base: external_exports.string(),
   findings: external_exports.array(stoppingFindingSchema),
   head: external_exports.string(),
   pr: external_exports.number().int().positive(),
@@ -29063,10 +29100,10 @@ var numberStopping = (findings) => severities.flatMap(
   severity: finding.severity,
   summary: finding.summary
 }));
-var writeStopping = (context, head, findings) => {
+var writeStopping = (context, { base, head }, findings) => {
   context.effects.writeFile(
     stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({ findings, head, pr: context.pr, schema: 1 }, null, 2)}
+    `${JSON.stringify({ base, findings, head, pr: context.pr, schema: 1 }, null, 2)}
 `
   );
 };
@@ -29092,7 +29129,7 @@ var readAccepts = (context, head) => {
 var isSameFinding = (a, b) => a.id === b.id && a.file === b.file && a.summary === b.summary;
 var acceptedPark = (context, head) => {
   const stopping = readStopping(context);
-  if (stopping?.head !== head || stopping.findings.length === 0) {
+  if (stopping?.head !== head || stopping.base !== context.base || stopping.findings.length === 0) {
     return void 0;
   }
   const accepts = readAccepts(context, head);
@@ -29297,7 +29334,7 @@ var distill = async (call, prompt, marker) => {
     }
     const parsed = distilledSchema.safeParse(result.structured);
     if (!result.isOk || !parsed.success) return { kind: "invalid" };
-    return parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
+    return marker === void 0 || parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
   };
   const first = await attempt("distiller-1", "Brief");
   const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
@@ -29350,7 +29387,9 @@ var buildBrief = async (input2, call) => {
       await distill(
         call,
         template.replaceAll("{{INPUT_FILE}}", inputFile),
-        distillerInput.marker
+        // The prompt comes from the merge base, and one that never asks for
+        // the marker would have the distiller guess it.
+        template.includes("endMarker") ? distillerInput.marker : void 0
       )
     );
   }
@@ -31088,7 +31127,10 @@ var auditFlow = async (session) => {
   const acceptContext = { effects, mainRoot: options.mainRoot, pr: options.pr };
   const autonomy = autonomyFacts(roots);
   state.isUnattended = autonomy.isActive || autonomy.isHeadless;
-  const accepted = acceptedPark(acceptContext, preflight.preAuditHead);
+  const accepted = acceptedPark(
+    { ...acceptContext, base: preflight.base },
+    preflight.preAuditHead
+  );
   if (accepted !== void 0) {
     state.accepted = accepted;
     state.routeReason = "a person accepted every finding the last park stopped on";
@@ -32842,8 +32884,10 @@ var postStatusAndHandOff = (context, target, summary) => {
     );
     return;
   }
-  let comment = ["--no-comment"];
-  if (summary.isUnattended) {
+  const parkScript = path33.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const takesCommentFlags = effects.readFile(parkScript)?.includes("--no-comment") ?? true;
+  let comment = takesCommentFlags ? ["--no-comment"] : [];
+  if (takesCommentFlags && summary.isUnattended) {
     const bodyFile = path33.join(auditFolder, "park-comment.md");
     effects.writeFile(
       bodyFile,
@@ -32861,7 +32905,7 @@ var postStatusAndHandOff = (context, target, summary) => {
     "the park",
     runBounded(context, PARK_TIMEOUT_SECONDS, [
       "bash",
-      path33.join(machineryRoot, ".gaia/scripts/autonomy-park.sh"),
+      parkScript,
       "--reason",
       "audit",
       "--pr",
@@ -32929,7 +32973,11 @@ var publishVerdict = (context, summary) => {
     isClean ? "publish did not finish: the comment, status or ready step failed" : published.reason
   );
   if (published.verdict === "parked") {
-    writeStopping({ effects, mainRoot, pr }, published.head, stopping);
+    writeStopping(
+      { effects, mainRoot, pr },
+      { base, head: published.head },
+      stopping
+    );
   }
   if (published.verdict !== "interrupted" && published.accepted.length === 0) {
     writeSecurityRecord(
@@ -32969,7 +33017,11 @@ var publishVerdict = (context, summary) => {
   );
   if (isClean) {
     record2("clean", published.reason);
-    writeStopping({ effects, mainRoot, pr }, published.head, stopping);
+    writeStopping(
+      { effects, mainRoot, pr },
+      { base, head: published.head },
+      stopping
+    );
   }
   return published;
 };
@@ -60166,7 +60218,7 @@ var run82 = async (argv) => {
 // src/index.ts
 var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
 
-  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]
+  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]
   audit gate-paths < <changed paths>
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]

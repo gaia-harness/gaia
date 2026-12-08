@@ -23,6 +23,10 @@ const WAIT_BOUND_MINUTES = 45;
 const WAIT_INTERVAL_SECONDS = 30;
 const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 
+// The script bounds its attempts but not a gh call hung inside one, so the
+// whole wait gets a deadline: its sleeps plus room for the reads themselves.
+const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
+
 const LOG_TAIL_LINES = 60;
 
 // The audit's own status is not a CI check: the driver's publish step posts
@@ -283,7 +287,7 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
       '--interval',
       String(WAIT_INTERVAL_SECONDS),
     ],
-    {cwd: context.root}
+    {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
   );
 
   logEvent(context, {exitCode: waited.exitCode, kind: 'ci-wait'});

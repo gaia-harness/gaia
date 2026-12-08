@@ -1,8 +1,10 @@
 # shellcheck shell=bash
 #
 # Records a typed `audit-accept <pr> <n>: <reason>` for audit-loop-grant.sh,
-# which sources this file after audit-loop-state-lib.sh (the lock) and defines
-# `_gl_say`. Finding n comes from the
+# which sources this file after audit-loop-state-lib.sh (the lock), defines
+# `_gl_say`, and sets `branch` to the branch key of the session's checkout (empty
+# when it has none). An accept records only from a checkout of the parked run's
+# branch, so a mistyped PR number cannot accept another PR's finding. Finding n comes from the
 # stopping file `gaia audit run` wrote on its last park of that PR, never from
 # the prompt, and the accept lands in that head's `accept-<head>.json` beside
 # the verdict records. The driver reads it on its next run.
@@ -15,6 +17,7 @@ gaia_record_park_accept() {
   local main="$1" parsed="$2" session_id="$3"
   local accept_pr accept_number accept_reason record_directory stopping_file accept_head
   local accept_finding accept_verdict accept_file accepted_before accepted_after accept_temporary recorded_message
+  local accept_branch
   [ "${BASH_SOURCE[1]-}" -ef "${BASH_SOURCE[0]%/*}/../audit-loop-grant.sh" ] || return 1
   read -r _ accept_pr accept_number accept_reason <<<"$parsed"
   case "$accept_reason" in
@@ -36,6 +39,12 @@ gaia_record_park_accept() {
   fi
   if [ -z "$accept_finding" ]; then
     _gl_say "Not recorded: the last audit park on PR #$accept_pr lists no finding numbered $accept_number. Copy the number from an audit-accept line in the audit's comment on the PR; only a park that stopped on findings has them."
+    return 0
+  fi
+  # The record's audit folder is <main>/.gaia/local/runs/<branch key>/audit/<time>.
+  accept_branch="$(jq -r '.audit_folder | strings | capture("/[.]gaia/local/runs/(?<key>.+)/audit/[^/]+$").key' "$record_directory/record-$accept_head.json" 2>/dev/null)" || accept_branch=""
+  if [ -z "$accept_branch" ] || [ "${branch-}" != "$accept_branch" ]; then
+    _gl_say "Not recorded: PR #$accept_pr was audited on branch ${accept_branch:-(unknown)}, and this session is on ${branch:-(none)}. Type the line in a session in the checkout that holds that branch."
     return 0
   fi
   accept_file="$record_directory/accept-$accept_head.json"
