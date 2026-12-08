@@ -454,6 +454,7 @@ tree_state() {
   inner_libraries="$(sed -n 's/^\. "\$_GAIA_DISPOSITIONS_DIRECTORY\/\([a-z-]*-lib\.sh\)"$/\1/p' "$SCRIPTS/audit-pr-sections-lib.sh")"
   [ "$(grep -c . <<<"$inner_libraries")" -eq "$(grep -c '^\. "' "$SCRIPTS/audit-pr-sections-lib.sh")" ] ||
     { echo "derived only: $inner_libraries"; return 1; }
+  [ -n "$inner_libraries" ] || { echo 'no inner library derived'; return 1; }
   for library in $inner_libraries; do
     printf 'case: %s missing\n' "$library" >&2
     rm -rf "$copy"
@@ -638,10 +639,9 @@ tree_state() {
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
   # The tight bound counts jq calls, the grading work, not wall time, which
   # measures the machine's load as much as the script. The run measured 52
-  # calls over the nine rounds. The ceiling of seven a round lets one added
-  # call a round (61) through as harmless headroom, while grading each round
-  # twice (77) fails. The count cannot tell a duplicated grade pass, also one
-  # call a round, from that harmless call. Every other tool shimmed below has a
+  # calls over the nine rounds. The ceiling of six a round leaves less than one
+  # call a round of headroom, so one added call a round (61), a duplicated grade
+  # pass included, fails. Every other tool shimmed below has a
   # ceiling of one launch a round (the run measured at most that), so a call
   # per finding fails; grep, measured at two a round, gets three, and sleep
   # none, since a passing check-all has nothing to wait for. A tool not in the
@@ -664,7 +664,7 @@ tree_state() {
   jq_calls="$(wc -c <"$BATS_TEST_TMPDIR/jq-calls" | tr -d ' ')"
   echo "check-all over 9 snapshots: $jq_calls jq calls, $((end_milliseconds - start_milliseconds)) ms" >&3
   [ "$jq_calls" -gt 0 ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
-  [ "$jq_calls" -le $((7 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
+  [ "$jq_calls" -le $((6 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
   for tool in $other_tools; do
     [ -e "$BATS_TEST_TMPDIR/$tool-calls" ] || continue
     tool_calls="$(wc -c <"$BATS_TEST_TMPDIR/$tool-calls" | tr -d ' ')"
