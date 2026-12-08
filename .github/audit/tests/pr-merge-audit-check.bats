@@ -203,8 +203,8 @@ decision_of() {
 }
 
 # plant_record <verdict> [<head>]: the audit driver's record for pull request 12,
-# reviewed from the merge base of <head> with origin/main and written by the
-# sandbox's own bundle path, as the gate requires.
+# reviewed from the merge base of <head> with origin/main and naming the
+# sandbox's own .gaia/cli/gaia as its driver, as the gate requires.
 plant_record() {
   local head="${2:-$(git -C "$SANDBOX" rev-parse HEAD)}" base driver
   base="$(git -C "$SANDBOX" merge-base "$head" refs/remotes/origin/main)"
