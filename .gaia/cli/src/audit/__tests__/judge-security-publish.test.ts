@@ -170,6 +170,12 @@ describe('a judge ruling on a security finding', () => {
       expect(audit.prompts[0]).toContain(String(LINE));
       expect(audit.reasonings).toEqual([REASONING]);
       expect(audit.verdict).toBe(verdict);
+      // A park names the finding, so the local record can be searched for it.
+      expect(audit.reason).toBe(
+        verdict === 'parked' ?
+          'the judge parked security finding review#1 (reasoning recorded locally)'
+        : ''
+      );
 
       const {comment, parkDetail, status} = publishedSurfaces(audit);
 

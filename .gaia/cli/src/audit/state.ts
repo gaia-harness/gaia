@@ -58,6 +58,8 @@ export type Finding = {
   id: string;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** An abandoned fix reset away the failing test that proved it: no clean verdict. */
+  isTestDiscarded?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];

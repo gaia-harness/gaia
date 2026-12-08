@@ -156,7 +156,7 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
         // describes the open hole.
         throw park(
           finding.isSecurity ?
-            'the judge parked a security finding (recorded locally)'
+            `the judge parked security finding ${finding.id} (reasoning recorded locally)`
           : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
@@ -316,6 +316,16 @@ export const settleLeftovers = (context: FlowContext): void => {
   if (leftOpen !== undefined) {
     throw park(
       `a confirmed ${leftOpen.severity} was left open: ${leftOpen.id}`
+    );
+  }
+
+  const unproven = context.state.findings.find(
+    (finding) => finding.isTestDiscarded === true
+  );
+
+  if (unproven !== undefined) {
+    throw park(
+      `an abandoned fix discarded the failing security test behind ${unproven.id}`
     );
   }
 

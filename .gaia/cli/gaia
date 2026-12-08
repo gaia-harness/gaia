@@ -28991,18 +28991,27 @@ var ORACLES_TIMEOUT_SECONDS = 1200;
 var LOG_TAIL_CHARACTERS = 2e4;
 var BOUNDED_RUN_SCRIPT = [
   "set -m",
-  "fired=$(mktemp) || exit 125",
-  `trap 'rm -f "$fired"' EXIT`,
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" &',
   "child=$!",
-  '( sleep "$1"; kill -0 -- "-$child" && echo fired >"$fired"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
+  "(",
+  "  fired=0",
+  '  sleep "$1"',
+  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
+  '  kill -TERM -- "-$child"',
+  // `wait` returns on a trapped signal at once; a foreground sleep forked as
+  // the signal lands would hold the trap until it ends.
+  '  sleep 5 & wait "$!"',
+  '  kill -KILL -- "-$child"',
+  '  exit "$fired"',
+  ") >/dev/null 2>&1 &",
   "watcher=$!",
   'wait "$child"',
   "status=$?",
   'kill -- "-$watcher" 2>/dev/null',
+  'wait "$watcher" 2>/dev/null',
   // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ ! -s "$fired" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  String.raw`[ "$?" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"'
 ].join("\n");
 var runBounded = (context, timeoutSeconds, command) => {
@@ -29601,7 +29610,10 @@ var holdOutRedTest = (session, test, snapshot) => {
   }
 };
 var discardHeldOut = (session) => {
-  for (const finding of session.heldOut) finding.outcome = "recorded";
+  for (const finding of session.heldOut) {
+    finding.outcome = "recorded";
+    finding.isTestDiscarded = true;
+  }
   session.heldOut.length = 0;
 };
 var runWrittenTest = async (session, test, snapshot) => {
@@ -30451,7 +30463,7 @@ var judgeStanding = async (flow, why) => {
       const ruling = await steps.judgeFinding(context, finding, why);
       if (ruling.decision === "park") {
         throw park(
-          finding.isSecurity ? "the judge parked a security finding (recorded locally)" : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+          finding.isSecurity ? `the judge parked security finding ${finding.id} (reasoning recorded locally)` : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
       if (ruling.decision === "refute") {
@@ -30548,6 +30560,14 @@ var settleLeftovers = (context) => {
   if (leftOpen !== void 0) {
     throw park(
       `a confirmed ${leftOpen.severity} was left open: ${leftOpen.id}`
+    );
+  }
+  const unproven = context.state.findings.find(
+    (finding) => finding.isTestDiscarded === true
+  );
+  if (unproven !== void 0) {
+    throw park(
+      `an abandoned fix discarded the failing security test behind ${unproven.id}`
     );
   }
   for (const finding of context.state.findings) {
@@ -31637,7 +31657,7 @@ var openingLines = (summary) => {
   const name = isSpecialistAudit(summary) ? "Specialist audit" : "Audit";
   const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
   const figures = `${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}, ${plural2(summary.calls.length, "model call")}.`;
-  const line = summary.verdict === "clean" ? `${subject}: ${openingOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason.replace(/\.$/, "") || "no reason was recorded"}.`;
+  const line = summary.verdict === "clean" ? `${subject}: ${openingOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason.trim().replace(/(?<![!.?])[!.?]+$/, "") || "no reason was recorded"}.`;
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var sourcesText = (sources) => {

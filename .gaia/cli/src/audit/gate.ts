@@ -91,23 +91,37 @@ const LOG_TAIL_CHARACTERS = 20_000;
 // only the direct child, leaving a grandchild (a test worker, a dev server)
 // holding the output pipe so the call never returns. This wrapper starts the
 // command as its own process group (`set -m`), signals that group alone at
-// the deadline, and reports a deadline as exit 124. The watcher marks that it
-// fired: `$SECONDS` counts whole wall-clock seconds, so it can reach the bound
-// for a command that finished just inside it.
+// the deadline, and reports a deadline as exit 124. `$SECONDS` counts whole
+// wall-clock seconds and can reach the bound for a command that finished just
+// inside it, so the watcher reports that it fired through its own exit status
+// (9, from a TERM trap set only once it has fired, so an earlier TERM kills it
+// outright), never a temp file that needs a writable TMPDIR.
+// It fires only while the command itself is still running: its process group
+// also holds for a leftover grandchild, and `kill -0` also succeeds on an
+// exited command not yet reaped, which `ps` shows as `Z`.
 const BOUNDED_RUN_SCRIPT = [
   'set -m',
-  'fired=$(mktemp) || exit 125',
-  `trap 'rm -f "$fired"' EXIT`,
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" &',
   'child=$!',
-  '( sleep "$1"; kill -0 -- "-$child" && echo fired >"$fired"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
+  '(',
+  '  fired=0',
+  '  sleep "$1"',
+  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
+  '  kill -TERM -- "-$child"',
+  // `wait` returns on a trapped signal at once; a foreground sleep forked as
+  // the signal lands would hold the trap until it ends.
+  '  sleep 5 & wait "$!"',
+  '  kill -KILL -- "-$child"',
+  '  exit "$fired"',
+  ') >/dev/null 2>&1 &',
   'watcher=$!',
   'wait "$child"',
   'status=$?',
   'kill -- "-$watcher" 2>/dev/null',
+  'wait "$watcher" 2>/dev/null',
   // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ ! -s "$fired" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  String.raw`[ "$?" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"',
 ].join('\n');
 

@@ -181,10 +181,14 @@ const holdOutRedTest = (
 
 /**
  * For an abandoned fix: the reset deleted its held-out tests, so the findings
- * they raised are recorded and never go to the judge.
+ * they raised are recorded and never go to the judge. The hole each test
+ * proved is still in the branch, so the mark keeps the audit from ending clean.
  */
 export const discardHeldOut = (session: FixSession): void => {
-  for (const finding of session.heldOut) finding.outcome = 'recorded';
+  for (const finding of session.heldOut) {
+    finding.outcome = 'recorded';
+    finding.isTestDiscarded = true;
+  }
 
   session.heldOut.length = 0;
 };

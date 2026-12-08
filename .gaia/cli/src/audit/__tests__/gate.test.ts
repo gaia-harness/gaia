@@ -1,5 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {GATE_PATH_PATTERN, runBounded, runGate, runOracles} from '../gate.js';
 import {fakeEffects} from './fake-effects.js';
@@ -131,6 +133,39 @@ describe('runBounded', () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toBe('');
+  });
+
+  test('a command that exited before the deadline is no timeout while it waits to be reaped', () => {
+    // The command stops the wrapper, so it stays unreaped, with a grandchild
+    // left in its group, when the watcher wakes. The grandchild ignores TERM
+    // and resumes the wrapper afterwards.
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 1, [
+      'bash',
+      '-c',
+      `(trap '' TERM; sleep 3; kill -CONT $PPID) >/dev/null 2>&1 & kill -STOP $PPID`,
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    // Not an empty stderr: bash's job control can warn there on its own.
+    expect(result.stderr).not.toContain('timed out');
+  }, 20_000);
+
+  test('a command runs when mktemp fails', () => {
+    const stubs = mkdtempSync(path.join(tmpdir(), 'bounded-run-'));
+
+    writeFileSync(path.join(stubs, 'mktemp'), '#!/bin/sh\nexit 1\n', {
+      mode: 0o755,
+    });
+
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
+      argv: ['echo', 'ran'],
+      env: {...process.env, PATH: `${stubs}:${process.env.PATH ?? ''}`},
+    });
+
+    rmSync(stubs, {force: true, recursive: true});
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('ran\n');
   });
 
   test('the bounded child reads the input on its stdin', () => {

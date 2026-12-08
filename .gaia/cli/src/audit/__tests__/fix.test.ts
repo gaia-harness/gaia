@@ -546,6 +546,17 @@ describe('the security writer', () => {
     expect(outcome.isCommitted).toBe(false);
     expect(outcome.heldOut).toEqual([]);
     expect(raised.map((entry) => entry.outcome)).toEqual(['recorded']);
+
+    // Even with every other finding settled, the proven hole blocks clean.
+    for (const entry of context.state.findings) {
+      if (entry.outcome === 'open') entry.outcome = 'fixed';
+    }
+
+    expect(() => {
+      settleLeftovers(context);
+    }).toThrow(
+      `an abandoned fix discarded the failing security test behind ${raised[0]?.id ?? ''}`
+    );
   });
 
   test('an abandoned fix round publishes only the class of a commit refusal, never its output', async () => {
