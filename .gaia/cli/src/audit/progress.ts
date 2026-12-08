@@ -1,7 +1,7 @@
 /**
  * The audit's progress while it runs. Each new stage posts a pending
- * GAIA-Audit status on the audited head, logs a `stage` event, and with
- * `--progress` prints one stderr line. Nothing reaches stdout.
+ * `GAIA-Audit progress` status on the audited head, logs a `stage` event, and
+ * with `--progress` prints one stderr line. Nothing reaches stdout.
  */
 import {money} from './comment-format.js';
 import type {Effects} from './effects.js';
@@ -13,9 +13,15 @@ import {GH_TIMEOUT_SECONDS, git} from './step-helpers.js';
 export const STATUS_DESCRIPTION_LIMIT = 139;
 
 const CLEARED_DESCRIPTION = 'audit ended without a verdict on this commit';
+const FINISHED_DESCRIPTION = 'audit finished; the verdict is on GAIA-Audit';
 
-/** The `gh` command that posts one GAIA-Audit status. */
+// Never `GAIA-Audit` itself: that context is a required check, and the CI wait
+// holds on a pending one, which only the publish after the wait would replace.
+const PROGRESS_CONTEXT = 'GAIA-Audit progress';
+
+/** The `gh` command that posts one audit status, `GAIA-Audit` unless named. */
 export const auditStatusCommand = (status: {
+  context?: string;
   description: string;
   /** `owner/name`, or `{owner}/{repo}` for gh to fill from the working tree. */
   repository: string;
@@ -30,15 +36,15 @@ export const auditStatusCommand = (status: {
   '-f',
   `state=${status.state}`,
   '-f',
-  'context=GAIA-Audit',
+  `context=${status.context ?? 'GAIA-Audit'}`,
   '-f',
   `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`,
 ];
 
 export type Progress = {
-  /** Marks each head still pending as ended without a verdict. */
+  /** Closes each pending status: finished on a head with a verdict, else error. */
   clear: () => Promise<void>;
-  /** After `stop`, removes the head whose verdict status publish just posted. */
+  /** After `stop`, names the head whose verdict status publish just posted. */
   settle: (sha: string) => void;
   /** Announces a stage; a repeat of the current one does nothing. */
   stage: (name: string) => void;
@@ -61,9 +67,9 @@ export const createProgress = (context: {
 }): Progress => {
   const {auditFolder, effects, isVerbose, root} = context;
   const startedAt = effects.now().getTime();
-  // Every head a pending status landed on: an ending with no verdict on one
-  // must not leave it pending.
+  // Every head a pending status landed on: no ending may leave one pending.
   const pendingHeads = new Set<string>();
+  const verdictHeads = new Set<string>();
   let current = '';
   let isStopped = false;
   // One post at a time, and only the newest stage: posts never land out of
@@ -73,13 +79,14 @@ export const createProgress = (context: {
 
   const post = async (
     sha: string,
-    state: 'error' | 'pending',
+    state: 'error' | 'pending' | 'success',
     description: string
   ) =>
     runBoundedAsync(
       {effects, root},
       GH_TIMEOUT_SECONDS,
       auditStatusCommand({
+        context: PROGRESS_CONTEXT,
         description,
         repository: '{owner}/{repo}',
         sha,
@@ -112,11 +119,15 @@ export const createProgress = (context: {
       // Best effort: a head that refuses the post stays pending until the
       // next run's status replaces it.
       await Promise.allSettled(
-        heads.map(async (sha) => post(sha, 'error', CLEARED_DESCRIPTION))
+        heads.map(async (sha) =>
+          verdictHeads.has(sha) ?
+            post(sha, 'success', FINISHED_DESCRIPTION)
+          : post(sha, 'error', CLEARED_DESCRIPTION)
+        )
       );
     },
     settle: (sha) => {
-      pendingHeads.delete(sha);
+      verdictHeads.add(sha);
     },
     stage: (name) => {
       if (isStopped || name === current) return;

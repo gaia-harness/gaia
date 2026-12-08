@@ -33,6 +33,24 @@ export const repositoryName = (context: PublishContext): string => {
 // but a `question` one; publish-order.test.ts holds the two equal.
 export const PARK_COMMENT_MARKER = '<!-- gaia:autonomy-park -->';
 
+// The login `gh` posts as, or undefined when it cannot be named (a GitHub App
+// token). Anyone can post a comment opening with a marker, so only this
+// account's own is ever edited or deleted.
+const accountLogin = (context: PublishContext): string | undefined => {
+  const account = context.effects.run('gh', ['api', 'user', '--jq', '.login'], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS,
+  });
+  const login = account.stdout.trim();
+
+  return account.exitCode === 0 && /^[\w-]+(?:\[bot\])?$/.test(login) ?
+      login
+    : undefined;
+};
+
+const ownMarkerFilter = (login: string, marker: string): string =>
+  `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))) | .id`;
+
 /**
  * Deletes this account's park comments on the PR. Never fails the publish: a
  * stale comment left behind is not worth losing a verdict over.
@@ -43,11 +61,9 @@ export const removeParkComment = (
 ): void => {
   const {effects, pr, root} = context;
   const bounded = {cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS};
-  const account = effects.run('gh', ['api', 'user', '--jq', '.login'], bounded);
-  const login = account.stdout.trim();
+  const login = accountLogin(context);
 
-  // Anyone can post a comment opening with the marker.
-  if (account.exitCode !== 0 || !/^[\w-]+(?:\[bot\])?$/.test(login)) return;
+  if (login === undefined) return;
 
   const found = runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
     'gh',
@@ -55,7 +71,7 @@ export const removeParkComment = (
     `repos/${repository}/issues/${pr}/comments`,
     '--paginate',
     '--jq',
-    `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${PARK_COMMENT_MARKER}"))) | .id`,
+    ownMarkerFilter(login, PARK_COMMENT_MARKER),
   ]);
 
   if (found.exitCode !== 0) return;
@@ -74,7 +90,10 @@ export const removeParkComment = (
   }
 };
 
-/** Edits the summary comment in place, or creates it on the first run. */
+/**
+ * Edits this account's summary comment in place, or creates one when there is
+ * none, or when the account cannot be named.
+ */
 export const upsertSummaryComment = (
   context: PublishContext,
   repository: string,
@@ -85,18 +104,22 @@ export const upsertSummaryComment = (
 
   effects.writeFile(bodyFile, body);
 
-  const found = succeeded(
-    'looking up the summary comment',
-    runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
-      'gh',
-      'api',
-      `repos/${repository}/issues/${pr}/comments`,
-      '--paginate',
-      '--jq',
-      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
-    ])
-  );
-  const existing = found.stdout.trim().split('\n', 1)[0] ?? '';
+  const login = accountLogin(context);
+  const found =
+    login === undefined ? undefined : (
+      succeeded(
+        'looking up the summary comment',
+        runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
+          'gh',
+          'api',
+          `repos/${repository}/issues/${pr}/comments`,
+          '--paginate',
+          '--jq',
+          ownMarkerFilter(login, SUMMARY_MARKER),
+        ])
+      )
+    );
+  const existing = found?.stdout.trim().split('\n', 1)[0] ?? '';
   // -F reads the body from the file behind @; -f would post the path itself.
   const write =
     existing === '' ?

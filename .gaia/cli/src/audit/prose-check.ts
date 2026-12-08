@@ -3,11 +3,13 @@ import {z} from 'zod';
  * The prose check: one read-only call over the prose the driver's own fix
  * commits wrote, one fix of what it finds, and one recheck of that fix's
  * hunks. A finding still standing is a Minor, which the leftovers record for
- * a person; the check never parks.
+ * a person; no finding parks. A fix that commits lands after the final gate,
+ * so the final tier runs again over it and a failure there parks.
  */
 import path from 'node:path';
 import {runFix} from './fix.js';
-import {readPrompt} from './model.js';
+import {runGate} from './gate.js';
+import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -31,9 +33,9 @@ const PROSE_CHECK_OUTPUT_SCHEMA = z.toJSONSchema(proseOutputSchema);
 const PROSE_SOURCE = 'prose-check';
 
 /** The steps the check orders; vitest swaps in fakes. */
-type ProseCheckSteps = {runFix: typeof runFix};
+type ProseCheckSteps = {runFix: typeof runFix; runGate: typeof runGate};
 
-const proseCheckSteps: ProseCheckSteps = {runFix};
+const proseCheckSteps: ProseCheckSteps = {runFix, runGate};
 
 // A check that could not run is shown, never read as finding nothing.
 const unchecked = (context: FlowContext, why: string): Finding[] => {
@@ -119,7 +121,17 @@ export const runProseCheck = async (
 
   const fix = await steps.runFix(context, 'prose', found);
 
-  if (fix.isCommitted) {
-    await check(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
+  if (!fix.isCommitted) return;
+
+  // A prose fix can reword text an end-to-end test or the build reads.
+  const gate = await steps.runGate(context, 'final', `final-${stem}`);
+
+  if (!gate.isPassing) {
+    throw new AuditStop(
+      'parked',
+      `final gate: ${gate.failedStep ?? 'unknown'}`
+    );
   }
+
+  await check(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
 };

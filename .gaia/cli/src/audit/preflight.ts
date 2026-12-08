@@ -8,11 +8,14 @@ import {z} from 'zod';
  * head.
  */
 import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
+import {runBounded} from './gate.js';
 import {materializeMachinery} from './machinery.js';
 import {isVersionAtLeast, readReviewConstant} from './model.js';
 import {signalFileProblem} from './signal.js';
+import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
@@ -127,6 +130,23 @@ const normalizedBranch = (
   return key.startsWith('/') || key.split('/').includes('..') ? '' : key;
 };
 
+// A stalled network or a credential prompt would hang the preflight; git's
+// transport runs as a grandchild, so only a group stop bounds it.
+const fetchBranch = (
+  effects: Effects,
+  root: string,
+  branch: string
+): ProcessResult =>
+  runBounded({effects, root}, GH_TIMEOUT_SECONDS, [
+    'git',
+    '-C',
+    root,
+    'fetch',
+    '--no-tags',
+    'origin',
+    branch,
+  ]);
+
 const BUNDLE_PATH = '.gaia/cli/gaia';
 
 // `origin/HEAD` names the default branch; a clone without it gets the usual two.
@@ -153,15 +173,14 @@ const driverContentProblem = (
   const candidates = defaultBranchRefs(effects, mainRoot);
   const running = git(effects, mainRoot, ['hash-object', '--', driver]);
 
+  let fetchFailure = '';
+
   for (const ref of candidates) {
-    effects.run('git', [
-      '-C',
-      mainRoot,
-      'fetch',
-      '--no-tags',
-      'origin',
-      ref.slice('origin/'.length),
-    ]);
+    const fetched = fetchBranch(effects, mainRoot, ref.slice('origin/'.length));
+
+    if (fetched.exitCode !== 0) {
+      fetchFailure = ` (git fetch of ${ref} failed, so that ref may be stale)`;
+    }
 
     const committed = git(effects, mainRoot, [
       'rev-parse',
@@ -172,12 +191,12 @@ const driverContentProblem = (
 
     if (committed !== '') {
       return committed === running ? undefined : (
-          `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again`
+          `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again${fetchFailure}`
         );
     }
   }
 
-  return `cannot read ${BUNDLE_PATH} on ${candidates.join(' or ')} to check the running driver against it`;
+  return `cannot read ${BUNDLE_PATH} on ${candidates.join(' or ')} to check the running driver against it${fetchFailure}`;
 };
 
 const checkPreflight = (
@@ -227,7 +246,7 @@ const checkPreflight = (
 
   const baseBranch = parsed.data.baseRefName;
 
-  effects.run('git', ['-C', root, 'fetch', '--no-tags', 'origin', baseBranch]);
+  fetchBranch(effects, root, baseBranch);
 
   const mergeBase = effects.run('git', [
     '-C',

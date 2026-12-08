@@ -28937,6 +28937,15 @@ var normalizedBranch = (effects, mainRoot, branch) => {
   ]).stdout.trim();
   return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
 };
+var fetchBranch = (effects, root, branch) => runBounded({ effects, root }, GH_TIMEOUT_SECONDS, [
+  "git",
+  "-C",
+  root,
+  "fetch",
+  "--no-tags",
+  "origin",
+  branch
+]);
 var BUNDLE_PATH = ".gaia/cli/gaia";
 var defaultBranchRefs = (effects, mainRoot) => {
   const named = git2(effects, mainRoot, [
@@ -28950,15 +28959,12 @@ var defaultBranchRefs = (effects, mainRoot) => {
 var driverContentProblem = (effects, { driver, mainRoot }) => {
   const candidates = defaultBranchRefs(effects, mainRoot);
   const running = git2(effects, mainRoot, ["hash-object", "--", driver]);
+  let fetchFailure = "";
   for (const ref of candidates) {
-    effects.run("git", [
-      "-C",
-      mainRoot,
-      "fetch",
-      "--no-tags",
-      "origin",
-      ref.slice("origin/".length)
-    ]);
+    const fetched = fetchBranch(effects, mainRoot, ref.slice("origin/".length));
+    if (fetched.exitCode !== 0) {
+      fetchFailure = ` (git fetch of ${ref} failed, so that ref may be stale)`;
+    }
     const committed = git2(effects, mainRoot, [
       "rev-parse",
       "--verify",
@@ -28966,10 +28972,10 @@ var driverContentProblem = (effects, { driver, mainRoot }) => {
       `${ref}:${BUNDLE_PATH}`
     ]);
     if (committed !== "") {
-      return committed === running ? void 0 : `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again`;
+      return committed === running ? void 0 : `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again${fetchFailure}`;
     }
   }
-  return `cannot read ${BUNDLE_PATH} on ${candidates.join(" or ")} to check the running driver against it`;
+  return `cannot read ${BUNDLE_PATH} on ${candidates.join(" or ")} to check the running driver against it${fetchFailure}`;
 };
 var checkPreflight = (effects, options) => {
   const { isSpecialist, mainRoot, pr, root } = options;
@@ -29000,7 +29006,7 @@ var checkPreflight = (effects, options) => {
     );
   }
   const baseBranch = parsed.data.baseRefName;
-  effects.run("git", ["-C", root, "fetch", "--no-tags", "origin", baseBranch]);
+  fetchBranch(effects, root, baseBranch);
   const mergeBase = effects.run("git", [
     "-C",
     root,
@@ -30394,7 +30400,7 @@ var proseOutputSchema = external_exports.object({
 });
 var PROSE_CHECK_OUTPUT_SCHEMA = external_exports.toJSONSchema(proseOutputSchema);
 var PROSE_SOURCE = "prose-check";
-var proseCheckSteps = { runFix };
+var proseCheckSteps = { runFix, runGate };
 var unchecked = (context, why) => {
   context.state.leftovers.push({
     class: "audit-prose-unchecked",
@@ -30449,9 +30455,15 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
   const found = await check2(context, `${since}..${head}`, stem);
   if (found.length === 0) return;
   const fix = await steps.runFix(context, "prose", found);
-  if (fix.isCommitted) {
-    await check2(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
+  if (!fix.isCommitted) return;
+  const gate = await steps.runGate(context, "final", `final-${stem}`);
+  if (!gate.isPassing) {
+    throw new AuditStop(
+      "parked",
+      `final gate: ${gate.failedStep ?? "unknown"}`
+    );
   }
+  await check2(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
 };
 
 // src/audit/judge.ts
@@ -31811,6 +31823,8 @@ var priceCalls = (context, calls, date5) => {
 // src/audit/progress.ts
 var STATUS_DESCRIPTION_LIMIT = 139;
 var CLEARED_DESCRIPTION = "audit ended without a verdict on this commit";
+var FINISHED_DESCRIPTION = "audit finished; the verdict is on GAIA-Audit";
+var PROGRESS_CONTEXT = "GAIA-Audit progress";
 var auditStatusCommand = (status) => [
   "gh",
   "api",
@@ -31820,7 +31834,7 @@ var auditStatusCommand = (status) => [
   "-f",
   `state=${status.state}`,
   "-f",
-  "context=GAIA-Audit",
+  `context=${status.context ?? "GAIA-Audit"}`,
   "-f",
   `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`
 ];
@@ -31829,6 +31843,7 @@ var createProgress = (context) => {
   const { auditFolder, effects, isVerbose, root } = context;
   const startedAt = effects.now().getTime();
   const pendingHeads = /* @__PURE__ */ new Set();
+  const verdictHeads = /* @__PURE__ */ new Set();
   let current = "";
   let isStopped = false;
   let latest;
@@ -31837,6 +31852,7 @@ var createProgress = (context) => {
     { effects, root },
     GH_TIMEOUT_SECONDS,
     auditStatusCommand({
+      context: PROGRESS_CONTEXT,
       description,
       repository: "{owner}/{repo}",
       sha,
@@ -31859,11 +31875,13 @@ var createProgress = (context) => {
       const heads = [...pendingHeads];
       pendingHeads.clear();
       await Promise.allSettled(
-        heads.map(async (sha) => post(sha, "error", CLEARED_DESCRIPTION))
+        heads.map(
+          async (sha) => verdictHeads.has(sha) ? post(sha, "success", FINISHED_DESCRIPTION) : post(sha, "error", CLEARED_DESCRIPTION)
+        )
       );
     },
     settle: (sha) => {
-      pendingHeads.delete(sha);
+      verdictHeads.add(sha);
     },
     stage: (name) => {
       if (isStopped || name === current) return;
@@ -32775,19 +32793,27 @@ var repositoryName = (context) => {
   return name;
 };
 var PARK_COMMENT_MARKER = "<!-- gaia:autonomy-park -->";
+var accountLogin = (context) => {
+  const account = context.effects.run("gh", ["api", "user", "--jq", ".login"], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS
+  });
+  const login = account.stdout.trim();
+  return account.exitCode === 0 && /^[\w-]+(?:\[bot\])?$/.test(login) ? login : void 0;
+};
+var ownMarkerFilter = (login, marker) => `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))) | .id`;
 var removeParkComment = (context, repository) => {
   const { effects, pr, root } = context;
   const bounded = { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS };
-  const account = effects.run("gh", ["api", "user", "--jq", ".login"], bounded);
-  const login = account.stdout.trim();
-  if (account.exitCode !== 0 || !/^[\w-]+(?:\[bot\])?$/.test(login)) return;
+  const login = accountLogin(context);
+  if (login === void 0) return;
   const found = runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
     "gh",
     "api",
     `repos/${repository}/issues/${pr}/comments`,
     "--paginate",
     "--jq",
-    `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${PARK_COMMENT_MARKER}"))) | .id`
+    ownMarkerFilter(login, PARK_COMMENT_MARKER)
   ]);
   if (found.exitCode !== 0) return;
   for (const id of found.stdout.split("\n").filter((line) => line !== "")) {
@@ -32807,7 +32833,8 @@ var upsertSummaryComment = (context, repository, body) => {
   const { auditFolder, effects, pr, root } = context;
   const bodyFile = path32.join(auditFolder, "pr-comment.md");
   effects.writeFile(bodyFile, body);
-  const found = succeeded(
+  const login = accountLogin(context);
+  const found = login === void 0 ? void 0 : succeeded(
     "looking up the summary comment",
     runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
       "gh",
@@ -32815,10 +32842,10 @@ var upsertSummaryComment = (context, repository, body) => {
       `repos/${repository}/issues/${pr}/comments`,
       "--paginate",
       "--jq",
-      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`
+      ownMarkerFilter(login, SUMMARY_MARKER)
     ])
   );
-  const existing = found.stdout.trim().split("\n", 1)[0] ?? "";
+  const existing = found?.stdout.trim().split("\n", 1)[0] ?? "";
   const write = existing === "" ? ["api", "--method", "POST", `repos/${repository}/issues/${pr}/comments`] : [
     "api",
     "--method",

@@ -11,6 +11,8 @@ const noFix = async (): Promise<never> => {
   throw new Error('no fix is expected');
 };
 
+const noSteps = {runFix: noFix, runGate: noFix};
+
 // A tree whose HEAD is `head`, with the prompt present unless told otherwise.
 const contextAt = (
   head: string,
@@ -45,14 +47,40 @@ describe('runProseCheck', () => {
   test('a run that committed nothing makes no call', async () => {
     const {calls, context} = contextAt('head-1', {findings: []});
 
-    await runProseCheck(context, 'head-1', {runFix: noFix});
+    await runProseCheck(context, 'head-1', noSteps);
     expect(calls).toEqual([]);
+  });
+
+  test('a committed prose fix the final gate fails on parks', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+    const tiers: string[] = [];
+
+    await expect(
+      runProseCheck(context, 'head-1', {
+        runFix: async () => ({
+          after: 'c1',
+          before: 'c0',
+          heldOut: [],
+          isCommitted: true,
+        }),
+        runGate: async (_context, tier) => {
+          tiers.push(tier);
+
+          return {failedStep: 'e2e', isPassing: false, logFile: '/gate.log'};
+        },
+      })
+    ).rejects.toThrow('final gate: e2e');
+    expect(tiers).toEqual(['final']);
   });
 
   test('a clean answer makes one call and no fix', async () => {
     const {calls, context} = contextAt('head-2', {findings: []});
 
-    await runProseCheck(context, 'head-1', {runFix: noFix});
+    await runProseCheck(context, 'head-1', noSteps);
     expect(calls).toEqual(['prose-check-head-1']);
     expect(context.state.leftovers).toEqual([]);
   });
@@ -75,7 +103,7 @@ describe('runProseCheck', () => {
     async (_name, answer, hasPrompt, why) => {
       const {context} = contextAt('head-2', answer, hasPrompt);
 
-      await runProseCheck(context, 'head-1', {runFix: noFix});
+      await runProseCheck(context, 'head-1', noSteps);
       expect(context.state.leftovers).toEqual([
         {
           class: 'audit-prose-unchecked',

@@ -613,6 +613,11 @@ seed_park() {
   send 'audit-accept 12 2: by design'
   [ "$status" -eq 0 ]
   jq -e '[.accepted[].finding.id] == ["review#1", "review#2"]' "$RECORDS/accept-$PARK_HEAD.json"
+  # Typing a finding's line again replaces its entry rather than adding one.
+  send 'audit-accept 12 2: by design, retyped'
+  [ "$status" -eq 0 ]
+  jq -e '[.accepted[].finding.id] == ["review#1", "review#2"]
+    and .accepted[1].reason == "by design, retyped"' "$RECORDS/accept-$PARK_HEAD.json"
 }
 
 @test "audit-accept records from the IDE extension and the desktop app, where the other lines decline" {

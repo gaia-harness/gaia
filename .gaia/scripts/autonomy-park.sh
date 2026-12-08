@@ -24,7 +24,8 @@
 #      comment carries the typed grant line, read from `audit-loop-eval.sh
 #      brief`. The comment is edited in place under its marker when the
 #      account `gh api user` names wrote one, else posted anew. A `question`
-#      park always posts anew, under its own marker.
+#      park always posts anew, under its own marker. With --body-file, --detail
+#      feeds only STATE.md: it is neither posted nor scanned.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
@@ -241,11 +242,13 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   existing_comment="${existing_comment##*$'\n'}"
   if [[ "$existing_comment" =~ ^[0-9]+$ ]]; then
     gh_command=(gh api --method PATCH "repos/{owner}/{repo}/issues/comments/$existing_comment" -F "body=@$comment_file")
+    gh_label="gh api --method PATCH of comment $existing_comment"
   else
     gh_command=(gh pr comment "$pr" --body-file "$comment_file")
+    gh_label="gh pr comment"
   fi
   if ! gh_output="$(cd "$tree_root" && ${gh_command[@]+"${gh_command[@]}"} 2>&1)"; then
-    park_fail "gh pr comment on PR #$pr failed: $(printf '%s' "$gh_output" | tail -n 1)"
+    park_fail "$gh_label on PR #$pr failed: $(printf '%s' "$gh_output" | tail -n 1)"
   fi
 fi
 

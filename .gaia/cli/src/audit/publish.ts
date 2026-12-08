@@ -36,7 +36,7 @@ export type PublishContext = {
   mainRoot: string;
   pr: number;
   root: string;
-  /** Told each head the verdict status landed on, so no pending one is cleared over it. */
+  /** Told each head the verdict status landed on, so its progress status closes as finished. */
   settleStatus?: (sha: string) => void;
 };
 

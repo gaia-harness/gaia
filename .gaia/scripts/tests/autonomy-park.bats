@@ -342,6 +342,12 @@ no_side_effects() {
   [ ! -e "$MARKER" ]
 }
 
+@test "a failed in-place edit names the gh api call that failed, not gh pr comment" {
+  GH_EXISTING_COMMENT=4242 GH_STUB_FAIL=1 park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [[ "$output" == "autonomy-park: gh api --method PATCH of comment 4242 on PR #34 failed: "*"gh auth login"* ]]
+}
+
 @test "a re-park that fails removes the earlier marker; a re-park that succeeds keeps one Parked section" {
   park --reason merge-ready --pr 34
   [ "$status" -eq 0 ]

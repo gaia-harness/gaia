@@ -749,11 +749,13 @@ const mainCheckout = (): MainCheckout => {
 
 // `passingEffects`, except that git in the main checkout is the real one.
 const effectsOnCheckout = (mainRoot: string): FakeEffects => {
-  const effects = passingEffects((call) =>
-    call.command === 'git' && call.args[1] === mainRoot ?
-      realEffects.run(call.command, call.args, {env: isolatedGitEnvironment()})
-    : undefined
-  );
+  const effects = passingEffects((call) => {
+    const [command, ...args] = argvOf(call);
+
+    return command === 'git' && args[1] === mainRoot ?
+        realEffects.run(command, args, {env: isolatedGitEnvironment()})
+      : undefined;
+  });
 
   effects.files.set(
     `${mainRoot}/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/scripts/audit-code-review.sh`,
@@ -829,9 +831,11 @@ describe('the running driver content', () => {
   );
 });
 
-// Every GAIA-Audit status the run posted, in order.
+// Every audit status the run posted, in order: the progress ones and the
+// verdict's, or one context's alone.
 const statusPosts = (
-  effects: FakeEffects
+  effects: FakeEffects,
+  context?: 'GAIA-Audit' | 'GAIA-Audit progress'
 ): {description: string; sha: string; state: string}[] =>
   effects.runs
     .map(argvOf)
@@ -839,7 +843,11 @@ const statusPosts = (
       (argv) =>
         argv[0] === 'gh' &&
         argv[1] === 'api' &&
-        argv.includes('context=GAIA-Audit')
+        argv.some((arg) =>
+          context === undefined ?
+            arg.startsWith('context=GAIA-Audit')
+          : arg === `context=${context}`
+        )
     )
     .map((argv) => {
       const field = (name: string): string =>
@@ -887,7 +895,17 @@ describe('progress', () => {
       ['pending', HEAD],
       ['pending', HEAD],
       ['success', HEAD],
+      ['success', HEAD],
     ]);
+    // The CI wait holds on a pending GAIA-Audit, so only the verdict uses it.
+    expect(
+      statusPosts(effects, 'GAIA-Audit').map(({state: posted}) => posted)
+    ).toEqual(['success']);
+    expect(
+      statusPosts(effects, 'GAIA-Audit progress').map(
+        ({state: posted}) => posted
+      )
+    ).toEqual(['pending', 'pending', 'success']);
     expect(statusPosts(effects)[0]?.description).toMatch(
       /^Judge · 0 min · \$\d+\.\d{2}$/u
     );

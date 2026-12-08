@@ -66,7 +66,9 @@ gaia_record_park_accept() {
   fi
   accepted_after="$(printf '%s' "$accepted_before" | jq -c --argjson finding "$accept_finding" --arg reason "$accept_reason" \
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg session_id "$session_id" \
-    '.accepted += [{finding: $finding, reason: $reason, at: $at, session_id: $session_id}]' 2>/dev/null)" || accepted_after=""
+    'def same: [.id, .file, .summary];
+     .accepted = [.accepted[] | select((.finding | same) != ($finding | same))]
+       + [{finding: $finding, reason: $reason, at: $at, session_id: $session_id}]' 2>/dev/null)" || accepted_after=""
   accept_temporary="$accept_file.tmp.$$"
   if [ -z "$accepted_after" ] || ! printf '%s\n' "$accepted_after" >"$accept_temporary" 2>/dev/null || ! mv "$accept_temporary" "$accept_file" 2>/dev/null; then
     rm -f "$accept_temporary" 2>/dev/null
