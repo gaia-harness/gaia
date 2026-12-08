@@ -6,7 +6,8 @@
 #
 # Private to .gaia/tests/verify-harness.sh: the two bats steps. Sourced by that
 # runner after verify-harness-lib.sh, and by the whole-tree mark guard for the
-# three patterns only. Defines functions and the patterns only. Maintainer-only:
+# three patterns only. Defines functions, the patterns and the whole-tree skip
+# reasons only. Maintainer-only:
 # .gaia/tests is release-excluded wholesale.
 
 # The whole-tree mark, in its two spellings: a file tag marks every test in the
@@ -20,9 +21,37 @@ verify_whole_tree_mark_pattern='^# bats (file|test)_tags=([^,]*,)*whole-tree(,|$
 # A marked suite's declared read scope: one line before the first @test whose
 # operands, after the prefix, are each a repository-relative directory ending
 # in "/" or one file. Delta mode skips a declared suite whose scope misses the
-# delta; the mark guard holds every read it can see inside the scope and
-# refuses a declaration it cannot bound.
+# delta; the mark guard holds the reads it recognizes inside the scope, and
+# the author lists every other tracked input.
 verify_whole_tree_read_scope_pattern='^# whole-tree-reads:'
+
+# The whole-tree step's skip reasons that still leave every marked suite
+# verified at that head: each ran under bats selected, none existed, or each
+# declared a read scope the delta missed. Any other skip of the step means a
+# marked suite never ran there.
+verify_whole_tree_out_of_scope_reason='every marked suite left to run declares a read scope the delta misses'
+verify_whole_tree_all_selected_reason='every marked suite runs in full under bats selected'
+verify_whole_tree_none_marked_reason='no tracked suite carries the whole-tree mark'
+
+# verify_chain_ran_whole_tree <record>: succeed only when the pass record and
+# every record in its delta chain ran the whole-tree step or skipped it for a
+# reason above. A delta checks only its own paths against each read scope, so
+# a skipped suite is verified only if the record it extends ran it. A record
+# that cannot be read fails.
+verify_chain_ran_whole_tree() {
+  local record="$1" chain_record
+  [ -f "$record" ] || return 1
+  for chain_record in "$record" "${record%.json}.chain"/*.json; do
+    [ -f "$chain_record" ] || continue
+    jq -e \
+      --arg out_of_scope "$verify_whole_tree_out_of_scope_reason" \
+      --arg all_selected "$verify_whole_tree_all_selected_reason" \
+      --arg none_marked "$verify_whole_tree_none_marked_reason" \
+      '[(.skipped // [])[] | select(startswith("bats whole-tree: ")) | ltrimstr("bats whole-tree: ")
+        | select(. != $out_of_scope and . != $all_selected and . != $none_marked)] | length == 0' \
+      "$chain_record" >/dev/null 2>&1 || return 1
+  done
+}
 
 # The installed-dependencies mark, file-level only: a suite whose tests read the
 # installed node_modules carries it, and the change-scoped legs run such a suite
@@ -326,8 +355,11 @@ verify_read_scope_misses() {
   read -r -a operands <<<"$scope_line"
   [ "${#operands[@]}" -gt 0 ] || return 1
   for operand in "${operands[@]}"; do
+    # Only a plain path can equal or prefix the normalized paths git lists:
+    # brace, extglob or a doubled slash never meets one, so the suite would be
+    # skipped on every delta.
     case "$operand" in
-      /* | *[*?[\\\"\'\$\`]* | ../* | */../* | */.. | ./* | */./* | */. | .. | .) return 1 ;;
+      *[!A-Za-z0-9._@+/-]* | *//* | /* | ../* | */../* | */.. | ./* | */./* | */. | .. | .) return 1 ;;
       */) ;;
       # A directory spelled without the trailing / would be matched as one
       # file, so no change under it would ever meet the scope.

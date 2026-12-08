@@ -1035,7 +1035,6 @@ readonly OWN_AWK='
             continue
           }
           rooted = 1
-          if (path ~ /(^|\/)fixtures(\/|$)/) { continue }
           pending_paths[++pending_count] = path
         }
         if (!rooted) {
@@ -1061,7 +1060,6 @@ readonly OWN_AWK='
           path = root_word_path(words[w])
           if (path == NOT_ROOTED) { continue }
           if (path == FAILED) { return 0 }
-          if (path ~ /(^|\/)fixtures\//) { continue }
           if (path ~ /\*/) { globbed = 1 }
           pending_paths[++pending_count] = path
         }
@@ -1109,9 +1107,11 @@ readonly OWN_AWK='
       }
       return 0
     }
+    # FAILED for a brace expansion or an extglob: the read names paths its
+    # text does not spell, so no literal prefix holds them.
     function joined_operand(base, path) {
       sub(/^\.\//, "", path)
-      if (path ~ /(^|\/)\.\.(\/|$)/) { return FAILED }
+      if (path ~ /(^|\/)\.\.(\/|$)/ || path ~ /[{}()|]/) { return FAILED }
       return (base == "") ? path : base "/" path
     }
     # 1 when the declared operands hold every path the enumerated pattern can
@@ -1144,7 +1144,9 @@ readonly OWN_AWK='
       word_count = split(rest, words, /[ \t]+/)
       for (w = 1; w <= word_count; w++) {
         if (words[w] == "") { continue }
-        if (words[w] ~ /[*?[$`"\047\\]/ || words[w] ~ /^\// || words[w] ~ /(^|\/)\.\.?(\/|$)/) {
+        # Only a plain path can meet the normalized paths git lists, which the
+        # runner compares it to as literal text.
+        if (words[w] ~ /[^A-Za-z0-9._@+\/-]/ || words[w] ~ /\/\// || words[w] ~ /^\// || words[w] ~ /(^|\/)\.\.?(\/|$)/) {
           finding(FNR, "read scope operand \"" words[w] "\" is not a repository-relative directory ending in / or a file path")
           continue
         }

@@ -94,6 +94,10 @@ expect_finding() {
   expect_finding "a glob loop beside a listing on one line outside the scope" 'reads .claude/*.md, outside the declared read scope' || return 1
   write_suite '.claude/agents/' 'run git -C "$ROOT/.claude" ls-files -z --'
   expect_finding "git -C a directory below the root with no pathspec" 'reads .claude, outside the declared read scope' || return 1
+  write_suite 'wiki/' 'run find "$ROOT/wiki" "$ROOT/.gaia/scripts/tests/fixtures" -name "*.md"'
+  expect_finding "a find over a tracked fixtures directory outside the scope" 'reads .gaia/scripts/tests/fixtures, outside the declared read scope' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/.gaia/tests/fixtures/*.md; do git -C "$ROOT" ls-files -z -- wiki/; done'
+  expect_finding "a glob loop over a tracked fixtures directory beside an in-scope listing" 'reads .gaia/tests/fixtures/*.md, outside the declared read scope' || return 1
 }
 
 # bats test_tags=protected
@@ -124,6 +128,10 @@ expect_finding() {
   expect_finding "a listing that names the root through --work-tree" 'operand is not a literal path' || return 1
   write_suite 'wiki/' 'for f in "$ROOT"/wiki/*.md; do :; done; cd "$ROOT" && find . -name "*.sh"'
   expect_finding "a find run after changing into the root" 'operand is not a literal path' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/{wiki,.claude}/*.md; do [ -f "$f" ]; done'
+  expect_finding "a glob loop over a brace expansion" 'operand is not a literal path' || return 1
+  write_suite 'wiki/' 'for f in "$ROOT"/@(wiki|.claude)/*.md; do [ -f "$f" ]; done'
+  expect_finding "a glob loop over an extglob" 'operand is not a literal path' || return 1
 
   write_suite 'wiki/' 'run cat "$BATS_TEST_TMPDIR/x"'
   printf '%s\n' 'list_pages() {' '  git -C "$ROOT" ls-files -z -- wiki/' '}' >>"$SUITE"
@@ -138,7 +146,7 @@ expect_finding() {
   printf '# %s %s\n' 'whole-tree-reads:' 'wiki/' >>"$SUITE"
   expect_finding "a scope line after the first test" 'sits after the first @test' || return 1
   local operand
-  for operand in '*.md' '/wiki/' '../wiki/' 'wiki/../x/'; do
+  for operand in '*.md' '/wiki/' '../wiki/' 'wiki/../x/' '{wiki,.claude}/' '@(wiki|x)/' 'wiki//'; do
     write_suite "$operand" 'run git -C "$ROOT" ls-files -z -- wiki/'
     expect_finding "operand $operand" "read scope operand \"$operand\" is not" || return 1
   done
@@ -170,6 +178,8 @@ expect_finding() {
     'trailing .. operand|wiki/..|notes/b.md' \
     'trailing . operand|wiki/.|notes/b.md' \
     'directory operand with no trailing /|wiki|notes/b.md' \
+    'brace operand|{wiki,.claude}/|notes/b.md' \
+    'doubled slash operand|wiki//|notes/b.md' \
     "carriage return line ending|wiki/"$'\r'"|wiki/page.md" \
     'empty delta|wiki/|'; do
     IFS='|' read -r label scope paths <<<"$row"

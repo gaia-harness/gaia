@@ -40,7 +40,7 @@ setup() {
 }
 
 # bats test_tags=whole-tree
-# whole-tree-reads: .claude/agents/
+# whole-tree-reads: .claude/agents/ .claude/hooks/lib/audit-member-protocol.md
 @test "the protocol and every member that names mutation-scratch are read" {
   [ -s "$PROTOCOL" ] || { echo "the member protocol is missing or empty" >&2; return 1; }
   for member in \

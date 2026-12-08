@@ -211,7 +211,7 @@ verify_reproduce_for() {
 # the check with the tree as the working directory. 01, 03 and their lib.sh
 # resolve the repository root from the working directory, not their own path.
 verify_execute_check() {
-  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status
+  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status knip_command
   case "$kind" in
     shell-lint)
       # A merge base whose gate predates --paths-from would exit 2 on it, and
@@ -237,15 +237,19 @@ verify_execute_check() {
         >>"$output_file" 2>/dev/null || cat "$output_file.json" >>"$output_file"
       return "$line_limit_status"
       ;;
-    cli-knip)
-      # Colour off: knip colours its headings when FORCE_COLOR=1, and
-      # verify_extract_items reads the plain headings.
+    cli-knip | web-knip)
+      # The table reporter prints what a person reads; the JSON report is what
+      # verify_extract_items compares. The table shortens a row's path and
+      # symbol to fit the terminal by the widest row of its section, so one
+      # new finding changes how every other row prints, and its rows carry
+      # positions and hints that never fail the step. Colour off keeps the
+      # printed table plain when FORCE_COLOR=1 is inherited.
+      knip_command="$verify_cli_knip_command"
+      [ "$kind" = web-knip ] && knip_command="$verify_web_knip_command"
+      rm -f "$output_file.json"
       # shellcheck disable=SC2086
-      (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $verify_cli_knip_command) >"$output_file" 2>&1 </dev/null
-      ;;
-    web-knip)
-      # shellcheck disable=SC2086
-      (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $verify_web_knip_command) >"$output_file" 2>&1 </dev/null
+      (cd "$tree" && NO_COLOR=1 FORCE_COLOR=0 $knip_command --reporter symbols --reporter json \
+        --output-file "json=$output_file.json") >"$output_file" 2>&1 </dev/null
       ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
@@ -282,17 +286,18 @@ verify_extract_items() {
       sed -n -E 's/^([^ :]+):[0-9]+ [^ ]+: .*$/\1/p' "$output_file" | LC_ALL=C sort -u
       ;;
     cli-knip | web-knip)
-      # Each finding row under its "<kind> (<count>)" heading, the position
-      # dropped so a line shift between HEAD and the base still matches.
-      # Configuration hints never fail the step, so they are no item, and
-      # neither is a pnpm trailer line. Colour codes are stripped in case one
-      # gets through.
-      awk '
-        { gsub(/\033\[[0-9;]*m/, "") }
-        /^[A-Z][^()]* \([0-9]+\)$/ { section = $0; sub(/ \([0-9]+\)$/, "", section); next }
-        section == "" || section == "Configuration hints" || /^[$ ]/ || /ELIFECYCLE/ || /ERR_PNPM/ || NF == 0 { next }
-        { line = $0; gsub(/:[0-9]+:[0-9]+/, "", line); gsub(/[ \t]+/, " ", line); print section ": " line }
-      ' "$output_file" | LC_ALL=C sort -u
+      # One item per finding in knip's JSON report, "<issue type>: <symbol>
+      # <file>", with no position, so a line shift between HEAD and the base
+      # still matches. A duplicate or cycle is its symbols joined. A report
+      # that is absent or unreadable yields nothing.
+      jq -r '
+        .issues[] | .file as $file | to_entries[]
+        | select(.key != "file" and .key != "owners" and (.value | type) == "array")
+        | .key as $type | .value[]
+        | (if type == "array" then (map(.name) | join(", "))
+           else .name + (if .namespace then " (" + .namespace + ")" else "" end) end) as $symbol
+        | "\($type): \($symbol) \($file)"
+      ' "$output_file.json" 2>/dev/null | LC_ALL=C sort -u
       ;;
     *)
       verify_normalize_distribution_output "$tree" "$output_file"
@@ -386,7 +391,10 @@ verify_report_outcome() {
       "$label" "$short_base" "$elapsed"
     verify_indent "$unverified_items"
     printf '  merge-base re-run: %ss\n' "$base_elapsed"
-    printf '  next: run these suites on a clean main install; if they pass there, this branch broke them\n'
+    case "$label" in
+      knip*) printf '  next: run %s on a clean main install; if it passes there, this branch broke it\n' "$reproduce" ;;
+      *) printf '  next: run these suites on a clean main install; if they pass there, this branch broke them\n' ;;
+    esac
     printf '  reproduce: %s\n' "$reproduce"
   fi
   if [ -s "$new_items" ]; then
@@ -443,12 +451,13 @@ verify_run_check() {
   base_items="$(mktemp "$run_temporary_directory/items.XXXXXX")"
   verify_extract_items "$kind" "$tree" "$output_file" >"$head_items"
   verify_no_base_reason="no merge base with refs/remotes/origin/main"
-  # Failing knip output with no finding the parser could read would make the
+  # A failing knip run with no finding read from its report would make the
   # whole step the one item, so any red base run would mark it pre-existing
-  # and hide every new finding: fail it without a base comparison.
+  # and hide every new finding: fail it without a base comparison. That holds
+  # for a run that printed nothing too, such as one killed by a signal.
   case "$kind" in
     cli-knip | web-knip)
-      if [ ! -s "$head_items" ] && [ -s "$output_file" ]; then
+      if [ ! -s "$head_items" ]; then
         merge_base=""
         verify_no_base_reason="knip printed no finding this run could parse, so the merge base cannot show which are new"
       fi

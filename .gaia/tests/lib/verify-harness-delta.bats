@@ -107,6 +107,27 @@ record_field() {
   true
 }
 
+@test "a delta over a pass that never ran the whole-tree step runs a scoped suite its own paths miss" {
+  vhf_write_suite suites/scoped.bats yes one
+  awk -v scope_line="$(printf '# %s content/' 'whole-tree-reads:')" 'NR == 2 { print scope_line } { print }' \
+    "$VHF_ROOT/suites/scoped.bats" >"$VHF_ROOT/suites/scoped.bats.edit"
+  mv "$VHF_ROOT/suites/scoped.bats.edit" "$VHF_ROOT/suites/scoped.bats"
+  vhf_commit 'a marked suite that declares its read scope'
+  branch_pass
+  # The in-scope change is recorded by a delta that had no bats to run.
+  change content/inside.txt 'inside the scope'
+  run env PATH="$(vhf_path_without bats)" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  jq -e '.skipped | any(. == "bats whole-tree: bats not found")' "$VHF_RECORD" >/dev/null \
+    || { jq . "$VHF_RECORD" >&2; return 1; }
+  : >"$VERIFY_FIXTURE_LOG"
+  change notes/outside.md 'outside the scope'
+  run_runner delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has 'NOTE  bats whole-tree: a pass this delta extends did not run the whole-tree step, so every marked suite runs'
+  [ -n "$(vhf_suite_runs suites/scoped.bats "$VHF_ROOT")" ]
+}
+
 @test "a failing delta writes no record and keeps the pass it would have extended" {
   branch_pass
   local passed_head

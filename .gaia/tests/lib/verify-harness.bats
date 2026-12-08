@@ -514,9 +514,9 @@ EOF
   run_runner branch
   [ "$status" -eq 1 ]
   has_line '^PRE-EXISTING  knip \(\.gaia/cli\): also fails on merge base'
-  has '  Unused exports: staleExport src/old.ts'
+  has '  exports: staleExport src/old.ts'
   has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has '  Unused exports: freshExport src/new.ts'
+  has '  exports: freshExport src/new.ts'
   # The base re-run ran in its own worktree, not the checkout under check.
   [ "$(vhf_log_entries knip | sort -u | wc -l | tr -d ' ')" = 2 ]
 }
