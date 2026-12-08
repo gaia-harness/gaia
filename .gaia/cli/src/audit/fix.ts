@@ -12,7 +12,11 @@ import {
   excludeUntracked,
   findingClass,
 } from './fix-commit.js';
-import {repairWriterFile, runSecurityWriters} from './fix-security.js';
+import {
+  discardHeldOut,
+  repairWriterFile,
+  runSecurityWriters,
+} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
   callFixer,
@@ -312,6 +316,7 @@ export const runFix = async (
     record.outcome = `not committed: ${error.message}`;
     // The reset discarded this round's security tests with its fixes.
     context.state.securityTests.splice(securityTestsBefore);
+    discardHeldOut(session);
     context.state.tests.push(
       `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
     );

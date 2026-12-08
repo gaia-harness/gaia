@@ -138,13 +138,24 @@ audit_rows() {
   # shellcheck source=/dev/null
   . "$SCRIPTS/usage-render-lib.sh"
   local view='{"key":"branch:x","sum":{"total":1200000,"usd":3.1,"unpriced":[]},"elapsed_seconds":2400,"lower_bound":false}'
-  run --separate-stderr usage_render_pr_line "$view" 1 "" 0
+  run --separate-stderr usage_render_pr_line "$view" 1 ""
   [ "$output" = '1.2M tokens, $3.10, 40m0s.' ] || { echo "case exact: $output" >&2; return 1; }
-  run --separate-stderr usage_render_pr_line "$view" 1 "$(printf '2\t500')" 0
+  run --separate-stderr usage_render_pr_line "$view" 1 "$(printf '2\t500')"
   [ "$output" = 'At least 1.2M tokens, $3.10, 40m0s.' ] || { echo "case unflushed: $output" >&2; return 1; }
-  run --separate-stderr usage_render_pr_line "$(jq -c '. + {audit: {predate: 1}}' <<<"$view")" 1 "" 0
+  run --separate-stderr usage_render_pr_line "$(jq -c '. + {audit: {predate: 1}}' <<<"$view")" 1 ""
   [ "$output" = 'At least 1.2M tokens, $3.10, 40m0s.' ] || { echo "case predate: $output" >&2; return 1; }
   grep -qF '! lower bound: 1 segment(s) predate agent fields' <<<"$stderr" || { echo "case predate stderr: $stderr" >&2; return 1; }
+}
+
+@test "--line never flushes the calling session, which may still be writing its transcript" {
+  local copy="$BATS_TEST_TMPDIR/scripts"
+  mkdir -p "$copy"
+  cp "$SCRIPTS"/*.sh "$copy/"
+  printf '#!/usr/bin/env bash\n: >"%s"\n' "$BATS_TEST_TMPDIR/flushed" >"$copy/usage-flush.sh"
+  CLAUDE_CODE_SESSION_ID=live-session SCRIPTS="$copy" run --separate-stderr run_usage pr --key branch:feat/audit --line
+  [ "$status" -eq 0 ] || { echo "status $status: $stderr" >&2; return 1; }
+  [ "$output" = 'At least 2.1M tokens, $4.41, 50m0s.' ] || { echo "stdout: $output" >&2; return 1; }
+  [ ! -e "$BATS_TEST_TMPDIR/flushed" ] || { echo "the session was flushed" >&2; return 1; }
 }
 
 @test "--line prints no figure and a usage error line when the view cannot be read" {
@@ -152,7 +163,7 @@ audit_rows() {
   . "$SCRIPTS/usage-lib.sh"
   # shellcheck source=/dev/null
   . "$SCRIPTS/usage-render-lib.sh"
-  run --separate-stderr usage_render_pr_line 'not json' 1 "" 0
+  run --separate-stderr usage_render_pr_line 'not json' 1 ""
   [ "$status" -eq 0 ] || { echo "case malformed: status $status" >&2; return 1; }
   [ -z "$output" ] || { echo "case malformed: stdout $output" >&2; return 1; }
   grep -qxF 'usage pr: could not read the usage view' <<<"$stderr" || { echo "case malformed: stderr $stderr" >&2; return 1; }

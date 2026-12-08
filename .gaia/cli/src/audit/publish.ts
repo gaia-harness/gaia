@@ -31,6 +31,10 @@ const COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 // The park script pushes the branch, which runs the pre-push hook.
 const PARK_TIMEOUT_SECONDS = 600;
 
+// One jq pass over the run's calls; a stall would hang publish before any
+// verdict is posted.
+const PRICING_TIMEOUT_SECONDS = 60;
+
 // GitHub refuses a status description over 140 characters.
 const STATUS_DESCRIPTION_LIMIT = 139;
 
@@ -93,17 +97,17 @@ export const priceCalls = (
       ts: date,
     }))
   );
-  const priced = effects.run(
-    'bash',
-    [
+  const priced = runBounded({effects, root}, PRICING_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
       '-c',
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
       'price-calls',
       path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
       mainRoot,
     ],
-    {cwd: root, input: JSON.stringify(rows)}
-  );
+    input: JSON.stringify(rows),
+  });
   const dollars = parseJson(priced.stdout);
 
   if (!Array.isArray(dollars) || dollars.length !== rows.length) {

@@ -673,6 +673,15 @@ describe('priceCalls', () => {
     ]);
   });
 
+  test('pricing runs under a deadline, so a stall cannot hang publish', () => {
+    const effects = fakeEffects({onRun: () => ok('[0.1,2.5]\n')});
+
+    priceCalls(contextFor(effects), [call], '2026-12-08');
+
+    expect(effects.runs.map((run) => run.args[2])).toEqual(['bounded-run']);
+    expect(Number(effects.runs[0]?.args[3])).toBeGreaterThan(0);
+  });
+
   test('when pricing fails the CLI figure stands and the most tokens name the model', () => {
     const effects = fakeEffects({onRun: () => fail('no rates')});
 

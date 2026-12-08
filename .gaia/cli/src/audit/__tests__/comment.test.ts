@@ -313,6 +313,14 @@ describe('renderComment', () => {
     );
   });
 
+  test('a reason that ends in a period does not end the opening line in two', () => {
+    const text = renderComment(
+      summary({reason: 'the retry path is not covered.', verdict: 'parked'})
+    );
+
+    expect(text).toContain('parked because the retry path is not covered.\n');
+  });
+
   test('a diverted security finding appears only as a count', () => {
     const text = renderComment(
       summary({

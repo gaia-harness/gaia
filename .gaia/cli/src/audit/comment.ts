@@ -136,7 +136,7 @@ const openingLines = (summary: AuditSummary): string[] => {
   const line =
     summary.verdict === 'clean' ?
       `${subject}: ${openingOutcome(summary.findings)}. ${figures}`
-    : `${subject}: ${summary.verdict} because ${summary.reason || 'no reason was recorded'}.`;
+    : `${subject}: ${summary.verdict} because ${summary.reason.replace(/\.$/, '') || 'no reason was recorded'}.`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
 };

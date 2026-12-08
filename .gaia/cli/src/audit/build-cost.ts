@@ -15,7 +15,7 @@ export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
 
 export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 
-// The readout runs with no session to flush, so it takes no lock; a stalled jq would still hang publish
+// `--line` flushes nothing, so it takes no lock; a stalled jq would still hang publish
 // with no verdict posted. Two minutes is well past a normal readout.
 const USAGE_TIMEOUT_SECONDS = 120;
 
@@ -152,8 +152,8 @@ export const replaceBuildCost = (
       '--line',
     ],
     // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. With the id set, `--line` flushes
-    // that session as finished and records a partial trailing message group.
+    // may still be writing its transcript. The readout names no session, so no
+    // copy of usage.sh can flush that one as finished.
     env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
   });
 

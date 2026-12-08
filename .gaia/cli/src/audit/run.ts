@@ -152,8 +152,12 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
       const ruling = await steps.judgeFinding(context, finding, why);
 
       if (ruling.decision === 'park') {
+        // The reason is published, and a security finding's reasoning
+        // describes the open hole.
         throw park(
-          `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+          finding.isSecurity ?
+            'the judge parked a security finding (recorded locally)'
+          : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
 

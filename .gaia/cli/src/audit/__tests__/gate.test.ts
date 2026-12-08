@@ -121,6 +121,18 @@ describe('runBounded', () => {
     expect(result.stderr.trim()).toBe('timed out after 1s');
   });
 
+  test('a run inside its deadline keeps its own exit status however far the shell second counter reads', () => {
+    // bash seeds `$SECONDS` from the environment, which stands in for a
+    // command that finishes just inside its bound across second boundaries.
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
+      argv: ['false'],
+      env: {...process.env, SECONDS: '100'},
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toBe('');
+  });
+
   test('the bounded child reads the input on its stdin', () => {
     const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
       argv: ['cat'],

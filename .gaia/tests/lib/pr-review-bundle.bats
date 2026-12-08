@@ -292,6 +292,20 @@ open_record() {
   grep -qE '^Reviewed head `[0-9a-f]{9}`; coverage: no spec\.$' <<<"$output" || return 1
 }
 
+@test "a body line led by NBSP is not a stamp to the strip under a UTF-8 locale" {
+  local nbsp_line
+  nbsp_line="$(printf '\xc2\xa0<!-- gaia-pr-body-head: abc -->')"
+  # Only an awk that counts NBSP as `[[:space:]]` under UTF-8 (BSD) can turn
+  # this red without the C-locale pin; elsewhere it passes either way.
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.claude/hooks/lib/pr-body-stamp.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPTS/pr-review-bundle-lib.sh"
+  LC_ALL=en_US.UTF-8 run prb_strip_body <<<"$nbsp_line"
+  [ "$status" -eq 0 ] || return 1
+  [ "$output" = "$nbsp_line" ] || return 1
+}
+
 @test "an absent CHANGELOG or PR template is named absent" {
   set_pr "Summary"
   build absent

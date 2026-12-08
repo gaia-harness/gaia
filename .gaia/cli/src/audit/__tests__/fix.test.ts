@@ -526,6 +526,28 @@ describe('the security writer', () => {
     );
   });
 
+  test('an abandoned fix round leaves no held-out finding standing for a test the reset deleted', async () => {
+    const world = newWorld({gate: {unit: [1, 1]}, securityRuns: [1, 1]});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+    const raised = context.state.findings.filter(
+      (entry) => entry.file === testFile
+    );
+
+    expect(outcome.isCommitted).toBe(false);
+    expect(outcome.heldOut).toEqual([]);
+    expect(raised.map((entry) => entry.outcome)).toEqual(['recorded']);
+  });
+
   test('an abandoned fix round publishes only the class of a commit refusal, never its output', async () => {
     const world = newWorld({commitExit: 1});
     const effects = worldEffects(world);

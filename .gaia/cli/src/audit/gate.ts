@@ -91,19 +91,23 @@ const LOG_TAIL_CHARACTERS = 20_000;
 // only the direct child, leaving a grandchild (a test worker, a dev server)
 // holding the output pipe so the call never returns. This wrapper starts the
 // command as its own process group (`set -m`), signals that group alone at
-// the deadline, and reports a deadline as exit 124.
+// the deadline, and reports a deadline as exit 124. The watcher marks that it
+// fired: `$SECONDS` counts whole wall-clock seconds, so it can reach the bound
+// for a command that finished just inside it.
 const BOUNDED_RUN_SCRIPT = [
   'set -m',
+  'fired=$(mktemp) || exit 125',
+  `trap 'rm -f "$fired"' EXIT`,
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" &',
   'child=$!',
-  '( sleep "$1"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
+  '( sleep "$1"; kill -0 -- "-$child" && echo fired >"$fired"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
   'watcher=$!',
   'wait "$child"',
   'status=$?',
   'kill -- "-$watcher" 2>/dev/null',
   // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ "$SECONDS" -lt "$1" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  String.raw`[ ! -s "$fired" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"',
 ].join('\n');
 

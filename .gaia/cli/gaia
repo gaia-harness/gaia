@@ -28991,16 +28991,18 @@ var ORACLES_TIMEOUT_SECONDS = 1200;
 var LOG_TAIL_CHARACTERS = 2e4;
 var BOUNDED_RUN_SCRIPT = [
   "set -m",
+  "fired=$(mktemp) || exit 125",
+  `trap 'rm -f "$fired"' EXIT`,
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" &',
   "child=$!",
-  '( sleep "$1"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
+  '( sleep "$1"; kill -0 -- "-$child" && echo fired >"$fired"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
   "watcher=$!",
   'wait "$child"',
   "status=$?",
   'kill -- "-$watcher" 2>/dev/null',
   // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ "$SECONDS" -lt "$1" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  String.raw`[ ! -s "$fired" ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"'
 ].join("\n");
 var runBounded = (context, timeoutSeconds, command) => {
@@ -29598,6 +29600,10 @@ var holdOutRedTest = (session, test, snapshot) => {
     session.heldOut.push(standing);
   }
 };
+var discardHeldOut = (session) => {
+  for (const finding of session.heldOut) finding.outcome = "recorded";
+  session.heldOut.length = 0;
+};
 var runWrittenTest = async (session, test, snapshot) => {
   if (runSecurityTest(session, test.file)) {
     session.context.state.securityTests.push({
@@ -29927,6 +29933,7 @@ var runFix = async (context, label, findings) => {
     if (!(error62 instanceof FixAbandoned)) throw error62;
     record2.outcome = `not committed: ${error62.message}`;
     context.state.securityTests.splice(securityTestsBefore);
+    discardHeldOut(session);
     context.state.tests.push(
       `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
     );
@@ -30066,14 +30073,16 @@ var judgeFinding = async (context, finding, why) => {
     evidence: reply.evidence ?? "",
     reasoning: reply.reasoning ?? ""
   };
+  const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
   context.state.rulings.push(
-    `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${ruling.reasoning.slice(0, RULING_REASONING_LIMIT)}`
+    finding.isSecurity ? `Judge on ${finding.id}: ${ruling.decision}.` : `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
   );
   logEvent(context, {
     asked: ruling.asked,
     decision: ruling.decision,
     finding: finding.id,
-    kind: "judge"
+    kind: "judge",
+    ...finding.isSecurity ? { reasoning } : {}
   });
   return ruling;
 };
@@ -30442,7 +30451,7 @@ var judgeStanding = async (flow, why) => {
       const ruling = await steps.judgeFinding(context, finding, why);
       if (ruling.decision === "park") {
         throw park(
-          `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+          finding.isSecurity ? "the judge parked a security finding (recorded locally)" : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
       if (ruling.decision === "refute") {
@@ -31628,7 +31637,7 @@ var openingLines = (summary) => {
   const name = isSpecialistAudit(summary) ? "Specialist audit" : "Audit";
   const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
   const figures = `${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}, ${plural2(summary.calls.length, "model call")}.`;
-  const line = summary.verdict === "clean" ? `${subject}: ${openingOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason || "no reason was recorded"}.`;
+  const line = summary.verdict === "clean" ? `${subject}: ${openingOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason.replace(/\.$/, "") || "no reason was recorded"}.`;
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var sourcesText = (sources) => {
@@ -31847,8 +31856,8 @@ var replaceBuildCost = (context, calls) => {
       "--line"
     ],
     // The driver inherits the session id of the session that started it, which
-    // may still be writing its transcript. With the id set, `--line` flushes
-    // that session as finished and records a partial trailing message group.
+    // may still be writing its transcript. The readout names no session, so no
+    // copy of usage.sh can flush that one as finished.
     env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 }
   });
   logUsageMarkers(context, usage);
@@ -31892,6 +31901,7 @@ ${BUILD_COST_END}`;
 // src/audit/publish.ts
 var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 var PARK_TIMEOUT_SECONDS = 600;
+var PRICING_TIMEOUT_SECONDS = 60;
 var STATUS_DESCRIPTION_LIMIT = 139;
 var recordDirectory = (mainRoot) => path27.join(mainRoot, ".gaia/local/protected/audit");
 var writeRecord = (effects, mainRoot, record2) => {
@@ -31917,17 +31927,17 @@ var priceCalls = (context, calls, date5) => {
       ts: date5
     }))
   );
-  const priced = effects.run(
-    "bash",
-    [
+  const priced = runBounded({ effects, root }, PRICING_TIMEOUT_SECONDS, {
+    argv: [
+      "bash",
       "-c",
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
       "price-calls",
       path27.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
     ],
-    { cwd: root, input: JSON.stringify(rows) }
-  );
+    input: JSON.stringify(rows)
+  });
   const dollars = parseJson(priced.stdout);
   if (!Array.isArray(dollars) || dollars.length !== rows.length) {
     return calls.map((call, index) => ({

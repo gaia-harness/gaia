@@ -141,14 +141,21 @@ export const judgeFinding = async (
     reasoning: reply.reasoning ?? '',
   };
 
+  const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
+
+  // The rulings reach the public PR comment, so a security finding's line
+  // carries no location and no model text; its reasoning stays in the log.
   context.state.rulings.push(
-    `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${ruling.reasoning.slice(0, RULING_REASONING_LIMIT)}`
+    finding.isSecurity ?
+      `Judge on ${finding.id}: ${ruling.decision}.`
+    : `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
   );
   logEvent(context, {
     asked: ruling.asked,
     decision: ruling.decision,
     finding: finding.id,
     kind: 'judge',
+    ...(finding.isSecurity ? {reasoning} : {}),
   });
 
   return ruling;
