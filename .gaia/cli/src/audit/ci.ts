@@ -28,11 +28,17 @@ const LOG_TAIL_LINES = 60;
 // it after the flow ends.
 const AUDIT_STATUS = 'GAIA-Audit';
 
+/** What the CI reads need, which the preflight has before any flow starts. */
+type CiReadContext = Pick<
+  FlowContext,
+  'effects' | 'machineryRoot' | 'pr' | 'root'
+>;
+
 /**
  * The required contexts the base branch declares, read by the wait script's
  * own library so the set has one reader.
  */
-const readRequiredNames = (context: FlowContext): string[] | undefined => {
+const readRequiredNames = (context: CiReadContext): string[] | undefined => {
   const base = context.effects.run(
     'gh',
     [
@@ -105,6 +111,36 @@ const failureLogTail = (
   const tail = log.trimEnd().split('\n').slice(-LOG_TAIL_LINES).join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
+};
+
+/**
+ * Why an audit may not start on `head`: a required check red, cancelled or
+ * not yet finished there. The CI wait lists a check already red at the
+ * starting head as pre-existing and never fixes it, so a run started on one
+ * is spent for nothing. Checks that cannot be read refuse too.
+ */
+export const requiredChecksProblem = (
+  context: CiReadContext,
+  head: string
+): string | undefined => {
+  const required = readRequiredNames(context);
+  const rows = readRows(context, head);
+
+  if (required === undefined || rows === undefined) {
+    return `cannot read PR ${context.pr}'s required checks with gh`;
+  }
+
+  const red = required.find((name) => stateOf(rows, name) === 'fail');
+
+  if (red !== undefined) {
+    return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
+  }
+
+  const pending = required.find((name) => stateOf(rows, name) === 'pending');
+
+  return pending === undefined ? undefined : (
+      `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`
+    );
 };
 
 const unreadable = (): AuditStop =>

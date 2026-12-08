@@ -27461,7 +27461,7 @@ function date4(params) {
 }
 
 // src/audit/accept.ts
-import path13 from "node:path";
+import path15 from "node:path";
 
 // src/audit/challenge.ts
 import path10 from "node:path";
@@ -28169,584 +28169,10 @@ var settleDispute = async (context, finding, reason) => {
 };
 
 // src/audit/preflight.ts
-import path12 from "node:path";
-
-// src/audit/signal.ts
-var import_picomatch = __toESM(require_picomatch2(), 1);
-import path11 from "node:path";
-var SIGNAL_FILE = ".gaia/audit/specialist-audit-signal.json";
-var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
-var signalFileSchema = external_exports.object({
-  maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
-  paths: external_exports.array(external_exports.string().min(1)),
-  schema: external_exports.literal(1)
-});
-var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || file2 === PREVIOUS_SIGNAL_FILE || trustedMachineryPaths.some(
-  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
-);
-var MAXIMUM_NAMED_PATHS = 3;
-var invalidSignal = (file2, detail) => ({
-  message: `${file2} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
-  ok: false
-});
-var readSignalGlobs = (effects, machineryRoot) => {
-  const current = effects.readFile(path11.join(machineryRoot, SIGNAL_FILE));
-  const file2 = current === void 0 ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
-  const text = current ?? effects.readFile(path11.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
-  if (text === void 0) return { globs: [], ok: true };
-  let json2;
-  try {
-    json2 = JSON.parse(text);
-  } catch (error62) {
-    return invalidSignal(
-      file2,
-      error62 instanceof Error ? error62.message : "bad JSON"
-    );
-  }
-  const parsed = signalFileSchema.safeParse(json2);
-  if (!parsed.success) {
-    return invalidSignal(file2, parsed.error.issues[0]?.message ?? "bad schema");
-  }
-  return {
-    globs: [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []],
-    ok: true
-  };
-};
-var signalFileProblem = (effects, machineryRoot) => {
-  const result = readSignalGlobs(effects, machineryRoot);
-  return result.ok ? void 0 : result.message;
-};
-var configuredGlobs = (context) => {
-  const result = readSignalGlobs(context.effects, context.machineryRoot);
-  if (!result.ok) throw new Error(result.message);
-  return result.globs;
-};
-var firedPathsOf = (context) => {
-  const diff = git(
-    context,
-    ...gitZArgs("diff", [
-      "--name-only",
-      "--no-renames",
-      `${context.base}...HEAD`
-    ])
-  );
-  if (diff.exitCode !== 0) return void 0;
-  const globs = configuredGlobs(context);
-  const configured = globs.length === 0 ? () => false : (0, import_picomatch.default)(globs, { dot: true });
-  return splitZStream(diff.stdout).filter(
-    (file2) => configured(file2) || isMachinery(file2)
-  );
-};
-var pathReasons = (fired) => {
-  if (fired === void 0) return ["the changed paths could not be read"];
-  const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
-  const more = fired.length - named.length;
-  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
-};
-var resolvedOutcomes = /* @__PURE__ */ new Set([
-  "fixed",
-  "refuted"
-]);
-var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
-var findingReasons = (unresolved, findings) => {
-  const severe = unresolved.map(
-    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
-  );
-  const security = findings.filter((finding) => finding.isSecurity).length;
-  return security > 0 ? [
-    ...severe,
-    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
-  ] : severe;
-};
-var countWhere = (findings, keep) => findings.filter(keep).length;
-var specialistAuditSignal = (context, findings) => {
-  const firedPaths = firedPathsOf(context);
-  const unresolved = findings.filter(isUnresolvedSevere);
-  const reasons = [
-    ...pathReasons(firedPaths),
-    ...findingReasons(unresolved, findings)
-  ];
-  return {
-    findingCounts: {
-      critical: countWhere(
-        unresolved,
-        (finding) => finding.severity === "Critical"
-      ),
-      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
-      security: countWhere(findings, (finding) => finding.isSecurity)
-    },
-    firedPaths,
-    isFired: reasons.length > 0,
-    reasons
-  };
-};
-
-// src/audit/preflight.ts
-var pullRequestSchema = external_exports.object({
-  baseRefName: external_exports.string(),
-  headRefOid: external_exports.string(),
-  state: external_exports.string()
-});
-var refuse = (message) => ({ message, ok: false });
-var parseJson = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return void 0;
-  }
-};
-var git2 = (effects, root, args) => effects.run("git", ["-C", root, ...args]).stdout.trim();
-var checkClaudeVersion = (effects, root) => {
-  const floor = readReviewConstant(effects, root, "REVIEW_VERSION_FLOOR");
-  if (floor === void 0) return "cannot read the claude version floor";
-  const version2 = effects.run("claude", ["--version"]).stdout.trim();
-  return isVersionAtLeast(version2, floor) ? void 0 : `claude ${version2 || "is missing"}; the audit needs ${floor} or later`;
-};
-var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
-  "bash",
-  [
-    "-c",
-    '. "$1" && gaia_pr_is_cross_repository "$2"',
-    "cross-repo",
-    path12.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
-    String(pr)
-  ],
-  { cwd: root }
-).exitCode === 1;
-var normalizedBranch = (effects, mainRoot, branch) => {
-  const key = effects.run("bash", [
-    "-c",
-    '. "$1" && gaia_branch_normalize "$2"',
-    "branch-normalize",
-    path12.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
-    branch
-  ]).stdout.trim();
-  return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
-};
-var checkPreflight = (effects, options) => {
-  const { isSpecialist, mainRoot, pr, root } = options;
-  if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
-    return refuse("commit or discard tracked changes first");
-  }
-  const branch = git2(effects, root, ["branch", "--show-current"]);
-  if (branch === "") return refuse("HEAD is detached; check out the PR branch");
-  const view = effects.run(
-    "gh",
-    ["pr", "view", String(pr), "--json", "baseRefName,headRefOid,state"],
-    { cwd: root }
-  );
-  const parsed = pullRequestSchema.safeParse(
-    view.exitCode === 0 ? parseJson(view.stdout) : void 0
-  );
-  if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);
-  if (parsed.data.state !== "OPEN") return refuse(`PR ${pr} is not open`);
-  const head = git2(effects, root, ["rev-parse", "HEAD"]);
-  if (head !== parsed.data.headRefOid) {
-    return refuse(
-      `local HEAD ${head.slice(0, 9)} is not PR ${pr}'s head ${parsed.data.headRefOid.slice(0, 9)}; push or pull first`
-    );
-  }
-  if (options.baseBranch !== void 0 && options.baseBranch !== parsed.data.baseRefName) {
-    return refuse(
-      `--base ${options.baseBranch} is not PR ${pr}'s base ${parsed.data.baseRefName}`
-    );
-  }
-  const baseBranch = parsed.data.baseRefName;
-  effects.run("git", ["-C", root, "fetch", "--no-tags", "origin", baseBranch]);
-  const mergeBase = effects.run("git", [
-    "-C",
-    root,
-    "merge-base",
-    `origin/${baseBranch}`,
-    "HEAD"
-  ]);
-  if (mergeBase.exitCode !== 0) {
-    return refuse(`no merge base with origin/${baseBranch}`);
-  }
-  const branchKey = normalizedBranch(effects, mainRoot, branch);
-  if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
-  const runFolder = path12.join(mainRoot, ".gaia/local/runs", branchKey);
-  const auditFolder = path12.join(
-    runFolder,
-    "audit",
-    effects.now().toISOString().replaceAll(":", "-")
-  );
-  const base = mergeBase.stdout.trim();
-  effects.mkdir(auditFolder);
-  const machinery = materializeMachinery(effects, { auditFolder, base, root });
-  if (!machinery.ok) return refuse(machinery.message);
-  const { machineryRoot } = machinery;
-  if (!isSameRepository(effects, { machineryRoot, root }, pr)) {
-    return refuse(
-      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
-    );
-  }
-  const problem = checkClaudeVersion(effects, machineryRoot) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot));
-  if (problem !== void 0) return refuse(problem);
-  const reviewTimeoutSeconds = Number(
-    readReviewConstant(effects, machineryRoot, "REVIEW_TIMEOUT_SECONDS")
-  );
-  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
-    return refuse("cannot read the review deadline");
-  }
-  return {
-    ok: true,
-    value: {
-      auditFolder,
-      base,
-      branch,
-      machineryRoot,
-      preAuditHead: head,
-      reviewTimeoutSeconds,
-      runFolder
-    }
-  };
-};
-var runPreflight = (effects, options) => {
-  const { driver, mainDriver } = options;
-  return mainDriver !== "" && driver === mainDriver ? checkPreflight(effects, options) : refuse(
-    `run the main checkout's own driver, ${mainDriver || "<main checkout>/.gaia/cli/gaia"}, not ${driver}`
-  );
-};
-
-// src/audit/accept.ts
-var stoppingFindingSchema = external_exports.object({
-  file: external_exports.string(),
-  id: external_exports.string(),
-  isSecurity: external_exports.boolean(),
-  line: external_exports.number().int().optional(),
-  number: external_exports.number().int().positive(),
-  severity: external_exports.literal(severities),
-  summary: external_exports.string()
-});
-var stoppingFileSchema = external_exports.object({
-  findings: external_exports.array(stoppingFindingSchema),
-  head: external_exports.string(),
-  pr: external_exports.number().int().positive(),
-  schema: external_exports.literal(1)
-});
-var acceptFileSchema = external_exports.object({
-  accepted: external_exports.array(
-    external_exports.object({
-      at: external_exports.string(),
-      finding: stoppingFindingSchema,
-      reason: external_exports.string().min(1)
-    })
-  ),
-  head: external_exports.string(),
-  pr: external_exports.number().int().positive(),
-  schema: external_exports.literal(1)
-});
-var stoppingFile = (mainRoot, pr) => path13.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
-var acceptFile = (mainRoot, head) => path13.join(recordDirectory(mainRoot), `accept-${head}.json`);
-var numberStopping = (findings) => severities.flatMap(
-  (severity) => findings.filter((finding) => finding.severity === severity)
-).map((finding, index) => ({
-  file: finding.file,
-  id: finding.id,
-  isSecurity: finding.isSecurity,
-  ...finding.line === void 0 ? {} : { line: finding.line },
-  number: index + 1,
-  severity: finding.severity,
-  summary: finding.summary
-}));
-var writeStopping = (context, head, findings) => {
-  context.effects.writeFile(
-    stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({ findings, head, pr: context.pr, schema: 1 }, null, 2)}
-`
-  );
-};
-var readStopping = (context) => {
-  const parsed = stoppingFileSchema.safeParse(
-    parseJson(
-      context.effects.readFile(stoppingFile(context.mainRoot, context.pr)) ?? ""
-    )
-  );
-  return parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
-};
-var readAccepts = (context, head) => {
-  const parsed = acceptFileSchema.safeParse(
-    parseJson(
-      context.effects.readFile(acceptFile(context.mainRoot, head)) ?? ""
-    )
-  );
-  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== head) {
-    return [];
-  }
-  return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
-};
-var isSameFinding = (a, b) => a.number === b.number && a.id === b.id;
-var acceptedPark = (context, head) => {
-  const stopping = readStopping(context);
-  if (stopping?.head !== head || stopping.findings.length === 0) {
-    return void 0;
-  }
-  const accepts = readAccepts(context, head);
-  const cleared = stopping.findings.map(
-    (finding) => accepts.findLast((accept2) => isSameFinding(accept2.finding, finding))
-  );
-  return cleared.every((accept2) => accept2 !== void 0) ? cleared : void 0;
-};
-var earlierAccepts = (context, head) => {
-  const listed = context.effects.run("find", [
-    recordDirectory(context.mainRoot),
-    "-maxdepth",
-    "1",
-    "-name",
-    "accept-*.json"
-  ]);
-  if (listed.exitCode !== 0) return [];
-  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
-};
-var acceptRuling = ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`;
-
-// src/audit/brief.ts
 import path14 from "node:path";
 
-// src/audit/distiller-input.ts
-import { createHash } from "node:crypto";
-var INPUT_TOKEN_CAP = 15e4;
-var CHARACTERS_PER_TOKEN = 4;
-var ROW_FRAMING_CHARACTERS = 20;
-var capRows = (rows, fixedCharacters) => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
-  const kept = [];
-  let used = 0;
-  for (const row of rows.toReversed()) {
-    used += row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
-    if (used > budget) break;
-    kept.unshift(row);
-  }
-  return { dropped: rows.length - kept.length, kept };
-};
-var renderDistillerInput = (rows, context, droppedRows) => {
-  const sections = ["# Captures, oldest first", ""];
-  if (droppedRows > 0) {
-    sections.push(
-      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
-      ""
-    );
-  }
-  rows.forEach((row, index) => {
-    sections.push(
-      `## ${index + 1}. ${row.kind} at ${row.ts}`,
-      "",
-      row.text,
-      ""
-    );
-  });
-  if (rows.length === 0) sections.push("(no captures)", "");
-  for (const issue2 of context.issues) {
-    sections.push(
-      `# issue #${issue2.number}: ${issue2.title}`,
-      "",
-      issue2.body,
-      ""
-    );
-  }
-  sections.push("# PR description", "", context.description || "(empty)", "");
-  return sections.join("\n");
-};
-var withEndMarker = (input2) => {
-  const marker = `END-${createHash("sha256").update(input2).digest("hex").slice(0, 16)}`;
-  return { marker, text: `${input2}
-# End of input
-
-${marker}
-` };
-};
-
-// src/audit/brief.ts
-var NO_REQUIREMENTS_LINE = "No requirements were recorded for this change.";
-var captureRowSchema = external_exports.looseObject({
-  answer: external_exports.unknown().optional(),
-  kind: external_exports.literal(captureKinds),
-  notes: external_exports.string().optional(),
-  question: external_exports.string().optional(),
-  text: external_exports.string().optional(),
-  ts: external_exports.string()
-});
-var distilledSchema = external_exports.object({
-  /** The input's last line, echoed back: proof the distiller read to its end. */
-  endMarker: external_exports.string(),
-  requirements: external_exports.array(requirementSchema)
-});
-var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
-var rowText = (row) => {
-  if (row.kind !== "answer") return row.text ?? "";
-  const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
-  const notes = row.notes === void 0 ? "" : `
-Notes: ${row.notes}`;
-  return `Question: ${row.question ?? ""}
-Answer: ${answer}${notes}`;
-};
-var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path14.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
-  const sessions = new Set(sessionIds);
-  const rows = [];
-  for (const sessionId of sessions) {
-    const file2 = path14.join(
-      mainRoot,
-      ".gaia/local/captures",
-      `${sessionId}.jsonl`
-    );
-    for (const line of (effects.readFile(file2) ?? "").split("\n")) {
-      const row = captureRowSchema.safeParse(parseJson(line));
-      if (row.success) {
-        rows.push({
-          kind: row.data.kind,
-          text: rowText(row.data),
-          ts: row.data.ts
-        });
-      }
-    }
-  }
-  const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
-  const seenPrompts = /* @__PURE__ */ new Set();
-  const deduplicated = ordered.filter((row) => {
-    if (row.kind !== "prompt") return true;
-    if (seenPrompts.has(row.text)) return false;
-    seenPrompts.add(row.text);
-    return true;
-  });
-  return { rows: deduplicated, sessions: sessions.size };
-};
-var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
-var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
-var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
-var readPullRequest = (effects, root, pr) => {
-  const view = effects.run(
-    "gh",
-    ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
-    { cwd: root }
-  );
-  if (view.exitCode !== 0) {
-    throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
-  }
-  const parsed = external_exports.object({
-    body: external_exports.string().nullable(),
-    closingIssuesReferences: external_exports.array(external_exports.object({ number: external_exports.number() }))
-  }).parse(JSON.parse(view.stdout));
-  const issues = parsed.closingIssuesReferences.flatMap(({ number: number4 }) => {
-    const issue2 = effects.run(
-      "gh",
-      ["issue", "view", String(number4), "--json", "number,title,body"],
-      { cwd: root }
-    );
-    if (issue2.exitCode !== 0) return [];
-    return [
-      external_exports.object({ body: external_exports.string(), number: external_exports.number(), title: external_exports.string() }).parse(JSON.parse(issue2.stdout))
-    ];
-  });
-  return { description: stripGaiaSpans(parsed.body ?? ""), issues };
-};
-var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
-  const hook = path14.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
-  return requirements.map((requirement) => {
-    const payload = JSON.stringify({
-      tool_input: { content: requirement.text, file_path: "brief.md" },
-      tool_name: "Write"
-    });
-    const checked = effects.run("bash", [hook], { cwd: root, input: payload });
-    const isSafe = checked.exitCode === 0 && !checked.stdout.includes('"deny"');
-    return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
-  });
-};
-var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
-var renderBrief = (requirements, rulings) => {
-  const listed = requirements.length === 0 ? `# Requirements
-
-${NO_REQUIREMENTS_LINE}
-` : `# Requirements
-
-${requirements.map(requirementLine).join("\n")}
-`;
-  return rulings.length === 0 ? listed : `${listed}
-# Rulings by a person
-
-${rulings.join("\n")}
-`;
-};
-var distill = async (call, prompt, marker) => {
-  const attempt = async (step, label) => {
-    const result = await call({
-      jsonSchema: DISTILLER_OUTPUT_SCHEMA,
-      kind: "distiller",
-      label,
-      model: "sonnet",
-      prompt,
-      shape: "readOnly",
-      step
-    });
-    if (result.isRateLimited) {
-      throw new AuditStop("interrupted", "the distiller hit a rate limit");
-    }
-    const parsed = distilledSchema.safeParse(result.structured);
-    if (!result.isOk || !parsed.success) return { kind: "invalid" };
-    return parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
-  };
-  const first = await attempt("distiller-1", "Brief");
-  const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
-  if (final.kind === "ok") return final.requirements;
-  throw new AuditStop(
-    "parked",
-    final.kind === "unread" ? "the requirement distiller did not read its whole input" : "the distiller returned no requirement list twice"
-  );
-};
-var buildBrief = async (input2, call) => {
-  const {
-    auditFolder,
-    effects,
-    machineryRoot,
-    mainRoot,
-    pr,
-    root,
-    rulings = [],
-    runFolder
-  } = input2;
-  const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
-  const context = readPullRequest(effects, root, pr);
-  const fixed = renderDistillerInput([], context, 0).length;
-  const { dropped, kept } = capRows(rows, fixed);
-  const sources = {
-    captureRows: kept.length,
-    droppedRows: dropped,
-    issues: context.issues.map((issue2) => issue2.number),
-    sessions,
-    usedPrDescription: context.description !== ""
-  };
-  const briefFile = path14.join(auditFolder, "brief.md");
-  const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
-  let requirements = [];
-  if (hasSource) {
-    const inputFile = path14.join(auditFolder, "distiller-input.md");
-    const template = effects.readFile(
-      path14.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
-    );
-    if (template === void 0) {
-      throw new Error("cannot read .gaia/audit/prompts/distiller.md");
-    }
-    const distillerInput = withEndMarker(
-      renderDistillerInput(kept, context, dropped)
-    );
-    effects.writeFile(inputFile, distillerInput.text);
-    requirements = redactSecrets(
-      effects,
-      { machineryRoot, root },
-      await distill(
-        call,
-        template.replaceAll("{{INPUT_FILE}}", inputFile),
-        distillerInput.marker
-      )
-    );
-  }
-  effects.writeFile(briefFile, renderBrief(requirements, rulings));
-  return { briefFile, requirements, sources };
-};
-
 // src/audit/ci.ts
-import path16 from "node:path";
+import path12 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -28828,11 +28254,11 @@ var stateOf = (rows, name) => {
 };
 
 // src/audit/review.ts
-var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path15 from "node:path";
+var import_picomatch = __toESM(require_picomatch2(), 1);
+import path11 from "node:path";
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
-  const file2 = path15.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const file2 = path11.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
   const text = context.effects.readFile(file2);
   if (text === void 0) {
     throw new Error(`cannot read the ${fileName} checklist`);
@@ -28845,12 +28271,12 @@ var readChecklist = (context, fileName) => {
   return {
     body: text.split("\n").slice(frontmatter.bodyStartLine - 1).join("\n").trim(),
     isMaintainerOnly: audience === "maintainer",
-    matches: (0, import_picomatch2.default)(globs, { dot: true }),
+    matches: (0, import_picomatch.default)(globs, { dot: true }),
     name: fileName
   };
 };
 var matchedChecklists = (context, changedPaths2) => {
-  const directory = path15.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const directory = path11.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
@@ -29002,7 +28428,7 @@ var readRequiredNames = (context) => {
       "-c",
       'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
       "read-required",
-      path16.join(
+      path12.join(
         context.machineryRoot,
         ".gaia/scripts/pr-wait-merge-green-lib.sh"
       ),
@@ -29031,6 +28457,19 @@ var failureLogTail = (context, row, logs) => {
   logs.set(runId, log);
   const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
+};
+var requiredChecksProblem = (context, head) => {
+  const required2 = readRequiredNames(context);
+  const rows = readRows(context, head);
+  if (required2 === void 0 || rows === void 0) {
+    return `cannot read PR ${context.pr}'s required checks with gh`;
+  }
+  const red = required2.find((name) => stateOf(rows, name) === "fail");
+  if (red !== void 0) {
+    return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
+  }
+  const pending = required2.find((name) => stateOf(rows, name) === "pending");
+  return pending === void 0 ? void 0 : `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`;
 };
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var settledRows = async (context, head, baseline) => {
@@ -29107,7 +28546,7 @@ var waitForCi = async (context) => {
   const waited = await context.effects.runAsync(
     "bash",
     [
-      path16.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+      path12.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
       "--pr",
       String(context.pr),
       "--until-green",
@@ -29144,6 +28583,580 @@ var waitForCi = async (context) => {
     "interrupted",
     `the CI wait stopped (exit ${waited.exitCode})`
   );
+};
+
+// src/audit/signal.ts
+var import_picomatch2 = __toESM(require_picomatch2(), 1);
+import path13 from "node:path";
+var SIGNAL_FILE = ".gaia/audit/specialist-audit-signal.json";
+var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
+var signalFileSchema = external_exports.object({
+  maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
+  paths: external_exports.array(external_exports.string().min(1)),
+  schema: external_exports.literal(1)
+});
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || file2 === PREVIOUS_SIGNAL_FILE || trustedMachineryPaths.some(
+  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
+);
+var MAXIMUM_NAMED_PATHS = 3;
+var invalidSignal = (file2, detail) => ({
+  message: `${file2} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
+  ok: false
+});
+var readSignalGlobs = (effects, machineryRoot) => {
+  const current = effects.readFile(path13.join(machineryRoot, SIGNAL_FILE));
+  const file2 = current === void 0 ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
+  const text = current ?? effects.readFile(path13.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
+  if (text === void 0) return { globs: [], ok: true };
+  let json2;
+  try {
+    json2 = JSON.parse(text);
+  } catch (error62) {
+    return invalidSignal(
+      file2,
+      error62 instanceof Error ? error62.message : "bad JSON"
+    );
+  }
+  const parsed = signalFileSchema.safeParse(json2);
+  if (!parsed.success) {
+    return invalidSignal(file2, parsed.error.issues[0]?.message ?? "bad schema");
+  }
+  return {
+    globs: [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []],
+    ok: true
+  };
+};
+var signalFileProblem = (effects, machineryRoot) => {
+  const result = readSignalGlobs(effects, machineryRoot);
+  return result.ok ? void 0 : result.message;
+};
+var configuredGlobs = (context) => {
+  const result = readSignalGlobs(context.effects, context.machineryRoot);
+  if (!result.ok) throw new Error(result.message);
+  return result.globs;
+};
+var firedPathsOf = (context) => {
+  const diff = git(
+    context,
+    ...gitZArgs("diff", [
+      "--name-only",
+      "--no-renames",
+      `${context.base}...HEAD`
+    ])
+  );
+  if (diff.exitCode !== 0) return void 0;
+  const globs = configuredGlobs(context);
+  const configured = globs.length === 0 ? () => false : (0, import_picomatch2.default)(globs, { dot: true });
+  return splitZStream(diff.stdout).filter(
+    (file2) => configured(file2) || isMachinery(file2)
+  );
+};
+var pathReasons = (fired) => {
+  if (fired === void 0) return ["the changed paths could not be read"];
+  const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
+  const more = fired.length - named.length;
+  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
+};
+var resolvedOutcomes = /* @__PURE__ */ new Set([
+  "fixed",
+  "refuted"
+]);
+var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
+var findingReasons = (unresolved, findings) => {
+  const severe = unresolved.map(
+    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+  );
+  const security = findings.filter((finding) => finding.isSecurity).length;
+  return security > 0 ? [
+    ...severe,
+    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
+  ] : severe;
+};
+var countWhere = (findings, keep) => findings.filter(keep).length;
+var specialistAuditSignal = (context, findings) => {
+  const firedPaths = firedPathsOf(context);
+  const unresolved = findings.filter(isUnresolvedSevere);
+  const reasons = [
+    ...pathReasons(firedPaths),
+    ...findingReasons(unresolved, findings)
+  ];
+  return {
+    findingCounts: {
+      critical: countWhere(
+        unresolved,
+        (finding) => finding.severity === "Critical"
+      ),
+      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
+      security: countWhere(findings, (finding) => finding.isSecurity)
+    },
+    firedPaths,
+    isFired: reasons.length > 0,
+    reasons
+  };
+};
+
+// src/audit/preflight.ts
+var pullRequestSchema = external_exports.object({
+  baseRefName: external_exports.string(),
+  headRefOid: external_exports.string(),
+  state: external_exports.string()
+});
+var refuse = (message) => ({ message, ok: false });
+var parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+};
+var git2 = (effects, root, args) => effects.run("git", ["-C", root, ...args]).stdout.trim();
+var checkClaudeVersion = (effects, root) => {
+  const floor = readReviewConstant(effects, root, "REVIEW_VERSION_FLOOR");
+  if (floor === void 0) return "cannot read the claude version floor";
+  const version2 = effects.run("claude", ["--version"]).stdout.trim();
+  return isVersionAtLeast(version2, floor) ? void 0 : `claude ${version2 || "is missing"}; the audit needs ${floor} or later`;
+};
+var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
+  "bash",
+  [
+    "-c",
+    '. "$1" && gaia_pr_is_cross_repository "$2"',
+    "cross-repo",
+    path14.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
+    String(pr)
+  ],
+  { cwd: root }
+).exitCode === 1;
+var normalizedBranch = (effects, mainRoot, branch) => {
+  const key = effects.run("bash", [
+    "-c",
+    '. "$1" && gaia_branch_normalize "$2"',
+    "branch-normalize",
+    path14.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
+    branch
+  ]).stdout.trim();
+  return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
+};
+var checkPreflight = (effects, options) => {
+  const { isSpecialist, mainRoot, pr, root } = options;
+  if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
+    return refuse("commit or discard tracked changes first");
+  }
+  const branch = git2(effects, root, ["branch", "--show-current"]);
+  if (branch === "") return refuse("HEAD is detached; check out the PR branch");
+  const view = effects.run(
+    "gh",
+    ["pr", "view", String(pr), "--json", "baseRefName,headRefOid,state"],
+    { cwd: root }
+  );
+  const parsed = pullRequestSchema.safeParse(
+    view.exitCode === 0 ? parseJson(view.stdout) : void 0
+  );
+  if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);
+  if (parsed.data.state !== "OPEN") return refuse(`PR ${pr} is not open`);
+  const head = git2(effects, root, ["rev-parse", "HEAD"]);
+  if (head !== parsed.data.headRefOid) {
+    return refuse(
+      `local HEAD ${head.slice(0, 9)} is not PR ${pr}'s head ${parsed.data.headRefOid.slice(0, 9)}; push or pull first`
+    );
+  }
+  if (options.baseBranch !== void 0 && options.baseBranch !== parsed.data.baseRefName) {
+    return refuse(
+      `--base ${options.baseBranch} is not PR ${pr}'s base ${parsed.data.baseRefName}`
+    );
+  }
+  const baseBranch = parsed.data.baseRefName;
+  effects.run("git", ["-C", root, "fetch", "--no-tags", "origin", baseBranch]);
+  const mergeBase = effects.run("git", [
+    "-C",
+    root,
+    "merge-base",
+    `origin/${baseBranch}`,
+    "HEAD"
+  ]);
+  if (mergeBase.exitCode !== 0) {
+    return refuse(`no merge base with origin/${baseBranch}`);
+  }
+  const branchKey = normalizedBranch(effects, mainRoot, branch);
+  if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
+  const runFolder = path14.join(mainRoot, ".gaia/local/runs", branchKey);
+  const auditFolder = path14.join(
+    runFolder,
+    "audit",
+    effects.now().toISOString().replaceAll(":", "-")
+  );
+  const base = mergeBase.stdout.trim();
+  effects.mkdir(auditFolder);
+  const machinery = materializeMachinery(effects, { auditFolder, base, root });
+  if (!machinery.ok) return refuse(machinery.message);
+  const { machineryRoot } = machinery;
+  if (!isSameRepository(effects, { machineryRoot, root }, pr)) {
+    return refuse(
+      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
+    );
+  }
+  const problem = checkClaudeVersion(effects, machineryRoot) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head);
+  if (problem !== void 0) return refuse(problem);
+  const reviewTimeoutSeconds = Number(
+    readReviewConstant(effects, machineryRoot, "REVIEW_TIMEOUT_SECONDS")
+  );
+  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
+    return refuse("cannot read the review deadline");
+  }
+  return {
+    ok: true,
+    value: {
+      auditFolder,
+      base,
+      branch,
+      machineryRoot,
+      preAuditHead: head,
+      reviewTimeoutSeconds,
+      runFolder
+    }
+  };
+};
+var runPreflight = (effects, options) => {
+  const { driver, mainDriver } = options;
+  return mainDriver !== "" && driver === mainDriver ? checkPreflight(effects, options) : refuse(
+    `run the main checkout's own driver, ${mainDriver || "<main checkout>/.gaia/cli/gaia"}, not ${driver}`
+  );
+};
+
+// src/audit/accept.ts
+var stoppingFindingSchema = external_exports.object({
+  file: external_exports.string(),
+  id: external_exports.string(),
+  isSecurity: external_exports.boolean(),
+  line: external_exports.number().int().optional(),
+  number: external_exports.number().int().positive(),
+  severity: external_exports.literal(severities),
+  summary: external_exports.string()
+});
+var stoppingFileSchema = external_exports.object({
+  findings: external_exports.array(stoppingFindingSchema),
+  head: external_exports.string(),
+  pr: external_exports.number().int().positive(),
+  schema: external_exports.literal(1)
+});
+var acceptFileSchema = external_exports.object({
+  accepted: external_exports.array(
+    external_exports.object({
+      at: external_exports.string(),
+      finding: stoppingFindingSchema,
+      reason: external_exports.string().min(1)
+    })
+  ),
+  head: external_exports.string(),
+  pr: external_exports.number().int().positive(),
+  schema: external_exports.literal(1)
+});
+var stoppingFile = (mainRoot, pr) => path15.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
+var acceptFile = (mainRoot, head) => path15.join(recordDirectory(mainRoot), `accept-${head}.json`);
+var numberStopping = (findings) => severities.flatMap(
+  (severity) => findings.filter((finding) => finding.severity === severity)
+).map((finding, index) => ({
+  file: finding.file,
+  id: finding.id,
+  isSecurity: finding.isSecurity,
+  ...finding.line === void 0 ? {} : { line: finding.line },
+  number: index + 1,
+  severity: finding.severity,
+  summary: finding.summary
+}));
+var writeStopping = (context, head, findings) => {
+  context.effects.writeFile(
+    stoppingFile(context.mainRoot, context.pr),
+    `${JSON.stringify({ findings, head, pr: context.pr, schema: 1 }, null, 2)}
+`
+  );
+};
+var readStopping = (context) => {
+  const parsed = stoppingFileSchema.safeParse(
+    parseJson(
+      context.effects.readFile(stoppingFile(context.mainRoot, context.pr)) ?? ""
+    )
+  );
+  return parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
+};
+var readAccepts = (context, head) => {
+  const parsed = acceptFileSchema.safeParse(
+    parseJson(
+      context.effects.readFile(acceptFile(context.mainRoot, head)) ?? ""
+    )
+  );
+  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== head) {
+    return [];
+  }
+  return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
+};
+var isSameFinding = (a, b) => a.number === b.number && a.id === b.id;
+var acceptedPark = (context, head) => {
+  const stopping = readStopping(context);
+  if (stopping?.head !== head || stopping.findings.length === 0) {
+    return void 0;
+  }
+  const accepts = readAccepts(context, head);
+  const cleared = stopping.findings.map(
+    (finding) => accepts.findLast((accept2) => isSameFinding(accept2.finding, finding))
+  );
+  return cleared.every((accept2) => accept2 !== void 0) ? cleared : void 0;
+};
+var earlierAccepts = (context, head) => {
+  const listed = context.effects.run("find", [
+    recordDirectory(context.mainRoot),
+    "-maxdepth",
+    "1",
+    "-name",
+    "accept-*.json"
+  ]);
+  if (listed.exitCode !== 0) return [];
+  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
+};
+var acceptRuling = ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`;
+
+// src/audit/brief.ts
+import path16 from "node:path";
+
+// src/audit/distiller-input.ts
+import { createHash } from "node:crypto";
+var INPUT_TOKEN_CAP = 15e4;
+var CHARACTERS_PER_TOKEN = 4;
+var ROW_FRAMING_CHARACTERS = 20;
+var capRows = (rows, fixedCharacters) => {
+  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
+  const kept = [];
+  let used = 0;
+  for (const row of rows.toReversed()) {
+    used += row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    if (used > budget) break;
+    kept.unshift(row);
+  }
+  return { dropped: rows.length - kept.length, kept };
+};
+var renderDistillerInput = (rows, context, droppedRows) => {
+  const sections = ["# Captures, oldest first", ""];
+  if (droppedRows > 0) {
+    sections.push(
+      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
+      ""
+    );
+  }
+  rows.forEach((row, index) => {
+    sections.push(
+      `## ${index + 1}. ${row.kind} at ${row.ts}`,
+      "",
+      row.text,
+      ""
+    );
+  });
+  if (rows.length === 0) sections.push("(no captures)", "");
+  for (const issue2 of context.issues) {
+    sections.push(
+      `# issue #${issue2.number}: ${issue2.title}`,
+      "",
+      issue2.body,
+      ""
+    );
+  }
+  sections.push("# PR description", "", context.description || "(empty)", "");
+  return sections.join("\n");
+};
+var withEndMarker = (input2) => {
+  const marker = `END-${createHash("sha256").update(input2).digest("hex").slice(0, 16)}`;
+  return { marker, text: `${input2}
+# End of input
+
+${marker}
+` };
+};
+
+// src/audit/brief.ts
+var NO_REQUIREMENTS_LINE = "No requirements were recorded for this change.";
+var captureRowSchema = external_exports.looseObject({
+  answer: external_exports.unknown().optional(),
+  kind: external_exports.literal(captureKinds),
+  notes: external_exports.string().optional(),
+  question: external_exports.string().optional(),
+  text: external_exports.string().optional(),
+  ts: external_exports.string()
+});
+var distilledSchema = external_exports.object({
+  /** The input's last line, echoed back: proof the distiller read to its end. */
+  endMarker: external_exports.string(),
+  requirements: external_exports.array(requirementSchema)
+});
+var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
+var rowText = (row) => {
+  if (row.kind !== "answer") return row.text ?? "";
+  const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
+  const notes = row.notes === void 0 ? "" : `
+Notes: ${row.notes}`;
+  return `Question: ${row.question ?? ""}
+Answer: ${answer}${notes}`;
+};
+var readCaptureRows = (effects, mainRoot, runFolder) => {
+  const sessionIds = (effects.readFile(path16.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessions = new Set(sessionIds);
+  const rows = [];
+  for (const sessionId of sessions) {
+    const file2 = path16.join(
+      mainRoot,
+      ".gaia/local/captures",
+      `${sessionId}.jsonl`
+    );
+    for (const line of (effects.readFile(file2) ?? "").split("\n")) {
+      const row = captureRowSchema.safeParse(parseJson(line));
+      if (row.success) {
+        rows.push({
+          kind: row.data.kind,
+          text: rowText(row.data),
+          ts: row.data.ts
+        });
+      }
+    }
+  }
+  const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
+  const seenPrompts = /* @__PURE__ */ new Set();
+  const deduplicated = ordered.filter((row) => {
+    if (row.kind !== "prompt") return true;
+    if (seenPrompts.has(row.text)) return false;
+    seenPrompts.add(row.text);
+    return true;
+  });
+  return { rows: deduplicated, sessions: sessions.size };
+};
+var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
+var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
+var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
+var readPullRequest = (effects, root, pr) => {
+  const view = effects.run(
+    "gh",
+    ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
+    { cwd: root }
+  );
+  if (view.exitCode !== 0) {
+    throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
+  }
+  const parsed = external_exports.object({
+    body: external_exports.string().nullable(),
+    closingIssuesReferences: external_exports.array(external_exports.object({ number: external_exports.number() }))
+  }).parse(JSON.parse(view.stdout));
+  const issues = parsed.closingIssuesReferences.flatMap(({ number: number4 }) => {
+    const issue2 = effects.run(
+      "gh",
+      ["issue", "view", String(number4), "--json", "number,title,body"],
+      { cwd: root }
+    );
+    if (issue2.exitCode !== 0) return [];
+    return [
+      external_exports.object({ body: external_exports.string(), number: external_exports.number(), title: external_exports.string() }).parse(JSON.parse(issue2.stdout))
+    ];
+  });
+  return { description: stripGaiaSpans(parsed.body ?? ""), issues };
+};
+var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
+  const hook = path16.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  return requirements.map((requirement) => {
+    const payload = JSON.stringify({
+      tool_input: { content: requirement.text, file_path: "brief.md" },
+      tool_name: "Write"
+    });
+    const checked = effects.run("bash", [hook], { cwd: root, input: payload });
+    const isSafe = checked.exitCode === 0 && !checked.stdout.includes('"deny"');
+    return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
+  });
+};
+var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
+var renderBrief = (requirements, rulings) => {
+  const listed = requirements.length === 0 ? `# Requirements
+
+${NO_REQUIREMENTS_LINE}
+` : `# Requirements
+
+${requirements.map(requirementLine).join("\n")}
+`;
+  return rulings.length === 0 ? listed : `${listed}
+# Rulings by a person
+
+${rulings.join("\n")}
+`;
+};
+var distill = async (call, prompt, marker) => {
+  const attempt = async (step, label) => {
+    const result = await call({
+      jsonSchema: DISTILLER_OUTPUT_SCHEMA,
+      kind: "distiller",
+      label,
+      model: "sonnet",
+      prompt,
+      shape: "readOnly",
+      step
+    });
+    if (result.isRateLimited) {
+      throw new AuditStop("interrupted", "the distiller hit a rate limit");
+    }
+    const parsed = distilledSchema.safeParse(result.structured);
+    if (!result.isOk || !parsed.success) return { kind: "invalid" };
+    return parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
+  };
+  const first = await attempt("distiller-1", "Brief");
+  const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
+  if (final.kind === "ok") return final.requirements;
+  throw new AuditStop(
+    "parked",
+    final.kind === "unread" ? "the requirement distiller did not read its whole input" : "the distiller returned no requirement list twice"
+  );
+};
+var buildBrief = async (input2, call) => {
+  const {
+    auditFolder,
+    effects,
+    machineryRoot,
+    mainRoot,
+    pr,
+    root,
+    rulings = [],
+    runFolder
+  } = input2;
+  const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
+  const context = readPullRequest(effects, root, pr);
+  const fixed = renderDistillerInput([], context, 0).length;
+  const { dropped, kept } = capRows(rows, fixed);
+  const sources = {
+    captureRows: kept.length,
+    droppedRows: dropped,
+    issues: context.issues.map((issue2) => issue2.number),
+    sessions,
+    usedPrDescription: context.description !== ""
+  };
+  const briefFile = path16.join(auditFolder, "brief.md");
+  const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
+  let requirements = [];
+  if (hasSource) {
+    const inputFile = path16.join(auditFolder, "distiller-input.md");
+    const template = effects.readFile(
+      path16.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+    );
+    if (template === void 0) {
+      throw new Error("cannot read .gaia/audit/prompts/distiller.md");
+    }
+    const distillerInput = withEndMarker(
+      renderDistillerInput(kept, context, dropped)
+    );
+    effects.writeFile(inputFile, distillerInput.text);
+    requirements = redactSecrets(
+      effects,
+      { machineryRoot, root },
+      await distill(
+        call,
+        template.replaceAll("{{INPUT_FILE}}", inputFile),
+        distillerInput.marker
+      )
+    );
+  }
+  effects.writeFile(briefFile, renderBrief(requirements, rulings));
+  return { briefFile, requirements, sources };
 };
 
 // src/audit/discarded-test.ts

@@ -32,6 +32,27 @@ const isGh = (call: RunCall, ...head: string[]): boolean => {
 const bashScript = (call: RunCall): string =>
   call.command === 'bash' ? call.args.join(' ') : '';
 
+const isCheckRunsRead = (call: RunCall): boolean =>
+  isGh(call, 'api') && call.args.some((arg) => arg.endsWith('/check-runs'));
+
+// The required checks the preflight reads: `test` has passed on base `main`,
+// and the audit's own GAIA-Audit, required too, has no row yet.
+const requiredCheckAnswer = (
+  call: RunCall
+): ReturnType<typeof ok> | undefined => {
+  if (isGh(call, 'pr', 'view') && call.args.includes('baseRefName')) {
+    return ok('main\n');
+  }
+
+  if (bashScript(call).includes('resolve_declared_required')) {
+    return ok(JSON.stringify(['test', 'GAIA-Audit']));
+  }
+
+  return isCheckRunsRead(call) ?
+      ok(JSON.stringify({id: 1, name: 'test', state: 'success', url: ''}))
+    : undefined;
+};
+
 // Answers every preflight, settings and publish call for an audit that may
 // proceed; `overrides` answers first.
 const passingEffects = (
@@ -68,6 +89,10 @@ const passingEffects = (
       }
 
       if (isGh(call, 'repo', 'view')) return ok('o/r\n');
+
+      const checks = requiredCheckAnswer(call);
+
+      if (checks !== undefined) return checks;
 
       if (bashScript(call).includes('gaia_pr_is_cross_repository')) {
         return fail('', 1);
@@ -305,6 +330,27 @@ describe('runAudit', () => {
           )
         : undefined,
       'push or pull first',
+    ],
+    [
+      'red required check',
+      (call) =>
+        isCheckRunsRead(call) ?
+          ok(JSON.stringify({id: 1, name: 'test', state: 'failure', url: ''}))
+        : undefined,
+      'required check test is red or cancelled on the head',
+    ],
+    [
+      'pending required check',
+      (call) =>
+        isCheckRunsRead(call) ?
+          ok(JSON.stringify({id: 1, name: 'test', state: null, url: ''}))
+        : undefined,
+      'required check test has not passed on the head yet',
+    ],
+    [
+      'head whose checks gh cannot read',
+      (call) => (isCheckRunsRead(call) ? fail('', 1) : undefined),
+      "cannot read PR 12's required checks with gh",
     ],
   ])('refuses a %s', async (_title, override, message) => {
     const effects = passingEffects(override);

@@ -57,7 +57,7 @@ const commitStatusState = (state: unknown): CheckState => {
 };
 
 export const readRows = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'effects' | 'root'>,
   sha: string
 ): CheckRow[] | undefined => {
   const read = (suffix: string, filter: string): string | undefined => {

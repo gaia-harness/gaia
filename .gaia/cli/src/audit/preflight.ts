@@ -3,9 +3,11 @@ import {z} from 'zod';
  * What must hold before an audit starts, each refusal one plain sentence:
  * a clean tree on a branch and the PR open at the local head. Then the base,
  * the audit folder and the trusted machinery copied from the base; then,
- * read from that copy, a same-repo PR and a recent enough claude.
+ * read from that copy, a same-repo PR, a recent enough claude and every
+ * required check green on the head.
  */
 import path from 'node:path';
+import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {materializeMachinery} from './machinery.js';
 import {isVersionAtLeast, readReviewConstant} from './model.js';
@@ -210,7 +212,8 @@ const checkPreflight = (
   // one refuses.
   const problem =
     checkClaudeVersion(effects, machineryRoot) ??
-    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot));
+    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
+    requiredChecksProblem({effects, machineryRoot, pr, root}, head);
 
   if (problem !== undefined) return refuse(problem);
 
