@@ -270,6 +270,8 @@ export const runGate = async (
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, tier, changedPaths(context, tier));
 
+  context.stage?.('Checks');
+
   for (const step of steps) {
     context.effects.appendFile(
       logFile,

@@ -5,6 +5,7 @@ import type {AuditFlow} from '../index.js';
 import {offerLine, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
+import {stageOf} from '../progress.js';
 import type {AuditState} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
@@ -13,6 +14,7 @@ import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {
   driver: '/main/.gaia/cli/gaia',
+  isProgress: false,
   isSpecialist: false,
   mainDriver: '/main/.gaia/cli/gaia',
   mainRoot: '/main',
@@ -161,7 +163,13 @@ describe('parseAuditArguments', () => {
       )
     ).toEqual({
       ok: true,
-      value: {baseBranch: 'dev', isSpecialist: false, pr: 5, root: '/tree'},
+      value: {
+        baseBranch: 'dev',
+        isProgress: false,
+        isSpecialist: false,
+        pr: 5,
+        root: '/tree',
+      },
     });
   });
 
@@ -171,7 +179,22 @@ describe('parseAuditArguments', () => {
         ['run', '--specialist', '--pr', '5', '--root', '/t'],
         '/x'
       )
-    ).toEqual({ok: true, value: {isSpecialist: true, pr: 5, root: '/t'}});
+    ).toEqual({
+      ok: true,
+      value: {isProgress: false, isSpecialist: true, pr: 5, root: '/t'},
+    });
+  });
+
+  test('--progress asks for stage lines on stderr', () => {
+    expect(
+      parseAuditArguments(
+        ['run', '--pr', '5', '--progress', '--root', '/t'],
+        '/x'
+      )
+    ).toEqual({
+      ok: true,
+      value: {isProgress: true, isSpecialist: false, pr: 5, root: '/t'},
+    });
   });
 });
 
@@ -569,5 +592,148 @@ describe('runAudit', () => {
     expect(output.stderr).toContain('publishing failed');
     expect(output.stdout).toContain(`audit publish-failed head ${HEAD}\n`);
     expect(output.stdout).not.toContain('audit clean');
+  });
+});
+
+// Every GAIA-Audit status the run posted, in order.
+const statusPosts = (
+  effects: FakeEffects
+): {description: string; sha: string; state: string}[] =>
+  effects.runs
+    .map(argvOf)
+    .filter(
+      (argv) =>
+        argv[0] === 'gh' &&
+        argv[1] === 'api' &&
+        argv.includes('context=GAIA-Audit')
+    )
+    .map((argv) => {
+      const field = (name: string): string =>
+        argv
+          .find((arg) => arg.startsWith(`${name}=`))
+          ?.slice(name.length + 1) ?? '';
+
+      return {
+        description: field('description'),
+        sha:
+          argv
+            .find((arg) => arg.includes('/statuses/'))
+            ?.split('/')
+            .at(-1) ?? '',
+        state: field('state'),
+      };
+    });
+
+const announceChecks: AuditFlow = async (session) => {
+  session.stage('Checks');
+};
+
+describe('progress', () => {
+  test.each([
+    ['Review', 'Review'],
+    ['Judge: the parser drops a row', 'Judge'],
+    ['Fix, round 2 (second pass)', 'Fix'],
+    ['Review (retry)', 'Review'],
+  ])('%j is the %j stage', (label, stage) => {
+    expect(stageOf(label)).toBe(stage);
+  });
+
+  test('each new stage posts a pending status before the verdict replaces it', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      await session.call({...callSpec('judge'), label: 'Judge: a finding'});
+      await session.call({...callSpec('judge-2'), label: 'Judge: another'});
+      session.stage('Checks');
+    });
+
+    expect(
+      statusPosts(effects).map(({sha, state: posted}) => [posted, sha])
+    ).toEqual([
+      ['pending', HEAD],
+      ['pending', HEAD],
+      ['success', HEAD],
+    ]);
+    expect(statusPosts(effects)[0]?.description).toMatch(
+      /^Judge · 0 min · \$\d+\.\d{2}$/u
+    );
+    expect(
+      [...effects.files.values()].join('\n').match(/"kind":"stage"/gu)
+    ).toHaveLength(2);
+  });
+
+  test('an interrupted run leaves no pending status behind', async () => {
+    const effects = passingEffects();
+
+    await expect(
+      runAudit(effects, OPTIONS, async (session) => {
+        session.stage('Checks');
+
+        throw new AuditStop('interrupted', 'the driver received SIGINT');
+      })
+    ).resolves.toBe(4);
+    expect(statusPosts(effects)).toEqual([
+      expect.objectContaining({sha: HEAD, state: 'pending'}),
+      {
+        description: 'audit ended without a verdict on this commit',
+        sha: HEAD,
+        state: 'error',
+      },
+    ]);
+  });
+
+  test('a head the host refused a pending status on gets no later status from progress', async () => {
+    const effects = passingEffects(undefined, (call) =>
+      argvOf(call).includes('state=pending') ?
+        fail('no such commit')
+      : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Checks');
+
+      throw new AuditStop('interrupted', 'rate limit');
+    });
+    expect(statusPosts(effects).map(({state: posted}) => posted)).toEqual([
+      'pending',
+    ]);
+  });
+
+  test('stages announced while a post is in flight collapse into the newest', async () => {
+    let isFirstPending = true;
+    const effects = passingEffects(undefined, (call) => {
+      if (!argvOf(call).includes('state=pending') || !isFirstPending) {
+        return undefined;
+      }
+
+      isFirstPending = false;
+
+      return 'pending';
+    });
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Review');
+      session.stage('Judge');
+      session.stage('Checks');
+      effects.killGroup(effects.liveRuns[0] ?? 0, 'SIGKILL');
+      await Promise.resolve();
+    });
+    expect(
+      statusPosts(effects)
+        .filter(({state: posted}) => posted === 'pending')
+        .map(({description}) => description.split(' ', 1)[0])
+    ).toEqual(['Review', 'Checks']);
+  });
+
+  test('stage lines reach stderr only with --progress', async () => {
+    await runAudit(passingEffects(), OPTIONS, announceChecks);
+    expect(output.stderr).not.toContain('gaia audit: Checks');
+
+    await runAudit(
+      passingEffects(),
+      {...OPTIONS, isProgress: true},
+      announceChecks
+    );
+    expect(output.stderr).toContain('gaia audit: Checks · 0 min · $0.00\n');
   });
 });

@@ -14,6 +14,7 @@ import {runBounded} from './gate.js';
 import {parkBlock, renderParkComment} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
 import {parseJson} from './preflight.js';
+import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
 import {repositoryName, upsertSummaryComment} from './publish-comments.js';
 import {writeSecurityRecord} from './security-record.js';
 import type {
@@ -36,6 +37,8 @@ export type PublishContext = {
   mainRoot: string;
   pr: number;
   root: string;
+  /** Told each head the verdict status landed on, so no pending one is cleared over it. */
+  settleStatus?: (sha: string) => void;
 };
 
 // The park script pushes the branch, which runs the pre-push hook.
@@ -44,9 +47,6 @@ const PARK_TIMEOUT_SECONDS = 600;
 // One jq pass over the run's calls; a stall would hang publish before any
 // verdict is posted.
 const PRICING_TIMEOUT_SECONDS = 60;
-
-// GitHub refuses a status description over 140 characters.
-const STATUS_DESCRIPTION_LIMIT = 139;
 
 /** Writes `record-<head>.json`, validated against the record schema. */
 export const writeRecord = (
@@ -185,20 +185,23 @@ const postStatusAndHandOff = (
     summary.verdict === 'parked' ? checkedParkDetail(context, reason) : '';
   succeeded(
     'posting GAIA-Audit',
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      'gh',
-      'api',
-      '--method',
-      'POST',
-      `repos/${repository}/statuses/${statusHead}`,
-      '-f',
-      `state=${summary.verdict === 'clean' ? 'success' : 'failure'}`,
-      '-f',
-      'context=GAIA-Audit',
-      '-f',
-      `description=${statusDescription({gaiaVersion, head: summary.head, reason, verdict: summary.verdict})}`,
-    ])
+    runBounded(
+      context,
+      GH_TIMEOUT_SECONDS,
+      auditStatusCommand({
+        description: statusDescription({
+          gaiaVersion,
+          head: summary.head,
+          reason,
+          verdict: summary.verdict,
+        }),
+        repository,
+        sha: statusHead,
+        state: summary.verdict === 'clean' ? 'success' : 'failure',
+      })
+    )
   );
+  context.settleStatus?.(statusHead);
 
   if (summary.verdict === 'clean') {
     // A draft left after a clean status fails the run, so it is not missed.

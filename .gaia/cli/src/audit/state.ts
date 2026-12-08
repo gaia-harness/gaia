@@ -267,6 +267,8 @@ export type FlowContext = {
   /** The audited worktree. */
   root: string;
   runFolder: string;
+  /** Announces a stage that makes no model call; model calls announce their own. */
+  stage?: (name: string) => void;
   state: AuditState;
 };
 

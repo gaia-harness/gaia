@@ -16,6 +16,8 @@ export type AuditOptions = {
   baseBranch?: string;
   /** The real path of the running bundle, written into the verdict record. */
   driver: string;
+  /** `--progress`: print each stage to stderr. */
+  isProgress: boolean;
   /** `--specialist`: the specialist audit, not the default one. */
   isSpecialist: boolean;
   /** The real path of the main checkout's own bundle; empty when it has none. */

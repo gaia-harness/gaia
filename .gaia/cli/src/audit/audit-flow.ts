@@ -54,7 +54,7 @@ const autonomyFacts = (
 
 /** Builds the brief and the flow context, then runs the default or the specialist flow. */
 export const auditFlow: AuditFlow = async (session) => {
-  const {call, effects, options, preflight, state} = session;
+  const {call, effects, options, preflight, stage, state} = session;
   const roots = {
     base: preflight.base,
     effects,
@@ -114,6 +114,7 @@ export const auditFlow: AuditFlow = async (session) => {
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,
     runFolder: preflight.runFolder,
+    stage,
     state,
   };
 

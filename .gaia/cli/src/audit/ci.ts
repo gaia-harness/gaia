@@ -221,6 +221,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
     if (running.length === 0) return;
 
+    context.stage?.('Waiting for CI');
     logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
@@ -229,6 +230,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+  context.stage?.('Waiting for CI');
   const waited = await context.effects.runAsync(
     'bash',
     [

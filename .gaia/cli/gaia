@@ -4167,11 +4167,14 @@ var resolveRepoRoot = (cwd = process.cwd()) => execGaiaGit(["rev-parse", "--show
 // src/audit/arguments.ts
 var FLAGS = { "--base": "base", "--pr": "pr", "--root": "root" };
 var SPECIALIST_FLAG = "--specialist";
+var PROGRESS_FLAG = "--progress";
 var parseAuditArguments = (argv, currentDirectory) => {
   if (argv[0] !== "run") return { message: "expected `run`", ok: false };
   const rest = argv.slice(1);
   const parsed = parseValueFlags(
-    rest.filter((argument) => argument !== SPECIALIST_FLAG),
+    rest.filter(
+      (argument) => argument !== SPECIALIST_FLAG && argument !== PROGRESS_FLAG
+    ),
     FLAGS
   );
   if (!parsed.ok) return parsed;
@@ -4187,6 +4190,7 @@ var parseAuditArguments = (argv, currentDirectory) => {
     ok: true,
     value: {
       ...base === void 0 ? {} : { baseBranch: base },
+      isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),
       root: root ?? resolveRepoRoot(currentDirectory)
@@ -29091,11 +29095,13 @@ var settlePreAuditCi = async (context) => {
       (name) => stateOf(rows, name) === "pending" && !wasRed(rows, name) && rows.some((row) => row.name === name)
     );
     if (running.length === 0) return;
+    context.stage?.("Waiting for CI");
     logEvent(context, { attempt, kind: "pre-audit-ci-wait", running });
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   }
 };
 var waitForCi = async (context) => {
+  context.stage?.("Waiting for CI");
   const waited = await context.effects.runAsync(
     "bash",
     [
@@ -29323,6 +29329,7 @@ var tierSteps = (context, tier, paths) => {
 var runGate = async (context, tier, label) => {
   const logFile = path17.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, tier, changedPaths(context, tier));
+  context.stage?.("Checks");
   for (const step of steps) {
     context.effects.appendFile(
       logFile,
@@ -30960,7 +30967,7 @@ var autonomyFacts = (context) => {
   };
 };
 var auditFlow = async (session) => {
-  const { call, effects, options, preflight, state } = session;
+  const { call, effects, options, preflight, stage: stage2, state } = session;
   const roots = {
     base: preflight.base,
     effects,
@@ -31009,6 +31016,7 @@ var auditFlow = async (session) => {
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,
     runFolder: preflight.runFolder,
+    stage: stage2,
     state
   };
   try {
@@ -31568,9 +31576,6 @@ var writeReadOnlySettings = (effects, {
   );
   return settingsFile;
 };
-
-// src/audit/publish.ts
-import path31 from "node:path";
 
 // src/audit/build-cost.ts
 import path29 from "node:path";
@@ -32409,6 +32414,89 @@ ${BUILD_COST_END}`;
   );
 };
 
+// src/audit/progress.ts
+var STATUS_DESCRIPTION_LIMIT = 139;
+var CLEARED_DESCRIPTION = "audit ended without a verdict on this commit";
+var auditStatusCommand = (status) => [
+  "gh",
+  "api",
+  "--method",
+  "POST",
+  `repos/${status.repository}/statuses/${status.sha}`,
+  "-f",
+  `state=${status.state}`,
+  "-f",
+  "context=GAIA-Audit",
+  "-f",
+  `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`
+];
+var stageOf = (label) => (label.split(/:|,| \(/u, 1)[0] ?? label).trim();
+var createProgress = (context) => {
+  const { auditFolder, effects, isVerbose, root } = context;
+  const startedAt = effects.now().getTime();
+  const pendingHeads = /* @__PURE__ */ new Set();
+  let current = "";
+  let isStopped = false;
+  let latest;
+  let posting;
+  const post = async (sha, state, description) => runBoundedAsync(
+    { effects, root },
+    GH_TIMEOUT_SECONDS,
+    auditStatusCommand({
+      description,
+      repository: "{owner}/{repo}",
+      sha,
+      state
+    })
+  );
+  const drain = async () => {
+    while (latest !== void 0) {
+      const { description, sha } = latest;
+      latest = void 0;
+      const result = await post(sha, "pending", description).catch(
+        () => void 0
+      );
+      if (result?.exitCode === 0) pendingHeads.add(sha);
+    }
+    posting = void 0;
+  };
+  return {
+    clear: async () => {
+      const heads = [...pendingHeads];
+      pendingHeads.clear();
+      await Promise.allSettled(
+        heads.map(async (sha) => post(sha, "error", CLEARED_DESCRIPTION))
+      );
+    },
+    settle: (sha) => {
+      pendingHeads.delete(sha);
+    },
+    stage: (name) => {
+      if (isStopped || name === current) return;
+      current = name;
+      const minutes = Math.floor(
+        (effects.now().getTime() - startedAt) / 6e4
+      );
+      const description = `${name} \xB7 ${minutes} min \xB7 ${money(context.costSoFar())}`;
+      appendEvent(effects, auditFolder, { kind: "stage", stage: name });
+      if (isVerbose) process.stderr.write(`gaia audit: ${description}
+`);
+      const sha = git({ effects, root }, "rev-parse", "HEAD").stdout.trim();
+      if (sha === "") return;
+      latest = { description, sha };
+      posting ??= drain();
+    },
+    stop: async () => {
+      isStopped = true;
+      latest = void 0;
+      await posting;
+    }
+  };
+};
+
+// src/audit/publish.ts
+import path31 from "node:path";
+
 // src/audit/park.ts
 var PARK_DETAIL_MAX_BYTES = 2e3;
 var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary comment on this pull request says why";
@@ -32491,7 +32579,6 @@ var upsertSummaryComment = (context, repository, body) => {
 // src/audit/publish.ts
 var PARK_TIMEOUT_SECONDS = 600;
 var PRICING_TIMEOUT_SECONDS = 60;
-var STATUS_DESCRIPTION_LIMIT = 139;
 var writeRecord = (effects, mainRoot, record2) => {
   const valid = auditRecordSchema.parse(record2);
   const directory = recordDirectory(mainRoot);
@@ -32566,20 +32653,23 @@ var postStatusAndHandOff = (context, target, summary) => {
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, reason) : "";
   succeeded(
     "posting GAIA-Audit",
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      "gh",
-      "api",
-      "--method",
-      "POST",
-      `repos/${repository}/statuses/${statusHead}`,
-      "-f",
-      `state=${summary.verdict === "clean" ? "success" : "failure"}`,
-      "-f",
-      "context=GAIA-Audit",
-      "-f",
-      `description=${statusDescription({ gaiaVersion, head: summary.head, reason, verdict: summary.verdict })}`
-    ])
+    runBounded(
+      context,
+      GH_TIMEOUT_SECONDS,
+      auditStatusCommand({
+        description: statusDescription({
+          gaiaVersion,
+          head: summary.head,
+          reason,
+          verdict: summary.verdict
+        }),
+        repository,
+        sha: statusHead,
+        state: summary.verdict === "clean" ? "success" : "failure"
+      })
+    )
   );
+  context.settleStatus?.(statusHead);
   if (summary.verdict === "clean") {
     succeeded(
       "gh pr ready",
@@ -32710,37 +32800,7 @@ var publishVerdict = (context, summary) => {
   return published;
 };
 
-// src/audit/index.ts
-var EXIT = {
-  clean: 0,
-  driverFailure: 1,
-  interrupted: 4,
-  parked: 3,
-  refused: 2
-};
-var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]\n       gaia audit gate-paths < <changed paths>\n";
-var offerLine2 = (state) => {
-  const signal = state.specialistAuditSignal;
-  if (state.route !== "default" || signal === void 0) return void 0;
-  return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
-};
-var stopFor = (error62) => {
-  const message = error62 instanceof Error ? error62.message : String(error62);
-  if (error62 instanceof AuditStop) {
-    return {
-      exitCode: EXIT[error62.verdict],
-      reason: message,
-      stopping: error62.stopping,
-      verdict: error62.verdict
-    };
-  }
-  return {
-    exitCode: EXIT.driverFailure,
-    reason: `driver error: ${message}`.slice(0, 300),
-    stopping: [],
-    verdict: "parked"
-  };
-};
+// src/audit/session.ts
 var runUntilSignal = async (session, flow) => {
   const handler = {};
   const interrupted = new Promise((_resolve, reject) => {
@@ -32781,6 +32841,38 @@ var tracked = async (session, start) => {
     session.pendingCalls.delete(running);
   }
 };
+
+// src/audit/index.ts
+var EXIT = {
+  clean: 0,
+  driverFailure: 1,
+  interrupted: 4,
+  parked: 3,
+  refused: 2
+};
+var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]\n       gaia audit gate-paths < <changed paths>\n";
+var offerLine2 = (state) => {
+  const signal = state.specialistAuditSignal;
+  if (state.route !== "default" || signal === void 0) return void 0;
+  return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
+};
+var stopFor = (error62) => {
+  const message = error62 instanceof Error ? error62.message : String(error62);
+  if (error62 instanceof AuditStop) {
+    return {
+      exitCode: EXIT[error62.verdict],
+      reason: message,
+      stopping: error62.stopping,
+      verdict: error62.verdict
+    };
+  }
+  return {
+    exitCode: EXIT.driverFailure,
+    reason: `driver error: ${message}`.slice(0, 300),
+    stopping: [],
+    verdict: "parked"
+  };
+};
 var runAudit = async (effects, options, flow) => {
   const checked = runPreflight(effects, options);
   if (!checked.ok) {
@@ -32809,17 +32901,27 @@ var runAudit = async (effects, options, flow) => {
     root: options.root,
     writeSettingsFile: ""
   };
+  const progress = createProgress({
+    auditFolder: preflight.auditFolder,
+    costSoFar: () => calls.reduce((sum, call) => sum + call.cliCostUsd, 0),
+    effects,
+    isVerbose: options.isProgress,
+    root: options.root
+  });
   const session = {
-    call: async (spec) => tracked(
-      session,
-      async () => callModel(model, {
-        ...spec,
-        deadlineSeconds: deadlineSecondsFor(
-          spec.kind,
-          preflight.reviewTimeoutSeconds
-        )
-      })
-    ),
+    call: async (spec) => {
+      progress.stage(stageOf(spec.label));
+      return tracked(
+        session,
+        async () => callModel(model, {
+          ...spec,
+          deadlineSeconds: deadlineSecondsFor(
+            spec.kind,
+            preflight.reviewTimeoutSeconds
+          )
+        })
+      );
+    },
     calls,
     effects: {
       ...effects,
@@ -32837,6 +32939,7 @@ var runAudit = async (effects, options, flow) => {
     options,
     pendingCalls: /* @__PURE__ */ new Set(),
     preflight,
+    stage: progress.stage,
     state: emptyAuditState()
   };
   let stop2 = {
@@ -32866,6 +32969,7 @@ var runAudit = async (effects, options, flow) => {
     appendEvent(effects, preflight.auditFolder, { kind: "stop", ...stop2 });
   }
   removeChildSettings(effects, preflight.auditFolder);
+  await progress.stop();
   const head = effects.run("git", ["-C", options.root, "rev-parse", "HEAD"]).stdout.trim();
   const summary = {
     ...session.state,
@@ -32899,7 +33003,8 @@ var runAudit = async (effects, options, flow) => {
         machineryRoot: preflight.machineryRoot,
         mainRoot: options.mainRoot,
         pr: options.pr,
-        root: options.root
+        root: options.root,
+        settleStatus: progress.settle
       },
       summary
     ).verdict;
@@ -32915,6 +33020,7 @@ var runAudit = async (effects, options, flow) => {
     exitCode = EXIT.driverFailure;
     verdict = "publish-failed";
   }
+  await progress.clear();
   const emptyBrief = emptyBriefLine(summary);
   if (emptyBrief !== void 0) {
     process.stderr.write(`gaia audit: ${emptyBrief}

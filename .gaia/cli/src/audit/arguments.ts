@@ -5,8 +5,9 @@ import {resolveRepoRoot} from '../util/repo-root.js';
 const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
 
 const SPECIALIST_FLAG = '--specialist';
+const PROGRESS_FLAG = '--progress';
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist]`. */
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist] [--progress]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
@@ -16,6 +17,7 @@ export const parseAuditArguments = (
       ok: true;
       value: {
         baseBranch?: string;
+        isProgress: boolean;
         isSpecialist: boolean;
         pr: number;
         root: string;
@@ -25,7 +27,9 @@ export const parseAuditArguments = (
 
   const rest = argv.slice(1);
   const parsed = parseValueFlags(
-    rest.filter((argument) => argument !== SPECIALIST_FLAG),
+    rest.filter(
+      (argument) => argument !== SPECIALIST_FLAG && argument !== PROGRESS_FLAG
+    ),
     FLAGS
   );
 
@@ -46,6 +50,7 @@ export const parseAuditArguments = (
     ok: true,
     value: {
       ...(base === undefined ? {} : {baseBranch: base}),
+      isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
       pr: Number(pr),
       root: root ?? resolveRepoRoot(currentDirectory),

@@ -1,7 +1,8 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist]`: the pre-merge audit as one command, the default audit
- * unless `--specialist`. Once a flow runs, the last stdout line is
+ * [--specialist] [--progress]`: the pre-merge audit as one command, the
+ * default audit unless `--specialist`; `--progress` prints each stage to
+ * stderr. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
@@ -30,40 +31,21 @@ import {
 } from './isolation.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
-import type {AuditOptions, Preflight} from './preflight.js';
+import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
+import {createProgress, stageOf} from './progress.js';
 import {priceCalls, publishVerdict} from './publish.js';
+import type {AuditFlow, AuditSession} from './session.js';
+import {runUntilSignal, tracked} from './session.js';
 import type {
   AuditState,
   Finding,
   ModelCallRecord,
   RecordVerdict,
-  StepCall,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
-import {killLiveChildren} from './supervise.js';
 
-/** The audit's order and bound; it returns on clean and throws to stop. */
-export type AuditFlow = (session: AuditSession) => Promise<void>;
-
-/** One audit run as its flow sees it, after preflight. */
-type AuditSession = {
-  /** One supervised model call; its record joins `calls`. */
-  call: StepCall;
-  calls: ModelCallRecord[];
-  /** The driver's effects, with each long step held in `model.children`. */
-  effects: Effects;
-  /** Set by the driver's signal: no further model call or long step may spawn. */
-  isInterrupted: boolean;
-  /** Set when the flow has ended: no further model call or long step may spawn. */
-  isStopped: boolean;
-  model: ModelContext;
-  options: AuditOptions;
-  /** Calls and long steps started and not yet settled, so a stop can wait them out. */
-  pendingCalls: Set<Promise<unknown>>;
-  preflight: Preflight;
-  state: AuditState;
-};
+export type {AuditFlow} from './session.js';
 
 const EXIT = {
   clean: 0,
@@ -74,7 +56,7 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]\n       gaia audit gate-paths < <changed paths>\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]\n       gaia audit gate-paths < <changed paths>\n';
 
 /** The offer line a default audit prints before its verdict line. */
 export const offerLine = (state: AuditState): string | undefined => {
@@ -112,72 +94,6 @@ const stopFor = (error: unknown): Stop => {
     stopping: [],
     verdict: 'parked',
   };
-};
-
-// Resolves on the flow's own end; rejects with an interrupting AuditStop the
-// moment the driver gets SIGINT or SIGTERM. However the flow ends, a call it
-// started and never awaited (a sibling of one that failed) may still be
-// running: `session.call` and `session.effects.runAsync` stop spawning, every
-// live child's group is killed, and the killed calls settle, so each joins
-// `calls` before anything publishes. The flow itself is not cancelled.
-const runUntilSignal = async (
-  session: AuditSession,
-  flow: AuditFlow
-): Promise<void> => {
-  const handler: {remove?: () => void} = {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    handler.remove = session.effects.onSignal((signal) => {
-      session.isInterrupted = true;
-      killLiveChildren(session.model, 'SIGKILL');
-      reject(new AuditStop('interrupted', `the driver received ${signal}`));
-    });
-  });
-
-  try {
-    await Promise.race([flow(session), interrupted]);
-  } finally {
-    session.isStopped = true;
-    handler.remove?.();
-    // The signal handler already killed every group, and no call spawns
-    // after it.
-    if (!session.isInterrupted) killLiveChildren(session.model, 'SIGKILL');
-    await Promise.allSettled(session.pendingCalls);
-  }
-};
-
-const refuseWhenStopped = (session: AuditSession): void => {
-  if (session.isInterrupted) {
-    throw new AuditStop('interrupted', 'the driver was interrupted');
-  }
-
-  if (session.isStopped) {
-    throw new Error(
-      'a model call or long step started after the audit flow ended'
-    );
-  }
-};
-
-// A killed call or step settles into `pendingCalls` before anything
-// publishes, and its result never reaches the flow once the driver stopped.
-const tracked = async <T>(
-  session: AuditSession,
-  start: () => Promise<T>
-): Promise<T> => {
-  refuseWhenStopped(session);
-
-  const running = start();
-
-  session.pendingCalls.add(running);
-
-  try {
-    const result = await running;
-
-    refuseWhenStopped(session);
-
-    return result;
-  } finally {
-    session.pendingCalls.delete(running);
-  }
 };
 
 /** Runs the audit after preflight; PR-facing output happens here only. */
@@ -218,9 +134,18 @@ export const runAudit = async (
     writeSettingsFile: '',
   };
 
+  const progress = createProgress({
+    auditFolder: preflight.auditFolder,
+    costSoFar: () => calls.reduce((sum, call) => sum + call.cliCostUsd, 0),
+    effects,
+    isVerbose: options.isProgress,
+    root: options.root,
+  });
   const session: AuditSession = {
-    call: async (spec) =>
-      tracked(session, async () =>
+    call: async (spec) => {
+      progress.stage(stageOf(spec.label));
+
+      return tracked(session, async () =>
         callModel(model, {
           ...spec,
           deadlineSeconds: deadlineSecondsFor(
@@ -228,7 +153,8 @@ export const runAudit = async (
             preflight.reviewTimeoutSeconds
           ),
         })
-      ),
+      );
+    },
     calls,
     effects: {
       ...effects,
@@ -246,6 +172,7 @@ export const runAudit = async (
     options,
     pendingCalls: new Set(),
     preflight,
+    stage: progress.stage,
     state: emptyAuditState(),
   };
   let stop: Stop = {
@@ -277,6 +204,8 @@ export const runAudit = async (
   }
 
   removeChildSettings(effects, preflight.auditFolder);
+  // A pending post landing after the verdict's status would replace it.
+  await progress.stop();
 
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])
@@ -315,6 +244,7 @@ export const runAudit = async (
         mainRoot: options.mainRoot,
         pr: options.pr,
         root: options.root,
+        settleStatus: progress.settle,
       },
       summary
     ).verdict;
@@ -333,6 +263,8 @@ export const runAudit = async (
     // was handed off.
     verdict = 'publish-failed';
   }
+
+  await progress.clear();
 
   const emptyBrief = emptyBriefLine(summary);
 
