@@ -155,7 +155,9 @@ PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 # byte walk fills the rest, because where the walk would put them decides the
 # slowest leg. Each builds fixture state per test, so its minutes outrun its
 # bytes. Keep the group's largest file by bytes first: the walk puts it in the
-# first bucket, so any other first anchor stacks on it.
+# first bucket, so any other first anchor stacks on it. A later anchor can still
+# share a leg with a heavy unanchored suite, because the walk weighs an anchor by
+# its bytes alone.
 # audit-light-route.bats is as heavy as audit-loop-eval.bats and is left
 # to the walk on purpose: the replay over CI timings picks this list over the
 # lists that include it.
