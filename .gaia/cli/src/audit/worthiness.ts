@@ -65,8 +65,17 @@ const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
     routed.exitCode === 0 ? parseRoutes(routed.stdout) : undefined;
 
   if (elements === undefined) {
+    // The step's stderr can name a changed test, so only the run log has it.
+    logEvent(context, {
+      exitCode: routed.exitCode,
+      kind: 'worthiness-route-failed',
+      stderr: routed.stderr.trim().slice(-200),
+    });
     context.state.testValue = {
-      failure: `its route step exited ${routed.exitCode}: ${routed.stderr.trim().slice(-200)}`,
+      failure:
+        routed.exitCode === 0 ?
+          "its route step's output did not parse"
+        : `its route step exited ${routed.exitCode}`,
     };
   }
 

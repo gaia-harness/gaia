@@ -20,7 +20,8 @@ const setup = (options: {
   /** The evaluator commits, moving HEAD. */
   isCommitting?: boolean;
   recordExit?: number;
-  routes: (number | object[])[];
+  /** An exit code fails the step; a string is its raw stdout. */
+  routes: (number | object[] | string)[];
 }): {
   calls: Omit<CallSpec, 'deadlineSeconds'>[];
   context: FlowContext;
@@ -42,6 +43,8 @@ const setup = (options: {
 
       if (verb === 'route') {
         const next = routes.shift() ?? [];
+
+        if (typeof next === 'string') return ok(next);
 
         return typeof next === 'number' ?
             fail('extractor refused', next)
@@ -197,7 +200,17 @@ describe('runWorthiness', () => {
 
     expect(calls).toHaveLength(0);
     expect(context.state.testValue).toEqual({
-      failure: expect.stringContaining('its route step exited 3'),
+      failure: 'its route step exited 3',
+    });
+  });
+
+  test('a route step that exits 0 with output that does not parse says so', async () => {
+    const {context} = setup({routes: ['not json']});
+
+    await runWorthiness(context);
+
+    expect(context.state.testValue).toEqual({
+      failure: "its route step's output did not parse",
     });
   });
 
@@ -208,7 +221,7 @@ describe('runWorthiness', () => {
 
     expect(calls).toHaveLength(1);
     expect(context.state.testValue).toEqual({
-      failure: expect.stringContaining('its route step exited 4'),
+      failure: 'its route step exited 4',
     });
   });
 });

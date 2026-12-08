@@ -150,7 +150,29 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(true);
     expect(specs[1]?.prompt).toContain('test-deleted: src/a.test.ts');
     expect(context.state.tests).toEqual([
-      'Fix round 1 was refused: it deleted a test.',
+      'A fix attempt in round 1 was refused: it deleted a test.',
+    ]);
+  });
+
+  test('a test lost on both attempts is noted once, then the round is abandoned', async () => {
+    const world = newWorld({
+      verdicts: [
+        ['test-deleted: src/a.test.ts'],
+        ['test-deleted: src/a.test.ts'],
+      ],
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(context.state.tests).toEqual([
+      'A fix attempt in round 1 was refused: it deleted a test.',
+      'Fix round 1 was abandoned (the fix verifier refused it); none of its fixes was committed.',
     ]);
   });
 

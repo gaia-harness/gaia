@@ -345,12 +345,16 @@ const verify = (
     );
   }
 
-  // The detail names the test, which can be a diverted finding's.
+  // The detail names the test, which can be a diverted finding's. The retry
+  // can pass, so the note says an attempt was refused, not the round.
   for (const kind of lostTestKinds) {
-    if (errors.some((error) => error.startsWith(`${kind}:`))) {
-      session.context.state.tests.push(
-        `Fix round ${session.round} was refused: ${lostTestNotes[kind]}.`
-      );
+    const note = `A fix attempt in round ${session.round} was refused: ${lostTestNotes[kind]}.`;
+
+    if (
+      errors.some((error) => error.startsWith(`${kind}:`)) &&
+      !session.context.state.tests.includes(note)
+    ) {
+      session.context.state.tests.push(note);
     }
   }
 

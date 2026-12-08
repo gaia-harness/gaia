@@ -29301,10 +29301,9 @@ var verify = (session, extraDeclared) => {
     );
   }
   for (const kind of lostTestKinds) {
-    if (errors.some((error62) => error62.startsWith(`${kind}:`))) {
-      session.context.state.tests.push(
-        `Fix round ${session.round} was refused: ${lostTestNotes[kind]}.`
-      );
+    const note = `A fix attempt in round ${session.round} was refused: ${lostTestNotes[kind]}.`;
+    if (errors.some((error62) => error62.startsWith(`${kind}:`)) && !session.context.state.tests.includes(note)) {
+      session.context.state.tests.push(note);
     }
   }
   logEvent(session.context, {
@@ -30269,8 +30268,13 @@ var routeOnce = (context) => {
   ]);
   const elements = routed.exitCode === 0 ? parseRoutes(routed.stdout) : void 0;
   if (elements === void 0) {
+    logEvent(context, {
+      exitCode: routed.exitCode,
+      kind: "worthiness-route-failed",
+      stderr: routed.stderr.trim().slice(-200)
+    });
     context.state.testValue = {
-      failure: `its route step exited ${routed.exitCode}: ${routed.stderr.trim().slice(-200)}`
+      failure: routed.exitCode === 0 ? "its route step's output did not parse" : `its route step exited ${routed.exitCode}`
     };
   }
   return elements;
