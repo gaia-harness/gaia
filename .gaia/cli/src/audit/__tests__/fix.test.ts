@@ -471,6 +471,55 @@ describe('the security writer', () => {
     );
   });
 
+  test('an abandoned fix round claims no security tests and says why it was abandoned', async () => {
+    const world = newWorld({gate: {unit: [1, 1]}});
+    const effects = worldEffects(world);
+
+    effects.files.set('/tree/apps/web/package.json', '{}');
+    const {call} = scriptedCalls([
+      fixer(world, effects, {behaviors}),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      fixer(world, effects),
+    ]);
+    const context = flowContext(effects, call);
+    const outcome = await runFix(context, 'round-1', [finding()]);
+
+    expect(outcome.isCommitted).toBe(false);
+
+    const comment = renderComment({
+      ...context.state,
+      calls: [],
+      head: 'a'.repeat(40),
+      isSpecialistRequested: false,
+      pricedCalls: [],
+      reason: '',
+      verdict: 'clean',
+      wallSeconds: 1,
+    });
+
+    expect(comment).not.toContain('for the fixes');
+    expect(comment).not.toContain(testFile);
+    expect(comment).toContain(
+      '- Fix round 1 was abandoned (gate failed at unit); none of its fixes was committed.'
+    );
+  });
+
+  test('an abandoned fix round publishes only the class of a commit refusal, never its output', async () => {
+    const world = newWorld({commitExit: 1});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const target = finding();
+
+    await runFix(context, 'round-1', [target]);
+
+    // The fixture's refused commit prints `refused`; the finding keeps it.
+    expect(target.notes).toContain('fix 1 failed: commit refused: refused');
+    expect(context.state.tests).toEqual([
+      'Fix round 1 was abandoned (commit refused); none of its fixes was committed.',
+    ]);
+  });
+
   test('a held-out security test finding keeps its path out of the findings table, finding markers and leftovers', async () => {
     const world = newWorld({securityRuns: [1, 1]});
     const effects = worldEffects(world);

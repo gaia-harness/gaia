@@ -6,6 +6,7 @@
 import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import {runBounded} from './gate.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
@@ -19,9 +20,6 @@ import {
   lines,
   stringOrEmpty,
 } from './step-helpers.js';
-
-/** Thrown inside a fix to abandon it: the tree is reset, findings stay open. */
-export class FixAbandoned extends Error {}
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
@@ -383,5 +381,8 @@ export const verifyWithRetry = async (
     if (verdict.isPassing) return;
   }
 
-  throw new FixAbandoned(`verifier: ${verdict.errors.slice(0, 3).join('; ')}`);
+  throw new FixAbandoned(
+    `verifier: ${verdict.errors.slice(0, 3).join('; ')}`,
+    'the fix verifier refused it'
+  );
 };

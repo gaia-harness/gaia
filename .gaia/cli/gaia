@@ -28717,6 +28717,15 @@ var waitForCi = async (context) => {
 // src/audit/fix.ts
 import path19 from "node:path";
 
+// src/audit/fix-abandoned.ts
+var FixAbandoned = class extends Error {
+  constructor(message, shownReason) {
+    super(message);
+    this.shownReason = shownReason;
+  }
+  shownReason;
+};
+
 // src/audit/fix-commit.ts
 import path17 from "node:path";
 
@@ -29102,8 +29111,6 @@ var runOracles = (context) => {
 };
 
 // src/audit/fix-session.ts
-var FixAbandoned = class extends Error {
-};
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var trackedChanges = (context) => lines(git(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
@@ -29316,7 +29323,10 @@ var verifyWithRetry = async (session, extraDeclared) => {
     verdict = verify(session, extraDeclared);
     if (verdict.isPassing) return;
   }
-  throw new FixAbandoned(`verifier: ${verdict.errors.slice(0, 3).join("; ")}`);
+  throw new FixAbandoned(
+    `verifier: ${verdict.errors.slice(0, 3).join("; ")}`,
+    "the fix verifier refused it"
+  );
 };
 
 // src/audit/fix-commit.ts
@@ -29436,7 +29446,8 @@ var commitAndPush = (session, label, record2) => {
     const added = git(session.context, "add", "-A", "--", ...paths);
     if (added.exitCode !== 0) {
       throw new FixAbandoned(
-        `git add refused: ${added.stderr.trim().slice(-300)}`
+        `git add refused: ${added.stderr.trim().slice(-300)}`,
+        "git add refused"
       );
     }
   }
@@ -29458,7 +29469,7 @@ var commitAndPush = (session, label, record2) => {
   ]);
   if (commit2.exitCode !== 0) {
     const output2 = (commit2.stdout + commit2.stderr).trim().slice(-300);
-    throw new FixAbandoned(`commit refused: ${output2}`);
+    throw new FixAbandoned(`commit refused: ${output2}`, "commit refused");
   }
   record2.after = gitText(session.context, "rev-parse", "HEAD");
   record2.isCommitted = true;
@@ -29809,7 +29820,8 @@ var gateWithRepairs = async (session) => {
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? "unknown";
     if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
-      throw new FixAbandoned(`gate failed at ${failedStep}`);
+      const reason = `gate failed at ${failedStep}`;
+      throw new FixAbandoned(reason, reason);
     }
     repaired.add(failedStep);
     const log = session.context.effects.readFile(gate.logFile) ?? "";
@@ -29903,6 +29915,7 @@ var runFix = async (context, label, findings) => {
     round: context.state.fixes.length + 1
   };
   context.state.fixes.push(record2);
+  const securityTestsBefore = context.state.securityTests.length;
   const session = openSession(context, record2.round, targets);
   try {
     await fixAndCommit(session, { findings: targets, label, record: record2 });
@@ -29910,6 +29923,10 @@ var runFix = async (context, label, findings) => {
     resetTree(context);
     if (!(error62 instanceof FixAbandoned)) throw error62;
     record2.outcome = `not committed: ${error62.message}`;
+    context.state.securityTests.splice(securityTestsBefore);
+    context.state.tests.push(
+      `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
+    );
     for (const finding of targets.filter(
       (candidate2) => candidate2.outcome === "open"
     )) {

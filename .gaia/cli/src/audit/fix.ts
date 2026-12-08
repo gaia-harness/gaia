@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import {settlePreAuditCi} from './ci.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import {
   applyDispositions,
   commitAndPush,
@@ -17,7 +18,6 @@ import {
   callFixer,
   continueFixer,
   declaredPaths,
-  FixAbandoned,
   readResult,
   resetTree,
   sha256,
@@ -166,7 +166,9 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
     const failedStep = gate.failedStep ?? 'unknown';
 
     if (repaired.has(failedStep) || repaired.size >= MAX_GATE_REPAIRS) {
-      throw new FixAbandoned(`gate failed at ${failedStep}`);
+      const reason = `gate failed at ${failedStep}`;
+
+      throw new FixAbandoned(reason, reason);
     }
 
     repaired.add(failedStep);
@@ -295,6 +297,7 @@ export const runFix = async (
 
   context.state.fixes.push(record);
 
+  const securityTestsBefore = context.state.securityTests.length;
   const session = openSession(context, record.round, targets);
 
   try {
@@ -307,6 +310,11 @@ export const runFix = async (
     if (!(error instanceof FixAbandoned)) throw error;
 
     record.outcome = `not committed: ${error.message}`;
+    // The reset discarded this round's security tests with its fixes.
+    context.state.securityTests.splice(securityTestsBefore);
+    context.state.tests.push(
+      `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
+    );
 
     for (const finding of targets.filter(
       (candidate) => candidate.outcome === 'open'
