@@ -614,6 +614,8 @@ recommended_count() { printf '%s' "$1" | jq '[.questions[0].options[] | select(.
   : >"$BATS_TEST_TMPDIR/empty.jsonl"
   printf '{"type":"session-owner"}\n' >"$BATS_TEST_TMPDIR/no-entrypoint.jsonl"
   printf '{"entrypoint":"cli"}\n{"entrypoint":"sdk-cli"}\n' >"$BATS_TEST_TMPDIR/mixed.jsonl"
+  # A non-string entrypoint matches nothing, even one that holds an allowed name.
+  printf '{"entrypoint":"cli"}\n{"entrypoint":["cli"]}\n' >"$BATS_TEST_TMPDIR/array.jsonl"
   for transcript_name in missing.jsonl empty.jsonl no-entrypoint.jsonl; do
     exit_status=0
     CLAUDE_CODE_ENTRYPOINT=cli gaia_loop_session_is_interactive "$BATS_TEST_TMPDIR/$transcript_name" || exit_status=$?
@@ -622,7 +624,8 @@ recommended_count() { printf '%s' "$1" | jq '[.questions[0].options[] | select(.
     CLAUDE_CODE_ENTRYPOINT=sdk-cli gaia_loop_session_is_interactive "$BATS_TEST_TMPDIR/$transcript_name" || exit_status=$?
     [ "$exit_status" -eq 1 ]
   done
-  for transcript_path in "" "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR/mixed.jsonl"; do
+  for transcript_path in "" "$BATS_TEST_TMPDIR" "$BATS_TEST_TMPDIR/mixed.jsonl" "$BATS_TEST_TMPDIR/array.jsonl"; do
+    echo "case: ${transcript_path:-(empty)}"
     exit_status=0
     CLAUDE_CODE_ENTRYPOINT=cli gaia_loop_session_is_interactive "$transcript_path" || exit_status=$?
     [ "$exit_status" -eq 1 ]

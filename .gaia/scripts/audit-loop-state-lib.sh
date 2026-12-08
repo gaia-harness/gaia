@@ -350,7 +350,7 @@ gaia_loop_session_is_interactive() {
   [ -f "$transcript" ] || return 1
   entry="$(jq -r -n --arg allowed "$entrypoints" '($allowed | split(" ")) as $allowed
     | [inputs | select(type == "object" and has("entrypoint")) | .entrypoint]
-    | if length == 0 then "none" elif all(. as $entry | $allowed | index($entry)) then "allowed" else "other" end' <"$transcript" 2>/dev/null)" || entry=""
+    | if length == 0 then "none" elif all(type == "string" and (. as $entry | $allowed | any(. == $entry))) then "allowed" else "other" end' <"$transcript" 2>/dev/null)" || entry=""
   case "$entry" in
     allowed) return 0 ;;
     none) return 2 ;;
