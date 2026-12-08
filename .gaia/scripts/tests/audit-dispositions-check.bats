@@ -566,8 +566,7 @@ tree_state() {
 }
 
 @test "cost: check-all over nine snapshotted rounds never calls the evaluator and bounds its tool launches by count, not wall time" {
-  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" tool real_tool jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
-  local other_tools='git awk sed grep sort uniq tr cut wc head tail cat mktemp rm mv cp mkdir dirname basename shasum sha256sum bash sh sleep date find xargs perl gh'
+  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" calls="$BATS_TEST_TMPDIR/tool-calls" tool call_file jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
@@ -591,30 +590,41 @@ tree_state() {
   # pass included, fails. Every other tool shimmed below has a
   # ceiling of one launch a round (the run measured at most that), so a call
   # per finding fails; grep, measured at two a round, gets three, and sleep
-  # none, since a passing check-all has nothing to wait for. A tool not in the
-  # list is unbounded; the elapsed time is printed, never asserted.
-  mkdir -p "$counter"
-  for tool in jq $other_tools; do
-    real_tool="$(command -v "$tool")" || continue
-    : >"$BATS_TEST_TMPDIR/$tool-calls"
-    printf '#!/bin/sh\nprintf x >>"%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/$tool-calls" "$real_tool" >"$counter/$tool"
-    chmod +x "$counter/$tool"
-  done
+  # none, since a passing check-all has nothing to wait for. Every executable
+  # on PATH is shimmed; one launched by absolute path is not counted. The
+  # elapsed time is printed, never asserted.
+  mkdir -p "$counter" "$calls"
+  # In its own bash: bats traps every command, which makes this loop crawl.
+  bash -c '
+    IFS=:
+    for directory in $PATH; do
+      for real_tool in "$directory"/*; do
+        tool="${real_tool##*/}"
+        [ -f "$real_tool" ] && [ -x "$real_tool" ] && [ ! -e "$1/$tool" ] || continue
+        printf "#!/bin/sh\nprintf x >>\"%s\"\nexec \"%s\" \"\$@\"\n" "$2/$tool" "$real_tool" >"$1/$tool"
+      done
+    done
+    cd "$1" && printf "%s\0" * | xargs -0 chmod +x
+  ' shim-every-tool "$counter" "$calls" || return 1
   start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   PATH="$counter:$PATH" run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
   end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   green || return 1
   # A failed load one level down (a library a sourced library loads), or a jq
-  # error part-way, would lower the count and could still exit 0.
+  # error on an unredirected stderr, would lower the count and could still exit
+  # 0. Most jq stderr is discarded, so the floor below catches work cut short
+  # in silence.
   grep -qE 'No such file|command not found|cannot load|jq: ' <<<"$output" && { echo "$output"; return 1; }
   [ ! -e "$BATS_TEST_TMPDIR/calls" ] || { echo "evaluator was called"; return 1; }
-  jq_calls="$(wc -c <"$BATS_TEST_TMPDIR/jq-calls" | tr -d ' ')"
+  [ -s "$calls/jq" ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
+  jq_calls="$(wc -c <"$calls/jq" | tr -d ' ')"
   echo "check-all over 9 snapshots: $jq_calls jq calls, $((end_milliseconds - start_milliseconds)) ms" >&3
-  [ "$jq_calls" -gt 0 ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
+  [ "$jq_calls" -ge $((5 * 9)) ] || { echo "jq calls: $jq_calls, grading was cut short"; return 1; }
   [ "$jq_calls" -le $((6 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
-  for tool in $other_tools; do
-    [ -e "$BATS_TEST_TMPDIR/$tool-calls" ] || continue
-    tool_calls="$(wc -c <"$BATS_TEST_TMPDIR/$tool-calls" | tr -d ' ')"
+  for call_file in "$calls"/*; do
+    tool="${call_file##*/}"
+    [ "$tool" != jq ] || continue
+    tool_calls="$(wc -c <"$call_file" | tr -d ' ')"
     echo "$tool: $tool_calls calls" >&3
     case "$tool" in
       grep) ceiling=$((3 * 9)) ;;

@@ -203,6 +203,7 @@ new_failure_count=0
 # shellcheck disable=SC2329
 verify_cleanup() {
   local cleanup_path
+  [ -n "${record_lock_held:-}" ] && gaia_exclusive_lock_release "$record_lock_held"
   while IFS= read -r cleanup_path; do
     rm -f "$cleanup_path"
   done <"$symlink_list_file"
@@ -566,7 +567,12 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
     printf 'WARN  no pass record written: jq not found; the audit dispatch gate will deny until jq is installed (brew install jq) and branch mode is re-run\n'
   elif [ -z "$record_path" ]; then
     printf 'WARN  no pass record written: the branch key or the main checkout could not be resolved\n'
+  elif ! verify_take_record_lock "${record_path%.json}.lock"; then
+    # One writer at a time: a branch record's chain removal would otherwise
+    # take the link a concurrent delta copied before that delta's record lands.
+    printf 'WARN  no pass record written: another run holds %s; re-run %s mode\n' "${record_path%.json}.lock" "$mode"
   else
+    record_lock_held="${record_path%.json}.lock"
     # The private writer: atomic (temporary file in the same directory, then
     # mv). It is inline rather than a function so nothing can source it. A
     # delta run first copies the record it extends into the chain, and only
@@ -616,6 +622,8 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
         printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch or delta mode is re-run\n' "$record_path"
       fi
     fi
+    gaia_exclusive_lock_release "$record_lock_held"
+    record_lock_held=""
   fi
 fi
 
