@@ -172,7 +172,7 @@ case "$parsed" in
     ;;
 esac
 
-# Interactive check.
+# Interactive check. Maintainer ruling: "Entrypoints cli, claude-vscode, claude-desktop for audit-accept only."
 transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // "" | strings' 2>/dev/null)" || transcript=""
 interactive_entrypoints=cli
 case "$parsed" in

@@ -199,6 +199,10 @@
         "hooks": [
           {
             "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/audit-loop-grant.sh\""
+          },
+          {
+            "type": "command",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/prompt-capture.sh\"",
             "timeout": 10
           }
@@ -365,6 +369,16 @@
           {
             "type": "command",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/rate-limit-checkpoint-inject.sh\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "ScheduleWakeup|CronCreate|RemoteTrigger|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/block-scheduled-audit-line.sh\"",
             "timeout": 10
           }
         ]

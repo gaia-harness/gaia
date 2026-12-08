@@ -735,3 +735,26 @@ FORGER
   [ "$status" -eq 0 ]
   [ -e "$RECORDS/accept-$PARK_HEAD.json" ]
 }
+
+# The UserPromptSubmit command settings.json registers, run as Claude Code runs
+# it (a `/bin/sh -c` string from the repository), not the hook path directly.
+# bats test_tags=protected
+@test "a typed audit-accept goes through the registered UserPromptSubmit command to the recorder, and each retired checkpoint line declines" {
+  local registered_command payload_json line
+  registered_command="$(jq -r '[.hooks.UserPromptSubmit[].hooks[].command | select(test("audit-loop-grant[.]sh"))]
+    | if length == 1 then .[0] else error("expected one registration, found \(length)") end' "$REPO_ROOT/.claude/settings.json")"
+  seed_park parked
+  for line in 'audit-grant 2' 'audit-accept' 'audit-accept-finding 1'; do
+    echo "case: $line"
+    payload_json="$(payload "$line")"
+    run bash -c 'cd "$1" && printf %s "$2" | /bin/sh -c "$3"' _ "$REPO_ROOT" "$payload_json" "$registered_command"
+    [ "$status" -eq 0 ]
+    printf '%s' "$output" | grep -qF 'no audit checkpoint is pending' || { echo "no decline: $output"; return 1; }
+    [ ! -e "$ALF_STATE" ] || { echo "state written: $output"; return 1; }
+  done
+  payload_json="$(payload 'audit-accept 12 1: the id is checked upstream')"
+  run bash -c 'cd "$1" && printf %s "$2" | /bin/sh -c "$3"' _ "$REPO_ROOT" "$payload_json" "$registered_command"
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'Recorded: audit-accept 12 1'
+  jq -e '(.accepted | length) == 1 and .accepted[0].finding.id == "review#1"' "$RECORDS/accept-$PARK_HEAD.json"
+}
