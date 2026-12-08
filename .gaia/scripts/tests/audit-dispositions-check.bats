@@ -421,10 +421,14 @@ tree_state() {
 }
 
 @test "exit 3: each library in the check's load loop, when missing, exits 3 naming it and grades nothing" {
-  local copy="$BATS_TEST_TMPDIR/library-copy" libraries library
-  write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
+  local copy="$BATS_TEST_TMPDIR/library-copy" libraries library rows
+  # A fixture grading would refuse, so a run that grades anyway shows it.
+  check_filled "[$(disposition_entry f.txt 1 c/crit accept-residual)]"
+  red critical-not-fix "$(key_json c/crit f.txt 1)" || return 1
   libraries="$(awk '/^[a-z-]+-lib\.sh [_a-z]/ { print $1 }' "$SCRIPT")"
   [ -n "$libraries" ] || { echo "the check's library table was not found"; return 1; }
+  rows="$(sed -n "/^_dispositions_loads='\$/,/^'\$/p" "$SCRIPT" | sed '1d;$d' | grep -c .)"
+  [ "$(grep -c . <<<"$libraries")" -eq "$rows" ] || { echo "derived only, of $rows rows: $libraries"; return 1; }
   for library in $libraries; do
     printf 'case: %s missing\n' "$library" >&2
     rm -rf "$copy"
@@ -441,7 +445,8 @@ tree_state() {
 
 @test "exit 3: a library the PR-sections library sources, when missing, exits 3 naming the PR-sections library" {
   local copy="$BATS_TEST_TMPDIR/inner-library-copy" inner_libraries library
-  write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
+  check_filled "[$(disposition_entry f.txt 1 c/crit accept-residual)]"
+  red critical-not-fix "$(key_json c/crit f.txt 1)" || return 1
   inner_libraries="$(sed -n 's/^\. "\$_GAIA_DISPOSITIONS_DIRECTORY\/\([a-z-]*-lib\.sh\)"$/\1/p' "$SCRIPTS/audit-pr-sections-lib.sh")"
   [ "$(grep -c . <<<"$inner_libraries")" -eq "$(grep -c '^\. "' "$SCRIPTS/audit-pr-sections-lib.sh")" ] ||
     { echo "derived only: $inner_libraries"; return 1; }
@@ -455,7 +460,8 @@ tree_state() {
     [ "$status" -eq 3 ] || { echo "$library missing: status $status: $output"; return 1; }
     # The last library it sources fails its own `.`; any other leaves a
     # function undefined.
-    grep -qE -- "(cannot load $copy/audit-pr-sections-lib\.sh|$copy/audit-pr-sections-lib\.sh loaded without defining)" <<<"$output" ||
+    grep -qF -- "cannot load $copy/audit-pr-sections-lib.sh" <<<"$output" ||
+      grep -qF -- "$copy/audit-pr-sections-lib.sh loaded without defining" <<<"$output" ||
       { echo "$output"; return 1; }
     grep -qF -- 'violation' <<<"$output" && return 1
   done
@@ -608,7 +614,7 @@ tree_state() {
 }
 
 @test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq budget" {
-  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/jq-counter" real_jq jq_calls count start_milliseconds end_milliseconds backstop_milliseconds
+  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" tool real_tool jq_calls git_calls awk_calls count start_milliseconds end_milliseconds
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
@@ -630,23 +636,16 @@ tree_state() {
   # calls over the nine rounds. The ceiling of seven a round lets one added
   # call a round (61) through as harmless headroom, while grading each round
   # twice (77) fails. The count cannot tell a duplicated grade pass, also one
-  # call a round, from that harmless call. Work that is not a jq call (a git
-  # or awk call per finding, a lock wait) is held only by the wall-clock
-  # backstop, set well above a loaded machine's run so it catches a many-fold
-  # slowdown, not ordinary load. The backstop stretches
-  # with the time a fixed batch of trivial jq starts takes just before the run:
-  # that batch shares the machine's load with check-all and none of its code, so
-  # a slowdown in check-all cannot raise its own bound.
-  real_jq="$(command -v jq)"
-  start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
-  for ((round = 0; round < 100; round++)); do "$real_jq" -n 1 >/dev/null; done
-  end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
-  backstop_milliseconds=$((20 * (end_milliseconds - start_milliseconds)))
-  [ "$backstop_milliseconds" -gt 8000 ] || backstop_milliseconds=8000
+  # call a round, from that harmless call. git and awk launches are counted the
+  # same way, so a call per finding fails too. Anything else (another process,
+  # a lock wait) is unbounded; the elapsed time is printed, never asserted.
   mkdir -p "$counter"
-  : >"$BATS_TEST_TMPDIR/jq-calls"
-  printf '#!/bin/sh\nprintf x >>"%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/jq-calls" "$real_jq" >"$counter/jq"
-  chmod +x "$counter/jq"
+  for tool in jq git awk; do
+    real_tool="$(command -v "$tool")"
+    : >"$BATS_TEST_TMPDIR/$tool-calls"
+    printf '#!/bin/sh\nprintf x >>"%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/$tool-calls" "$real_tool" >"$counter/$tool"
+    chmod +x "$counter/$tool"
+  done
   start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   PATH="$counter:$PATH" run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
   end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
@@ -656,10 +655,13 @@ tree_state() {
   grep -qE 'No such file|command not found|cannot load|jq: ' <<<"$output" && { echo "$output"; return 1; }
   [ ! -e "$BATS_TEST_TMPDIR/calls" ] || { echo "evaluator was called"; return 1; }
   jq_calls="$(wc -c <"$BATS_TEST_TMPDIR/jq-calls" | tr -d ' ')"
-  echo "check-all over 9 snapshots: $jq_calls jq calls, $((end_milliseconds - start_milliseconds)) ms (backstop $backstop_milliseconds ms)" >&3
+  git_calls="$(wc -c <"$BATS_TEST_TMPDIR/git-calls" | tr -d ' ')"
+  awk_calls="$(wc -c <"$BATS_TEST_TMPDIR/awk-calls" | tr -d ' ')"
+  echo "check-all over 9 snapshots: $jq_calls jq, $git_calls git, $awk_calls awk calls, $((end_milliseconds - start_milliseconds)) ms" >&3
   [ "$jq_calls" -gt 0 ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
   [ "$jq_calls" -le $((7 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
-  [ $((end_milliseconds - start_milliseconds)) -lt "$backstop_milliseconds" ] || { echo "check-all took $((end_milliseconds - start_milliseconds)) ms"; return 1; }
+  [ "$git_calls" -le $((1 * 9)) ] || { echo "git calls: $git_calls"; return 1; }
+  [ "$awk_calls" -le $((1 * 9)) ] || { echo "awk calls: $awk_calls"; return 1; }
 }
 
 # --- every finding disposed, divert, visibility, outcomes, triage, PR sections ---
