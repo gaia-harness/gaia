@@ -82,6 +82,24 @@ verify_short_sha() {
   git -C "$verified_root" rev-parse --short "$1" 2>/dev/null || printf '%s\n' "${1:0:7}"
 }
 
+# verify_take_record_lock <lock-directory>: take the pass record's write lock;
+# rc 1 after about five seconds, far past the copy, write and rename it covers.
+# A lock whose owner process is gone (a run killed mid-write) is removed.
+verify_take_record_lock() {
+  local attempt=0 owner
+  mkdir -p "${1%/*}" 2>/dev/null || return 1
+  while ! gaia_exclusive_lock_take "$1"; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -le 50 ] || return 1
+    owner="$(cat "$1/owner" 2>/dev/null)"
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+      gaia_exclusive_lock_release "$1"
+    else
+      sleep 0.1
+    fi
+  done
+}
+
 verify_skip() {
   printf 'SKIP  %s: %s\n' "$1" "$2"
   printf '%s: %s\n' "$1" "$2" >>"$skipped_list_file"

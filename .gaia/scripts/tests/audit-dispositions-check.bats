@@ -565,8 +565,8 @@ tree_state() {
   [ -z "$output" ]
 }
 
-@test "cost: check-all over nine snapshotted rounds never calls the evaluator and is fast (DP-017)" {
-  local round shim="$BATS_TEST_TMPDIR/shim" start_milliseconds end_milliseconds count
+@test "cost: check-all over nine snapshotted rounds never calls the evaluator and bounds its tool launches by count, not wall time" {
+  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" calls="$BATS_TEST_TMPDIR/tool-calls" tool call_file jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
@@ -581,15 +581,58 @@ tree_state() {
   count="$(find "$SNAPSHOT_DIRECTORY" -name 'dispositions-*.checked.json' | wc -l | tr -d ' ')"
   [ "$count" -eq 9 ] || { echo "snapshots: $count"; return 1; }
   mkdir -p "$shim"
-  cp "$SCRIPT" "$SCRIPTS/audit-triage-lib.sh" "$SCRIPTS/audit-veto-lib.sh" "$SCRIPTS/audit-veto-spans-lib.sh" "$SCRIPTS/audit-dispositions-grade-lib.sh" "$SCRIPTS/audit-dispositions-snapshot-lib.sh" "$SCRIPTS/audit-pr-sections-lib.sh" "$SCRIPTS/audit-record-residual-lib.sh" "$SCRIPTS/audit-recorded-decision-lib.sh" "$SCRIPTS/audit-decided-unattended-lib.sh" "$SCRIPTS/pr-body-sections-lib.sh" "$SCRIPTS/autonomy-lib.sh" "$SCRIPTS/main-root-lib.sh" "$SCRIPTS/branch-name-lib.sh" "$shim/"
+  cp "$SCRIPT" "$SCRIPTS"/*-lib.sh "$shim/"
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
+  # The tight bound counts jq calls, the grading work, not wall time, which
+  # measures the machine's load as much as the script. The run measured 52
+  # calls over the nine rounds. The ceiling of six a round leaves less than one
+  # call a round of headroom, so one added call a round (61), a duplicated grade
+  # pass included, fails. Every other tool shimmed below has a
+  # ceiling of one launch a round (the run measured at most that), so a call
+  # per finding fails; grep, measured at two a round, gets three, and sleep
+  # none, since a passing check-all has nothing to wait for. Every executable
+  # on PATH is shimmed; one launched by absolute path is not counted. The
+  # elapsed time is printed, never asserted.
+  mkdir -p "$counter" "$calls"
+  # In its own bash: bats traps every command, which makes this loop crawl.
+  bash -c '
+    IFS=:
+    for directory in $PATH; do
+      for real_tool in "$directory"/*; do
+        tool="${real_tool##*/}"
+        [ -f "$real_tool" ] && [ -x "$real_tool" ] && [ ! -e "$1/$tool" ] || continue
+        printf "#!/bin/sh\nprintf x >>\"%s\"\nexec \"%s\" \"\$@\"\n" "$2/$tool" "$real_tool" >"$1/$tool"
+      done
+    done
+    cd "$1" && printf "%s\0" * | xargs -0 chmod +x
+  ' shim-every-tool "$counter" "$calls" || return 1
   start_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
-  run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
+  PATH="$counter:$PATH" run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
   end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   green || return 1
+  # A failed load one level down (a library a sourced library loads), or a jq
+  # error on an unredirected stderr, would lower the count and could still exit
+  # 0. Most jq stderr is discarded, so the floor below catches work cut short
+  # in silence.
+  grep -qE 'No such file|command not found|cannot load|jq: ' <<<"$output" && { echo "$output"; return 1; }
   [ ! -e "$BATS_TEST_TMPDIR/calls" ] || { echo "evaluator was called"; return 1; }
-  echo "check-all over 9 snapshots: $((end_milliseconds - start_milliseconds)) ms" >&3
-  [ $((end_milliseconds - start_milliseconds)) -lt 2000 ]
+  [ -s "$calls/jq" ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
+  jq_calls="$(wc -c <"$calls/jq" | tr -d ' ')"
+  echo "check-all over 9 snapshots: $jq_calls jq calls, $((end_milliseconds - start_milliseconds)) ms" >&3
+  [ "$jq_calls" -ge $((5 * 9)) ] || { echo "jq calls: $jq_calls, grading was cut short"; return 1; }
+  [ "$jq_calls" -le $((6 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
+  for call_file in "$calls"/*; do
+    tool="${call_file##*/}"
+    [ "$tool" != jq ] || continue
+    tool_calls="$(wc -c <"$call_file" | tr -d ' ')"
+    echo "$tool: $tool_calls calls" >&3
+    case "$tool" in
+      grep) ceiling=$((3 * 9)) ;;
+      sleep) ceiling=0 ;;
+      *) ceiling=$((1 * 9)) ;;
+    esac
+    [ "$tool_calls" -le "$ceiling" ] || { echo "$tool calls: $tool_calls"; return 1; }
+  done
 }
 
 # --- every finding disposed, divert, visibility, outcomes, triage, PR sections ---
