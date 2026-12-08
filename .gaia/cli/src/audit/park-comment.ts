@@ -1,0 +1,127 @@
+/**
+ * What a park tells the person on the PR. Unattended, one park comment,
+ * edited in place under the park script's marker; interactive, the same
+ * "What you can do" block under the summary comment's heading and no park
+ * comment. A diverted security finding shows only its severity.
+ */
+import type {Acceptance, StoppingFinding} from './accept.js';
+import {findingLocation} from './challenge.js';
+import {codeSpan} from './comment-format.js';
+
+/** The park comment's marker, shared with `autonomy-park.sh`. */
+export const PARK_MARKER = '<!-- gaia:autonomy-park -->';
+
+const SECURITY_TEXT = 'a security finding (details kept on your machine)';
+
+const fence = (line: string, indent = ''): string[] => [
+  `${indent}\`\`\``,
+  `${indent}${line}`,
+  `${indent}\`\`\``,
+];
+
+// A blockquote line: a newline would end the quote.
+const quoted = (text: string): string => `> ${text.replaceAll('\n', ' ')}`;
+
+const quoteLines = (
+  findings: readonly StoppingFinding[],
+  reason: string
+): string[] => {
+  if (findings.length === 0) return [quoted(reason)];
+
+  const isNumbered = findings.length > 1;
+
+  return findings.flatMap((finding, index) => {
+    const label =
+      isNumbered ?
+        `**${finding.number}. ${finding.severity}**`
+      : `**${finding.severity}**`;
+    const separator = index === 0 ? [] : ['>'];
+
+    return finding.isSecurity ?
+        [...separator, `> ${label} · ${SECURITY_TEXT}`]
+      : [
+          ...separator,
+          `> ${label} · ${codeSpan(findingLocation(finding))}`,
+          quoted(finding.summary),
+        ];
+  });
+};
+
+const acceptBullet = (
+  pr: number,
+  findings: readonly StoppingFinding[]
+): string[] =>
+  findings.length === 0 ?
+    []
+  : [
+      '- **Accept it as by design:** in an interactive Claude Code session on this branch, type this line as the whole prompt, with your reason:',
+      ...findings.flatMap((finding) => [
+        '',
+        ...fence(
+          `audit-accept ${pr} ${finding.number}: <why this is by design>`,
+          '  '
+        ),
+      ]),
+    ];
+
+/** The findings quoted and what the person can do, shared by both comments. */
+export const parkBlock = (
+  pr: number,
+  findings: readonly StoppingFinding[],
+  reason: string
+): string[] => [
+  'It found a problem it could not fix and would not wave through:',
+  '',
+  ...quoteLines(findings, reason),
+  '',
+  '**What you can do**',
+  '',
+  '- **Fix it**, push, and run the audit again.',
+  '- **Disagree with it?** Say why in the PR description or the linked issue. The next audit reads them, though a model still decides whether your reasoning covers this finding.',
+  ...acceptBullet(pr, findings),
+  '',
+  'Run the audit again:',
+  '',
+  ...fence(`.gaia/cli/gaia audit run --pr ${pr}`),
+];
+
+/** The unattended park comment, marker first. */
+export const renderParkComment = (
+  {pr, time}: {pr: number; time: Date},
+  {
+    findings,
+    head,
+    reason,
+  }: {findings: readonly StoppingFinding[]; head: string; reason: string}
+): string =>
+  `${[
+    PARK_MARKER,
+    '**The audit stopped on this pull request and needs you.**',
+    '',
+    ...parkBlock(pr, findings, reason),
+    '',
+    `The full findings are in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
+  ].join('\n')}\n`;
+
+/**
+ * The summary comment's lines for findings a person accepted: a diverted
+ * security finding as a count only.
+ */
+export const acceptedLines = (accepted: readonly Acceptance[]): string[] => {
+  const visible = accepted.filter(({finding}) => !finding.isSecurity);
+  const security = accepted.length - visible.length;
+  const securityNoun =
+    security === 1 ? 'a security finding' : `${security} security findings`;
+
+  return [
+    ...visible.map(
+      ({finding, reason}) =>
+        `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${finding.summary.replace(/\.$/, '')}. Reason: ${reason}`
+    ),
+    ...(security === 0 ?
+      []
+    : [
+        `Accepted by a person as by design: ${securityNoun} (recorded locally, not shown).`,
+      ]),
+  ];
+};

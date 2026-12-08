@@ -5,6 +5,7 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import type {LeftoverEntry} from '../residue/leftovers.js';
+import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
@@ -119,6 +120,8 @@ export type TokenBuckets = {
  * jq reader.
  */
 export const auditRecordSchema = z.strictObject({
+  /** The findings a person accepted as by design, when that cleared the head. */
+  accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
   audit_folder: z.string(),
   base: z.string(),
   head: z.string().regex(/^[0-9a-f]{40}$/),
@@ -132,6 +135,10 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/** The directory of records, which Claude's tools cannot write. */
+export const recordDirectory = (mainRoot: string): string =>
+  path.join(mainRoot, '.gaia/local/protected/audit');
 
 /** Appends one row to the audit folder's `events.jsonl`. */
 export const appendEvent = (
@@ -149,11 +156,18 @@ export const appendEvent = (
 
 /** What a flow records as it goes; a park or an error keeps what it had. */
 export type AuditState = {
+  /** A person's accepts that cleared this head's park, when they did. */
+  accepted: Acceptance[];
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
+  /**
+   * No person is at the session: the autonomy switch is on, or the session
+   * is not the terminal CLI. A park then comments on the PR.
+   */
+  isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
   requirementQuestions: string[];
@@ -203,10 +217,12 @@ export type TestValueRecord =
   | {failure: string};
 
 export const emptyAuditState = (): AuditState => ({
+  accepted: [],
   ciPreexisting: [],
   findings: [],
   fixes: [],
   isPreAuditCiSettled: false,
+  isUnattended: false,
   leftovers: [],
   oracles: '',
   requirementQuestions: [],

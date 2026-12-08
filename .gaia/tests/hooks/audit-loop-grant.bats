@@ -588,3 +588,69 @@ seed_capped() {
   [ "$status" -eq 0 ]
   [ "$(allowed)" = 7 ]
 }
+
+# seed_park <verdict>: a driver park on PR 12 at head H that stopped on two
+# findings, and that head's verdict record.
+seed_park() {
+  PARK_HEAD="$(printf 'a%.0s' {1..40})"
+  RECORDS="$ALF_ROOT/.gaia/local/protected/audit"
+  mkdir -p "$RECORDS"
+  jq -n --arg head "$PARK_HEAD" '{schema: 1, pr: 12, head: $head, findings: [
+    {number: 1, id: "review#1", severity: "Major", file: "a.ts", line: 3, summary: "a null id crashes the reader", isSecurity: false},
+    {number: 2, id: "review#2", severity: "Critical", file: "b.ts", summary: "held", isSecurity: true}]}' >"$RECORDS/stopping-12.json"
+  jq -n --arg verdict "$1" '{verdict: $verdict}' >"$RECORDS/record-$PARK_HEAD.json"
+}
+
+@test "audit-accept <pr> <n>: <reason> records finding n from the stopping file with the reason, and a second accept appends" {
+  seed_park parked
+  send 'audit-accept 12 1: the id is checked upstream'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'Recorded: audit-accept 12 1'
+  jq -e --arg head "$PARK_HEAD" '.schema == 1 and .pr == 12 and .head == $head and (.accepted | length) == 1
+    and .accepted[0].finding.id == "review#1" and .accepted[0].reason == "the id is checked upstream"
+    and .accepted[0].session_id == "s1"' "$RECORDS/accept-$PARK_HEAD.json"
+  send 'audit-accept 12 2: by design'
+  [ "$status" -eq 0 ]
+  jq -e '[.accepted[].finding.id] == ["review#1", "review#2"]' "$RECORDS/accept-$PARK_HEAD.json"
+}
+
+@test "audit-accept records from the IDE extension and the desktop app, where the other lines decline" {
+  local entrypoint transcript
+  for entrypoint in claude-vscode claude-desktop; do
+    fresh_fixture
+    seed_park parked
+    seed_pending
+    transcript="$BATS_TEST_TMPDIR/tx-$entrypoint.jsonl"
+    printf '%s\n' "{\"type\":\"user\",\"entrypoint\":\"$entrypoint\",\"sessionId\":\"s1\"}" >"$transcript"
+    snapshot
+    CLAUDE_CODE_ENTRYPOINT="$entrypoint" send 'audit-grant 2' "$ALF_ROOT" s1 "$transcript"
+    unchanged
+    printf '%s' "$output" | grep -qF 'not interactive'
+    CLAUDE_CODE_ENTRYPOINT="$entrypoint" send 'audit-accept 12 1: by design' "$ALF_ROOT" s1 "$transcript"
+    [ "$status" -eq 0 ]
+    jq -e '(.accepted | length) == 1' "$RECORDS/accept-$PARK_HEAD.json"
+  done
+}
+
+@test "audit-accept records nothing for a headless session, a clean last run, an unlisted number, another PR, or the unedited placeholder" {
+  local prompt says
+  seed_park parked
+  send 'audit-accept 12 1: by design' "$ALF_ROOT" s1 "$TX_SDK"
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'not interactive'
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+  while IFS='|' read -r prompt says; do
+    send "$prompt"
+    [ "$status" -eq 0 ] || { echo "status: $prompt"; return 1; }
+    printf '%s' "$output" | grep -qF "$says" || { echo "says: $prompt: $output"; return 1; }
+    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $prompt"; return 1; }
+  done <<'ROWS'
+audit-accept 12 3: by design|no finding numbered 3
+audit-accept 13 1: by design|did not park on findings
+audit-accept 12 1: <why this is by design>|replace <why this is by design>
+ROWS
+  seed_park clean
+  send 'audit-accept 12 1: by design'
+  printf '%s' "$output" | grep -qF 'did not park on findings'
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}

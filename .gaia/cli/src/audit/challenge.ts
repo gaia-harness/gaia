@@ -81,7 +81,9 @@ const SECURITY_QUESTION =
   'A security finding raised a requirement question (recorded locally).';
 
 /** `file:line`, or the file alone when the finding names no line. */
-export const findingLocation = (finding: Finding): string =>
+export const findingLocation = (
+  finding: Pick<Finding, 'file' | 'line'>
+): string =>
   finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
 const callRetryingRateLimit = async (

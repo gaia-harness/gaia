@@ -184,7 +184,8 @@ describe('the audit flow, dry run', () => {
     await expect(runFlow(flowContext(effects, call))).rejects.toEqual(
       new AuditStop(
         'parked',
-        'the judge parked fix-review-2#1: every repair breaks the documented contract'
+        'the judge parked fix-review-2#1: every repair breaks the documented contract',
+        [expect.objectContaining({id: 'fix-review-2#1'})]
       )
     );
     expect(specs.map((spec) => spec.step)).toEqual([

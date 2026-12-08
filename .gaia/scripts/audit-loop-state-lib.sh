@@ -291,15 +291,21 @@ gaia_loop_accept_line() {
 }
 
 # gaia_loop_parse_line <text>: prints `grant <n>`, `accept`, `accept-finding <n>`,
-# `pr-review-accept pr-<n>`, `malformed` or `none`. The whole prompt, trimmed of
-# spaces, tabs, CR and LF, must be the line; a line inside longer text mentions the keyword and is `malformed`,
-# so pasted text never grants. Builtins only.
+# `pr-review-accept pr-<n>`, `accept-park <pr> <n> <reason>`, `malformed` or
+# `none`. The whole prompt, trimmed of spaces, tabs, CR and LF, must be the
+# line; a line inside longer text mentions the keyword and is `malformed`, so
+# pasted text never grants. `audit-accept <pr> <n>: <reason>` accepts finding
+# n of the audit's last park on that PR; its reason is one line. Builtins only.
 gaia_loop_parse_line() {
   local LC_ALL=C text="${1-}" whitespace=$' \t\r\n' edge
   edge="${text%%[!"$whitespace"]*}"
   text="${text#"$edge"}"
   edge="${text##*[!"$whitespace"]}"
   text="${text%"$edge"}"
+  if [[ "$text" =~ ^audit-accept\ ([1-9][0-9]{0,8})\ ([1-9][0-9]?):\ *([^$'\n\r']+)$ ]]; then
+    printf 'accept-park %s %s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+    return 0
+  fi
   case "$text" in
     audit-accept) printf 'accept\n' ;;
     "audit-grant "[1-9] | "audit-grant 10") printf 'grant %s\n' "${text#audit-grant }" ;;
@@ -324,23 +330,29 @@ gaia_loop_new_nonce() {
   printf '%s\n' "$nonce"
 }
 
-# gaia_loop_session_is_interactive <transcript_path>: rc 0 only when
-# CLAUDE_CODE_ENTRYPOINT is `cli`, the transcript exists, and every record
-# carrying `entrypoint` holds `cli`. Shared by both recorders. Every other rc
+# gaia_loop_session_is_interactive <transcript_path> [entrypoints]: rc 0 only
+# when CLAUDE_CODE_ENTRYPOINT is one of `entrypoints` (space-separated,
+# default `cli`), the transcript exists, and every record carrying
+# `entrypoint` holds one of them. Shared by both recorders. Every other rc
 # is a refusal. rc 2 narrows one for the message: the environment says `cli`
 # but no record says so yet, the shape of a session's first prompt, when
 # UserPromptSubmit can fire before Claude Code writes a record carrying
 # `entrypoint`. The environment alone does not admit it: the record is the
 # check's second witness.
 gaia_loop_session_is_interactive() {
-  local transcript="${1-}" entry=""
-  [ "${CLAUDE_CODE_ENTRYPOINT-}" = cli ] || return 1
+  local transcript="${1-}" entrypoints="${2:-cli}" entry=""
+  case " $entrypoints " in
+    *" ${CLAUDE_CODE_ENTRYPOINT:-unset} "*) ;;
+    *) return 1 ;;
+  esac
   [ -n "$transcript" ] || return 1
   [ -e "$transcript" ] || return 2
   [ -f "$transcript" ] || return 1
-  entry="$(jq -r -n '[inputs | select(type == "object" and has("entrypoint")) | .entrypoint] | if length == 0 then "none" elif all(. == "cli") then "cli" else "other" end' <"$transcript" 2>/dev/null)" || entry=""
+  entry="$(jq -r -n --arg allowed "$entrypoints" '($allowed | split(" ")) as $allowed
+    | [inputs | select(type == "object" and has("entrypoint")) | .entrypoint]
+    | if length == 0 then "none" elif all(. as $entry | $allowed | index($entry)) then "allowed" else "other" end' <"$transcript" 2>/dev/null)" || entry=""
   case "$entry" in
-    cli) return 0 ;;
+    allowed) return 0 ;;
     none) return 2 ;;
     *) return 1 ;;
   esac

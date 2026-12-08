@@ -6,24 +6,25 @@
 import path from 'node:path';
 import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {ProcessResult} from '../util/run-process.js';
+import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
-import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
 import {
   asSentenceEnd,
   cell,
   codeSpan,
   duration,
   isSpecialistAudit,
-  listAnd,
   listOr,
   money,
   plural,
   totalCost,
 } from './comment-format.js';
 import {offeredFields, offerLines} from './comment-offer.js';
+import {judgedAgainstLines} from './comment-sources.js';
 import {costSection, oracleSection, testsSection} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
+import {acceptedLines} from './park-comment.js';
 import type {PricedCall} from './publish.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
@@ -45,12 +46,15 @@ export const FINDINGS_START = '<!-- gaia-audit-findings:start -->';
 export const FINDINGS_END = '<!-- gaia-audit-findings:end -->';
 
 export type AuditSummary = {
+  /** A person's accepts that cleared this head's park. */
+  accepted: readonly Acceptance[];
   calls: readonly ModelCallRecord[];
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
   head: string;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
+  isUnattended: boolean;
   leftovers: readonly Leftover[];
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
@@ -64,6 +68,8 @@ export type AuditSummary = {
   securityTests: readonly SecurityTestRecord[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The findings a park stopped on; empty for any other stop. */
+  stoppingFindings: readonly Finding[];
   tests: readonly string[];
   testValue: TestValueRecord | undefined;
   verdict: RecordVerdict;
@@ -141,77 +147,6 @@ const openingLines = (summary: AuditSummary): string[] => {
     : `${subject}: ${summary.verdict} because ${asSentenceEnd(summary.reason)}`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
-};
-
-const sourcesText = (sources: BriefSources): string => {
-  const issueReferences = sources.issues.map((number) => `#${number}`);
-  const issues =
-    sources.issues.length === 0 ?
-      []
-    : [
-        `${sources.issues.length === 1 ? 'issue' : 'issues'} ${listAnd(issueReferences)}`,
-      ];
-  const captured =
-    sources.captureRows === 0 ?
-      'no captured prompts'
-    : `${plural(sources.captureRows, 'captured prompt')} from ${plural(sources.sessions, 'session')}`;
-  const items = [
-    ...(sources.usedPrDescription ? ['the PR description'] : []),
-    ...issues,
-    captured,
-  ];
-  const noIssues = sources.issues.length === 0 ? '; no closing issues' : '';
-  const dropped =
-    sources.droppedRows === 0 ?
-      ''
-    : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
-
-  return `${listAnd(items)}${noIssues}.${dropped}`;
-};
-
-// The approved wording joins with no serial comma, unlike `listAnd`. Empty
-// when there was no source at all.
-const emptySourcesText = (sources: BriefSources): string => {
-  const items = [
-    ...(sources.captureRows > 0 ?
-      [plural(sources.captureRows, 'captured prompt')]
-    : []),
-    ...(sources.usedPrDescription ? ['the PR description'] : []),
-    ...(sources.issues.length > 0 ?
-      [plural(sources.issues.length, 'closing issue')]
-    : []),
-  ];
-  const last = items.pop() ?? '';
-
-  return items.length === 0 ? last : `${items.join(', ')} and ${last}`;
-};
-
-const judgedAgainstLines = (summary: AuditSummary): string[] => {
-  const read =
-    summary.sources === undefined ?
-      'nothing; the audit stopped before reading its sources.'
-    : sourcesText(summary.sources);
-  const {requirements, sources} = summary;
-  const count = requirements.length;
-  const emptySources = sources === undefined ? '' : emptySourcesText(sources);
-
-  // Sources the distiller provably read to the end, yet no requirement.
-  if (count === 0 && emptySources !== '') {
-    return [
-      `No requirement found in ${emptySources}; the audit judged against the code alone.`,
-    ];
-  }
-
-  if (count === 0) {
-    return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];
-  }
-
-  return [
-    `**Judged against:** ${read} ${plural(count, 'requirement')}:`,
-    ...requirements.map((requirement) =>
-      requirementLine({...requirement, text: cell(requirement.text)})
-    ),
-  ];
 };
 
 const findingSection = (findings: readonly Finding[]): string[] => {
@@ -301,8 +236,14 @@ const emptyLead = (verdict: AuditSummary['verdict']): string =>
     'Nothing to report for'
   : 'Nothing recorded before the audit stopped for';
 
-/** The whole summary comment, marker first. */
-export const renderComment = (summary: AuditSummary): string => {
+/**
+ * The whole summary comment, marker first. `underHeading` goes below the
+ * opening line: what a person can do about a park.
+ */
+export const renderComment = (
+  summary: AuditSummary,
+  underHeading: readonly string[] = []
+): string => {
   const isSpecialist = isSpecialistAudit(summary);
   const polish = summary.findings
     .filter((finding) => finding.outcome === 'polish' && !finding.isSecurity)
@@ -316,6 +257,10 @@ export const renderComment = (summary: AuditSummary): string => {
     SUMMARY_MARKER,
     ...openingLines(summary),
     '',
+    ...(underHeading.length === 0 ? [] : [...underHeading, '']),
+    ...(summary.accepted.length === 0 ?
+      []
+    : [...acceptedLines(summary.accepted), '']),
     ...(offer.length === 0 ? [] : [...offer, '']),
     ...judgedAgainstLines(summary),
     '',

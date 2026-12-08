@@ -6,13 +6,18 @@ import {z} from 'zod';
  * the issues the PR closes, and the PR description. Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
-import {createHash} from 'node:crypto';
 import path from 'node:path';
+import type {CaptureRow, PullRequestContext} from './distiller-input.js';
+import {
+  capRows,
+  renderDistillerInput,
+  withEndMarker,
+} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
 import {parseJson} from './preflight.js';
-import type {CaptureKind, Requirement} from './state.js';
+import type {Requirement} from './state.js';
 import {captureKinds, requirementSchema} from './state.js';
 
 export type Brief = {
@@ -29,6 +34,8 @@ export type BriefInput = {
   mainRoot: string;
   pr: number;
   root: string;
+  /** Rulings a person made on earlier heads, one brief line each. */
+  rulings?: readonly string[];
   /** The branch's run folder, holding `captures.list`. */
   runFolder: string;
 };
@@ -43,21 +50,9 @@ export type BriefSources = {
   usedPrDescription: boolean;
 };
 
-type CaptureRow = {kind: CaptureKind; text: string; ts: string};
-
-type PullRequestContext = {
-  description: string;
-  issues: {body: string; number: number; title: string}[];
-};
-
 /** The brief's text when no source recorded any requirement. */
 export const NO_REQUIREMENTS_LINE =
   'No requirements were recorded for this change.';
-
-// Past about this many tokens of input the oldest captures are dropped, so a
-// long-running branch still fits the distiller's window with room to reason.
-const INPUT_TOKEN_CAP = 150_000;
-const CHARACTERS_PER_TOKEN = 4;
 
 const captureRowSchema = z.looseObject({
   answer: z.unknown().optional(),
@@ -189,81 +184,6 @@ const readPullRequest = (
   return {description: stripGaiaSpans(parsed.body ?? ''), issues};
 };
 
-// What renderDistillerInput adds around a row's text: the `## n. kind at ts`
-// header and the four newlines around the row. The index is counted at
-// seven digits, far past any real row count.
-const ROW_FRAMING_CHARACTERS = 20;
-
-/** Drops the oldest rows until the whole input fits under the cap. */
-export const capRows = (
-  rows: readonly CaptureRow[],
-  fixedCharacters: number
-): {dropped: number; kept: CaptureRow[]} => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
-  const kept: CaptureRow[] = [];
-  let used = 0;
-
-  for (const row of rows.toReversed()) {
-    used +=
-      row.text.length +
-      row.kind.length +
-      row.ts.length +
-      ROW_FRAMING_CHARACTERS;
-    if (used > budget) break;
-    kept.unshift(row);
-  }
-
-  return {dropped: rows.length - kept.length, kept};
-};
-
-/** The one input file the distiller reads, sources labelled. */
-const renderDistillerInput = (
-  rows: readonly CaptureRow[],
-  context: PullRequestContext,
-  droppedRows: number
-): string => {
-  const sections: string[] = ['# Captures, oldest first', ''];
-
-  if (droppedRows > 0) {
-    sections.push(
-      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
-      ''
-    );
-  }
-
-  rows.forEach((row, index) => {
-    sections.push(
-      `## ${index + 1}. ${row.kind} at ${row.ts}`,
-      '',
-      row.text,
-      ''
-    );
-  });
-
-  if (rows.length === 0) sections.push('(no captures)', '');
-
-  for (const issue of context.issues) {
-    sections.push(
-      `# issue #${issue.number}: ${issue.title}`,
-      '',
-      issue.body,
-      ''
-    );
-  }
-
-  sections.push('# PR description', '', context.description || '(empty)', '');
-
-  return sections.join('\n');
-};
-
-// The marker is a digest of the input, so only a distiller that read to the
-// last line can echo it; the same input always gives the same marker.
-const withEndMarker = (input: string): {marker: string; text: string} => {
-  const marker = `END-${createHash('sha256').update(input).digest('hex').slice(0, 16)}`;
-
-  return {marker, text: `${input}\n# End of input\n\n${marker}\n`};
-};
-
 /**
  * Replaces any requirement the secret-write hook would refuse to write, so a
  * key pasted into a prompt never reaches the PR comment. A hook that cannot
@@ -294,11 +214,23 @@ export const redactSecrets = (
 export const requirementLine = ({id, source, text}: Requirement): string =>
   `- ${id} (${source}): ${text}`;
 
-/** The `brief.md` every later step reads by absolute path. */
-const renderBrief = (requirements: readonly Requirement[]): string =>
-  requirements.length === 0 ?
-    `# Requirements\n\n${NO_REQUIREMENTS_LINE}\n`
-  : `# Requirements\n\n${requirements.map(requirementLine).join('\n')}\n`;
+/**
+ * The `brief.md` every later step reads by absolute path. A person's ruling
+ * binds the judging steps the way a requirement does.
+ */
+const renderBrief = (
+  requirements: readonly Requirement[],
+  rulings: readonly string[]
+): string => {
+  const listed =
+    requirements.length === 0 ?
+      `# Requirements\n\n${NO_REQUIREMENTS_LINE}\n`
+    : `# Requirements\n\n${requirements.map(requirementLine).join('\n')}\n`;
+
+  return rulings.length === 0 ?
+      listed
+    : `${listed}\n# Rulings by a person\n\n${rulings.join('\n')}\n`;
+};
 
 type DistillAttempt =
   | {kind: 'invalid'}
@@ -355,8 +287,16 @@ export const buildBrief = async (
   input: BriefInput,
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>
 ): Promise<Brief> => {
-  const {auditFolder, effects, machineryRoot, mainRoot, pr, root, runFolder} =
-    input;
+  const {
+    auditFolder,
+    effects,
+    machineryRoot,
+    mainRoot,
+    pr,
+    root,
+    rulings = [],
+    runFolder,
+  } = input;
   const {rows, sessions} = readCaptureRows(effects, mainRoot, runFolder);
   const context = readPullRequest(effects, root, pr);
   const fixed = renderDistillerInput([], context, 0).length;
@@ -399,7 +339,7 @@ export const buildBrief = async (
     );
   }
 
-  effects.writeFile(briefFile, renderBrief(requirements));
+  effects.writeFile(briefFile, renderBrief(requirements, rulings));
 
   return {briefFile, requirements, sources};
 };

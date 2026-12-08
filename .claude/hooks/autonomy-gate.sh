@@ -46,7 +46,8 @@
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
 # them): a path in a variable not set by a plain assignment earlier in the
-# same command, a path built by substitution, reached by a `cd` and a relative
+# same command, a path built by command substitution (`$(...)` or backticks),
+# reached by a `cd` and a relative
 # name, or written through `eval` or an interpreter script passes. So does a
 # path named through a `${NAME}` followed by a name character (`${P}hooks/h.sh`)
 # or any other `${...}` form (`${P%/}/h.sh`) when the variable's value is not

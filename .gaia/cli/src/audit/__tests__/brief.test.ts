@@ -2,12 +2,12 @@ import {describe, expect, test} from 'vitest';
 import type {BriefInput} from '../brief.js';
 import {
   buildBrief,
-  capRows,
   NO_REQUIREMENTS_LINE,
   readCaptureRows,
   redactSecrets,
   stripGaiaSpans,
 } from '../brief.js';
+import {capRows} from '../distiller-input.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';

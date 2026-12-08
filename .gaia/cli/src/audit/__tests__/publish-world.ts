@@ -21,11 +21,13 @@ export const contextFor = (effects: FakeEffects): PublishContext => ({
 export const summary = (
   overrides: Partial<AuditSummary> = {}
 ): AuditSummary => ({
+  accepted: [],
   calls: [],
   ciPreexisting: [],
   findings: [],
   head: HEAD,
   isSpecialistRequested: false,
+  isUnattended: false,
   leftovers: [],
   oracles: '',
   pricedCalls: [],
@@ -38,6 +40,7 @@ export const summary = (
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,
+  stoppingFindings: [],
   tests: [],
   testValue: undefined,
   verdict: 'clean',

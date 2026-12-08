@@ -1,0 +1,257 @@
+import {describe, expect, test} from 'vitest';
+import type {StoppingFinding} from '../accept.js';
+import {acceptedPark, earlierAccepts, numberStopping} from '../accept.js';
+import {auditFlow} from '../audit-flow.js';
+import type {AuditSummary} from '../comment.js';
+import {PARK_MARKER} from '../park-comment.js';
+import {publishVerdict} from '../publish.js';
+import type {Finding} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
+
+const RECORDS = '/main/.gaia/local/protected/audit';
+const STOPPING = `${RECORDS}/stopping-12.json`;
+const OTHER_HEAD = 'c'.repeat(40);
+
+const finding = (overrides: Partial<Finding>): Finding => ({
+  category: 'defect',
+  failureScenario: 'a null id crashes the reader',
+  file: 'src/a.ts',
+  id: 'review#1',
+  isSecurity: false,
+  line: 3,
+  notes: [],
+  outcome: 'open',
+  severity: 'Major',
+  source: 'review',
+  summary: 'the reader dereferences a null id',
+  ...overrides,
+});
+
+const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
+  if (isGh(call, 'repo', 'view')) return ok('o/r\n');
+
+  if (isGh(call, 'pr', 'view')) return ok(`${HEAD}\n`);
+
+  return undefined;
+};
+
+const published = (overrides: Partial<AuditSummary>): FakeEffects => {
+  const effects = fakeEffects({onRun: github});
+
+  publishVerdict(contextFor(effects), summary(overrides));
+
+  return effects;
+};
+
+const parkArguments = (effects: FakeEffects): readonly string[] =>
+  effects.runs.find((run) =>
+    run.args.some((argument) => argument.endsWith('autonomy-park.sh'))
+  )?.args ?? [];
+
+const stoppingFile = (
+  effects: FakeEffects
+): {findings: StoppingFinding[]; head: string} =>
+  JSON.parse(effects.files.get(STOPPING) ?? '{}') as {
+    findings: StoppingFinding[];
+    head: string;
+  };
+
+const parked = {
+  reason: 'a confirmed Major was left open: review#2',
+  stoppingFindings: [
+    finding({id: 'review#2', severity: 'Major'}),
+    finding({
+      file: 'src/b.ts',
+      id: 'review#1',
+      isSecurity: true,
+      severity: 'Critical',
+    }),
+  ],
+  verdict: 'parked',
+} as const;
+
+describe('a park that stopped on findings', () => {
+  test('numbers them most severe first in the stopping file, and the park script never comments', () => {
+    const effects = published(parked);
+
+    expect(stoppingFile(effects)).toMatchObject({
+      findings: [
+        {id: 'review#1', isSecurity: true, number: 1, severity: 'Critical'},
+        {id: 'review#2', number: 2, severity: 'Major'},
+      ],
+      head: HEAD,
+    });
+    expect(parkArguments(effects)).toContain('--no-comment');
+  });
+
+  test('interactive: the summary comment carries what a person can do, with one accept line per finding and no park comment', () => {
+    const effects = published(parked);
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain('**What you can do**');
+    expect(comment).toContain('audit-accept 12 1: <why this is by design>');
+    expect(comment).toContain('audit-accept 12 2: <why this is by design>');
+    expect(comment).toContain(
+      '> **1. Critical** · a security finding (details kept on your machine)'
+    );
+    expect(comment).not.toContain('src/b.ts');
+    expect(effects.files.has(`${FOLDER}/park-comment.md`)).toBe(false);
+  });
+
+  test('unattended: one park comment under the park marker, and the summary comment without the block', () => {
+    const effects = published({...parked, isUnattended: true});
+    const park = effects.files.get(`${FOLDER}/park-comment.md`) ?? '';
+
+    expect(park.startsWith(`${PARK_MARKER}\n`)).toBe(true);
+    expect(park).toContain(
+      '**The audit stopped on this pull request and needs you.**'
+    );
+    expect(park).toContain('> **2. Major** · `src/a.ts:3`');
+    expect(park).toContain('.gaia/cli/gaia audit run --pr 12');
+    expect(park).toContain(`commit ${HEAD.slice(0, 7)}.`);
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
+      'What you can do'
+    );
+  });
+
+  test('a park on anything but findings offers no accept and empties the stopping file', () => {
+    const effects = published({
+      reason: 'CI red: lint',
+      verdict: 'parked',
+    });
+
+    expect(stoppingFile(effects).findings).toEqual([]);
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      '> CI red: lint'
+    );
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
+      'audit-accept'
+    );
+  });
+});
+
+const acceptContext = (effects: FakeEffects) => ({
+  effects,
+  mainRoot: '/main',
+  pr: 12,
+});
+
+const seedAccepts = (
+  effects: FakeEffects,
+  head: string,
+  numbers: readonly number[]
+): void => {
+  const stopping = numberStopping(parked.stoppingFindings);
+
+  effects.files.set(
+    `${RECORDS}/accept-${head}.json`,
+    JSON.stringify({
+      accepted: numbers.map((number) => ({
+        at: '2026-12-08T00:00:00Z',
+        finding: stopping[number - 1],
+        reason: `reason ${number}`,
+      })),
+      head,
+      pr: 12,
+      schema: 1,
+    })
+  );
+};
+
+describe('accepts', () => {
+  test('clear the parked head only once every stopping finding is accepted', () => {
+    const effects = published(parked);
+
+    seedAccepts(effects, HEAD, [2]);
+    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
+
+    seedAccepts(effects, HEAD, [2, 1]);
+    expect(
+      acceptedPark(acceptContext(effects), HEAD)?.map(({reason}) => reason)
+    ).toEqual(['reason 1', 'reason 2']);
+    expect(acceptedPark(acceptContext(effects), OTHER_HEAD)).toBeUndefined();
+  });
+
+  test('on another head become rulings, never clearing it', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.command === 'find' ?
+          ok(
+            `${RECORDS}/accept-${HEAD}.json\n${RECORDS}/accept-${OTHER_HEAD}.json\n`
+          )
+        : undefined,
+    });
+
+    seedAccepts(effects, HEAD, [1]);
+    seedAccepts(effects, OTHER_HEAD, [2]);
+
+    expect(
+      earlierAccepts(acceptContext(effects), OTHER_HEAD).map(
+        ({reason}) => reason
+      )
+    ).toEqual(['reason 1']);
+  });
+
+  test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {
+    const effects = published(parked);
+
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    const state = emptyAuditState();
+
+    await auditFlow({
+      call: () => {
+        throw new Error('no model call may run');
+      },
+      effects,
+      options: {
+        isSpecialist: false,
+        mainRoot: '/main',
+        pr: 12,
+        root: '/main/.claude/worktrees/x',
+      },
+      preflight: {
+        auditFolder: FOLDER,
+        base: 'b'.repeat(40),
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state,
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(state.accepted).toHaveLength(2);
+
+    const cleared = fakeEffects({onRun: github});
+
+    publishVerdict(
+      contextFor(cleared),
+      summary({accepted: state.accepted, verdict: 'clean'})
+    );
+
+    expect(
+      JSON.parse(
+        cleared.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}'
+      ) as unknown
+    ).toMatchObject({
+      accepted: [
+        {id: 'review#1', reason: 'reason 1'},
+        {id: 'review#2', reason: 'reason 2'},
+      ],
+      verdict: 'clean',
+    });
+
+    const comment = cleared.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain(
+      'Accepted by a person as by design: `src/a.ts:3` the reader dereferences a null id. Reason: reason 2'
+    );
+    expect(comment).toContain(
+      'Accepted by a person as by design: a security finding (recorded locally, not shown).'
+    );
+    expect(comment).not.toContain('reason 1');
+  });
+});

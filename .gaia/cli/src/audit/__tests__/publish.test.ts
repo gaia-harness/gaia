@@ -7,15 +7,15 @@ import {
   withoutHeadStamp,
 } from '../build-cost.js';
 import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
+import {upsertSummaryComment} from '../publish-comments.js';
 import {
   priceCalls,
   publishVerdict,
-  recordDirectory,
   statusDescription,
-  upsertSummaryComment,
   writeRecord,
 } from '../publish.js';
 import type {AuditRecord} from '../state.js';
+import {recordDirectory} from '../state.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {

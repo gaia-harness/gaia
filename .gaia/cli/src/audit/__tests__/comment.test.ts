@@ -66,11 +66,13 @@ const quietSignal: SpecialistAuditSignal = {
 
 // Mockup (a): a clean default audit with no findings.
 const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
+  accepted: [],
   calls: [call('Brief', 12), call('Review', 211), call('Test value check', 27)],
   ciPreexisting: [],
   findings: [],
   head: '4e7beff99'.padEnd(40, '0'),
   isSpecialistRequested: false,
+  isUnattended: false,
   leftovers: [],
   oracles: '',
   pricedCalls: [
@@ -97,6 +99,7 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
     usedPrDescription: true,
   },
   specialistAuditSignal: quietSignal,
+  stoppingFindings: [],
   tests: [],
   testValue: {checked: 0, recorded: 0},
   verdict: 'clean',

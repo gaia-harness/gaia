@@ -31,6 +31,7 @@ import {runPreflight} from './preflight.js';
 import {priceCalls, publishVerdict} from './publish.js';
 import type {
   AuditState,
+  Finding,
   ModelCallRecord,
   RecordVerdict,
   StepCall,
@@ -82,7 +83,12 @@ export const offerLine = (state: AuditState): string | undefined => {
     : 'specialist audit not offered';
 };
 
-type Stop = {exitCode: number; reason: string; verdict: RecordVerdict};
+type Stop = {
+  exitCode: number;
+  reason: string;
+  stopping: readonly Finding[];
+  verdict: RecordVerdict;
+};
 
 const stopFor = (error: unknown): Stop => {
   const message = error instanceof Error ? error.message : String(error);
@@ -91,6 +97,7 @@ const stopFor = (error: unknown): Stop => {
     return {
       exitCode: EXIT[error.verdict],
       reason: message,
+      stopping: error.stopping,
       verdict: error.verdict,
     };
   }
@@ -98,6 +105,7 @@ const stopFor = (error: unknown): Stop => {
   return {
     exitCode: EXIT.driverFailure,
     reason: `driver error: ${message}`.slice(0, 300),
+    stopping: [],
     verdict: 'parked',
   };
 };
@@ -236,7 +244,12 @@ export const runAudit = async (
     preflight,
     state: emptyAuditState(),
   };
-  let stop: Stop = {exitCode: EXIT.clean, reason: '', verdict: 'clean'};
+  let stop: Stop = {
+    exitCode: EXIT.clean,
+    reason: '',
+    stopping: [],
+    verdict: 'clean',
+  };
 
   try {
     Object.assign(
@@ -280,6 +293,7 @@ export const runAudit = async (
       effects.now().toISOString().slice(0, 10)
     ),
     reason: stop.reason,
+    stoppingFindings: stop.stopping,
     verdict: stop.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),
   };

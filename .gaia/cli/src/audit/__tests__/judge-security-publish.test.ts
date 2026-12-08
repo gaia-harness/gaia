@@ -169,6 +169,7 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
     isSpecialistRequested: true,
     pricedCalls: [],
     reason,
+    stoppingFindings: [],
     verdict,
     wallSeconds: 0,
   };

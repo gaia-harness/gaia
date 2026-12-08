@@ -5,11 +5,13 @@
  */
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {acceptedPark, acceptRuling, earlierAccepts} from './accept.js';
 import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-commit.js';
 import {runFlow} from './run.js';
 import type {FlowContext} from './state.js';
+import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
 import type {AuditFlow} from './index.js';
 
@@ -22,24 +24,65 @@ const isMaintainerRepository = (
   git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
     .exitCode === 0;
 
-const isUnattendedAutonomy = (
+/**
+ * The autonomy switch's state and whether the session is headless, from one
+ * probe: a fix records protected paths only when both hold, while a park
+ * comments on the PR when either does, since then no person reads the
+ * session.
+ */
+const autonomyFacts = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>
-): boolean =>
-  context.effects.run(
+): {isActive: boolean; isHeadless: boolean} => {
+  const probe = context.effects.run(
     'bash',
     [
       '-c',
-      '. "$1" && autonomy_active "$2" && autonomy_session_headless',
+      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       'autonomy',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       context.root,
     ],
     {cwd: context.root}
-  ).exitCode === 0;
+  );
+  const words = probe.exitCode === 0 ? probe.stdout.split(' ') : [];
+
+  return {
+    isActive: words.includes('active'),
+    isHeadless: words.includes('headless'),
+  };
+};
 
 /** Builds the brief and the flow context, then runs the default or the specialist flow. */
 export const auditFlow: AuditFlow = async (session) => {
   const {call, effects, options, preflight, state} = session;
+  const roots = {
+    base: preflight.base,
+    effects,
+    machineryRoot: preflight.machineryRoot,
+    root: options.root,
+  };
+  const acceptContext = {effects, mainRoot: options.mainRoot, pr: options.pr};
+
+  const autonomy = autonomyFacts(roots);
+
+  state.isUnattended = autonomy.isActive || autonomy.isHeadless;
+
+  const accepted = acceptedPark(acceptContext, preflight.preAuditHead);
+
+  // The same head the last run parked on, every stopping finding accepted
+  // by a person: nothing to judge again, so no model call.
+  if (accepted !== undefined) {
+    state.accepted = accepted;
+    state.routeReason =
+      'a person accepted every finding the last park stopped on';
+    appendEvent(effects, preflight.auditFolder, {
+      count: accepted.length,
+      kind: 'accepted-park',
+    });
+
+    return;
+  }
+
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
@@ -48,6 +91,9 @@ export const auditFlow: AuditFlow = async (session) => {
       mainRoot: options.mainRoot,
       pr: options.pr,
       root: options.root,
+      rulings: earlierAccepts(acceptContext, preflight.preAuditHead).map(
+        acceptRuling
+      ),
       runFolder: preflight.runFolder,
     },
     call
@@ -56,13 +102,6 @@ export const auditFlow: AuditFlow = async (session) => {
   state.requirements = brief.requirements;
   state.sources = brief.sources;
 
-  const roots = {
-    base: preflight.base,
-    effects,
-    machineryRoot: preflight.machineryRoot,
-    root: options.root,
-  };
-
   const context: FlowContext = {
     ...roots,
     auditFolder: preflight.auditFolder,
@@ -70,7 +109,7 @@ export const auditFlow: AuditFlow = async (session) => {
     call,
     hasRequirements: brief.requirements.length > 0,
     isMaintainerRepo: isMaintainerRepository(roots),
-    isUnattendedAutonomy: isUnattendedAutonomy(roots),
+    isUnattendedAutonomy: autonomy.isActive && autonomy.isHeadless,
     mainRoot: options.mainRoot,
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,

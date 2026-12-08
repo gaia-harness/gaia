@@ -58,7 +58,8 @@ export const flowSteps: FlowSteps = {
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
 
-const park = (reason: string): AuditStop => new AuditStop('parked', reason);
+const park = (reason: string, stopping: readonly Finding[] = []): AuditStop =>
+  new AuditStop('parked', reason, stopping);
 
 const openFindings = (findings: readonly Finding[]): Finding[] =>
   findings.filter((finding) => finding.outcome === 'open');
@@ -97,9 +98,14 @@ const reviewFix = async (
 const isProtectedCritical = (finding: Finding): boolean =>
   finding.outcome === 'protected' && finding.severity === 'Critical';
 
-const parkProtectedCritical = (finding: Finding): never => {
+const parkProtectedCritical = (findings: readonly Finding[]): void => {
+  const [first] = findings;
+
+  if (first === undefined) return;
+
   throw park(
-    `${publicName(finding)}: a confirmed Critical whose only fix edits a protected path`
+    `${publicName(first)}: a confirmed Critical whose only fix edits a protected path`,
+    findings
   );
 };
 
@@ -122,14 +128,16 @@ const followRedirect = async (
     );
   }
 
-  if (isProtectedCritical(finding)) parkProtectedCritical(finding);
+  if (isProtectedCritical(finding)) parkProtectedCritical([finding]);
 
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
-  const [stands] = confirmedFindings([...found, finding]);
+  const standing = confirmedFindings([...found, finding]);
+  const [stands] = standing;
 
   if (stands !== undefined) {
     throw park(
-      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`,
+      standing
     );
   }
 
@@ -144,11 +152,9 @@ const followRedirect = async (
 const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
   const {context, heldOut, steps} = flow;
   const candidates = [...new Set([...context.state.findings, ...heldOut])];
-  const protectedCritical = candidates.find(isProtectedCritical);
 
   heldOut.length = 0;
-
-  if (protectedCritical !== undefined) parkProtectedCritical(protectedCritical);
+  parkProtectedCritical(candidates.filter(isProtectedCritical));
 
   const standing = confirmedFindings(candidates);
 
@@ -165,7 +171,8 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
         throw park(
           finding.isSecurity ?
             'the judge parked a security finding (reasoning recorded locally)'
-          : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+          : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300),
+          [finding]
         );
       }
 
@@ -320,17 +327,19 @@ const ciPath = async (flow: Flow): Promise<void> => {
 // Whatever is still open after the bound is recorded for a human, never
 // waved through: a Critical or Major left open parks.
 export const settleLeftovers = (context: FlowContext): void => {
-  const protectedCritical = context.state.findings.find(isProtectedCritical);
+  const protectedCriticals = context.state.findings.filter(isProtectedCritical);
 
-  if (protectedCritical !== undefined) parkProtectedCritical(protectedCritical);
+  parkProtectedCritical(protectedCriticals);
 
-  const leftOpen = context.state.findings.find(
+  const leftOpen = context.state.findings.filter(
     (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
   );
+  const [first] = leftOpen;
 
-  if (leftOpen !== undefined) {
+  if (first !== undefined) {
     throw park(
-      `a confirmed ${leftOpen.severity} was left open: ${publicName(leftOpen)}`
+      `a confirmed ${first.severity} was left open: ${publicName(first)}`,
+      leftOpen
     );
   }
 

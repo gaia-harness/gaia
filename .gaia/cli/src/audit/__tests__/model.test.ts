@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import type {DetachedSpec} from '../effects.js';
+import {usageBuckets} from '../model-usage.js';
 import type {CallSpec, ModelContext} from '../model.js';
 import {
   AuditStop,
@@ -8,7 +9,6 @@ import {
   isVersionAtLeast,
   readReviewConstant,
   shapeArguments,
-  usageBuckets,
 } from '../model.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects, ok} from './fake-effects.js';

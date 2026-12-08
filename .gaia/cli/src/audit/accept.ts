@@ -1,0 +1,187 @@
+import {z} from 'zod';
+/**
+ * A person's accept of a parked finding as by design. On a park that stopped
+ * on findings the driver writes them, numbered, to `stopping-<pr>.json` in
+ * the protected record folder; every other publish empties that file, so an
+ * accept can only name a finding the last run on the PR stopped on. The
+ * UserPromptSubmit grant hook (`.claude/hooks/audit-loop-grant.sh`) records a
+ * typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
+ * the finding from the stopping file, never from the prompt. Claude's tools
+ * cannot write that folder, so only a person's typed line makes an accept.
+ */
+import path from 'node:path';
+import {findingLocation} from './challenge.js';
+import type {Effects} from './effects.js';
+import {parseJson} from './preflight.js';
+import type {Finding} from './state.js';
+import {recordDirectory, severities} from './state.js';
+
+const stoppingFindingSchema = z.object({
+  file: z.string(),
+  id: z.string(),
+  isSecurity: z.boolean(),
+  line: z.number().int().optional(),
+  number: z.number().int().positive(),
+  severity: z.literal(severities),
+  summary: z.string(),
+});
+
+/** One finding a park stopped on, as the accept line numbers it. */
+export type StoppingFinding = z.infer<typeof stoppingFindingSchema>;
+
+const stoppingFileSchema = z.object({
+  findings: z.array(stoppingFindingSchema),
+  head: z.string(),
+  pr: z.number().int().positive(),
+  schema: z.literal(1),
+});
+
+const acceptFileSchema = z.object({
+  accepted: z.array(
+    z.object({
+      at: z.string(),
+      finding: stoppingFindingSchema,
+      reason: z.string().min(1),
+    })
+  ),
+  head: z.string(),
+  pr: z.number().int().positive(),
+  schema: z.literal(1),
+});
+
+/** One recorded accept: the finding and the person's reason. */
+export type Acceptance = {finding: StoppingFinding; reason: string};
+
+type AcceptContext = {
+  effects: Pick<Effects, 'readFile' | 'run' | 'writeFile'>;
+  mainRoot: string;
+  pr: number;
+};
+
+const stoppingFile = (mainRoot: string, pr: number): string =>
+  path.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
+
+const acceptFile = (mainRoot: string, head: string): string =>
+  path.join(recordDirectory(mainRoot), `accept-${head}.json`);
+
+/** The findings a park stopped on, most severe first, numbered from 1. */
+export const numberStopping = (
+  findings: readonly Finding[]
+): StoppingFinding[] =>
+  severities
+    .flatMap((severity) =>
+      findings.filter((finding) => finding.severity === severity)
+    )
+    .map((finding, index) => ({
+      file: finding.file,
+      id: finding.id,
+      isSecurity: finding.isSecurity,
+      ...(finding.line === undefined ? {} : {line: finding.line}),
+      number: index + 1,
+      severity: finding.severity,
+      summary: finding.summary,
+    }));
+
+/**
+ * Writes the PR's stopping file for `head`: the numbered findings of a park
+ * that stopped on findings, or none, so an accept never names a finding of
+ * an earlier run.
+ */
+export const writeStopping = (
+  context: AcceptContext,
+  head: string,
+  findings: readonly StoppingFinding[]
+): void => {
+  context.effects.writeFile(
+    stoppingFile(context.mainRoot, context.pr),
+    `${JSON.stringify({findings, head, pr: context.pr, schema: 1}, null, 2)}\n`
+  );
+};
+
+const readStopping = (
+  context: AcceptContext
+): undefined | z.infer<typeof stoppingFileSchema> => {
+  const parsed = stoppingFileSchema.safeParse(
+    parseJson(
+      context.effects.readFile(stoppingFile(context.mainRoot, context.pr)) ?? ''
+    )
+  );
+
+  return parsed.success && parsed.data.pr === context.pr ?
+      parsed.data
+    : undefined;
+};
+
+const readAccepts = (context: AcceptContext, head: string): Acceptance[] => {
+  const parsed = acceptFileSchema.safeParse(
+    parseJson(
+      context.effects.readFile(acceptFile(context.mainRoot, head)) ?? ''
+    )
+  );
+
+  if (
+    !parsed.success ||
+    parsed.data.pr !== context.pr ||
+    parsed.data.head !== head
+  ) {
+    return [];
+  }
+
+  return parsed.data.accepted.map(({finding, reason}) => ({finding, reason}));
+};
+
+const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
+  a.number === b.number && a.id === b.id;
+
+/**
+ * The accepts that clear `head`: defined only when the PR's last run parked
+ * on findings at this head and a person accepted every one of them.
+ */
+export const acceptedPark = (
+  context: AcceptContext,
+  head: string
+): Acceptance[] | undefined => {
+  const stopping = readStopping(context);
+
+  if (stopping?.head !== head || stopping.findings.length === 0) {
+    return undefined;
+  }
+
+  const accepts = readAccepts(context, head);
+  const cleared = stopping.findings.map((finding) =>
+    accepts.findLast((accept) => isSameFinding(accept.finding, finding))
+  );
+
+  return cleared.every((accept) => accept !== undefined) ? cleared : undefined;
+};
+
+/**
+ * Every accept recorded on another head of this PR, as rulings for the
+ * brief: on a new head a person's accept binds the judging steps but clears
+ * nothing by itself.
+ */
+export const earlierAccepts = (
+  context: AcceptContext,
+  head: string
+): Acceptance[] => {
+  const listed = context.effects.run('find', [
+    recordDirectory(context.mainRoot),
+    '-maxdepth',
+    '1',
+    '-name',
+    'accept-*.json',
+  ]);
+
+  if (listed.exitCode !== 0) return [];
+
+  return listed.stdout
+    .split('\n')
+    .map((file) => /accept-([0-9a-f]{40})\.json$/.exec(file)?.[1])
+    .filter((other): other is string => other !== undefined && other !== head)
+    .toSorted((a, b) => a.localeCompare(b))
+    .flatMap((other) => readAccepts(context, other));
+};
+
+/** One accept as a ruling line in the brief. */
+export const acceptRuling = ({finding, reason}: Acceptance): string =>
+  `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`;

@@ -6,7 +6,8 @@
 # autonomy-park.sh: the park procedure an unattended run, or the audit driver
 # on a parked verdict, uses to stop, resumably, where it needs a human.
 #
-#   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--root <path>]
+#   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment]
+#                    [--root <path>]
 #
 # Reason codes, and what each requires, are defined once in
 # .gaia/autonomy-park-reasons.json; a code it does not list is refused. It
@@ -17,9 +18,11 @@
 #   1. saves resumable state: a `## Parked` section in the run folder's
 #      STATE.md (.gaia/local/runs/<branch key>/), replacing any earlier one
 #   2. pushes the branch to origin
-#   3. comments on the PR, when there is one, with the reason, the detail and
-#      how to resume; an `audit-checkpoint` comment carries the typed grant
-#      line, read from `audit-loop-eval.sh brief`
+#   3. comments on the PR, when there is one and --no-comment is absent, with
+#      the reason's headline, the detail and how to resume; an
+#      `audit-checkpoint` comment carries the typed grant line, read from
+#      `audit-loop-eval.sh brief`. The comment is one per PR, edited in place
+#      under its marker, which the audit driver's own park comment shares.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
@@ -66,7 +69,7 @@ park_fail() {
 }
 
 park_usage() {
-  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--root <path>]\n' >&2
+  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment] [--root <path>]\n' >&2
   exit 2
 }
 
@@ -77,13 +80,14 @@ park_usage() {
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
 
-reason="" pr="" detail="" detail_given=0 root_argument=""
+reason="" pr="" detail="" detail_given=0 root_argument="" comment=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --reason) [ "$#" -ge 2 ] || park_usage; reason="$2"; shift 2 ;;
     --pr) [ "$#" -ge 2 ] || park_usage; pr="$2"; shift 2 ;;
     --detail) [ "$#" -ge 2 ] || park_usage; detail="$2"; detail_given=1; shift 2 ;;
     --root) [ "$#" -ge 2 ] || park_usage; root_argument="$2"; shift 2 ;;
+    --no-comment) comment=0; shift ;;
     *) park_usage ;;
   esac
 done
@@ -96,13 +100,14 @@ command -v git >/dev/null 2>&1 || park_fail "git is required and was not found o
 reason_entry="$(jq -ce --arg code "$reason" '
   select(.schema == 1 and (.marker_file | type == "string" and test("^[A-Za-z0-9._-]+$")))
   | .reasons[$code] // empty
-  | select((.summary | type == "string") and (.resume | type == "string")
+  | select((.summary | type == "string") and (.headline | type == "string") and (.resume | type == "string")
       and (.requires_pr | type == "boolean") and (.grant_line | type == "boolean")
       and (.requires_detail | type == "boolean"))' "$PARK_REASONS_FILE" 2>/dev/null)" ||
   park_fail "unknown reason code '$reason' (known: $(jq -r '.reasons | keys | join(", ")' "$PARK_REASONS_FILE" 2>/dev/null))" 2
 marker_name="$(jq -r '.marker_file' "$PARK_REASONS_FILE")"
 summary="$(printf '%s' "$reason_entry" | jq -r '.summary')"
 resume="$(printf '%s' "$reason_entry" | jq -r '.resume')"
+headline="$(printf '%s' "$reason_entry" | jq -r '.headline')"
 
 if [ -n "$pr" ]; then
   [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] || park_fail "--pr must be a pull request number, got '$pr'" 2
@@ -148,12 +153,15 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/autonomy-park.XXXXXX")" || park_fail "cann
 trap 'rm -rf "$scratch"' EXIT
 
 comment_file="$scratch/comment.md"
-if [ -n "$pr" ]; then
+PARK_MARKER='<!-- gaia:autonomy-park -->'
+if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   {
-    printf '<!-- gaia:autonomy-park -->\n'
-    printf '**Parked: %s.** A run stopped on branch `%s` and needs you.\n' "$summary" "$branch"
-    [ -z "$detail" ] || printf '\n%s\n' "$detail"
-    printf '\n%s\n' "$resume"
+    printf '%s\n' "$PARK_MARKER"
+    if [ -z "$detail" ]; then
+      printf '**%s** %s\n' "$headline" "$resume"
+    else
+      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
+    fi
     [ -z "$grant_line" ] || printf '\n```\n%s\n```\n' "$grant_line"
   } > "$comment_file"
   if [ -n "$detail" ]; then
@@ -194,9 +202,20 @@ if [ "$on_default_branch" = 0 ] && ! push_output="$(git -C "$tree_root" push -u 
   park_fail "push refused: $(printf '%s' "$push_output" | tail -n 1)"
 fi
 
-if [ -n "$pr" ]; then
+if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   command -v gh >/dev/null 2>&1 || park_fail "gh is required to comment on PR #$pr and was not found on PATH"
-  if ! gh_output="$(cd "$tree_root" && gh pr comment "$pr" --body-file "$comment_file" 2>&1)"; then
+  # gh fills {owner}/{repo} from the checkout it runs in.
+  if ! existing_comment="$(cd "$tree_root" && gh api "repos/{owner}/{repo}/issues/$pr/comments" --paginate \
+    --jq ".[] | select((.body // \"\") | startswith(\"$PARK_MARKER\")) | .id" 2>&1)"; then
+    park_fail "gh pr comment on PR #$pr failed: $(printf '%s' "$existing_comment" | tail -n 1)"
+  fi
+  existing_comment="${existing_comment%%$'\n'*}"
+  if [[ "$existing_comment" =~ ^[0-9]+$ ]]; then
+    gh_command=(gh api --method PATCH "repos/{owner}/{repo}/issues/comments/$existing_comment" -F "body=@$comment_file")
+  else
+    gh_command=(gh pr comment "$pr" --body-file "$comment_file")
+  fi
+  if ! gh_output="$(cd "$tree_root" && "${gh_command[@]}" 2>&1)"; then
     park_fail "gh pr comment on PR #$pr failed: $(printf '%s' "$gh_output" | tail -n 1)"
   fi
 fi

@@ -483,6 +483,7 @@ describe('the security writer', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: '',
+      stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 1,
     });
@@ -519,6 +520,7 @@ describe('the security writer', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: '',
+      stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 1,
     });
@@ -613,6 +615,7 @@ describe('the security writer', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: '',
+      stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 1,
     });
@@ -745,6 +748,7 @@ describe('the security writer', () => {
         isSpecialistRequested: false,
         pricedCalls: [],
         reason: '',
+        stoppingFindings: [],
         verdict: 'clean',
         wallSeconds: 1,
       });
