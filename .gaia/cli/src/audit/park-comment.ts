@@ -79,9 +79,9 @@ export const parkBlock = (
   '- **Disagree with it?** Say why in the PR description or an issue this PR closes. The next audit reads them, though a model still decides whether your reasoning covers this finding.',
   ...acceptBullet(pr, findings),
   '',
-  'Run the audit again from the main checkout:',
+  'Run the audit again from the checkout that holds this branch:',
   '',
-  ...fence(`.gaia/cli/gaia audit run --pr ${pr}`),
+  ...fence(`<main checkout>/.gaia/cli/gaia audit run --pr ${pr} --root "$PWD"`),
 ];
 
 /** The unattended park comment; `autonomy-park.sh` puts its marker first. */

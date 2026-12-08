@@ -114,7 +114,9 @@ describe('a park that stopped on findings', () => {
       '**The audit stopped on this pull request and needs you.**'
     );
     expect(park).toContain('> **2. Major** · `src/a.ts:3`');
-    expect(park).toContain('.gaia/cli/gaia audit run --pr 12');
+    expect(park).toContain(
+      '<main checkout>/.gaia/cli/gaia audit run --pr 12 --root "$PWD"'
+    );
     expect(park).toContain(`commit ${HEAD.slice(0, 7)}.`);
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
       'What you can do'
