@@ -23,6 +23,23 @@ export const cell = (text: string): string =>
     .replaceAll(/\s+/g, ' ')
     .trim();
 
+/**
+ * A Markdown code span around `text`, fenced longer than any backtick run
+ * inside it and padded so a backtick at either end is not read as the fence.
+ */
+export const codeSpan = (text: string): string => {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run) => run.length)
+  );
+
+  if (longestRun === 0) return `\`${text}\``;
+
+  const fence = '`'.repeat(longestRun + 1);
+
+  return `${fence} ${text} ${fence}`;
+};
+
 export const plural = (count: number, word: string): string =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 

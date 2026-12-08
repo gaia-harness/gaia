@@ -403,6 +403,17 @@ describe('replaceBuildCost when usage prints no figure', () => {
     expect(body).toContain('Unavailable: the usage readout failed');
     expect(body).not.toContain('At least 1.0M');
   });
+
+  test('a readout that prints a sentence and then exits non-zero says the readout failed, never the sentence', () => {
+    const body = bodyFor({
+      exitCode: 1,
+      stderr: '',
+      stdout: 'This pull request cost 1.0M tokens.\n',
+    });
+
+    expect(body).toContain('Unavailable: the usage readout failed');
+    expect(body).not.toContain('This pull request cost 1.0M tokens.');
+  });
 });
 
 describe('replaceBuildCost logs a failed readout the body points at', () => {

@@ -27892,16 +27892,16 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
 
 // src/audit/signal.ts
 var SIGNAL_FILE = ".gaia/audit/specialist-audit-signal.json";
+var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
 var signalFileSchema = external_exports.object({
   maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
   paths: external_exports.array(external_exports.string().min(1)),
   schema: external_exports.literal(1)
 });
-var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || trustedMachineryPaths.some(
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || file2 === PREVIOUS_SIGNAL_FILE || trustedMachineryPaths.some(
   (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
 );
 var MAXIMUM_NAMED_PATHS = 3;
-var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
 var invalidSignal = (file2, detail) => ({
   message: `${file2} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
   ok: false
@@ -31368,6 +31368,15 @@ var money = (dollars) => `$${dollars.toFixed(2)}`;
 var twoDigits = (value) => String(value).padStart(2, "0");
 var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
 var cell = (text) => text.replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
+var codeSpan = (text) => {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
+  );
+  if (longestRun === 0) return `\`${text}\``;
+  const fence = "`".repeat(longestRun + 1);
+  return `${fence} ${text} ${fence}`;
+};
 var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
 var listOr = (items) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1) ?? ""}`;
@@ -31630,7 +31639,7 @@ var findingSection = (findings) => {
   const rows = severities.flatMap(
     (severity) => visible.filter((finding) => finding.severity === severity).map((finding) => {
       const challenger = finding.challenger === void 0 ? "" : `; challenger ${finding.challenger}`;
-      return `| ${severity} | \`${cell(where(finding))}\` | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
+      return `| ${severity} | ${codeSpan(cell(where(finding)))} | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
     })
   );
   return [
@@ -31673,7 +31682,7 @@ var emptySections = (summary, polish) => {
 var emptyLead = (verdict) => verdict === "clean" ? "Nothing to report for" : "Nothing recorded before the audit stopped for";
 var renderComment = (summary) => {
   const isSpecialist = isSpecialistAudit(summary);
-  const polish = summary.findings.filter((finding) => finding.outcome === "polish" && !finding.isSecurity).map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`);
+  const polish = summary.findings.filter((finding) => finding.outcome === "polish" && !finding.isSecurity).map((finding) => `${codeSpan(where(finding))} ${cell(finding.summary)}`);
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
@@ -31754,7 +31763,6 @@ var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
 var BUILD_COST_END = "<!-- gaia-build-cost:end -->";
 var USAGE_TIMEOUT_SECONDS = 120;
 var GH_TIMEOUT_SECONDS = 60;
-var TIMED_OUT_EXIT2 = 124;
 var MARKER_TAIL_CHARACTERS = 1e3;
 var HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
 var withoutHeadStamp = (body) => body.split("\n").filter((line) => !HEAD_STAMP_LINE.test(line)).join("\n").trimEnd();
@@ -31775,7 +31783,7 @@ var isOneSentence = (stdout) => !stdout.includes("\n") && stdout.endsWith(".");
 var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_INACTIVE_PREFIX) && !isOneSentence(stdout);
 var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
 var buildCostFigure = (usage) => {
-  if (usage.exitCode === TIMED_OUT_EXIT2) return READOUT_FAILED;
+  if (usage.exitCode !== 0) return READOUT_FAILED;
   const stdout = usage.stdout.trim();
   if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
     return "Unavailable: usage tracking is inactive on the auditing machine.";

@@ -22,9 +22,6 @@ const USAGE_TIMEOUT_SECONDS = 120;
 /** One GitHub round trip; a minute covers a slow API without hanging publish. */
 export const GH_TIMEOUT_SECONDS = 60;
 
-// `runBounded` reports a deadline as exit 124.
-const TIMED_OUT_EXIT = 124;
-
 // Tail of the marker lines kept in the run log beside the matched error line.
 const MARKER_TAIL_CHARACTERS = 1000;
 
@@ -86,8 +83,10 @@ const isReadoutFailed = (usage: ProcessResult): boolean =>
   isUnexpectedFigure(usage.stdout.trim());
 
 const buildCostFigure = (usage: ProcessResult): string => {
-  // A readout cut off at the deadline may have printed a partial figure.
-  if (usage.exitCode === TIMED_OUT_EXIT) return READOUT_FAILED;
+  // A readout exits 0 whatever it found, so any other exit is a failure, and
+  // one cut off at the deadline (exit 124) or failing after its printf may
+  // already have printed a figure that must not be published.
+  if (usage.exitCode !== 0) return READOUT_FAILED;
 
   const stdout = usage.stdout.trim();
 

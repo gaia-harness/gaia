@@ -108,6 +108,7 @@ describe('specialistAuditSignal: changed paths', () => {
     '.gaia/scripts/audit-code-review.sh',
     '.gaia/autonomy-protected-paths.json',
     SIGNAL_FILE,
+    '.gaia/audit/full-audit-signal.json',
   ])('the audit machinery fires on %s whatever the config says', (file) => {
     expect(signalFor([file], {signalFile: null}).isFired).toBe(true);
   });

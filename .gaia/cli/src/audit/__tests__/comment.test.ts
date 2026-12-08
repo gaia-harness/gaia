@@ -438,6 +438,28 @@ describe('renderComment', () => {
     );
   });
 
+  test('a path holding a backtick cannot break its table row or polish line', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({file: 'docs/a`b.md', summary: 'broken link'}),
+          finding({
+            file: 'docs/c`d.md',
+            id: 'F2',
+            outcome: 'polish',
+            severity: 'Minor',
+            summary: 'wording',
+          }),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      '| Major | `` docs/a`b.md:4 `` | broken link | Review | fixed |'
+    );
+    expect(text).toContain('`` docs/c`d.md:4 `` wording');
+  });
+
   test('with no sources read it says so', () => {
     expect(renderComment(summary({sources: undefined}))).toContain(
       '**Judged against:** nothing; the audit stopped before reading its sources.'

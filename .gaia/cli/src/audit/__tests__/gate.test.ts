@@ -121,6 +121,16 @@ describe('runBounded', () => {
     expect(result.stderr.trim()).toBe('timed out after 1s');
   });
 
+  test('the bounded child reads the input on its stdin', () => {
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 5, {
+      argv: ['cat'],
+      input: 'scrubbed text',
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('scrubbed text');
+  });
+
   test('takes the environment only from the command, never from the context', () => {
     const effects = fakeEffects();
     const context = {effects, env: {LEAKED: '1'}, root: '/tree'};

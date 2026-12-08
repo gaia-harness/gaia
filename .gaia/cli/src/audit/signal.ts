@@ -19,6 +19,11 @@ export const SIGNAL_FILE = '.gaia/audit/specialist-audit-signal.json';
 
 // `maintainerPaths` names the audit's own source, which only GAIA's repo has;
 // the release strips the key, so the shipped bundle and file never name it.
+// The signal file's name before the rename. A branch whose merge base predates
+// it has only this copy there, and reading nothing would silently drop every
+// configured path from the offer.
+const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
+
 const signalFileSchema = z.object({
   maintainerPaths: z.array(z.string().min(1)).optional(),
   paths: z.array(z.string().min(1)),
@@ -27,12 +32,14 @@ const signalFileSchema = z.object({
 
 /**
  * The audit's own machinery: a change to it fires the offer whatever the
- * signal file says. The file itself is machinery: a branch that edits it is
- * offered the specialist audit.
+ * signal file says. The file itself is machinery, under either name while
+ * the previous-name fallback exists: a branch that edits it is offered the
+ * specialist audit.
  */
 const isMachinery = (file: string): boolean =>
   file === '.gaia/autonomy-protected-paths.json' ||
   file === SIGNAL_FILE ||
+  file === PREVIOUS_SIGNAL_FILE ||
   trustedMachineryPaths.some(
     (trusted) => file === trusted || file.startsWith(`${trusted}/`)
   );
@@ -53,11 +60,6 @@ export type SpecialistAuditSignal = {
 };
 
 type SignalGlobs = {globs: string[]; ok: true} | {message: string; ok: false};
-
-// The signal file's name before the rename. A branch whose merge base predates
-// it has only this copy there, and reading nothing would silently drop every
-// configured path from the offer.
-const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
 
 const invalidSignal = (file: string, detail: string): SignalGlobs => ({
   message: `${file} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,

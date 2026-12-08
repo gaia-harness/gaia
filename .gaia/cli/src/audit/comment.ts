@@ -9,6 +9,7 @@ import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
 import {
   cell,
+  codeSpan,
   duration,
   isSpecialistAudit,
   listAnd,
@@ -196,7 +197,7 @@ const findingSection = (findings: readonly Finding[]): string[] => {
             ''
           : `; challenger ${finding.challenger}`;
 
-        return `| ${severity} | \`${cell(where(finding))}\` | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
+        return `| ${severity} | ${codeSpan(cell(where(finding)))} | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
       })
   );
 
@@ -277,7 +278,7 @@ export const renderComment = (summary: AuditSummary): string => {
   const isSpecialist = isSpecialistAudit(summary);
   const polish = summary.findings
     .filter((finding) => finding.outcome === 'polish' && !finding.isSecurity)
-    .map((finding) => `\`${where(finding)}\` ${cell(finding.summary)}`);
+    .map((finding) => `${codeSpan(where(finding))} ${cell(finding.summary)}`);
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
