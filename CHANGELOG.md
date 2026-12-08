@@ -54,6 +54,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **The style-level Shellcheck job blocks merges, and audits wait less on CI (maintainer repo only):** `Shellcheck (tracked *.sh + *.bats)` is a required check once a maintainer adds it to the `main` ruleset, and the slowest scripts bats shard is rebalanced (#4097)
 - **The package descriptor's glob keys are renamed:** in every `gaia.package.json`, `tddUnitTests` is now `unitTests` and `tddStrictCandidates` is now `strictCandidates`, with the same behavior. `/update-gaia` renames them in every registered package and keeps your glob lists; the old names are not read. (#4052)
 - **The fix verifier now refuses deleted tests, dropped assertions and added skip markers:** a fix round fails when it deletes a test file, removes an assertion or test declaration line, or adds a skip, only or todo marker to an existing test file, unless a fix entry names that file. Literal values are masked, so a changed expected value still passes.
 - **A leaner frontend `CLAUDE.md`:** `apps/web/CLAUDE.md` now holds only the path convention for the web rules and skills, so a frontend session no longer carries text restated from rules, skills, wiki pages and `package.json` that could drift from its source (#4050)
