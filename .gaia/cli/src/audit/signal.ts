@@ -1,7 +1,7 @@
 /**
- * Whether the full audit is offered after the slim one: a changed path in the
- * adopter's signal file or in the audit's own machinery, or a Critical, Major
- * or security finding in the slim review. The signal file is read from the
+ * Whether the specialist audit is offered after the default one: a changed
+ * path in the adopter's signal file or in the audit's own machinery, or a
+ * Critical, Major or security finding in the default review. The signal file is read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to it takes effect only once it merges.
  */
@@ -15,10 +15,15 @@ import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 import {git} from './step-helpers.js';
 
-export const SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
+export const SIGNAL_FILE = '.gaia/audit/specialist-audit-signal.json';
+
+// The signal file's name before the rename. A branch whose merge base predates
+// it has only this copy there, and reading nothing would silently drop every
+// configured path from the offer.
+const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
 
 // `maintainerPaths` names the audit's own source, which only GAIA's repo has;
-// the release strips the key, so the shipped bundle and file never name it.
+// the release strips the key from the shipped file.
 const signalFileSchema = z.object({
   maintainerPaths: z.array(z.string().min(1)).optional(),
   paths: z.array(z.string().min(1)),
@@ -27,12 +32,14 @@ const signalFileSchema = z.object({
 
 /**
  * The audit's own machinery: a change to it fires the offer whatever the
- * signal file says. The file itself is machinery: a branch that edits it is
- * offered the full audit.
+ * signal file says. The file itself is machinery, under either name while
+ * the previous-name fallback exists: a branch that edits it is offered the
+ * specialist audit.
  */
 const isMachinery = (file: string): boolean =>
   file === '.gaia/autonomy-protected-paths.json' ||
   file === SIGNAL_FILE ||
+  file === PREVIOUS_SIGNAL_FILE ||
   trustedMachineryPaths.some(
     (trusted) => file === trusted || file.startsWith(`${trusted}/`)
   );
@@ -40,12 +47,22 @@ const isMachinery = (file: string): boolean =>
 // Enough named paths for a human to judge the offer; the rest are counted.
 const MAXIMUM_NAMED_PATHS = 3;
 
-export type FullAuditSignal = {isFired: boolean; reasons: string[]};
+/**
+ * The offer and why: `reasons` for the terminal line, the counts for the
+ * comment's opening and its run marker.
+ */
+export type SpecialistAuditSignal = {
+  findingCounts: {critical: number; major: number; security: number};
+  /** Every changed path that fired; undefined when the diff was unreadable. */
+  firedPaths: string[] | undefined;
+  isFired: boolean;
+  reasons: string[];
+};
 
 type SignalGlobs = {globs: string[]; ok: true} | {message: string; ok: false};
 
-const invalidSignal = (detail: string): SignalGlobs => ({
-  message: `${SIGNAL_FILE} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the full audit with --full, which does not read it`,
+const invalidSignal = (file: string, detail: string): SignalGlobs => ({
+  message: `${file} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
   ok: false,
 });
 
@@ -54,7 +71,10 @@ const readSignalGlobs = (
   effects: Effects,
   machineryRoot: string
 ): SignalGlobs => {
-  const text = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
+  const current = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
+  const file = current === undefined ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
+  const text =
+    current ?? effects.readFile(path.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
 
   if (text === undefined) return {globs: [], ok: true};
 
@@ -63,13 +83,16 @@ const readSignalGlobs = (
   try {
     json = JSON.parse(text);
   } catch (error) {
-    return invalidSignal(error instanceof Error ? error.message : 'bad JSON');
+    return invalidSignal(
+      file,
+      error instanceof Error ? error.message : 'bad JSON'
+    );
   }
 
   const parsed = signalFileSchema.safeParse(json);
 
   if (!parsed.success) {
-    return invalidSignal(parsed.error.issues[0]?.message ?? 'bad schema');
+    return invalidSignal(file, parsed.error.issues[0]?.message ?? 'bad schema');
   }
 
   return {
@@ -100,7 +123,7 @@ const configuredGlobs = (context: FlowContext): string[] => {
   return result.globs;
 };
 
-const pathReasons = (context: FlowContext): string[] => {
+const firedPathsOf = (context: FlowContext): string[] | undefined => {
   const diff = git(
     context,
     ...gitZArgs('diff', [
@@ -110,14 +133,20 @@ const pathReasons = (context: FlowContext): string[] => {
     ])
   );
 
-  if (diff.exitCode !== 0) return ['the changed paths could not be read'];
+  if (diff.exitCode !== 0) return undefined;
 
   const globs = configuredGlobs(context);
   const configured =
     globs.length === 0 ? () => false : picomatch(globs, {dot: true});
-  const fired = splitZStream(diff.stdout).filter(
+
+  return splitZStream(diff.stdout).filter(
     (file) => configured(file) || isMachinery(file)
   );
+};
+
+const pathReasons = (fired: readonly string[] | undefined): string[] => {
+  if (fired === undefined) return ['the changed paths could not be read'];
+
   const named = fired
     .slice(0, MAXIMUM_NAMED_PATHS)
     .map((file) => `${file} changed`);
@@ -129,26 +158,45 @@ const pathReasons = (context: FlowContext): string[] => {
 const findingReasons = (findings: readonly Finding[]): string[] => {
   const severe = findings
     .filter((finding) => !finding.isSecurity && isCriticalOrMajor(finding))
-    .map(
-      (finding) => `the slim review raised a ${finding.severity}: ${finding.id}`
-    );
+    .map((finding) => `the review raised a ${finding.severity}: ${finding.id}`);
   const security = findings.filter((finding) => finding.isSecurity).length;
 
   // A security finding's detail stays in the local record.
   return security > 0 ?
       [
         ...severe,
-        `the slim review raised ${security} security finding${security === 1 ? '' : 's'}`,
+        `the review raised ${security} security finding${security === 1 ? '' : 's'}`,
       ]
     : severe;
 };
 
-/** Decides the offer from the branch's changed paths and the slim review's findings. */
-export const fullAuditSignal = (
+const countWhere = (
+  findings: readonly Finding[],
+  keep: (finding: Finding) => boolean
+): number => findings.filter(keep).length;
+
+/** Decides the offer from the branch's changed paths and the default review's findings. */
+export const specialistAuditSignal = (
   context: FlowContext,
   findings: readonly Finding[]
-): FullAuditSignal => {
-  const reasons = [...pathReasons(context), ...findingReasons(findings)];
+): SpecialistAuditSignal => {
+  const firedPaths = firedPathsOf(context);
+  const reasons = [...pathReasons(firedPaths), ...findingReasons(findings)];
 
-  return {isFired: reasons.length > 0, reasons};
+  return {
+    findingCounts: {
+      critical: countWhere(
+        findings,
+        (finding) => !finding.isSecurity && finding.severity === 'Critical'
+      ),
+      major: countWhere(
+        findings,
+        (finding) => !finding.isSecurity && finding.severity === 'Major'
+      ),
+      security: countWhere(findings, (finding) => finding.isSecurity),
+    },
+    firedPaths,
+    isFired: reasons.length > 0,
+    reasons,
+  };
 };

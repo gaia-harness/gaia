@@ -2,6 +2,10 @@
 
 <!-- What does this change, and why? One or two sentences. Then, at the end of this section, one `Closes #<n>` line per issue the PR closes and a `Refs #<n>` or `Part of #<n>` line per issue it only touches. -->
 
+## What changed
+
+<!-- One bullet per area changed, past tense, with a bold lead word: "- **Merge gate.** The hook now ..." -->
+
 ## Type of change
 
 - [ ] Bug fix (patch)

@@ -208,19 +208,24 @@ export const addFindings = (
 /** Reviews `range` once, retrying an unreadable answer once before parking. */
 export const runReview = async (
   context: FlowContext,
-  step: string,
+  {label, step}: {label: string; step: string},
   range: string
 ): Promise<Finding[]> => {
   const prompt = reviewPrompt(context, step, range);
+  const attempts = [
+    {label, step},
+    {label: `${label} (retry)`, step: `${step}-retry`},
+  ];
 
-  for (const attempt of [step, `${step}-retry`]) {
+  for (const attempt of attempts) {
     // eslint-disable-next-line no-await-in-loop -- the retry runs only after the first answer proves unreadable
     const result = await callStep(context, {
       kind: 'review',
+      label: attempt.label,
       model: 'opus',
       prompt,
       shape: 'readOnly',
-      step: attempt,
+      step: attempt.step,
     });
 
     const raw = result.isOk ? lastJsonArray(result.result) : undefined;
@@ -244,7 +249,7 @@ export const runReview = async (
       return findings;
     }
 
-    logEvent(context, {kind: 'review-unreadable', step: attempt});
+    logEvent(context, {kind: 'review-unreadable', step: attempt.step});
   }
 
   throw new AuditStop(

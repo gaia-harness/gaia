@@ -41,6 +41,7 @@ const callResult = (overrides: Partial<CallResult>): CallResult => ({
     cliCostUsd: 0,
     exitCode: 0,
     kind: 'challenger',
+    label: 'Test',
     model: 'agent:audit-refuter',
     sessionId: 's',
     step: 'challenge',

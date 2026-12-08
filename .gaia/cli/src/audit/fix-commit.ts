@@ -4,10 +4,10 @@
  */
 import path from 'node:path';
 import {settleDispute} from './challenge.js';
+import {FixAbandoned} from './fix-abandoned.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {
   declaredPaths,
-  FixAbandoned,
   readResult,
   trackedChanges,
   untrackedPaths,
@@ -218,7 +218,8 @@ export const commitAndPush = (
     // A path that matches nothing makes git stage none of the list.
     if (added.exitCode !== 0) {
       throw new FixAbandoned(
-        `git add refused: ${added.stderr.trim().slice(-300)}`
+        `git add refused: ${added.stderr.trim().slice(-300)}`,
+        'git add refused'
       );
     }
   }
@@ -246,7 +247,7 @@ export const commitAndPush = (
   if (commit.exitCode !== 0) {
     const output = (commit.stdout + commit.stderr).trim().slice(-300);
 
-    throw new FixAbandoned(`commit refused: ${output}`);
+    throw new FixAbandoned(`commit refused: ${output}`, 'commit refused');
   }
 
   record.after = gitText(session.context, 'rev-parse', 'HEAD');

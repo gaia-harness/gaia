@@ -53,10 +53,13 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   unlink <child-ref> <parent-ref>                   tombstone an edge
   declare <research:slug|init:slug> [--session <sid>] [--at <iso>]
   pr [<pr>] [--branch <raw> | --key <branch-ref>] [--merged-at <iso>] [--partial] [--unconfirmed]
-     [--auditors <name>[,<name>...]] [--exclude-sessions <file>] [--json]
+     [--auditors <name>[,<name>...]] [--exclude-sessions <file>] [--json | --line]
                                                     the PR's cost box; --auditors splits it into
                                                     Execute and Audit rows, --exclude-sessions drops
-                                                    the sessions the file lists, --json prints the view
+                                                    the sessions the file lists, --json prints the view,
+                                                    --line prints the figure as one sentence ("At
+                                                    least" when transcripts are still unflushed; it
+                                                    flushes nothing), its markers on stderr
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root
@@ -393,6 +396,14 @@ subcommand_pr() {
     done <"$EXCLUDE_SESSIONS_FILE"
   fi
   EXCLUDED_JSON="{${excluded%,}}"
+  if [ "$LINE" = 1 ]; then
+    [ "$JSON" = 0 ] || { _error "--line and --json are exclusive"; return 0; }
+    # No flush: the caller's session may still be writing its transcript, and
+    # a flush would record it as finished. The unflushed check marks the figure.
+    _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $auditors; $excluded)' \
+      'usage_view_pr($pr; (if $key == "" then null else $key end); $auditors; $excluded)' usage_render_pr_line
+    return 0
+  fi
   _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $auditors; $excluded)' \
     'usage_view_pr($pr; (if $key == "" then null else $key end); $auditors; $excluded)' usage_render_pr \
     "$PARTIAL" "$UNCONFIRMED" "$BRANCH" "$JSON"

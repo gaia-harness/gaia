@@ -1,15 +1,21 @@
 /**
- * The audit's order and its bound. Full route: review, challengers, a fix, at
- * most two fix reviews, then an independent judge for any confirmed Critical
- * or Major still standing; the PR review's confirmed Critical and Major take
- * one fix and one fix review. Light route: review, one fix, no challengers,
- * unless the review raises a Critical or Major, which switches to full. Both
- * then run the final gate, one worthiness pass and the CI wait. The flow
- * returns on clean and throws `AuditStop` to park; nothing in it can add a
- * round.
+ * The specialist audit's order and its bound. Specialist route: review,
+ * challengers, a fix, at most two fix reviews, then an independent judge for
+ * any confirmed Critical or Major still standing; the PR review's confirmed
+ * Critical and Major take one fix and one fix review. Light route: review,
+ * one fix, no challengers, unless the review raises a Critical or Major,
+ * which switches to the specialist route. Both then run the final gate, one
+ * worthiness pass and the CI wait. The flow returns on clean and throws
+ * `AuditStop` to park; nothing in it can add a round.
  */
-import {challengeFindings, confirmedFindings, pathSafe} from './challenge.js';
+import {
+  challengeFindings,
+  confirmedFindings,
+  publicName,
+  publicStem,
+} from './challenge.js';
 import {waitForCi} from './ci.js';
+import {parkOnDiscardedTest} from './discarded-test.js';
 import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runOracles} from './gate.js';
@@ -79,7 +85,7 @@ const reviewFix = async (
 ): Promise<Finding[]> => {
   const found = await flow.steps.runReview(
     flow.context,
-    step,
+    {label: 'Fix review', step},
     `${fix.before}...${fix.after}`
   );
 
@@ -93,7 +99,7 @@ const isProtectedCritical = (finding: Finding): boolean =>
 
 const parkProtectedCritical = (finding: Finding): never => {
   throw park(
-    `${finding.id}: a confirmed Critical whose only fix edits a protected path`
+    `${publicName(finding)}: a confirmed Critical whose only fix edits a protected path`
   );
 };
 
@@ -104,14 +110,16 @@ const followRedirect = async (
   finding: Finding,
   approach: string
 ): Promise<void> => {
-  const label = `judge-redirect-${pathSafe(finding.id)}`;
+  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
   finding.direction = approach;
 
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
-    throw park(`the judge's redirect for ${finding.id} committed nothing`);
+    throw park(
+      `the judge's redirect for ${publicName(finding)} committed nothing`
+    );
   }
 
   if (isProtectedCritical(finding)) parkProtectedCritical(finding);
@@ -121,7 +129,7 @@ const followRedirect = async (
 
   if (stands !== undefined) {
     throw park(
-      `a confirmed ${stands.severity} stands after the judge's redirect: ${stands.id}`
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`
     );
   }
 
@@ -152,8 +160,12 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
       const ruling = await steps.judgeFinding(context, finding, why);
 
       if (ruling.decision === 'park') {
+        // The reason is published, and a security finding's reasoning
+        // describes the open hole.
         throw park(
-          `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+          finding.isSecurity ?
+            'the judge parked a security finding (reasoning recorded locally)'
+          : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
 
@@ -165,6 +177,9 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
       }
     }
   }
+
+  // The redirects above are the last retry of anything this bound fixed.
+  parkOnDiscardedTest(context);
 };
 
 type Bound = {label: string; maximumFixReviews: number};
@@ -230,7 +245,11 @@ const reviewOnce = async (
   label: string,
   fix: FixOutcome
 ): Promise<void> => {
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) {
+    parkOnDiscardedTest(flow.context);
+
+    return;
+  }
 
   await reviewFix(flow, `${label}-fix-review`, fix);
   await judgeStanding(flow, `${label}: still standing after its fix review`);
@@ -259,8 +278,8 @@ const prReviewPath = async (flow: Flow): Promise<void> => {
   }
 };
 
-// A light review that raises a Critical or Major switches to the full route
-// with the same findings.
+// A light review that raises a Critical or Major switches to the specialist
+// route with the same findings.
 const lightRoute = async (
   flow: Flow,
   findings: readonly Finding[]
@@ -268,8 +287,8 @@ const lightRoute = async (
   const {context} = flow;
 
   if (findings.some(isCriticalOrMajor)) {
-    context.state.route = 'full';
-    context.state.routeReason = `${context.state.routeReason}; switched to full: the light review raised a Critical or Major`;
+    context.state.route = 'specialist';
+    context.state.routeReason = `${context.state.routeReason}; switched to specialist: the light review raised a Critical or Major`;
     logEvent(context, {kind: 'route-switched'});
 
     return false;
@@ -311,9 +330,11 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   if (leftOpen !== undefined) {
     throw park(
-      `a confirmed ${leftOpen.severity} was left open: ${leftOpen.id}`
+      `a confirmed ${leftOpen.severity} was left open: ${publicName(leftOpen)}`
     );
   }
+
+  parkOnDiscardedTest(context);
 
   for (const finding of context.state.findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
@@ -346,7 +367,7 @@ export const runFlow = async (
 
   const findings = await steps.runReview(
     context,
-    'review',
+    {label: 'Review', step: 'review'},
     `${context.base}...HEAD`
   );
   const isLightDone =

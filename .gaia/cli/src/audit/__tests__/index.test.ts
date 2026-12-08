@@ -6,20 +6,22 @@ import type {AuditOptions} from '../preflight.js';
 import type {AuditState} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {
-  isFull: false,
+  isSpecialist: false,
   mainRoot: '/main',
   pr: 12,
   root: '/tree',
 };
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
-const isGh = (call: RunCall, ...head: string[]): boolean =>
-  call.command === 'gh' &&
-  head.every((part, index) => call.args[index] === part);
+const isGh = (call: RunCall, ...head: string[]): boolean => {
+  const [command, ...args] = argvOf(call);
+
+  return command === 'gh' && head.every((part, index) => args[index] === part);
+};
 
 const bashScript = (call: RunCall): string =>
   call.command === 'bash' ? call.args.join(' ') : '';
@@ -86,6 +88,7 @@ const passingEffects = (
 
 const callSpec = (step: string) => ({
   kind: 'review',
+  label: 'Review',
   prompt: 'p',
   shape: 'readOnly' as const,
   step,
@@ -152,14 +155,17 @@ describe('parseAuditArguments', () => {
       )
     ).toEqual({
       ok: true,
-      value: {baseBranch: 'dev', isFull: false, pr: 5, root: '/tree'},
+      value: {baseBranch: 'dev', isSpecialist: false, pr: 5, root: '/tree'},
     });
   });
 
-  test('--full asks for the full audit instead of the slim default', () => {
+  test('--specialist asks for the specialist audit instead of the default one', () => {
     expect(
-      parseAuditArguments(['run', '--full', '--pr', '5', '--root', '/t'], '/x')
-    ).toEqual({ok: true, value: {isFull: true, pr: 5, root: '/t'}});
+      parseAuditArguments(
+        ['run', '--specialist', '--pr', '5', '--root', '/t'],
+        '/x'
+      )
+    ).toEqual({ok: true, value: {isSpecialist: true, pr: 5, root: '/t'}});
   });
 });
 
@@ -168,30 +174,45 @@ const state = (overrides: Partial<AuditState>): AuditState => ({
   ...overrides,
 });
 
+const NO_COUNTS = {
+  findingCounts: {critical: 0, major: 0, security: 0},
+  firedPaths: [],
+};
+
 describe('offerLine', () => {
-  test('a slim audit names what fired, or that nothing did', () => {
+  test('an audit names what fired, or that nothing did', () => {
     expect(
       offerLine(
         state({
-          fullAuditSignal: {isFired: true, reasons: ['a changed', 'b changed']},
-          route: 'slim',
+          route: 'default',
+          specialistAuditSignal: {
+            ...NO_COUNTS,
+            isFired: true,
+            reasons: ['a changed', 'b changed'],
+          },
         })
       )
-    ).toBe('full audit offered: a changed; b changed');
+    ).toBe('specialist audit offered: a changed; b changed');
     expect(
       offerLine(
-        state({fullAuditSignal: {isFired: false, reasons: []}, route: 'slim'})
+        state({
+          route: 'default',
+          specialistAuditSignal: {...NO_COUNTS, isFired: false, reasons: []},
+        })
       )
-    ).toBe('full audit not offered');
+    ).toBe('specialist audit not offered');
   });
 
-  test('an escalated or full audit, or one stopped before the signal, prints no offer', () => {
+  test('an escalated or specialist audit, or one stopped before the signal, prints no offer', () => {
     expect(
       offerLine(
-        state({fullAuditSignal: {isFired: true, reasons: ['x']}, route: 'full'})
+        state({
+          route: 'specialist',
+          specialistAuditSignal: {...NO_COUNTS, isFired: true, reasons: ['x']},
+        })
       )
     ).toBeUndefined();
-    expect(offerLine(state({route: 'slim'}))).toBeUndefined();
+    expect(offerLine(state({route: 'default'}))).toBeUndefined();
   });
 });
 
@@ -264,24 +285,24 @@ describe('runAudit', () => {
   });
 
   test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
-    'refuses a malformed signal file before any model call and names --full: %s',
+    'refuses a malformed signal file before any model call and names --specialist: %s',
     async (signalFile) => {
       const effects = passingEffects();
 
       effects.files.set(
-        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/full-audit-signal.json',
+        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/specialist-audit-signal.json',
         signalFile
       );
 
       await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
       expect(output.stderr).toContain('not a valid signal file');
-      expect(output.stderr).toContain('--full');
+      expect(output.stderr).toContain('--specialist');
       expect(effects.spawned).toEqual([]);
 
       output.stderr = '';
 
       await expect(
-        runAudit(effects, {...OPTIONS, isFull: true}, async () => {})
+        runAudit(effects, {...OPTIONS, isSpecialist: true}, async () => {})
       ).resolves.toBe(0);
     }
   );
@@ -413,7 +434,7 @@ describe('runAudit', () => {
     await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(4);
     expect(effects.spawned).toHaveLength(1);
     expect(
-      [...effects.files.values()].some((text) => text.includes('1 model calls'))
+      [...effects.files.values()].some((text) => text.includes(' calls=1 '))
     ).toBe(true);
   });
 
@@ -459,7 +480,7 @@ describe('runAudit', () => {
       verdict: 'parked',
     });
     expect(
-      [...effects.files.values()].some((text) => text.includes('2 model calls'))
+      [...effects.files.values()].some((text) => text.includes(' calls=2 '))
     ).toBe(true);
   });
 
@@ -470,5 +491,7 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(1);
     expect(output.stderr).toContain('publishing failed');
+    expect(output.stdout).toContain(`audit publish-failed head ${HEAD}\n`);
+    expect(output.stdout).not.toContain('audit clean');
   });
 });

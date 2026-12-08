@@ -24,7 +24,7 @@ type Script = {
   repairsFinalGate?: boolean;
   /** Findings each review raises, by step label. */
   reviews?: Record<string, Partial<Finding>[]>;
-  route?: 'full' | 'light';
+  route?: 'light' | 'specialist';
 };
 
 type ScriptedCi =
@@ -84,7 +84,7 @@ const harness = (script: Script): Harness => {
 
       return fixOutcome('final-gate', script.repairsFinalGate === true);
     },
-    routeAudit: () => ({reason: 'test', route: script.route ?? 'full'}),
+    routeAudit: () => ({reason: 'test', route: script.route ?? 'specialist'}),
     runFix: async (_context, label, findings) => {
       log.push(`fix ${label}`);
 
@@ -106,7 +106,7 @@ const harness = (script: Script): Harness => {
 
       return raise(context, 'pr-review', script.prReview ?? []);
     },
-    runReview: async (_context, step, range) => {
+    runReview: async (_context, {step}, range) => {
       log.push(`review ${step} ${range}`);
 
       return raise(context, step, script.reviews?.[step] ?? []);
@@ -161,19 +161,19 @@ describe('the light route', () => {
     expect(run.context.state.route).toBe('light');
   });
 
-  test('switches to full when the review raises a Critical or Major', async () => {
+  test('switches to specialist when the light review raises a Critical or Major', async () => {
     const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
 
     await runFlow(run.context, run.steps);
 
-    expect(run.context.state.route).toBe('full');
-    expect(run.context.state.routeReason).toMatch(/switched to full/);
+    expect(run.context.state.route).toBe('specialist');
+    expect(run.context.state.routeReason).toMatch(/switched to specialist/);
     expect(run.log).toContain('challenge review#1');
     expect(run.log).toContain('review fix-review-1 c0...c1');
   });
 });
 
-describe('the full route', () => {
+describe('the specialist route', () => {
   test('with nothing to fix runs no fix review', async () => {
     const run = harness({});
 

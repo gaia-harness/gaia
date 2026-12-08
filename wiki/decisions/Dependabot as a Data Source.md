@@ -24,7 +24,7 @@ The same holds for security fixes. An advisory needs one of three resolutions, a
 - A chain-head bump with its migration, when the parent's range caps the dependency below the fix.
 - A security-floor override in `pnpm-workspace.yaml`, when no parent release admits the patch.
 
-Dependabot cannot apply the second without the migration work and the quality gate behind it, and there is no evidence it edits `pnpm-workspace.yaml` overrides, which is where the third lives. The gate is what makes a `chore(deps):` dependency change safe to merge without a full audit (see [[PR Merge Workflow]]), so a fix that skipped it is not the same change.
+Dependabot cannot apply the second without the migration work and the quality gate behind it, and there is no evidence it edits `pnpm-workspace.yaml` overrides, which is where the third lives. The gate is what makes a `chore(deps):` dependency change safe to merge without an audit (see [[PR Merge Workflow]]), so a fix that skipped it is not the same change.
 
 Dependabot's pnpm 12 support adds a further reason, not the deciding one: dependabot-core #16434, transitive security updates fail on lockfiles that resolve several majors of one package.
 

@@ -65,9 +65,18 @@ const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
     routed.exitCode === 0 ? parseRoutes(routed.stdout) : undefined;
 
   if (elements === undefined) {
-    context.state.tests.push(
-      `worthiness: route did not answer (exit ${routed.exitCode}): ${routed.stderr.trim().slice(-200)}`
-    );
+    // The step's stderr can name a changed test, so only the run log has it.
+    logEvent(context, {
+      exitCode: routed.exitCode,
+      kind: 'worthiness-route-failed',
+      stderr: routed.stderr.trim().slice(-200),
+    });
+    context.state.testValue = {
+      failure:
+        routed.exitCode === 0 ?
+          "its route step's output did not parse"
+        : `its route step exited ${routed.exitCode}`,
+    };
   }
 
   return elements;
@@ -91,6 +100,7 @@ const evaluate = async (
   const result = await context.call({
     agent: 'worthiness-evaluator',
     kind: 'worthiness',
+    label: 'Test value check',
     prompt: readPrompt(context, 'worthiness', {
       TESTS: toEvaluate
         .map(({file, fullName}) => `Test: ${file} › ${fullName}`)
@@ -114,9 +124,18 @@ const evaluate = async (
     routeFile,
   ]);
 
-  context.state.tests.push(
-    `worthiness: evaluated ${toEvaluate.length}, evaluator ${result.isOk ? 'ok' : 'failed'}, record exit ${recorded.exitCode}`
-  );
+  logEvent(context, {
+    evaluated: toEvaluate.length,
+    isEvaluatorOk: result.isOk,
+    kind: 'worthiness-evaluated',
+    recordExit: recorded.exitCode,
+  });
+
+  if (!result.isOk || recorded.exitCode !== 0) {
+    context.state.tests.push(
+      `The test value check's evaluator ${result.isOk ? 'answered' : 'failed'} and its record step exited ${recorded.exitCode}.`
+    );
+  }
 };
 
 const settleAsLeftover = (
@@ -165,16 +184,24 @@ export const runWorthiness = async (context: FlowContext): Promise<void> => {
 
   if (elements.some(({route}) => route === 'evaluate')) {
     await evaluate(context, elements);
-    elements = routeOnce(context) ?? [];
+    elements = routeOnce(context);
+
+    // routeOnce has recorded the failure; overwriting it with a count would
+    // say no test needed checking while the evaluated ones went unjudged.
+    if (elements === undefined) return;
   }
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
+  // Still `evaluate` after the evaluator ran: it gave no verdict for these.
+  const unjudged = elements.filter(({route}) => route === 'evaluate').length;
 
   for (const element of pending) settleAsLeftover(context, element);
 
-  context.state.tests.push(
-    `worthiness: ${elements.length} tests routed, ${pending.length} recorded as leftovers`
-  );
+  context.state.testValue = {
+    checked: elements.length - unjudged,
+    recorded: pending.length,
+    ...(unjudged > 0 ? {unjudged} : {}),
+  };
   logEvent(context, {
     kind: 'worthiness',
     leftovers: pending.length,

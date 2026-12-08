@@ -280,7 +280,7 @@ case "$1" in
         else
           . "$PLANT_REVIEW_HELPER"; plant_review_record feat/review-fixture 7 "$(cat "$stub_directory/pr-head")"
           printf '<!-- gaia-pr-body-head: %s -->\n' "$(cat "$stub_directory/pr-head")"
-          printf '<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: %s\nNo findings.\n<!-- gaia:pr-review:end -->\n' "$(cat "$stub_directory/pr-head")"
+          printf '<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `%.9s`.\n\nNo findings.\n<!-- gaia:pr-review:end -->\n' "$(cat "$stub_directory/pr-head")"
         fi
         exit 0
         ;;
@@ -1013,7 +1013,7 @@ ABSENT_TIP=0123456789abcdef0123456789abcdef01234567
   push_head_to_upstream
   marker="$(write_marker)"
   head="$(git -C "$REPO" rev-parse HEAD)"
-  printf '<!-- gaia-pr-body-head: %s -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: %s\nNo findings.\n<!-- gaia:pr-review:end -->\n' "$head" "$head" > "$BATS_TEST_TMPDIR/pr-body"
+  printf '<!-- gaia-pr-body-head: %s -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `%.9s`.\n\nNo findings.\n<!-- gaia:pr-review:end -->\n' "$head" "$head" > "$BATS_TEST_TMPDIR/pr-body"
   cd "$REPO"
   run bash "$HOOK_ABSOLUTE_PATH" "$marker"
   [ "$status" -eq 0 ] || return 1
@@ -1038,7 +1038,7 @@ ABSENT_TIP=0123456789abcdef0123456789abcdef01234567
   push_head_to_upstream
   marker="$(write_marker)"
   head="$(git -C "$REPO" rev-parse HEAD)"
-  printf '<!-- gaia-pr-body-head: %s -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: %s\n- Major README.md:1 a problem -> undecided\n<!-- gaia:pr-review:end -->\n' "$head" "$head" > "$BATS_TEST_TMPDIR/pr-body"
+  printf '<!-- gaia-pr-body-head: %s -->\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `%.9s`.\n\n| Severity | Where | Finding | Outcome |\n| --- | --- | --- | --- |\n| Major | `README.md:1` | a problem | undecided |\n<!-- gaia:pr-review:end -->\n' "$head" "$head" > "$BATS_TEST_TMPDIR/pr-body"
   # shellcheck source=/dev/null
   . "$PLANT_REVIEW_HELPER"
   plant_review_record feat/review-fixture 7 "$head" "$REPO" '[{"id":"pr-1","file":"README.md","line":1,"severity":"Major","security":false,"summary":"a problem","failure_scenario":"it breaks","verified":true,"disposition":null,"fix_state":null,"fix_commits":[]}]'

@@ -9,6 +9,7 @@ import {
   renderLeftovers,
   residueText,
 } from '../../residue/leftovers.js';
+import {modelDisplayName} from '../comment-format.js';
 import type {AuditSummary} from '../comment.js';
 import {
   FINDINGS_END,
@@ -17,7 +18,8 @@ import {
   renderFindingsBlock,
   SUMMARY_MARKER,
 } from '../comment.js';
-import type {Finding} from '../state.js';
+import type {SpecialistAuditSignal} from '../signal.js';
+import type {Finding, ModelCallRecord} from '../state.js';
 
 const finding = (overrides: Partial<Finding> = {}): Finding => ({
   category: 'correctness',
@@ -29,74 +31,306 @@ const finding = (overrides: Partial<Finding> = {}): Finding => ({
   notes: [],
   outcome: 'fixed',
   severity: 'Major',
-  source: 'review',
+  source: 'first-review',
   summary: 'a | pipe\nand newline',
   ...overrides,
 });
 
+const call = (
+  label: string,
+  wallSeconds: number,
+  overrides: Partial<ModelCallRecord> = {}
+): ModelCallRecord => ({
+  cliCostUsd: 9,
+  exitCode: 0,
+  kind: 'review',
+  label,
+  model: 'opus',
+  sessionId: label,
+  step: label,
+  usageByModel: {},
+  wallSeconds,
+  ...overrides,
+});
+
+const SONNET = 'claude-sonnet-5-5';
+
+const OPUS = 'claude-opus-5-5';
+
+const quietSignal: SpecialistAuditSignal = {
+  findingCounts: {critical: 0, major: 0, security: 0},
+  firedPaths: [],
+  isFired: false,
+  reasons: [],
+};
+
+// Mockup (a): a clean default audit with no findings.
 const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
-  callCostsUsd: [1.25, 0.5],
-  calls: [
-    {
-      cliCostUsd: 9,
-      exitCode: 0,
-      kind: 'review',
-      model: 'opus',
-      sessionId: 's1',
-      step: 'review-1',
-      usageByModel: {},
-      wallSeconds: 75,
-    },
-    {
-      cliCostUsd: 9,
-      exitCode: 0,
-      kind: 'distiller',
-      model: 'sonnet',
-      sessionId: 's2',
-      step: 'distiller-1',
-      usageByModel: {},
-      wallSeconds: 5,
-    },
-  ],
+  calls: [call('Brief', 12), call('Review', 211), call('Test value check', 27)],
   ciPreexisting: [],
   findings: [],
-  head: 'a'.repeat(40),
+  head: '4e7beff99'.padEnd(40, '0'),
+  isSpecialistRequested: false,
   leftovers: [],
   oracles: '',
+  pricedCalls: [
+    {costUsd: 0.21, model: SONNET},
+    {costUsd: 0.84, model: OPUS},
+    {costUsd: 0.07, model: SONNET},
+  ],
   reason: '',
   requirementQuestions: [],
-  requirements: [{id: 'Q1', source: 'prompt', text: 'Keep the flag'}],
-  route: 'full',
-  routeReason: 'default',
+  requirements: [
+    {id: 'R1', source: 'prompt', text: 'Keep the flag'},
+    {id: 'R2', source: 'issue', text: 'Name the audit'},
+    {id: 'R3', source: 'pr', text: 'Show the model'},
+  ],
+  route: 'default',
+  routeReason: '',
   rulings: [],
+  securityTests: [],
   sources: {
-    captureRows: 3,
+    captureRows: 12,
     droppedRows: 0,
-    issues: [7],
-    sessions: 1,
+    issues: [],
+    sessions: 2,
     usedPrDescription: true,
   },
+  specialistAuditSignal: quietSignal,
   tests: [],
+  testValue: {checked: 0, recorded: 0},
   verdict: 'clean',
-  wallSeconds: 125,
+  wallSeconds: 250,
   ...overrides,
 });
 
 describe('renderComment', () => {
-  test('starts with the marker and carries the verdict, requirements, sources and ledger-priced costs', () => {
-    const text = renderComment(summary());
+  test('a clean audit with no findings renders as the approved mockup', () => {
+    expect(renderComment(summary())).toBe(
+      [
+        SUMMARY_MARKER,
+        '## GAIA audit: clean',
+        '',
+        '**Audit** of `4e7beff99`: no findings. $1.12, 4m10s, 3 model calls.',
+        '',
+        'Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.',
+        '',
+        '**Judged against:** the PR description and 12 captured prompts from 2 sessions; no closing issues. 3 requirements:',
+        '- R1 (prompt): Keep the flag',
+        '- R2 (issue): Name the audit',
+        '- R3 (pr): Show the model',
+        '',
+        '### Findings',
+        '',
+        '| Severity | Where | Finding | Source | Outcome |',
+        '| --- | --- | --- | --- | --- |',
+        '| - | - | none | - | - |',
+        '',
+        '### Tests',
+        '',
+        'The audit wrote no tests. Test value check: no changed test needed one.',
+        '',
+        'Nothing to report for polish, open requirement questions or checks already red before the audit. Challenger rulings and oracles belong to the specialist audit, which did not run.',
+        '',
+        '<details><summary>Cost and time</summary>',
+        '',
+        '| Step | Model | Cost | Time |',
+        '| --- | --- | --- | --- |',
+        '| Brief | Sonnet 5.5 | $0.21 | 0m12s |',
+        '| Review | Opus 5.5 | $0.84 | 3m31s |',
+        '| Test value check | Sonnet 5.5 | $0.07 | 0m27s |',
+        '',
+        '</details>',
+        '',
+        renderLeftovers([]),
+        '',
+        FINDINGS_START,
+        '<!-- gaia-audit-run: v1 audit=default verdict=clean offered=no reasons=none cost_usd=1.12 wall_seconds=250 calls=3 findings=0 -->',
+        '<!-- gaia-audit-diverted: 0 -->',
+        FINDINGS_END,
+        '',
+      ].join('\n')
+    );
+  });
 
-    expect(text.startsWith(`${SUMMARY_MARKER}\n## GAIA audit: clean\n`)).toBe(
-      true
+  test('fixed findings with a fired signal name the offer as counts and kinds of reason', () => {
+    const text = renderComment(
+      summary({
+        findings: [finding(), finding({id: 'F2', line: 9, summary: 'second'})],
+        securityTests: [
+          {file: 't/a.bats', status: 'passing', title: 'denies a'},
+          {file: 't/b.bats', status: 'passing-after-fix', title: 'denies b'},
+        ],
+        specialistAuditSignal: {
+          findingCounts: {critical: 0, major: 2, security: 0},
+          firedPaths: ['a.sh', 'b.ts', 'c.md'],
+          isFired: true,
+          reasons: [],
+        },
+      })
     );
-    expect(text).toContain('- Q1 (prompt): Keep the flag');
+
     expect(text).toContain(
-      'Sources: 3 captured rows from 1 sessions, issues #7, the PR description.'
+      '**Audit** of `4e7beff99`: 2 Major findings, all fixed. $1.12, 4m10s, 3 model calls.'
     );
     expect(text).toContain(
-      'Audit model cost $1.75, wall 2m05s, 2 model calls.'
+      '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review raised 2 Major findings.'
     );
-    expect(text).toContain('| review-1 | opus | $1.25 | 1m15s |');
+    expect(text).toContain(
+      'The audit wrote 2 security tests for the fixes; all pass.\n- `t/a.bats`\n- `t/b.bats`\n'
+    );
+    expect(text).not.toContain('denies a');
+    expect(text).toContain('offered=yes reasons=paths:3,major:2');
+    expect(text).toContain(
+      '<!-- gaia-audit-finding: v1 severity=Major outcome=fixed category=correctness source=review path=src/a.ts line=4 -->'
+    );
+  });
+
+  test('a specialist audit shows its own sections and names the flag', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({challenger: 'stands'}),
+          finding({id: 'F2', outcome: 'polish', severity: 'Minor'}),
+        ],
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '| --- | --- | --- | --- |',
+          '| react-doctor | skipped: no .ts or .tsx change | - | - |',
+          '| knip | ran | 2 issues | knip-output.txt |',
+        ].join('\n'),
+        route: 'specialist',
+        rulings: ['Second look on F1: stands.'],
+        securityTests: [
+          {file: 't/a.bats', status: 'held-out', title: 'refuses a quote'},
+        ],
+        specialistAuditSignal: undefined,
+        testValue: {checked: 4, recorded: 1},
+      })
+    );
+
+    expect(text).toContain(
+      '**Specialist audit** of `4e7beff99`: 2 findings; 1 fixed, 1 polish.'
+    );
+    expect(text).toContain('Asked for with `--specialist`.');
+    expect(text).toContain('| Review | fixed; challenger stands |');
+    expect(text).toContain(
+      '### Challenger and judge rulings\n\n- Second look on F1: stands.'
+    );
+    expect(text).toContain('### Polish recorded (not fixed)');
+    expect(text).toContain(
+      'The audit wrote 1 security test for the fixes; it fails after one code fix and was held out of the commit.'
+    );
+    expect(text).not.toContain('t/a.bats');
+    expect(text).not.toContain('refuses a quote');
+    expect(text).toContain(
+      'Test value check: 4 changed tests checked; 1 recorded as a residual (below).'
+    );
+    expect(text).toContain(
+      '| Oracle | Result |\n| --- | --- |\n| react-doctor | skipped: no .ts or .tsx change |\n| knip | 2 issues |'
+    );
+    expect(text).not.toContain('knip-output.txt');
+    expect(text).toContain(
+      'Nothing to report for open requirement questions or checks already red before the audit.\n'
+    );
+    expect(text).toContain(
+      'audit=specialist verdict=clean offered=asked reasons=flag'
+    );
+  });
+
+  test('an unattended escalation says why it ran without an offer', () => {
+    const text = renderComment(
+      summary({
+        route: 'specialist',
+        specialistAuditSignal: {
+          findingCounts: {critical: 0, major: 7, security: 0},
+          firedPaths: ['a', 'b', 'c', 'd', 'e'],
+          isFired: true,
+          reasons: [],
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review raised 7 Major findings.'
+    );
+  });
+
+  test('a --specialist run that stopped before routing is named a specialist audit', () => {
+    const text = renderComment(
+      summary({
+        isSpecialistRequested: true,
+        reason: 'the brief could not be written',
+        route: 'none',
+        specialistAuditSignal: undefined,
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain('**Specialist audit** of `4e7beff99`: parked');
+    expect(text).toContain('Asked for with `--specialist`.');
+    expect(text).toContain('audit=specialist verdict=parked offered=asked');
+    expect(text).not.toContain('which did not run');
+  });
+
+  test('the light route never folds challenger rulings into nothing to report', () => {
+    const text = renderComment(summary({route: 'light'}));
+
+    expect(text).toMatch(/Nothing to report for [^\n]*polish/);
+    expect(text).not.toMatch(/Nothing to report for[^\n]*rulings/);
+  });
+
+  test('a run that stopped early says nothing was recorded, never nothing to report', () => {
+    const text = renderComment(
+      summary({reason: 'interrupted', verdict: 'interrupted'})
+    );
+
+    expect(text).toContain(
+      'Nothing recorded before the audit stopped for polish, open requirement questions or checks already red before the audit.'
+    );
+    expect(text).not.toContain('Nothing to report');
+  });
+
+  test('oracles that did not finish are reported, not folded into nothing to report', () => {
+    const note =
+      'The oracle script did not finish (exit 124); an oracle it did not reach did not run.';
+    const text = renderComment(summary({oracles: note, route: 'specialist'}));
+
+    expect(text).toContain(`### Oracles (advisory)\n\n${note}`);
+    expect(text).not.toMatch(/Nothing to report for[^\n]*oracles/);
+  });
+
+  test('a parked audit opens with its reason instead of figures', () => {
+    const text = renderComment(
+      summary({
+        reason: 'a confirmed Major was left open: first-review#3',
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain(
+      '## GAIA audit: parked\n\n**Audit** of `4e7beff99`: parked because a confirmed Major was left open: first-review#3.\n'
+    );
+  });
+
+  test('a reason that ends in a period does not end the opening line in two', () => {
+    const text = renderComment(
+      summary({reason: 'the retry path is not covered.', verdict: 'parked'})
+    );
+
+    expect(text).toContain('parked because the retry path is not covered.\n');
+  });
+
+  test.each([
+    ['the build broke...', 'the build broke.'],
+    ['the build broke…', 'the build broke.'],
+    ['the build broke?!', 'the build broke?!'],
+    [' the build broke.\n', 'the build broke.'],
+    ['...', '...'],
+  ])('the opening line ends the reason %j once', (reason, shown) => {
+    const text = renderComment(summary({reason, verdict: 'parked'}));
+
+    expect(text).toContain(`parked because ${shown}\n`);
   });
 
   test('a diverted security finding appears only as a count', () => {
@@ -114,10 +348,104 @@ describe('renderComment', () => {
       })
     );
 
-    expect(text).toContain('Diverted security findings: 1.');
+    expect(text).toContain(
+      'Diverted security findings: 1 (recorded locally, not shown).'
+    );
     expect(text).not.toContain('token leak detail');
     expect(text).not.toContain('secret-path');
     expect(text).toContain('<!-- gaia-audit-diverted: 1 -->');
+  });
+
+  test('the opening line counts only the findings the table shows', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding(),
+          finding({id: 'F2', isSecurity: true, outcome: 'refuted'}),
+        ],
+      })
+    );
+
+    expect(text).toContain('**Audit** of `4e7beff99`: 1 Major finding, fixed.');
+    expect(text).not.toContain('refuted');
+  });
+
+  test('tests the evaluator gave no verdict for are reported as not judged', () => {
+    const text = renderComment(
+      summary({testValue: {checked: 0, recorded: 0, unjudged: 4}})
+    );
+
+    expect(text).toContain(
+      'Test value check: 0 changed tests checked; none recorded as a residual; 4 changed tests not judged, because the evaluator gave no verdict.'
+    );
+    expect(text).not.toContain('no changed test needed one');
+  });
+
+  test('an oracle row the comment has no name for still shows, and no result points at a dropped column', () => {
+    const text = renderComment(
+      summary({
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '|---|---|---|---|',
+          '| knip | ran | 2 issues | /out/knip.json |',
+          '| advisories | ran (exit 0) | see output | /out/advisories.json |',
+          '| semgrep | ran | 3 hits | /out/semgrep.txt |',
+        ].join('\n'),
+        route: 'specialist',
+      })
+    );
+
+    expect(text).toContain(
+      '| Oracle | Result |\n| --- | --- |\n| knip | 2 issues |\n| dependency advisories | output kept on the auditing machine |\n| semgrep | 3 hits |'
+    );
+    expect(text).not.toContain('see output');
+  });
+
+  test('an oracle result with a scope note keeps the note and still points at no dropped column', () => {
+    const text = renderComment(
+      summary({
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '|---|---|---|---|',
+          '| react-doctor | ran | see output (scope unresolved; ran anyway) | /out/rd.json |',
+        ].join('\n'),
+        route: 'specialist',
+      })
+    );
+
+    expect(text).toContain(
+      '| react-doctor | output kept on the auditing machine (scope unresolved; ran anyway) |'
+    );
+    expect(text).not.toContain('see output');
+  });
+
+  test('a failed oracle shows its status and keeps the scope note from its result', () => {
+    const text = renderComment(
+      summary({
+        oracles: [
+          '| Oracle | Status | Result | Output |',
+          '|---|---|---|---|',
+          '| knip | failed (exit 1) | see output (scope unresolved; ran anyway) | /out/knip.json |',
+        ].join('\n'),
+        route: 'specialist',
+      })
+    );
+
+    expect(text).toContain(
+      '| knip | failed (exit 1) (scope unresolved; ran anyway) |'
+    );
+  });
+
+  test('a clean run whose every finding was diverted never opens with no findings', () => {
+    const text = renderComment(
+      summary({
+        findings: [finding({isSecurity: true}), finding({isSecurity: true})],
+      })
+    );
+
+    expect(text).toContain(
+      '**Audit** of `4e7beff99`: no findings shown; 2 security findings diverted.'
+    );
   });
 
   test('a finding summary cannot break its table row', () => {
@@ -125,25 +453,65 @@ describe('renderComment', () => {
       [
         '| Major | `src/a.ts:4` |',
         String.raw`a \| pipe and newline`,
-        '| review | fixed |',
+        '| Review | fixed |',
       ].join(' ')
     );
   });
 
+  test('a path holding a backtick cannot break its table row or polish line', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({file: 'docs/a`b.md', summary: 'broken link'}),
+          finding({
+            file: 'docs/c`d.md',
+            id: 'F2',
+            outcome: 'polish',
+            severity: 'Minor',
+            summary: 'wording',
+          }),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      '| Major | `` docs/a`b.md:4 `` | broken link | Review | fixed |'
+    );
+    expect(text).toContain('`` docs/c`d.md:4 `` wording');
+  });
+
   test('with no sources read it says so', () => {
     expect(renderComment(summary({sources: undefined}))).toContain(
-      'Sources: none read.'
+      '**Judged against:** nothing; the audit stopped before reading its sources.'
     );
   });
 });
 
-test('renderFindingsBlock keys each visible finding on one line', () => {
+describe('modelDisplayName', () => {
+  test.each([
+    ['claude-sonnet-5-5', 'Sonnet 5.5'],
+    ['claude-opus-5-5', 'Opus 5.5'],
+    ['claude-haiku-4-5-20251001', 'Haiku 4.5'],
+    ['claude-opus-4', 'Opus 4'],
+    ['agent:code-audit-shell', 'agent:code-audit-shell'],
+    ['default', 'default'],
+  ])('%s reads as %s', (id, name) => {
+    expect(modelDisplayName(id)).toBe(name);
+  });
+});
+
+test('renderFindingsBlock keys the run and each visible finding on one line', () => {
   expect(
-    renderFindingsBlock([finding({category: 'two words', line: undefined})])
+    renderFindingsBlock(
+      summary({
+        findings: [finding({category: 'two words', line: undefined})],
+      })
+    )
   ).toBe(
     [
       FINDINGS_START,
-      '<!-- gaia-audit-finding: v1 severity=Major outcome=fixed category=two-words path=src/a.ts line=0 -->',
+      '<!-- gaia-audit-run: v1 audit=default verdict=clean offered=no reasons=none cost_usd=1.12 wall_seconds=250 calls=3 findings=1 -->',
+      '<!-- gaia-audit-finding: v1 severity=Major outcome=fixed category=two-words source=review path=src/a.ts line=0 -->',
       '<!-- gaia-audit-diverted: 0 -->',
       FINDINGS_END,
     ].join('\n')

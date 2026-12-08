@@ -63,13 +63,17 @@ def disposition_text:
 def item:
   if secure then "- \(.severity) security finding -> \(secure_text)"
   else "- \(.severity) \(.file // "PR body" | one)\(if .line == null then "" else ":\(.line)" end) \(.summary | one) -> \(disposition_text)" end;
+def cell: one | gsub("\\|"; "\\|");
+def row:
+  if secure then "| \(.severity) | security finding | (recorded locally, not shown) | \(secure_text) |"
+  else "| \(.severity) | \(if .file == null then "PR body" else "`\(.file | cell)\(if .line == null then "" else ":\(.line)" end)`" end) | \(.summary | cell) | \(disposition_text | cell) |" end;
 def section_lines:
-  [$start, $heading, "", "Reviewed head: \(.reviewed_head)"]
-  + (if .spec == "none" then ["Coverage: no spec."] else [] end)
-  + (if .outcome == "not-run" then ["Not run: \(.not_run_reason // "" | one)."]
-     elif .outcome != "ran" then ["Not run: review not finished."]
-     elif (.findings | length) == 0 then ["No findings."]
-     else [.findings[] | item] end)
+  [$start, $heading, "",
+   "Reviewed head `\((.reviewed_head // "")[0:9])`\(if .spec == "none" then "; coverage: no spec" else "" end)."]
+  + (if .outcome == "not-run" then ["", "Not run: \(.not_run_reason // "" | one)."]
+     elif .outcome != "ran" then ["", "Not run: review not finished."]
+     elif (.findings | length) == 0 then ["", "No findings."]
+     else ["", "| Severity | Where | Finding | Outcome |", "| --- | --- | --- | --- |"] + [.findings[] | row] end)
   + [$end];
 def tally:
   (.findings | map(.disposition // "undecided")) as $held
@@ -296,7 +300,8 @@ EOF
     return 1
   fi
   if [ "$section" != "$(pr_review_render_section "$record")" ]; then
-    printf 'PR body section missing or stale on PR #%s\n' "$pr"
+    # shellcheck disable=SC2016  # the backticks are literal Markdown around the command, not a substitution
+    printf 'PR body section missing or stale on PR #%s; re-render it by running `.gaia/scripts/pr-review-gate.sh publish --root . --pr %s` with bash\n' "$pr" "$pr"
     return 1
   fi
 

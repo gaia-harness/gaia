@@ -5,7 +5,7 @@
  * steps each audit tier runs.
  */
 import path from 'node:path';
-import type {ProcessResult} from '../util/run-process.js';
+import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, lines} from './step-helpers.js';
@@ -91,32 +91,64 @@ const LOG_TAIL_CHARACTERS = 20_000;
 // only the direct child, leaving a grandchild (a test worker, a dev server)
 // holding the output pipe so the call never returns. This wrapper starts the
 // command as its own process group (`set -m`), signals that group alone at
-// the deadline, and reports a deadline as exit 124.
+// the deadline, and reports a deadline as exit 124. `$SECONDS` counts whole
+// wall-clock seconds and can reach the bound for a command that finished just
+// inside it, so the watcher reports that it fired through its own exit status
+// (9, from a TERM trap set only once it has fired, so an earlier TERM kills it
+// outright), never a temp file that needs a writable TMPDIR.
+// It fires only while the command itself is still running: its process group
+// also holds for a leftover grandchild, and `kill -0` also succeeds on an
+// exited command not yet reaped, which `ps` shows as `Z`.
 const BOUNDED_RUN_SCRIPT = [
   'set -m',
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
   '"${@:2}" &',
   'child=$!',
-  '( sleep "$1"; kill -TERM -- "-$child"; sleep 5; kill -KILL -- "-$child" ) >/dev/null 2>&1 &',
+  '(',
+  '  fired=0',
+  '  sleep "$1"',
+  `  case $(ps -o state= -p "$child") in Z*) ;; *) kill -0 "$child" && { trap 'exit 9' TERM; fired=9; } ;; esac`,
+  '  kill -TERM -- "-$child"',
+  // `wait` returns on a trapped signal at once; a foreground sleep forked as
+  // the signal lands would hold the trap until it ends.
+  '  sleep 5 & wait "$!"',
+  '  kill -KILL -- "-$child"',
+  '  exit "$fired"',
+  ') >/dev/null 2>&1 &',
   'watcher=$!',
   'wait "$child"',
   'status=$?',
   'kill -- "-$watcher" 2>/dev/null',
-  '[ "$SECONDS" -lt "$1" ] || exit 124',
+  'wait "$watcher" 2>/dev/null',
+  // A caller that reports only stderr would otherwise print no cause at all.
+  String.raw`[ "$?" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"',
 ].join('\n');
 
-/** Runs `argv` in the audited root under a deadline (exit 124 past it). */
+/** A bounded command with the environment or stdin it runs with. */
+type BoundedCommand = Pick<RunOptions, 'env' | 'input'> & {
+  argv: readonly string[];
+};
+
+/**
+ * Runs a command in the audited root under a deadline (exit 124 past it, with
+ * `timed out after <n>s` on stderr). Its environment and stdin come only from
+ * the command, never from the context.
+ */
 export const runBounded = (
   context: Pick<FlowContext, 'effects' | 'root'>,
   timeoutSeconds: number,
-  argv: readonly string[]
-): ProcessResult =>
-  context.effects.run(
+  command: BoundedCommand | readonly string[]
+): ProcessResult => {
+  const {argv, env, input}: BoundedCommand =
+    Array.isArray(command) ? {argv: command} : (command as BoundedCommand);
+
+  return context.effects.run(
     'bash',
     ['-c', BOUNDED_RUN_SCRIPT, 'bounded-run', String(timeoutSeconds), ...argv],
-    {cwd: context.root}
+    {cwd: context.root, env, input}
   );
+};
 
 /**
  * The paths the tier judges: for the fix tier, the uncommitted delta
@@ -258,7 +290,17 @@ export const runOracles = (context: FlowContext): string => {
     '--out',
     path.join(context.auditFolder, 'oracles'),
   ]);
-  const table = result.stdout.trim();
+  // A timeout or failure must not read as a clean run: the comment folds an
+  // empty table into "nothing to report".
+  const failure =
+    result.exitCode === 0 ?
+      []
+    : [
+        `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`,
+      ];
+  const table = [result.stdout.trim(), ...failure]
+    .filter((part) => part !== '')
+    .join('\n\n');
 
   context.state.oracles = table;
   logEvent(context, {exitCode: result.exitCode, kind: 'oracles'});

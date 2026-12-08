@@ -63,6 +63,17 @@ render_at() {
   right_side=$(printf '%s' "$plain" | sed 's/^Claude Code *//')
 }
 
+# Returns once that many detached refreshers have finished; fails after 30s,
+# inside BATS_TEST_TIMEOUT.
+wait_for_refreshers() {
+  local attempt
+  for ((attempt = 0; attempt < 300; attempt++)); do
+    [ "$(wc -l < "$BATS_TEST_TMPDIR/refresh.log")" -ge "$1" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
 @test "the in-progress nudge keeps its Medium form and floor across widths" {
   echo "case: in-progress nudge keeps its Medium form while every other nudge shrinks then hides"
   write_busy_cache
@@ -181,8 +192,12 @@ render_at() {
 @test "rendering never calls gh" {
   write_busy_cache
   mkdir -p "$MAIN/.gaia/scripts" "$BATS_TEST_TMPDIR/bin"
-  cp "$REPO_ROOT/.gaia/scripts/check-updates.sh" "$MAIN/.gaia/scripts/check-updates.sh"
+  cp "$REPO_ROOT/.gaia/scripts/check-updates.sh" "$MAIN/.gaia/scripts/check-updates-real.sh"
   cp "$REPO_ROOT/.gaia/scripts/exclusive-lock-lib.sh" "$MAIN/.gaia/scripts/exclusive-lock-lib.sh"
+  # The render detaches the refresher, so this wrapper records when each one ends.
+  printf '#!/bin/bash\nbash "${0%%/*}/check-updates-real.sh"\necho done >> "%s/refresh.log"\n' "$BATS_TEST_TMPDIR" > "$MAIN/.gaia/scripts/check-updates.sh"
+  chmod +x "$MAIN/.gaia/scripts/check-updates.sh"
+  : > "$BATS_TEST_TMPDIR/refresh.log"
   printf '#!/bin/bash\necho "$@" >> "%s/gh.log"\nexit 1\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_TMPDIR/bin/gh"
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   : > "$BATS_TEST_TMPDIR/gh.log"
@@ -193,6 +208,9 @@ render_at() {
   jq --argjson now "$(date +%s)" '. + {checkedAt: $now, securitySource: "unavailable", fitnessBasisVersion: ""}' "$CACHE_FILE" > "$CACHE_FILE.next"
   mv "$CACHE_FILE.next" "$CACHE_FILE"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH" HOME="$TEMPORARY_HOME" COLUMNS=200 bash -c "printf '%s' '$json' | bash '$SCRIPT'" < /dev/null > /dev/null
+  # A refresher still running when the next case rewrites the version file and
+  # the cache reads them as stale and calls gh.
+  wait_for_refreshers 1
 
   echo "case: the pull state arms without gh on the render path"
   printf '2.0.3\n' > "$MAIN/.gaia/VERSION"
@@ -202,8 +220,7 @@ render_at() {
   rendered=$(PATH="$BATS_TEST_TMPDIR/bin:$PATH" HOME="$TEMPORARY_HOME" COLUMNS=200 bash -c "printf '%s' '$json' | bash '$SCRIPT'" < /dev/null)
   case "$rendered" in *"pull 2.0.4"*) ;; *) return 1 ;; esac
 
-  # One wait covers both renders: a gh call from either lands in the one log.
-  sleep 2
+  wait_for_refreshers 2
   [ ! -s "$BATS_TEST_TMPDIR/gh.log" ]
 }
 

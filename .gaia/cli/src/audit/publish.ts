@@ -4,13 +4,15 @@
  * status, and the park.
  */
 import path from 'node:path';
-import type {ProcessResult} from '../util/run-process.js';
+import {GH_TIMEOUT_SECONDS, replaceBuildCost} from './build-cost.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub, SUMMARY_MARKER} from './comment.js';
 import type {Effects} from './effects.js';
+import {runBounded} from './gate.js';
 import {parseJson} from './preflight.js';
-import type {AuditRecord, ModelCallRecord} from './state.js';
+import type {AuditRecord, ModelCallRecord, TokenBuckets} from './state.js';
 import {appendEvent, auditRecordSchema} from './state.js';
+import {succeeded} from './step-helpers.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -23,21 +25,18 @@ export type PublishContext = {
   root: string;
 };
 
-export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
+// `--paginate` makes one round trip per page of comments.
+const COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 
-export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
+// The park script pushes the branch, which runs the pre-push hook.
+const PARK_TIMEOUT_SECONDS = 600;
+
+// One jq pass over the run's calls; a stall would hang publish before any
+// verdict is posted.
+const PRICING_TIMEOUT_SECONDS = 60;
 
 // GitHub refuses a status description over 140 characters.
 const STATUS_DESCRIPTION_LIMIT = 139;
-
-/** The result, or a throw of `<label> failed: <stderr>` on a non-zero exit. */
-const succeeded = (label: string, result: ProcessResult): ProcessResult => {
-  if (result.exitCode !== 0) {
-    throw new Error(`${label} failed: ${result.stderr.trim()}`);
-  }
-
-  return result;
-};
 
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>
@@ -59,7 +58,29 @@ export const writeRecord = (
   return file;
 };
 
-/** Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order. */
+/** One call's ledger-priced dollars and the model that carried most of them. */
+export type PricedCall = {costUsd: number; model: string};
+
+const tokenTotal = (buckets: TokenBuckets): number =>
+  Object.values(buckets).reduce((sum, count) => sum + count, 0);
+
+// Priced dollars per model, or token totals when pricing failed: either way
+// the largest names the call's model.
+const largestModel = (
+  call: ModelCallRecord,
+  weights: readonly (readonly [string, number])[]
+): string =>
+  weights.reduce<readonly [string, number] | undefined>(
+    (best, entry) => (best === undefined || entry[1] > best[1] ? entry : best),
+    undefined
+  )?.[0] ?? call.model;
+
+/**
+ * Ledger-priced dollars per call (`token-pricing-lib.sh`), in call order,
+ * each with its costliest model. Each model of a call is priced on its own
+ * row so the costliest is known; when pricing fails, the CLI's own figure
+ * stands and the model with the most tokens is named.
+ */
 export const priceCalls = (
   context: Pick<
     PublishContext,
@@ -67,36 +88,71 @@ export const priceCalls = (
   >,
   calls: readonly ModelCallRecord[],
   date: string
-): number[] => {
+): PricedCall[] => {
   const {effects, machineryRoot, mainRoot, root} = context;
-  const rows = calls.map((call) => ({by_model: call.usageByModel, ts: date}));
-  const priced = effects.run(
-    'bash',
-    [
+  const perModel = calls.map((call) => Object.entries(call.usageByModel));
+  const rows = perModel.flatMap((entries) =>
+    entries.map(([model, buckets]) => ({
+      by_model: {[model]: buckets},
+      ts: date,
+    }))
+  );
+  const priced = runBounded({effects, root}, PRICING_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
       '-c',
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | .dollars]"',
       'price-calls',
       path.join(machineryRoot, '.gaia/scripts/token-pricing-lib.sh'),
       mainRoot,
     ],
-    {cwd: root, input: JSON.stringify(rows)}
-  );
-
+    input: JSON.stringify(rows),
+  });
   const dollars = parseJson(priced.stdout);
 
-  return Array.isArray(dollars) && dollars.length === calls.length ?
-      dollars.map(Number)
-    : calls.map((call) => call.cliCostUsd);
+  if (!Array.isArray(dollars) || dollars.length !== rows.length) {
+    return calls.map((call, index) => ({
+      costUsd: call.cliCostUsd,
+      model: largestModel(
+        call,
+        (perModel[index] ?? []).map(([model, buckets]) => [
+          model,
+          tokenTotal(buckets),
+        ])
+      ),
+    }));
+  }
+
+  let next = 0;
+
+  return calls.map((call, index) => {
+    const weights = (perModel[index] ?? []).map(([model]) => {
+      const cost = Number(dollars[next]);
+
+      next += 1;
+
+      return [model, Number.isFinite(cost) ? cost : 0] as const;
+    });
+
+    return {
+      costUsd: weights.reduce((sum, [, cost]) => sum + cost, 0),
+      model: largestModel(call, weights),
+    };
+  });
 };
 
-const repositoryName = (effects: Effects, root: string): string => {
+const repositoryName = (context: PublishContext): string => {
   const view = succeeded(
     'gh repo view',
-    effects.run(
+    runBounded(context, GH_TIMEOUT_SECONDS, [
       'gh',
-      ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
-      {cwd: root}
-    )
+      'repo',
+      'view',
+      '--json',
+      'nameWithOwner',
+      '--jq',
+      '.nameWithOwner',
+    ])
   );
   const name = view.stdout.trim();
 
@@ -118,17 +174,14 @@ export const upsertSummaryComment = (
 
   const found = succeeded(
     'looking up the summary comment',
-    effects.run(
+    runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
       'gh',
-      [
-        'api',
-        `repos/${repository}/issues/${pr}/comments`,
-        '--paginate',
-        '--jq',
-        `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
-      ],
-      {cwd: root}
-    )
+      'api',
+      `repos/${repository}/issues/${pr}/comments`,
+      '--paginate',
+      '--jq',
+      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`,
+    ])
   );
   const existing = found.stdout.trim().split('\n', 1)[0] ?? '';
   // -F reads the body from the file behind @; -f would post the path itself.
@@ -143,75 +196,10 @@ export const upsertSummaryComment = (
       ];
   succeeded(
     'posting the summary comment',
-    effects.run('gh', [...write, '-F', `body=@${bodyFile}`], {cwd: root})
-  );
-};
-
-/** The PR body with the build-cost block replaced, or appended once. */
-export const withBuildCost = (body: string, block: string): string => {
-  const start = body.indexOf(BUILD_COST_START);
-  const end = body.indexOf(BUILD_COST_END, start);
-
-  if (start === -1 || end === -1) return `${body.trimEnd()}\n\n${block}\n`;
-
-  return `${body.slice(0, start)}${block}${body.slice(end + BUILD_COST_END.length)}`;
-};
-
-/**
- * Writes the build's own cost into the PR body: `usage.sh pr` with the
- * audit's child sessions excluded, so the figure is the work, not the audit.
- */
-export const replaceBuildCost = (
-  context: PublishContext,
-  calls: readonly ModelCallRecord[]
-): void => {
-  const {auditFolder, effects, machineryRoot, pr, root} = context;
-  const excluded = path.join(auditFolder, 'child-sessions.txt');
-
-  effects.writeFile(
-    excluded,
-    calls
-      .map((call) => call.sessionId)
-      .filter((id) => id !== '')
-      .map((id) => `${id}\n`)
-      .join('')
-  );
-
-  const usage = effects.run(
-    'bash',
-    [
-      path.join(machineryRoot, '.gaia/scripts/usage.sh'),
-      'pr',
-      String(pr),
-      '--exclude-sessions',
-      excluded,
-    ],
-    {cwd: root}
-  );
-  const figure =
-    usage.stdout.trim() ||
-    'unavailable: the usage ledger holds no record for this pull request';
-  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)}\n${BUILD_COST_END}`;
-  const view = succeeded(
-    'gh pr view',
-    effects.run(
-      'gh',
-      ['pr', 'view', String(pr), '--json', 'body', '--jq', '.body'],
-      {cwd: root}
-    )
-  );
-
-  const bodyFile = path.join(auditFolder, 'pr-body.md');
-
-  effects.writeFile(
-    bodyFile,
-    withBuildCost(view.stdout.replace(/\n$/, ''), block)
-  );
-
-  succeeded(
-    'gh pr edit',
-    effects.run('gh', ['pr', 'edit', String(pr), '--body-file', bodyFile], {
+    // One gh call with no grandchild, so the spawn's own deadline bounds it.
+    effects.run('gh', [...write, '-F', `body=@${bodyFile}`], {
       cwd: root,
+      timeoutSeconds: GH_TIMEOUT_SECONDS,
     })
   );
 };
@@ -268,26 +256,27 @@ const postStatusAndHandOff = (
   ).trim();
   succeeded(
     'posting GAIA-Audit',
-    effects.run(
+    runBounded(context, GH_TIMEOUT_SECONDS, [
       'gh',
-      [
-        'api',
-        '--method',
-        'POST',
-        `repos/${repository}/statuses/${statusHead}`,
-        '-f',
-        `state=${summary.verdict === 'clean' ? 'success' : 'failure'}`,
-        '-f',
-        'context=GAIA-Audit',
-        '-f',
-        `description=${statusDescription({gaiaVersion, head: summary.head, reason: scrubForGitHub(context, summary.reason), verdict: summary.verdict})}`,
-      ],
-      {cwd: root}
-    )
+      'api',
+      '--method',
+      'POST',
+      `repos/${repository}/statuses/${statusHead}`,
+      '-f',
+      `state=${summary.verdict === 'clean' ? 'success' : 'failure'}`,
+      '-f',
+      'context=GAIA-Audit',
+      '-f',
+      `description=${statusDescription({gaiaVersion, head: summary.head, reason: scrubForGitHub(context, summary.reason), verdict: summary.verdict})}`,
+    ])
   );
 
   if (summary.verdict === 'clean') {
-    effects.run('gh', ['pr', 'ready', String(pr)], {cwd: root});
+    // A draft left after a clean status fails the run, so it is not missed.
+    succeeded(
+      'gh pr ready',
+      runBounded(context, GH_TIMEOUT_SECONDS, ['gh', 'pr', 'ready', String(pr)])
+    );
 
     return;
   }
@@ -296,21 +285,18 @@ const postStatusAndHandOff = (
   // accepts this call; it pushes, comments and marks the branch parked.
   succeeded(
     'the park',
-    effects.run(
+    runBounded(context, PARK_TIMEOUT_SECONDS, [
       'bash',
-      [
-        path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh'),
-        '--reason',
-        'audit',
-        '--pr',
-        String(pr),
-        '--detail',
-        parkDetail(scrubForGitHub(context, summary.reason)),
-        '--root',
-        root,
-      ],
-      {cwd: root}
-    )
+      path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh'),
+      '--reason',
+      'audit',
+      '--pr',
+      String(pr),
+      '--detail',
+      parkDetail(scrubForGitHub(context, summary.reason)),
+      '--root',
+      root,
+    ])
   );
 };
 
@@ -324,8 +310,8 @@ export const publishVerdict = (
   context: PublishContext,
   summary: AuditSummary
 ): AuditSummary => {
-  const {auditFolder, base, effects, mainRoot, pr, root} = context;
-  const repository = repositoryName(effects, root);
+  const {auditFolder, base, effects, mainRoot, pr} = context;
+  const repository = repositoryName(context);
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
@@ -333,11 +319,16 @@ export const publishVerdict = (
   let statusHead = summary.head;
 
   if (summary.verdict !== 'interrupted') {
-    const view = effects.run(
+    const view = runBounded(context, GH_TIMEOUT_SECONDS, [
       'gh',
-      ['pr', 'view', String(pr), '--json', 'headRefOid', '--jq', '.headRefOid'],
-      {cwd: root}
-    );
+      'pr',
+      'view',
+      String(pr),
+      '--json',
+      'headRefOid',
+      '--jq',
+      '.headRefOid',
+    ]);
     const prHead = view.stdout.trim();
 
     if (prHead !== summary.head) {

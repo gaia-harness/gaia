@@ -20,7 +20,8 @@ const setup = (options: {
   /** The evaluator commits, moving HEAD. */
   isCommitting?: boolean;
   recordExit?: number;
-  routes: (number | object[])[];
+  /** An exit code fails the step; a string is its raw stdout. */
+  routes: (number | object[] | string)[];
 }): {
   calls: Omit<CallSpec, 'deadlineSeconds'>[];
   context: FlowContext;
@@ -42,6 +43,8 @@ const setup = (options: {
 
       if (verb === 'route') {
         const next = routes.shift() ?? [];
+
+        if (typeof next === 'string') return ok(next);
 
         return typeof next === 'number' ?
             fail('extractor refused', next)
@@ -156,7 +159,25 @@ describe('runWorthiness', () => {
       },
     ]);
     expect(verbs.filter((verb) => verb === 'settle')).toHaveLength(2);
-    expect(context.state.tests.at(-1)).toContain('2 recorded as leftovers');
+    expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
+  });
+
+  test('a test still routed to evaluate after the evaluator ran counts as unjudged, not checked', async () => {
+    const {context} = setup({
+      routes: [
+        [element('evaluate'), element('evaluate', {fullName: 'other'})],
+        [element('keep'), element('evaluate', {fullName: 'other'})],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(context.state.testValue).toEqual({
+      checked: 1,
+      recorded: 0,
+      unjudged: 1,
+    });
+    expect(context.state.leftovers).toEqual([]);
   });
 
   test('records a record failure and carries on', async () => {
@@ -167,7 +188,9 @@ describe('runWorthiness', () => {
 
     await runWorthiness(context);
 
-    expect(context.state.tests.join('\n')).toContain('record exit 1');
+    expect(context.state.tests.join('\n')).toContain(
+      'its record step exited 1'
+    );
   });
 
   test('records a route failure and does not park', async () => {
@@ -176,6 +199,29 @@ describe('runWorthiness', () => {
     await runWorthiness(context);
 
     expect(calls).toHaveLength(0);
-    expect(context.state.tests[0]).toContain('route did not answer (exit 3)');
+    expect(context.state.testValue).toEqual({
+      failure: 'its route step exited 3',
+    });
+  });
+
+  test('a route step that exits 0 with output that does not parse says so', async () => {
+    const {context} = setup({routes: ['not json']});
+
+    await runWorthiness(context);
+
+    expect(context.state.testValue).toEqual({
+      failure: "its route step's output did not parse",
+    });
+  });
+
+  test('keeps a second-route failure after evaluating', async () => {
+    const {calls, context} = setup({routes: [[element('evaluate')], 4]});
+
+    await runWorthiness(context);
+
+    expect(calls).toHaveLength(1);
+    expect(context.state.testValue).toEqual({
+      failure: 'its route step exited 4',
+    });
   });
 });

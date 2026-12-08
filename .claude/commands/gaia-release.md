@@ -157,7 +157,7 @@ Otherwise the release PR is **not** exempt from the merge gate, `.claude/hooks/p
 
 ### 10. Merge the PR
 
-A bookkeeping-only release (the fast path Step 9 names) needs no PR review. Any other release PR is reviewed only inside an audit that takes the full route; the default slim audit runs no PR review.
+A bookkeeping-only release (the fast path Step 9 names) needs no PR review. Any other release PR is reviewed only inside a specialist audit on its specialist route; the default audit runs no PR review.
 
 Main must be green at the release pull request's base first; on non-zero, STOP and relay the refusal as in Step 1:
 

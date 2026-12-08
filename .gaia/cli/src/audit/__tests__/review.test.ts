@@ -63,6 +63,7 @@ const callResult = (overrides: Partial<CallResult>): CallResult => ({
     cliCostUsd: 0,
     exitCode: 0,
     kind: 'review',
+    label: 'Test',
     model: 'opus',
     sessionId: 'r',
     step: 'review-1',
@@ -125,7 +126,11 @@ const setup = ({
 const promptFor = async (options: Setup): Promise<string> => {
   const {context, specs} = setup(options);
 
-  await runReview(context, 'review-1', 'base-sha...HEAD');
+  await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  );
 
   return specs[0]?.prompt ?? '';
 };
@@ -133,7 +138,11 @@ const promptFor = async (options: Setup): Promise<string> => {
 test('the review is one read-only Opus call over the range with the brief and severity sentences', async () => {
   const {context, effects, specs} = setup();
 
-  await runReview(context, 'review-1', 'base-sha...HEAD');
+  await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  );
 
   expect(specs).toHaveLength(1);
   expect(specs[0]).toMatchObject({
@@ -248,7 +257,11 @@ test('findings are added open with an unknown severity as Major, a default categ
     ],
   });
 
-  const findings = await runReview(context, 'review-1', 'base-sha...HEAD');
+  const findings = await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  );
 
   expect(findings).toEqual([
     {
@@ -307,7 +320,11 @@ test('an unreadable answer is retried once, and the retry is read', async () => 
     ],
   });
 
-  const findings = await runReview(context, 'review-1', 'base-sha...HEAD');
+  const findings = await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  );
 
   expect(specs.map(({step}) => step)).toEqual(['review-1', 'review-1-retry']);
   expect(specs[1]?.prompt).toBe(specs[0]?.prompt);
@@ -319,7 +336,11 @@ test('a failed call is retried even when its text holds an array', async () => {
     results: [callResult({isOk: false, result: '[]'}), reviewAnswer([])],
   });
 
-  await runReview(context, 'review-1', 'base-sha...HEAD');
+  await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  );
 
   expect(specs).toHaveLength(2);
 });
@@ -329,9 +350,11 @@ test('two unreadable answers park the audit', async () => {
     results: [callResult({result: 'nothing'}), callResult({result: '[oops'})],
   });
 
-  const stop = await runReview(context, 'review-1', 'base-sha...HEAD').catch(
-    (error: unknown) => error
-  );
+  const stop = await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  ).catch((error: unknown) => error);
 
   expect(stop).toBeInstanceOf(AuditStop);
   expect(stop).toMatchObject({
@@ -345,9 +368,11 @@ test('a rate-limited call interrupts the audit without a retry', async () => {
     results: [callResult({isOk: false, isRateLimited: true})],
   });
 
-  const stop = await runReview(context, 'review-1', 'base-sha...HEAD').catch(
-    (error: unknown) => error
-  );
+  const stop = await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  ).catch((error: unknown) => error);
 
   expect(stop).toMatchObject({
     message: 'review-1 hit a rate limit',
@@ -361,9 +386,11 @@ test('changed paths that cannot be read park the audit before any call', async (
 
   effects.run = (command) => (command === 'git' ? fail() : ok());
 
-  const stop = await runReview(context, 'review-1', 'base-sha...HEAD').catch(
-    (error: unknown) => error
-  );
+  const stop = await runReview(
+    context,
+    {label: 'Review', step: 'review-1'},
+    'base-sha...HEAD'
+  ).catch((error: unknown) => error);
 
   expect(stop).toMatchObject({verdict: 'parked'});
   expect(specs).toHaveLength(0);

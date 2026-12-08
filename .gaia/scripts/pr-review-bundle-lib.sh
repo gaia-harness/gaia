@@ -26,7 +26,7 @@ prb_strip_body() {
   local headings
   headings="$(gaia_pr_body_audit_headings)"
   # shellcheck disable=SC2154 # pr_body_stamp_pattern comes from the sourced stamp library
-  tr -d '\r' | HEADINGS="$headings" STAMP="$pr_body_stamp_pattern" MARKER="$PRB_MARKER_COMMENT_PATTERN" awk '
+  tr -d '\r' | HEADINGS="$headings" STAMP="$pr_body_stamp_pattern" MARKER="$PRB_MARKER_COMMENT_PATTERN" LC_ALL=C awk '
     BEGIN {
       count = split(ENVIRON["HEADINGS"], listed, "\n")
       for (i = 1; i <= count; i++) strip[listed[i]] = 1

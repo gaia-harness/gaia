@@ -180,7 +180,7 @@ mgf_record() {
   printf '%s\n' "$@" | jq -R -s -c \
     --argjson number "$number" --argjson is_cross_repository "$cross" --arg title "$title" --arg head_object_id "$head" --arg base_branch "$base_branch" --arg head_ref "$head_ref" \
     '{number: $number, isCrossRepository: $is_cross_repository, title: $title, baseRefName: $base_branch, headRefOid: $head_object_id, headRefName: $head_ref,
-      body: ("Summary.\n\n<!-- gaia-pr-body-head: " + $head_object_id + " -->\n\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head: " + $head_object_id + "\nNo findings.\n<!-- gaia:pr-review:end -->"),
+      body: ("Summary.\n\n<!-- gaia-pr-body-head: " + $head_object_id + " -->\n\n<!-- gaia:pr-review:start -->\n## PR review\n\nReviewed head `" + $head_object_id[0:9] + "`.\n\nNo findings.\n<!-- gaia:pr-review:end -->"),
       files: (split("\n") | map(select(length > 0)) | map({path: .}))}' \
     > "$MGF_STUB_DIRECTORY/record.json"
   # Opt-in: a suite whose allows rest on a complete review sets
@@ -209,7 +209,7 @@ mgf_audit_record() {
   jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" --arg base "$base" \
     '{audit_folder: "/audit", base: $base, head: $head, pr: $pr,
       reason: (if $verdict == "clean" then "every finding fixed" else "the fix did not converge" end),
-      route: "full", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
+      route: "specialist", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
   printf '%s\n' "$path"
 }
 

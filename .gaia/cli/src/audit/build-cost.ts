@@ -1,0 +1,196 @@
+/**
+ * The build-cost block the audit writes into the PR body: the build's own
+ * cost from `usage.sh pr --line`, with the audit's child sessions excluded.
+ */
+import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
+import {scrubForGitHub} from './comment.js';
+import {runBounded} from './gate.js';
+import type {PublishContext} from './publish.js';
+import type {ModelCallRecord} from './state.js';
+import {appendEvent} from './state.js';
+import {succeeded} from './step-helpers.js';
+
+export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
+
+export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
+
+// `--line` flushes nothing, so it takes no lock; a stalled jq would still hang publish
+// with no verdict posted. Two minutes is well past a normal readout.
+const USAGE_TIMEOUT_SECONDS = 120;
+
+/** One GitHub round trip; a minute covers a slow API without hanging publish. */
+export const GH_TIMEOUT_SECONDS = 60;
+
+// Tail of the marker lines kept in the run log beside the matched error line.
+const MARKER_TAIL_CHARACTERS = 1000;
+
+// The pattern `.claude/hooks/lib/pr-body-stamp.sh` owns, as `pr_body_stamp_pattern`,
+// applied to one line at a time. `[ \t\n\v\f\r]` is its `[[:space:]]` in the C
+// locale; JS `\s` would also take Unicode spaces (NBSP, BOM, U+3000) the lib
+// does not count. `\r` also covers the carriage return that lib drops first.
+const HEAD_STAMP_LINE = /^[ \t\n\v\f\r]*<!--[ \t\n\v\f\r]*gaia-pr-body-head:/;
+
+/**
+ * The PR body without its head stamp. The stamp says the body's prose was
+ * re-read at a head; only the hand-posted status of a PR the merge hook
+ * bypasses checks it, and the audit's own fix commits would leave it naming
+ * a head before them.
+ */
+export const withoutHeadStamp = (body: string): string =>
+  body
+    .split('\n')
+    .filter((line) => !HEAD_STAMP_LINE.test(line))
+    .join('\n')
+    .trimEnd();
+
+/** The PR body with the build-cost block replaced, or appended once. */
+export const withBuildCost = (body: string, block: string): string => {
+  const start = body.indexOf(BUILD_COST_START);
+  const end = body.indexOf(BUILD_COST_END, start);
+
+  if (start === -1 || end === -1) return `${body.trimEnd()}\n\n${block}\n`;
+
+  return `${body.slice(0, start)}${block}${body.slice(end + BUILD_COST_END.length)}`;
+};
+
+// `usage.sh` prints a refused flag or argument as `usage <subcommand>: ...` on
+// stderr and still exits 0.
+const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
+
+const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
+
+const READOUT_FAILED =
+  "Unavailable: the usage readout failed; its error is in the audit's run log.";
+
+const NOT_ONE_SENTENCE =
+  'usage readout printed something other than one sentence';
+
+// `--line` prints one sentence ending in a period. A merge-base copy older
+// than `pr --line` accepts the flag as a global one, ignores it for `pr`, and
+// prints the multi-line cost box with exit 0 and no error line.
+const isOneSentence = (stdout: string): boolean =>
+  !stdout.includes('\n') && stdout.endsWith('.');
+
+const isUnexpectedFigure = (stdout: string): boolean =>
+  stdout !== '' &&
+  !stdout.startsWith(USAGE_INACTIVE_PREFIX) &&
+  !isOneSentence(stdout);
+
+const isReadoutFailed = (usage: ProcessResult): boolean =>
+  usage.exitCode !== 0 ||
+  USAGE_ERROR_LINE.test(usage.stderr) ||
+  isUnexpectedFigure(usage.stdout.trim());
+
+const buildCostFigure = (usage: ProcessResult): string => {
+  // A readout exits 0 whatever it found, so any other exit is a failure, and
+  // one cut off at the deadline (exit 124) or failing after its printf may
+  // already have printed a figure that must not be published.
+  if (usage.exitCode !== 0) return READOUT_FAILED;
+
+  const stdout = usage.stdout.trim();
+
+  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
+    return 'Unavailable: usage tracking is inactive on the auditing machine.';
+  }
+
+  if (stdout !== '') return isOneSentence(stdout) ? stdout : READOUT_FAILED;
+
+  if (isReadoutFailed(usage)) return READOUT_FAILED;
+
+  return 'Unavailable: the usage ledger holds no record for this pull request.';
+};
+
+// Why a figure is low or missing stays in the run log; the body carries the
+// figure. A failed readout is always logged, so the body's pointer at the run
+// log is never empty, and its error line survives a long marker tail.
+const logUsageMarkers = (
+  context: PublishContext,
+  usage: ProcessResult
+): void => {
+  const markers = usage.stderr.trim();
+
+  if (markers === '' && !isReadoutFailed(usage)) return;
+
+  const errorLine =
+    USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ??
+    (isUnexpectedFigure(usage.stdout.trim()) ? NOT_ONE_SENTENCE : undefined);
+
+  appendEvent(context.effects, context.auditFolder, {
+    ...(errorLine === undefined ? {} : {error: errorLine}),
+    exit_code: usage.exitCode,
+    kind: 'build-cost-markers',
+    markers: markers.slice(-MARKER_TAIL_CHARACTERS),
+  });
+};
+
+/** Writes the build-cost block into the PR body, dropping the head stamp. */
+export const replaceBuildCost = (
+  context: PublishContext,
+  calls: readonly ModelCallRecord[]
+): void => {
+  const {auditFolder, effects, machineryRoot, pr} = context;
+  const excluded = path.join(auditFolder, 'child-sessions.txt');
+
+  effects.writeFile(
+    excluded,
+    calls
+      .map((call) => call.sessionId)
+      .filter((id) => id !== '')
+      .map((id) => `${id}\n`)
+      .join('')
+  );
+
+  const usage = runBounded(context, USAGE_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
+      path.join(machineryRoot, '.gaia/scripts/usage.sh'),
+      'pr',
+      String(pr),
+      '--exclude-sessions',
+      excluded,
+      '--line',
+    ],
+    // The driver inherits the session id of the session that started it, which
+    // may still be writing its transcript. The readout names no session, so no
+    // copy of usage.sh can flush that one as finished.
+    env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
+  });
+
+  logUsageMarkers(context, usage);
+
+  const figure = buildCostFigure(usage);
+  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
+  const view = succeeded(
+    'gh pr view',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'view',
+      String(pr),
+      '--json',
+      'body',
+      '--jq',
+      '.body',
+    ])
+  );
+
+  const bodyFile = path.join(auditFolder, 'pr-body.md');
+
+  effects.writeFile(
+    bodyFile,
+    withBuildCost(withoutHeadStamp(view.stdout.replace(/\n$/, '')), block)
+  );
+
+  succeeded(
+    'gh pr edit',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'edit',
+      String(pr),
+      '--body-file',
+      bodyFile,
+    ])
+  );
+};

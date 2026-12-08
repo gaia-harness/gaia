@@ -68,7 +68,7 @@ const minor = {
 };
 
 describe('the audit flow, dry run', () => {
-  test('full route: a Major is challenged, fixed and re-reviewed; the rest of the flow runs once', async () => {
+  test('specialist route: a Major is challenged, fixed and re-reviewed; the rest of the flow runs once', async () => {
     const world = newWorld({
       auditChanged: ['src/a.ts', 'scripts/b.sh'],
       route: 'full\tthe branch touches a shell script',
@@ -107,7 +107,7 @@ describe('the audit flow, dry run', () => {
     expect(specs[3]?.prompt).toMatch(
       /^\/code-review high --max-findings all head-1\.\.\.head-2/
     );
-    expect(context.state.route).toBe('full');
+    expect(context.state.route).toBe('specialist');
     expect(
       context.state.findings.map(({id, outcome}) => [id, outcome])
     ).toEqual([
