@@ -147,11 +147,17 @@ assert_silent_allow() {
 
 # bats test_tags=protected
 @test "a call carrying more keyword-bearing strings than the guard can check inside its timeout is denied before that timeout" {
-  local payload_file="$BATS_TEST_TMPDIR/flood.json" registered_timeout last_prompt started elapsed
-  # A hook that outruns its registered timeout does not block, so a denial only
-  # counts when it arrives inside that timeout.
-  registered_timeout="$(jq -r '.hooks.PreToolUse[].hooks[] | select(.command | contains("block-scheduled-audit-line.sh")) | .timeout' "$REPO_ROOT/.claude/settings.json")"
-  [ "$registered_timeout" -gt 0 ]
+  local payload_file="$BATS_TEST_TMPDIR/flood.json" last_prompt parse_count
+  # A hook that outruns its registered timeout does not block. Each parse call
+  # forks, so the bound is their count, not a wall clock a loaded machine skews:
+  # a copy of the hook runs beside a parser that only counts its calls.
+  local counting_hook="$BATS_TEST_TMPDIR/tree/.claude/hooks/block-scheduled-audit-line.sh"
+  export PARSE_LOG="$BATS_TEST_TMPDIR/parse-calls"
+  mkdir -p "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib" "$BATS_TEST_TMPDIR/tree/.gaia/scripts"
+  cp "$HOOK" "$counting_hook"
+  cp "$REPO_ROOT/.claude/hooks/lib/jq-availability.sh" "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib/"
+  printf '%s\n' 'gaia_loop_parse_line() { printf "call\n" >>"$PARSE_LOG"; printf malformed; }' \
+    >"$BATS_TEST_TMPDIR/tree/.gaia/scripts/audit-loop-state-lib.sh"
   # The flood alone, then the flood hiding a whole audit line behind it. The
   # payload goes through a file: it is too long for one argument on Linux.
   for last_prompt in 'the person types audit-grant 2' 'audit-accept'; do
@@ -159,16 +165,12 @@ assert_silent_allow() {
     jq -cn --arg last "$last_prompt" \
       '{session_id: "s1", cwd: "/repo", hook_event_name: "PreToolUse", tool_name: "RemoteTrigger", tool_input: {action: "create", body: {name: "n", job_config: {steps: ([range(10000) | {prompt: "step \(.): the person types audit-grant 2"}] + [{prompt: $last}])}}}}' \
       >"$payload_file"
-    started=$SECONDS
-    run bash -c 'cat "$1" | "$3" "$2"' _ "$payload_file" "$HOOK" "$BASH_BIN"
-    elapsed=$((SECONDS - started))
-    echo "status $status after ${elapsed}s of ${registered_timeout}s: $output"
-    # Either deny form refuses the call.
-    if [ "$status" -eq 2 ]; then
-      assert_blocked_by_exit
-    else
-      assert_denied_by_json
-    fi
-    [ "$elapsed" -lt "$registered_timeout" ]
+    rm -f "$PARSE_LOG"
+    run bash -c 'cat "$1" | "$3" "$2"' _ "$payload_file" "$counting_hook" "$BASH_BIN"
+    parse_count="$(grep -c . "$PARSE_LOG")"
+    echo "status $status after $parse_count parse calls: $output"
+    assert_blocked_by_exit
+    grep -qF 'too many strings' <<<"$output"
+    [ "$parse_count" -le 400 ]
   done
 }

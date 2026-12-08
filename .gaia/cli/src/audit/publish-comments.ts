@@ -33,6 +33,12 @@ export const repositoryName = (context: PublishContext): string => {
 // but a `question` one; publish-order.test.ts holds the two equal.
 export const PARK_COMMENT_MARKER = '<!-- gaia:autonomy-park -->';
 
+// How a `question` park comment opened under that shared marker, before it had
+// its own. One may still be unanswered, so it is never edited or deleted;
+// publish-order.test.ts holds this equal to the script's copy too.
+export const EARLIER_QUESTION_HEADLINE =
+  '**Parked: a question only a human can answer.**';
+
 // The login `gh` posts as, or undefined when it cannot be named (a GitHub App
 // token). Anyone can post a comment opening with a marker, so only this
 // account's own is ever edited or deleted.
@@ -48,12 +54,24 @@ const accountLogin = (context: PublishContext): string | undefined => {
     : undefined;
 };
 
-const ownMarkerFilter = (login: string, marker: string): string =>
-  `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))) | .id`;
+// `except` is a body opening that is left out although it carries the marker.
+const ownMarkerFilter = (
+  login: string,
+  marker: string,
+  except?: string
+): string => {
+  const exclusion =
+    except === undefined ? '' : (
+      ` and ((.body // "") | startswith(${JSON.stringify(except)}) | not)`
+    );
+
+  return `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))${exclusion}) | .id`;
+};
 
 /**
- * Deletes this account's park comments on the PR. Never fails the publish: a
- * stale comment left behind is not worth losing a verdict over.
+ * Deletes this account's park comments on the PR, an earlier question park's
+ * apart. Never fails the publish: a stale comment left behind is not worth
+ * losing a verdict over.
  */
 export const removeParkComment = (
   context: PublishContext,
@@ -71,7 +89,11 @@ export const removeParkComment = (
     `repos/${repository}/issues/${pr}/comments`,
     '--paginate',
     '--jq',
-    ownMarkerFilter(login, PARK_COMMENT_MARKER),
+    ownMarkerFilter(
+      login,
+      PARK_COMMENT_MARKER,
+      `${PARK_COMMENT_MARKER}\n${EARLIER_QUESTION_HEADLINE}`
+    ),
   ]);
 
   if (found.exitCode !== 0) return;

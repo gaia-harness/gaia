@@ -179,6 +179,10 @@ describe('a park that stopped on findings', () => {
     expect(parkCall).toContain('--detail');
     expect(parkCall).not.toContain('--no-comment');
     expect(parkCall).not.toContain('--body-file');
+    // That script's own comment has no accept line, so the summary carries them.
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'audit-accept 12 1: <why this is by design>'
+    );
   });
 
   test('the unfixed diverted security findings go to the local security record, with their detail', () => {
@@ -426,11 +430,108 @@ describe('accepts', () => {
     expect(state.accepted).toEqual(emptyAuditState().accepted);
   });
 
-  // The hook, every library it loads before it writes the accept, and the
-  // settings that register it: each runs from the audited branch's own tree.
+  test.each([
+    ['the parked head', HEAD],
+    ['an earlier head', OTHER_HEAD],
+  ])(
+    'a security accept on %s puts none of its location, summary or reason in the brief',
+    async (_case, acceptHead) => {
+      const stopping = numberStopping([
+        finding({
+          file: 'src/auth/session-token.ts',
+          id: 'review#1',
+          isSecurity: true,
+          line: 41,
+          severity: 'Critical',
+          summary: 'the session token is compared without constant time',
+        }),
+        finding({id: 'review#2'}),
+        // Never accepted, so the park is not settled and the brief is written.
+        finding({file: 'src/c.ts', id: 'review#3', severity: 'Minor'}),
+      ]);
+      const securityReason = 'the gateway already rate limits token guesses';
+      const accepts = JSON.stringify({
+        accepted: [
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: stopping[0],
+            reason: securityReason,
+          },
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: stopping[1],
+            reason: 'ids are never null here',
+          },
+        ],
+        head: acceptHead,
+        pr: 12,
+        schema: 1,
+      });
+      // An empty PR description and no captures, so no distiller call runs.
+      const effects = fakeEffects({
+        onRun: (call) => {
+          if (isGh(call, 'pr', 'view')) {
+            return ok(JSON.stringify({body: '', closingIssuesReferences: []}));
+          }
+
+          return call.command === 'find' ?
+              ok(`${RECORDS}/accept-${acceptHead}.json\n`)
+            : undefined;
+        },
+      });
+
+      effects.files.set(
+        STOPPING,
+        JSON.stringify({
+          base: BASE,
+          findings: stopping,
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+      effects.files.set(`${RECORDS}/accept-${acceptHead}.json`, accepts);
+
+      // The run stops at the review step, after the brief is written.
+      await expect(
+        auditFlow({
+          call: () => {
+            throw new Error('stop here');
+          },
+          effects,
+          options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+          preflight: {
+            auditFolder: FOLDER,
+            base: BASE,
+            machineryRoot: '/machinery',
+            preAuditHead: HEAD,
+            runFolder: '/main/.gaia/local/runs/feat/x',
+          },
+          state: emptyAuditState(),
+        } as unknown as Parameters<typeof auditFlow>[0])
+      ).rejects.toThrow('cannot read the review-brief prompt');
+
+      const brief = effects.files.get(`${FOLDER}/brief.md`);
+
+      // The other accept of the same file shows the accepts reached the brief.
+      expect(brief).toContain('ids are never null here');
+      expect(brief).not.toContain('src/auth/session-token.ts');
+      expect(brief).not.toContain(
+        'the session token is compared without constant time'
+      );
+      expect(brief).not.toContain(securityReason);
+    }
+  );
+
+  // The hook that records an accept, the guard that keeps Claude from scheduling
+  // the line, the libraries they load and the settings that register them: each
+  // runs from the audited branch's own tree.
   test.each([
     '.claude/hooks/audit-loop-grant.sh',
+    '.claude/hooks/block-scheduled-audit-line.sh',
     '.claude/hooks/lib/audit-park-accept.sh',
+    '.claude/hooks/lib/jq-availability.sh',
     '.claude/settings.json',
     'apps/web/.claude/settings.json',
     '.gaia/scripts/audit-budget-lib.sh',

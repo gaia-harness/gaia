@@ -29375,8 +29375,10 @@ var acceptFileSchema = external_exports.object({
 });
 var PROTECTED_RECORDER_PATHS = [
   ".claude/hooks/audit-loop-grant.sh",
+  ".claude/hooks/block-scheduled-audit-line.sh",
   ".claude/hooks/lib/audit-clearance.sh",
   ".claude/hooks/lib/audit-park-accept.sh",
+  ".claude/hooks/lib/jq-availability.sh",
   ".claude/settings.json",
   ".gaia/scripts/audit-budget-lib.sh",
   ".gaia/scripts/audit-key-lib.sh",
@@ -29484,7 +29486,9 @@ var earlierAccepts = (context, head) => {
   if (listed.exitCode !== 0) return [];
   return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
 };
-var acceptRuling = ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`;
+var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map(
+  ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
+);
 
 // src/audit/brief.ts
 import path17 from "node:path";
@@ -31502,10 +31506,10 @@ var auditFlow = async (session) => {
       return;
     }
   }
-  const rulings = state.isAcceptUnavailable ? [] : [
+  const rulings = state.isAcceptUnavailable ? [] : acceptRulings([
     ...earlierAccepts(acceptContext, preflight.preAuditHead),
     ...readAccepts(acceptContext, preflight.preAuditHead)
-  ].map(acceptRuling);
+  ]);
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
@@ -32963,6 +32967,7 @@ var repositoryName = (context) => {
   return name;
 };
 var PARK_COMMENT_MARKER = "<!-- gaia:autonomy-park -->";
+var EARLIER_QUESTION_HEADLINE = "**Parked: a question only a human can answer.**";
 var accountLogin = (context) => {
   const account = context.effects.run("gh", ["api", "user", "--jq", ".login"], {
     cwd: context.root,
@@ -32971,7 +32976,10 @@ var accountLogin = (context) => {
   const login = account.stdout.trim();
   return account.exitCode === 0 && /^[\w-]+(?:\[bot\])?$/.test(login) ? login : void 0;
 };
-var ownMarkerFilter = (login, marker) => `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))) | .id`;
+var ownMarkerFilter = (login, marker, except) => {
+  const exclusion = except === void 0 ? "" : ` and ((.body // "") | startswith(${JSON.stringify(except)}) | not)`;
+  return `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))${exclusion}) | .id`;
+};
 var removeParkComment = (context, repository) => {
   const { effects, pr, root } = context;
   const bounded = { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS };
@@ -32983,7 +32991,12 @@ var removeParkComment = (context, repository) => {
     `repos/${repository}/issues/${pr}/comments`,
     "--paginate",
     "--jq",
-    ownMarkerFilter(login, PARK_COMMENT_MARKER)
+    ownMarkerFilter(
+      login,
+      PARK_COMMENT_MARKER,
+      `${PARK_COMMENT_MARKER}
+${EARLIER_QUESTION_HEADLINE}`
+    )
   ]);
   if (found.exitCode !== 0) return;
   for (const id of found.stdout.split("\n").filter((line) => line !== "")) {
@@ -33051,10 +33064,11 @@ var statusDescription = ({
 }) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
 var parkCommentArguments = (context, parkScript, park2) => {
   const { auditFolder, effects, pr } = context;
+  const unrendered = { flags: ["--no-comment"], isParkCommentRendered: false };
   if (effects.readFile(parkScript)?.includes("--no-comment") === false) {
-    return [];
+    return { flags: [], isParkCommentRendered: false };
   }
-  if (!park2.isUnattended) return ["--no-comment"];
+  if (!park2.isUnattended) return unrendered;
   const bodyFile = path34.join(auditFolder, "park-comment.md");
   const body = scrubForGitHub(
     context,
@@ -33074,10 +33088,10 @@ var parkCommentArguments = (context, parkScript, park2) => {
       exitCode: scan.exitCode,
       kind: "park-comment-dropped"
     });
-    return ["--no-comment"];
+    return unrendered;
   }
   effects.writeFile(bodyFile, body);
-  return ["--body-file", bodyFile];
+  return { flags: ["--body-file", bodyFile], isParkCommentRendered: true };
 };
 var postStatusAndHandOff = (context, target, summary) => {
   const { postParkBlock, repository, statusHead, stopping } = target;
@@ -33092,8 +33106,8 @@ var postStatusAndHandOff = (context, target, summary) => {
     isUnattended: summary.isUnattended,
     reason,
     stopping
-  }) : [];
-  if (summary.isUnattended && comment.includes("--no-comment")) {
+  }) : void 0;
+  if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     postParkBlock();
   }
   succeeded(
@@ -33133,7 +33147,7 @@ var postStatusAndHandOff = (context, target, summary) => {
       String(pr),
       "--detail",
       detail,
-      ...comment,
+      ...comment?.flags ?? [],
       "--root",
       root
     ])

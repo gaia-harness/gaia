@@ -286,6 +286,22 @@ ask_for_grant_line() {
   grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
 }
 
+@test "an unanswered question comment posted under the shared marker is never edited over" {
+  export GH_COMMENTS="$BATS_TEST_TMPDIR/comments.json"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then echo park-bot; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then while [ "$#" -gt 1 ] && [ "$1" != --jq ]; do shift; done; exec jq -r "$2" "$GH_COMMENTS"; fi' > "$BIN/gh"
+  # The older park comment is edited; the newer question one is passed over.
+  jq -n '[{id: 4242, user: {login: "park-bot"}, body: "<!-- gaia:autonomy-park -->\n**Parked: a merge waiting for you.** A run stopped."},
+          {id: 5555, user: {login: "park-bot"}, body: "<!-- gaia:autonomy-park -->\n**Parked: a question only a human can answer.** A run stopped."}]' > "$GH_COMMENTS"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -qF 'comments/5555' "$GH_LOG" && return 1
+  true
+}
+
 @test "every reason code in the data file parks" {
   local code count=0
   for code in $(jq -r '.reasons | keys[]' "$REASONS"); do

@@ -62,13 +62,16 @@ type AcceptContext = {
   pr: number;
 };
 
-// What writes an accept: the hook, every library it loads on the way and the
-// settings that register it. All run from the audited branch's own tree.
+// What makes an accept trustworthy: the hook that writes it, the guard that
+// keeps Claude from scheduling the line, every library either loads and the
+// settings that register them. All run from the audited branch's own tree.
 // subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATHS
 const PROTECTED_RECORDER_PATHS = [
   '.claude/hooks/audit-loop-grant.sh',
+  '.claude/hooks/block-scheduled-audit-line.sh',
   '.claude/hooks/lib/audit-clearance.sh',
   '.claude/hooks/lib/audit-park-accept.sh',
+  '.claude/hooks/lib/jq-availability.sh',
   '.claude/settings.json',
   '.gaia/scripts/audit-budget-lib.sh',
   '.gaia/scripts/audit-key-lib.sh',
@@ -266,6 +269,15 @@ export const earlierAccepts = (
     .flatMap((other) => readAccepts(context, other));
 };
 
-/** One accept as a ruling line in the brief. */
-export const acceptRuling = ({finding, reason}: Acceptance): string =>
-  `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`;
+/**
+ * The accepts as ruling lines in the brief. A security accept has none: every
+ * audit child reads the brief, the review whose findings are posted among
+ * them, and a diverted finding's location, summary and reason stay local.
+ */
+export const acceptRulings = (accepts: readonly Acceptance[]): string[] =>
+  accepts
+    .filter(({finding}) => !finding.isSecurity)
+    .map(
+      ({finding, reason}) =>
+        `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
+    );

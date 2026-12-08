@@ -7,7 +7,7 @@ import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {
   acceptedPark,
-  acceptRuling,
+  acceptRulings,
   didParkRunEveryStage,
   earlierAccepts,
   isRecorderChanged,
@@ -110,10 +110,10 @@ export const auditFlow: AuditFlow = async (session) => {
   const rulings =
     state.isAcceptUnavailable ?
       []
-    : [
+    : acceptRulings([
         ...earlierAccepts(acceptContext, preflight.preAuditHead),
         ...readAccepts(acceptContext, preflight.preAuditHead),
-      ].map(acceptRuling);
+      ]);
 
   const brief = await buildBrief(
     {

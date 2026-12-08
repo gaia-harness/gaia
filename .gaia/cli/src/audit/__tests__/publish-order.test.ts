@@ -2,7 +2,10 @@ import {describe, expect, test} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {FALLBACK_PARK_DETAIL} from '../park.js';
-import {PARK_COMMENT_MARKER} from '../publish-comments.js';
+import {
+  EARLIER_QUESTION_HEADLINE,
+  PARK_COMMENT_MARKER,
+} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
@@ -175,6 +178,12 @@ describe('what an earlier park left behind', () => {
         'utf8'
       )
     ).toContain(`PARK_MARKER='${PARK_COMMENT_MARKER}'`);
+    expect(
+      readFileSync(
+        new URL('../../../../scripts/autonomy-park.sh', import.meta.url),
+        'utf8'
+      )
+    ).toContain(`EARLIER_QUESTION_HEADLINE='${EARLIER_QUESTION_HEADLINE}'`);
   });
 
   test.each<[string, ReturnType<typeof ok>, string[]]>([
@@ -193,6 +202,12 @@ describe('what an earlier park left behind', () => {
         {body, id: 1111, user: {login: 'mallory'}},
         {body, id: 4242, user: {login: 'someone'}},
         {body, id: 6666, user: {login: 'someone-else'}},
+        // An unanswered question from before it had its own marker.
+        {
+          body: `${PARK_COMMENT_MARKER}\n${EARLIER_QUESTION_HEADLINE} A run stopped.`,
+          id: 5555,
+          user: {login: 'someone'},
+        },
       ];
       const effects = fakeEffects({
         onRun: github((call) => {

@@ -77,10 +77,10 @@ export const statusDescription = ({
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
 /**
- * The park script's comment flags. Unattended, it posts the park comment the
- * driver renders; interactive, none. It refuses a body its machine-local
- * reference scan flags, so a body that scan flags, or could not check, is not
- * handed over.
+ * The park script's comment flags, and whether it will post the park comment
+ * the driver renders: unattended it does, interactive none is posted. It
+ * refuses a body its machine-local reference scan flags, so a body that scan
+ * flags, or could not check, is not handed over.
  */
 const parkCommentArguments = (
   context: PublishContext,
@@ -92,16 +92,18 @@ const parkCommentArguments = (
     reason: string;
     stopping: readonly StoppingFinding[];
   }
-): string[] => {
+): {flags: string[]; isParkCommentRendered: boolean} => {
   const {auditFolder, effects, pr} = context;
+  const unrendered = {flags: ['--no-comment'], isParkCommentRendered: false};
 
   // The script comes from the merge base, and one that predates these flags
-  // refuses them: it takes the detail alone and writes its own comment.
+  // refuses them: it takes the detail alone and writes its own comment, which
+  // carries no accept line.
   if (effects.readFile(parkScript)?.includes('--no-comment') === false) {
-    return [];
+    return {flags: [], isParkCommentRendered: false};
   }
 
-  if (!park.isUnattended) return ['--no-comment'];
+  if (!park.isUnattended) return unrendered;
 
   const bodyFile = path.join(auditFolder, 'park-comment.md');
   const body = scrubForGitHub(
@@ -124,12 +126,12 @@ const parkCommentArguments = (
       kind: 'park-comment-dropped',
     });
 
-    return ['--no-comment'];
+    return unrendered;
   }
 
   effects.writeFile(bodyFile, body);
 
-  return ['--body-file', bodyFile];
+  return {flags: ['--body-file', bodyFile], isParkCommentRendered: true};
 };
 
 const postStatusAndHandOff = (
@@ -163,11 +165,11 @@ const postStatusAndHandOff = (
         reason,
         stopping,
       })
-    : [];
+    : undefined;
 
-  // A dropped park comment would leave the person with no way on: the summary
-  // comment, which left the block to it, takes it back.
-  if (summary.isUnattended && comment.includes('--no-comment')) {
+  // Without the rendered park comment the person would have no way on: the
+  // summary comment, which left the block to it, takes it back.
+  if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     postParkBlock();
   }
 
@@ -214,7 +216,7 @@ const postStatusAndHandOff = (
       String(pr),
       '--detail',
       detail,
-      ...comment,
+      ...(comment?.flags ?? []),
       '--root',
       root,
     ])

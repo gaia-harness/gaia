@@ -167,6 +167,9 @@ PARK_MARKER='<!-- gaia:autonomy-park -->'
 # A question's marker is its own, so no later park of another reason edits over
 # it, and the comment step below never edits a question at all.
 [ "$reason" != question ] || PARK_MARKER='<!-- gaia:autonomy-park:question -->'
+# How a question comment opened under the shared marker, before it had its own.
+# One may still be unanswered, so the comment step never edits it.
+EARLIER_QUESTION_HEADLINE='**Parked: a question only a human can answer.**'
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   if [ -n "$body_file" ]; then
     cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
@@ -234,7 +237,7 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     # gh fills {owner}/{repo} from the checkout it runs in. Its stderr stays out
     # of the ids: an update notice there would read as the newest one.
     if ! existing_comment="$(cd "$tree_root" && gh api "repos/{owner}/{repo}/issues/$pr/comments" --paginate \
-      --jq ".[] | select(.user.login == \"$login\" and ((.body // \"\") | startswith(\"$PARK_MARKER\"))) | .id" 2>"$scratch/gh-stderr")"; then
+      --jq ".[] | select(.user.login == \"$login\" and ((.body // \"\") | startswith(\"$PARK_MARKER\")) and ((.body // \"\") | startswith(\"$PARK_MARKER\\n$EARLIER_QUESTION_HEADLINE\") | not)) | .id" 2>"$scratch/gh-stderr")"; then
       park_fail "cannot list the comments of PR #$pr: $(tail -n 1 "$scratch/gh-stderr")"
     fi
   fi
