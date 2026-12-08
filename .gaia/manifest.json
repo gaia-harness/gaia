@@ -241,6 +241,7 @@
     ".gaia/audit/prompts/fixer.md": "owned",
     ".gaia/audit/prompts/judge.md": "owned",
     ".gaia/audit/prompts/pr-review.md": "owned",
+    ".gaia/audit/prompts/prose-check.md": "owned",
     ".gaia/audit/prompts/review-brief.md": "owned",
     ".gaia/audit/prompts/review.md": "owned",
     ".gaia/audit/prompts/security-writer-gate.md": "owned",
@@ -924,7 +925,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-08T08:51:20.000Z",
+  "generated": "2026-12-08T11:43:01.902Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
