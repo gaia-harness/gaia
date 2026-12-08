@@ -86,7 +86,7 @@ The verdict is keyed to the head the audit ran on, so a catch-up merge after it 
 None of this substitutes for the audit. It changes what the audit is spent on: the cross-cutting and adversarial findings a fresh reviewer is uniquely positioned to make, rather than defects already visible from the author's own chair.
 
 <!-- gaia:maintainer-only:start -->
-When this PR newly ships files, run `/distribution-vet` and land its manifest-answer commit first, before the verification command's branch mode and before `gaia audit run`: like every pre-audit commit, one that lands after the pass needs every required check green on the new head before the audit will start. Every branch push also runs the distribution checks through the pre-push hook, and a push it refuses names the check and the path. The manifest answer commits `.gaia/manifest.json` and any `.gaia/release-exclude` change, and it moves HEAD, so a manifest commit after the audit needs a new audit.
+When this PR newly ships files, run `/distribution-vet` and land its manifest-answer commit first, before the verification command's branch mode and before `gaia audit run`: like every pre-audit commit, one that lands after the pass waits on CI before the audit (`#### Run it`). Every branch push also runs the distribution checks through the pre-push hook, and a push it refuses names the check and the path. The manifest answer commits `.gaia/manifest.json` and any `.gaia/release-exclude` change, and it moves HEAD, so a manifest commit after the audit needs a new audit.
 <!-- gaia:maintainer-only:end -->
 
 #### Run it
