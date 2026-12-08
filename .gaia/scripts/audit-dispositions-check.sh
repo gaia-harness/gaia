@@ -252,16 +252,13 @@ def residual_reason($lookup_entry):
 # shellcheck source=/dev/null
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-triage-lib.sh" 2>/dev/null ||
   { printf 'audit-dispositions-check: cannot load %s/audit-triage-lib.sh\n' "$_GAIA_DISPOSITIONS_DIRECTORY" >&2; exit 3; }
-# shellcheck source=/dev/null
-. "$_GAIA_DISPOSITIONS_DIRECTORY/filing-outcomes-lib.sh"
-# shellcheck source=/dev/null
-. "$_GAIA_DISPOSITIONS_DIRECTORY/audit-pr-sections-lib.sh"
-# shellcheck source=/dev/null
-. "$_GAIA_DISPOSITIONS_DIRECTORY/exclusive-lock-lib.sh"
-# shellcheck source=/dev/null
-. "$_GAIA_DISPOSITIONS_DIRECTORY/audit-dispositions-grade-lib.sh"
-# shellcheck source=/dev/null
-. "$_GAIA_DISPOSITIONS_DIRECTORY/audit-dispositions-snapshot-lib.sh"
+# A library that fails to load would leave its functions undefined, and
+# check-all could then grade part of a round and still exit 0.
+for _dispositions_library in filing-outcomes-lib.sh audit-pr-sections-lib.sh exclusive-lock-lib.sh audit-dispositions-grade-lib.sh audit-dispositions-snapshot-lib.sh; do
+  # shellcheck source=/dev/null
+  . "$_GAIA_DISPOSITIONS_DIRECTORY/$_dispositions_library" 2>/dev/null ||
+    { printf 'audit-dispositions-check: cannot load %s/%s\n' "$_GAIA_DISPOSITIONS_DIRECTORY" "$_dispositions_library" >&2; exit 3; }
+done
 
 _usage() {
   printf 'usage: audit-dispositions-check.sh check|check-all|check-outcomes|waiver-table|pr-sections|residual-count|record-residual|amend-repair-paths|undecided|unsettled-disputes --root <R> --run-folder <D> [--round <r>|--rounds <a>-<b>] [--snapshot-dir <S>] [--finding <file> [--decision accept|waive|fix|fixed|discard|repaired]]\n' >&2

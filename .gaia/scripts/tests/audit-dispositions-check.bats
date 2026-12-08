@@ -420,6 +420,25 @@ tree_state() {
   [ "$before" = "$after" ]
 }
 
+@test "exit 3: each library in the check's load loop, when missing, exits 3 naming it and grades nothing" {
+  local copy="$BATS_TEST_TMPDIR/library-copy" libraries library
+  write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
+  libraries="$(sed -n 's/^for _dispositions_library in \(.*\); do$/\1/p' "$SCRIPT")"
+  [ -n "$libraries" ] || { echo "the check's library loop was not found"; return 1; }
+  for library in $libraries; do
+    printf 'case: %s missing\n' "$library" >&2
+    rm -rf "$copy"
+    mkdir -p "$copy"
+    cp "$SCRIPT" "$SCRIPTS"/*-lib.sh "$copy/"
+    rm "$copy/$library"
+    run bash "$copy/audit-dispositions-check.sh" check --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --round 1
+    [ "$status" -eq 3 ] || { echo "$library missing: status $status: $output"; return 1; }
+    grep -qF -- "cannot load $copy/$library" <<<"$output" || { echo "$output"; return 1; }
+    grep -qF -- 'violation' <<<"$output" && return 1
+  done
+  true
+}
+
 @test "exit 3: each unreadable input (state file, vetoes.json, dispositions file, missing triage library) exits 3 and grades nothing (case table)" {
   local copy="$BATS_TEST_TMPDIR/no-triage-library"
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
@@ -609,7 +628,8 @@ tree_state() {
   PATH="$counter:$PATH" run bash "$shim/audit-dispositions-check.sh" check-all --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --snapshot-dir "$SNAPSHOT_DIRECTORY"
   end_milliseconds="$(perl -MTime::HiRes=time -e 'printf "%d\n", time*1000')"
   green || return 1
-  # A load or jq error part-way would lower the count and could still exit 0.
+  # A failed load one level down (a library a sourced library loads), or a jq
+  # error part-way, would lower the count and could still exit 0.
   grep -qE 'No such file|command not found|cannot load|jq: ' <<<"$output" && { echo "$output"; return 1; }
   [ ! -e "$BATS_TEST_TMPDIR/calls" ] || { echo "evaluator was called"; return 1; }
   jq_calls="$(wc -c <"$BATS_TEST_TMPDIR/jq-calls" | tr -d ' ')"
