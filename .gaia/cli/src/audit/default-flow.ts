@@ -8,6 +8,7 @@
  * offered it.
  */
 import {waitForCi} from './ci.js';
+import {parkOnDiscardedTest} from './discarded-test.js';
 import {repairFinalGate, runFix} from './fix.js';
 import {AuditStop} from './model.js';
 import {runReview} from './review.js';
@@ -67,6 +68,7 @@ const defaultCi = async (
   if (first.kind === 'green') return;
 
   await steps.runFix(context, 'ci', first.findings);
+  parkOnDiscardedTest(context);
 
   const second = await steps.waitForCi(context);
 
@@ -114,7 +116,10 @@ export const runDefaultFlow = async (
       `specialist audit offered: ${signal.reasons.join('; ')}`
     : 'specialist audit not offered: no signal fired';
 
+  // Nothing in the default flow retries a fix, so each fix is checked at once.
+  parkOnDiscardedTest(context);
   await steps.repairFinalGate(context, DEFAULT_FINAL_GATE_REPAIRS);
+  parkOnDiscardedTest(context);
   await steps.runWorthiness(context);
   await defaultCi(context, steps);
   settleLeftovers(context);

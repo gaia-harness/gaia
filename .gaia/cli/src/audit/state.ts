@@ -53,13 +53,16 @@ export type Finding = {
   challengerText?: string;
   /** The required repair approach: a dispute's quoted requirement or a judge's redirect. */
   direction?: string;
+  /**
+   * Set when an abandoned fix reset away the failing test that proved this
+   * finding, holding the ids that fix targeted. While set, no clean verdict.
+   */
+  discardedTestTargets?: string[];
   failureScenario: string;
   file: string;
   id: string;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
-  /** An abandoned fix reset away the failing test that proved it: no clean verdict. */
-  isTestDiscarded?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];

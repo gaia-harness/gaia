@@ -1,11 +1,17 @@
 import {describe, expect, test} from 'vitest';
+import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import {judgeFinding} from '../judge.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
 import type {FlowSteps} from '../run.js';
-import {runFlow} from '../run.js';
-import type {FlowContext, RecordVerdict} from '../state.js';
+import {runFlow, settleLeftovers} from '../run.js';
+import type {
+  Finding,
+  FlowContext,
+  ModelCallRecord,
+  RecordVerdict,
+} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -39,14 +45,54 @@ const argumentAfter = (
   isWanted: (value: string) => boolean
 ): string | undefined => runs.flatMap((run) => run.args).find(isWanted);
 
-type Audit = {context: FlowContext; reason: string; verdict: RecordVerdict};
+type Audit = {
+  /** The model calls made, as the driver collects them for the comment. */
+  calls: ModelCallRecord[];
+  context: FlowContext;
+  reason: string;
+  verdict: RecordVerdict;
+};
+
+type Outcome = Pick<Audit, 'reason' | 'verdict'>;
+
+const outcomeOf = async (run: () => unknown): Promise<Outcome> => {
+  try {
+    await run();
+
+    return {reason: '', verdict: 'clean'};
+  } catch (error) {
+    if (!(error instanceof AuditStop)) throw error;
+
+    return {reason: error.message, verdict: error.verdict};
+  }
+};
+
+// Keeps each call's record, as the driver does before it publishes.
+const recording = (call: FlowContext['call']) => {
+  const calls: ModelCallRecord[] = [];
+
+  return {
+    call: async (...input: Parameters<FlowContext['call']>) => {
+      const result = await call(...input);
+
+      calls.push(result.record);
+
+      return result;
+    },
+    calls,
+  };
+};
+
+// A redirect that commits its fix and settles the finding.
+const WORKING_REDIRECT = {isCommitted: true, isFixed: true};
 
 // The specialist flow with the real judge; every other step is a stand-in that
 // leaves the one security finding standing until the judge rules on it.
 const auditSecurityFinding = async (
-  decision: string
+  decision: string,
+  redirect = WORKING_REDIRECT
 ): Promise<Audit & {prompts: string[]; reasonings: string[]}> => {
-  const {call, specs} = scriptedCalls([
+  const scripted = scriptedCalls([
     () => ({
       structured: {
         approach: 'check the expiry before the lookup',
@@ -56,6 +102,7 @@ const auditSecurityFinding = async (
       },
     }),
   ]);
+  const {call, calls} = recording(scripted.call);
   const context = flowContext(worldEffects(newWorld()), call);
   const reasonings: string[] = [];
   const steps: FlowSteps = {
@@ -77,11 +124,16 @@ const auditSecurityFinding = async (
     runFix: async (_context, label, findings) => {
       const isRedirect = label.startsWith('judge-redirect');
 
-      if (isRedirect) {
+      if (isRedirect && redirect.isFixed) {
         for (const entry of findings) entry.outcome = 'fixed';
       }
 
-      return {after: 'c1', before: 'c0', heldOut: [], isCommitted: isRedirect};
+      return {
+        after: 'c1',
+        before: 'c0',
+        heldOut: [],
+        isCommitted: isRedirect && redirect.isCommitted,
+      };
     },
     runOracles: () => '',
     runPrReview: async () => [],
@@ -97,28 +149,22 @@ const auditSecurityFinding = async (
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
   };
-  const outcome = await runFlow(context, steps).then(
-    (): Omit<Audit, 'context'> => ({reason: '', verdict: 'clean'}),
-    (error: unknown): Omit<Audit, 'context'> => {
-      if (!(error instanceof AuditStop)) throw error;
-
-      return {reason: error.message, verdict: error.verdict};
-    }
-  );
+  const outcome = await outcomeOf(async () => runFlow(context, steps));
 
   return {
     ...outcome,
+    calls,
     context,
-    prompts: specs.map((spec) => spec.prompt),
+    prompts: scripted.specs.map((spec) => spec.prompt),
     reasonings,
   };
 };
 
-const publishedSurfaces = ({context, reason, verdict}: Audit) => {
+const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
   const effects = publishEffects();
   const summary: AuditSummary = {
     ...context.state,
-    calls: [],
+    calls,
     head: HEAD,
     isSpecialistRequested: true,
     pricedCalls: [],
@@ -170,10 +216,9 @@ describe('a judge ruling on a security finding', () => {
       expect(audit.prompts[0]).toContain(String(LINE));
       expect(audit.reasonings).toEqual([REASONING]);
       expect(audit.verdict).toBe(verdict);
-      // A park names the finding, so the local record can be searched for it.
       expect(audit.reason).toBe(
         verdict === 'parked' ?
-          'the judge parked security finding review#1 (reasoning recorded locally)'
+          'the judge parked a security finding (reasoning recorded locally)'
         : ''
       );
 
@@ -187,7 +232,103 @@ describe('a judge ruling on a security finding', () => {
         expect(surface).not.toContain(REASONING.slice(0, 20));
         expect(surface).not.toContain('token-check');
         expect(surface).not.toContain(String(LINE));
+        expect(surface).not.toContain('review#1');
       }
     }
   );
+});
+
+const ID = 'review#1';
+
+const securityFinding = (overrides: Partial<Finding> = {}): Finding =>
+  finding({file: FILE, id: ID, isSecurity: true, line: LINE, ...overrides});
+
+// One security finding already in the audit, then the step under test.
+const auditStep = async (
+  overrides: Partial<Finding>,
+  step: (context: FlowContext, target: Finding) => unknown,
+  reply = ''
+): Promise<Audit> => {
+  const {call, calls} = recording(
+    scriptedCalls([() => ({result: reply})]).call
+  );
+  const context = flowContext(worldEffects(newWorld()), call);
+  const target = securityFinding(overrides);
+
+  context.state.findings.push(target);
+
+  const outcome = await outcomeOf(async () => step(context, target));
+
+  return {...outcome, calls, context};
+};
+
+const leftovers = async (overrides: Partial<Finding>): Promise<Audit> =>
+  auditStep(overrides, (context) => {
+    settleLeftovers(context);
+  });
+
+describe('a diverted security finding', () => {
+  test.each<[string, RecordVerdict, () => Promise<Audit>]>([
+    [
+      'a Critical whose only fix edits a protected path',
+      'parked',
+      async () => leftovers({outcome: 'protected', severity: 'Critical'}),
+    ],
+    ['a Major left open', 'parked', async () => leftovers({})],
+    [
+      'a discarded security test',
+      'parked',
+      async () => leftovers({discardedTestTargets: [ID], outcome: 'recorded'}),
+    ],
+    [
+      'a judge redirect that commits nothing',
+      'parked',
+      async () =>
+        auditSecurityFinding('redirect', {isCommitted: false, isFixed: false}),
+    ],
+    [
+      'a finding that stands after a judge redirect',
+      'parked',
+      async () =>
+        auditSecurityFinding('redirect', {isCommitted: true, isFixed: false}),
+    ],
+    [
+      'a challenger requirement conflict',
+      'parked',
+      async () =>
+        auditStep(
+          {},
+          async (context, target) => challengeFindings(context, [target]),
+          'REQUIREMENT-CONFLICT: two requirements disagree'
+        ),
+    ],
+    [
+      'a fixer dispute the requirements are silent on',
+      'clean',
+      async () =>
+        auditStep(
+          {severity: 'Minor'},
+          async (context, target) =>
+            settleDispute(context, target, 'intended behavior'),
+          'BRIEF-SILENT: nothing covers it'
+        ),
+    ],
+  ])('is named by id on no published surface after %s', async (...row) => {
+    const [, verdict, run] = row;
+    const audit = await run();
+
+    // The id exists upstream, and the case reached the verdict it names.
+    expect(audit.context.state.findings.map((entry) => entry.id)).toContain(ID);
+    expect(audit.verdict).toBe(verdict);
+
+    const {comment, parkDetail, status} = publishedSurfaces(audit);
+
+    expect(comment).toContain('Diverted security findings: 1');
+    expect(status).toBeDefined();
+    expect(parkDetail === undefined).toBe(verdict === 'clean');
+
+    for (const surface of [comment, status, parkDetail ?? '']) {
+      expect(surface).not.toContain(ID);
+    }
+  });
 });

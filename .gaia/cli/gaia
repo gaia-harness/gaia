@@ -28714,6 +28714,37 @@ var waitForCi = async (context) => {
   );
 };
 
+// src/audit/discarded-test.ts
+var discardHeldOut = (session, targets) => {
+  for (const finding of session.heldOut) {
+    finding.outcome = "recorded";
+    finding.discardedTestTargets = targets.map((target) => target.id);
+  }
+  session.heldOut.length = 0;
+};
+var clearReprovenTests = (session, targets) => {
+  if (session.securityPaths.length === 0 || session.heldOut.length > 0) return;
+  const fixed = new Set(
+    targets.filter((target) => target.outcome === "fixed").map((target) => target.id)
+  );
+  for (const finding of session.context.state.findings) {
+    if (finding.discardedTestTargets?.every((id) => fixed.has(id)) === true) {
+      delete finding.discardedTestTargets;
+    }
+  }
+};
+var parkOnDiscardedTest = (context) => {
+  const unproven = context.state.findings.find(
+    (finding) => finding.discardedTestTargets !== void 0
+  );
+  if (unproven === void 0) return;
+  logEvent(context, { finding: unproven.id, kind: "security-test-discarded" });
+  throw new AuditStop(
+    "parked",
+    "an abandoned fix discarded a failing security test (recorded locally)"
+  );
+};
+
 // src/audit/fix.ts
 import path19 from "node:path";
 
@@ -28758,6 +28789,9 @@ var freshStep = (context, base) => {
   while (isTaken(`${base}-${attempt}`)) attempt += 1;
   return `${base}-${attempt}`;
 };
+var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
+var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
+var SECURITY_QUESTION = "A security finding raised a requirement question (recorded locally).";
 var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
 var callRetryingRateLimit = async (context, spec) => {
   const first = await context.call(spec);
@@ -28829,7 +28863,9 @@ var applyChallengerReply = (context, finding, reply) => {
   } else if (keyword === "REQUIREMENT-CONFLICT") {
     finding.challenger = "requirement-conflict";
     const question = `${finding.id} (${findingLocation(finding)}): ${verdictDetail(line)}`;
-    context.state.requirementQuestions.push(question);
+    context.state.requirementQuestions.push(
+      finding.isSecurity ? SECURITY_QUESTION : question
+    );
     finding.notes.push(`challenger: requirement conflict: ${question}`);
     if (isCriticalOrMajor(finding)) {
       logEvent(context, {
@@ -28837,7 +28873,8 @@ var applyChallengerReply = (context, finding, reply) => {
         kind: "challenger",
         verdict: finding.challenger
       });
-      return `the ${finding.severity} finding ${finding.id} conflicts with a stated requirement: every repair breaks another`;
+      const subject = finding.isSecurity ? publicName(finding) : `the ${finding.severity} finding ${finding.id}`;
+      return `${subject} conflicts with a stated requirement: every repair breaks another`;
     }
     finding.outcome = "recorded";
   } else {
@@ -28855,7 +28892,7 @@ var challengeOne = async (context, finding) => {
   const result = await callRetryingRateLimit(context, {
     agent: "audit-refuter",
     kind: "challenger",
-    label: `Second look: ${finding.id}`,
+    label: `Second look: ${publicName(finding)}`,
     prompt: readPrompt(context, "challenger", {
       BRIEF_FILE: context.briefFile,
       LOCATION: findingLocation(finding),
@@ -28865,7 +28902,7 @@ var challengeOne = async (context, finding) => {
       SUMMARY: finding.summary
     }),
     shape: "agentRead",
-    step: freshStep(context, `challenge-${pathSafe(finding.id)}`)
+    step: freshStep(context, `challenge-${publicStem(context, finding)}`)
   });
   return applyChallengerReply(context, finding, result.result);
 };
@@ -28902,11 +28939,11 @@ var challengeFindings = async (context, findings) => {
   if (failures.length > 0) throw failures[0];
 };
 var settleDispute = async (context, finding, reason) => {
-  const step = freshStep(context, `dispute-${pathSafe(finding.id)}`);
+  const step = freshStep(context, `dispute-${publicStem(context, finding)}`);
   const result = await callStep(context, {
     agent: "audit-refuter",
     kind: "dispute",
-    label: `Dispute: ${finding.id}`,
+    label: `Dispute: ${publicName(finding)}`,
     prompt: readPrompt(context, "dispute", {
       BRIEF_FILE: context.briefFile,
       LOCATION: findingLocation(finding),
@@ -28933,7 +28970,7 @@ var settleDispute = async (context, finding, reason) => {
   } else {
     finding.outcome = "recorded";
     context.state.requirementQuestions.push(
-      `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
+      finding.isSecurity ? SECURITY_QUESTION : `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
     );
   }
   logEvent(context, {
@@ -29506,6 +29543,41 @@ var commitAndPush = (session, label, record2) => {
   return staged;
 };
 
+// src/audit/fix-dispositions.ts
+var writeDispositions = (context, file2, {
+  findings,
+  round,
+  tree
+}) => {
+  const text = `${JSON.stringify(
+    {
+      enforcement_paths_allowed: [],
+      entries: findings.map((finding) => ({
+        direction: finding.direction ?? "",
+        disposition: "fix",
+        failure_mode: finding.failureScenario,
+        finding_class: findingClass(finding),
+        line: finding.line ?? 0,
+        member: "code-review",
+        path: finding.file || "unknown",
+        reason: finding.source,
+        severity: finding.severity,
+        suggested_fix: "",
+        title: finding.summary
+      })),
+      root: context.root,
+      round,
+      schema: 1,
+      tree
+    },
+    void 0,
+    2
+  )}
+`;
+  context.effects.writeFile(file2, text);
+  return sha256(text);
+};
+
 // src/audit/fix-security.ts
 import path18 from "node:path";
 var securityKinds = ["access", "forgery", "secret"];
@@ -29608,13 +29680,6 @@ var holdOutRedTest = (session, test, snapshot) => {
     standing.challengerText = "a failing security test is not challenged";
     session.heldOut.push(standing);
   }
-};
-var discardHeldOut = (session) => {
-  for (const finding of session.heldOut) {
-    finding.outcome = "recorded";
-    finding.isTestDiscarded = true;
-  }
-  session.heldOut.length = 0;
 };
 var runWrittenTest = async (session, test, snapshot) => {
   if (runSecurityTest(session, test.file)) {
@@ -29746,39 +29811,6 @@ var repairWriterFile = async (session, file2, gate) => {
 var PR_BODY_FILE = "PR body";
 var MAX_GATE_REPAIRS = 2;
 var BASELINE_TIMEOUT_SECONDS = 600;
-var writeDispositions = (context, file2, {
-  findings,
-  round,
-  tree
-}) => {
-  const text = `${JSON.stringify(
-    {
-      enforcement_paths_allowed: [],
-      entries: findings.map((finding) => ({
-        direction: finding.direction ?? "",
-        disposition: "fix",
-        failure_mode: finding.failureScenario,
-        finding_class: findingClass(finding),
-        line: finding.line ?? 0,
-        member: "code-review",
-        path: finding.file || "unknown",
-        reason: finding.source,
-        severity: finding.severity,
-        suggested_fix: "",
-        title: finding.summary
-      })),
-      root: context.root,
-      round,
-      schema: 1,
-      tree
-    },
-    void 0,
-    2
-  )}
-`;
-  context.effects.writeFile(file2, text);
-  return sha256(text);
-};
 var openSession = (context, round, findings) => {
   const folder = path19.join(context.auditFolder, `fix-${round}`);
   context.effects.mkdir(folder);
@@ -29940,12 +29972,13 @@ var runFix = async (context, label, findings) => {
   const session = openSession(context, record2.round, targets);
   try {
     await fixAndCommit(session, { findings: targets, label, record: record2 });
+    if (record2.isCommitted) clearReprovenTests(session, targets);
   } catch (error62) {
     resetTree(context);
     if (!(error62 instanceof FixAbandoned)) throw error62;
     record2.outcome = `not committed: ${error62.message}`;
     context.state.securityTests.splice(securityTestsBefore);
-    discardHeldOut(session);
+    discardHeldOut(session, targets);
     context.state.tests.push(
       `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
     );
@@ -30049,11 +30082,11 @@ var judgeFinding = async (context, finding, why) => {
     source,
     summary
   }));
-  const step = freshStep(context, `judge-${pathSafe(finding.id)}`);
+  const step = freshStep(context, `judge-${publicStem(context, finding)}`);
   const result = await callStep(context, {
     jsonSchema: JUDGE_OUTPUT_SCHEMA,
     kind: "judge",
-    label: `Judge: ${finding.id}`,
+    label: `Judge: ${publicName(finding)}`,
     model: "opus",
     prompt: readPrompt(context, "judge", {
       BRIEF_FILE: context.briefFile,
@@ -30087,7 +30120,7 @@ var judgeFinding = async (context, finding, why) => {
   };
   const reasoning = ruling.reasoning.slice(0, RULING_REASONING_LIMIT);
   context.state.rulings.push(
-    finding.isSecurity ? `Judge on ${finding.id}: ${ruling.decision}.` : `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
+    finding.isSecurity ? `Judge on a security finding: ${ruling.decision}.` : `Judge on ${finding.id} (${findingLocation(finding)}): ${ruling.decision} (asked ${ruling.asked}). ${reasoning}`
   );
   logEvent(context, {
     asked: ruling.asked,
@@ -30430,22 +30463,24 @@ var reviewFix = async (flow, step, fix) => {
 var isProtectedCritical = (finding) => finding.outcome === "protected" && finding.severity === "Critical";
 var parkProtectedCritical = (finding) => {
   throw park(
-    `${finding.id}: a confirmed Critical whose only fix edits a protected path`
+    `${publicName(finding)}: a confirmed Critical whose only fix edits a protected path`
   );
 };
 var followRedirect = async (flow, finding, approach) => {
-  const label = `judge-redirect-${pathSafe(finding.id)}`;
+  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
   finding.direction = approach;
   const fix = await fixAndHold(flow, label, [finding]);
   if (!fix.isCommitted) {
-    throw park(`the judge's redirect for ${finding.id} committed nothing`);
+    throw park(
+      `the judge's redirect for ${publicName(finding)} committed nothing`
+    );
   }
   if (isProtectedCritical(finding)) parkProtectedCritical(finding);
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
   const [stands] = confirmedFindings([...found, finding]);
   if (stands !== void 0) {
     throw park(
-      `a confirmed ${stands.severity} stands after the judge's redirect: ${stands.id}`
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`
     );
   }
   const minors = openFindings(found);
@@ -30463,7 +30498,7 @@ var judgeStanding = async (flow, why) => {
       const ruling = await steps.judgeFinding(context, finding, why);
       if (ruling.decision === "park") {
         throw park(
-          finding.isSecurity ? `the judge parked security finding ${finding.id} (reasoning recorded locally)` : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
+          finding.isSecurity ? "the judge parked a security finding (reasoning recorded locally)" : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
       if (ruling.decision === "refute") {
@@ -30473,6 +30508,7 @@ var judgeStanding = async (flow, why) => {
       }
     }
   }
+  parkOnDiscardedTest(context);
 };
 var fixReview = async (flow, { label, maximumFixReviews }, { fix, review }) => {
   const { context } = flow;
@@ -30509,7 +30545,10 @@ var boundedFix = async (flow, findings, bound) => {
   );
 };
 var reviewOnce = async (flow, label, fix) => {
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) {
+    parkOnDiscardedTest(flow.context);
+    return;
+  }
   await reviewFix(flow, `${label}-fix-review`, fix);
   await judgeStanding(flow, `${label}: still standing after its fix review`);
 };
@@ -30559,17 +30598,10 @@ var settleLeftovers = (context) => {
   );
   if (leftOpen !== void 0) {
     throw park(
-      `a confirmed ${leftOpen.severity} was left open: ${leftOpen.id}`
+      `a confirmed ${leftOpen.severity} was left open: ${publicName(leftOpen)}`
     );
   }
-  const unproven = context.state.findings.find(
-    (finding) => finding.isTestDiscarded === true
-  );
-  if (unproven !== void 0) {
-    throw park(
-      `an abandoned fix discarded the failing security test behind ${unproven.id}`
-    );
-  }
+  parkOnDiscardedTest(context);
   for (const finding of context.state.findings) {
     if (finding.outcome === "open") finding.outcome = "recorded";
     if (!finding.isSecurity && ["polish", "protected", "recorded"].includes(finding.outcome)) {
@@ -30632,6 +30664,7 @@ var defaultCi = async (context, steps) => {
   const first = await steps.waitForCi(context);
   if (first.kind === "green") return;
   await steps.runFix(context, "ci", first.findings);
+  parkOnDiscardedTest(context);
   const second = await steps.waitForCi(context);
   if (second.kind === "new-failures") {
     throw new AuditStop(
@@ -30659,7 +30692,9 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
     return;
   }
   context.state.routeReason = signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered: no signal fired";
+  parkOnDiscardedTest(context);
   await steps.repairFinalGate(context, DEFAULT_FINAL_GATE_REPAIRS);
+  parkOnDiscardedTest(context);
   await steps.runWorthiness(context);
   await defaultCi(context, steps);
   settleLeftovers(context);
@@ -31431,6 +31466,11 @@ var codeSpan = (text) => {
   const fence = "`".repeat(longestRun + 1);
   return `${fence} ${text} ${fence}`;
 };
+var asSentenceEnd = (reason) => {
+  const text = reason.trim() || "no reason was recorded";
+  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
+  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
+};
 var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
 var listOr = (items) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1) ?? ""}`;
@@ -31657,7 +31697,7 @@ var openingLines = (summary) => {
   const name = isSpecialistAudit(summary) ? "Specialist audit" : "Audit";
   const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
   const figures = `${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}, ${plural2(summary.calls.length, "model call")}.`;
-  const line = summary.verdict === "clean" ? `${subject}: ${openingOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${summary.reason.trim().replace(/(?<![!.?])[!.?]+$/, "") || "no reason was recorded"}.`;
+  const line = summary.verdict === "clean" ? `${subject}: ${openingOutcome(summary.findings)}. ${figures}` : `${subject}: ${summary.verdict} because ${asSentenceEnd(summary.reason)}`;
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var sourcesText = (sources) => {

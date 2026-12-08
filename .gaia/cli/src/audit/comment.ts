@@ -8,6 +8,7 @@ import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
 import {
+  asSentenceEnd,
   cell,
   codeSpan,
   duration,
@@ -136,7 +137,7 @@ const openingLines = (summary: AuditSummary): string[] => {
   const line =
     summary.verdict === 'clean' ?
       `${subject}: ${openingOutcome(summary.findings)}. ${figures}`
-    : `${subject}: ${summary.verdict} because ${summary.reason.trim().replace(/(?<![!.?])[!.?]+$/, '') || 'no reason was recorded'}.`;
+    : `${subject}: ${summary.verdict} because ${asSentenceEnd(summary.reason)}`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
 };

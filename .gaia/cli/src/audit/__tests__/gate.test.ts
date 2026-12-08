@@ -137,12 +137,24 @@ describe('runBounded', () => {
 
   test('a command that exited before the deadline is no timeout while it waits to be reaped', () => {
     // The command stops the wrapper, so it stays unreaped, with a grandchild
-    // left in its group, when the watcher wakes. The grandchild ignores TERM
-    // and resumes the wrapper afterwards.
-    const result = runBounded({effects: realEffects, root: tmpdir()}, 1, [
+    // left in its group, when the watcher wakes. TERM is ignored before the
+    // fork so the grandchild never has an untrapped moment, and the pause
+    // before STOP lets the wrapper fork its watcher first. The grandchild
+    // resumes the wrapper; the backstop, in a group of its own (`set -m`) that
+    // the watcher cannot kill, keeps a lost resume from hanging this
+    // synchronous run past any vitest timeout.
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 3, [
       'bash',
       '-c',
-      `(trap '' TERM; sleep 3; kill -CONT $PPID) >/dev/null 2>&1 & kill -STOP $PPID`,
+      [
+        "trap '' TERM",
+        'set -m',
+        '(sleep 15; kill -CONT $PPID) >/dev/null 2>&1 &',
+        'set +m',
+        '(sleep 6; kill -CONT $PPID) >/dev/null 2>&1 &',
+        'sleep 1',
+        'kill -STOP $PPID',
+      ].join('\n'),
     ]);
 
     expect(result.exitCode).toBe(0);

@@ -8,8 +8,14 @@
  * worthiness pass and the CI wait. The flow returns on clean and throws
  * `AuditStop` to park; nothing in it can add a round.
  */
-import {challengeFindings, confirmedFindings, pathSafe} from './challenge.js';
+import {
+  challengeFindings,
+  confirmedFindings,
+  publicName,
+  publicStem,
+} from './challenge.js';
 import {waitForCi} from './ci.js';
+import {parkOnDiscardedTest} from './discarded-test.js';
 import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runOracles} from './gate.js';
@@ -93,7 +99,7 @@ const isProtectedCritical = (finding: Finding): boolean =>
 
 const parkProtectedCritical = (finding: Finding): never => {
   throw park(
-    `${finding.id}: a confirmed Critical whose only fix edits a protected path`
+    `${publicName(finding)}: a confirmed Critical whose only fix edits a protected path`
   );
 };
 
@@ -104,14 +110,16 @@ const followRedirect = async (
   finding: Finding,
   approach: string
 ): Promise<void> => {
-  const label = `judge-redirect-${pathSafe(finding.id)}`;
+  const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
   finding.direction = approach;
 
   const fix = await fixAndHold(flow, label, [finding]);
 
   if (!fix.isCommitted) {
-    throw park(`the judge's redirect for ${finding.id} committed nothing`);
+    throw park(
+      `the judge's redirect for ${publicName(finding)} committed nothing`
+    );
   }
 
   if (isProtectedCritical(finding)) parkProtectedCritical(finding);
@@ -121,7 +129,7 @@ const followRedirect = async (
 
   if (stands !== undefined) {
     throw park(
-      `a confirmed ${stands.severity} stands after the judge's redirect: ${stands.id}`
+      `a confirmed ${stands.severity} stands after the judge's redirect: ${publicName(stands)}`
     );
   }
 
@@ -156,7 +164,7 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
         // describes the open hole.
         throw park(
           finding.isSecurity ?
-            `the judge parked security finding ${finding.id} (reasoning recorded locally)`
+            'the judge parked a security finding (reasoning recorded locally)'
           : `the judge parked ${finding.id}: ${ruling.reasoning}`.slice(0, 300)
         );
       }
@@ -169,6 +177,9 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
       }
     }
   }
+
+  // The redirects above are the last retry of anything this bound fixed.
+  parkOnDiscardedTest(context);
 };
 
 type Bound = {label: string; maximumFixReviews: number};
@@ -234,7 +245,11 @@ const reviewOnce = async (
   label: string,
   fix: FixOutcome
 ): Promise<void> => {
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) {
+    parkOnDiscardedTest(flow.context);
+
+    return;
+  }
 
   await reviewFix(flow, `${label}-fix-review`, fix);
   await judgeStanding(flow, `${label}: still standing after its fix review`);
@@ -315,19 +330,11 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   if (leftOpen !== undefined) {
     throw park(
-      `a confirmed ${leftOpen.severity} was left open: ${leftOpen.id}`
+      `a confirmed ${leftOpen.severity} was left open: ${publicName(leftOpen)}`
     );
   }
 
-  const unproven = context.state.findings.find(
-    (finding) => finding.isTestDiscarded === true
-  );
-
-  if (unproven !== undefined) {
-    throw park(
-      `an abandoned fix discarded the failing security test behind ${unproven.id}`
-    );
-  }
+  parkOnDiscardedTest(context);
 
   for (const finding of context.state.findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';

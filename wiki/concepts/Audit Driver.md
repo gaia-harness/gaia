@@ -63,7 +63,7 @@ An interrupted run writes the record and the comment only. When the PR's head is
 <!-- gaia:maintainer-only:start -->
 ## Source
 
-`.gaia/cli/src/audit/`. `index.ts`'s header owns the usage, the output lines and the exit codes; `run.ts`'s header owns the specialist flow's order and counts (`MAXIMUM_FIX_REVIEWS`). Preflight `preflight.ts`; trusted machinery `machinery.ts` (`trustedMachineryPaths`); routes `default-flow.ts`, `run.ts`, `route.ts`; stages `review.ts`, `challenge.ts` (with `settleDispute`), `fix.ts`, `judge.ts`, `pr-review.ts`, `ci.ts`; gate tiers `gate.ts`; the signal and its file schema, including its maintainer-only key, `signal.ts`; the verdict `publish.ts` and `state.ts` (`recordVerdicts`). Each park reason is thrown where it arises in `run.ts`, `default-flow.ts`, `challenge.ts`, `ci.ts` and `fix.ts`.
+`.gaia/cli/src/audit/`. `index.ts`'s header owns the usage, the output lines and the exit codes; `run.ts`'s header owns the specialist flow's order and counts (`MAXIMUM_FIX_REVIEWS`). Preflight `preflight.ts`; trusted machinery `machinery.ts` (`trustedMachineryPaths`); routes `default-flow.ts`, `run.ts`, `route.ts`; stages `review.ts`, `challenge.ts` (with `settleDispute`), `fix.ts`, `judge.ts`, `pr-review.ts`, `ci.ts`; gate tiers `gate.ts`; the signal and its file schema, including its maintainer-only key, `signal.ts`; the verdict `publish.ts` and `state.ts` (`recordVerdicts`). Each park reason is thrown where it arises in `run.ts`, `default-flow.ts`, `challenge.ts`, `ci.ts`, `fix.ts` and `discarded-test.ts`.
 <!-- gaia:maintainer-only:end -->
 
 See [[PR Merge Workflow]], [[Quality Gate]], [[Autonomy Switch]].

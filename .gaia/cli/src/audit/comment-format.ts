@@ -40,6 +40,17 @@ export const codeSpan = (text: string): string => {
   return `${fence} ${text} ${fence}`;
 };
 
+/**
+ * A stop reason closing a sentence: a run of periods or ellipses becomes one
+ * period, and a question or exclamation keeps its own mark.
+ */
+export const asSentenceEnd = (reason: string): string => {
+  const text = reason.trim() || 'no reason was recorded';
+  const stripped = text.replace(/(?<![.…])[.…]+$/, '') || text;
+
+  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
+};
+
 export const plural = (count: number, word: string): string =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
 

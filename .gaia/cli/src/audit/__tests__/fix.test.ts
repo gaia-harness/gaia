@@ -555,7 +555,13 @@ describe('the security writer', () => {
     expect(() => {
       settleLeftovers(context);
     }).toThrow(
-      `an abandoned fix discarded the failing security test behind ${raised[0]?.id ?? ''}`
+      new AuditStop(
+        'parked',
+        'an abandoned fix discarded a failing security test (recorded locally)'
+      )
+    );
+    expect(effects.files.get(`${AUDIT}/events.jsonl`)).toContain(
+      `"finding":"${raised[0]?.id ?? ''}"`
     );
   });
 

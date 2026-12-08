@@ -321,14 +321,17 @@ describe('renderComment', () => {
     expect(text).toContain('parked because the retry path is not covered.\n');
   });
 
-  test.each(['the build broke...', 'the build broke?!', ' the build broke.\n'])(
-    'the opening line ends the reason %j in one period',
-    (reason) => {
-      const text = renderComment(summary({reason, verdict: 'parked'}));
+  test.each([
+    ['the build broke...', 'the build broke.'],
+    ['the build broke…', 'the build broke.'],
+    ['the build broke?!', 'the build broke?!'],
+    [' the build broke.\n', 'the build broke.'],
+    ['...', '...'],
+  ])('the opening line ends the reason %j once', (reason, shown) => {
+    const text = renderComment(summary({reason, verdict: 'parked'}));
 
-      expect(text).toContain('parked because the build broke.\n');
-    }
-  );
+    expect(text).toContain(`parked because ${shown}\n`);
+  });
 
   test('a diverted security finding appears only as a count', () => {
     const text = renderComment(

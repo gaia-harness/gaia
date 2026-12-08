@@ -5,18 +5,15 @@
  */
 import path from 'node:path';
 import {settlePreAuditCi} from './ci.js';
+import {clearReprovenTests, discardHeldOut} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {
   applyDispositions,
   commitAndPush,
   excludeUntracked,
-  findingClass,
 } from './fix-commit.js';
-import {
-  discardHeldOut,
-  repairWriterFile,
-  runSecurityWriters,
-} from './fix-security.js';
+import {writeDispositions} from './fix-dispositions.js';
+import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
   callFixer,
@@ -51,45 +48,6 @@ export const PR_BODY_FILE = 'PR body';
 const MAX_GATE_REPAIRS = 2;
 
 const BASELINE_TIMEOUT_SECONDS = 600;
-
-const writeDispositions = (
-  context: FlowContext,
-  file: string,
-  {
-    findings,
-    round,
-    tree,
-  }: {findings: readonly Finding[]; round: number; tree: string}
-): string => {
-  const text = `${JSON.stringify(
-    {
-      enforcement_paths_allowed: [],
-      entries: findings.map((finding) => ({
-        direction: finding.direction ?? '',
-        disposition: 'fix',
-        failure_mode: finding.failureScenario,
-        finding_class: findingClass(finding),
-        line: finding.line ?? 0,
-        member: 'code-review',
-        path: finding.file || 'unknown',
-        reason: finding.source,
-        severity: finding.severity,
-        suggested_fix: '',
-        title: finding.summary,
-      })),
-      root: context.root,
-      round,
-      schema: 1,
-      tree,
-    },
-    undefined,
-    2
-  )}\n`;
-
-  context.effects.writeFile(file, text);
-
-  return sha256(text);
-};
 
 const openSession = (
   context: FlowContext,
@@ -306,6 +264,8 @@ export const runFix = async (
 
   try {
     await fixAndCommit(session, {findings: targets, label, record});
+
+    if (record.isCommitted) clearReprovenTests(session, targets);
   } catch (error) {
     // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
     // fixer's uncommitted edits; the next run would start on them.
@@ -316,7 +276,7 @@ export const runFix = async (
     record.outcome = `not committed: ${error.message}`;
     // The reset discarded this round's security tests with its fixes.
     context.state.securityTests.splice(securityTestsBefore);
-    discardHeldOut(session);
+    discardHeldOut(session, targets);
     context.state.tests.push(
       `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
     );
