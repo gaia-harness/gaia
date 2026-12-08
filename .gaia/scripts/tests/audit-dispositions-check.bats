@@ -429,6 +429,10 @@ tree_state() {
   [ -n "$libraries" ] || { echo "the check's library table was not found"; return 1; }
   rows="$(sed -n "/^_dispositions_loads='\$/,/^'\$/p" "$SCRIPT" | sed '1d;$d' | grep -c .)"
   [ "$(grep -c . <<<"$libraries")" -eq "$rows" ] || { echo "derived only, of $rows rows: $libraries"; return 1; }
+  # Pinned here: the derivations above both read the table, so a row dropped
+  # from it would otherwise just be checked no more.
+  [ "$(sort <<<"$libraries")" = "$(printf '%s\n' audit-dispositions-grade-lib.sh audit-dispositions-snapshot-lib.sh audit-pr-sections-lib.sh exclusive-lock-lib.sh filing-outcomes-lib.sh)" ] ||
+    { echo "load table: $libraries"; return 1; }
   for library in $libraries; do
     printf 'case: %s missing\n' "$library" >&2
     rm -rf "$copy"
@@ -614,7 +618,8 @@ tree_state() {
 }
 
 @test "cost: check-all over nine snapshotted rounds never calls the evaluator and stays inside its jq, git and awk budgets" {
-  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" tool real_tool jq_calls git_calls awk_calls count start_milliseconds end_milliseconds
+  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" tool real_tool jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
+  local other_tools='git awk sed grep sort uniq tr cut wc head tail cat mktemp rm mv cp mkdir dirname basename shasum sha256sum bash sh sleep date find xargs perl gh'
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
@@ -636,13 +641,14 @@ tree_state() {
   # calls over the nine rounds. The ceiling of seven a round lets one added
   # call a round (61) through as harmless headroom, while grading each round
   # twice (77) fails. The count cannot tell a duplicated grade pass, also one
-  # call a round, from that harmless call. git and awk launches are counted too,
-  # with a ceiling of one a round (the run measured none), so a call per
-  # finding fails. Anything else (another process, a lock wait) is unbounded;
-  # the elapsed time is printed, never asserted.
+  # call a round, from that harmless call. Every other tool shimmed below has a
+  # ceiling of one launch a round (the run measured at most that), so a call
+  # per finding fails; grep, measured at two a round, gets three, and sleep
+  # none, since a passing check-all has nothing to wait for. A tool not in the
+  # list is unbounded; the elapsed time is printed, never asserted.
   mkdir -p "$counter"
-  for tool in jq git awk; do
-    real_tool="$(command -v "$tool")"
+  for tool in jq $other_tools; do
+    real_tool="$(command -v "$tool")" || continue
     : >"$BATS_TEST_TMPDIR/$tool-calls"
     printf '#!/bin/sh\nprintf x >>"%s"\nexec "%s" "$@"\n' "$BATS_TEST_TMPDIR/$tool-calls" "$real_tool" >"$counter/$tool"
     chmod +x "$counter/$tool"
@@ -656,13 +662,20 @@ tree_state() {
   grep -qE 'No such file|command not found|cannot load|jq: ' <<<"$output" && { echo "$output"; return 1; }
   [ ! -e "$BATS_TEST_TMPDIR/calls" ] || { echo "evaluator was called"; return 1; }
   jq_calls="$(wc -c <"$BATS_TEST_TMPDIR/jq-calls" | tr -d ' ')"
-  git_calls="$(wc -c <"$BATS_TEST_TMPDIR/git-calls" | tr -d ' ')"
-  awk_calls="$(wc -c <"$BATS_TEST_TMPDIR/awk-calls" | tr -d ' ')"
-  echo "check-all over 9 snapshots: $jq_calls jq, $git_calls git, $awk_calls awk calls, $((end_milliseconds - start_milliseconds)) ms" >&3
+  echo "check-all over 9 snapshots: $jq_calls jq calls, $((end_milliseconds - start_milliseconds)) ms" >&3
   [ "$jq_calls" -gt 0 ] || { echo "the jq counter saw no call; the PATH shim did not apply"; return 1; }
   [ "$jq_calls" -le $((7 * 9)) ] || { echo "jq calls: $jq_calls"; return 1; }
-  [ "$git_calls" -le $((1 * 9)) ] || { echo "git calls: $git_calls"; return 1; }
-  [ "$awk_calls" -le $((1 * 9)) ] || { echo "awk calls: $awk_calls"; return 1; }
+  for tool in $other_tools; do
+    [ -e "$BATS_TEST_TMPDIR/$tool-calls" ] || continue
+    tool_calls="$(wc -c <"$BATS_TEST_TMPDIR/$tool-calls" | tr -d ' ')"
+    echo "$tool: $tool_calls calls" >&3
+    case "$tool" in
+      grep) ceiling=$((3 * 9)) ;;
+      sleep) ceiling=0 ;;
+      *) ceiling=$((1 * 9)) ;;
+    esac
+    [ "$tool_calls" -le "$ceiling" ] || { echo "$tool calls: $tool_calls"; return 1; }
+  done
 }
 
 # --- every finding disposed, divert, visibility, outcomes, triage, PR sections ---
