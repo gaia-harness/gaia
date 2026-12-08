@@ -3292,3 +3292,19 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
   echo "case: case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught"
   case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught
 }
+
+# W29. The shell-lint workflow carries a required check and has a dispatch lane,
+# and a dispatch has no paths-filter output, so a filter-gated step that does not
+# admit the event skips and the check greens having linted nothing.
+@test "W29: every filter-gated step in shell-lint.yml admits workflow_dispatch" {
+  require_yaml_parser
+  local job_id expression gates count=0 gaps=""
+  gates="$(read_workflow filterifs "$REPO_ROOT/.github/workflows/shell-lint.yml")" || return 1
+  while IFS=$'\t' read -r job_id expression; do
+    [ -n "$job_id" ] || continue
+    count=$((count + 1))
+    printf '%s' "$expression" | grep -qF -- "|| github.event_name == 'workflow_dispatch'" || gaps="${gaps}${job_id}: excludes workflow_dispatch -> ${expression}"$'\n'
+  done <<<"$gates"
+  [ "$count" -gt 0 ] || { echo "no step in shell-lint.yml is gated on steps.filter.outputs.; W29 asserted nothing" >&2; return 1; }
+  [ -z "$gaps" ] || { printf '%s' "$gaps" >&2; return 1; }
+}

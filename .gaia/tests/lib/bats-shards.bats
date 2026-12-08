@@ -595,6 +595,24 @@ seed_anchor_tree() {
   [ -n "$(cost_outliers "$SCRIPT" HOOKS_COST_OUTLIERS)" ]
 }
 
+# S19. The walk puts the largest file by bytes in the first bucket, and the
+# first anchor takes that bucket too, so any other first anchor stacks on it
+# while S16 stays green.
+# bats test_tags=whole-tree
+@test "S19: the first scripts cost outlier is the group's largest file by bytes" {
+  local first_outlier largest suite_path
+  first_outlier="$(cost_outliers "$SCRIPT" | sed -n 1p)"
+  largest="$(discover_independent "$SCRIPTS_TESTS_DIRECTORY_DEFAULT" | while IFS= read -r suite_path; do
+    printf '%s %s\n' "$(wc -c <"$REPO_ROOT/$suite_path" | tr -d ' ')" "$suite_path"
+  done | LC_ALL=C sort -k1,1nr -k2,2 | sed -n 1p)"
+  [ -n "$largest" ] || { echo "no scripts suite discovered"; return 1; }
+  # An empty anchor list is legitimate and stacks nothing.
+  [ -z "$first_outlier" ] || [ "${largest##*/}" = "$first_outlier" ] || {
+    echo "first anchor is $first_outlier, largest suite is ${largest##*/}"
+    return 1
+  }
+}
+
 # A6. Proves S16's property comes from the anchoring and not from the byte
 # packing happening to separate the two files anyway. Both arms run over the
 # same seam, so the only difference between them is the list.
