@@ -46,14 +46,12 @@
 #
 # HONEST LIMITS. The Bash arm inherits both parsers' limits (their headers name
 # them): a path in a variable not set by a plain assignment earlier in the
-# same command, or set by one from fragments that never spell a guarded path
-# (the raw pre-filter admits a call to the Bash arm only when the command spells
-# one, so `CLAUDE_DIR=.claude; rm $CLAUDE_DIR/hooks/h.sh` passes), a path built
-# by substitution, reached by a `cd` and a relative name, or written through
-# `eval` or an interpreter script passes. So does a path named through a
-# `${NAME}` followed by a name character (`${P}hooks/h.sh`) or any other
-# `${...}` form (`${P%/}/h.sh`) when the variable's value is not protected and
-# is not a directory whose every entry is protected (such as `.claude/hooks`). So
+# same command, a path built by substitution, reached by a `cd` and a relative
+# name, or written through `eval` or an interpreter script passes. So does a
+# path named through a `${NAME}` followed by a name character (`${P}hooks/h.sh`)
+# or any other `${...}` form (`${P%/}/h.sh`) when the variable's value is not
+# protected and is not a directory whose every entry is protected (such as
+# `.claude/hooks`). So
 # does a path one statement reads into a file another statement's writer reads,
 # as it would across two calls. A line the statement reading cannot split (its
 # header names the shapes), or one past an expansion cap, is read whole, its
@@ -91,7 +89,9 @@ _gate_directory="${BASH_SOURCE[0]%/*}"
 # Raw pre-filter, before any fork: every call this hook can bind names the
 # AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
-# ordinary Bash call stops here. The spellings are matched against the payload
+# ordinary Bash call stops here. A Bash or Monitor command that may assemble one
+# from a plain assignment (gaia_autonomy_may_assemble_guarded_spelling) goes on
+# to the Bash arm too. The spellings are matched against the payload
 # from the tool_input key on, because the fields before it (transcript_path,
 # cwd) are paths under `.claude/` on every call; a payload without the key is
 # matched whole. With the spellings' library unloadable the pre-filter is
@@ -105,7 +105,9 @@ case "$payload" in
   *AskUserQuestion*) ;;
   *)
     if type gaia_autonomy_names_guarded_spelling >/dev/null 2>&1 &&
-      ! gaia_autonomy_names_guarded_spelling "$_gate_region"; then
+      ! gaia_autonomy_names_guarded_spelling "$_gate_region" &&
+      ! { [[ "$payload" =~ \"tool_name\":\ ?\"(Bash|Monitor)\" ]] &&
+        gaia_autonomy_may_assemble_guarded_spelling "$_gate_region"; }; then
       exit 0
     fi
     ;;
@@ -216,8 +218,8 @@ load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
 # refusal would be permanent. In that one state (such an operation in progress
 # and the library unloadable) exactly the commands below pass; widening the set
 # opens the gate. The pattern admits only an optional `git -C <path>` prefix and
-# these fixed words, so no shell metacharacter can ride along. A call naming no
-# harness path never reaches this check (the raw pre-filter exits first).
+# these fixed words, so no shell metacharacter can ride along. A call the raw
+# pre-filter lets go never reaches this check.
 # Bash runs a sourced file up to its first syntax error, so a conflict hunk
 # late in the library still defines the early functions: loadable means every
 # function the gate calls, or the protected-write arm fails open on a

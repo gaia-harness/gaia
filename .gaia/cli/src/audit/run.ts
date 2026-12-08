@@ -383,7 +383,7 @@ export const runFlow = async (
   }
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
-  steps.runOracles(context);
+  await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);
   settleLeftovers(context);

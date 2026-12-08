@@ -86,6 +86,26 @@ no_jq_path() {
   [[ "$output" != *"load "* ]]
 }
 
+@test "the raw pre-filter lets an expansion with no assignment exit, and sends an assignment named by an expansion on to the gate" {
+  local bin="$BATS_TEST_TMPDIR/catonly" command payload
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  for command in 'ls $TMPDIR' 'git log --format=%H -1' 'D=out; ls out'; do
+    echo "case: exits at the pre-filter: $command"
+    payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
+    run env PATH="$bin" "$(command -v bash)" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$(command -v bash)" "$HOOK"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"exit 0"* ]]
+    [[ "$output" != *"_gate_scripts="* ]]
+  done
+  # Past the pre-filter the gate needs tools this PATH lacks, so its exit
+  # status says nothing here; the trace alone shows how far it got.
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=out; ls $D"}}')
+  run env PATH="$bin" "$(command -v bash)" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$(command -v bash)" "$HOOK"
+  [[ "$output" == *"_gate_scripts="* ]]
+}
+
 @test "the raw pre-filter reads the library: a dropped spelling lets the call skip a gate that would refuse it" {
   local input
   spellings_tree

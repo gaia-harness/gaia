@@ -229,7 +229,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
-  const waited = context.effects.run(
+  const waited = await context.effects.runAsync(
     'bash',
     [
       path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),

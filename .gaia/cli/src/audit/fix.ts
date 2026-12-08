@@ -25,7 +25,7 @@ import {
   trackedChanges,
   verifyWithRetry,
 } from './fix-session.js';
-import {runBounded, runGate} from './gate.js';
+import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -49,11 +49,11 @@ const MAX_GATE_REPAIRS = 2;
 
 const BASELINE_TIMEOUT_SECONDS = 600;
 
-const openSession = (
+const openSession = async (
   context: FlowContext,
   round: number,
   findings: readonly Finding[]
-): FixSession => {
+): Promise<FixSession> => {
   const folder = path.join(context.auditFolder, `fix-${round}`);
 
   context.effects.mkdir(folder);
@@ -69,7 +69,7 @@ const openSession = (
     tree,
   });
   const baselineFile = path.join(folder, 'baseline.json');
-  const baseline = runBounded(context, BASELINE_TIMEOUT_SECONDS, [
+  const baseline = await runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
     'bash',
     path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),
     'baseline',
@@ -122,7 +122,7 @@ const isIdle = (session: FixSession): boolean =>
 /** The fix tier after the fix, each failing step repaired once, two in all. */
 const gateWithRepairs = async (session: FixSession): Promise<void> => {
   const repaired = new Set<string>();
-  let gate = runGate(session.context, 'fix', `fix-${session.round}-1`);
+  let gate = await runGate(session.context, 'fix', `fix-${session.round}-1`);
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -163,7 +163,8 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
       await verifyWithRetry(session, [...session.securityPaths, ...gatePaths]);
     }
 
-    gate = runGate(
+    // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
+    gate = await runGate(
       session.context,
       'fix',
       `fix-${session.round}-${repaired.size + 1}`
@@ -210,7 +211,7 @@ const fixAndCommit = async (
 
   await settlePreAuditCi(session.context);
 
-  const committedPaths = commitAndPush(session, label, record);
+  const committedPaths = await commitAndPush(session, label, record);
 
   await applyDispositions(session, findings, committedPaths);
   logEvent(session.context, {
@@ -260,7 +261,7 @@ export const runFix = async (
   context.state.fixes.push(record);
 
   const securityTestsBefore = context.state.securityTests.length;
-  const session = openSession(context, record.round, targets);
+  const session = await openSession(context, record.round, targets);
 
   try {
     await fixAndCommit(session, {findings: targets, label, record});
@@ -319,7 +320,7 @@ export const repairFinalGate = async (
   const repaired = new Set<string>();
   const heldOut: Finding[] = [];
   const repairs: Finding[] = [];
-  let gate = runGate(context, 'final', 'final-1');
+  let gate = await runGate(context, 'final', 'final-1');
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -348,7 +349,8 @@ export const repairFinalGate = async (
     const outcome = await runFix(context, 'final-gate', repair ? [repair] : []);
 
     heldOut.push(...outcome.heldOut);
-    gate = runGate(context, 'final', `final-${repaired.size + 1}`);
+    // eslint-disable-next-line no-await-in-loop -- the final tier reruns on the repair just committed
+    gate = await runGate(context, 'final', `final-${repaired.size + 1}`);
   }
 
   // A step that now passes was repaired, whatever the fixer's own entry said.

@@ -11,11 +11,9 @@
  * prints `audit publish-failed head <sha>`: the PR may carry no verdict, or a
  * clean status on a PR `gh pr ready` failed to take out of draft.
  */
-import path from 'node:path';
 import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
-import {parseValueFlags} from '../util/parse-value-flags.js';
-import {resolveRepoRoot} from '../util/repo-root.js';
+import {parseAuditArguments} from './arguments.js';
 import {auditFlow} from './audit-flow.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
@@ -48,14 +46,15 @@ type AuditSession = {
   /** One supervised model call; its record joins `calls`. */
   call: StepCall;
   calls: ModelCallRecord[];
+  /** The driver's effects, with each long step held in `model.children`. */
   effects: Effects;
-  /** Set by the driver's signal: no further model call may spawn. */
+  /** Set by the driver's signal: no further model call or long step may spawn. */
   isInterrupted: boolean;
-  /** Set when the flow has ended: no further model call may spawn. */
+  /** Set when the flow has ended: no further model call or long step may spawn. */
   isStopped: boolean;
   model: ModelContext;
   options: AuditOptions;
-  /** Calls started and not yet settled, so a stop can wait them out. */
+  /** Calls and long steps started and not yet settled, so a stop can wait them out. */
   pendingCalls: Set<Promise<unknown>>;
   preflight: Preflight;
   state: AuditState;
@@ -106,9 +105,9 @@ const stopFor = (error: unknown): Stop => {
 // Resolves on the flow's own end; rejects with an interrupting AuditStop the
 // moment the driver gets SIGINT or SIGTERM. However the flow ends, a call it
 // started and never awaited (a sibling of one that failed) may still be
-// running: `session.call` stops spawning, every live child's group is killed,
-// and the killed calls settle, so each joins `calls` before anything
-// publishes. The flow itself is not cancelled.
+// running: `session.call` and `session.effects.runAsync` stop spawning, every
+// live child's group is killed, and the killed calls settle, so each joins
+// `calls` before anything publishes. The flow itself is not cancelled.
 const runUntilSignal = async (
   session: AuditSession,
   flow: AuditFlow
@@ -140,7 +139,32 @@ const refuseWhenStopped = (session: AuditSession): void => {
   }
 
   if (session.isStopped) {
-    throw new Error('a model call started after the audit flow ended');
+    throw new Error(
+      'a model call or long step started after the audit flow ended'
+    );
+  }
+};
+
+// A killed call or step settles into `pendingCalls` before anything
+// publishes, and its result never reaches the flow once the driver stopped.
+const tracked = async <T>(
+  session: AuditSession,
+  start: () => Promise<T>
+): Promise<T> => {
+  refuseWhenStopped(session);
+
+  const running = start();
+
+  session.pendingCalls.add(running);
+
+  try {
+    const result = await running;
+
+    refuseWhenStopped(session);
+
+    return result;
+  } finally {
+    session.pendingCalls.delete(running);
   }
 };
 
@@ -183,31 +207,27 @@ export const runAudit = async (
   };
 
   const session: AuditSession = {
-    call: async (spec) => {
-      refuseWhenStopped(session);
-
-      const running = callModel(model, {
-        ...spec,
-        deadlineSeconds: deadlineSecondsFor(
-          spec.kind,
-          preflight.reviewTimeoutSeconds
-        ),
-      });
-
-      session.pendingCalls.add(running);
-
-      try {
-        const result = await running;
-
-        refuseWhenStopped(session);
-
-        return result;
-      } finally {
-        session.pendingCalls.delete(running);
-      }
-    },
+    call: async (spec) =>
+      tracked(session, async () =>
+        callModel(model, {
+          ...spec,
+          deadlineSeconds: deadlineSecondsFor(
+            spec.kind,
+            preflight.reviewTimeoutSeconds
+          ),
+        })
+      ),
     calls,
-    effects,
+    effects: {
+      ...effects,
+      runAsync: async (command, args, runOptions) =>
+        tracked(session, async () =>
+          effects.runAsync(command, args, {
+            ...runOptions,
+            children: model.children,
+          })
+        ),
+    },
     isInterrupted: false,
     isStopped: false,
     model,
@@ -302,57 +322,6 @@ export const runAudit = async (
   process.stdout.write(`audit ${verdict} head ${head}\n`);
 
   return exitCode;
-};
-
-const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
-
-const SPECIALIST_FLAG = '--specialist';
-
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist]`. */
-export const parseAuditArguments = (
-  argv: readonly string[],
-  currentDirectory: string
-):
-  | {message: string; ok: false}
-  | {
-      ok: true;
-      value: {
-        baseBranch?: string;
-        isSpecialist: boolean;
-        pr: number;
-        root: string;
-      };
-    } => {
-  if (argv[0] !== 'run') return {message: 'expected `run`', ok: false};
-
-  const rest = argv.slice(1);
-  const parsed = parseValueFlags(
-    rest.filter((argument) => argument !== SPECIALIST_FLAG),
-    FLAGS
-  );
-
-  if (!parsed.ok) return parsed;
-  if (parsed.state.json) return {message: 'unknown flag: --json', ok: false};
-
-  const {base, pr, root} = parsed.state.collected;
-
-  if (pr === undefined || !/^[1-9]\d{0,9}$/.test(pr)) {
-    return {message: '--pr needs a PR number', ok: false};
-  }
-
-  if (root !== undefined && !path.isAbsolute(root)) {
-    return {message: '--root needs an absolute path', ok: false};
-  }
-
-  return {
-    ok: true,
-    value: {
-      ...(base === undefined ? {} : {baseBranch: base}),
-      isSpecialist: rest.includes(SPECIALIST_FLAG),
-      pr: Number(pr),
-      root: root ?? resolveRepoRoot(currentDirectory),
-    },
-  };
 };
 
 /** The `audit` subcommand. */

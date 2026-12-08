@@ -153,6 +153,26 @@ describe('renderComment', () => {
     );
   });
 
+  test('sources read to the end with no requirement say the audit judged the code alone', () => {
+    const text = renderComment(
+      summary({
+        requirements: [],
+        sources: {
+          captureRows: 29,
+          droppedRows: 0,
+          issues: [7],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.'
+    );
+    expect(text).not.toContain('**Judged against:**');
+  });
+
   test('unfixed and security findings share one subject in the offer clause', () => {
     const text = renderComment(
       summary({

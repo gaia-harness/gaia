@@ -95,7 +95,17 @@ const callResult = (overrides: Partial<CallResult>): CallResult => ({
   ...overrides,
 });
 
-const fakeCall = (results: CallResult[]) => {
+// The marker a distiller that read its whole input echoes: the input's last line.
+const READ = 'read the whole input';
+
+const lastLineOf = (effects: FakeEffects): string =>
+  (effects.files.get(`${FOLDER}/distiller-input.md`) ?? '')
+    .trim()
+    .split('\n')
+    .at(-1) ?? '';
+
+/** A reply whose `endMarker` is READ gets the real marker at call time. */
+const fakeCall = (results: CallResult[], effects?: FakeEffects) => {
   const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
 
   const call = async (
@@ -106,7 +116,11 @@ const fakeCall = (results: CallResult[]) => {
 
     if (next === undefined) throw new Error('unexpected call');
 
-    return next;
+    const structured = next.structured as undefined | {endMarker?: string};
+
+    return effects !== undefined && structured?.endMarker === READ ?
+        {...next, structured: {...structured, endMarker: lastLineOf(effects)}}
+      : next;
   };
 
   return {call, specs};
@@ -217,7 +231,10 @@ describe('buildBrief', () => {
       withCaptures(fakeEffects({onRun: githubWith('Do the thing.', [7])}))
     );
     const requirements = [{id: 'Q1', source: 'prompt', text: 'build it'}];
-    const {call, specs} = fakeCall([callResult({structured: {requirements}})]);
+    const {call, specs} = fakeCall(
+      [callResult({structured: {endMarker: READ, requirements}})],
+      effects
+    );
 
     const brief = await buildBrief(input(effects), call);
 
@@ -229,7 +246,7 @@ describe('buildBrief', () => {
       }),
     ]);
     expect(effects.files.get(`${FOLDER}/distiller-input.md`)).toMatch(
-      /## 1\. message at [\s\S]*# issue #7: Issue[\s\S]*# PR description\n\nDo the thing\./
+      /## 1\. message at [\s\S]*# issue #7: Issue[\s\S]*# PR description\n\nDo the thing\.\n[\s\S]*# End of input\n\nEND-[0-9a-f]{16}\n$/
     );
     expect(brief.sources).toEqual({
       captureRows: 3,
@@ -255,10 +272,13 @@ describe('buildBrief', () => {
 
   test('one unreadable reply is retried; two park the audit', async () => {
     const effects = template(fakeEffects({onRun: githubWith('Body.')}));
-    const retried = fakeCall([
-      callResult({structured: {wrong: true}}),
-      callResult({structured: {requirements: []}}),
-    ]);
+    const retried = fakeCall(
+      [
+        callResult({structured: {wrong: true}}),
+        callResult({structured: {endMarker: READ, requirements: []}}),
+      ],
+      effects
+    );
 
     await buildBrief(input(effects), retried.call);
     expect(retried.specs.map((spec) => spec.step)).toEqual([
@@ -275,6 +295,38 @@ describe('buildBrief', () => {
       new AuditStop(
         'parked',
         'the distiller returned no requirement list twice'
+      )
+    );
+  });
+
+  test('a reply without the input end marker is retried; twice parks the audit', async () => {
+    const effects = template(fakeEffects({onRun: githubWith('Body.')}));
+    const recovered = fakeCall(
+      [
+        callResult({structured: {endMarker: 'END-0', requirements: []}}),
+        callResult({
+          structured: {
+            endMarker: READ,
+            requirements: [{id: 'Q1', source: 'PR description', text: 'x'}],
+          },
+        }),
+      ],
+      effects
+    );
+
+    const recoveredBrief = await buildBrief(input(effects), recovered.call);
+
+    expect(recoveredBrief.requirements).toHaveLength(1);
+
+    const unread = fakeCall([
+      callResult({structured: {endMarker: '', requirements: []}}),
+      callResult({structured: {endMarker: 'END-0', requirements: []}}),
+    ]);
+
+    await expect(buildBrief(input(effects), unread.call)).rejects.toEqual(
+      new AuditStop(
+        'parked',
+        'the requirement distiller did not read its whole input'
       )
     );
   });

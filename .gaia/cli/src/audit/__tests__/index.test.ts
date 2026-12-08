@@ -1,11 +1,13 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {parseAuditArguments} from '../arguments.js';
+import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
-import {offerLine, parseAuditArguments, runAudit} from '../index.js';
+import {offerLine, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
 import type {AuditState} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
+import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
@@ -30,7 +32,8 @@ const bashScript = (call: RunCall): string =>
 // proceed; `overrides` answers first.
 const passingEffects = (
   overrides: (call: RunCall) => ReturnType<typeof ok> | undefined = () =>
-    undefined
+    undefined,
+  onRunAsync?: RunAsyncHandler
 ): FakeEffects => {
   const effects = fakeEffects({
     onRun: (call) => {
@@ -76,6 +79,7 @@ const passingEffects = (
 
       return undefined;
     },
+    onRunAsync,
   });
 
   effects.files.set(
@@ -404,6 +408,30 @@ describe('runAudit', () => {
       reason: 'the driver received SIGTERM',
       verdict: 'interrupted',
     });
+  });
+
+  test('a signal during a long step kills its group, the step settles, and no further step spawns', async () => {
+    const effects = passingEffects(undefined, () => 'pending');
+    const seen: {liveWhileRunning?: number[]; outcome?: unknown} = {};
+
+    const flow: AuditFlow = async (session) => {
+      const context = {effects: session.effects, root: OPTIONS.root};
+      const step = runBoundedAsync(context, 900, ['pnpm', 'lint']);
+
+      seen.liveWhileRunning = [...session.model.children];
+      effects.raise('SIGINT');
+      seen.outcome = await step.catch((error: unknown) => error);
+      await runBoundedAsync(context, 900, ['pnpm', 'build']);
+    };
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(4);
+    expect(seen.liveWhileRunning).toEqual([9000]);
+    expect(effects.signals).toEqual([{pid: 9000, signal: 'SIGKILL'}]);
+    expect(seen.outcome).toBeInstanceOf(AuditStop);
+    expect(effects.liveRuns).toEqual([]);
+    expect(
+      effects.runs.filter((run) => run.isAsync).map((run) => argvOf(run))
+    ).toEqual([['pnpm', 'lint']]);
   });
 
   test('after a signal the flow can spawn no further call, and the killed call still joins the record', async () => {

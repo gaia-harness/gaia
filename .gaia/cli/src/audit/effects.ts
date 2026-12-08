@@ -17,6 +17,10 @@ import {
 import {atomicWriteFileSync} from '../util/atomic-write.js';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import {run} from '../util/run-process.js';
+import type {ChildRegistry} from './supervise.js';
+
+/** A long step's options: `children` holds its group while it runs. */
+export type AsyncRunOptions = RunOptions & {children?: ChildRegistry};
 
 export type DetachedChild = {exited: Promise<ChildExit>; pid: number};
 
@@ -43,6 +47,15 @@ export type Effects = {
     args: readonly string[],
     options?: RunOptions
   ) => ProcessResult;
+  /**
+   * Runs a long step as the leader of its own process group, so the driver's
+   * signal handler can run, and kill the group, while it waits.
+   */
+  runAsync: (
+    command: string,
+    args: readonly string[],
+    options?: AsyncRunOptions
+  ) => Promise<ProcessResult>;
   /** Calls `callback` after `ms`; returns the canceller. */
   setTimer: (ms: number, callback: () => void) => () => void;
   /** Starts `command` as the leader of its own process group, stdin closed. */
@@ -92,6 +105,102 @@ const killGroupReal = (pid: number, signal: GroupSignal): void => {
   }
 };
 
+// A deadline's exit code, as `timeout(1)` reports one.
+const TIMED_OUT_EXIT = 124;
+
+// Long enough for a test runner or dev server to flush and exit on TERM,
+// short enough that a wedged group stops soon after.
+const GROUP_KILL_GRACE_MILLISECONDS = 5000;
+
+// The group is signalled again once the command itself exits: a grandchild
+// left in it (a test worker, a dev server) would hold the output pipes open,
+// and `close` would wait on it past any deadline. The group leaves `children`
+// only on `close`, so the driver's signal still reaches such a leftover.
+const runAsyncReal = async (
+  command: string,
+  args: readonly string[],
+  options: AsyncRunOptions = {}
+): Promise<ProcessResult> =>
+  new Promise((resolve) => {
+    const child = spawn(command, [...args], {
+      cwd: options.cwd ?? process.cwd(),
+      detached: true,
+      env: options.env ?? process.env,
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    });
+    const pid = child.pid ?? -1;
+    const output = {stderr: '', stdout: ''};
+    const step: {
+      deadline?: NodeJS.Timeout;
+      exitCode?: number;
+      hasTimedOut: boolean;
+      isSettled: boolean;
+    } = {hasTimedOut: false, isSettled: false};
+    const timers: NodeJS.Timeout[] = [];
+
+    const stopGroup = (): void => {
+      killGroupReal(pid, 'SIGTERM');
+      timers.push(
+        setTimeout(() => {
+          killGroupReal(pid, 'SIGKILL');
+        }, GROUP_KILL_GRACE_MILLISECONDS)
+      );
+    };
+
+    const settle = (result: ProcessResult): void => {
+      if (step.isSettled) return;
+      step.isSettled = true;
+      clearTimeout(step.deadline);
+      for (const timer of timers) clearTimeout(timer);
+      options.children?.delete(pid);
+      resolve(result);
+    };
+
+    if (pid > 1) options.children?.add(pid);
+
+    if (options.timeoutSeconds !== undefined) {
+      step.deadline = setTimeout(() => {
+        step.hasTimedOut = true;
+        stopGroup();
+      }, options.timeoutSeconds * 1000);
+    }
+
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      output.stdout += chunk;
+    });
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      output.stderr += chunk;
+    });
+    child.on('error', (error: Error) => {
+      settle({exitCode: 127, stderr: error.message, stdout: ''});
+    });
+    child.on('exit', (code) => {
+      // A timeout is reported only when the command itself was still running
+      // at the deadline, never for a leftover the group stop below catches.
+      clearTimeout(step.deadline);
+      // A signal-terminated command has no code; it is no success.
+      step.exitCode = code ?? 1;
+      stopGroup();
+    });
+    child.on('close', () => {
+      if (step.hasTimedOut) {
+        settle({
+          exitCode: TIMED_OUT_EXIT,
+          stderr: `${output.stderr}timed out after ${options.timeoutSeconds}s\n`,
+          stdout: output.stdout,
+        });
+
+        return;
+      }
+
+      settle({exitCode: step.exitCode ?? 1, ...output});
+    });
+
+    // A command that exits without reading its stdin must not fail the step.
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(options.input);
+  });
+
 const onSignalReal = (handler: (signal: GroupSignal) => void): (() => void) => {
   const onInterrupt = (): void => {
     handler('SIGINT');
@@ -128,6 +237,7 @@ export const realEffects: Effects = {
     }
   },
   run,
+  runAsync: runAsyncReal,
   setTimer: (ms, callback) => {
     const timer = setTimeout(callback, ms);
 

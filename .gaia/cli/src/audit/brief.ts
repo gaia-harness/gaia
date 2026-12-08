@@ -6,6 +6,7 @@ import {z} from 'zod';
  * the issues the PR closes, and the PR description. Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
@@ -67,7 +68,11 @@ const captureRowSchema = z.looseObject({
   ts: z.string(),
 });
 
-const distilledSchema = z.object({requirements: z.array(requirementSchema)});
+const distilledSchema = z.object({
+  /** The input's last line, echoed back: proof the distiller read to its end. */
+  endMarker: z.string(),
+  requirements: z.array(requirementSchema),
+});
 
 export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
 
@@ -251,6 +256,14 @@ const renderDistillerInput = (
   return sections.join('\n');
 };
 
+// The marker is a digest of the input, so only a distiller that read to the
+// last line can echo it; the same input always gives the same marker.
+const withEndMarker = (input: string): {marker: string; text: string} => {
+  const marker = `END-${createHash('sha256').update(input).digest('hex').slice(0, 16)}`;
+
+  return {marker, text: `${input}\n# End of input\n\n${marker}\n`};
+};
+
 /**
  * Replaces any requirement the secret-write hook would refuse to write, so a
  * key pasted into a prompt never reaches the PR comment. A hook that cannot
@@ -287,14 +300,20 @@ const renderBrief = (requirements: readonly Requirement[]): string =>
     `# Requirements\n\n${NO_REQUIREMENTS_LINE}\n`
   : `# Requirements\n\n${requirements.map(requirementLine).join('\n')}\n`;
 
+type DistillAttempt =
+  | {kind: 'invalid'}
+  | {kind: 'ok'; requirements: Requirement[]}
+  | {kind: 'unread'};
+
 const distill = async (
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>,
-  prompt: string
+  prompt: string,
+  marker: string
 ): Promise<Requirement[]> => {
   const attempt = async (
     step: string,
     label: string
-  ): Promise<Requirement[] | undefined> => {
+  ): Promise<DistillAttempt> => {
     const result = await call({
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
       kind: 'distiller',
@@ -311,20 +330,24 @@ const distill = async (
 
     const parsed = distilledSchema.safeParse(result.structured);
 
-    return result.isOk && parsed.success ? parsed.data.requirements : undefined;
+    if (!result.isOk || !parsed.success) return {kind: 'invalid'};
+
+    return parsed.data.endMarker.trim() === marker ?
+        {kind: 'ok', requirements: parsed.data.requirements}
+      : {kind: 'unread'};
   };
-  const requirements =
-    (await attempt('distiller-1', 'Brief')) ??
-    (await attempt('distiller-2', 'Brief (retry)'));
+  const first = await attempt('distiller-1', 'Brief');
+  const final =
+    first.kind === 'ok' ? first : await attempt('distiller-2', 'Brief (retry)');
 
-  if (requirements === undefined) {
-    throw new AuditStop(
-      'parked',
-      'the distiller returned no requirement list twice'
-    );
-  }
+  if (final.kind === 'ok') return final.requirements;
 
-  return requirements;
+  throw new AuditStop(
+    'parked',
+    final.kind === 'unread' ?
+      'the requirement distiller did not read its whole input'
+    : 'the distiller returned no requirement list twice'
+  );
 };
 
 /** Builds the brief and writes `brief.md` into the audit folder. */
@@ -360,11 +383,19 @@ export const buildBrief = async (
       throw new Error('cannot read .gaia/audit/prompts/distiller.md');
     }
 
-    effects.writeFile(inputFile, renderDistillerInput(kept, context, dropped));
+    const distillerInput = withEndMarker(
+      renderDistillerInput(kept, context, dropped)
+    );
+
+    effects.writeFile(inputFile, distillerInput.text);
     requirements = redactSecrets(
       effects,
       {machineryRoot, root},
-      await distill(call, template.replaceAll('{{INPUT_FILE}}', inputFile))
+      await distill(
+        call,
+        template.replaceAll('{{INPUT_FILE}}', inputFile),
+        distillerInput.marker
+      )
     );
   }
 

@@ -1,5 +1,6 @@
-import type {ProcessResult, RunOptions} from '../../util/run-process.js';
+import type {ProcessResult} from '../../util/run-process.js';
 import type {
+  AsyncRunOptions,
   DetachedChild,
   DetachedSpec,
   Effects,
@@ -10,6 +11,8 @@ import type {
 export type FakeEffects = Effects & {
   advance: (ms: number) => void;
   files: Map<string, string>;
+  /** The pids of the long steps still running, in start order. */
+  liveRuns: number[];
   /** Fires the driver's SIGINT/SIGTERM handler. */
   raise: (signal: GroupSignal) => void;
   runs: RunCall[];
@@ -20,7 +23,9 @@ export type FakeEffects = Effects & {
 export type RunCall = {
   args: readonly string[];
   command: string;
-  options?: RunOptions;
+  /** Set on a long step, run through `runAsync`. */
+  isAsync?: true;
+  options?: AsyncRunOptions;
 };
 
 /** The command a call runs, with a bounded run's deadline wrapper taken off. */
@@ -29,7 +34,15 @@ export const argvOf = (call: RunCall): readonly string[] =>
     call.args.slice(4)
   : [call.command, ...call.args];
 
+/** `pending`: the long step runs until its group is signalled. */
+export type RunAsyncHandler = (
+  call: RunCall
+) => 'pending' | ProcessResult | undefined;
+
 type RunHandler = (call: RunCall) => ProcessResult | undefined;
+
+// Clear of the detached children's fake pids.
+const FIRST_RUN_PID = 9000;
 
 export const ok = (stdout = ''): ProcessResult => ({
   exitCode: 0,
@@ -44,12 +57,14 @@ export const fail = (stderr = 'failed', exitCode = 1): ProcessResult => ({
 });
 
 /**
- * `onRun` answers each `run`; an unanswered one exits 0 with no output.
- * `onSpawn` decides each detached child.
+ * `onRun` answers each `run`, and each `runAsync` `onRunAsync` leaves
+ * unanswered; an unanswered one exits 0 with no output. `onSpawn` decides
+ * each detached child.
  */
 export const fakeEffects = (
   options: {
     onRun?: RunHandler;
+    onRunAsync?: RunAsyncHandler;
     onSpawn?: (spec: DetachedSpec, effects: FakeEffects) => DetachedChild;
     start?: Date;
   } = {}
@@ -57,6 +72,8 @@ export const fakeEffects = (
   let clock = (options.start ?? new Date('2026-12-06T00:00:00Z')).getTime();
   const timers: {at: number; callback: () => void; live: boolean}[] = [];
   const handlers = new Set<(signal: GroupSignal) => void>();
+  const pendingRuns = new Map<number, (result: ProcessResult) => void>();
+  let nextRunPid = FIRST_RUN_PID;
   const effects: FakeEffects = {
     advance: (ms) => {
       clock += ms;
@@ -74,7 +91,10 @@ export const fakeEffects = (
     files: new Map(),
     killGroup: (pid, signal) => {
       effects.signals.push({pid, signal});
+      pendingRuns.get(pid)?.(fail(`killed by ${signal}`));
+      pendingRuns.delete(pid);
     },
+    liveRuns: [],
     mkdir: () => {},
     now: () => new Date(clock),
     onSignal: (handler) => {
@@ -94,6 +114,30 @@ export const fakeEffects = (
       effects.runs.push(call);
 
       return options.onRun?.(call) ?? ok();
+    },
+    runAsync: async (command, args, runOptions) => {
+      const call: RunCall = {args, command, isAsync: true, options: runOptions};
+      const pid = nextRunPid;
+
+      nextRunPid += 1;
+      effects.runs.push(call);
+      runOptions?.children?.add(pid);
+      effects.liveRuns.push(pid);
+
+      try {
+        const answer = options.onRunAsync?.(call);
+
+        if (answer === 'pending') {
+          return await new Promise<ProcessResult>((resolve) => {
+            pendingRuns.set(pid, resolve);
+          });
+        }
+
+        return answer ?? options.onRun?.(call) ?? ok();
+      } finally {
+        runOptions?.children?.delete(pid);
+        effects.liveRuns = effects.liveRuns.filter((live) => live !== pid);
+      }
     },
     runs: [],
     setTimer: (ms, callback) => {

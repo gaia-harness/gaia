@@ -96,7 +96,7 @@ const harness = (script: Script): Harness => {
 
       return fixOutcome(label, isCommitted);
     },
-    runOracles: () => {
+    runOracles: async () => {
       log.push('oracles');
 
       return '';

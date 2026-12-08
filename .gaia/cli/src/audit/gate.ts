@@ -96,9 +96,12 @@ const LOG_TAIL_CHARACTERS = 20_000;
 // inside it, so the watcher reports that it fired through its own exit status
 // (9, from a TERM trap set only once it has fired, so an earlier TERM kills it
 // outright), never a temp file that needs a writable TMPDIR.
-// It fires only while the command itself is still running: its process group
-// also holds for a leftover grandchild, and `kill -0` also succeeds on an
-// exited command not yet reaped, which `ps` shows as `Z`.
+// It reports a timeout only when the command itself was still running at the
+// deadline: its process group also holds for a leftover grandchild, and
+// `kill -0` also succeeds on an exited command not yet reaped, which `ps`
+// shows as `Z`. Once the command exits, its group is stopped (TERM, then KILL
+// past a five-second grace): a grandchild left in it would hold the output
+// pipe, and the synchronous caller would wait on it past the bound.
 const BOUNDED_RUN_SCRIPT = [
   'set -m',
   // eslint-disable-next-line no-template-curly-in-string -- bash parameter expansion, not a template
@@ -120,8 +123,13 @@ const BOUNDED_RUN_SCRIPT = [
   'status=$?',
   'kill -- "-$watcher" 2>/dev/null',
   'wait "$watcher" 2>/dev/null',
+  'watched=$?',
+  'if kill -TERM -- "-$child" 2>/dev/null; then',
+  '  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 -- "-$child" 2>/dev/null || break; sleep 0.5; done',
+  '  kill -KILL -- "-$child" 2>/dev/null',
+  'fi',
   // A caller that reports only stderr would otherwise print no cause at all.
-  String.raw`[ "$?" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
+  String.raw`[ "$watched" -ne 9 ] || { printf "timed out after %ss\n" "$1" >&2; exit 124; }`,
   'exit "$status"',
 ].join('\n');
 
@@ -129,6 +137,11 @@ const BOUNDED_RUN_SCRIPT = [
 type BoundedCommand = Pick<RunOptions, 'env' | 'input'> & {
   argv: readonly string[];
 };
+
+const asBounded = (
+  command: BoundedCommand | readonly string[]
+): BoundedCommand =>
+  Array.isArray(command) ? {argv: command} : (command as BoundedCommand);
 
 /**
  * Runs a command in the audited root under a deadline (exit 124 past it, with
@@ -140,14 +153,33 @@ export const runBounded = (
   timeoutSeconds: number,
   command: BoundedCommand | readonly string[]
 ): ProcessResult => {
-  const {argv, env, input}: BoundedCommand =
-    Array.isArray(command) ? {argv: command} : (command as BoundedCommand);
+  const {argv, env, input} = asBounded(command);
 
   return context.effects.run(
     'bash',
     ['-c', BOUNDED_RUN_SCRIPT, 'bounded-run', String(timeoutSeconds), ...argv],
     {cwd: context.root, env, input}
   );
+};
+
+/**
+ * `runBounded` for a long step: the command leads its own process group, held
+ * in the driver's child registry while it runs, so an interrupt can kill it.
+ */
+export const runBoundedAsync = async (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  timeoutSeconds: number,
+  command: BoundedCommand | readonly string[]
+): Promise<ProcessResult> => {
+  const {argv, env, input} = asBounded(command);
+  const [program = '', ...args] = argv;
+
+  return context.effects.runAsync(program, args, {
+    cwd: context.root,
+    env,
+    input,
+    timeoutSeconds,
+  });
 };
 
 /**
@@ -230,11 +262,11 @@ const tierSteps = (
  * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
  * header line naming the step.
  */
-export const runGate = (
+export const runGate = async (
   context: FlowContext,
   tier: GateTier,
   label: string
-): GateResult => {
+): Promise<GateResult> => {
   const logFile = path.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, tier, changedPaths(context, tier));
 
@@ -244,7 +276,8 @@ export const runGate = (
       `===== ${step.name}: ${[step.command, ...step.args].join(' ')}\n`
     );
 
-    const result = runBounded(context, step.timeoutSeconds, [
+    // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
+    const result = await runBoundedAsync(context, step.timeoutSeconds, [
       step.command,
       ...step.args,
     ]);
@@ -275,12 +308,12 @@ export const runGate = (
  * Runs react-doctor, knip and the advisories over the audited change. The
  * table is advisory only: it is shown in the comment and never gates.
  */
-export const runOracles = (context: FlowContext): string => {
+export const runOracles = async (context: FlowContext): Promise<string> => {
   const script = path.join(
     context.machineryRoot,
     '.gaia/scripts/audit-frontend-oracles.sh'
   );
-  const result = runBounded(context, ORACLES_TIMEOUT_SECONDS, [
+  const result = await runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
     'bash',
     script,
     '--root',

@@ -454,6 +454,30 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
   done
 }
 
+# bats test_tags=protected
+@test "a protected path is refused however a plain assignment assembles it, even when the command never spells a guarded path whole" {
+  local command tool
+  switch_on
+  for tool in Bash Monitor; do
+    for command in \
+      'D=.claude; rm $D/hooks/h.sh' \
+      'CLAUDE_DIR=.claude; rm $CLAUDE_DIR/hooks/h.sh' \
+      'D=.claude; printf x > "$D/hooks/h.sh"' \
+      'D=.claude; rm ${D}/rules/r.md' \
+      'F=CLAUDE; rm $F.md' \
+      'D=.gaia/scr; F=ipts/main-root-lib.sh; rm $D$F'; do
+      echo "case: $tool $command"
+      call "$tool" "$(jq -nc --arg command "$command" '{command: $command}')"
+      denied
+    done
+  done
+  for command in 'D=/tmp/d; rm $D/x' 'D=out; printf x > $D/x' 'ls -la /tmp'; do
+    echo "case: allowed $command"
+    bash_call "$command"
+    silent
+  done
+}
+
 # padded_past_cap <cap>: a command that binds P to a protected path, pads past
 # <cap> so the gate reads it whole, then removes $P.
 padded_past_cap() {

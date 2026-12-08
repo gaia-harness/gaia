@@ -5,6 +5,7 @@ Read {{INPUT_FILE}} to its end. One Read call returns only a bounded part from t
 - `# Captures, oldest first`: the user's prompts (`prompt`), the user's menu answers (`answer`), and messages other sessions sent to this one (`message`).
 - One `# issue #<n>` section for each issue the pull request closes.
 - `# PR description`.
+- `# End of input`, whose last line is the end marker.
 
 You may read any repository file a capture or issue names, such as a brief, a spec or an issue file. Read it at the current checkout; it may already hold the work's own edits.
 
@@ -17,6 +18,8 @@ A requirement is a statement by the user of what to build or change, or of how t
 5. An issue body and the PR description state requirements too. Where they conflict with the user's later prompts or answers, the user's later words win.
 6. Write each requirement as one self-contained sentence a reviewer can check against the code. Keep the user's specifics: names, paths, numbers, limits. Merge duplicates.
 7. Never copy a secret, token, password or key into the list, even where the user pasted one.
+
+Return `endMarker`: the input's last line, copied exactly. It proves you read the whole input; never guess it.
 
 Return the list in the structured output: `requirements`, each with:
 

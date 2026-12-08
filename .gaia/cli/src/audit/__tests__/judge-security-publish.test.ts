@@ -135,7 +135,7 @@ const auditSecurityFinding = async (
         isCommitted: isRedirect && redirect.isCommitted,
       };
     },
-    runOracles: () => '',
+    runOracles: async () => '',
     runPrReview: async () => [],
     runReview: async (_context, {step}) => {
       if (step !== 'review') return [];

@@ -169,12 +169,38 @@ const sourcesText = (sources: BriefSources): string => {
   return `${listAnd(items)}${noIssues}.${dropped}`;
 };
 
+// The approved wording joins with no serial comma, unlike `listAnd`. Empty
+// when there was no source at all.
+const emptySourcesText = (sources: BriefSources): string => {
+  const items = [
+    ...(sources.captureRows > 0 ?
+      [plural(sources.captureRows, 'captured prompt')]
+    : []),
+    ...(sources.usedPrDescription ? ['the PR description'] : []),
+    ...(sources.issues.length > 0 ?
+      [plural(sources.issues.length, 'closing issue')]
+    : []),
+  ];
+  const last = items.pop() ?? '';
+
+  return items.length === 0 ? last : `${items.join(', ')} and ${last}`;
+};
+
 const judgedAgainstLines = (summary: AuditSummary): string[] => {
   const read =
     summary.sources === undefined ?
       'nothing; the audit stopped before reading its sources.'
     : sourcesText(summary.sources);
-  const count = summary.requirements.length;
+  const {requirements, sources} = summary;
+  const count = requirements.length;
+  const emptySources = sources === undefined ? '' : emptySourcesText(sources);
+
+  // Sources the distiller provably read to the end, yet no requirement.
+  if (count === 0 && emptySources !== '') {
+    return [
+      `No requirement found in ${emptySources}; the audit judged against the code alone.`,
+    ];
+  }
 
   if (count === 0) {
     return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];
@@ -182,7 +208,7 @@ const judgedAgainstLines = (summary: AuditSummary): string[] => {
 
   return [
     `**Judged against:** ${read} ${plural(count, 'requirement')}:`,
-    ...summary.requirements.map((requirement) =>
+    ...requirements.map((requirement) =>
       requirementLine({...requirement, text: cell(requirement.text)})
     ),
   ];
