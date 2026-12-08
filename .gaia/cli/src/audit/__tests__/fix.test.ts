@@ -4,8 +4,8 @@ import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
 import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {settleLeftovers} from '../run.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,

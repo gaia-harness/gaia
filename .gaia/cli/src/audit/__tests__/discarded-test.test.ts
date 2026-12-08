@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {settleLeftovers} from '../run.js';
 import {
   finding,
   fixer,
@@ -242,6 +242,7 @@ describe('a discarded security test', () => {
 
         return {after: 'c', before: 'c', heldOut: [], isCommitted: false};
       },
+      runProseCheck: async () => {},
       runReview: async () => [finding()],
       runSpecialistFlow: async () => {},
       runWorthiness: async () => {

@@ -44,6 +44,9 @@ const harness = (
 
       return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
     },
+    runProseCheck: async (_context, since) => {
+      log.push(`prose since ${since}`);
+    },
     runReview: async (_context, {step}) => {
       log.push(`review ${step}`);
 
@@ -89,6 +92,7 @@ describe('runDefaultFlow', () => {
       'review first-review',
       'fix review first-review#1',
       'final-gate repairs<=1',
+      'prose since head-1',
       'worthiness',
       'ci',
     ]);
@@ -163,6 +167,11 @@ describe('runDefaultFlow', () => {
     const {context, log, steps} = harness({ci: [failure, failure]});
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
-    expect(log.slice(-3)).toEqual(['ci', 'fix ci ci#1', 'ci']);
+    expect(log.slice(-4)).toEqual([
+      'ci',
+      'fix ci ci#1',
+      'prose since c0',
+      'ci',
+    ]);
   });
 });

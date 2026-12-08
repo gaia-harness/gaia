@@ -20,8 +20,14 @@ import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runOracles} from './gate.js';
 import {judgeFinding} from './judge.js';
+import {
+  isProtectedCritical,
+  parkProtectedCritical,
+  settleLeftovers,
+} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runPrReview} from './pr-review.js';
+import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {routeAudit} from './route.js';
 import type {Finding, FlowContext} from './state.js';
@@ -36,6 +42,7 @@ export type FlowSteps = {
   routeAudit: typeof routeAudit;
   runFix: typeof runFix;
   runOracles: typeof runOracles;
+  runProseCheck: typeof runProseCheck;
   runPrReview: typeof runPrReview;
   runReview: typeof runReview;
   runWorthiness: typeof runWorthiness;
@@ -49,6 +56,7 @@ export const flowSteps: FlowSteps = {
   routeAudit,
   runFix,
   runOracles,
+  runProseCheck,
   runPrReview,
   runReview,
   runWorthiness,
@@ -93,20 +101,6 @@ const reviewFix = async (
   await flow.steps.challengeFindings(flow.context, found);
 
   return found;
-};
-
-const isProtectedCritical = (finding: Finding): boolean =>
-  finding.outcome === 'protected' && finding.severity === 'Critical';
-
-const parkProtectedCritical = (findings: readonly Finding[]): void => {
-  const [first] = findings;
-
-  if (first === undefined) return;
-
-  throw park(
-    `${publicName(first)}: a confirmed Critical whose only fix edits a protected path`,
-    findings
-  );
 };
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
@@ -316,49 +310,12 @@ const ciPath = async (flow: Flow): Promise<void> => {
   const fix = await fixAndHold(flow, 'ci', first.findings);
 
   await reviewOnce(flow, 'ci', fix);
+  await steps.runProseCheck(context, fix.before);
 
   const second = await steps.waitForCi(context);
 
   if (second.kind === 'new-failures') {
     throw park(`CI red: ${second.findings[0]?.summary ?? 'a required check'}`);
-  }
-};
-
-// Whatever is still open after the bound is recorded for a human, never
-// waved through: a Critical or Major left open parks.
-export const settleLeftovers = (context: FlowContext): void => {
-  const protectedCriticals = context.state.findings.filter(isProtectedCritical);
-
-  parkProtectedCritical(protectedCriticals);
-
-  const leftOpen = context.state.findings.filter(
-    (finding) => finding.outcome === 'open' && isCriticalOrMajor(finding)
-  );
-  const [first] = leftOpen;
-
-  if (first !== undefined) {
-    throw park(
-      `a confirmed ${first.severity} was left open: ${publicName(first)}`,
-      leftOpen
-    );
-  }
-
-  parkOnDiscardedTest(context);
-
-  for (const finding of context.state.findings) {
-    if (finding.outcome === 'open') finding.outcome = 'recorded';
-
-    if (
-      !finding.isSecurity &&
-      ['polish', 'protected', 'recorded'].includes(finding.outcome)
-    ) {
-      context.state.leftovers.push({
-        class: `audit-${finding.outcome}`,
-        line: finding.line ?? 0,
-        path: finding.file || '-',
-        summary: finding.summary,
-      });
-    }
   }
 };
 
@@ -392,6 +349,7 @@ export const runFlow = async (
   }
 
   await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
+  await steps.runProseCheck(context, context.preAuditHead);
   await steps.runOracles(context);
   await steps.runWorthiness(context);
   await ciPath(flow);

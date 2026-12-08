@@ -2,10 +2,11 @@ import {describe, expect, test} from 'vitest';
 import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import {judgeFinding} from '../judge.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
 import type {FlowSteps} from '../run.js';
-import {runFlow, settleLeftovers} from '../run.js';
+import {runFlow} from '../run.js';
 import type {
   Finding,
   FlowContext,
@@ -136,6 +137,7 @@ const auditSecurityFinding = async (
       };
     },
     runOracles: async () => '',
+    runProseCheck: async () => {},
     runPrReview: async () => [],
     runReview: async (_context, {step}) => {
       if (step !== 'review') return [];
