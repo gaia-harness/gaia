@@ -46,7 +46,7 @@ verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --f
 # change rather than keep a second copy of either filter.
 verify_cli_knip_command='pnpm -C .gaia/cli knip'
 verify_web_knip_command='pnpm knip'
-# CI runs the web Knip step right after its Typecheck step, whose
+# CI runs the web Knip step after its Typecheck step, whose
 # `react-router typegen` writes the route type files under apps/web/.react-router.
 # Without them knip reports every `./+types/<route>` import as unresolved, so a
 # worktree whose typegen is stale or never ran would fail a branch CI passes.
