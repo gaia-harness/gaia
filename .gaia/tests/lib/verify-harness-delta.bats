@@ -121,7 +121,7 @@ record_field() {
 
 @test "each condition the earlier pass cannot speak for falls back to branch mode" {
   local row passed_head
-  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself refused-record dependency-scope bats-runner classifier-failure; do
+  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself refused-record chained-record dependency-scope bats-runner classifier-failure; do
     echo "case: $row"
     rm -rf "$VHF_RECORD" "$CHAIN_DIRECTORY"
     case "$row" in
@@ -185,6 +185,18 @@ record_field() {
         change "notes/$row-b.md" b
         run_runner delta
         has 'FALLBACK  the pass record is refused'
+        ;;
+      chained-record)
+        branch_pass
+        change "notes/$row.md" "$row"
+        run_runner delta
+        [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+        # A chain is on disk before the fallback, so the check below that it is
+        # gone can fail.
+        [ -d "$CHAIN_DIRECTORY" ]
+        change package.json '{"private": true}'
+        run_runner delta
+        has 'FALLBACK  the delta touches dependency scope, package.json'
         ;;
       dependency-scope)
         branch_pass

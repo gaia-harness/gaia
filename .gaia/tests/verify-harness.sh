@@ -20,8 +20,7 @@
 # line-limit (branch, round: the
 # fitness lint's harness line-limit rule alone), knip over .gaia/cli and
 # over apps/web (every mode but push: CI's two Knip steps, the web one after
-# the route typegen CI runs before it, failing on any finding as CI does,
-# with no merge-base re-run), the release-scrub leak check
+# the route typegen CI runs before it), the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then the bats tests carrying the whole-tree mark (branch) and the suites the
 # change selector picks (branch, round). A mark is per file (every test in the
@@ -60,7 +59,9 @@
 # told apart, so a failure at another copy of it reads as reproduced. A
 # reproduced failure in an installed-dependencies suite, on a branch that
 # changes a dependency manifest, prints UNVERIFIED-BASE and fails the run: the
-# base runs on the branch's linked dependencies.
+# base runs on the branch's linked dependencies. A knip finding reproduces per
+# reported row; helpers/verify-harness-knip-lib.sh says when a knip failure is
+# never compared.
 #
 # A failing bats test is first re-run alone at HEAD, in the same tree, filtered
 # to the failing names the way the base re-run is. A wall-clock budget suite
@@ -77,8 +78,7 @@
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
-# Exit: 0 no failure absent on the merge base and no knip failure; 1 at least
-# one of either; 2 usage error;
+# Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
 # 3 branch or delta mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
@@ -153,6 +153,7 @@ runner_directory="$(cd "$(dirname "$0")" && pwd -P)" || {
 for library_path in "$runner_directory/../scripts/audit-loop-state-lib.sh" \
   "$runner_directory/helpers/verify-pass-record.sh" \
   "$runner_directory/helpers/verify-harness-lib.sh" \
+  "$runner_directory/helpers/verify-harness-knip-lib.sh" \
   "$runner_directory/helpers/verify-harness-bats-lib.sh"; do
   if [ ! -f "$library_path" ]; then
     printf 'verify-harness: missing library %s\n' "$library_path" >&2
@@ -201,7 +202,6 @@ flaky_list_file="$run_temporary_directory/flaky"
 : >"$preexisting_list_file"
 : >"$flaky_list_file"
 new_failure_count=0
-knip_failed=0
 
 # Called from verify_finish, the EXIT trap, once this point is reached.
 # shellcheck disable=SC2329
@@ -223,7 +223,7 @@ verify_git diff --quiet HEAD -- 2>/dev/null && tracked_tree_clean=1
 
 record_path=""
 branch_key=""
-if [ "$mode" = branch ] || [ "$mode" = delta ]; then
+if [ "$mode" != push ]; then
   untracked_harness_paths=""
   untracked_harness_count=0
   untracked_knip_paths=""
@@ -240,7 +240,7 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
       [ "$untracked_harness_count" -le 5 ] && untracked_harness_paths="$untracked_harness_paths $untracked_path"
     fi
   done < <(verify_git -c core.quotepath=false ls-files --others --exclude-standard -z 2>/dev/null)
-  if [ "$untracked_harness_count" -gt 0 ]; then
+  if [ "$mode" != round ] && [ "$untracked_harness_count" -gt 0 ]; then
     printf 'WARN  %s untracked file(s) under harness paths are not covered by this run:%s\n' \
       "$untracked_harness_count" "$untracked_harness_paths"
   fi
@@ -249,6 +249,8 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
     printf 'WARN  knip also reads %s untracked file(s) that CI will not see, so its result may differ from CI'\''s:%s\n' \
       "$untracked_knip_count" "$untracked_knip_paths"
   fi
+fi
+if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if branch_key="$(gaia_loop_key "$verified_root")" \
     && main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)"; then
     record_path="$(gaia_verify_pass_record_path "$main_root" "$branch_key")"
@@ -493,7 +495,7 @@ else
         "$knip_member" "$knip_label"
       verify_skip "$knip_label" "$knip_member/node_modules not found"
     else
-      verify_run_check "$knip_kind" "$verified_root" "" "" ""
+      verify_run_check "$knip_kind" "$verified_root" "$merge_base" "" ""
     fi
   done
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
@@ -591,11 +593,7 @@ fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
-  if [ "$knip_failed" -eq 1 ]; then
-    printf 'VERDICT  fail: %s check(s) failed, including knip, which is never compared with the merge base\n' "$new_failure_count"
-  else
-    printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
-  fi
+  printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
   exit_status=1
 else
   printf 'VERDICT  verified: no failure absent on the merge base\n'

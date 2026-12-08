@@ -293,14 +293,19 @@ verify_run_bats_step() {
     "$untrusted_items" "$differing_items"
 }
 
+# verify_dependency_manifests_differ <tree> <merge-base>: succeed when the tree
+# differs from the merge base in a dependency manifest. A diff that cannot be
+# read counts as a difference, so doubt never trusts the base.
+verify_dependency_manifests_differ() {
+  ! git -C "$1" diff --quiet "$2" -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' 2>/dev/null
+}
+
 # verify_dependency_reading_items <tree> <merge-base> <items>: the items whose
 # suite carries the installed-dependencies mark, sorted, when the tree differs
-# from the merge base in a dependency manifest; nothing otherwise. A diff that
-# cannot be read counts as a difference, so doubt never trusts the base.
+# from the merge base in a dependency manifest; nothing otherwise.
 verify_dependency_reading_items() {
   local tree="$1" merge_base="$2" items="$3" item suite_path
-  git -C "$tree" diff --quiet "$merge_base" -- pnpm-lock.yaml pnpm-workspace.yaml ':(glob)**/package.json' \
-    2>/dev/null && return 0
+  verify_dependency_manifests_differ "$tree" "$merge_base" || return 0
   while IFS= read -r item; do
     suite_path="${item%%: *}"
     [ -f "$tree/$suite_path" ] && grep -qE "$verify_installed_dependencies_mark_pattern" "$tree/$suite_path" \

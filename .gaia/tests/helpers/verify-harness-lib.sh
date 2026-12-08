@@ -6,7 +6,8 @@
 #
 # Private to .gaia/tests/verify-harness.sh: sourced by that runner and by
 # nothing else. Defines functions only. The two bats steps live beside it in
-# verify-harness-bats-lib.sh, which calls verify_report_outcome from here.
+# verify-harness-bats-lib.sh, which calls verify_report_outcome from here, and
+# the two knip steps in verify-harness-knip-lib.sh.
 #
 # The functions read the runner's globals:
 #   verified_root            the checkout the run verifies
@@ -20,7 +21,6 @@
 #   preexisting_list_file    "<label>" per PRE-EXISTING, for the pass record
 #   flaky_list_file          "<suite path>: <test name>" per FLAKY, for the record
 #   new_failure_count        checks with at least one failure absent on the base
-#   knip_failed              1 once a knip step fails, for the verdict wording
 #   jq_missing, rsync_missing  the runner's tool probes, read by the distribution step
 #
 # Pre-existing classification never downgrades on doubt: an item counts as
@@ -41,17 +41,6 @@ verify_empty_tree_object=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # tree's own suppression file, not the base branch's, so a pull request that
 # suppresses its own breach passes here and still fails CI.
 verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json'
-# CI's two Knip steps, copied verbatim: the CLI's (the `cli-tests` workflow)
-# and the web app's (the `tests` workflow). CI runs each only when its own
-# `code` path filter matches; each takes seconds, so this runs both on every
-# change rather than keep a second copy of either filter.
-verify_cli_knip_command='pnpm -C .gaia/cli knip'
-verify_web_knip_command='pnpm knip'
-# CI runs the web Knip step after its Typecheck step, whose
-# `react-router typegen` writes the route type files under apps/web/.react-router.
-# Without them knip reports every `./+types/<route>` import as unresolved, so a
-# worktree whose typegen is stale or never ran would fail a branch CI passes.
-verify_web_typegen_command='pnpm -C apps/web exec react-router typegen'
 # Raw failure output past this many lines is cut, with a pointer to the
 # reproduce command; a full shell-lint report can run to hundreds of lines.
 verify_detail_line_limit=200
@@ -213,19 +202,11 @@ verify_reproduce_for() {
   esac
 }
 
-# verify_knip_reported_finding <output-file>: succeed when the output holds an
-# issue heading of knip's default reporter ("Unused exports (2)"), colored or not.
-verify_knip_reported_finding() {
-  local plain_output
-  plain_output="$(sed $'s/\033\\[[0-9;]*m//g' "$1")"
-  grep -qE '^(Unused|Unlisted|Unresolved|Duplicate|Referenced optional|Exports in used|Exported types in used|Circular)[^()]* \([0-9]+\)' <<<"$plain_output"
-}
-
 # verify_execute_check <kind> <tree> <output-file>: run the tree's own copy of
 # the check with the tree as the working directory. 01, 03 and their lib.sh
 # resolve the repository root from the working directory, not their own path.
 verify_execute_check() {
-  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status knip_command knip_status
+  local kind="$1" tree="$2" output_file="$3" staging_directory line_limit_status
   case "$kind" in
     shell-lint)
       # A merge base whose gate predates --paths-from would exit 2 on it, and
@@ -252,34 +233,7 @@ verify_execute_check() {
       return "$line_limit_status"
       ;;
     cli-knip | web-knip)
-      knip_command="$verify_cli_knip_command"
-      : >"$output_file"
-      verify_knip_failure_reason="knip fails on any finding, as CI does"
-      verify_knip_ran=1
-      # pnpm_config_verify_deps_before_run=false: pnpm's pre-run check would
-      # otherwise install into this checkout when node_modules looks stale.
-      if [ "$kind" = web-knip ]; then
-        knip_command="$verify_web_knip_command"
-        # shellcheck disable=SC2086
-        if ! (cd "$tree" && env pnpm_config_verify_deps_before_run=false $verify_web_typegen_command) >>"$output_file" 2>&1 </dev/null; then
-          verify_knip_failure_reason="react-router typegen failed, so knip did not run"
-          verify_knip_ran=0
-          return 1
-        fi
-      fi
-      # shellcheck disable=SC2086
-      (cd "$tree" && env pnpm_config_verify_deps_before_run=false $knip_command) >>"$output_file" 2>&1 </dev/null
-      knip_status=$?
-      # knip exits 1 for findings; anything higher is a run that broke. pnpm
-      # exits 1 too when it fails before knip starts, so only one of knip's
-      # issue headings shows a finding.
-      if [ "$knip_status" -gt 1 ]; then
-        verify_knip_failure_reason="knip did not finish: exit $knip_status"
-      elif [ "$knip_status" -eq 1 ] && ! verify_knip_reported_finding "$output_file"; then
-        verify_knip_failure_reason="exit 1 with no knip finding in the output, so pnpm may have failed before knip ran"
-        verify_knip_ran=0
-      fi
-      return "$knip_status"
+      verify_execute_knip "$kind" "$tree" "$output_file"
       ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
@@ -316,8 +270,7 @@ verify_extract_items() {
       sed -n -E 's/^([^ :]+):[0-9]+ [^ ]+: .*$/\1/p' "$output_file" | LC_ALL=C sort -u
       ;;
     cli-knip | web-knip)
-      # No items: knip has no merge-base comparison, so the step itself is the
-      # one failure and its raw output is the detail.
+      verify_knip_items "$output_file"
       ;;
     *)
       verify_normalize_distribution_output "$tree" "$output_file"
@@ -444,7 +397,7 @@ verify_report_outcome() {
 verify_run_check() {
   local kind="$1" tree="$2" merge_base="$3" label_suffix="$4" reproduce_prefix="$5"
   local label output_file head_items base_items base_tree base_output start_seconds elapsed
-  local base_status="" base_elapsed=0 short_base=""
+  local base_status="" base_elapsed=0 short_base="" knip_veto="" knip_install_hint=0
   label="$(verify_label_for "$kind")$label_suffix"
   output_file="$(mktemp "$run_temporary_directory/output.XXXXXX")"
   start_seconds="$SECONDS"
@@ -461,8 +414,13 @@ verify_run_check() {
   verify_no_base_reason="no merge base with refs/remotes/origin/main"
   case "$kind" in
     cli-knip | web-knip)
-      verify_no_base_reason="$verify_knip_failure_reason"
-      knip_failed=1
+      # Read before the base re-run overwrites what the HEAD run set.
+      knip_install_hint="$verify_knip_install_hint"
+      knip_veto="$(verify_knip_base_veto "$tree" "$merge_base")"
+      if [ -n "$knip_veto" ]; then
+        verify_no_base_reason="$knip_veto"
+        merge_base=""
+      fi
       ;;
   esac
   if [ -n "$merge_base" ]; then
@@ -483,12 +441,9 @@ verify_run_check() {
     "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
   # knip reads the installed dependencies, which CI installs fresh and this
   # checkout may not have.
-  case "$kind" in
-    cli-knip | web-knip)
-      [ "$verify_knip_ran" -eq 0 ] ||
-        printf '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run\n'
-      ;;
-  esac
+  if [ "$knip_install_hint" -eq 1 ] && [ "$new_failure_count" -gt "$failures_before" ]; then
+    printf '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run\n'
+  fi
   # A new runtime-dependency leak refuses the push, and Claude is blocked from
   # --no-verify, so name the ways forward. A pre-existing one lets the push
   # through and needs no hint.

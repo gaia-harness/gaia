@@ -6,7 +6,7 @@
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks log the
 # toplevel they ran from, so a passing case proves a check ran rather than a
 # label printed. The merge-base comparison and the pass record live in
-# verify-harness-baseline.bats.
+# verify-harness-baseline.bats, and the knip steps in verify-harness-knip.bats.
 #
 # VERIFY_HARNESS_SOURCE_DIRECTORY points the fixture at a scratch copy of the
 # runner and its helpers, which is how a mutant runs without touching the
@@ -476,47 +476,6 @@ EOF
     = "fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json" ]
   vhf_git checkout -q -- control/line-limit
 
-  begin_case "round mode fails an uncommitted knip finding with CI's command, run at the root"
-  vhf_control knip "scratchUnusedExport  src/exit.ts:24:14"
-  run_runner round
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has 'scratchUnusedExport  src/exit.ts:24:14'
-  has '  reproduce: pnpm -C .gaia/cli knip'
-  [ "$(vhf_log_entries knip | sed -n 1p)" = "$VHF_ROOT" ]
-  vhf_git checkout -q -- control/knip
-
-  begin_case "round mode fails an uncommitted web knip finding with CI's command, run at the root"
-  vhf_control web-knip "unusedHelper  app/utils/helper.ts:3:14"
-  run_runner round
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
-  has 'unusedHelper  app/utils/helper.ts:3:14'
-  has '  reproduce: pnpm -C apps/web exec react-router typegen && pnpm knip'
-  [ "$(vhf_log_entries web-knip | sed -n 1p)" = "$VHF_ROOT" ]
-  vhf_git checkout -q -- control/web-knip
-
-  begin_case "a failing route typegen fails the web knip step without running knip"
-  vhf_control web-typegen "Error: route config failed to load"
-  run_runner round
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
-  has 'Error: route config failed to load'
-  has '  (no merge-base re-run: react-router typegen failed, so knip did not run)'
-  lacks 'run pnpm install and re-run'
-  [ -z "$(vhf_log_entries web-knip)" ]
-  rm -f "$VHF_ROOT/control/web-typegen"
-
-  begin_case "a pnpm exit 1 with no knip finding is not reported as a finding"
-  vhf_control knip "ERR_PNPM_NO_SCRIPT  Missing script: knip"
-  run_runner round
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has '  (no merge-base re-run: exit 1 with no knip finding in the output, so pnpm may have failed before knip ran)'
-  lacks 'knip fails on any finding'
-  lacks 'run pnpm install and re-run'
-  vhf_git checkout -q -- control/knip
-
   begin_case "a shell-lint failure names the check, the file and the reproduce command"
   vhf_control shell-lint "$(printf 'In scripts/broken-lint.sh line 3:\necho $unquoted\n     ^-- SC2086 (info): Double quote to prevent globbing.')"
   vhf_commit "a lint finding"
@@ -525,21 +484,6 @@ EOF
   has_line '^FAIL  shell-lint \([0-9]+s\)$'
   has 'scripts/broken-lint.sh'
   has '  reproduce: bash .gaia/tests/shell-lint.sh'
-}
-
-@test "a knip finding main already has still fails, as in CI, with no merge-base re-run" {
-  fixture --no-branch
-  vhf_control knip "staleExport  src/old.ts:3:14"
-  vhf_commit "main carries a knip finding"
-  vhf_branch
-  run_runner branch
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
-  has '  (no merge-base re-run: knip fails on any finding, as CI does)'
-  has '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run'
-  has 'VERDICT  fail: 1 check(s) failed, including knip, which is never compared with the merge base'
-  grep -qE '^PRE-EXISTING  knip' <<<"$output" && return 1
-  [ "$(vhf_log_entries knip)" = "$VHF_ROOT" ]
 }
 
 # real_fitness_cli: swap the stub for the committed CLI and give the fixture
@@ -610,14 +554,6 @@ real_fitness_cli() {
   has 'WARN  1 untracked file(s) under harness paths are not covered by this run: .claude/rules/untracked-draft.md'
 }
 
-@test "branch mode warns that knip reads untracked app files CI will not see" {
-  fixture
-  printf 'scratch\n' >apps/web/app/scratch.ts
-  run_runner branch
-  [ "$status" -eq 0 ]
-  has "WARN  knip also reads 1 untracked file(s) that CI will not see, so its result may differ from CI's: apps/web/app/scratch.ts"
-}
-
 # bats test_tags=protected
 @test "a missing origin/main warns, skips the selection and fails a failing check" {
   fixture
@@ -659,16 +595,18 @@ real_fitness_cli() {
   local own_suite
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
-  for own_suite in "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats"; do
+  for own_suite in "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" \
+    "$BATS_TEST_DIRNAME/verify-harness-knip.bats"; do
     [ -f "$own_suite" ] || { printf 'missing suite %s\n' "$own_suite" >&2; return 1; }
     # shellcheck disable=SC2154 # assigned by the sourced bats lib
     grep -qE "$verify_whole_tree_mark_pattern" "$own_suite" && { printf 'marked: %s\n' "$own_suite" >&2; return 1; }
   done
   [ -f "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" ] || skip "the whole-tree mark guard is not in this tree"
   # gaia-lint-ignore whole-tree-mark-guard: the operand is not the tracked tree; the guard
-  # scans only the two suites named below, and this suite names both
+  # scans only the suites named below, and this suite names each
   run bash "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" --root "$REPO_ROOT" \
-    "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats"
+    "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" \
+    "$BATS_TEST_DIRNAME/verify-harness-knip.bats"
   [ "$status" -eq 0 ]
 }
 

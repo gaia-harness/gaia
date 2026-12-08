@@ -176,6 +176,7 @@ vhf_init() {
   cp "$source_root/.gaia/tests/bats-change-scope.sh" "$VHF_ROOT/.gaia/tests/bats-change-scope.sh" || return 1
   cp "$source_tests/verify-harness.sh" "$VHF_ROOT/.gaia/tests/verify-harness.sh" || return 1
   cp "$source_tests/helpers/verify-harness-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-lib.sh" || return 1
+  cp "$source_tests/helpers/verify-harness-knip-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-knip-lib.sh" || return 1
   cp "$source_tests/helpers/verify-harness-bats-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh" || return 1
   cp "$source_tests/helpers/verify-pass-record.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-pass-record.sh" || return 1
 
