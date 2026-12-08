@@ -503,8 +503,19 @@ EOF
   has_line '^FAIL  knip \(apps/web\) \([0-9]+s\)$'
   has 'Error: route config failed to load'
   has '  (no merge-base re-run: react-router typegen failed, so knip did not run)'
+  lacks 'run pnpm install and re-run'
   [ -z "$(vhf_log_entries web-knip)" ]
   rm -f "$VHF_ROOT/control/web-typegen"
+
+  begin_case "a pnpm exit 1 with no knip finding is not reported as a finding"
+  vhf_control knip "ERR_PNPM_NO_SCRIPT  Missing script: knip"
+  run_runner round
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  knip \(\.gaia/cli\) \([0-9]+s\)$'
+  has '  (no merge-base re-run: exit 1 with no knip finding in the output, so pnpm may have failed before knip ran)'
+  lacks 'knip fails on any finding'
+  lacks 'run pnpm install and re-run'
+  vhf_git checkout -q -- control/knip
 
   begin_case "a shell-lint failure names the check, the file and the reproduce command"
   vhf_control shell-lint "$(printf 'In scripts/broken-lint.sh line 3:\necho $unquoted\n     ^-- SC2086 (info): Double quote to prevent globbing.')"
@@ -597,6 +608,14 @@ real_fitness_cli() {
   run_runner branch
   [ "$status" -eq 0 ]
   has 'WARN  1 untracked file(s) under harness paths are not covered by this run: .claude/rules/untracked-draft.md'
+}
+
+@test "branch mode warns that knip reads untracked app files CI will not see" {
+  fixture
+  printf 'scratch\n' >apps/web/app/scratch.ts
+  run_runner branch
+  [ "$status" -eq 0 ]
+  has "WARN  knip also reads 1 untracked file(s) that CI will not see, so its result may differ from CI's: apps/web/app/scratch.ts"
 }
 
 # bats test_tags=protected

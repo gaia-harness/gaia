@@ -226,7 +226,15 @@ branch_key=""
 if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   untracked_harness_paths=""
   untracked_harness_count=0
+  untracked_knip_paths=""
+  untracked_knip_count=0
   while IFS= read -r -d '' untracked_path; do
+    case "$untracked_path" in
+      apps/web/* | .gaia/cli/*)
+        untracked_knip_count=$((untracked_knip_count + 1))
+        [ "$untracked_knip_count" -le 5 ] && untracked_knip_paths="$untracked_knip_paths $untracked_path"
+        ;;
+    esac
     if verify_is_harness_path "$untracked_path"; then
       untracked_harness_count=$((untracked_harness_count + 1))
       [ "$untracked_harness_count" -le 5 ] && untracked_harness_paths="$untracked_harness_paths $untracked_path"
@@ -235,6 +243,11 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if [ "$untracked_harness_count" -gt 0 ]; then
     printf 'WARN  %s untracked file(s) under harness paths are not covered by this run:%s\n' \
       "$untracked_harness_count" "$untracked_harness_paths"
+  fi
+  # knip reads the working tree, so these files count here and not on CI.
+  if [ "$untracked_knip_count" -gt 0 ]; then
+    printf 'WARN  knip also reads %s untracked file(s) that CI will not see, so its result may differ from CI'\''s:%s\n' \
+      "$untracked_knip_count" "$untracked_knip_paths"
   fi
   if branch_key="$(gaia_loop_key "$verified_root")" \
     && main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)"; then

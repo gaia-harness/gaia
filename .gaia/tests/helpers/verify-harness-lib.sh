@@ -213,6 +213,14 @@ verify_reproduce_for() {
   esac
 }
 
+# verify_knip_reported_finding <output-file>: succeed when the output holds an
+# issue heading of knip's default reporter ("Unused exports (2)"), colored or not.
+verify_knip_reported_finding() {
+  local plain_output
+  plain_output="$(sed $'s/\033\\[[0-9;]*m//g' "$1")"
+  grep -qE '^(Unused|Unlisted|Unresolved|Duplicate|Referenced optional|Exports in used|Exported types in used|Circular)[^()]* \([0-9]+\)' <<<"$plain_output"
+}
+
 # verify_execute_check <kind> <tree> <output-file>: run the tree's own copy of
 # the check with the tree as the working directory. 01, 03 and their lib.sh
 # resolve the repository root from the working directory, not their own path.
@@ -247,19 +255,30 @@ verify_execute_check() {
       knip_command="$verify_cli_knip_command"
       : >"$output_file"
       verify_knip_failure_reason="knip fails on any finding, as CI does"
+      verify_knip_ran=1
+      # pnpm_config_verify_deps_before_run=false: pnpm's pre-run check would
+      # otherwise install into this checkout when node_modules looks stale.
       if [ "$kind" = web-knip ]; then
         knip_command="$verify_web_knip_command"
         # shellcheck disable=SC2086
-        if ! (cd "$tree" && $verify_web_typegen_command) >>"$output_file" 2>&1 </dev/null; then
+        if ! (cd "$tree" && env pnpm_config_verify_deps_before_run=false $verify_web_typegen_command) >>"$output_file" 2>&1 </dev/null; then
           verify_knip_failure_reason="react-router typegen failed, so knip did not run"
+          verify_knip_ran=0
           return 1
         fi
       fi
       # shellcheck disable=SC2086
-      (cd "$tree" && $knip_command) >>"$output_file" 2>&1 </dev/null
+      (cd "$tree" && env pnpm_config_verify_deps_before_run=false $knip_command) >>"$output_file" 2>&1 </dev/null
       knip_status=$?
-      # knip exits 1 for findings; anything higher is a run that broke.
-      [ "$knip_status" -le 1 ] || verify_knip_failure_reason="knip did not finish: exit $knip_status"
+      # knip exits 1 for findings; anything higher is a run that broke. pnpm
+      # exits 1 too when it fails before knip starts, so only one of knip's
+      # issue headings shows a finding.
+      if [ "$knip_status" -gt 1 ]; then
+        verify_knip_failure_reason="knip did not finish: exit $knip_status"
+      elif [ "$knip_status" -eq 1 ] && ! verify_knip_reported_finding "$output_file"; then
+        verify_knip_failure_reason="exit 1 with no knip finding in the output, so pnpm may have failed before knip ran"
+        verify_knip_ran=0
+      fi
       return "$knip_status"
       ;;
     leak)
@@ -466,7 +485,8 @@ verify_run_check() {
   # checkout may not have.
   case "$kind" in
     cli-knip | web-knip)
-      printf '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run\n'
+      [ "$verify_knip_ran" -eq 0 ] ||
+        printf '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run\n'
       ;;
   esac
   # A new runtime-dependency leak refuses the push, and Claude is blocked from

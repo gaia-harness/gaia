@@ -232,8 +232,18 @@ case "$*" in
     exit 99
     ;;
 esac
+if [ "${pnpm_config_verify_deps_before_run:-}" != false ]; then
+  printf 'pnpm shim: the pre-run dependency check is on, so pnpm may install\n' >&2
+  exit 99
+fi
 printf '%s|%s\n' "$control_name" "$toplevel" >>"${VERIFY_FIXTURE_LOG:?}"
 if [ -s "$toplevel/control/$control_name" ]; then
+  # A knip finding prints under an issue heading; a control text starting
+  # ERR_PNPM is pnpm failing before knip runs, which prints none.
+  case "$control_name:$(head -n 1 "$toplevel/control/$control_name")" in
+    web-typegen:* | *:ERR_PNPM*) ;;
+    *) printf 'Unused exports (1)\n' ;;
+  esac
   cat "$toplevel/control/$control_name"
   exit 1
 fi
