@@ -24,6 +24,11 @@ import {
 /** The verifier's kinds that mean a test or an assertion was lost. */
 const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
 
+const lostTestNotes = {
+  'assertion-removed': 'it removed a test assertion',
+  'test-deleted': 'it deleted a test',
+} satisfies Record<(typeof lostTestKinds)[number], string>;
+
 export type FixerEntry = {
   changedPaths: string[];
   disposition: string;
@@ -340,10 +345,11 @@ const verify = (
     );
   }
 
-  for (const error of errors) {
-    if (lostTestKinds.some((kind) => error.startsWith(`${kind}:`))) {
+  // The detail names the test, which can be a diverted finding's.
+  for (const kind of lostTestKinds) {
+    if (errors.some((error) => error.startsWith(`${kind}:`))) {
       session.context.state.tests.push(
-        `Fix round ${session.round} was refused: ${error}`
+        `Fix round ${session.round} was refused: ${lostTestNotes[kind]}.`
       );
     }
   }

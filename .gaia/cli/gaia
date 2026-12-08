@@ -29112,6 +29112,10 @@ var runOracles = (context) => {
 
 // src/audit/fix-session.ts
 var lostTestKinds = ["assertion-removed", "test-deleted"];
+var lostTestNotes = {
+  "assertion-removed": "it removed a test assertion",
+  "test-deleted": "it deleted a test"
+};
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var trackedChanges = (context) => lines(git(context, "diff", "--name-only", "--no-renames", "HEAD").stdout);
 var untrackedPaths = (context) => splitZStream(
@@ -29296,10 +29300,10 @@ var verify = (session, extraDeclared) => {
       `verifier exit ${check2.exitCode}: ${check2.stderr.trim().slice(-300)}`
     );
   }
-  for (const error62 of errors) {
-    if (lostTestKinds.some((kind) => error62.startsWith(`${kind}:`))) {
+  for (const kind of lostTestKinds) {
+    if (errors.some((error62) => error62.startsWith(`${kind}:`))) {
       session.context.state.tests.push(
-        `Fix round ${session.round} was refused: ${error62}`
+        `Fix round ${session.round} was refused: ${lostTestNotes[kind]}.`
       );
     }
   }

@@ -150,7 +150,7 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(true);
     expect(specs[1]?.prompt).toContain('test-deleted: src/a.test.ts');
     expect(context.state.tests).toEqual([
-      'Fix round 1 was refused: test-deleted: src/a.test.ts',
+      'Fix round 1 was refused: it deleted a test.',
     ]);
   });
 
