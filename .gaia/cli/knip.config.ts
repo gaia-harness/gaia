@@ -7,7 +7,8 @@ export default {
   // never declares it.
   ignoreDependencies: ['storybook'],
   // The value-set scope test creates a FIFO with mkfifo to prove a special
-  // file is skipped.
-  ignoreBinaries: ['mkfifo'],
+  // file is skipped. The audit publish-order test runs the real jq, so the
+  // filter under test is the driver's own; jq is a system tool, not a package.
+  ignoreBinaries: ['jq', 'mkfifo'],
   project: ['src/**/*.ts', 'test-fixtures/**'],
 } satisfies KnipConfig;
