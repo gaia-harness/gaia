@@ -221,7 +221,7 @@ describe('renderComment', () => {
     expect(text).toContain(
       'The audit wrote 1 security test for the fixes; it fails after one code fix and was held out of the commit.'
     );
-    expect(text).toContain('- `t/a.bats` (held out)');
+    expect(text).not.toContain('t/a.bats');
     expect(text).not.toContain('refuses a quote');
     expect(text).toContain(
       'Test value check: 4 changed tests checked; 1 recorded as a residual (below).'

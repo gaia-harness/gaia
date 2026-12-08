@@ -432,7 +432,7 @@ describe('the security writer', () => {
     ]);
   });
 
-  test('the PR comment names a held-out security test by file only, never by title', async () => {
+  test('the PR comment counts a held-out security test, never naming its file or title', async () => {
     const world = newWorld({securityRuns: [1, 1]});
     const effects = worldEffects(world);
     const {call} = scriptedCalls([
@@ -461,7 +461,10 @@ describe('the security writer', () => {
       wallSeconds: 1,
     });
 
-    expect(comment).toContain(`- \`${testFile}\` (held out)`);
+    expect(comment).toContain(
+      'The audit wrote 1 security test for the fixes; it fails after one code fix and was held out of the commit.'
+    );
+    expect(comment).not.toContain(testFile);
     expect(comment).not.toContain(title);
     expect(comment).toContain(
       'Diverted security findings: 1 (recorded locally, not shown).'

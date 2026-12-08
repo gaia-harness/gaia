@@ -31503,10 +31503,10 @@ var testsSection = (summary) => {
     "",
     securityTestsLine(written),
     // A security test's title describes the finding it guards, which stays
-    // local like the finding itself, so the comment names only the file.
-    ...written.map(
-      (test) => `- \`${cell(test.file)}\`${test.status === "held-out" ? " (held out)" : ""}`
-    ),
+    // local like the finding itself, so the comment names only the file of a
+    // passing test. A held-out test's file can name the open gap, so the line
+    // above counts it and it is never listed.
+    ...written.filter((test) => test.status !== "held-out").map((test) => `- \`${cell(test.file)}\``),
     "",
     testValueLine(summary.testValue),
     ...noteLines
