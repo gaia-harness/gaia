@@ -4110,6 +4110,9 @@ var resolveMainWorktreeRoot = (cwd) => {
   return candidate2;
 };
 
+// src/util/repo-root.ts
+var resolveRepoRoot = (cwd = process.cwd()) => execGaiaGit(["rev-parse", "--show-toplevel"], cwd);
+
 // src/audit/arguments.ts
 import path2 from "node:path";
 
@@ -4160,9 +4163,6 @@ var parseValueFlags = (argv, valueFlags) => {
   }
   return { ok: true, state };
 };
-
-// src/util/repo-root.ts
-var resolveRepoRoot = (cwd = process.cwd()) => execGaiaGit(["rev-parse", "--show-toplevel"], cwd);
 
 // src/audit/arguments.ts
 var FLAGS = { "--base": "base", "--pr": "pr", "--root": "root" };
@@ -33152,8 +33152,10 @@ var run2 = async (args) => {
     return EXIT.refused;
   }
   let mainRoot;
+  let root;
   try {
-    mainRoot = resolveMainWorktreeRoot(parsed.value.root);
+    root = resolveRepoRoot(parsed.value.root);
+    mainRoot = resolveMainWorktreeRoot(root);
   } catch (error62) {
     process.stderr.write(
       `gaia audit: refused: no main checkout resolves from ${parsed.value.root}: ${error62 instanceof Error ? error62.message : String(error62)}
@@ -33167,7 +33169,8 @@ var run2 = async (args) => {
       ...parsed.value,
       driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
       mainDriver: realPathOrEmpty(path33.join(mainRoot, ".gaia/cli/gaia")),
-      mainRoot
+      mainRoot,
+      root
     },
     auditFlow
   );

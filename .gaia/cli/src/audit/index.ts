@@ -17,6 +17,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
+import {resolveRepoRoot} from '../util/repo-root.js';
 import {parseAuditArguments} from './arguments.js';
 import {auditFlow} from './audit-flow.js';
 import {emptyBriefLine} from './comment-sources.js';
@@ -304,9 +305,13 @@ export const run = async (args: string[]): Promise<number> => {
   }
 
   let mainRoot: string;
+  let root: string;
 
   try {
-    mainRoot = resolveMainWorktreeRoot(parsed.value.root);
+    // A `--root` typed as "$PWD" from a subdirectory names that directory;
+    // every later read joins paths to the checkout's top level.
+    root = resolveRepoRoot(parsed.value.root);
+    mainRoot = resolveMainWorktreeRoot(root);
   } catch (error: unknown) {
     process.stderr.write(
       `gaia audit: refused: no main checkout resolves from ${parsed.value.root}: ${error instanceof Error ? error.message : String(error)}\n`
@@ -322,6 +327,7 @@ export const run = async (args: string[]): Promise<number> => {
       driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
       mainDriver: realPathOrEmpty(path.join(mainRoot, '.gaia/cli/gaia')),
       mainRoot,
+      root,
     },
     auditFlow
   );
