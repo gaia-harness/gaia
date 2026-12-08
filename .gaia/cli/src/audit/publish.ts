@@ -9,7 +9,7 @@ import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, scrubForGitHub} from './comment.js';
+import {renderComment, scanMachineLocal, scrubForGitHub} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {parkBlock, renderParkComment} from './park-comment.js';
@@ -20,7 +20,7 @@ import {
   repositoryName,
   upsertSummaryComment,
 } from './publish-comments.js';
-import {writeSecurityRecord} from './security-record.js';
+import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {AuditRecord, RecordVerdict} from './state.js';
 import {appendEvent, auditRecordSchema, recordDirectory} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
@@ -76,6 +76,56 @@ export const statusDescription = ({
   : `parked: ${reason}`
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
+/**
+ * The park script's comment flags. Unattended, it posts the park comment the
+ * driver renders; interactive, none. It refuses a body its machine-local
+ * reference scan flags, so a body that scan flags, or could not check, is not
+ * handed over.
+ */
+const parkCommentArguments = (
+  context: PublishContext,
+  parkScript: string,
+  park: {
+    head: string;
+    isUnattended: boolean;
+    reason: string;
+    stopping: readonly StoppingFinding[];
+  }
+): string[] => {
+  const {auditFolder, effects, pr} = context;
+
+  // The script comes from the merge base, and one that predates these flags
+  // refuses them: it takes the detail alone and writes its own comment.
+  if (effects.readFile(parkScript)?.includes('--no-comment') === false) {
+    return [];
+  }
+
+  if (!park.isUnattended) return ['--no-comment'];
+
+  const bodyFile = path.join(auditFolder, 'park-comment.md');
+  const body = scrubForGitHub(
+    context,
+    renderParkComment(
+      {pr, time: effects.now()},
+      {findings: park.stopping, head: park.head, reason: park.reason}
+    )
+  );
+  const scan = scanMachineLocal(context, body);
+
+  if (scan.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {
+      exitCode: scan.exitCode,
+      kind: 'park-comment-dropped',
+    });
+
+    return ['--no-comment'];
+  }
+
+  effects.writeFile(bodyFile, body);
+
+  return ['--body-file', bodyFile];
+};
+
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
@@ -86,15 +136,26 @@ const postStatusAndHandOff = (
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
   const {repository, statusHead, stopping} = target;
-  const {auditFolder, effects, machineryRoot, pr, root} = context;
+  const {effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
   const reason = scrubForGitHub(context, summary.reason);
-  // Checked before the failure status posts: a detail the park script refuses
-  // would leave that status with no park behind it.
+  // Both checked before the failure status posts: a detail or a body the park
+  // script refuses would leave that status with no park behind it.
   const detail =
     summary.verdict === 'parked' ? checkedParkDetail(context, reason) : '';
+  const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
+  const comment =
+    summary.verdict === 'parked' ?
+      parkCommentArguments(context, parkScript, {
+        head: summary.head,
+        isUnattended: summary.isUnattended,
+        reason,
+        stopping,
+      })
+    : [];
+
   succeeded(
     'posting GAIA-Audit',
     runBounded(
@@ -126,31 +187,7 @@ const postStatusAndHandOff = (
   }
 
   // The driver itself never carries GAIA_AUDIT_CHILD, so the park script
-  // accepts this call; it pushes and marks the branch parked. Unattended, it
-  // also posts the park comment the driver renders; interactive, none.
-  const parkScript = path.join(machineryRoot, '.gaia/scripts/autonomy-park.sh');
-  // The script comes from the merge base, and one that predates these flags
-  // refuses them: it takes the detail alone and writes its own comment.
-  const takesCommentFlags =
-    effects.readFile(parkScript)?.includes('--no-comment') ?? true;
-  let comment = takesCommentFlags ? ['--no-comment'] : [];
-
-  if (takesCommentFlags && summary.isUnattended) {
-    const bodyFile = path.join(auditFolder, 'park-comment.md');
-
-    effects.writeFile(
-      bodyFile,
-      scrubForGitHub(
-        context,
-        renderParkComment(
-          {pr, time: effects.now()},
-          {findings: stopping, head: summary.head, reason}
-        )
-      )
-    );
-    comment = ['--body-file', bodyFile];
-  }
-
+  // accepts this call; it pushes and marks the branch parked.
   succeeded(
     'the park',
     runBounded(context, PARK_TIMEOUT_SECONDS, [
@@ -255,19 +292,25 @@ export const publishVerdict = (
     : published.reason
   );
 
+  const stoppingTarget = {
+    base,
+    head: published.head,
+    isEveryStageRun: published.isEveryStageRun,
+  };
+
   // A clean run empties the stopping file only once publish has landed, so a
   // rerun after a failed one still clears the head on the accepts.
   if (published.verdict === 'parked') {
-    writeStopping(
-      {effects, mainRoot, pr},
-      {base, head: published.head},
-      stopping
-    );
+    writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  // A run cleared by accepts judged nothing: writing its empty list would
-  // erase the park's record of the accepted security findings.
-  if (published.verdict !== 'interrupted' && published.accepted.length === 0) {
+  // A run on accepts that raised no unfixed security finding of its own would
+  // otherwise erase the park's record of the accepted ones.
+  if (
+    published.verdict !== 'interrupted' &&
+    (published.accepted.length === 0 ||
+      published.findings.some(isUnfixedSecurity))
+  ) {
     writeSecurityRecord(
       {effects, mainRoot, pr},
       published.head,
@@ -314,11 +357,7 @@ export const publishVerdict = (
 
   if (isClean) {
     record('clean', published.reason);
-    writeStopping(
-      {effects, mainRoot, pr},
-      {base, head: published.head},
-      stopping
-    );
+    writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
   return published;

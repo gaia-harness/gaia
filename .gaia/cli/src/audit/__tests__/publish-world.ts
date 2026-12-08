@@ -29,6 +29,7 @@ export const summary = (
   ciPreexisting: [],
   findings: [],
   head: HEAD,
+  isEveryStageRun: false,
   isSpecialistRequested: false,
   isUnattended: false,
   leftovers: [],

@@ -34,6 +34,8 @@ const stoppingFileSchema = z.object({
   base: z.string(),
   findings: z.array(stoppingFindingSchema),
   head: z.string(),
+  /** False when the park cut a stage short. */
+  isEveryStageRun: z.boolean(),
   pr: z.number().int().positive(),
   schema: z.literal(1),
 });
@@ -91,12 +93,16 @@ export const numberStopping = (
  */
 export const writeStopping = (
   context: AcceptContext,
-  {base, head}: {base: string; head: string},
+  {
+    base,
+    head,
+    isEveryStageRun,
+  }: {base: string; head: string; isEveryStageRun: boolean},
   findings: readonly StoppingFinding[]
 ): void => {
   context.effects.writeFile(
     stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({base, findings, head, pr: context.pr, schema: 1}, null, 2)}\n`
+    `${JSON.stringify({base, findings, head, isEveryStageRun, pr: context.pr, schema: 1}, null, 2)}\n`
   );
 };
 
@@ -141,9 +147,13 @@ export const readAccepts = (
 const isSameFinding = (a: StoppingFinding, b: StoppingFinding): boolean =>
   a.id === b.id && a.file === b.file && a.summary === b.summary;
 
+/** Whether the PR's last park cut no stage short. */
+export const didParkRunEveryStage = (context: AcceptContext): boolean =>
+  readStopping(context)?.isEveryStageRun === true;
+
 /**
- * The accepts that clear `head`: defined only when the PR's last run parked
- * on findings at this head, reviewed from this merge base, and a person
+ * The accepts that settle `head`'s park: defined only when the PR's last run
+ * parked on findings at this head, reviewed from this merge base, and a person
  * accepted every one of them. A moved base changes the diff, which nobody
  * reviewed.
  */

@@ -47,12 +47,14 @@ export const FINDINGS_START = '<!-- gaia-audit-findings:start -->';
 export const FINDINGS_END = '<!-- gaia-audit-findings:end -->';
 
 export type AuditSummary = {
-  /** A person's accepts that cleared this head's park. */
+  /** A person's accepts that settled this head's park. */
   accepted: readonly Acceptance[];
   calls: readonly ModelCallRecord[];
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
   head: string;
+  /** The flow reached its end; see `AuditState`. */
+  isEveryStageRun: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;

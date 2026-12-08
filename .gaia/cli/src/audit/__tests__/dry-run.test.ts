@@ -194,6 +194,7 @@ describe('the audit flow, dry run', () => {
         ],
       }),
       proseSays([{...untrue, line: 3, text: 'Reads it once, always.'}]),
+      reviewSays([]),
     ]);
     const context = flowContext(effects, call);
 
@@ -205,6 +206,7 @@ describe('the audit flow, dry run', () => {
       'prose-check-head-1',
       expect.stringMatching(/^fixer-/u),
       'prose-check-head-1-recheck',
+      'prose-fix-review',
     ]);
     expect(context.state.leftovers).toEqual([
       {

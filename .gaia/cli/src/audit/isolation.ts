@@ -240,6 +240,30 @@ export const removeChildSettings = (
   ]);
 };
 
+// What the driver alone writes in the audit folder. A write child reads the
+// folder and writes elsewhere in it (the test evaluator's verdicts).
+const DRIVER_OWNED_FILES = [
+  'brief.md',
+  'calls/**',
+  'distiller-input.md',
+  'instructions.md',
+  'read-only-settings.json',
+  'write-settings.json',
+];
+
+/**
+ * A deny rule binds even under `bypassPermissions`, and an `Edit` rule covers
+ * every file-editing tool. A leading `//` is an absolute path. Bash writes are
+ * outside it.
+ */
+const denyDriverFileEdits = (auditFolder: string): Settings => ({
+  permissions: {
+    deny: DRIVER_OWNED_FILES.map(
+      (file) => `Edit(/${path.join(auditFolder, file)})`
+    ),
+  },
+});
+
 /** Writes the write children's settings and the shared instructions file. */
 export const writeChildIsolation = (
   effects: Effects,
@@ -254,7 +278,14 @@ export const writeChildIsolation = (
 
   effects.writeFile(
     writeSettingsFile,
-    `${JSON.stringify(baseProjectSettings(effects, {machineryRoot, mainRoot}), undefined, 2)}\n`,
+    `${JSON.stringify(
+      mergeSettings(
+        baseProjectSettings(effects, {machineryRoot, mainRoot}),
+        denyDriverFileEdits(auditFolder)
+      ),
+      undefined,
+      2
+    )}\n`,
     OWNER_ONLY
   );
 

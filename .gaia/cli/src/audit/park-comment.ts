@@ -44,22 +44,34 @@ const quoteLines = (
   });
 };
 
+// The highest finding number the typed accept line parses
+// (`gaia_loop_parse_line`). A head clears only when every finding is accepted,
+// so a longer list offers no accept at all.
+const HIGHEST_ACCEPT_NUMBER = 99;
+
 const acceptBullet = (
   pr: number,
   findings: readonly StoppingFinding[]
-): string[] =>
-  findings.length === 0 ?
-    []
-  : [
-      '- **Accept it as by design:** in an interactive Claude Code session on this branch, type this line as the whole prompt, with your reason:',
-      ...findings.flatMap((finding) => [
-        '',
-        ...fence(
-          `audit-accept ${pr} ${finding.number}: <why this is by design>`,
-          '  '
-        ),
-      ]),
+): string[] => {
+  if (findings.length > HIGHEST_ACCEPT_NUMBER) {
+    return [
+      `- **Accepting is not available:** this park lists ${findings.length} findings and an accept line numbers at most ${HIGHEST_ACCEPT_NUMBER}. Fix some and run the audit again.`,
     ];
+  }
+
+  if (findings.length === 0) return [];
+
+  return [
+    '- **Accept it as by design:** in an interactive Claude Code session on this branch, type this line as the whole prompt, with your reason:',
+    ...findings.flatMap((finding) => [
+      '',
+      ...fence(
+        `audit-accept ${pr} ${finding.number}: <why this is by design>`,
+        '  '
+      ),
+    ]),
+  ];
+};
 
 /** The findings quoted and what the person can do, shared by both comments. */
 export const parkBlock = (

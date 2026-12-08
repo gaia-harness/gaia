@@ -5,7 +5,8 @@
  * Critical and Major take one fix and one fix review. Light route: review,
  * one fix, no challengers, unless the review raises a Critical or Major,
  * which switches to the specialist route. Both then run the final gate, one
- * worthiness pass and the CI wait. The flow returns on clean and throws
+ * worthiness pass and the CI wait, and a prose fix's commit takes one fix
+ * review. The flow returns on clean and throws
  * `AuditStop` to park; nothing in it can add a round.
  */
 import {
@@ -301,6 +302,18 @@ const lightRoute = async (
   return true;
 };
 
+// A prose fixer is a full write-shaped fixer, so in this flow what it commits
+// gets a fix review like any other fix.
+const proseCheck = async (
+  flow: Flow,
+  label: string,
+  since: string
+): Promise<void> => {
+  const fix = await flow.steps.runProseCheck(flow.context, since);
+
+  if (fix !== undefined) await reviewOnce(flow, label, fix);
+};
+
 const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
   const first = await steps.waitForCi(context);
@@ -310,13 +323,45 @@ const ciPath = async (flow: Flow): Promise<void> => {
   const fix = await fixAndHold(flow, 'ci', first.findings);
 
   await reviewOnce(flow, 'ci', fix);
-  await steps.runProseCheck(context, fix.before);
+  await proseCheck(flow, 'ci-prose', fix.before);
 
   const second = await steps.waitForCi(context);
 
   if (second.kind === 'new-failures') {
     throw park(`CI red: ${second.findings[0]?.summary ?? 'a required check'}`);
   }
+};
+
+// The final gate, the prose check, the oracles, worthiness and CI.
+const finishFlow = async (flow: Flow): Promise<void> => {
+  const {context, steps} = flow;
+
+  await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
+  await proseCheck(flow, 'prose', context.preAuditHead);
+  await steps.runOracles(context);
+  await steps.runWorthiness(context);
+  await ciPath(flow);
+  settleLeftovers(context);
+};
+
+/**
+ * The rerun after a person accepted every finding of a park that cut the flow
+ * short: the PR review over the whole pull request and everything after it,
+ * whichever flow parked, since either may have stopped before its final gate.
+ */
+export const runStagesAfterAcceptedPark = async (
+  context: FlowContext,
+  steps: FlowSteps = flowSteps
+): Promise<void> => {
+  const flow: Flow = {context, heldOut: [], steps};
+
+  context.state.route = 'specialist';
+  context.state.routeReason =
+    'a person accepted every finding the last park stopped on; the stages it cut short run now';
+  logEvent(context, {kind: 'route', route: 'specialist'});
+
+  await prReviewPath(flow);
+  await finishFlow(flow);
 };
 
 /** Runs the audit after the brief: route, the bounded review and fix, the gates, CI. */
@@ -348,10 +393,5 @@ export const runFlow = async (
     await prReviewPath(flow);
   }
 
-  await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
-  await steps.runProseCheck(context, context.preAuditHead);
-  await steps.runOracles(context);
-  await steps.runWorthiness(context);
-  await ciPath(flow);
-  settleLeftovers(context);
+  await finishFlow(flow);
 };

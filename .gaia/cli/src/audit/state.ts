@@ -165,6 +165,11 @@ export type AuditState = {
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
+  /**
+   * The flow reached its end, so a park from here cut no stage short and a
+   * person's accepts may clear the head with nothing run again.
+   */
+  isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
   /**
@@ -225,6 +230,7 @@ export const emptyAuditState = (): AuditState => ({
   ciPreexisting: [],
   findings: [],
   fixes: [],
+  isEveryStageRun: false,
   isPreAuditCiSettled: false,
   isUnattended: false,
   leftovers: [],

@@ -1,13 +1,14 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, onTestFinished, test, vi} from 'vitest';
 import type {StoppingFinding} from '../accept.js';
 import {acceptedPark, earlierAccepts, numberStopping} from '../accept.js';
 import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
 import {publishVerdict} from '../publish.js';
+import {flowSteps} from '../run.js';
 import type {Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 const RECORDS = '/main/.gaia/local/protected/audit';
@@ -59,7 +60,9 @@ const stoppingFile = (
     head: string;
   };
 
+// Left open after the last stage, so accepting it all clears the head.
 const parked = {
+  isEveryStageRun: true,
   reason: 'a confirmed Major was left open: review#2',
   stoppingFindings: [
     finding({id: 'review#2', severity: 'Major'}),
@@ -122,6 +125,38 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
       'What you can do'
     );
+  });
+
+  test('a park with more findings than an accept line can number offers no accept line and says why', () => {
+    const effects = published({
+      ...parked,
+      stoppingFindings: Array.from({length: 100}, (_, index) =>
+        finding({id: `review#${index + 1}`})
+      ),
+    });
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain('**Accepting is not available:**');
+    expect(comment).not.toContain('audit-accept 12');
+  });
+
+  test('unattended: a park comment the reference scan flags is not handed to the park script, which still parks', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.options?.input?.startsWith('**The audit stopped') === true ?
+          fail('line 3: a machine-local reference')
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).toContain('--no-comment');
+    expect(parkCall).not.toContain('--body-file');
   });
 
   test('a merge-base park script without the comment flags is handed the detail alone', () => {
@@ -257,6 +292,7 @@ describe('accepts', () => {
           base: BASE,
           findings: stopping,
           head: HEAD,
+          isEveryStageRun: true,
           pr: 12,
           schema: 1,
         })
@@ -319,6 +355,7 @@ describe('accepts', () => {
         base: BASE,
         findings: numberStopping(parked.stoppingFindings),
         head: HEAD,
+        isEveryStageRun: true,
         pr: 12,
         schema: 1,
       })
@@ -383,6 +420,89 @@ describe('accepts', () => {
     ).rejects.toThrow('cannot read the review prompt');
 
     expect(state.accepted).toEqual(emptyAuditState().accepted);
+  });
+
+  test('a rerun that accepts every finding of a park that cut the audit short ends only after the PR review, the final gate and the later stages', async () => {
+    const ran: string[] = [];
+    const unchanged = {
+      after: HEAD,
+      before: HEAD,
+      heldOut: [],
+      isCommitted: false,
+    };
+
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    vi.spyOn(flowSteps, 'runPrReview').mockImplementation(async () => {
+      ran.push('PR review');
+
+      return [];
+    });
+    vi.spyOn(flowSteps, 'challengeFindings').mockResolvedValue();
+    vi.spyOn(flowSteps, 'repairFinalGate').mockImplementation(async () => {
+      ran.push('final gate');
+
+      return unchanged;
+    });
+    vi.spyOn(flowSteps, 'runProseCheck').mockImplementation(async () => {
+      ran.push('prose check');
+
+      return undefined;
+    });
+    vi.spyOn(flowSteps, 'runOracles').mockImplementation(async () => {
+      ran.push('oracles');
+
+      return '';
+    });
+    vi.spyOn(flowSteps, 'runWorthiness').mockImplementation(async () => {
+      ran.push('worthiness');
+    });
+    vi.spyOn(flowSteps, 'waitForCi').mockImplementation(async () => {
+      ran.push('CI wait');
+
+      return {kind: 'green'};
+    });
+
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    effects.files.set(
+      STOPPING,
+      published({...parked, isEveryStageRun: false}).files.get(STOPPING) ?? ''
+    );
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    // Resolving is what lets the driver publish clean.
+    await auditFlow({
+      call: () => {
+        throw new Error('every model-calling stage is faked');
+      },
+      effects,
+      options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+      preflight: {
+        auditFolder: FOLDER,
+        base: BASE,
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state: emptyAuditState(),
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(ran).toEqual([
+      'PR review',
+      'final gate',
+      'prose check',
+      'oracles',
+      'worthiness',
+      'CI wait',
+    ]);
   });
 
   test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {

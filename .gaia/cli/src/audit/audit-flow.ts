@@ -8,13 +8,14 @@ import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
 import {
   acceptedPark,
   acceptRuling,
+  didParkRunEveryStage,
   earlierAccepts,
   readAccepts,
 } from './accept.js';
 import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-commit.js';
-import {runFlow} from './run.js';
+import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
@@ -78,17 +79,24 @@ export const auditFlow: AuditFlow = async (session) => {
   );
 
   // The same head and merge base the last run parked on, every stopping
-  // finding accepted by a person: nothing to judge again, so no model call.
+  // finding accepted by a person. After a park that ran every stage there is
+  // nothing to judge again, so no model call; a park that cut stages short
+  // still owes them.
   if (accepted !== undefined) {
-    state.accepted = accepted;
-    state.routeReason =
-      'a person accepted every finding the last park stopped on';
+    // Every accept on this head, so one an earlier park of it collected still
+    // reaches the record and the comment.
+    state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
       kind: 'accepted-park',
     });
 
-    return;
+    if (didParkRunEveryStage(acceptContext)) {
+      state.routeReason =
+        'a person accepted every finding the last park stopped on';
+
+      return;
+    }
   }
 
   const brief = await buildBrief(
@@ -99,8 +107,8 @@ export const auditFlow: AuditFlow = async (session) => {
       mainRoot: options.mainRoot,
       pr: options.pr,
       root: options.root,
-      // This head's own accepts are rulings too: they cleared nothing above,
-      // and a person's ruling still binds the judging.
+      // This head's own accepts are rulings too: they did not end the run
+      // above, and a person's ruling still binds the judging.
       rulings: [
         ...earlierAccepts(acceptContext, preflight.preAuditHead),
         ...readAccepts(acceptContext, preflight.preAuditHead),
@@ -129,8 +137,12 @@ export const auditFlow: AuditFlow = async (session) => {
     state,
   };
 
+  const flow = options.isSpecialist ? runFlow : runDefaultFlow;
+
   try {
-    await (options.isSpecialist ? runFlow(context) : runDefaultFlow(context));
+    await (accepted === undefined ?
+      flow(context)
+    : runStagesAfterAcceptedPark(context));
   } finally {
     releaseExcluded(context);
   }

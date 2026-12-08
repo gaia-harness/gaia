@@ -62,8 +62,9 @@ export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
 
 /** The summary's "Judged against" lines: the sources read and the requirements. */
 export const judgedAgainstLines = (summary: AuditSummary): string[] => {
-  // The accepted path builds no brief, so there are no sources to name.
-  if (summary.accepted.length > 0) {
+  // A run the accepts alone cleared builds no brief, so there are no sources
+  // to name.
+  if (summary.accepted.length > 0 && summary.sources === undefined) {
     return [
       '**Judged against:** nothing new; a person accepted every finding the last audit of this commit stopped on.',
     ];

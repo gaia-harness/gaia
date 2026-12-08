@@ -8,6 +8,7 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import {runFix} from './fix.js';
+import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
@@ -104,24 +105,25 @@ const check = async (
 /**
  * Checks the prose the driver committed since `since`, fixes it once, and
  * rechecks the fix once. Nothing to check when the driver committed nothing.
+ * Returns the fix when it committed, which the specialist flow reviews.
  */
 export const runProseCheck = async (
   context: FlowContext,
   since: string,
   steps: ProseCheckSteps = proseCheckSteps
-): Promise<void> => {
+): Promise<FixOutcome | undefined> => {
   const head = gitText(context, 'rev-parse', 'HEAD');
 
-  if (head === since) return;
+  if (head === since) return undefined;
 
   const stem = `prose-check-${since.slice(0, 9)}`;
   const found = await check(context, `${since}..${head}`, stem);
 
-  if (found.length === 0) return;
+  if (found.length === 0) return undefined;
 
   const fix = await steps.runFix(context, 'prose', found);
 
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) return undefined;
 
   // A prose fix can reword text an end-to-end test or the build reads.
   const gate = await steps.runGate(context, 'final', `final-${stem}`);
@@ -134,4 +136,6 @@ export const runProseCheck = async (
   }
 
   await check(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
+
+  return fix;
 };

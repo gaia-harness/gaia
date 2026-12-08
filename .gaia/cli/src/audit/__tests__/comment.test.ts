@@ -71,6 +71,7 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
   ciPreexisting: [],
   findings: [],
   head: '4e7beff99'.padEnd(40, '0'),
+  isEveryStageRun: true,
   isSpecialistRequested: false,
   isUnattended: false,
   leftovers: [],

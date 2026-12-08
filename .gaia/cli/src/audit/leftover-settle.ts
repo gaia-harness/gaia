@@ -29,7 +29,7 @@ const isStanding = (finding: Finding): boolean =>
 
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
- * all of it clears the head, so it also holds every other Critical or Major
+ * all of it stops the park, so it also holds every other Critical or Major
  * still standing, which the throw that parked never named. A park that named
  * none offers nothing.
  */
@@ -46,6 +46,9 @@ export const acceptableStopping = (
  * waved through: a Critical or Major left open parks.
  */
 export const settleLeftovers = (context: FlowContext): void => {
+  // Every flow calls this last.
+  context.state.isEveryStageRun = true;
+
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
 
   parkProtectedCritical(protectedCriticals);

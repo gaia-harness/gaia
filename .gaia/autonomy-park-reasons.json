@@ -13,7 +13,7 @@
     "audit-checkpoint": {
       "summary": "an audit checkpoint",
       "headline": "The audit reached its round limit and needs your go-ahead.",
-      "resume": "To allow more fix rounds, type the line below as the whole prompt in an interactive Claude Code session on this branch, then run the audit again.",
+      "resume": "The grant line below is retired and records nothing, so do not type it. Run the audit again from the checkout that holds this branch.",
       "requires_pr": true,
       "grant_line": true,
       "requires_detail": false

@@ -1027,6 +1027,8 @@ describe('a park that stopped on findings', () => {
 
       await runAudit(effects, OPTIONS, async (session) => {
         session.state.findings.push(...structuredClone([named, ...unnamed]));
+        // As `settleLeftovers` parks, after the last stage.
+        session.state.isEveryStageRun = true;
 
         throw new AuditStop(
           'parked',

@@ -27662,6 +27662,7 @@ var emptyAuditState = () => ({
   ciPreexisting: [],
   findings: [],
   fixes: [],
+  isEveryStageRun: false,
   isPreAuditCiSettled: false,
   isUnattended: false,
   leftovers: [],
@@ -29078,6 +29079,8 @@ var stoppingFileSchema = external_exports.object({
   base: external_exports.string(),
   findings: external_exports.array(stoppingFindingSchema),
   head: external_exports.string(),
+  /** False when the park cut a stage short. */
+  isEveryStageRun: external_exports.boolean(),
   pr: external_exports.number().int().positive(),
   schema: external_exports.literal(1)
 });
@@ -29106,10 +29109,14 @@ var numberStopping = (findings) => severities.flatMap(
   severity: finding.severity,
   summary: finding.summary
 }));
-var writeStopping = (context, { base, head }, findings) => {
+var writeStopping = (context, {
+  base,
+  head,
+  isEveryStageRun
+}, findings) => {
   context.effects.writeFile(
     stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({ base, findings, head, pr: context.pr, schema: 1 }, null, 2)}
+    `${JSON.stringify({ base, findings, head, isEveryStageRun, pr: context.pr, schema: 1 }, null, 2)}
 `
   );
 };
@@ -29133,6 +29140,7 @@ var readAccepts = (context, head) => {
   return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
 };
 var isSameFinding = (a, b) => a.id === b.id && a.file === b.file && a.summary === b.summary;
+var didParkRunEveryStage = (context) => readStopping(context)?.isEveryStageRun === true;
 var acceptedPark = (context, head) => {
   const stopping = readStopping(context);
   if (stopping?.head !== head || stopping.base !== context.base || stopping.findings.length === 0) {
@@ -30358,6 +30366,7 @@ var parkProtectedCritical = (findings) => {
 var isStanding = (finding) => finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "protected");
 var acceptableStopping = (stopping, findings) => stopping.length === 0 ? [] : [.../* @__PURE__ */ new Set([...stopping, ...findings.filter(isStanding)])];
 var settleLeftovers = (context) => {
+  context.state.isEveryStageRun = true;
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
   parkProtectedCritical(protectedCriticals);
   const leftOpen = context.state.findings.filter(
@@ -30450,12 +30459,12 @@ var check2 = async (context, range, step) => {
 };
 var runProseCheck = async (context, since, steps = proseCheckSteps) => {
   const head = gitText(context, "rev-parse", "HEAD");
-  if (head === since) return;
+  if (head === since) return void 0;
   const stem = `prose-check-${since.slice(0, 9)}`;
   const found = await check2(context, `${since}..${head}`, stem);
-  if (found.length === 0) return;
+  if (found.length === 0) return void 0;
   const fix = await steps.runFix(context, "prose", found);
-  if (!fix.isCommitted) return;
+  if (!fix.isCommitted) return void 0;
   const gate = await steps.runGate(context, "final", `final-${stem}`);
   if (!gate.isPassing) {
     throw new AuditStop(
@@ -30464,6 +30473,7 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
     );
   }
   await check2(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
+  return fix;
 };
 
 // src/audit/judge.ts
@@ -31004,17 +31014,38 @@ var lightRoute = async (flow, findings) => {
   await judgeStanding(flow, "a security test still failing after its fix");
   return true;
 };
+var proseCheck = async (flow, label, since) => {
+  const fix = await flow.steps.runProseCheck(flow.context, since);
+  if (fix !== void 0) await reviewOnce(flow, label, fix);
+};
 var ciPath = async (flow) => {
   const { context, steps } = flow;
   const first = await steps.waitForCi(context);
   if (first.kind === "green") return;
   const fix = await fixAndHold(flow, "ci", first.findings);
   await reviewOnce(flow, "ci", fix);
-  await steps.runProseCheck(context, fix.before);
+  await proseCheck(flow, "ci-prose", fix.before);
   const second = await steps.waitForCi(context);
   if (second.kind === "new-failures") {
     throw park(`CI red: ${second.findings[0]?.summary ?? "a required check"}`);
   }
+};
+var finishFlow = async (flow) => {
+  const { context, steps } = flow;
+  await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
+  await proseCheck(flow, "prose", context.preAuditHead);
+  await steps.runOracles(context);
+  await steps.runWorthiness(context);
+  await ciPath(flow);
+  settleLeftovers(context);
+};
+var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
+  const flow = { context, heldOut: [], steps };
+  context.state.route = "specialist";
+  context.state.routeReason = "a person accepted every finding the last park stopped on; the stages it cut short run now";
+  logEvent(context, { kind: "route", route: "specialist" });
+  await prReviewPath(flow);
+  await finishFlow(flow);
 };
 var runFlow = async (context, steps = flowSteps) => {
   const flow = { context, heldOut: [], steps };
@@ -31036,12 +31067,7 @@ var runFlow = async (context, steps = flowSteps) => {
     });
     await prReviewPath(flow);
   }
-  await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-  await steps.runProseCheck(context, context.preAuditHead);
-  await steps.runOracles(context);
-  await steps.runWorthiness(context);
-  await ciPath(flow);
-  settleLeftovers(context);
+  await finishFlow(flow);
 };
 
 // src/audit/default-flow.ts
@@ -31144,13 +31170,15 @@ var auditFlow = async (session) => {
     preflight.preAuditHead
   );
   if (accepted !== void 0) {
-    state.accepted = accepted;
-    state.routeReason = "a person accepted every finding the last park stopped on";
+    state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
       kind: "accepted-park"
     });
-    return;
+    if (didParkRunEveryStage(acceptContext)) {
+      state.routeReason = "a person accepted every finding the last park stopped on";
+      return;
+    }
   }
   const brief = await buildBrief(
     {
@@ -31160,8 +31188,8 @@ var auditFlow = async (session) => {
       mainRoot: options.mainRoot,
       pr: options.pr,
       root: options.root,
-      // This head's own accepts are rulings too: they cleared nothing above,
-      // and a person's ruling still binds the judging.
+      // This head's own accepts are rulings too: they did not end the run
+      // above, and a person's ruling still binds the judging.
       rulings: [
         ...earlierAccepts(acceptContext, preflight.preAuditHead),
         ...readAccepts(acceptContext, preflight.preAuditHead)
@@ -31187,8 +31215,9 @@ var auditFlow = async (session) => {
     stage: stage2,
     state
   };
+  const flow = options.isSpecialist ? runFlow : runDefaultFlow;
   try {
-    await (options.isSpecialist ? runFlow(context) : runDefaultFlow(context));
+    await (accepted === void 0 ? flow(context) : runStagesAfterAcceptedPark(context));
   } finally {
     releaseExcluded(context);
   }
@@ -31260,7 +31289,7 @@ var emptyBriefLine = (summary) => {
   return requirements.length === 0 && emptySources !== "" ? `No requirement found in ${emptySources}; the audit judged against the code alone.` : void 0;
 };
 var judgedAgainstLines = (summary) => {
-  if (summary.accepted.length > 0) {
+  if (summary.accepted.length > 0 && summary.sources === void 0) {
     return [
       "**Judged against:** nothing new; a person accepted every finding the last audit of this commit stopped on."
     ];
@@ -31693,6 +31722,21 @@ var removeChildSettings = (effects, auditFolder) => {
     path27.join(auditFolder, "read-only-settings.json")
   ]);
 };
+var DRIVER_OWNED_FILES = [
+  "brief.md",
+  "calls/**",
+  "distiller-input.md",
+  "instructions.md",
+  "read-only-settings.json",
+  "write-settings.json"
+];
+var denyDriverFileEdits = (auditFolder) => ({
+  permissions: {
+    deny: DRIVER_OWNED_FILES.map(
+      (file2) => `Edit(/${path27.join(auditFolder, file2)})`
+    )
+  }
+});
 var writeChildIsolation = (effects, {
   auditFolder,
   machineryRoot,
@@ -31702,7 +31746,14 @@ var writeChildIsolation = (effects, {
   const instructions = baseInstructions(effects, machineryRoot);
   effects.writeFile(
     writeSettingsFile,
-    `${JSON.stringify(baseProjectSettings(effects, { machineryRoot, mainRoot }), void 0, 2)}
+    `${JSON.stringify(
+      mergeSettings(
+        baseProjectSettings(effects, { machineryRoot, mainRoot }),
+        denyDriverFileEdits(auditFolder)
+      ),
+      void 0,
+      2
+    )}
 `,
     OWNER_ONLY
   );
@@ -32391,16 +32442,25 @@ var quoteLines = (findings, reason) => {
     ];
   });
 };
-var acceptBullet = (pr, findings) => findings.length === 0 ? [] : [
-  "- **Accept it as by design:** in an interactive Claude Code session on this branch, type this line as the whole prompt, with your reason:",
-  ...findings.flatMap((finding) => [
-    "",
-    ...fence(
-      `audit-accept ${pr} ${finding.number}: <why this is by design>`,
-      "  "
-    )
-  ])
-];
+var HIGHEST_ACCEPT_NUMBER = 99;
+var acceptBullet = (pr, findings) => {
+  if (findings.length > HIGHEST_ACCEPT_NUMBER) {
+    return [
+      `- **Accepting is not available:** this park lists ${findings.length} findings and an accept line numbers at most ${HIGHEST_ACCEPT_NUMBER}. Fix some and run the audit again.`
+    ];
+  }
+  if (findings.length === 0) return [];
+  return [
+    "- **Accept it as by design:** in an interactive Claude Code session on this branch, type this line as the whole prompt, with your reason:",
+    ...findings.flatMap((finding) => [
+      "",
+      ...fence(
+        `audit-accept ${pr} ${finding.number}: <why this is by design>`,
+        "  "
+      )
+    ])
+  ];
+};
 var parkBlock = (pr, findings, reason) => [
   findings.length === 0 ? "It stopped before it could finish:" : "It found a problem it could not fix and would not wave through:",
   "",
@@ -32879,12 +32939,44 @@ var statusDescription = ({
   reason,
   verdict
 }) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
+var parkCommentArguments = (context, parkScript, park2) => {
+  const { auditFolder, effects, pr } = context;
+  if (effects.readFile(parkScript)?.includes("--no-comment") === false) {
+    return [];
+  }
+  if (!park2.isUnattended) return ["--no-comment"];
+  const bodyFile = path33.join(auditFolder, "park-comment.md");
+  const body = scrubForGitHub(
+    context,
+    renderParkComment(
+      { pr, time: effects.now() },
+      { findings: park2.stopping, head: park2.head, reason: park2.reason }
+    )
+  );
+  const scan = scanMachineLocal(context, body);
+  if (scan.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {
+      exitCode: scan.exitCode,
+      kind: "park-comment-dropped"
+    });
+    return ["--no-comment"];
+  }
+  effects.writeFile(bodyFile, body);
+  return ["--body-file", bodyFile];
+};
 var postStatusAndHandOff = (context, target, summary) => {
   const { repository, statusHead, stopping } = target;
-  const { auditFolder, effects, machineryRoot, pr, root } = context;
+  const { effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path33.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, reason) : "";
+  const parkScript = path33.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const comment = summary.verdict === "parked" ? parkCommentArguments(context, parkScript, {
+    head: summary.head,
+    isUnattended: summary.isUnattended,
+    reason,
+    stopping
+  }) : [];
   succeeded(
     "posting GAIA-Audit",
     runBounded(
@@ -32910,23 +33002,6 @@ var postStatusAndHandOff = (context, target, summary) => {
       runBounded(context, GH_TIMEOUT_SECONDS, ["gh", "pr", "ready", String(pr)])
     );
     return;
-  }
-  const parkScript = path33.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
-  const takesCommentFlags = effects.readFile(parkScript)?.includes("--no-comment") ?? true;
-  let comment = takesCommentFlags ? ["--no-comment"] : [];
-  if (takesCommentFlags && summary.isUnattended) {
-    const bodyFile = path33.join(auditFolder, "park-comment.md");
-    effects.writeFile(
-      bodyFile,
-      scrubForGitHub(
-        context,
-        renderParkComment(
-          { pr, time: effects.now() },
-          { findings: stopping, head: summary.head, reason }
-        )
-      )
-    );
-    comment = ["--body-file", bodyFile];
   }
   succeeded(
     "the park",
@@ -32999,14 +33074,15 @@ var publishVerdict = (context, summary) => {
     isClean ? "parked" : published.verdict,
     isClean ? "publish did not finish: the comment, status or ready step failed" : published.reason
   );
+  const stoppingTarget = {
+    base,
+    head: published.head,
+    isEveryStageRun: published.isEveryStageRun
+  };
   if (published.verdict === "parked") {
-    writeStopping(
-      { effects, mainRoot, pr },
-      { base, head: published.head },
-      stopping
-    );
+    writeStopping({ effects, mainRoot, pr }, stoppingTarget, stopping);
   }
-  if (published.verdict !== "interrupted" && published.accepted.length === 0) {
+  if (published.verdict !== "interrupted" && (published.accepted.length === 0 || published.findings.some(isUnfixedSecurity))) {
     writeSecurityRecord(
       { effects, mainRoot, pr },
       published.head,
@@ -33044,11 +33120,7 @@ var publishVerdict = (context, summary) => {
   );
   if (isClean) {
     record2("clean", published.reason);
-    writeStopping(
-      { effects, mainRoot, pr },
-      { base, head: published.head },
-      stopping
-    );
+    writeStopping({ effects, mainRoot, pr }, stoppingTarget, stopping);
   }
   return published;
 };

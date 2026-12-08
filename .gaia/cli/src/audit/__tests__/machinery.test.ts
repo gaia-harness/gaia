@@ -1,3 +1,4 @@
+import picomatch from 'picomatch';
 import {afterEach, describe, expect, test} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
@@ -23,7 +24,7 @@ import {
   materializeMachinery,
   trustedMachineryPaths,
 } from '../machinery.js';
-import {readPrompt} from '../model.js';
+import {readPrompt, shapeArguments} from '../model.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
@@ -634,5 +635,62 @@ describe('a branch that weakens the audit machinery', () => {
     expect(result.ok ? '' : result.message).toMatch(
       `${added} is missing at the merge base`
     );
+  });
+});
+
+describe('a write-shaped child that edits what the driver alone writes', () => {
+  const auditFolder = '/main/.gaia/local/runs/feat/x/audit/t';
+
+  // The `--settings` file an `agentWrite` child is launched with.
+  const writeChildDenyRules = (): string[] => {
+    const effects = fakeEffects();
+    const {instructionsFile, writeSettingsFile} = writeChildIsolation(effects, {
+      auditFolder,
+      machineryRoot: '/machinery',
+      mainRoot: '/main',
+    });
+    const argv = shapeArguments(
+      {
+        deadlineSeconds: 900,
+        kind: 'fixer',
+        label: 'Fix',
+        prompt: 'fix',
+        shape: 'agentWrite',
+        step: 'fixer-1',
+      },
+      {
+        auditFolder,
+        instructionsFile,
+        readOnlySettingsFile: `${auditFolder}/read-only-settings.json`,
+        writeSettingsFile,
+      }
+    );
+    const settings = JSON.parse(
+      effects.files.get(argv[argv.indexOf('--settings') + 1] ?? '') ?? '{}'
+    ) as {permissions?: {deny?: string[]}};
+
+    return settings.permissions?.deny ?? [];
+  };
+
+  // Claude Code applies an `Edit` rule to every file-editing tool and reads a
+  // leading `//` as an absolute path. No other rule form is counted here.
+  const isEditDenied = (file: string): boolean =>
+    writeChildDenyRules().some((rule) => {
+      const glob = /^Edit\(\/(\/.+)\)$/.exec(rule)?.[1];
+
+      return glob !== undefined && picomatch.isMatch(file, glob, {dot: true});
+    });
+
+  test.each([
+    'brief.md',
+    'distiller-input.md',
+    'instructions.md',
+    'write-settings.json',
+    'read-only-settings.json',
+    'calls/fixer-1.prompt.txt',
+    'calls/fixer-1.out.json',
+    'calls/fixer-1.stderr.txt',
+  ])('is denied a file-tool edit of %s', (file) => {
+    expect(isEditDenied(`${auditFolder}/${file}`)).toBe(true);
   });
 });
