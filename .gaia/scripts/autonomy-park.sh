@@ -229,7 +229,7 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   else
     gh_command=(gh pr comment "$pr" --body-file "$comment_file")
   fi
-  if ! gh_output="$(cd "$tree_root" && "${gh_command[@]}" 2>&1)"; then
+  if ! gh_output="$(cd "$tree_root" && ${gh_command[@]+"${gh_command[@]}"} 2>&1)"; then
     park_fail "gh pr comment on PR #$pr failed: $(printf '%s' "$gh_output" | tail -n 1)"
   fi
 fi

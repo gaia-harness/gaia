@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -79,7 +79,14 @@ describe('realEffects.runAsync', () => {
     expect(Date.now() - started).toBeLessThan(SETTLE_BOUND_MILLISECONDS);
     expect(result.exitCode).not.toBe(0);
     expect(children.size).toBe(0);
-    expect(isAlive(grandchild)).toBe(false);
+    // A killed grandchild answers signal 0 until init reaps it, which lags
+    // under load.
+    await vi.waitFor(
+      () => {
+        expect(isAlive(grandchild)).toBe(false);
+      },
+      {timeout: 5000}
+    );
   }, 20_000);
 
   test('a step past its deadline exits 124 and says so on stderr', async () => {

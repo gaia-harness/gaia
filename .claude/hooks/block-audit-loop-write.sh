@@ -26,8 +26,8 @@
 # record Claude wrote would clear a merge no audit cleared; the driver writes
 # it as its own process. This guard reads only the input of Claude's own tool
 # calls, so it stops those writes and no more: any process Claude
-# launches, including the branch's own CLI bundle or a script Claude wrote and
-# then ran, can still write the record.
+# launches, such as a script Claude wrote and then ran, can still write the
+# record.
 # The dispatch checkpoint trusts each session's rate-limit reading (the
 # statusline writes it through the CLI's library) and its marker, and the 7-day
 # bands trust the plan tier in the account profile, so Claude writing a reading

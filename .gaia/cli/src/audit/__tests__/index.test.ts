@@ -12,7 +12,9 @@ import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {
+  driver: '/main/.gaia/cli/gaia',
   isSpecialist: false,
+  mainDriver: '/main/.gaia/cli/gaia',
   mainRoot: '/main',
   pr: 12,
   root: '/tree',
@@ -346,11 +348,40 @@ describe('runAudit', () => {
     }
   );
 
+  test.each([
+    [
+      "a branch's own bundle",
+      '/main/.claude/worktrees/x/.gaia/cli/gaia',
+      '/main/.gaia/cli/gaia',
+      "run the main checkout's own driver, /main/.gaia/cli/gaia, not /main/.claude/worktrees/x/.gaia/cli/gaia",
+    ],
+    [
+      'a main checkout with no bundle',
+      '/main/.gaia/cli/gaia',
+      '',
+      "run the main checkout's own driver, <main checkout>/.gaia/cli/gaia, not /main/.gaia/cli/gaia",
+    ],
+  ])(
+    'refuses %s before any git, GitHub or model call',
+    async (_name, driver, mainDriver, message) => {
+      const effects = passingEffects();
+
+      await expect(
+        runAudit(effects, {...OPTIONS, driver, mainDriver}, async () => {})
+      ).resolves.toBe(2);
+      expect(output.stderr).toContain(`gaia audit: refused: ${message}`);
+      expect(effects.runs).toEqual([]);
+    }
+  );
+
   test('a clean flow publishes clean and exits 0', async () => {
     const effects = passingEffects();
 
     await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(0);
     expect(recordOf(effects).verdict).toBe('clean');
+    expect(JSON.parse(effects.files.get(RECORD) ?? '{}')).toMatchObject({
+      driver: '/main/.gaia/cli/gaia',
+    });
     expect(output.stdout).toBe(`audit clean head ${HEAD}\n`);
     expect(parkCall(effects)).toBeUndefined();
   });

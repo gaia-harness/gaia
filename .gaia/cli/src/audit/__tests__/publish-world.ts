@@ -8,9 +8,12 @@ export const HEAD = 'a'.repeat(40);
 
 export const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
+export const DRIVER = '/main/.gaia/cli/gaia';
+
 export const contextFor = (effects: FakeEffects): PublishContext => ({
   auditFolder: FOLDER,
   base: 'b'.repeat(40),
+  driver: DRIVER,
   effects,
   machineryRoot: '/machinery',
   mainRoot: '/main',

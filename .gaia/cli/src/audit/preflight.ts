@@ -14,8 +14,12 @@ import {signalFileProblem} from './signal.js';
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
+  /** The real path of the running bundle, written into the verdict record. */
+  driver: string;
   /** `--specialist`: the specialist audit, not the default one. */
   isSpecialist: boolean;
+  /** The real path of the main checkout's own bundle; empty when it has none. */
+  mainDriver: string;
   mainRoot: string;
   pr: number;
   root: string;
@@ -112,8 +116,7 @@ const normalizedBranch = (
   return key.startsWith('/') || key.split('/').includes('..') ? '' : key;
 };
 
-/** Checks every precondition, then resolves the base and the audit folder. */
-export const runPreflight = (
+const checkPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
@@ -229,4 +232,20 @@ export const runPreflight = (
       runFolder,
     },
   };
+};
+
+/** Checks every precondition, then resolves the base and the audit folder. */
+export const runPreflight = (
+  effects: Effects,
+  options: AuditOptions
+): PreflightResult => {
+  const {driver, mainDriver} = options;
+
+  // The merge gate trusts a record only from the main checkout's own driver;
+  // a branch's changed driver, run from its worktree, could audit differently.
+  return mainDriver !== '' && driver === mainDriver ?
+      checkPreflight(effects, options)
+    : refuse(
+        `run the main checkout's own driver, ${mainDriver || '<main checkout>/.gaia/cli/gaia'}, not ${driver}`
+      );
 };

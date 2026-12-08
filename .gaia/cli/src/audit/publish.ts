@@ -28,6 +28,8 @@ import {succeeded} from './step-helpers.js';
 export type PublishContext = {
   auditFolder: string;
   base: string;
+  /** The running bundle's real path, recorded for the merge gate. */
+  driver: string;
   effects: Effects;
   /** The trusted machinery copy (machinery.ts). */
   machineryRoot: string;
@@ -258,7 +260,7 @@ export const publishVerdict = (
   context: PublishContext,
   summary: AuditSummary
 ): AuditSummary => {
-  const {auditFolder, base, effects, mainRoot, pr} = context;
+  const {auditFolder, base, driver, effects, mainRoot, pr} = context;
   const repository = repositoryName(context);
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
@@ -308,6 +310,7 @@ export const publishVerdict = (
         }),
       audit_folder: auditFolder,
       base,
+      driver,
       head: published.head,
       pr,
       reason,

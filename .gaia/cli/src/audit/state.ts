@@ -124,6 +124,8 @@ export const auditRecordSchema = z.strictObject({
   accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
   audit_folder: z.string(),
   base: z.string(),
+  /** The bundle that wrote the record; the merge gate requires the main checkout's. */
+  driver: z.string(),
   head: z.string().regex(/^[0-9a-f]{40}$/),
   pr: z.number().int().positive(),
   reason: z.string(),

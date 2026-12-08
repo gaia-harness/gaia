@@ -11,6 +11,9 @@
  * prints `audit publish-failed head <sha>`: the PR may carry no verdict, or a
  * clean status on a PR `gh pr ready` failed to take out of draft.
  */
+import {realpathSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {parseAuditArguments} from './arguments.js';
@@ -306,6 +309,7 @@ export const runAudit = async (
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
+        driver: options.driver,
         effects,
         machineryRoot: preflight.machineryRoot,
         mainRoot: options.mainRoot,
@@ -345,6 +349,15 @@ export const runAudit = async (
   return exitCode;
 };
 
+// Symlinks resolved, so the comparison and the merge gate's agree.
+const realPathOrEmpty = (file: string): string => {
+  try {
+    return realpathSync(file);
+  } catch {
+    return '';
+  }
+};
+
 /** The `audit` subcommand. */
 export const run = async (args: string[]): Promise<number> => {
   if (args[0] === 'gate-paths') return runGatePaths(args.slice(1));
@@ -370,5 +383,14 @@ export const run = async (args: string[]): Promise<number> => {
     return EXIT.refused;
   }
 
-  return runAudit(realEffects, {...parsed.value, mainRoot}, auditFlow);
+  return runAudit(
+    realEffects,
+    {
+      ...parsed.value,
+      driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
+      mainDriver: realPathOrEmpty(path.join(mainRoot, '.gaia/cli/gaia')),
+      mainRoot,
+    },
+    auditFlow
+  );
 };

@@ -178,6 +178,7 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
     {
       auditFolder: context.auditFolder,
       base: 'b'.repeat(40),
+      driver: '/main/.gaia/cli/gaia',
       effects,
       machineryRoot: context.machineryRoot,
       mainRoot: context.mainRoot,

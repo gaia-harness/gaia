@@ -20,6 +20,7 @@ import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {
   contextFor,
+  DRIVER,
   FOLDER,
   HEAD,
   isGh,
@@ -30,6 +31,7 @@ import {
 const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   audit_folder: FOLDER,
   base: 'b'.repeat(40),
+  driver: DRIVER,
   head: HEAD,
   pr: 12,
   reason: '',
