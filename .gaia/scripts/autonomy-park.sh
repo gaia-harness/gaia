@@ -6,8 +6,8 @@
 # autonomy-park.sh: the park procedure an unattended run, or the audit driver
 # on a parked verdict, uses to stop, resumably, where it needs a human.
 #
-#   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment]
-#                    [--root <path>]
+#   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>]
+#                    [--no-comment | --body-file <path>] [--root <path>]
 #
 # Reason codes, and what each requires, are defined once in
 # .gaia/autonomy-park-reasons.json; a code it does not list is refused. It
@@ -19,10 +19,10 @@
 #      STATE.md (.gaia/local/runs/<branch key>/), replacing any earlier one
 #   2. pushes the branch to origin
 #   3. comments on the PR, when there is one and --no-comment is absent, with
-#      the reason's headline, the detail and how to resume; an
-#      `audit-checkpoint` comment carries the typed grant line, read from
-#      `audit-loop-eval.sh brief`. The comment is one per PR, edited in place
-#      under its marker, which the audit driver's own park comment shares.
+#      the reason's headline, the detail and how to resume, or with the text
+#      of --body-file (the audit driver's park comment); an `audit-checkpoint`
+#      comment carries the typed grant line, read from `audit-loop-eval.sh
+#      brief`. The comment is one per PR, edited in place under its marker.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
@@ -36,8 +36,9 @@
 #
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
-# The --detail text, the one caller-supplied part of the comment, is scanned
-# with machine-local-ref-lib.sh and refused on a hit.
+# The caller-supplied part of the comment, the --detail text or the
+# --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
+# hit.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
@@ -69,7 +70,7 @@ park_fail() {
 }
 
 park_usage() {
-  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment] [--root <path>]\n' >&2
+  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment | --body-file <path>] [--root <path>]\n' >&2
   exit 2
 }
 
@@ -80,7 +81,7 @@ park_usage() {
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
 
-reason="" pr="" detail="" detail_given=0 root_argument="" comment=1
+reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --reason) [ "$#" -ge 2 ] || park_usage; reason="$2"; shift 2 ;;
@@ -88,10 +89,12 @@ while [ "$#" -gt 0 ]; do
     --detail) [ "$#" -ge 2 ] || park_usage; detail="$2"; detail_given=1; shift 2 ;;
     --root) [ "$#" -ge 2 ] || park_usage; root_argument="$2"; shift 2 ;;
     --no-comment) comment=0; shift ;;
+    --body-file) [ "$#" -ge 2 ] || park_usage; body_file="$2"; shift 2 ;;
     *) park_usage ;;
   esac
 done
 [ -n "$reason" ] || park_usage
+[ -z "$body_file" ] || [ "$comment" = 1 ] || park_fail "--body-file and --no-comment are exclusive" 2
 
 command -v jq >/dev/null 2>&1 || park_fail "jq is required and was not found on PATH" 2
 command -v git >/dev/null 2>&1 || park_fail "git is required and was not found on PATH" 2
@@ -119,6 +122,10 @@ if [ "$(printf '%s' "$reason_entry" | jq -r '.requires_detail')" = true ] && [ -
 fi
 [ "$detail_given" = 0 ] || [ -n "$detail" ] || park_fail "--detail is empty" 2
 [ "${#detail}" -le "$PARK_DETAIL_MAX_BYTES" ] || park_fail "--detail is longer than $PARK_DETAIL_MAX_BYTES characters" 2
+if [ -n "$body_file" ]; then
+  [ -n "$pr" ] || park_fail "--body-file needs --pr <n>" 2
+  [ -s "$body_file" ] || park_fail "--body-file is missing or empty: $body_file" 2
+fi
 
 if [ -z "$root_argument" ]; then
   root_argument="$(cd "$PARK_SCRIPT_DIRECTORY/../.." 2>/dev/null && pwd -P)" ||
@@ -155,21 +162,28 @@ trap 'rm -rf "$scratch"' EXIT
 comment_file="$scratch/comment.md"
 PARK_MARKER='<!-- gaia:autonomy-park -->'
 if [ -n "$pr" ] && [ "$comment" = 1 ]; then
+  if [ -n "$body_file" ]; then
+    cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
+    caller_option=--body-file
+  elif [ -n "$detail" ]; then
+    printf '%s\n' "$detail" > "$scratch/caller.txt"
+    caller_option=--detail
+  fi
+  if [ -e "$scratch/caller.txt" ] &&
+    ! hits="$(bash "$PARK_SCRIPT_DIRECTORY/machine-local-ref-lib.sh" text "$scratch/caller.txt" 2>&1)"; then
+    park_fail "$caller_option names a machine-local reference ($(printf '%s' "$hits" | head -n 1)); reword $caller_option" 2
+  fi
   {
     printf '%s\n' "$PARK_MARKER"
-    if [ -z "$detail" ]; then
+    if [ -n "$body_file" ]; then
+      cat "$scratch/caller.txt"
+    elif [ -z "$detail" ]; then
       printf '**%s** %s\n' "$headline" "$resume"
     else
       printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
     fi
     [ -z "$grant_line" ] || printf '\n```\n%s\n```\n' "$grant_line"
   } > "$comment_file"
-  if [ -n "$detail" ]; then
-    printf '%s\n' "$detail" > "$scratch/detail.txt"
-    if ! hits="$(bash "$PARK_SCRIPT_DIRECTORY/machine-local-ref-lib.sh" text "$scratch/detail.txt" 2>&1)"; then
-      park_fail "--detail names a machine-local reference ($(printf '%s' "$hits" | head -n 1)); reword --detail" 2
-    fi
-  fi
 fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"

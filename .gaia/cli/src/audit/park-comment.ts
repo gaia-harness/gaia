@@ -8,9 +8,6 @@ import type {Acceptance, StoppingFinding} from './accept.js';
 import {findingLocation} from './challenge.js';
 import {codeSpan} from './comment-format.js';
 
-/** The park comment's marker, shared with `autonomy-park.sh`. */
-export const PARK_MARKER = '<!-- gaia:autonomy-park -->';
-
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
 
 const fence = (line: string, indent = ''): string[] => [
@@ -70,7 +67,9 @@ export const parkBlock = (
   findings: readonly StoppingFinding[],
   reason: string
 ): string[] => [
-  'It found a problem it could not fix and would not wave through:',
+  findings.length === 0 ?
+    'It stopped before it could finish:'
+  : 'It found a problem it could not fix and would not wave through:',
   '',
   ...quoteLines(findings, reason),
   '',
@@ -85,7 +84,7 @@ export const parkBlock = (
   ...fence(`.gaia/cli/gaia audit run --pr ${pr}`),
 ];
 
-/** The unattended park comment, marker first. */
+/** The unattended park comment; `autonomy-park.sh` puts its marker first. */
 export const renderParkComment = (
   {pr, time}: {pr: number; time: Date},
   {
@@ -95,7 +94,6 @@ export const renderParkComment = (
   }: {findings: readonly StoppingFinding[]; head: string; reason: string}
 ): string =>
   `${[
-    PARK_MARKER,
     '**The audit stopped on this pull request and needs you.**',
     '',
     ...parkBlock(pr, findings, reason),

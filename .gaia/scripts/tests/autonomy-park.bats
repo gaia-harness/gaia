@@ -161,6 +161,33 @@ no_side_effects() {
   grep -qx -- '- Detail: final gate: typecheck' "$RUN_DIRECTORY/STATE.md"
 }
 
+@test "--body-file posts that text, under the marker, in place of the headline and detail" {
+  printf '**The audit stopped on this pull request and needs you.**\n' > "$BATS_TEST_TMPDIR/body.md"
+  park --reason audit --pr 34 --detail "final gate: typecheck" --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GH_BODY")" = "$(printf '<!-- gaia:autonomy-park -->\n**The audit stopped on this pull request and needs you.**')" ]
+  jq -e '.reason == "audit" and .pr == 34' "$MARKER"
+}
+
+@test "--body-file is refused with --no-comment, without --pr, empty, or naming a machine-local reference, before any side effect" {
+  printf 'body\n' > "$BATS_TEST_TMPDIR/body.md"
+  park --reason audit --pr 34 --detail d --no-comment --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"exclusive"* ]]
+  park --reason question --detail d --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--body-file needs --pr"* ]]
+  : > "$BATS_TEST_TMPDIR/empty.md"
+  park --reason audit --pr 34 --detail d --body-file "$BATS_TEST_TMPDIR/empty.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"missing or empty"* ]]
+  printf 'see .gaia/local/runs/feat/12-park-me/findings.json\n' > "$BATS_TEST_TMPDIR/body.md"
+  park --reason audit --pr 34 --detail d --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--body-file names a machine-local reference"* ]]
+  no_side_effects
+}
+
 @test "a PR that already carries the park comment gets it edited in place, not a second one" {
   GH_EXISTING_COMMENT=4242 park --reason merge-ready --pr 34
   [ "$status" -eq 0 ]

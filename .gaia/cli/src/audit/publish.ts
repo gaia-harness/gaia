@@ -11,14 +11,10 @@ import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHub} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
-import {PARK_MARKER, parkBlock, renderParkComment} from './park-comment.js';
+import {parkBlock, renderParkComment} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
 import {parseJson} from './preflight.js';
-import {
-  repositoryName,
-  upsertMarkedComment,
-  upsertSummaryComment,
-} from './publish-comments.js';
+import {repositoryName, upsertSummaryComment} from './publish-comments.js';
 import type {
   AuditRecord,
   ModelCallRecord,
@@ -175,7 +171,7 @@ const postStatusAndHandOff = (
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
   const {repository, statusHead, stopping} = target;
-  const {effects, machineryRoot, pr, root} = context;
+  const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
@@ -212,25 +208,24 @@ const postStatusAndHandOff = (
   }
 
   // The driver itself never carries GAIA_AUDIT_CHILD, so the park script
-  // accepts this call; it pushes and marks the branch parked. The driver
-  // writes the park comment itself, unattended only.
+  // accepts this call; it pushes and marks the branch parked. Unattended, it
+  // also posts the park comment the driver renders; interactive, none.
+  let comment = ['--no-comment'];
+
   if (summary.isUnattended) {
-    upsertMarkedComment(context, repository, {
-      body: scrubForGitHub(
+    const bodyFile = path.join(auditFolder, 'park-comment.md');
+
+    effects.writeFile(
+      bodyFile,
+      scrubForGitHub(
         context,
         renderParkComment(
           {pr, time: effects.now()},
-          {
-            findings: stopping,
-            head: summary.head,
-            reason,
-          }
+          {findings: stopping, head: summary.head, reason}
         )
-      ),
-      file: 'park-comment.md',
-      marker: PARK_MARKER,
-      name: 'park',
-    });
+      )
+    );
+    comment = ['--body-file', bodyFile];
   }
 
   succeeded(
@@ -244,7 +239,7 @@ const postStatusAndHandOff = (
       String(pr),
       '--detail',
       detail,
-      '--no-comment',
+      ...comment,
       '--root',
       root,
     ])

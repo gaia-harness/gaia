@@ -3,7 +3,6 @@ import type {StoppingFinding} from '../accept.js';
 import {acceptedPark, earlierAccepts, numberStopping} from '../accept.js';
 import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
-import {PARK_MARKER} from '../park-comment.js';
 import {publishVerdict} from '../publish.js';
 import type {Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -101,11 +100,16 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.has(`${FOLDER}/park-comment.md`)).toBe(false);
   });
 
-  test('unattended: one park comment under the park marker, and the summary comment without the block', () => {
+  test('unattended: the park script posts the rendered park comment, and the summary comment drops the block', () => {
     const effects = published({...parked, isUnattended: true});
     const park = effects.files.get(`${FOLDER}/park-comment.md`) ?? '';
+    const parkCall = parkArguments(effects);
 
-    expect(park.startsWith(`${PARK_MARKER}\n`)).toBe(true);
+    expect(parkCall).not.toContain('--no-comment');
+    expect(parkCall[parkCall.indexOf('--body-file') + 1]).toBe(
+      `${FOLDER}/park-comment.md`
+    );
+    expect(park.startsWith('**The audit stopped')).toBe(true);
     expect(park).toContain(
       '**The audit stopped on this pull request and needs you.**'
     );
@@ -125,7 +129,7 @@ describe('a park that stopped on findings', () => {
 
     expect(stoppingFile(effects).findings).toEqual([]);
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
-      '> CI red: lint'
+      'It stopped before it could finish:\n\n> CI red: lint'
     );
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
       'audit-accept'

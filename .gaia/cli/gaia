@@ -32020,7 +32020,6 @@ var costSection = (summary) => {
 };
 
 // src/audit/park-comment.ts
-var PARK_MARKER = "<!-- gaia:autonomy-park -->";
 var SECURITY_TEXT = "a security finding (details kept on your machine)";
 var fence = (line, indent2 = "") => [
   `${indent2}\`\`\``,
@@ -32052,7 +32051,7 @@ var acceptBullet = (pr, findings) => findings.length === 0 ? [] : [
   ])
 ];
 var parkBlock = (pr, findings, reason) => [
-  "It found a problem it could not fix and would not wave through:",
+  findings.length === 0 ? "It stopped before it could finish:" : "It found a problem it could not fix and would not wave through:",
   "",
   ...quoteLines(findings, reason),
   "",
@@ -32071,7 +32070,6 @@ var renderParkComment = ({ pr, time: time3 }, {
   head,
   reason
 }) => `${[
-  PARK_MARKER,
   "**The audit stopped on this pull request and needs you.**",
   "",
   ...parkBlock(pr, findings, reason),
@@ -32422,20 +32420,19 @@ var repositoryName = (context) => {
   if (name === "") throw new Error("gh repo view failed: no repository name");
   return name;
 };
-var upsertMarkedComment = (context, repository, comment) => {
+var upsertSummaryComment = (context, repository, body) => {
   const { auditFolder, effects, pr, root } = context;
-  const { body, file: file2, marker, name } = comment;
-  const bodyFile = path29.join(auditFolder, file2);
+  const bodyFile = path29.join(auditFolder, "pr-comment.md");
   effects.writeFile(bodyFile, body);
   const found = succeeded(
-    `looking up the ${name} comment`,
+    "looking up the summary comment",
     runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
       "gh",
       "api",
       `repos/${repository}/issues/${pr}/comments`,
       "--paginate",
       "--jq",
-      `.[] | select((.body // "") | startswith("${marker}")) | .id`
+      `.[] | select((.body // "") | startswith("${SUMMARY_MARKER}")) | .id`
     ])
   );
   const existing = found.stdout.trim().split("\n", 1)[0] ?? "";
@@ -32446,21 +32443,13 @@ var upsertMarkedComment = (context, repository, comment) => {
     `repos/${repository}/issues/comments/${existing}`
   ];
   succeeded(
-    `posting the ${name} comment`,
+    "posting the summary comment",
     // One gh call with no grandchild, so the spawn's own deadline bounds it.
     effects.run("gh", [...write, "-F", `body=@${bodyFile}`], {
       cwd: root,
       timeoutSeconds: GH_TIMEOUT_SECONDS
     })
   );
-};
-var upsertSummaryComment = (context, repository, body) => {
-  upsertMarkedComment(context, repository, {
-    body,
-    file: "pr-comment.md",
-    marker: SUMMARY_MARKER,
-    name: "summary"
-  });
 };
 
 // src/audit/publish.ts
@@ -32535,7 +32524,7 @@ var statusDescription = ({
 }) => (verdict === "clean" ? `${gaiaVersion} audit clean ${head.slice(0, 9)}` : `parked: ${reason}`).slice(0, STATUS_DESCRIPTION_LIMIT);
 var postStatusAndHandOff = (context, target, summary) => {
   const { repository, statusHead, stopping } = target;
-  const { effects, machineryRoot, pr, root } = context;
+  const { auditFolder, effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path30.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, reason) : "";
@@ -32562,23 +32551,20 @@ var postStatusAndHandOff = (context, target, summary) => {
     );
     return;
   }
+  let comment = ["--no-comment"];
   if (summary.isUnattended) {
-    upsertMarkedComment(context, repository, {
-      body: scrubForGitHub(
+    const bodyFile = path30.join(auditFolder, "park-comment.md");
+    effects.writeFile(
+      bodyFile,
+      scrubForGitHub(
         context,
         renderParkComment(
           { pr, time: effects.now() },
-          {
-            findings: stopping,
-            head: summary.head,
-            reason
-          }
+          { findings: stopping, head: summary.head, reason }
         )
-      ),
-      file: "park-comment.md",
-      marker: PARK_MARKER,
-      name: "park"
-    });
+      )
+    );
+    comment = ["--body-file", bodyFile];
   }
   succeeded(
     "the park",
@@ -32591,7 +32577,7 @@ var postStatusAndHandOff = (context, target, summary) => {
       String(pr),
       "--detail",
       detail,
-      "--no-comment",
+      ...comment,
       "--root",
       root
     ])
