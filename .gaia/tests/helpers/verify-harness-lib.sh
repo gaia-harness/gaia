@@ -6,8 +6,7 @@
 #
 # Private to .gaia/tests/verify-harness.sh: sourced by that runner and by
 # nothing else. Defines functions only. The two bats steps live beside it in
-# verify-harness-bats-lib.sh, which calls verify_report_outcome from here, and
-# the two knip steps in verify-harness-knip-lib.sh.
+# verify-harness-bats-lib.sh, which calls verify_report_outcome from here.
 #
 # The functions read the runner's globals:
 #   verified_root            the checkout the run verifies
@@ -182,8 +181,6 @@ verify_label_for() {
   case "$1" in
     shell-lint) printf 'shell-lint' ;;
     line-limit) printf 'line-limit' ;;
-    cli-knip) printf 'knip (.gaia/cli)' ;;
-    web-knip) printf 'knip (apps/web)' ;;
     leak) printf 'release-scrub leak check' ;;
     files-present) printf '01-files-present' ;;
     marker-strip) printf '02-marker-strip' ;;
@@ -194,8 +191,6 @@ verify_reproduce_for() {
   case "$1" in
     shell-lint) printf 'bash %s' "$verify_shell_lint_script" ;;
     line-limit) printf '%s' "$verify_line_limit_command" ;;
-    cli-knip) printf '%s' "$verify_cli_knip_command" ;;
-    web-knip) printf '%s && %s' "$verify_web_typegen_command" "$verify_web_knip_command" ;;
     leak) printf 'bash .gaia/tests/distribution/lib/build-staging.sh "$(mktemp -d)"' ;;
     files-present) printf 'bash .gaia/tests/distribution/01-files-present.sh' ;;
     marker-strip) printf 'bash .gaia/tests/distribution/02-marker-strip.sh' ;;
@@ -232,9 +227,6 @@ verify_execute_check() {
         >>"$output_file" 2>/dev/null || cat "$output_file.json" >>"$output_file"
       return "$line_limit_status"
       ;;
-    cli-knip | web-knip)
-      verify_execute_knip "$kind" "$tree" "$output_file"
-      ;;
     leak)
       staging_directory="$(mktemp -d "$run_temporary_directory/staging.XXXXXX")" || return 1
       (cd "$tree" && bash .gaia/tests/distribution/lib/build-staging.sh "$staging_directory") >"$output_file" 2>&1 </dev/null
@@ -268,9 +260,6 @@ verify_extract_items() {
       ;;
     line-limit)
       sed -n -E 's/^([^ :]+):[0-9]+ [^ ]+: .*$/\1/p' "$output_file" | LC_ALL=C sort -u
-      ;;
-    cli-knip | web-knip)
-      verify_knip_items "$output_file"
       ;;
     *)
       verify_normalize_distribution_output "$tree" "$output_file"
@@ -397,7 +386,7 @@ verify_report_outcome() {
 verify_run_check() {
   local kind="$1" tree="$2" merge_base="$3" label_suffix="$4" reproduce_prefix="$5"
   local label output_file head_items base_items base_tree base_output start_seconds elapsed
-  local base_status="" base_elapsed=0 short_base="" knip_veto="" knip_install_hint=0
+  local base_status="" base_elapsed=0 short_base=""
   label="$(verify_label_for "$kind")$label_suffix"
   output_file="$(mktemp "$run_temporary_directory/output.XXXXXX")"
   start_seconds="$SECONDS"
@@ -412,17 +401,6 @@ verify_run_check() {
   base_items="$(mktemp "$run_temporary_directory/items.XXXXXX")"
   verify_extract_items "$kind" "$tree" "$output_file" >"$head_items"
   verify_no_base_reason="no merge base with refs/remotes/origin/main"
-  case "$kind" in
-    cli-knip | web-knip)
-      # Read before the base re-run overwrites what the HEAD run set.
-      knip_install_hint="$verify_knip_install_hint"
-      knip_veto="$(verify_knip_base_veto "$tree" "$merge_base")"
-      if [ -n "$knip_veto" ]; then
-        verify_no_base_reason="$knip_veto"
-        merge_base=""
-      fi
-      ;;
-  esac
   if [ -n "$merge_base" ]; then
     if base_tree="$(verify_base_worktree "$merge_base")"; then
       short_base="$(verify_short_sha "$merge_base")"
@@ -439,11 +417,6 @@ verify_run_check() {
   local failures_before="$new_failure_count"
   verify_report_outcome "$label" "$elapsed" "$head_items" "$base_items" "$base_status" "$base_elapsed" \
     "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
-  # knip reads the installed dependencies, which CI installs fresh and this
-  # checkout may not have.
-  if [ "$knip_install_hint" -eq 1 ] && [ "$new_failure_count" -gt "$failures_before" ]; then
-    printf '  next: if a dependency manifest changed here or in a merge, run pnpm install and re-run\n'
-  fi
   # A new runtime-dependency leak refuses the push, and Claude is blocked from
   # --no-verify, so name the ways forward. A pre-existing one lets the push
   # through and needs no hint.

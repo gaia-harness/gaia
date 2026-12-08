@@ -253,12 +253,31 @@ def residual_reason($lookup_entry):
 . "$_GAIA_DISPOSITIONS_DIRECTORY/audit-triage-lib.sh" 2>/dev/null ||
   { printf 'audit-dispositions-check: cannot load %s/audit-triage-lib.sh\n' "$_GAIA_DISPOSITIONS_DIRECTORY" >&2; exit 3; }
 # A library that fails to load would leave its functions undefined, and
-# check-all could then grade part of a round and still exit 0.
-for _dispositions_library in filing-outcomes-lib.sh audit-pr-sections-lib.sh exclusive-lock-lib.sh audit-dispositions-grade-lib.sh audit-dispositions-snapshot-lib.sh; do
+# check-all could then grade part of a round and still exit 0. `.` returns
+# only the status of the file's last command, so a library whose own `.` of
+# another library fails still loads cleanly; each row therefore names one
+# function of the library's own and one from each library it sources, and a
+# load that leaves any of them undefined exits 3. A library two levels down is
+# not checked here.
+_dispositions_loads='
+filing-outcomes-lib.sh gaia_filing_refused_keys
+audit-pr-sections-lib.sh _evaluator _veto_recorded_fix _decided_unattended_section gaia_pr_body_audit_headings _command_record_residual
+exclusive-lock-lib.sh gaia_exclusive_lock_take
+audit-dispositions-grade-lib.sh _grade_pass gaia_veto_keys_state
+audit-dispositions-snapshot-lib.sh _check_live
+'
+while read -r _dispositions_library _dispositions_functions; do
+  [ -n "$_dispositions_library" ] || continue
   # shellcheck source=/dev/null
-  . "$_GAIA_DISPOSITIONS_DIRECTORY/$_dispositions_library" 2>/dev/null ||
+  . "$_GAIA_DISPOSITIONS_DIRECTORY/$_dispositions_library" ||
     { printf 'audit-dispositions-check: cannot load %s/%s\n' "$_GAIA_DISPOSITIONS_DIRECTORY" "$_dispositions_library" >&2; exit 3; }
-done
+  for _dispositions_function in $_dispositions_functions; do
+    declare -F "$_dispositions_function" >/dev/null ||
+      { printf 'audit-dispositions-check: %s/%s loaded without defining %s\n' "$_GAIA_DISPOSITIONS_DIRECTORY" "$_dispositions_library" "$_dispositions_function" >&2; exit 3; }
+  done
+done <<EOF
+$_dispositions_loads
+EOF
 
 _usage() {
   printf 'usage: audit-dispositions-check.sh check|check-all|check-outcomes|waiver-table|pr-sections|residual-count|record-residual|amend-repair-paths|undecided|unsettled-disputes --root <R> --run-folder <D> [--round <r>|--rounds <a>-<b>] [--snapshot-dir <S>] [--finding <file> [--decision accept|waive|fix|fixed|discard|repaired]]\n' >&2

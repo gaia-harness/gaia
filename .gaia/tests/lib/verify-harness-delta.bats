@@ -67,11 +67,9 @@ record_field() {
   [ -z "$(vhf_suite_runs suites/x.bats "$VHF_ROOT")" ]
   # Every whole-tree-marked test still ran, as in a change-scoped CI leg.
   [ -n "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT")" ]
-  # The cheap whole-tree steps run too: line-limit, both knip steps, the
-  # release-scrub leak check and the distribution checks, each at the checkout root.
+  # The cheap whole-tree steps run too: line-limit, the release-scrub leak
+  # check and the distribution checks, each at the checkout root.
   [ "$(vhf_log_entries line-limit)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries knip)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries web-knip)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]

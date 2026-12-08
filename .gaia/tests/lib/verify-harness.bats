@@ -6,7 +6,7 @@
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks log the
 # toplevel they ran from, so a passing case proves a check ran rather than a
 # label printed. The merge-base comparison and the pass record live in
-# verify-harness-baseline.bats, and the knip steps in verify-harness-knip.bats.
+# verify-harness-baseline.bats.
 #
 # VERIFY_HARNESS_SOURCE_DIRECTORY points the fixture at a scratch copy of the
 # runner and its helpers, which is how a mutant runs without touching the
@@ -364,16 +364,14 @@ STUB
   every_label_is SKIP 'bats whole-tree' 'bats selected'
   every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip
 
-  begin_case "a missing node skips the line-limit and knip steps and says so"
+  begin_case "a missing node skips only the line-limit step and says so"
   farm="$(vhf_path_without node)"
   run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
   [ "$status" -eq 0 ]
-  has 'WARN  node not found: install with brew install node; CI remains the only check for line-limit, knip (.gaia/cli), knip (apps/web)'
-  every_label_is SKIP line-limit 'knip \(\.gaia/cli\)' 'knip \(apps/web\)'
+  has 'WARN  node not found: install with brew install node; CI remains the only check for line-limit'
+  every_label_is SKIP line-limit
   every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip 'bats selected'
   [ -z "$(vhf_log_entries line-limit)" ]
-  [ -z "$(vhf_log_entries knip)" ]
-  [ -z "$(vhf_log_entries web-knip)" ]
 
   begin_case "a non-executable maintainer binary skips the three distribution checks and says so"
   chmod -x .gaia/cli/gaia-maintainer
@@ -392,33 +390,6 @@ STUB
   every_label_is SKIP line-limit
   every_label_is PASS shell-lint 01-files-present
   chmod +x .gaia/cli/gaia
-
-  begin_case "a missing pnpm skips only the two knip steps and says so"
-  farm="$(vhf_path_without pnpm)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
-  [ "$status" -eq 0 ]
-  has 'WARN  pnpm not found: install with npm install -g pnpm; CI remains the only check for knip (.gaia/cli), knip (apps/web)'
-  every_label_is SKIP 'knip \(\.gaia/cli\)' 'knip \(apps/web\)'
-  every_label_is PASS shell-lint line-limit 01-files-present
-  [ -z "$(vhf_log_entries knip)" ]
-  [ -z "$(vhf_log_entries web-knip)" ]
-
-  begin_case "an uninstalled member skips only its own knip step and says so"
-  rmdir .gaia/cli/node_modules
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'WARN  .gaia/cli/node_modules not found: install with pnpm install; CI remains the only check for knip (.gaia/cli)'
-  every_label_is SKIP 'knip \(\.gaia/cli\)'
-  every_label_is PASS shell-lint line-limit 'knip \(apps/web\)'
-  [ -z "$(vhf_log_entries knip)" ]
-  mkdir .gaia/cli/node_modules
-  rmdir apps/web/node_modules
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'WARN  apps/web/node_modules not found: install with pnpm install; CI remains the only check for knip (apps/web)'
-  every_label_is SKIP 'knip \(apps/web\)'
-  every_label_is PASS 'knip \(\.gaia/cli\)'
-  mkdir apps/web/node_modules
 }
 
 # A bash that reports major version 3 to bats5.sh's probe and runs the real
@@ -595,18 +566,16 @@ real_fitness_cli() {
   local own_suite
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
-  for own_suite in "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" \
-    "$BATS_TEST_DIRNAME/verify-harness-knip.bats"; do
+  for own_suite in "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats"; do
     [ -f "$own_suite" ] || { printf 'missing suite %s\n' "$own_suite" >&2; return 1; }
     # shellcheck disable=SC2154 # assigned by the sourced bats lib
     grep -qE "$verify_whole_tree_mark_pattern" "$own_suite" && { printf 'marked: %s\n' "$own_suite" >&2; return 1; }
   done
   [ -f "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" ] || skip "the whole-tree mark guard is not in this tree"
   # gaia-lint-ignore whole-tree-mark-guard: the operand is not the tracked tree; the guard
-  # scans only the suites named below, and this suite names each
+  # scans only the two suites named below, and this suite names both
   run bash "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" --root "$REPO_ROOT" \
-    "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" \
-    "$BATS_TEST_DIRNAME/verify-harness-knip.bats"
+    "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats"
   [ "$status" -eq 0 ]
 }
 
@@ -647,7 +616,7 @@ release_fixture() {
   [ "$status" -eq 0 ]
   has 'RELEASE  bookkeeping 1.0.0 -> 1.1.0'
   has_line '^PASS  release manifest --check \([0-9]+s\)$'
-  every_label_is SKIP shell-lint 'knip \(\.gaia/cli\)' 'knip \(apps/web\)' 'distribution checks' 'bats whole-tree' 'bats selected'
+  every_label_is SKIP shell-lint 'distribution checks' 'bats whole-tree' 'bats selected'
   [ ! -s "$VERIFY_FIXTURE_LOG" ]
   [ -f "$VHF_RECORD" ]
 

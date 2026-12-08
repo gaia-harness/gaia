@@ -18,9 +18,7 @@
 # an input of the gate's own verdict; the folded guards its header names over
 # the same delta, the rest over the whole tree),
 # line-limit (branch, round: the
-# fitness lint's harness line-limit rule alone), knip over .gaia/cli and
-# over apps/web (every mode but push: CI's two Knip steps, the web one after
-# the route typegen CI runs before it), the release-scrub leak check
+# fitness lint's harness line-limit rule alone), the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then the bats tests carrying the whole-tree mark (branch) and the suites the
 # change selector picks (branch, round). A mark is per file (every test in the
@@ -38,8 +36,8 @@
 #
 # Delta mode verifies only what changed since the branch's last pass record:
 # shell-lint and the change selector over <recorded head>..HEAD, plus
-# line-limit, knip, the distribution checks and every whole-tree-marked test,
-# the set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
+# line-limit, the distribution checks and every whole-tree-marked test, the
+# set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
 # printing FALLBACK and the reason, when the delta cannot stand on the earlier
 # pass: each non-empty delta_fallback_reason assignment in the delta-mode
 # decision block below is one such case. A record a delta writes carries
@@ -59,9 +57,7 @@
 # told apart, so a failure at another copy of it reads as reproduced. A
 # reproduced failure in an installed-dependencies suite, on a branch that
 # changes a dependency manifest, prints UNVERIFIED-BASE and fails the run: the
-# base runs on the branch's linked dependencies. A knip finding reproduces per
-# reported row; helpers/verify-harness-knip-lib.sh says when a knip failure is
-# never compared.
+# base runs on the branch's linked dependencies.
 #
 # A failing bats test is first re-run alone at HEAD, in the same tree, filtered
 # to the failing names the way the base re-run is. A wall-clock budget suite
@@ -153,7 +149,6 @@ runner_directory="$(cd "$(dirname "$0")" && pwd -P)" || {
 for library_path in "$runner_directory/../scripts/audit-loop-state-lib.sh" \
   "$runner_directory/helpers/verify-pass-record.sh" \
   "$runner_directory/helpers/verify-harness-lib.sh" \
-  "$runner_directory/helpers/verify-harness-knip-lib.sh" \
   "$runner_directory/helpers/verify-harness-bats-lib.sh"; do
   if [ ! -f "$library_path" ]; then
     printf 'verify-harness: missing library %s\n' "$library_path" >&2
@@ -223,34 +218,19 @@ verify_git diff --quiet HEAD -- 2>/dev/null && tracked_tree_clean=1
 
 record_path=""
 branch_key=""
-if [ "$mode" != push ]; then
+if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   untracked_harness_paths=""
   untracked_harness_count=0
-  untracked_knip_paths=""
-  untracked_knip_count=0
   while IFS= read -r -d '' untracked_path; do
-    case "$untracked_path" in
-      apps/web/* | .gaia/cli/*)
-        untracked_knip_count=$((untracked_knip_count + 1))
-        [ "$untracked_knip_count" -le 5 ] && untracked_knip_paths="$untracked_knip_paths $untracked_path"
-        ;;
-    esac
     if verify_is_harness_path "$untracked_path"; then
       untracked_harness_count=$((untracked_harness_count + 1))
       [ "$untracked_harness_count" -le 5 ] && untracked_harness_paths="$untracked_harness_paths $untracked_path"
     fi
   done < <(verify_git -c core.quotepath=false ls-files --others --exclude-standard -z 2>/dev/null)
-  if [ "$mode" != round ] && [ "$untracked_harness_count" -gt 0 ]; then
+  if [ "$untracked_harness_count" -gt 0 ]; then
     printf 'WARN  %s untracked file(s) under harness paths are not covered by this run:%s\n' \
       "$untracked_harness_count" "$untracked_harness_paths"
   fi
-  # knip reads the working tree, so these files count here and not on CI.
-  if [ "$untracked_knip_count" -gt 0 ]; then
-    printf 'WARN  knip also reads %s untracked file(s) that CI will not see, so its result may differ from CI'\''s:%s\n' \
-      "$untracked_knip_count" "$untracked_knip_paths"
-  fi
-fi
-if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if branch_key="$(gaia_loop_key "$verified_root")" \
     && main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)"; then
     record_path="$(gaia_verify_pass_record_path "$main_root" "$branch_key")"
@@ -269,15 +249,13 @@ node_missing=0
 jq_missing=0
 rsync_missing=0
 bats_missing=0
-pnpm_missing=0
-knip_labels="$(verify_label_for cli-knip), $(verify_label_for web-knip)"
 if [ "$mode" != push ] && tool_missing shellcheck; then
   shellcheck_missing=1
   warn_missing_tool shellcheck 'brew install shellcheck' 'the shellcheck and bash-3.2 parse passes of shell-lint'
 fi
 if [ "$mode" != push ] && tool_missing node; then
   node_missing=1
-  warn_missing_tool node 'brew install node' "line-limit, $knip_labels"
+  warn_missing_tool node 'brew install node' 'line-limit'
 fi
 if tool_missing jq; then
   jq_missing=1
@@ -290,10 +268,6 @@ fi
 if tool_missing rsync; then
   rsync_missing=1
   warn_missing_tool rsync 'brew install rsync' 'release-scrub leak check, 01-files-present, 02-marker-strip'
-fi
-if [ "$mode" != push ] && tool_missing pnpm; then
-  pnpm_missing=1
-  warn_missing_tool pnpm 'npm install -g pnpm' "$knip_labels"
 fi
 if [ "$mode" != push ] && tool_missing bats; then
   bats_missing=1
@@ -391,7 +365,7 @@ if [ -n "$release_bookkeeping" ]; then
     printf '  reproduce: node .gaia/cli/gaia-maintainer release manifest --check\n'
     new_failure_count=$((new_failure_count + 1))
   fi
-  for release_skipped_step in shell-lint line-limit "$(verify_label_for cli-knip)" "$(verify_label_for web-knip)" 'distribution checks' 'bats whole-tree' 'bats selected'; do
+  for release_skipped_step in shell-lint line-limit 'distribution checks' 'bats whole-tree' 'bats selected'; do
     verify_skip "$release_skipped_step" "release bookkeeping only"
   done
 elif [ "$mode" = push ]; then
@@ -482,22 +456,6 @@ else
   else
     verify_run_check line-limit "$verified_root" "$merge_base" "" ""
   fi
-  for knip_kind in cli-knip web-knip; do
-    knip_label="$(verify_label_for "$knip_kind")"
-    knip_member=.gaia/cli
-    [ "$knip_kind" = web-knip ] && knip_member=apps/web
-    if [ "$pnpm_missing" -eq 1 ]; then
-      verify_skip "$knip_label" "pnpm not found"
-    elif [ "$node_missing" -eq 1 ]; then
-      verify_skip "$knip_label" "node not found"
-    elif [ ! -d "$verified_root/$knip_member/node_modules" ]; then
-      printf 'WARN  %s/node_modules not found: install with pnpm install; CI remains the only check for %s\n' \
-        "$knip_member" "$knip_label"
-      verify_skip "$knip_label" "$knip_member/node_modules not found"
-    else
-      verify_run_check "$knip_kind" "$verified_root" "$merge_base" "" ""
-    fi
-  done
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
 
   # Bats selection.
@@ -602,7 +560,7 @@ fi
 
 if [ "$mode" = branch ] || [ "$mode" = delta ]; then
   if [ "$exit_status" -ne 0 ]; then
-    printf 'No pass record written: the run failed (see VERDICT).\n'
+    printf 'No pass record written: the run has a failure absent on the merge base.\n'
   elif [ "$jq_missing" -eq 1 ]; then
     printf 'WARN  no pass record written: jq not found; the audit dispatch gate will deny until jq is installed (brew install jq) and branch mode is re-run\n'
   elif [ -z "$record_path" ]; then

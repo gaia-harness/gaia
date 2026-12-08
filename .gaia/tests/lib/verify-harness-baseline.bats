@@ -86,18 +86,12 @@ source_pass_record_helper() {
   run_runner branch
   [ "$status" -eq 0 ]
   local label
-  for label in shell-lint line-limit 'knip \(\.gaia/cli\)' 'knip \(apps/web\)' 'release-scrub leak check' 01-files-present 02-marker-strip 'bats whole-tree' 'bats selected'; do
+  for label in shell-lint line-limit 'release-scrub leak check' 01-files-present 02-marker-strip 'bats whole-tree' 'bats selected'; do
     has_line "^PASS  $label \\([0-9]+s\\)$"
   done
   has_line '^TOTAL [0-9]+s$'
   [ "$(vhf_log_entries shell-lint)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries line-limit)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries knip)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries web-knip)" = "$VHF_ROOT" ]
-  # The route typegen runs at the root right before the web knip, as CI's
-  # Typecheck step does before its Knip step.
-  [ "$(vhf_log_entries web-typegen)" = "$VHF_ROOT" ]
-  [ "$(awk -F'|' '$1 == "web-typegen" || $1 == "web-knip" { printf "%s ", $1 }' "$VERIFY_FIXTURE_LOG")" = "web-typegen web-knip " ]
   [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
   [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]

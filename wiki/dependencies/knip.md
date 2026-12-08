@@ -4,7 +4,7 @@ status: active
 package: knip
 role: dead-code-detection
 created: 2026-05-04
-updated: 2026-12-08
+updated: 2026-11-16
 tags: [dependency, quality]
 ---
 
@@ -21,7 +21,6 @@ Reports unused files, exports, types, and dependencies across the codebase. Devt
 - Not part of the [[Quality Gate]] (pre-commit): in-progress work routinely flags exports that haven't been wired up yet, which drowns the signal.
 <!-- gaia:maintainer-only:start -->
 - The CLI has its own config, `.gaia/cli/knip.config.ts`, run by `pnpm -C .gaia/cli knip` and as a blocking step in the `GAIA: CLI Tests` workflow.
-- Locally, `bash .gaia/tests/verify-harness.sh` (branch, delta and round) runs both CI knip steps, the CLI's and the web app's, on every change, so a knip finding fails locally before CI; a missing node or pnpm, or an uninstalled member, skips its step with a `WARN`.
 <!-- gaia:maintainer-only:end -->
 
 ## Template-aware config

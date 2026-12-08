@@ -423,8 +423,8 @@ tree_state() {
 @test "exit 3: each library in the check's load loop, when missing, exits 3 naming it and grades nothing" {
   local copy="$BATS_TEST_TMPDIR/library-copy" libraries library
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
-  libraries="$(sed -n 's/^for _dispositions_library in \(.*\); do$/\1/p' "$SCRIPT")"
-  [ -n "$libraries" ] || { echo "the check's library loop was not found"; return 1; }
+  libraries="$(awk '/^[a-z-]+-lib\.sh [_a-z]/ { print $1 }' "$SCRIPT")"
+  [ -n "$libraries" ] || { echo "the check's library table was not found"; return 1; }
   for library in $libraries; do
     printf 'case: %s missing\n' "$library" >&2
     rm -rf "$copy"
@@ -434,6 +434,29 @@ tree_state() {
     run bash "$copy/audit-dispositions-check.sh" check --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --round 1
     [ "$status" -eq 3 ] || { echo "$library missing: status $status: $output"; return 1; }
     grep -qF -- "cannot load $copy/$library" <<<"$output" || { echo "$output"; return 1; }
+    grep -qF -- 'violation' <<<"$output" && return 1
+  done
+  true
+}
+
+@test "exit 3: a library the PR-sections library sources, when missing, exits 3 naming the PR-sections library" {
+  local copy="$BATS_TEST_TMPDIR/inner-library-copy" inner_libraries library
+  write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
+  inner_libraries="$(sed -n 's/^\. "\$_GAIA_DISPOSITIONS_DIRECTORY\/\([a-z-]*-lib\.sh\)"$/\1/p' "$SCRIPTS/audit-pr-sections-lib.sh")"
+  [ "$(grep -c . <<<"$inner_libraries")" -eq "$(grep -c '^\. "' "$SCRIPTS/audit-pr-sections-lib.sh")" ] ||
+    { echo "derived only: $inner_libraries"; return 1; }
+  for library in $inner_libraries; do
+    printf 'case: %s missing\n' "$library" >&2
+    rm -rf "$copy"
+    mkdir -p "$copy"
+    cp "$SCRIPT" "$SCRIPTS"/*-lib.sh "$copy/"
+    rm "$copy/$library"
+    run bash "$copy/audit-dispositions-check.sh" check --root "$ALF_ROOT" --run-folder "$RUN_FOLDER" --round 1
+    [ "$status" -eq 3 ] || { echo "$library missing: status $status: $output"; return 1; }
+    # The last library it sources fails its own `.`; any other leaves a
+    # function undefined.
+    grep -qE -- "(cannot load $copy/audit-pr-sections-lib\.sh|$copy/audit-pr-sections-lib\.sh loaded without defining)" <<<"$output" ||
+      { echo "$output"; return 1; }
     grep -qF -- 'violation' <<<"$output" && return 1
   done
   true
