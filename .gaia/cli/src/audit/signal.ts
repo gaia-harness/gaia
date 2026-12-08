@@ -17,13 +17,13 @@ import {git} from './step-helpers.js';
 
 export const SIGNAL_FILE = '.gaia/audit/specialist-audit-signal.json';
 
-// `maintainerPaths` names the audit's own source, which only GAIA's repo has;
-// the release strips the key, so the shipped bundle and file never name it.
 // The signal file's name before the rename. A branch whose merge base predates
 // it has only this copy there, and reading nothing would silently drop every
 // configured path from the offer.
 const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
 
+// `maintainerPaths` names the audit's own source, which only GAIA's repo has;
+// the release strips the key, so the shipped bundle and file never name it.
 const signalFileSchema = z.object({
   maintainerPaths: z.array(z.string().min(1)).optional(),
   paths: z.array(z.string().min(1)),
