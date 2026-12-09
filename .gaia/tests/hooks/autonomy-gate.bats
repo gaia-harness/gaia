@@ -478,7 +478,7 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
   done
 }
 
-# long_benign_heredoc: a 500-line Python heredoc with shell assignments and
+# long_benign_heredoc: a 500-line Python heredoc with a shell assignment and
 # `$OUT` expansions that names no guarded spelling and glues no expansion to a
 # fragment of one. 500 lines, because a full scan of it outruns the gate's
 # deadline on bash 5 as well as 3.2, so the test is red on either shell when

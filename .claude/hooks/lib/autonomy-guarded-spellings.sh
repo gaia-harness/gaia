@@ -76,10 +76,10 @@ _gaia_autonomy_unquoted() {
 #     variables);
 #   - a `NAME+=` value starts with a proper suffix or lies inside a spelling
 #     (`D=.cla; D+=ude/; rm ${D}hooks/h.sh`).
-# Every other expansion stands alone as a word, so its value is the whole word
-# and the first case already read it. A path built by substitution, a
-# `${...}` form other than `${NAME}`, or a variable set any other way still
-# passes, as the gate's header says. Defined above
+# Any other spelling lies whole inside one plain assignment's value, which the
+# text writes, so the first case already read it. A path built by command
+# substitution, a `${...}` form other than `${NAME}`, or a variable set any
+# other way still passes, as the gate's header says. Defined above
 # gaia_autonomy_names_guarded_spelling so a library that half-loads (a parse
 # error below) never defines that one, whose absence skips the pre-filter,
 # without this one.
