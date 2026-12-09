@@ -29,6 +29,11 @@ setup() {
       run "$shell" -c '. "$1/audit-loop-write-scan.sh"; has_write_spelling "$2"' _ "$LIBRARIES" "$text"
       [ "$status" -eq 1 ] || return 1
     done
+    # A byte that is not valid UTF-8 makes macOS sed exit 1 under a UTF-8
+    # locale unless the scrub runs with byte semantics.
+    echo "case: $shell, no write: a Latin-1 byte under a UTF-8 locale"
+    run env LC_ALL=en_US.UTF-8 "$shell" -c '. "$1/audit-loop-write-scan.sh"; has_write_spelling "$2"' _ "$LIBRARIES" $'ls caf\xe9'
+    [ "$status" -eq 1 ] || return 1
     for text in 'ls src > out' 'rm -f out' $'ls\nrm out' 'ls 2>/dev/null >out'; do
       echo "case: $shell, write: $text"
       run "$shell" -c '. "$1/audit-loop-write-scan.sh"; has_write_spelling "$2"' _ "$LIBRARIES" "$text"
@@ -67,4 +72,37 @@ setup() {
       done
     done
   done
+}
+
+# The real trigger: bash 3.2 writes every here-string to a temp file, and with
+# a zero file-size limit (SIGXFSZ ignored) each one fails with "cannot create
+# temp file for here document". Bash 5 passes a small here-string through a
+# pipe, so the trigger is reproducible only on /bin/bash 3.2. Output leaves
+# the limited subshell through a pipe, which the limit does not cover.
+# bats test_tags=protected
+@test "on /bin/bash 3.2, here-strings that cannot be written make the target readings report a write and the autonomy Bash arm refuse" {
+  [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] || skip "/bin/bash passes small here-strings through a pipe"
+  local check
+  for check in \
+    'shell_scan "echo hi >audit"; writes_named "echo hi >audit" audit && echo write' \
+    'never() { return 1; }; runs_guarded_script "bash x.sh" never && echo write' \
+    'never() { return 1; }; gaia_bash_command_writes_target "ls src" never && echo write' \
+    'gaia_autonomy_bash_gate "P=CLAUDE.md; echo hi > \$P" names_claude deny unverified; echo allowed'; do
+    echo "case: $check"
+    run /bin/bash -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
+        . "$1/$library.sh"; done
+      names_claude() { [ "$1" = CLAUDE.md ]; }; deny() { echo denied; exit 0; }; unverified() { echo unverified; exit 0; }
+      ( trap "" XFSZ; ulimit -f 0; eval "$2" ) 2>/dev/null | cat' _ "$LIBRARIES" "$check"
+    [[ "$output" == *write* || "$output" == *denied* || "$output" == *unverified* ]] || return 1
+    [[ "$output" != *allowed* ]] || return 1
+  done
+  # Without the limit the same target readings find no write, so the refusals
+  # above come from the unwritable here-strings.
+  run /bin/bash -c 'for library in audit-loop-write-scan bash-write-target; do . "$1/$library.sh"; done
+    shell_scan "echo hi >other"; writes_named "echo hi >other" audit && echo write
+    never() { return 1; }
+    runs_guarded_script "bash x.sh" never && echo write
+    gaia_bash_command_writes_target "ls src" never && echo write
+    echo done' _ "$LIBRARIES"
+  [ "$output" = 'done' ]
 }

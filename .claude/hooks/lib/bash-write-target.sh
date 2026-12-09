@@ -10,7 +10,10 @@
 # predicate whole.
 #
 # It is best-effort and biased toward allowing on ambiguity: Bash vectors are
-# unbounded, so a shape it does not recognise passes. Every PreToolUse guard
+# unbounded, so a shape it does not recognise passes. A command it cannot read
+# at all (a here-string bash 3.2 could not write to a temp file) is no
+# ambiguity: gaia_bash_command_writes_target reports a write without calling
+# the predicate, so each guard refuses it. Every PreToolUse guard
 # that sources it (grep the hooks for this file's name) gets a shape added here.
 #
 # It is detection only. Each guard keeps its own path rule (the predicate) and
@@ -112,7 +115,7 @@ gaia_write_target_ends_statement() {
 gaia_write_target_tokenize_line() {
   local line_tokens word bare
   [ "$GAIA_WRITE_TARGET_CARRY" = 1 ] || GAIA_WRITE_TARGET_QUOTE=""
-  read -r -a line_tokens <<<"$1"
+  read -r -a line_tokens <<<"$1" || GAIA_WRITE_TARGET_UNREAD=1
   gaia_write_target_join_quoted ${line_tokens[@]+"${line_tokens[@]}"}
   for word in ${GAIA_WRITE_TARGET_JOINED[@]+"${GAIA_WRITE_TARGET_JOINED[@]}"}; do
     bare="$word"
@@ -142,8 +145,9 @@ gaia_write_target_tokenize_line() {
 # statement, so its line joins the next one before the ';' can end a walk short
 # of a destination on the continuation. Fills the caller's tokens array.
 gaia_write_target_tokenize_command() {
-  local line continued=""
+  local line continued="" read_ran=0
   while IFS= read -r line || [ -n "$line" ]; do
+    read_ran=1
     line="$continued$line"
     continued=""
     case "$line" in
@@ -155,11 +159,15 @@ gaia_write_target_tokenize_command() {
     esac
     gaia_write_target_tokenize_line "$line"
   done <<<"$1"
+  # A here-string always yields a line, so a body that never ran is one that
+  # could not be written.
+  [ "$read_ran" -eq 1 ] || GAIA_WRITE_TARGET_UNREAD=1
   [ -z "$continued" ] || gaia_write_target_tokenize_line "$continued"
 }
 
 # Return 0 when a recognised write shape in the command line names a target the
-# predicate function accepts (called with the raw token); return 1 otherwise.
+# predicate function accepts (called with the raw token), or when the command
+# could not be read; return 1 otherwise.
 gaia_bash_command_writes_target() {
   local command_line="$1" predicate="$2"
   local tokens=() token_count i j token next target
@@ -167,7 +175,9 @@ gaia_bash_command_writes_target() {
 
   GAIA_WRITE_TARGET_CARRY=1
   GAIA_WRITE_TARGET_QUOTE=""
+  GAIA_WRITE_TARGET_UNREAD=0
   gaia_write_target_tokenize_command "$command_line"
+  [ "$GAIA_WRITE_TARGET_UNREAD" -eq 0 ] || return 0
   if [ -n "$GAIA_WRITE_TARGET_QUOTE" ]; then
     GAIA_WRITE_TARGET_CARRY=0
     tokens=()

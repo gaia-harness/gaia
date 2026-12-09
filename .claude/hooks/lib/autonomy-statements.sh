@@ -273,15 +273,20 @@ _gaia_autonomy_glob_word_gate() {
 # _gaia_autonomy_statement_gate <text> <predicate> <deny>: call <deny> when the
 # text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
 # uses: a redirect target, or any word beside a write verb outside quotes; on an
-# unsound reading, any blank-separated word beside any write spelling.
+# unsound reading, any blank-separated word when the text holds any write
+# spelling or the write scan cannot run. A target list it cannot read (a
+# here-string bash 3.2 could not write to a temp file; a here-string always
+# yields a line) sets _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
 _gaia_autonomy_statement_gate() {
-  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words
+  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words read_ran=0
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
     while IFS= read -r target; do
+      read_ran=1
       [ -n "$target" ] || continue
       ! "$predicate" "$target" || "$deny"
     done <<<"$SCAN_TARGETS"
+    [ "$read_ran" -eq 1 ] || _GAIA_AUTONOMY_UNREAD=1
     if has_write_verb "$SCAN_BARE"; then
       for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
         ! "$predicate" "$word" || "$deny"
@@ -305,8 +310,8 @@ _gaia_autonomy_statement_gate() {
 
 # gaia_autonomy_bash_gate <command> <predicate> <deny> <deny-unverified>: the
 # autonomy gate's Bash arm; <deny-unverified> is for a command it stops reading
-# at a cap and in which no reading finds a protected path, so it runs last.
-# Needs audit-loop-write-scan.sh, bash-write-target.sh and
+# at a cap, or with a part it could not read (_GAIA_AUTONOMY_UNREAD), and in
+# which no reading finds a protected path, so it runs last. Needs audit-loop-write-scan.sh, bash-write-target.sh and
 # autonomy-assignments.sh loaded. Each statement is gated on its own, after a
 # variable an earlier plain-assignment
 # statement set is expanded into it; a text gaia_autonomy_statements cannot split,
@@ -317,6 +322,7 @@ _gaia_autonomy_statement_gate() {
 # masked, and an absent walker leaves the text whole.
 gaia_autonomy_bash_gate() {
   local text="$1" predicate="$2" deny="$3" deny_unverified="$4" statement expansion expanded='' whole=0 unverified=0
+  _GAIA_AUTONOMY_UNREAD=0
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   case "$text" in
@@ -356,4 +362,5 @@ gaia_autonomy_bash_gate() {
   ! gaia_bash_command_writes_target "$text" "$predicate" || "$deny"
   [ -z "$expanded" ] || ! gaia_bash_command_writes_target "$expanded" "$predicate" || "$deny"
   [ "$unverified" -eq 0 ] || "$deny_unverified"
+  [ "$_GAIA_AUTONOMY_UNREAD" -eq 0 ] || "$deny_unverified"
 }
