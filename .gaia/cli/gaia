@@ -31664,6 +31664,8 @@ var judgedAgainstLines = (summary) => {
       "Judged against nothing new; a person accepted every finding the last audit of this commit stopped on."
     ];
   }
+  const emptyBrief = emptyBriefLine(summary);
+  if (emptyBrief !== void 0) return [emptyBrief];
   if (summary.sources === void 0) {
     if (summary.isDistillationFailed === true) {
       return [
@@ -31676,11 +31678,7 @@ var judgedAgainstLines = (summary) => {
   }
   const { dropped, read } = sourcesText(summary.sources);
   const count = summary.requirements.length;
-  const emptyBrief = emptyBriefLine(summary);
-  if (count === 0) {
-    return emptyBrief === void 0 ? [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: 0 requirements.${dropped}`, emptyBrief];
-  }
-  return [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
+  return count === 0 ? [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
 };
 
 // src/audit/gate-paths.ts
@@ -32495,7 +32493,7 @@ var refutedSection = (findings) => {
     (finding) => findingRow(
       finding,
       ` ${finding.refutation?.by ?? (finding.outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(cell(finding.refutation?.reason ?? "") || "no reason recorded")}`,
-      true
+      false
     )
   );
   return rows.length === 0 ? [] : ["### Refuted", "", ...rows, ""];
@@ -32542,7 +32540,11 @@ var offerLine = (signal) => {
 };
 var offerLines = (summary) => {
   const signal = summary.specialistAuditSignal;
-  if (summary.route === "light") return [];
+  if (summary.route === "light") {
+    return [
+      `Light route: ${cell(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`
+    ];
+  }
   if (isSpecialistAudit(summary)) {
     return [
       signal === void 0 ? "Asked for with `--specialist`." : escalationLine(signal)

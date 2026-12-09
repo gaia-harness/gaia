@@ -1,5 +1,5 @@
 /** Why the specialist audit ran or was offered, as the audit comment words it. */
-import {isSpecialistAudit, listAnd, plural} from './comment-format.js';
+import {cell, isSpecialistAudit, listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {SpecialistAuditSignal} from './signal.js';
 
@@ -74,17 +74,17 @@ const offerLine = (signal: SpecialistAuditSignal): string => {
 };
 
 /**
- * Why the specialist audit ran or was offered: an unattended escalation (the
- * default flow set the signal), the flag, or the offer. A light route says
- * nothing.
+ * Why the specialist audit ran or was offered: a light route, an unattended
+ * escalation (the default flow set the signal), the flag, or the offer.
  */
 export const offerLines = (summary: AuditSummary): string[] => {
   const signal = summary.specialistAuditSignal;
 
-  // The verdict record's `route` records it (the run line's `audit=` reads
-  // `specialist` for light and specialist alike); the visible comment says
-  // nothing about a route that needs no one's attention.
-  if (summary.route === 'light') return [];
+  if (summary.route === 'light') {
+    return [
+      `Light route: ${cell(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`,
+    ];
+  }
 
   if (isSpecialistAudit(summary)) {
     return [

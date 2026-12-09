@@ -73,6 +73,10 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
     ];
   }
 
+  const emptyBrief = emptyBriefLine(summary);
+
+  if (emptyBrief !== undefined) return [emptyBrief];
+
   if (summary.sources === undefined) {
     // A distiller stop throws out of `buildBrief` before `state.sources` is
     // set; the flow records it, since a publish that moved the head rewrites
@@ -91,13 +95,7 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   const {dropped, read} = sourcesText(summary.sources);
   const count = summary.requirements.length;
 
-  const emptyBrief = emptyBriefLine(summary);
-
-  if (count === 0) {
-    return emptyBrief === undefined ?
-        [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`]
-      : [`Judged against ${read}: 0 requirements.${dropped}`, emptyBrief];
-  }
-
-  return [`Judged against ${read}: ${plural(count, 'requirement')}.${dropped}`];
+  return count === 0 ?
+      [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`]
+    : [`Judged against ${read}: ${plural(count, 'requirement')}.${dropped}`];
 };

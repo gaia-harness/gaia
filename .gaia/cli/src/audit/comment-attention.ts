@@ -145,7 +145,7 @@ export const refutedSection = (findings: readonly Finding[]): string[] => {
       findingRow(
         finding,
         ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(cell(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
-        true
+        false
       )
     );
 

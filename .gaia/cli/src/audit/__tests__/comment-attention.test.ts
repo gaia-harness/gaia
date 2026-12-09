@@ -97,10 +97,7 @@ describe('test notes', () => {
     );
 
     expect(text).toContain(
-      'Challenger: guarded.\n  <details><summary>Full finding</summary>'
-    );
-    expect(text).toContain(
-      '</details>\n\nTest notes:\n\n- The security test for X was not written: no report\n'
+      'Challenger: guarded.\n\nTest notes:\n\n- The security test for X was not written: no report\n'
     );
   });
 });
