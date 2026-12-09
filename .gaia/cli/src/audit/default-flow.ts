@@ -94,11 +94,8 @@ const defaultCi = async (
   }
 };
 
-/**
- * Each non-security Major still open on a protected path gets one
- * challenger. A refute must cite `file:line`, since it throws the finding out
- * with no human review. A security finding is never challenged.
- */
+// A refute must cite `file:line`, since it throws the finding out with no
+// human review.
 const challengeProtectedMajors = async (
   context: FlowContext,
   steps: DefaultFlowSteps
