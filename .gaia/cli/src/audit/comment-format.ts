@@ -34,6 +34,10 @@ export const cell = (text: string): string =>
     .replaceAll(/\s+/g, ' ')
     .trim();
 
+/** Text safe inside one list item: no pipe escape, which a code span would show. */
+export const listText = (text: string): string =>
+  defuseMarkup(text).replaceAll(/\s+/g, ' ').trim();
+
 /**
  * A Markdown code span around `text`, fenced longer than any backtick run
  * inside it and padded so a backtick at either end is not read as the fence.

@@ -6,7 +6,7 @@
  */
 import type {Acceptance, StoppingFinding} from './accept.js';
 import {findingLocation} from './challenge.js';
-import {codeSpan, defuseMarkup} from './comment-format.js';
+import {codeSpan, defuseMarkup, listText} from './comment-format.js';
 
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
 
@@ -142,7 +142,7 @@ export const acceptedLines = (accepted: readonly Acceptance[]): string[] => {
   return [
     ...visible.map(
       ({finding, reason}) =>
-        `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${defuseMarkup(finding.summary).replace(/\.$/, '')}. Reason: ${reason}`
+        `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${defuseMarkup(finding.summary).replace(/\.$/, '')}. Reason: ${listText(reason)}`
     ),
     ...(security === 0 ?
       []

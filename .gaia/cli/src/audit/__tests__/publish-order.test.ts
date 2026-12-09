@@ -101,6 +101,51 @@ describe('a clean record is written only once publish has landed', () => {
   });
 });
 
+const isSummaryWrite = (call: RunCall): boolean =>
+  call.args.some((argument) => argument.startsWith('body=@'));
+
+const parkedUnattended = () =>
+  summary({isUnattended: true, reason: 'it stopped', verdict: 'parked'});
+
+describe('the repost after an unattended park', () => {
+  test('an account gh cannot name never gets a second summary comment', () => {
+    const effects = fakeEffects({
+      onRun: github((call) =>
+        isGh(call, 'api', 'user') ? fail('HTTP 403') : undefined
+      ),
+    });
+
+    publishVerdict(contextFor(effects), parkedUnattended());
+
+    expect(effects.runs.filter(isSummaryWrite)).toHaveLength(1);
+  });
+
+  test('a failed repost leaves the landed park standing', () => {
+    let writes = 0;
+    const effects = fakeEffects({
+      onRun: github((call) => {
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        if (call.args.includes('--paginate')) return ok('555\n');
+
+        if (isSummaryWrite(call)) {
+          writes += 1;
+
+          return writes === 2 ? fail('offline', 1) : undefined;
+        }
+
+        return undefined;
+      }),
+    });
+
+    expect(() =>
+      publishVerdict(contextFor(effects), parkedUnattended())
+    ).not.toThrow();
+    expect(writes).toBe(2);
+    expect(recordVerdict(effects)).toBe('parked');
+  });
+});
+
 const RECORDS = '/main/.gaia/local/protected/audit';
 
 describe('what an earlier park left behind', () => {

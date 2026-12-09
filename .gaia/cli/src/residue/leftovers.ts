@@ -126,9 +126,11 @@ export const leadRowLines = ({
     : [row];
 };
 
-/** The row tail for a finding a requirement question left unsettled. */
+/** The row tail for a finding a requirement question left unsettled: the question's first sentence, one short line. */
 export const unsettledTail = (question: string | undefined): string =>
-  question === undefined ? '' : ` Unsettled: ${asSentenceEnd(question)}`;
+  question === undefined ? '' : (
+    ` Unsettled: ${asSentenceEnd(firstSentence(question))}`
+  );
 
 /** The whole span, entries keyed for the residue reader. */
 export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {

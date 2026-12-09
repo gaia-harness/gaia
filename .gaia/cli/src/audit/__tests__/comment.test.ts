@@ -505,13 +505,14 @@ describe('renderComment', () => {
         verdict: 'parked',
       }),
       ['park block'],
-      [stopping]
+      []
     );
 
     expect(text).toContain(
       '### Open requirement questions\n\n- `src/a.ts:4`: state which approach wins\n'
     );
     expect(text).not.toContain('conflicting repair');
+    expect(text).not.toContain('### Unfixed');
   });
 
   test('with no sources read it says so', () => {

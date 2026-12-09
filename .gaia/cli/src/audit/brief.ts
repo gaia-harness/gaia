@@ -50,6 +50,13 @@ export type BriefSources = {
   usedPrDescription: boolean;
 };
 
+/** The distiller's own parked stop, apart from a tree change `call` parks on. */
+export class DistillationStop extends AuditStop {
+  constructor(message: string) {
+    super('parked', message);
+  }
+}
+
 /** The brief's text when no source recorded any requirement. */
 export const NO_REQUIREMENTS_LINE =
   'No requirements were recorded for this change.';
@@ -274,8 +281,7 @@ const distill = async (
 
   if (final.kind === 'ok') return final.requirements;
 
-  throw new AuditStop(
-    'parked',
+  throw new DistillationStop(
     final.kind === 'unread' ?
       'the requirement distiller did not read its whole input'
     : 'the distiller returned no requirement list twice'

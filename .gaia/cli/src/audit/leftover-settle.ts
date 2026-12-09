@@ -41,6 +41,20 @@ export const acceptableStopping = (
     []
   : [...new Set([...stopping, ...findings.filter(isStanding)])];
 
+// A recorded finding always says why it was left: the model's own question, or
+// the driver's line when a dispute or a requirement conflict gave none.
+const unsettledQuestion = (finding: Finding): string | undefined => {
+  if (finding.question !== undefined) return finding.question;
+
+  if (finding.challenger === 'requirement-conflict') {
+    return 'the challenger found a requirement conflict and stated no question';
+  }
+
+  return finding.notes.some((note) => note.startsWith('dispute:')) ?
+      'the fixer disputed it and the requirements are silent'
+    : undefined;
+};
+
 /**
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks.
@@ -79,7 +93,9 @@ export const settleLeftovers = (context: FlowContext): void => {
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,
         path: finding.file || '-',
-        ...(finding.question === undefined ? {} : {question: finding.question}),
+        ...(unsettledQuestion(finding) === undefined ?
+          {}
+        : {question: unsettledQuestion(finding)}),
         severity: finding.severity,
         summary: finding.summary,
       });

@@ -112,15 +112,11 @@ export const removeParkComment = (
   }
 };
 
-/**
- * Edits this account's summary comment in place, or creates one when there is
- * none, or when the account cannot be named.
- */
-export const upsertSummaryComment = (
+const writeSummaryComment = (
   context: PublishContext,
-  repository: string,
-  body: string
+  target: {body: string; isEditOnly: boolean; repository: string}
 ): void => {
+  const {body, isEditOnly, repository} = target;
   const {auditFolder, effects, pr, root} = context;
   const bodyFile = path.join(auditFolder, 'pr-comment.md');
 
@@ -142,6 +138,9 @@ export const upsertSummaryComment = (
       )
     );
   const existing = found?.stdout.trim().split('\n', 1)[0] ?? '';
+
+  if (isEditOnly && existing === '') return;
+
   // -F reads the body from the file behind @; -f would post the path itself.
   const write =
     existing === '' ?
@@ -160,4 +159,28 @@ export const upsertSummaryComment = (
       timeoutSeconds: GH_TIMEOUT_SECONDS,
     })
   );
+};
+
+/**
+ * Edits this account's summary comment in place, or creates one when there is
+ * none, or when the account cannot be named.
+ */
+export const upsertSummaryComment = (
+  context: PublishContext,
+  repository: string,
+  body: string
+): void => {
+  writeSummaryComment(context, {body, isEditOnly: false, repository});
+};
+
+/**
+ * Edits this account's summary comment and posts nothing new: a repost that
+ * finds no comment of its own leaves the PR as it is.
+ */
+export const editSummaryComment = (
+  context: PublishContext,
+  repository: string,
+  body: string
+): void => {
+  writeSummaryComment(context, {body, isEditOnly: true, repository});
 };

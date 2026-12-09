@@ -5,7 +5,12 @@
  */
 import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
 import {findingLocation} from './challenge.js';
-import {asSentenceEnd, cell, codeSpan} from './comment-format.js';
+import {
+  asSentenceEnd,
+  codeSpan,
+  firstSentence,
+  listText,
+} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor} from './state.js';
@@ -23,7 +28,7 @@ const findingRow = (
   leadRowLines({
     head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
     isFolded,
-    summary: cell(finding.summary),
+    summary: listText(finding.summary),
     tail,
   });
 
@@ -89,7 +94,9 @@ export const unfixedSection = (
       findingRow(
         finding,
         unsettledTail(
-          finding.question === undefined ? undefined : cell(finding.question)
+          finding.question === undefined ?
+            undefined
+          : listText(finding.question)
         ),
         true
       )
@@ -100,6 +107,12 @@ export const unfixedSection = (
 
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
+
+// A conflict that stated no question still shows what it is about, since the
+// finding is kept out of Unfixed.
+const questionText = (finding: Finding): string =>
+  listText(finding.question ?? '') ||
+  `no question stated (${firstSentence(listText(finding.summary))})`;
 
 /** The requirement questions a park stopped on, the question alone. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
@@ -118,7 +131,7 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
       hasSecurityQuestion = true;
     } else if (hasQuestionRow(finding, stopping)) {
       items.push(
-        `- ${codeSpan(cell(findingLocation(finding)))}: ${cell(finding.question ?? '') || 'no question stated'}`
+        `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
       );
     }
   }
@@ -144,7 +157,7 @@ export const refutedSection = (findings: readonly Finding[]): string[] => {
     .flatMap((finding) =>
       findingRow(
         finding,
-        ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(cell(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
+        ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(listText(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
         false
       )
     );

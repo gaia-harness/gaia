@@ -11,7 +11,16 @@ const stripMarkup = (text: string): string => {
   while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
   while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
 
-  return text.slice(start, end);
+  const stripped = text.slice(start, end);
+  const trailing = text.slice(end).trimEnd();
+
+  // A reply ending in a code span keeps the backtick that closes it: only a
+  // backtick that closed nothing was markup around the whole line.
+  return (
+      (stripped.match(/`/g) ?? []).length % 2 === 1 && trailing.includes('`')
+    ) ?
+      `${stripped}${trailing}`
+    : stripped;
 };
 
 // A reply that echoes the option list before answering carries lines like
