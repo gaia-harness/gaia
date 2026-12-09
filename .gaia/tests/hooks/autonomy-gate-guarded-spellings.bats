@@ -1,7 +1,10 @@
 #!/usr/bin/env bats
 # The autonomy gate reads its guarded spellings from one library. Each test runs
 # a copy of the gate in a scratch tree; the tests that drop a spelling from its
-# library fail for a reader that kept its own copy of the list.
+# library fail for a reader that kept its own copy of the list. The deny cases
+# here also exercise the Bash arm's libraries (autonomy-assignments.sh,
+# autonomy-statements.sh, bash-write-target.sh, audit-loop-write-scan.sh), named
+# so a change to one of them selects this suite.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -17,6 +20,10 @@ spellings_tree() {
   cp -R "$REPO_ROOT/.claude/hooks/lib" "$TREE/.claude/hooks/lib"
   cp -R "$REPO_ROOT/.gaia/scripts" "$TREE/.gaia/scripts"
   cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$TREE/.gaia/"
+  # The package registry's descriptor: without it the protected set cannot be
+  # read and every guarded write is refused for that reason, not as protected.
+  mkdir -p "$TREE/apps/web"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$TREE/apps/web/"
   git -C "$TREE" init -q -b main
   jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$TREE/.gaia/local/protected/autonomy.json"
   HOOK="$TREE/.claude/hooks/autonomy-gate.sh"
@@ -71,7 +78,7 @@ long_benign_heredoc() {
 
 # bats test_tags=protected
 @test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, and an assembled protected write beside it is still denied" {
-  local command payload
+  local command payload started
   spellings_tree
   command=$(long_benign_heredoc)
   [ "$(grep -c '^value_' <<<"$command")" -eq 500 ]
@@ -81,14 +88,20 @@ long_benign_heredoc() {
   # copy of the gate says on stderr when a call gets past the raw pre-filter.
   sed -i.bak 's/^_gate_scripts=/echo past-the-pre-filter >\&2; &/' "$HOOK"
   grep -qF 'echo past-the-pre-filter >&2; _gate_scripts=' "$HOOK"
+  started=$SECONDS
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$HOOK"
   silent
-  payload=$(jq -nc --arg cwd "$TREE" --arg command "D=.claude; rm \$D/hooks/h.sh; $command" \
+  # The pre-filter runs before the gate's 6 s deadline watchdog, so this ceiling
+  # (generous for a loaded runner, under the 10 s hook timeout) bounds its own cost.
+  [ $((SECONDS - started)) -lt 9 ]
+  # Short enough to scan inside the deadline, so the denial is the protected
+  # path's and not the unverified-command fallback's.
+  payload=$(jq -nc --arg cwd "$TREE" --arg command 'D=.claude; rm $D/hooks/h.sh' \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
-  # The scan of this one may run to the deadline, and bash reports the killed
-  # scan on stderr; the harness reads only stdout.
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$payload" "$HOOK"
   denied
+  [[ "$output" == *"governs the harness itself"* ]]
+  [[ "$output" != *"could not verify"* ]]
 }
 
 # bats test_tags=protected
