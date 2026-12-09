@@ -15,8 +15,16 @@ setup() {
 call_with_shell() {
   local payload
   payload=$(jq -nc --arg cwd "$TREE" --arg command "$2" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
-  # shellcheck disable=SC2016 # the inner shell expands $1 and $2
+  # shellcheck disable=SC2016 # the inner shell expands its positional parameters
   run "$1" -c 'printf "%s" "$1" | "$2" "$3"' _ "$payload" "$1" "$HOOK"
+}
+
+# slow_scan_deadline: give the tree's gate a deadline far above the 6 s default, so
+# a bash 3.2 scan under the runner's parallel load is not refused as unverified
+# instead of denied as protected.
+slow_scan_deadline() {
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60/' "$HOOK"
+  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60' "$HOOK"
 }
 
 @test "the raw pre-filter lets a command exit when no assignment can complete a guarded spelling, and sends every shape that can on to the gate" {
@@ -57,7 +65,8 @@ call_with_shell() {
       'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
       'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh' \
       'F=.cla; printf x > ${F}*/hooks/block.sh' 'P=( CLAUDE.m? ); printf x > $P' 'P=(CLAUDE.[m]d); printf x > $P' \
-      'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A; rm .cla*/hooks/h.sh' \
+      'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d' \
+      'A=1; echo $A; rm .cla*/hooks/h.sh' \
       'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
@@ -75,9 +84,12 @@ call_with_shell() {
   # file, so the test holds wherever bats starts.
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
+  slow_scan_deadline
+  # Where /bin/bash and bash are one shell (Linux CI, a Mac with no Homebrew
+  # bash) the loop runs it twice: the bash 3.2 half is local-only.
   for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'P=( CLAUDE.m? ); printf x > $P'; do
-    echo "case: denied: $command"
     for shell in /bin/bash "$(command -v bash)"; do
+      echo "case: $shell denied: $command"
       call_with_shell "$shell" "$command"
       denied || return 1
       grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
@@ -91,9 +103,10 @@ call_with_shell() {
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
+  slow_scan_deadline
   for command in 'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d'; do
-    echo "case: denied: $command"
     for shell in /bin/bash "$(command -v bash)"; do
+      echo "case: $shell denied: $command"
       call_with_shell "$shell" "$command"
       denied || return 1
       grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
@@ -107,12 +120,13 @@ call_with_shell() {
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
+  slow_scan_deadline
   # With its quotes or backslash removed, the redirect reads as one to /dev/null,
   # which the write scan drops; the arm reads it raw, finds a write and expands
   # the glob.
   for command in 'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'; do
-    echo "case: denied: $command"
     for shell in /bin/bash "$(command -v bash)"; do
+      echo "case: $shell denied: $command"
       call_with_shell "$shell" "$command"
       denied || return 1
       grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
