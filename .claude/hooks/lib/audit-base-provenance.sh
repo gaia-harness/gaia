@@ -258,8 +258,9 @@ _audit_github_deadline_seconds() {
 _audit_github_run() {
   local output_file="$1" error_file="$2" run_status
   shift 2
-  # `command gh`, never a bare `gh`: the merge gate defines a `gh` function that
-  # routes every call through this runner, and a bare name would recurse.
+  # `command gh`, never a bare `gh`, so this never recurses into a `gh`
+  # function a caller defines. The merge gate bounds its own gh calls with its
+  # own wrapper; a call through this runner is not under that budget.
   type -P gh >/dev/null 2>&1 || return 127
   (
     set -m

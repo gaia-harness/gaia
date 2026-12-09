@@ -1,16 +1,34 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {execFileSync} from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {parseAuditArguments} from '../arguments.js';
+import {auditFlow} from '../audit-flow.js';
+import {realEffects} from '../effects.js';
+import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
-import {offerLine, parseAuditArguments, runAudit} from '../index.js';
+import {offerLine, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
-import type {AuditState} from '../state.js';
+import {stageOf} from '../progress.js';
+import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
+import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
 const HEAD = 'a'.repeat(40);
 const OPTIONS: AuditOptions = {
+  driver: '/main/.gaia/cli/gaia',
+  isProgress: false,
   isSpecialist: false,
+  mainDriver: '/main/.gaia/cli/gaia',
   mainRoot: '/main',
   pr: 12,
   root: '/tree',
@@ -26,18 +44,55 @@ const isGh = (call: RunCall, ...head: string[]): boolean => {
 const bashScript = (call: RunCall): string =>
   call.command === 'bash' ? call.args.join(' ') : '';
 
+// A recent claude, and a running bundle that is the default branch's own.
+const toolAnswer = (call: RunCall): ReturnType<typeof ok> | undefined => {
+  if (call.command === 'claude') return ok('2.1.400 (Claude Code)\n');
+
+  return (
+      call.command === 'git' &&
+        (call.args.includes('hash-object') ||
+          call.args.at(-1) === 'origin/main:.gaia/cli/gaia')
+    ) ?
+      ok('bundle-blob\n')
+    : undefined;
+};
+
+const isCheckRunsRead = (call: RunCall): boolean =>
+  isGh(call, 'api') && call.args.some((arg) => arg.endsWith('/check-runs'));
+
+// The required checks the preflight reads: `test` has passed on base `main`,
+// and the audit's own GAIA-Audit, required too, has no row yet.
+const requiredCheckAnswer = (
+  call: RunCall
+): ReturnType<typeof ok> | undefined => {
+  if (isGh(call, 'pr', 'view') && call.args.includes('baseRefName')) {
+    return ok('main\n');
+  }
+
+  if (bashScript(call).includes('resolve_declared_required')) {
+    return ok(JSON.stringify(['test', 'GAIA-Audit']));
+  }
+
+  return isCheckRunsRead(call) ?
+      ok(JSON.stringify({id: 1, name: 'test', state: 'success', url: ''}))
+    : undefined;
+};
+
 // Answers every preflight, settings and publish call for an audit that may
 // proceed; `overrides` answers first.
 const passingEffects = (
   overrides: (call: RunCall) => ReturnType<typeof ok> | undefined = () =>
-    undefined
+    undefined,
+  onRunAsync?: RunAsyncHandler
 ): FakeEffects => {
   const effects = fakeEffects({
     onRun: (call) => {
       const answered = overrides(call);
 
       if (answered !== undefined) return answered;
-      if (call.command === 'claude') return ok('2.1.400 (Claude Code)\n');
+      const tool = toolAnswer(call);
+
+      if (tool !== undefined) return tool;
 
       if (call.command === 'git' && call.args.includes('--show-current')) {
         return ok('feat/x\n');
@@ -62,6 +117,10 @@ const passingEffects = (
 
       if (isGh(call, 'repo', 'view')) return ok('o/r\n');
 
+      const checks = requiredCheckAnswer(call);
+
+      if (checks !== undefined) return checks;
+
       if (bashScript(call).includes('gaia_pr_is_cross_repository')) {
         return fail('', 1);
       }
@@ -76,6 +135,7 @@ const passingEffects = (
 
       return undefined;
     },
+    onRunAsync,
   });
 
   effects.files.set(
@@ -155,7 +215,13 @@ describe('parseAuditArguments', () => {
       )
     ).toEqual({
       ok: true,
-      value: {baseBranch: 'dev', isSpecialist: false, pr: 5, root: '/tree'},
+      value: {
+        baseBranch: 'dev',
+        isProgress: false,
+        isSpecialist: false,
+        pr: 5,
+        root: '/tree',
+      },
     });
   });
 
@@ -165,7 +231,22 @@ describe('parseAuditArguments', () => {
         ['run', '--specialist', '--pr', '5', '--root', '/t'],
         '/x'
       )
-    ).toEqual({ok: true, value: {isSpecialist: true, pr: 5, root: '/t'}});
+    ).toEqual({
+      ok: true,
+      value: {isProgress: false, isSpecialist: true, pr: 5, root: '/t'},
+    });
+  });
+
+  test('--progress asks for stage lines on stderr', () => {
+    expect(
+      parseAuditArguments(
+        ['run', '--pr', '5', '--progress', '--root', '/t'],
+        '/x'
+      )
+    ).toEqual({
+      ok: true,
+      value: {isProgress: true, isSpecialist: false, pr: 5, root: '/t'},
+    });
   });
 });
 
@@ -277,6 +358,27 @@ describe('runAudit', () => {
         : undefined,
       'push or pull first',
     ],
+    [
+      'red required check',
+      (call) =>
+        isCheckRunsRead(call) ?
+          ok(JSON.stringify({id: 1, name: 'test', state: 'failure', url: ''}))
+        : undefined,
+      'required check test is red or cancelled on the head',
+    ],
+    [
+      'pending required check',
+      (call) =>
+        isCheckRunsRead(call) ?
+          ok(JSON.stringify({id: 1, name: 'test', state: null, url: ''}))
+        : undefined,
+      'required check test has not passed on the head yet',
+    ],
+    [
+      'head whose checks gh cannot read',
+      (call) => (isCheckRunsRead(call) ? fail('', 1) : undefined),
+      "cannot read PR 12's required checks with gh",
+    ],
   ])('refuses a %s', async (_title, override, message) => {
     const effects = passingEffects(override);
 
@@ -342,13 +444,79 @@ describe('runAudit', () => {
     }
   );
 
+  test.each([
+    [
+      "a branch's own bundle",
+      '/main/.claude/worktrees/x/.gaia/cli/gaia',
+      '/main/.gaia/cli/gaia',
+      "run the main checkout's own driver, /main/.gaia/cli/gaia, not /main/.claude/worktrees/x/.gaia/cli/gaia",
+    ],
+    [
+      'a main checkout with no bundle',
+      '/main/.gaia/cli/gaia',
+      '',
+      "run the main checkout's own driver, <main checkout>/.gaia/cli/gaia, not /main/.gaia/cli/gaia",
+    ],
+  ])(
+    'refuses %s before any git, GitHub or model call',
+    async (_name, driver, mainDriver, message) => {
+      const effects = passingEffects();
+
+      await expect(
+        runAudit(effects, {...OPTIONS, driver, mainDriver}, async () => {})
+      ).resolves.toBe(2);
+      expect(output.stderr).toContain(`gaia audit: refused: ${message}`);
+      expect(effects.runs).toEqual([]);
+    }
+  );
+
   test('a clean flow publishes clean and exits 0', async () => {
     const effects = passingEffects();
 
     await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(0);
     expect(recordOf(effects).verdict).toBe('clean');
+    expect(JSON.parse(effects.files.get(RECORD) ?? '{}')).toMatchObject({
+      driver: '/main/.gaia/cli/gaia',
+    });
     expect(output.stdout).toBe(`audit clean head ${HEAD}\n`);
     expect(parkCall(effects)).toBeUndefined();
+  });
+
+  test('the record names a symlinked bundle as the merge gate does, not by its target', async () => {
+    const effects = passingEffects();
+    const target = '/main/.gaia/cli/dist/gaia';
+
+    await runAudit(
+      effects,
+      {
+        ...OPTIONS,
+        driver: target,
+        mainDriver: target,
+        recordedDriver: '/main/.gaia/cli/gaia',
+      },
+      async () => {}
+    );
+
+    expect(JSON.parse(effects.files.get(RECORD) ?? '{}')).toMatchObject({
+      driver: '/main/.gaia/cli/gaia',
+    });
+  });
+
+  test('sources read to the end with no requirement in them warn on stderr too', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.state.sources = {
+        captureRows: 29,
+        droppedRows: 0,
+        issues: [7],
+        sessions: 2,
+        usedPrDescription: true,
+      };
+    });
+    expect(output.stderr).toContain(
+      'gaia audit: No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.\n'
+    );
   });
 
   test('a parking flow publishes the park and exits 3', async () => {
@@ -404,6 +572,30 @@ describe('runAudit', () => {
       reason: 'the driver received SIGTERM',
       verdict: 'interrupted',
     });
+  });
+
+  test('a signal during a long step kills its group, the step settles, and no further step spawns', async () => {
+    const effects = passingEffects(undefined, () => 'pending');
+    const seen: {liveWhileRunning?: number[]; outcome?: unknown} = {};
+
+    const flow: AuditFlow = async (session) => {
+      const context = {effects: session.effects, root: OPTIONS.root};
+      const step = runBoundedAsync(context, 900, ['pnpm', 'lint']);
+
+      seen.liveWhileRunning = [...session.model.children];
+      effects.raise('SIGINT');
+      seen.outcome = await step.catch((error: unknown) => error);
+      await runBoundedAsync(context, 900, ['pnpm', 'build']);
+    };
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(4);
+    expect(seen.liveWhileRunning).toEqual([9000]);
+    expect(effects.signals).toEqual([{pid: 9000, signal: 'SIGKILL'}]);
+    expect(seen.outcome).toBeInstanceOf(AuditStop);
+    expect(effects.liveRuns).toEqual([]);
+    expect(
+      effects.runs.filter((run) => run.isAsync).map((run) => argvOf(run))
+    ).toEqual([['pnpm', 'lint']]);
   });
 
   test('after a signal the flow can spawn no further call, and the killed call still joins the record', async () => {
@@ -494,4 +686,394 @@ describe('runAudit', () => {
     expect(output.stdout).toContain(`audit publish-failed head ${HEAD}\n`);
     expect(output.stdout).not.toContain('audit clean');
   });
+});
+
+// Real git for the driver's content check: a bare origin whose default branch
+// holds the genuine bundle, and a main checkout of it. `GIT_*` is dropped so a
+// hook's environment or the user's config cannot redirect these repositories.
+const isolatedGitEnvironment = (): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
+  ),
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_AUTHOR_NAME: 'test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'test',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+});
+
+type MainCheckout = {
+  bundle: string;
+  git: (...args: string[]) => void;
+  mainRoot: string;
+  remove: () => void;
+};
+
+const mainCheckout = (): MainCheckout => {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), 'gaia-driver-')));
+  const origin = path.join(folder, 'origin.git');
+  const mainRoot = path.join(folder, 'main');
+  const bundle = path.join(mainRoot, '.gaia/cli/gaia');
+
+  const git = (...args: string[]): void => {
+    execFileSync('git', ['-C', mainRoot, ...args], {
+      env: isolatedGitEnvironment(),
+      stdio: 'pipe',
+    });
+  };
+
+  mkdirSync(path.dirname(bundle), {recursive: true});
+  mkdirSync(origin);
+  execFileSync('git', ['init', '--bare', '--initial-branch=main', origin], {
+    env: isolatedGitEnvironment(),
+    stdio: 'pipe',
+  });
+  git('init', '--initial-branch=main');
+  writeFileSync(bundle, 'genuine driver\n');
+  git('add', '.');
+  git('commit', '-m', 'genuine');
+  git('remote', 'add', 'origin', origin);
+  git('push', 'origin', 'main');
+  git('remote', 'set-head', 'origin', 'main');
+
+  return {
+    bundle,
+    git,
+    mainRoot,
+    remove: () => {
+      rmSync(folder, {force: true, recursive: true});
+    },
+  };
+};
+
+// `passingEffects`, except that git in the main checkout is the real one.
+const effectsOnCheckout = (mainRoot: string): FakeEffects => {
+  const effects = passingEffects((call) => {
+    const [command, ...args] = argvOf(call);
+
+    return command === 'git' && args[1] === mainRoot ?
+        realEffects.run(command, args, {env: isolatedGitEnvironment()})
+      : undefined;
+  });
+
+  effects.files.set(
+    `${mainRoot}/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/scripts/audit-code-review.sh`,
+    'REVIEW_TIMEOUT_SECONDS=1080\nREVIEW_VERSION_FLOOR=2.1.296\n'
+  );
+
+  return effects;
+};
+
+describe('the running driver content', () => {
+  test.each<[string, (checkout: MainCheckout) => void]>([
+    [
+      'overwritten in the working tree',
+      ({bundle}) => {
+        writeFileSync(bundle, 'forged driver\n');
+      },
+    ],
+    [
+      'committed on a pushed branch checked out there',
+      ({bundle, git}) => {
+        git('switch', '-c', 'feat/forged');
+        writeFileSync(bundle, 'forged driver\n');
+        git('commit', '-am', 'forged');
+        git('push', 'origin', 'feat/forged');
+      },
+    ],
+    [
+      'committed locally with the origin/main ref moved onto it',
+      ({bundle, git}) => {
+        writeFileSync(bundle, 'forged driver\n');
+        git('commit', '-am', 'forged');
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      },
+    ],
+  ])(
+    "is refused when it differs from origin's default branch: %s",
+    async (_name, forge) => {
+      const checkout = mainCheckout();
+      const {bundle, mainRoot} = checkout;
+      const options = {
+        ...OPTIONS,
+        driver: bundle,
+        mainDriver: bundle,
+        mainRoot,
+      };
+      const flow = vi.fn<AuditFlow>(async () => {});
+
+      try {
+        // The genuine bundle runs, so the refusal below is the forgery's.
+        await expect(
+          runAudit(effectsOnCheckout(mainRoot), options, flow)
+        ).resolves.toBe(0);
+
+        forge(checkout);
+        flow.mockClear();
+        output.stderr = '';
+        const effects = effectsOnCheckout(mainRoot);
+
+        await expect(runAudit(effects, options, flow)).resolves.toBe(2);
+        expect(output.stderr).toContain('gaia audit: refused:');
+        expect(output.stderr).toContain('.gaia/cli/gaia');
+        expect(flow).not.toHaveBeenCalled();
+        expect(effects.spawned).toEqual([]);
+        expect(
+          effects.runs.some(
+            (run) => run.command === 'gh' && run.args[0] === 'api'
+          )
+        ).toBe(false);
+      } finally {
+        checkout.remove();
+      }
+    }
+  );
+});
+
+// Every audit status the run posted, in order: the progress ones and the
+// verdict's, or one context's alone.
+const statusPosts = (
+  effects: FakeEffects,
+  context?: 'GAIA-Audit' | 'GAIA-Audit progress'
+): {description: string; sha: string; state: string}[] =>
+  effects.runs
+    .map(argvOf)
+    .filter(
+      (argv) =>
+        argv[0] === 'gh' &&
+        argv[1] === 'api' &&
+        argv.some((arg) =>
+          context === undefined ?
+            arg.startsWith('context=GAIA-Audit')
+          : arg === `context=${context}`
+        )
+    )
+    .map((argv) => {
+      const field = (name: string): string =>
+        argv
+          .find((arg) => arg.startsWith(`${name}=`))
+          ?.slice(name.length + 1) ?? '';
+
+      return {
+        description: field('description'),
+        sha:
+          argv
+            .find((arg) => arg.includes('/statuses/'))
+            ?.split('/')
+            .at(-1) ?? '',
+        state: field('state'),
+      };
+    });
+
+const announceChecks: AuditFlow = async (session) => {
+  session.stage('Checks');
+};
+
+describe('progress', () => {
+  test.each([
+    ['Review', 'Review'],
+    ['Judge: the parser drops a row', 'Judge'],
+    ['Fix, round 2 (second pass)', 'Fix'],
+    ['Review (retry)', 'Review'],
+  ])('%j is the %j stage', (label, stage) => {
+    expect(stageOf(label)).toBe(stage);
+  });
+
+  test('each new stage posts a pending status before the verdict replaces it', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      await session.call({...callSpec('judge'), label: 'Judge: a finding'});
+      await session.call({...callSpec('judge-2'), label: 'Judge: another'});
+      session.stage('Checks');
+    });
+
+    expect(
+      statusPosts(effects).map(({sha, state: posted}) => [posted, sha])
+    ).toEqual([
+      ['pending', HEAD],
+      ['pending', HEAD],
+      ['success', HEAD],
+      ['success', HEAD],
+    ]);
+    // The CI wait holds on a pending GAIA-Audit, so only the verdict uses it.
+    expect(
+      statusPosts(effects, 'GAIA-Audit').map(({state: posted}) => posted)
+    ).toEqual(['success']);
+    expect(
+      statusPosts(effects, 'GAIA-Audit progress').map(
+        ({state: posted}) => posted
+      )
+    ).toEqual(['pending', 'pending', 'success']);
+    expect(statusPosts(effects)[0]?.description).toMatch(
+      /^Judge · 0 min · \$\d+\.\d{2}$/u
+    );
+    expect(
+      [...effects.files.values()].join('\n').match(/"kind":"stage"/gu)
+    ).toHaveLength(2);
+  });
+
+  test('an interrupted run leaves no pending status behind', async () => {
+    const effects = passingEffects();
+
+    await expect(
+      runAudit(effects, OPTIONS, async (session) => {
+        session.stage('Checks');
+
+        throw new AuditStop('interrupted', 'the driver received SIGINT');
+      })
+    ).resolves.toBe(4);
+    expect(statusPosts(effects)).toEqual([
+      expect.objectContaining({sha: HEAD, state: 'pending'}),
+      {
+        description: 'audit ended without a verdict on this commit',
+        sha: HEAD,
+        state: 'error',
+      },
+    ]);
+  });
+
+  test('a head the host refused a pending status on gets no later status from progress', async () => {
+    const effects = passingEffects(undefined, (call) =>
+      argvOf(call).includes('state=pending') ?
+        fail('no such commit')
+      : undefined
+    );
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Checks');
+
+      throw new AuditStop('interrupted', 'rate limit');
+    });
+    expect(statusPosts(effects).map(({state: posted}) => posted)).toEqual([
+      'pending',
+    ]);
+  });
+
+  test('stages announced while a post is in flight collapse into the newest', async () => {
+    let isFirstPending = true;
+    const effects = passingEffects(undefined, (call) => {
+      if (!argvOf(call).includes('state=pending') || !isFirstPending) {
+        return undefined;
+      }
+
+      isFirstPending = false;
+
+      return 'pending';
+    });
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Review');
+      session.stage('Judge');
+      session.stage('Checks');
+      effects.killGroup(effects.liveRuns[0] ?? 0, 'SIGKILL');
+      await Promise.resolve();
+    });
+    expect(
+      statusPosts(effects)
+        .filter(({state: posted}) => posted === 'pending')
+        .map(({description}) => description.split(' ', 1)[0])
+    ).toEqual(['Review', 'Checks']);
+  });
+
+  test('stage lines reach stderr only with --progress', async () => {
+    await runAudit(passingEffects(), OPTIONS, announceChecks);
+    expect(output.stderr).not.toContain('gaia audit: Checks');
+
+    await runAudit(
+      passingEffects(),
+      {...OPTIONS, isProgress: true},
+      announceChecks
+    );
+    expect(output.stderr).toContain('gaia audit: Checks · 0 min · $0.00\n');
+  });
+});
+
+const standingFinding = (
+  id: string,
+  severity: Finding['severity'],
+  outcome: Finding['outcome']
+): Finding => ({
+  category: 'defect',
+  failureScenario: 'a null id crashes the reader',
+  file: `src/${id}.ts`,
+  id,
+  isSecurity: false,
+  notes: [],
+  outcome,
+  severity,
+  source: 'review',
+  summary: `${id} dereferences a null id`,
+});
+
+describe('a park that stopped on findings', () => {
+  const named = standingFinding('named', 'Critical', 'protected');
+  const unnamed = [
+    standingFinding('open-critical', 'Critical', 'open'),
+    standingFinding('open-major', 'Major', 'open'),
+    standingFinding('protected-major', 'Major', 'protected'),
+  ];
+  const everyId = [named, ...unnamed].map(({id}) => id);
+
+  test.each<[string, string[], number, string]>([
+    ['only the finding the stop named', [named.id], 1, 'parked'],
+    ['every standing finding', everyId, 0, 'clean'],
+  ])(
+    'offers every standing Critical or Major, and a rerun after accepting %s ends accordingly',
+    async (_accepted, acceptedIds, exitCode, verdict) => {
+      const effects = passingEffects();
+      const records = path.dirname(RECORD);
+
+      await runAudit(effects, OPTIONS, async (session) => {
+        session.state.findings.push(...structuredClone([named, ...unnamed]));
+        // As `settleLeftovers` parks, after the last stage.
+        session.state.isEveryStageRun = true;
+
+        throw new AuditStop(
+          'parked',
+          'a protected Critical',
+          session.state.findings.slice(0, 1)
+        );
+      });
+
+      const {findings} = JSON.parse(
+        effects.files.get(`${records}/stopping-12.json`) ?? '{}'
+      ) as {findings: {id: string}[]};
+
+      expect(findings.map(({id}) => id)).toHaveLength(everyId.length);
+      expect(findings.map(({id}) => id)).toEqual(
+        expect.arrayContaining(everyId)
+      );
+
+      effects.files.set(
+        `${records}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: findings
+            .filter(({id}) => acceptedIds.includes(id))
+            .map((finding) => ({
+              at: '2026-12-08T00:00:00Z',
+              finding,
+              reason: 'by design',
+            })),
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      // A head the accepts do not clear goes on to a model call.
+      await expect(
+        runAudit(effects, OPTIONS, async (session) =>
+          auditFlow({
+            ...session,
+            call: () => {
+              throw new Error('the head was not cleared');
+            },
+          })
+        )
+      ).resolves.toBe(exitCode);
+      expect(recordOf(effects).verdict).toBe(verdict);
+    }
+  );
 });

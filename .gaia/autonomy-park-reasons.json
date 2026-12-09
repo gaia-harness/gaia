@@ -4,6 +4,7 @@
   "reasons": {
     "question": {
       "summary": "a question only a human can answer",
+      "headline": "A run on this pull request has a question only you can answer.",
       "resume": "Answer it in an interactive Claude Code session on this branch.",
       "requires_pr": false,
       "grant_line": false,
@@ -11,21 +12,24 @@
     },
     "audit-checkpoint": {
       "summary": "an audit checkpoint",
-      "resume": "In an interactive Claude Code session on this branch, send any message first, then type the line below as the whole prompt and re-run the PR Merge Workflow.",
+      "headline": "The audit reached its round limit and needs your go-ahead.",
+      "resume": "Run the audit again from the checkout that holds this branch.",
       "requires_pr": true,
-      "grant_line": true,
+      "grant_line": false,
       "requires_detail": false
     },
     "audit": {
       "summary": "an audit that did not clear this PR",
-      "resume": "Resolve what stopped it, then run the audit on this PR again.",
+      "headline": "The audit stopped on this pull request and needs you.",
+      "resume": "The full findings are in the audit summary comment.",
       "requires_pr": true,
       "grant_line": false,
       "requires_detail": false
     },
     "merge-ready": {
       "summary": "a merge waiting for you",
-      "resume": "The audit is clear: review and merge this PR.",
+      "headline": "The audit cleared this pull request.",
+      "resume": "Review it and merge it when you are ready.",
       "requires_pr": true,
       "grant_line": false,
       "requires_detail": false

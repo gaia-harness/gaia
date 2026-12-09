@@ -1,7 +1,8 @@
 /**
  * Whether the specialist audit is offered after the default one: a changed
- * path in the adopter's signal file or in the audit's own machinery, or a
- * Critical, Major or security finding in the default review. The signal file is read from the
+ * path in the adopter's signal file or in the audit's own machinery, a
+ * Critical or Major the default audit did not fix or refute, or any security
+ * finding. The signal file is read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to it takes effect only once it merges.
  */
@@ -155,10 +156,26 @@ const pathReasons = (fired: readonly string[] | undefined): string[] => {
   return more > 0 ? [...named, `${more} more signal paths changed`] : named;
 };
 
-const findingReasons = (findings: readonly Finding[]): string[] => {
-  const severe = findings
-    .filter((finding) => !finding.isSecurity && isCriticalOrMajor(finding))
-    .map((finding) => `the review raised a ${finding.severity}: ${finding.id}`);
+// A Critical or Major the fix pass settled does not fire. A protected or
+// recorded one is a leftover nobody repaired, so it counts as still open.
+const resolvedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
+  'fixed',
+  'refuted',
+]);
+
+const isUnresolvedSevere = (finding: Finding): boolean =>
+  !finding.isSecurity &&
+  isCriticalOrMajor(finding) &&
+  !resolvedOutcomes.has(finding.outcome);
+
+const findingReasons = (
+  unresolved: readonly Finding[],
+  findings: readonly Finding[]
+): string[] => {
+  const severe = unresolved.map(
+    (finding) =>
+      `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+  );
   const security = findings.filter((finding) => finding.isSecurity).length;
 
   // A security finding's detail stays in the local record.
@@ -181,18 +198,19 @@ export const specialistAuditSignal = (
   findings: readonly Finding[]
 ): SpecialistAuditSignal => {
   const firedPaths = firedPathsOf(context);
-  const reasons = [...pathReasons(firedPaths), ...findingReasons(findings)];
+  const unresolved = findings.filter(isUnresolvedSevere);
+  const reasons = [
+    ...pathReasons(firedPaths),
+    ...findingReasons(unresolved, findings),
+  ];
 
   return {
     findingCounts: {
       critical: countWhere(
-        findings,
-        (finding) => !finding.isSecurity && finding.severity === 'Critical'
+        unresolved,
+        (finding) => finding.severity === 'Critical'
       ),
-      major: countWhere(
-        findings,
-        (finding) => !finding.isSecurity && finding.severity === 'Major'
-      ),
+      major: countWhere(unresolved, (finding) => finding.severity === 'Major'),
       security: countWhere(findings, (finding) => finding.isSecurity),
     },
     firedPaths,

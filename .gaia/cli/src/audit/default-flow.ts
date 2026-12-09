@@ -10,9 +10,11 @@
 import {waitForCi} from './ci.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {repairFinalGate, runFix} from './fix.js';
+import {settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
+import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
-import {flowSteps, runFlow, settleLeftovers} from './run.js';
+import {flowSteps, runFlow} from './run.js';
 import {specialistAuditSignal} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -22,6 +24,7 @@ import {runWorthiness} from './worthiness.js';
 export type DefaultFlowSteps = {
   repairFinalGate: typeof repairFinalGate;
   runFix: typeof runFix;
+  runProseCheck: typeof runProseCheck;
   runReview: typeof runReview;
   runSpecialistFlow: typeof runFlow;
   runWorthiness: typeof runWorthiness;
@@ -32,6 +35,7 @@ export type DefaultFlowSteps = {
 const defaultFlowSteps: DefaultFlowSteps = {
   repairFinalGate,
   runFix,
+  runProseCheck,
   runReview,
   runSpecialistFlow: runFlow,
   runWorthiness,
@@ -67,7 +71,10 @@ const defaultCi = async (
 
   if (first.kind === 'green') return;
 
-  await steps.runFix(context, 'ci', first.findings);
+  const fix = await steps.runFix(context, 'ci', first.findings);
+
+  parkOnDiscardedTest(context);
+  await steps.runProseCheck(context, fix.before);
   parkOnDiscardedTest(context);
 
   const second = await steps.waitForCi(context);
@@ -119,6 +126,8 @@ export const runDefaultFlow = async (
   // Nothing in the default flow retries a fix, so each fix is checked at once.
   parkOnDiscardedTest(context);
   await steps.repairFinalGate(context, DEFAULT_FINAL_GATE_REPAIRS);
+  parkOnDiscardedTest(context);
+  await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
   await steps.runWorthiness(context);
   await defaultCi(context, steps);

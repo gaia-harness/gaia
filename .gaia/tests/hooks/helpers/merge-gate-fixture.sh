@@ -198,16 +198,18 @@ mgf_record() {
 # checkout's protected store, in the shape .gaia/cli/src/audit/state.ts
 # validates, naming <record-pr> (default <number>) and, as its base, the merge
 # base of <head> (of REPO's HEAD when <head> is no local commit) with the base
-# branch's remote-tracking ref. Prints its path.
+# branch's remote-tracking ref, and, as its driver, REPO's own bundle path.
+# Prints its path.
 mgf_audit_record() {
-  local number="$1" verdict="$2" head="${3:-}" record_pr="${4:-$1}" path base
+  local number="$1" verdict="$2" head="${3:-}" record_pr="${4:-$1}" path base driver
   [ -n "$head" ] || head="$(git -C "$REPO" rev-parse HEAD)"
   base="$(git -C "$REPO" merge-base "$head" "refs/remotes/origin/${CATCHUP_BASE_BRANCH:-main}" 2>/dev/null)" \
     || base="$(git -C "$REPO" merge-base HEAD "refs/remotes/origin/${CATCHUP_BASE_BRANCH:-main}")"
   path="$REPO/.gaia/local/protected/audit/record-${head}.json"
-  mkdir -p "$REPO/.gaia/local/protected/audit"
-  jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" --arg base "$base" \
-    '{audit_folder: "/audit", base: $base, head: $head, pr: $pr,
+  mkdir -p "$REPO/.gaia/local/protected/audit" "$REPO/.gaia/cli"
+  driver="$(cd "$REPO/.gaia/cli" && pwd -P)/gaia"
+  jq -n --argjson pr "$record_pr" --arg head "$head" --arg verdict "$verdict" --arg base "$base" --arg driver "$driver" \
+    '{audit_folder: "/audit", base: $base, driver: $driver, head: $head, pr: $pr,
       reason: (if $verdict == "clean" then "every finding fixed" else "the fix did not converge" end),
       route: "specialist", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
   printf '%s\n' "$path"

@@ -34,14 +34,16 @@ setup() {
 # Each registered row is "<event filter>^<hook>"; each absence or shape row is
 # a jq program that must exit 0 over the settings file. The retired counter's
 # name is spelled as a character class so this file never holds it.
-@test "settings.json registers the audit write guard on its events and none of the old loop's hooks" {
+@test "settings.json registers the audit write guard, the typed-line recorder and its scheduling guard, and none of the old loop's hooks" {
   local row event_filter hook_name
   local registered_rows=(
     '.hooks.PreToolUse[] | select(.matcher == "Edit|Write|MultiEdit")^block-audit-loop-write.sh'
     '.hooks.PreToolUse[] | select(.matcher == "Bash|Monitor")^block-audit-loop-write.sh'
+    '.hooks.UserPromptSubmit[]^audit-loop-grant.sh'
+    '.hooks.PreToolUse[] | select(.matcher == "ScheduleWakeup|CronCreate|RemoteTrigger|SendMessage")^block-scheduled-audit-line.sh'
   )
   local shape_rows=(
-    '[.hooks[][]?.hooks[]?.command] | any(test("audit-loop-bound[.]sh|audit-loop-grant[.]sh|audit-loop-ask-grant[.]sh|block-scheduled-audit-line[.]sh|block-fourth[-]audit-round")) | not'
+    '[.hooks[][]?.hooks[]?.command] | any(test("audit-loop-bound[.]sh|audit-loop-ask-grant[.]sh|block-fourth[-]audit-round")) | not'
     '[.hooks.SessionStart[]?.hooks[]?.command] | length > 0'
     '[.hooks.SessionStart[] | select(.matcher == "clear")] | length == 0'
   )

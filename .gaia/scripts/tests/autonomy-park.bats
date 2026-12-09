@@ -29,10 +29,13 @@ setup() {
   printf '%s\n' '#!/usr/bin/env bash' \
     '[ -n "$EVAL_GRANT_LINE" ] || { echo "no recorded round" >&2; exit 2; }' \
     'jq -n --arg line "$EVAL_GRANT_LINE" "{grant_line: \$line}"' > "$WORK/.gaia/scripts/audit-loop-eval.sh"
+  export GH_EXISTING_COMMENT=""
   printf '%s\n' '#!/usr/bin/env bash' \
     'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then echo park-bot; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then printf "%s\n" "$GH_EXISTING_COMMENT"; exit 0; fi' \
     'if [ -n "$GH_STUB_FAIL" ]; then echo "gh: To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; fi' \
-    'while [ "$#" -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$GH_BODY"; shift; done' > "$BIN/gh"
+    'while [ "$#" -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$GH_BODY"; [[ "$1" == body=@* ]] && cp "${1#body=@}" "$GH_BODY"; shift; done' > "$BIN/gh"
   chmod +x "$BIN/gh"
   export PATH="$BIN:$PATH"
 
@@ -75,7 +78,7 @@ no_side_effects() {
   [ "$(remote_head feat/12-park-me)" = "$(git -C "$WORK" rev-parse HEAD)" ]
   grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
   grep -qF "$(jq -r '.reasons["merge-ready"].resume' "$REASONS")" "$GH_BODY"
-  grep -qxF '**Parked: a merge waiting for you.** A run stopped on branch `feat/12-park-me` and needs you.' "$GH_BODY"
+  grep -qxF '**The audit cleared this pull request.** Review it and merge it when you are ready.' "$GH_BODY"
   jq -e --arg head "$(git -C "$WORK" rev-parse HEAD)" \
     '.schema == 1 and .reason == "merge-ready" and .branch == "feat/12-park-me" and .pr == 34 and .head == $head
      and (.parked_at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))' "$MARKER"
@@ -85,7 +88,23 @@ no_side_effects() {
   grep -qx -- '- PR: #34' "$RUN_DIRECTORY/STATE.md"
 }
 
+# ask_for_grant_line: turns on `grant_line` for audit-checkpoint in the
+# fixture's reason codes. No shipped reason asks for one.
+ask_for_grant_line() {
+  jq '.reasons["audit-checkpoint"].grant_line = true' "$REASONS" > "$REASONS.edited" &&
+    mv "$REASONS.edited" "$REASONS"
+}
+
+@test "audit-checkpoint offers no grant line to type, since nothing records one" {
+  park --reason audit-checkpoint --pr 34
+  [ "$status" -eq 0 ]
+  grep -q 'audit-grant' "$GH_BODY" && return 1
+  grep -q 'Grant line' "$RUN_DIRECTORY/STATE.md" && return 1
+  true
+}
+
 @test "audit-checkpoint: the comment and the state carry the brief's grant line, fenced alone" {
+  ask_for_grant_line
   park --reason audit-checkpoint --pr 34
   [ "$status" -eq 0 ]
   [ "$(grep -n -x 'audit-grant 2' "$GH_BODY" | cut -d: -f1)" -gt 1 ]
@@ -95,6 +114,7 @@ no_side_effects() {
 }
 
 @test "audit-checkpoint with no audit loop state is refused before any side effect" {
+  ask_for_grant_line
   EVAL_GRANT_LINE="" park --reason audit-checkpoint --pr 34
   [ "$status" -eq 2 ]
   [[ "$output" == *"no grant line"* ]]
@@ -126,7 +146,7 @@ no_side_effects() {
   no_side_effects
   park --reason audit --pr 34 --detail "final gate: typecheck"
   [ "$status" -eq 0 ]
-  grep -qF '**Parked: an audit that did not clear this PR.**' "$GH_BODY"
+  grep -qxF "**$(jq -r '.reasons.audit.headline' "$REASONS")**" "$GH_BODY"
   grep -qx 'final gate: typecheck' "$GH_BODY"
   grep -qF "$(jq -r '.reasons.audit.resume' "$REASONS")" "$GH_BODY"
   grep -q '^audit-grant ' "$GH_BODY" && return 1
@@ -146,7 +166,140 @@ no_side_effects() {
 @test "question with a PR puts the question in the comment" {
   park --reason question --pr 9 --detail "Which name should the flag take?"
   [ "$status" -eq 0 ]
+  grep -qxF '**A run on this pull request has a question only you can answer.**' "$GH_BODY"
   grep -qx 'Which name should the flag take?' "$GH_BODY"
+  # Its own marker, so a later audit or merge-ready park never edits over it.
+  [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park:question -->' ]
+}
+
+# No case covers a plan-style branch name: the comment never carries the branch,
+# so the machine-local reference scan, which reads only the caller's text, never
+# sees one.
+
+@test "--no-comment saves the state, pushes and writes the marker, with no gh call" {
+  park --reason audit --pr 34 --detail "final gate: typecheck" --no-comment
+  [ "$status" -eq 0 ]
+  [ "$(remote_head feat/12-park-me)" = "$(git -C "$WORK" rev-parse HEAD)" ]
+  [ ! -e "$GH_LOG" ]
+  jq -e '.reason == "audit" and .pr == 34' "$MARKER"
+  grep -qx -- '- Detail: final gate: typecheck' "$RUN_DIRECTORY/STATE.md"
+}
+
+@test "--body-file posts that text, under the marker, in place of the headline and detail" {
+  printf '**The audit stopped on this pull request and needs you.**\n' > "$BATS_TEST_TMPDIR/body.md"
+  park --reason audit --pr 34 --detail "final gate: typecheck" --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GH_BODY")" = "$(printf '<!-- gaia:autonomy-park -->\n**The audit stopped on this pull request and needs you.**')" ]
+  jq -e '.reason == "audit" and .pr == 34' "$MARKER"
+}
+
+@test "--body-file is refused with --no-comment, without --pr, empty, or naming a machine-local reference, before any side effect" {
+  printf 'body\n' > "$BATS_TEST_TMPDIR/body.md"
+  park --reason audit --pr 34 --detail d --no-comment --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"exclusive"* ]]
+  park --reason question --detail d --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--body-file needs --pr"* ]]
+  : > "$BATS_TEST_TMPDIR/empty.md"
+  park --reason audit --pr 34 --detail d --body-file "$BATS_TEST_TMPDIR/empty.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"missing or empty"* ]]
+  printf 'see .gaia/local/runs/feat/12-park-me/findings.json\n' > "$BATS_TEST_TMPDIR/body.md"
+  park --reason audit --pr 34 --detail d --body-file "$BATS_TEST_TMPDIR/body.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--body-file names a machine-local reference"* ]]
+  no_side_effects
+}
+
+@test "a PR that already carries the park comment gets it edited in place, not a second one" {
+  GH_EXISTING_COMMENT=4242 park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -q '^pr comment' "$GH_LOG" && return 1
+  [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park -->' ]
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
+}
+
+@test "a gh notice on stderr does not turn the in-place edit into a second comment" {
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then echo park-bot; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then echo 4242; echo "A new release of gh is available" >&2; exit 0; fi' > "$BIN/gh"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -q '^pr comment' "$GH_LOG" && return 1
+  true
+}
+
+@test "a second question park posts its own comment and leaves the first one standing" {
+  GH_EXISTING_COMMENT=4242 park --reason question --pr 9 --detail "Which name should the flag take?"
+  [ "$status" -eq 0 ]
+  grep -qx 'pr comment 9 --body-file .*' "$GH_LOG"
+  grep -q -- '--method PATCH' "$GH_LOG" && return 1
+  true
+}
+
+# bats test_tags=protected
+@test "the park comment is edited in place only when this account wrote it, never another author's under the marker" {
+  # This gh runs the script's own --jq filter over $GH_COMMENTS, so the author
+  # check is the script's, not the stub's. An empty GH_LOGIN is a token that
+  # cannot name its account.
+  export GH_COMMENTS="$BATS_TEST_TMPDIR/comments.json"
+  export GH_LOGIN=park-bot
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then [ -n "$GH_LOGIN" ] || exit 1; echo "$GH_LOGIN"; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then while [ "$#" -gt 1 ] && [ "$1" != --jq ]; do shift; done; exec jq -r "$2" "$GH_COMMENTS"; fi' \
+    'while [ "$#" -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$GH_BODY"; [[ "$1" == body=@* ]] && cp "${1#body=@}" "$GH_BODY"; shift; done' > "$BIN/gh"
+
+  # Only forged comments: a new comment is posted and nothing is edited. One
+  # forger's login contains this account's.
+  jq -n '[{id: 1111, user: {login: "mallory"}, body: "<!-- gaia:autonomy-park -->\nforged"},
+          {id: 6666, user: {login: "park-bot-2"}, body: "<!-- gaia:autonomy-park -->\nforged"}]' > "$GH_COMMENTS"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -q -- '--method PATCH' "$GH_LOG" && return 1
+  grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
+
+  # This account's comment sits between forged ones, the newest forged: only its
+  # own is edited, and no second comment is posted.
+  rm -f "$GH_LOG" "$GH_BODY"
+  jq '.[:1] + [{id: 4242, user: {login: "park-bot"}, body: "<!-- gaia:autonomy-park -->\nearlier"}] + .[1:]' \
+    "$GH_COMMENTS" > "$GH_COMMENTS.new"
+  mv "$GH_COMMENTS.new" "$GH_COMMENTS"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- '--method PATCH' "$GH_LOG")" -eq 1 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -q '^pr comment' "$GH_LOG" && return 1
+  [ "$(head -n 1 "$GH_BODY")" = '<!-- gaia:autonomy-park -->' ]
+
+  # An account that cannot be named owns no comment it can prove: none is edited.
+  rm -f "$GH_LOG"
+  GH_LOGIN="" park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -q -- '--method PATCH' "$GH_LOG" && return 1
+  grep -qx 'pr comment 34 --body-file .*' "$GH_LOG"
+}
+
+@test "an unanswered question comment posted under the shared marker is never edited over" {
+  export GH_COMMENTS="$BATS_TEST_TMPDIR/comments.json"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'printf "%s\n" "$*" >> "$GH_LOG"' \
+    'if [ "$1" = api ] && [ "$2" = user ]; then echo park-bot; exit 0; fi' \
+    'if [ "$1" = api ] && [[ "$2" == */comments ]]; then while [ "$#" -gt 1 ] && [ "$1" != --jq ]; do shift; done; exec jq -r "$2" "$GH_COMMENTS"; fi' > "$BIN/gh"
+  # The older park comment is edited; the newer question one is passed over.
+  jq -n '[{id: 4242, user: {login: "park-bot"}, body: "<!-- gaia:autonomy-park -->\n**Parked: a merge waiting for you.** A run stopped."},
+          {id: 5555, user: {login: "park-bot"}, body: "<!-- gaia:autonomy-park -->\n**Parked: a question only a human can answer.** A run stopped."}]' > "$GH_COMMENTS"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 0 ]
+  grep -qx 'api --method PATCH repos/{owner}/{repo}/issues/comments/4242 -F body=@.*' "$GH_LOG"
+  grep -qF 'comments/5555' "$GH_LOG" && return 1
+  true
 }
 
 @test "every reason code in the data file parks" {
@@ -218,6 +371,12 @@ no_side_effects() {
   [ ! -e "$MARKER" ]
 }
 
+@test "a failed in-place edit names the gh api call that failed, not gh pr comment" {
+  GH_EXISTING_COMMENT=4242 GH_STUB_FAIL=1 park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [[ "$output" == "autonomy-park: gh api --method PATCH of comment 4242 on PR #34 failed: "*"gh auth login"* ]]
+}
+
 @test "a re-park that fails removes the earlier marker; a re-park that succeeds keeps one Parked section" {
   park --reason merge-ready --pr 34
   [ "$status" -eq 0 ]
@@ -257,13 +416,6 @@ no_side_effects() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"detached"* ]]
   [ ! -e "$GH_LOG" ]
-}
-
-@test "a plan branch name does not trip the machine-local reference scan on a PR comment" {
-  git -C "$WORK" checkout -q -b feat/spec-123-login
-  park --reason merge-ready --pr 5
-  [ "$status" -eq 0 ]
-  grep -qF 'branch `feat/spec-123-login`' "$GH_BODY"
 }
 
 @test "--root parks the named tree when the working directory is a different repository" {

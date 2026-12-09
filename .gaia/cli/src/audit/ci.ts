@@ -6,11 +6,13 @@
 import path from 'node:path';
 import type {CheckRow} from './ci-checks.js';
 import {readRows, stateOf, wasRed} from './ci-checks.js';
+import {TIMED_OUT_EXIT} from './effects.js';
+import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {sleep} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
@@ -22,17 +24,27 @@ const WAIT_BOUND_MINUTES = 45;
 const WAIT_INTERVAL_SECONDS = 30;
 const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 
+// The script bounds its attempts but not a gh call hung inside one, so the
+// whole wait gets a deadline: its sleeps plus room for the reads themselves.
+const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
+
 const LOG_TAIL_LINES = 60;
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
 const AUDIT_STATUS = 'GAIA-Audit';
 
+/** What the CI reads need, which the preflight has before any flow starts. */
+type CiReadContext = Pick<
+  FlowContext,
+  'effects' | 'machineryRoot' | 'pr' | 'root'
+>;
+
 /**
  * The required contexts the base branch declares, read by the wait script's
  * own library so the set has one reader.
  */
-const readRequiredNames = (context: FlowContext): string[] | undefined => {
+const readRequiredNames = (context: CiReadContext): string[] | undefined => {
   const base = context.effects.run(
     'gh',
     [
@@ -44,26 +56,24 @@ const readRequiredNames = (context: FlowContext): string[] | undefined => {
       '--jq',
       '.baseRefName',
     ],
-    {cwd: context.root}
+    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
   const baseBranch = base.stdout.trim();
 
   if (base.exitCode !== 0 || baseBranch === '') return undefined;
 
-  const declared = context.effects.run(
+  // The script's gh runs as a grandchild, so only a group stop bounds it.
+  const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
     'bash',
-    [
-      '-c',
-      'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
-      'read-required',
-      path.join(
-        context.machineryRoot,
-        '.gaia/scripts/pr-wait-merge-green-lib.sh'
-      ),
-      baseBranch,
-    ],
-    {cwd: context.root}
-  );
+    '-c',
+    'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
+    'read-required',
+    path.join(
+      context.machineryRoot,
+      '.gaia/scripts/pr-wait-merge-green-lib.sh'
+    ),
+    baseBranch,
+  ]);
 
   if (declared.exitCode !== 0) return undefined;
 
@@ -98,6 +108,7 @@ const failureLogTail = (
     logs.get(runId) ??
     context.effects.run('gh', ['run', 'view', runId, '--log-failed'], {
       cwd: context.root,
+      timeoutSeconds: GH_TIMEOUT_SECONDS,
     }).stdout;
 
   logs.set(runId, log);
@@ -105,6 +116,41 @@ const failureLogTail = (
   const tail = log.trimEnd().split('\n').slice(-LOG_TAIL_LINES).join('\n');
 
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
+};
+
+/**
+ * Why an audit may not start on `head`: a required check red, cancelled or
+ * not yet finished there. The CI wait lists a check already red at the
+ * starting head as pre-existing and never fixes it, so a run started on one
+ * is spent for nothing. Checks that cannot be read refuse too.
+ */
+export const requiredChecksProblem = (
+  context: CiReadContext,
+  head: string
+): string | undefined => {
+  const required = readRequiredNames(context);
+  const rows = readRows(context, head);
+
+  if (required === undefined || rows === undefined) {
+    return `cannot read PR ${context.pr}'s required checks with gh`;
+  }
+
+  const red = required.find((name) => stateOf(rows, name) === 'fail');
+
+  if (red !== undefined) {
+    return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
+  }
+
+  // A check with no run on the head is not waited for, as in
+  // `settlePreAuditCi`: a path-filtered or renamed one never starts.
+  const pending = required.find(
+    (name) =>
+      stateOf(rows, name) === 'pending' && rows.some((row) => row.name === name)
+  );
+
+  return pending === undefined ? undefined : (
+      `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`
+    );
 };
 
 const unreadable = (): AuditStop =>
@@ -221,6 +267,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
     if (running.length === 0) return;
 
+    context.stage?.('Waiting for CI');
     logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
@@ -229,7 +276,8 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
-  const waited = context.effects.run(
+  context.stage?.('Waiting for CI');
+  const waited = await context.effects.runAsync(
     'bash',
     [
       path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
@@ -241,7 +289,7 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
       '--interval',
       String(WAIT_INTERVAL_SECONDS),
     ],
-    {cwd: context.root}
+    {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
   );
 
   logEvent(context, {exitCode: waited.exitCode, kind: 'ci-wait'});
@@ -262,7 +310,12 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
     );
   }
   if (waited.exitCode === 4) return classifyFailures(context);
-  if (waited.exitCode === 5) throw new AuditStop('parked', 'CI did not finish');
+
+  // The deadline's own exit is the same outcome as the script's bound: a hung
+  // wait must park, or nobody is told the pull request needs them.
+  if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT) {
+    throw new AuditStop('parked', 'CI did not finish');
+  }
 
   if (waited.exitCode === 6) {
     throw new AuditStop(

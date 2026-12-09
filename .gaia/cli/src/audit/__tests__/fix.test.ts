@@ -4,8 +4,8 @@ import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
 import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
 import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {settleLeftovers} from '../run.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -306,7 +306,7 @@ describe('the fixer dispositions', () => {
     expect(target.notes.join(' ')).toMatch(/does not show/);
   });
 
-  test('a confirmed protected path marks the finding protected at every severity', async () => {
+  test('a confirmed protected path marks a Critical or Minor protected and keeps a Major open for the judge', async () => {
     const entries = [
       {
         disposition: 'cannot_fix',
@@ -321,9 +321,13 @@ describe('the fixer dispositions', () => {
       true
     );
 
+    const minor = await runWith(entries, finding({severity: 'Minor'}), true);
+
     expect(major.specs[0]?.prompt).toContain('protected_path');
-    expect(major.target.outcome).toBe('protected');
+    expect(major.target.outcome).toBe('open');
+    expect(major.target.notes[0]).toMatch(/^protected path: /);
     expect(critical.target.outcome).toBe('protected');
+    expect(minor.target.outcome).toBe('protected');
     expect(critical.target.notes[0]).toMatch(
       /^protected path: \.claude\/hooks\/x\.sh/
     );
@@ -479,6 +483,7 @@ describe('the security writer', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: '',
+      stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 1,
     });
@@ -489,7 +494,7 @@ describe('the security writer', () => {
     expect(comment).not.toContain(testFile);
     expect(comment).not.toContain(title);
     expect(comment).toContain(
-      'Diverted security findings: 1 (recorded locally, not shown).'
+      'Diverted security findings: 1, 1 not fixed (recorded locally, not shown).'
     );
   });
 
@@ -515,6 +520,7 @@ describe('the security writer', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: '',
+      stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 1,
     });
@@ -609,6 +615,7 @@ describe('the security writer', () => {
       isSpecialistRequested: false,
       pricedCalls: [],
       reason: '',
+      stoppingFindings: [],
       verdict: 'clean',
       wallSeconds: 1,
     });
@@ -637,7 +644,7 @@ describe('the security writer', () => {
       context.state.leftovers.some((leftover) => leftover.path === testFile)
     ).toBe(false);
     expect(comment).toContain(
-      'Diverted security findings: 1 (recorded locally, not shown).'
+      'Diverted security findings: 1, 1 not fixed (recorded locally, not shown).'
     );
   });
 
@@ -741,6 +748,7 @@ describe('the security writer', () => {
         isSpecialistRequested: false,
         pricedCalls: [],
         reason: '',
+        stoppingFindings: [],
         verdict: 'clean',
         wallSeconds: 1,
       });

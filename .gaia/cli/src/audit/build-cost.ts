@@ -9,7 +9,7 @@ import {runBounded} from './gate.js';
 import type {PublishContext} from './publish.js';
 import type {ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
-import {succeeded} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
 
 export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
 
@@ -18,9 +18,6 @@ export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 // `--line` flushes nothing, so it takes no lock; a stalled jq would still hang publish
 // with no verdict posted. Two minutes is well past a normal readout.
 const USAGE_TIMEOUT_SECONDS = 120;
-
-/** One GitHub round trip; a minute covers a slow API without hanging publish. */
-export const GH_TIMEOUT_SECONDS = 60;
 
 // Tail of the marker lines kept in the run log beside the matched error line.
 const MARKER_TAIL_CHARACTERS = 1000;

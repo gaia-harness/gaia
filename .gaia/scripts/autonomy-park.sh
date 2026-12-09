@@ -6,7 +6,8 @@
 # autonomy-park.sh: the park procedure an unattended run, or the audit driver
 # on a parked verdict, uses to stop, resumably, where it needs a human.
 #
-#   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--root <path>]
+#   autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>]
+#                    [--no-comment | --body-file <path>] [--root <path>]
 #
 # Reason codes, and what each requires, are defined once in
 # .gaia/autonomy-park-reasons.json; a code it does not list is refused. It
@@ -17,9 +18,14 @@
 #   1. saves resumable state: a `## Parked` section in the run folder's
 #      STATE.md (.gaia/local/runs/<branch key>/), replacing any earlier one
 #   2. pushes the branch to origin
-#   3. comments on the PR, when there is one, with the reason, the detail and
-#      how to resume; an `audit-checkpoint` comment carries the typed grant
-#      line, read from `audit-loop-eval.sh brief`
+#   3. comments on the PR, when there is one and --no-comment is absent, with
+#      the reason's headline, the detail and how to resume, or with the text
+#      of --body-file (the audit driver's park comment); a reason whose
+#      `grant_line` is true adds the typed grant line, read from
+#      `audit-loop-eval.sh brief`. The comment is edited in place under its marker when the
+#      account `gh api user` names wrote one, else posted anew. A `question`
+#      park always posts anew, under its own marker. With --body-file, --detail
+#      feeds only STATE.md: it is neither posted nor scanned.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
 #      folder: {schema, reason, branch, pr, head, parked_at}
 #   5. prints one line telling Claude what to do next
@@ -33,8 +39,9 @@
 #
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
-# The --detail text, the one caller-supplied part of the comment, is scanned
-# with machine-local-ref-lib.sh and refused on a hit.
+# The caller-supplied part of the comment, the --detail text or the
+# --body-file text, is scanned with machine-local-ref-lib.sh and refused on a
+# hit.
 #
 # Exit: 0 parked; 1 a step failed, with one stderr line naming it (push
 # refused, gh unauthenticated); 2 usage error, refused input, or a caller
@@ -66,7 +73,7 @@ park_fail() {
 }
 
 park_usage() {
-  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--root <path>]\n' >&2
+  printf 'usage: autonomy-park.sh --reason <code> [--pr <n>] [--detail <text>] [--no-comment | --body-file <path>] [--root <path>]\n' >&2
   exit 2
 }
 
@@ -77,17 +84,20 @@ park_usage() {
 # shellcheck source=/dev/null
 . "$PARK_SCRIPT_DIRECTORY/usage-lib.sh" || park_fail "cannot load usage-lib.sh" 2
 
-reason="" pr="" detail="" detail_given=0 root_argument=""
+reason="" pr="" detail="" detail_given=0 root_argument="" comment=1 body_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --reason) [ "$#" -ge 2 ] || park_usage; reason="$2"; shift 2 ;;
     --pr) [ "$#" -ge 2 ] || park_usage; pr="$2"; shift 2 ;;
     --detail) [ "$#" -ge 2 ] || park_usage; detail="$2"; detail_given=1; shift 2 ;;
     --root) [ "$#" -ge 2 ] || park_usage; root_argument="$2"; shift 2 ;;
+    --no-comment) comment=0; shift ;;
+    --body-file) [ "$#" -ge 2 ] || park_usage; body_file="$2"; shift 2 ;;
     *) park_usage ;;
   esac
 done
 [ -n "$reason" ] || park_usage
+[ -z "$body_file" ] || [ "$comment" = 1 ] || park_fail "--body-file and --no-comment are exclusive" 2
 
 command -v jq >/dev/null 2>&1 || park_fail "jq is required and was not found on PATH" 2
 command -v git >/dev/null 2>&1 || park_fail "git is required and was not found on PATH" 2
@@ -96,13 +106,14 @@ command -v git >/dev/null 2>&1 || park_fail "git is required and was not found o
 reason_entry="$(jq -ce --arg code "$reason" '
   select(.schema == 1 and (.marker_file | type == "string" and test("^[A-Za-z0-9._-]+$")))
   | .reasons[$code] // empty
-  | select((.summary | type == "string") and (.resume | type == "string")
+  | select((.summary | type == "string") and (.headline | type == "string") and (.resume | type == "string")
       and (.requires_pr | type == "boolean") and (.grant_line | type == "boolean")
       and (.requires_detail | type == "boolean"))' "$PARK_REASONS_FILE" 2>/dev/null)" ||
   park_fail "unknown reason code '$reason' (known: $(jq -r '.reasons | keys | join(", ")' "$PARK_REASONS_FILE" 2>/dev/null))" 2
 marker_name="$(jq -r '.marker_file' "$PARK_REASONS_FILE")"
 summary="$(printf '%s' "$reason_entry" | jq -r '.summary')"
 resume="$(printf '%s' "$reason_entry" | jq -r '.resume')"
+headline="$(printf '%s' "$reason_entry" | jq -r '.headline')"
 
 if [ -n "$pr" ]; then
   [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] || park_fail "--pr must be a pull request number, got '$pr'" 2
@@ -114,6 +125,10 @@ if [ "$(printf '%s' "$reason_entry" | jq -r '.requires_detail')" = true ] && [ -
 fi
 [ "$detail_given" = 0 ] || [ -n "$detail" ] || park_fail "--detail is empty" 2
 [ "${#detail}" -le "$PARK_DETAIL_MAX_BYTES" ] || park_fail "--detail is longer than $PARK_DETAIL_MAX_BYTES characters" 2
+if [ -n "$body_file" ]; then
+  [ -n "$pr" ] || park_fail "--body-file needs --pr <n>" 2
+  [ -s "$body_file" ] || park_fail "--body-file is missing or empty: $body_file" 2
+fi
 
 if [ -z "$root_argument" ]; then
   root_argument="$(cd "$PARK_SCRIPT_DIRECTORY/../.." 2>/dev/null && pwd -P)" ||
@@ -148,20 +163,36 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/autonomy-park.XXXXXX")" || park_fail "cann
 trap 'rm -rf "$scratch"' EXIT
 
 comment_file="$scratch/comment.md"
-if [ -n "$pr" ]; then
+PARK_MARKER='<!-- gaia:autonomy-park -->'
+# A question's marker is its own, so no later park of another reason edits over
+# it, and the comment step below never edits a question at all.
+[ "$reason" != question ] || PARK_MARKER='<!-- gaia:autonomy-park:question -->'
+# How a question comment opened under the shared marker, before it had its own.
+# One may still be unanswered, so the comment step never edits it.
+EARLIER_QUESTION_HEADLINE='**Parked: a question only a human can answer.**'
+if [ -n "$pr" ] && [ "$comment" = 1 ]; then
+  if [ -n "$body_file" ]; then
+    cp "$body_file" "$scratch/caller.txt" || park_fail "cannot read --body-file $body_file" 2
+    caller_option=--body-file
+  elif [ -n "$detail" ]; then
+    printf '%s\n' "$detail" > "$scratch/caller.txt"
+    caller_option=--detail
+  fi
+  if [ -e "$scratch/caller.txt" ] &&
+    ! hits="$(bash "$PARK_SCRIPT_DIRECTORY/machine-local-ref-lib.sh" text "$scratch/caller.txt" 2>&1)"; then
+    park_fail "$caller_option names a machine-local reference ($(printf '%s' "$hits" | head -n 1)); reword $caller_option" 2
+  fi
   {
-    printf '<!-- gaia:autonomy-park -->\n'
-    printf '**Parked: %s.** A run stopped on branch `%s` and needs you.\n' "$summary" "$branch"
-    [ -z "$detail" ] || printf '\n%s\n' "$detail"
-    printf '\n%s\n' "$resume"
+    printf '%s\n' "$PARK_MARKER"
+    if [ -n "$body_file" ]; then
+      cat "$scratch/caller.txt"
+    elif [ -z "$detail" ]; then
+      printf '**%s** %s\n' "$headline" "$resume"
+    else
+      printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
+    fi
     [ -z "$grant_line" ] || printf '\n```\n%s\n```\n' "$grant_line"
   } > "$comment_file"
-  if [ -n "$detail" ]; then
-    printf '%s\n' "$detail" > "$scratch/detail.txt"
-    if ! hits="$(bash "$PARK_SCRIPT_DIRECTORY/machine-local-ref-lib.sh" text "$scratch/detail.txt" 2>&1)"; then
-      park_fail "--detail names a machine-local reference ($(printf '%s' "$hits" | head -n 1)); reword --detail" 2
-    fi
-  fi
 fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
@@ -194,10 +225,33 @@ if [ "$on_default_branch" = 0 ] && ! push_output="$(git -C "$tree_root" push -u 
   park_fail "push refused: $(printf '%s' "$push_output" | tail -n 1)"
 fi
 
-if [ -n "$pr" ]; then
+if [ -n "$pr" ] && [ "$comment" = 1 ]; then
   command -v gh >/dev/null 2>&1 || park_fail "gh is required to comment on PR #$pr and was not found on PATH"
-  if ! gh_output="$(cd "$tree_root" && gh pr comment "$pr" --body-file "$comment_file" 2>&1)"; then
-    park_fail "gh pr comment on PR #$pr failed: $(printf '%s' "$gh_output" | tail -n 1)"
+  # Only this account's own comment is edited: anyone can post one opening with
+  # the marker. A token that cannot name its account (a GitHub App's) posts a
+  # new comment instead.
+  login="$(cd "$tree_root" && gh api user --jq .login 2>/dev/null)" || login=""
+  existing_comment=""
+  # Editing an earlier question would erase one nobody has answered.
+  if [ "$reason" != question ] && [[ "$login" =~ ^[A-Za-z0-9_-]+(\[bot\])?$ ]]; then
+    # gh fills {owner}/{repo} from the checkout it runs in. Its stderr stays out
+    # of the ids: an update notice there would read as the newest one.
+    if ! existing_comment="$(cd "$tree_root" && gh api "repos/{owner}/{repo}/issues/$pr/comments" --paginate \
+      --jq ".[] | select(.user.login == \"$login\" and ((.body // \"\") | startswith(\"$PARK_MARKER\")) and ((.body // \"\") | startswith(\"$PARK_MARKER\\n$EARLIER_QUESTION_HEADLINE\") | not)) | .id" 2>"$scratch/gh-stderr")"; then
+      park_fail "cannot list the comments of PR #$pr: $(tail -n 1 "$scratch/gh-stderr")"
+    fi
+  fi
+  # The API lists oldest first.
+  existing_comment="${existing_comment##*$'\n'}"
+  if [[ "$existing_comment" =~ ^[0-9]+$ ]]; then
+    gh_command=(gh api --method PATCH "repos/{owner}/{repo}/issues/comments/$existing_comment" -F "body=@$comment_file")
+    gh_label="gh api --method PATCH of comment $existing_comment"
+  else
+    gh_command=(gh pr comment "$pr" --body-file "$comment_file")
+    gh_label="gh pr comment"
+  fi
+  if ! gh_output="$(cd "$tree_root" && ${gh_command[@]+"${gh_command[@]}"} 2>&1)"; then
+    park_fail "$gh_label on PR #$pr failed: $(printf '%s' "$gh_output" | tail -n 1)"
   fi
 fi
 

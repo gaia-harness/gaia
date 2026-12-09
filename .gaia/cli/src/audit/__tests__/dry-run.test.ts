@@ -42,6 +42,11 @@ const prReviewerWrites =
     return undefined;
   };
 
+/** A prose check answer: its findings as structured output. */
+const proseSays =
+  (findings: object[]): ScriptedCall =>
+  () => ({structured: {findings}});
+
 const testElement = (route: string): object => ({
   artifact: null,
   file: 'src/a.test.ts',
@@ -86,6 +91,7 @@ describe('the audit flow, dry run', () => {
       }),
       reviewSays([]),
       prReviewerWrites(effects, []),
+      proseSays([]),
       idle,
     ]);
     const context = flowContext(effects, call);
@@ -98,6 +104,7 @@ describe('the audit flow, dry run', () => {
       'fixer-1-1',
       'fix-review-1',
       'pr-review-1',
+      'prose-check-head-1',
       'worthiness',
     ]);
     expect(specs[0]?.prompt).toMatch(
@@ -142,15 +149,72 @@ describe('the audit flow, dry run', () => {
     const {call, specs} = scriptedCalls([
       reviewSays([{...minor, file: 'apps/web/app/a.tsx'}]),
       fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
+      proseSays([]),
     ]);
     const context = flowContext(effects, call);
 
     await runFlow(context);
 
-    expect(specs.map((spec) => spec.step)).toEqual(['review', 'fixer-1-1']);
+    expect(specs.map((spec) => spec.step)).toEqual([
+      'review',
+      'fixer-1-1',
+      'prose-check-head-1',
+    ]);
     expect(context.state.route).toBe('light');
     expect(context.state.findings.map(({outcome}) => outcome)).toEqual([
       'fixed',
+    ]);
+  });
+
+  test('prose the driver wrote is fixed once, rechecked once, and what still stands is a named leftover', async () => {
+    const world = newWorld({
+      auditChanged: ['apps/web/app/a.tsx'],
+      route: 'light\tsmall web app change',
+    });
+    const effects = worldEffects(world);
+    const untrue = {
+      criterion: 'truthful',
+      file: 'apps/web/app/a.tsx',
+      fix: 'Reads the id once.',
+      line: 2,
+      text: 'Reads the id twice.',
+    };
+    const {call, specs} = scriptedCalls([
+      reviewSays([{...minor, file: 'apps/web/app/a.tsx'}]),
+      fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
+      proseSays([untrue]),
+      fixer(world, effects, {
+        changes: ['apps/web/app/a.tsx'],
+        entries: [
+          {
+            changed_paths: ['apps/web/app/a.tsx'],
+            disposition: 'fixed',
+            finding_class: 'defect/prose-check#1',
+          },
+        ],
+      }),
+      proseSays([{...untrue, line: 3, text: 'Reads it once, always.'}]),
+      reviewSays([]),
+    ]);
+    const context = flowContext(effects, call);
+
+    await runFlow(context);
+
+    expect(specs.map((spec) => spec.step)).toEqual([
+      'review',
+      'fixer-1-1',
+      'prose-check-head-1',
+      expect.stringMatching(/^fixer-/u),
+      'prose-check-head-1-recheck',
+      'prose-fix-review',
+    ]);
+    expect(context.state.leftovers).toEqual([
+      {
+        class: 'audit-recorded',
+        line: 3,
+        path: 'apps/web/app/a.tsx',
+        summary: 'prose on a driver hunk (truthful): "Reads it once, always."',
+      },
     ]);
   });
 
@@ -184,7 +248,8 @@ describe('the audit flow, dry run', () => {
     await expect(runFlow(flowContext(effects, call))).rejects.toEqual(
       new AuditStop(
         'parked',
-        'the judge parked fix-review-2#1: every repair breaks the documented contract'
+        'the judge parked fix-review-2#1: every repair breaks the documented contract',
+        [expect.objectContaining({id: 'fix-review-2#1'})]
       )
     );
     expect(specs.map((spec) => spec.step)).toEqual([

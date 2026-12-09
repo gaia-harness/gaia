@@ -94,9 +94,58 @@ record_field() {
   [ ! -e "$CHAIN_DIRECTORY/$passed_head.json" ]
 }
 
+@test "a failing delta that fell back keeps the pass, so the fix's re-check extends it" {
+  branch_pass
+  local first_head passed_head check_status=0
+  first_head="$(vhf_git rev-parse HEAD)"
+  # The kept pass is a delta record, which is only usable with its chain.
+  change notes/one.md one
+  run_runner delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  passed_head="$(vhf_git rev-parse HEAD)"
+  # A harness path forces the fallback, and a red suite fails it.
+  printf 'broken\n' >"$VHF_ROOT/control/s1-input"
+  change tools/transient-lib.sh '# a shared library'
+  change src/s1-input.txt 's1 changed' 'a commit that turns a suite red'
+  run_runner delta
+  [ "$status" -eq 1 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has 'FALLBACK  the delta touches harness scope'
+  [ "$(record_field head)" = "$passed_head" ]
+  [ -f "$CHAIN_DIRECTORY/$first_head.json" ]
+  # 2 is a valid record for another head; 7 would be a refused chain.
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/tests/helpers/verify-pass-record.sh"
+  gaia_verify_pass_record_check "$VHF_ROOT" feat/verify "$(vhf_git rev-parse HEAD)" "$VHF_ROOT" >/dev/null || check_status=$?
+  [ "$check_status" -eq 2 ] || { echo "record check: $check_status"; return 1; }
+  # The fix drops the harness path and turns the suite green.
+  rm -f "$VHF_ROOT/control/s1-input"
+  vhf_git rm -q tools/transient-lib.sh
+  vhf_commit 'the fix'
+  run_runner delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has "EXTENDS  the pass recorded for $(vhf_git rev-parse --short "$passed_head")"
+  grep -qF FALLBACK <<<"$output" && { printf 'unexpected fallback:\n%s\n' "$output" >&2; return 1; }
+  [ "$(record_field extends)" = "$passed_head" ]
+}
+
+@test "a run that cannot take the record lock writes no record and leaves the pass and its holder's lock" {
+  local lock_directory="${VHF_RECORD%.json}.lock" passed_head
+  branch_pass
+  passed_head="$(vhf_git rev-parse HEAD)"
+  # A fallback run, the writer that removes the chain, against a live holder.
+  change package.json '{}'
+  mkdir -p "$lock_directory"
+  printf '%s\n' "$$" >"$lock_directory/owner"
+  run_runner delta
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+  has 'WARN  no pass record written: another run holds'
+  [ "$(record_field head)" = "$passed_head" ]
+  [ "$(cat "$lock_directory/owner")" = "$$" ]
+}
+
 @test "each condition the earlier pass cannot speak for falls back to branch mode" {
   local row passed_head
-  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself refused-record dependency-scope bats-runner classifier-failure; do
+  for row in no-record schema-one bookkeeping-pass rebased main-merged harness-library runner-itself refused-record chained-record dependency-scope bats-runner classifier-failure; do
     echo "case: $row"
     rm -rf "$VHF_RECORD" "$CHAIN_DIRECTORY"
     case "$row" in
@@ -160,6 +209,18 @@ record_field() {
         change "notes/$row-b.md" b
         run_runner delta
         has 'FALLBACK  the pass record is refused'
+        ;;
+      chained-record)
+        branch_pass
+        change "notes/$row.md" "$row"
+        run_runner delta
+        [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
+        # A chain is on disk before the fallback, so the check below that it is
+        # gone can fail.
+        [ -d "$CHAIN_DIRECTORY" ]
+        change package.json '{"private": true}'
+        run_runner delta
+        has 'FALLBACK  the delta touches dependency scope, package.json'
         ;;
       dependency-scope)
         branch_pass

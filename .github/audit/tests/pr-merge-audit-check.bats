@@ -203,13 +203,15 @@ decision_of() {
 }
 
 # plant_record <verdict> [<head>]: the audit driver's record for pull request 12,
-# reviewed from the merge base of <head> with origin/main, as the gate requires.
+# reviewed from the merge base of <head> with origin/main and naming the
+# sandbox's own .gaia/cli/gaia as its driver, as the gate requires.
 plant_record() {
-  local head="${2:-$(git -C "$SANDBOX" rev-parse HEAD)}" base
+  local head="${2:-$(git -C "$SANDBOX" rev-parse HEAD)}" base driver
   base="$(git -C "$SANDBOX" merge-base "$head" refs/remotes/origin/main)"
-  mkdir -p "$SANDBOX/.gaia/local/protected/audit"
-  jq -n --arg head "$head" --arg verdict "$1" --arg base "$base" \
-    '{audit_folder: "/audit", base: $base, head: $head, pr: 12, reason: "r", route: "specialist", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
+  mkdir -p "$SANDBOX/.gaia/local/protected/audit" "$SANDBOX/.gaia/cli"
+  driver="$(cd "$SANDBOX/.gaia/cli" && pwd -P)/gaia"
+  jq -n --arg head "$head" --arg verdict "$1" --arg base "$base" --arg driver "$driver" \
+    '{audit_folder: "/audit", base: $base, driver: $driver, head: $head, pr: 12, reason: "r", route: "specialist", route_reason: "r", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' \
     > "$SANDBOX/.gaia/local/protected/audit/record-${head}.json"
 }
 

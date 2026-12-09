@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {settleLeftovers} from '../run.js';
 import {
   finding,
   fixer,
@@ -242,6 +242,7 @@ describe('a discarded security test', () => {
 
         return {after: 'c', before: 'c', heldOut: [], isCommitted: false};
       },
+      runProseCheck: async () => {},
       runReview: async () => [finding()],
       runSpecialistFlow: async () => {},
       runWorthiness: async () => {
@@ -262,5 +263,37 @@ describe('a discarded security test', () => {
 
     await expect(stopped).rejects.toEqual(PARKED);
     expect(ran).toEqual([]);
+  });
+});
+
+describe('a fix stopped by an interrupt after its security test was written', () => {
+  test.each([
+    ['an interrupt', new AuditStop('interrupted', 'interrupted by SIGINT')],
+    [
+      'a rate limit',
+      new AuditStop('interrupted', 'the fixer hit a rate limit'),
+    ],
+  ])('%s leaves no claim to the discarded test', async (_title, stop) => {
+    // The first behavior's test passes at once and is claimed; the second
+    // behavior's writer call stops.
+    const world = newWorld({securityRuns: [0]});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([
+      fixer(world, effects, {
+        behaviors: [
+          ...behaviors,
+          {behavior: 'only admins delete', kind: 'access'},
+        ],
+      }),
+      writer(world, effects, {file: testFile, status: 'written'}),
+      () => {
+        throw stop;
+      },
+    ]);
+    const context = flowContext(effects, call);
+
+    await expect(runFix(context, 'round-1', [finding()])).rejects.toBe(stop);
+    expect(specs).toHaveLength(3);
+    expect(context.state.securityTests).toEqual([]);
   });
 });

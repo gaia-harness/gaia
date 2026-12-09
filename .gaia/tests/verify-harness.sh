@@ -78,8 +78,12 @@
 # 3 branch or delta mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
-# Branch mode removes the branch's pass record and its chain before it runs;
-# branch and delta mode write a new record only on exit 0 with jq installed:
+# Branch mode removes the branch's pass record and its chain before it runs.
+# A delta that falls back to branch mode keeps them until its own record
+# replaces them, so after a failed fallback a later delta extends the last pass
+# when no fallback condition holds from it to HEAD (a fix that reverts the
+# path that forced the fallback, say). Branch and delta mode write a new record
+# only on exit 0 with jq installed:
 #   <main-root>/.gaia/local/protected/verify-pass/<branch-key>.json
 # The audit-loop dispatch gate reads it through the read-only
 # .gaia/tests/helpers/verify-pass-record.sh. The writer lives inline below and
@@ -199,6 +203,7 @@ new_failure_count=0
 # shellcheck disable=SC2329
 verify_cleanup() {
   local cleanup_path
+  [ -n "${record_lock_held:-}" ] && gaia_exclusive_lock_release "$record_lock_held"
   while IFS= read -r cleanup_path; do
     rm -f "$cleanup_path"
   done <"$symlink_list_file"
@@ -332,10 +337,6 @@ if [ "$mode" = delta ]; then
     printf 'FALLBACK  %s: running branch mode\n' "$delta_fallback_reason"
     mode=branch
     delta_base=""
-    if [ -n "$record_path" ]; then
-      rm -f "$record_path"
-      rm -rf "${record_path%.json}.chain"
-    fi
   else
     printf 'EXTENDS  the pass recorded for %s\n' "$(verify_short_sha "$delta_base")"
   fi
@@ -566,7 +567,12 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
     printf 'WARN  no pass record written: jq not found; the audit dispatch gate will deny until jq is installed (brew install jq) and branch mode is re-run\n'
   elif [ -z "$record_path" ]; then
     printf 'WARN  no pass record written: the branch key or the main checkout could not be resolved\n'
+  elif ! verify_take_record_lock "${record_path%.json}.lock"; then
+    # One writer at a time: a branch record's chain removal would otherwise
+    # take the link a concurrent delta copied before that delta's record lands.
+    printf 'WARN  no pass record written: another run holds %s; re-run %s mode\n' "${record_path%.json}.lock" "$mode"
   else
+    record_lock_held="${record_path%.json}.lock"
     # The private writer: atomic (temporary file in the same directory, then
     # mv). It is inline rather than a function so nothing can source it. A
     # delta run first copies the record it extends into the chain, and only
@@ -604,6 +610,9 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
           preexisting: ($preexisting | split("\n") | map(select(length > 0))),
           flaky: ($flaky | split("\n") | map(select(length > 0)))}' >"$record_temporary" \
       && mv -f "$record_temporary" "$record_path"; then
+      # A branch record starts a new chain; only a delta's fallback reaches
+      # here with the earlier one still on disk.
+      [ "$mode" = branch ] && rm -rf "${record_path%.json}.chain"
       printf 'Pass record written: %s\n' "$record_path"
     else
       [ -n "$record_temporary" ] && rm -f "$record_temporary"
@@ -613,6 +622,8 @@ if [ "$mode" = branch ] || [ "$mode" = delta ]; then
         printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch or delta mode is re-run\n' "$record_path"
       fi
     fi
+    gaia_exclusive_lock_release "$record_lock_held"
+    record_lock_held=""
   fi
 fi
 

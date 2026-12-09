@@ -5,6 +5,7 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import type {LeftoverEntry} from '../residue/leftovers.js';
+import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
@@ -119,8 +120,14 @@ export type TokenBuckets = {
  * jq reader.
  */
 export const auditRecordSchema = z.strictObject({
+  /** The findings a person accepted as by design, when that cleared the head. */
+  accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
   audit_folder: z.string(),
   base: z.string(),
+  /** The run's model cost in USD, as the summary comment prices it. */
+  cost_usd: z.number().nonnegative().optional(),
+  /** The bundle that wrote the record; the merge gate requires the main checkout's. */
+  driver: z.string(),
   head: z.string().regex(/^[0-9a-f]{40}$/),
   pr: z.number().int().positive(),
   reason: z.string(),
@@ -132,6 +139,10 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/** The directory of records, which Claude's tools cannot write. */
+export const recordDirectory = (mainRoot: string): string =>
+  path.join(mainRoot, '.gaia/local/protected/audit');
 
 /** Appends one row to the audit folder's `events.jsonl`. */
 export const appendEvent = (
@@ -149,11 +160,25 @@ export const appendEvent = (
 
 /** What a flow records as it goes; a park or an error keeps what it had. */
 export type AuditState = {
+  /** A person's accepts that cleared this head's park, when they did. */
+  accepted: Acceptance[];
   ciPreexisting: string[];
   findings: Finding[];
   fixes: FixRecord[];
+  /** The branch changes what records an accept, so no accept counts for it. */
+  isAcceptUnavailable?: boolean;
+  /**
+   * The flow reached its end, so a park from here cut no stage short and a
+   * person's accepts may clear the head with nothing run again.
+   */
+  isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
+  /**
+   * No person is at the session: the autonomy switch is on, or the session
+   * is not the terminal CLI. A park then comments on the PR.
+   */
+  isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
   requirementQuestions: string[];
@@ -203,10 +228,13 @@ export type TestValueRecord =
   | {failure: string};
 
 export const emptyAuditState = (): AuditState => ({
+  accepted: [],
   ciPreexisting: [],
   findings: [],
   fixes: [],
+  isEveryStageRun: false,
   isPreAuditCiSettled: false,
+  isUnattended: false,
   leftovers: [],
   oracles: '',
   requirementQuestions: [],
@@ -230,7 +258,7 @@ export type FlowContext = {
   briefFile: string;
   call: StepCall;
   effects: Effects;
-  /** The brief lists at least one requirement. */
+  /** The brief lists at least one requirement or a ruling by a person. */
   hasRequirements: boolean;
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;
@@ -249,6 +277,8 @@ export type FlowContext = {
   /** The audited worktree. */
   root: string;
   runFolder: string;
+  /** Announces a stage that makes no model call; model calls announce their own. */
+  stage?: (name: string) => void;
   state: AuditState;
 };
 

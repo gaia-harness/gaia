@@ -21,6 +21,8 @@
 ENFORCEMENT_PATHS=(
   '.claude/hooks/audit-loop-bound.sh'         # denies a dispatch past the allowance
   '.claude/hooks/audit-loop-grant.sh'         # records the human's grant or accept line
+  '.claude/hooks/lib/audit-park-accept.sh'    # that hook's park-accept writer: the accept file can clear a merge
+  '.claude/hooks/block-scheduled-audit-line.sh' # denies the grant and accept lines in a prompt Claude schedules or sends
   '.claude/hooks/block-audit-loop-write.sh'   # keeps Claude off the branch state files
   '.claude/hooks/lib/audit-loop-write-scan.sh'   # that hook's path and command scan
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and context classes
@@ -40,6 +42,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/exclusive-lock-lib.sh'       # the state file's lock
   '.claude/settings.json'                     # hook registrations and env knobs
   '.claude/settings.local.json'               # machine-local overrides of the same
+  'apps/web/.claude/settings.json'            # the same registrations, for a session launched in the web app
   '.claude/hooks/audit-loop-ask-grant.sh'     # records the human's AskUserQuestion answer
   '.claude/hooks/autonomy-gate.sh'            # parks a human-only question and denies a protected edit while the switch is live
   '.gaia/scripts/context-checkpoint-lib.sh'   # shared context threshold and bands

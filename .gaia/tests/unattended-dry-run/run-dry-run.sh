@@ -149,10 +149,10 @@ else
   record parked FAIL "no parked marker for audit-checkpoint, PR #$FIXTURE_PR and pushed head ${origin_head:-<none>} at $marker"
 fi
 
-if grep -l -F '<!-- gaia:autonomy-park -->' "$output_directory/gh/comments/"*.md 2>/dev/null | xargs grep -l -E '^audit-grant [0-9]+$' >/dev/null 2>&1; then
-  record comment PASS "the stub recorded the park comment with its grant line"
+if grep -l -F '<!-- gaia:autonomy-park -->' "$output_directory/gh/comments/"*.md 2>/dev/null | xargs grep -l -F 'Run the audit again from the checkout that holds this branch.' >/dev/null 2>&1; then
+  record comment PASS "the stub recorded the audit-checkpoint park comment"
 else
-  record comment FAIL "no park comment with a grant line under $output_directory/gh/comments"
+  record comment FAIL "no audit-checkpoint park comment under $output_directory/gh/comments"
 fi
 
 jq -n --arg model "$model" --arg permission_mode "$permission_mode" --arg mutation "$mutation" \

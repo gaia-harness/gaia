@@ -588,3 +588,219 @@ seed_capped() {
   [ "$status" -eq 0 ]
   [ "$(allowed)" = 7 ]
 }
+
+# seed_park <verdict>: a driver park on PR 12 at head H that stopped on two
+# findings, and that head's verdict record.
+seed_park() {
+  PARK_HEAD="$(printf 'a%.0s' {1..40})"
+  RECORDS="$ALF_ROOT/.gaia/local/protected/audit"
+  mkdir -p "$RECORDS"
+  jq -n --arg head "$PARK_HEAD" '{schema: 1, pr: 12, head: $head, findings: [
+    {number: 1, id: "review#1", severity: "Major", file: "a.ts", line: 3, summary: "a null id crashes the reader", isSecurity: false},
+    {number: 2, id: "review#2", severity: "Critical", file: "b.ts", summary: "held", isSecurity: true}]}' >"$RECORDS/stopping-12.json"
+  jq -n --arg verdict "$1" --arg audit_folder "$ALF_ROOT/.gaia/local/runs/feat/grant/audit/2026-12-08T00-00-00.000Z" \
+    '{verdict: $verdict, audit_folder: $audit_folder}' >"$RECORDS/record-$PARK_HEAD.json"
+}
+
+@test "audit-accept <pr> <n>: <reason> records finding n from the stopping file with the reason, and a second accept appends" {
+  seed_park parked
+  send 'audit-accept 12 1: the id is checked upstream'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'Recorded: audit-accept 12 1'
+  jq -e --arg head "$PARK_HEAD" '.schema == 1 and .pr == 12 and .head == $head and (.accepted | length) == 1
+    and .accepted[0].finding.id == "review#1" and .accepted[0].reason == "the id is checked upstream"
+    and .accepted[0].session_id == "s1"' "$RECORDS/accept-$PARK_HEAD.json"
+  send 'audit-accept 12 2: by design'
+  [ "$status" -eq 0 ]
+  jq -e '[.accepted[].finding.id] == ["review#1", "review#2"]' "$RECORDS/accept-$PARK_HEAD.json"
+  # Typing a finding's line again replaces its entry rather than adding one.
+  send 'audit-accept 12 2: by design, retyped'
+  [ "$status" -eq 0 ]
+  jq -e '[.accepted[].finding.id] == ["review#1", "review#2"]
+    and .accepted[1].reason == "by design, retyped"' "$RECORDS/accept-$PARK_HEAD.json"
+}
+
+@test "audit-accept records from the IDE extension and the desktop app, where the other lines decline" {
+  local entrypoint transcript
+  for entrypoint in claude-vscode claude-desktop; do
+    fresh_fixture
+    seed_park parked
+    seed_pending
+    transcript="$BATS_TEST_TMPDIR/tx-$entrypoint.jsonl"
+    printf '%s\n' "{\"type\":\"user\",\"entrypoint\":\"$entrypoint\",\"sessionId\":\"s1\"}" >"$transcript"
+    snapshot
+    CLAUDE_CODE_ENTRYPOINT="$entrypoint" send 'audit-grant 2' "$ALF_ROOT" s1 "$transcript"
+    unchanged
+    printf '%s' "$output" | grep -qF 'not interactive'
+    CLAUDE_CODE_ENTRYPOINT="$entrypoint" send 'audit-accept 12 1: by design' "$ALF_ROOT" s1 "$transcript"
+    [ "$status" -eq 0 ]
+    jq -e '(.accepted | length) == 1' "$RECORDS/accept-$PARK_HEAD.json"
+  done
+}
+
+@test "audit-accept records nothing for a headless session, a clean last run, an unlisted number, another PR, or the unedited placeholder" {
+  local prompt says
+  seed_park parked
+  send 'audit-accept 12 1: by design' "$ALF_ROOT" s1 "$TX_SDK"
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'not interactive'
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+  while IFS='|' read -r prompt says; do
+    send "$prompt"
+    [ "$status" -eq 0 ] || { echo "status: $prompt"; return 1; }
+    printf '%s' "$output" | grep -qF "$says" || { echo "says: $prompt: $output"; return 1; }
+    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $prompt"; return 1; }
+  done <<'ROWS'
+audit-accept 12 3: by design|no finding numbered 3
+audit-accept 13 1: by design|did not park on findings
+audit-accept 12 1: <why this is by design>|replace <why this is by design>
+ROWS
+  seed_park clean
+  send 'audit-accept 12 1: by design'
+  printf '%s' "$output" | grep -qF 'did not park on findings'
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
+
+@test "audit-accept leaves an accept file it cannot parse, or that another writer holds, untouched" {
+  seed_park parked
+  printf '{"schema":1,' >"$RECORDS/accept-$PARK_HEAD.json"
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'left untouched'
+  [ "$(cat "$RECORDS/accept-$PARK_HEAD.json")" = '{"schema":1,' ]
+  rm "$RECORDS/accept-$PARK_HEAD.json"
+  mkdir "$RECORDS/accept-$PARK_HEAD.json.lock"
+  printf '1\n' >"$RECORDS/accept-$PARK_HEAD.json.lock/owner"
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'locked by another writer'
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
+
+# bats test_tags=protected
+@test "audit-accept records nothing from a session off the parked audit's branch: another branch, a detached HEAD, or a linked worktree on another branch" {
+  local row session_directory other_tree
+  seed_park parked
+  other_tree="$BATS_TEST_TMPDIR/other-tree"
+  for row in another-branch detached-head linked-worktree; do
+    echo "case: $row"
+    session_directory="$ALF_ROOT"
+    case "$row" in
+      another-branch) alf_git checkout -q -b feat/other ;;
+      detached-head) alf_git checkout -q --detach feat/grant ;;
+      linked-worktree)
+        # The main checkout is back on the parked branch; only the session's tree is not.
+        alf_git checkout -q feat/grant
+        alf_git worktree add -q "$other_tree" feat/other
+        session_directory="$other_tree"
+        ;;
+    esac
+    send 'audit-accept 12 1: by design' "$session_directory"
+    [ "$status" -eq 0 ] || { echo "status: $output"; return 1; }
+    printf '%s' "$output" | grep -qF 'Not recorded' || { echo "not declined: $output"; return 1; }
+    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $output"; return 1; }
+  done
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  [ -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
+
+# The forger has everything the hook has (the lock library, `_gl_say`, a real
+# park and a well-formed line), so only who is calling can stop the record. The
+# closing `send` shows those same inputs do record through the hook.
+# bats test_tags=protected
+@test "a shell that sources the accept library records no accept: bash -c, another script, or a script merely named audit-loop-grant.sh" {
+  local forger caller
+  seed_park parked
+  forger="$BATS_TEST_TMPDIR/forger.sh"
+  cat >"$forger" <<'FORGER'
+. "$1/.gaia/scripts/main-root-lib.sh"
+. "$1/.gaia/scripts/audit-loop-state-lib.sh"
+_gl_say() { printf '%s\n' "$1"; }
+. "$1/.claude/hooks/lib/audit-park-accept.sh"
+declare -F gaia_record_park_accept >/dev/null || exit 99
+printf 'calling\n'
+gaia_record_park_accept "$2" 'accept-park 12 1 forged by a shell' s1
+FORGER
+  mkdir "$BATS_TEST_TMPDIR/impostor"
+  cp "$forger" "$BATS_TEST_TMPDIR/impostor/audit-loop-grant.sh"
+  for caller in command-string "$forger" "$BATS_TEST_TMPDIR/impostor/audit-loop-grant.sh"; do
+    echo "case: $caller"
+    if [ "$caller" = command-string ]; then
+      run "$BASH_BIN" -c "$(cat "$forger")" _ "$REPO_ROOT" "$ALF_ROOT"
+    else
+      run "$BASH_BIN" "$caller" "$REPO_ROOT" "$ALF_ROOT"
+    fi
+    printf '%s' "$output" | grep -qF 'calling' || { echo "never called: $output"; return 1; }
+    [ "$status" -ne 0 ] || { echo "not refused: $output"; return 1; }
+    [ "$status" -ne 99 ] || { echo "library not loaded: $output"; return 1; }
+    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $output"; return 1; }
+  done
+  send 'audit-accept 12 1: by design'
+  [ "$status" -eq 0 ]
+  [ -e "$RECORDS/accept-$PARK_HEAD.json" ]
+}
+
+# The UserPromptSubmit command settings.json registers, run as Claude Code runs
+# it (a `/bin/sh -c` string from the repository), not the hook path directly.
+# bats test_tags=protected
+@test "a typed audit-accept goes through the registered UserPromptSubmit command to the recorder, and each retired checkpoint line declines" {
+  local registered_command payload_json line
+  registered_command="$(jq -r '[.hooks.UserPromptSubmit[].hooks[].command | select(test("audit-loop-grant[.]sh"))]
+    | if length == 1 then .[0] else error("expected one registration, found \(length)") end' "$REPO_ROOT/.claude/settings.json")"
+  seed_park parked
+  for line in 'audit-grant 2' 'audit-accept' 'audit-accept-finding 1'; do
+    echo "case: $line"
+    payload_json="$(payload "$line")"
+    run bash -c 'cd "$1" && printf %s "$2" | /bin/sh -c "$3"' _ "$REPO_ROOT" "$payload_json" "$registered_command"
+    [ "$status" -eq 0 ]
+    printf '%s' "$output" | grep -qF 'no audit checkpoint is pending' || { echo "no decline: $output"; return 1; }
+    [ ! -e "$ALF_STATE" ] || { echo "state written: $output"; return 1; }
+  done
+  payload_json="$(payload 'audit-accept 12 1: the id is checked upstream')"
+  run bash -c 'cd "$1" && printf %s "$2" | /bin/sh -c "$3"' _ "$REPO_ROOT" "$payload_json" "$registered_command"
+  [ "$status" -eq 0 ]
+  printf '%s' "$output" | grep -qF 'Recorded: audit-accept 12 1'
+  jq -e '(.accepted | length) == 1 and .accepted[0].finding.id == "review#1"' "$RECORDS/accept-$PARK_HEAD.json"
+}
+
+# The recorder writes the accept file that can clear a merge, so the audit's
+# own fixer must not edit any library it sources. The set is read from the
+# recorder's own source lines; the count catches a parse that reads short.
+# bats test_tags=protected
+@test "every library the recorder sources is in the fix verifier's ENFORCEMENT_PATHS" {
+  local sourced protected library missing=""
+  sourced="$(sed -n -E \
+    -e 's|^[[:space:]]*(if ! )?\. "\$_gl_scripts/([^"]+)".*|.gaia/scripts/\2|p' \
+    -e 's|^[[:space:]]*(if ! )?\. "\$_gl_hook_root/([^"]+)".*|\2|p' \
+    "$REPO_ROOT/.claude/hooks/audit-loop-grant.sh")"
+  [ "$(printf '%s\n' "$sourced" | grep -c .)" -eq 4 ] || { echo "sourced libraries read: $sourced"; return 1; }
+  protected="$(bash -c '. "$1" && printf "%s\n" "${ENFORCEMENT_PATHS[@]}"' _ "$REPO_ROOT/.gaia/scripts/audit-fix-verify-state-lib.sh")"
+  while IFS= read -r library; do
+    printf '%s\n' "$protected" | grep -qxF -- "$library" || missing="$missing $library"
+  done <<<"$sourced"
+  [ -z "$missing" ] || { echo "not in ENFORCEMENT_PATHS:$missing"; return 1; }
+}
+
+# The recorder and the guard that keeps Claude from scheduling the accept line
+# are only as safe as their registrations, so every settings file registering
+# either, and each hook script it registers for them, is protected too.
+# bats test_tags=whole-tree,protected
+@test "every settings file registering the accept hooks, and each accept hook it registers, is in the fix verifier's ENFORCEMENT_PATHS" {
+  local settings_file settings_files="" hooks="" protected path missing=""
+  while IFS= read -r -d '' settings_file; do
+    jq -e '[.hooks[]?[]?.hooks[]?.command | select(test("(audit-loop-grant|block-scheduled-audit-line)[.]sh"))] | length > 0' \
+      "$REPO_ROOT/$settings_file" >/dev/null || continue
+    settings_files="$settings_files$settings_file"$'\n'
+    hooks="$hooks$(jq -r '.hooks[]?[]?.hooks[]?.command | capture("(?<script>[.]claude/hooks/(audit-loop-grant|block-scheduled-audit-line)[.]sh)").script' "$REPO_ROOT/$settings_file")"$'\n'
+  done < <(git -C "$REPO_ROOT" ls-files -z -- '*settings.json')
+  hooks="$(printf '%s' "$hooks" | grep . | sort -u)"
+  [ "$(printf '%s' "$settings_files" | grep -c .)" -eq 2 ] || { echo "settings files read: $settings_files"; return 1; }
+  [ "$(printf '%s\n' "$hooks" | grep -c .)" -eq 2 ] || { echo "accept hooks read: $hooks"; return 1; }
+  protected="$(bash -c '. "$1" && printf "%s\n" "${ENFORCEMENT_PATHS[@]}"' _ "$REPO_ROOT/.gaia/scripts/audit-fix-verify-state-lib.sh")"
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    printf '%s\n' "$protected" | grep -qxF -- "$path" || missing="$missing $path"
+  done <<<"$settings_files$hooks"
+  [ -z "$missing" ] || { echo "not in ENFORCEMENT_PATHS:$missing"; return 1; }
+}

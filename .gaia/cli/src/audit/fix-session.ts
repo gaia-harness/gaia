@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {runBounded} from './gate.js';
+import {runBoundedAsync} from './gate.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
@@ -270,10 +270,10 @@ export const continueFixer = async (
  * Runs the pinned verifier's check on the fixer's latest result. A refusal
  * that lost a test or an assertion is recorded for the comment.
  */
-const verify = (
+const verify = async (
   session: FixSession,
   extraDeclared: readonly string[]
-): {errors: string[]; isPassing: boolean} => {
+): Promise<{errors: string[]; isPassing: boolean}> => {
   const raw = readJson(session, session.resultFile);
 
   if (!isRecord(raw)) {
@@ -325,10 +325,11 @@ const verify = (
     args.push('--extra-declared', extraFile);
   }
 
-  const check = runBounded(session.context, VERIFIER_TIMEOUT_SECONDS, [
-    'bash',
-    ...args,
-  ]);
+  const check = await runBoundedAsync(
+    session.context,
+    VERIFIER_TIMEOUT_SECONDS,
+    ['bash', ...args]
+  );
   const report = readJson(session, out);
   const errors = (
     isRecord(report) && Array.isArray(report.errors) ?
@@ -377,7 +378,7 @@ export const verifyWithRetry = async (
   session: FixSession,
   extraDeclared: readonly string[]
 ): Promise<void> => {
-  let verdict = verify(session, extraDeclared);
+  let verdict = await verify(session, extraDeclared);
 
   if (verdict.isPassing) return;
 
@@ -386,7 +387,7 @@ export const verifyWithRetry = async (
     await continueFixer(session, 'fixer-verifier', {
       ERRORS: verdict.errors.join('\n'),
     });
-    verdict = verify(session, extraDeclared);
+    verdict = await verify(session, extraDeclared);
 
     if (verdict.isPassing) return;
   }

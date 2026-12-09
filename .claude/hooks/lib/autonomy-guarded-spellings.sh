@@ -13,6 +13,22 @@
 
 GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/' '.gaia/audit/prompts/')
 
+# gaia_autonomy_may_assemble_guarded_spelling <text>: rc 0 when the text holds a
+# `NAME=` or `NAME+=` assignment and a `$NAME` or `${` expansion, so a command
+# can join fragments into a guarded spelling it never writes in one piece
+# (`D=.claude; rm $D/hooks/h.sh`). The raw pre-filter then hands it to the Bash
+# arm, which expands plain assignments before it checks a word. Any fragment
+# can complete a spelling, so the value is not inspected; the cost of reading
+# such a command when it writes nothing protected is the safe side. A path
+# built by substitution or a variable set any other way still passes, as the
+# gate's header says. Defined above gaia_autonomy_names_guarded_spelling so a
+# library that half-loads (a parse error below) never defines that one, whose
+# absence skips the pre-filter, without this one.
+gaia_autonomy_may_assemble_guarded_spelling() {
+  local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
+  [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]]
+}
+
 # gaia_autonomy_names_guarded_spelling <text>: rc 0 when the text contains any
 # guarded spelling, or when the list has no members (fail closed: the gate then
 # reads the call rather than allowing it).

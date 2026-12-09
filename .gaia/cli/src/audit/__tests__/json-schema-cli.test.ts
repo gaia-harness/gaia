@@ -22,6 +22,7 @@ const schemaArgument = (jsonSchema: object): string => {
       step: 's',
     },
     {
+      auditFolder: '/nowhere/audit',
       readOnlySettingsFile: '/nowhere/r.json',
       writeSettingsFile: '/nowhere/w.json',
     }

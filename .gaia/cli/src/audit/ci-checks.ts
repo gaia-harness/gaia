@@ -3,6 +3,7 @@
  * statuses alike, each reduced to one state.
  */
 import type {FlowContext} from './state.js';
+import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type CheckRow = {
   id: number;
@@ -56,8 +57,23 @@ const commitStatusState = (state: unknown): CheckState => {
   return state === 'failure' || state === 'error' ? 'fail' : 'pending';
 };
 
+// The statuses endpoint lists every status ever posted, so a context that
+// failed and then passed would otherwise still read as failed. It lists newest
+// first, which settles a tie.
+const newestPerName = (rows: readonly CheckRow[]): CheckRow[] => {
+  const newest = new Map<string, CheckRow>();
+
+  for (const row of rows) {
+    const held = newest.get(row.name);
+
+    if (held === undefined || row.id > held.id) newest.set(row.name, row);
+  }
+
+  return [...newest.values()];
+};
+
 export const readRows = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'effects' | 'root'>,
   sha: string
 ): CheckRow[] | undefined => {
   const read = (suffix: string, filter: string): string | undefined => {
@@ -70,7 +86,8 @@ export const readRows = (
         '--jq',
         filter,
       ],
-      {cwd: context.root}
+      // One gh call with no grandchild, so the spawn's own deadline bounds it.
+      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
     );
 
     return result.exitCode === 0 ? result.stdout : undefined;
@@ -97,7 +114,7 @@ export const readRows = (
 
   return [
     ...parseLines(runs).map(toRow(checkRunState)),
-    ...parseLines(statuses).map(toRow(commitStatusState)),
+    ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
 };
 
