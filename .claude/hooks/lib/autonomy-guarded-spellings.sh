@@ -4,7 +4,8 @@
 # The path spellings the autonomy gate arms on: a call or a word that names
 # none of them is never resolved against the protected set. autonomy-gate.sh
 # reads them in its raw pre-filter, before any fork, so this file stays pure
-# bash: an array and a substring match, no subprocess. Matching a spelling is
+# bash with no subprocess: substring and regex matches, and `read` splits whose
+# here-strings may write a temp file (bash 3.2). Matching a spelling is
 # not membership in the protected set (.gaia/autonomy-protected-paths.json): a
 # spelling added here widens what the gate reads, and, when jq is absent or no
 # main checkout resolves, what it refuses on the spelling alone.
@@ -12,6 +13,9 @@
 # Sourced only; does no work at source time. Bash 3.2 compatible.
 
 GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/' '.gaia/audit/prompts/')
+# The fragment cache below is keyed on _GAIA_AUTONOMY_PREFIXES: a value the
+# environment presets would skip the build and supply all of these.
+unset _GAIA_AUTONOMY_PREFIXES _GAIA_AUTONOMY_SUFFIXES _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME _GAIA_AUTONOMY_SPELLINGS_UNSLASHED
 
 # _gaia_autonomy_fragment_patterns: build, once per process, the regex
 # alternations of every proper prefix and suffix of the guarded spellings
@@ -43,8 +47,8 @@ _gaia_autonomy_fragment_patterns() {
 # _gaia_autonomy_regex_literal <text>: set AUTONOMY_REGEX_LITERAL to an ERE
 # matching the text literally. Every character sits in its own bracket
 # expression (`]`, `^` and `\` escaped), because one unescaped metacharacter
-# in one spelling would make the whole alternation invalid, and `=~` reads an
-# invalid regex as no match: every fragment check would fail open.
+# in one spelling would make the whole alternation invalid, and an invalid
+# alternation admits every command to the Bash arm.
 _gaia_autonomy_regex_literal() {
   local text="${1-}" index character
   AUTONOMY_REGEX_LITERAL=''
@@ -66,7 +70,11 @@ _gaia_autonomy_regex_literal() {
 # Both passes split with `read` and walk the array by value, appending past
 # its end only: bash 3.2's pattern substitution and `#*` removal are
 # quadratic, and its indexed array access walks the list from the head.
+# rc 1 when a split yields nothing (a here-string that could not be written):
+# the caller then admits the command rather than reading it as clean.
 _gaia_autonomy_unquoted() {
+  # The loops split as the default IFS does, whatever IFS the caller set.
+  local IFS=$' \t\n'
   local piece first=1 after_escaped_backslash=0 held_backslash=0 count=0 pending='' name
   # Not \001: bash uses that byte internally, and `read` ignores it in IFS.
   local marker=$'\037'
@@ -77,6 +85,7 @@ _gaia_autonomy_unquoted() {
   # never an escape letter.
   # shellcheck disable=SC2141 # splitting at the JSON escapes' literal backslash is the point
   IFS=$'\\' read -r -d '' -a pieces <<<"${1-}" || true
+  [ "${#pieces[@]}" -gt 0 ] || return 1
   for piece in ${pieces[@]+"${pieces[@]}"}; do
     if [ "$first" -eq 1 ]; then
       first=0
@@ -105,10 +114,12 @@ _gaia_autonomy_unquoted() {
     count=$((count + 1))
   done
   [ "$held_backslash" -eq 0 ] || decoded[count]="$marker"
-  local IFS=''
+  IFS=''
   piece="${decoded[*]-}"
   # Pass 2: drop the markers and the quotes, bracing a name cut off by one.
+  pieces=()
   IFS="$marker\"'" read -r -d '' -a pieces <<<"$piece" || true
+  [ "${#pieces[@]}" -gt 0 ] || return 1
   # Default IFS for the loop: with IFS empty, bash 3.2 joins the elements of
   # `${pieces[@]+"${pieces[@]}"}` into one word.
   IFS=$' \t\n'
@@ -129,6 +140,14 @@ _gaia_autonomy_unquoted() {
   decoded[count]="$pending"
   IFS=''
   AUTONOMY_UNQUOTED="${decoded[*]-}"
+}
+
+# _gaia_autonomy_regex_admits <text> <ERE>: rc 0 when the text matches, and
+# when the ERE fails to compile (`=~` rc 2), so a broken pattern sends the
+# command on to the Bash arm instead of past it.
+_gaia_autonomy_regex_admits() {
+  [[ "$1" =~ $2 ]]
+  [ "$?" -ne 1 ]
 }
 
 # gaia_autonomy_may_assemble_guarded_spelling <text>: rc 0 when a plain
@@ -157,29 +176,31 @@ _gaia_autonomy_unquoted() {
 # error below) never defines that one, whose absence skips the pre-filter,
 # without this one.
 gaia_autonomy_may_assemble_guarded_spelling() {
+  local IFS=$' \t\n'
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
   local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value word pattern
   local -a words
   [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]] || return 1
   _gaia_autonomy_fragment_patterns
-  _gaia_autonomy_unquoted "$1"
+  _gaia_autonomy_unquoted "$1" || return 0
   text="$AUTONOMY_UNQUOTED"
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"} \
     ${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]+"${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}"}; do
     [[ "$text" == *"$spelling"* ]] && return 0
   done
   pattern="$_GAIA_AUTONOMY_PREFIXES\\\$(\\{|[A-Za-z_])"
-  [[ "$text" =~ $pattern ]] && return 0
+  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   pattern="\\\$\\{$name\\}$_GAIA_AUTONOMY_SUFFIXES"
-  [[ "$text" =~ $pattern ]] && return 0
+  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   pattern="\\\$$name$_GAIA_AUTONOMY_SUFFIXES_AFTER_NAME"
-  [[ "$text" =~ $pattern ]] && return 0
+  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   pattern="\\\$(\\{$name\\}|$name)$word_character*\\\$(\\{|[A-Za-z_])"
-  [[ "$text" =~ $pattern ]] && return 0
+  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   [[ "$text" == *+=* ]] || return 1
   # Walked word by word, by value: advancing through the text with a `#*`
   # removal is quadratic on bash 3.2.
-  IFS=$' \t;&|()<>`' read -r -a words <<<"$text"
+  IFS=$' \t\n;&|()<>`' read -r -d '' -a words <<<"$text" || true
+  [ "${#words[@]}" -gt 0 ] || return 0
   pattern="^$name\\+=(.*)$"
   for word in ${words[@]+"${words[@]}"}; do
     [[ "$word" =~ $pattern ]] || continue
@@ -187,7 +208,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
     [ -n "$value" ] || continue
     # An appended expansion joins its value to the name's earlier one.
     [[ "$value" == '$'* ]] && return 0
-    [[ "$value" =~ ^$_GAIA_AUTONOMY_SUFFIXES ]] && return 0
+    _gaia_autonomy_regex_admits "$value" "^$_GAIA_AUTONOMY_SUFFIXES" && return 0
     for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}; do
       [[ "$spelling" == *"$value"* ]] && return 0
     done

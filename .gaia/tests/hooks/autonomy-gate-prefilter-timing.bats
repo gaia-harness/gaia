@@ -7,7 +7,8 @@ setup() {
 }
 
 # prefilter_input <escapes|late-append> <lines> <path>: write a benign command of
-# that shape as a JSON payload.
+# that shape as the payload from the tool_input key on, the text the raw
+# pre-filter reads.
 prefilter_input() {
   jq -nj --arg shape "$1" --argjson lines "$2" '
     if $shape == "escapes" then "A=1; echo $A\n" + ("\"x\"\n" * $lines)

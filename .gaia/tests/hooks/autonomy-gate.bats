@@ -480,9 +480,8 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
 
 # long_benign_heredoc: a 500-line Python heredoc with a shell assignment and
 # `$OUT` expansions that names no guarded spelling and glues no expansion to a
-# fragment of one. 500 lines, because a full scan of it outruns the gate's
-# deadline on bash 5 as well as 3.2, so the test is red on either shell when
-# the pre-filter admits it.
+# fragment of one. 500 lines: past the pre-filter, a full scan of it outruns
+# the gate's deadline and is refused.
 long_benign_heredoc() {
   local index
   printf 'OUT=$(mktemp)\npython3 - "$OUT" <<'"'"'EOF'"'"'\nimport sys, json\n'
@@ -493,7 +492,7 @@ long_benign_heredoc() {
 }
 
 # bats test_tags=protected
-@test "a long benign heredoc with assignments clears the live gate on /bin/bash well inside the deadline, and an assembled protected write beside it is still denied" {
+@test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, and an assembled protected write beside it is still denied" {
   local command payload marked="$BATS_TEST_TMPDIR/marked"
   switch_on
   command=$(long_benign_heredoc)

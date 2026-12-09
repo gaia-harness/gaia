@@ -121,6 +121,33 @@ no_jq_path() {
   done
 }
 
+@test "the raw pre-filter admits an assembled spelling from a pretty-printed payload, under a preset fragment cache and under a caller's empty IFS, and admits a command whose split fails" {
+  local bin="$BATS_TEST_TMPDIR/catonly" payload shell
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, a raw newline before the command"
+    payload=$(jq -n --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=.cla; D+=ude; rm -r $D"}}')
+    run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]]
+    echo "case: $shell, fragment patterns preset in the environment"
+    payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "F=CLAUDE; rm $F.md"}}')
+    run env PATH="$bin" _GAIA_AUTONOMY_PREFIXES='(zzz)' "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]]
+    echo "case: $shell, the caller's IFS empty"
+    run "$shell" -c '. "$1"; IFS=""; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"F=CLAUDE.; rm \"$F\"md"}}'
+    [ "$status" -eq 0 ]
+    # Bash falls back to /tmp when TMPDIR is unwritable, so a failed here-string
+    # split is stood in for by a `read` that reads nothing.
+    echo "case: $shell, a split that yields nothing admits a command it would let exit"
+    run "$shell" -c '. "$1"; read() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 0 ]
+  done
+}
+
 @test "a spelling holding a regex metacharacter leaves the pre-filter's fragment checks armed" {
   local bin="$BATS_TEST_TMPDIR/catonly" command payload shell
   spellings_tree
@@ -140,10 +167,8 @@ no_jq_path() {
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
       [[ "$output" == *"_gate_scripts="* ]]
     done
-    # `[[ =~ ]]` returns 2 on a regex that fails to compile, so the command would
-    # exit here either way: this case shows only that the escaped `x(y` fragments
-    # do not admit too much. The reaches-the-gate cases above show the regexes
-    # compile.
+    # A fragment regex that fails to compile admits every command, so this case
+    # is the one that shows the escaped `x(y` fragments compile.
     echo "case: $shell exits at the pre-filter"
     payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "B+=zzz; D=out; ls $D"}}')
     run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
