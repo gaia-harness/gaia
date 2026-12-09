@@ -5,9 +5,8 @@ import {resolveRepoRootFromImportMeta} from '../../util/repo-root-fixture.js';
 import {HOLISTIC_FINDING_CLASSES} from '../finding-class.js';
 
 /**
- * The shared member protocol lists the holistic classes every Code Audit Team
- * member assigns from; the schema is what the sidecar writer and the tally
- * accept. Two lists with no shared source drift silently, so this suite holds
+ * The audit finding vocabulary lists the holistic classes a finding is
+ * assigned from; the schema is what the tally accepts. Two lists with no shared source drift silently, so this suite holds
  * them equal as sets. `PROTOCOL_PARITY_PATH` points the live comparison at a
  * scratch copy, which is how a mutated protocol is proven to fail it.
  */

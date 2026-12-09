@@ -3,7 +3,7 @@ type: concept
 title: Toolchain Floors
 status: active
 created: 2026-10-31
-updated: 2026-12-02
+updated: 2026-12-10
 tags: [concept, setup, update]
 ---
 
@@ -30,4 +30,4 @@ A machine below the git floor is not supported. Light audit review needs `git me
 
 ## Claude Code
 
-GAIA needs Claude Code 2.1.334 or later (`claude --version`; upgrade with `claude update`, then relaunch the session). The context bands sit below the point where Claude Code auto-compacts a session, and they assume the auto setting that 2.1.334 brings to most 1M-context models, compaction near 400K tokens; on an older client the checkpoint hands a session off long before it would compact. The audit loop also needs subagent nesting, which this minimum includes. Nothing checks it: it is a documented minimum, not a row in `.gaia/toolchain-floors.tsv`.
+GAIA needs Claude Code 2.1.334 or later (`claude --version`; upgrade with `claude update`, then relaunch the session). The context bands sit below the point where Claude Code auto-compacts a session, and they assume the auto setting that 2.1.334 brings to most 1M-context models, compaction near 400K tokens; on an older client the checkpoint hands a session off long before it would compact. Nothing checks it: it is a documented minimum, not a row in `.gaia/toolchain-floors.tsv`.

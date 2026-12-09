@@ -1,6 +1,6 @@
 ---
 name: security-test-writer
-description: 'Dispatched only by the audit loop unit''s security-writer step: writes the tests of security and permission behaviors (access, forgery, secrets) from the stated rule, never from the code, and reports each test to the report file the dispatch names. Never invoked directly.'
+description: 'Dispatched only by the audit driver''s fix (`gaia audit run`): writes the tests of security and permission behaviors (access, forgery, secrets) from the stated rule, never from the code, and reports each test to the report file the dispatch names. Never invoked directly.'
 model: sonnet
 tools: Bash, Edit, Read, Write
 color: green

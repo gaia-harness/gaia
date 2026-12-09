@@ -1,12 +1,6 @@
 /**
- * Fixtures are built in a temp dir with a fabricated registry entry (not the
- * real `audit-remit` markers), so these cases are hermetic and independent
- * of `.gaia/audit-ci.yml` / `region-registry.ts`, which has its own suite.
- *
- * One case deliberately uses the real `REGION_REGISTRY` instead, because what
- * it pins is a property of the shipped `audit-remit` entry rather than of the
- * scan: that the default registry is what a caller passing no override gets.
- * It still builds its fixture in the temp dir.
+ * Fixtures are built in a temp dir with a fabricated registry entry, so these
+ * cases are hermetic and independent of `region-registry.ts`.
  */
 import {describe, expect, test} from 'vitest';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
@@ -176,19 +170,6 @@ describe('scanRegionDeclarations', () => {
           },
           startMarker: START,
         },
-      ]);
-    } finally {
-      sandbox.cleanup();
-    }
-  });
-
-  test('defaults to REGION_REGISTRY when no registry override is passed', () => {
-    const sandbox = setupSandbox();
-
-    try {
-      const declarations = scanRegionDeclarations(sandbox.root, {});
-      expect(declarations.map((declaration) => declaration.id)).toEqual([
-        'audit-remit',
       ]);
     } finally {
       sandbox.cleanup();

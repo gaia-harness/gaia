@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-09-20
-updated: 2026-12-03
+updated: 2026-12-10
 tags: [concept, gaia, scripts]
 ---
 
@@ -24,7 +24,7 @@ A `*-lib` file is sourced for its functions; some also run as commands when exec
 
 | Family | What it does | Invoked from | Ships |
 |---|---|---|---|
-| `audit-` | The Code Audit Team's machinery: scope resolution, digests, the single writers for clearance markers and findings sidecars, the audit loop's state, evaluation and records, the dispositions check, the no-op detector, the Light-route helpers, and the code review run (`audit-code-review*.sh`, see [[Audit Gate Reference#The code review record]]). See [[Code Review Audit Agent]] and [[PR Merge Workflow]]. | Agent definitions, audit hooks, CI, the merge workflow | Mostly ships |
+| `audit-` | Scripts the audit driver runs: the fix verifier, the route classifier, the frontend oracles, the review child and its guard, the park-accept state, key and triage helpers, and the no-op detector. See [[Audit Driver]] and [[PR Merge Workflow]]. | Agent definitions, audit hooks, CI, the merge workflow | Mostly ships |
 | `check-` | Deterministic checks of a repository invariant: hook command rooting, settings drift, tech-debt filing metadata, the update refresher the statusline starts, and maintainer-side invariant checks over the harness itself. | Hooks, skills, the statusline, GAIA's own invariant harness | Mixed |
 | `lint-` | Guard lints over GAIA's own shell and workflow YAML for classes shellcheck cannot model. | The shell lint runner and CI | Maintainer-only |
 | `debt-` | The tech-debt backlog: ordering and clustering, batch budgeting, dedup, argument parsing, path probing, stale-claim detection, and the statusline count. | `/gaia-debt`, the file-tech-debt skill, the statusline | Ships |
@@ -85,4 +85,4 @@ Where discovery reads tracked files, the new guard and its suite must be visible
 Mechanism-level cases on the `.bats` surface, where an assertion's status never reaches the test result at all, are `.claude/rules/bats-assertions.md`.
 <!-- gaia:maintainer-only:end -->
 
-See [[Claude Hooks]], [[Code Review Audit Agent]], [[PR Merge Workflow]], [[Quality Gate]].
+See [[Claude Hooks]], [[Audit Driver]], [[PR Merge Workflow]], [[Quality Gate]].

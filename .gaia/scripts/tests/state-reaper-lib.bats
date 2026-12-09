@@ -27,8 +27,6 @@ FIXTURE_REGISTRY='{
     {"id": "pr-cache", "path": "cache/gh-artifact-pr.*.json", "match": "glob", "kind": "file",
      "retention": {"class": "branch-spent", "key": "slug-glob", "days": 7}},
     {"id": "worthiness", "path": "worthiness-ledger/", "match": "prefix", "kind": "dir", "retention": {"class": "tree-gone"}},
-    {"id": "audit-loop", "path": "protected/audit-loop/", "match": "prefix", "kind": "dir",
-     "retention": {"class": "branch-spent", "key": "audit-loop", "days": 7}},
     {"id": "verify-pass", "path": "protected/verify-pass/", "match": "prefix", "kind": "dir",
      "retention": {"class": "branch-spent", "key": "normalized-file", "days": 7}},
     {"id": "decisions", "path": "protected/decisions.jsonl", "match": "exact", "kind": "file",
@@ -137,7 +135,6 @@ EOF
     '{"path":"cache/x/","retention":{"class":"age","days":7,"types":["file"],"names":["*.json"]}}' \
     '{"path":"ports/","retention":{"class":"owned","owner":"the ports reaper"}}' \
     '{"path":"settings.json","retention":{"class":"keep"}}' \
-    '{"path":"protected/audit-loop/","retention":{"class":"branch-spent","key":"audit-loop","days":7}}' \
     '{"path":"protected/x","retention":{"class":"keep"}}'; do
     run gaia_reaper_row_check "$valid"
     [ "$status" -eq 0 ] || { printf 'rejected: %s\n%s\n' "$valid" "$output"; return 1; }
@@ -152,6 +149,7 @@ EOF
   check_rejects '{"path":"a/","retention":{"class":"forever"}}' 'unknown class'
   check_rejects '{"path":"a/","retention":{"class":"keep","window":3}}' 'unknown retention field window'
   check_rejects '{"path":"a/","retention":{"class":"branch-spent","key":"by-guess","days":7}}' 'unknown key'
+  check_rejects '{"path":"a/","retention":{"class":"branch-spent","key":"audit-loop","days":7}}' 'unknown key'
   check_rejects '{"path":"a/","retention":{"class":"branch-spent","key":"slug-glob"}}' 'needs days'
   check_rejects '{"path":"a/","retention":{"class":"age","days":0}}' 'positive integer'
   check_rejects '{"path":"a/","retention":{"class":"age","days":1.5}}' 'positive integer'
@@ -269,71 +267,6 @@ EOF
   present runs/session-young/resume.md
   absent runs/session-old
   absent runs/plain
-}
-
-@test "audit-loop state: the merge guard, the plain spent rule, closed entries and emptied parents" {
-  make_main
-  branch fix/x
-  mkdir -p "$LOCAL/telemetry"
-  printf '%s\n' '{"kind":"merge","pr":12}' 'not json' '{"kind":"edge","pr":13}' >"$LOCAL/telemetry/links.jsonl"
-  snap
-  local directory=protected/audit-loop
-  printf '{"pr":12}\n' >"$BATS_TEST_TMPDIR/merged.json"
-  put "$directory/fix/y.json"
-  cp "$BATS_TEST_TMPDIR/merged.json" "$LOCAL/$directory/fix/y.json"
-  put "$directory/fix/y.d/round-1.stamp"
-  put "$directory/fix/open.json"
-  printf '{"pr":13}\n' >"$LOCAL/$directory/fix/open.json"
-  put "$directory/fix/open.d/round-1.stamp"
-  put "$directory/fix/null.json"
-  printf '{"pr":null}\n' >"$LOCAL/$directory/fix/null.json"
-  put "$directory/fix/null.d/round-1.stamp"
-  put "$directory/fix/absent.json"
-  printf '{"schema":1}\n' >"$LOCAL/$directory/fix/absent.json"
-  put "$directory/fix/x.json"
-  printf '{"pr":null}\n' >"$LOCAL/$directory/fix/x.json"
-  put "$directory/gone/only.json"
-  printf '{"pr":null}\n' >"$LOCAL/$directory/gone/only.json"
-  put "$directory/.closed/fix+y.12.20260101T000000Z.json"
-  put "$directory/.closed/fix+y.12.20260101T000000Z.d/round-1.stamp"
-  put "$directory/.closed/fix+x.12.20260101T000000Z.json"
-  put "$directory/.closed/not-a-closed-name.json"
-  age "$directory" 8
-  reap audit-loop
-  absent "$directory/fix/y.json"
-  absent "$directory/fix/y.d"
-  present "$directory/fix/open.json"
-  present "$directory/fix/open.d/round-1.stamp"
-  absent "$directory/fix/null.json"
-  absent "$directory/fix/null.d"
-  absent "$directory/fix/absent.json"
-  present "$directory/fix/x.json"
-  absent "$directory/gone"
-  present "$directory/fix"
-  absent "$directory/.closed/fix+y.12.20260101T000000Z.json"
-  absent "$directory/.closed/fix+y.12.20260101T000000Z.d"
-  present "$directory/.closed/fix+x.12.20260101T000000Z.json"
-  present "$directory/.closed/not-a-closed-name.json"
-}
-
-# bats test_tags=protected
-@test "an audit-loop state file whose lock another writer holds is never deleted" {
-  make_main
-  snap
-  local directory=protected/audit-loop
-  put "$directory/fix/y.json"
-  printf '{"pr":null}\n' >"$LOCAL/$directory/fix/y.json"
-  put "$directory/fix/y.d/round-1.stamp"
-  put "$directory/fix/z.json"
-  printf '{"pr":null}\n' >"$LOCAL/$directory/fix/z.json"
-  age "$directory" 8
-  mkdir "$LOCAL/$directory/fix/y.json.lock"
-  reap audit-loop
-  present "$directory/fix/y.json"
-  present "$directory/fix/y.d/round-1.stamp"
-  present "$directory/fix/y.json.lock"
-  absent "$directory/fix/z.json"
-  printf '%s\n' "$REAP_OUTPUT" | grep -q "refused $directory/fix/y.json: its audit-loop lock is held"
 }
 
 @test "tree keys: listed trees survive from a symlinked root, removed and prunable trees are reaped" {
@@ -547,16 +480,8 @@ EOF
   make_main
   [ "$(gaia_reaper_entry_key "$(row runs)" runs/fix/a)" = fix/a ]
   [ "$(gaia_reaper_entry_key "$(row verify-pass)" protected/verify-pass/fix/y.json)" = fix/y ]
-  [ "$(gaia_reaper_entry_key "$(row audit-loop)" protected/audit-loop/fix/y.json)" = fix/y ]
-  [ "$(gaia_reaper_entry_key "$(row audit-loop)" protected/audit-loop/fix/y.d)" = fix/y ]
-  [ "$(gaia_reaper_entry_key "$(row audit-loop)" protected/audit-loop/.closed/fix+y.12.20260101T000000Z.json)" = fix/y ]
-  [ "$(gaia_reaper_entry_key "$(row audit-loop)" protected/audit-loop/.closed/v1.2.none.20260101T000000Z.d)" = v1.2 ]
   [ "$(gaia_reaper_entry_key "$(row findings)" audit/0123abcd.fix%2Fa.m.findings.json)" = fix%2Fa ]
   [ "$(gaia_reaper_entry_key "$(row pr-cache)" cache/gh-artifact-pr.fix%2Fa.json)" = fix%2Fa ]
-  run gaia_reaper_entry_key "$(row audit-loop)" protected/audit-loop/.closed/fix+y.json
-  [ "$status" -eq 1 ]
-  run gaia_reaper_entry_key "$(row audit-loop)" protected/audit-loop/.closed/fix+y.12.yesterday.json
-  [ "$status" -eq 1 ]
   run gaia_reaper_entry_key "$(row verify-pass)" protected/verify-pass/fix/.verify-pass.AbC123
   [ "$status" -eq 1 ]
 }

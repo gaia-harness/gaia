@@ -22,7 +22,7 @@
       "kind": "dir",
       "scope": "shared",
       "keyed_by": "session id, two files per Claude Code session: the context reading (<session_id>.json) and the effort reading (<session_id>.effort.json)",
-      "why": "The statusline writes each session's context reading (<session_id>.json, tmp + mv) for the audit loop's checkpoint to read, and beside it the session's effort reading (<session_id>.effort.json, tmp + mv), which usage.sh record reads for the ledger's close rows. Anchored to the main root so every worktree's render lands in one place the bound hook finds. Must precede cache-shared, whose prefix would otherwise claim these files first.",
+      "why": "The statusline writes each session's context reading (<session_id>.json, tmp + mv) for the context checkpoint hook to read, and beside it the session's effort reading (<session_id>.effort.json, tmp + mv), which usage.sh record reads for the ledger's close rows. Anchored to the main root so every worktree's render lands in one place the checkpoint hook finds. Must precede cache-shared, whose prefix would otherwise claim these files first.",
       "writer": "code",
       "retention": {
         "class": "age",
@@ -135,25 +135,12 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "singleton per machine, one line per decision, each line keyed by its branch",
-      "why": "The decisions an unattended run took, with the session and branch: the recommended option the autonomy gate hook told Claude to take, each audit unit the audit loop bound hook spent from the autonomy budget, and each merge the PR merge gate allowed. The audit renders a branch's lines into its pull request body. Lives in the protected folder, so Claude tool writes to it are denied by block-audit-loop-write.sh.",
+      "why": "The decisions an unattended run took, with the session and branch: the recommended option the autonomy gate hook told Claude to take, and each merge the PR merge gate allowed. The audit renders a branch's lines into its pull request body. Lives in the protected folder, so Claude tool writes to it are denied by block-audit-loop-write.sh.",
       "writer": "code",
       "retention": {
         "class": "branch-spent",
         "days": 7,
         "key": "line-branch"
-      }
-    },
-    {
-      "id": "audit-budget-spend",
-      "path": "protected/audit-budget/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "The audit units an unattended run spent from the autonomy budget, one record per autonomy switch content, so a human rewrite of the switch starts a fresh budget. Kept rather than reaped per branch because the pool spans every branch. Written only by the audit loop bound hook; lives in the protected folder, so Claude tool writes to it are denied by block-audit-loop-write.sh.",
-      "writer": "code",
-      "retention": {
-        "class": "keep"
       }
     },
     {
@@ -167,94 +154,6 @@
       "writer": "code",
       "retention": {
         "class": "keep"
-      }
-    },
-    {
-      "id": "audit-light-review-ledger",
-      "path": "audit/light/*.reviews.jsonl",
-      "match": "glob",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "branch slug, in the file name",
-      "why": "The per-branch light-review ledger, one file per branch. Must precede audit-light-review-state, whose prefix would otherwise claim it.",
-      "writer": "code",
-      "retention": {
-        "class": "branch-spent",
-        "days": 7,
-        "key": "slug-glob"
-      }
-    },
-    {
-      "id": "audit-light-review-state",
-      "path": "audit/light/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "shared",
-      "keyed_by": "branch-own digest and member, in the file name, plus the tree; the per-branch ledger is keyed by branch",
-      "why": "The light-review route records, reviewer inputs, verdicts and the per-branch light-review ledger. Written beside the clearance markers in the shared audit store so one gate sees every checkout's light reviews. Must precede the audit-store glob rows, whose patterns could otherwise claim files under this directory first.",
-      "writer": "code",
-      "retention": {
-        "class": "age",
-        "days": 30
-      }
-    },
-    {
-      "id": "audit-clearance-markers",
-      "path": "audit/*.ok|audit/*.refused",
-      "match": "glob",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "branch-own digest over the branch's own patch to the files the audited member owns (per member), bound to the branch",
-      "why": "A clearance marker attests a Code Audit Team member reviewed the branch's own change, measured against the PR's base branch, so content the base brought in does not rotate it; the symlinked drop zone lets one gate judge every checkout's markers. A refusal outlives its same-digest, same-member earned marker while that marker is inside the window, because the gate reads the refusal first and expiring it alone would clear the member.",
-      "writer": "code",
-      "retention": {
-        "class": "age",
-        "days": 30
-      }
-    },
-    {
-      "id": "audit-findings-rerun-sidecars",
-      "path": "audit/*.findings.json|audit/*.rerun.json",
-      "match": "glob",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "key base plus branch, computed by gaia_audit_key (.gaia/scripts/audit-key-lib.sh); the key base is the branch's first-parent fork point on non-anchored arms, fixed across catch-up merges, and key base alone collides across worktrees cut from one main tip",
-      "why": "Co-written into the symlinked audit store; the branch discriminator is the missing partition that keeps two trees' findings from overwriting each other.",
-      "writer": "code",
-      "retention": {
-        "class": "branch-spent",
-        "days": 7,
-        "key": "slug-dot-field"
-      }
-    },
-    {
-      "id": "audit-scope-digests",
-      "path": "audit/*.scope.json",
-      "match": "glob",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "key base plus branch, computed by gaia_audit_key (.gaia/scripts/audit-key-lib.sh), plus the member -- the same partition the findings sidecar uses, and for the same reason (key base alone collides across worktrees cut from one main tip); the key base is the branch's first-parent fork point on non-anchored arms, fixed across catch-up merges",
-      "why": "The scope-time digest a Code Audit Team member attests to, written where the member resolves its review scope (.gaia/scripts/audit-scope-digest.sh --capture) and read back where it writes its clearance (--read), so the marker cannot attest a branch-own change that moved under the review.",
-      "writer": "code",
-      "retention": {
-        "class": "branch-spent",
-        "days": 7,
-        "key": "slug-dot-field"
-      }
-    },
-    {
-      "id": "audit-review-diffs",
-      "path": "audit/*.review.diff",
-      "match": "glob",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "base-sha plus branch, computed by gaia_audit_key (.gaia/scripts/audit-key-lib.sh), plus the member -- the same partition the scope digests use",
-      "why": "The per-member review input a blend reaches the reviewer as: the branch's changed hunks since the member's anchor plus the remerge-diff of any merge commit that changed a path, so a conflict resolution is read as a diff and never as a whole file.",
-      "writer": "code",
-      "retention": {
-        "class": "branch-spent",
-        "days": 7,
-        "key": "slug-dot-field"
       }
     },
     {
@@ -305,19 +204,6 @@
       "scope": "shared",
       "keyed_by": "singleton store; the shared cost mutex plus self-identifying rows (edge and unlink rows by child + parent + ts; merge rows by pr + key)",
       "why": "Append-only lineage ledger of edge, unlink, and merge rows. Written by any tree under the same mutex as the usage ledger; readers apply tombstones at read time.",
-      "writer": "code",
-      "retention": {
-        "class": "keep"
-      }
-    },
-    {
-      "id": "telemetry-audit-light-routing",
-      "path": "telemetry/audit-light-routing.jsonl",
-      "match": "exact",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "singleton store; append-only rows that identify themselves by branch, member and digest",
-      "why": "Maintainer-repo-only log of the audit loop's evidence: each light-review routing decision and each dispatch cost record. Appended by the routing telemetry script and by the dispatch-cost recorder, read by the routing tally and by the cost report. It does not exist on an adopter clone.",
       "writer": "code",
       "retention": {
         "class": "keep"
@@ -516,21 +402,6 @@
       }
     },
     {
-      "id": "audit-loop-state",
-      "path": "protected/audit-loop/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "Per-branch audit loop history and allowance, resolved to main so every session, sub-agent, fork and linked worktree on the branch reads one record. Lives in the protected folder; written only by the audit loop hooks.",
-      "writer": "code",
-      "retention": {
-        "class": "branch-spent",
-        "days": 7,
-        "key": "audit-loop"
-      }
-    },
-    {
       "id": "audit-records",
       "path": "protected/audit/",
       "match": "prefix",
@@ -544,28 +415,13 @@
       }
     },
     {
-      "id": "pr-review-accepts",
-      "path": "protected/pr-review-accepts/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "Per-branch list of the PR review findings a human accepted by typing the accept line, resolved to main so every tree reads one file. Written by the audit loop grant hook, read by the PR review record script when it records an accept-residual disposition.",
-      "writer": "code",
-      "retention": {
-        "class": "branch-spent",
-        "days": 7,
-        "key": "normalized-file"
-      }
-    },
-    {
       "id": "harness-verify-pass",
       "path": "protected/verify-pass/",
       "match": "prefix",
       "kind": "dir",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "Per-branch record that the maintainer harness verification passed for a commit, resolved to main so the audit loop hook reads one record from every tree. Written by the verification runner, read by the audit loop bound hook; a project without the maintainer test tree never writes it.",
+      "why": "Per-branch record that the maintainer harness verification passed for a commit, resolved to main so every tree reads one record. Written by the verification runner and read back by its delta mode, which extends the branch's last pass to HEAD; a project without the maintainer test tree never writes it.",
       "writer": "code",
       "retention": {
         "class": "branch-spent",
@@ -623,20 +479,6 @@
       "writer": "code",
       "retention": {
         "class": "keep"
-      }
-    },
-    {
-      "id": "audit-mutation-scratch",
-      "path": "cache/mutation-scratch/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "ephemeral",
-      "keyed_by": null,
-      "why": "One Code Audit Team member's private working copy for the one kind of evidence that needs real bytes on disk: breaking a construct a guard names to establish the guard is not hollow. Each member invocation mints its child with mktemp under a member-name prefix, which keeps co-dispatched members and concurrent audits from other worktrees out of each other's tree, and removes exactly that child when done; the backstop reaper ages out any child a killed member left behind.",
-      "writer": "code",
-      "retention": {
-        "class": "age",
-        "days": 7
       }
     },
     {
@@ -1057,7 +899,7 @@
       "id": "commit-keyed-marker-residue",
       "path": "audit/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].ok",
       "match": "glob",
-      "why": "1.6.1 clearance markers, keyed by a 40-hex commit id. Current markers are keyed by a 64-hex digest, so one of this exact shape is never read; the glob spells forty hex digits so no current marker matches it.",
+      "why": "1.6.1 clearance markers, keyed by a 40-hex commit id. The glob spells forty hex digits so it never matches a 64-hex digest-keyed name.",
       "writer": "none-residue"
     },
     {

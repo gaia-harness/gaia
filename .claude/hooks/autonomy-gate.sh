@@ -7,21 +7,17 @@
 #
 # WHY DENY. An unattended run has nobody to answer a question, so the call
 # would stall the run; a denial reaches Claude at once with the answer or the
-# park command. A denied call never reaches PostToolUse, so
-# audit-loop-ask-grant.sh records no grant from it.
+# park command.
 #
 # ASKUSERQUESTION. In this order:
-#   1. A `tool_input` equal to the pinned question of a pending audit
-#      checkpoint on any branch (gaia_loop_input_is_pin, the comparison the
-#      grant hook makes; never by header) parks with reason audit-checkpoint.
-#   2. A question whose header is on the human-only list
+#   1. A question whose header is on the human-only list
 #      (autonomy_human_only_header) parks with reason question, as does an
 #      unreadable list.
-#   3. A question with no option ending ` (Recommended)`, or more than one,
+#   2. A question with no option ending ` (Recommended)`, or more than one,
 #      parks with reason question: the gate never guesses.
-#   4. A recommended label whose first word is Merge, in any case, parks with
+#   3. A recommended label whose first word is Merge, in any case, parks with
 #      reason question unless the switch sets may_merge true.
-#   5. Otherwise each question's one recommended label is appended to the
+#   4. Otherwise each question's one recommended label is appended to the
 #      decision log (autonomy_log_decision) before the deny, which tells Claude
 #      to take that label and continue. A failed append parks instead, so the
 #      log never misses a decision Claude was told to take.
@@ -163,7 +159,6 @@ _gate_conflict_libraries='
 .claude/hooks/lib/autonomy-statements.sh
 .claude/hooks/lib/autonomy-assignments.sh
 .gaia/scripts/main-root-lib.sh
-.gaia/scripts/audit-loop-state-lib.sh
 '
 
 # allow_library_conflict_repair: exit 0 when the call is exactly the repair of a
@@ -289,23 +284,8 @@ PARK_ROOT="--root ${tree_root:-$cwd}"
 PARK_QUESTION="$PARK_SCRIPT --reason question --detail '<one line: what needs a human, and the command and step to resume from>' $PARK_ROOT"
 
 ask_gate() {
-  local tool_input state_file state pending pin pr questions count index header recommended labels='' branch
+  local tool_input questions count index header recommended labels='' branch
   tool_input=$(jq -c '.tool_input' <<<"$payload" 2>/dev/null) || tool_input=null
-
-  if [ -n "$main_root" ] && [ -d "$main_root/.gaia/local/protected/audit-loop" ]; then
-    load "$_gate_scripts/audit-loop-state-lib.sh" gaia_loop_input_is_pin
-    while IFS= read -r state_file; do
-      state=$(gaia_loop_read_state "$state_file" 2>/dev/null) || continue
-      pending=$(gaia_loop_pending_checkpoint "$state")
-      [ -n "$pending" ] || continue
-      pin=$(jq -c '.question // empty' <<<"$pending" 2>/dev/null) || pin=''
-      [ -n "$pin" ] || continue
-      if gaia_loop_input_is_pin "$payload" "$pin"; then
-        pr=$(jq -r '.pr // empty' <<<"$state" 2>/dev/null) || pr=''
-        deny "this is the pinned audit checkpoint question, which only a human answers. Park this run: $PARK_SCRIPT --reason audit-checkpoint --pr ${pr:-<n>} $PARK_ROOT, then stop. Do not ask it again or dispatch another audit unit."
-      fi
-    done < <(find "$main_root/.gaia/local/protected/audit-loop" -name .closed -prune -o -type f -name '*.json' -print 2>/dev/null)
-  fi
 
   questions=$(jq -c 'if (.questions | type) == "array" and (.questions | length) > 0 then .questions else empty end' <<<"$tool_input" 2>/dev/null) || questions=''
   [ -n "$questions" ] || park_question "the call carries no readable question."

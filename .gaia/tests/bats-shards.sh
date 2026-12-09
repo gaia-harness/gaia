@@ -135,12 +135,10 @@ FORENSICS_DIRECTORY="${FORENSICS_DIRECTORY:-.gaia/tests/forensics}"
 STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 
 # Cost floor, not correctness: a file-level sharder cannot split one file, and
-# these are the hooks suites whose minutes their bytes most understate.
+# this is the hooks suite whose minutes its bytes most understate.
 # local-janitor.bats does a full git init plus a bare origin plus a push per
-# test; audit-loop-bound.bats builds a fixture repository per case and is the
-# heaviest hooks suite, over three minutes on CI. Pinned by name, they share
-# hooks-1 under the single-shard legs' larger step cap rather than folding into
-# the weighted split. Not an anchor: an anchor still weighs only its bytes, so
+# test. Pinned by name, it holds hooks-1 under the single-shard legs' larger
+# step cap rather than folding into the weighted split. Not an anchor: an anchor still weighs only its bytes, so
 # the byte walk loads its bucket as if it were light, and that bucket can
 # become the slowest leg of the matrix.
 #
@@ -149,7 +147,7 @@ STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 # of them.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements and why the
 # groups stop where they do.
-PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
+PINNED_HOOKS=(local-janitor.bats)
 
 # A leg of its own: its runtime swings too widely between runs to share one.
 PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
@@ -161,9 +159,9 @@ PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
 # so any other first anchor stacks on it. A later anchor can still share a leg
 # with a heavy unanchored suite, because the walk weighs an anchor by its bytes
 # alone.
-# audit-light-route.bats and audit-loop-eval.bats are among the heaviest and are
-# left to the walk on purpose: the replay over CI timings picks this list over the
-# lists that include them.
+# audit-light-route.bats is among the heaviest and is left to the walk on
+# purpose: the replay over CI timings picks this list over the lists that
+# include it.
 #
 # What a bad draw breaks is the partition, not the estimate: a leg that stacks
 # the heavy suites gates the whole workflow, and past its cap a hung leg fails
@@ -181,7 +179,7 @@ PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
 # bytes; the ordering below decides which bucket each named suite anchors, so
 # keep the list shorter than SCRIPTS_IDS and leave the walk a free bucket.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
-SCRIPTS_COST_OUTLIERS=(audit-dispositions-check.bats audit-quick-corpus.bats audit-light-mark.bats research-reaper.bats audit-fix-verify.bats web-stack-reach.bats)
+SCRIPTS_COST_OUTLIERS=(lint-errexit-status-read.bats audit-quick-corpus.bats research-reaper.bats audit-fix-verify.bats web-stack-reach.bats)
 
 # The hooks group's cost outliers, under the same membership rule: one runs the
 # merge-gate hook against a fixture repository per case, one runs real git

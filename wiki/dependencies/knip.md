@@ -4,7 +4,7 @@ status: active
 package: knip
 role: dead-code-detection
 created: 2026-05-04
-updated: 2026-11-16
+updated: 2026-12-10
 tags: [dependency, quality]
 ---
 
@@ -15,9 +15,9 @@ Reports unused files, exports, types, and dependencies across the codebase. Devt
 ## Conventions
 
 - Config: `apps/web/knip.config.ts`
-- Run: `pnpm knip` (manual) or `pnpm knip --reporter json` (machine-readable, used by the audit agent)
+- Run: `pnpm knip` (manual) or `pnpm knip --reporter json` (machine-readable, used by the audit's oracle script)
 - Blocks merge: the Tests workflow runs `pnpm knip` after lint on every pull request that changes app code, and any finding fails the check. A pull request is the finished state, so the in-progress noise concern below doesn't apply.
-- Runs automatically pre-merge inside the [[Code Review Audit Agent]] (alongside `react-doctor`) too, where its findings are sorted into the buckets below.
+- Runs pre-merge too, as one of the specialist audit's advisory oracles ([[Audit Driver#The specialist bound]]) alongside `react-doctor`; its findings are advisory there and sort into the buckets below.
 - Not part of the [[Quality Gate]] (pre-commit): in-progress work routinely flags exports that haven't been wired up yet, which drowns the signal.
 <!-- gaia:maintainer-only:start -->
 - The CLI has its own config, `.gaia/cli/knip.config.ts`, run by `pnpm -C .gaia/cli knip` and as a blocking step in the `GAIA: CLI Tests` workflow.

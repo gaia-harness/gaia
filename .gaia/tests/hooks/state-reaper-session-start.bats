@@ -21,7 +21,7 @@
 
 bats_require_minimum_version 1.5.0
 
-REAPER_FILES="state-reaper.sh stash-reap-lib.sh state-reaper-lib.sh state-reaper-classes.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh"
+REAPER_FILES="state-reaper.sh stash-reap-lib.sh state-reaper-lib.sh state-reaper-classes.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh"
 HOOK_NAME="state-reaper-session-start.sh"
 
 setup() {
@@ -390,25 +390,14 @@ plant_directory() {
   age_path $(($2 * 24)) "$LOCAL/$1"
 }
 
-# plant_protected <key> <pull-request> <days>: the audit-loop state, its closed
-# archive and the verify-pass record one branch key owns.
+# plant_protected <key> <days>: the branch's verification pass record, aged
+# <days>.
 plant_protected() {
-  local key="$1" plus="${1//\//+}" pull_request="$2" days="$3"
-  plant_json "protected/audit-loop/$key.json" "{\"pr\":$pull_request}" "$days"
-  plant_directory "protected/audit-loop/$key.d" "$days"
-  plant_json "protected/audit-loop/.closed/$plus.$pull_request.20260101T000000Z.json" "{\"pr\":$pull_request}" "$days"
-  plant_directory "protected/audit-loop/.closed/$plus.$pull_request.20260101T000000Z.d" "$days"
-  plant_json "protected/verify-pass/$key.json" '{}' "$days"
+  plant_json "protected/verify-pass/$1.json" '{}' "$2"
 }
 
 protected_paths() {
-  local key="$1" plus="${1//\//+}" pull_request="$2"
-  printf '%s\n' \
-    "protected/audit-loop/$key.json" \
-    "protected/audit-loop/$key.d" \
-    "protected/audit-loop/.closed/$plus.$pull_request.20260101T000000Z.json" \
-    "protected/audit-loop/.closed/$plus.$pull_request.20260101T000000Z.d" \
-    "protected/verify-pass/$key.json"
+  printf '%s\n' "protected/verify-pass/$1.json"
 }
 
 assert_paths() {
@@ -428,7 +417,7 @@ assert_paths() {
       }
     fi
   done <<<"$2"
-  [ "$count" -eq 5 ]
+  [ "$count" -eq 1 ]
 }
 
 wait_for_record() { wait_for_file "$STATE_DIRECTORY/last-run.json" 200; }
@@ -439,21 +428,19 @@ wait_for_record() { wait_for_file "$STATE_DIRECTORY/last-run.json" 200; }
   "$REAL_GIT" -C "$MAIN" branch fix/x
   "$REAL_GIT" -C "$MAIN" worktree add -q "$TEMPORARY_DIRECTORY/wt-foo" -b worktree-foo
   local window
-  window="$(jq -r '.entries[] | select(.id == "audit-loop-state") | .retention.days' "$REPO_ROOT/.gaia/state-registry.json")"
+  window="$(jq -r '.entries[] | select(.id == "harness-verify-pass") | .retention.days' "$REPO_ROOT/.gaia/state-registry.json")"
   [ "$window" -ge 2 ]
-  mkdir -p "$LOCAL/telemetry"
-  printf '{"kind":"merge","pr":78}\n' >"$LOCAL/telemetry/links.jsonl"
-  plant_protected fix/y 78 $((window + 1))
-  plant_protected fix/x 79 $((window + 1))
-  plant_protected foo 80 $((window + 1))
+  plant_protected fix/y $((window + 1))
+  plant_protected fix/x $((window + 1))
+  plant_protected foo $((window + 1))
   touch "$STAMP"
   age_path 25 "$STAMP"
   run_hook "$MAIN"
   [ "$status" -eq 0 ]
   wait_for_record
-  assert_paths absent "$(protected_paths fix/y 78)"
-  assert_paths present "$(protected_paths fix/x 79)"
-  assert_paths present "$(protected_paths foo 80)"
+  assert_paths absent "$(protected_paths fix/y)"
+  assert_paths present "$(protected_paths fix/x)"
+  assert_paths present "$(protected_paths foo)"
 }
 
 # bats test_tags=whole-tree
@@ -468,8 +455,8 @@ exec "$REAL_GIT" "\$@"
 EOF
   chmod +x "$MAIN/bin/git"
   local window
-  window="$(jq -r '.entries[] | select(.id == "audit-loop-state") | .retention.days' "$REPO_ROOT/.gaia/state-registry.json")"
-  plant_protected fix/y 78 $((window + 1))
+  window="$(jq -r '.entries[] | select(.id == "harness-verify-pass") | .retention.days' "$REPO_ROOT/.gaia/state-registry.json")"
+  plant_protected fix/y $((window + 1))
   plant_json "cache/gh-artifact-pr.fix-gone.json" '{}' 30
   touch "$STAMP"
   age_path 25 "$STAMP"
@@ -477,7 +464,7 @@ EOF
   [ "$status" -eq 0 ]
   wait_for_record
   [ -z "$(find "$STAMP" -maxdepth 0 -mmin +1)" ]
-  assert_paths present "$(protected_paths fix/y 78)"
+  assert_paths present "$(protected_paths fix/y)"
   [ -e "$LOCAL/cache/gh-artifact-pr.fix-gone.json" ]
 }
 

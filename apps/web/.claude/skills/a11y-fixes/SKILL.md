@@ -1,6 +1,6 @@
 ---
 name: a11y-fixes
-description: Resolves axe-core accessibility violations reported by a story under Vitest (addon-a11y), Playwright (.playwright/a11y.ts), or the code-audit-frontend agent's a11y bucket, with fix patterns for the common violations and a fix-then-verify loop for the rest. Trigger on any axe rule id appearing in test output.
+description: Resolves axe-core accessibility violations reported by a story under Vitest (addon-a11y) or Playwright (.playwright/a11y.ts), with fix patterns for the common violations and a fix-then-verify loop for the rest. Trigger on any axe rule id appearing in test output.
 model: haiku
 ---
 
@@ -8,7 +8,7 @@ model: haiku
 
 Contents: Fix-then-verify loop; color-contrast; label; label-title-only; image-alt; button-name; link-name; region / landmark-one-main; heading-order; aria-allowed-attr; aria-required-attr; aria-required-children / aria-required-parent; aria-valid-attr-value; focus-trap (focus management); tabindex; html-has-lang; document-title; duplicate-id; listitem; definition-list; Upstream shadcn and Base UI findings.
 
-Violations come from addon-a11y, which axe-checks every story under Vitest (configured in `.storybook/a11y.ts`), `.playwright/a11y.ts` (Playwright), or the `code-audit-frontend` agent's a11y bucket. General a11y guidance lives in `apps/web/.claude/rules/accessibility.md`.
+Violations come from addon-a11y, which axe-checks every story under Vitest (configured in `.storybook/a11y.ts`), or from `.playwright/a11y.ts` (Playwright). General a11y guidance lives in `apps/web/.claude/rules/accessibility.md`.
 
 ## Fix-then-verify loop
 

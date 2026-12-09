@@ -1,14 +1,13 @@
 #!/usr/bin/env bats
 # Tests for .claude/hooks/lib/audit-digest.sh, the single per-member
-# branch-own-digest derive point, and its CLI entrypoint
-# .gaia/scripts/audit-member-digest.sh.
+# branch-own-digest derive point.
 #
 # A member's digest is a sha256 over the branch-own identity of exactly the
 # paths of the branch's own patch that member owns plus the shared gate
 # machinery (plus the in-scope-but-ownerless paths for the default member),
 # classified by the existing ownership classifier + machinery matcher, never by
 # git pathspec. The headline behavior: an out-of-glob-only commit leaves every
-# member's digest byte-identical, so its marker re-validates with no re-audit.
+# member's digest byte-identical.
 # Every degradation resolves fail-closed (empty output, non-zero exit).
 #
 # Fixtures seed the committed roster (git_init writes its auditors: block) and
@@ -31,7 +30,6 @@ setup() {
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   REPO_ROOT="$( cd "$THIS_DIRECTORY/../../.." && pwd )"
   DIGEST_LIBRARY="$REPO_ROOT/.claude/hooks/lib/audit-digest.sh"
-  CLI="$REPO_ROOT/.gaia/scripts/audit-member-digest.sh"
   [ -f "$DIGEST_LIBRARY" ]
   # The digest needs a sha256 tool + git; it does NOT need jq.
   if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
@@ -238,39 +236,6 @@ mutate_commit() {
   [ -z "$output" ]
 }
 
-# ---------------------------------------------------------------------------
-# The CLI entrypoint mirrors the lib: a 64-hex digest + exit 0, and a non-zero
-# exit on any fail-closed condition (never swallowed into 0).
-# ---------------------------------------------------------------------------
-
-@test "CLI: prints the member's branch-own digest line the lib computes, exit 0" {
-  v2_seed "$BATS_TEST_TMPDIR/cli" || return 1
-  catchup_branch_commit apps/web/app/x.ts "$(catchup_lines 40 x 5=edited)" || return 1
-  run bash "$CLI" --root "$CATCHUP_ROOT" --member "$FRONTEND_MEMBER"
-  [ "$status" -eq 0 ]
-  [ "${#output}" -eq 64 ]
-  [ "$output" = "$(v2_local | awk -F'\t' -v member="$FRONTEND_MEMBER" '$1 == member { print $2 }')" ] || return 1
-}
-
-@test "CLI: missing --root or --member exits 2" {
-  run bash "$CLI" --member code-audit-frontend
-  [ "$status" -eq 2 ]
-  ROOT="$BATS_TEST_TMPDIR/cli2"
-  mkdir -p "$ROOT"
-  seed_repo "$ROOT"
-  run bash "$CLI" --root "$ROOT"
-  [ "$status" -eq 2 ]
-}
-
-@test "CLI: a fail-closed digest exits non-zero with empty stdout (never swallowed)" {
-  v2_seed "$BATS_TEST_TMPDIR/cli3" || return 1
-  run bash "$CLI" --root "$CATCHUP_ROOT" --member "$FRONTEND_MEMBER"
-  [ "$status" -eq 0 ]
-  run bash -c 'bash "$1" --root "$2" --member "$3" --ref no-such-ref 2>/dev/null' _ "$CLI" "$CATCHUP_ROOT" "$FRONTEND_MEMBER"
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
-}
-
 # ===========================================================================
 # The branch-own digest (recipe `gaia-audit-digest-v2`).
 #
@@ -326,7 +291,7 @@ v2_seed() {
   catchup_lines 40 x >"$CATCHUP_ROOT/apps/web/app/x.ts"
   catchup_lines 10 unrelated >"$CATCHUP_ROOT/apps/web/app/unrelated.ts"
   catchup_lines 10 shell >"$CATCHUP_ROOT/.gaia/scripts/foo.sh"
-  catchup_lines 10 clearance >"$CATCHUP_ROOT/.gaia/scripts/audit-write-clearance.sh"
+  catchup_lines 10 noop >"$CATCHUP_ROOT/.gaia/scripts/audit-noop-detect.sh"
   catchup_lines 10 index >"$CATCHUP_ROOT/.gaia/cli/src/index.ts"
   catchup_lines 10 other >"$CATCHUP_ROOT/.gaia/cli/src/other.ts"
   catchup_lines 10 workflow >"$CATCHUP_ROOT/.github/workflows/ci.yml"
@@ -436,7 +401,7 @@ v2_branch_work() {
   [ -n "$before" ] || return 1
   catchup_base_commit apps/web/app/x.ts "$(catchup_lines 40 x 40=base-edit)" || return 1
   catchup_base_commit .gaia/cli/src/other.ts "$(catchup_lines 10 other 6=base-edit)" || return 1
-  catchup_base_commit .gaia/scripts/audit-write-clearance.sh "$(catchup_lines 10 clearance 6=base-edit)" || return 1
+  catchup_base_commit .gaia/scripts/audit-noop-detect.sh "$(catchup_lines 10 noop 6=base-edit)" || return 1
   catchup_merge_base || return 1
   merge_base_after="$(catchup_git merge-base refs/remotes/origin/main HEAD)"
   [ "$merge_base_after" != "$merge_base_before" ] || return 1
@@ -533,7 +498,7 @@ v2_twin_run() {
   v2_seed "$BATS_TEST_TMPDIR/shared-rules" || return 1
   catchup_branch_commit apps/web/app/x.ts "$(catchup_lines 40 x 5=branch-edit)" || return 1
   local rows=(
-    'gate machinery|.gaia/scripts/audit-write-clearance.sh|clearance'
+    'gate machinery|.gaia/scripts/audit-noop-detect.sh|noop'
     'global-rules path|.claude/rules/quality-gate.md|gate'
   )
   for row in "${rows[@]}"; do

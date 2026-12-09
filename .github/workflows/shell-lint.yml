@@ -17,11 +17,11 @@ name: 'GAIA: Shell Lint'
 # alongside the other maintainer-only workflows; on an adopter clone this would
 # be a silent passenger at best and a confusing red check at worst.
 #
-# Complements rather than replaces the code-audit-maintainer-shell agent: that
-# agent is model-dispatched, so nothing deterministic enforces a clean tree
-# through it. The agent keeps the lenses shellcheck cannot model (hook
-# fail-open, stdin-JSON shape, `jq -n` injection safety); this job keeps the
-# mechanics from regressing.
+# Complements rather than replaces the audit's maintainer shell checklist
+# (.gaia/audit/checklists/maintainer-shell.md): that review is model-run, so
+# nothing deterministic enforces a clean tree through it. The review keeps the
+# lenses shellcheck cannot model (hook fail-open, stdin-JSON shape, `jq -n`
+# injection safety); this job keeps the mechanics from regressing.
 #
 # Pinned action SHAs match .github/workflows/audit-ci-tests.yml:
 #   actions/checkout    @ 3d3c42e5aac5ba805825da76410c181273ba90b1 (v7.0.1)

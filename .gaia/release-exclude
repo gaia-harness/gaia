@@ -16,16 +16,11 @@
 # public release notes for the marketing site, a release-time maintainer
 # task, so it ships nowhere just like /gaia-release. Other
 # /gaia-* commands (plan, cleanse) are adopter-useful and
-# must NOT be added here. The two code-audit-maintainer-* agents are
-# the Code Audit Team's maintainer-only members (framework shell + framework
-# TypeScript lenses); adopters audit only their own app via
-# code-audit-frontend. /distribution-vet is the maintainer's
+# must NOT be added here. /distribution-vet is the maintainer's
 # ship-or-withhold vet over newly-shipping files; it drives the
 # maintainer-only release CLI and has no meaning on an adopter clone.
 .claude/commands/gaia-release.md
 .claude/skills/release-notes
-.claude/agents/code-audit-maintainer-shell.md
-.claude/agents/code-audit-maintainer-node.md
 .claude/commands/distribution-vet.md
 # The audit review's maintainer checklists: defect lists for GAIA's own
 # framework shell and CLI TypeScript, appended only in the maintainer repo,
@@ -138,18 +133,8 @@
 .gaia/scripts/check-protected-tests.sh
 # Derives the bats suites a change must re-run before an audit dispatch and in each audit round. Every caller sits inside a maintainer-only block the bundle-time scrub removes, and the suites it selects are release-excluded, so an adopter clone would carry a helper nothing invokes.
 .gaia/scripts/bats-suites-for-change.sh
-# Appends light-review routing events to a local log and tallies it. Adopters record nothing, and the tally reads a log only the maintainer repo ever writes, so an adopter clone would carry a script nothing invokes. Its shipped callers sit inside maintainer-only blocks the bundle-time scrub removes.
-.gaia/scripts/audit-light-telemetry.sh
-# Record, measure and report audit dispatch cost into the maintainer's local telemetry log. Every caller sits inside a maintainer-only block the bundle-time scrub removes, so an adopter clone would carry scripts nothing invokes.
-.gaia/scripts/audit-dispatch-cost-lib.sh
-.gaia/scripts/audit-dispatch-cost-report.sh
-.gaia/scripts/audit-dispatch-cost.sh
 # Deterministic lint over GAIA's own framework shell; every runner (shell-lint.sh and its sibling bats suite) is release-excluded, so an adopter clone would carry a check nothing invokes.
 .gaia/scripts/lint-hook-array-guard.sh
-# Invariant check over the audit agent definitions; its only runner is its own release-excluded bats suite, so an adopter clone would carry a check nothing invokes.
-.gaia/scripts/check-audit-key-callers.sh
-# Invariant check that every Code Audit Team member derives one review base; its only runners are release-excluded bats suites, so an adopter clone would carry a check nothing invokes.
-.gaia/scripts/check-audit-base-derivation.sh
 # Builds and resolves the maintainer-only tech-debt source line; its one shipped caller sits inside maintainer-only blocks the bundle-time scrub removes, so an adopter clone would carry a library nothing invokes.
 .gaia/scripts/debt-source-lib.sh
 # Reports tech-debt filings per branch from the maintainer-only source line, which a release tree never writes, so an adopter clone would carry a report with nothing to read.
@@ -181,7 +166,6 @@ wiki/decisions/Local Test Runtime.md
 # Design rationale for treating Dependabot as a data source and resolving advisories in /update-deps; maintainer kept it internal
 wiki/decisions/Dependabot as a Data Source.md
 # Documents the audit dispatch-cost recorder, library and report, all release-excluded; an adopter clone has none of them.
-wiki/concepts/Per-dispatch Audit Cost Telemetry.md
 # Describes the maintainer-only tech-debt source record and its report, both stripped or release-excluded, so an adopter clone would carry a page about machinery it does not have.
 wiki/concepts/Maintainer-only Debt Source Record.md
 
@@ -326,8 +310,8 @@ apps/web/test/mock-url.test.ts
 # .gaia/cli/ vitest suite; adopters receive only the bundled binary, so
 # the test workflow has nothing to test on their side.
 # `audit-ci-tests.yml` runs the bats suites for the `.github/audit/`
-# helpers (resolve-audit-base.sh, resolve-check-base.sh); adopters receive
-# those scripts as GAIA-controlled code they never edit, so the suite guards
+# helper (resolve-check-base.sh); adopters receive
+# that script as GAIA-controlled code they never edit, so the suite guards
 # only maintainer changes. `forensics-triage.yml` runs autonomous Claude Code
 # triage against `gaia-forensics`-labeled issues on the upstream
 # `gaia-harness/gaia` repo; the workflow's helpers under `.github/forensics/`
@@ -355,8 +339,7 @@ apps/web/test/mock-url.test.ts
 
 # --- 10. Maintainer-only distribution-boundary taxonomy ---
 # `.gaia/cli/health/` holds the distribution-boundary taxonomy the release
-# scrub names. Only maintainers audit GAIA's own boundary;
-# adopters audit their own app via the standard `code-audit-frontend` agent.
+# scrub names. Only maintainers audit GAIA's own boundary.
 .gaia/cli/health
 
 # --- 11. Maintainer-only project governance ---

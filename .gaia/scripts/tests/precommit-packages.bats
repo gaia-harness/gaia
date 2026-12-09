@@ -269,11 +269,6 @@ C6_PAIRS=(
   ".claude/rules/tailwind.md:apps/web/.claude/rules/tailwind.md"
   ".claude/instructions/add-locale.md:apps/web/.claude/instructions/add-locale.md"
   ".claude/instructions/remove-i18n.md:apps/web/.claude/instructions/remove-i18n.md"
-  ".claude/agents/code-audit-frontend/README.md:apps/web/.claude/agents/code-audit-frontend/README.md"
-  ".claude/agents/code-audit-frontend/cn.md:apps/web/.claude/agents/code-audit-frontend/cn.md"
-  ".claude/agents/code-audit-frontend/conform.md:apps/web/.claude/agents/code-audit-frontend/conform.md"
-  ".claude/agents/code-audit-frontend/form-components.md:apps/web/.claude/agents/code-audit-frontend/form-components.md"
-  ".claude/agents/code-audit-frontend/react-i18next.md:apps/web/.claude/agents/code-audit-frontend/react-i18next.md"
 )
 
 @test "C13: the whole C6 move set, as renames only, plans exempt with no registry and no descriptor" {

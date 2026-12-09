@@ -15,7 +15,7 @@
 # Run via: bash .gaia/scripts/bats5.sh .gaia/scripts/tests/state-reaper.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
-SCRIPT_FILES="state-reaper.sh state-reaper-lib.sh state-reaper-classes.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh stash-reap-lib.sh"
+SCRIPT_FILES="state-reaper.sh state-reaper-lib.sh state-reaper-classes.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh stash-reap-lib.sh"
 SHA="0123456789abcdef0123456789abcdef01234567"
 
 setup() {
@@ -133,19 +133,9 @@ run_reaper() {
 plant_branch_entries() {
   local slug
   slug="$(gaia_key_slug "$1")"
-  plant_file "audit/$SHA.$slug.code-audit.findings.json" "$3"
-  plant_file "audit/$SHA.$slug.code-audit.scope.json" "$3"
-  plant_file "audit/$SHA.$slug.code-audit.review.diff" "$3"
-  plant_file "audit/$SHA.$slug.rerun.json" "$3"
-  plant_file "audit/light/$slug.reviews.jsonl" "$3"
   plant_file "cache/gh-artifact-pr.$slug.json" "$3"
   plant_dir "runs/$2" "$3"
-  BRANCH_ENTRIES="audit/$SHA.$slug.code-audit.findings.json
-audit/$SHA.$slug.code-audit.scope.json
-audit/$SHA.$slug.code-audit.review.diff
-audit/$SHA.$slug.rerun.json
-audit/light/$slug.reviews.jsonl
-cache/gh-artifact-pr.$slug.json
+  BRANCH_ENTRIES="cache/gh-artifact-pr.$slug.json
 runs/$2"
 }
 
@@ -180,7 +170,7 @@ run_reaper_with_failing_git() {
 # their windows, for the cases where a git read fails.
 plant_git_failure_fixture() {
   local branch_window
-  branch_window="$(window audit-review-diffs)"
+  branch_window="$(window gh-artifact-pr-cache)"
   plant_branch_entries "fix/gone" "fix/gone" $((branch_window + 1))
   plant_dir "worthiness-ledger/aaaaaaaaaaaaaaaa" 1
   GONE_TREE_ENTRY="worthiness-ledger/aaaaaaaaaaaaaaaa"
@@ -193,7 +183,7 @@ plant_git_failure_fixture() {
   make_fixture
   make_branch fix/x
   make_worktree wt-foo worktree-foo
-  local age_days=$(($(window audit-review-diffs) + 1))
+  local age_days=$(($(window gh-artifact-pr-cache) + 1))
   plant_branch_entries fix/y fix/y "$age_days"
   GONE="$BRANCH_ENTRIES"
   plant_branch_entries fix/x fix/x "$age_days"
@@ -202,7 +192,7 @@ plant_git_failure_fixture() {
   WORKTREE="$BRANCH_ENTRIES"
   local recent_days=2
   [ "$(window runs)" -gt "$recent_days" ]
-  [ "$(window audit-review-diffs)" -gt "$recent_days" ]
+  [ "$(window gh-artifact-pr-cache)" -gt "$recent_days" ]
   plant_branch_entries recent-branch recent-branch "$recent_days"
   RECENT="$BRANCH_ENTRIES"
   plant_dir runs/mixed "$age_days"
@@ -303,15 +293,13 @@ stash_on() {
   local pair row_id kind young old days
   local -a pairs=(
     "doctrine-injected-marker|file|cache/doctrine-injected.young|cache/doctrine-injected.old"
-    "audit-mutation-scratch|dir|cache/mutation-scratch/young|cache/mutation-scratch/old"
     "context-readings|file|cache/shared/context/young.json|cache/shared/context/old.json"
     "context-checkpoint-markers|file|cache/context-checkpoint/young|cache/context-checkpoint/old"
     "cache-shared-orphan-temps|file|cache/shared/.updates.young1|cache/shared/.updates.old001"
     "telemetry-usage-tmp|file|telemetry/.usage-young.tmp.1|telemetry/.usage-old.tmp.1"
-    "audit-clearance-markers|file|audit/young-digest.member.ok|audit/old-digest.member.ok"
-    "audit-light-review-state|file|audit/light/young-digest.member.route.json|audit/light/old-digest.member.route.json"
+    "audit-security-notes|file|audit/security/young.md|audit/security/old.md"
   )
-  [ "${#pairs[@]}" -eq 8 ]
+  [ "${#pairs[@]}" -eq 6 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"
@@ -331,50 +319,6 @@ stash_on() {
   done
   present runs/session-young
   absent runs/session-old
-}
-
-# bats test_tags=whole-tree
-@test "an aged refusal beside a younger same-digest earned marker is kept, an aged lone refusal and aged pair go" {
-  make_fixture
-  local days
-  days="$(window audit-clearance-markers)"
-  plant_file audit/shadowed-digest.member.refused $((days + 1))
-  plant_file audit/shadowed-digest.member.ok $((days - 1))
-  plant_file audit/lone-digest.member.refused $((days + 1))
-  plant_file audit/pair-digest.member.refused $((days + 2))
-  plant_file audit/pair-digest.member.ok $((days + 1))
-  run_reaper
-  [ "$status" -eq 0 ]
-  present audit/shadowed-digest.member.refused
-  present audit/shadowed-digest.member.ok
-  absent audit/lone-digest.member.refused
-  absent audit/pair-digest.member.ok
-  absent audit/pair-digest.member.refused
-}
-
-# bats test_tags=whole-tree
-@test "audit-loop state recording a PR with no merge row survives, and spent state with none or a merged PR goes" {
-  make_fixture
-  local age_days
-  age_days="$(window audit-loop-state)"
-  age_days=$((age_days + 1))
-  mkdir -p "$LOCAL/protected/audit-loop/fix" "$LOCAL/telemetry"
-  printf '{"pr":77}\n' >"$LOCAL/protected/audit-loop/fix/held.json"
-  printf '{"pr":null}\n' >"$LOCAL/protected/audit-loop/fix/free.json"
-  printf '{"pr":78}\n' >"$LOCAL/protected/audit-loop/fix/merged.json"
-  printf '{"kind":"merge","pr":78}\n' >"$LOCAL/telemetry/links.jsonl"
-  plant_dir protected/audit-loop/fix/held.d "$age_days"
-  plant_dir protected/audit-loop/fix/free.d "$age_days"
-  plant_dir protected/audit-loop/fix/merged.d "$age_days"
-  touch -t "$(stamp "$age_days")" "$LOCAL/protected/audit-loop/fix/held.json" "$LOCAL/protected/audit-loop/fix/free.json" "$LOCAL/protected/audit-loop/fix/merged.json"
-  run_reaper
-  [ "$status" -eq 0 ]
-  present protected/audit-loop/fix/held.json
-  present protected/audit-loop/fix/held.d
-  absent protected/audit-loop/fix/free.json
-  absent protected/audit-loop/fix/free.d
-  absent protected/audit-loop/fix/merged.json
-  absent protected/audit-loop/fix/merged.d
 }
 
 # bats test_tags=whole-tree,protected
@@ -478,17 +422,17 @@ stash_on() {
 @test "a symlink under an age-classed directory is unlinked at most and its target survives" {
   make_fixture
   local age_days
-  age_days=$(($(window audit-mutation-scratch) + 1))
+  age_days=$(($(window captures) + 1))
   printf 'sentinel\n' >"$BATS_TEST_TMPDIR/outside-file"
   mkdir -p "$LOCAL/protected/audit-loop"
   printf '{"pr":null}\n' >"$LOCAL/protected/audit-loop/target-state.json"
   before="$(cksum "$LOCAL/protected/audit-loop/target-state.json" "$BATS_TEST_TMPDIR/outside-file")"
-  plant_link cache/mutation-scratch/into-protected "$LOCAL/protected/audit-loop" "$age_days"
-  plant_link cache/mutation-scratch/outside "$BATS_TEST_TMPDIR/outside-file" "$age_days"
-  plant_dir cache/mutation-scratch/real-old "$age_days"
+  plant_link captures/into-protected "$LOCAL/protected/audit-loop" "$age_days"
+  plant_link captures/outside "$BATS_TEST_TMPDIR/outside-file" "$age_days"
+  plant_file captures/real-old "$age_days"
   run_reaper
   [ "$status" -eq 0 ]
-  absent cache/mutation-scratch/real-old
+  absent captures/real-old
   after="$(cksum "$LOCAL/protected/audit-loop/target-state.json" "$BATS_TEST_TMPDIR/outside-file")"
   [ "$before" = "$after" ]
   [ -d "$LOCAL/protected/audit-loop" ]

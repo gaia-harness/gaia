@@ -26,7 +26,7 @@ setup() {
 # live_switch [extra jq]: a valid switch expiring in an hour, with the extra
 # jq applied to it.
 live_switch() {
-  jq -n "{enabled: true, expires_at: (now + 3600 | todate), may_merge: false, audit_extra_units_per_pr: 1, audit_units_pool: 3} ${1:-}" >"$SWITCH"
+  jq -n "{enabled: true, expires_at: (now + 3600 | todate), may_merge: false} ${1:-}" >"$SWITCH"
 }
 
 # reads_as <on|off> [directory]: assert autonomy_active's answer, and no
@@ -136,9 +136,7 @@ field() {
   live_switch '| .may_merge = true'
   field enabled && [ "$output" = true ]
   field may_merge && [ "$output" = true ]
-  field audit_extra_units_per_pr && [ "$output" = 1 ]
-  field audit_units_pool "$WORKTREE" && [ "$output" = 3 ]
-  field expires_at
+  field expires_at "$WORKTREE"
   [ "$status" -eq 0 ]
   [ "$output" = "$(jq -r .expires_at "$SWITCH")" ]
   field unknown
@@ -150,27 +148,11 @@ field() {
   [ -z "$output" ]
 }
 
-@test "a missing, non-integer or negative budget field reads as 0 and leaves the switch live" {
-  local edit
-  local edits=(
-    '| del(.audit_extra_units_per_pr, .audit_units_pool)'
-    '| .audit_extra_units_per_pr = "2" | .audit_units_pool = 1.5'
-    '| .audit_extra_units_per_pr = -1 | .audit_units_pool = null'
-  )
-  for edit in "${edits[@]}"; do
-    echo "case: $edit"
-    live_switch "$edit"
-    reads_as on || return 1
-    field audit_extra_units_per_pr && [ "$output" = 0 ] || return 1
-    field audit_units_pool && [ "$output" = 0 ] || return 1
-  done
-}
-
 # bats test_tags=protected
 @test "a forged live switch behind a symlinked main-checkout .gaia/local reads as off" {
   local outside="$FIX/outside"
   mkdir -p "$outside/protected"
-  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: true, audit_extra_units_per_pr: 1, audit_units_pool: 3}' >"$outside/protected/autonomy.json"
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: true}' >"$outside/protected/autonomy.json"
   rm -rf "$MAIN/.gaia/local"
   ln -s "$outside" "$MAIN/.gaia/local"
   # The forged file is valid and reachable at the documented path.

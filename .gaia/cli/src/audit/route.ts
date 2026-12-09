@@ -11,8 +11,7 @@ type Route = {reason: string; route: 'light' | 'specialist'};
 
 const ROUTER_SCRIPT = '.gaia/scripts/audit-light-route.sh';
 
-// The classifier's not-light answer: the script is shared with the
-// per-member router, whose word it keeps.
+// The classifier's not-light answer, in the script's own word.
 const CLASSIFIER_NOT_LIGHT = 'full';
 
 // The classifier reads only web app paths; a path outside them it never

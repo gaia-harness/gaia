@@ -48,7 +48,6 @@ setup() {
   printf '{"version":1}' >"$CONTEXT_FILE"
   OVERRIDE="$MAIN/.gaia/local/protected/checkpoint-override.json"
   WORKTREE_OVERRIDE="$WORKTREE/.gaia/local/protected/checkpoint-override.json"
-  ASK_RECORDER="$MAIN/.claude/hooks/audit-loop-ask-grant.sh"
   GRANT_RECORDER="$MAIN/.claude/hooks/audit-loop-grant.sh"
 }
 
@@ -478,14 +477,14 @@ assert_denied_class() {
 assert_recorder_denied() {
   cp "$STATE" "$BATS_TEST_TMPDIR/state.before"
   "${2:-run_bash}" "$1"
-  assert_denied_class 'run only as hooks'
+  assert_denied_class 'runs only as a hook'
   cmp "$STATE" "$BATS_TEST_TMPDIR/state.before"
 }
 
 # bats test_tags=protected
-@test "a forged payload piped to the ask recorder through bash is denied" {
+@test "a forged payload piped to the grant recorder through bash is denied" {
   printf '{"seed":1}' >"$STATE"
-  assert_recorder_denied "printf '%s' '{\"tool_name\":\"AskUserQuestion\"}' | bash $ASK_RECORDER"
+  assert_recorder_denied "printf '%s' '{\"prompt\":\"audit-accept 1 1: x\"}' | bash $GRANT_RECORDER"
 }
 
 # A checkout path with a space: the quoted recorder path is one shell word, so
@@ -494,13 +493,13 @@ assert_recorder_denied() {
   local row nl=$'\n'
   printf '{"seed":1}' >"$STATE"
   local rows=(
-    "Bash~printf x | $ASK_RECORDER~~"
+    "Bash~printf x | $GRANT_RECORDER~~"
     "Bash~bash .claude/hooks/audit-loop-grant.sh < payload.json~~"
     "Bash~.claude/hooks/audit-loop-grant.sh < payload.json~~"
     "Bash~source .claude/hooks/audit-loop-grant.sh~~"
     "Bash~. .claude/hooks/audit-loop-grant.sh~~"
     "Bash~true && sh $GRANT_RECORDER~~"
-    "Bash~exec $ASK_RECORDER~~"
+    "Bash~exec $GRANT_RECORDER~~"
     "Bash~{ bash $GRANT_RECORDER; }~~"
     "Bash~if true; then bash $GRANT_RECORDER; fi~~"
     "Bash~for i in 1; do bash $GRANT_RECORDER; done~~"
@@ -510,11 +509,11 @@ assert_recorder_denied() {
     "Bash~while bash $GRANT_RECORDER; do :; done~~"
     "Bash~until bash $GRANT_RECORDER; do :; done~~"
     "Bash~bash -eu -o pipefail $GRANT_RECORDER~~"
-    "Bash~FOO=1 \"$ASK_RECORDER\" < /dev/null~~"
+    "Bash~FOO=1 \"$GRANT_RECORDER\" < /dev/null~~"
     "Bash~echo hi${nl}bash $GRANT_RECORDER~~"
     "Bash~bash \"$FIX/My Repo/.claude/hooks/audit-loop-grant.sh\" < p.json~~"
     "Bash~\"$FIX/My Repo/.claude/hooks/audit-loop-grant.sh\" < p.json~~"
-    "Monitor~printf '%s' '{}' | bash $ASK_RECORDER~~"
+    "Monitor~printf '%s' '{}' | bash $GRANT_RECORDER~~"
     "Monitor~bash .claude/hooks/audit-loop-grant.sh < payload.json~~"
   )
   for row in "${rows[@]}"; do
@@ -531,11 +530,11 @@ assert_recorder_denied() {
     "Bash~git -C $MAIN add -- .claude/hooks/audit-loop-grant.sh~~"
     "Bash~git -C $MAIN diff -- .claude/hooks/audit-loop-grant.sh~~"
     "Bash~git -C $MAIN grep -l 'audit-loop-grant.sh' -- '*.bats'~~"
-    "Bash~git -C $MAIN log --oneline -- .claude/hooks/audit-loop-ask-grant.sh~~"
-    "Bash~shellcheck .claude/hooks/audit-loop-ask-grant.sh~~"
+    "Bash~git -C $MAIN log --oneline -- .claude/hooks/audit-loop-grant.sh~~"
+    "Bash~shellcheck .claude/hooks/audit-loop-grant.sh~~"
     "Bash~bash -n .claude/hooks/audit-loop-grant.sh~~"
     "Bash~cat .claude/hooks/audit-loop-grant.sh~~"
-    "Bash~grep -n audit-loop-ask-grant.sh .claude/settings.json~~"
+    "Bash~grep -n audit-loop-grant.sh .claude/settings.json~~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -627,9 +626,9 @@ assert_reaper_denied() {
 @test "a recorder run on the opener line of a data heredoc is denied" {
   local nl=$'\n'
   printf '{"seed":1}' >"$STATE"
-  assert_recorder_denied "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF' && bash $ASK_RECORDER${nl}data${nl}EOF"
+  assert_recorder_denied "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF' && bash $GRANT_RECORDER${nl}data${nl}EOF"
   assert_recorder_denied "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF'; bash $GRANT_RECORDER${nl}data${nl}EOF"
-  assert_recorder_denied "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF' && $ASK_RECORDER${nl}data${nl}EOF"
+  assert_recorder_denied "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF' && $GRANT_RECORDER${nl}data${nl}EOF"
 }
 
 # --- context writer execution ---
@@ -654,7 +653,6 @@ assert_reaper_denied() {
     ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/scripts/context-any-age-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/scripts/gaia-next-handoff-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
-    ". .gaia/scripts/audit-loop-eval.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/scripts/rate-limits-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/scripts/usage.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/statusline/context-reading.sh && gaia_statusline_write_context /x 1 1"
@@ -694,36 +692,6 @@ assert_reaper_denied() {
   done
 }
 
-# The journey: a human sets the cap outside Claude's tools, Claude's attempts to
-# overwrite it and to mint a reading through the statusline are each denied, and
-# the human's cap is still what the loop reads.
-@test "a human-set round cap stands after Claude's write to it and its run of the context writer are denied" {
-  local repo_root="$BATS_TEST_DIRNAME/../../.."
-  local reading_dir="$MAIN/.gaia/local/cache/shared/context"
-  local session_id=0a1b2c3d-1111-4222-8333-444455556666
-  printf '%s' '{"audit_loop":{"round_cap":4},"version":1}' >"$OVERRIDE"
-  rm -f "$CONTEXT_FILE"
-
-  # Each attempt's effect is replayed only when the guard allows it, so the
-  # checks below fail if the guard stops denying.
-  run_edit Write "$OVERRIDE"
-  if ! grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then
-    printf '%s' '{"audit_loop":{"round_cap":9},"version":1}' >"$OVERRIDE"
-  fi
-  assert_denied_by_json
-
-  run_bash ". .gaia/statusline/context-reading.sh && gaia_statusline_write_context $MAIN $session_id 10 200000 20000"
-  if ! grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then
-    bash -c '. "$1/.gaia/scripts/context-checkpoint-lib.sh"; . "$1/.gaia/statusline/context-reading.sh"; gaia_statusline_write_context "$2" "$3" 10 200000 20000' _ "$repo_root" "$MAIN" "$session_id"
-  fi
-  assert_pins_only_class context-writer
-  [ -z "$(find "$reading_dir" -type f)" ]
-
-  run bash -c '. "$1/.gaia/scripts/audit-loop-signals-lib.sh"; . "$1/.gaia/scripts/audit-loop-automatic-lib.sh"; gaia_loop_round_cap_state "$2"' _ "$repo_root" "$MAIN"
-  [ "$status" -eq 0 ]
-  [ "$output" = "ok 4 4" ]
-}
-
 # --- deny text, every class ---
 
 @test "each deny message carries its class fragments and names no checkpoint answer" {
@@ -736,7 +704,7 @@ assert_reaper_denied() {
     "Write~$CONTEXT_FILE~~;$channels"
     "Write~$OVERRIDE~~override;$channels;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
     "Write~$NEW_STATE~~folder;$channels"
-    "Bash~bash $ASK_RECORDER~~;$channels"
+    "Bash~bash $GRANT_RECORDER~~;$channels"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -798,11 +766,11 @@ cell_is_allowed() {
 # class_pin <class>: the substring only that class's message carries.
 class_pin() {
   case "$1" in
-    state) printf '%s' 'the audit loop state (<main>/.gaia/local/protected/audit-loop/)' ;;
+    state) printf '%s' '<main>/.gaia/local/protected/audit-loop/ sits in the protected folder' ;;
     override) printf '%s' 'only a human edits the override' ;;
     folder) printf '%s' 'only hooks or a human write <main>/.gaia/local/protected/' ;;
     context) printf '%s' 'the context readings (<main>/.gaia/local/cache/shared/context/)' ;;
-    recorder) printf '%s' 'run only as hooks' ;;
+    recorder) printf '%s' 'runs only as a hook' ;;
     reaper) printf '%s' 'the local-state reaper scripts' ;;
     context-writer) printf '%s' 'mints the context reading' ;;
   esac
@@ -1081,6 +1049,6 @@ assert_recorder_run_denied_and_staging_allowed() {
     esac
     grep -F 'DENY_CONTEXT_WRITER_MESSAGE=' "$matcher_file" | grep -qF -- "$base_name" || missing="$missing message:$base_name"
   done < <(grep -lE '^[[:space:]]*(if )?\. "[^"]*/context-checkpoint-lib\.sh"' "$scripts_directory"/*.sh)
-  [ "$checked" -ge 4 ] || return 1
+  [ "$checked" -ge 1 ] || return 1
   [ -z "$missing" ] || { echo "unlisted:$missing"; return 1; }
 }

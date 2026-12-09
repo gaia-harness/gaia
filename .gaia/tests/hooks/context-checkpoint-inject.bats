@@ -4,9 +4,8 @@
 # session, injects the context checkpoint (three header lines, then
 # .claude/doctrine/context-checkpoint.md verbatim) the first time the fresh
 # reading is at or past red, and once more at each of fire and skull; silent for
-# sub-agents, stale or missing readings, marked bands, an oversize or missing
-# doctrine file, and a session its branch's audit-loop state file shows
-# mid-loop (a live unit, or an answered checkpoint with no later unit).
+# sub-agents, stale or missing readings, marked bands, and an oversize or
+# missing doctrine file.
 #
 # Every fixture repo carries its own copy of the hook, the libraries it loads
 # and the real doctrine file. HOOK_SOURCE_PATH points the suite at another copy
@@ -60,7 +59,7 @@ install_hook() {
   cp "$HOOK_SOURCE_PATH" "$root/.claude/hooks/context-checkpoint-inject.sh"
   chmod 755 "$root/.claude/hooks/context-checkpoint-inject.sh"
   for library_file in context-checkpoint-lib.sh context-any-age-lib.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh \
-    audit-loop-state-lib.sh audit-key-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh; do
+    audit-loop-state-lib.sh exclusive-lock-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library_file" "$root/.gaia/scripts/$library_file"
   done
   cp "$REAL_DOCTRINE" "$root/.claude/doctrine/context-checkpoint.md"
@@ -192,22 +191,10 @@ logged_count() {
 }
 
 # fork_budget_ok: no git, and at most the two jq calls of a firing path with no
-# override file (the reading, then the confirm and audit-loop read).
+# override file (the reading, then the payload confirm).
 fork_budget_ok() {
   [ "$(logged_count git)" -eq 0 ] || return 1
   [ "$(logged_count jq)" -le 2 ] || return 1
-}
-
-seed_loop_entry() {
-  # <units|checkpoints> <session id>
-  alf_seed_state '{}'
-  if [ "$1" = units ]; then
-    alf_state_edit '.history.units = [{unit: 1, start_round: 1, k: 3, through_round: 3, after_checkpoint: 0,
-      admitted_on: "context", session_id: $session_id}]' --arg session_id "$2"
-  else
-    alf_state_edit '.history.checkpoints = [{index: 1, at_round: 3, reason: "context", session_id: $session_id}]' \
-      --arg session_id "$2"
-  fi
 }
 
 # mark_band <band>: plant $SID's marker as already holding <band>.
@@ -311,80 +298,6 @@ mark_band() {
 # Each row cuts its own branch off main, so its state file is its own, and takes
 # a fresh session id. A row whose first call is silent then emits after one
 # change shares that silent call's fixture with its positive control.
-@test "audit-loop state: a live unit silences until it returns, an unanswered checkpoint emits, another branch's state or other session ids never silence, an answered checkpoint silences without a later unit and emits with a returned one" {
-  local label run_directory
-  for label in live-unit unanswered-checkpoint other-branch other-sessions answered-no-later-unit answered-then-returned-unit; do
-    new_session
-    alf_git checkout -q main || { echo "case $label: checkout main failed"; return 1; }
-    case "$label" in
-      live-unit)
-        alf_branch feat/loop-units
-        run_directory="$(gaia_loop_run_directory "$MAIN_ROOT" feat/loop-units)"
-        seed_loop_entry units "$SID"
-        write_reading "$RED"
-        invoke "$(payload)"
-        silent_unmarked_ok || { echo "case $label: live unit did not silence"; return 1; }
-        mkdir -p "$run_directory"
-        printf '{}\n' >"$run_directory/unit-1.json"
-        invoke "$(payload)"
-        fires_ok red "$RED" "$run_directory/STATE.md" || { echo "case $label: returned unit did not emit"; return 1; }
-        ;;
-      unanswered-checkpoint)
-        alf_branch feat/loop-checkpoints
-        seed_loop_entry checkpoints "$SID"
-        write_reading "$RED"
-        invoke "$(payload)"
-        fires_ok red "$RED" "$MAIN_ROOT/.gaia/local/runs/feat/loop-checkpoints/STATE.md" || { echo "case $label: did not emit"; return 1; }
-        ;;
-      other-branch)
-        alf_branch feat/other-branch
-        seed_loop_entry units "$SID"
-        alf_git checkout -q -b feat/this-branch
-        [ -f "$ALF_STATE" ] || { echo "case $label: other branch state file missing"; return 1; }
-        write_reading "$RED"
-        invoke "$(payload)"
-        fires_ok red "$RED" "$MAIN_ROOT/.gaia/local/runs/feat/this-branch/STATE.md" || { echo "case $label: did not emit"; return 1; }
-        ;;
-      other-sessions)
-        alf_branch feat/other-sessions
-        seed_loop_entry units other-session
-        alf_state_edit '.history.checkpoints = [{index: 1, at_round: 3, reason: "context", session_id: "other-session"}]'
-        write_reading "$RED"
-        invoke "$(payload)"
-        fires_ok red "$RED" "$MAIN_ROOT/.gaia/local/runs/feat/other-sessions/STATE.md" || { echo "case $label: did not emit"; return 1; }
-        ;;
-      answered-no-later-unit)
-        alf_branch feat/answered
-        seed_loop_entry units other-session
-        alf_state_edit '.history.checkpoints = [{index: 1, at_round: 3, reason: "context", session_id: $session_id}]
-          | .allowance.answers = [{checkpoint: 1, kind: "grant", n: 3, at: "2026-01-01T00:00:00Z", session_id: $session_id}]' \
-          --arg session_id "$SID"
-        write_reading "$RED"
-        invoke "$(payload)"
-        silent_unmarked_ok || { echo "case $label: answered checkpoint did not silence"; return 1; }
-        alf_state_edit '.history.checkpoints[0].session_id = "other-session"'
-        invoke "$(payload)"
-        fires_ok red "$RED" "$MAIN_ROOT/.gaia/local/runs/feat/answered/STATE.md" || { echo "case $label: another session id did not emit"; return 1; }
-        ;;
-      answered-then-returned-unit)
-        alf_branch feat/answered-then-unit
-        run_directory="$(gaia_loop_run_directory "$MAIN_ROOT" feat/answered-then-unit)"
-        alf_seed_state '{}'
-        alf_state_edit '.history.checkpoints = [{index: 1, at_round: 3, reason: "context", session_id: $session_id}]
-          | .allowance.answers = [{checkpoint: 1, kind: "grant", n: 3, at: "2026-01-01T00:00:00Z", session_id: $session_id}]
-          | .history.units = [{unit: 2, start_round: 4, k: 3, through_round: 6, after_checkpoint: 1,
-              admitted_on: "grant", session_id: $session_id}]' --arg session_id "$SID"
-        mkdir -p "$run_directory"
-        printf '{}\n' >"$run_directory/unit-2.json"
-        write_reading "$RED"
-        invoke "$(payload)"
-        fires_ok red "$RED" "$run_directory/STATE.md" || { echo "case $label: did not emit"; return 1; }
-        ;;
-    esac
-  done
-}
-
-# Each row takes a fresh session id, so its reading file and marker are its own.
 @test "a missing, stale, future, unparseable or zero-window reading, or no jq on PATH, is silent; a fresh reading, or jq added, in the same fixture emits" {
   local label reading_file tool_directory tool
   for label in missing stale future unparseable zero-window no-jq; do
@@ -544,7 +457,7 @@ mark_band() {
   [ -s "$CALL_LOG" ]
 }
 
-@test "fork budget: the firing and in-audit-loop paths start no git and at most two jq" {
+@test "fork budget: the firing path starts no git and at most two jq" {
   make_shim
   alf_branch feat/budget
   write_reading "$RED"
@@ -552,19 +465,6 @@ mark_band() {
   fires_ok red "$RED" "$MAIN_ROOT/.gaia/local/runs/feat/budget/STATE.md"
   fork_budget_ok
   [ "$(logged_count jq)" -ge 1 ]
-
-  new_session
-  seed_loop_entry units "$SID"
-  write_reading "$RED"
-  invoke_shimmed "$(payload)"
-  silent_unmarked_ok
-  fork_budget_ok
-
-  mkdir -p "$(gaia_loop_run_directory "$MAIN_ROOT" feat/budget)"
-  printf '{}\n' >"$(gaia_loop_run_directory "$MAIN_ROOT" feat/budget)/unit-1.json"
-  invoke_shimmed "$(payload)"
-  fires_ok red "$RED" "$MAIN_ROOT/.gaia/local/runs/feat/budget/STATE.md"
-  fork_budget_ok
 }
 
 # The rows rewrite refs, the remote and the origin, so the fixture's repo and

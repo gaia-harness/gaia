@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-06-02
-updated: 2026-10-29
+updated: 2026-12-10
 tags: [concept, ci]
 ---
 
@@ -29,7 +29,8 @@ stays satisfied with no external check stamping.
 
 Incremental skipping applies to the expensive check, `Vitest and Playwright`
 (`.github/workflows/tests.yml`). The audit is not a CI job: it runs locally
-through the [[PR Merge Workflow]], which keeps its own per-member review base.
+as `gaia audit run` ([[Audit Driver]]), which reviews the branch's range
+from its merge base.
 
 `Run Chromatic` is not gated on the delta since its last green run (TurboSnap
 `onlyChanged` already skips unchanged snapshots). It skips its build and upload on
@@ -90,11 +91,8 @@ full scope.
 
 - Generic last-green resolver: `.github/audit/resolve-check-base.sh` (tests +
   any future check).
-- Version-aware audit resolver: `.github/audit/resolve-audit-base.sh`. It is
-  not part of this gate; it gives every Code Audit Team member its own review
-  scope (see [[Code Review Audit Agent]]).
 
 ## See also
 
 - [[Chromatic]]: its Opt-out section covers removing the Chromatic check.
-- [[PR Merge Workflow]]: the local-side audit handshake.
+- [[PR Merge Workflow]]: the local audit and the merge gate that reads its verdict.

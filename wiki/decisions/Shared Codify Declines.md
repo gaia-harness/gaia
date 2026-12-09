@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-10-27
-updated: 2026-10-27
+updated: 2026-12-10
 promoted_at: 2026-10-27T03:07:07Z
 promoted_hash: sha256:ef54f268bc7d36a4659d7d81d0e0d1ee687fa96d1870280242f63dbc2b8aff78
 pr_number: 3116
@@ -42,7 +42,7 @@ The suppression of the `holistic/unclassified` recurrence signal is recorded in 
 
 ### Publishing through the codify pull request
 
-A run whose only writes are declines, the unclassified suppression, or both isolates before its first write and opens a pull request exactly as an approval run does, with the same check watch and merge question. No Code Audit Team member's glob matches the folder, and GAIA's own audit config lists it among its unowned paths, so a decline-only pull request owes no member and merges through the out-of-scope path with no pre-dispatch verification run.
+A run whose only writes are declines, the unclassified suppression, or both isolates before its first write and opens a pull request exactly as an approval run does, with the same check watch and merge question. No roster member's glob in `.gaia/audit-ci.yml` matches the folder, and GAIA's own audit config lists it among its unowned paths, so a decline-only pull request owes no member and merges through the out-of-scope path with no pre-dispatch verification run.
 
 ### The folder belongs to the adopter
 

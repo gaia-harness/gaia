@@ -24,11 +24,10 @@
 # never read as one, since the body is editable by anyone.
 #
 # Two libraries are sourced. audit-loop-state-lib.sh owns the run-folder format
-# (gaia_loop_run_directory) and pulls in branch-name-lib.sh, main-root-lib.sh,
-# audit-key-lib.sh, exclusive-lock-lib.sh, branch-authorship-lib.sh and
-# filing-outcomes-lib.sh; pr-body-sections-lib.sh owns the section's heading
+# (gaia_loop_run_directory) and pulls in branch-name-lib.sh, main-root-lib.sh
+# and exclusive-lock-lib.sh; pr-body-sections-lib.sh owns the section's heading
 # (PR_BODY_HEADING_PR_REVIEW). A sandbox that copies libraries one by one
-# carries all eight; with the heading library absent the renderers print
+# carries all five; with the heading library absent the renderers print
 # nothing and the verdict refuses.
 #
 # Bash 3.2 compatible. Never changes directory.
@@ -77,7 +76,7 @@ def section_lines:
   + [$end];
 def tally:
   (.findings | map(.disposition // "undecided")) as $held
-  | ["fix", "dismiss", "file", "accept-residual", "waive-out-of-scope", "undecided"]
+  | ["fix", "dismiss", "file", "waive-out-of-scope", "undecided"]
   | map(. as $name | {name: $name, count: ($held | map(select(. == $name)) | length)})
   | map(select(.count > 0))
   | map("\(.count) \(.name)")

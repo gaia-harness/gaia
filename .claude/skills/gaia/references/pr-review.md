@@ -96,11 +96,11 @@ The main thread, which may read the audit ledger, decides each finding, recordin
 bash .gaia/scripts/pr-review-record.sh dispose --run-folder <RUN_FOLDER> --id pr-<n> --disposition <d> [--reason <text>] [--issue <n>] [--basis <b>]
 ```
 
-- Fix by default. The disposition set and its rules are the audit's (`.gaia/scripts/audit-dispositions-check.sh` header: the reason, basis and Critical or security-class rules), plus `dismiss`, whose reason cites the evidence that makes the finding not a defect. The record script refuses a disposition its rule forbids, prints the line, and leaves the finding undecided.
+- Fix by default. The disposition set and its rules (the reason, basis and Critical or security-class rules) are the dispositions section of `.gaia/scripts/pr-review-record-lib.sh`, `dismiss` among them, whose reason cites the evidence that makes the finding not a defect. The record script refuses a disposition its rule forbids, prints the line, and leaves the finding undecided.
 - Every review finding counts as branch-authored, so `divert` and the audit's outside-branch exceptions never apply. Never pass `--severity` or `--security` to change a finding's class: the class is the reviewer's.
 - A finding that repeats one the audit already disposed is new only when it carries evidence that disposition did not weigh, such as a failing input the audit's reason did not consider; then it is disposed like any new finding, `fix` by default. Without such evidence it takes `dismiss` with the reason `audit already disposed this: <the audit's reason>`.
 - `file` goes through `.gaia/scripts/file-tech-debt.sh` (the `file-tech-debt` skill says how to call it), and its `--issue` is the issue number that prints. With no issue number (a refusal, a failure, no issue backend) the finding is not filed: dispose it another way.
-- Never `accept-residual`: no hook records a human's accept for this review. A finding not fixed is filed or dismissed.
+- A finding not fixed is filed or dismissed.
 
 Fixes go ahead without a question. Once every finding has a disposition, print the report:
 
@@ -115,19 +115,17 @@ It prints the tally line, then one line per finding left unfixed with its reason
 For each finding disposed `fix`:
 
 ```bash
-bash .gaia/scripts/pr-review-record.sh route-fix --root <RESOLVED_ROOT> --run-folder <RUN_FOLDER> --id pr-<n> [--repair-path <path>]...
+bash .gaia/scripts/pr-review-record.sh route-fix --root <RESOLVED_ROOT> --run-folder <RUN_FOLDER> --id pr-<n>
 ```
-
-`--repair-path <path>` names a file other than the finding's that the repair belongs in; the script's header owns what it refuses.
 
 It prints the route:
 
-- `veto <owner>`: a Code Audit Team member owns the path, so the repair needs an audit this page cannot give. Stop `needs-human` with the route line: the human repairs it, then the PR runs `gaia audit run` (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
+- `audit <owner>`: a roster member owns the path, so the repair needs an audit this page cannot give. Stop `needs-human` with the route line: the human repairs it, then the PR runs `gaia audit run` (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
 - `body`: correct the claim in the PR body with `gh pr edit <N> --body-file`, keeping its `## PR review` section and every `Closes`, `Refs` and `Part of` line, then record `fixed` with no `--commit`.
 <!-- gaia:maintainer-only:start -->
 - `changelog`: fix the entry with the CHANGELOG gate's correction commit (`wiki/concepts/PR Merge Workflow.md` `## CHANGELOG gate (maintainer-only)`), then record `fixed --commit <sha>`, which lists the commit as a review fix so the out-of-scope commit check never counts it.
 <!-- gaia:maintainer-only:end -->
-- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no member owns the path, so no veto can be satisfied. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit; a further repair commit with no finding of its own is recorded with `fix-commit --run-folder <RUN_FOLDER> --sha <sha>`. Either keeps the commit out of the out-of-scope commit check.
+- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no roster member owns the path. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit; a further repair commit with no finding of its own is recorded with `fix-commit --run-folder <RUN_FOLDER> --sha <sha>`. Either keeps the commit out of the out-of-scope commit check.
 
 ## 7. Publish and confirm
 
@@ -137,7 +135,7 @@ After every disposition change, and always before `gh pr merge`, rewrite the PR 
 bash .gaia/scripts/pr-review-gate.sh publish --root <RESOLVED_ROOT> --pr <N>
 ```
 
-Then confirm, with `--out-of-scope` on a PR the merge hook's out-of-scope bypass or `chore(deps)` waiver clears (`wiki/concepts/Audit Gate Reference.md`, `#### Signals`):
+Then confirm, with `--out-of-scope` on a PR the merge hook's out-of-scope bypass or `chore(deps)` waiver clears (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`):
 
 ```bash
 bash .gaia/scripts/pr-review-gate.sh check --root <RESOLVED_ROOT> --pr <N> [--out-of-scope]
@@ -149,7 +147,7 @@ Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from th
 
 An unattended run follows every step above, minus printing to a human, and the review spends none of the audit budget:
 
-- It records every disposition and never `accept-residual`: a finding it does not fix it files or dismisses. The report's lines go into the run's final report.
+- It records every disposition: a finding it does not fix it files or dismisses. The report's lines go into the run's final report.
 - Every `needs-human` stop on this page (a dirty tree, a guard change, an unreadable record, a not-run review, an unowned-path fix) parks instead of asking, before any question, with the printed line as the detail; for a security-class finding the detail is the report's redacted line:
 
 ```bash

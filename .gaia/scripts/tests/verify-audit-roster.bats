@@ -17,10 +17,8 @@
 # check.
 #
 # Every invariant is exercised against FIXTURES injected through --config (the
-# roster) and --root (everything the check reads about that roster: the agent
-# files and the machinery list). No test mutates the repo's real roster or its
-# real machinery list; UAT-024 is the one test that reads them, and it only
-# reads.
+# roster) and --root (the tracked tree coverage reads). No test mutates the
+# repo's real roster; UAT-024 is the one test that reads it, and it only reads.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
@@ -28,20 +26,13 @@ setup() {
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   REPO_ROOT="$( cd "$THIS_DIRECTORY/../../.." && pwd )"
   SCRIPT="$REPO_ROOT/.gaia/scripts/verify-audit-roster.sh"
-  WRITER="$REPO_ROOT/.gaia/scripts/write-audit-remits.sh"
-  REMIT_START='<!-- gaia:audit-remit:start -->'
-  REMIT_END='<!-- gaia:audit-remit:end -->'
   MAINTAINER_START='# gaia:maintainer-only:start'
   MAINTAINER_END='# gaia:maintainer-only:end'
   # A hard failure, not a skip: a `skip` here would silently retire every
-  # test in this suite to skipped-and-green if either committed script ever
-  # went missing, which is the opposite of what a missing file should do.
+  # test in this suite to skipped-and-green if the committed script ever went
+  # missing, which is the opposite of what a missing file should do.
   if [ ! -f "$SCRIPT" ]; then
     printf 'verify-audit-roster.sh missing: %s\n' "$SCRIPT" >&2
-    return 1
-  fi
-  if [ ! -f "$WRITER" ]; then
-    printf 'write-audit-remits.sh missing: %s\n' "$WRITER" >&2
     return 1
   fi
 }
@@ -125,121 +116,19 @@ strip_maintainer_only() {
   ' "$1"
 }
 
-# Scaffolds a fixture root: the roster arrives on stdin, and the agent files and
-# the machinery list are derived from the member names it declares, so a
-# fixture is clean unless a test deliberately breaks one of them.
-#
-# Every stub carries a `## Remit and self-skip` heading, and the remit regions
-# come from the WRITER rather than from a generator here. A hand-rolled region
-# in this helper would be a second implementation of the region format, free to
-# drift from the writer's; invoking the writer cannot drift, and it gives every
-# fixture in this suite free integration coverage of the pair.
+# Scaffolds a fixture root: the roster arrives on stdin. The settings file
+# gives the tracked fixtures a file under .claude/, so their `.claude/**`
+# unowned entry matches something.
 scaffold_root() {
-  local fixture_directory="$1" names member_name
+  local fixture_directory="$1"
   rm -rf "$fixture_directory"
-  mkdir -p "$fixture_directory/.gaia/scripts" "$fixture_directory/.claude/agents" "$fixture_directory/.claude/hooks/lib"
+  mkdir -p "$fixture_directory/.gaia" "$fixture_directory/.claude"
   cat > "$fixture_directory/.gaia/audit-ci.yml"
-  names="$(awk '/^[[:space:]]*-[[:space:]]+name[[:space:]]*:/ {
-    sub(/^[[:space:]]*-[[:space:]]+name[[:space:]]*:[[:space:]]*/, ""); print }' "$fixture_directory/.gaia/audit-ci.yml")"
-  {
-    printf 'AUDIT_MACHINERY_PATHS="$(cat <<%s\n' "'EOF'"
-    for member_name in $names; do printf '.claude/agents/%s.md\n' "$member_name"; done
-    printf 'EOF\n)"\n'
-  } > "$fixture_directory/.claude/hooks/lib/audit-machinery.sh"
-  for member_name in $names; do
-    cat > "$fixture_directory/.claude/agents/$member_name.md" <<MD
----
-name: $member_name
----
-
-# $member_name
-
-## Remit and self-skip
-
-You own things.
-MD
-  done
-  bash "$WRITER" --root "$fixture_directory" --config "$fixture_directory/.gaia/audit-ci.yml" >/dev/null
+  : > "$fixture_directory/.claude/settings.json"
 }
 
 run_root() {
   run bash "$SCRIPT" --root "$1" --config "$1/.gaia/audit-ci.yml"
-}
-
-# --- Region post-processing, for the negative remit fixtures -----------------
-#
-# Each operates on one scaffolded agent file, breaking exactly one property the
-# remit invariant asserts. The fixture stubs carry no markdown bullets outside
-# the region, so a line-oriented edit reaches only the region.
-
-strip_region() {
-  local agent_file="$1"
-  awk -v start_marker="$REMIT_START" -v end_marker="$REMIT_END" '
-    $0 == start_marker { skip = 1; next }
-    $0 == end_marker { skip = 0; next }
-    !skip
-  ' "$agent_file" > "$agent_file.tmp"
-  mv "$agent_file.tmp" "$agent_file"
-}
-
-duplicate_region() {
-  local agent_file="$1" block
-  block="$(awk -v start_marker="$REMIT_START" -v end_marker="$REMIT_END" '
-    $0 == start_marker { in_region = 1 }
-    in_region { print }
-    $0 == end_marker { in_region = 0 }
-  ' "$agent_file")"
-  printf '\n%s\n' "$block" >> "$agent_file"
-}
-
-unbalance_region() {
-  local agent_file="$1"
-  grep -vxF -- "$REMIT_END" "$agent_file" > "$agent_file.tmp"
-  mv "$agent_file.tmp" "$agent_file"
-}
-
-# Moves the end marker to appear BEFORE the start marker: still exactly one
-# of each (start_marker_count=1, end_marker_count=1), so a counts-only classifier reads this as a
-# normal balanced pair, but the pair is reversed and the region cannot be
-# read in file order.
-reverse_region() {
-  local agent_file="$1"
-  awk -v start_marker="$REMIT_START" -v end_marker="$REMIT_END" '
-    $0 == end_marker { next }
-    $0 == start_marker { print end_marker; print; next }
-    { print }
-  ' "$agent_file" > "$agent_file.tmp"
-  mv "$agent_file.tmp" "$agent_file"
-}
-
-drop_region_glob() {
-  local agent_file="$1" glob="$2"
-  grep -vxF -- "- \`$glob\`" "$agent_file" > "$agent_file.tmp"
-  mv "$agent_file.tmp" "$agent_file"
-}
-
-add_region_glob() {
-  local agent_file="$1" glob="$2"
-  awk -v start_marker="$REMIT_START" -v line="- \`$glob\`" '
-    { print }
-    $0 == start_marker { print line }
-  ' "$agent_file" > "$agent_file.tmp"
-  mv "$agent_file.tmp" "$agent_file"
-}
-
-swap_region_globs() {
-  local agent_file="$1"
-  awk -v start_marker="$REMIT_START" -v end_marker="$REMIT_END" '
-    $0 == start_marker { in_region = 1; print; next }
-    $0 == end_marker { in_region = 0; print; next }
-    in_region && /^- `.*`$/ {
-      bullet_count++
-      if (bullet_count == 1) { first = $0; next }
-      if (bullet_count == 2) { print; print first; next }
-    }
-    { print }
-  ' "$agent_file" > "$agent_file.tmp"
-  mv "$agent_file.tmp" "$agent_file"
 }
 
 # One default plus one claimant carrying two globs: enough to permute.
@@ -284,172 +173,6 @@ YAML
   assert_contains "roster clean"
 }
 
-# Member registration: the name prefix and the machinery entry are runtime
-# invariants of the check, exercised through fixtures like every other one.
-
-# bats test_tags=protected
-@test "registration: prefix, registered member, unregistered member, pattern entry, unreadable machinery list" {
-  local fixture_directory="$BATS_TEST_TMPDIR/registration"
-
-  scaffold_root "$fixture_directory" <<'YAML'
-auditors:
-  - name: code-audit-default
-    globs:
-      - "app/**"
-    default: true
-  - name: python-reviewer
-    globs:
-      - "py/**"
-YAML
-  run_root "$fixture_directory"
-  case_status "bad prefix" 1 || return 1
-  case_contains "bad prefix" "member-name-prefix" || return 1
-  case_contains "bad prefix" "python-reviewer" || return 1
-
-  scaffold_root "$fixture_directory" <<'YAML'
-auditors:
-  - name: code-audit-default
-    globs:
-      - "app/**"
-    default: true
-YAML
-  run_root "$fixture_directory"
-  case_status "prefixed, registered member" 0 || return 1
-  case_contains "prefixed, registered member" "roster clean" || return 1
-
-  scaffold_root "$fixture_directory" <<'YAML'
-auditors:
-  - name: code-audit-default
-    globs:
-      - "app/**"
-    default: true
-  - name: code-audit-python
-    globs:
-      - "py/**"
-YAML
-  grep -vxF '.claude/agents/code-audit-python.md' "$fixture_directory/.claude/hooks/lib/audit-machinery.sh" \
-    > "$fixture_directory/machinery.tmp"
-  mv "$fixture_directory/machinery.tmp" "$fixture_directory/.claude/hooks/lib/audit-machinery.sh"
-  run_root "$fixture_directory"
-  case_status "unregistered member" 1 || return 1
-  case_contains "unregistered member" "unregistered-member-definition" || return 1
-  case_contains "unregistered member" ".claude/agents/code-audit-python.md" || return 1
-  case_lacks "unregistered member" ".claude/agents/code-audit-default.md" || return 1
-
-  scaffold_root "$fixture_directory" <<'YAML'
-auditors:
-  - name: code-audit-default
-    globs:
-      - "app/**"
-    default: true
-  - name: code-audit-python
-    globs:
-      - "py/**"
-YAML
-  printf 'AUDIT_MACHINERY_PATHS="$(cat <<%s\n.claude/agents/code-audit-*.md\nEOF\n)"\n' "'EOF'" \
-    > "$fixture_directory/.claude/hooks/lib/audit-machinery.sh"
-  run_root "$fixture_directory"
-  case_status "pattern entry" 0 || return 1
-  case_contains "pattern entry" "roster clean" || return 1
-
-  scaffold_root "$fixture_directory" <<'YAML'
-auditors:
-  - name: code-audit-default
-    globs:
-      - "app/**"
-    default: true
-YAML
-  rm "$fixture_directory/.claude/hooks/lib/audit-machinery.sh"
-  run_root "$fixture_directory"
-  case_status "unreadable machinery list" 1 || return 1
-  case_contains "unreadable machinery list" "unreadable-machinery-list" || return 1
-  case_contains "unreadable machinery list" "AUDIT_MACHINERY_PATHS" || return 1
-}
-
-# SPEC-056 UAT-001/002/003: remit region parity. The roster is the authority on
-# what each member owns; its definition's region must say the same thing, in
-# the same order. Every case asserts the specific slug by name rather than a
-# process-wide exit code: the check emits one block per violation across
-# independent invariants, so an unrelated one firing would mask the case.
-
-@test "remit parity: a missing glob, an un-granted glob and a permuted region each fail, naming the glob" {
-  local fixture_directory="$BATS_TEST_TMPDIR/remit-parity"
-  local agent_file="$fixture_directory/.claude/agents/code-audit-a.md"
-
-  remit_root "$fixture_directory"
-  drop_region_glob "$agent_file" 'a/two/*.ts'
-  run_root "$fixture_directory"
-  case_status "missing glob" 1 || return 1
-  case_contains "missing glob" "remit-glob-missing" || return 1
-  case_contains "missing glob" "code-audit-a" || return 1
-  case_contains "missing glob" "a/two/*.ts" || return 1
-  case_contains "missing glob" "bash .gaia/scripts/write-audit-remits.sh" || return 1
-  # The omission direction only: an omitted glob is not also an over-claim.
-  case_lacks "missing glob" "remit-glob-ungranted" || return 1
-
-  remit_root "$fixture_directory"
-  # In the dialect on purpose, so the undecidable arm cannot fire and blur the
-  # case.
-  add_region_glob "$agent_file" 'zzz-not-granted/**'
-  run_root "$fixture_directory"
-  case_status "un-granted glob" 1 || return 1
-  case_contains "un-granted glob" "remit-glob-ungranted" || return 1
-  case_contains "un-granted glob" "code-audit-a" || return 1
-  case_contains "un-granted glob" "zzz-not-granted/**" || return 1
-  case_contains "un-granted glob" "bash .gaia/scripts/write-audit-remits.sh" || return 1
-  # The over-claim direction only, and distinguishable from the missing-glob block.
-  case_lacks "un-granted glob" "remit-glob-missing" || return 1
-
-  # Proves parity is ordered, not a set comparison: the region holds exactly
-  # the roster's globs and still fails.
-  remit_root "$fixture_directory"
-  swap_region_globs "$agent_file"
-  run_root "$fixture_directory"
-  case_status "permuted region" 1 || return 1
-  case_contains "permuted region" "remit-glob-order" || return 1
-  case_contains "permuted region" "code-audit-a" || return 1
-  case_contains "permuted region" "position: 1" || return 1
-  case_contains "permuted region" "roster:   a/one/**" || return 1
-  case_contains "permuted region" "region:   a/two/*.ts" || return 1
-  case_contains "permuted region" "bash .gaia/scripts/write-audit-remits.sh" || return 1
-  case_lacks "permuted region" "remit-glob-missing" || return 1
-  case_lacks "permuted region" "remit-glob-ungranted" || return 1
-}
-
-# SPEC-056 UAT-004: the region's SHAPE. A region that cannot be read leaves
-# nothing to compare, so each of the three is its own finding and none of them
-# is reported as parity-clean.
-
-@test "remit region shape: none, two, unbalanced, reversed each fail and are never reported parity-clean" {
-  # The reversed case: a single balanced pair (start=1, end=1) whose end sits
-  # above its start, which counting alone would read as replaceable.
-  local shape slug agent_file fixture_directory
-  for shape in strip:missing-remit-region duplicate:duplicate-remit-region unbalance:unbalanced-remit-region reverse:reversed-remit-region; do
-    slug="${shape#*:}"
-    shape="${shape%%:*}"
-    fixture_directory="$BATS_TEST_TMPDIR/remit-shape-$shape"
-    remit_root "$fixture_directory"
-    agent_file="$fixture_directory/.claude/agents/code-audit-a.md"
-    case "$shape" in
-      strip)     strip_region "$agent_file" ;;
-      duplicate) duplicate_region "$agent_file" ;;
-      unbalance) unbalance_region "$agent_file" ;;
-      reverse)   reverse_region "$agent_file" ;;
-    esac
-    run_root "$fixture_directory"
-    case_status "$shape" 1 || return 1
-    case_contains "$shape" "$slug" || return 1
-    case_contains "$shape" "code-audit-a" || return 1
-    case_contains "$shape" "bash .gaia/scripts/write-audit-remits.sh" || return 1
-    case_lacks "$shape" "roster clean" || return 1
-  done
-}
-
-# SPEC-056 UAT-005: a region glob the bounded dialect cannot decide FAILS. The
-# only way a rejected glob reaches a region is a roster that grants one, and
-# the two fixtures below cover the default member and a lone claimant. A
-# default plus one claimant is the whole adopter roster shape.
-
 undecidable_remit_root() {
   # <fixture-dir> <default-glob> <claimant-glob>
   scaffold_root "$1" <<YAML
@@ -465,7 +188,7 @@ YAML
   run_root "$1"
 }
 
-@test "undecidable remit glob: granted to the DEFAULT member or to a LONE claimant fails" {
+@test "undecidable member glob: granted to the DEFAULT member or to a LONE claimant fails" {
   local glob position
   for position in default claimant; do
     for glob in 'a/[a-z].ts' 'a/{b,c}/x.ts' 'a/?.ts' 'a/\x.ts' 'app/**.ts' 'a/***/b'; do
@@ -497,32 +220,21 @@ drifted_reader_sandbox() {
   stage_roster_check "$sandbox/.gaia/scripts" \
     sed 's|if (glob != "") print "RAW", member, glob|if (glob != "" \&\& glob != "a/**") print "RAW", member, glob|'
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh" "$sandbox/.claude/hooks/lib/audit-scope.sh"
-  cp "$REPO_ROOT/.claude/hooks/lib/audit-machinery.sh" "$sandbox/.claude/hooks/lib/audit-machinery.sh"
-  # The writer resolves the check beside itself, so a copy here observes the
-  # perturbation rather than the repo's real scrape. That is what makes the
-  # writer's half of "one scrape, shared" testable at all.
-  cp "$WRITER" "$sandbox/.gaia/scripts/write-audit-remits.sh"
   grep -qF 'glob != "a/**"' "$sandbox/.gaia/scripts/verify-audit-roster.sh"
 }
 
 @test "reader drift: a scrape that disagrees with the classifier fails, naming the member" {
-  # The perturbed check's own observable output changes, so the shared scrape
-  # is load-bearing on the check's side as well as the writer's.
   local sandbox="$BATS_TEST_TMPDIR/drift-sandbox"
   drifted_reader_sandbox "$sandbox"
   local fixture_directory="$BATS_TEST_TMPDIR/drift-fixture"
-  drift_writer_fixture "$fixture_directory"
+  drift_fixture "$fixture_directory"
   run bash "$sandbox/.gaia/scripts/verify-audit-roster.sh" --root "$fixture_directory" --config "$fixture_directory/.gaia/audit-ci.yml"
   case_status "drifted scrape" 1 || return 1
   case_contains "drifted scrape" "roster-reader-drift" || return 1
   case_contains "drifted scrape" "code-audit-a" || return 1
 }
 
-# SPEC-056 UAT-011: the writer reads the roster through THIS check's scrape,
-# so there is one scrape between the two scripts, not two. Perturbing it must
-# change what both observe.
-
-drift_writer_fixture() {
+drift_fixture() {
   scaffold_root "$1" <<'YAML'
 auditors:
   - name: code-audit-default
@@ -534,38 +246,6 @@ auditors:
       - "a/**"
       - "a/b/*.ts"
 YAML
-}
-
-@test "SPEC-056 UAT-011: perturbing the scrape changes what the writer generates" {
-  local sandbox="$BATS_TEST_TMPDIR/drift-sandbox-writer"
-  drifted_reader_sandbox "$sandbox"
-  local fixture_directory="$BATS_TEST_TMPDIR/drift-writer-fixture"
-  drift_writer_fixture "$fixture_directory"
-  local agent="$fixture_directory/.claude/agents/code-audit-a.md"
-  # scaffold_root ran the REAL writer against the real check, so both globs are
-  # in the region.
-  grep -qF -- "- \`a/**\`" "$agent"
-  # The sandbox writer resolves the perturbed check beside it, whose scrape
-  # drops a/**, so the region it regenerates drops it too.
-  bash "$sandbox/.gaia/scripts/write-audit-remits.sh" --root "$fixture_directory" --config "$fixture_directory/.gaia/audit-ci.yml" >/dev/null
-  grep -qF -- "- \`a/**\`" "$agent" && return 1
-  grep -qF -- "- \`a/b/*.ts\`" "$agent"
-  # And the real writer puts it back, which is what makes the difference
-  # attributable to the perturbation rather than to the writer.
-  bash "$WRITER" --root "$fixture_directory" --config "$fixture_directory/.gaia/audit-ci.yml" >/dev/null
-  grep -qF -- "- \`a/**\`" "$agent"
-}
-
-@test "SPEC-056 UAT-011: the writer carries no second roster scrape" {
-  # The structural half. Not `grep -qE 'globs[[:space:]]*:'`: the scrape's own
-  # line is `if (raw ~ /^[[:space:]]+globs[[:space:]]*:/)`, where the character
-  # after `globs` is a literal `[`, so that ERE would miss the scrape and match
-  # only finding-block printf lines. A verbatim copy would sail past it. These
-  # two state names are the scrape's own, and the last line is the positive
-  # control that they still name something real.
-  grep -qF 'in_globs' "$WRITER" && return 1
-  grep -qF 'in_auditors' "$WRITER" && return 1
-  grep -qF 'in_globs' "$SCRIPT"
 }
 
 # The maintainer-only lockstep block
@@ -595,7 +275,6 @@ YAML
   mkdir -p "$sandbox/.gaia/scripts" "$sandbox/.claude/hooks/lib"
   stage_roster_check "$sandbox/.gaia/scripts" strip_maintainer_only
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh" "$sandbox/.claude/hooks/lib/audit-scope.sh"
-  cp "$REPO_ROOT/.claude/hooks/lib/audit-machinery.sh" "$sandbox/.claude/hooks/lib/audit-machinery.sh"
 
   local fixture_directory="$BATS_TEST_TMPDIR/stripped-fixture"
   scaffold_root "$fixture_directory" <<'YAML'
@@ -619,12 +298,9 @@ YAML
 # Read-only
 
 @test "the check never writes: the fixture root is byte-identical after a failing and a passing run" {
-  # A check that repaired a drifted region rather than reporting it would be
-  # indistinguishable from a clean run unless the clean run is pinned too.
   # Fixture byte-identity, never git status: $BATS_TEST_TMPDIR is not a git repo.
   local fixture_directory="$BATS_TEST_TMPDIR/readonly" before after
-  remit_root "$fixture_directory"
-  drop_region_glob "$fixture_directory/.claude/agents/code-audit-a.md" 'a/two/*.ts'
+  undecidable_remit_root "$fixture_directory" 'zzz-default-only/**' 'a/?.ts'
   before="$(find "$fixture_directory" -type f -exec shasum {} + | sort)"
   run_root "$fixture_directory"
   case_status "failing path" 1 || return 1
@@ -648,7 +324,7 @@ YAML
   return 0
 }
 
-# Invariant 7: every tracked path resolves an owner (#1245).
+# Coverage: every tracked path resolves an owner (#1245).
 #
 # The universe is the tracked file list of the repository ROOTED AT --root, so
 # these fixtures `git init` and `git add` rather than being bare directories.
@@ -673,9 +349,8 @@ scaffold_tracked_root() {
 }
 
 # The roster every test in this section starts from: two claimants plus the
-# default, and an `unowned:` list covering the scaffolding itself (the roster,
-# the agent files and the machinery list) so a fixture is clean unless the
-# test deliberately adds an unowned path.
+# default, and an `unowned:` list covering the scaffolding itself (the roster)
+# so a fixture is clean unless the test deliberately adds an unowned path.
 tracked_roster() {
   cat <<'YAML'
 auditors:
@@ -723,7 +398,6 @@ stripped_check() {
   mkdir -p "$sandbox/.gaia/scripts" "$sandbox/.claude/hooks/lib"
   stage_roster_check "$sandbox/.gaia/scripts" strip_maintainer_only
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh" "$sandbox/.claude/hooks/lib/audit-scope.sh"
-  cp "$REPO_ROOT/.claude/hooks/lib/audit-machinery.sh" "$sandbox/.claude/hooks/lib/audit-machinery.sh"
   printf '%s\n' "$sandbox/.gaia/scripts/verify-audit-roster.sh"
 }
 
@@ -845,10 +519,7 @@ YAML
 
 @test "coverage: a roster carrying no auditors skips the coverage invariant" {
   # There is no roster to classify against, and audit_scope_init returns
-  # non-zero on it. The exit status is 1 either way (unreadable-machinery-list
-  # fires first, since a roster with no auditors names no member to register),
-  # so nothing green is at stake; the skip keeps not-run from reading as a
-  # coverage verdict.
+  # non-zero on it. The skip keeps not-run from reading as a coverage verdict.
   local fixture_directory="$BATS_TEST_TMPDIR/cov-no-auditors"
   scaffold_root "$fixture_directory" <<'YAML'
 default_mode: local
@@ -856,8 +527,6 @@ YAML
   git init -q "$fixture_directory"
   git -C "$fixture_directory" add -A
   run_root "$fixture_directory"
-  [ "$status" -eq 1 ]
-  assert_contains "unreadable-machinery-list"
   assert_contains "carries no auditors"
   # The spurious ownerless findings an empty roster would produce.
   grep -qF "ownerless-path" <<<"$output" && return 1
@@ -866,7 +535,7 @@ YAML
 
 # --- Zero-match globs ----------------------------------------------------------
 #
-# Every remit glob and every `unowned:` glob matches at least one tracked file,
+# Every member glob and every `unowned:` glob matches at least one tracked file,
 # unless the allowlist inside the script names it. The fixtures below start from
 # a tracked root where every glob matches, so each failure is the one glob the
 # test adds.
@@ -933,10 +602,11 @@ YAML
   grep -qF 'push_fixes: true' "$with_key/.gaia/audit-ci.yml"
   run_root "$with_key"
   [ "$status" -eq 0 ]
-  assert_contains "roster clean"
-  with_output="$(bash "$SCRIPT" --emit-roster --root "$with_key" --config "$with_key/.gaia/audit-ci.yml")"
-  without_output="$(bash "$SCRIPT" --emit-roster --root "$without_key" --config "$without_key/.gaia/audit-ci.yml")"
-  [ -n "$with_output" ]
+  with_output="${output//$with_key/<root>}"
+  run_root "$without_key"
+  [ "$status" -eq 0 ]
+  without_output="${output//$without_key/<root>}"
+  grep -qF "roster clean" <<<"$with_output"
   [ "$with_output" = "$without_output" ]
 }
 
@@ -1041,7 +711,6 @@ light_root() {
   mkdir -p "$scratch/.gaia/scripts" "$scratch/.claude/hooks/lib"
   stage_roster_check "$scratch/.gaia/scripts" cat
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh" "$scratch/.claude/hooks/lib/audit-scope.sh"
-  cp "$REPO_ROOT/.claude/hooks/lib/audit-machinery.sh" "$scratch/.claude/hooks/lib/audit-machinery.sh"
   printf '\naudit_glob_matches() { return 2; }\n' >> "$scratch/.claude/hooks/lib/audit-scope.sh"
   light_root "$BATS_TEST_TMPDIR/light-matcher-failure" true 50 'cfg/exact.ts'
   run bash "$scratch/.gaia/scripts/verify-audit-roster.sh" --root "$BATS_TEST_TMPDIR/light-matcher-failure" --config "$BATS_TEST_TMPDIR/light-matcher-failure/.gaia/audit-ci.yml"
@@ -1124,18 +793,6 @@ YAML
   case_contains "default member" "the default member cannot carry the key" || return 1
 }
 
-@test "release-skip key: --emit-roster prints one RELEASESKIP record for the keyed member only" {
-  local fixture_directory="$BATS_TEST_TMPDIR/skip-emit"
-  skip_key_roster '    skip_gaia_release_changes: true' | scaffold_root "$fixture_directory"
-  run bash "$SCRIPT" --emit-roster --root "$fixture_directory" --config "$fixture_directory/.gaia/audit-ci.yml"
-  [ "$status" -eq 0 ]
-  [ "$(grep -c '^RELEASESKIP' <<<"$output")" -eq 1 ]
-  printf '%s\n' "$output" | grep -qxF "$(printf 'RELEASESKIP\tcode-audit-a\ttrue')"
-  printf '%s\n' "$output" | grep -qxF "$(printf 'RAW\tcode-audit-a\ta/**')"
-  printf '%s\n' "$output" | grep -qxF "$(printf 'MEMBER\tcode-audit-default')"
-  printf '%s\n' "$output" | grep -qxF "$(printf 'DEFAULT\tcode-audit-default')"
-}
-
 # A copy of the check whose scrape never reads the key as true, beside the
 # classifier library that does.
 skip_drift_sandbox() {
@@ -1145,20 +802,18 @@ skip_drift_sandbox() {
     sed 's|\$1 == "RELEASESKIP" \&\& \$3 == "true"|$1 == "RELEASESKIP" \&\& $3 == "never"|'
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh" "$sandbox/.claude/hooks/lib/audit-scope.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/audit-scope-release.sh" "$sandbox/.claude/hooks/lib/audit-scope-release.sh"
-  cp "$REPO_ROOT/.claude/hooks/lib/audit-machinery.sh" "$sandbox/.claude/hooks/lib/audit-machinery.sh"
   grep -qF '$3 == "never"' "$sandbox/.gaia/scripts/verify-audit-roster-dialect.sh"
 }
 
-@test "release-skip key: a scrape that misreads the key is roster-reader-drift and withholds remit parity" {
+@test "release-skip key: a scrape that misreads the key is roster-reader-drift and withholds the dialect verdict" {
   local fixture_directory="$BATS_TEST_TMPDIR/skip-drift"
-  skip_key_roster '    skip_gaia_release_changes: true' | scaffold_root "$fixture_directory"
-  # A real remit-parity violation, so a withheld verdict is observable.
-  sed -i.bak '/^- `a\/b\/\*\.ts`$/d' "$fixture_directory/.claude/agents/code-audit-a.md"
-  rm -f "$fixture_directory/.claude/agents/code-audit-a.md.bak"
+  # A real dialect violation, so a withheld verdict is observable.
+  skip_key_roster '    skip_gaia_release_changes: true' | sed 's|"a/b/\*\.ts"|"a/?.ts"|' | scaffold_root "$fixture_directory"
+  grep -qF '"a/?.ts"' "$fixture_directory/.gaia/audit-ci.yml"
 
   run_root "$fixture_directory"
   [ "$status" -eq 1 ]
-  assert_contains "remit-glob-missing"
+  assert_contains "undecidable-remit-glob"
   grep -qF 'roster-reader-drift' <<<"$output" && return 1
 
   local sandbox="$BATS_TEST_TMPDIR/skip-drift-sandbox"
@@ -1168,7 +823,7 @@ skip_drift_sandbox() {
   assert_contains "roster-reader-drift"
   assert_contains "member: code-audit-a"
   assert_contains "skip_gaia_release_changes"
-  grep -qF 'remit-glob-missing' <<<"$output" && return 1
+  grep -qF 'undecidable-remit-glob' <<<"$output" && return 1
   true
 }
 
@@ -1211,8 +866,7 @@ YAML
     mkdir -p "$scratch/.gaia/scripts" "$scratch/.claude/hooks/lib"
     stage_roster_check "$scratch/.gaia/scripts" cat
     cp "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh" "$scratch/.claude/hooks/lib/audit-scope.sh"
-    cp "$REPO_ROOT/.claude/hooks/lib/audit-machinery.sh" "$scratch/.claude/hooks/lib/audit-machinery.sh"
-    # Positive control: the full copy decides the repo's roster clean, so an
+      # Positive control: the full copy decides the repo's roster clean, so an
     # exit 1 below is the sibling's doing and not the fixture's.
     run bash "$scratch/.gaia/scripts/verify-audit-roster.sh" --root "$REPO_ROOT"
     [ "$status" -eq 0 ] || { printf 'control failed for %s: %s\n' "$sibling_name" "$output" >&2; return 1; }

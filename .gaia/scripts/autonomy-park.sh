@@ -20,10 +20,8 @@
 #   2. pushes the branch to origin
 #   3. comments on the PR, when there is one and --no-comment is absent, with
 #      the reason's headline, the detail and how to resume, or with the text
-#      of --body-file (the audit driver's park comment); a reason whose
-#      `grant_line` is true adds the typed grant line, read from
-#      `audit-loop-eval.sh brief`. The comment is edited in place under its marker when the
-#      account `gh api user` names wrote one, else posted anew. A `question`
+#      of --body-file (the audit driver's park comment). The comment is
+#      edited in place under its marker when the account `gh api user` names wrote one, else posted anew. A `question`
 #      park always posts anew, under its own marker. With --body-file, --detail
 #      feeds only STATE.md: it is neither posted nor scanned.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
@@ -107,8 +105,7 @@ reason_entry="$(jq -ce --arg code "$reason" '
   select(.schema == 1 and (.marker_file | type == "string" and test("^[A-Za-z0-9._-]+$")))
   | .reasons[$code] // empty
   | select((.summary | type == "string") and (.headline | type == "string") and (.resume | type == "string")
-      and (.requires_pr | type == "boolean") and (.grant_line | type == "boolean")
-      and (.requires_detail | type == "boolean"))' "$PARK_REASONS_FILE" 2>/dev/null)" ||
+      and (.requires_pr | type == "boolean") and (.requires_detail | type == "boolean"))' "$PARK_REASONS_FILE" 2>/dev/null)" ||
   park_fail "unknown reason code '$reason' (known: $(jq -r '.reasons | keys | join(", ")' "$PARK_REASONS_FILE" 2>/dev/null))" 2
 marker_name="$(jq -r '.marker_file' "$PARK_REASONS_FILE")"
 summary="$(printf '%s' "$reason_entry" | jq -r '.summary')"
@@ -148,14 +145,6 @@ branch_key="$(gaia_branch_normalize "$branch")"
 case "$branch_key" in *..* | *//* | /* | */) park_fail "branch '$branch' cannot name a run folder" 2 ;; esac
 head_sha="$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)" || park_fail "cannot read HEAD" 2
 
-grant_line=""
-if [ "$(printf '%s' "$reason_entry" | jq -r '.grant_line')" = true ]; then
-  grant_line="$(bash "$PARK_SCRIPT_DIRECTORY/audit-loop-eval.sh" brief --root "$tree_root" 2>/dev/null |
-    jq -r '.grant_line // empty' 2>/dev/null)"
-  [[ "$grant_line" =~ ^audit-grant\ [0-9]+$ ]] ||
-    park_fail "no grant line: audit-loop-eval.sh brief returned none for '$branch'" 2
-fi
-
 run_directory="$main_root/.gaia/local/runs/$branch_key"
 state_file="$run_directory/STATE.md"
 marker_file="$run_directory/$marker_name"
@@ -191,7 +180,6 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
     else
       printf '**%s**\n\n%s\n\n%s\n' "$headline" "$detail" "$resume"
     fi
-    [ -z "$grant_line" ] || printf '\n```\n%s\n```\n' "$grant_line"
   } > "$comment_file"
 fi
 
@@ -217,7 +205,6 @@ fi
   printf -- '- Head: %s\n' "$head_sha"
   [ -z "$detail" ] || printf -- '- Detail: %s\n' "$(printf '%s' "$detail" | tr '\n' ' ')"
   printf -- '- Resume: %s\n' "$resume"
-  [ -z "$grant_line" ] || printf -- '- Grant line: `%s`\n' "$grant_line"
 } > "$scratch/STATE.md" || park_fail "cannot write the run state"
 mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 

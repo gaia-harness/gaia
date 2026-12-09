@@ -4,7 +4,7 @@ status: active
 package: react-doctor
 role: react-quality-scanner
 created: 2026-06-23
-updated: 2026-11-21
+updated: 2026-12-10
 tags: [dependency, quality, ci]
 ---
 
@@ -17,7 +17,7 @@ Deterministic scanner for React security, performance, correctness, and accessib
 - Config: `apps/web/doctor.config.ts`. GAIA ships exactly one config file (see Single config below).
 - Run: `npx -y react-doctor@<version> .`, at the version `.gaia/react-doctor-version` pins; the audit oracle and the skill's commands both run it. react-doctor is not a project dependency, so the config stays a plain `export default` and does not import react-doctor's config type.
 - Install (`/gaia-init`, `/setup-gaia`): `/gaia-init` runs the script at the end of its dependency step, before anything reads `apps/web/`, so the session that runs onboarding lists the skill; `/setup-gaia`'s install-tools probe then finds the skill and records the step, and installs it only when the probe finds none. A `/setup-gaia` run in a session that already read a file under `apps/web/` installs the skill after that folder's skill scan, so it appears from the next session. `.gaia/scripts/install-react-doctor.sh` renders GAIA's own skill from `.gaia/templates/react-doctor/` into `<web member path>/.claude/skills/react-doctor/` (`apps/web` in a stock project; gitignored, kept per-machine, never committed), substituting the pinned version. It never runs react-doctor's own installer: that skill claims Claude Code's built-in `/doctor` and fetches instructions from react-doctor's website at run time, and the installer's other writes (CI workflow, commit-hook block, package script, devDependency, lockfile churn) are project churn. `--refresh`, which the cleanup after a `/update-gaia` merge runs, replaces the whole skill directory, including a skill react-doctor's installer wrote.
-- Runs automatically pre-merge inside the [[Code Review Audit Agent]] (alongside [[knip]] and [[pnpm-audit]]). Findings are advisory and never block the audit marker.
+- Runs pre-merge as one of the specialist audit's advisory oracles ([[Audit Driver#The specialist bound]]), alongside [[knip]] and [[pnpm-audit]]. Findings are advisory and never block the audit's verdict.
 - Not part of the [[Quality Gate]] (pre-commit).
 
 - The audit invocation uses `--scope changed`; `--diff` is a deprecated hidden alias for it. The command lives in `.gaia/scripts/audit-frontend-oracles.sh`.
@@ -54,4 +54,4 @@ Findings fall into three buckets:
 
 Suppress with the narrowest control: prefer a per-path `ignore.overrides` entry over a blanket rule-off. Every suppression carries a comment with the evidence so it can be re-evaluated when the ruleset changes.
 
-See [[Quality Gate]], [[Code Review Audit Agent]].
+See [[Quality Gate]], [[Audit Driver]].

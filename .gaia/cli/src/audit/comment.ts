@@ -161,9 +161,15 @@ const bulletSection = (heading: string, items: readonly string[]): string[] =>
     []
   : [heading, '', ...items.map((item) => `- ${item}`), ''];
 
+/** Opens each finding line of the findings span; `/gaia-codify` keys on it. */
+export const FINDING_LINE_PREFIX = '<!-- gaia-audit-finding:';
+
+/** What a finding-line field holds when its text is empty. */
+export const EMPTY_FIELD_VALUE = 'none';
+
 // A field value carries no space, so the key's fields split on spaces.
 const keyValue = (text: string): string =>
-  defuseMarkup(text).trim().replaceAll(/\s+/g, '-') || 'none';
+  defuseMarkup(text).trim().replaceAll(/\s+/g, '-') || EMPTY_FIELD_VALUE;
 
 const runLine = (summary: AuditSummary): string => {
   const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';
@@ -181,7 +187,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
     runLine(summary),
     ...visible.map(
       (finding) =>
-        `<!-- gaia-audit-finding: v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
+        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0} -->`
     ),
     `<!-- gaia-audit-diverted: ${diverted} -->`,
     FINDINGS_END,

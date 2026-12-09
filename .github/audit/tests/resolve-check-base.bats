@@ -7,7 +7,7 @@
 # HEAD on which the named check concluded SUCCESS, or the main ref for a
 # full-scope fallback.
 #
-# Like resolve-audit-base.bats, each test runs in an isolated `git init`'d temp
+# Each test runs in an isolated `git init`'d temp
 # dir whose HEAD sits on a FEATURE branch off `main`, so the merge-base bound
 # leaves the branch's own commits walkable. There is no `origin` remote, so the
 # fallback main ref resolves to the local `main` branch ("main").
@@ -152,8 +152,7 @@ EOF
 }
 
 # -----------------------------------------------------------------------------
-# Which ref the full-scope fallback names. This helper mirrors
-# resolve-audit-base.sh's fallback contract, so a pull request stacked on a
+# Which ref the full-scope fallback names. A pull request stacked on a
 # branch other than the default one falls back to ITS OWN base here too:
 # falling back to the default would re-run the check over the base branch's
 # whole divergence. The sandbox has no remote, which

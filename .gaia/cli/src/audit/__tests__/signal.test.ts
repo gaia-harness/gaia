@@ -105,7 +105,7 @@ describe('specialistAuditSignal: changed paths', () => {
 
   test.each([
     '.gaia/audit/prompts/distiller.md',
-    '.gaia/scripts/audit-code-review.sh',
+    '.gaia/scripts/audit-code-review-child.sh',
     '.gaia/autonomy-protected-paths.json',
     SIGNAL_FILE,
     '.gaia/audit/full-audit-signal.json',

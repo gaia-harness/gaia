@@ -11,17 +11,16 @@
 # request.
 #
 # The sub-agent rule denies a sub-agent the git that changes state;
-# lib/subagent-git-policy.sh holds the subcommands and the exempt agents. Its
-# outcome for each payload, read by lib/payload-agent.sh:
+# lib/subagent-git-policy.sh holds the subcommands. Its outcome for each
+# payload, read by lib/payload-agent.sh:
 #   - no `agent_id` key (the main thread): allowed;
-#   - a well-formed `agent_id` with an `agent_type` on the exempt list: allowed;
-#   - any other sub-agent, a fork included: a listed subcommand in this
+#   - any sub-agent, a fork included: a listed subcommand in this
 #     repository is denied, except in the linked worktree isolation made for
 #     that agent (lib/subagent-git-policy.sh); read-only git (`status`, `diff`, `log`,
 #     `stash list`, `stash show`) and git aimed at another repository are
 #     allowed;
 #   - an `agent_id` key whose value is malformed, or an `agent_type` that is
-#     missing or malformed: still a sub-agent and not exempt, so denied;
+#     missing or malformed: still a sub-agent, so denied;
 #   - a payload that is not JSON: the whole guard stands down, so allowed.
 #
 # Honest limits of the command-config rule: a file edit inside `.git/` is not a
@@ -230,7 +229,7 @@ set +e
 # shellcheck source=lib/subagent-git-policy.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/subagent-git-policy.sh" ] && . "$_jq_library_directory/subagent-git-policy.sh" 2>/dev/null
 set -e
-for _required in gaia_payload_agent_read:payload-agent subagent_git_segment_denied:subagent-git-policy subagent_git_exempt:subagent-git-policy; do
+for _required in gaia_payload_agent_read:payload-agent subagent_git_segment_denied:subagent-git-policy; do
   if ! type "${_required%%:*}" >/dev/null 2>&1; then
     printf 'BLOCKED: block-main-destructive-git.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${_required#*:}" >&2
     exit 2
@@ -244,11 +243,9 @@ done
 gaia_payload_agent_read "$payload"
 subagent_git_restricted=0
 if [ "$GAIA_PAYLOAD_AGENT_PRESENT" -eq 1 ]; then
-  if [ -z "$GAIA_PAYLOAD_AGENT_ID" ] || ! subagent_git_exempt "$GAIA_PAYLOAD_AGENT_TYPE"; then
-    subagent_git_restricted=1
-    if subagent_git_own_tree_command "$GAIA_PAYLOAD_AGENT_ID" "$command"; then
-      subagent_git_restricted=0
-    fi
+  subagent_git_restricted=1
+  if subagent_git_own_tree_command "$GAIA_PAYLOAD_AGENT_ID" "$command"; then
+    subagent_git_restricted=0
   fi
 fi
 

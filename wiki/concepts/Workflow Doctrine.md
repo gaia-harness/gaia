@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-03
+updated: 2026-12-10
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -18,7 +18,7 @@ The doctrine names four roles because each failure it guards against has a diffe
 
 The main thread alone owns git that changes state, and runs the Quality Gate once per commit. Running it per executor multiplies a slow gate by the number of dispatches and checks half-built states nobody will commit. The operative wording lives in [`.claude/doctrine/execution.md`](../../.claude/doctrine/execution.md). When a running command defines its own contract, such as a debt fix's inline flow (a budget batch runs one gate over its combined diff before its per-part commits), that contract governs where it differs from the doctrine.
 
-No dispatched agent is exempt from the executor and advisor limits. The pre-merge audit is `gaia audit run` ([[Audit Driver]]), whose fix rounds run in its own child sessions, not in an agent the main thread dispatches. `audit-loop-unit`, the old loop's depth-2 orchestrator, is not dispatched: the bound hook that capped its rounds is not registered.
+No dispatched agent is exempt from the executor and advisor limits. The pre-merge audit is `gaia audit run` ([[Audit Driver]]), whose review and fix stages run in its own child sessions, not in an agent the main thread dispatches.
 
 ## Inline floor
 
@@ -33,7 +33,7 @@ Models are ranked by fit to the task class. Fit has two halves: the reasoning de
 | extraction, classification, inventory | Haiku | Each item is decided by a written rule and the result is checkable: a JSON array verified with a count, or a fixed template. Narrow focus keeps it on the brief. At a `low` session effort it can stop early in a long agent prompt. Not for code changes. | A twentieth of Sonnet's input and output rates and a tenth of its cache-read rate, for prompts up to 100k tokens. A prompt over 100k tokens pays five times those rates. |
 | judgment sweep | Sonnet | Wide reads where each item needs a call, such as research, refutation, or verification reads, returning a small result. The brief carries the judgment, and narrow focus keeps each call inside it. | Half of Opus's rate on every tier, cache reads included. |
 | scoped implementation | Sonnet | A bounded change with a written plan and a verifier behind it. The plan carries the judgment, and Sonnet stays inside the brief. At a `max` session effort it reaches for extra review, extra sub-agents, and out-of-scope edits. | Half of Opus's rate on every tier, cache reads included. |
-| review and adversarial check | Opus | Finding what a change got wrong needs sustained judgment and the wider view. The Code Audit Team members are this class. | Top-model rates. A missed defect costs more than the rate difference. |
+| review and adversarial check | Opus | Finding what a change got wrong needs sustained judgment and the wider view. The audit driver's review, judge and prose-check children are this class. | Top-model rates. A missed defect costs more than the rate difference. |
 | synthesis | Opus (Fable when the session is on it or the user picks it) | Wording, positioning, architecture, and design decisions where one weak choice propagates into everything after it. | Top-model rates; Fable's input and output rates are two and a half times Opus's. Fit selects it. |
 | lookup, scaffold, mechanical | Haiku | The answer is fixed by a template, a rule id, or a written convention: scaffolding from a pattern, a fix keyed to a lint or accessibility rule id, a rule-based check. Reasoning depth adds nothing the template does not already carry. | Fit selects it and the lower price follows. A pin is a ceiling: an inline skill's pin holds for the rest of the turn it loads in, so a skill that triggers in the middle of general implementation work is not this class. |
 
@@ -50,8 +50,9 @@ Among the doctrine sources (the rule, `.claude/doctrine/execution.md`, and this 
 
 - Frontmatter `model:` in skills and agents: `.claude/skills/*/SKILL.md`, `apps/web/.claude/skills/*/SKILL.md`, `.claude/agents/*.md`. A skill pins only for the lookup, scaffold, mechanical row; [[Deliberate Configuration Asymmetries]] records which skills pin and why.
 - Dispatch pins in playbooks: `.claude/skills/gaia/references/cleanse.md`, `.claude/skills/gaia/references/fitness.md`, `.claude/skills/gaia/references/worthiness-step.md` (the test fixer), `.claude/skills/gaia/references/wiki.md` and its stage files `.claude/skills/gaia/references/wiki/*.md`, the update-deps wave and override-audit agents in `.claude/skills/update-deps/SKILL.md`, and the bump agents in `.claude/skills/update-gaia/references/conflict-flow.md`.
-- The review child's model pin: `.gaia/scripts/audit-code-review.sh`, whose `audit-code-review-child.sh` library passes `--model opus` (the review and adversarial check row).
-- Executed wiki pages: `wiki/concepts/Audit Round Procedure.md` (the fixer dispatch).
+<!-- gaia:maintainer-only:start -->
+- The audit driver's child pins: the `model:` of each stage's child spec under `.gaia/cli/src/audit/` (`review.ts`, `judge.ts` and `prose-check.ts` on the review and adversarial check row; `brief.ts` and `fix-session.ts` on Sonnet).
+<!-- gaia:maintainer-only:end -->
 - Descriptive wiki pages that restate a pin: `wiki/concepts/Wiki Sync.md`, `wiki/concepts/Wiki Consolidate.md`, `wiki/decisions/Deliberate Configuration Asymmetries.md`.
 
 ## Run folder and checkpoint
@@ -68,7 +69,7 @@ A resumed session reads `STATE.md` and the artifact listing and nothing else. Th
 
 Claude cannot see its own context reading, so a long session has no way to notice it is running heavy. A PostToolUse hook reads the per-session reading the statusline writes and, once per band from red upward, injects [`.claude/doctrine/context-checkpoint.md`](../../.claude/doctrine/context-checkpoint.md) with the session id and the resolved save path above it. That file owns the rule: what each band means, where to save, what to ask, and what to recommend. This page does not restate it.
 
-The hook stays silent for sub-agents, when there is no fresh reading, and while the audit loop holds the session: its state file for the branch shows this session's latest unit still running (no `unit-<u>.json` yet), or the branch's latest checkpoint (of any session) carries this session, is answered, and has no unit admitted after it. The bands come from `.gaia/scripts/context-checkpoint-lib.sh`, the same source the statusline reads, so the two never disagree. Marks live per session: a session resumed after `/clear` starts unmarked and is checked afresh, while compaction keeps its marks.
+The hook stays silent for sub-agents and when there is no fresh reading. The bands come from `.gaia/scripts/context-checkpoint-lib.sh`, the same source the statusline reads, so the two never disagree. Marks live per session: a session resumed after `/clear` starts unmarked and is checked afresh, while compaction keeps its marks.
 
 ## Rate-limit checkpoint
 
@@ -98,6 +99,21 @@ A per-session marker holds the last injected key. `startup` and PostToolUse skip
 
 What the platform documents, as current behavior: `startup`, `resume`, `clear`, and `compact` are all SessionStart sources, and compaction fires SessionStart. PostToolUse `additionalContext` is documented generally, but the documentation does not state it for Bash or EnterWorktree specifically, so the mid-session triggers are best-effort and the SessionStart triggers are the guaranteed path. Injected text is saved in the transcript and replayed on resume; whether a resumed session keeps its `session_id` is not documented, which is why resume always re-injects.
 
+## No-op guard against silent subagents
+
+A dispatched agent can return a harness-reminder echo, or nothing, instead of doing the work, and an absent report reads as "it found nothing". `.gaia/scripts/audit-noop-detect.sh --shape agent-report-file` classifies the agent's output file without loading any finding into the caller's context: the dispatcher pre-clears the path (`rm -f`), the agent writes its result there, and the file is real when it exists, parses, and its report array resolves (the top-level value, or the value at `--report-key <key>`). A caller that knows its denominator passes `--expect-count <n>` or `--min-count <n>` (mutually exclusive), because a truncated write parses fine. An empty array with no count is real: "the agent wrote an empty answer" is a result, "the agent wrote nothing" is not. The script's header owns the exit codes.
+
+### The terminal action
+
+On a no-op the caller re-clears the path and re-dispatches that agent exactly once, with a retry prefix that makes a Read of the concrete target its first action. What follows a **second** consecutive no-op is the terminal action, and this section owns the general rule: **inline fallback wherever the caller may legitimately do the work itself**, applying the recovered result exactly as if the agent had returned it and recording the unit as degraded rather than clean or empty. A surface states its own preamble only where it is site-specific (what to restore or snapshot before the one retry).
+
+Two surfaces depart from that ending, on purpose:
+
+- The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) halts: its caller wrote the code under judgment, and an absent verdict is not a keep.
+- The audit driver's security-test writer (`gaia audit run`) has no inline fallback, because a security test is never written by the code's own author: a writer that leaves no report is recorded as a security test that could not be written, among the summary comment's tests needing attention.
+
+A surface named in neither place takes the inline ending.
+
 <!-- gaia:maintainer-only:start -->
 
 ## Measurements
@@ -123,7 +139,6 @@ The context checkpoint hook runs after every tool call of every main session, so
 | Skull already marked | 18.0 ms | 50 ms |
 | Red marked, below fire | 33.7 ms | 50 ms |
 | Firing | 52.3 ms (50.0 ms paired, below) | 50 ms |
-| In an audit loop | 48.2 ms | 50 ms |
 | 200 KB tool result, below red | 39.8 ms | 50 ms |
 | No-op baseline (`/bin/sh -c true`) | 4.3 ms | none |
 

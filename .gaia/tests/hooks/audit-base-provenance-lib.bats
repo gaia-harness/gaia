@@ -4,9 +4,7 @@
 # provenance-keyed base resolver: audit_resolve_base_provenance,
 # audit_provenance_changed_files, audit_provenance_empty_is_decisive.
 #
-# Fixture technique lifted from
-# .gaia/scripts/tests/audit-base-agreement.bats' "the write side and the
-# verify side agree across three repository shapes": an origin-sim branch
+# Fixture technique: an origin-sim branch
 # sharing no ancestry with the local fork point beyond the root,
 # refs/remotes/origin/main written directly with update-ref (a remote-tracking
 # ref only ever needs to resolve, never to fetch), and refs/remotes/origin/HEAD

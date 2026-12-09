@@ -16,6 +16,22 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {run} from './manifest-cli.js';
 
+// The shipped registry is empty, so a fixture region stands in for it: the
+// round trip below runs the same scan production `buildManifest` runs.
+vi.mock('./region-registry.js', () => ({
+  REGION_REGISTRY: [
+    {
+      args: [],
+      endMarker: '<!-- gaia:test-region:end -->',
+      id: 'test-region',
+      interpreter: 'bash',
+      operand: '.gaia/scripts/write-test-region.sh',
+      rewrites: () => new Set(['.claude/agents/test-auditor.md']),
+      startMarker: '<!-- gaia:test-region:start -->',
+    },
+  ],
+}));
+
 type Sandbox = {
   cleanup: () => void;
   commit: (message: string, files: Record<string, string>) => string;
@@ -215,29 +231,16 @@ describe('run --check', () => {
       contains: ['region declaration drift', '.claude/agents/test-auditor.md'],
       edit: (manifest) => {
         manifest.regions = manifest.regions.map((region) =>
-          region.id === 'audit-remit' ? {...region, paths: []} : region
+          region.id === 'test-region' ? {...region, paths: []} : region
         );
       },
       files: {
         '.claude/agents/test-auditor.md': [
           '# Test Auditor',
           '',
-          '## Remit and self-skip',
-          '',
-          '<!-- gaia:audit-remit:start -->',
+          '<!-- gaia:test-region:start -->',
           '- `app/**`',
-          '',
-          'Filter the changed-file list against the globs above.',
-          '<!-- gaia:audit-remit:end -->',
-          '',
-        ].join('\n'),
-        '.gaia/audit-ci.yml': [
-          'auditors:',
-          '  - name: test-auditor',
-          '    globs:',
-          '      - "app/**"',
-          '    audience: adopter',
-          '    default: true',
+          '<!-- gaia:test-region:end -->',
           '',
         ].join('\n'),
       },

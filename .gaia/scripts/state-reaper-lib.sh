@@ -35,9 +35,6 @@
 #                       relative to the row directory, `.json` stripped. A
 #                       basename starting with `.` (the writer's orphan
 #                       temp) has no key and ages out under `days`.
-#     audit-loop        gaia_branch_normalize; `<key>.json`, `<key>.d/`,
-#                       `<key>.json.lock/`, and `.closed/<key, / as +>.
-#                       <pr|none>.<YYYYMMDDTHHMMSSZ>.(json|d)`.
 #     slug-dot-field    gaia_key_slug; the second `.`-separated field of the
 #                       basename (`<base_sha>.<slug>.<rest>`).
 #     slug-glob         gaia_key_slug; the text the row path's single `*`
@@ -111,7 +108,7 @@ gaia_reaper_known_class() {
 }
 
 gaia_reaper_known_key() {
-  case "${1-}" in normalized-path | normalized-file | audit-loop | slug-dot-field | slug-glob | line-branch) return 0 ;; esac
+  case "${1-}" in normalized-path | normalized-file | slug-dot-field | slug-glob | line-branch) return 0 ;; esac
   return 1
 }
 
@@ -138,7 +135,7 @@ def reasons:
        elif ($r | has("days")) then "days is not allowed on \($c)" else empty end),
       (if $c == "branch-spent" then
          (if ($r | has("key")) | not then "branch-spent needs key"
-          elif ($r.key | IN("normalized-path","normalized-file","audit-loop","slug-dot-field","slug-glob","line-branch")) | not then "unknown key \($r.key | tojson)"
+          elif ($r.key | IN("normalized-path","normalized-file","slug-dot-field","slug-glob","line-branch")) | not then "unknown key \($r.key | tojson)"
           elif $r.key == "line-branch" and (.match != "exact" or .kind != "file" or ($p | contains("|"))) then "line-branch needs an exact file row with one path"
           else empty end)
        elif ($r | has("key")) then "key is only allowed on branch-spent" else empty end),
@@ -390,23 +387,11 @@ _gaia_reaper_refresh_git() {
   return 0
 }
 
-# gaia_reaper_snapshot <main-root>: reads refs, the worktree list and the
-# links ledger once for the run. rc 0 always.
+# gaia_reaper_snapshot <main-root>: reads refs and the worktree list once for
+# the run. rc 0 always.
 gaia_reaper_snapshot() {
-  local main_root="${1-}" links
-  GAIA_REAPER_SKIPPED="" GAIA_REAPER_MERGED_PRS=""
-  _gaia_reaper_refresh_git "$main_root"
-  if ! command -v jq >/dev/null 2>&1; then
-    _gaia_reaper_skip "the audit-loop merge guard: jq is not available"
-    return 0
-  fi
-  links="$main_root/.gaia/local/telemetry/links.jsonl"
-  if [ -e "$links" ]; then
-    GAIA_REAPER_MERGED_PRS="$(jq -R -r 'fromjson? | select(type == "object" and .kind == "merge" and (.pr | type) == "number") | .pr' "$links" 2>/dev/null)" || {
-      GAIA_REAPER_MERGED_PRS=""
-      _gaia_reaper_skip "audit-loop merge guard: the links ledger cannot be read; no PR reads as merged"
-    }
-  fi
+  GAIA_REAPER_SKIPPED=""
+  _gaia_reaper_refresh_git "${1-}"
   return 0
 }
 
@@ -489,8 +474,7 @@ _gaia_reaper_star_text() {
 # gaia_reaper_entry_key <row-json> <relative-path>: the candidate's entry key
 # under the row's `key` (path relative to .gaia/local). The only key parser.
 gaia_reaper_entry_key() {
-  local relative="${2%/}" row_directory inner base stem pull_request stamp key
-  local stamp_pattern='^[0-9]{8}T[0-9]{6}Z$'
+  local relative="${2%/}" row_directory inner base stem key
   _gaia_reaper_row_fields "${1-}" || return 1
   case "$_gaia_reaper_row_key" in
     slug-glob)
@@ -506,7 +490,7 @@ gaia_reaper_entry_key() {
       printf '%s\n' "$key"
       return 0
       ;;
-    normalized-path | normalized-file | audit-loop) ;;
+    normalized-path | normalized-file) ;;
     *) return 1 ;;
   esac
   row_directory="${_gaia_reaper_row_path%%|*}"
@@ -518,28 +502,6 @@ gaia_reaper_entry_key() {
     normalized-path) key="$inner" ;;
     normalized-file)
       case "$base" in .*) return 1 ;; *.json) key="${inner%.json}" ;; *) return 1 ;; esac
-      ;;
-    audit-loop)
-      case "$inner" in
-        .closed/*/*) return 1 ;;
-        .closed/*)
-          stem="${inner#.closed/}"
-          case "$stem" in *.json) stem="${stem%.json}" ;; *.d) stem="${stem%.d}" ;; *) return 1 ;; esac
-          case "$stem" in *.*.*) ;; *) return 1 ;; esac
-          stamp="${stem##*.}"
-          [[ "$stamp" =~ $stamp_pattern ]] || return 1
-          stem="${stem%.*}"
-          pull_request="${stem##*.}"
-          case "$pull_request" in none) ;; '' | *[!0-9]*) return 1 ;; esac
-          key="${stem%.*}"
-          [ -n "$key" ] || return 1
-          key="${key//+//}"
-          ;;
-        *.json.lock) key="${inner%.json.lock}" ;;
-        *.json) key="${inner%.json}" ;;
-        *.d) key="${inner%.d}" ;;
-        *) return 1 ;;
-      esac
       ;;
   esac
   case "$key" in '' | */ | */.json) return 1 ;; esac

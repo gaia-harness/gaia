@@ -50,8 +50,8 @@ build_fixture() {
   [ "$(jq -r '.names | join(",")' <<<"$output")" = f.txt ]
 }
 
-@test "sourcing into a shell holding the state library leaves its git and oid helpers unchanged" {
-  run bash -c ". '$SCRIPTS/audit-loop-state-lib.sh'; before=\$(declare -f _gaia_loop_git gaia_loop_is_oid); . '$SCRIPTS/branch-authorship-lib.sh'; after=\$(declare -f _gaia_loop_git gaia_loop_is_oid); [ -n \"\$before\" ] && [ \"\$before\" = \"\$after\" ]"
+@test "sourcing into a shell holding the state library leaves its git helper unchanged" {
+  run bash -c ". '$SCRIPTS/audit-loop-state-lib.sh'; before=\$(declare -f _gaia_loop_git); . '$SCRIPTS/branch-authorship-lib.sh'; after=\$(declare -f _gaia_loop_git); [ -n \"\$before\" ] && [ \"\$before\" = \"\$after\" ]"
   [ "$status" -eq 0 ]
 }
 

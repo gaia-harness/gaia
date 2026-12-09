@@ -403,15 +403,10 @@ enforcement_paths() {
   sed -n '/^ENFORCEMENT_PATHS=(/,/^)/p' "$REAL_STATE_LIBRARY" | sed -n "s/^  '\([^']*\)'.*/\1/p"
 }
 
-# The SPEC-093 additions; each is expected on the list when it exists in the tree.
-spec093_enforcement_paths() {
+# The context checkpoint and statusline writer chain the gate trusts.
+checkpoint_enforcement_paths() {
   printf '%s\n' \
-    '.claude/hooks/audit-loop-ask-grant.sh' \
     '.gaia/scripts/context-checkpoint-lib.sh' \
-    '.gaia/scripts/audit-dispositions-check.sh' \
-    '.gaia/scripts/audit-loop-signals-lib.sh' \
-    '.gaia/scripts/audit-loop-automatic-lib.sh' \
-    '.claude/agents/audit-loop-unit.md' \
     '.gaia/statusline/gaia-statusline.sh' \
     '.gaia/statusline/context-reading.sh' \
     '.gaia/statusline/gaia-statusline-left.sh' \
@@ -445,8 +440,8 @@ spec093_enforcement_paths() {
       echo "$file_path: not on the verifier's enforcement list"
       return 1
     }
-  done < <(spec093_enforcement_paths)
-  [ "$listed" -eq 11 ] || return 1
+  done < <(checkpoint_enforcement_paths)
+  [ "$listed" -eq "$(checkpoint_enforcement_paths | wc -l | tr -d ' ')" ] || return 1
   # row: a fixer edit to every moved library with no allowance fails
   # enforcement-path, one repository and one check for all of them
   while IFS= read -r file_path; do
@@ -622,28 +617,14 @@ spec093_enforcement_paths() {
   done < <(enforcement_paths)
 }
 
-# The libraries the disposition check, the audit loop and the filer source
-# stay under the fixer bound, or the actor the loop bounds could edit them.
+# The libraries the gate and the filer source stay under the fixer bound, or
+# the actor the gate bounds could edit them.
 moved_library_paths() {
   printf '%s\n' \
     '.gaia/scripts/branch-authorship-lib.sh' \
-    '.gaia/scripts/audit-pr-sections-lib.sh' \
-    '.gaia/scripts/audit-record-residual-lib.sh' \
-    '.gaia/scripts/audit-dispositions-grade-lib.sh' \
-    '.gaia/scripts/audit-dispositions-snapshot-lib.sh' \
-    '.gaia/scripts/audit-recorded-decision-lib.sh' \
-    '.gaia/scripts/audit-decided-unattended-lib.sh' \
     '.gaia/scripts/pr-body-sections-lib.sh' \
     '.gaia/scripts/autonomy-lib.sh' \
-    '.gaia/scripts/filing-outcomes-lib.sh' \
-    '.gaia/scripts/audit-veto-lib.sh' \
-    '.gaia/scripts/audit-veto-spans-lib.sh' \
-    '.gaia/scripts/audit-loop-stop-lib.sh' \
-    '.gaia/scripts/audit-loop-allowance-lib.sh' \
-    '.gaia/scripts/audit-loop-round-lib.sh' \
-    '.gaia/scripts/audit-loop-report-lib.sh' \
-    '.gaia/scripts/audit-triage-lib.sh' \
-    '.gaia/scripts/audit-gate-owed.sh'
+    '.gaia/scripts/audit-triage-lib.sh'
 }
 
 @test "a gate-repair result with no fix entries passes check, and an undeclared changed path still fails" {

@@ -1,23 +1,16 @@
 #!/usr/bin/env bats
 #
-# Doc-conformance suite for the audit round's fixer, which must write the test
-# a gap needs, and for the evaluator lenses that flag tests catching nothing.
-#
-# The audit round's fixer can add a guard, refusal or validation, and unless
-# its prompt says to drive that guard into its failing state, the guard merges
-# untested; unless it says a finding's suggested_fix is no requirement, the
-# fixer ships a product rule nobody asked for. The evaluator's lenses also name
-# three tests that cost without catching anything: a static constant checked
-# against its own value, a boundary call count as the sole assertion, and one
-# shared error mapping pinned again per caller. A model executes these
-# passages, so an edit that drops one clause would ship silently.
+# Doc-conformance suite for the evaluator lenses that flag tests catching
+# nothing: a static constant checked against its own value, a boundary call
+# count as the sole assertion, and one shared error mapping pinned again per
+# caller. A model executes these passages, so an edit that drops one clause
+# would ship silently.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   EVALUATOR_REL=".claude/agents/worthiness-evaluator.md"
-  ROUND_REL="wiki/concepts/Audit Round Procedure.md"
 }
 
 # ---------- helpers ----------
@@ -61,43 +54,6 @@ green() {
 
 # ---------- checks ----------
 
-check_round_fixer_guard_test() {
-  local region
-  region="$(joined "$(range_of "$1/$ROUND_REL" '**Fixer dispatch.**' '**Classify the fixer from its file**')")"
-  need_text 'audit fixer dispatch prompt' "$region" || return 1
-  in_order "$region" \
-    'rather than widening the repair.' \
-    'A repair that adds a guard, refusal or validation also adds a test that drives it into its failing state' \
-    'at the layer wiki/decisions/Test Layering.md picks (a new test file is not a new abstraction);' \
-    'when no layer can reach the guard, keep the repair and say so in that entry'"'"'s reason.' || return 1
-}
-
-check_round_fixer_guard_requirement() {
-  local region
-  region="$(joined "$(range_of "$1/$ROUND_REL" '**Fixer dispatch.**' '**Classify the fixer from its file**')")"
-  need_text 'audit fixer dispatch prompt' "$region" || return 1
-  in_order "$region" \
-    'A guard, refusal or validation enforces a requirement:' \
-    'name it in that entry'"'"'s reason.' \
-    'A finding'"'"'s suggested_fix is a proposal, not a requirement:' \
-    'is not added, and the entry returns disputed with a reason that starts `needs a requirement:`' \
-    'A repair that adds a guard, refusal or validation also adds a test' || return 1
-}
-
-check_unrequired_guard_dispute_stays_open() {
-  local bullet
-  bullet="$(grep -F -- '- If a Minor finding involves an architectural tradeoff' "$1/$ROUND_REL")"
-  need_text 'architectural escalation bullet' "$bullet" || return 1
-  in_order "$bullet" \
-    'it is escalated with documented rationale rather than marked `fix`' \
-    'A fix entry the fixer returns disputed with a reason starting `needs a requirement:` or `conflicts with requirement:` stays open: a member that still finds it reports it again next round,' \
-    'and, unless a later round settles it `requirement-decided` (the first bullet),' \
-    'the branch checkpoint puts it to the human, who files the remainder, accepts it where the checkpoint offers that, or states the rule where the fixer can cite it:' || return 1
-  in_order "$(joined "$(cat "$1/$ROUND_REL")")" \
-    'A finding that restates a fix entry an earlier round'"'"'s fixer disputed `conflicts with requirement:` with a verified `requirement`' \
-    'is disposed `requirement-decided` with that `requirement` copied into its entry, never `fix` again, unless it is Critical or security-class or an unsatisfied veto names it;' || return 1
-}
-
 check_evaluator_lenses() {
   local honesty worthiness
   honesty="$(joined "$(range_of "$1/$EVALUATOR_REL" '### Axis 1: HONESTY' '### Axis 2: WORTHINESS')")"
@@ -118,16 +74,4 @@ check_evaluator_lenses() {
 
 @test "the evaluator flags constant checks, boundary call counts and a shared mapping pinned per caller" {
   green check_evaluator_lenses
-}
-
-@test "the audit fixer must test a guard its repair adds" {
-  green check_round_fixer_guard_test
-}
-
-@test "the audit fixer adds a guard only for a requirement it names" {
-  green check_round_fixer_guard_requirement
-}
-
-@test "an unrequired-guard dispute stays open until the checkpoint puts it to the human" {
-  green check_unrequired_guard_dispute_stays_open
 }

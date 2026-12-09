@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# audit-shell-member.bats: the adopter shell member's roster entry, its routing
-# against the maintainer shell member, and its settings lens.
+# audit-shell-member.bats: the adopter shell member's roster entry and its
+# routing against the maintainer shell member.
 #
 # Routing is first-match, so the adopter entry sits after the maintainer-only
 # block: this repository's own shell stays on the maintainer member, and an
@@ -12,7 +12,6 @@ setup() {
   REPO_ROOT="$( cd "$THIS_DIRECTORY/../../.." && pwd )"
   SCOPE_LIBRARY="$REPO_ROOT/.claude/hooks/lib/audit-scope.sh"
   ROSTER="${SHELL_MEMBER_ROSTER:-$REPO_ROOT/.gaia/audit-ci.yml}"
-  DEFINITION="${SHELL_MEMBER_DEFINITION:-$REPO_ROOT/.claude/agents/code-audit-shell.md}"
 }
 
 # owner_of <roster> <path>: the member the classifier assigns the path.
@@ -41,7 +40,7 @@ adopter_roster() {
   local rows=(
     "own|code-audit-maintainer-shell|.gaia/tests/verify-harness.sh"
     "own|code-audit-maintainer-shell|.gaia/scripts/tests/audit-scope-lib.bats"
-    "own|code-audit-maintainer-shell|.claude/hooks/audit-loop-bound.sh"
+    "own|code-audit-maintainer-shell|.claude/hooks/pr-merge-audit-check.sh"
     "own|code-audit-maintainer-shell|.githooks/pre-commit"
     "own|code-audit-maintainer-shell|.claude/hooks/lib/audit-member-protocol.md"
     "own|code-audit-maintainer-shell|.github/actions/x/run.sh"
@@ -91,25 +90,4 @@ adopter_roster() {
   grep -qF '".claude/settings.json"' <<<"$globs_block" || return 1
   grep -qF '".claude/settings.json"' <<<"$hard_full_block" && return 1
   true
-}
-
-# settings_lens_complete FILE: succeeds when FILE carries the settings lens,
-# wired into its Contents line and methodology, with the review requirements.
-settings_lens_complete() {
-  local file="$1" section topic
-  grep -qE '^## Conditional settings lens' "$file" || return 1
-  grep -qxF 'This lens activates only for `.claude/settings.json`.' "$file" || return 1
-  grep -E '^Contents:' "$file" | grep -qF 'Conditional settings lens' || return 1
-  grep -E '^[0-9]+\. ' "$file" | grep 'settings lens' | grep -qF '.claude/settings.json' || return 1
-  section="$(awk '/^## Conditional settings lens/ { inside = 1; next } inside && /^## / { exit } inside { print }' "$file")"
-  [ -n "$section" ] || return 1
-  for topic in 'removes' 'weakens' 're-scopes' 'permissions.deny' 'permissions.ask' 'permissions.allow' 'hook registration' 'found none'; do
-    grep -qF -- "$topic" <<<"$section" || return 1
-  done
-  return 0
-}
-
-# bats test_tags=protected
-@test "the definition carries the settings lens, its activation sentence, Contents entry and methodology step" {
-  settings_lens_complete "$DEFINITION"
 }

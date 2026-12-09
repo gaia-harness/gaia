@@ -12,8 +12,6 @@
 # the per-session context file (path, write, read), and the per-session effort
 # reading beside it (path, write, read). The any-age reader and the session
 # save target live in context-any-age-lib.sh, which sources this.
-# Does not own: the round count, the grant size or the rubric defaults; those
-# stay in audit-loop-eval.sh.
 #
 # Compaction point. Claude Code compacts a session at a token count, not at the
 # end of the window (https://code.claude.com/docs/en/model-config, auto-compact
@@ -35,11 +33,10 @@
 # model and the window together, so it resolves the setting and the point
 # and stores both in the session's context file; the setting is also the
 # denominator of Claude Code's used_percentage and its context meter. The
-# checkpoint hooks, the audit loop's line calls and the /gaia-next handoff
-# take the point from there, or the window's
-# auto default when the file holds none; the session-start hook resolves it
-# for the default window. The override's clamp reads the default window's
-# point, since the audit loop freezes its value for the whole branch.
+# checkpoint hooks and the /gaia-next handoff take the point from there, or
+# the window's auto default when the file holds none; the session-start hook
+# resolves it for the default window. The override's clamp reads the default
+# window's point.
 #
 # Bands step down from the compaction point C: skull at C minus one step,
 # fire at C minus two, and red at most C minus three, so a handoff started at
@@ -54,14 +51,7 @@
 # or file reads as the default, and an invalid one as the default with a
 # warning, whose text the session-start hook owns. Claude's tool writes to the
 # file are denied by block-audit-loop-write.sh, except the spellings under its
-# WHAT IS NOT COVERED. A raise or off that slips past still waits for the next
-# branch (the frozen line), and the round-count fallback and hard round cap
-# still bound the loop. The same file may also set the audit loop's round cap,
-# {"audit_loop":{"round_cap":4}}: a whole number from 1 to the hard round cap;
-# above it reads as the hard cap with a notice, and anything else is invalid,
-# which turns automatic continue and the hand-off off and leaves every
-# checkpoint asking. It is parsed independently of ask_tokens, by
-# gaia_loop_round_cap_state in audit-loop-automatic-lib.sh. The window share stays internal,
+# WHAT IS NOT COVERED. The window share stays internal,
 # because a lowered share would undercut the minimum on a large window.
 #
 # Low confidence: the shipped defaults are tunable estimates, not measured
@@ -475,17 +465,6 @@ gaia_context_session_compaction() {
     return 0
   fi
   gaia_context_compaction_from_setting auto "$3"
-}
-
-# gaia_context_session_compaction_setting <main-root> <session_id> <window_size>:
-# print the auto-compact setting the session's context file holds, whatever
-# its age, when it was written for this window; else print nothing (rc 1).
-gaia_context_session_compaction_setting() {
-  local now="${EPOCHSECONDS:-}"
-  [ -n "$now" ] || now=$(date +%s 2>/dev/null) || now=0
-  _gaia_context_parse_reading "${1:-}" "${2:-}" "$now" && [ -n "$_gaia_context_reading_setting" ] &&
-    [ "$_gaia_context_reading_window" = "${3:-}" ] || return 1
-  printf '%s\n' "$_gaia_context_reading_setting"
 }
 
 # gaia_context_band <used_tokens> <window_size> <line> [<compaction_tokens>]: green|yellow|red|fire|skull.

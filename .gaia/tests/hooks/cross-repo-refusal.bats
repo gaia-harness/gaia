@@ -8,8 +8,7 @@
 # The merge cases check a fork head out as the working tree, with canary
 # scripts at the paths the gate would otherwise source or run from it; a canary
 # that runs appends to a log, so "the log does not exist" is the proof that no
-# fork-supplied code ran. The audit-dispatch side lives in audit-loop-bound.bats and the pre-checkout
-# guard in block-fork-pr-checkout.bats.
+# fork-supplied code ran. The pre-checkout guard lives in block-fork-pr-checkout.bats.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/cross-repo-refusal.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.

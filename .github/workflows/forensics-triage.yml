@@ -9,7 +9,7 @@ name: 'GAIA: Forensics Triage'
 #
 # The pull requests it opens are drafts built from untrusted issue input. This
 # workflow never takes the automatic ready flip that follows a posted
-# `GAIA-Audit` success status (post-audit-status.sh, the bypass stamp, the wiki
+# `GAIA-Audit` success status (`gaia audit run`, the bypass stamp, the wiki
 # CLI land step run locally); a human marks one ready after reading it.
 #
 # Least privilege across three jobs. Each job holds only what its own steps

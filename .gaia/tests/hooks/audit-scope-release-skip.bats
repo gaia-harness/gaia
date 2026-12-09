@@ -355,25 +355,13 @@ digest_matches_resolver() {
 # ---------- every branch-diff consumer arms the context ------------------------
 
 # Digest-only callers: their classification happens inside audit-digest.sh,
-# which arms itself. resolve-audit-base-context.sh's only classifier reference
-# is a presence probe.
-DIGEST_ONLY_CALLERS='.claude/hooks/lib/post-audit-status-gates.sh
-.gaia/scripts/audit-fix-verify-check-lib.sh
-.gaia/scripts/audit-member-digest.sh
-.gaia/scripts/audit-scope-digest.sh
-.gaia/scripts/audit-write-clearance-gates.sh
-.gaia/scripts/pr-review-guard.sh
-.github/audit/resolve-audit-base-context.sh'
-# By design: verify-audit-roster-coverage.sh classifies the whole tree with no diff, and
-# audit-triage-lib.sh asks ownership only for triage marks, which only the
-# maintainer members write. audit-code-review-handover.sh classifies only a review's
-# findings, and decide opens no new review on a branch already changing .gaia/VERSION. A
-# review first assigned after a later bump classifies unarmed, which can only over-review
-# a shipped file; that effect is read from the code, not run. The merge gate only
-# parses the roster; its bypass sibling arms the context before it classifies.
+# which arms itself.
+DIGEST_ONLY_CALLERS='.gaia/scripts/audit-fix-verify-check-lib.sh
+.gaia/scripts/pr-review-guard.sh'
+# By design: verify-audit-roster-coverage.sh classifies the whole tree with no diff.
+# The merge gate only parses the roster; its bypass sibling arms the context
+# before it classifies.
 EXEMPT_CONSUMERS='.gaia/scripts/verify-audit-roster-coverage.sh
-.gaia/scripts/audit-triage-lib.sh
-.gaia/scripts/audit-code-review-handover.sh
 .claude/hooks/pr-merge-audit-check.sh'
 
 # _non_comment_mentions <file> <extended-regex>: exit 0 when a non-comment line
@@ -412,7 +400,7 @@ release_context_violations() {
   # The arming consumers are present in the enumeration.
   local file
   for file in .gaia/scripts/resolve-audit-members.sh .claude/hooks/lib/audit-digest.sh .claude/hooks/pr-merge-audit-check-bypass.sh \
-    .gaia/scripts/audit-light-route.sh .gaia/scripts/audit-resolve-scope.sh; do
+    .gaia/scripts/audit-light-route.sh; do
     _non_comment_mentions "$REPO_ROOT/$file" 'audit_scope_release_context'
   done
 }

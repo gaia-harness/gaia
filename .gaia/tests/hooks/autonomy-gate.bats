@@ -19,12 +19,6 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   HOOK="${AUTONOMY_GATE_HOOK:-$REPO_ROOT/.claude/hooks/autonomy-gate.sh}"
   # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/audit-loop-state-lib.sh"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/audit-loop-eval.sh"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
-  # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/audit-loop-fixture.sh"
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/scripts/autonomy-lib.sh"
@@ -242,32 +236,6 @@ DENIED_BESIDE_READ_COMMANDS=(
   payload='{"session_id":"s1","cwd":"/x","tool_name":"Write","tool_input":{"file_path":"/x/.claude/settings.json"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
   [ "$status" -eq 2 ]
-}
-
-# bats test_tags=protected
-@test "the pinned checkpoint question parks with audit-checkpoint, records no grant and logs nothing" {
-  local pinned_question round_number before
-  switch_on
-  alf_fill f.txt 5 x
-  for round_number in 1 2 3 4 5; do
-    alf_set_line other.txt "$round_number" "round $round_number"
-    alf_commit "round $round_number"
-    alf_add_round '["code-audit-frontend"]'
-  done
-  alf_add_checkpoint 5 context
-  pinned_question="$(gaia_loop_pinned_question "$ALF_NORMALIZED_BRANCH" 0123456789abcdef 5 "$GAIA_CONTEXT_UNIT_ROUNDS" false false context)"
-  alf_state_edit '.history.checkpoints[-1] += {nonce: "0123456789abcdef", trigger: "context", accept_eligible: false, question: $question} | .pr = 41' \
-    --argjson question "$pinned_question"
-  # The pinned question's own options carry one (Recommended), so only the
-  # pin comparison parks it.
-  [ "$(jq '[.questions[0].options[].label | select(endswith(" (Recommended)"))] | length' <<<"$pinned_question")" -eq 1 ]
-  before=$(cat "$ALF_STATE")
-  call AskUserQuestion "$pinned_question"
-  denied
-  [[ "$(reason)" == *"pinned audit checkpoint question"*"autonomy-park.sh --reason audit-checkpoint --pr 41"* ]]
-  [ "$(cat "$ALF_STATE")" = "$before" ]
-  [ "$(jq '.allowance.answers | length' "$ALF_STATE")" -eq 0 ]
-  [ ! -e "$LOG" ]
 }
 
 # bats test_tags=protected
@@ -817,7 +785,7 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
     .claude/commands/c.md apps/web/.claude/agents/a.md apps/web/.claude/skills/s/SKILL.md \
     apps/web/.claude/commands/c.md .gaia/local/protected/autonomy.json CLAUDE.md apps/web/CLAUDE.md \
     .gaia/autonomy-protected-paths.json .gaia/autonomy-human-only-headers.json .gaia/scripts/autonomy-lib.sh \
-    .gaia/scripts/autonomy-park.sh .gaia/scripts/main-root-lib.sh .gaia/scripts/audit-loop-state-lib.sh .gaia/scripts/audit-budget-lib.sh .gaia/scripts/audit-loop-automatic-lib.sh \
+    .gaia/scripts/autonomy-park.sh .gaia/scripts/main-root-lib.sh .gaia/scripts/audit-loop-state-lib.sh \
     .gaia/audit/prompts/distiller.md .gaia/scripts/audit-code-review.sh .gaia/scripts/audit-code-review-child.sh \
     .gaia/scripts/audit-code-review-guard.sh .gaia/scripts/token-pricing-lib.sh .gaia/scripts/machine-local-ref-lib.sh .gaia/scripts/usage.sh \
     CLAUDE.local.md apps/web/CLAUDE.local.md apps/web/.claude/settings.local.json \
@@ -1030,23 +998,22 @@ not_repair_commands() {
   [[ "$output" == *"A merge is in progress"*"git merge --abort"*"git checkout --ours|--theirs -- .claude/hooks/lib/hook-payload.sh"*"drops the other side's changes"* ]]
 }
 
-@test "a merge conflict in the audit-loop state library allows its repair and keeps the protected-write denials" {
-  local library='.gaia/scripts/audit-loop-state-lib.sh' command
+@test "a merge conflict in a .gaia/scripts library the gate loads allows its repair and refuses a protected write riding on it" {
+  local library='.gaia/scripts/main-root-lib.sh' command
   library_conflicted_lane "$library"
-  mkdir -p "$TREE/.gaia/local/protected/audit-loop"
   repair_allowed "$library"
-  echo "case: a question reaches the unloadable state library"
+  echo "case: a question reaches the unloadable library"
   ask "$(question 'Pick' 'Take (Recommended)' 'Leave')" "$LANE"
-  library_blocked audit-loop-state-lib.sh
+  library_blocked main-root-lib.sh
   for command in \
     "git -C $LANE merge --abort; rm -rf $LANE/.claude/hooks" \
     "git -C $LANE merge --abort && printf x > $LANE/.claude/hooks/x.sh"; do
-    echo "case denied: $command"
+    echo "case refused: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')" "$LANE" "$HOOK"
-    denied
+    library_blocked main-root-lib.sh
   done
   call Write "{\"file_path\":\"$LANE/.claude/settings.json\"}" "$LANE" "$HOOK"
-  denied
+  library_blocked main-root-lib.sh
 }
 
 # bats test_tags=whole-tree

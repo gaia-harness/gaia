@@ -149,18 +149,9 @@ policy_list() {
   [ "$count" -gt 0 ]
 }
 
-@test "the main thread and every exempt agent may commit and push" {
-  local agent_type count=0
-  guard 'git commit -m change' "$MAIN_THREAD"
+@test "the main thread may commit and push" {
+  guard 'git commit -m change && git push -u origin feature' "$MAIN_THREAD"
   assert_allowed
-  while IFS= read -r agent_type; do
-    count=$((count + 1))
-    echo "case: $agent_type"
-    guard 'git commit -m change && git push -u origin feature' \
-      "$(jq -cn --arg type "$agent_type" '{agent_id: "a1b2c3", agent_type: $type}')"
-    assert_allowed
-  done < <(policy_list GAIA_SUBAGENT_GIT_EXEMPT_AGENTS)
-  [ "$count" -gt 0 ]
 }
 
 @test "a sub-agent's state-changing git on a foreign repository is allowed, and the home segment beside it is not" {

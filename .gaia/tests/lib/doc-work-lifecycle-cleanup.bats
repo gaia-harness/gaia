@@ -217,23 +217,22 @@ make_fixture() {
 install_cleanup_verb() {
   local file
   mkdir -p "$MAIN/.gaia/scripts" "$MAIN/.gaia/local" || return 1
-  for file in state-cleanup.sh stash-reap-lib.sh state-reaper-classes.sh state-reaper-lib.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh; do
+  for file in state-cleanup.sh stash-reap-lib.sh state-reaper-classes.sh state-reaper-lib.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$file" "$MAIN/.gaia/scripts/$file" || return 1
   done
   cp "$REPO_ROOT/.gaia/state-registry.json" "$MAIN/.gaia/state-registry.json" || return 1
 }
 
-# branch_state_paths <branch>: sets BRANCH_STATE_PATHS to an audit review
-# file, a run folder and a PR-cache file keyed to the branch by the real key
-# functions.
+# branch_state_paths <branch>: sets BRANCH_STATE_PATHS to a run folder and a
+# PR-cache file keyed to the branch by the real key functions.
 branch_state_paths() {
   local slug normalized
   slug=$(bash -c '. "$1/.gaia/scripts/audit-key-lib.sh"; gaia_key_slug "$2"' _ "$REPO_ROOT" "$1") || return 1
   normalized=$(bash -c '. "$1/.gaia/scripts/branch-name-lib.sh"; gaia_branch_normalize "$2"' _ "$REPO_ROOT" "$1") || return 1
-  BRANCH_STATE_PATHS="audit/0123abc.$slug.review.diff runs/$normalized/STATE.md cache/gh-artifact-pr.$slug.json"
+  BRANCH_STATE_PATHS="runs/$normalized/STATE.md cache/gh-artifact-pr.$slug.json"
 }
 
-# plant_branch_state <branch>: creates the branch's three kinds of state.
+# plant_branch_state <branch>: creates each of the branch's state paths.
 plant_branch_state() {
   local relative
   branch_state_paths "$1" || return 1
@@ -623,7 +622,12 @@ assert_merged_state_pruned() {
   [ "$STATUS" -eq 0 ] || { echo "FAIL: the arm stopped (exit $STATUS): $OUT"; return 1; }
   printf '%s\n' "$OUT" | grep -Fq 'command not found' && { echo "FAIL: a command was not found: $OUT"; return 1; }
   [ "$(state_remaining feat-merged)" = 0 ] || { echo "FAIL: the merged branch keeps its state"; return 1; }
-  [ "$(state_remaining feat-open)" = 3 ] || { echo "FAIL: the open branch lost state"; return 1; }
+  local planted_count
+  branch_state_paths feat-open || return 1
+  # shellcheck disable=SC2086 # one path per word, none with spaces
+  planted_count=$(set -- $BRANCH_STATE_PATHS; printf '%s' "$#")
+  [ "$planted_count" -gt 0 ] || return 1
+  [ "$(state_remaining feat-open)" = "$planted_count" ] || { echo "FAIL: the open branch lost state"; return 1; }
   return 0
 }
 

@@ -18,7 +18,7 @@ The agent never runs `git add`, `git commit`, or `git push` *while dispositions 
 
 ## Fetch the live candidate list
 
-Read the live list from the tally primitive. Re-run it; never trust a stale count. Save the tally to a file and read it from there, since the end-of-run Record section needs the same run's tally:
+Read the live list from the tally primitive. Re-run it; never trust a stale count. It counts the `gaia-audit-finding: v1` lines of each merged PR's audit summary comment (`gaia audit run`), dropping refuted findings and classing each as `audit/<category>`; a PR merged before the audit driver replaced the old audit loop is read from its legacy `gaia-codify:findings` block instead. Save the tally to a file and read it from there, since the end-of-run Record section needs the same run's tally:
 
 ```bash
 mkdir -p .gaia/local/codify && .gaia/cli/gaia codify-tally > .gaia/local/codify/review-tally.json
@@ -42,7 +42,7 @@ Name every reported path to the human in this run's output, with its reason; nev
       "finding_class": "rule/use-effect-derived-state",
       "distinct_pr_count": 4,
       "pr_numbers": [311, 314, 318, 320],
-      "area_tags": ["apps/web/app/components"],
+      "area_tags": ["apps/web"],
       "severity_max": "major",
       "is_oracle": false
     }
@@ -50,7 +50,7 @@ Name every reported path to the human in this run's output, with its reason; nev
   "unclassified": {
     "distinct_pr_count": 3,
     "pr_numbers": [401, 405, 409],
-    "area_tags": ["apps/web/app/routes"],
+    "area_tags": ["apps/web"],
     "severity_max": "minor"
   },
   "audited_pr_count": 400,
@@ -63,7 +63,7 @@ Name every reported path to the human in this run's output, with its reason; nev
       "finding_class": "rule/example-declined",
       "distinct_pr_count": 5,
       "pr_numbers": [330, 331, 335, 338, 340],
-      "area_tags": ["apps/web/app/routes"],
+      "area_tags": [".gaia/cli"],
       "severity_max": "minor",
       "is_oracle": false
     }
@@ -122,7 +122,7 @@ Inspect the candidate's `is_oracle` flag and the pattern's nature:
 
 - **Oracle-class finding** (if `codify-tally` flags the candidate's `is_oracle` true, its `finding_class` is a tool id owned by a deterministic tool).
 
-  A deterministic check already exists for it. Recommend making that check BLOCKING or adding it to the quality gate, an enforcement edit, NOT a new prose rule. Point at `wiki/decisions/Quality Gate.md` and the tool's wiring (`wiki/dependencies/knip.md`, `wiki/dependencies/pnpm-audit.md`, the `code-audit-frontend` agent, or the relevant CI workflow). A `knip/*` class is the exception to the quality-gate route: the developer Quality Gate intentionally omits knip (see `wiki/dependencies/knip.md`), so route knip enforcement to the `code-audit-frontend` agent or CI, never the dev gate. Never draft prose for an oracle class.
+  A deterministic check already exists for it. Recommend making that check BLOCKING or adding it to the quality gate, an enforcement edit, NOT a new prose rule. Point at `wiki/decisions/Quality Gate.md` and the tool's wiring (`wiki/dependencies/knip.md`, `wiki/dependencies/pnpm-audit.md`, or the relevant CI workflow). A `knip/*` class is the exception to the quality-gate route: the developer Quality Gate intentionally omits knip (see `wiki/dependencies/knip.md`), so route knip enforcement to CI, never the dev gate. Never draft prose for an oracle class.
 
 - **Mechanizable holistic/rule pattern** (the pattern can be caught by a lint rule, a hook, or a test). Recommend a DETERMINISTIC CHECK. v1 produces a hook+script SKETCH only; it activates nothing, writes no `.claude/rules/` file for it, and claims no prune lifecycle over it.
 
@@ -130,7 +130,7 @@ Inspect the candidate's `is_oracle` flag and the pattern's nature:
 
 - **Judgment-based pattern** (a human-judgment anti-pattern with no reliable mechanization, e.g. a holistic/rule class about a design call). Recommend a PROSE RULE. v1 OWNS this end to end: it drafts the path-scoped rule with the provenance marker into the working tree.
 
-A `workflow/*` class (GitHub Actions supply-chain: script injection, unsafe `pull_request_target`, unpinned actions, over-broad permissions) is a closed holistic-style bucket, not an oracle id, so a workflow candidate routes through the mechanizable or judgment branches above. GitHub Actions patterns are usually mechanizable by a workflow linter (actionlint, zizmor), so the deterministic-check sketch is the default form; the member's `.github/workflows` and `.github/actions` area tags give a valid path scope when a prose rule fits better.
+A `workflow/*` class (GitHub Actions supply-chain: script injection, unsafe `pull_request_target`, unpinned actions, over-broad permissions) is a closed holistic-style bucket, not an oracle id, so a workflow candidate routes through the mechanizable or judgment branches above. GitHub Actions patterns are usually mechanizable by a workflow linter (actionlint, zizmor), so the deterministic-check sketch is the default form; the finding's area tags give a valid path scope when a prose rule fits better.
 
 When a pattern is mechanizable, the recommendation is the deterministic check, not a skill and not a prose rule.
 
@@ -149,7 +149,7 @@ The human gate is only worth its cost if the human can judge what they are appro
 Per item, lead with:
 
 - **What keeps going wrong.** One sentence, no class slug, no reference vocabulary. For example: "Docs and comments describe how a script behaves, and the description no longer matches what the script does."
-- **One concrete example**: the file and what was wrong there. The findings block carries no prose, so the example comes from a `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<finding_class> path=<path> line=<int> -->`, `.claude/skills/file-tech-debt/SKILL.md` step 1) whose `class=` equals the item's class exactly. Do not use `gh`'s full-text search for this: it tokenizes on `/`, which every class contains (`.gaia/scripts/debt-dedup.sh` header). Parse the keys locally instead, and stop at the first exact match:
+- **One concrete example**: the file and what was wrong there. The recorded findings carry no prose, so the example comes from a `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<finding_class> path=<path> line=<int> -->`, `.claude/skills/file-tech-debt/SKILL.md` step 1) whose `class=` equals the item's class exactly. Do not use `gh`'s full-text search for this: it tokenizes on `/`, which every class contains (`.gaia/scripts/debt-dedup.sh` header). Parse the keys locally instead, and stop at the first exact match:
   1. The tech-debt issues, read once per run and reused for every item: `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`. A matching issue's title and body state the defect.
   2. The item's own PRs: `gh pr view <n> --json body` for up to the five most recent numbers in its `pr_numbers`. On a match, the bullet the key comment sits under states the defect.
 
@@ -228,7 +228,7 @@ Produce ONLY a skill scaffold; activate nothing and write no `.claude/rules/` fi
 
 ### approve, enforcement edit (oracle class)
 
-Make the existing deterministic check blocking or add it to the quality gate. This is an edit to existing enforcement wiring (the tool's rule file, the `code-audit-frontend` agent, the quality gate doc, or the CI workflow), not a new prose rule. Land the edit in the working tree; the end-of-run publish step commits and PRs it (`## Publish the run's changes (end of run)`).
+Make the existing deterministic check blocking or add it to the quality gate. This is an edit to existing enforcement wiring (the tool's rule file, the quality gate doc, or the CI workflow), not a new prose rule. Land the edit in the working tree; the end-of-run publish step commits and PRs it (`## Publish the run's changes (end of run)`).
 
 **No provenance marker (deterministic-check / skill / enforcement-edit forms).** These three approve handlers author no `.claude/rules/` marker. The completed review snapshots the class the way it snapshots every other candidate, so the nudge returns only on a trigger (the class rises materially, or the tally's counting changes). A promoted-rule coverage marker does not silence it the way it silences a prose approval; the review snapshot governs it on the same terms as decline and defer.
 
@@ -259,7 +259,7 @@ Write to `.claude/rules/<slug>.md`, where `<slug>` is a short kebab-case name de
 ```markdown
 ---
 paths:
-  - '<glob derived from area_tags, e.g. apps/web/app/components/**/*>'
+  - '<glob derived from area_tags, e.g. apps/web/**/*>'
 ---
 <!-- gaia-harden: promoted from recurring finding_class <class>; pruned by /gaia-cleanse on obsolescence/redundancy/supersession/duplication only, never for non-recurrence -->
 
@@ -278,7 +278,7 @@ paths:
 
 Rules for filling it in:
 
-- **`paths:` is mandatory.** Derive the glob from the candidate's `area_tags` (e.g. an `area_tags` of `["apps/web/app/components"]` becomes `apps/web/app/components/**/*`; the rule file lives in the root `.claude/rules/`, whose globs anchor at the repository root, so the glob keeps the `apps/web/` prefix). When `area_tags` is empty or holds non-path strings, fall back: derive the glob from the finding's bucket/surface (e.g. a `rule/*` React class scopes to `apps/web/app/**/*`) or ask the human for the intended scope with `AskUserQuestion` (header `Rule scope`), the derived glob first and marked ` (Recommended)`, a typed glob arriving through the tool's own Other. One or more single-quoted globs, one per line. A rule with no `paths:` frontmatter is never produced, and an unscoped `**/*` glob is never emitted; path-scoping is what bounds per-task context weight regardless of how many promoted rules accumulate.
+- **`paths:` is mandatory.** Derive the glob from the candidate's `area_tags` (e.g. an `area_tags` of `["apps/web"]` becomes `apps/web/**/*`, and `[".gaia/cli"]` becomes `.gaia/cli/**/*`; the rule file lives in the root `.claude/rules/`, whose globs anchor at the repository root, so the glob keeps the full tag as its prefix). An audit finding's area tag is its path's top folder, two segments under `apps/`, `packages/` or a dot-folder, so its glob comes out package-wide. When `area_tags` is empty, holds `.` (a repository-root file) or holds non-path strings, fall back: derive the glob from the finding's bucket/surface (e.g. a `rule/*` React class scopes to `apps/web/app/**/*`) or ask the human for the intended scope with `AskUserQuestion` (header `Rule scope`), the derived glob first and marked ` (Recommended)`, a typed glob arriving through the tool's own Other. One or more single-quoted globs, one per line. A rule with no `paths:` frontmatter is never produced, and an unscoped `**/*` glob is never emitted; path-scoping is what bounds per-task context weight regardless of how many promoted rules accumulate.
 - **The provenance marker is verbatim and single-line**, placed immediately after the closing `---` of the frontmatter, with `<class>` replaced by the actual finding_class. It references the `finding_class`, never a working-document id.
 - **Body prose is present tense** and follows `.claude/rules/wiki-style.md` and `.claude/rules/working-doc-ids.md`, which carry the authoritative ban lists. Use repo-relative paths only.
 - **Verify every path, script, and owner the rule cites before writing it.** Open each file and confirm it holds what the sentence says it holds. A rule that names the wrong owner teaches the wrong thing, and fixing it after the audit costs a whole extra round.
@@ -314,7 +314,7 @@ When `unclassified` is non-null, present it to the engineer as a distinct signal
 <!-- gaia:maintainer-only:start -->
 - In the GAIA repo a class every adopter should get is seeded in the built-in vocabulary, `.gaia/cli/src/schemas/finding-class.ts`, with its parity list, instead of `.gaia/finding-classes.json`.
 <!-- gaia:maintainer-only:end -->
-- Seeding reclassifies only findings whose pull request recorded the class string itself: the tally buckets each finding on that literal string, and a string outside every vocabulary counts as classless until it is seeded. A finding written down as `holistic/unclassified` stays classless until it ages out of the window, so for those findings seeding reaches forward only, to what a member assigns next.
+- Seeding reclassifies only findings whose pull request recorded the class string itself: the tally buckets each finding on that literal string, and a string outside every vocabulary counts as classless until it is seeded. A finding written down as `holistic/unclassified` stays classless until it ages out of the window, so for those findings seeding reaches forward only, to findings recorded after it.
 - Because of that, the signal carries a **suppression**: one committed file keyed `holistic/unclassified`, written by the same `record` call a decline uses, passing the count the signal currently carries. Once its PR merges the signal falls silent on every clone whose checkout holds the merge. It returns on the same share-based material-rise rule as every other trigger (see `wiki/concepts/Policy-Memory Loop.md`), with the same distinct-PR floor and the same tally schema version, or once the file is older than the tally window. The live count is read from the rolling 90-day window, so as old pull requests age out the return can be delayed or never come. A baseline recorded at the wrong count is corrected by recording again with the right one: the newer file governs.
 - Write the suppression only when `unclassified` was non-null in this run's tally (shown un-suppressed), on the human's acceptance of the plan or the zero-candidate question's yes. A run that saw the signal already suppressed (`unclassified` null) writes nothing for it, and a no to the zero-candidate question writes nothing.
 - Isolate before the write. The suppression file is a working-tree write, and the zero-candidate path reaches this section without passing through `## Per-form action handling`: when the run has not yet isolated, mint the branch and apply `isolation.md` exactly as that section does, once per run.
@@ -379,8 +379,7 @@ A diff whose changes are all under `.gaia/codify-declines/` carries no rule file
 Publish runs to a terminal state, the way `/update-deps` does on a main-branch run: merged and cleaned up, left open because the human chose to, or stopped on a named failure. It never ends at "PR opened, audit pending", because nothing else ever dispatches the audit a codify PR owes.
 
 <!-- gaia:maintainer-only:start -->
-**Clear the obligations a rule file carries**, before `gh pr create`. Each is invisible in the diff. The first two apply only to a new rule file:
-- **Tier it in the audit partition** per `.claude/rules/maintainers/hook-registration.md`. Nearly always merely-shared, which needs no entry; this is a judgment call no check enforces.
+**Clear the obligations a rule file carries**, before `gh pr create`. Each is invisible in the diff. The first applies only to a new rule file:
 - **Answer distribution** through `/distribution-vet`, which regenerates `.gaia/manifest.json`. The release `manifest` command refuses to write while a newly-shipping file has no ship-or-withhold answer.
 - **Keep release-excluded citations out of a shipped rule's visible body** (see `## The prose-rule template (fill in, then write)`, its filling rules).
 <!-- gaia:maintainer-only:end -->

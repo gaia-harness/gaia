@@ -234,7 +234,6 @@ rm -rf \
   apps/web/.storybook/i18next.ts \
   apps/web/.playwright/e2e/language-switch-a11y.spec.ts \
   apps/web/.claude/rules/i18n.md \
-  apps/web/.claude/agents/code-audit-frontend/react-i18next.md \
   apps/web/.claude/skills/react-code/references/translation-patterns.md \
   wiki/modules/i18n.md \
   "wiki/flows/Language Flow.md" \
@@ -413,17 +412,7 @@ pnpm install
 
 ## Section F, `.claude/` skills, rules, hooks, agents
 
-### F1. `.claude/agents/code-audit-frontend.md` and `apps/web/.claude/agents/code-audit-frontend/react-buckets.md`
-
-The translation specialist runs only when the scope resolver prints a `translation` line (a changed language file or an i18n call signal), which an app with i18n removed never produces, so `.claude/agents/code-audit-frontend.md` needs no edit.
-
-In `apps/web/.claude/agents/code-audit-frontend/react-buckets.md`, delete the `## Translation (translation)` section and drop `translation` from the `subagents:` frontmatter list.
-
-### F2. `apps/web/.claude/agents/code-audit-frontend/README.md`
-
-Search for any `subagents:` lists and drop `translation` from them.
-
-### F3. `apps/web/.claude/skills/react-code/SKILL.md`
+### F1. `apps/web/.claude/skills/react-code/SKILL.md`
 
 Delete the `### Gate 3: Translation Check` section in its entirety.
 
@@ -431,17 +420,17 @@ In the References list, delete the line referencing `references/translation-patt
 
 If there is an "Adding New Keys" section that references `apps/web/app/languages/`, delete that section.
 
-### F4. `apps/web/.claude/skills/new-route/SKILL.md`
+### F2. `apps/web/.claude/skills/new-route/SKILL.md`
 
 In workflow step 1, delete the sentence "Pass `--i18n` whenever the project has i18n (`app/i18n.ts` exists): without it the page carries literal text, which lint (`i18next/no-literal-string`) rejects."
 
 In the front-matter `description`, replace ", page story, and optional i18n keys" with " and page story" (result: "its page component and page story").
 
-### F5. `apps/web/.claude/rules/routes.md`
+### F3. `apps/web/.claude/rules/routes.md`
 
 In the conventions parenthetical, drop `i18n keys, ` (or `, i18n keys` depending on its position).
 
-### F6. `apps/web/.claude/rules/storybook.md`
+### F4. `apps/web/.claude/rules/storybook.md`
 
 Delete the `## i18n in stories` section.
 
@@ -459,7 +448,6 @@ Remove every key whose path matches any of:
 - `apps/web/app/routes/actions.set-language.ts`
 - `apps/web/app/components/language-select/*`
 - `apps/web/.claude/rules/i18n.md`
-- `apps/web/.claude/agents/code-audit-frontend/react-i18next.md`
 - `apps/web/.claude/skills/react-code/references/translation-patterns.md`
 - `apps/web/.storybook/i18next.ts`
 - `apps/web/.playwright/e2e/language-switch-a11y.spec.ts`
@@ -474,7 +462,7 @@ A bare edit is blocked by `.claude/hooks/block-manifest-write.sh`, so the remova
 GAIA_MANIFEST_WRITE=remove-i18n jq '
   .files |= with_entries(
     select(.key
-      | test("^apps/web/app/languages/|^apps/web/app/i18n\\.ts$|^apps/web/app/middleware/i18next\\.ts$|^apps/web/app/types/i18n/|^apps/web/app/sessions\\.server/language\\.ts$|^apps/web/app/routes/actions\\.set-language\\.ts$|^apps/web/app/components/language-select/|^apps/web/\\.claude/rules/i18n\\.md$|^apps/web/\\.claude/agents/code-audit-frontend/react-i18next\\.md$|^apps/web/\\.claude/skills/react-code/references/translation-patterns\\.md$|^apps/web/\\.storybook/i18next\\.ts$|^apps/web/\\.playwright/e2e/language-switch-a11y\\.spec\\.ts$|^wiki/modules/i18n\\.md$|^wiki/flows/Language Flow\\.md$|^wiki/dependencies/i18next\\.md$|^wiki/dependencies/remix-i18next\\.md$")
+      | test("^apps/web/app/languages/|^apps/web/app/i18n\\.ts$|^apps/web/app/middleware/i18next\\.ts$|^apps/web/app/types/i18n/|^apps/web/app/sessions\\.server/language\\.ts$|^apps/web/app/routes/actions\\.set-language\\.ts$|^apps/web/app/components/language-select/|^apps/web/\\.claude/rules/i18n\\.md$|^apps/web/\\.claude/skills/react-code/references/translation-patterns\\.md$|^apps/web/\\.storybook/i18next\\.ts$|^apps/web/\\.playwright/e2e/language-switch-a11y\\.spec\\.ts$|^wiki/modules/i18n\\.md$|^wiki/flows/Language Flow\\.md$|^wiki/dependencies/i18next\\.md$|^wiki/dependencies/remix-i18next\\.md$")
       | not))
 ' .gaia/manifest.json > .gaia/manifest.json.tmp \
   && GAIA_MANIFEST_WRITE=remove-i18n mv .gaia/manifest.json.tmp .gaia/manifest.json

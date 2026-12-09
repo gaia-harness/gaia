@@ -4,7 +4,7 @@ path: .claude/
 status: active
 purpose: Claude Code integration, commands, rules, hooks, agents, skills
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-10
 tags: [module, claude, hooks]
 ---
 
@@ -69,9 +69,9 @@ The committed command runs the session checkout's own copy of `.gaia/statusline/
 
 ## Agents
 
-[[Code Review Audit Agent]] runs automatically before every PR merge (per [[PR Merge Workflow]]). The pre-merge gate is a multi-member Code Audit Team, not one agent: resolve the dispatched members with `bash .gaia/scripts/resolve-audit-members.sh` and dispatch the audit loop unit to run each one it names. See [[PR Merge Workflow]] for the dispatch and clearance mechanics.
+The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before every PR merge per [[PR Merge Workflow]]. It reviews and fixes in its own child sessions; the agent definitions it dispatches are on its trusted-machinery list, among them `audit-refuter`, the read-only check that tries to refute a Critical or Major finding.
 
-Pre-seeded with GAIA's architecture knowledge. Durable findings belong in the wiki (`wiki/concepts/Code Review Audit Agent.md` and adjacent pages). The `.claude/agent-memory/` path is a gitignored scratch path (created on demand under a per-agent subdir such as `code-audit-frontend/`), not a source of truth.
+Durable findings belong in the wiki. The `.claude/agent-memory/` path is a gitignored scratch path (created on demand under a per-agent subdir), not a source of truth.
 
 `worthiness-evaluator` is an opus advisory agent that judges each changed test the worthiness selection names (the package descriptor's `emergentTests` and `unitTests` globs): every test on honesty and worth, strict included. It returns a keep / fix / delete verdict per test. It proposes only and edits no test or source file, writing its verdicts to the JSON file the dispatch names; every delete is human-gated. The shared worthiness step dispatches it, and the verdicts feed the worthiness ledger that `worthiness-presence-check.sh` enforces at merge.
 
@@ -81,7 +81,7 @@ Pre-seeded with GAIA's architecture knowledge. Durable findings belong in the wi
 
 `.claude/skills/` holds workflow, scaffolder, context-triggered, and maintainer-only skills; see [[Claude Skills]] for the full grouped table, or list the folder directly for the current inventory.
 
-Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`a11y-fixes` resolves axe-core accessibility violations from Vitest / Playwright / the `code-audit-frontend` agent's a11y bucket).
+Workflow and scaffolder skills are user-invoked. Context-triggered skills activate automatically when their `description:` matches the user's intent (`a11y-fixes` resolves axe-core accessibility violations from Vitest / Playwright).
 
 ## settings.json
 

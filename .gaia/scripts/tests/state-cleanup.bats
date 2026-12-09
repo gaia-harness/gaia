@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# The post-merge cleanup verb: it removes a merged branch's own audit, run and
+# The post-merge cleanup verb: it removes a merged branch's own run and
 # PR-cache state from .gaia/local, and keeps everything else.
 #
 # Every case builds its own main checkout under $BATS_TEST_TMPDIR holding
@@ -15,7 +15,7 @@
 
 bats_require_minimum_version 1.5.0
 
-VERB_FILES="state-cleanup.sh state-reaper-classes.sh state-reaper-lib.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh stash-reap-lib.sh"
+VERB_FILES="state-cleanup.sh state-reaper-classes.sh state-reaper-lib.sh main-root-lib.sh state-registry-lib.sh branch-name-lib.sh audit-key-lib.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh stash-reap-lib.sh"
 
 setup() {
   SCRIPT_DIRECTORY="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
@@ -65,16 +65,13 @@ stash_on() {
 
 branch() { "$REAL_GIT" -C "$MAIN" branch "$1"; }
 
-# plant_state <branch>: the four kinds of state a branch owns, named by the
+# plant_state <branch>: the kinds of state a branch owns, named by the
 # real key functions; prints nothing.
 plant_state() {
   local slug normalized
   slug="$(gaia_key_slug "$1")"
   normalized="$(gaia_branch_normalize "$1")"
-  mkdir -p "$LOCAL/audit/light" "$LOCAL/runs/$normalized" "$LOCAL/cache"
-  : >"$LOCAL/audit/0123abc.$slug.review.diff"
-  : >"$LOCAL/audit/0123abc.$slug.scope.json"
-  : >"$LOCAL/audit/light/$slug.reviews.jsonl"
+  mkdir -p "$LOCAL/runs/$normalized" "$LOCAL/cache"
   : >"$LOCAL/runs/$normalized/STATE.md"
   : >"$LOCAL/cache/gh-artifact-pr.$slug.json"
 }
@@ -85,9 +82,6 @@ state_paths() {
   slug="$(gaia_key_slug "$1")"
   normalized="$(gaia_branch_normalize "$1")"
   printf '%s\n' \
-    "audit/0123abc.$slug.review.diff" \
-    "audit/0123abc.$slug.scope.json" \
-    "audit/light/$slug.reviews.jsonl" \
     "runs/$normalized" \
     "cache/gh-artifact-pr.$slug.json"
 }
@@ -143,7 +137,7 @@ check_refuses() {
 # ---------------------------------------------------------------------------
 # Removal
 
-@test "a merged branch loses its audit, run and PR-cache state; an open branch keeps all of it" {
+@test "a merged branch loses its run and PR-cache state; an open branch keeps all of it" {
   make_main
   branch fix/b
   plant_state fix/a

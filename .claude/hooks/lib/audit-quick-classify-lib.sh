@@ -57,13 +57,12 @@
 # family escapes by going arbitrary), or starts with `content-`.
 #
 # Reasons. Router-owned rows pre-empt the classifier on a first dispatch, except
-# over-cap (after its paths stage) and fence-collision (after its lines stage); the
-# rest are the classifier's own, in evaluation order (paths stage, then lines
-# stage; within a line the first matching row wins).
+# over-cap (after its paths stage); the rest are the classifier's own, in
+# evaluation order (paths stage, then lines stage; within a line the first
+# matching row wins).
 #
 # quick-signals:start
-#   anchor-unresolved  router-owned: the base reference, merge base or merge-base walk cannot be established
-#   refusal-newer  router-owned: a refusal for the member sits on HEAD's tree or on any commit since the merge base
+#   anchor-unresolved  router-owned: the base reference, the merge base or the branch's changed paths cannot be established
 #   unclassifiable-path  router-owned: a path the router cannot classify, or a classifier internal failure
 #   special-file  router-owned: a mode change between two non-zero modes, or a symlink or submodule row
 #   machinery  router-owned: the delta touches audit gate machinery
@@ -71,7 +70,6 @@
 #   hard-full  router-owned: a path matching the hard-full floor or a roster hard-full glob, outside the own-story carve-out
 #   no-delta  router-owned: nothing changed for the member
 #   over-cap  router-owned: added plus deleted lines exceed the quick cap
-#   fence-collision  router-owned: the reviewer input would collide with its own fence
 #   quick-path  a path outside the allowlist, an unpaired story, or a component or page holding an always-deep content marker
 #   quick-file-status  an added, deleted or renamed file, or a mode other than 100644 on either side
 #   quick-codepoint  a bidi-control or zero-width codepoint on a changed line, or a non-ASCII byte in a className value

@@ -74,8 +74,8 @@
 #
 # Nothing else in the tree reaches the class. shellcheck at the `*.sh` severity
 # floor .gaia/tests/shell-lint.sh sets returns exit 0 on a fixture carrying both
-# shapes, and the `code-audit-maintainer-shell` agent has caught it once but is
-# model-dispatched and advisory, so nothing enforced it.
+# shapes, and a model review that has caught it is advisory, so nothing
+# enforced it.
 #
 # ---------------------------------------------------------------------------
 # WHICH FILES RUN UNDER PIPEFAIL, which is a closure and not a per-file test

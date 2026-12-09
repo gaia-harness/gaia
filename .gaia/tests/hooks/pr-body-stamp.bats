@@ -2,7 +2,6 @@
 #
 # The PR body's head stamp: the library (.claude/hooks/lib/pr-body-stamp.sh),
 # and the script that writes and checks it (.gaia/scripts/pr-body-stamp.sh).
-# The poster's refusal lives with its other cases in post-audit-status.bats.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-body-stamp.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.

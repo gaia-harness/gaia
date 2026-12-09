@@ -1,14 +1,11 @@
 #!/usr/bin/env bats
 #
-# Registration of the audit hooks in .claude/settings.json, the state
-# registry entry that classifies their state, and the one behavioral claim that
-# depends on which events register what: a session-lifecycle event never
-# changes a branch's audit state.
+# Registration of the audit hooks in .claude/settings.json, and the state
+# registry holding no row for the old audit loop's state.
 #
 # GAIA_REGISTRATION_SETTINGS points the settings cases at a scratch copy of
-# settings.json, and GAIA_REGISTRATION_HOOKS_DIRECTORY points the SessionStart case at
-# a scratch hooks directory; each is how a mutant is run without touching the
-# working file. Both default to the real ones.
+# settings.json, which is how a mutant is run without touching the working
+# file. It defaults to the real one.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/audit-loop-registration.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -22,9 +19,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   SETTINGS="${GAIA_REGISTRATION_SETTINGS:-$REPO_ROOT/.claude/settings.json}"
-  HOOKS_DIRECTORY="${GAIA_REGISTRATION_HOOKS_DIRECTORY:-$REPO_ROOT/.claude/hooks}"
   REGISTRY="$REPO_ROOT/.gaia/state-registry.json"
-  BOUND_HOOK="$REPO_ROOT/.claude/hooks/audit-loop-bound.sh"
   # shellcheck source=/dev/null
   . "$REPO_ROOT/.gaia/tests/helpers/hook-registration.sh"
 }
@@ -43,7 +38,7 @@ setup() {
     '.hooks.PreToolUse[] | select(.matcher == "ScheduleWakeup|CronCreate|RemoteTrigger|SendMessage")^block-scheduled-audit-line.sh'
   )
   local shape_rows=(
-    '[.hooks[][]?.hooks[]?.command] | any(test("audit-loop-bound[.]sh|audit-loop-ask-grant[.]sh|block-fourth[-]audit-round")) | not'
+    '[.hooks[][]?.hooks[]?.command] | any(test("audit-loop-bound[.]sh|audit-loop-ask-grant[.]sh|post-audit-status[.]sh|post-findings-block-on-merge[.]sh|block-fourth[-]audit-round")) | not'
     '[.hooks.SessionStart[]?.hooks[]?.command] | length > 0'
     '[.hooks.SessionStart[] | select(.matcher == "clear")] | length == 0'
   )
@@ -61,63 +56,9 @@ setup() {
 
 # --- registry -----------------------------------------------------------------
 
-@test "the state registry classifies the audit loop state and keeps no retired counter" {
-  run jq -e '[.entries[] | select(.id == "audit-loop-state")] | length == 1' "$REGISTRY"
+@test "the state registry holds no row for the old audit loop state and no retired counter" {
+  run jq -e '[.entries[] | select(.id == "audit-loop-state")] | length == 0' "$REGISTRY"
   [ "$status" -eq 0 ]
   run jq -e '[.entries[] | select((.path + " " + .id) | test("audit-rounds[-]|audit-round[-]counter"))] | length == 0' "$REGISTRY"
   [ "$status" -eq 0 ]
-}
-
-# --- UAT-005: session lifecycle never touches the branch state ---------------
-
-# Every hook registered under SessionStart is derived from settings.json and run
-# with each source value the harness can send; the state file must stay
-# byte-identical, and a later dispatch from a different session on a new tree
-# must still be denied at the checkpoint. HOME and every network-touching
-# variable point into the test's own tree and gh is a stub, so no hook reaches
-# the real machine.
-@test "SessionStart hooks leave a checkpointed branch state byte-identical" {
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/audit-loop-eval.sh"
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/tests/helpers/audit-loop-fixture.sh"
-  alf_init
-  alf_branch feat/loop
-  alf_sequence 6 5 4 3 2
-  alf_add_checkpoint 5 allowance
-  cp "$ALF_STATE" "$BATS_TEST_TMPDIR/state.saved"
-
-  local stub="$BATS_TEST_TMPDIR/stubbin" home="$BATS_TEST_TMPDIR/home" names name session_source
-  mkdir -p "$stub" "$home"
-  # gh's own wording for a branch with no pull request: the audit loop
-  # checkpoint reads it as "no PR" and proceeds to its checkpoint, where a
-  # silent failure would read as gh unable to say whether the PR is a fork.
-  printf '#!/bin/sh\necho "no pull requests found for branch" >&2\nexit 1\n' >"$stub/gh"
-  chmod +x "$stub/gh"
-
-  names="$(jq -r '[.hooks.SessionStart[].hooks[].command | capture("/[.]claude/hooks/(?<n>[^/\"]+[.]sh)").n] | unique | .[]' "$SETTINGS")"
-  [ -n "$names" ]
-
-  for name in $names; do
-    [ -f "$HOOKS_DIRECTORY/$name" ] || { printf 'registered SessionStart hook is missing: %s\n' "$name" >&2; return 1; }
-    for session_source in clear compact startup resume; do
-      run env HOME="$home" PATH="$stub:$PATH" CLAUDE_PROJECT_DIR="$ALF_ROOT" \
-        GAIA_DISABLE_NETWORK=1 GH_TOKEN= GITHUB_TOKEN= \
-        bash -c 'cd "$1" && printf "%s" "$2" | bash "$3" >/dev/null 2>&1; exit 0' _ "$ALF_ROOT" \
-        "$(jq -n -c --arg s "$session_source" --arg c "$ALF_ROOT" --arg t "$BATS_TEST_TMPDIR/transcript.jsonl" \
-          '{session_id: "sess-a", transcript_path: $t, cwd: $c, hook_event_name: "SessionStart", source: $s}')" \
-        "$HOOKS_DIRECTORY/$name"
-      cmp "$ALF_STATE" "$BATS_TEST_TMPDIR/state.saved" || { printf 'state changed after %s source=%s\n' "$name" "$session_source" >&2; return 1; }
-    done
-  done
-
-  alf_set_line other.txt 99 "after sessions"
-  alf_commit "after sessions"
-  run env PATH="$stub:$PATH" bash -c 'printf %s "$1" | bash "$2"' _ \
-    "$(jq -n -c --arg r "$ALF_ROOT" '{session_id: "sess-other", hook_event_name: "PreToolUse", tool_name: "Agent", cwd: $r,
-      tool_input: {subagent_type: "code-audit-frontend", prompt: ("Audit the change. Working root: " + $r + ", base main")}}')" \
-    "$BOUND_HOOK"
-  [ "$status" -eq 0 ]
-  grep -qF -- '"permissionDecision": "deny"' <<<"$output"
-  grep -qF -- 'audit checkpoint' <<<"$output"
 }

@@ -3,7 +3,7 @@ type: concept
 title: GAIA Cleanse
 status: active
 created: 2026-04-20
-updated: 2026-11-18
+updated: 2026-12-10
 tags: [concept, claude, skill, knowledge, hygiene]
 ---
 
@@ -34,8 +34,8 @@ A clean cleanse (Stage 1 finds 0 actions) skips the gate and auto-applies, but o
 
 Apply is the single up-front decision; from there the run drives to merge autonomously, the same shape `/update-deps` and `/gaia-debt` use (see [[Audit Disposition and Debt Fix]]). Two mechanical steps ride every finalizing path (gated Apply, 0-action auto-apply, `--apply`) and never the Decline path:
 
-- **Out-of-scope findings become `tech-debt` issues.** A real, durable problem the cleanse surfaces that none of its four action types can fix, wiki-internal redundancy or a broken link, a page-vs-page conflict, a doc whose correct fix is a rewrite rather than a delete, is recorded by Stage 1 and filed by Stage 2 as a `tech-debt` issue through `.gaia/scripts/file-tech-debt.sh`, the same filing script the audit loop unit uses for Code Audit Team findings (dedup key, severity label, handler-class label, security screen). The cleanse files, it never fixes. This gives an out-of-scope problem a durable home once the run auto-merges without a human reading the printed Summary. The security screen keys on a finding's content, not its class, so a `holistic/unclassified` finding is **not** treated as security-class (cleanse findings are doc hygiene and carry that fallback class by construction) and only a genuinely security-sensitive finding diverts.
-- **The main conversation publishes.** After Stage 2 returns, the main conversation commits the in-repo edits, opens a PR, and merges it, mirroring the `/update-deps` publish phase. The diff touches only out-of-scope surfaces (`wiki/`, `.claude/`, root `CLAUDE.md`), so it clears the merge gate through the out-of-scope bypass in [[Audit Gate Reference#Signals]] with no `code-audit-frontend` marker. A non-main-branch or CI run commits and pushes, leaving the PR to the branch owner. Publish no-ops when the run changed no in-repo file (a memory-only or 0-action run); machine-local memory edits live outside the repo and are never committed.
+- **Out-of-scope findings become `tech-debt` issues.** A real, durable problem the cleanse surfaces that none of its four action types can fix, wiki-internal redundancy or a broken link, a page-vs-page conflict, a doc whose correct fix is a rewrite rather than a delete, is recorded by Stage 1 and filed by Stage 2 as a `tech-debt` issue through `.gaia/scripts/file-tech-debt.sh`, GAIA's one filing script for tech-debt findings (dedup key, severity label, handler-class label, security screen). The cleanse files, it never fixes. This gives an out-of-scope problem a durable home once the run auto-merges without a human reading the printed Summary. The security screen keys on a finding's content, not its class, so a `holistic/unclassified` finding is **not** treated as security-class (cleanse findings are doc hygiene and carry that fallback class by construction) and only a genuinely security-sensitive finding diverts.
+- **The main conversation publishes.** After Stage 2 returns, the main conversation commits the in-repo edits, opens a PR, and merges it, mirroring the `/update-deps` publish phase. The diff touches only out-of-scope surfaces (`wiki/`, `.claude/`, root `CLAUDE.md`), so it clears the merge gate through the out-of-scope bypass ([[PR Merge Workflow#Run the audit]]) with no audit run. A non-main-branch or CI run commits and pushes, leaving the PR to the branch owner. Publish no-ops when the run changed no in-repo file (a memory-only or 0-action run); machine-local memory edits live outside the repo and are never committed.
 
 ### Ownership
 
@@ -96,5 +96,5 @@ Guardrails and portability details live in `.claude/skills/gaia/references/clean
 
 - [[Claude Integration]]: registered alongside the other GAIA workflows as a discrete `/gaia-*` command
 - [[Quality Gate]]: code-correctness counterpart; knowledge cleansing is the same idea for docs
-- [[PR Merge Workflow]]: the publish step drives the cleanse PR to merge through it; the out-of-scope bypass clears it with no marker
+- [[PR Merge Workflow]]: the publish step drives the cleanse PR to merge through it; the out-of-scope bypass clears it with no audit run
 - [[Audit Disposition and Debt Fix]]: the `tech-debt` filing contract the cleanse reuses for its out-of-scope findings, and where `/gaia-debt` later fixes them

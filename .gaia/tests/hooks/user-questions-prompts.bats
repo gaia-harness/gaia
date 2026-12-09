@@ -25,14 +25,10 @@ SWEPT_DIRS=(
   .claude/commands
   .claude/agents
   apps/web/.claude/skills
-  apps/web/.claude/agents
 )
 SWEPT_WIKI_PAGES=(
   "wiki/concepts/PR Merge Workflow.md"
-  "wiki/concepts/Audit Round Procedure.md"
-  "wiki/concepts/Audit Gate Reference.md"
   "wiki/concepts/Audit Disposition and Debt Fix.md"
-  "wiki/concepts/Code Review Audit Agent.md"
   "wiki/concepts/Workflow Doctrine.md"
   "wiki/decisions/Quality Gate.md"
 )

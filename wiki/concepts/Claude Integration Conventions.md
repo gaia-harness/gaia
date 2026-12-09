@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-12-06
+updated: 2026-12-10
 tags: [claude, meta, configuration]
 ---
 
@@ -17,7 +17,7 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 
 | Directory / File        | Purpose                                                                                             | Loaded                       |
 | ----------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `.claude/agents/`       | Named subagents (`.md` per agent); extension dirs for review-type agents                            | Manual (Task tool)           |
+| `.claude/agents/`       | Named subagents (`.md` per agent)                            | Manual (Task tool)           |
 | `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-debt`)                                                    | Manual (slash invocation)    |
 | `.claude/hooks/`        | Bash scripts wired in `settings.json`                                                               | Auto on matched tool events  |
 | `.claude/rules/`        | Coding rules; optionally path-scoped via `paths:` frontmatter                                       | Auto (global) or path-scoped |
@@ -51,30 +51,13 @@ After adding a rule, skill, agent or command, Claude runs `.gaia/cli/gaia fitnes
 
 Cross-link: [[Claude Skills]] § Rules vs. Skills: decision criteria.
 
-## 3. Agent extensions (review-type agents only)
-
-Review-type agents, agents that spawn multiple specialist subagents, support a directory-based extension mechanism. Single-subagent agents do not need it.
-
-**Contract:** `.claude/agents/{agent-name}/*.md` files with `subagents:` and `library:` YAML frontmatter.
-
-```yaml
----
-subagents: [react-patterns, typescript]
-library: package-name
----
-```
-
-At dispatch the agent Globs `*.md` in its extension directory (skipping `README.md`), reads each file's `subagents:` line, and hands the file's path to the matching specialist subagent, which reads it itself. To swap a library: delete its extension file, add one for the replacement. The main agent definition stays unchanged.
-
-Convention applies to **review-type agents only**, currently just `code-audit-frontend`. Cross-link: [[Code Review Audit Agent]].
-
-## 4. Skill references convention
+## 3. Skill references convention
 
 `SKILL.md` is stack-agnostic lazy philosophy; it auto-loads into context, so it must stay concise. Vendored third-party skills are the exception: they ship as the upstream wrote them, and [[Vendored Third-Party Skills]] owns that rule.
 
 Cross-link: [[Claude Skills]].
 
-## 5. Rule `paths:` frontmatter
+## 4. Rule `paths:` frontmatter
 
 Rules in `.claude/rules/*.md` with a `paths:` YAML list auto-load **only** when a matching file is in scope. Rules without `paths:` auto-load every session. Keep the always-load list tight. A rule under `apps/web/.claude/rules/` anchors its globs at `apps/web/`, so it writes package-relative globs (`app/**`); a root rule anchors at the repo root and writes `apps/web/app/**`. See [[Package Descriptor]].
 
@@ -90,14 +73,14 @@ Examples of path-scoped rules: `i18n.md` (pages + components + languages), `rout
 
 A new or re-scoped rule closes with `.gaia/cli/gaia fitness check --json`, which reports a `paths:` entry that does not compile and a path the rule names that does not exist.
 
-## 6. Monorepo retrofit playbook
+## 5. Monorepo retrofit playbook
 
 Adding an app or a library to the pnpm workspace is one procedure, owned by [[Package Descriptor#Adding an app or package]]: it names the workspace entry, registry entry and descriptor, and the settings that follow from a member's stack. This section holds only what that page does not.
 
 - **Its own `CLAUDE.md` and `.claude/`.** A member with stack-specific rules or skills puts them in `{PKG}/.claude/rules/` and `{PKG}/.claude/skills/`, with `paths:` globs relative to `{PKG}`, beside a `{PKG}/CLAUDE.md`. `apps/web/` is the worked example.
-- **A quality gate of its own**, as §8 describes: the shared gate's skip check matches JavaScript, TypeScript and CSS sources, so a member in another language gets no gate until its own names its checks.
+- **A quality gate of its own**, as §7 describes: the shared gate's skip check matches JavaScript, TypeScript and CSS sources, so a member in another language gets no gate until its own names its checks.
 - **CI.** `.github/workflows/tests.yml` arms on any path under `apps/` or `packages/` and runs the root `typecheck` and `test:ci` across members, so a member there needs no workflow of its own; a member elsewhere (such as `infra`) runs no tests there. For that one, add a workflow of its own named per [[Workflow Naming Convention]], copying `tests.yml`'s shape, and gate its steps inside the job rather than with a workflow `paths:` filter ([[Incremental CI Skipping]]).
-- **An auditor**, when no existing member's lens fits: [[Registering a Code Audit Team Member]], then `bash .gaia/scripts/verify-audit-roster.sh`.
+- **An audit roster entry**, when the member's paths need their own route label: add it to `.gaia/audit-ci.yml` ([[Code Audit Team#Roster shape]]), then `bash .gaia/scripts/verify-audit-roster.sh`.
 - **Verify.** Run `pnpm -C {PKG} typecheck`, `./.gaia/cli/gaia packages sync-settings --check`, `bash .gaia/scripts/verify-audit-roster.sh` and `.gaia/cli/gaia fitness check --json` before reporting the member added.
 
 ### A backend and worktrees
@@ -109,15 +92,14 @@ GAIA provisions per-worktree isolation for the `apps/web/` app only: the port sl
 
 Before running backend work in a worktree, Claude raises this trade-off with the user and lets the user choose. Claude does not pick a shape on its own.
 
-## 7. External-service rule pattern
+## 6. External-service rule pattern
 
 When adding an external service (Supabase, Firebase, Stripe, Auth0, etc.):
 
 - Add `.claude/rules/{service}.md` with `paths:` scoped to directories touching the service.
-- Optionally add `.claude/agents/code-audit-frontend/{service}.md` with `subagents:` frontmatter for specialist review hooks.
 - Document the service in `wiki/dependencies/{Service}.md`.
 
-## 8. Per-stack quality gate
+## 7. Per-stack quality gate
 
 Multiple gates coexist via path scoping:
 
@@ -148,27 +130,26 @@ This gate adds to `.claude/rules/quality-gate.md`. Run its simplify and stop-and
 
 Steps 1 and 2 are the member scripts the root gate's `typecheck` and `lint` already run, and its `test:ci` runs the member's suites ([[Package Descriptor#Adding an app or package]]). Cross-link: [[Quality Gate]].
 
-## 9. API service layer swap
+## 8. API service layer swap
 
 When replacing the default API layer (Ky + Zod) with Supabase, Firebase, GraphQL, or another REST client:
 
 1. Delete or archive `apps/web/.claude/rules/api-service.md` (GAIA's default Ky pattern).
 2. Delete `apps/web/.claude/skills/new-service/` if it scaffolds the outgoing pattern.
 3. Add `.claude/rules/{new-service}.md` with `paths:` scoped to affected directories.
-4. Add `.claude/agents/code-audit-frontend/{new-service}.md` with `subagents: [react-patterns, typescript]`.
-5. Put the new service's dev-server commands in the `package.json` scripts of the workspace member that runs it, and what they need to run in the step 3 rule (not a `CLAUDE.md`: section 10).
-6. Update `apps/web/test/mocks/`: remove MSW handlers that shimmed the old layer if the new layer has its own test fakes.
+4. Put the new service's dev-server commands in the `package.json` scripts of the workspace member that runs it, and what they need to run in the step 3 rule (not a `CLAUDE.md`: section 9).
+5. Update `apps/web/test/mocks/`: remove MSW handlers that shimmed the old layer if the new layer has its own test fakes.
 
-## 10. Per-app CLAUDE.md hierarchy (monorepo)
+## 9. Per-app CLAUDE.md hierarchy (monorepo)
 
-Per-package `CLAUDE.md` hierarchy (see section 6, `Its own CLAUDE.md and .claude/`):
+Per-package `CLAUDE.md` hierarchy (see section 5, `Its own CLAUDE.md and .claude/`):
 
 - **Root `CLAUDE.md`**: monorepo overview, cross-cutting rules (wiki, memory discipline).
 - **`{CONTAINER}/{APP}/CLAUDE.md`**: only what no rule, skill, wiki page or `package.json` of the member owns, such as the path convention in `apps/web/CLAUDE.md`.
 
 Loading is cwd-based: the closest-up `CLAUDE.md` wins per Claude Code's convention.
 
-## 11. Domain isolation (MANDATORY)
+## 10. Domain isolation (MANDATORY)
 
 The governing rule from root `CLAUDE.md`: **don't cross-load domains.**
 
@@ -179,13 +160,13 @@ When adding new wiki top-level folders, keep them single-domain. Claude must ref
 
 See root `CLAUDE.md` § Wiki for the authoritative directive.
 
-## 12. React Doctor (per-machine install)
+## 11. React Doctor (per-machine install)
 
 Do **not** commit the installed skill or symlink it. The tracked source is the template in `.gaia/templates/react-doctor/`; install per-machine with `.gaia/scripts/install-react-doctor.sh`, which `/gaia-init` runs at the end of its dependency step, before anything reads `apps/web/`, and `/setup-gaia` runs through `.claude/skills/gaia/references/setup/per-machine.md` when the skill is absent. The skill lands in `apps/web/.claude/skills/react-doctor/`.
 
-The `code-audit-frontend` agent dispatches react-doctor **in parallel** with its specialist subagents. `.gaia/scripts/audit-frontend-oracles.sh` owns the command and its scope flag.
+The specialist audit runs react-doctor as one of its advisory oracles ([[Audit Driver#The specialist bound]]). `.gaia/scripts/audit-frontend-oracles.sh` owns the command and its scope flag.
 
-## 13. Proceed vs. AskUserQuestion
+## 12. Proceed vs. AskUserQuestion
 
 When a recommendation already contains the concrete decisions (file paths, specific subsections to add, exact replacements), proceed directly instead of issuing `AskUserQuestion` to confirm sub-details.
 
@@ -202,4 +183,4 @@ When a recommendation already contains the concrete decisions (file paths, speci
 
 ## Cross-links
 
-[[Code Review Audit Agent]] · [[Claude Skills]] · [[Claude Hooks]] · [[Quality Gate]] · [[Pre-commit Hooks]]
+[[Audit Driver]] · [[Claude Skills]] · [[Claude Hooks]] · [[Quality Gate]] · [[Pre-commit Hooks]]
