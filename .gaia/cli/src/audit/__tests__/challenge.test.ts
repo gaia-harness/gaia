@@ -173,6 +173,7 @@ describe('challengeFindings', () => {
       challenger: 'refuted',
       challengerText: 'REFUTED: guard at src/a.ts:9',
       outcome: 'refuted',
+      refutation: {by: 'Challenger', reason: 'guard at src/a.ts:9'},
     });
   });
 

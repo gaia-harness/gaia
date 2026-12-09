@@ -28042,6 +28042,7 @@ var applyChallengerReply = (context, finding, reply) => {
   if (keyword === "REFUTED") {
     finding.challenger = "refuted";
     finding.outcome = "refuted";
+    finding.refutation = { by: "Challenger", reason: verdictDetail(line) };
   } else if (keyword === "DOWNGRADE") {
     const from = finding.severity;
     finding.challenger = "downgrade";
@@ -31267,6 +31268,7 @@ var judgeStanding = async (flow, why) => {
       }
       if (ruling.decision === "refute") {
         finding.outcome = "refuted";
+        finding.refutation = { by: "Judge", reason: ruling.reasoning };
       } else {
         await followRedirect(flow, finding, ruling.approach);
       }
@@ -32446,16 +32448,11 @@ var blockingQuestionsSection = (summary) => {
   if (hasSecurityQuestion) items.push(SECURITY_QUESTION_LINE);
   return items.length === 0 ? [] : ["### Open requirement questions", "", ...items, ""];
 };
-var challengerReason = (finding) => {
-  const text = finding.challengerText ?? "";
-  const reason = text.includes(":") ? verdictDetail(text) : "";
-  return reason === "" ? "no reason recorded" : cell(reason);
-};
 var refutedSection = (findings) => {
   const rows = findings.filter((finding) => finding.outcome === "refuted" && !finding.isSecurity).flatMap(
     (finding) => findingRow(
       finding,
-      ` Challenger: ${asSentenceEnd(challengerReason(finding))}`,
+      ` ${finding.refutation?.by ?? "Challenger"}: ${asSentenceEnd(cell(finding.refutation?.reason ?? "") || "no reason recorded")}`,
       false
     )
   );

@@ -173,6 +173,7 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
 
       if (ruling.decision === 'refute') {
         finding.outcome = 'refuted';
+        finding.refutation = {by: 'Judge', reason: ruling.reasoning};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
         await followRedirect(flow, finding, ruling.approach);

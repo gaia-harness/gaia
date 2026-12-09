@@ -128,10 +128,10 @@ const trimTrailingSpace = (line: string): string => {
 /**
  * The unit's human-readable one-liner, derived from its list item's lines.
  *
- * Carries no newline or carriage return by construction.
+ * Carries no newline or carriage return by construction. An audit leftover
+ * row folds its whole summary under a first-sentence lead; the fold, when
+ * present, is the failure mode.
  */
-// An audit leftover row folds its whole summary under a first-sentence
-// lead; the fold, when present, is the failure mode.
 const deriveFailureMode = (textLines: readonly string[]): string => {
   const text = textLines.join('\n');
 

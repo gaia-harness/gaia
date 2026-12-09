@@ -494,7 +494,7 @@ describe('renderComment', () => {
     expect(text).toContain('- **Minor** `` docs/c`d.md:4 `` wording\n');
   });
 
-  test('a refuted finding shows its first sentence and the challenger reason', () => {
+  test('a refuted finding shows its first sentence and who refuted it, why', () => {
     const text = renderComment(
       summary({
         findings: [
@@ -502,16 +502,33 @@ describe('renderComment', () => {
             challenger: 'refuted',
             challengerText: 'REFUTED: guard at src/a.ts:9',
             outcome: 'refuted',
+            refutation: {by: 'Challenger', reason: 'guard at src/a.ts:9'},
             summary: 'The guard is missing. It lets a bad path in.',
+          }),
+          finding({
+            challenger: 'stands',
+            challengerText: 'STANDS: no guard',
+            id: 'F2',
+            line: 8,
+            outcome: 'refuted',
+            refutation: {by: 'Judge', reason: 'the caller checks it first'},
+            summary: 'Unchecked input.',
           }),
         ],
       })
     );
 
     expect(text).toContain(
-      '### Refuted\n\n- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.\n'
+      [
+        '### Refuted',
+        '',
+        '- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.',
+        '- **Major** `src/a.ts:8` Unchecked input. Judge: the caller checks it first.',
+        '',
+      ].join('\n')
     );
     expect(text).not.toContain('bad path');
+    expect(text).not.toContain('no guard');
   });
 
   test('a park lists the unfixed findings it did not stop on, folded, with any question', () => {

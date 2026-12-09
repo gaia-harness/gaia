@@ -4,7 +4,7 @@
  * challenger refuted with its reason.
  */
 import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
-import {findingLocation, verdictDetail} from './challenge.js';
+import {findingLocation} from './challenge.js';
 import {asSentenceEnd, cell, codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {Finding} from './state.js';
@@ -78,22 +78,14 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
     : ['### Open requirement questions', '', ...items, ''];
 };
 
-// A challenger's verdict line opens with its keyword, `REFUTED: <reason>`;
-// a line with no colon carries no reason.
-const challengerReason = (finding: Finding): string => {
-  const text = finding.challengerText ?? '';
-  const reason = text.includes(':') ? verdictDetail(text) : '';
-
-  return reason === '' ? 'no reason recorded' : cell(reason);
-};
-
+/** The refuted findings, each with who refuted it and why. */
 export const refutedSection = (findings: readonly Finding[]): string[] => {
   const rows = findings
     .filter((finding) => finding.outcome === 'refuted' && !finding.isSecurity)
     .flatMap((finding) =>
       findingRow(
         finding,
-        ` Challenger: ${asSentenceEnd(challengerReason(finding))}`,
+        ` ${finding.refutation?.by ?? 'Challenger'}: ${asSentenceEnd(cell(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
         false
       )
     );

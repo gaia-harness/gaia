@@ -152,8 +152,7 @@ const findVerdict = <Keyword extends string>(
 };
 
 /** The text after a verdict keyword's colon, or the line when it has none. */
-/** The text after a verdict line's `KEYWORD:`; the whole line when it has no colon. */
-export const verdictDetail = (line: string): string => {
+const verdictDetail = (line: string): string => {
   const colon = line.indexOf(':');
 
   return (colon === -1 ? line : line.slice(colon + 1)).trim();
@@ -197,6 +196,7 @@ export const applyChallengerReply = (
   if (keyword === 'REFUTED') {
     finding.challenger = 'refuted';
     finding.outcome = 'refuted';
+    finding.refutation = {by: 'Challenger', reason: verdictDetail(line)};
   } else if (keyword === 'DOWNGRADE') {
     const from = finding.severity;
 
