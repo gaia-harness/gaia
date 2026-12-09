@@ -95,8 +95,9 @@ setup() {
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
-  # With its quotes removed, the redirect reads as one to /dev/null, which the
-  # write scan drops; the arm reads it quoted, finds a write and expands the glob.
+  # With its quotes or backslash removed, the redirect reads as one to /dev/null,
+  # which the write scan drops; the arm reads it quoted, finds a write and expands
+  # the glob.
   for command in 'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'; do
     echo "case: denied: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
