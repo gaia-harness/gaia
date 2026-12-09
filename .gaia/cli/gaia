@@ -27469,7 +27469,22 @@ import path10 from "node:path";
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
-var citesFileLine = (text) => /\.\w+:\d/.test(text);
+var FILE_LINE = /(?<![\w./:@-])(?:[\w.-]+\/)*[\w-]*\.[A-Z]\w*:\d+/gi;
+var HOST_SUFFIXES = /* @__PURE__ */ new Set([
+  "com",
+  "dev",
+  "internal",
+  "io",
+  "local",
+  "localhost",
+  "net",
+  "org"
+]);
+var citesFileLine = (text) => [...text.matchAll(FILE_LINE)].some(([match]) => {
+  if (match.includes("/")) return true;
+  const extension = match.slice(0, match.lastIndexOf(":")).split(".").pop();
+  return !HOST_SUFFIXES.has((extension ?? "").toLowerCase());
+});
 var stripMarkup = (text) => {
   let start = 0;
   let end = text.length;
@@ -28150,7 +28165,11 @@ var challengeFindings = async (context, findings, options = {}) => {
   );
   const [parkReason] = parkReasons;
   if (parkReason !== void 0) {
-    throw new AuditStop("parked", parkReason, parkFindings.slice(0, 1));
+    throw new AuditStop(
+      "parked",
+      parkReason,
+      options.isCitationRequired ? parkFindings.slice(0, 1) : []
+    );
   }
   if (failures.length > 0) throw failures[0];
 };
@@ -30100,7 +30119,9 @@ var isProtectedPath = (context, file2) => {
       '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
       "confirm-protected-path",
       path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
-      context.root,
+      // The merge base's copy, so the audited branch cannot place package
+      // globs through its own `.gaia/packages.json`.
+      context.machineryRoot,
       relative
     ],
     { timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS }
@@ -30938,7 +30959,7 @@ var readReply = (structured, text) => {
 };
 var standingDecision = (reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
-  if (decision === "refute" && !citesFileLine(reply.evidence ?? "")) {
+  if (decision === "refute" && !/[\w./-]:\d/.test(reply.evidence ?? "")) {
     return "park";
   }
   if (decision === "redirect" && (reply.approach ?? "").trim() === "") {
@@ -31569,6 +31590,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
+  parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
   const signal = steps.specialistAuditSignal(context, findings);
   context.state.specialistAuditSignal = signal;

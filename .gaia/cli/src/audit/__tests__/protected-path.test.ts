@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {isProtectedPath} from '../fix-commit.js';
@@ -23,8 +24,12 @@ const contextWithMachinery = (
   );
 };
 
+const hasJq = spawnSync('jq', ['--version']).status === 0;
+
 describe('isProtectedPath', () => {
-  test('confirms a hook under the protected set', () => {
+  // Without jq the protected set cannot be read and every path reads
+  // unprotected, which says nothing about the code under test.
+  test.skipIf(!hasJq)('confirms a hook under the protected set', () => {
     const context = contextWithMachinery(REPOSITORY_ROOT);
 
     expect(isProtectedPath(context, '.claude/hooks/autonomy-gate.sh')).toBe(

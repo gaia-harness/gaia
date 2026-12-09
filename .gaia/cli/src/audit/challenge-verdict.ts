@@ -4,8 +4,32 @@
 const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
+// A path-like token with an extension, then `:line`. Not preceded by a word,
+// path or URL character, so `https://host.com:443` and `v1.2:3` do not match.
+const FILE_LINE = /(?<![\w./:@-])(?:[\w.-]+\/)*[\w-]*\.[A-Z]\w*:\d+/gi;
+
+// A bare `host.tld:port` has the same shape as `file.ext:line`; these
+// suffixes name hosts, not source files.
+const HOST_SUFFIXES = new Set([
+  'com',
+  'dev',
+  'internal',
+  'io',
+  'local',
+  'localhost',
+  'net',
+  'org',
+]);
+
 /** Whether `text` cites a `file:line`, the evidence a refute must carry where it decides a merge. */
-export const citesFileLine = (text: string): boolean => /\.\w+:\d/.test(text);
+export const citesFileLine = (text: string): boolean =>
+  [...text.matchAll(FILE_LINE)].some(([match]) => {
+    if (match.includes('/')) return true;
+
+    const extension = match.slice(0, match.lastIndexOf(':')).split('.').pop();
+
+    return !HOST_SUFFIXES.has((extension ?? '').toLowerCase());
+  });
 
 const stripMarkup = (text: string): string => {
   let start = 0;

@@ -3,7 +3,6 @@
  * at the audit's bound. It refutes, redirects or parks; it never accepts.
  */
 import {z} from 'zod';
-import {citesFileLine} from './challenge-verdict.js';
 import {
   findingLocation,
   freshStep,
@@ -77,7 +76,7 @@ const standingDecision = (
 ): JudgeDecision => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
 
-  if (decision === 'refute' && !citesFileLine(reply.evidence ?? '')) {
+  if (decision === 'refute' && !/[\w./-]:\d/.test(reply.evidence ?? '')) {
     return 'park';
   }
 

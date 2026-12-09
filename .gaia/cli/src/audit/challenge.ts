@@ -306,7 +306,14 @@ export const challengeFindings = async (
   const [parkReason] = parkReasons;
 
   if (parkReason !== undefined) {
-    throw new AuditStop('parked', parkReason, parkFindings.slice(0, 1));
+    // Only the default flow names the stopping finding: its challenged set is
+    // small and protected. The specialist flow keeps the park unnamed, so
+    // accepting it never covers Majors no challenger reached.
+    throw new AuditStop(
+      'parked',
+      parkReason,
+      options.isCitationRequired ? parkFindings.slice(0, 1) : []
+    );
   }
   if (failures.length > 0) throw failures[0];
 };

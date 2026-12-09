@@ -117,17 +117,52 @@ describe('challengeFindings', () => {
     expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
   });
 
-  test('a requirement conflict parks naming the conflicting finding', async () => {
+  test('a required citation does not take an IP:port, a domain:port or a version for a file:line', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REFUTED: the hook only talks to 127.0.0.1:8080',
+      'challenge-r-2': 'REFUTED: it only calls api.github.com:443',
+      'challenge-r-3': 'REFUTED: fixed since v1.2:3',
+    });
+    const targets = [
+      finding('r#1', 'Major'),
+      finding('r#2', 'Major'),
+      finding('r#3', 'Major'),
+    ];
+
+    await challengeFindings(flowContext(call), targets, {
+      isCitationRequired: true,
+    });
+
+    for (const target of targets) {
+      expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
+    }
+  });
+
+  test('a requirement conflict in the default flow parks naming the conflicting finding', async () => {
     const {call} = replyingCall({
       'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
     });
     const target = finding('r#1', 'Major');
-    const error: unknown = await challengeFindings(flowContext(call), [
-      target,
-    ]).catch((error_: unknown) => error_);
+    const error: unknown = await challengeFindings(
+      flowContext(call),
+      [target],
+      {isCitationRequired: true}
+    ).catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(AuditStop);
     expect((error as AuditStop).stopping).toEqual([target]);
+  });
+
+  test('a requirement conflict in the specialist flow names no stopping finding', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
+    });
+    const error: unknown = await challengeFindings(flowContext(call), [
+      finding('r#1', 'Major'),
+    ]).catch((error_: unknown) => error_);
+
+    expect(error).toBeInstanceOf(AuditStop);
+    expect((error as AuditStop).stopping).toEqual([]);
   });
 
   test('DOWNGRADE re-tiers to the named lower tier and notes it', async () => {

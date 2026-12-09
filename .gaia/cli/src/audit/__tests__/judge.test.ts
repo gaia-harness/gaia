@@ -186,6 +186,15 @@ describe('judgeFinding', () => {
     ]);
   });
 
+  test('refute citing a file with no extension stands', async () => {
+    const {context, ruling} = await judge(
+      ruled('refute', {evidence: 'guard at Makefile:12'})
+    );
+
+    expect(ruling).toMatchObject({asked: 'refute', decision: 'refute'});
+    expect(context.state.rulings).toHaveLength(1);
+  });
+
   test('refute without a file:line reads as park', async () => {
     const {context, ruling} = await judge(
       ruled('refute', {evidence: 'it is guarded somewhere'})

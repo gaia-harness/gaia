@@ -123,7 +123,9 @@ export const isProtectedPath = (
       '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
       'confirm-protected-path',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
-      context.root,
+      // The merge base's copy, so the audited branch cannot place package
+      // globs through its own `.gaia/packages.json`.
+      context.machineryRoot,
       relative,
     ],
     {timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS}

@@ -138,6 +138,9 @@ export const runDefaultFlow = async (
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
 
+  // A discarded security test parks the audit whatever a challenger says, so
+  // no challenger call is spent on a run that parks anyway.
+  parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
 
   const signal = steps.specialistAuditSignal(context, findings);
