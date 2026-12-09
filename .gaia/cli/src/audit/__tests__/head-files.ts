@@ -5,7 +5,7 @@ import {fail, ok} from './fake-effects.js';
 type Call = {args: readonly string[]; command: string};
 
 /** Answers the citation check: each of `paths` is a 50-line regular file at HEAD. */
-export const regularFilesAtHead =
+const regularFilesAtHead =
   (paths: readonly string[]) =>
   ({args, command}: Call): ProcessResult | undefined => {
     if (command !== 'git') return undefined;
