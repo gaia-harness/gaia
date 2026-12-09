@@ -31665,7 +31665,7 @@ var judgedAgainstLines = (summary) => {
   if (summary.sources === void 0) {
     if (summary.reason.includes("distiller")) {
       return [
-        `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, "")}); the audit judged against the code alone.`
+        `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, "")}); the audit stopped before judging anything.`
       ];
     }
     return [

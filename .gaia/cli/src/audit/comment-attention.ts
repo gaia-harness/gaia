@@ -54,8 +54,8 @@ const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
     finding.outcome === 'open' &&
     isCriticalOrMajor(finding));
 
-// A blocking finding gets a row under the open requirement questions when it
-// has a question or the challenger raised a conflict, even with no text.
+// A non-security blocking finding gets a row under the open requirement
+// questions; a requirement conflict gets one even with no question stated.
 const hasQuestionRow = (
   finding: Finding,
   stopping: ReadonlySet<string>
@@ -67,8 +67,8 @@ const hasQuestionRow = (
 
 /**
  * A stopped run's unfixed findings, less `quoted`, the ones the comment's park
- * block quotes, any already listed as an accepted residual, and any whose
- * question is listed under the open requirement questions.
+ * block quotes, any already listed as an accepted residual, and any with a
+ * row under the open requirement questions.
  */
 export const unfixedSection = (
   summary: AuditSummary,

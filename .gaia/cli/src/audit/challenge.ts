@@ -319,7 +319,7 @@ export const settleDispute = async (
 
   if (keyword === 'BRIEF-REQUIRES') {
     finding.outcome = 'open';
-    // The fixer's direction is the whole line when it has no colon.
+    // Not `detail`: the direction is everything after the line's first colon, wherever it falls.
     const colon = line.indexOf(':');
 
     finding.direction =

@@ -114,7 +114,7 @@ describe('judged against', () => {
     );
 
     expect(text).toContain(
-      'No requirements: distillation failed (the distiller returned no requirement list twice); the audit judged against the code alone.'
+      'No requirements: distillation failed (the distiller returned no requirement list twice); the audit stopped before judging anything.'
     );
     expect(text).not.toContain('stopped before reading its sources');
   });
