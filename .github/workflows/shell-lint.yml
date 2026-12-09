@@ -36,6 +36,10 @@ name: 'GAIA: Shell Lint'
 # declared-required context, so dispatching this workflow is how a maintainer
 # produces the check on such a head. A dispatch has no pull-request context for
 # paths-filter, so every filter-gated step admits the event directly.
+#
+# GitHub honors `workflow_dispatch` only for the copy of a workflow on the
+# DEFAULT branch, so a dispatch of this file fails with 422 until it lands on
+# main. Expect it on the branch that introduces the trigger, not after.
 on:
   pull_request:
     branches: [ main ]

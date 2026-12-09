@@ -613,6 +613,19 @@ seed_anchor_tree() {
   }
 }
 
+# S20. Both suites build a fixture repository per test, and one leg holding the
+# pair passed its cap and was cancelled. Only one of them is anchored, so a size
+# change anywhere in the group can walk the other onto its leg.
+# bats test_tags=whole-tree
+@test "S20: the light-route and light-mark suites never share a shard" {
+  local route_shard mark_shard
+  route_shard="$(scripts_shard_of "$SCRIPT" audit-light-route.bats "")"
+  mark_shard="$(scripts_shard_of "$SCRIPT" audit-light-mark.bats "")"
+  [ -n "$route_shard" ] || { echo "audit-light-route.bats is on no shard"; return 1; }
+  [ -n "$mark_shard" ] || { echo "audit-light-mark.bats is on no shard"; return 1; }
+  [ "$route_shard" != "$mark_shard" ] || { echo "both are on $route_shard"; return 1; }
+}
+
 # A6. Proves S16's property comes from the anchoring and not from the byte
 # packing happening to separate the two files anyway. Both arms run over the
 # same seam, so the only difference between them is the list.

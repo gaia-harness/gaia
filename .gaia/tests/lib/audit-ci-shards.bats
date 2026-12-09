@@ -173,6 +173,7 @@ teardown() {
 #   filtercount            total dorny/paths-filter steps in the whole file
 #   filterifs              one `<job-id>\t<normalized-if>` line per step, across
 #                         EVERY job, whose `if:` mentions steps.filter.outputs.
+#   triggers               one event name per line under the workflow's `on:`
 #   stepgates <job-id>      one `<step-name>\t<normalized-if>` line per step in
 #                         that job, in document order; `if` is empty for a
 #                         step with no gate.
@@ -387,6 +388,12 @@ elif mode == 'filterifs':
             gate = normalize(step.get('if', ''))
             if 'steps.filter.outputs.' in gate:
                 print('%s\t%s' % (job_id, gate))
+elif mode == 'triggers':
+    # YAML 1.1 reads the bare key `on` as boolean true.
+    events = document.get('on', document.get(True)) or []
+    if isinstance(events, str):
+        events = [events]
+    print('\n'.join(str(event) for event in events))
 elif mode == 'stepgates':
     # That job's steps, one `<name>\t<normalized-if>` line per step, in
     # document order. `name` falls back to `uses:` for an unnamed step, the
@@ -3298,8 +3305,19 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
 # admit the event skips and the check greens having linted nothing.
 @test "W29: every filter-gated step in shell-lint.yml admits workflow_dispatch" {
   require_yaml_parser
-  local job_id expression gates count=0 gaps=""
-  gates="$(read_workflow filterifs "$REPO_ROOT/.github/workflows/shell-lint.yml")" || return 1
+  local job_id expression gates triggers job_ids count=0 gaps=""
+  local workflow="$REPO_ROOT/.github/workflows/shell-lint.yml"
+  triggers="$(read_workflow triggers "$workflow")" || return 1
+  printf '%s\n' "$triggers" | grep -qxF -- workflow_dispatch || { echo "shell-lint.yml has no workflow_dispatch trigger" >&2; return 1; }
+  job_ids="$(read_workflow jobs "$workflow")" || return 1
+  for job_id in $job_ids; do
+    expression="$(read_workflow if "$workflow" "$job_id")" || return 1
+    [ -n "$expression" ] || continue
+    if printf '%s' "$expression" | grep -qF -- "!= 'workflow_dispatch'" || ! printf '%s' "$expression" | grep -qF -- "github.event_name == 'workflow_dispatch'"; then
+      gaps="${gaps}job ${job_id}: excludes workflow_dispatch -> ${expression}"$'\n'
+    fi
+  done
+  gates="$(read_workflow filterifs "$workflow")" || return 1
   while IFS=$'\t' read -r job_id expression; do
     [ -n "$job_id" ] || continue
     count=$((count + 1))

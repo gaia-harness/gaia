@@ -9,12 +9,12 @@
 # that reds when a blocking PreToolUse hook's jq-availability arm stands the
 # hook down instead of refusing.
 #
-# This suite IS the blocking runner. shell-lint.sh invokes the check a second
-# way, but a gate run against a tree whose arms are already correct reports
-# clean whether its predicates work or not, so an inert predicate is
-# indistinguishable from an honest tree there. Every test drives the check
-# through its <repo_root> parameter against a fixture tree shaped one way at a
-# time, and each predicate gets its own test rather than being trusted.
+# THIS SUITE PROVES THE PREDICATE. shell-lint.sh runs the gate a second time
+# over the real tree, but a gate run against a tree whose arms are already
+# correct reports clean whether its predicates work or not, so an inert
+# predicate is indistinguishable from an honest tree there. Every test drives
+# the check through its <repo_root> parameter against a fixture tree shaped one
+# way at a time, and each predicate gets its own test rather than being trusted.
 #
 # Run under bash 5: `bash .gaia/scripts/bats5.sh .gaia/scripts/tests/lint-hook-jq-availability.bats`.
 #
