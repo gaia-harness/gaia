@@ -47,13 +47,14 @@ export const findVerdict = <Keyword extends string>(
 };
 
 /**
- * The text after a verdict line's keyword, from its colon when it has one;
+ * The text after a verdict line's keyword and the separator that follows it;
  * empty when the line says nothing more. The result reaches the PR, so the
  * keyword itself never does.
  */
-export const verdictDetail = (keyword: string, line: string): string => {
-  const rest = line.slice(keyword.length);
-  const colon = rest.indexOf(':');
-
-  return (colon === -1 ? rest : rest.slice(colon + 1)).trim();
-};
+export const verdictDetail = (keyword: string, line: string): string =>
+  // Only a separator right after the keyword goes: a later colon belongs to
+  // a `file:line` the reply cites.
+  line
+    .slice(keyword.length)
+    .replace(/^[\s*`]*[:\-–—]?\s*/, '')
+    .trim();

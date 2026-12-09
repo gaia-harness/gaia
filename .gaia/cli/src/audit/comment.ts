@@ -228,12 +228,16 @@ export const renderComment = (
     ...costSection(summary),
     '',
     ...block(underHeading),
-    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
+    // A park lists what a person must do first; the rulings fold follows.
+    ...(isClean && isSpecialistAudit(summary) ?
+      specialistDetails(summary)
+    : []),
     ...(isClean ?
       []
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSection(summary, quoted),
+        ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
       ]),
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),

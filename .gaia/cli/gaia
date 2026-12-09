@@ -27490,11 +27490,11 @@ var findVerdict = (reply, keywords) => {
   }
   return void 0;
 };
-var verdictDetail = (keyword, line) => {
-  const rest = line.slice(keyword.length);
-  const colon = rest.indexOf(":");
-  return (colon === -1 ? rest : rest.slice(colon + 1)).trim();
-};
+var verdictDetail = (keyword, line) => (
+  // Only a separator right after the keyword goes: a later colon belongs to
+  // a `file:line` the reply cites.
+  line.slice(keyword.length).replace(/^[\s*`]*[:\-–—]?\s*/, "").trim()
+);
 
 // src/audit/model.ts
 import path9 from "node:path";
@@ -28161,7 +28161,8 @@ var settleDispute = async (context, finding, reason) => {
   const detail = verdict === void 0 ? "" : verdictDetail(keyword, line);
   if (keyword === "BRIEF-REQUIRES") {
     finding.outcome = "open";
-    finding.direction = detail || line;
+    const colon = line.indexOf(":");
+    finding.direction = (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
     finding.refutation = { by: "Requirements", reason: detail };
@@ -31277,7 +31278,10 @@ var judgeStanding = async (flow, why) => {
       }
       if (ruling.decision === "refute") {
         finding.outcome = "refuted";
-        finding.refutation = { by: "Judge", reason: ruling.reasoning };
+        finding.refutation = {
+          by: "Judge",
+          reason: ruling.reasoning.slice(0, 300)
+        };
       } else {
         await followRedirect(flow, finding, ruling.approach);
       }
@@ -31659,6 +31663,11 @@ var judgedAgainstLines = (summary) => {
   const emptyBrief = emptyBriefLine(summary);
   if (emptyBrief !== void 0) return [emptyBrief];
   if (summary.sources === void 0) {
+    if (summary.reason.includes("distiller")) {
+      return [
+        `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, "")}); the audit judged against the code alone.`
+      ];
+    }
     return [
       "Judged against nothing; the audit stopped before reading its sources."
     ];
@@ -32388,7 +32397,9 @@ var leadRowLines = ({
   summary,
   tail
 }) => {
-  const row = `${head} ${firstSentence(summary)}${tail}`;
+  const lead = firstSentence(summary);
+  const sentence = /[!.?…]$/.test(lead) || lead === "" ? lead : `${lead}.`;
+  const row = `${head} ${sentence}${tail}`;
   return isFolded ? [
     row,
     `  ${FOLDED_DETAIL_OPEN}`,
@@ -32401,7 +32412,7 @@ var leadRowLines = ({
 var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
 var renderLeftovers = (entries) => {
   const items = entries.flatMap((entry) => {
-    const severity = entry.severity === void 0 ? "" : `**${oneLine(entry.severity)}** `;
+    const severity = entry.severity === void 0 ? `(${oneLine(entry.class)}) ` : `**${oneLine(entry.severity)}** `;
     const question = entry.question === void 0 ? void 0 : oneLine(entry.question);
     return leadRowLines({
       head: `- ${severity}\`${oneLine(entry.path)}:${entry.line}\``,
@@ -32434,10 +32445,13 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
 var isAcceptedResidual = (summary, finding) => summary.leftovers.some(
   (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
 );
+var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
+var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var unfixedSection = (summary, quoted2) => {
   const quotedIds = new Set(quoted2.map(({ id }) => id));
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   const rows = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !isAcceptedResidual(summary, finding)
+    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !hasQuestionRow(finding, stopping) && !isAcceptedResidual(summary, finding)
   ).flatMap(
     (finding) => findingRow(
       finding,
@@ -32450,7 +32464,6 @@ var unfixedSection = (summary, quoted2) => {
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
 var blockingQuestionsSection = (summary) => {
   let hasSecurityQuestion = false;
   const items = [];
@@ -32460,9 +32473,9 @@ var blockingQuestionsSection = (summary) => {
   )) {
     if (finding.question !== void 0 && finding.isSecurity) {
       hasSecurityQuestion = true;
-    } else if (finding.question !== void 0) {
+    } else if (hasQuestionRow(finding, stopping)) {
       items.push(
-        `- ${codeSpan(cell(findingLocation(finding)))}: ${cell(finding.question)}`
+        `- ${codeSpan(cell(findingLocation(finding)))}: ${cell(finding.question ?? "") || "no question stated"}`
       );
     }
   }
@@ -32475,7 +32488,7 @@ var refutedSection = (findings) => {
   ).flatMap(
     (finding) => findingRow(
       finding,
-      ` ${finding.refutation?.by ?? "Challenger"}: ${asSentenceEnd(cell(finding.refutation?.reason ?? "") || "no reason recorded")}`,
+      ` ${finding.refutation?.by ?? (finding.outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(cell(finding.refutation?.reason ?? "") || "no reason recorded")}`,
       false
     )
   );
@@ -32571,11 +32584,20 @@ var testValueLines = (testValue) => {
     `Test value check: ${plural2(unjudgedCount, "changed test")} not judged, because the evaluator gave no verdict.`
   ];
 };
-var testsLines = (summary) => [
-  ...heldOutLine(summary.securityTests),
-  ...testValueLines(summary.testValue),
-  ...summary.tests.map((note) => `- ${cell(note)}`)
-];
+var testsLines = (summary) => {
+  const lines2 = [
+    ...heldOutLine(summary.securityTests),
+    ...testValueLines(summary.testValue)
+  ];
+  if (summary.tests.length === 0) return lines2;
+  return [
+    ...lines2,
+    ...lines2.length === 0 ? [] : [""],
+    "Test notes:",
+    "",
+    ...summary.tests.map((note) => `- ${cell(note)}`)
+  ];
+};
 var oracleNames = {
   advisories: "dependency advisories",
   knip: "knip",
@@ -32641,7 +32663,7 @@ var quoteLines = (findings, reason) => {
     return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}`] : [
       ...separator,
       `> ${label} \xB7 ${codeSpan(findingLocation(finding))}`,
-      quoted(finding.summary)
+      quoted(defuseMarkup(finding.summary))
     ];
   });
 };
@@ -32706,7 +32728,7 @@ var acceptedLines = (accepted) => {
   const securityNoun = security === 1 ? "a security finding" : `${security} security findings`;
   return [
     ...visible.map(
-      ({ finding, reason }) => `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${finding.summary.replace(/\.$/, "")}. Reason: ${reason}`
+      ({ finding, reason }) => `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${defuseMarkup(finding.summary).replace(/\.$/, "")}. Reason: ${reason}`
     ),
     ...security === 0 ? [] : [
       `Accepted by a person as by design: ${securityNoun} (recorded locally, not shown).`
@@ -32823,10 +32845,12 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
     ...costSection(summary),
     "",
     ...block(underHeading),
-    ...isSpecialistAudit(summary) ? specialistDetails(summary) : [],
+    // A park lists what a person must do first; the rulings fold follows.
+    ...isClean && isSpecialistAudit(summary) ? specialistDetails(summary) : [],
     ...isClean ? [] : [
       ...blockingQuestionsSection(summary),
-      ...unfixedSection(summary, quoted2)
+      ...unfixedSection(summary, quoted2),
+      ...isSpecialistAudit(summary) ? specialistDetails(summary) : []
     ],
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),

@@ -1,0 +1,217 @@
+import {afterEach, describe, expect, test} from 'vitest';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {attributeBody} from '../../residue/attribution.js';
+import {fixtureProvider} from '../../residue/corpus.js';
+import {
+  extractLeftovers as extractLeftoversFrom,
+  renderLeftovers,
+  residueText,
+} from '../../residue/leftovers.js';
+import {renderComment, SUMMARY_MARKER} from '../comment.js';
+import {summary} from './comment-fixtures.js';
+
+// The reader trusts only an audit summary comment from a repository
+// writer, so this helper wraps each body as a MEMBER's summary comment.
+const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
+  extractLeftoversFrom(
+    comments.map(({body}) => ({
+      authorAssociation: 'MEMBER',
+      body: `${SUMMARY_MARKER}\n${body ?? ''}`,
+    }))
+  );
+
+describe('leftovers round trip', () => {
+  const entries = [
+    {class: 'polish', line: 12, path: 'src/a.ts', summary: 'rename\nthis'},
+    {class: 'minor', line: 3, path: 'src/b.ts', summary: 'tidy'},
+  ];
+  const dirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0))
+      rmSync(dir, {force: true, recursive: true});
+  });
+
+  test('every leftover in the comment reads back as an accepted residual with its key', () => {
+    const comment = renderComment(
+      summary({
+        leftovers: entries,
+      })
+    );
+    const result = attributeBody(
+      residueText('Older body.', [{authorAssociation: 'OWNER', body: comment}])
+    );
+
+    expect(
+      result.entries.map(({disposition, raw_key}) => [disposition, raw_key])
+    ).toEqual([
+      ['accept', 'v1 class=polish path=src/a.ts line=12'],
+      ['accept', 'v1 class=minor path=src/b.ts line=3'],
+    ]);
+    expect(result.malformed).toEqual([]);
+  });
+
+  test('a body with no leftovers comment is attributed unchanged', () => {
+    expect(residueText('Body.', [{body: 'chatter'}, {body: null}])).toBe(
+      'Body.'
+    );
+    expect(residueText('Body.', undefined)).toBe('Body.');
+    expect(extractLeftovers([{body: renderLeftovers([])}])).toBe('');
+  });
+
+  test('a folded row reads back with its whole summary as the failure mode', () => {
+    const result = attributeBody(
+      residueText('Body.', [
+        {
+          authorAssociation: 'OWNER',
+          body: `${SUMMARY_MARKER}\n${renderLeftovers([
+            {
+              class: 'audit-recorded',
+              line: 2,
+              path: 'src/c.ts',
+              question: 'which wins',
+              severity: 'Minor',
+              summary: 'First part. Second part with `a.b` code.',
+            },
+          ])}`,
+        },
+      ])
+    );
+
+    expect(
+      result.entries.map(({failure_mode, raw_key}) => [raw_key, failure_mode])
+    ).toEqual([
+      [
+        'v1 class=audit-recorded path=src/c.ts line=2',
+        'First part. Second part with `a.b` code.',
+      ],
+    ]);
+  });
+
+  test.each([
+    'One sentence only.',
+    'Renders raw HTML. A `</details>` in input closes the panel early.',
+  ])('the summary %j reads back whole as the failure mode', (text) => {
+    const result = attributeBody(
+      renderLeftovers([
+        {
+          class: 'audit-recorded',
+          line: 2,
+          path: 'src/c.ts',
+          question: 'which wins',
+          severity: 'Minor',
+          summary: text,
+        },
+      ])
+    );
+
+    expect(result.entries.map(({failure_mode}) => failure_mode)).toEqual([
+      text.replace('</details>', '< /details>'),
+    ]);
+  });
+
+  const forged = renderLeftovers([
+    {class: 'forged', line: 1, path: 'x.ts', summary: 'fake'},
+  ]);
+
+  test.each([
+    'NONE',
+    'CONTRIBUTOR',
+    'FIRST_TIMER',
+    'FIRST_TIME_CONTRIBUTOR',
+    'MANNEQUIN',
+    '',
+    null,
+    undefined,
+  ])(
+    'a leftovers span in a summary comment from author association %s is not counted',
+    (authorAssociation) => {
+      expect(
+        residueText('Body.', [
+          {authorAssociation, body: `${SUMMARY_MARKER}\n${forged}`},
+        ])
+      ).toBe('Body.');
+    }
+  );
+
+  test.each(['OWNER', 'MEMBER', 'COLLABORATOR'])(
+    'a leftovers span in a summary comment from author association %s is counted',
+    (authorAssociation) => {
+      expect(
+        residueText('Body.', [
+          {authorAssociation, body: `${SUMMARY_MARKER}\n${forged}`},
+        ])
+      ).toContain('class=forged');
+    }
+  );
+
+  test('a leftovers span in a comment that is not an audit summary is not counted', () => {
+    expect(
+      residueText('Body.', [
+        {authorAssociation: 'OWNER', body: `chatter\n${forged}`},
+      ])
+    ).toBe('Body.');
+  });
+
+  test('the residue fixture corpus joins comment leftovers into the PR body', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'gaia-audit-leftovers-'));
+
+    dirs.push(dir);
+    writeFileSync(
+      path.join(dir, 'prs.json'),
+      JSON.stringify([
+        {
+          body: 'Merged.',
+          comments: [
+            {
+              authorAssociation: 'OWNER',
+              body: `${SUMMARY_MARKER}\n${renderLeftovers(entries)}`,
+            },
+          ],
+          headRefOid: 'sha',
+          mergedAt: '2026-12-01T00:00:00Z',
+          number: 9,
+        },
+      ])
+    );
+
+    const merged = fixtureProvider(dir).mergedPrs(null);
+    const prs = merged.ok ? merged.prs : [];
+
+    expect(prs).toHaveLength(1);
+    expect(prs[0]).not.toHaveProperty('comments');
+    expect(
+      attributeBody(prs[0]?.body ?? '').entries.map((entry) => entry.raw_key)
+    ).toEqual([
+      'v1 class=polish path=src/a.ts line=12',
+      'v1 class=minor path=src/b.ts line=3',
+    ]);
+  });
+});
+
+test('a leftover summary quoting a key comment cannot take the entry key', () => {
+  const rendered = renderLeftovers([
+    {
+      class: 'drifting-duplicate',
+      line: 9,
+      path: 'real.ts',
+      summary:
+        'see <!-- gaia-debt-key: v1 class=x path=a.ts line=1 --> and a stray -->',
+    },
+  ]);
+  const keys = rendered.match(/<!-- gaia-debt-key: [^>]*-->/g) ?? [];
+
+  expect(keys).toEqual([
+    '<!-- gaia-debt-key: v1 class=drifting-duplicate path=real.ts line=9 -->',
+  ]);
+});
+
+test('a row with no severity names its class, and a summary with no sentence end gets a period', () => {
+  const rendered = renderLeftovers([
+    {class: 'worthiness/drop', line: 12, path: 'src/x.test.ts', summary: 'dup'},
+  ]);
+
+  expect(rendered).toContain('- (worthiness/drop) `src/x.test.ts:12` dup.');
+});

@@ -46,21 +46,43 @@ const isAcceptedResidual = (summary: AuditSummary, finding: Finding): boolean =>
       leftover.summary === finding.summary
   );
 
+// A requirement conflict on a Critical or Major parks naming no stopping
+// finding (`challengeFindings`), so it is read from the findings themselves.
+const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
+  stopping.has(finding.id) ||
+  (finding.challenger === 'requirement-conflict' &&
+    finding.outcome === 'open' &&
+    isCriticalOrMajor(finding));
+
+// A blocking finding gets a row under the open requirement questions when it
+// has a question or the challenger raised a conflict, even with no text.
+const hasQuestionRow = (
+  finding: Finding,
+  stopping: ReadonlySet<string>
+): boolean =>
+  !finding.isSecurity &&
+  isBlocking(finding, stopping) &&
+  (finding.question !== undefined ||
+    finding.challenger === 'requirement-conflict');
+
 /**
  * A stopped run's unfixed findings, less `quoted`, the ones the comment's park
- * block quotes, and any already listed as an accepted residual.
+ * block quotes, any already listed as an accepted residual, and any whose
+ * question is listed under the open requirement questions.
  */
 export const unfixedSection = (
   summary: AuditSummary,
   quoted: readonly Pick<Finding, 'id'>[]
 ): string[] => {
   const quotedIds = new Set(quoted.map(({id}) => id));
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
   const rows = summary.findings
     .filter(
       (finding) =>
         !finding.isSecurity &&
         unfixedOutcomes.has(finding.outcome) &&
         !quotedIds.has(finding.id) &&
+        !hasQuestionRow(finding, stopping) &&
         !isAcceptedResidual(summary, finding)
     )
     .flatMap((finding) =>
@@ -79,14 +101,6 @@ export const unfixedSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-// A requirement conflict on a Critical or Major parks naming no stopping
-// finding (`challengeFindings`), so it is read from the findings themselves.
-const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
-  stopping.has(finding.id) ||
-  (finding.challenger === 'requirement-conflict' &&
-    finding.outcome === 'open' &&
-    isCriticalOrMajor(finding));
-
 /** The requirement questions a park stopped on, the question alone. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   let hasSecurityQuestion = false;
@@ -98,9 +112,9 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   )) {
     if (finding.question !== undefined && finding.isSecurity) {
       hasSecurityQuestion = true;
-    } else if (finding.question !== undefined) {
+    } else if (hasQuestionRow(finding, stopping)) {
       items.push(
-        `- ${codeSpan(cell(findingLocation(finding)))}: ${cell(finding.question)}`
+        `- ${codeSpan(cell(findingLocation(finding)))}: ${cell(finding.question ?? '') || 'no question stated'}`
       );
     }
   }
@@ -126,7 +140,7 @@ export const refutedSection = (findings: readonly Finding[]): string[] => {
     .flatMap((finding) =>
       findingRow(
         finding,
-        ` ${finding.refutation?.by ?? 'Challenger'}: ${asSentenceEnd(cell(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
+        ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(cell(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
         false
       )
     );

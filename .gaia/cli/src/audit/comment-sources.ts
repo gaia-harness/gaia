@@ -1,7 +1,7 @@
 /** What the summary comment says the audit judged against. */
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE} from './brief.js';
-import {listAnd, plural} from './comment-format.js';
+import {cell, listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
 // The sources read, with no closing period, then the note on capture rows
@@ -78,6 +78,14 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   if (emptyBrief !== undefined) return [emptyBrief];
 
   if (summary.sources === undefined) {
+    // `buildBrief` stops with the distiller's name in the reason before it
+    // records any sources.
+    if (summary.reason.includes('distiller')) {
+      return [
+        `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, '')}); the audit judged against the code alone.`,
+      ];
+    }
+
     return [
       'Judged against nothing; the audit stopped before reading its sources.',
     ];

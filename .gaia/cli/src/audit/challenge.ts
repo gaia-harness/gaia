@@ -319,7 +319,11 @@ export const settleDispute = async (
 
   if (keyword === 'BRIEF-REQUIRES') {
     finding.outcome = 'open';
-    finding.direction = detail || line;
+    // The fixer's direction is the whole line when it has no colon.
+    const colon = line.indexOf(':');
+
+    finding.direction =
+      (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
   } else if (keyword === 'BRIEF-CONTRADICTS') {
     finding.outcome = 'disputed';
     finding.refutation = {by: 'Requirements', reason: detail};

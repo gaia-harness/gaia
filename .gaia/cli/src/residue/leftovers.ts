@@ -109,7 +109,10 @@ export const leadRowLines = ({
   summary: string;
   tail: string;
 }): string[] => {
-  const row = `${head} ${firstSentence(summary)}${tail}`;
+  const lead = firstSentence(summary);
+  // A summary with no sentence end would run into the tail.
+  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const row = `${head} ${sentence}${tail}`;
 
   return isFolded ?
       [
@@ -130,8 +133,12 @@ export const unsettledTail = (question: string | undefined): string =>
 /** The whole span, entries keyed for the residue reader. */
 export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
   const items = entries.flatMap((entry) => {
+    // An entry with no severity (the prose check, the test value check) shows
+    // its class instead, so the row says what kind of residual it is.
     const severity =
-      entry.severity === undefined ? '' : `**${oneLine(entry.severity)}** `;
+      entry.severity === undefined ?
+        `(${oneLine(entry.class)}) `
+      : `**${oneLine(entry.severity)}** `;
     const question =
       entry.question === undefined ? undefined : oneLine(entry.question);
 

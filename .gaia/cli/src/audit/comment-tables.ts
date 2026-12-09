@@ -45,11 +45,24 @@ const testValueLines = (testValue: TestValueRecord | undefined): string[] => {
  * check that could not judge, and the notes the fix steps left. Passing
  * tests are in the audit's commits, and test residuals in the residuals.
  */
-export const testsLines = (summary: AuditSummary): string[] => [
-  ...heldOutLine(summary.securityTests),
-  ...testValueLines(summary.testValue),
-  ...summary.tests.map((note) => `- ${cell(note)}`),
-];
+export const testsLines = (summary: AuditSummary): string[] => {
+  const lines = [
+    ...heldOutLine(summary.securityTests),
+    ...testValueLines(summary.testValue),
+  ];
+
+  if (summary.tests.length === 0) return lines;
+
+  // A lead line keeps the notes from reading as more rows of the Refuted or
+  // Checks-already-red list above them.
+  return [
+    ...lines,
+    ...(lines.length === 0 ? [] : ['']),
+    'Test notes:',
+    '',
+    ...summary.tests.map((note) => `- ${cell(note)}`),
+  ];
+};
 
 const oracleNames: Readonly<Record<string, string>> = {
   advisories: 'dependency advisories',
