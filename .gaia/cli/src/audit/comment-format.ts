@@ -16,9 +16,20 @@ export const duration = (seconds: number): string =>
     `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE))}m`
   : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
 
+/**
+ * Model-written text that cannot open or close an HTML comment or a fold: a
+ * comment would forge or swallow a marker, and a `</details>` would end the
+ * row's fold early, on GitHub and in the residue reader.
+ */
+export const defuseMarkup = (text: string): string =>
+  text
+    .replaceAll('<!--', '<!- -')
+    .replaceAll('-->', '- ->')
+    .replaceAll(/<(?=\/?details\b)/gi, '< ');
+
 /** Text safe inside one Markdown table cell. */
 export const cell = (text: string): string =>
-  text
+  defuseMarkup(text)
     .replaceAll('|', String.raw`\|`)
     .replaceAll(/\s+/g, ' ')
     .trim();
@@ -96,9 +107,13 @@ const ABBREVIATIONS = new Set(['cf', 'e.g', 'etc', 'i.e', 'vs']);
 // A period, `!` or `?` ends a sentence when a space and a new sentence's
 // opening follow it, and the word before it is no abbreviation.
 const endsSentence = (text: string, index: number): boolean => {
-  if (!/^ [A-Z`'"(]/.test(text.slice(index + 1, index + 3))) return false;
+  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
+    return false;
+  }
 
-  const word = text.slice(text.lastIndexOf(' ', index) + 1, index);
+  const word = text
+    .slice(text.lastIndexOf(' ', index) + 1, index)
+    .replace(/^["'(*[]+/, '');
 
   return !ABBREVIATIONS.has(word.toLowerCase());
 };
@@ -114,7 +129,10 @@ export const firstSentence = (text: string): string => {
   for (let index = 0; index < flat.length; index += 1) {
     const character = flat[index] ?? '';
 
-    if (character === '`') isInCode = !isInCode;
+    // A backtick with no closer opens no span, so it stops no later break.
+    if (character === '`') {
+      isInCode = !isInCode && flat.includes('`', index + 1);
+    }
 
     if (!isInCode && '.!?'.includes(character) && endsSentence(flat, index)) {
       return flat.slice(0, index + 1);

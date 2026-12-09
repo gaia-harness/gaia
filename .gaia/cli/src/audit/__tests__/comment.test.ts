@@ -10,7 +10,6 @@ import {
   residueText,
 } from '../../residue/leftovers.js';
 import {firstSentence, modelDisplayName} from '../comment-format.js';
-import type {AuditSummary} from '../comment.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
@@ -18,95 +17,7 @@ import {
   renderFindingsBlock,
   SUMMARY_MARKER,
 } from '../comment.js';
-import type {SpecialistAuditSignal} from '../signal.js';
-import type {Finding, ModelCallRecord} from '../state.js';
-
-const finding = (overrides: Partial<Finding> = {}): Finding => ({
-  category: 'correctness',
-  failureScenario: '',
-  file: 'src/a.ts',
-  id: 'F1',
-  isSecurity: false,
-  line: 4,
-  notes: [],
-  outcome: 'fixed',
-  severity: 'Major',
-  source: 'first-review',
-  summary: 'a | pipe\nand newline',
-  ...overrides,
-});
-
-const call = (
-  label: string,
-  wallSeconds: number,
-  overrides: Partial<ModelCallRecord> = {}
-): ModelCallRecord => ({
-  cliCostUsd: 9,
-  exitCode: 0,
-  kind: 'review',
-  label,
-  model: 'opus',
-  sessionId: label,
-  step: label,
-  usageByModel: {},
-  wallSeconds,
-  ...overrides,
-});
-
-const SONNET = 'claude-sonnet-5-5';
-
-const OPUS = 'claude-opus-5-5';
-
-const quietSignal: SpecialistAuditSignal = {
-  findingCounts: {critical: 0, major: 0, security: 0},
-  firedPaths: [],
-  isFired: false,
-  reasons: [],
-};
-
-// Mockup (a): a clean default audit with no findings.
-const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
-  accepted: [],
-  calls: [call('Brief', 12), call('Review', 211), call('Test value check', 27)],
-  ciPreexisting: [],
-  findings: [],
-  head: '4e7beff99'.padEnd(40, '0'),
-  isEveryStageRun: true,
-  isSpecialistRequested: false,
-  isUnattended: false,
-  leftovers: [],
-  oracles: '',
-  pricedCalls: [
-    {costUsd: 0.21, model: SONNET},
-    {costUsd: 0.84, model: OPUS},
-    {costUsd: 0.07, model: SONNET},
-  ],
-  reason: '',
-  requirementQuestions: [],
-  requirements: [
-    {id: 'R1', source: 'prompt', text: 'Keep the flag'},
-    {id: 'R2', source: 'issue', text: 'Name the audit'},
-    {id: 'R3', source: 'pr', text: 'Show the model'},
-  ],
-  route: 'default',
-  routeReason: '',
-  rulings: [],
-  securityTests: [],
-  sources: {
-    captureRows: 12,
-    droppedRows: 0,
-    issues: [],
-    sessions: 2,
-    usedPrDescription: true,
-  },
-  specialistAuditSignal: quietSignal,
-  stoppingFindings: [],
-  tests: [],
-  testValue: {checked: 0, recorded: 0},
-  verdict: 'clean',
-  wallSeconds: 250,
-  ...overrides,
-});
+import {finding, summary} from './comment-fixtures.js';
 
 describe('renderComment', () => {
   test('a clean audit with no findings renders as the approved mockup', () => {
@@ -550,7 +461,9 @@ describe('renderComment', () => {
         reason: 'a confirmed Major was left open',
         stoppingFindings: [stopping],
         verdict: 'parked',
-      })
+      }),
+      ['park block'],
+      [stopping]
     );
 
     expect(text).toContain(
@@ -582,7 +495,9 @@ describe('renderComment', () => {
         reason: 'it conflicts',
         stoppingFindings: [stopping],
         verdict: 'parked',
-      })
+      }),
+      ['park block'],
+      [stopping]
     );
 
     expect(text).toContain(
@@ -606,6 +521,12 @@ describe('firstSentence', () => {
     ['Reads (a.ts:3) once. Next', 'Reads (a.ts:3) once.'],
     ['no break at all', 'no break at all'],
     ['Line\nbreak. Next', 'Line break.'],
+    ['It is missing. 3 callers pass raw input.', 'It is missing.'],
+    ['It is missing. so it leaks.', 'It is missing.'],
+    ['It is missing. **Fix** it.', 'It is missing.'],
+    ['It is missing. [a](b) shows it.', 'It is missing.'],
+    ['Use `x here. Then more.', 'Use `x here.'],
+    ['A path (e.g. src) breaks. Next.', 'A path (e.g. src) breaks.'],
   ])('%j leads with %j', (text, lead) => {
     expect(firstSentence(text)).toBe(lead);
   });
@@ -717,6 +638,28 @@ describe('leftovers round trip', () => {
         'v1 class=audit-recorded path=src/c.ts line=2',
         'First part. Second part with `a.b` code.',
       ],
+    ]);
+  });
+
+  test.each([
+    'One sentence only.',
+    'Renders raw HTML. A `</details>` in input closes the panel early.',
+  ])('the summary %j reads back whole as the failure mode', (text) => {
+    const result = attributeBody(
+      renderLeftovers([
+        {
+          class: 'audit-recorded',
+          line: 2,
+          path: 'src/c.ts',
+          question: 'which wins',
+          severity: 'Minor',
+          summary: text,
+        },
+      ])
+    );
+
+    expect(result.entries.map(({failure_mode}) => failure_mode)).toEqual([
+      text.replace('</details>', '< /details>'),
     ]);
   });
 

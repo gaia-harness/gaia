@@ -8,10 +8,13 @@ import {
   confirmedFindings,
   settleDispute,
 } from '../challenge.js';
+import {renderComment} from '../comment.js';
+import {acceptableStopping} from '../leftover-settle.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
 import type {Finding, FlowContext, Severity} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {summary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects} from './fake-effects.js';
 
@@ -263,6 +266,32 @@ describe('challengeFindings', () => {
     ]);
   });
 
+  test('the comment for a requirement-conflict park lists the question', async () => {
+    const context = flowContext(
+      replyingCall({
+        'challenge-r-1': 'REQUIREMENT-CONFLICT: state which approach wins',
+      }).call
+    );
+    const findings = [finding('r#1', 'Major')];
+    const stop = await challengeFindings(context, findings).then(
+      () => undefined,
+      (error: unknown) => error as AuditStop
+    );
+
+    const text = renderComment(
+      summary({
+        findings,
+        reason: stop?.message ?? '',
+        stoppingFindings: acceptableStopping(stop?.stopping ?? [], findings),
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain(
+      '### Open requirement questions\n\n- `src/a.ts:12`: state which approach wins\n'
+    );
+  });
+
   test('never has more than the cap of calls in flight', async () => {
     const {call, peak, pending} = deferredCall();
     const findings = Array.from({length: 9}, (_, index) =>
@@ -408,6 +437,20 @@ describe('settleDispute', () => {
     expect(target.outcome).toBe('open');
     expect(target.direction).toBe('"Q2: reject empty names"');
     expect(target.notes[0]).toContain('dispute: out of scope; brief:');
+  });
+
+  test('a verdict with nothing after its keyword leaves no question or reason', async () => {
+    const silent = finding('r#1', 'Minor');
+    const conflicted = finding('r#2', 'Minor');
+    const refuted = finding('r#3', 'Major');
+    const {context} = await dispute('no idea', silent);
+
+    applyChallengerReply(context, conflicted, 'REQUIREMENT-CONFLICT');
+    applyChallengerReply(context, refuted, 'REFUTED');
+
+    expect(silent.question).toBeUndefined();
+    expect(conflicted.question).toBeUndefined();
+    expect(refuted.refutation?.reason).toBe('');
   });
 
   test('BRIEF-CONTRADICTS upholds the dispute', async () => {

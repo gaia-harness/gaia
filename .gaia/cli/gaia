@@ -27466,6 +27466,36 @@ import path16 from "node:path";
 // src/audit/challenge.ts
 import path10 from "node:path";
 
+// src/audit/challenge-verdict.ts
+var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
+var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
+var stripMarkup = (text) => {
+  let start = 0;
+  let end = text.length;
+  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
+  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+};
+var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+var findVerdict = (reply, keywords) => {
+  for (const line of reply.split("\n").map(stripMarkup)) {
+    const keyword = keywords.find(
+      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
+    );
+    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
+      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
+    )) {
+      return { keyword, line };
+    }
+  }
+  return void 0;
+};
+var verdictDetail = (keyword, line) => {
+  const rest = line.slice(keyword.length);
+  const colon = rest.indexOf(":");
+  return (colon === -1 ? rest : rest.slice(colon + 1)).trim();
+};
+
 // src/audit/model.ts
 import path9 from "node:path";
 
@@ -27966,8 +27996,6 @@ var disputeKeywords = [
   "BRIEF-REQUIRES",
   "BRIEF-SILENT"
 ];
-var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
-var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
 var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
 var freshStep = (context, base) => {
   const isTaken = (step) => context.effects.readFile(
@@ -27996,31 +28024,6 @@ var callRetryingRateLimit = async (context, spec) => {
   }
   return second;
 };
-var stripMarkup = (text) => {
-  let start = 0;
-  let end = text.length;
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-  return text.slice(start, end);
-};
-var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
-var findVerdict = (reply, keywords) => {
-  for (const line of reply.split("\n").map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
-    );
-    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
-      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
-    )) {
-      return { keyword, line };
-    }
-  }
-  return void 0;
-};
-var verdictDetail = (line) => {
-  const colon = line.indexOf(":");
-  return (colon === -1 ? line : line.slice(colon + 1)).trim();
-};
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
   const rest = line.slice("DOWNGRADE".length);
@@ -28042,7 +28045,10 @@ var applyChallengerReply = (context, finding, reply) => {
   if (keyword === "REFUTED") {
     finding.challenger = "refuted";
     finding.outcome = "refuted";
-    finding.refutation = { by: "Challenger", reason: verdictDetail(line) };
+    finding.refutation = {
+      by: "Challenger",
+      reason: verdictDetail(keyword, line)
+    };
   } else if (keyword === "DOWNGRADE") {
     const from = finding.severity;
     finding.challenger = "downgrade";
@@ -28052,8 +28058,9 @@ var applyChallengerReply = (context, finding, reply) => {
     );
   } else if (keyword === "REQUIREMENT-CONFLICT") {
     finding.challenger = "requirement-conflict";
-    finding.question = verdictDetail(line);
-    const question = `${finding.id} (${findingLocation(finding)}): ${finding.question}`;
+    const detail = verdictDetail(keyword, line);
+    if (detail !== "") finding.question = detail;
+    const question = `${finding.id} (${findingLocation(finding)}): ${detail || "no question stated"}`;
     context.state.requirementQuestions.push(
       finding.isSecurity ? SECURITY_QUESTION : question
     );
@@ -28151,18 +28158,19 @@ var settleDispute = async (context, finding, reason) => {
   finding.notes.push(
     `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${line.slice(0, NOTE_TEXT_LIMIT)}`
   );
+  const detail = verdict === void 0 ? "" : verdictDetail(keyword, line);
   if (keyword === "BRIEF-REQUIRES") {
     finding.outcome = "open";
-    finding.direction = verdictDetail(line) || line;
+    finding.direction = detail || line;
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
   } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade")) {
     finding.outcome = "open";
   } else {
     finding.outcome = "recorded";
-    finding.question = verdictDetail(line);
+    if (detail !== "") finding.question = detail;
     context.state.requirementQuestions.push(
-      finding.isSecurity ? SECURITY_QUESTION : `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${finding.question}`
+      finding.isSecurity ? SECURITY_QUESTION : `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${detail || "no question stated"}`
     );
   }
   logEvent(context, {
@@ -31560,7 +31568,8 @@ var SECONDS_PER_MINUTE = 60;
 var money = (dollars) => `$${dollars.toFixed(2)}`;
 var twoDigits = (value) => String(value).padStart(2, "0");
 var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
-var cell = (text) => text.replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
+var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?details\b)/gi, "< ");
+var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
 var codeSpan = (text) => {
   const longestRun = Math.max(
     0,
@@ -31590,8 +31599,10 @@ var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary
 var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
 var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
 var endsSentence = (text, index) => {
-  if (!/^ [A-Z`'"(]/.test(text.slice(index + 1, index + 3))) return false;
-  const word = text.slice(text.lastIndexOf(" ", index) + 1, index);
+  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
+    return false;
+  }
+  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
   return !ABBREVIATIONS.has(word.toLowerCase());
 };
 var firstSentence = (text) => {
@@ -31599,7 +31610,9 @@ var firstSentence = (text) => {
   let isInCode = false;
   for (let index = 0; index < flat.length; index += 1) {
     const character = flat[index] ?? "";
-    if (character === "`") isInCode = !isInCode;
+    if (character === "`") {
+      isInCode = !isInCode && flat.includes("`", index + 1);
+    }
     if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
       return flat.slice(0, index + 1);
     }
@@ -32356,7 +32369,7 @@ var extractLeftovers = (comments) => comments.flatMap(({ authorAssociation, body
   const text = body ?? "";
   if (!text.startsWith(SUMMARY_MARKER) || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? ""))
     return [];
-  const start = text.indexOf(LEFTOVERS_START);
+  const start = text.lastIndexOf(LEFTOVERS_START);
   const end = text.indexOf(LEFTOVERS_END, start);
   return start === -1 || end === -1 ? [] : [text.slice(start + LEFTOVERS_START.length, end).trim()];
 }).join("\n\n");
@@ -32367,16 +32380,15 @@ var residueText = (body, comments) => {
 ${leftovers}
 `;
 };
-var oneLine = (text) => text.replaceAll(/\s+/g, " ").replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").trim();
+var oneLine = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
 var leadRowLines = ({
   head,
   isFolded,
   summary,
   tail
 }) => {
-  const lead = firstSentence(summary);
-  const row = `${head} ${lead}${tail}`;
-  return isFolded && lead !== summary ? [
+  const row = `${head} ${firstSentence(summary)}${tail}`;
+  return isFolded ? [
     row,
     `  ${FOLDED_DETAIL_OPEN}`,
     "",
@@ -32405,8 +32417,9 @@ var renderLeftovers = (entries) => {
 };
 
 // src/audit/comment-attention.ts
+var rowLocation = (finding) => `${finding.file || "-"}:${finding.line ?? 0}`;
 var findingRow = (finding, tail, isFolded) => leadRowLines({
-  head: `- **${finding.severity}** ${codeSpan(cell(findingLocation(finding)))}`,
+  head: `- **${finding.severity}** ${codeSpan(cell(rowLocation(finding)))}`,
   isFolded,
   summary: cell(finding.summary),
   tail
@@ -32417,10 +32430,13 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
   "protected",
   "recorded"
 ]);
-var unfixedSection = (summary) => {
-  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
+var isAcceptedResidual = (summary, finding) => summary.leftovers.some(
+  (leftover) => leftover.class === `audit-${finding.outcome}` && `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary
+);
+var unfixedSection = (summary, quoted2) => {
+  const quotedIds = new Set(quoted2.map(({ id }) => id));
   const rows = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !stopping.has(finding.id)
+    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !isAcceptedResidual(summary, finding)
   ).flatMap(
     (finding) => findingRow(
       finding,
@@ -32433,10 +32449,14 @@ var unfixedSection = (summary) => {
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
+var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
 var blockingQuestionsSection = (summary) => {
   let hasSecurityQuestion = false;
   const items = [];
-  for (const finding of summary.stoppingFindings) {
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
+  for (const finding of summary.findings.filter(
+    (entry) => isBlocking(entry, stopping)
+  )) {
     if (finding.question !== void 0 && finding.isSecurity) {
       hasSecurityQuestion = true;
     } else if (finding.question !== void 0) {
@@ -32786,7 +32806,7 @@ var specialistDetails = (summary) => {
   ];
 };
 var block = (lines2) => lines2.length === 0 ? [] : [...lines2, ""];
-var renderComment = (summary, underHeading = []) => {
+var renderComment = (summary, underHeading = [], quoted2 = []) => {
   const isClean = summary.verdict === "clean";
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
@@ -32799,9 +32819,12 @@ var renderComment = (summary, underHeading = []) => {
     "",
     ...costSection(summary),
     "",
-    ...isSpecialistAudit(summary) ? specialistDetails(summary) : [],
     ...block(underHeading),
-    ...isClean ? [] : [...blockingQuestionsSection(summary), ...unfixedSection(summary)],
+    ...isSpecialistAudit(summary) ? specialistDetails(summary) : [],
+    ...isClean ? [] : [
+      ...blockingQuestionsSection(summary),
+      ...unfixedSection(summary, quoted2)
+    ],
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),
     ...block(acceptedLines(summary.accepted)),
@@ -33276,7 +33299,8 @@ var publishVerdict = (context, summary) => {
           isWithParkBlock ? parkBlock(pr, stopping, {
             isAcceptUnavailable: published.isAcceptUnavailable,
             reason: published.reason
-          }) : []
+          }) : [],
+          isWithParkBlock ? stopping : []
         )
       )
     );
@@ -46330,14 +46354,14 @@ var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
   resolutions: {},
-  schema: "v3"
+  schema: "v4"
 });
 var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isValidResidueKey = (value) => isRecord3(value) && typeof value.class === "string" && typeof value.line === "number" && typeof value.path === "string";
 var isValidAttributedEntry = (value) => isRecord3(value) && typeof value.disposition === "string" && typeof value.failure_mode === "string" && typeof value.raw_key === "string" && isValidResidueKey(value.key);
 var isValidResolution = (value) => isRecord3(value) && typeof value.resolution === "string" && typeof value.resolved_line_text === "string";
 var isValidPrEntry = (value) => isRecord3(value) && typeof value.headRefOid === "string" && typeof value.mergedAt === "string" && isRecord3(value.attribution) && Array.isArray(value.attribution.entries) && value.attribution.entries.every(isValidAttributedEntry) && Array.isArray(value.attribution.keyless) && Array.isArray(value.attribution.malformed) && value.attribution.malformed.every(isRecord3);
-var isValidCache = (value) => isRecord3(value) && value.schema === "v3" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
+var isValidCache = (value) => isRecord3(value) && value.schema === "v4" && (value.high_water_merged_at === null || typeof value.high_water_merged_at === "string") && isRecord3(value.prs) && isRecord3(value.resolutions) && Object.values(value.prs).every(isValidPrEntry) && Object.values(value.resolutions).every(isValidResolution);
 var attributionCachePath = (repoRoot) => path89.join(repoRoot, ...CACHE_DIR_SEGMENTS, ATTRIBUTION_CACHE_FILE);
 var readAttributionCache = (repoRoot) => {
   try {

@@ -8,6 +8,12 @@ import {findingLocation} from './challenge.js';
 import {asSentenceEnd, cell, codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {Finding} from './state.js';
+import {isCriticalOrMajor} from './state.js';
+
+// The location an accepted residual row shows (`renderLeftovers`): a finding
+// with no file or line reads `-:0` here as it does there.
+const rowLocation = (finding: Finding): string =>
+  `${finding.file || '-'}:${finding.line ?? 0}`;
 
 const findingRow = (
   finding: Finding,
@@ -15,7 +21,7 @@ const findingRow = (
   isFolded: boolean
 ): string[] =>
   leadRowLines({
-    head: `- **${finding.severity}** ${codeSpan(cell(findingLocation(finding)))}`,
+    head: `- **${finding.severity}** ${codeSpan(cell(rowLocation(finding)))}`,
     isFolded,
     summary: cell(finding.summary),
     tail,
@@ -30,15 +36,32 @@ const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
   'recorded',
 ]);
 
-/** A stopped run's unfixed findings, less the ones the park block quotes. */
-export const unfixedSection = (summary: AuditSummary): string[] => {
-  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+// A clean run republished as parked has already settled its findings into
+// accepted residuals, which the comment lists below.
+const isAcceptedResidual = (summary: AuditSummary, finding: Finding): boolean =>
+  summary.leftovers.some(
+    (leftover) =>
+      leftover.class === `audit-${finding.outcome}` &&
+      `${leftover.path}:${leftover.line}` === rowLocation(finding) &&
+      leftover.summary === finding.summary
+  );
+
+/**
+ * A stopped run's unfixed findings, less `quoted`, the ones the comment's park
+ * block quotes, and any already listed as an accepted residual.
+ */
+export const unfixedSection = (
+  summary: AuditSummary,
+  quoted: readonly Pick<Finding, 'id'>[]
+): string[] => {
+  const quotedIds = new Set(quoted.map(({id}) => id));
   const rows = summary.findings
     .filter(
       (finding) =>
         !finding.isSecurity &&
         unfixedOutcomes.has(finding.outcome) &&
-        !stopping.has(finding.id)
+        !quotedIds.has(finding.id) &&
+        !isAcceptedResidual(summary, finding)
     )
     .flatMap((finding) =>
       findingRow(
@@ -56,12 +79,23 @@ export const unfixedSection = (summary: AuditSummary): string[] => {
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
+// A requirement conflict on a Critical or Major parks naming no stopping
+// finding (`challengeFindings`), so it is read from the findings themselves.
+const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
+  stopping.has(finding.id) ||
+  (finding.challenger === 'requirement-conflict' &&
+    finding.outcome === 'open' &&
+    isCriticalOrMajor(finding));
+
 /** The requirement questions a park stopped on, the question alone. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   let hasSecurityQuestion = false;
   const items: string[] = [];
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
 
-  for (const finding of summary.stoppingFindings) {
+  for (const finding of summary.findings.filter((entry) =>
+    isBlocking(entry, stopping)
+  )) {
     if (finding.question !== undefined && finding.isSecurity) {
       hasSecurityQuestion = true;
     } else if (finding.question !== undefined) {

@@ -1,0 +1,59 @@
+/** Reads the verdict line out of a challenger's or a dispute's reply. */
+
+// A verdict line may carry list or emphasis markup around its text.
+const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
+const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
+
+const stripMarkup = (text: string): string => {
+  let start = 0;
+  let end = text.length;
+
+  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
+  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
+
+  return text.slice(start, end);
+};
+
+// A reply that echoes the option list before answering carries lines like
+// `REFUTED: <evidence>`; the placeholder is not a verdict.
+const PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+
+/** The first line of `reply` that opens with a keyword, and that keyword. */
+export const findVerdict = <Keyword extends string>(
+  reply: string,
+  keywords: readonly Keyword[]
+): undefined | {keyword: Keyword; line: string} => {
+  for (const line of reply.split('\n').map(stripMarkup)) {
+    const keyword = keywords.find(
+      (candidate) =>
+        line.startsWith(candidate) &&
+        !/[\w-]/.test(line.charAt(candidate.length))
+    );
+
+    if (
+      keyword !== undefined &&
+      !PLACEHOLDER_DETAIL.test(
+        line
+          .slice(keyword.length)
+          .replace(/^\s*:?\s*/, '')
+          .trim()
+      )
+    ) {
+      return {keyword, line};
+    }
+  }
+
+  return undefined;
+};
+
+/**
+ * The text after a verdict line's keyword, from its colon when it has one;
+ * empty when the line says nothing more. The result reaches the PR, so the
+ * keyword itself never does.
+ */
+export const verdictDetail = (keyword: string, line: string): string => {
+  const rest = line.slice(keyword.length);
+  const colon = rest.indexOf(':');
+
+  return (colon === -1 ? rest : rest.slice(colon + 1)).trim();
+};

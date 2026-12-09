@@ -348,7 +348,8 @@ export const publishVerdict = (
               isAcceptUnavailable: published.isAcceptUnavailable,
               reason: published.reason,
             })
-          : []
+          : [],
+          isWithParkBlock ? stopping : []
         )
       )
     );

@@ -3,6 +3,7 @@
  * and the brief; a dispute settles a fixer's refusal from the brief alone.
  */
 import path from 'node:path';
+import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
@@ -31,10 +32,6 @@ const disputeKeywords = [
   'BRIEF-REQUIRES',
   'BRIEF-SILENT',
 ] as const;
-
-// A verdict line may carry list or emphasis markup around its text.
-const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
-const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
@@ -109,55 +106,6 @@ const callRetryingRateLimit = async (
   return second;
 };
 
-const stripMarkup = (text: string): string => {
-  let start = 0;
-  let end = text.length;
-
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-
-  return text.slice(start, end);
-};
-
-// A reply that echoes the option list before answering carries lines like
-// `REFUTED: <evidence>`; the placeholder is not a verdict.
-const PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
-
-/** The first line of `reply` that opens with a keyword, and that keyword. */
-const findVerdict = <Keyword extends string>(
-  reply: string,
-  keywords: readonly Keyword[]
-): undefined | {keyword: Keyword; line: string} => {
-  for (const line of reply.split('\n').map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate) =>
-        line.startsWith(candidate) &&
-        !/[\w-]/.test(line.charAt(candidate.length))
-    );
-
-    if (
-      keyword !== undefined &&
-      !PLACEHOLDER_DETAIL.test(
-        line
-          .slice(keyword.length)
-          .replace(/^\s*:?\s*/, '')
-          .trim()
-      )
-    ) {
-      return {keyword, line};
-    }
-  }
-
-  return undefined;
-};
-
-/** The text after a verdict keyword's colon, or the line when it has none. */
-const verdictDetail = (line: string): string => {
-  const colon = line.indexOf(':');
-
-  return (colon === -1 ? line : line.slice(colon + 1)).trim();
-};
-
 const severityRank = (severity: Severity): number =>
   severities.indexOf(severity);
 
@@ -196,7 +144,10 @@ export const applyChallengerReply = (
   if (keyword === 'REFUTED') {
     finding.challenger = 'refuted';
     finding.outcome = 'refuted';
-    finding.refutation = {by: 'Challenger', reason: verdictDetail(line)};
+    finding.refutation = {
+      by: 'Challenger',
+      reason: verdictDetail(keyword, line),
+    };
   } else if (keyword === 'DOWNGRADE') {
     const from = finding.severity;
 
@@ -208,9 +159,11 @@ export const applyChallengerReply = (
   } else if (keyword === 'REQUIREMENT-CONFLICT') {
     finding.challenger = 'requirement-conflict';
 
-    finding.question = verdictDetail(line);
+    const detail = verdictDetail(keyword, line);
 
-    const question = `${finding.id} (${findingLocation(finding)}): ${finding.question}`;
+    if (detail !== '') finding.question = detail;
+
+    const question = `${finding.id} (${findingLocation(finding)}): ${detail || 'no question stated'}`;
 
     context.state.requirementQuestions.push(
       finding.isSecurity ? SECURITY_QUESTION : question
@@ -361,9 +314,12 @@ export const settleDispute = async (
     `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${line.slice(0, NOTE_TEXT_LIMIT)}`
   );
 
+  // The no-verdict fallback line is the driver's own, not the model's words.
+  const detail = verdict === undefined ? '' : verdictDetail(keyword, line);
+
   if (keyword === 'BRIEF-REQUIRES') {
     finding.outcome = 'open';
-    finding.direction = verdictDetail(line) || line;
+    finding.direction = detail || line;
   } else if (keyword === 'BRIEF-CONTRADICTS') {
     finding.outcome = 'disputed';
   } else if (
@@ -373,10 +329,12 @@ export const settleDispute = async (
     finding.outcome = 'open';
   } else {
     finding.outcome = 'recorded';
-    finding.question = verdictDetail(line);
+
+    if (detail !== '') finding.question = detail;
+
     context.state.requirementQuestions.push(
       finding.isSecurity ? SECURITY_QUESTION : (
-        `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${finding.question}`
+        `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${detail || 'no question stated'}`
       )
     );
   }

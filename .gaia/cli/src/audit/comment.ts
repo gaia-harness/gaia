@@ -208,11 +208,12 @@ const block = (lines: readonly string[]): string[] =>
 /**
  * The whole summary comment, marker first: the verdict, cost and time, then
  * only what still needs a person. `underHeading` is what a person can do
- * about a park.
+ * about a park, and `quoted` the findings it quotes.
  */
 export const renderComment = (
   summary: AuditSummary,
-  underHeading: readonly string[] = []
+  underHeading: readonly string[] = [],
+  quoted: readonly Pick<Finding, 'id'>[] = []
 ): string => {
   const isClean = summary.verdict === 'clean';
   const diverted = summary.findings.filter(
@@ -226,11 +227,14 @@ export const renderComment = (
     '',
     ...costSection(summary),
     '',
-    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
     ...block(underHeading),
+    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
     ...(isClean ?
       []
-    : [...blockingQuestionsSection(summary), ...unfixedSection(summary)]),
+    : [
+        ...blockingQuestionsSection(summary),
+        ...unfixedSection(summary, quoted),
+      ]),
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),
     ...block(acceptedLines(summary.accepted)),

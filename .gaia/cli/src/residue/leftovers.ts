@@ -5,7 +5,11 @@
  * it; the residue tally appends it to the body it attributes, so a PR audited
  * by the driver and a PR whose body carries the old headings read the same.
  */
-import {asSentenceEnd, firstSentence} from '../audit/comment-format.js';
+import {
+  asSentenceEnd,
+  defuseMarkup,
+  firstSentence,
+} from '../audit/comment-format.js';
 import {
   CANON_ACCEPT,
   FOLDED_DETAIL_CLOSE,
@@ -62,7 +66,9 @@ export const extractLeftovers = (comments: readonly PrComment[]): string =>
       )
         return [];
 
-      const start = text.indexOf(LEFTOVERS_START);
+      // The last marker: the audit writes its span after every section that
+      // renders model-written text, which could quote one.
+      const start = text.lastIndexOf(LEFTOVERS_START);
       const end = text.indexOf(LEFTOVERS_END, start);
 
       return start === -1 || end === -1 ?
@@ -83,20 +89,14 @@ export const residueText = (
 
 // A summary is one line: a newline would end the list item and drop the rest
 // of the entry out of the unit the reader collects.
-// A comment opener or terminator in model-written text would end or forge the
-// entry's own key comment, so both are broken apart.
 const oneLine = (text: string): string =>
-  text
-    .replaceAll(/\s+/g, ' ')
-    .replaceAll('<!--', '<!- -')
-    .replaceAll('-->', '- ->')
-    .trim();
+  defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
 /**
  * A finding as list lines: `head`, the summary's first sentence and `tail`.
- * With `isFolded`, a summary longer than that sentence folds in whole below
- * the row, where the residue reader takes its failure mode from. Every text
- * argument arrives already on one line.
+ * With `isFolded`, the whole summary folds in below the row, where the residue
+ * reader takes its failure mode from, so every row reads back the same way.
+ * Every text argument arrives already on one line.
  */
 export const leadRowLines = ({
   head,
@@ -109,10 +109,9 @@ export const leadRowLines = ({
   summary: string;
   tail: string;
 }): string[] => {
-  const lead = firstSentence(summary);
-  const row = `${head} ${lead}${tail}`;
+  const row = `${head} ${firstSentence(summary)}${tail}`;
 
-  return isFolded && lead !== summary ?
+  return isFolded ?
       [
         row,
         `  ${FOLDED_DETAIL_OPEN}`,

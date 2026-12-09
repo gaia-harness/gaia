@@ -622,7 +622,7 @@ describe('UAT-014: the attribution cache schema bump is the discriminator, not t
       // The digest matches the real body byte for byte: reuse happens here
       // anyway, which is what proves the schema bump is the discriminator
       // rather than the digest.
-      schema: 'v3',
+      schema: 'v4',
       title:
         'the same scenario under the CURRENT schema stamp is served straight from the cache, not re-attributed',
     },
