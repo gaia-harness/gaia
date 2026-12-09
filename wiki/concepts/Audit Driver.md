@@ -26,7 +26,7 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 
 ## Routes
 
-- **The audit, the default**: one review against the brief, one fix of what it raised, the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews, judge or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute that cites `file:line` throws it out, a downgrade records it as a Minor, a requirement conflict parks at once, and anything else stays open, so it parks, or unattended escalates through the signal below. Then it computes the specialist-audit signal (below).
+- **The audit, the default**: one review against the brief, one fix of what it raised, the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews, judge or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute that cites `file:line` throws it out, a downgrade records it as a Minor, a requirement conflict parks at once, and anything else stays open, so it parks, or unattended escalates through the specialist-audit signal (below), which it computes next.
 - **The specialist audit, with `--specialist`**: the bounded flow below. Its first step picks the `light` or `specialist` route: `light` only when the quick classifier clears the whole branch and every changed path is in the web app, anything it cannot establish is `specialist`.
 - **Light**: review and one fix, no challengers, fix reviews or PR review. A light review that raises a Critical or Major switches to the specialist route with the same findings.
 
