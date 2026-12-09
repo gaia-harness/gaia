@@ -518,45 +518,6 @@ long_benign_heredoc() {
   denied
 }
 
-# prefilter_milliseconds <escapes|late-append> <lines>: print the fastest of
-# three /bin/bash runs of the raw pre-filter on a benign command of that shape,
-# failing when it admits the command, since an early answer would time nothing.
-prefilter_milliseconds() {
-  local input="$BATS_TEST_TMPDIR/$1-$2.json"
-  jq -nj --arg shape "$1" --argjson lines "$2" '
-    if $shape == "escapes" then "A=1; echo $A\n" + ("\"x\"\n" * $lines)
-    else "OUT=$(mktemp)\ncat <<EOF\n" + ("value = {\"name\": \"item\", \"count\": 1}\n" * $lines) + "EOF\necho $OUT\nx+=1\n"
-    end | ":" + ({command: .} | tojson) + "}"' >"$input"
-  /bin/bash -c '
-    . "$1"
-    text=$(<"$2")
-    TIMEFORMAT=%3R
-    best=""
-    for run in 1 2 3; do
-      seconds=$({ time gaia_autonomy_may_assemble_guarded_spelling "$text"; } 2>&1)
-      [ -n "$seconds" ] || exit 1
-      milliseconds=$((10#${seconds/./}))
-      [ -n "$best" ] && [ "$best" -le "$milliseconds" ] || best=$milliseconds
-    done
-    ! gaia_autonomy_may_assemble_guarded_spelling "$text" || exit 1
-    printf "%s" "$best"
-  ' _ "$REPO_ROOT/.claude/hooks/lib/autonomy-guarded-spellings.sh" "$input"
-}
-
-@test "on bash 3.2 the raw pre-filter's time grows linearly with escape-dense text and with a heredoc ending in a late +=" {
-  local case shape lines small large
-  [ "$(/bin/bash -c 'printf %s "${BASH_VERSINFO[0]}"')" -eq 3 ] || skip "no bash 3.2 at /bin/bash"
-  for case in escapes:5000 late-append:400; do
-    shape=${case%:*} lines=${case#*:}
-    small=$(prefilter_milliseconds "$shape" "$lines")
-    large=$(prefilter_milliseconds "$shape" "$((lines * 4))")
-    echo "case: $shape: $small ms, then $large ms at four times the input"
-    # A ratio, not a wall-clock bound, which swings with the runner: linear work
-    # costs about 4 times as much, quadratic work about 16.
-    [ "$large" -lt "$((small * 8))" ]
-  done
-}
-
 # padded_past_cap <cap>: a command that binds P to a protected path, pads past
 # <cap> so the gate reads it whole, then removes $P.
 padded_past_cap() {

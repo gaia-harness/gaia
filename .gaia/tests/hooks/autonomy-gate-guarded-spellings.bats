@@ -112,7 +112,7 @@ no_jq_path() {
       'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
       'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D' 'F=CLAUDE.; rm "$F"md' 'F=CLAUDE.; rm $F\md' \
       'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
-      'X=ude/; D=.cla; D+=$X; rm ${D}h'; do
+      'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
@@ -130,16 +130,20 @@ no_jq_path() {
   rm -f "$TREE/$SPELLINGS_LIBRARY.bak"
   bash -c '. "$1"; printf "%s\n" "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$TREE/$SPELLINGS_LIBRARY" | grep -qxF 'x(y'
   for shell in /bin/bash "$(command -v bash)"; do
-    # One case per fragment check: prefix, braced suffix, unbraced suffix, `+=`.
+    # One case per fragment check: prefix, braced suffix, unbraced suffix, and a
+    # `+=` value that starts with a suffix and runs past the end of the spelling,
+    # which only the suffix regex admits.
     for command in 'F=.md; rm CLAUDE$F' 'A=CLAU; rm ${A}DE.md' 'F=CLAUDE; rm $F.md' \
-      'D=.cla; D+=ude/; rm ${D}h'; do
+      'D=.cla; D+=ude/hooks/h.sh; rm $D'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
       [[ "$output" == *"_gate_scripts="* ]]
     done
-    # A regex that fails to compile admits every command, so a benign one that
-    # runs every check shows each regex still compiles.
+    # `[[ =~ ]]` returns 2 on a regex that fails to compile, so the command would
+    # exit here either way: this case shows only that the escaped `x(y` fragments
+    # do not admit too much. The reaches-the-gate cases above show the regexes
+    # compile.
     echo "case: $shell exits at the pre-filter"
     payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "B+=zzz; D=out; ls $D"}}')
     run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
