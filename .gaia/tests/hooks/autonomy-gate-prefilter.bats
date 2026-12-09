@@ -188,17 +188,100 @@ setup() {
       AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$? calls=$calls"' _ \
       "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
     [ "$output" = "rc=0 calls=1" ]
+    # The fifth call is the word loop's own, on the `B+=` value; the four
+    # before it are the fragment checks.
     echo "case: $shell, the word loop"
     run "$shell" -c '. "$1"; calls=0
-      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); [ "$calls" -lt 4 ] || SECONDS=100; return 1; }
+      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); [ "$calls" -lt 5 ] || SECONDS=100; return 1; }
       AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$? calls=$calls"' _ \
       "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; B+=zzz; echo $A"}}'
-    [ "$output" = "rc=0 calls=4" ]
+    [ "$output" = "rc=0 calls=5" ]
     echo "case: $shell, the brace removal, and the pre-filter admitting on it"
-    run "$shell" -c '. "$1"; _gaia_autonomy_unbraced "x\${a}*" 0' _ "$TREE/$SPELLINGS_LIBRARY"
+    run "$shell" -c '. "$1"; _gaia_autonomy_mask_glob_braces "x\${a}*" 0' _ "$TREE/$SPELLINGS_LIBRARY"
     [ "$status" -eq 1 ]
-    run "$shell" -c '. "$1"; _gaia_autonomy_unbraced() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+    run "$shell" -c '. "$1"; _gaia_autonomy_mask_glob_braces() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
       "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; ls *.ts; echo $A"}}'
+    [ "$status" -eq 0 ]
+    echo "case: $shell, before the write scan"
+    run "$shell" -c '. "$1"; calls=0
+      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); [ "$calls" -lt 5 ] || SECONDS=100; return 1; }
+      _gaia_autonomy_may_write() { echo scanned; return 1; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$?"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; ls *.ts; echo $A; B+=zzz"}}'
+    [ "$output" = "rc=0" ]
+  done
+}
+
+# The checks below sit before steps that call nothing a stub can replace, so
+# each case counts the steps an xtrace shows after the clock moved.
+@test "the pre-filter's deadline checks between its whole-text steps stop the scan, and a globbed word skips the substitutions it does not need" {
+  local shell
+  spellings_tree
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, inside the spelling-containment loop"
+    run "$shell" -c '. "$1"
+      _gaia_autonomy_unquoted() { AUTONOMY_UNQUOTED="$1"; SECONDS=100; echo clock-moved >&2; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; set -x; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 0 ]
+    # The one `[[` left is the glob test ahead of the loop.
+    [ "$(sed -n '/^clock-moved$/,$p' <<<"$output" | grep -c '\[\[')" -eq 1 ]
+    echo "case: $shell, before the array-assignment regex"
+    run "$shell" -c '. "$1"; reads=0
+      read() { reads=$((reads + 1)); [ "$reads" -ne 3 ] || { SECONDS=100; echo clock-moved >&2; }; builtin read "$@"; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; set -x; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; B+=zzz; echo $A"}}'
+    [ "$status" -eq 0 ]
+    [ "$(sed -n '/^clock-moved$/,$p' <<<"$output" | grep -c '=~')" -eq 0 ]
+    echo "case: $shell, between the two substitutions on a globbed word"
+    run "$shell" -c '. "$1"
+      _gaia_autonomy_mask_glob_braces() { AUTONOMY_GLOB_UNBRACED="$1"; SECONDS=100; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; set -x; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; ls *$?$*; echo $A"}}'
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^+* glob_word=' <<<"$output")" -eq 2 ]
+    echo "case: $shell, a globbed word holding neither \$? nor \$* skips both substitutions"
+    run "$shell" -c '. "$1"; set -x; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; ls *.ts; echo $A"}}'
+    [ "$status" -eq 1 ]
+    [ "$(grep -c '^+* glob_word=' <<<"$output")" -eq 1 ]
+  done
+}
+
+# A sed that fails after printing part of its output, and one that prints
+# nothing, stand in for a scrub that could not run (no sed on PATH, a
+# here-string bash 3.2 could not write).
+@test "a write scan that cannot run reads as a write in the pre-filter and in both of the Bash arm's readings" {
+  local shell stub gate libraries="$REPO_ROOT/.claude/hooks/lib"
+  spellings_tree
+  for shell in /bin/bash "$(command -v bash)"; do
+    for stub in 'sed() { echo ls; return 1; }' 'sed() { cat >/dev/null; }'; do
+      echo "case: $shell, $stub, the pre-filter's bare glob"
+      run "$shell" -c '. "$1"; eval "$3"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+        ':{"command":"A=1; ls *.ts; echo $A"}}' "$stub"
+      [ "$status" -eq 0 ]
+      for gate in _gaia_autonomy_statement_gate _gaia_autonomy_assigned_values_gate; do
+        echo "case: $shell, $stub, $gate"
+        run "$shell" -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
+            . "$1/$library.sh"; done
+          names_claude() { [ "$1" = CLAUDE.md ]; }; deny() { echo denied; }
+          "$3" "$2" names_claude deny; echo stubbed; eval "$4"; "$3" "$2" names_claude deny' _ "$libraries" \
+          $'P=CLAUDE.md; cat <<EOF\nCLAUDE.md $P\nEOF' "$gate" "$stub"
+        # With sed intact the same text reads as writing nothing.
+        [[ "${output%%stubbed*}" != *denied* ]] || return 1
+        [[ "${output#*stubbed}" == *denied* ]] || return 1
+      done
+    done
+  done
+}
+
+@test "the pre-filter's write scan replaces a has_write_spelling defined before it runs" {
+  local shell
+  spellings_tree
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell"
+    run "$shell" -c '. "$1"; has_write_spelling() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; echo $A > CLAUDE.m?"}}'
     [ "$status" -eq 0 ]
   done
 }

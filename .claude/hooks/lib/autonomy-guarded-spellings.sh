@@ -167,15 +167,15 @@ _gaia_autonomy_regex_admits() {
   [ "$?" -ne 1 ]
 }
 
-# _gaia_autonomy_unbraced <word> <deadline>: set AUTONOMY_UNBRACED to the word
-# with each `${...}` replaced by `$_`, so a glob character inside one never
-# counts. Each pass rescans the word, so the deadline is checked on every pass:
-# rc 1 once it has passed.
-_gaia_autonomy_unbraced() {
-  AUTONOMY_UNBRACED="$1"
-  while [[ "$AUTONOMY_UNBRACED" =~ ^(.*)\$\{[^}]*\}(.*)$ ]]; do
+# _gaia_autonomy_mask_glob_braces <word> <deadline>: set AUTONOMY_GLOB_UNBRACED
+# to the word with each `${...}` replaced by `$_`, so a glob character inside
+# one never counts. Each pass rescans the word, so the deadline is checked on
+# every pass: rc 1 once it has passed.
+_gaia_autonomy_mask_glob_braces() {
+  AUTONOMY_GLOB_UNBRACED="$1"
+  while [[ "$AUTONOMY_GLOB_UNBRACED" =~ ^(.*)\$\{[^}]*\}(.*)$ ]]; do
     [ "$SECONDS" -lt "$2" ] || return 1
-    AUTONOMY_UNBRACED="${BASH_REMATCH[1]}\$_${BASH_REMATCH[2]}"
+    AUTONOMY_GLOB_UNBRACED="${BASH_REMATCH[1]}\$_${BASH_REMATCH[2]}"
   done
 }
 
@@ -238,6 +238,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   [[ "$text" != *[*?[]* ]] || globbed=1
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"} \
     ${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]+"${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}"}; do
+    [ "$SECONDS" -lt "$deadline" ] || return 0
     [[ "$text" == *"$spelling"* ]] && return 0
   done
   fragment_patterns=("$_GAIA_AUTONOMY_PREFIXES\\\$(\\{|[A-Za-z_])"
@@ -258,14 +259,19 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   # Unanchored: the first word carries the payload's `:{command:` before it.
   assigning_word="(^|[^A-Za-z0-9_])$name\\+?="
   pattern="$assigning_word\\("
+  [ "$SECONDS" -lt "$deadline" ] || return 0
   [[ "$text" =~ $pattern ]] && array_assigned=1
   pattern="^$name\\+=(.*)$"
   for word in ${words[@]+"${words[@]}"}; do
     [ "$SECONDS" -lt "$deadline" ] || return 0
     if [ "$globbed" -eq 1 ] && [[ "$word" == *[*?[]* ]]; then
-      _gaia_autonomy_unbraced "$word" "$deadline" || return 0
-      glob_word="${AUTONOMY_UNBRACED//'$?'/}"
-      glob_word="${glob_word//'$*'/}"
+      _gaia_autonomy_mask_glob_braces "$word" "$deadline" || return 0
+      glob_word="$AUTONOMY_GLOB_UNBRACED"
+      # Each substitution is quadratic on bash 3.2, so it runs only on a word
+      # holding its target, and the deadline is checked between the two.
+      case "$glob_word" in *'$?'*) glob_word="${glob_word//'$?'/}" ;; esac
+      [ "$SECONDS" -lt "$deadline" ] || return 0
+      case "$glob_word" in *'$*'*) glob_word="${glob_word//'$*'/}" ;; esac
       if [[ "$glob_word" == *[*?[]* ]]; then
         [ "$array_assigned" -eq 0 ] || return 0
         [[ "$glob_word" == *'$'* ]] && return 0
@@ -283,23 +289,25 @@ gaia_autonomy_may_assemble_guarded_spelling() {
       [[ "$spelling" == *"$value"* ]] && return 0
     done
   done
-  [ "$bare_glob" -eq 1 ] && _gaia_autonomy_may_write "$text" && return 0
+  [ "$bare_glob" -eq 1 ] || return 1
+  [ "$SECONDS" -lt "$deadline" ] || return 0
+  _gaia_autonomy_may_write "$text" && return 0
   return 1
 }
 
 # _gaia_autonomy_may_write <text>: rc 0 when the Bash arm's own write scan
 # (has_write_spelling) finds a write, move or delete spelling in the text, and
 # when that scan cannot load, so a lost library sends the command on rather
-# than past the gate. Sourced from this file's directory on first use, since
-# only a bare glob needs it.
+# than past the gate. Sourced from this file's directory on every call (only a
+# bare glob needs it), so its definition replaces one the environment presets
+# as an exported function.
 _gaia_autonomy_may_write() {
   local directory="${BASH_SOURCE[0]%/*}"
   [ "$directory" != "${BASH_SOURCE[0]}" ] || directory=.
-  if ! type has_write_spelling >/dev/null 2>&1; then
-    # shellcheck source=/dev/null
-    { [ -f "$directory/audit-loop-write-scan.sh" ] && . "$directory/audit-loop-write-scan.sh" 2>/dev/null; } || return 0
-    type has_write_spelling >/dev/null 2>&1 || return 0
-  fi
+  unset -f has_write_spelling
+  # shellcheck source=/dev/null
+  { [ -f "$directory/audit-loop-write-scan.sh" ] && . "$directory/audit-loop-write-scan.sh" 2>/dev/null; } || return 0
+  type has_write_spelling >/dev/null 2>&1 || return 0
   has_write_spelling "$1"
 }
 

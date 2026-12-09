@@ -80,13 +80,17 @@ has_write_verb() {
 }
 
 # has_write_spelling <command>: rc 0 when the command carries a write, move or
-# delete spelling anywhere, quoted text included. The fallback reading.
+# delete spelling anywhere, quoted text included. The fallback reading. Also
+# rc 0 when the scrub below fails or returns nothing for non-empty input (no
+# sed, a here-string temp file bash 3.2 could not write), so every caller reads
+# a scan that could not run as a write, never as clean.
 has_write_spelling() {
   local scrub
 
   # Drop redirects that cannot write a guarded path: descriptor duplication
   # (2>&1, >&2) and a redirect to /dev/null.
-  scrub=$(sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' <<<"$1")
+  scrub=$(sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' <<<"$1") || return 0
+  [ -n "$scrub" ] || [ -z "$1" ] || return 0
 
   # A redirect to anything else.
   case "$scrub" in

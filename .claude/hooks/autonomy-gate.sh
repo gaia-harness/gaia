@@ -87,24 +87,24 @@ payload=$(cat)
 _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
 
-# Seconds since the hook started past which the raw pre-filter stops reading and
+# Seconds from the hook's start past which the raw pre-filter stops reading and
 # sends the call on to the Bash arm, and that arm stops its scan and denies the
 # call with deny_unverified. The hook's registration in .claude/settings.json
-# times it out at 10 s and, with onFailure "block", refuses the call with a
-# harness message that says nothing about how to recover; stopping well short of
-# that, with headroom for a slow start under load, keeps the refusal the gate's own actionable one.
+# times it out at 10 s and, with onFailure "block", refuses with a harness
+# message that says nothing about how to recover; stopping well short of that,
+# with headroom for a slow start under load, keeps the refusal actionable.
 AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 
-# Raw pre-filter, ahead of the gate's other library loads and forks: every call this hook can bind names the
-# AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
+# Raw pre-filter, ahead of the gate's other library loads and forks (a bare
+# glob alone may load the write scan, which forks sed): every call this hook
+# can bind names AskUserQuestion or, in its tool_input, a spelling is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
 # ordinary Bash call stops here. Any Bash or Monitor command that
-# gaia_autonomy_may_assemble_guarded_spelling admits (its header lists why)
-# goes to the Bash arm too. The spellings are matched against the payload
-# from the tool_input key on, because the fields before it (transcript_path,
-# cwd) are paths under `.claude/` on every call; a payload without the key is
-# matched whole. With the spellings' library unloadable the pre-filter is
-# skipped rather than allowing, so the load below refuses the call.
+# gaia_autonomy_may_assemble_guarded_spelling admits goes to the Bash arm too.
+# The spellings are matched against the payload from the tool_input key on,
+# since the fields before it (transcript_path, cwd) are paths under `.claude/`
+# on every call; a payload without the key is matched whole. An unloadable
+# spellings library skips the pre-filter, and the load below refuses the call.
 _gate_region=${payload#*\"tool_input\"}
 set +e
 # shellcheck source=/dev/null

@@ -47,7 +47,7 @@ long_benign_heredoc() {
 }
 
 # bats test_tags=protected
-@test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, an assembled protected write after it gets past the pre-filter, and that write alone is denied as protected" {
+@test "a long benign heredoc with assignments exits at the gate's raw pre-filter on /bin/bash, an assembled protected write after it gets past the pre-filter, and that write alone is denied as protected" {
   local command payload trace_hook="$BATS_TEST_TMPDIR/tree/.claude/hooks/autonomy-gate-trace.sh"
   spellings_tree
   command=$(long_benign_heredoc)
