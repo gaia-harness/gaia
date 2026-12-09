@@ -37,6 +37,18 @@ setup() {
   done
 }
 
+@test "writes_named reads an unsound scan whose scrub cannot run as a write" {
+  local shell stub
+  for shell in /bin/bash "$(command -v bash)"; do
+    for stub in "${STUBS[@]}"; do
+      echo "case: $shell, $stub"
+      run "$shell" -c '. "$1/audit-loop-write-scan.sh"; eval "$3"
+        SCAN_SOUND=0; writes_named "$2" "audit"' _ "$LIBRARIES" $'cat <<EOF\nls audit\nEOF' "$stub"
+      [ "$status" -eq 0 ] || return 1
+    done
+  done
+}
+
 # bats test_tags=protected
 @test "a write scan that cannot run denies a protected path in both of the autonomy gate's whole-text Bash readings" {
   local shell stub gate
