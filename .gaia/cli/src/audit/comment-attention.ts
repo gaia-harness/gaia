@@ -1,7 +1,7 @@
 /**
  * The audit comment's lists of findings that still need a person: a stopped
  * run's blocking requirement questions and unfixed findings, and the refuted
- * findings, with who refuted each and why.
+ * and disputed findings, with who or what refuted each and why.
  */
 import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
 import {findingLocation} from './challenge.js';
@@ -112,10 +112,17 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
     : ['### Open requirement questions', '', ...items, ''];
 };
 
-/** The refuted findings, each with who refuted it and why. */
+/**
+ * The refuted findings, and the disputed ones the requirements contradict,
+ * each with who or what refuted it and why.
+ */
 export const refutedSection = (findings: readonly Finding[]): string[] => {
   const rows = findings
-    .filter((finding) => finding.outcome === 'refuted' && !finding.isSecurity)
+    .filter(
+      (finding) =>
+        (finding.outcome === 'refuted' || finding.outcome === 'disputed') &&
+        !finding.isSecurity
+    )
     .flatMap((finding) =>
       findingRow(
         finding,

@@ -439,7 +439,7 @@ describe('settleDispute', () => {
     expect(target.notes[0]).toContain('dispute: out of scope; brief:');
   });
 
-  test('a verdict with nothing after its keyword leaves no question or reason', async () => {
+  test('a bare verdict keyword, or a dispute with no verdict line, leaves no question or reason', async () => {
     const silent = finding('r#1', 'Minor');
     const conflicted = finding('r#2', 'Minor');
     const refuted = finding('r#3', 'Major');
@@ -459,6 +459,10 @@ describe('settleDispute', () => {
     await dispute('BRIEF-CONTRADICTS: "Q3: allow it"', target);
 
     expect(target.outcome).toBe('disputed');
+    expect(target.refutation).toEqual({
+      by: 'Requirements',
+      reason: '"Q3: allow it"',
+    });
   });
 
   test('BRIEF-SILENT on a challenger-confirmed Major leaves it open for the judge', async () => {

@@ -322,6 +322,7 @@ export const settleDispute = async (
     finding.direction = detail || line;
   } else if (keyword === 'BRIEF-CONTRADICTS') {
     finding.outcome = 'disputed';
+    finding.refutation = {by: 'Requirements', reason: detail};
   } else if (
     isCriticalOrMajor(finding) &&
     (finding.challenger === 'stands' || finding.challenger === 'downgrade')

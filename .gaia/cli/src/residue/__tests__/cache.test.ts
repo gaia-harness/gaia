@@ -72,8 +72,6 @@ describe('attribution cache', () => {
       title: 'a cache stamped v2 reads as empty',
     },
     {
-      // v3 attributions took a folded row's failure_mode from the whole list
-      // item, not the fold.
       setup: (root) => {
         writeAttributionCache(root, emptyAttributionCache());
         writeFileSync(

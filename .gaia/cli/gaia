@@ -28164,6 +28164,7 @@ var settleDispute = async (context, finding, reason) => {
     finding.direction = detail || line;
   } else if (keyword === "BRIEF-CONTRADICTS") {
     finding.outcome = "disputed";
+    finding.refutation = { by: "Requirements", reason: detail };
   } else if (isCriticalOrMajor(finding) && (finding.challenger === "stands" || finding.challenger === "downgrade")) {
     finding.outcome = "open";
   } else {
@@ -32469,7 +32470,9 @@ var blockingQuestionsSection = (summary) => {
   return items.length === 0 ? [] : ["### Open requirement questions", "", ...items, ""];
 };
 var refutedSection = (findings) => {
-  const rows = findings.filter((finding) => finding.outcome === "refuted" && !finding.isSecurity).flatMap(
+  const rows = findings.filter(
+    (finding) => (finding.outcome === "refuted" || finding.outcome === "disputed") && !finding.isSecurity
+  ).flatMap(
     (finding) => findingRow(
       finding,
       ` ${finding.refutation?.by ?? "Challenger"}: ${asSentenceEnd(cell(finding.refutation?.reason ?? "") || "no reason recorded")}`,

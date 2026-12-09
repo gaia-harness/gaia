@@ -405,7 +405,7 @@ describe('renderComment', () => {
     expect(text).toContain('- **Minor** `` docs/c`d.md:4 `` wording\n');
   });
 
-  test('a refuted finding shows its first sentence and who refuted it, why', () => {
+  test('a refuted or disputed finding shows its first sentence and who or what refuted it, why', () => {
     const text = renderComment(
       summary({
         findings: [
@@ -425,6 +425,13 @@ describe('renderComment', () => {
             refutation: {by: 'Judge', reason: 'the caller checks it first'},
             summary: 'Unchecked input.',
           }),
+          finding({
+            id: 'F3',
+            line: 12,
+            outcome: 'disputed',
+            refutation: {by: 'Requirements', reason: 'Q3 allows it'},
+            summary: 'Retries are unbounded.',
+          }),
         ],
       })
     );
@@ -435,6 +442,7 @@ describe('renderComment', () => {
         '',
         '- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.',
         '- **Major** `src/a.ts:8` Unchecked input. Judge: the caller checks it first.',
+        '- **Major** `src/a.ts:12` Retries are unbounded. Requirements: Q3 allows it.',
         '',
       ].join('\n')
     );

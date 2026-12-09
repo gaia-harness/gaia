@@ -70,8 +70,11 @@ export type Finding = {
   outcome: FindingOutcome;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
-  /** Who refuted it and why, set with a `refuted` outcome. */
-  refutation?: {by: 'Challenger' | 'Judge'; reason: string};
+  /**
+   * Who refuted it and why, set with a `refuted` outcome, or with `disputed`
+   * when the requirements contradict it.
+   */
+  refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
