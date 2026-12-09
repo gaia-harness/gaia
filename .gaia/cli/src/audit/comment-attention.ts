@@ -108,9 +108,11 @@ export const unfixedSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-// The question alone: a stopping finding's text is already quoted above; a requirement conflict, which parks naming no stopping finding, shows only its location.
+// A conflict that stated no question still shows what it is about, since the
+// finding is kept out of Unfixed.
 const questionText = (finding: Finding): string =>
-  listText(finding.question ?? '') || 'no question stated';
+  listText(finding.question ?? '') ||
+  `no question stated (${firstSentence(listText(finding.summary))})`;
 
 /** The requirement questions a park stopped on, the question alone. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {

@@ -24,15 +24,19 @@ describe('a park that stopped on a requirement conflict', () => {
     expect(text).not.toContain('Unsettled:');
   });
 
-  test('says no question was stated when the challenger gave none', () => {
+  test('says no question was stated, naming the finding, when the challenger gave none', () => {
     const text = renderComment(
       summary({
-        findings: [{...conflict, question: undefined}],
+        findings: [
+          {...conflict, question: undefined, summary: 'Leaks a token. More.'},
+        ],
         verdict: 'parked',
       })
     );
 
-    expect(text).toContain('- `src/a.ts:4`: no question stated');
+    expect(text).toContain(
+      '- `src/a.ts:4`: no question stated (Leaks a token.)'
+    );
   });
 
   test('puts the specialist fold after the unfixed list', () => {

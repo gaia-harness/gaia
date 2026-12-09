@@ -32479,7 +32479,7 @@ var unfixedSection = (summary, quoted2) => {
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var questionText = (finding) => listText(finding.question ?? "") || "no question stated";
+var questionText = (finding) => listText(finding.question ?? "") || `no question stated (${firstSentence(listText(finding.summary))})`;
 var blockingQuestionsSection = (summary) => {
   let hasSecurityQuestion = false;
   const items = [];
