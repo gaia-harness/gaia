@@ -97,6 +97,27 @@ const nestedConventionFiles = (
     : [];
 };
 
+// The package descriptors the registry in `.gaia/packages.json` names. The
+// protected-set reader fails closed on a missing one, so a copy without them
+// would read every path as unprotected. Listed rather than globbed: an archive
+// pathspec that matches nothing is an error.
+const packageDescriptorFiles = (
+  effects: Effects,
+  {base, root}: {base: string; root: string}
+): string[] => {
+  const listed = effects.run('git', [
+    '-C',
+    root,
+    ...gitZArgs('ls-tree', ['-r', '--name-only', base]),
+  ]);
+
+  return listed.exitCode === 0 ?
+      splitZStream(listed.stdout).filter(
+        (file) => path.posix.basename(file) === 'gaia.package.json'
+      )
+    : [];
+};
+
 export type MachineryResult =
   {machineryRoot: string; ok: true} | {message: string; ok: false};
 
@@ -134,7 +155,10 @@ export const materializeMachinery = (
       ]).exitCode === 0
   );
 
-  const nested = nestedConventionFiles(effects, {base, root});
+  const nested = [
+    ...nestedConventionFiles(effects, {base, root}),
+    ...packageDescriptorFiles(effects, {base, root}),
+  ];
 
   effects.mkdir(machineryRoot);
 

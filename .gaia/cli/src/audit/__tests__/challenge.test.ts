@@ -138,7 +138,7 @@ describe('challengeFindings', () => {
     }
   });
 
-  test('a requirement conflict in the default flow parks naming the conflicting finding', async () => {
+  test('a requirement conflict in the default flow names no stopping finding', async () => {
     const {call} = replyingCall({
       'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
     });
@@ -150,7 +150,7 @@ describe('challengeFindings', () => {
     ).catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(AuditStop);
-    expect((error as AuditStop).stopping).toEqual([target]);
+    expect((error as AuditStop).stopping).toEqual([]);
   });
 
   test('a requirement conflict in the specialist flow names no stopping finding', async () => {

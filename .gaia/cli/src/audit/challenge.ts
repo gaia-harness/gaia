@@ -261,7 +261,6 @@ export const challengeFindings = async (
 ): Promise<void> => {
   const queue = confirmedFindings(findings);
   const parkReasons: string[] = [];
-  const parkFindings: Finding[] = [];
   const failures: unknown[] = [];
   let next = 0;
 
@@ -283,10 +282,7 @@ export const challengeFindings = async (
     try {
       const reason = await challengeOne(context, finding, options);
 
-      if (reason !== undefined) {
-        parkReasons.push(reason);
-        parkFindings.push(finding);
-      }
+      if (reason !== undefined) parkReasons.push(reason);
     } catch (error) {
       failures.push(error);
     }
@@ -305,16 +301,7 @@ export const challengeFindings = async (
   // same conflict, so the human question is the useful stop.
   const [parkReason] = parkReasons;
 
-  if (parkReason !== undefined) {
-    // Only the default flow names the stopping finding: its challenged set is
-    // small and protected. The specialist flow keeps the park unnamed, so
-    // accepting it never covers Majors no challenger reached.
-    throw new AuditStop(
-      'parked',
-      parkReason,
-      options.isCitationRequired ? parkFindings.slice(0, 1) : []
-    );
-  }
+  if (parkReason !== undefined) throw new AuditStop('parked', parkReason);
   if (failures.length > 0) throw failures[0];
 };
 

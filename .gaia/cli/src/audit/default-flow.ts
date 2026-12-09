@@ -138,12 +138,19 @@ export const runDefaultFlow = async (
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
 
-  // A discarded security test parks the audit whatever a challenger says, so
-  // no challenger call is spent on a run that parks anyway.
-  parkOnDiscardedTest(context);
-  await challengeProtectedMajors(context, steps);
+  let signal = steps.specialistAuditSignal(context, findings);
 
-  const signal = steps.specialistAuditSignal(context, findings);
+  // An escalating run goes straight to the specialist flow, whose later fixes
+  // can re-prove a discarded security test and whose judge settles the
+  // Majors, so neither the discarded-test park nor a challenger runs first.
+  // Otherwise a discarded security test parks whatever a challenger says, so
+  // no challenger call is spent on a run that parks anyway; a refuted Major
+  // can lower the signal, so it is read again.
+  if (!(signal.isFired && context.isUnattendedAutonomy)) {
+    parkOnDiscardedTest(context);
+    await challengeProtectedMajors(context, steps);
+    signal = steps.specialistAuditSignal(context, findings);
+  }
 
   context.state.specialistAuditSignal = signal;
   logEvent(context, {kind: 'specialist-audit-signal', ...signal});

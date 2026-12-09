@@ -1,8 +1,11 @@
-import {describe, expect, test} from 'vitest';
+import {afterAll, describe, expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {isProtectedPath} from '../fix-commit.js';
+import {materializeMachinery} from '../machinery.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
 
@@ -24,13 +27,41 @@ const contextWithMachinery = (
   );
 };
 
-const hasJq = spawnSync('jq', ['--version']).status === 0;
+const scratchFolders: string[] = [];
+
+afterAll(() => {
+  for (const folder of scratchFolders) {
+    rmSync(folder, {force: true, recursive: true});
+  }
+});
+
+// The copy a real audit reads: materialized from the repository's own commit,
+// so it holds only what `materializeMachinery` copies.
+const materializedMachinery = (): string => {
+  const auditFolder = mkdtempSync(path.join(os.tmpdir(), 'protected-path-'));
+
+  scratchFolders.push(auditFolder);
+
+  const result = materializeMachinery(realEffects, {
+    auditFolder,
+    base: 'HEAD',
+    root: REPOSITORY_ROOT,
+  });
+
+  if (!result.ok) throw new Error(result.message);
+
+  return result.machineryRoot;
+};
 
 describe('isProtectedPath', () => {
-  // Without jq the protected set cannot be read and every path reads
-  // unprotected, which says nothing about the code under test.
-  test.skipIf(!hasJq)('confirms a hook under the protected set', () => {
-    const context = contextWithMachinery(REPOSITORY_ROOT);
+  // The protected set cannot be read without jq, so a missing one fails the
+  // suite rather than passing for "unprotected".
+  test('jq is installed, which the protected set needs', () => {
+    expect(spawnSync('jq', ['--version']).status).toBe(0);
+  });
+
+  test('confirms a hook under the protected set from the machinery copy', () => {
+    const context = contextWithMachinery(materializedMachinery());
 
     expect(isProtectedPath(context, '.claude/hooks/autonomy-gate.sh')).toBe(
       true

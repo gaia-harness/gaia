@@ -27469,22 +27469,71 @@ import path10 from "node:path";
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
-var FILE_LINE = /(?<![\w./:@-])(?:[\w.-]+\/)*[\w-]*\.[A-Z]\w*:\d+/gi;
-var HOST_SUFFIXES = /* @__PURE__ */ new Set([
-  "com",
-  "dev",
-  "internal",
-  "io",
-  "local",
-  "localhost",
-  "net",
-  "org"
+var FILE_LINE = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
+  "awk",
+  "bash",
+  "bats",
+  "c",
+  "cjs",
+  "conf",
+  "cpp",
+  "cs",
+  "css",
+  "go",
+  "h",
+  "hpp",
+  "html",
+  "java",
+  "jq",
+  "js",
+  "json",
+  "jsonc",
+  "jsx",
+  "kt",
+  "lock",
+  "md",
+  "mdx",
+  "mjs",
+  "mts",
+  "php",
+  "py",
+  "rb",
+  "rs",
+  "scss",
+  "sed",
+  "sh",
+  "sql",
+  "swift",
+  "tf",
+  "tmpl",
+  "toml",
+  "ts",
+  "tsx",
+  "txt",
+  "xml",
+  "yaml",
+  "yml",
+  "zsh"
 ]);
-var citesFileLine = (text) => [...text.matchAll(FILE_LINE)].some(([match]) => {
-  if (match.includes("/")) return true;
-  const extension = match.slice(0, match.lastIndexOf(":")).split(".").pop();
-  return !HOST_SUFFIXES.has((extension ?? "").toLowerCase());
-});
+var EXTENSIONLESS_FILES = /* @__PURE__ */ new Set([
+  "dockerfile",
+  "gemfile",
+  "justfile",
+  "makefile",
+  "procfile",
+  "rakefile"
+]);
+var isSourceFile = (token) => {
+  const target = token.slice(0, token.lastIndexOf(":"));
+  const basename2 = target.split("/").pop() ?? "";
+  const [stem = ""] = basename2.toLowerCase().split(".");
+  const extension = basename2.includes(".") ? basename2.split(".").pop() : "";
+  if (EXTENSIONLESS_FILES.has(stem) || basename2.startsWith(".")) return true;
+  if (target.includes("/")) return !!extension;
+  return SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase());
+};
+var citesFileLine = (text) => [...text.matchAll(FILE_LINE)].some(([token]) => isSourceFile(token));
 var stripMarkup = (text) => {
   let start = 0;
   let end = text.length;
@@ -27571,6 +27620,16 @@ var nestedConventionFiles = (effects, { base, root }) => {
   ]);
   return listed.exitCode === 0 ? splitZStream(listed.stdout).filter(isNestedConventionFile) : [];
 };
+var packageDescriptorFiles = (effects, { base, root }) => {
+  const listed = effects.run("git", [
+    "-C",
+    root,
+    ...gitZArgs("ls-tree", ["-r", "--name-only", base])
+  ]);
+  return listed.exitCode === 0 ? splitZStream(listed.stdout).filter(
+    (file2) => path7.posix.basename(file2) === "gaia.package.json"
+  ) : [];
+};
 var materializeMachinery = (effects, input2) => {
   const { auditFolder, base, root } = input2;
   const missing = trustedMachineryPaths.filter(
@@ -27592,7 +27651,10 @@ var materializeMachinery = (effects, input2) => {
       `${base}:${convention}`
     ]).exitCode === 0
   );
-  const nested = nestedConventionFiles(effects, { base, root });
+  const nested = [
+    ...nestedConventionFiles(effects, { base, root }),
+    ...packageDescriptorFiles(effects, { base, root })
+  ];
   effects.mkdir(machineryRoot);
   const extracted = effects.run("bash", [
     "-c",
@@ -28137,7 +28199,6 @@ var confirmedFindings = (findings) => findings.filter(
 var challengeFindings = async (context, findings, options = {}) => {
   const queue = confirmedFindings(findings);
   const parkReasons = [];
-  const parkFindings = [];
   const failures = [];
   let next = 0;
   const worker = async () => {
@@ -28148,10 +28209,7 @@ var challengeFindings = async (context, findings, options = {}) => {
     next += 1;
     try {
       const reason = await challengeOne(context, finding, options);
-      if (reason !== void 0) {
-        parkReasons.push(reason);
-        parkFindings.push(finding);
-      }
+      if (reason !== void 0) parkReasons.push(reason);
     } catch (error62) {
       failures.push(error62);
     }
@@ -28164,13 +28222,7 @@ var challengeFindings = async (context, findings, options = {}) => {
     )
   );
   const [parkReason] = parkReasons;
-  if (parkReason !== void 0) {
-    throw new AuditStop(
-      "parked",
-      parkReason,
-      options.isCitationRequired ? parkFindings.slice(0, 1) : []
-    );
-  }
+  if (parkReason !== void 0) throw new AuditStop("parked", parkReason);
   if (failures.length > 0) throw failures[0];
 };
 var settleDispute = async (context, finding, reason) => {
@@ -30959,7 +31011,7 @@ var readReply = (structured, text) => {
 };
 var standingDecision = (reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
-  if (decision === "refute" && !/[\w./-]:\d/.test(reply.evidence ?? "")) {
+  if (decision === "refute" && !citesFileLine(reply.evidence ?? "")) {
     return "park";
   }
   if (decision === "redirect" && (reply.approach ?? "").trim() === "") {
@@ -31590,9 +31642,12 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
-  parkOnDiscardedTest(context);
-  await challengeProtectedMajors(context, steps);
-  const signal = steps.specialistAuditSignal(context, findings);
+  let signal = steps.specialistAuditSignal(context, findings);
+  if (!(signal.isFired && context.isUnattendedAutonomy)) {
+    parkOnDiscardedTest(context);
+    await challengeProtectedMajors(context, steps);
+    signal = steps.specialistAuditSignal(context, findings);
+  }
   context.state.specialistAuditSignal = signal;
   logEvent(context, { kind: "specialist-audit-signal", ...signal });
   if (signal.isFired && context.isUnattendedAutonomy) {
@@ -41585,7 +41640,7 @@ import { existsSync as existsSync17, readFileSync as readFileSync29, renameSync 
 import path70 from "node:path";
 var API_WRAPPER = "api";
 var SOURCE_ROOTS = ["app", "test", ".storybook", ".playwright"];
-var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
+var SOURCE_EXTENSIONS2 = /* @__PURE__ */ new Set([
   ".cjs",
   ".cts",
   ".js",
@@ -41627,7 +41682,7 @@ var rewriteServiceSpecifiers = (source, from, to) => source.replaceAll(
 );
 var rewriteImports = (packageDir, from, to) => {
   const files = SOURCE_ROOTS.map((root) => path70.join(packageDir, root)).filter((rootDir) => isDirectory3(rootDir)).flatMap(
-    (rootDir) => collectTreeFiles(rootDir, SOURCE_EXTENSIONS).map(
+    (rootDir) => collectTreeFiles(rootDir, SOURCE_EXTENSIONS2).map(
       (relative) => path70.join(rootDir, relative)
     )
   );
