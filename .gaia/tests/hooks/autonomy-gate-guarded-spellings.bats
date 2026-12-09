@@ -172,7 +172,7 @@ long_benign_heredoc() {
       'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
       'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
       'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh' \
-      'F=.cla; printf x > ${F}*/hooks/block.sh'; do
+      'F=.cla; printf x > ${F}*/hooks/block.sh' 'P=( CLAUDE.m? ); printf x > $P' 'P=(CLAUDE.[m]d); printf x > $P'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
@@ -189,7 +189,7 @@ long_benign_heredoc() {
   # file, so the test holds wherever bats starts.
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
-  for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P'; do
+  for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'P=( CLAUDE.m? ); printf x > $P'; do
     echo "case: denied: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied || return 1

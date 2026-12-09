@@ -98,9 +98,9 @@ AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 # Raw pre-filter, before any fork: every call this hook can bind names the
 # AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
-# ordinary Bash call stops here. A Bash or Monitor command that may assemble one
-# from a plain assignment (gaia_autonomy_may_assemble_guarded_spelling) goes on
-# to the Bash arm too. The spellings are matched against the payload
+# ordinary Bash call stops here. Any Bash or Monitor command that
+# gaia_autonomy_may_assemble_guarded_spelling admits (its header lists why)
+# goes to the Bash arm too. The spellings are matched against the payload
 # from the tool_input key on, because the fields before it (transcript_path,
 # cwd) are paths under `.claude/` on every call; a payload without the key is
 # matched whole. With the spellings' library unloadable the pre-filter is

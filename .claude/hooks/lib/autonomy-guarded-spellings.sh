@@ -140,6 +140,7 @@ _gaia_autonomy_unquoted() {
   decoded=()
   count=0
   for piece in ${pieces[@]+"${pieces[@]}"}; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
     [ -n "$piece" ] || continue
     if [ -n "$pending" ]; then
       if [[ "$pending" =~ \$[A-Za-z_][A-Za-z0-9_]*$ ]]; then
@@ -181,6 +182,9 @@ _gaia_autonomy_regex_admits() {
 #     match a guarded path whose spelling the text never writes whole
 #     (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`). A glob in a
 #     word with neither (`*.ts`, a `[` test) has no assigned part to complete;
+#   - it holds an array assignment (`NAME=(` or `NAME+=(`) and a word holding
+#     a glob character, counted as above: each element is a word of its own,
+#     so the check above never sees its `NAME=` (`P=( CLAUDE.m? ); rm $P`);
 #   - a fragment of a spelling is glued to an expansion: text ending in a
 #     proper prefix just before it (`F=.md; rm CLAUDE$F`), or text starting
 #     with a proper suffix just after it (`D=.claude; rm $D/hooks/h.sh`,
@@ -192,7 +196,9 @@ _gaia_autonomy_regex_admits() {
 # Any other spelling lies whole inside one plain assignment's value, which the
 # text writes, so the first case already read it. A path built by command
 # substitution, a `${...}` form other than `${NAME}`, or a variable set any
-# other way still passes, as the gate's header says. Defined above
+# other way still passes, as the gate's header says. It also admits when
+# _gaia_autonomy_unquoted returns 1, and once the hook's scan deadline has
+# passed. Defined above
 # gaia_autonomy_names_guarded_spelling so a library that half-loads (a parse
 # error below) never defines that one, whose absence skips the pre-filter,
 # without this one.
@@ -200,7 +206,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   local IFS=$' \t\n'
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
   local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value word pattern
-  local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}" glob_word assigning_word globbed=0
+  local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}" glob_word assigning_word globbed=0 array_assigned=0
   local -a words
   [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]] || return 1
   _gaia_autonomy_fragment_patterns
@@ -211,6 +217,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
     ${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]+"${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}"}; do
     [[ "$text" == *"$spelling"* ]] && return 0
   done
+  [ "$SECONDS" -lt "$deadline" ] || return 0
   pattern="$_GAIA_AUTONOMY_PREFIXES\\\$(\\{|[A-Za-z_])"
   _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   pattern="\\\$\\{$name\\}$_GAIA_AUTONOMY_SUFFIXES"
@@ -226,9 +233,11 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   words=()
   IFS=$' \t\n;&|()<>`' read -r -d '' -a words <<<"$text" || true
   [ "${#words[@]}" -gt 0 ] || return 0
-  pattern="^$name\\+=(.*)$"
   # Unanchored: the first word carries the payload's `:{command:` before it.
   assigning_word="(^|[^A-Za-z0-9_])$name\\+?="
+  pattern="$assigning_word\\("
+  [[ "$text" =~ $pattern ]] && array_assigned=1
+  pattern="^$name\\+=(.*)$"
   for word in ${words[@]+"${words[@]}"}; do
     [ "$SECONDS" -lt "$deadline" ] || return 0
     if [ "$globbed" -eq 1 ] && [[ "$word" == *[*?[]* ]]; then
@@ -241,6 +250,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
       glob_word="${glob_word//'$?'/}"
       glob_word="${glob_word//'$*'/}"
       if [[ "$glob_word" == *[*?[]* ]]; then
+        [ "$array_assigned" -eq 0 ] || return 0
         [[ "$glob_word" == *'$'* ]] && return 0
         [[ "$glob_word" =~ $assigning_word ]] && return 0
       fi
