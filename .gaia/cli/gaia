@@ -27469,7 +27469,7 @@ import path10 from "node:path";
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
-var FILE_LINE = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+var FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
 var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "astro",
   "awk",

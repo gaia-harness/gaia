@@ -366,6 +366,7 @@ describe('a Major left open on a protected path', () => {
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
     expect(log.some((line) => line.startsWith('specialist'))).toBe(false);
+    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
   });
 
   test('a security Major is never challenged and parks', async () => {

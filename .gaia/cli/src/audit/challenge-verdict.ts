@@ -4,9 +4,10 @@
 const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
-// A path-like token, then `:line`. Not preceded by a word, path or URL
-// character, so `https://host.com:443` and `v1.2:3` do not match whole.
-const FILE_LINE = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+// A path-like token, absolute or `~/` allowed, then `:line`. Not preceded by
+// a word or path character, so `https://host.com:443` and `v1.2:3` do not
+// match whole; a colon may precede it (`see:src/a.ts:12`).
+const FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
 
 // A bare `name.tld:port` has the same shape as `file.ext:line`, so without a
 // directory only a known source extension, a dotfile or a known extensionless

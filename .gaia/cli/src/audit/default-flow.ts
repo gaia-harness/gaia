@@ -3,7 +3,8 @@
  * raised, then the final gate with at most one repair, one worthiness pass
  * and the CI wait. No fix reviews, judge or PR review. After the fix, a
  * challenger takes one look at each non-security Major still open on a
- * protected path. Then the specialist-audit signal decides whether the
+ * protected path; a refute or downgrade removes only that finding's reason
+ * to escalate. Then the specialist-audit signal decides whether the
  * specialist audit is offered; unattended, a fired signal runs the specialist
  * flow on top of the default fix instead of the default tail, since nobody is
  * there to be offered it.
@@ -139,9 +140,10 @@ export const runDefaultFlow = async (
   if (open.length > 0) await steps.runFix(context, 'review', open);
 
   // A discarded security test parks before any model call. The challenger then
-  // looks at every open, non-security protected Major in every mode, and the
-  // signal is read only afterwards, so an unattended run escalates only on
-  // what the challenger left standing.
+  // looks at every open, non-security protected Major in every mode, before
+  // the signal is read: a refute or downgrade removes that finding's reason,
+  // never a changed-path reason, and a requirement conflict or interruption
+  // stops the run before any escalation.
   parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
 

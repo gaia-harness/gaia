@@ -17,6 +17,9 @@ describe('citesFileLine', () => {
     'set in tsup.config.cts:4',
     'see App.vue:7',
     'see .eslintrc.json:2',
+    'the guard at /Users/me/repo/src/a.ts:12',
+    'see ~/.claude/hooks/x.sh:5',
+    'see:src/a.ts:12',
   ])('counts %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(true);
   });
@@ -36,6 +39,8 @@ describe('citesFileLine', () => {
     'reaches <svc>.svc.cluster.local:6379',
     'an ellipsis ...:3',
     'api/v1.2:3',
+    'http://localhost:8080',
+    'at 10:30:45',
   ])('does not count %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(false);
   });
