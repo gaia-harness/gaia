@@ -80,8 +80,8 @@ export const citesResolvableFileLine = (
 
 /**
  * `reply` with a refute that cites no `file:line` turned into a STANDS. The
- * citation must name a file at HEAD and a line within it, and sit inside the
- * text the record keeps.
+ * citation must name a file at HEAD and a line within it, and sit in the first
+ * sentence of the text the record keeps.
  */
 export const requireCitation = (
   context: FlowContext,

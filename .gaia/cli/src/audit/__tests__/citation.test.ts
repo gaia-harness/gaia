@@ -5,8 +5,8 @@ import {fail, fakeEffects, ok} from './fake-effects.js';
 
 type Entry = {content: string; mode: string};
 
-// `entries` is what HEAD holds, keyed by path; a path with a trailing slash
-// is a directory, which `ls-tree` lists as a tree.
+// `entries` is what HEAD holds, keyed by path; an entry's `mode` (`040000` for
+// a directory, `120000` for a symlink) is what `ls-tree` reports for it.
 const contextWith = (entries: Record<string, Entry>) => {
   const spawned: string[][] = [];
   const effects = fakeEffects({

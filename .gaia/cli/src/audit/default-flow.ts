@@ -116,7 +116,7 @@ const challengeProtectedMajors = async (
   });
 
   // A requirement conflict parks naming no finding, so a person is offered
-  // nothing to accept: the Major parks the audit as it did before.
+  // nothing to accept and the Major still parks the audit.
   await steps.challengeFindings(context, protectedMajors, {
     isCitationRequired: true,
   });

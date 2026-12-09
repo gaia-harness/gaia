@@ -83,7 +83,7 @@ const isNestedConventionFile = (file: string): boolean =>
   !file.startsWith('.gaia/') &&
   (/^.+\/CLAUDE\.md$/.test(file) || /^.+\/\.claude\/rules\/.+\.md$/.test(file));
 
-// A stuck git (a stale lock, a slow filesystem) must not hang preflight.
+// A stuck git (a slow or hung filesystem) must not hang preflight.
 const GIT_READ_TIMEOUT_SECONDS = 120;
 // The archive of the whole machinery tree is larger than a single read.
 const GIT_ARCHIVE_TIMEOUT_SECONDS = 300;
