@@ -136,8 +136,9 @@ const registeredPackagePaths = (
 };
 
 // The package descriptors the registry names, present in the base's tree. The
-// protected-set reader fails closed on a missing one, so a copy without them
-// would read every path as unprotected. Listed rather than globbed: an archive
+// protected-set reader errors on a missing one, and the audit reads that
+// error as unprotected, so a copy without them would read every path as
+// unprotected. Listed rather than globbed: an archive
 // pathspec that matches nothing is an error.
 const packageDescriptorFiles = (
   effects: Effects,

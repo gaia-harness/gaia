@@ -5,8 +5,9 @@ const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
 // A path-like token, absolute or `~/` allowed, then `:line`. Not preceded by
-// a word or path character, so `https://host.com:443` and `v1.2:3` do not
-// match whole; a colon may precede it (`see:src/a.ts:12`).
+// a word or path character, so the `/host.com:443` tail of
+// `https://host.com:443` cannot match as an absolute path; a colon may
+// precede it (`see:src/a.ts:12`).
 const FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
 
 // A bare `name.tld:port` has the same shape as `file.ext:line`, so without a
@@ -109,7 +110,7 @@ const isSourceFile = (token: string): boolean => {
   const extension = basename.includes('.') ? basename.split('.').pop() : '';
 
   if (!/\w/.test(basename) || VERSION_LIKE.test(basename)) return false;
-  // A path with a directory is a citation whatever its basename: `bin/gaia`,
+  // A path with a directory is a citation whatever its extension: `bin/gaia`,
   // `.husky/pre-commit`.
   if (target.includes('/')) return true;
 

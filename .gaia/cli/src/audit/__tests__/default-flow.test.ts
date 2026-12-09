@@ -90,7 +90,7 @@ const harness = (
     runWorthiness: async () => {
       log.push('worthiness');
     },
-    // Like signal.ts: an open, unresolved non-security Critical or Major
+    // Like signal.ts: a non-security Critical or Major not fixed or refuted
     // fires the offer, so a refute or downgrade can lower it.
     specialistAuditSignal: (_context, findings) => {
       const unresolved = findings.filter(
@@ -316,7 +316,7 @@ describe('a Major left open on a protected path', () => {
     expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
   });
 
-  test('a refute lowers the specialist-audit offer, which is read again', async () => {
+  test('a refute lowers the specialist-audit offer, which is read after the challenge', async () => {
     const {context, steps} = protectedMajor({
       challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
     });

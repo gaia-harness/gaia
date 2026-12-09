@@ -139,11 +139,9 @@ export const runDefaultFlow = async (
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
 
-  // A discarded security test parks before any model call. The challenger then
-  // looks at every open, non-security protected Major in every mode, before
-  // the signal is read: a refute or downgrade removes that finding's reason,
-  // never a changed-path reason, and a requirement conflict or interruption
-  // stops the run before any escalation.
+  // A discarded security test parks before the challenger's model call. The
+  // challenger runs in every mode, before the signal is read, so a
+  // requirement conflict or interruption stops the run before any escalation.
   parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
 
