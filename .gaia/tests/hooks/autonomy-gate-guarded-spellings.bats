@@ -87,7 +87,7 @@ no_jq_path() {
 }
 
 @test "the raw pre-filter lets a command exit when no assignment can complete a guarded spelling, and sends every shape that can on to the gate" {
-  local bin="$BATS_TEST_TMPDIR/catonly" command payload shell
+  local bin="$BATS_TEST_TMPDIR/catonly" command payload shell continued=$'F=CLAUDE; rm $F\\\n.md'
   spellings_tree
   mkdir -p "$bin"
   ln -s "$(command -v cat)" "$bin/cat"
@@ -110,12 +110,29 @@ no_jq_path() {
     for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
       'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
       'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
-      'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D'; do
+      'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D' 'F=CLAUDE.; rm "$F"md' 'F=CLAUDE.; rm $F\md' \
+      'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
+      'X=ude/; D=.cla; D+=$X; rm ${D}h'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
       [[ "$output" == *"_gate_scripts="* ]]
     done
+  done
+}
+
+@test "a spelling holding a regex metacharacter leaves the pre-filter's fragment checks armed" {
+  local bin="$BATS_TEST_TMPDIR/catonly" payload shell
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  sed -i.bak "s#^GAIA_AUTONOMY_GUARDED_SPELLINGS=('#GAIA_AUTONOMY_GUARDED_SPELLINGS=('x(y' '#" "$TREE/$SPELLINGS_LIBRARY"
+  rm -f "$TREE/$SPELLINGS_LIBRARY.bak"
+  bash -c '. "$1"; printf "%s\n" "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$TREE/$SPELLINGS_LIBRARY" | grep -qxF 'x(y'
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "F=CLAUDE; rm $F.md"}}')
+  for shell in /bin/bash "$(command -v bash)"; do
+    run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]]
   done
 }
 

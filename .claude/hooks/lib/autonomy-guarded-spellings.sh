@@ -27,11 +27,12 @@ _gaia_autonomy_fragment_patterns() {
     [ "${spelling%/}" = "$spelling" ] ||
       _GAIA_AUTONOMY_SPELLINGS_UNSLASHED[${#_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}]="${spelling%/}"
     for ((index = 1; index < ${#spelling}; index++)); do
-      piece="${spelling:0:index}"
-      prefixes="$prefixes|${piece//./\\.}"
+      _gaia_autonomy_regex_literal "${spelling:0:index}"
+      prefixes="$prefixes|$AUTONOMY_REGEX_LITERAL"
       piece="${spelling:index}"
-      suffixes="$suffixes|${piece//./\\.}"
-      case "$piece" in [A-Za-z0-9_]*) ;; *) suffixes_after_name="$suffixes_after_name|${piece//./\\.}" ;; esac
+      _gaia_autonomy_regex_literal "$piece"
+      suffixes="$suffixes|$AUTONOMY_REGEX_LITERAL"
+      case "$piece" in [A-Za-z0-9_]*) ;; *) suffixes_after_name="$suffixes_after_name|$AUTONOMY_REGEX_LITERAL" ;; esac
     done
   done
   _GAIA_AUTONOMY_PREFIXES="(${prefixes#|})"
@@ -39,23 +40,95 @@ _gaia_autonomy_fragment_patterns() {
   _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME="(${suffixes_after_name#|})"
 }
 
-# _gaia_autonomy_unquoted <json text>: set AUTONOMY_UNQUOTED to the text with
-# every backslash and quote removed and each JSON `\n`, `\t` and `\r` escape
-# made a blank, so it still separates words. Split with `read` and joined
-# rather than `${text//[\\\"\']/}`: bash 3.2's pattern substitution is
-# quadratic, seconds on a heredoc of a few thousand characters.
+# _gaia_autonomy_regex_literal <text>: set AUTONOMY_REGEX_LITERAL to an ERE
+# matching the text literally. Every character sits in its own bracket
+# expression (`]`, `^` and `\` escaped), because one unescaped metacharacter
+# in one spelling would make the whole alternation invalid, and `=~` reads an
+# invalid regex as no match: every fragment check would fail open.
+_gaia_autonomy_regex_literal() {
+  local text="${1-}" index character
+  AUTONOMY_REGEX_LITERAL=''
+  for ((index = 0; index < ${#text}; index++)); do
+    character="${text:index:1}"
+    case "$character" in
+      []\\^]) AUTONOMY_REGEX_LITERAL="${AUTONOMY_REGEX_LITERAL}\\$character" ;;
+      *) AUTONOMY_REGEX_LITERAL="${AUTONOMY_REGEX_LITERAL}[$character]" ;;
+    esac
+  done
+}
+
+# _gaia_autonomy_unquoted <json text>: set AUTONOMY_UNQUOTED to the command
+# the JSON text carries with every quote and backslash removed, each `\n`,
+# `\t` and `\r` escape a blank, and a backslash-newline continuation joined as
+# the shell joins it. An unbraced `$NAME` that a removed character cut off
+# from what follows is rewritten `${NAME}`, so `"$F"md` keeps its name
+# boundary and never reads as `$Fmd`.
+# Both passes split with `read` and walk the array by value, appending past
+# its end only: bash 3.2's pattern substitution and `#*` removal are
+# quadratic, and its indexed array access walks the list from the head.
 _gaia_autonomy_unquoted() {
-  local index joined
-  local -a pieces
+  local piece first=1 after_escaped_backslash=0 held_backslash=0 count=0 pending='' name
+  # Not \001: bash uses that byte internally, and `read` ignores it in IFS.
+  local marker=$'\037'
+  local -a pieces decoded
+  # Pass 1: decode the JSON escapes. A JSON-escaped double quote or backslash
+  # becomes the marker (a single quote arrives unescaped; pass 2 drops it); a
+  # JSON `\\` leaves an empty piece, and the piece after it is literal text,
+  # never an escape letter.
   # shellcheck disable=SC2141 # splitting at the JSON escapes' literal backslash is the point
   IFS=$'\\' read -r -d '' -a pieces <<<"${1-}" || true
-  for ((index = 1; index < ${#pieces[@]}; index++)); do
-    case "${pieces[index]}" in [ntr]*) pieces[index]=" ${pieces[index]#?}" ;; esac
+  for piece in ${pieces[@]+"${pieces[@]}"}; do
+    if [ "$first" -eq 1 ]; then
+      first=0
+    elif [ "$after_escaped_backslash" -eq 1 ]; then
+      after_escaped_backslash=0
+    elif [ -z "$piece" ]; then
+      [ "$held_backslash" -eq 0 ] || { decoded[count]="$marker"; count=$((count + 1)); }
+      held_backslash=1
+      after_escaped_backslash=1
+      continue
+    else
+      case "$piece" in
+        n*)
+          if [ "$held_backslash" -eq 1 ]; then held_backslash=0; else decoded[count]=' '; count=$((count + 1)); fi
+          piece="${piece#?}"
+          ;;
+        t* | r*) decoded[count]=' '; count=$((count + 1)); piece="${piece#?}" ;;
+        /*) ;;
+        u*) decoded[count]="$marker"; count=$((count + 1)); piece="${piece:5}" ;;
+        *) decoded[count]="$marker"; count=$((count + 1)); piece="${piece#?}" ;;
+      esac
+    fi
+    [ -n "$piece" ] || continue
+    [ "$held_backslash" -eq 0 ] || { decoded[count]="$marker"; count=$((count + 1)); held_backslash=0; }
+    decoded[count]="$piece"
+    count=$((count + 1))
   done
+  [ "$held_backslash" -eq 0 ] || decoded[count]="$marker"
   local IFS=''
-  joined="${pieces[*]-}"
-  IFS="\"'" read -r -d '' -a pieces <<<"$joined" || true
-  AUTONOMY_UNQUOTED="${pieces[*]-}"
+  piece="${decoded[*]-}"
+  # Pass 2: drop the markers and the quotes, bracing a name cut off by one.
+  IFS="$marker\"'" read -r -d '' -a pieces <<<"$piece" || true
+  # Default IFS for the loop: with IFS empty, bash 3.2 joins the elements of
+  # `${pieces[@]+"${pieces[@]}"}` into one word.
+  IFS=$' \t\n'
+  decoded=()
+  count=0
+  for piece in ${pieces[@]+"${pieces[@]}"}; do
+    [ -n "$piece" ] || continue
+    if [ -n "$pending" ]; then
+      if [[ "$pending" =~ \$[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+        name="${BASH_REMATCH[0]}"
+        pending="${pending:0:${#pending}-${#name}}\${${name#?}}"
+      fi
+      decoded[count]="$pending"
+      count=$((count + 1))
+    fi
+    pending="$piece"
+  done
+  decoded[count]="$pending"
+  IFS=''
+  AUTONOMY_UNQUOTED="${decoded[*]-}"
 }
 
 # gaia_autonomy_may_assemble_guarded_spelling <text>: rc 0 when a plain
@@ -85,7 +158,8 @@ _gaia_autonomy_unquoted() {
 # without this one.
 gaia_autonomy_may_assemble_guarded_spelling() {
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
-  local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value rest pattern
+  local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value word pattern
+  local -a words
   [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]] || return 1
   _gaia_autonomy_fragment_patterns
   _gaia_autonomy_unquoted "$1"
@@ -102,12 +176,17 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   [[ "$text" =~ $pattern ]] && return 0
   pattern="\\\$(\\{$name\\}|$name)$word_character*\\\$(\\{|[A-Za-z_])"
   [[ "$text" =~ $pattern ]] && return 0
-  rest="$text"
-  pattern="(^|[^A-Za-z0-9_])$name\\+=($word_character*)"
-  while [[ "$rest" =~ $pattern ]]; do
-    value="${BASH_REMATCH[2]}"
-    rest="${rest#*"${BASH_REMATCH[0]}"}"
+  [[ "$text" == *+=* ]] || return 1
+  # Walked word by word, by value: advancing through the text with a `#*`
+  # removal is quadratic on bash 3.2.
+  IFS=$' \t;&|()<>`' read -r -a words <<<"$text"
+  pattern="^$name\\+=(.*)$"
+  for word in ${words[@]+"${words[@]}"}; do
+    [[ "$word" =~ $pattern ]] || continue
+    value="${BASH_REMATCH[1]}"
     [ -n "$value" ] || continue
+    # An appended expansion joins its value to the name's earlier one.
+    [[ "$value" == '$'* ]] && return 0
     [[ "$value" =~ ^$_GAIA_AUTONOMY_SUFFIXES ]] && return 0
     for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}; do
       [[ "$spelling" == *"$value"* ]] && return 0
