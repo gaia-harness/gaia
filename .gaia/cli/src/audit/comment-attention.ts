@@ -1,6 +1,6 @@
 /**
- * The audit comment's lists of findings that still need a person: a park's
- * blocking requirement questions and unfixed findings, and the refuted
+ * The audit comment's lists of findings that still need a person: a stopped
+ * run's blocking requirement questions and unfixed findings, and the refuted
  * findings, with who refuted each and why.
  */
 import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
