@@ -21,7 +21,7 @@
     "audit": {
       "summary": "an audit that did not clear this PR",
       "headline": "The audit stopped on this pull request and needs you.",
-      "resume": "The full findings are in the audit summary comment.",
+      "resume": "The rest of what needs you is in the audit summary comment.",
       "requires_pr": true,
       "grant_line": false,
       "requires_detail": false

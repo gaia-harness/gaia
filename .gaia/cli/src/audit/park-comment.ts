@@ -126,7 +126,7 @@ export const renderParkComment = (
     '',
     ...parkBlock(pr, findings, {isAcceptUnavailable, reason}),
     '',
-    `The full findings are in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
+    `The rest of what needs you is in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;
 
 /**

@@ -54,8 +54,8 @@ const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
     finding.outcome === 'open' &&
     isCriticalOrMajor(finding));
 
-// A non-security blocking finding gets a row under the open requirement
-// questions; a requirement conflict gets one even with no question stated.
+// A non-security blocking finding with a question gets a row under the open
+// requirement questions; a requirement conflict gets one without.
 const hasQuestionRow = (
   finding: Finding,
   stopping: ReadonlySet<string>
