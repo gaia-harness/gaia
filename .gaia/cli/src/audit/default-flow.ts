@@ -115,29 +115,11 @@ const challengeProtectedMajors = async (
     kind: 'protected-major-challenge',
   });
 
-  try {
-    await steps.challengeFindings(context, protectedMajors, {
-      isCitationRequired: true,
-    });
-  } catch (error) {
-    // A requirement conflict parks naming no finding; name the conflicted
-    // Majors so a person can accept them, as the settle step would have.
-    if (
-      error instanceof AuditStop &&
-      error.verdict === 'parked' &&
-      error.stopping.length === 0
-    ) {
-      const conflicted = protectedMajors.filter(
-        (finding) =>
-          finding.challenger === 'requirement-conflict' &&
-          finding.outcome === 'open'
-      );
-
-      throw new AuditStop('parked', error.message, conflicted);
-    }
-
-    throw error;
-  }
+  // A requirement conflict parks naming no finding, so a person is offered
+  // nothing to accept: the Major parks the audit as it did before.
+  await steps.challengeFindings(context, protectedMajors, {
+    isCitationRequired: true,
+  });
 };
 
 /** Runs the default audit after the brief; returns on clean and throws to stop. */
@@ -162,9 +144,12 @@ export const runDefaultFlow = async (
 
   // The challenger runs in every mode, before the signal is read, so a
   // requirement conflict or interruption stops the run before any escalation.
-  // A discarded security test is not parked on here: an escalated specialist
-  // flow retries the findings and can re-prove it, and every path that does
-  // not escalate parks on it below.
+  // Only an unattended run can escalate to a specialist flow that retries the
+  // findings and can re-prove a discarded security test; an attended run
+  // parks on it now rather than after the challenger's model calls, and
+  // keeps that reason when the challenger would also have stopped it.
+  if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
+
   await challengeProtectedMajors(context, steps);
 
   const signal = steps.specialistAuditSignal(context, findings);

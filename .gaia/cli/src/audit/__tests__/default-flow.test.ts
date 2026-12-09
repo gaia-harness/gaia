@@ -31,13 +31,24 @@ const harness = (
   const log: string[] = [];
   const context = flowContext(
     fakeEffects({
-      // `git show HEAD:<file>`: only src/b.ts exists, with 20 lines.
-      onRun: (call) =>
-        call.command === 'git' && call.args.includes('show') ?
-          call.args.at(-1) === 'HEAD:src/b.ts' ?
-            ok('line\n'.repeat(20))
-          : fail('missing', 128)
-        : undefined,
+      // Only src/b.ts exists at HEAD, a regular file of 20 lines.
+      onRun: (call) => {
+        if (call.command !== 'git') return undefined;
+
+        if (call.args.includes('ls-tree')) {
+          return call.args.at(-1) === 'src/b.ts' ?
+              ok('100644 blob abc\tsrc/b.ts\n')
+            : ok('');
+        }
+
+        return (
+          call.args.includes('cat-file') ?
+            call.args.at(-1) === 'HEAD:src/b.ts' ?
+              ok('line\n'.repeat(20))
+            : fail('missing', 128)
+          : undefined
+        );
+      },
     }),
     async () => {
       throw new Error('the default flow never calls a model itself');
@@ -398,6 +409,8 @@ describe('a Major left open on a protected path', () => {
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
     expect(log.some((line) => line.startsWith('final-gate'))).toBe(false);
+    // Parks on the discarded test before spending the challenger's calls.
+    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
   });
 
   test('a security Major is never challenged while its non-security sibling is, and parks', async () => {
@@ -419,13 +432,13 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBeUndefined();
   });
 
-  test('a requirement conflict parks naming the Major a person can accept', async () => {
+  test('a requirement conflict parks and offers a person nothing to accept', async () => {
     const {context, steps} = protectedMajor({
       challenge: 'REQUIREMENT-CONFLICT: the brief asks for both',
     });
 
     await expect(runDefaultFlow(context, steps)).rejects.toMatchObject({
-      stopping: [expect.objectContaining({id: 'first-review#1'})],
+      stopping: [],
       verdict: 'parked',
     });
   });

@@ -79,6 +79,11 @@ describe('isProtectedPath', () => {
         `${context.auditFolder}/events.jsonl`
       )
     ).toContain('"kind":"protected-set-unread"');
+    expect(
+      (context.effects as ReturnType<typeof fakeEffects>).files.get(
+        `${context.auditFolder}/events.jsonl`
+      )
+    ).toContain('"kind":"protected-major-challenge-skipped"');
   });
 
   test('an unreadable protected set is unknown, which a caller can fail closed on', () => {

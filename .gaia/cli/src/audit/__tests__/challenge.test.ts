@@ -21,16 +21,25 @@ import {summary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
-// Makes `git show HEAD:src/a.ts` answer with 20 lines and any other path fail.
+// Makes src/a.ts a regular 20-line file at HEAD and any other path absent.
 const withSourceFile = (effects: FakeEffects): FakeEffects => {
   const inner = effects.run;
 
-  effects.run = (command, args, options) =>
-    command === 'git' && args.includes('show') ?
-      args.at(-1) === 'HEAD:src/a.ts' ?
-        ok('line\n'.repeat(20))
-      : fail('missing', 128)
-    : inner(command, args, options);
+  effects.run = (command, args, options) => {
+    if (command === 'git' && args.includes('ls-tree')) {
+      return args.at(-1) === 'src/a.ts' ?
+          ok('100644 blob abc\tsrc/a.ts\n')
+        : ok('');
+    }
+
+    return (
+      command === 'git' && args.includes('cat-file') ?
+        args.at(-1) === 'HEAD:src/a.ts' ?
+          ok('line\n'.repeat(20))
+        : fail('missing', 128)
+      : inner(command, args, options)
+    );
+  };
 
   return effects;
 };

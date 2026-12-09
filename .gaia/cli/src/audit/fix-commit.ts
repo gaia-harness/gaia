@@ -142,9 +142,23 @@ export const protectedPathStatus = (
   return 'unknown';
 };
 
-/** Whether the protected set protects `file`; an unreadable set reads as not protected. */
-export const isProtectedPath = (context: FlowContext, file: string): boolean =>
-  protectedPathStatus(context, file) === 'protected';
+/**
+ * Whether the protected set protects `file`. An unreadable set reads as not
+ * protected, so a protected Major is not challenged; it still parks, and the
+ * skip is logged.
+ */
+export const isProtectedPath = (
+  context: FlowContext,
+  file: string
+): boolean => {
+  const status = protectedPathStatus(context, file);
+
+  if (status === 'unknown') {
+    logEvent(context, {file, kind: 'protected-major-challenge-skipped'});
+  }
+
+  return status === 'protected';
+};
 
 const applyCannotFix = (
   context: FlowContext,

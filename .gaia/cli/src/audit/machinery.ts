@@ -13,6 +13,7 @@
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {Effects} from './effects.js';
+import {TIMED_OUT_EXIT} from './effects.js';
 
 /**
  * Every file or folder the driver reads or runs to judge a change. Each must
@@ -84,6 +85,8 @@ const isNestedConventionFile = (file: string): boolean =>
 
 // A stuck git (a stale lock, a slow filesystem) must not hang preflight.
 const GIT_READ_TIMEOUT_SECONDS = 120;
+// The archive of the whole machinery tree is larger than a single read.
+const GIT_ARCHIVE_TIMEOUT_SECONDS = 300;
 
 const listBaseTree = (
   effects: Effects,
@@ -105,16 +108,19 @@ const listBaseTree = (
 // `.gaia/packages.json` is absent, unreadable or names no path.
 const BUILT_IN_PACKAGE_PATHS = ['apps/web'];
 
+// `undefined` when the read timed out: a missing file falls back to the
+// built-in registry, but a read that never finished must not read as missing.
 const registeredPackagePaths = (
   effects: Effects,
   {base, root}: {base: string; root: string}
-): string[] => {
+): string[] | undefined => {
   const shown = effects.run(
     'git',
     ['-C', root, 'show', `${base}:.gaia/packages.json`],
     {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
   );
 
+  if (shown.exitCode === TIMED_OUT_EXIT) return undefined;
   if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
 
   try {
@@ -148,11 +154,11 @@ const packageDescriptorFiles = (
   effects: Effects,
   input: {base: string; root: string},
   tree: readonly string[]
-): string[] => {
+): string[] | undefined => {
   const present = new Set(tree);
 
   return registeredPackagePaths(effects, input)
-    .map((packagePath) => path.posix.join(packagePath, 'gaia.package.json'))
+    ?.map((packagePath) => path.posix.join(packagePath, 'gaia.package.json'))
     .filter((file) => present.has(file));
 };
 
@@ -170,8 +176,9 @@ export const materializeMachinery = (
   const {auditFolder, base, root} = input;
   const missing = trustedMachineryPaths.filter(
     (trusted) =>
-      effects.run('git', ['-C', root, 'cat-file', '-e', `${base}:${trusted}`])
-        .exitCode !== 0
+      effects.run('git', ['-C', root, 'cat-file', '-e', `${base}:${trusted}`], {
+        timeoutSeconds: GIT_READ_TIMEOUT_SECONDS,
+      }).exitCode !== 0
   );
 
   if (missing.length > 0) {
@@ -184,13 +191,11 @@ export const materializeMachinery = (
   const machineryRoot = path.join(auditFolder, 'machinery');
   const conventions = projectConventionPaths.filter(
     (convention) =>
-      effects.run('git', [
-        '-C',
-        root,
-        'cat-file',
-        '-e',
-        `${base}:${convention}`,
-      ]).exitCode === 0
+      effects.run(
+        'git',
+        ['-C', root, 'cat-file', '-e', `${base}:${convention}`],
+        {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+      ).exitCode === 0
   );
 
   const {stderr: listError, tree} = listBaseTree(effects, {base, root});
@@ -202,25 +207,35 @@ export const materializeMachinery = (
     };
   }
 
-  const nested = [
-    ...tree.filter(isNestedConventionFile),
-    ...packageDescriptorFiles(effects, {base, root}, tree),
-  ];
+  const descriptors = packageDescriptorFiles(effects, {base, root}, tree);
+
+  if (descriptors === undefined) {
+    return {
+      message: `reading .gaia/packages.json at the merge base ${base.slice(0, 9)} timed out after ${GIT_READ_TIMEOUT_SECONDS}s, so the package descriptors the protected-set reader needs cannot be copied`,
+      ok: false,
+    };
+  }
+
+  const nested = [...tree.filter(isNestedConventionFile), ...descriptors];
 
   effects.mkdir(machineryRoot);
 
-  const extracted = effects.run('bash', [
-    '-c',
-    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
-    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
-    'materialize-machinery',
-    root,
-    base,
-    machineryRoot,
-    ...machineryArchivePathspecs(),
-    ...conventions,
-    ...nested.map((file) => `:(literal)${file}`),
-  ]);
+  const extracted = effects.run(
+    'bash',
+    [
+      '-c',
+      // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
+      'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
+      'materialize-machinery',
+      root,
+      base,
+      machineryRoot,
+      ...machineryArchivePathspecs(),
+      ...conventions,
+      ...nested.map((file) => `:(literal)${file}`),
+    ],
+    {timeoutSeconds: GIT_ARCHIVE_TIMEOUT_SECONDS}
+  );
 
   if (extracted.exitCode !== 0) {
     return {

@@ -6,7 +6,8 @@ import {judgeFinding} from '../judge.js';
 import type {CallResult, CallSpec} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {fakeEffects} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {withFilesAtHead} from './head-files.js';
 
 type Spec = Omit<CallSpec, 'deadlineSeconds'>;
 
@@ -57,14 +58,19 @@ const finding = (overrides: Partial<Finding> = {}): Finding => ({
 
 const judge = async (
   result: Partial<CallResult>,
-  setup: (context: FlowContext) => void = () => {}
+  setup: (context: FlowContext) => void = () => {},
+  target: Finding = finding()
 ): Promise<{
   context: FlowContext;
   ruling: Awaited<ReturnType<typeof judgeFinding>>;
   specs: Spec[];
 }> => {
   const specs: Spec[] = [];
-  const effects = fakeEffects();
+  const effects = withFilesAtHead(fakeEffects(), [
+    'Makefile',
+    'src/a.test.ts',
+    'src/b.ts',
+  ]);
 
   effects.files.set(`${MACHINERY}/.gaia/audit/prompts/judge.md`, JUDGE_PROMPT);
 
@@ -94,7 +100,7 @@ const judge = async (
 
   const ruling = await judgeFinding(
     context,
-    finding(),
+    target,
     'standing after fix review 2'
   );
 
@@ -109,6 +115,100 @@ const ruled = (decision: string, fields: object = {}): Partial<CallResult> => ({
     reasoning: 'because',
     ...fields,
   },
+});
+
+type HeadEntry = {content: string; mode: string; type: string};
+
+// Overrides what HEAD holds at `path`, ahead of the shared 50-line files.
+const withHeadEntry = (
+  context: FlowContext,
+  path_: string,
+  entry: HeadEntry
+): void => {
+  const inner = context.effects.run;
+
+  context.effects.run = (command, args, options) => {
+    if (command === 'git' && args.includes('ls-tree')) {
+      return args.at(-1) === path_ ?
+          ok(`${entry.mode} ${entry.type} abc\t${path_}\n`)
+        : inner(command, args, options);
+    }
+
+    if (command === 'git' && args.includes('cat-file')) {
+      return args.at(-1) === `HEAD:${path_}` ?
+          ok(entry.content)
+        : inner(command, args, options);
+    }
+
+    return inner(command, args, options);
+  };
+};
+
+describe('judgeFinding on a protected-path Major', () => {
+  const protectedMajor = finding({file: '.claude/hooks/guard.sh'});
+  const cases: {
+    entry?: {content: string; mode: string; path: string; type: string};
+    evidence: string;
+    name: string;
+    reasoning: string;
+  }[] = [
+    {
+      entry: {content: '', mode: '040000', path: 'src/dir', type: 'tree'},
+      evidence: 'guard at src/dir:3',
+      name: 'a directory',
+      reasoning: 'The guard at src/dir:3 rejects it.',
+    },
+    {
+      entry: {
+        content: 'target.ts',
+        mode: '120000',
+        path: 'src/link.ts',
+        type: 'blob',
+      },
+      evidence: 'guard at src/link.ts:1',
+      name: 'a symlink',
+      reasoning: 'The guard at src/link.ts:1 rejects it.',
+    },
+    {
+      entry: {content: '', mode: '100644', path: 'src/empty.ts', type: 'blob'},
+      evidence: 'guard at src/empty.ts:1',
+      name: 'an empty file',
+      reasoning: 'The guard at src/empty.ts:1 rejects it.',
+    },
+    {
+      evidence: 'guard at src/missing.ts:3',
+      name: 'a file absent at HEAD',
+      reasoning: 'The guard at src/missing.ts:3 rejects it.',
+    },
+    {
+      evidence: 'guard at src/b.ts:51',
+      name: 'a line past the end of the file',
+      reasoning: 'The guard at src/b.ts:51 rejects it.',
+    },
+    {
+      evidence: 'guard at src/b.ts:40',
+      name: 'a citation after the first sentence the comment shows',
+      reasoning:
+        'That path is unreachable. The guard at src/b.ts:40 rejects it.',
+    },
+  ];
+
+  test.each(cases)(
+    'a refute citing $name reads as park',
+    async ({entry, evidence, reasoning}) => {
+      const {ruling} = await judge(
+        ruled('refute', {evidence, reasoning}),
+        (context) => {
+          if (entry) {
+            withHeadEntry(context, entry.path, entry);
+          }
+        },
+        protectedMajor
+      );
+
+      expect(ruling).toMatchObject({asked: 'refute', decision: 'park'});
+    }
+  );
 });
 
 describe('judgeFinding', () => {
