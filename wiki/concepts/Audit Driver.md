@@ -45,7 +45,7 @@ Nothing in the flow can add a round.
 
 ## Disputes
 
-A fixer may dispute a finding instead of fixing it. One read-only call settles the dispute against the brief alone: a brief that requires the fix reopens the finding with that direction, one that contradicts it leaves it disputed, and a silent brief keeps a confirmed Critical or Major open and records anything else, its accepted residual carrying the unsettled question (or that the requirements are silent).
+A fixer may dispute a finding instead of fixing it. One read-only call settles the dispute against the brief alone: a brief that requires the fix reopens the finding with that direction, one that contradicts it leaves it disputed, and a silent brief keeps a confirmed Critical or Major open and records anything else, its accepted residual carrying the unsettled question (or that no requirement question was recorded).
 
 ## The prose check
 

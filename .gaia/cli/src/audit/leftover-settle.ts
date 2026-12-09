@@ -41,8 +41,9 @@ export const acceptableStopping = (
     []
   : [...new Set([...stopping, ...findings.filter(isStanding)])];
 
-// A recorded finding always says why it was left: the model's own question, or
-// the driver's line when a dispute or a requirement conflict gave none.
+// A recorded finding says why it was left when anything recorded why: the
+// model's own question, or the driver's line when a dispute or a requirement
+// conflict gave none. A finding with neither carries no question.
 const unsettledQuestion = (finding: Finding): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 
@@ -51,7 +52,7 @@ const unsettledQuestion = (finding: Finding): string | undefined => {
   }
 
   return finding.notes.some((note) => note.startsWith('dispute:')) ?
-      'the fixer disputed it and the requirements are silent'
+      'the fixer disputed it and no requirement question was recorded'
     : undefined;
 };
 

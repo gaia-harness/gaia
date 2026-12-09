@@ -126,7 +126,7 @@ export const leadRowLines = ({
     : [row];
 };
 
-/** The row tail for a finding a requirement question left unsettled: the question's first sentence, one short line. */
+/** The row tail for a finding a requirement question left unsettled: the question's first sentence. */
 export const unsettledTail = (question: string | undefined): string =>
   question === undefined ? '' : (
     ` Unsettled: ${asSentenceEnd(firstSentence(question))}`

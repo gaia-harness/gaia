@@ -1,4 +1,3 @@
-/** The park script's comment flags for an unattended park's rendered comment. */
 import path from 'node:path';
 import type {StoppingFinding} from './accept.js';
 import {scanMachineLocal, scrubForGitHub} from './comment.js';

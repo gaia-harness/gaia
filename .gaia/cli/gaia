@@ -30707,7 +30707,7 @@ var unsettledQuestion = (finding) => {
   if (finding.challenger === "requirement-conflict") {
     return "the challenger found a requirement conflict and stated no question";
   }
-  return finding.notes.some((note) => note.startsWith("dispute:")) ? "the fixer disputed it and the requirements are silent" : void 0;
+  return finding.notes.some((note) => note.startsWith("dispute:")) ? "the fixer disputed it and no requirement question was recorded" : void 0;
 };
 var settleLeftovers = (context) => {
   context.state.isEveryStageRun = true;
