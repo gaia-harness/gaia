@@ -494,16 +494,22 @@ long_benign_heredoc() {
 
 # bats test_tags=protected
 @test "a long benign heredoc with assignments clears the live gate on /bin/bash well inside the deadline, and an assembled protected write beside it is still denied" {
-  local command payload start
+  local command payload marked="$BATS_TEST_TMPDIR/marked"
   switch_on
   command=$(long_benign_heredoc)
   [ "$(grep -c '^value_' <<<"$command")" -eq 500 ]
   payload=$(jq -nc --arg cwd "$MAIN" --arg command "$command" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
-  start=$SECONDS
-  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$HOOK"
+  # The path taken, not the wall time, which swings with the runner's load: a
+  # copy of the gate says on stderr when a call gets past the raw pre-filter.
+  mkdir -p "$marked/.claude" "$marked/.gaia"
+  cp -R "$REPO_ROOT/.claude/hooks" "$marked/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$marked/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$marked/.gaia/"
+  sed -i.bak 's/^_gate_scripts=/echo past-the-pre-filter >\&2; &/' "$marked/.claude/hooks/autonomy-gate.sh"
+  grep -qF 'echo past-the-pre-filter >&2; _gate_scripts=' "$marked/.claude/hooks/autonomy-gate.sh"
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$marked/.claude/hooks/autonomy-gate.sh"
   silent
-  [ "$((SECONDS - start))" -lt 3 ]
   payload=$(jq -nc --arg cwd "$MAIN" --arg command "D=.claude; rm \$D/hooks/h.sh; $command" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   # The scan of this one may run to the deadline, and bash reports the killed

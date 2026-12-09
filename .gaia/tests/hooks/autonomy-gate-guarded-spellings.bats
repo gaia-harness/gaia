@@ -87,30 +87,35 @@ no_jq_path() {
 }
 
 @test "the raw pre-filter lets a command exit when no assignment can complete a guarded spelling, and sends every shape that can on to the gate" {
-  local bin="$BATS_TEST_TMPDIR/catonly" command payload
+  local bin="$BATS_TEST_TMPDIR/catonly" command payload shell
   spellings_tree
   mkdir -p "$bin"
   ln -s "$(command -v cat)" "$bin/cat"
-  for command in 'ls $TMPDIR' 'git log --format=%H -1' 'D=out; ls out' 'D=out; ls $D' \
-    'git log --format=%h "$BASE"..HEAD' 'LOG=$(mktemp); make test >"$LOG" 2>&1; tail -5 "$LOG"' \
-    'for f in a b; do n=1; echo "$f $n"; done'; do
-    echo "case: exits at the pre-filter: $command"
-    payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
-    run env PATH="$bin" "$(command -v bash)" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$(command -v bash)" "$HOOK"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"exit 0"* ]]
-    [[ "$output" != *"_gate_scripts="* ]]
-  done
-  # Past the pre-filter the gate needs tools this PATH lacks, so its exit
-  # status says nothing here; the trace alone shows how far it got. Each case
-  # is one way an assignment can complete a guarded spelling.
-  for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
-    'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
-    'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh'; do
-    echo "case: reaches the gate: $command"
-    payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
-    run env PATH="$bin" "$(command -v bash)" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$(command -v bash)" "$HOOK"
-    [[ "$output" == *"_gate_scripts="* ]]
+  # /bin/bash is bash 3.2 on macOS, where the pre-filter's splitting and array
+  # expansion behave differently from the bash bats runs under.
+  for shell in /bin/bash "$(command -v bash)"; do
+    for command in 'ls $TMPDIR' 'git log --format=%H -1' 'D=out; ls out' 'D=out; ls $D' \
+      'git log --format=%h "$BASE"..HEAD' 'LOG=$(mktemp); make test >"$LOG" 2>&1; tail -5 "$LOG"' \
+      'for f in a b; do n=1; echo "$f $n"; done'; do
+      echo "case: $shell exits at the pre-filter: $command"
+      payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
+      run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"exit 0"* ]]
+      [[ "$output" != *"_gate_scripts="* ]]
+    done
+    # Past the pre-filter the gate needs tools this PATH lacks, so its exit
+    # status says nothing here; the trace alone shows how far it got. Each case
+    # is one way an assignment can complete a guarded spelling.
+    for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
+      'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
+      'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
+      'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D'; do
+      echo "case: $shell reaches the gate: $command"
+      payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
+      run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+      [[ "$output" == *"_gate_scripts="* ]]
+    done
   done
 }
 
