@@ -77,25 +77,32 @@ long_benign_heredoc() {
 }
 
 # bats test_tags=protected
-@test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, and an assembled protected write beside it is still denied" {
-  local command payload started
+@test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, and an assembled protected write after it, or alone, is still denied" {
+  local command payload trace_hook="$BATS_TEST_TMPDIR/tree/.claude/hooks/autonomy-gate-trace.sh"
   spellings_tree
   command=$(long_benign_heredoc)
   [ "$(grep -c '^value_' <<<"$command")" -eq 500 ]
+  # The path taken, not the wall time, which swings with the runner's load: a
+  # copy of the gate says on stderr and exits when a call gets past the raw
+  # pre-filter.
+  cp "$HOOK" "$trace_hook"
+  sed -i.bak 's/^_gate_scripts=/echo past-the-pre-filter >\&2; exit 0; &/' "$trace_hook"
+  grep -qF 'echo past-the-pre-filter >&2; exit 0; _gate_scripts=' "$trace_hook"
   payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
-  # The path taken, not the wall time, which swings with the runner's load: a
-  # copy of the gate says on stderr when a call gets past the raw pre-filter.
-  sed -i.bak 's/^_gate_scripts=/echo past-the-pre-filter >\&2; &/' "$HOOK"
-  grep -qF 'echo past-the-pre-filter >&2; _gate_scripts=' "$HOOK"
-  started=$SECONDS
-  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$HOOK"
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$trace_hook"
   silent
-  # The pre-filter runs before the gate's 6 s deadline watchdog, so this ceiling
-  # (generous for a loaded runner, under the 10 s hook timeout) bounds its own cost.
-  [ $((SECONDS - started)) -lt 9 ]
-  # Short enough to scan inside the deadline, so the denial is the protected
-  # path's and not the unverified-command fallback's.
+  # A long benign prefix must not hide an assembly at its end: no size bound
+  # sits ahead of the Bash arm.
+  payload=$(jq -nc --arg cwd "$TREE" --arg command "$command"$'\n''D=.claude; rm $D/hooks/h.sh' \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$trace_hook"
+  [[ "$output" == *"past-the-pre-filter"* ]]
+  # The full scan runs against a copy with a deadline no loaded runner outruns,
+  # so the denial is the protected path's and not the unverified-command
+  # fallback's.
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60/' "$HOOK"
+  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60' "$HOOK"
   payload=$(jq -nc --arg cwd "$TREE" --arg command 'D=.claude; rm $D/hooks/h.sh' \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$payload" "$HOOK"
