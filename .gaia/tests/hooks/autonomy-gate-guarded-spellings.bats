@@ -236,6 +236,10 @@ long_benign_heredoc() {
     run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
       ":{\"command\":\"F=CLAUDE; rm \$F${backslash}u002e${backslash}u006d${backslash}u0064\"}}"
     [ "$status" -eq 0 ]
+    echo "case: $shell, the expansion's \$ itself written as a JSON unicode escape"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ":{\"command\":\"D=.claude; rm ${backslash}u0024D/hooks/h.sh\"}}"
+    [ "$status" -eq 0 ]
     echo "case: $shell, a command it would let exit, with the deadline already past"
     run "$shell" -c '. "$1"; AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
       "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
@@ -258,6 +262,40 @@ long_benign_heredoc() {
     echo "case: $shell"
     run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
     [[ "$output" == *"_gate_scripts="* ]] || return 1
+  done
+}
+
+@test "each of the pre-filter's later deadline checks stops the scan once the deadline passes mid-scan" {
+  local shell
+  spellings_tree
+  # The first three cases' stubs move SECONDS past the deadline at one point, so
+  # only the check right after it can answer; with that check gone the scan goes
+  # on and the status or the call count changes. The brace-removal case passes a
+  # deadline already past, then stubs the helper's rc 1 to show the caller admits.
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, the second quote-removal pass"
+    run "$shell" -c '. "$1"; reads=0
+      read() { reads=$((reads + 1)); [ "$reads" -lt 2 ] || SECONDS=100; builtin read "$@"; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; _gaia_autonomy_unquoted "$2"' _ "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 1 ]
+    echo "case: $shell, before each fragment regex"
+    run "$shell" -c '. "$1"; calls=0
+      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); SECONDS=100; return 1; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$? calls=$calls"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$output" = "rc=0 calls=1" ]
+    echo "case: $shell, the word loop"
+    run "$shell" -c '. "$1"; calls=0
+      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); [ "$calls" -lt 4 ] || SECONDS=100; return 1; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$? calls=$calls"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; B+=zzz; echo $A"}}'
+    [ "$output" = "rc=0 calls=4" ]
+    echo "case: $shell, the brace removal, and the pre-filter admitting on it"
+    run "$shell" -c '. "$1"; _gaia_autonomy_unbraced "x\${a}*" 0' _ "$TREE/$SPELLINGS_LIBRARY"
+    [ "$status" -eq 1 ]
+    run "$shell" -c '. "$1"; _gaia_autonomy_unbraced() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; ls *.ts; echo $A"}}'
+    [ "$status" -eq 0 ]
   done
 }
 

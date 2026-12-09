@@ -28,11 +28,13 @@ prefilter_ratio() {
     TIMEFORMAT=%3R
     best_small="" best_large=""
     measure() {
-      local text seconds
+      local text output seconds
       text=$(<"$1")
-      seconds=$({ time gaia_autonomy_may_assemble_guarded_spelling "$text"; } 2>&1)
+      # One call: its status prints on stdout, the time on stderr after it.
+      output=$({ time { gaia_autonomy_may_assemble_guarded_spelling "$text"; echo "rc=$?"; }; } 2>&1)
+      [[ "$output" == "rc=1"$'"'"'\n'"'"'* ]] || exit 1
+      seconds=${output##*$'"'"'\n'"'"'}
       [ -n "$seconds" ] || exit 1
-      ! gaia_autonomy_may_assemble_guarded_spelling "$text" || exit 1
       printf "%s" "$((10#${seconds/./}))"
     }
     for run in 1 2 3; do

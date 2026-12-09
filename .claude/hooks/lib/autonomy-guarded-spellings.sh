@@ -165,6 +165,18 @@ _gaia_autonomy_regex_admits() {
   [ "$?" -ne 1 ]
 }
 
+# _gaia_autonomy_unbraced <word> <deadline>: set AUTONOMY_UNBRACED to the word
+# with each `${...}` replaced by `$_`, so a glob character inside one never
+# counts. Each pass rescans the word, so the deadline is checked on every pass:
+# rc 1 once it has passed.
+_gaia_autonomy_unbraced() {
+  AUTONOMY_UNBRACED="$1"
+  while [[ "$AUTONOMY_UNBRACED" =~ ^(.*)\$\{[^}]*\}(.*)$ ]]; do
+    [ "$SECONDS" -lt "$2" ] || return 1
+    AUTONOMY_UNBRACED="${BASH_REMATCH[1]}\$_${BASH_REMATCH[2]}"
+  done
+}
+
 # gaia_autonomy_may_assemble_guarded_spelling <text>: rc 0 when a plain
 # assignment and a `$NAME` or `${NAME}` expansion in the text could join into a
 # guarded spelling the text never writes in one piece, so the raw pre-filter
@@ -175,7 +187,7 @@ _gaia_autonomy_regex_admits() {
 # and a split `.cla"ude/"` both join):
 #   - it holds a guarded spelling, or one with its trailing `/` dropped (when
 #     the arm reads a command whole, it checks every assigned value with `/x`
-#     appended: `D=.claude; rm -r $D`);
+#     appended);
 #   - a word holding `NAME=` or `NAME+=` (an assignment, or an option such
 #     as `--include=`), or holding an expansion, also holds a glob character
 #     (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the pattern can
@@ -196,10 +208,10 @@ _gaia_autonomy_regex_admits() {
 # Any other spelling lies whole inside one plain assignment's value, which the
 # text writes, so the first case already read it. A path built by command
 # substitution, a `${...}` form other than `${NAME}`, or a variable set any
-# other way still passes, as the gate's header says. It also admits when
-# _gaia_autonomy_unquoted returns 1, when this function's word split is empty,
-# when a word holding a glob character runs past 4,096 characters, when a
-# fragment ERE fails to compile, and once the hook's scan deadline has passed.
+# other way still passes, as the gate's header says. It also admits when the
+# raw text holds a JSON unicode escape, when _gaia_autonomy_unquoted returns 1,
+# when this function's word split is empty, when a fragment ERE fails to
+# compile, and once the hook's scan deadline has passed.
 # Defined above gaia_autonomy_names_guarded_spelling so a library that
 # half-loads (a parse error below) never defines that one, whose absence skips
 # the pre-filter, without this one.
@@ -208,7 +220,9 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
   local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value word pattern
   local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}" glob_word assigning_word globbed=0 array_assigned=0
-  local -a words
+  local -a words fragment_patterns
+  # Before the raw checks below: an escape can hide the `$` or `=` they look for.
+  [[ "${1-}" != *$'\\'u* ]] || return 0
   [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]] || return 1
   _gaia_autonomy_fragment_patterns
   _gaia_autonomy_unquoted "$1" || return 0
@@ -218,15 +232,14 @@ gaia_autonomy_may_assemble_guarded_spelling() {
     ${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]+"${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}"}; do
     [[ "$text" == *"$spelling"* ]] && return 0
   done
-  [ "$SECONDS" -lt "$deadline" ] || return 0
-  pattern="$_GAIA_AUTONOMY_PREFIXES\\\$(\\{|[A-Za-z_])"
-  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
-  pattern="\\\$\\{$name\\}$_GAIA_AUTONOMY_SUFFIXES"
-  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
-  pattern="\\\$$name$_GAIA_AUTONOMY_SUFFIXES_AFTER_NAME"
-  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
-  pattern="\\\$(\\{$name\\}|$name)$word_character*\\\$(\\{|[A-Za-z_])"
-  _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
+  fragment_patterns=("$_GAIA_AUTONOMY_PREFIXES\\\$(\\{|[A-Za-z_])"
+    "\\\$\\{$name\\}$_GAIA_AUTONOMY_SUFFIXES"
+    "\\\$$name$_GAIA_AUTONOMY_SUFFIXES_AFTER_NAME"
+    "\\\$(\\{$name\\}|$name)$word_character*\\\$(\\{|[A-Za-z_])")
+  for pattern in "${fragment_patterns[@]}"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 0
+    _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
+  done
   [[ "$text" == *+=* ]] || [ "$globbed" -eq 1 ] || return 1
   # Walked word by word, by value: advancing through the text with a `#*`
   # removal is quadratic on bash 3.2, and so is a pattern substitution, which
@@ -242,13 +255,8 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   for word in ${words[@]+"${words[@]}"}; do
     [ "$SECONDS" -lt "$deadline" ] || return 0
     if [ "$globbed" -eq 1 ] && [[ "$word" == *[*?[]* ]]; then
-      # Past this length the substitutions below cost more than the arm.
-      [ "${#word}" -le 4096 ] || return 0
-      glob_word="$word"
-      while [[ "$glob_word" =~ ^(.*)\$\{[^}]*\}(.*)$ ]]; do
-        glob_word="${BASH_REMATCH[1]}\$_${BASH_REMATCH[2]}"
-      done
-      glob_word="${glob_word//'$?'/}"
+      _gaia_autonomy_unbraced "$word" "$deadline" || return 0
+      glob_word="${AUTONOMY_UNBRACED//'$?'/}"
       glob_word="${glob_word//'$*'/}"
       if [[ "$glob_word" == *[*?[]* ]]; then
         [ "$array_assigned" -eq 0 ] || return 0
