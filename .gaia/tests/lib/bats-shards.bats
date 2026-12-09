@@ -156,10 +156,13 @@ write_trivial_bats() {
 }
 
 # bats test_tags=whole-tree
-@test "S5: hooks-1 is exactly the pinned set" {
+@test "S5: hooks-1 and autonomy-gate are exactly their pinned sets" {
   run bash "$SCRIPT" files hooks-1
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf '%s\n' .gaia/tests/hooks/audit-loop-bound.bats .gaia/tests/hooks/local-janitor.bats)" ]
+  run bash "$SCRIPT" files autonomy-gate
+  [ "$status" -eq 0 ]
+  [ "$output" = .gaia/tests/hooks/autonomy-gate.bats ]
 }
 
 # bats test_tags=whole-tree
@@ -421,7 +424,7 @@ doctor_groupless_shard() {
   # it would go stale the next time a file is pinned: that file would then stay
   # in the profile while leaving the shards under test, inflating `total` and
   # `largest` and loosening the bound instead of failing.
-  pinned="$(bash "$SCRIPT" files hooks-1)"
+  pinned="$(bash "$SCRIPT" files hooks-1 && bash "$SCRIPT" files autonomy-gate)"
   read -r total largest < <(discover_independent "$HOOKS_DIR_DEFAULT" | grep -vxF "$pinned" | weight_profile)
   # The ids are asked for too: HOOKS_GREEDY_IDS, SCRIPTS_IDS and LIBRARY_IDS
   # are where a bucket is added, and a literal list here would leave the new

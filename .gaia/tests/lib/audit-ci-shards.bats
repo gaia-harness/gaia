@@ -2075,18 +2075,18 @@ seed_seam_tree() {
     printf '#!/usr/bin/env bats\n' >"$root/clean/plain-$i.bats"
     i=$((i + 1))
   done
-  # hooks-1's pinned files go in BOTH trees because hooks-1 pins them by name
-  # and the sharder exits 2 for a shard it cannot resolve: whichever tree
+  # The pinned legs' files go in BOTH trees because those legs name them and
+  # the sharder exits 2 for a shard it cannot resolve: whichever tree
   # HOOKS_DIRECTORY is pointed at has to carry them, and the other seams point
   # at the clean one. Their names come from the sharder's answer on the real
-  # tree, so pinning another file needs no edit here. Their bodies are plain in
-  # both, so hooks-1 never joins the reported set either way.
+  # tree, so pinning another file to one of these legs needs no edit here. Their
+  # bodies are plain in both, so no pinned leg joins the reported set.
   while IFS= read -r pinned_path; do
     [ -n "$pinned_path" ] || continue
     printf '#!/usr/bin/env bats\n' >"$root/needs/${pinned_path##*/}"
     printf '#!/usr/bin/env bats\n' >"$root/clean/${pinned_path##*/}"
-  done < <(bash "$BATS_SHARDS" files hooks-1)
-  [ -f "$root/needs/local-janitor.bats" ]
+  done < <(bash "$BATS_SHARDS" files hooks-1 && bash "$BATS_SHARDS" files autonomy-gate)
+  [ -f "$root/needs/local-janitor.bats" ] && [ -f "$root/needs/autonomy-gate.bats" ]
 }
 
 # seam_tree_scan <helper> <root> [sharder]
