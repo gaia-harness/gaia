@@ -12,7 +12,7 @@ import type {CallResult, CallSpec} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fakeEffects, ok} from './fake-effects.js';
 
 /** A scripted repository: what git, the verifier and the gate answer. */
 export type World = {
@@ -240,8 +240,9 @@ const checklistListing = [...machineryFiles.keys()]
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call: RunCall) => {
-      const {args, command} = call;
+      const {args, command, isAsync} = call;
 
+      if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
       if (command === 'mktemp') return ok(`${SCRATCH}\n`);
       if (command === 'ls') return ok(checklistListing);

@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-08
 tags: [concept, audit, review]
 ---
 
@@ -12,9 +12,17 @@ tags: [concept, audit, review]
 
 ## Before any model call
 
-The preflight refuses, exit 2 with one sentence, unless the tree is clean on a branch, the PR is open, and the local HEAD is the PR's head (push or pull first). It then copies the audit's trusted machinery from the merge base: the prompts, checklists, scripts and agent definitions that decide a verdict, plus the project conventions every child loads. A branch that edits its own review prompt is audited by the base's copy, and its edit applies only to audits after it merges. A fork PR is refused here as well.
+The preflight refuses, exit 2 with one sentence, unless the tree is clean on a branch, the PR is open, the local HEAD is the PR's head (push or pull first), and the running bundle is the main checkout's own `.gaia/cli/gaia` with the content committed on the default branch: a branch's changed driver is code under review, so it never writes a verdict. It then copies the audit's trusted machinery from the merge base: the prompts, checklists, scripts and agent definitions that decide a verdict, plus the project conventions every child loads. A branch that edits its own review prompt is audited by the base's copy, and its edit applies only to audits after it merges. Reading from that copy, it refuses a fork PR, and any required check other than `GAIA-Audit` that is red, cancelled, still running or unreadable on the head (one with no run on the head is not waited for): the CI wait lists a check already red at the start as pre-existing and never fixes it, so a run started there is spent for nothing.
 
-Every model call is a supervised child with a deadline; a SIGINT or SIGTERM kills the live children and ends the run `interrupted`.
+Every model call, gate tier, CI wait, commit and push is a supervised process group with a deadline; a SIGINT or SIGTERM kills the live groups and ends the run `interrupted`.
+
+## The brief
+
+The requirement distiller turns the session captures, the PR description and the closing issues into the brief every stage judges against. Its input, `distiller-input.md`, sits in the audit folder in the main checkout, which each child is granted with `--add-dir`, so a worktree audit reads it too. The distiller must echo a marker from the end of its input: a reply without it is retried once, then parks. A merge-base prompt that never asks for the marker is not held to it. When the distiller read its sources and found no requirement, the summary comment says so and that the audit judged against the code alone.
+
+## While it runs
+
+Each new stage posts a pending `GAIA-Audit progress` status on the audited head, `<stage> · <minutes> min · <cost>`, and logs a `stage` event; only the newest stage is posted, one post at a time. It is its own context because the CI wait holds on a pending `GAIA-Audit`. When the run ends, each pending head gets `success` where the verdict status landed and `error` anywhere else (a head a fix commit moved past, or any head after an interrupt or a publish that failed before posting its status), so none stays pending. `--progress` also prints each stage to stderr as `gaia audit: <description>`. Progress never reaches stdout.
 
 ## Routes
 
@@ -39,9 +47,13 @@ Nothing in the flow can add a round.
 
 A fixer may dispute a finding instead of fixing it. One read-only call settles the dispute against the brief alone: a brief that requires the fix reopens the finding with that direction, one that contradicts it leaves it disputed, and a silent brief keeps a confirmed Critical or Major open and records anything else with a requirement question in the summary comment.
 
+## The prose check
+
+The driver checks the prose its own fix commits wrote: one read-only call over those hunks against five criteria (truthful, accurate, brief, no no-ops, leading words), one fix of what it finds, and one recheck of that fix's hunks. It runs after the final gate on both routes, and again after a CI fix. A finding still standing is a Minor leftover, `prose on a driver hunk (<criterion>): ...`, recorded for a person; no prose finding parks. A prose fix that commits reruns the final gate tier, and a failure there parks; the specialist audit also gives that commit one fix review, since the prose fixer can change code. A check that could not run is recorded as a leftover too, never read as finding nothing.
+
 ## The specialist-audit signal
 
-After the audit's fix, the specialist-audit signal decides whether the specialist audit is offered. It fires when a changed path matches the signal file `.gaia/audit/specialist-audit-signal.json` or the audit's own machinery, or when the review raised a Critical, Major or security finding. The paths are the file's own.
+After the audit's fix, the specialist-audit signal decides whether the specialist audit is offered. It fires when a changed path matches the signal file `.gaia/audit/specialist-audit-signal.json` or the audit's own machinery, or when the review left a Critical or Major neither fixed nor refuted, or raised a security finding. The paths are the file's own.
 
 - **A PR that edits `.gaia/audit/specialist-audit-signal.json` fires the offer itself**: the file counts as machinery.
 - **An edit to the file applies only to audits after it merges.** The signal reads the file from the merge base, so a branch cannot switch off its own offer. A malformed file at the merge base refuses the audit before any model call; `--specialist` does not read it.
@@ -52,18 +64,31 @@ The audit prints the offer line before its verdict line. Unattended, a fired sig
 
 Once a flow runs, it publishes one verdict, `clean`, `parked` or `interrupted`:
 
-- **The verdict record**, `<main checkout>/.gaia/local/protected/audit/record-<head>.json`, which Claude's tools cannot write. The merge gate reads it ([[PR Merge Workflow]]) and checks no head stamp in the PR body: the driver commits its own fixes, so it strips the stamp when it writes the build cost.
-- **The summary comment** on the PR, edited in place on a rerun, and the build-cost block in the PR body. The comment opens with the verdict, which audit ran and why the specialist audit was or was not offered; inside its findings span, hidden `gaia-audit-run: v1` and `gaia-audit-finding: v1` lines carry the run's totals and each finding for reads across pull requests. The build-cost block is the PR's own figure from `usage.sh pr --line`, with the audit's children excluded, and reads `At least` when the figure is known to be low.
-- **The `GAIA-Audit` status** on the head, then `gh pr ready` on clean, or the park on parked (`autonomy-park.sh --reason audit`, which pushes, comments and marks the branch parked).
+- **The verdict record**, `<main checkout>/.gaia/local/protected/audit/record-<head>.json`, which Claude's tools cannot write. The merge gate reads it ([[PR Merge Workflow]]) and checks no head stamp in the PR body: the driver commits its own fixes, so it strips the stamp when it writes the build cost. The record's `driver` names the bundle that wrote it, as its folder's real path plus `gaia`, and the merge gate takes a clean record only when that is the main checkout's own bundle. `cost_usd` is the run's model cost as the summary comment prices it; `accepted` lists the findings a person accepted, when the run followed their accepts. A clean record is written last, once the comment, status and ready step have landed; until then the head's record reads parked, which also replaces a clean record an earlier run left for it.
+- **The local security record**, `security-<pr>.json` in the same folder: the diverted security findings the run left unfixed, with their detail. Nothing public carries that detail; the summary comment gives only the count, `Diverted security findings: N, M not fixed (recorded locally, not shown).` A run that leaves security findings unfixed can still be clean.
+- **The summary comment** on the PR, edited in place on a rerun when the account `gh api user` names wrote it, and the build-cost block in the PR body. The comment opens with the verdict, which audit ran and why the specialist audit was or was not offered; inside its findings span, hidden `gaia-audit-run: v1` and `gaia-audit-finding: v1` lines carry the run's totals and each finding for reads across pull requests. The build-cost block is the PR's own figure from `usage.sh pr --line`, with the audit's children excluded, and reads `At least` when the figure is known to be low.
+- **The `GAIA-Audit` status** on the head, then `gh pr ready` on clean, or the park on parked (`autonomy-park.sh --reason audit`, which pushes and marks the branch parked). Interactive, the park posts no comment of its own (`--no-comment`): the summary comment carries a `What you can do` block. Unattended, the park posts the driver's park comment (`--body-file`), edited in place when the account `gh api user` names wrote one, naming what stopped the audit and what a person can do. A clean or interactive publish deletes that account's earlier park comment. A merge-base park script without those two flags is handed the detail alone and writes its own comment. The park detail and park comment are checked before the failure status posts; a comment the machine-local reference scan flags, or cannot check, is dropped (`--no-comment`), and the summary comment then carries the `What you can do` block.
 
-An interrupted run writes the record and the comment only. When the PR's head is no longer the audited head at publish time, the verdict is published as a park on the PR head. A driver error is published as a park whose reason starts `driver error:`; a failed publish (exit 1, `audit publish-failed`) leaves the PR with no verdict, or with a clean status on a PR `gh pr ready` failed to take out of draft.
+An interrupted run writes the record and the comment, and posts no `GAIA-Audit` status. When the PR's head is no longer the audited head at publish time, the verdict is published as a park on the PR head. A driver error is published as a park whose reason starts `driver error:`; a failed publish (exit 1, `audit publish-failed`) leaves the PR with no verdict, or with a clean status on a PR `gh pr ready` failed to take out of draft.
 
 **Park reasons** are one line each, in the record's `reason`, the summary comment and the status description. They come from the flow (a requirement conflict, the judge, a confirmed Critical or Major left open or whose only fix edits a protected path, CI still red after its fix, a failed bundle or model call).
+
+## Accepting a parked finding
+
+A park that stopped on findings writes them, with every other Critical or Major still standing, numbered, to `stopping-<pr>.json` in the protected folder; any other park, and a clean publish once it lands, empties it. A person accepts one as by design by typing `audit-accept <pr> <n>: <reason>` as the whole prompt of an interactive session on the branch. The UserPromptSubmit grant hook (`.claude/hooks/audit-loop-grant.sh`) records it to `accept-<head>.json`, copying the finding from the stopping file, never from the prompt; Claude's tools cannot write that folder, so only a typed line makes an accept. Any finding park is acceptable, Critical and security included; a CI-red or gate park is not, nor is one listing more findings than the accept line can number, whose comment says so.
+
+- **Same head and merge base, every stopping finding accepted, the park thrown after the last stage**: the next run publishes clean with no model call, the record gains `accepted`, and the summary reads `Accepted by a person as by design: <location> <finding>. Reason: <reason>`; an accepted security finding shows only as a count.
+- **Same, but the park cut the flow short** (the judge's, for one): the accepts enter the brief as rulings and the next run runs the PR review and everything after it, whichever flow parked. Its verdict is the run's own.
+- **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual.
+
+A security finding's accept never enters the brief, which every audit child reads, so on a new head it binds nothing.
+
+No accept counts for a pull request that changes the files that record one (the grant hook, the guard that keeps Claude from scheduling the line, every library either loads, the settings that register them): none clears its head or enters its brief, and the park comment says so. They run from the audited branch's own tree, so a changed one is code under review.
 
 <!-- gaia:maintainer-only:start -->
 ## Source
 
-`.gaia/cli/src/audit/`. `index.ts`'s header owns the usage, the output lines and the exit codes; `run.ts`'s header owns the specialist flow's order and counts (`MAXIMUM_FIX_REVIEWS`). Preflight `preflight.ts`; trusted machinery `machinery.ts` (`trustedMachineryPaths`); routes `default-flow.ts`, `run.ts`, `route.ts`; stages `review.ts`, `challenge.ts` (with `settleDispute`), `fix.ts`, `judge.ts`, `pr-review.ts`, `ci.ts`; gate tiers `gate.ts`; the signal and its file schema, including its maintainer-only key, `signal.ts`; the verdict `publish.ts` and `state.ts` (`recordVerdicts`). Each park reason is thrown where it arises in `run.ts`, `default-flow.ts`, `challenge.ts`, `ci.ts`, `fix.ts` and `discarded-test.ts`.
+`.gaia/cli/src/audit/`. `index.ts`'s header owns the usage, the output lines and the exit codes; `run.ts`'s header owns the specialist flow's order and counts (`MAXIMUM_FIX_REVIEWS`). Preflight `preflight.ts`; trusted machinery `machinery.ts` (`trustedMachineryPaths`); routes `default-flow.ts`, `run.ts`, `route.ts`; stages `review.ts`, `challenge.ts` (with `settleDispute`), `fix.ts`, `judge.ts`, `pr-review.ts`, `ci.ts`; gate tiers `gate.ts`; the signal and its file schema, including its maintainer-only key, `signal.ts`; the brief `brief.ts` and `distiller-input.ts`; progress `progress.ts`; the prose check `prose-check.ts`; accepts `accept.ts`; the verdict `publish.ts`, `publish-comments.ts`, `park.ts`, `park-comment.ts`, `price-calls.ts`, `security-record.ts` and `state.ts` (`recordVerdicts`, and the record's schema `auditRecordSchema`). Each park reason is thrown where it arises in `run.ts`, `default-flow.ts`, `challenge.ts`, `ci.ts`, `fix.ts` and `discarded-test.ts`.
 <!-- gaia:maintainer-only:end -->
 
 See [[PR Merge Workflow]], [[Quality Gate]], [[Autonomy Switch]].

@@ -5,11 +5,20 @@
  */
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import {
+  acceptedPark,
+  acceptRulings,
+  didParkRunEveryStage,
+  earlierAccepts,
+  isRecorderChanged,
+  readAccepts,
+} from './accept.js';
 import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-commit.js';
-import {runFlow} from './run.js';
+import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
+import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
 import type {AuditFlow} from './index.js';
 
@@ -22,24 +31,90 @@ const isMaintainerRepository = (
   git(context, 'cat-file', '-e', `${context.base}:${MAINTAINER_MARKER_PATH}`)
     .exitCode === 0;
 
-const isUnattendedAutonomy = (
+/**
+ * The autonomy switch's state and whether the session is headless, from one
+ * probe: a fix records protected paths only when both hold, while a park
+ * comments on the PR when either does, since then no person reads the
+ * session.
+ */
+const autonomyFacts = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>
-): boolean =>
-  context.effects.run(
+): {isActive: boolean; isHeadless: boolean} => {
+  const probe = context.effects.run(
     'bash',
     [
       '-c',
-      '. "$1" && autonomy_active "$2" && autonomy_session_headless',
+      '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       'autonomy',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       context.root,
     ],
     {cwd: context.root}
-  ).exitCode === 0;
+  );
+  const words = probe.exitCode === 0 ? probe.stdout.split(' ') : [];
+
+  return {
+    isActive: words.includes('active'),
+    isHeadless: words.includes('headless'),
+  };
+};
 
 /** Builds the brief and the flow context, then runs the default or the specialist flow. */
 export const auditFlow: AuditFlow = async (session) => {
-  const {call, effects, options, preflight, state} = session;
+  const {call, effects, options, preflight, stage, state} = session;
+  const roots = {
+    base: preflight.base,
+    effects,
+    machineryRoot: preflight.machineryRoot,
+    root: options.root,
+  };
+  const acceptContext = {effects, mainRoot: options.mainRoot, pr: options.pr};
+
+  const autonomy = autonomyFacts(roots);
+
+  state.isUnattended = autonomy.isActive || autonomy.isHeadless;
+
+  state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
+
+  const accepted =
+    state.isAcceptUnavailable ? undefined : (
+      acceptedPark(
+        {...acceptContext, base: preflight.base},
+        preflight.preAuditHead
+      )
+    );
+
+  // The same head and merge base the last run parked on, every stopping
+  // finding accepted by a person. After a park that ran every stage there is
+  // nothing to judge again, so no model call; a park that cut stages short
+  // still owes them.
+  if (accepted !== undefined) {
+    // Every accept on this head, so one an earlier park of it collected still
+    // reaches the record and the comment.
+    state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
+    appendEvent(effects, preflight.auditFolder, {
+      count: accepted.length,
+      kind: 'accepted-park',
+    });
+
+    if (didParkRunEveryStage(acceptContext)) {
+      state.routeReason =
+        'a person accepted every finding the last park stopped on';
+
+      return;
+    }
+  }
+
+  // This head's own accepts are rulings too: they did not end the run above,
+  // and a person's ruling still binds the judging.
+  const rulings =
+    state.isAcceptUnavailable ?
+      []
+    : acceptRulings([
+        ...earlierAccepts(acceptContext, preflight.preAuditHead),
+        ...readAccepts(acceptContext, preflight.preAuditHead),
+      ]);
+
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
@@ -48,6 +123,7 @@ export const auditFlow: AuditFlow = async (session) => {
       mainRoot: options.mainRoot,
       pr: options.pr,
       root: options.root,
+      rulings,
       runFolder: preflight.runFolder,
     },
     call
@@ -56,30 +132,28 @@ export const auditFlow: AuditFlow = async (session) => {
   state.requirements = brief.requirements;
   state.sources = brief.sources;
 
-  const roots = {
-    base: preflight.base,
-    effects,
-    machineryRoot: preflight.machineryRoot,
-    root: options.root,
-  };
-
   const context: FlowContext = {
     ...roots,
     auditFolder: preflight.auditFolder,
     briefFile: brief.briefFile,
     call,
-    hasRequirements: brief.requirements.length > 0,
+    hasRequirements: brief.requirements.length > 0 || rulings.length > 0,
     isMaintainerRepo: isMaintainerRepository(roots),
-    isUnattendedAutonomy: isUnattendedAutonomy(roots),
+    isUnattendedAutonomy: autonomy.isActive && autonomy.isHeadless,
     mainRoot: options.mainRoot,
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,
     runFolder: preflight.runFolder,
+    stage,
     state,
   };
 
+  const flow = options.isSpecialist ? runFlow : runDefaultFlow;
+
   try {
-    await (options.isSpecialist ? runFlow(context) : runDefaultFlow(context));
+    await (accepted === undefined ?
+      flow(context)
+    : runStagesAfterAcceptedPark(context));
   } finally {
     releaseExcluded(context);
   }

@@ -160,11 +160,17 @@ ${gate_spelling_help}"
 # The record's own `pr` and `head` fields are compared too, so a record copied
 # or renamed onto another head's path does not clear it, and its `base`, the
 # merge base the audit reviewed from, must lie on the pull request's current
-# base branch, so a retarget after the audit needs a new one. The PR body's
+# base branch, so a retarget after the audit needs a new one. Its `driver`,
+# the bundle that wrote it, must be the main checkout's own `.gaia/cli/gaia`:
+# a branch's changed driver, run from its worktree, does not clear a merge.
+# The driver refuses to run from any other bundle; a process that forges the
+# field still gets past this check, which reads only what the record says.
+# The PR body's
 # head stamp is not checked: the driver commits its own fixes and writes no
 # stamp.
 gate_require_clean_record() {
   local number head base_ref pr_answer record_file record_pr record_head record_base record_verdict record_reason
+  local record_driver main_driver
   local run_hint
 
   if ! gate_merge_command_readable; then
@@ -210,10 +216,10 @@ ${gate_spelling_help}"
 ${run_hint}"
   fi
 
-  record_pr="" record_head="" record_base="" record_verdict="" record_reason=""
-  # One read of the five fields. The separator is the unit separator, not a tab:
+  record_pr="" record_head="" record_base="" record_verdict="" record_reason="" record_driver=""
+  # One read of the six fields. The separator is the unit separator, not a tab:
   # a whitespace IFS collapses an empty field and would shift the ones after it.
-  IFS=$'\037' read -r record_pr record_head record_base record_verdict record_reason < <(jq -r 'select(type == "object" and (.pr | type) == "number" and (.head | type) == "string" and (.base | type) == "string" and (.verdict | type) == "string") | [(.pr | tostring), .head, .base, .verdict, (.reason // "" | tostring)] | join("\u001f")' "$record_file" 2>/dev/null)
+  IFS=$'\037' read -r record_pr record_head record_base record_verdict record_driver record_reason < <(jq -r 'select(type == "object" and (.pr | type) == "number" and (.head | type) == "string" and (.base | type) == "string" and (.verdict | type) == "string") | [(.pr | tostring), .head, .base, .verdict, (.driver // "" | tostring), (.reason // "" | tostring)] | join("\u001f")' "$record_file" 2>/dev/null)
   if [ -z "$record_pr" ]; then
     gate_emit_deny "PR merge gate: the audit record ${record_file} does not parse as a record, so it denies. Only the audit driver writes it.
 
@@ -232,6 +238,13 @@ ${run_hint}"
   fi
   if [ "$record_verdict" != clean ]; then
     gate_emit_deny "PR merge gate: the audit of pull request ${number} at head ${head:0:12} ended ${record_verdict}, not clean: ${record_reason:-no reason recorded}. Report it to the user; do not merge. Fix and push the cause, unless the run was interrupted, then run the audit again.
+
+${run_hint}"
+  fi
+  # Both sides resolve symlinks, as the driver does when it records its path.
+  main_driver="$(cd "${root}/.gaia/cli" 2>/dev/null && printf '%s/gaia' "$(pwd -P)")" || main_driver=""
+  if [ -z "$main_driver" ] || [ "$record_driver" != "$main_driver" ]; then
+    gate_emit_deny "PR merge gate: the audit record for head ${head:0:12} was written by '${record_driver:-no recorded driver}', not the main checkout's own driver ${main_driver:-<main checkout>/.gaia/cli/gaia}, so it does not clear this merge. A branch's own bundle may audit differently from the one that merged.
 
 ${run_hint}"
   fi

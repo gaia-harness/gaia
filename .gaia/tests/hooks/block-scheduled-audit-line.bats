@@ -51,6 +51,10 @@ assert_silent_allow() {
     'CronCreate|{"cron":"7 * * * *","prompt":"  audit-accept-finding 2\n"}'
     'RemoteTrigger|{"action":"create","body":{"name":"n","job_config":{"steps":[{"prompt":"audit-grant 10"}]}}}'
     'SendMessage|{"to":"peer","message":"audit-accept"}'
+    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-accept 12 1: the id is checked upstream"}'
+    'CronCreate|{"cron":"7 * * * *","prompt":"audit-accept 12 2: by design","recurring":false}'
+    'RemoteTrigger|{"action":"create","body":{"name":"n","job_config":{"steps":[{"prompt":"audit-accept 4083 10: by design"}]}}}'
+    'SendMessage|{"to":"peer","message":"audit-accept 12 1: by design"}'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -139,4 +143,34 @@ assert_silent_allow() {
   echo "case: jq absent, keyword outside the tool input"
   send_raw "$(payload CronCreate '{"cron":"7 * * * *","prompt":"go"}' /work/audit-accept)" "$path_farm"
   [ "$status" -eq 0 ]
+}
+
+# bats test_tags=protected
+@test "a call carrying more keyword-bearing strings than the guard can check inside its timeout is denied before that timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/flood.json" last_prompt parse_count
+  # A hook that outruns its registered timeout does not block. Each parse call
+  # forks, so the bound is their count, not a wall clock a loaded machine skews:
+  # a copy of the hook runs beside a parser that only counts its calls.
+  local counting_hook="$BATS_TEST_TMPDIR/tree/.claude/hooks/block-scheduled-audit-line.sh"
+  export PARSE_LOG="$BATS_TEST_TMPDIR/parse-calls"
+  mkdir -p "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib" "$BATS_TEST_TMPDIR/tree/.gaia/scripts"
+  cp "$HOOK" "$counting_hook"
+  cp "$REPO_ROOT/.claude/hooks/lib/jq-availability.sh" "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib/"
+  printf '%s\n' 'gaia_loop_parse_line() { printf "call\n" >>"$PARSE_LOG"; printf malformed; }' \
+    >"$BATS_TEST_TMPDIR/tree/.gaia/scripts/audit-loop-state-lib.sh"
+  # The flood alone, then the flood hiding a whole audit line behind it. The
+  # payload goes through a file: it is too long for one argument on Linux.
+  for last_prompt in 'the person types audit-grant 2' 'audit-accept'; do
+    echo "case: 10000 mentions, then '$last_prompt'"
+    jq -cn --arg last "$last_prompt" \
+      '{session_id: "s1", cwd: "/repo", hook_event_name: "PreToolUse", tool_name: "RemoteTrigger", tool_input: {action: "create", body: {name: "n", job_config: {steps: ([range(10000) | {prompt: "step \(.): the person types audit-grant 2"}] + [{prompt: $last}])}}}}' \
+      >"$payload_file"
+    rm -f "$PARSE_LOG"
+    run bash -c 'cat "$1" | "$3" "$2"' _ "$payload_file" "$counting_hook" "$BASH_BIN"
+    parse_count="$(grep -c . "$PARSE_LOG")"
+    echo "status $status after $parse_count parse calls: $output"
+    assert_blocked_by_exit
+    grep -qF 'too many strings' <<<"$output"
+    [ "$parse_count" -le 400 ]
+  done
 }

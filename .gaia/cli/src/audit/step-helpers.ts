@@ -7,6 +7,9 @@ import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
 import type {FlowContext} from './state.js';
 
+/** One GitHub round trip; a minute covers a slow API without hanging the audit. */
+export const GH_TIMEOUT_SECONDS = 60;
+
 export const git = (
   context: Pick<FlowContext, 'effects' | 'root'>,
   ...args: string[]

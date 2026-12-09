@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
-import {settlePreAuditCi, waitForCi} from '../ci.js';
+import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -153,10 +153,12 @@ describe('waitForCi', () => {
 
     expect(args).toContain('--until-green');
     expect((attempts - 1) * interval).toBe(45 * 60);
+    // A gh call hung inside the script is stopped, past the script's own bound.
+    expect(effects.runs[0]?.options?.timeoutSeconds).toBeGreaterThan(45 * 60);
   });
 
   test('blames a check that passed before and fails now', async () => {
-    const {context} = setup({
+    const {context, effects} = setup({
       heads: {
         [NEW_HEAD]: {runs: [checkRun('failure')]},
         [OLD_HEAD]: {runs: [checkRun('success', '1')]},
@@ -166,6 +168,11 @@ describe('waitForCi', () => {
     const result = await waitForCi(context);
 
     expect(result.kind).toBe('new-failures');
+    // A stalled log download is stopped like every other gh call.
+    expect(
+      effects.runs.find((run) => run.args.includes('--log-failed'))?.options
+        ?.timeoutSeconds
+    ).toBeGreaterThan(0);
 
     const findings = result.kind === 'new-failures' ? result.findings : [];
 
@@ -310,6 +317,7 @@ describe('waitForCi', () => {
 
   test.each([
     [5, 'CI did not finish'],
+    [124, 'CI did not finish'],
     [3, 'the base branch conflicts with the pull request'],
     [6, 'closed'],
     [2, 'refused'],
@@ -342,6 +350,31 @@ const preAuditReads = (effects: FakeEffects): number =>
       command === 'gh' &&
       (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
   ).length;
+
+describe('requiredChecksProblem', () => {
+  test('judges a commit status by its newest post, and does not wait for a check with no run', () => {
+    const {context, effects} = setup({
+      heads: {
+        [OLD_HEAD]: {
+          statuses: [
+            {id: 2, name: 'test', state: 'success', url: ''},
+            {id: 1, name: 'test', state: 'failure', url: ''},
+          ],
+        },
+      },
+      required: ['test', 'path-filtered'],
+      wait: {exitCode: 0},
+    });
+
+    expect(requiredChecksProblem(context, OLD_HEAD)).toBeUndefined();
+    // No gh read of the start check may hang the audit.
+    expect(
+      effects.runs
+        .filter(({command}) => command === 'gh')
+        .map(({options}) => options?.timeoutSeconds === undefined)
+    ).toEqual([false, false, false]);
+  });
+});
 
 describe('settlePreAuditCi', () => {
   test('waits for a required check still running at the pre-audit head, once', async () => {

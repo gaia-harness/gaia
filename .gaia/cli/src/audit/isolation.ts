@@ -7,6 +7,7 @@
  * hooks load, not what a child may read.
  */
 import path from 'node:path';
+import {denyDriverFiles, denyPrivateReads} from './child-permissions.js';
 import type {Effects} from './effects.js';
 
 /**
@@ -254,7 +255,14 @@ export const writeChildIsolation = (
 
   effects.writeFile(
     writeSettingsFile,
-    `${JSON.stringify(baseProjectSettings(effects, {machineryRoot, mainRoot}), undefined, 2)}\n`,
+    `${JSON.stringify(
+      mergeSettings(
+        baseProjectSettings(effects, {machineryRoot, mainRoot}),
+        denyDriverFiles(auditFolder)
+      ),
+      undefined,
+      2
+    )}\n`,
     OWNER_ONLY
   );
 
@@ -327,10 +335,13 @@ export const writeReadOnlySettings = (
     settingsFile,
     `${JSON.stringify(
       mergeSettings(
-        withoutPermissions(
-          baseProjectSettings(effects, {machineryRoot, mainRoot})
+        mergeSettings(
+          withoutPermissions(
+            baseProjectSettings(effects, {machineryRoot, mainRoot})
+          ),
+          JSON.parse(printed.stdout) as Record<string, unknown>
         ),
-        JSON.parse(printed.stdout) as Record<string, unknown>
+        denyPrivateReads(auditFolder)
       ),
       undefined,
       2

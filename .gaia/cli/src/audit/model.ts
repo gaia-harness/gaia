@@ -8,7 +8,8 @@
 import path from 'node:path';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
-import type {ModelCallRecord, TokenBuckets} from './state.js';
+import {usageBuckets} from './model-usage.js';
+import type {Finding, ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
 import type {ChildRegistry} from './supervise.js';
 import {superviseChild} from './supervise.js';
@@ -43,7 +44,10 @@ export type CallSpec = {
 /** The settings and instructions files every child shape draws on. */
 export type ChildFiles = Pick<
   ModelContext,
-  'instructionsFile' | 'readOnlySettingsFile' | 'writeSettingsFile'
+  | 'auditFolder'
+  | 'instructionsFile'
+  | 'readOnlySettingsFile'
+  | 'writeSettingsFile'
 >;
 
 export type ModelContext = {
@@ -69,12 +73,14 @@ type CallShape = 'agentRead' | 'agentWrite' | 'readOnly';
 
 /**
  * Thrown to stop the audit: `parked` with a park reason, or `interrupted` by
- * a rate limit or a signal to the driver.
+ * a rate limit or a signal to the driver. A park that stopped on findings
+ * names them, so a person can accept each as by design.
  */
 export class AuditStop extends Error {
   constructor(
     readonly verdict: 'interrupted' | 'parked',
-    message: string
+    message: string,
+    readonly stopping: readonly Finding[] = []
   ) {
     super(message);
   }
@@ -146,8 +152,22 @@ export const isVersionAtLeast = (version: string, floor: string): boolean => {
  * come in through `--settings` and the instructions file.
  */
 export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
-  const {instructionsFile, readOnlySettingsFile, writeSettingsFile} = files;
-  const argv: string[] = ['--setting-sources', 'user'];
+  const {
+    auditFolder,
+    instructionsFile,
+    readOnlySettingsFile,
+    writeSettingsFile,
+  } = files;
+  // The audit folder holds the brief and the distiller's input. It sits in
+  // the main checkout, outside an audited worktree, and `--restricted` and
+  // `dontAsk` confine file tools to the working directories, so without it a
+  // worktree audit reads no requirements.
+  const argv: string[] = [
+    '--setting-sources',
+    'user',
+    '--add-dir',
+    auditFolder,
+  ];
 
   if (instructionsFile !== undefined) {
     argv.push('--append-system-prompt-file', instructionsFile);
@@ -200,44 +220,6 @@ export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
   if (spec.tools !== undefined) argv.push('--tools', spec.tools);
 
   return argv;
-};
-
-type ModelUsageEntry = {
-  cacheCreationEphemeral1hInputTokens?: number;
-  cacheCreationEphemeral5mInputTokens?: number;
-  cacheCreationInputTokens?: number;
-  cacheReadInputTokens?: number;
-  inputTokens?: number;
-  outputTokens?: number;
-};
-
-/** The child's per-model usage in the usage ledger's bucket names. */
-export const usageBuckets = (
-  modelUsage: unknown
-): Record<string, TokenBuckets> => {
-  if (modelUsage === null || typeof modelUsage !== 'object') return {};
-
-  return Object.fromEntries(
-    Object.entries(modelUsage as Record<string, ModelUsageEntry>).map(
-      ([model, entry]) => {
-        const oneHour = entry.cacheCreationEphemeral1hInputTokens ?? 0;
-        const fiveMinutes =
-          entry.cacheCreationEphemeral5mInputTokens ??
-          (entry.cacheCreationInputTokens ?? 0) - oneHour;
-
-        return [
-          model,
-          {
-            cache_read: entry.cacheReadInputTokens ?? 0,
-            cache_write_1h: oneHour,
-            cache_write_5m: fiveMinutes,
-            fresh_input: entry.inputTokens ?? 0,
-            output: entry.outputTokens ?? 0,
-          },
-        ];
-      }
-    )
-  );
 };
 
 type ChildOutput = {

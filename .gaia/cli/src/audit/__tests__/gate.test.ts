@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
 import {GATE_PATH_PATTERN, runBounded, runGate, runOracles} from '../gate.js';
-import {fakeEffects} from './fake-effects.js';
+import {argvOf, fakeEffects} from './fake-effects.js';
 import {
   AUDIT,
   flowContext,
@@ -36,17 +36,19 @@ const gateIn = (
 };
 
 describe('runGate fix tier', () => {
-  test('a markdown-only fix runs value sets alone', () => {
+  test('a markdown-only fix runs value sets alone', async () => {
     const {context, world} = gateIn(['wiki/page.md', '.claude/rules/x.md']);
 
-    expect(runGate(context, 'fix', 'fix-1-1').isPassing).toBe(true);
+    const result = await runGate(context, 'fix', 'fix-1-1');
+
+    expect(result.isPassing).toBe(true);
     expect(ranGateSteps(world)).toEqual(['value-sets']);
   });
 
-  test('a source change runs value sets, typecheck, lint and unit', () => {
+  test('a source change runs value sets, typecheck, lint and unit', async () => {
     const {context, world} = gateIn(['src/a.ts']);
 
-    runGate(context, 'fix', 'fix-1-1');
+    await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual([
       'value-sets',
@@ -56,38 +58,38 @@ describe('runGate fix tier', () => {
     ]);
   });
 
-  test('a gate-affecting config change runs the full tier', () => {
+  test('a gate-affecting config change runs the full tier', async () => {
     const {context, world} = gateIn([
       'apps/web/vitest.config.ts',
       'packages/x/gaia.package.json',
     ]);
 
-    runGate(context, 'fix', 'fix-1-1');
+    await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toContain('unit');
   });
 
-  test('the maintainer repo adds the harness round', () => {
+  test('the maintainer repo adds the harness round', async () => {
     const {context, world} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
-    runGate(context, 'fix', 'fix-1-1');
+    await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world).at(-1)).toBe('verify-harness');
   });
 
-  test('the maintainer repo runs the harness round on a shell-only fix', () => {
+  test('the maintainer repo runs the harness round on a shell-only fix', async () => {
     const {context, world} = gateIn(['.gaia/scripts/x.sh'], {
       isMaintainerRepo: true,
     });
 
-    runGate(context, 'fix', 'fix-1-1');
+    await runGate(context, 'fix', 'fix-1-1');
 
     expect(ranGateSteps(world)).toEqual(['value-sets', 'verify-harness']);
   });
 
-  test('the first failing step stops the gate and is logged under its header', () => {
+  test('the first failing step stops the gate and is logged under its header', async () => {
     const {context, effects, world} = gateIn(['src/a.ts'], {gate: {lint: [1]}});
-    const result = runGate(context, 'fix', 'fix-1-1');
+    const result = await runGate(context, 'fix', 'fix-1-1');
 
     expect(result).toEqual({
       failedStep: 'lint',
@@ -100,15 +102,17 @@ describe('runGate fix tier', () => {
     );
   });
 
-  test('every step runs under a deadline', () => {
+  test('every step runs under a deadline', async () => {
     const {context, effects} = gateIn(['src/a.ts']);
 
-    runGate(context, 'fix', 'fix-1-1');
+    await runGate(context, 'fix', 'fix-1-1');
 
-    const bounded = effects.runs.filter((run) => run.args[2] === 'bounded-run');
+    const bounded = effects.runs.filter((run) => run.isAsync);
 
     expect(bounded).toHaveLength(4);
-    expect(bounded.every((run) => Number(run.args[3]) > 0)).toBe(true);
+    expect(bounded.every((run) => (run.options?.timeoutSeconds ?? 0) > 0)).toBe(
+      true
+    );
   });
 });
 
@@ -162,6 +166,21 @@ describe('runBounded', () => {
     expect(result.stderr).not.toContain('timed out');
   }, 20_000);
 
+  test('a grandchild left holding stdout does not hold the run past the bound', () => {
+    // The bound is seconds wide against milliseconds of work, for a loaded CI
+    // runner; the failure it catches is the grandchild's 30-second hang.
+    const started = Date.now();
+    const result = runBounded({effects: realEffects, root: tmpdir()}, 60, [
+      'bash',
+      '-c',
+      '(sleep 30) & echo done',
+    ]);
+
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('done\n');
+  }, 40_000);
+
   test('a command runs when mktemp fails', () => {
     const stubs = mkdtempSync(path.join(tmpdir(), 'bounded-run-'));
 
@@ -206,28 +225,30 @@ describe('runBounded', () => {
 });
 
 describe('runGate final tier', () => {
-  test('an audited source change runs e2e, dev smoke and build', () => {
+  test('an audited source change runs e2e, dev smoke and build', async () => {
     const {context, world} = gateIn([], {auditChanged: ['apps/web/app/x.tsx']});
 
-    runGate(context, 'final', 'final-1');
+    await runGate(context, 'final', 'final-1');
 
     expect(ranGateSteps(world)).toEqual(['e2e', 'dev-smoke', 'build']);
   });
 
-  test('an audited change with no source runs nothing', () => {
+  test('an audited change with no source runs nothing', async () => {
     const {context, world} = gateIn([], {auditChanged: ['wiki/x.md']});
 
-    expect(runGate(context, 'final', 'final-1').isPassing).toBe(true);
+    const result = await runGate(context, 'final', 'final-1');
+
+    expect(result.isPassing).toBe(true);
     expect(ranGateSteps(world)).toEqual([]);
   });
 
-  test('in the maintainer repo a CLI-only change skips the web steps', () => {
+  test('in the maintainer repo a CLI-only change skips the web steps', async () => {
     const {context, world} = gateIn([], {
       auditChanged: ['.gaia/cli/src/audit/fix.ts'],
       isMaintainerRepo: true,
     });
 
-    runGate(context, 'final', 'final-1');
+    await runGate(context, 'final', 'final-1');
 
     expect(ranGateSteps(world)).toEqual([]);
   });
@@ -255,19 +276,19 @@ test('the path pattern matches the page skip list', () => {
   ).toBe(false);
 });
 
-test('runOracles runs the trusted script and stores its table', () => {
+test('runOracles runs the trusted script and stores its table', async () => {
   const {context, effects} = gateIn([]);
   const table = '| Oracle | Status | Result | Output |';
 
-  effects.run = (command, args) => {
+  effects.runAsync = async (command, args) => {
     effects.runs.push({args, command});
 
     return {exitCode: 0, stderr: '', stdout: `${table}\n`};
   };
 
-  expect(runOracles(context)).toBe(table);
+  expect(await runOracles(context)).toBe(table);
   expect(context.state.oracles).toBe(table);
-  expect(effects.runs[0]?.args.slice(4)).toEqual([
+  expect(argvOf(effects.runs[0] ?? {args: [], command: ''})).toEqual([
     'bash',
     '/machinery/.gaia/scripts/audit-frontend-oracles.sh',
     '--root',
@@ -279,12 +300,16 @@ test('runOracles runs the trusted script and stores its table', () => {
   ]);
 });
 
-test('runOracles records a script that did not finish', () => {
+test('runOracles records a script that did not finish', async () => {
   const {context, effects} = gateIn([]);
 
-  effects.run = () => ({exitCode: 124, stderr: 'timed out', stdout: ''});
+  effects.runAsync = async () => ({
+    exitCode: 124,
+    stderr: 'timed out',
+    stdout: '',
+  });
 
-  runOracles(context);
+  await runOracles(context);
 
   expect(context.state.oracles).toBe(
     'The oracle script did not finish (exit 124); an oracle it did not reach did not run.'

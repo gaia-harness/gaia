@@ -1,23 +1,41 @@
 import {z} from 'zod';
 /**
  * What must hold before an audit starts, each refusal one plain sentence:
- * a clean tree on a branch and the PR open at the local head. Then the base,
- * the audit folder and the trusted machinery copied from the base; then,
- * read from that copy, a same-repo PR and a recent enough claude.
+ * the running bundle the main checkout's own, then a clean tree on a branch
+ * and the PR open at the local head. Then the base, the audit folder and the trusted machinery copied from the base; then,
+ * read from that copy, a same-repo PR, that bundle the default branch's
+ * committed one, a recent enough claude and every required check green on the
+ * head.
  */
 import path from 'node:path';
+import type {ProcessResult} from '../util/run-process.js';
+import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
+import {runBounded} from './gate.js';
 import {materializeMachinery} from './machinery.js';
 import {isVersionAtLeast, readReviewConstant} from './model.js';
 import {signalFileProblem} from './signal.js';
+import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
+  /** The real path of the running bundle. */
+  driver: string;
+  /** `--progress`: print each stage to stderr. */
+  isProgress: boolean;
   /** `--specialist`: the specialist audit, not the default one. */
   isSpecialist: boolean;
+  /** The real path of the main checkout's own bundle; empty when it has none. */
+  mainDriver: string;
   mainRoot: string;
   pr: number;
+  /**
+   * The main bundle as the merge gate names it, its folder's real path plus
+   * `gaia`, so a symlinked bundle file still matches. Absent, `driver` is
+   * recorded.
+   */
+  recordedDriver?: string;
   root: string;
 };
 
@@ -112,8 +130,76 @@ const normalizedBranch = (
   return key.startsWith('/') || key.split('/').includes('..') ? '' : key;
 };
 
-/** Checks every precondition, then resolves the base and the audit folder. */
-export const runPreflight = (
+// A stalled network or a credential prompt would hang the preflight; git's
+// transport runs as a grandchild, so only a group stop bounds it.
+const fetchBranch = (
+  effects: Effects,
+  root: string,
+  branch: string
+): ProcessResult =>
+  runBounded({effects, root}, GH_TIMEOUT_SECONDS, [
+    'git',
+    '-C',
+    root,
+    'fetch',
+    '--no-tags',
+    'origin',
+    branch,
+  ]);
+
+const BUNDLE_PATH = '.gaia/cli/gaia';
+
+// `origin/HEAD` names the default branch; a clone without it gets the usual two.
+const defaultBranchRefs = (effects: Effects, mainRoot: string): string[] => {
+  const named = git(effects, mainRoot, [
+    'symbolic-ref',
+    '--quiet',
+    '--short',
+    'refs/remotes/origin/HEAD',
+  ]);
+
+  return named === '' ? ['origin/main', 'origin/master'] : [named];
+};
+
+// The path check alone trusts whatever file sits in the main checkout: a
+// branch's bundle copied over it, or the branch checked out there. So its
+// content must be the default branch's committed one. Refs are read here
+// rather than through the main checkout's scripts, which that branch could
+// have changed too.
+const driverContentProblem = (
+  effects: Effects,
+  {driver, mainRoot}: Pick<AuditOptions, 'driver' | 'mainRoot'>
+): string | undefined => {
+  const candidates = defaultBranchRefs(effects, mainRoot);
+  const running = git(effects, mainRoot, ['hash-object', '--', driver]);
+
+  let fetchFailure = '';
+
+  for (const ref of candidates) {
+    const fetched = fetchBranch(effects, mainRoot, ref.slice('origin/'.length));
+
+    if (fetched.exitCode !== 0) {
+      fetchFailure = ` (git fetch of ${ref} failed, so that ref may be stale)`;
+    }
+
+    const committed = git(effects, mainRoot, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      `${ref}:${BUNDLE_PATH}`,
+    ]);
+
+    if (committed !== '') {
+      return committed === running ? undefined : (
+          `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again${fetchFailure}`
+        );
+    }
+  }
+
+  return `cannot read ${BUNDLE_PATH} on ${candidates.join(' or ')} to check the running driver against it${fetchFailure}`;
+};
+
+const checkPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
@@ -160,7 +246,7 @@ export const runPreflight = (
 
   const baseBranch = parsed.data.baseRefName;
 
-  effects.run('git', ['-C', root, 'fetch', '--no-tags', 'origin', baseBranch]);
+  fetchBranch(effects, root, baseBranch);
 
   const mergeBase = effects.run('git', [
     '-C',
@@ -204,8 +290,10 @@ export const runPreflight = (
   // The specialist audit never reads the signal file, so only the default
   // one refuses.
   const problem =
+    driverContentProblem(effects, options) ??
     checkClaudeVersion(effects, machineryRoot) ??
-    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot));
+    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
+    requiredChecksProblem({effects, machineryRoot, pr, root}, head);
 
   if (problem !== undefined) return refuse(problem);
 
@@ -229,4 +317,20 @@ export const runPreflight = (
       runFolder,
     },
   };
+};
+
+/** Checks every precondition, then resolves the base and the audit folder. */
+export const runPreflight = (
+  effects: Effects,
+  options: AuditOptions
+): PreflightResult => {
+  const {driver, mainDriver} = options;
+
+  // The merge gate trusts a record only from the main checkout's own driver;
+  // a branch's changed driver, run from its worktree, could audit differently.
+  return mainDriver !== '' && driver === mainDriver ?
+      checkPreflight(effects, options)
+    : refuse(
+        `run the main checkout's own driver, ${mainDriver || '<main checkout>/.gaia/cli/gaia'}, not ${driver}`
+      );
 };

@@ -5,12 +5,12 @@
 # The audit is one command, `gaia audit run --pr <n>` (wiki/concepts/Audit
 # Driver.md). It ends by writing a verdict record for the head it audited,
 # <main checkout>/.gaia/local/protected/audit/record-<head>.json, a path
-# Claude's own tool writes cannot reach (block-audit-loop-write.sh); any process
-# Claude launches, including the branch's own CLI bundle, can still write it.
-# This gate allows a merge of pull request <n> only
-# when the record for <n>'s current head, as `gh pr view <n>` reports it,
-# exists, parses, says `clean`, names <n> and that head, and was audited from a
-# merge base on <n>'s current base branch. Every read error denies. A push
+# Claude's own tool writes cannot reach (block-audit-loop-write.sh), though a
+# process Claude launches can still write one, naming any driver. This gate
+# allows a merge of pull request <n> only when the record for <n>'s current
+# head, as `gh pr view <n>` reports it, exists, parses, says `clean`, names <n>
+# and that head, was written by the main checkout's own driver, and was audited
+# from a merge base on <n>'s current base branch. Every read error denies. A push
 # after the audit moves the head and so needs a new audit; an `--auto` merge
 # must name the audited head with `--match-head-commit`
 # (pr-merge-audit-check-binding.sh).

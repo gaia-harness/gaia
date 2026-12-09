@@ -5,25 +5,28 @@
  */
 import path from 'node:path';
 import {renderLeftovers, SUMMARY_MARKER} from '../residue/leftovers.js';
+import type {ProcessResult} from '../util/run-process.js';
+import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
-import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
 import {
   asSentenceEnd,
   cell,
   codeSpan,
   duration,
   isSpecialistAudit,
-  listAnd,
   listOr,
   money,
   plural,
   totalCost,
 } from './comment-format.js';
 import {offeredFields, offerLines} from './comment-offer.js';
+import {judgedAgainstLines} from './comment-sources.js';
 import {costSection, oracleSection, testsSection} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
-import type {PricedCall} from './publish.js';
+import {acceptedLines} from './park-comment.js';
+import type {PricedCall} from './price-calls.js';
+import {isUnfixedSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
   Finding,
@@ -44,12 +47,19 @@ export const FINDINGS_START = '<!-- gaia-audit-findings:start -->';
 export const FINDINGS_END = '<!-- gaia-audit-findings:end -->';
 
 export type AuditSummary = {
+  /** A person's accepts that settled this head's park. */
+  accepted: readonly Acceptance[];
   calls: readonly ModelCallRecord[];
   ciPreexisting: readonly string[];
   findings: readonly Finding[];
   head: string;
+  /** No accept counts for this branch; see `AuditState`. */
+  isAcceptUnavailable?: boolean;
+  /** The flow reached its end; see `AuditState`. */
+  isEveryStageRun: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
+  isUnattended: boolean;
   leftovers: readonly Leftover[];
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
@@ -63,6 +73,8 @@ export type AuditSummary = {
   securityTests: readonly SecurityTestRecord[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The findings a park stopped on; empty for any other stop. */
+  stoppingFindings: readonly Finding[];
   tests: readonly string[];
   testValue: TestValueRecord | undefined;
   verdict: RecordVerdict;
@@ -140,51 +152,6 @@ const openingLines = (summary: AuditSummary): string[] => {
     : `${subject}: ${summary.verdict} because ${asSentenceEnd(summary.reason)}`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
-};
-
-const sourcesText = (sources: BriefSources): string => {
-  const issueReferences = sources.issues.map((number) => `#${number}`);
-  const issues =
-    sources.issues.length === 0 ?
-      []
-    : [
-        `${sources.issues.length === 1 ? 'issue' : 'issues'} ${listAnd(issueReferences)}`,
-      ];
-  const captured =
-    sources.captureRows === 0 ?
-      'no captured prompts'
-    : `${plural(sources.captureRows, 'captured prompt')} from ${plural(sources.sessions, 'session')}`;
-  const items = [
-    ...(sources.usedPrDescription ? ['the PR description'] : []),
-    ...issues,
-    captured,
-  ];
-  const noIssues = sources.issues.length === 0 ? '; no closing issues' : '';
-  const dropped =
-    sources.droppedRows === 0 ?
-      ''
-    : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
-
-  return `${listAnd(items)}${noIssues}.${dropped}`;
-};
-
-const judgedAgainstLines = (summary: AuditSummary): string[] => {
-  const read =
-    summary.sources === undefined ?
-      'nothing; the audit stopped before reading its sources.'
-    : sourcesText(summary.sources);
-  const count = summary.requirements.length;
-
-  if (count === 0) {
-    return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];
-  }
-
-  return [
-    `**Judged against:** ${read} ${plural(count, 'requirement')}:`,
-    ...summary.requirements.map((requirement) =>
-      requirementLine({...requirement, text: cell(requirement.text)})
-    ),
-  ];
 };
 
 const findingSection = (findings: readonly Finding[]): string[] => {
@@ -274,8 +241,14 @@ const emptyLead = (verdict: AuditSummary['verdict']): string =>
     'Nothing to report for'
   : 'Nothing recorded before the audit stopped for';
 
-/** The whole summary comment, marker first. */
-export const renderComment = (summary: AuditSummary): string => {
+/**
+ * The whole summary comment, marker first. `underHeading` goes below the
+ * opening line: what a person can do about a park.
+ */
+export const renderComment = (
+  summary: AuditSummary,
+  underHeading: readonly string[] = []
+): string => {
   const isSpecialist = isSpecialistAudit(summary);
   const polish = summary.findings
     .filter((finding) => finding.outcome === 'polish' && !finding.isSecurity)
@@ -283,12 +256,18 @@ export const renderComment = (summary: AuditSummary): string => {
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
+  const unfixedCount = summary.findings.filter(isUnfixedSecurity).length;
+  const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
   const empty = emptySections(summary, polish);
   const offer = offerLines(summary);
   const lines = [
     SUMMARY_MARKER,
     ...openingLines(summary),
     '',
+    ...(underHeading.length === 0 ? [] : [...underHeading, '']),
+    ...(summary.accepted.length === 0 ?
+      []
+    : [...acceptedLines(summary.accepted), '']),
     ...(offer.length === 0 ? [] : [...offer, '']),
     ...judgedAgainstLines(summary),
     '',
@@ -320,7 +299,7 @@ export const renderComment = (summary: AuditSummary): string => {
     ...(diverted === 0 ?
       []
     : [
-        `Diverted security findings: ${diverted} (recorded locally, not shown).`,
+        `Diverted security findings: ${diverted}${unfixed} (recorded locally, not shown).`,
         '',
       ]),
     ...costSection(summary),
@@ -341,6 +320,24 @@ const SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 // `machine-local-ref-lib.sh text` exits 2 when it cannot scan; `runBounded`
 // exits 124 at its deadline. Either leaves the scan's hits unknown.
 const SCAN_FAILED_EXITS = new Set([2, 124]);
+
+/** `machine-local-ref-lib.sh text` over `text`: exit 0 clean, 1 with hits. */
+export const scanMachineLocal = (
+  context: {effects: Effects; machineryRoot: string; root: string},
+  text: string
+): ProcessResult =>
+  runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
+    argv: [
+      'bash',
+      path.join(
+        context.machineryRoot,
+        '.gaia/scripts/machine-local-ref-lib.sh'
+      ),
+      'text',
+      '-',
+    ],
+    input: text,
+  });
 
 /**
  * Text bound for GitHub, with every machine-local reference replaced: the
@@ -365,15 +362,7 @@ export const scrubForGitHub = (
     scrubbed = scrubbed.replaceAll(prefix, LOCAL_REFERENCE_PLACEHOLDER);
   }
 
-  const scan = runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
-    argv: [
-      'bash',
-      path.join(machineryRoot, '.gaia/scripts/machine-local-ref-lib.sh'),
-      'text',
-      '-',
-    ],
-    input: scrubbed,
-  });
+  const scan = scanMachineLocal({effects, machineryRoot, root}, scrubbed);
 
   if (SCAN_FAILED_EXITS.has(scan.exitCode)) {
     appendEvent(effects, auditFolder, {

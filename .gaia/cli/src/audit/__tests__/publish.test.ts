@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {execFileSync} from 'node:child_process';
 import {
   BUILD_COST_END,
   BUILD_COST_START,
@@ -6,37 +7,28 @@ import {
   withBuildCost,
   withoutHeadStamp,
 } from '../build-cost.js';
-import type {AuditSummary} from '../comment.js';
 import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
-import type {PublishContext} from '../publish.js';
-import {
-  priceCalls,
-  publishVerdict,
-  recordDirectory,
-  statusDescription,
-  upsertSummaryComment,
-  writeRecord,
-} from '../publish.js';
+import {priceCalls} from '../price-calls.js';
+import {upsertSummaryComment} from '../publish-comments.js';
+import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
 import type {AuditRecord} from '../state.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
+import {recordDirectory} from '../state.js';
+import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
-
-const HEAD = 'a'.repeat(40);
-const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
-
-const contextFor = (effects: FakeEffects): PublishContext => ({
-  auditFolder: FOLDER,
-  base: 'b'.repeat(40),
-  effects,
-  machineryRoot: '/machinery',
-  mainRoot: '/main',
-  pr: 12,
-  root: '/main/.claude/worktrees/x',
-});
+import {
+  contextFor,
+  DRIVER,
+  FOLDER,
+  HEAD,
+  isGh,
+  parkDetail,
+  summary,
+} from './publish-world.js';
 
 const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   audit_folder: FOLDER,
   base: 'b'.repeat(40),
+  driver: DRIVER,
   head: HEAD,
   pr: 12,
   reason: '',
@@ -48,52 +40,11 @@ const record = (overrides: Partial<AuditRecord> = {}): AuditRecord => ({
   ...overrides,
 });
 
-const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
-  calls: [],
-  ciPreexisting: [],
-  findings: [],
-  head: HEAD,
-  isSpecialistRequested: false,
-  leftovers: [],
-  oracles: '',
-  pricedCalls: [],
-  reason: '',
-  requirementQuestions: [],
-  requirements: [],
-  route: 'specialist',
-  routeReason: 'default',
-  rulings: [],
-  securityTests: [],
-  sources: undefined,
-  specialistAuditSignal: undefined,
-  tests: [],
-  testValue: undefined,
-  verdict: 'clean',
-  wallSeconds: 0,
-  ...overrides,
-});
-
-const isGh = (call: RunCall, ...head: string[]): boolean => {
-  const [command, ...args] = argvOf(call);
-
-  return command === 'gh' && head.every((part, index) => args[index] === part);
-};
-
 // `bash <machinery>/usage.sh pr ...`, run under a deadline.
 const isUsage = (call: RunCall): boolean => {
   const argv = argvOf(call);
 
   return argv[0] === 'bash' && argv[2] === 'pr';
-};
-
-// The park script refuses an empty or over-long detail with exit 2; the
-// failure status has posted by then, so the detail is fixed before either.
-const parkDetail = (effects: FakeEffects): string | undefined => {
-  const args = effects.runs.find((run) =>
-    run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
-  )?.args;
-
-  return args?.[args.indexOf('--detail') + 1];
 };
 
 describe('writeRecord', () => {
@@ -181,17 +132,109 @@ describe('withBuildCost', () => {
 });
 
 describe('upsertSummaryComment', () => {
+  type Comment = {body: string; id: number; user: {login: string}};
+
+  const marked = (id: number, login: string): Comment => ({
+    body: `${SUMMARY_MARKER}\nsummary`,
+    id,
+    user: {login},
+  });
+  const created = ['POST', 'repos/o/r/issues/12/comments'];
+  const editedOwn = ['PATCH', 'repos/o/r/issues/comments/555'];
+
+  test.each<[string, string | undefined, Comment[], string[]]>([
+    [
+      'only another author wrote one',
+      'someone',
+      [marked(111, 'mallory')],
+      created,
+    ],
+    [
+      'the other author login contains this one',
+      'someone',
+      [marked(111, 'someone-else')],
+      created,
+    ],
+    [
+      'another author wrote one listed before this account wrote its own',
+      'someone',
+      [marked(111, 'mallory'), marked(555, 'someone')],
+      editedOwn,
+    ],
+    [
+      'this account wrote two',
+      'someone',
+      [marked(555, 'someone'), marked(666, 'someone')],
+      editedOwn,
+    ],
+    [
+      'gh api user names no account',
+      undefined,
+      [marked(111, 'mallory'), marked(555, 'someone')],
+      created,
+    ],
+  ])(
+    'edits only a summary comment the `gh api user` account wrote: %s',
+    (_title, login, comments, [method, target]) => {
+      const effects = fakeEffects({
+        onRun: (call) => {
+          if (isGh(call, 'api', 'user')) {
+            return login === undefined ? fail('HTTP 403') : ok(`${login}\n`);
+          }
+
+          const argv = argvOf(call);
+
+          if (!argv.includes('--paginate')) return undefined;
+
+          // The lookup's own filter runs over the PR's comments, as gh would.
+          return ok(
+            execFileSync('jq', ['-r', argv[argv.indexOf('--jq') + 1] ?? '.'], {
+              encoding: 'utf8',
+              input: JSON.stringify(comments),
+            })
+          );
+        },
+      });
+
+      upsertSummaryComment(contextFor(effects), 'o/r', 'body');
+
+      expect(
+        effects.runs
+          .filter((run) => run.args.includes('--method'))
+          .map((run) => run.args)
+      ).toEqual([
+        [
+          'api',
+          '--method',
+          method,
+          target,
+          '-F',
+          `body=@${FOLDER}/pr-comment.md`,
+        ],
+      ]);
+      expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
+    }
+  );
+
   test('edits the existing summary comment in place with PATCH', () => {
     const effects = fakeEffects({
-      onRun: (call) =>
-        isGh(call, 'api') && call.args.includes('--paginate') ?
-          ok('555\n666\n')
-        : undefined,
+      onRun: (call) => {
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        return isGh(call, 'api') && call.args.includes('--paginate') ?
+            ok('555\n666\n')
+          : undefined;
+      },
     });
 
     upsertSummaryComment(contextFor(effects), 'o/r', 'body');
 
     const write = effects.runs.at(-1);
+
+    // Another account's comment under the marker is never picked.
+    expect(
+      effects.runs.find((run) => run.args.includes('--paginate'))?.args.at(-1)
+    ).toContain('.user.login == "someone"');
 
     expect(write?.args).toEqual([
       'api',
@@ -206,10 +249,13 @@ describe('upsertSummaryComment', () => {
 
   test('a failed lookup throws rather than posting a duplicate comment', () => {
     const effects = fakeEffects({
-      onRun: (call) =>
-        isGh(call, 'api') && call.args.includes('--paginate') ?
-          fail('offline')
-        : undefined,
+      onRun: (call) => {
+        if (isGh(call, 'api', 'user')) return ok('someone\n');
+
+        return isGh(call, 'api') && call.args.includes('--paginate') ?
+            fail('offline')
+          : undefined;
+      },
     });
 
     expect(() =>
@@ -506,6 +552,27 @@ describe('publishVerdict', () => {
         run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
       )
     ).toBe(false);
+  });
+
+  test('the record carries the run cost the comment prices', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        pricedCalls: [
+          {costUsd: 1.234, model: 'claude-opus-5-5'},
+          {costUsd: 0.5, model: 'claude-sonnet-5-5'},
+        ],
+      })
+    );
+    expect(
+      JSON.parse(
+        effects.files.get(
+          `/main/.gaia/local/protected/audit/record-${HEAD}.json`
+        ) ?? '{}'
+      )
+    ).toMatchObject({cost_usd: 1.73});
   });
 
   test('a PR head that moved turns clean into a park with the reason', () => {

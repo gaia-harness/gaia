@@ -63,7 +63,7 @@ render_at() {
   right_side=$(printf '%s' "$plain" | sed 's/^Claude Code *//')
 }
 
-# Returns once that many detached refreshers have finished; fails after 30s,
+# Returns once $1 detached refreshers have finished; fails after 30s,
 # inside BATS_TEST_TIMEOUT.
 wait_for_refreshers() {
   local attempt
@@ -209,7 +209,7 @@ wait_for_refreshers() {
   mv "$CACHE_FILE.next" "$CACHE_FILE"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH" HOME="$TEMPORARY_HOME" COLUMNS=200 bash -c "printf '%s' '$json' | bash '$SCRIPT'" < /dev/null > /dev/null
   # A refresher still running when the next case rewrites the version file and
-  # the cache reads them as stale and calls gh.
+  # the cache would read them as stale and call gh.
   wait_for_refreshers 1
 
   echo "case: the pull state arms without gh on the render path"

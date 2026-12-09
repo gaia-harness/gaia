@@ -92,6 +92,15 @@ row_record() {
       jq --arg head "$(git -C "$REPO" rev-parse HEAD^)" '.head = $head' "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/moved.json"
       mv "$BATS_TEST_TMPDIR/moved.json" "$REPO/.gaia/local/protected/audit/record-${head}.json"
       ;;
+    no-driver | branch-driver)
+      mgf_audit_record 12 clean >/dev/null
+      if [ "$1" = no-driver ]; then
+        jq 'del(.driver)' "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/driver.json"
+      else
+        jq '.driver = "/elsewhere/.claude/worktrees/x/.gaia/cli/gaia"' "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/driver.json"
+      fi
+      mv "$BATS_TEST_TMPDIR/driver.json" "$REPO/.gaia/local/protected/audit/record-${head}.json"
+      ;;
     unparsable)
       mkdir -p "$REPO/.gaia/local/protected/audit"
       printf '{"verdict":"clean","pr":12,' > "$REPO/.gaia/local/protected/audit/record-${head}.json"
@@ -122,6 +131,8 @@ missing|deny|has no audit record for its head
 stale-head|deny|An audit of an earlier head does not count
 other-pr|deny|names pull request 31, not 12
 wrong-head-field|deny|so it does not clear this merge
+no-driver|deny|no recorded driver
+branch-driver|deny|/elsewhere/.claude/worktrees/x/.gaia/cli/gaia
 unparsable|deny|does not parse as a record
 not-an-object|deny|does not parse as a record
 retargeted|deny|is not on its base branch
@@ -608,7 +619,7 @@ CASES
 }
 
 # A record check that dies before printing a decision (here SIGKILLed at its
-# base-ancestry read, the last step before its allow) must not reach the
+# base-ancestry read) must not reach the
 # harness as an allow: an empty answer from a dead check is not a clean record.
 # The git wrapper kills only its own parent, the record check's subshell, and
 # only on the ancestry read against a remote-tracking ref, so every other git

@@ -66,11 +66,14 @@ const quietSignal: SpecialistAuditSignal = {
 
 // Mockup (a): a clean default audit with no findings.
 const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
+  accepted: [],
   calls: [call('Brief', 12), call('Review', 211), call('Test value check', 27)],
   ciPreexisting: [],
   findings: [],
   head: '4e7beff99'.padEnd(40, '0'),
+  isEveryStageRun: true,
   isSpecialistRequested: false,
+  isUnattended: false,
   leftovers: [],
   oracles: '',
   pricedCalls: [
@@ -97,6 +100,7 @@ const summary = (overrides: Partial<AuditSummary> = {}): AuditSummary => ({
     usedPrDescription: true,
   },
   specialistAuditSignal: quietSignal,
+  stoppingFindings: [],
   tests: [],
   testValue: {checked: 0, recorded: 0},
   verdict: 'clean',
@@ -113,7 +117,7 @@ describe('renderComment', () => {
         '',
         '**Audit** of `4e7beff99`: no findings. $1.12, 4m10s, 3 model calls.',
         '',
-        'Specialist audit not offered: no signal path changed and the review raised no Critical, Major or security finding.',
+        'Specialist audit not offered: no signal path changed, the review left no Critical or Major unfixed, and it raised no security finding.',
         '',
         '**Judged against:** the PR description and 12 captured prompts from 2 sessions; no closing issues. 3 requirements:',
         '- R1 (prompt): Keep the flag',
@@ -153,6 +157,43 @@ describe('renderComment', () => {
     );
   });
 
+  test('sources read to the end with no requirement say the audit judged the code alone', () => {
+    const text = renderComment(
+      summary({
+        requirements: [],
+        sources: {
+          captureRows: 29,
+          droppedRows: 0,
+          issues: [7],
+          sessions: 2,
+          usedPrDescription: true,
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.'
+    );
+    expect(text).not.toContain('**Judged against:**');
+  });
+
+  test('unfixed and security findings share one subject in the offer clause', () => {
+    const text = renderComment(
+      summary({
+        specialistAuditSignal: {
+          findingCounts: {critical: 1, major: 0, security: 2},
+          firedPaths: [],
+          isFired: true,
+          reasons: [],
+        },
+      })
+    );
+
+    expect(text).toContain(
+      'the review left 1 Critical finding unfixed and raised 2 security findings.'
+    );
+  });
+
   test('fixed findings with a fired signal name the offer as counts and kinds of reason', () => {
     const text = renderComment(
       summary({
@@ -174,7 +215,7 @@ describe('renderComment', () => {
       '**Audit** of `4e7beff99`: 2 Major findings, all fixed. $1.12, 4m10s, 3 model calls.'
     );
     expect(text).toContain(
-      '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review raised 2 Major findings.'
+      '**Specialist audit offered** for 2 kinds of reason: 3 changed paths are audit machinery or in the signal file (`a.sh`, `b.ts`, 1 more), and the review left 2 Major findings unfixed.'
     );
     expect(text).toContain(
       'The audit wrote 2 security tests for the fixes; all pass.\n- `t/a.bats`\n- `t/b.bats`\n'
@@ -252,7 +293,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review raised 7 Major findings.'
+      'Run after the audit, because no one was there to offer it to: 5 signal paths changed and the review left 7 Major findings unfixed.'
     );
   });
 
@@ -313,7 +354,7 @@ describe('renderComment', () => {
     );
   });
 
-  test('a reason that ends in a period does not end the opening line in two', () => {
+  test('a reason that ends in a period ends the opening line with one period', () => {
     const text = renderComment(
       summary({reason: 'the retry path is not covered.', verdict: 'parked'})
     );
@@ -331,6 +372,21 @@ describe('renderComment', () => {
     const text = renderComment(summary({reason, verdict: 'parked'}));
 
     expect(text).toContain(`parked because ${shown}\n`);
+  });
+
+  test('a diverted security finding the run did not fix is counted as not fixed', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({id: 'F1', isSecurity: true}),
+          finding({id: 'F2', isSecurity: true, outcome: 'recorded'}),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      'Diverted security findings: 2, 1 not fixed (recorded locally, not shown).'
+    );
   });
 
   test('a diverted security finding appears only as a count', () => {

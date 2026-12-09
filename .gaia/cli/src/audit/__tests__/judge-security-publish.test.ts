@@ -2,10 +2,11 @@ import {describe, expect, test} from 'vitest';
 import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import {judgeFinding} from '../judge.js';
+import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
 import type {FlowSteps} from '../run.js';
-import {runFlow, settleLeftovers} from '../run.js';
+import {runFlow} from '../run.js';
 import type {
   Finding,
   FlowContext,
@@ -135,7 +136,8 @@ const auditSecurityFinding = async (
         isCommitted: isRedirect && redirect.isCommitted,
       };
     },
-    runOracles: () => '',
+    runOracles: async () => '',
+    runProseCheck: async () => {},
     runPrReview: async () => [],
     runReview: async (_context, {step}) => {
       if (step !== 'review') return [];
@@ -169,6 +171,7 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
     isSpecialistRequested: true,
     pricedCalls: [],
     reason,
+    stoppingFindings: [],
     verdict,
     wallSeconds: 0,
   };
@@ -177,6 +180,7 @@ const publishedSurfaces = ({calls, context, reason, verdict}: Audit) => {
     {
       auditFolder: context.auditFolder,
       base: 'b'.repeat(40),
+      driver: '/main/.gaia/cli/gaia',
       effects,
       machineryRoot: context.machineryRoot,
       mainRoot: context.mainRoot,

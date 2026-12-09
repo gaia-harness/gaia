@@ -96,11 +96,12 @@ const harness = (script: Script): Harness => {
 
       return fixOutcome(label, isCommitted);
     },
-    runOracles: () => {
+    runOracles: async () => {
       log.push('oracles');
 
       return '';
     },
+    runProseCheck: async () => {},
     runPrReview: async () => {
       log.push('pr review');
 
@@ -406,6 +407,36 @@ describe('after the bound', () => {
       'fix ci',
       'review ci-fix-review c0...c1',
       'challenge ',
+      'ci',
+    ]);
+  });
+
+  test('the prose check runs after the final gate from the starting head, and after a CI fix from its start', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical'}],
+          kind: 'new-failures',
+        },
+        {kind: 'green'},
+      ],
+    });
+
+    run.steps.runProseCheck = async (_context, since) => {
+      run.log.push(`prose since ${since}`);
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((entry) =>
+        /^(?:final gate|prose|worthiness|ci)/u.test(entry)
+      )
+    ).toEqual([
+      expect.stringMatching(/^final gate/u),
+      'prose since head-1',
+      'worthiness',
+      'ci',
+      'prose since c0',
       'ci',
     ]);
   });

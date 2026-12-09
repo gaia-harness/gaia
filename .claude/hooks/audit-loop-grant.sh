@@ -13,7 +13,8 @@
 # grant):
 #
 #   1. The whole submitted prompt is exactly the line `audit-grant <n>`,
-#      `audit-accept`, `audit-accept-finding <n>` or `pr-review-accept pr-<n>`. A line pasted inside
+#      `audit-accept`, `audit-accept-finding <n>`, `pr-review-accept pr-<n>`
+#      or `audit-accept <pr> <n>: <reason>`. A line pasted inside
 #      longer text, quoted in a question or mentioned in passing is rejected,
 #      so no copied, quoted or generated text ever grants. The grammar and its parser live in
 #      audit-loop-state-lib.sh (gaia_loop_parse_line); this hook never
@@ -34,11 +35,21 @@
 #      appends records whose entrypoint is not `cli` to the same transcript.
 #      The UserPromptSubmit event alone is not proof a person typed the line.
 #      A session's first prompt can fail this check too: until a record
-#      carrying `entrypoint` is written, it is refused.
+#      carrying `entrypoint` is written, it is refused. `audit-accept <pr>
+#      <n>: <reason>` also admits the IDE extension (`claude-vscode`) and the
+#      desktop app (`claude-desktop`), where an adopter may read the park.
 #
 # `pr-review-accept pr-<n>` needs no checkpoint: it records one undecided
 # finding of the branch's PR review record as accepted, and says why when it
 # declines (rule 2 does not apply to it).
+#
+# `audit-accept <pr> <n>: <reason>` needs no checkpoint either: it accepts
+# finding n of the last `gaia audit run` park on that PR as by design. The
+# finding comes from the numbered stopping file the driver wrote on that park,
+# never from the prompt, and lands with the reason in `accept-<head>.json`
+# beside the verdict records. A rerun on the same head clears once every
+# stopping finding is accepted; on a new head the accepts become rulings in
+# the audit's brief.
 #
 # Other channels. An AskUserQuestion selection is recorded only by
 # audit-loop-ask-grant.sh, and only against a question the bound hook pinned
@@ -155,16 +166,20 @@ case "$parsed" in
   malformed)
     gline="$(gaia_loop_grant_line 1)"
     gline="${gline% 1} <n>"
-    malformed_message="Not recorded: the whole prompt must be exactly $gline (n from 1 to 10), exactly $(gaia_loop_accept_line), exactly audit-accept-finding <n> (n from the checkpoint's list), or exactly pr-review-accept pr-<n>, with nothing else in the message."
+    malformed_message="Not recorded: the whole prompt must be exactly $gline (n from 1 to 10), exactly $(gaia_loop_accept_line), exactly audit-accept-finding <n> (n from the checkpoint's list), exactly pr-review-accept pr-<n>, or exactly audit-accept <pr> <n>: <reason> on one line, with nothing else in the message."
     _gl_say "$malformed_message" "$malformed_message $_GL_NOTHING_RECORDED_FOR_CLAUDE If the person was only mentioning the line, answer them normally; otherwise tell them this."
     exit 0
     ;;
 esac
 
-# Interactive check.
+# Interactive check. Maintainer ruling: "Entrypoints cli, claude-vscode, claude-desktop for audit-accept only."
 transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // "" | strings' 2>/dev/null)" || transcript=""
+interactive_entrypoints=cli
+case "$parsed" in
+  "accept-park "*) interactive_entrypoints="cli claude-vscode claude-desktop" ;;
+esac
 interactive_exit_status=0
-gaia_loop_session_is_interactive "$transcript" || interactive_exit_status=$?
+gaia_loop_session_is_interactive "$transcript" "$interactive_entrypoints" || interactive_exit_status=$?
 case "$interactive_exit_status" in
   0) ;;
   2)
@@ -196,6 +211,19 @@ fi
 
 branch=""
 branch="$(gaia_loop_key "$cwd" 2>/dev/null)" || branch=""
+
+# An accept of a parked audit finding needs no checkpoint.
+case "$parsed" in
+  "accept-park "*)
+    # shellcheck source=/dev/null
+    if ! . "$_gl_hook_root/.claude/hooks/lib/audit-park-accept.sh" 2>/dev/null; then
+      _gl_say "Not recorded: the audit accept library was not found next to this hook."
+      exit 0
+    fi
+    gaia_record_park_accept "$main" "$parsed" "$session_id"
+    exit 0
+    ;;
+esac
 
 # A PR review accept needs no pending checkpoint: it names one undecided finding
 # of the branch's review record and appends to the accept file the record

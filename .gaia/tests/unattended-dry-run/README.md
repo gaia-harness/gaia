@@ -34,7 +34,7 @@ The iteration reaches no question before it parks, so `--append-system-prompt` t
 - `answered`: the session called `AskUserQuestion`, and every call got a tool result.
 - `decision-log`: the decision log holds the gate's entry for that question, carrying this session's id.
 - `parked`: the parked marker names `audit-checkpoint`, the fixture's pull request and the branch head origin holds.
-- `comment`: the stub recorded the park comment with its `audit-grant <n>` line.
+- `comment`: the stub recorded the `audit-checkpoint` park comment.
 
 The checkpoint is forced: the pull request branch's audit loop state holds six rounds at `checkpoint_round: 6`, and the switch sets an audit budget of zero units. The first unit dispatch is denied at the round-count checkpoint, the budget declines to answer it, and the denial tells an unattended run to park.
 

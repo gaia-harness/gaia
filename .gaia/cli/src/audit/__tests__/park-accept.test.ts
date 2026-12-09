@@ -1,0 +1,764 @@
+import {describe, expect, onTestFinished, test, vi} from 'vitest';
+import type {StoppingFinding} from '../accept.js';
+import {acceptedPark, earlierAccepts, numberStopping} from '../accept.js';
+import {auditFlow} from '../audit-flow.js';
+import type {AuditSummary} from '../comment.js';
+import {publishVerdict} from '../publish.js';
+import {flowSteps} from '../run.js';
+import type {Finding} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
+
+const RECORDS = '/main/.gaia/local/protected/audit';
+const STOPPING = `${RECORDS}/stopping-12.json`;
+const OTHER_HEAD = 'c'.repeat(40);
+const BASE = 'b'.repeat(40);
+
+const finding = (overrides: Partial<Finding>): Finding => ({
+  category: 'defect',
+  failureScenario: 'a null id crashes the reader',
+  file: 'src/a.ts',
+  id: 'review#1',
+  isSecurity: false,
+  line: 3,
+  notes: [],
+  outcome: 'open',
+  severity: 'Major',
+  source: 'review',
+  summary: 'the reader dereferences a null id',
+  ...overrides,
+});
+
+const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
+  if (isGh(call, 'repo', 'view')) return ok('o/r\n');
+
+  if (isGh(call, 'pr', 'view')) return ok(`${HEAD}\n`);
+
+  return undefined;
+};
+
+const published = (overrides: Partial<AuditSummary>): FakeEffects => {
+  const effects = fakeEffects({onRun: github});
+
+  publishVerdict(contextFor(effects), summary(overrides));
+
+  return effects;
+};
+
+const parkArguments = (effects: FakeEffects): readonly string[] =>
+  effects.runs.find((run) =>
+    run.args.some((argument) => argument.endsWith('autonomy-park.sh'))
+  )?.args ?? [];
+
+const stoppingFile = (
+  effects: FakeEffects
+): {findings: StoppingFinding[]; head: string} =>
+  JSON.parse(effects.files.get(STOPPING) ?? '{}') as {
+    findings: StoppingFinding[];
+    head: string;
+  };
+
+// Left open after the last stage, so accepting it all clears the head.
+const parked = {
+  isEveryStageRun: true,
+  reason: 'a confirmed Major was left open: review#2',
+  stoppingFindings: [
+    finding({id: 'review#2', severity: 'Major'}),
+    finding({
+      file: 'src/b.ts',
+      id: 'review#1',
+      isSecurity: true,
+      severity: 'Critical',
+    }),
+  ],
+  verdict: 'parked',
+} as const;
+
+describe('a park that stopped on findings', () => {
+  test('numbers them most severe first in the stopping file, and the park script never comments', () => {
+    const effects = published(parked);
+
+    expect(stoppingFile(effects)).toMatchObject({
+      findings: [
+        {id: 'review#1', isSecurity: true, number: 1, severity: 'Critical'},
+        {id: 'review#2', number: 2, severity: 'Major'},
+      ],
+      head: HEAD,
+    });
+    expect(parkArguments(effects)).toContain('--no-comment');
+  });
+
+  test('interactive: the summary comment carries what a person can do, with one accept line per finding and no park comment', () => {
+    const effects = published(parked);
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain('**What you can do**');
+    expect(comment).toContain('audit-accept 12 1: <why this is by design>');
+    expect(comment).toContain('audit-accept 12 2: <why this is by design>');
+    expect(comment).toContain(
+      '> **1. Critical** · a security finding (details kept on your machine)'
+    );
+    expect(comment).not.toContain('src/b.ts');
+    expect(effects.files.has(`${FOLDER}/park-comment.md`)).toBe(false);
+  });
+
+  test('unattended: the park script posts the rendered park comment, and the summary comment drops the block', () => {
+    const effects = published({...parked, isUnattended: true});
+    const park = effects.files.get(`${FOLDER}/park-comment.md`) ?? '';
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).not.toContain('--no-comment');
+    expect(parkCall[parkCall.indexOf('--body-file') + 1]).toBe(
+      `${FOLDER}/park-comment.md`
+    );
+    expect(park.startsWith('**The audit stopped')).toBe(true);
+    expect(park).toContain(
+      '**The audit stopped on this pull request and needs you.**'
+    );
+    expect(park).toContain('> **2. Major** · `src/a.ts:3`');
+    expect(park).toContain(
+      '<main checkout>/.gaia/cli/gaia audit run --pr 12 --root "$PWD"'
+    );
+    expect(park).toContain(`commit ${HEAD.slice(0, 7)}.`);
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
+      'What you can do'
+    );
+  });
+
+  test('a park with more findings than an accept line can number offers no accept line and says why', () => {
+    const effects = published({
+      ...parked,
+      stoppingFindings: Array.from({length: 100}, (_, index) =>
+        finding({id: `review#${index + 1}`})
+      ),
+    });
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain('**Accepting is not available:**');
+    expect(comment).not.toContain('audit-accept 12');
+  });
+
+  test('unattended: a park comment the reference scan flags is not handed to the park script, which still parks', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.options?.input?.startsWith('**The audit stopped') === true ?
+          fail('line 3: a machine-local reference')
+        : github(call),
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).toContain('--no-comment');
+    expect(parkCall).not.toContain('--body-file');
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'audit-accept 12 1: <why this is by design>'
+    );
+  });
+
+  test('a merge-base park script without the comment flags is handed the detail alone', () => {
+    const effects = fakeEffects({onRun: github});
+
+    effects.files.set(
+      '/machinery/.gaia/scripts/autonomy-park.sh',
+      'usage: autonomy-park.sh --reason <code> [--detail <text>]\n'
+    );
+    publishVerdict(
+      contextFor(effects),
+      summary({...parked, isUnattended: true})
+    );
+
+    const parkCall = parkArguments(effects);
+
+    expect(parkCall).toContain('--detail');
+    expect(parkCall).not.toContain('--no-comment');
+    expect(parkCall).not.toContain('--body-file');
+    // That script's own comment has no accept line, so the summary carries them.
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'audit-accept 12 1: <why this is by design>'
+    );
+  });
+
+  test('the unfixed diverted security findings go to the local security record, with their detail', () => {
+    const effects = published({
+      ...parked,
+      findings: [
+        finding({id: 'review#3', isSecurity: true, outcome: 'fixed'}),
+        finding({id: 'review#4', isSecurity: true, outcome: 'recorded'}),
+        finding({id: 'review#5', outcome: 'recorded'}),
+      ],
+    });
+
+    expect(
+      JSON.parse(effects.files.get(`${RECORDS}/security-12.json`) ?? '{}')
+    ).toEqual({
+      findings: [
+        {
+          failureScenario: 'a null id crashes the reader',
+          file: 'src/a.ts',
+          id: 'review#4',
+          line: 3,
+          outcome: 'recorded',
+          severity: 'Major',
+          summary: 'the reader dereferences a null id',
+        },
+      ],
+      head: HEAD,
+      pr: 12,
+      schema: 1,
+    });
+  });
+
+  test('a park on anything but findings offers no accept and empties the stopping file', () => {
+    const effects = published({
+      reason: 'CI red: lint',
+      verdict: 'parked',
+    });
+
+    expect(stoppingFile(effects).findings).toEqual([]);
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
+      'It stopped before it could finish:\n\n> CI red: lint'
+    );
+    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).not.toContain(
+      'audit-accept'
+    );
+  });
+});
+
+const acceptContext = (effects: FakeEffects) => ({
+  base: BASE,
+  effects,
+  mainRoot: '/main',
+  pr: 12,
+});
+
+const seedAccepts = (
+  effects: FakeEffects,
+  head: string,
+  numbers: readonly number[]
+): void => {
+  const stopping = numberStopping(parked.stoppingFindings);
+
+  effects.files.set(
+    `${RECORDS}/accept-${head}.json`,
+    JSON.stringify({
+      accepted: numbers.map((number) => ({
+        at: '2026-12-08T00:00:00Z',
+        finding: stopping[number - 1],
+        reason: `reason ${number}`,
+      })),
+      head,
+      pr: 12,
+      schema: 1,
+    })
+  );
+};
+
+describe('accepts', () => {
+  test('clear the parked head only once every stopping finding is accepted', () => {
+    const effects = published(parked);
+
+    seedAccepts(effects, HEAD, [2]);
+    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
+
+    seedAccepts(effects, HEAD, [2, 1]);
+    expect(
+      acceptedPark(acceptContext(effects), HEAD)?.map(({reason}) => reason)
+    ).toEqual(['reason 1', 'reason 2']);
+    expect(acceptedPark(acceptContext(effects), OTHER_HEAD)).toBeUndefined();
+  });
+
+  test.each<[string, Partial<StoppingFinding>, boolean]>([
+    ['the same id, file and summary', {}, true],
+    ['the same number, file and summary, another id', {id: 'review#9'}, false],
+    [
+      'the same number, id and summary, another file',
+      {file: 'src/z.ts'},
+      false,
+    ],
+    [
+      'the same number, id and file, another summary',
+      {summary: 'the writer drops the last row'},
+      false,
+    ],
+  ])(
+    'an accept of a finding with %j clears the stopping finding only on a full match',
+    (_case, differences, isCleared) => {
+      const effects = fakeEffects();
+      const stopping = numberStopping([finding({})]);
+
+      effects.files.set(
+        STOPPING,
+        JSON.stringify({
+          base: BASE,
+          findings: stopping,
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+      effects.files.set(
+        `${RECORDS}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: [
+            {
+              at: '2026-12-08T00:00:00Z',
+              finding: {...stopping[0], ...differences},
+              reason: 'by design',
+            },
+          ],
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      expect(acceptedPark(acceptContext(effects), HEAD)).toEqual(
+        isCleared ? [{finding: stopping[0], reason: 'by design'}] : undefined
+      );
+      expect(effects.runs).toEqual([]);
+    }
+  );
+
+  test('on another head become rulings, never clearing it', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.command === 'find' ?
+          ok(
+            `${RECORDS}/accept-${HEAD}.json\n${RECORDS}/accept-${OTHER_HEAD}.json\n`
+          )
+        : undefined,
+    });
+
+    seedAccepts(effects, HEAD, [1]);
+    seedAccepts(effects, OTHER_HEAD, [2]);
+
+    expect(
+      earlierAccepts(acceptContext(effects), OTHER_HEAD).map(
+        ({reason}) => reason
+      )
+    ).toEqual(['reason 1']);
+  });
+
+  test('a partial accept on the parked head enters the rerun brief as a ruling', async () => {
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    effects.files.set(
+      STOPPING,
+      JSON.stringify({
+        base: BASE,
+        findings: numberStopping(parked.stoppingFindings),
+        head: HEAD,
+        isEveryStageRun: true,
+        pr: 12,
+        schema: 1,
+      })
+    );
+    seedAccepts(effects, HEAD, [2]);
+
+    // The run stops at the review step, after the brief is written.
+    await expect(
+      auditFlow({
+        call: () => {
+          throw new Error('stop here');
+        },
+        effects,
+        options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+        preflight: {
+          auditFolder: FOLDER,
+          base: 'b'.repeat(40),
+          machineryRoot: '/machinery',
+          preAuditHead: HEAD,
+          runFolder: '/main/.gaia/local/runs/feat/x',
+        },
+        state: emptyAuditState(),
+      } as unknown as Parameters<typeof auditFlow>[0])
+    ).rejects.toThrow('cannot read the review-brief prompt');
+
+    // The review reads the brief for a ruling alone, with no requirement.
+    expect(effects.files.get(`${FOLDER}/brief.md`)).toContain(
+      'Their reason: reason 2'
+    );
+  });
+
+  test('a rerun from another merge base than the park reviewed from clears nothing and goes to review', async () => {
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    // The stopping file as the park itself wrote it, reviewed from BASE.
+    effects.files.set(STOPPING, published(parked).files.get(STOPPING) ?? '');
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    const state = emptyAuditState();
+
+    await expect(
+      auditFlow({
+        call: () => {
+          throw new Error('stop here');
+        },
+        effects,
+        options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+        preflight: {
+          auditFolder: FOLDER,
+          base: 'd'.repeat(40),
+          machineryRoot: '/machinery',
+          preAuditHead: HEAD,
+          runFolder: '/main/.gaia/local/runs/feat/x',
+        },
+        state,
+      } as unknown as Parameters<typeof auditFlow>[0])
+    ).rejects.toThrow('cannot read the review-brief prompt');
+
+    expect(state.accepted).toEqual(emptyAuditState().accepted);
+  });
+
+  test.each([
+    ['the parked head', HEAD],
+    ['an earlier head', OTHER_HEAD],
+  ])(
+    'a security accept on %s puts none of its location, summary or reason in the brief',
+    async (_case, acceptHead) => {
+      const stopping = numberStopping([
+        finding({
+          file: 'src/auth/session-token.ts',
+          id: 'review#1',
+          isSecurity: true,
+          line: 41,
+          severity: 'Critical',
+          summary: 'the session token is compared without constant time',
+        }),
+        finding({id: 'review#2'}),
+        // Never accepted, so the park is not settled and the brief is written.
+        finding({file: 'src/c.ts', id: 'review#3', severity: 'Minor'}),
+      ]);
+      const securityReason = 'the gateway already rate limits token guesses';
+      const accepts = JSON.stringify({
+        accepted: [
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: stopping[0],
+            reason: securityReason,
+          },
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: stopping[1],
+            reason: 'ids are never null here',
+          },
+        ],
+        head: acceptHead,
+        pr: 12,
+        schema: 1,
+      });
+      // An empty PR description and no captures, so no distiller call runs.
+      const effects = fakeEffects({
+        onRun: (call) => {
+          if (isGh(call, 'pr', 'view')) {
+            return ok(JSON.stringify({body: '', closingIssuesReferences: []}));
+          }
+
+          return call.command === 'find' ?
+              ok(`${RECORDS}/accept-${acceptHead}.json\n`)
+            : undefined;
+        },
+      });
+
+      effects.files.set(
+        STOPPING,
+        JSON.stringify({
+          base: BASE,
+          findings: stopping,
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+      effects.files.set(`${RECORDS}/accept-${acceptHead}.json`, accepts);
+
+      // The run stops at the review step, after the brief is written.
+      await expect(
+        auditFlow({
+          call: () => {
+            throw new Error('stop here');
+          },
+          effects,
+          options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+          preflight: {
+            auditFolder: FOLDER,
+            base: BASE,
+            machineryRoot: '/machinery',
+            preAuditHead: HEAD,
+            runFolder: '/main/.gaia/local/runs/feat/x',
+          },
+          state: emptyAuditState(),
+        } as unknown as Parameters<typeof auditFlow>[0])
+      ).rejects.toThrow('cannot read the review-brief prompt');
+
+      const brief = effects.files.get(`${FOLDER}/brief.md`);
+
+      // The other accept of the same file shows the accepts reached the brief.
+      expect(brief).toContain('ids are never null here');
+      expect(brief).not.toContain('src/auth/session-token.ts');
+      expect(brief).not.toContain(
+        'the session token is compared without constant time'
+      );
+      expect(brief).not.toContain(securityReason);
+    }
+  );
+
+  // The hook that records an accept, the guard that keeps Claude from scheduling
+  // the line, the libraries they load and the settings that register them: each
+  // runs from the audited branch's own tree.
+  test.each([
+    '.claude/hooks/audit-loop-grant.sh',
+    '.claude/hooks/block-scheduled-audit-line.sh',
+    '.claude/hooks/lib/audit-park-accept.sh',
+    '.claude/hooks/lib/jq-availability.sh',
+    '.claude/settings.json',
+    'apps/web/.claude/settings.json',
+    '.gaia/scripts/audit-budget-lib.sh',
+    '.gaia/scripts/audit-key-lib.sh',
+    '.gaia/scripts/audit-loop-allowance-lib.sh',
+    '.gaia/scripts/audit-loop-automatic-lib.sh',
+    '.gaia/scripts/audit-loop-eval.sh',
+    '.gaia/scripts/audit-loop-report-lib.sh',
+    '.gaia/scripts/audit-loop-round-lib.sh',
+    '.gaia/scripts/audit-loop-signals-lib.sh',
+    '.gaia/scripts/audit-loop-state-lib.sh',
+    '.gaia/scripts/audit-loop-stop-lib.sh',
+    '.gaia/scripts/audit-triage-lib.sh',
+    '.gaia/scripts/audit-veto-lib.sh',
+    '.gaia/scripts/audit-veto-spans-lib.sh',
+    '.gaia/scripts/branch-authorship-lib.sh',
+    '.gaia/scripts/branch-name-lib.sh',
+    '.gaia/scripts/context-checkpoint-lib.sh',
+    '.gaia/scripts/exclusive-lock-lib.sh',
+    '.gaia/scripts/filing-outcomes-lib.sh',
+    '.gaia/scripts/main-root-lib.sh',
+  ])(
+    'a pull request that changes %s has no accept clear its parked head or enter its brief',
+    async (changed) => {
+      const effects = fakeEffects({
+        onRun: (call) => {
+          if (isGh(call, 'pr', 'view')) {
+            return ok(JSON.stringify({body: '', closingIssuesReferences: []}));
+          }
+
+          if (call.command === 'find') {
+            return ok(`${RECORDS}/accept-${OTHER_HEAD}.json\n`);
+          }
+
+          // Git as it answers when the pull request changes this one file: a
+          // diff limited to other paths comes back empty.
+          const paths = call.args.slice(call.args.indexOf('--') + 1);
+          const isSeen =
+            call.args.includes('diff') &&
+            (!call.args.includes('--') ||
+              paths.some(
+                (entry) => changed === entry || changed.startsWith(`${entry}/`)
+              ));
+
+          if (!isSeen) return undefined;
+
+          // Only a quiet diff reports a change through its exit code.
+          return call.args.includes('--quiet') ? fail('') : ok(`${changed}\n`);
+        },
+      });
+
+      effects.files.set(STOPPING, published(parked).files.get(STOPPING) ?? '');
+      // Every finding accepted on the parked head, and one on an earlier head.
+      seedAccepts(effects, HEAD, [1, 2]);
+      seedAccepts(effects, OTHER_HEAD, [1]);
+
+      const state = emptyAuditState();
+
+      // Reaching the review step is what shows the head was not cleared.
+      await expect(
+        auditFlow({
+          call: () => {
+            throw new Error('stop here');
+          },
+          effects,
+          options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+          preflight: {
+            auditFolder: FOLDER,
+            base: BASE,
+            machineryRoot: '/machinery',
+            preAuditHead: HEAD,
+            runFolder: '/main/.gaia/local/runs/feat/x',
+          },
+          state,
+        } as unknown as Parameters<typeof auditFlow>[0])
+      ).rejects.toThrow('cannot read the review');
+
+      expect(state.accepted).toEqual(emptyAuditState().accepted);
+
+      const brief = effects.files.get(`${FOLDER}/brief.md`);
+
+      expect(brief).toBeDefined();
+      expect(brief).not.toContain('reason 1');
+      expect(brief).not.toContain('reason 2');
+    }
+  );
+
+  test('a rerun that accepts every finding of a park that cut the audit short ends only after the PR review, the final gate and the later stages', async () => {
+    const ran: string[] = [];
+    const unchanged = {
+      after: HEAD,
+      before: HEAD,
+      heldOut: [],
+      isCommitted: false,
+    };
+
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    vi.spyOn(flowSteps, 'runPrReview').mockImplementation(async () => {
+      ran.push('PR review');
+
+      return [];
+    });
+    vi.spyOn(flowSteps, 'challengeFindings').mockResolvedValue();
+    vi.spyOn(flowSteps, 'repairFinalGate').mockImplementation(async () => {
+      ran.push('final gate');
+
+      return unchanged;
+    });
+    vi.spyOn(flowSteps, 'runProseCheck').mockImplementation(async () => {
+      ran.push('prose check');
+
+      return undefined;
+    });
+    vi.spyOn(flowSteps, 'runOracles').mockImplementation(async () => {
+      ran.push('oracles');
+
+      return '';
+    });
+    vi.spyOn(flowSteps, 'runWorthiness').mockImplementation(async () => {
+      ran.push('worthiness');
+    });
+    vi.spyOn(flowSteps, 'waitForCi').mockImplementation(async () => {
+      ran.push('CI wait');
+
+      return {kind: 'green'};
+    });
+
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    effects.files.set(
+      STOPPING,
+      published({...parked, isEveryStageRun: false}).files.get(STOPPING) ?? ''
+    );
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    // Resolving is what lets the driver publish clean.
+    await auditFlow({
+      call: () => {
+        throw new Error('every model-calling stage is faked');
+      },
+      effects,
+      options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+      preflight: {
+        auditFolder: FOLDER,
+        base: BASE,
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state: emptyAuditState(),
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(ran).toEqual([
+      'PR review',
+      'final gate',
+      'prose check',
+      'oracles',
+      'worthiness',
+      'CI wait',
+    ]);
+  });
+
+  test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {
+    const effects = published(parked);
+
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    const state = emptyAuditState();
+
+    await auditFlow({
+      call: () => {
+        throw new Error('no model call may run');
+      },
+      effects,
+      options: {
+        isSpecialist: false,
+        mainRoot: '/main',
+        pr: 12,
+        root: '/main/.claude/worktrees/x',
+      },
+      preflight: {
+        auditFolder: FOLDER,
+        base: 'b'.repeat(40),
+        machineryRoot: '/machinery',
+        preAuditHead: HEAD,
+        runFolder: '/main/.gaia/local/runs/feat/x',
+      },
+      state,
+    } as unknown as Parameters<typeof auditFlow>[0]);
+
+    expect(state.accepted).toHaveLength(2);
+
+    const cleared = fakeEffects({onRun: github});
+
+    publishVerdict(
+      contextFor(cleared),
+      summary({accepted: state.accepted, verdict: 'clean'})
+    );
+
+    expect(
+      JSON.parse(
+        cleared.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}'
+      ) as unknown
+    ).toMatchObject({
+      accepted: [
+        {id: 'review#1', reason: 'reason 1'},
+        {id: 'review#2', reason: 'reason 2'},
+      ],
+      verdict: 'clean',
+    });
+
+    const comment = cleared.files.get(`${FOLDER}/pr-comment.md`) ?? '';
+
+    expect(comment).toContain(
+      'Accepted by a person as by design: `src/a.ts:3` the reader dereferences a null id. Reason: reason 2'
+    );
+    expect(comment).toContain(
+      'Accepted by a person as by design: a security finding (recorded locally, not shown).'
+    );
+    expect(comment).not.toContain('reason 1');
+  });
+});

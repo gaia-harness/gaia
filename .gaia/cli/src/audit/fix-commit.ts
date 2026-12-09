@@ -12,7 +12,7 @@ import {
   trackedChanges,
   untrackedPaths,
 } from './fix-session.js';
-import {runBounded} from './gate.js';
+import {runBoundedAsync} from './gate.js';
 import {AuditStop} from './model.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
@@ -133,9 +133,10 @@ const applyCannotFix = (
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
-    // The flow parks on a protected Critical; a Minor or Major is recorded
-    // for a human and never parks.
-    finding.outcome = 'protected';
+    // The flow parks on a protected Critical. A protected Major stays open,
+    // so the judge rules on it like any other confirmed Major; a Minor is
+    // recorded for a human.
+    if (finding.severity !== 'Major') finding.outcome = 'protected';
 
     return;
   }
@@ -202,11 +203,11 @@ export const applyDispositions = async (
  * Stages the declared and changed paths, commits through the hooks and
  * pushes; returns the committed paths, none when nothing was staged.
  */
-export const commitAndPush = (
+export const commitAndPush = async (
   session: FixSession,
   label: string,
   record: FixRecord
-): string[] => {
+): Promise<string[]> => {
   const paths = new Set([
     ...declaredPaths(session),
     ...trackedChanges(session.context),
@@ -234,15 +235,19 @@ export const commitAndPush = (
     return [];
   }
 
-  const commit = runBounded(session.context, COMMIT_TIMEOUT_SECONDS, [
-    'git',
-    '-C',
-    session.context.root,
-    'commit',
-    '-q',
-    '-m',
-    `fix(audit): address ${label.replaceAll('-', ' ')} findings`,
-  ]);
+  const commit = await runBoundedAsync(
+    session.context,
+    COMMIT_TIMEOUT_SECONDS,
+    [
+      'git',
+      '-C',
+      session.context.root,
+      'commit',
+      '-q',
+      '-m',
+      `fix(audit): address ${label.replaceAll('-', ' ')} findings`,
+    ]
+  );
 
   if (commit.exitCode !== 0) {
     const output = (commit.stdout + commit.stderr).trim().slice(-300);
@@ -256,7 +261,7 @@ export const commitAndPush = (
 
   excludeUntracked(session.context);
 
-  const push = runBounded(session.context, PUSH_TIMEOUT_SECONDS, [
+  const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
     'git',
     '-C',
     session.context.root,

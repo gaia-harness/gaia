@@ -12,7 +12,7 @@ import {
   verifyWithRetry,
   workingTreeId,
 } from './fix-session.js';
-import {runBounded} from './gate.js';
+import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {FlowContext} from './state.js';
@@ -61,19 +61,23 @@ const readReport = (session: FixSession, file: string): WrittenTest[] => {
  * The lost-test check alone on what changed since `snapshot`, literals
  * masked and with no license: a writer may never remove a test.
  */
-const checkWriterDelta = (
+const checkWriterDelta = async (
   session: FixSession,
   snapshot: string
-): {errors: string; isPassing: boolean} => {
-  const result = runBounded(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
-    'bash',
-    session.verifierScript,
-    'check',
-    '--root',
-    session.context.root,
-    '--writer-snapshot',
-    snapshot,
-  ]);
+): Promise<{errors: string; isPassing: boolean}> => {
+  const result = await runBoundedAsync(
+    session.context,
+    WRITER_CHECK_TIMEOUT_SECONDS,
+    [
+      'bash',
+      session.verifierScript,
+      'check',
+      '--root',
+      session.context.root,
+      '--writer-snapshot',
+      snapshot,
+    ]
+  );
 
   return {
     errors: `${result.stderr}${result.stdout}`.trim(),
@@ -122,17 +126,21 @@ const owningPackage = (
 };
 
 /** Runs one written test by its path: bats, Playwright or vitest. */
-const runSecurityTest = (session: FixSession, file: string): boolean => {
+const runSecurityTest = async (
+  session: FixSession,
+  file: string
+): Promise<boolean> => {
   const {directory, relative} = owningPackage(session.context, file);
   const [command, args]: [string, string[]] =
     file.endsWith('.bats') ? ['pnpm', ['test:shell', file]]
     : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
       ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
     : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
-  const result = runBounded(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
-    command,
-    ...args,
-  ]);
+  const result = await runBoundedAsync(
+    session.context,
+    SECURITY_TEST_TIMEOUT_SECONDS,
+    [command, ...args]
+  );
   const isPassing = result.exitCode === 0;
 
   logEvent(session.context, {file, isPassing, kind: 'security-test'});
@@ -184,7 +192,7 @@ const runWrittenTest = async (
   test: WrittenTest,
   snapshot: string
 ): Promise<void> => {
-  if (runSecurityTest(session, test.file)) {
+  if (await runSecurityTest(session, test.file)) {
     session.context.state.securityTests.push({
       file: test.file,
       status: 'passing',
@@ -200,7 +208,7 @@ const runWrittenTest = async (
   });
   await verifyWithRetry(session, session.securityPaths);
 
-  if (runSecurityTest(session, test.file)) {
+  if (await runSecurityTest(session, test.file)) {
     session.context.state.securityTests.push({
       file: test.file,
       status: 'passing-after-fix',
@@ -237,7 +245,7 @@ const writeOne = async (
     step,
   });
   const writerSession = first.record.sessionId;
-  let delta = checkWriterDelta(session, snapshot);
+  let delta = await checkWriterDelta(session, snapshot);
 
   if (!delta.isPassing) {
     await callStep(session.context, {
@@ -252,7 +260,7 @@ const writeOne = async (
       shape: 'agentWrite',
       step: `${step}-retry`,
     });
-    delta = checkWriterDelta(session, snapshot);
+    delta = await checkWriterDelta(session, snapshot);
   }
 
   if (!delta.isPassing) {
@@ -342,7 +350,9 @@ export const repairWriterFile = async (
     step: `security-${session.round}-gate-${session.attempts}-${path.basename(file)}`,
   });
 
-  if (checkWriterDelta(session, before).isPassing) return;
+  const delta = await checkWriterDelta(session, before);
+
+  if (delta.isPassing) return;
 
   restoreFromTree(session, writer.snapshot, file);
   session.securityPaths = session.securityPaths.filter((kept) => kept !== file);

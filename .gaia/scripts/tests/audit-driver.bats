@@ -15,8 +15,11 @@ setup() {
   TEMPORARY_DIRECTORY="$(cd "$BATS_TEST_TMPDIR" && pwd -P)"
   TREE="$TEMPORARY_DIRECTORY/tree"
   FAKE_BIN="$TEMPORARY_DIRECTORY/bin"
-  mkdir -p "$TREE/.gaia/scripts" "$FAKE_BIN"
+  mkdir -p "$TREE/.gaia/scripts" "$TREE/.gaia/cli" "$FAKE_BIN"
   cp "$REPO_ROOT/.gaia/scripts/audit-code-review.sh" "$TREE/.gaia/scripts/"
+  # The driver runs only as its main checkout's own bundle, so the tree holds one.
+  cp "$BUNDLE" "$TREE/.gaia/cli/gaia"
+  BUNDLE="$TREE/.gaia/cli/gaia"
   git -C "$TREE" init -q -b feat/x
   git -C "$TREE" add -A
   git -C "$TREE" -c user.email=t@example.com -c user.name=T -c commit.gpgsign=false commit -q -m init

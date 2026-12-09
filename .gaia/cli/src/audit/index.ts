@@ -1,7 +1,8 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist]`: the pre-merge audit as one command, the default audit
- * unless `--specialist`. Once a flow runs, the last stdout line is
+ * [--specialist] [--progress]`: the pre-merge audit as one command, the
+ * default audit unless `--specialist`; `--progress` prints each stage to
+ * stderr. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
@@ -11,12 +12,15 @@
  * prints `audit publish-failed head <sha>`: the PR may carry no verdict, or a
  * clean status on a PR `gh pr ready` failed to take out of draft.
  */
+import {realpathSync} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {structuredError} from '../stderr.js';
 import {resolveMainWorktreeRoot} from '../util/main-root.js';
-import {parseValueFlags} from '../util/parse-value-flags.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {parseAuditArguments} from './arguments.js';
 import {auditFlow} from './audit-flow.js';
+import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {realEffects} from './effects.js';
@@ -26,40 +30,25 @@ import {
   writeChildIsolation,
   writeReadOnlySettings,
 } from './isolation.js';
+import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
 import {AuditStop, callModel, deadlineSecondsFor} from './model.js';
-import type {AuditOptions, Preflight} from './preflight.js';
+import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
-import {priceCalls, publishVerdict} from './publish.js';
+import {priceCalls} from './price-calls.js';
+import {createProgress, stageOf} from './progress.js';
+import {publishVerdict} from './publish.js';
+import type {AuditFlow, AuditSession} from './session.js';
+import {runUntilSignal, tracked} from './session.js';
 import type {
   AuditState,
+  Finding,
   ModelCallRecord,
   RecordVerdict,
-  StepCall,
 } from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
-import {killLiveChildren} from './supervise.js';
 
-/** The audit's order and bound; it returns on clean and throws to stop. */
-export type AuditFlow = (session: AuditSession) => Promise<void>;
-
-/** One audit run as its flow sees it, after preflight. */
-type AuditSession = {
-  /** One supervised model call; its record joins `calls`. */
-  call: StepCall;
-  calls: ModelCallRecord[];
-  effects: Effects;
-  /** Set by the driver's signal: no further model call may spawn. */
-  isInterrupted: boolean;
-  /** Set when the flow has ended: no further model call may spawn. */
-  isStopped: boolean;
-  model: ModelContext;
-  options: AuditOptions;
-  /** Calls started and not yet settled, so a stop can wait them out. */
-  pendingCalls: Set<Promise<unknown>>;
-  preflight: Preflight;
-  state: AuditState;
-};
+export type {AuditFlow} from './session.js';
 
 const EXIT = {
   clean: 0,
@@ -70,7 +59,7 @@ const EXIT = {
 } as const;
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist]\n       gaia audit gate-paths < <changed paths>\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]\n       gaia audit gate-paths < <changed paths>\n';
 
 /** The offer line a default audit prints before its verdict line. */
 export const offerLine = (state: AuditState): string | undefined => {
@@ -83,7 +72,12 @@ export const offerLine = (state: AuditState): string | undefined => {
     : 'specialist audit not offered';
 };
 
-type Stop = {exitCode: number; reason: string; verdict: RecordVerdict};
+type Stop = {
+  exitCode: number;
+  reason: string;
+  stopping: readonly Finding[];
+  verdict: RecordVerdict;
+};
 
 const stopFor = (error: unknown): Stop => {
   const message = error instanceof Error ? error.message : String(error);
@@ -92,6 +86,7 @@ const stopFor = (error: unknown): Stop => {
     return {
       exitCode: EXIT[error.verdict],
       reason: message,
+      stopping: error.stopping,
       verdict: error.verdict,
     };
   }
@@ -99,49 +94,9 @@ const stopFor = (error: unknown): Stop => {
   return {
     exitCode: EXIT.driverFailure,
     reason: `driver error: ${message}`.slice(0, 300),
+    stopping: [],
     verdict: 'parked',
   };
-};
-
-// Resolves on the flow's own end; rejects with an interrupting AuditStop the
-// moment the driver gets SIGINT or SIGTERM. However the flow ends, a call it
-// started and never awaited (a sibling of one that failed) may still be
-// running: `session.call` stops spawning, every live child's group is killed,
-// and the killed calls settle, so each joins `calls` before anything
-// publishes. The flow itself is not cancelled.
-const runUntilSignal = async (
-  session: AuditSession,
-  flow: AuditFlow
-): Promise<void> => {
-  const handler: {remove?: () => void} = {};
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    handler.remove = session.effects.onSignal((signal) => {
-      session.isInterrupted = true;
-      killLiveChildren(session.model, 'SIGKILL');
-      reject(new AuditStop('interrupted', `the driver received ${signal}`));
-    });
-  });
-
-  try {
-    await Promise.race([flow(session), interrupted]);
-  } finally {
-    session.isStopped = true;
-    handler.remove?.();
-    // The signal handler already killed every group, and no call spawns
-    // after it.
-    if (!session.isInterrupted) killLiveChildren(session.model, 'SIGKILL');
-    await Promise.allSettled(session.pendingCalls);
-  }
-};
-
-const refuseWhenStopped = (session: AuditSession): void => {
-  if (session.isInterrupted) {
-    throw new AuditStop('interrupted', 'the driver was interrupted');
-  }
-
-  if (session.isStopped) {
-    throw new Error('a model call started after the audit flow ended');
-  }
 };
 
 /** Runs the audit after preflight; PR-facing output happens here only. */
@@ -182,41 +137,53 @@ export const runAudit = async (
     writeSettingsFile: '',
   };
 
+  const progress = createProgress({
+    auditFolder: preflight.auditFolder,
+    costSoFar: () => calls.reduce((sum, call) => sum + call.cliCostUsd, 0),
+    effects,
+    isVerbose: options.isProgress,
+    root: options.root,
+  });
   const session: AuditSession = {
     call: async (spec) => {
-      refuseWhenStopped(session);
+      progress.stage(stageOf(spec.label));
 
-      const running = callModel(model, {
-        ...spec,
-        deadlineSeconds: deadlineSecondsFor(
-          spec.kind,
-          preflight.reviewTimeoutSeconds
-        ),
-      });
-
-      session.pendingCalls.add(running);
-
-      try {
-        const result = await running;
-
-        refuseWhenStopped(session);
-
-        return result;
-      } finally {
-        session.pendingCalls.delete(running);
-      }
+      return tracked(session, async () =>
+        callModel(model, {
+          ...spec,
+          deadlineSeconds: deadlineSecondsFor(
+            spec.kind,
+            preflight.reviewTimeoutSeconds
+          ),
+        })
+      );
     },
     calls,
-    effects,
+    effects: {
+      ...effects,
+      runAsync: async (command, args, runOptions) =>
+        tracked(session, async () =>
+          effects.runAsync(command, args, {
+            ...runOptions,
+            children: model.children,
+          })
+        ),
+    },
     isInterrupted: false,
     isStopped: false,
     model,
     options,
     pendingCalls: new Set(),
     preflight,
+    stage: progress.stage,
     state: emptyAuditState(),
   };
-  let stop: Stop = {exitCode: EXIT.clean, reason: '', verdict: 'clean'};
+  let stop: Stop = {
+    exitCode: EXIT.clean,
+    reason: '',
+    stopping: [],
+    verdict: 'clean',
+  };
 
   try {
     Object.assign(
@@ -240,6 +207,8 @@ export const runAudit = async (
   }
 
   removeChildSettings(effects, preflight.auditFolder);
+  // A pending post landing after the verdict's status would replace it.
+  await progress.stop();
 
   const head = effects
     .run('git', ['-C', options.root, 'rev-parse', 'HEAD'])
@@ -260,6 +229,7 @@ export const runAudit = async (
       effects.now().toISOString().slice(0, 10)
     ),
     reason: stop.reason,
+    stoppingFindings: acceptableStopping(stop.stopping, session.state.findings),
     verdict: stop.verdict,
     wallSeconds: Math.round((effects.now().getTime() - startedAt) / 1000),
   };
@@ -271,11 +241,13 @@ export const runAudit = async (
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
+        driver: options.recordedDriver ?? options.driver,
         effects,
         machineryRoot: preflight.machineryRoot,
         mainRoot: options.mainRoot,
         pr: options.pr,
         root: options.root,
+        settleStatus: progress.settle,
       },
       summary
     ).verdict;
@@ -295,6 +267,14 @@ export const runAudit = async (
     verdict = 'publish-failed';
   }
 
+  await progress.clear();
+
+  const emptyBrief = emptyBriefLine(summary);
+
+  if (emptyBrief !== undefined) {
+    process.stderr.write(`gaia audit: ${emptyBrief}\n`);
+  }
+
   const offer = offerLine(session.state);
 
   if (offer !== undefined) process.stdout.write(`${offer}\n`);
@@ -304,55 +284,13 @@ export const runAudit = async (
   return exitCode;
 };
 
-const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
-
-const SPECIALIST_FLAG = '--specialist';
-
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist]`. */
-export const parseAuditArguments = (
-  argv: readonly string[],
-  currentDirectory: string
-):
-  | {message: string; ok: false}
-  | {
-      ok: true;
-      value: {
-        baseBranch?: string;
-        isSpecialist: boolean;
-        pr: number;
-        root: string;
-      };
-    } => {
-  if (argv[0] !== 'run') return {message: 'expected `run`', ok: false};
-
-  const rest = argv.slice(1);
-  const parsed = parseValueFlags(
-    rest.filter((argument) => argument !== SPECIALIST_FLAG),
-    FLAGS
-  );
-
-  if (!parsed.ok) return parsed;
-  if (parsed.state.json) return {message: 'unknown flag: --json', ok: false};
-
-  const {base, pr, root} = parsed.state.collected;
-
-  if (pr === undefined || !/^[1-9]\d{0,9}$/.test(pr)) {
-    return {message: '--pr needs a PR number', ok: false};
+// Symlinks resolved, so one file reached by two paths compares equal.
+const realPathOrEmpty = (file: string): string => {
+  try {
+    return realpathSync(file);
+  } catch {
+    return '';
   }
-
-  if (root !== undefined && !path.isAbsolute(root)) {
-    return {message: '--root needs an absolute path', ok: false};
-  }
-
-  return {
-    ok: true,
-    value: {
-      ...(base === undefined ? {} : {baseBranch: base}),
-      isSpecialist: rest.includes(SPECIALIST_FLAG),
-      pr: Number(pr),
-      root: root ?? resolveRepoRoot(currentDirectory),
-    },
-  };
 };
 
 /** The `audit` subcommand. */
@@ -369,9 +307,14 @@ export const run = async (args: string[]): Promise<number> => {
   }
 
   let mainRoot: string;
+  let root: string;
 
   try {
-    mainRoot = resolveMainWorktreeRoot(parsed.value.root);
+    // Resolve `--root` to its checkout's top level: `--root "$PWD"` typed
+    // from a subdirectory names that directory, and later steps join
+    // repo-relative paths to the root or strip it as a prefix.
+    root = resolveRepoRoot(parsed.value.root);
+    mainRoot = resolveMainWorktreeRoot(root);
   } catch (error: unknown) {
     process.stderr.write(
       `gaia audit: refused: no main checkout resolves from ${parsed.value.root}: ${error instanceof Error ? error.message : String(error)}\n`
@@ -380,5 +323,19 @@ export const run = async (args: string[]): Promise<number> => {
     return EXIT.refused;
   }
 
-  return runAudit(realEffects, {...parsed.value, mainRoot}, auditFlow);
+  return runAudit(
+    realEffects,
+    {
+      ...parsed.value,
+      driver: realPathOrEmpty(fileURLToPath(import.meta.url)),
+      mainDriver: realPathOrEmpty(path.join(mainRoot, '.gaia/cli/gaia')),
+      mainRoot,
+      recordedDriver: path.join(
+        realPathOrEmpty(path.join(mainRoot, '.gaia/cli')),
+        'gaia'
+      ),
+      root,
+    },
+    auditFlow
+  );
 };
