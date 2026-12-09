@@ -68,6 +68,8 @@ export type Finding = {
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
   outcome: FindingOutcome;
+  /** What a requirement would have to say to settle it, when none does. */
+  question?: string;
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;

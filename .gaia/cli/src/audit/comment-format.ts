@@ -60,11 +60,9 @@ export const listAnd = (items: readonly string[]): string =>
     items.join(' and ')
   : `${items.slice(0, -1).join(', ')}, and ${items.at(-1) ?? ''}`;
 
-/** `a`, `a or b`, `a, b or c`. */
-export const listOr = (items: readonly string[]): string =>
-  items.length <= 1 ?
-    items.join('')
-  : `${items.slice(0, -1).join(', ')} or ${items.at(-1) ?? ''}`;
+/** `text` with its first letter upper-cased. */
+export const capitalized = (text: string): string =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /**
  * A model id as a person reads it: `claude-sonnet-5-5` is `Sonnet 5.5`. An
@@ -78,7 +76,7 @@ export const modelDisplayName = (id: string): string => {
   const [, family = '', major = '', minor] = match;
   const version = minor === undefined ? major : `${major}.${minor}`;
 
-  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`;
+  return `${capitalized(family)} ${version}`;
 };
 
 const isSpecialistRoute = (route: RecordRoute): boolean =>
@@ -91,3 +89,37 @@ export const isSpecialistAudit = (summary: AuditSummary): boolean =>
 
 export const totalCost = (summary: AuditSummary): number =>
   summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
+
+// Abbreviations whose period does not end a sentence.
+const ABBREVIATIONS = new Set(['cf', 'e.g', 'etc', 'i.e', 'vs']);
+
+// A period, `!` or `?` ends a sentence when a space and a new sentence's
+// opening follow it, and the word before it is no abbreviation.
+const endsSentence = (text: string, index: number): boolean => {
+  if (!/^ [A-Z`'"(]/.test(text.slice(index + 1, index + 3))) return false;
+
+  const word = text.slice(text.lastIndexOf(' ', index) + 1, index);
+
+  return !ABBREVIATIONS.has(word.toLowerCase());
+};
+
+/**
+ * The first sentence of model-written text, never broken inside a code span.
+ * Text with no sentence break is returned whole.
+ */
+export const firstSentence = (text: string): string => {
+  const flat = text.replaceAll(/\s+/g, ' ').trim();
+  let isInCode = false;
+
+  for (let index = 0; index < flat.length; index += 1) {
+    const character = flat[index] ?? '';
+
+    if (character === '`') isInCode = !isInCode;
+
+    if (!isInCode && '.!?'.includes(character) && endsSentence(flat, index)) {
+      return flat.slice(0, index + 1);
+    }
+  }
+
+  return flat;
+};

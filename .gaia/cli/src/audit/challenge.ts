@@ -152,7 +152,8 @@ const findVerdict = <Keyword extends string>(
 };
 
 /** The text after a verdict keyword's colon, or the line when it has none. */
-const verdictDetail = (line: string): string => {
+/** The text after a verdict line's `KEYWORD:`; the whole line when it has no colon. */
+export const verdictDetail = (line: string): string => {
   const colon = line.indexOf(':');
 
   return (colon === -1 ? line : line.slice(colon + 1)).trim();
@@ -207,7 +208,9 @@ export const applyChallengerReply = (
   } else if (keyword === 'REQUIREMENT-CONFLICT') {
     finding.challenger = 'requirement-conflict';
 
-    const question = `${finding.id} (${findingLocation(finding)}): ${verdictDetail(line)}`;
+    finding.question = verdictDetail(line);
+
+    const question = `${finding.id} (${findingLocation(finding)}): ${finding.question}`;
 
     context.state.requirementQuestions.push(
       finding.isSecurity ? SECURITY_QUESTION : question
@@ -370,9 +373,10 @@ export const settleDispute = async (
     finding.outcome = 'open';
   } else {
     finding.outcome = 'recorded';
+    finding.question = verdictDetail(line);
     context.state.requirementQuestions.push(
       finding.isSecurity ? SECURITY_QUESTION : (
-        `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${verdictDetail(line)}`
+        `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${finding.question}`
       )
     );
   }

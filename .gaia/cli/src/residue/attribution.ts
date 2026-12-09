@@ -34,6 +34,16 @@ export type {ResidueKey} from './key.js';
 
 export const CANON_ACCEPT = '## Accepted residuals (recorded, not fixed)';
 
+/** The fold an audit leftover row puts its whole summary in. */
+export const FOLDED_DETAIL_OPEN = '<details><summary>Full finding</summary>';
+
+export const FOLDED_DETAIL_CLOSE = '</details>';
+
+// Neither fold tag holds a regular-expression metacharacter.
+const FOLDED_DETAIL_PATTERN = new RegExp(
+  String.raw`${FOLDED_DETAIL_OPEN}([\s\S]*?)${FOLDED_DETAIL_CLOSE}`
+);
+
 export const CANON_WAIVE =
   '## Out-of-scope machinery findings (recorded, not filed)';
 
@@ -120,13 +130,17 @@ const trimTrailingSpace = (line: string): string => {
  *
  * Carries no newline or carriage return by construction.
  */
-const deriveFailureMode = (textLines: readonly string[]): string =>
-  textLines
-    .join('\n')
+// An audit leftover row folds its whole summary under a first-sentence
+// lead; the fold, when present, is the failure mode.
+const deriveFailureMode = (textLines: readonly string[]): string => {
+  const text = textLines.join('\n');
+
+  return (FOLDED_DETAIL_PATTERN.exec(text)?.[1] ?? text)
     .replace(TOP_BULLET_PATTERN, '')
     .replaceAll(HTML_COMMENT_PATTERN, ' ')
     .replaceAll(/[\t\n\v\f\r ]+/g, ' ')
     .trim();
+};
 
 type OpenUnit = {
   disposition: ResidueDisposition;

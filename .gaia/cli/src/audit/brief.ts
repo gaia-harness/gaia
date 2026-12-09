@@ -211,7 +211,7 @@ export const redactSecrets = (
 };
 
 /** One requirement as the brief and the summary comment list it. */
-export const requirementLine = ({id, source, text}: Requirement): string =>
+const requirementLine = ({id, source, text}: Requirement): string =>
   `- ${id} (${source}): ${text}`;
 
 /**

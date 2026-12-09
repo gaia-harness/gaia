@@ -144,7 +144,7 @@ describe('what an earlier park left behind', () => {
 
     expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe('the detail');
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
-      '**Judged against:** nothing new; a person accepted every finding the last audit of this commit stopped on.'
+      'Judged against nothing new; a person accepted every finding the last audit of this commit stopped on.'
     );
   });
 

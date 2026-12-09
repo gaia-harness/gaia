@@ -64,10 +64,6 @@ const escalationLine = (signal: SpecialistAuditSignal): string => {
 };
 
 const offerLine = (signal: SpecialistAuditSignal): string => {
-  if (!signal.isFired) {
-    return 'Specialist audit not offered: no signal path changed, the review left no Critical or Major unfixed, and it raised no security finding.';
-  }
-
   const reasons = signalReasons(signal, firedPathsClause);
   const kinds =
     reasons.length === 1 ?
@@ -98,7 +94,8 @@ export const offerLines = (summary: AuditSummary): string[] => {
     ];
   }
 
-  return signal === undefined ? [] : [offerLine(signal)];
+  // An offer that did not fire needs no one's attention, so it goes unsaid.
+  return signal?.isFired ? [offerLine(signal)] : [];
 };
 
 /** The run line's `offered=` and `reasons=` fields. */

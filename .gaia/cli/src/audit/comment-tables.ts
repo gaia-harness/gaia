@@ -1,5 +1,6 @@
 /** The audit comment's Tests, Oracles and Cost sections. */
 import {
+  asSentenceEnd,
   cell,
   duration,
   modelDisplayName,
@@ -9,80 +10,46 @@ import {
 import type {AuditSummary} from './comment.js';
 import type {SecurityTestRecord, TestValueRecord} from './state.js';
 
-const HELD_OUT_ONE = 'fails after one code fix and was held out of the commit';
-
-const HELD_OUT_MANY = 'fail after one code fix and were held out of the commit';
-
-const securityTestsOutcome = (tests: readonly SecurityTestRecord[]): string => {
+const heldOutLine = (tests: readonly SecurityTestRecord[]): string[] => {
   const heldOut = tests.filter((test) => test.status === 'held-out').length;
-  const passing = tests.length - heldOut;
 
-  if (tests.length === 1)
-    return heldOut === 1 ? `it ${HELD_OUT_ONE}` : 'it passes';
-  if (heldOut === 0) return 'all pass';
-  if (passing === 0) return `all ${HELD_OUT_MANY}`;
+  if (heldOut === 0) return [];
 
-  return `${passing} pass, ${heldOut} ${heldOut === 1 ? HELD_OUT_ONE : HELD_OUT_MANY}`;
+  return [
+    heldOut === 1 ?
+      'Tests: 1 security test fails after one code fix and was held out of the commit.'
+    : `Tests: ${heldOut} security tests fail after one code fix and were held out of the commit.`,
+  ];
 };
 
-const securityTestsLine = (tests: readonly SecurityTestRecord[]): string =>
-  `The audit wrote ${plural(tests.length, 'security test')} for the fixes; ${securityTestsOutcome(tests)}.`;
-
-const testValueLine = (testValue: TestValueRecord | undefined): string => {
-  if (testValue === undefined) return 'Test value check: did not run.';
+const testValueLines = (testValue: TestValueRecord | undefined): string[] => {
+  if (testValue === undefined) return [];
 
   if ('failure' in testValue) {
-    return `Test value check: could not run; ${cell(testValue.failure)}.`;
+    return [
+      `Test value check could not run: ${asSentenceEnd(cell(testValue.failure))}`,
+    ];
   }
 
   const unjudgedCount = testValue.unjudged ?? 0;
 
-  if (testValue.checked === 0 && unjudgedCount === 0) {
-    return 'Test value check: no changed test needed one.';
-  }
-
-  const recorded =
-    testValue.recorded === 0 ?
-      'none recorded as a residual'
-    : `${testValue.recorded} recorded as a residual (below)`;
-  const unjudged =
-    unjudgedCount === 0 ? '' : (
-      `; ${plural(unjudgedCount, 'changed test')} not judged, because the evaluator gave no verdict`
-    );
-
-  return `Test value check: ${plural(testValue.checked, 'changed test')} checked; ${recorded}${unjudged}.`;
+  return unjudgedCount === 0 ?
+      []
+    : [
+        `Test value check: ${plural(unjudgedCount, 'changed test')} not judged, because the evaluator gave no verdict.`,
+      ];
 };
 
-export const testsSection = (summary: AuditSummary): string[] => {
-  const written = summary.securityTests;
-  const notes = summary.tests.map((note) => `- ${cell(note)}`);
-  const noteLines = notes.length === 0 ? [] : ['', ...notes];
-
-  if (written.length === 0) {
-    return [
-      '### Tests',
-      '',
-      `The audit wrote no tests. ${testValueLine(summary.testValue)}`,
-      ...noteLines,
-    ];
-  }
-
-  return [
-    '### Tests',
-    '',
-    securityTestsLine(written),
-    // A security test's title describes the finding it guards, which stays
-    // local like the finding itself, so the comment names only the file of a
-    // passing test. A held-out test's file can name the open gap, so the line
-    // above counts it and it is never listed.
-    ...written
-      .filter((test) => test.status !== 'held-out')
-      .map((test) => `- \`${cell(test.file)}\``),
-    '',
-    testValueLine(summary.testValue),
-    ...noteLines,
-  ];
-};
+/**
+ * The tests lines that need a person: a held-out security test, a test value
+ * check that could not judge, and the notes the fix steps left. Passing
+ * tests are in the audit's commits, and test residuals in the residuals.
+ */
+export const testsLines = (summary: AuditSummary): string[] => [
+  ...heldOutLine(summary.securityTests),
+  ...testValueLines(summary.testValue),
+  ...summary.tests.map((note) => `- ${cell(note)}`),
+];
 
 const oracleNames: Readonly<Record<string, string>> = {
   advisories: 'dependency advisories',

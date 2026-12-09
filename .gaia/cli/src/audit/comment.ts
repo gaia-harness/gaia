@@ -9,19 +9,23 @@ import type {ProcessResult} from '../util/run-process.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import {
+  blockingQuestionsSection,
+  refutedSection,
+  unfixedSection,
+} from './comment-attention.js';
+import {
   asSentenceEnd,
+  capitalized,
   cell,
-  codeSpan,
   duration,
   isSpecialistAudit,
-  listOr,
   money,
   plural,
   totalCost,
 } from './comment-format.js';
 import {offeredFields, offerLines} from './comment-offer.js';
 import {judgedAgainstLines} from './comment-sources.js';
-import {costSection, oracleSection, testsSection} from './comment-tables.js';
+import {costSection, oracleSection, testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {acceptedLines} from './park-comment.js';
@@ -38,7 +42,7 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent, findingOutcomes, severities} from './state.js';
+import {appendEvent, findingOutcomes} from './state.js';
 
 export {SUMMARY_MARKER};
 
@@ -80,9 +84,6 @@ export type AuditSummary = {
   verdict: RecordVerdict;
   wallSeconds: number;
 };
-
-const where = (finding: Finding): string =>
-  finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
 
 /** The step a finding came from, named as the cost table names it. */
 const sourceLabel = (source: string): string => {
@@ -143,39 +144,12 @@ const openingOutcome = (findings: readonly Finding[]): string => {
 };
 
 const openingLines = (summary: AuditSummary): string[] => {
-  const name = isSpecialistAudit(summary) ? 'Specialist audit' : 'Audit';
-  const subject = `**${name}** of \`${summary.head.slice(0, 9)}\``;
-  const figures = `${money(totalCost(summary))}, ${duration(summary.wallSeconds)}, ${plural(summary.calls.length, 'model call')}.`;
   const line =
     summary.verdict === 'clean' ?
-      `${subject}: ${openingOutcome(summary.findings)}. ${figures}`
-    : `${subject}: ${summary.verdict} because ${asSentenceEnd(summary.reason)}`;
+      `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration(summary.wallSeconds)}.`
+    : `${capitalized(summary.verdict)} because ${asSentenceEnd(summary.reason)}`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
-};
-
-const findingSection = (findings: readonly Finding[]): string[] => {
-  const visible = findings.filter((finding) => !finding.isSecurity);
-  const rows = severities.flatMap((severity) =>
-    visible
-      .filter((finding) => finding.severity === severity)
-      .map((finding) => {
-        const challenger =
-          finding.challenger === undefined ?
-            ''
-          : `; challenger ${finding.challenger}`;
-
-        return `| ${severity} | ${codeSpan(cell(where(finding)))} | ${cell(finding.summary)} | ${sourceLabel(finding.source)} | ${finding.outcome}${challenger} |`;
-      })
-  );
-
-  return [
-    '### Findings',
-    '',
-    '| Severity | Where | Finding | Source | Outcome |',
-    '| --- | --- | --- | --- | --- |',
-    ...(rows.length === 0 ? ['| - | - | none | - | - |'] : rows),
-  ];
 };
 
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
@@ -190,7 +164,7 @@ const keyValue = (text: string): string =>
 const runLine = (summary: AuditSummary): string => {
   const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';
 
-  return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
+  return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 };
 
 /** The keyed findings span: the run's totals, then one line per visible finding. */
@@ -210,100 +184,68 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
   ].join('\n');
 };
 
-// The sections a run left empty fold into one line; the specialist-only ones
-// are named only when the specialist audit ran. Challengers run only on the
-// specialist route: the light route skips them.
-const emptySections = (
-  summary: AuditSummary,
-  polish: readonly string[]
-): string[] => {
-  const isSpecialist = isSpecialistAudit(summary);
-
-  return [
-    ...(summary.route === 'specialist' && summary.rulings.length === 0 ?
-      ['challenger or judge rulings']
-    : []),
-    ...(polish.length === 0 ? ['polish'] : []),
-    ...(summary.requirementQuestions.length === 0 ?
-      ['open requirement questions']
-    : []),
-    ...(isSpecialist && summary.oracles === '' ? ['oracles'] : []),
-    ...(summary.ciPreexisting.length === 0 ?
-      ['checks already red before the audit']
-    : []),
+/** The specialist audit's rulings and oracle results, folded. */
+const specialistDetails = (summary: AuditSummary): string[] => {
+  const body = [
+    ...bulletSection('### Challenger and judge rulings', summary.rulings),
+    ...(summary.oracles === '' ? [] : [...oracleSection(summary.oracles), '']),
   ];
+
+  return body.length === 0 ?
+      []
+    : [
+        '<details><summary>Challenger rulings and oracles</summary>',
+        '',
+        ...body,
+        '</details>',
+        '',
+      ];
 };
 
-// A run that stopped early may never have reached the review or CI, so it
-// claims only that nothing was recorded, not that all was clear.
-const emptyLead = (verdict: AuditSummary['verdict']): string =>
-  verdict === 'clean' ?
-    'Nothing to report for'
-  : 'Nothing recorded before the audit stopped for';
+const block = (lines: readonly string[]): string[] =>
+  lines.length === 0 ? [] : [...lines, ''];
 
 /**
- * The whole summary comment, marker first. `underHeading` goes below the
- * opening line: what a person can do about a park.
+ * The whole summary comment, marker first: the verdict, cost and time, then
+ * only what still needs a person. `underHeading` is what a person can do
+ * about a park.
  */
 export const renderComment = (
   summary: AuditSummary,
   underHeading: readonly string[] = []
 ): string => {
-  const isSpecialist = isSpecialistAudit(summary);
-  const polish = summary.findings
-    .filter((finding) => finding.outcome === 'polish' && !finding.isSecurity)
-    .map((finding) => `${codeSpan(where(finding))} ${cell(finding.summary)}`);
+  const isClean = summary.verdict === 'clean';
   const diverted = summary.findings.filter(
     (finding) => finding.isSecurity
   ).length;
   const unfixedCount = summary.findings.filter(isUnfixedSecurity).length;
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
-  const empty = emptySections(summary, polish);
-  const offer = offerLines(summary);
   const lines = [
     SUMMARY_MARKER,
     ...openingLines(summary),
     '',
-    ...(underHeading.length === 0 ? [] : [...underHeading, '']),
-    ...(summary.accepted.length === 0 ?
+    ...costSection(summary),
+    '',
+    ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
+    ...block(underHeading),
+    ...(isClean ?
       []
-    : [...acceptedLines(summary.accepted), '']),
-    ...(offer.length === 0 ? [] : [...offer, '']),
-    ...judgedAgainstLines(summary),
-    '',
-    ...findingSection(summary.findings),
-    '',
-    ...(isSpecialist ?
-      bulletSection('### Challenger and judge rulings', summary.rulings)
-    : []),
-    ...bulletSection(
-      '### Open requirement questions',
-      summary.requirementQuestions
-    ),
-    ...bulletSection('### Polish recorded (not fixed)', polish),
-    ...testsSection(summary),
-    '',
-    ...(isSpecialist && summary.oracles !== '' ?
-      [...oracleSection(summary.oracles), '']
-    : []),
+    : [...blockingQuestionsSection(summary), ...unfixedSection(summary)]),
+    ...block(offerLines(summary)),
+    ...block(judgedAgainstLines(summary)),
+    ...block(acceptedLines(summary.accepted)),
+    ...refutedSection(summary.findings),
     ...bulletSection(
       '### Checks already red before the audit',
       summary.ciPreexisting.map(cell)
     ),
-    ...(empty.length === 0 ?
-      []
-    : [
-        `${emptyLead(summary.verdict)} ${listOr(empty)}.${isSpecialist ? '' : ' Challenger rulings and oracles belong to the specialist audit, which did not run.'}`,
-        '',
-      ]),
+    ...block(testsLines(summary)),
     ...(diverted === 0 ?
       []
     : [
         `Diverted security findings: ${diverted}${unfixed} (recorded locally, not shown).`,
         '',
       ]),
-    ...costSection(summary),
-    '',
     renderLeftovers(summary.leftovers),
     '',
     renderFindingsBlock(summary),

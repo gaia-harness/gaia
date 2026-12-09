@@ -79,6 +79,8 @@ export const settleLeftovers = (context: FlowContext): void => {
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,
         path: finding.file || '-',
+        ...(finding.question === undefined ? {} : {question: finding.question}),
+        severity: finding.severity,
         summary: finding.summary,
       });
     }
