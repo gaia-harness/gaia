@@ -28306,14 +28306,10 @@ var FIX_DEADLINE_SECONDS = 1800;
 var DEFAULT_DEADLINE_SECONDS = 900;
 var FIX_KINDS = /* @__PURE__ */ new Set(["fixer", "security-writer"]);
 var RATE_LIMIT_PATTERN = /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
-var REVIEW_SCRIPT = ".gaia/scripts/audit-code-review.sh";
-var readReviewConstant = (effects, root, name) => {
-  const text = effects.readFile(path9.join(root, REVIEW_SCRIPT));
-  const match = new RegExp(`^${name}=([0-9.]+)$`, "m").exec(text ?? "");
-  return match?.[1];
-};
-var deadlineSecondsFor = (kind, reviewTimeoutSeconds) => {
-  if (kind === "review") return reviewTimeoutSeconds;
+var REVIEW_TIMEOUT_SECONDS = 1080;
+var CLAUDE_VERSION_FLOOR = "2.1.296";
+var deadlineSecondsFor = (kind) => {
+  if (kind === "review") return REVIEW_TIMEOUT_SECONDS;
   return FIX_KINDS.has(kind) ? FIX_DEADLINE_SECONDS : DEFAULT_DEADLINE_SECONDS;
 };
 var versionParts = (version2) => (/\d+(?:\.\d+)*/.exec(version2)?.[0] ?? "").split(".").filter((part) => part !== "").map(Number);
@@ -29467,11 +29463,9 @@ var parseJson = (text) => {
   }
 };
 var git2 = (effects, root, args) => effects.run("git", ["-C", root, ...args]).stdout.trim();
-var checkClaudeVersion = (effects, root) => {
-  const floor = readReviewConstant(effects, root, "REVIEW_VERSION_FLOOR");
-  if (floor === void 0) return "cannot read the claude version floor";
+var checkClaudeVersion = (effects) => {
   const version2 = effects.run("claude", ["--version"]).stdout.trim();
-  return isVersionAtLeast(version2, floor) ? void 0 : `claude ${version2 || "is missing"}; the audit needs ${floor} or later`;
+  return isVersionAtLeast(version2, CLAUDE_VERSION_FLOOR) ? void 0 : `claude ${version2 || "is missing"}; the audit needs ${CLAUDE_VERSION_FLOOR} or later`;
 };
 var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
   "bash",
@@ -29592,14 +29586,8 @@ var checkPreflight = (effects, options) => {
       `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
     );
   }
-  const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects, machineryRoot) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head);
+  const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head);
   if (problem !== void 0) return refuse(problem);
-  const reviewTimeoutSeconds = Number(
-    readReviewConstant(effects, machineryRoot, "REVIEW_TIMEOUT_SECONDS")
-  );
-  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
-    return refuse("cannot read the review deadline");
-  }
   return {
     ok: true,
     value: {
@@ -29608,7 +29596,6 @@ var checkPreflight = (effects, options) => {
       branch,
       machineryRoot,
       preAuditHead: head,
-      reviewTimeoutSeconds,
       runFolder
     }
   };
@@ -33777,10 +33764,7 @@ var runAudit = async (effects, options, flow) => {
         session,
         async () => callModel(model, {
           ...spec,
-          deadlineSeconds: deadlineSecondsFor(
-            spec.kind,
-            preflight.reviewTimeoutSeconds
-          )
+          deadlineSeconds: deadlineSecondsFor(spec.kind)
         })
       );
     },

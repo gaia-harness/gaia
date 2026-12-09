@@ -151,10 +151,7 @@ export const runAudit = async (
       return tracked(session, async () =>
         callModel(model, {
           ...spec,
-          deadlineSeconds: deadlineSecondsFor(
-            spec.kind,
-            preflight.reviewTimeoutSeconds
-          ),
+          deadlineSeconds: deadlineSecondsFor(spec.kind),
         })
       );
     },

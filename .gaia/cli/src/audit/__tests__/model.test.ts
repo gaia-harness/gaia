@@ -7,7 +7,6 @@ import {
   callModel,
   deadlineSecondsFor,
   isVersionAtLeast,
-  readReviewConstant,
   shapeArguments,
 } from '../model.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -65,30 +64,11 @@ describe('isVersionAtLeast', () => {
   });
 });
 
-test('readReviewConstant reads a NAME=value line of the review script and nothing looser', () => {
-  const effects = fakeEffects();
-
-  effects.files.set(
-    '/tree/.gaia/scripts/audit-code-review.sh',
-    '# REVIEW_TIMEOUT_SECONDS=1\nREVIEW_VERSION_FLOOR=2.1.90\nREVIEW_TIMEOUT_SECONDS=1200\n'
-  );
-
-  expect(readReviewConstant(effects, '/tree', 'REVIEW_VERSION_FLOOR')).toBe(
-    '2.1.90'
-  );
-  expect(readReviewConstant(effects, '/tree', 'REVIEW_TIMEOUT_SECONDS')).toBe(
-    '1200'
-  );
-  expect(
-    readReviewConstant(fakeEffects(), '/tree', 'REVIEW_VERSION_FLOOR')
-  ).toBeUndefined();
-});
-
-test('deadlineSecondsFor: review takes the script deadline, fix steps twice the default', () => {
-  expect(deadlineSecondsFor('review', 1200)).toBe(1200);
-  expect(deadlineSecondsFor('fixer', 1200)).toBe(1800);
-  expect(deadlineSecondsFor('security-writer', 1200)).toBe(1800);
-  expect(deadlineSecondsFor('distiller', 1200)).toBe(900);
+test('deadlineSecondsFor: review takes its own deadline, fix steps twice the default', () => {
+  expect(deadlineSecondsFor('review')).toBe(1080);
+  expect(deadlineSecondsFor('fixer')).toBe(1800);
+  expect(deadlineSecondsFor('security-writer')).toBe(1800);
+  expect(deadlineSecondsFor('distiller')).toBe(900);
 });
 
 describe('shapeArguments', () => {

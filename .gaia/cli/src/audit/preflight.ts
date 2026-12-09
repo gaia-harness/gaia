@@ -13,7 +13,10 @@ import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {materializeMachinery} from './machinery.js';
-import {isVersionAtLeast, readReviewConstant} from './model.js';
+import {
+  isVersionAtLeast,
+  CLAUDE_VERSION_FLOOR,
+} from './model.js';
 import {signalFileProblem} from './signal.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
@@ -48,7 +51,6 @@ export type Preflight = {
   machineryRoot: string;
   /** The head when the audit started, for telling new CI failures apart. */
   preAuditHead: string;
-  reviewTimeoutSeconds: number;
   runFolder: string;
 };
 
@@ -75,18 +77,11 @@ export const parseJson = (text: string): unknown => {
 const git = (effects: Effects, root: string, args: readonly string[]): string =>
   effects.run('git', ['-C', root, ...args]).stdout.trim();
 
-const checkClaudeVersion = (
-  effects: Effects,
-  root: string
-): string | undefined => {
-  const floor = readReviewConstant(effects, root, 'REVIEW_VERSION_FLOOR');
-
-  if (floor === undefined) return 'cannot read the claude version floor';
-
+const checkClaudeVersion = (effects: Effects): string | undefined => {
   const version = effects.run('claude', ['--version']).stdout.trim();
 
-  return isVersionAtLeast(version, floor) ? undefined : (
-      `claude ${version || 'is missing'}; the audit needs ${floor} or later`
+  return isVersionAtLeast(version, CLAUDE_VERSION_FLOOR) ? undefined : (
+      `claude ${version || 'is missing'}; the audit needs ${CLAUDE_VERSION_FLOOR} or later`
     );
 };
 
@@ -291,19 +286,11 @@ const checkPreflight = (
   // one refuses.
   const problem =
     driverContentProblem(effects, options) ??
-    checkClaudeVersion(effects, machineryRoot) ??
+    checkClaudeVersion(effects) ??
     (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
     requiredChecksProblem({effects, machineryRoot, pr, root}, head);
 
   if (problem !== undefined) return refuse(problem);
-
-  const reviewTimeoutSeconds = Number(
-    readReviewConstant(effects, machineryRoot, 'REVIEW_TIMEOUT_SECONDS')
-  );
-
-  if (!Number.isInteger(reviewTimeoutSeconds) || reviewTimeoutSeconds <= 0) {
-    return refuse('cannot read the review deadline');
-  }
 
   return {
     ok: true,
@@ -313,7 +300,6 @@ const checkPreflight = (
       branch,
       machineryRoot,
       preAuditHead: head,
-      reviewTimeoutSeconds,
       runFolder,
     },
   };
