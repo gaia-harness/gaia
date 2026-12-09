@@ -182,9 +182,9 @@ _gaia_autonomy_bind() {
 # alone cannot: `P=.claude/hooks/h.sh; ... rm $P` would pass it once the text
 # is too long or too odd to split. Only when the text carries a write spelling,
 # or the write scan cannot run (has_write_spelling, audit-loop-write-scan.sh),
-# does it run. Every
-# `NAME=value` or `NAME+=value` word anywhere in the text binds one more value
-# of its name, order and control flow ignored, so every value stays live.
+# does it run. Every `NAME=value` or `NAME+=value` word anywhere in the text
+# binds one more value of its name, order and control flow ignored, so every
+# value stays live.
 # <deny> runs when <predicate> holds for a value, for a path inside it
 # (`${value%/}/x`, so a directory whose every entry is protected, such as
 # `.claude/hooks`, counts), or for any

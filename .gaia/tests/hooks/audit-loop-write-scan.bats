@@ -76,15 +76,15 @@ setup() {
 
 # The real trigger: bash 3.2 writes every here-string to a temp file, and with
 # a zero file-size limit (SIGXFSZ ignored) each one fails with "cannot create
-# temp file for here document". Bash 5 passes a small here-string through a
-# pipe, so the trigger is reproducible only on /bin/bash 3.2. Output leaves
+# temp file for here document". Bash 5.1+ passes a small here-string through a
+# pipe, so the trigger is reproducible only on an older bash. Output leaves
 # the limited subshell through a pipe, which the limit does not cover.
 # bats test_tags=protected
 @test "on /bin/bash 3.2, here-strings that cannot be written make the target readings report a write and the autonomy Bash arm refuse" {
-  [ "$(/bin/bash -c 'echo "${BASH_VERSINFO[0]}"')" -lt 5 ] || skip "/bin/bash passes small here-strings through a pipe"
+  /bin/bash -c '(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 501 ))' || skip "/bin/bash 5.1+ passes small here-strings through a pipe"
   local check
   for check in \
-    'shell_scan "echo hi >audit"; writes_named "echo hi >audit" audit && echo write' \
+    'shell_scan "echo hi >other"; writes_named "echo hi >other" audit && echo write' \
     'never() { return 1; }; runs_guarded_script "bash x.sh" never && echo write' \
     'never() { return 1; }; gaia_bash_command_writes_target "ls src" never && echo write' \
     'gaia_autonomy_bash_gate "P=CLAUDE.md; echo hi > \$P" names_claude deny unverified; echo allowed'; do
