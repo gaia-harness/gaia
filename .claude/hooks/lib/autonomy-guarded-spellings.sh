@@ -72,15 +72,26 @@ _gaia_autonomy_regex_literal() {
 # Both passes split with `read` and walk the array by value, appending past
 # its end only: bash 3.2's pattern substitution and `#*` removal are
 # quadratic, and its indexed array access walks the list from the head.
-# rc 1 when a split yields nothing (a here-string that could not be written):
-# the caller then admits the command rather than reading it as clean.
+# rc 1, and the caller then admits the command rather than reading it as
+# clean, when a split yields nothing (a here-string that could not be written),
+# when the text holds a `\u` escape (left undecoded, it could hide a fragment of
+# a spelling the arm, which decodes it, would read), or when the hook's
+# AUTONOMY_GATE_SCAN_DEADLINE_SECONDS has passed (the arm then refuses on its
+# own deadline rather than the hook's timeout).
 _gaia_autonomy_unquoted() {
   # The loops split as the default IFS does, whatever IFS the caller set.
   local IFS=$' \t\n'
   local piece first=1 after_escaped_backslash=0 held_backslash=0 count=0 pending='' name
   # Not \001: bash uses that byte internally, and `read` ignores it in IFS.
   local marker=$'\037'
+  # autonomy-gate.sh's deadline counts from the hook's start, as SECONDS does;
+  # a caller that sets none gets a value SECONDS never reaches.
+  local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}"
   local -a pieces decoded
+  # Assigned before each `read`: one that reads nothing leaves the array
+  # unset, which bash 3.2 then refuses to count under `set -u`.
+  pieces=()
+  decoded=()
   # Pass 1: decode the JSON escapes. A JSON-escaped double quote or backslash
   # becomes the marker (a single quote arrives unescaped; pass 2 drops it); a
   # JSON `\\` leaves an empty piece, and the piece after it is literal text,
@@ -89,6 +100,7 @@ _gaia_autonomy_unquoted() {
   IFS=$'\\' read -r -d '' -a pieces <<<"${1-}" || true
   [ "${#pieces[@]}" -gt 0 ] || return 1
   for piece in ${pieces[@]+"${pieces[@]}"}; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
     if [ "$first" -eq 1 ]; then
       first=0
     elif [ "$after_escaped_backslash" -eq 1 ]; then
@@ -106,7 +118,7 @@ _gaia_autonomy_unquoted() {
           ;;
         t* | r*) decoded[count]=' '; count=$((count + 1)); piece="${piece#?}" ;;
         /*) ;;
-        u*) decoded[count]="$marker"; count=$((count + 1)); piece="${piece:5}" ;;
+        u*) return 1 ;;
         *) decoded[count]="$marker"; count=$((count + 1)); piece="${piece#?}" ;;
       esac
     fi
@@ -160,11 +172,14 @@ _gaia_autonomy_regex_admits() {
 # spelling an expansion completes must cross the expansion's edge, so the text
 # qualifies only when, with quotes and backslashes removed (a quoted `"$D"/x`
 # and a split `.cla"ude/"` both join):
-#   - it holds a guarded spelling, or one with its trailing `/` dropped (the
-#     arm checks every assigned value with `/x` appended: `D=.claude; rm -r $D`);
-#   - it holds a glob character (`*`, `?`, `[`): a pattern can match a guarded
-#     path whose spelling the text never writes whole and glues to no expansion
-#     (`P=CLAUDE.m?; rm $P`);
+#   - it holds a guarded spelling, or one with its trailing `/` dropped (when
+#     the arm reads a command whole, it checks every assigned value with `/x`
+#     appended: `D=.claude; rm -r $D`);
+#   - a word that assigns a value, or that holds an expansion, also holds a
+#     glob character (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the
+#     pattern can match a guarded path whose spelling the text never writes
+#     whole (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`). A glob in a
+#     word with neither (`*.ts`, a `[` test) has no assigned part to complete;
 #   - a fragment of a spelling is glued to an expansion: text ending in a
 #     proper prefix just before it (`F=.md; rm CLAUDE$F`), or text starting
 #     with a proper suffix just after it (`D=.claude; rm $D/hooks/h.sh`,
@@ -184,12 +199,13 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   local IFS=$' \t\n'
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
   local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value word pattern
+  local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}" glob_word assigning_word globbed=0
   local -a words
   [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]] || return 1
   _gaia_autonomy_fragment_patterns
   _gaia_autonomy_unquoted "$1" || return 0
   text="$AUTONOMY_UNQUOTED"
-  [[ "$text" == *[*?[]* ]] && return 0
+  [[ "$text" != *[*?[]* ]] || globbed=1
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"} \
     ${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]+"${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}"}; do
     [[ "$text" == *"$spelling"* ]] && return 0
@@ -202,13 +218,32 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   pattern="\\\$(\\{$name\\}|$name)$word_character*\\\$(\\{|[A-Za-z_])"
   _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
-  [[ "$text" == *+=* ]] || return 1
+  [[ "$text" == *+=* ]] || [ "$globbed" -eq 1 ] || return 1
   # Walked word by word, by value: advancing through the text with a `#*`
-  # removal is quadratic on bash 3.2.
+  # removal is quadratic on bash 3.2, and so is a pattern substitution, which
+  # therefore runs only on a single globbed word.
+  words=()
   IFS=$' \t\n;&|()<>`' read -r -d '' -a words <<<"$text" || true
   [ "${#words[@]}" -gt 0 ] || return 0
   pattern="^$name\\+=(.*)$"
+  # Unanchored: the first word carries the payload's `:{command:` before it.
+  assigning_word="(^|[^A-Za-z0-9_])$name\\+?="
   for word in ${words[@]+"${words[@]}"}; do
+    [ "$SECONDS" -lt "$deadline" ] || return 0
+    if [ "$globbed" -eq 1 ] && [[ "$word" == *[*?[]* ]]; then
+      # Past this length the substitutions below cost more than the arm.
+      [ "${#word}" -le 4096 ] || return 0
+      glob_word="$word"
+      while [[ "$glob_word" =~ ^(.*)\$\{[^}]*\}(.*)$ ]]; do
+        glob_word="${BASH_REMATCH[1]}\$_${BASH_REMATCH[2]}"
+      done
+      glob_word="${glob_word//'$?'/}"
+      glob_word="${glob_word//'$*'/}"
+      if [[ "$glob_word" == *[*?[]* ]]; then
+        [[ "$glob_word" == *'$'* ]] && return 0
+        [[ "$glob_word" =~ $assigning_word ]] && return 0
+      fi
+    fi
     [[ "$word" =~ $pattern ]] || continue
     value="${BASH_REMATCH[1]}"
     [ -n "$value" ] || continue
@@ -226,6 +261,9 @@ gaia_autonomy_may_assemble_guarded_spelling() {
 # guarded spelling, or when the list has no members (fail closed: the gate then
 # reads the call rather than allowing it).
 gaia_autonomy_names_guarded_spelling() {
+  # With IFS empty, bash 3.2 joins the list's elements into one word, so no
+  # text would match and every call would read as naming nothing guarded.
+  local IFS=$' \t\n'
   local spelling
   [ -n "${GAIA_AUTONOMY_GUARDED_SPELLINGS[*]+set}" ] || return 0
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}; do

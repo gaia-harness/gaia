@@ -151,7 +151,9 @@ long_benign_heredoc() {
   for shell in /bin/bash "$(command -v bash)"; do
     for command in 'ls $TMPDIR' 'git log --format=%H -1' 'D=out; ls out' 'D=out; ls $D' \
       'git log --format=%h "$BASE"..HEAD' 'LOG=$(mktemp); make test >"$LOG" 2>&1; tail -5 "$LOG"' \
-      'for f in a b; do n=1; echo "$f $n"; done'; do
+      'for f in a b; do n=1; echo "$f $n"; done' 'rc=0; make test; rc=$?; echo $rc' \
+      'for f in *.ts; do n=1; echo "$f $n"; done' 'D=out; if [ -f "$D" ]; then echo ok; fi' \
+      'a=(x y); for i in "${a[@]}"; do echo "$i"; done'; do
       echo "case: $shell exits at the pre-filter: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
@@ -161,15 +163,16 @@ long_benign_heredoc() {
     done
     # Past the pre-filter the gate needs tools this PATH lacks, so its exit
     # status says nothing here; the trace alone shows how far it got. Each case
-    # is one way an assignment, or a glob in a value or beside an expansion, can
-    # complete a guarded spelling.
+    # is one way an assignment, or a glob in an assigned value or in a word
+    # holding an expansion, can complete a guarded spelling.
     for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
       'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
       'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
       'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D' 'F=CLAUDE.; rm "$F"md' 'F=CLAUDE.; rm $F\md' \
       'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
       'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
-      'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh'; do
+      'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh' \
+      'F=.cla; printf x > ${F}*/hooks/block.sh'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
@@ -182,6 +185,10 @@ long_benign_heredoc() {
 @test "a write through a glob in an assigned value is denied as protected with the switch live" {
   local command
   spellings_tree
+  # The gate expands the pattern against its working directory: the tree's own
+  # file, so the test holds wherever bats starts.
+  touch "$TREE/CLAUDE.md"
+  cd "$TREE"
   for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P'; do
     echo "case: denied: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
@@ -211,9 +218,46 @@ long_benign_heredoc() {
     # Bash falls back to /tmp when TMPDIR is unwritable, so a failed here-string
     # split is stood in for by a `read` that reads nothing.
     echo "case: $shell, a split that yields nothing admits a command it would let exit"
-    run "$shell" -c '. "$1"; read() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+    # Under the gate's own shell options, so an array the failed `read` left
+    # unassigned would end the hook here.
+    run "$shell" -c 'set -euo pipefail; . "$1"; read() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
       ':{"command":"D=out; ls $D"}}'
     [ "$status" -eq 0 ]
+  done
+}
+
+@test "the raw pre-filter admits a payload holding a JSON unicode escape and any command once the gate's deadline has passed, and the spellings check holds under a caller's empty IFS" {
+  local shell backslash
+  spellings_tree
+  # Built at run time: a literal escape in this file is one an editor may decode.
+  backslash=$(printf '\134')
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, a spelling's fragment written as JSON unicode escapes"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ":{\"command\":\"F=CLAUDE; rm \$F${backslash}u002e${backslash}u006d${backslash}u0064\"}}"
+    [ "$status" -eq 0 ]
+    echo "case: $shell, a command it would let exit, with the deadline already past"
+    run "$shell" -c '. "$1"; AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 0 ]
+    echo "case: $shell, the spellings check under an empty IFS"
+    run "$shell" -c '. "$1"; IFS=""; gaia_autonomy_names_guarded_spelling "rm CLAUDE.md"' _ "$TREE/$SPELLINGS_LIBRARY"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "once the gate's deadline has passed, the raw pre-filter sends a command it would let exit on to the Bash arm" {
+  local bin="$BATS_TEST_TMPDIR/catonly" payload shell
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0/' "$HOOK"
+  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0' "$HOOK"
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=out; ls $D"}}')
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell"
+    run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]] || return 1
   done
 }
 
@@ -265,6 +309,7 @@ long_benign_heredoc() {
   spellings_tree
   call Bash "$input" "$bin"
   [ "$status" -eq 2 ]
+  grep -qF -- 'BLOCKED: jq is not on PATH' <<<"$output" || return 1
   drop_spelling CLAUDE.local.md
   call Bash "$input" "$bin"
   [ "$status" -eq 0 ]

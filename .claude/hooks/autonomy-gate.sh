@@ -87,6 +87,14 @@ payload=$(cat)
 _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.
 
+# Seconds since the hook started past which the raw pre-filter stops reading and
+# sends the call on to the Bash arm, and that arm stops its scan and denies the
+# call with deny_unverified. The hook's registration in .claude/settings.json
+# times it out at 10 s and, with onFailure "block", refuses the call with a
+# harness message that says nothing about how to recover; stopping well short of
+# that, with headroom for a slow start under load, keeps the refusal the gate's own actionable one.
+AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
+
 # Raw pre-filter, before any fork: every call this hook can bind names the
 # AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
@@ -391,14 +399,6 @@ deny_protected() {
 deny_unverified() {
   deny "the gate could not verify this command (it is too complex to check which files it writes), so it is refused. Redo the change with the Edit or Write tool, or with a command that spells its paths out and assigns no variables, then continue."
 }
-
-# Seconds since the hook started past which the Bash arm stops its scan and
-# denies the call with deny_unverified. The hook's registration in
-# .claude/settings.json times it out at 10 s and, with onFailure "block",
-# refuses the call with a harness message that says nothing about how to
-# recover; stopping well short of that, with headroom for a slow start under
-# load, keeps the refusal the gate's own actionable one.
-AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 
 # bash_gate_within_deadline: run the Bash arm's scan in a child and relay its
 # deny, or allow when it prints none. A child still running at the deadline is
