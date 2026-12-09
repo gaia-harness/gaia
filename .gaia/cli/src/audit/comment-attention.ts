@@ -1,0 +1,174 @@
+/**
+ * The audit comment's lists of findings that still need a person: a stopped
+ * run's blocking requirement questions and unfixed findings, and the refuted
+ * and disputed findings, with who or what refuted each and why.
+ */
+import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
+import {findingLocation} from './challenge.js';
+import {
+  asSentenceEnd,
+  codeSpan,
+  firstSentence,
+  listText,
+} from './comment-format.js';
+import type {AuditSummary} from './comment.js';
+import {unsettledQuestion} from './leftover-settle.js';
+import type {Finding} from './state.js';
+import {isCriticalOrMajor} from './state.js';
+
+// The location an accepted residual row shows (`renderLeftovers`): a finding
+// with no file or line reads `-:0` here as it does there.
+const rowLocation = (finding: Finding): string =>
+  `${finding.file || '-'}:${finding.line ?? 0}`;
+
+const findingRow = (
+  finding: Finding,
+  tail: string,
+  isFolded: boolean
+): string[] =>
+  leadRowLines({
+    head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
+    isFolded,
+    summary: listText(finding.summary),
+    tail,
+  });
+
+// The outcomes a clean run settles into accepted residuals
+// (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
+const unfixedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
+  'open',
+  'polish',
+  'protected',
+  'recorded',
+]);
+
+// A clean run republished as parked has already settled its findings into
+// accepted residuals, which the comment lists below.
+const isAcceptedResidual = (summary: AuditSummary, finding: Finding): boolean =>
+  summary.leftovers.some(
+    (leftover) =>
+      leftover.class === `audit-${finding.outcome}` &&
+      `${leftover.path}:${leftover.line}` === rowLocation(finding) &&
+      leftover.summary === finding.summary
+  );
+
+// A requirement conflict on a Critical or Major parks naming no stopping
+// finding (`challengeFindings`), so it is read from the findings themselves.
+const isBlocking = (finding: Finding, stopping: ReadonlySet<string>): boolean =>
+  stopping.has(finding.id) ||
+  (finding.challenger === 'requirement-conflict' &&
+    finding.outcome === 'open' &&
+    isCriticalOrMajor(finding));
+
+// A non-security blocking finding with a question gets a row under the open
+// requirement questions; a requirement conflict gets one without.
+const hasQuestionRow = (
+  finding: Finding,
+  stopping: ReadonlySet<string>
+): boolean =>
+  !finding.isSecurity &&
+  isBlocking(finding, stopping) &&
+  (finding.question !== undefined ||
+    finding.challenger === 'requirement-conflict');
+
+/**
+ * A stopped run's unfixed findings, less `quoted` (the ones a park block
+ * quotes), any already listed as an accepted residual, and any with a row
+ * under the open requirement questions.
+ */
+export const unfixedSection = (
+  summary: AuditSummary,
+  quoted: readonly Pick<Finding, 'id'>[]
+): string[] => {
+  const quotedIds = new Set(quoted.map(({id}) => id));
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+  const rows = summary.findings
+    .filter(
+      (finding) =>
+        !finding.isSecurity &&
+        unfixedOutcomes.has(finding.outcome) &&
+        !quotedIds.has(finding.id) &&
+        !hasQuestionRow(finding, stopping) &&
+        !isAcceptedResidual(summary, finding)
+    )
+    .flatMap((finding) =>
+      findingRow(
+        finding,
+        unsettledTail(
+          unsettledQuestion(finding) === undefined ? undefined : (
+            listText(unsettledQuestion(finding) ?? '')
+          )
+        ),
+        true
+      )
+    );
+
+  return rows.length === 0 ? [] : ['### Unfixed', '', ...rows, ''];
+};
+
+const SECURITY_QUESTION_LINE =
+  '- A security finding raised a requirement question (recorded locally).';
+
+const questionText = (finding: Finding): string =>
+  listText(finding.question ?? '') || 'no question stated';
+
+/**
+ * Whether a diverted security finding raised a requirement question. Its
+ * details never reach the comment, whatever the verdict.
+ */
+export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+
+  return summary.findings.some(
+    (finding) =>
+      finding.isSecurity &&
+      (finding.question !== undefined ||
+        (isBlocking(finding, stopping) &&
+          finding.challenger === 'requirement-conflict'))
+  );
+};
+
+/** The note a clean run shows for a security finding's requirement question. */
+export const SECURITY_QUESTION_NOTE =
+  'A security finding raised a requirement question (recorded locally).';
+
+/** The requirement questions a park stopped on, the question alone. */
+export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+  const items = summary.findings
+    .filter(
+      (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
+    )
+    .map(
+      (finding) =>
+        `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
+    );
+
+  if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
+
+  return items.length === 0 ?
+      []
+    : ['### Open requirement questions', '', ...items, ''];
+};
+
+/**
+ * The refuted findings, and the disputed ones the requirements contradict,
+ * each with who or what refuted it and why.
+ */
+export const refutedSection = (findings: readonly Finding[]): string[] => {
+  const rows = findings
+    .filter(
+      (finding) =>
+        (finding.outcome === 'refuted' || finding.outcome === 'disputed') &&
+        !finding.isSecurity
+    )
+    .flatMap((finding) =>
+      findingRow(
+        finding,
+        ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(firstSentence(listText(finding.refutation?.reason ?? '')) || 'no reason recorded')}`,
+        false
+      )
+    );
+
+  return rows.length === 0 ? [] : ['### Refuted', '', ...rows, ''];
+};

@@ -60,16 +60,17 @@
 # zero-files rule below is what keeps an empty directory from lying the same
 # way in the other direction: a green "all passed" over zero work.
 #
-# Assignment rules: hooks-1 is the pinned list below; HOOKS_GREEDY_IDS split
-# the rest of HOOKS_DIRECTORY by weight, SCRIPTS_IDS split SCRIPTS_TESTS_DIRECTORY the same
-# way, and LIBRARY_IDS split LIBRARY_DIRECTORY; audit is its whole directory;
-# misc is FORENSICS_DIRECTORY plus STATUSLINE_DIRECTORY combined.
+# Assignment rules: hooks-1 and autonomy-gate are the pinned lists below;
+# HOOKS_GREEDY_IDS split the rest of HOOKS_DIRECTORY by weight, SCRIPTS_IDS
+# split SCRIPTS_TESTS_DIRECTORY the same way, and LIBRARY_IDS split
+# LIBRARY_DIRECTORY; audit is its whole directory; misc is FORENSICS_DIRECTORY
+# plus STATUSLINE_DIRECTORY combined.
 #
 # Exchange groups, which `group <shard-id>` reports. A shard's group is the set
 # of ids a file can move BETWEEN without anyone editing this script: the
 # weighted groups exchange files among their own buckets on every size change,
 # and every other shard is a group of one, because its files are selected by
-# name (hooks-1) or by whole directory (audit, misc) and no reshuffle can
+# name (hooks-1, autonomy-gate) or by whole directory (audit, misc) and no reshuffle can
 # move one across that boundary. A caller that must stay correct across
 # reshuffles asks about the group rather than the shard; the apt step in
 # .github/workflows/audit-ci-tests.yml is the one that does.
@@ -143,22 +144,26 @@ STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 # the byte walk loads its bucket as if it were light, and that bucket can
 # become the slowest leg of the matrix.
 #
-# hooks-1 is also part of the partition's floor: neither hooks-1, which holds
-# only pinned files, nor the whole AUDIT_TESTS_DIRECTORY shard splits further,
-# so no arrangement of the weighted groups takes the slowest shard below the
-# larger of the two. Group sizes are chosen against that floor rather than
-# against each other; `wiki/decisions/Sharded CI Test Matrix.md` carries the
-# measurements and why the groups stop where they do.
+# Every group-of-one leg is part of the partition's floor: none splits further, so
+# no arrangement of the weighted groups takes the slowest shard below the largest
+# of them.
+# `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements and why the
+# groups stop where they do.
 PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 
-# The scripts group's anchors: suites given a bucket of their own before the
-# byte walk fills the rest, because where the walk would put them decides the
-# slowest leg. audit-light-route.bats runs the light-route script against a
-# fixture repository in every test, about three minutes on CI, one of the two
-# heaviest suites in the group. Left to the byte walk it can share a leg with
-# another heavy suite. Over seven legs, replayed against three CI
-# runs' per-file timings of one tree, anchoring it alone puts the slowest leg at
-# about 476 seconds against about 500 for the plain walk.
+# A leg of its own: its runtime swings too widely between runs to share one.
+PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
+
+# The scripts group's anchors: suites whose bucket this list fixes, because
+# where the byte walk would put them decides the slowest leg. Each builds fixture
+# state or runs a command per test, so its bytes mispredict its minutes. Keep
+# the group's largest file by bytes first: the walk puts it in the first bucket,
+# so any other first anchor stacks on it. A later anchor can still share a leg
+# with a heavy unanchored suite, because the walk weighs an anchor by its bytes
+# alone.
+# audit-light-route.bats and audit-loop-eval.bats are among the heaviest and are
+# left to the walk on purpose: the replay over CI timings picks this list over the
+# lists that include them.
 #
 # What a bad draw breaks is the partition, not the estimate: a leg that stacks
 # the heavy suites gates the whole workflow, and past its cap a hung leg fails
@@ -169,19 +174,19 @@ PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 #
 # Membership rule for a future maintainer: a suite belongs here when its cost
 # is dominated by an external command it runs per test, AND anchoring it
-# measurably balances the group, replayed against per-file timings from a CI
-# run, against the plain walk as well as against today's list. It does NOT
-# belong here merely for being slow or large. A suite left out weighs its
+# measurably balances the group, replayed against per-file timings from CI
+# runs, against the plain walk as well as against today's list. It does NOT
+# belong here merely for being slow or large, except the largest-file first
+# entry above. A suite left out weighs its
 # bytes; the ordering below decides which bucket each named suite anchors, so
 # keep the list shorter than SCRIPTS_IDS and leave the walk a free bucket.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
-SCRIPTS_COST_OUTLIERS=(audit-light-route.bats)
+SCRIPTS_COST_OUTLIERS=(audit-dispositions-check.bats audit-quick-corpus.bats audit-light-mark.bats research-reaper.bats audit-fix-verify.bats web-stack-reach.bats)
 
 # The hooks group's cost outliers, under the same membership rule: one runs the
 # merge-gate hook against a fixture repository per case, one runs real git
 # pushes, so a small file can hold more minutes than a large one. Weighed by
-# bytes alone they can draw onto one leg; anchored, each takes a bucket of its
-# own.
+# bytes alone they can draw onto one leg; anchored, no two of them share one.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
 HOOKS_COST_OUTLIERS=(pr-merge-audit-check.bats githooks-pre-push-e2e.bats)
 
@@ -213,6 +218,7 @@ LIBRARY_IDS=(lib-1 lib-2 lib-3)
 SHARD_IDS=(
   hooks-1
   ${HOOKS_GREEDY_IDS[@]+"${HOOKS_GREEDY_IDS[@]}"}
+  autonomy-gate
   ${SCRIPTS_IDS[@]+"${SCRIPTS_IDS[@]}"}
   audit
   ${LIBRARY_IDS[@]+"${LIBRARY_IDS[@]}"}
@@ -303,7 +309,8 @@ read_lines() {
 
 is_pinned_hook() {
   local base="$1" pinned
-  for pinned in ${PINNED_HOOKS[@]+"${PINNED_HOOKS[@]}"}; do
+  for pinned in ${PINNED_HOOKS[@]+"${PINNED_HOOKS[@]}"} \
+    ${PINNED_AUTONOMY_GATE[@]+"${PINNED_AUTONOMY_GATE[@]}"}; do
     if [ "$base" = "$pinned" ]; then
       return 0
     fi
@@ -311,10 +318,11 @@ is_pinned_hook() {
   return 1
 }
 
-files_hooks1() {
+# The named hooks suites, $@, as one leg's file list.
+files_pinned() {
   local bats_path base found pinned
   read_lines < <(discover_bats "$HOOKS_DIRECTORY")
-  for pinned in ${PINNED_HOOKS[@]+"${PINNED_HOOKS[@]}"}; do
+  for pinned in "$@"; do
     found=0
     for bats_path in ${lines[@]+"${lines[@]}"}; do
       base="${bats_path##*/}"
@@ -333,7 +341,7 @@ files_hooks1() {
 # `<bytes><TAB><path>` for every discovered .bats file in the resolved $1,
 # heaviest first, path ascending within an equal size, so the walk order below
 # is total and depends on neither the directory order nor the locale. Pass
-# `pinned` as $2 to hold out PINNED_HOOKS, which files_hooks1 assigns instead.
+# `pinned` as $2 to hold out the pinned lists, which files_pinned assigns instead.
 #
 # An unreadable file weighs 0 rather than aborting: it still lands in exactly
 # one shard, so the partition stays whole and only the balance degrades. The
@@ -514,7 +522,8 @@ require_anchors_present() {
 
 files_for_shard() {
   case "$1" in
-    hooks-1) files_hooks1 ;;
+    hooks-1) files_pinned ${PINNED_HOOKS[@]+"${PINNED_HOOKS[@]}"} ;;
+    autonomy-gate) files_pinned ${PINNED_AUTONOMY_GATE[@]+"${PINNED_AUTONOMY_GATE[@]}"} ;;
     hooks-*)
       if [ "$HOOKS_DIRECTORY" = "$HOOKS_DIRECTORY_DEFAULT" ]; then
         require_anchors_present "$HOOKS_DIRECTORY" \
@@ -553,7 +562,7 @@ files_for_shard() {
 group_for_shard() {
   local id
   case "$1" in
-    hooks-1) printf '%s\n' hooks-1 ;;
+    hooks-1 | autonomy-gate) printf '%s\n' "$1" ;;
     hooks-*)
       for id in ${HOOKS_GREEDY_IDS[@]+"${HOOKS_GREEDY_IDS[@]}"}; do
         printf '%s\n' "$id"

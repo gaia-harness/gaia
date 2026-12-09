@@ -489,7 +489,7 @@ describe('the security writer', () => {
     });
 
     expect(comment).toContain(
-      'The audit wrote 1 security test for the fixes; it fails after one code fix and was held out of the commit.'
+      'Tests: 1 security test fails after one code fix and was held out of the commit.'
     );
     expect(comment).not.toContain(testFile);
     expect(comment).not.toContain(title);
@@ -587,7 +587,7 @@ describe('the security writer', () => {
     ]);
   });
 
-  test('a held-out security test finding keeps its path out of the findings table, finding markers and leftovers', async () => {
+  test('a held-out security test finding keeps its path out of the comment, finding markers and leftovers', async () => {
     const world = newWorld({securityRuns: [1, 1]});
     const effects = worldEffects(world);
     const {call} = scriptedCalls([
@@ -629,14 +629,13 @@ describe('the security writer', () => {
 
       return comment.slice(from, to);
     };
-    const findingsTable = between('### Findings', '\n\n');
     const findingMarkers = between(FINDINGS_START, FINDINGS_END);
     const leftovers = between(
       '<!-- gaia-audit-leftovers:start -->',
       '<!-- gaia-audit-leftovers:end -->'
     );
 
-    expect(findingsTable).not.toContain(testFile);
+    expect(comment).not.toContain(testFile);
     expect(findingMarkers).not.toContain(testFile);
     expect(findingMarkers).toContain('<!-- gaia-audit-diverted: 1 -->');
     expect(leftovers).not.toContain(testFile);

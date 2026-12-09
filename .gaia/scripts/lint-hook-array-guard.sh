@@ -6,7 +6,7 @@
 # it directly from the repo root: `bash .gaia/scripts/lint-hook-array-guard.sh`.
 # gaia:maintainer-only:start
 #
-# Enforced twice, and only one of the two blocks a merge. The sibling bats suite
+# Enforced twice. The sibling bats suite
 # .gaia/scripts/tests/lint-hook-array-guard.bats runs in the `Audit CI Tests`
 # scripts shard, a declared-required context; it fails when this scan finds a
 # hit and self-tests the detector against a known-bad fixture. That job's `code`
@@ -16,8 +16,8 @@
 # which is the failure this gate exists to prevent, one level up. Adding a root
 # to the scan below is therefore always two edits, here and in that filter.
 # `GAIA: Shell Lint` runs the same scan a second way, on any tracked *.sh, through
-# .gaia/tests/shell-lint.sh; it is advisory rather than required, so it reports
-# a regression without blocking the merge. Also runnable directly:
+# .gaia/tests/shell-lint.sh, in the `Shellcheck (tracked *.sh + *.bats)` check,
+# which blocks a merge once the main ruleset lists it. Also runnable directly:
 # `bats .gaia/scripts/tests/lint-hook-array-guard.bats`.
 # gaia:maintainer-only:end
 #

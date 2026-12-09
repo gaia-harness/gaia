@@ -68,6 +68,10 @@ export type Finding = {
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
   outcome: FindingOutcome;
+  /** What a requirement would have to say to settle it, when none does. */
+  question?: string;
+  /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
+  refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
@@ -167,6 +171,8 @@ export type AuditState = {
   fixes: FixRecord[];
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
+  /** The requirement distiller failed twice, so the audit judged nothing. */
+  isDistillationFailed?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
    * person's accepts may clear the head with nothing run again.
@@ -181,7 +187,6 @@ export type AuditState = {
   isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
-  requirementQuestions: string[];
   requirements: Requirement[];
   route: RecordRoute;
   routeReason: string;
@@ -237,7 +242,6 @@ export const emptyAuditState = (): AuditState => ({
   isUnattended: false,
   leftovers: [],
   oracles: '',
-  requirementQuestions: [],
   requirements: [],
   route: 'none',
   routeReason: 'not routed',
