@@ -144,16 +144,14 @@ STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 # the byte walk loads its bucket as if it were light, and that bucket can
 # become the slowest leg of the matrix.
 #
-# hooks-1 is also part of the partition's floor: neither hooks-1, which holds
-# only pinned files, nor the whole AUDIT_TESTS_DIRECTORY shard splits further,
-# so no arrangement of the weighted groups takes the slowest shard below the
-# larger of the two. Group sizes are chosen against that floor rather than
-# against each other; `wiki/decisions/Sharded CI Test Matrix.md` carries the
-# measurements and why the groups stop where they do.
+# Every group-of-one leg is part of the partition's floor: none splits further, so
+# no arrangement of the weighted groups takes the slowest shard below the largest
+# of them.
+# `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements and why the
+# groups stop where they do.
 PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 
-# A leg of its own, because its runtime swings too widely between runs to share a
-# bucket: anything walked in beside it can make that leg the slowest by a margin.
+# A leg of its own: its runtime swings too widely between runs to share one.
 PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
 
 # The scripts group's anchors: suites whose bucket this list fixes, because
