@@ -151,16 +151,16 @@ STATUSLINE_DIRECTORY="${STATUSLINE_DIRECTORY:-.gaia/tests/statusline}"
 # measurements and why the groups stop where they do.
 PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 
-# The scripts group's anchors: suites given a bucket of their own before the
-# byte walk fills the rest, because where the walk would put them decides the
-# slowest leg. Each builds fixture state per test, so its minutes outrun its
-# bytes. Keep the group's largest file by bytes first: the walk puts it in the
-# first bucket, so any other first anchor stacks on it. A later anchor can still
-# share a leg with a heavy unanchored suite, because the walk weighs an anchor by
-# its bytes alone.
-# audit-light-route.bats is as heavy as audit-loop-eval.bats and is left
-# to the walk on purpose: the replay over CI timings picks this list over the
-# lists that include it.
+# The scripts group's anchors: suites whose bucket this list fixes, because
+# where the byte walk would put them decides the slowest leg. Each builds fixture
+# state or runs a command per test, so its bytes mispredict its minutes. Keep
+# the group's largest file by bytes first: the walk puts it in the first bucket,
+# so any other first anchor stacks on it. A later anchor can still share a leg
+# with a heavy unanchored suite, because the walk weighs an anchor by its bytes
+# alone.
+# audit-light-route.bats and audit-loop-eval.bats are among the heaviest and are
+# left to the walk on purpose: the replay over CI timings picks this list over the
+# lists that include them.
 #
 # What a bad draw breaks is the partition, not the estimate: a leg that stacks
 # the heavy suites gates the whole workflow, and past its cap a hung leg fails
@@ -171,21 +171,21 @@ PINNED_HOOKS=(local-janitor.bats audit-loop-bound.bats)
 #
 # Membership rule for a future maintainer: a suite belongs here when its cost
 # is dominated by an external command it runs per test, AND anchoring it
-# measurably balances the group, replayed against per-file timings from a CI
-# run, against the plain walk as well as against today's list. It does NOT
+# measurably balances the group, replayed against per-file timings from CI
+# runs, against the plain walk as well as against today's list. It does NOT
 # belong here merely for being slow or large. A suite left out weighs its
 # bytes; the ordering below decides which bucket each named suite anchors, so
 # keep the list shorter than SCRIPTS_IDS and leave the walk a free bucket.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
-SCRIPTS_COST_OUTLIERS=(audit-dispositions-check.bats audit-loop-eval.bats audit-light-mark.bats)
+SCRIPTS_COST_OUTLIERS=(audit-dispositions-check.bats audit-quick-corpus.bats audit-light-mark.bats research-reaper.bats audit-fix-verify.bats web-stack-reach.bats)
 
-# The hooks group's cost outliers, under the same membership rule: one runs the
-# merge-gate hook against a fixture repository per case, one runs real git
-# pushes, so a small file can hold more minutes than a large one. Weighed by
-# bytes alone they can draw onto one leg; anchored, each takes a bucket of its
-# own.
+# The hooks group's cost outliers, under the same membership rule: they run the
+# autonomy gate or the merge-gate hook against a fixture repository per case, or
+# run real git pushes, so a small file can hold more minutes than a large one.
+# Weighed by bytes alone they can draw onto one leg; anchored, no two of them
+# share one.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.
-HOOKS_COST_OUTLIERS=(pr-merge-audit-check.bats githooks-pre-push-e2e.bats)
+HOOKS_COST_OUTLIERS=(autonomy-gate.bats githooks-pre-push-e2e.bats pr-merge-audit-check.bats)
 
 # The weighted groups, each listed once and in matrix order. Adding a shard
 # to a group is a one-word edit here: SHARD_IDS is built from these rather than
