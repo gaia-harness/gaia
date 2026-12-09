@@ -12,8 +12,8 @@
 # indistinguishable from a missing library and buys the fail-open written for
 # the missing one.
 #
-# THIS SUITE IS THE BLOCKING RUNNER. shell-lint.sh invokes the gate a second,
-# advisory way, but a gate run against a tree that is already clean reports
+# THIS SUITE PROVES THE PREDICATE. shell-lint.sh runs the gate over the real
+# tree, but a gate run against a tree that is already clean reports
 # clean whether its predicate works or not, so a broken predicate is
 # indistinguishable from an honest tree there. Every test below drives the gate
 # against a fixture tree shaped one way at a time.
