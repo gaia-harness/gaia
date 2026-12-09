@@ -13,6 +13,7 @@
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {Effects} from './effects.js';
+import {TIMED_OUT_EXIT} from './effects.js';
 
 /**
  * Every file or folder the driver reads or runs to judge a change. Each must
@@ -82,19 +83,83 @@ const isNestedConventionFile = (file: string): boolean =>
   !file.startsWith('.gaia/') &&
   (/^.+\/CLAUDE\.md$/.test(file) || /^.+\/\.claude\/rules\/.+\.md$/.test(file));
 
-const nestedConventionFiles = (
+// A stuck git (a slow or hung filesystem) must not hang preflight.
+const GIT_READ_TIMEOUT_SECONDS = 120;
+// The archive of the whole machinery tree is larger than a single read.
+const GIT_ARCHIVE_TIMEOUT_SECONDS = 300;
+
+const listBaseTree = (
   effects: Effects,
   {base, root}: {base: string; root: string}
-): string[] => {
-  const listed = effects.run('git', [
-    '-C',
-    root,
-    ...gitZArgs('ls-tree', ['-r', '--name-only', base]),
-  ]);
+): {stderr: string; tree?: string[]} => {
+  const listed = effects.run(
+    'git',
+    ['-C', root, ...gitZArgs('ls-tree', ['-r', '--name-only', base])],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
 
   return listed.exitCode === 0 ?
-      splitZStream(listed.stdout).filter(isNestedConventionFile)
-    : [];
+      {stderr: '', tree: splitZStream(listed.stdout)}
+    : {stderr: listed.stderr};
+};
+
+// The built-in registry's paths (`_gaia_packages_builtin_registry` in
+// `.claude/hooks/lib/gaia-packages.sh`), used when the base's
+// `.gaia/packages.json` is absent, unreadable or names no path.
+const BUILT_IN_PACKAGE_PATHS = ['apps/web'];
+
+// `undefined` when the read timed out: a missing file falls back to the
+// built-in registry, but a read that never finished must not read as missing.
+const registeredPackagePaths = (
+  effects: Effects,
+  {base, root}: {base: string; root: string}
+): string[] | undefined => {
+  const shown = effects.run(
+    'git',
+    ['-C', root, 'show', `${base}:.gaia/packages.json`],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
+
+  if (shown.exitCode === TIMED_OUT_EXIT) return undefined;
+  if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
+
+  try {
+    const parsed: unknown = JSON.parse(shown.stdout);
+    const paths =
+      Array.isArray(parsed) ?
+        parsed.flatMap((entry: unknown) =>
+          (
+            typeof entry === 'object' &&
+            entry !== null &&
+            'path' in entry &&
+            typeof entry.path === 'string'
+          ) ?
+            [entry.path]
+          : []
+        )
+      : [];
+
+    return paths.length > 0 ? paths : BUILT_IN_PACKAGE_PATHS;
+  } catch {
+    return BUILT_IN_PACKAGE_PATHS;
+  }
+};
+
+// The package descriptors the registry names, present in the base's tree. The
+// protected-set reader errors on a missing one, and the audit reads that
+// error as unprotected, so a copy without them would read every path as
+// unprotected. Listed rather than globbed: an archive
+// pathspec that matches nothing is an error.
+const packageDescriptorFiles = (
+  effects: Effects,
+  input: {base: string; root: string},
+  tree: readonly string[]
+): string[] | undefined => {
+  const present = new Set(tree);
+
+  return registeredPackagePaths(effects, input)
+    ?.map((packagePath) => path.posix.join(packagePath, 'gaia.package.json'))
+    .filter((file) => present.has(file));
 };
 
 export type MachineryResult =
@@ -111,8 +176,9 @@ export const materializeMachinery = (
   const {auditFolder, base, root} = input;
   const missing = trustedMachineryPaths.filter(
     (trusted) =>
-      effects.run('git', ['-C', root, 'cat-file', '-e', `${base}:${trusted}`])
-        .exitCode !== 0
+      effects.run('git', ['-C', root, 'cat-file', '-e', `${base}:${trusted}`], {
+        timeoutSeconds: GIT_READ_TIMEOUT_SECONDS,
+      }).exitCode !== 0
   );
 
   if (missing.length > 0) {
@@ -125,31 +191,51 @@ export const materializeMachinery = (
   const machineryRoot = path.join(auditFolder, 'machinery');
   const conventions = projectConventionPaths.filter(
     (convention) =>
-      effects.run('git', [
-        '-C',
-        root,
-        'cat-file',
-        '-e',
-        `${base}:${convention}`,
-      ]).exitCode === 0
+      effects.run(
+        'git',
+        ['-C', root, 'cat-file', '-e', `${base}:${convention}`],
+        {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+      ).exitCode === 0
   );
 
-  const nested = nestedConventionFiles(effects, {base, root});
+  const {stderr: listError, tree} = listBaseTree(effects, {base, root});
+
+  if (tree === undefined) {
+    return {
+      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery: ${listError.trim()}`,
+      ok: false,
+    };
+  }
+
+  const descriptors = packageDescriptorFiles(effects, {base, root}, tree);
+
+  if (descriptors === undefined) {
+    return {
+      message: `reading .gaia/packages.json at the merge base ${base.slice(0, 9)} timed out after ${GIT_READ_TIMEOUT_SECONDS}s, so the package descriptors the protected-set reader needs cannot be copied`,
+      ok: false,
+    };
+  }
+
+  const nested = [...tree.filter(isNestedConventionFile), ...descriptors];
 
   effects.mkdir(machineryRoot);
 
-  const extracted = effects.run('bash', [
-    '-c',
-    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
-    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
-    'materialize-machinery',
-    root,
-    base,
-    machineryRoot,
-    ...machineryArchivePathspecs(),
-    ...conventions,
-    ...nested.map((file) => `:(literal)${file}`),
-  ]);
+  const extracted = effects.run(
+    'bash',
+    [
+      '-c',
+      // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
+      'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
+      'materialize-machinery',
+      root,
+      base,
+      machineryRoot,
+      ...machineryArchivePathspecs(),
+      ...conventions,
+      ...nested.map((file) => `:(literal)${file}`),
+    ],
+    {timeoutSeconds: GIT_ARCHIVE_TIMEOUT_SECONDS}
+  );
 
   if (extracted.exitCode !== 0) {
     return {

@@ -4,6 +4,165 @@
 const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
+// A path-like token, absolute or `~/` allowed, then `:line`. Not preceded by
+// a word or path character, so the `/host.com:443` tail of
+// `https://host.com:443` cannot match as an absolute path; a colon may
+// precede it (`see:src/a.ts:12`).
+const FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+
+// A bare `name.tld:port` has the same shape as `file.ext:line`, so without a
+// directory only a known source extension, a known dotfile or a known extensionless
+// file counts: an allowlist, because top-level domains cannot be listed.
+const SOURCE_EXTENSIONS = new Set([
+  'astro',
+  'awk',
+  'bash',
+  'bats',
+  'c',
+  'cfg',
+  'cjs',
+  'clj',
+  'conf',
+  'cpp',
+  'cs',
+  'css',
+  'cts',
+  'dart',
+  'ex',
+  'exs',
+  'go',
+  'gradle',
+  'graphql',
+  'h',
+  'hpp',
+  'hs',
+  'html',
+  'ini',
+  'java',
+  'jq',
+  'js',
+  'json',
+  'jsonc',
+  'jsx',
+  'kt',
+  'kts',
+  'less',
+  'lock',
+  'lua',
+  'md',
+  'mdx',
+  'mjs',
+  'mts',
+  'php',
+  'pl',
+  'prisma',
+  'properties',
+  'proto',
+  'py',
+  'rb',
+  'rs',
+  'rst',
+  'sass',
+  'scala',
+  'scss',
+  'sed',
+  'sh',
+  'snap',
+  'sql',
+  'svelte',
+  'swift',
+  'tf',
+  'tmpl',
+  'toml',
+  'ts',
+  'tsx',
+  'txt',
+  'vue',
+  'xml',
+  'yaml',
+  'yml',
+  'zsh',
+]);
+
+const EXTENSIONLESS_FILES = new Set([
+  'changelog',
+  'codeowners',
+  'dockerfile',
+  'gemfile',
+  'justfile',
+  'license',
+  'makefile',
+  'procfile',
+  'rakefile',
+  'readme',
+]);
+
+// A dotfile with no further dot has no extension to check, so `.internal:443` in
+// `*.internal:443` would pass as one; only a known name counts.
+const KNOWN_DOTFILES = new Set([
+  'babelrc',
+  'bashrc',
+  'dockerignore',
+  'editorconfig',
+  'env',
+  'eslintignore',
+  'eslintrc',
+  'gitattributes',
+  'gitignore',
+  'gitmodules',
+  'mailmap',
+  'npmignore',
+  'npmrc',
+  'nvmrc',
+  'prettierignore',
+  'prettierrc',
+  'zshrc',
+]);
+
+const VERSION_LIKE = /^v?\d+(?:\.\d+)*$/;
+
+const isSourceFile = (token: string): boolean => {
+  const target = token.slice(0, token.lastIndexOf(':'));
+  const basename = target.split('/').pop() ?? '';
+  const [stem = ''] = basename.toLowerCase().split('.');
+  const extension = basename.includes('.') ? basename.split('.').pop() : '';
+
+  if (!/\w/.test(basename) || VERSION_LIKE.test(basename)) return false;
+  // A path with a directory is a citation whatever its extension: `bin/gaia`,
+  // `.husky/pre-commit`.
+  if (target.includes('/')) return true;
+
+  if (basename.startsWith('.')) {
+    const rest = basename.replace(/^\.+/, '').toLowerCase();
+
+    // `.env.example`: a known dotfile name followed by a variant suffix.
+    return rest.includes('.') ?
+        SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase()) ||
+          KNOWN_DOTFILES.has(rest.split('.', 1)[0] ?? '')
+      : KNOWN_DOTFILES.has(rest);
+  }
+  if (EXTENSIONLESS_FILES.has(stem)) return true;
+
+  return SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase());
+};
+
+/** Every `file:line` that `text` cites, in the order written. */
+export const citedFileLines = (text: string): {file: string; line: number}[] =>
+  [...text.matchAll(FILE_LINE)]
+    .filter(([token]) => isSourceFile(token))
+    .map(([token]) => {
+      const colon = token.lastIndexOf(':');
+
+      return {
+        file: token.slice(0, colon),
+        line: Number(token.slice(colon + 1)),
+      };
+    });
+
+/** Whether `text` cites a `file:line`, the evidence a refute must carry where it decides a merge. */
+export const citesFileLine = (text: string): boolean =>
+  citedFileLines(text).length > 0;
+
 const stripMarkup = (text: string): string => {
   let start = 0;
   let end = text.length;

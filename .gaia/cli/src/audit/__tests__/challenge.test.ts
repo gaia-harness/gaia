@@ -18,7 +18,31 @@ import {
   withPrompts,
 } from './challenge-fixtures.js';
 import {summary} from './comment-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+// Makes src/a.ts a regular 20-line file at HEAD and any other path absent.
+const withSourceFile = (effects: FakeEffects): FakeEffects => {
+  const inner = effects.run;
+
+  effects.run = (command, args, options) => {
+    if (command === 'git' && args.includes('ls-tree')) {
+      return args.at(-1) === 'src/a.ts' ?
+          ok('100644 blob abc\tsrc/a.ts\n')
+        : ok('');
+    }
+
+    return (
+      command === 'git' && args.includes('cat-file') ?
+        args.at(-1) === 'HEAD:src/a.ts' ?
+          ok('line\n'.repeat(20))
+        : fail('missing', 128)
+      : inner(command, args, options)
+    );
+  };
+
+  return effects;
+};
 
 /** A call whose each result the test releases by hand. */
 const deferredCall = () => {
@@ -86,6 +110,108 @@ describe('challengeFindings', () => {
       outcome: 'refuted',
       refutation: {by: 'Challenger', reason: 'guard at src/a.ts:9'},
     });
+  });
+
+  test('a required citation turns an uncited REFUTED into STANDS and keeps a cited one', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REFUTED: that cannot happen',
+      'challenge-r-2': 'REFUTED: guard at src/a.ts:9',
+    });
+    const uncited = finding('r#1', 'Major');
+    const cited = finding('r#2', 'Major');
+
+    await challengeFindings(
+      flowContext(call, withSourceFile(withPrompts(fakeEffects()))),
+      [uncited, cited],
+      {isCitationRequired: true}
+    );
+
+    expect(uncited).toMatchObject({challenger: 'stands', outcome: 'open'});
+    expect(cited).toMatchObject({challenger: 'refuted', outcome: 'refuted'});
+  });
+
+  test.each([
+    'REFUTED: guard at src/missing.ts:9',
+    'REFUTED: guard at src/a.ts:500',
+    'REFUTED: guard at src/a.ts:21',
+    'REFUTED: guard at src/a.ts:0',
+    'REFUTED: only talks to redis-host/db:6379',
+    'REFUTED: see ~/.claude/hooks/x.sh:5',
+  ])(
+    'a required citation must resolve to a file and line at HEAD: %s',
+    async (reply) => {
+      const {call} = replyingCall({'challenge-r-1': reply});
+      const target = finding('r#1', 'Major');
+
+      await challengeFindings(
+        flowContext(call, withSourceFile(withPrompts(fakeEffects()))),
+        [target],
+        {isCitationRequired: true}
+      );
+
+      expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
+    }
+  );
+
+  test('a required citation names a file and line, not a time or a port', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REFUTED: only runs after 10:30 on localhost:8080',
+    });
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(flowContext(call), [target], {
+      isCitationRequired: true,
+    });
+
+    expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
+  });
+
+  test('a required citation does not take an IP:port, a domain:port or a version for a file:line', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REFUTED: the hook only talks to 127.0.0.1:8080',
+      'challenge-r-2': 'REFUTED: it only calls api.github.com:443',
+      'challenge-r-3': 'REFUTED: fixed since v1.2:3',
+    });
+    const targets = [
+      finding('r#1', 'Major'),
+      finding('r#2', 'Major'),
+      finding('r#3', 'Major'),
+    ];
+
+    await challengeFindings(flowContext(call), targets, {
+      isCitationRequired: true,
+    });
+
+    for (const target of targets) {
+      expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
+    }
+  });
+
+  test('a requirement conflict in the default flow names no stopping finding', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
+    });
+    const target = finding('r#1', 'Major');
+    const error: unknown = await challengeFindings(
+      flowContext(call),
+      [target],
+      {isCitationRequired: true}
+    ).catch((error_: unknown) => error_);
+
+    expect(error).toBeInstanceOf(AuditStop);
+    expect((error as AuditStop).stopping).toEqual([]);
+  });
+
+  test('a requirement conflict in the specialist flow names no stopping finding', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
+    });
+    const error: unknown = await challengeFindings(flowContext(call), [
+      finding('r#1', 'Major'),
+    ]).catch((error_: unknown) => error_);
+
+    expect(error).toBeInstanceOf(AuditStop);
+    expect((error as AuditStop).stopping).toEqual([]);
   });
 
   test('DOWNGRADE re-tiers to the named lower tier and notes it', async () => {

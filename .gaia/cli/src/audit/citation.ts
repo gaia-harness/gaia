@@ -1,0 +1,109 @@
+/** The evidence bar for a challenger's refute where no person reviews it. */
+import {
+  citedFileLines,
+  findVerdict,
+  verdictDetail,
+} from './challenge-verdict.js';
+import {firstSentence} from './comment-format.js';
+import type {FlowContext} from './state.js';
+
+/** The part of a verdict line the record and the PR comment keep. */
+export const VERDICT_TEXT_LIMIT = 600;
+
+export const challengerKeywords = [
+  'DOWNGRADE',
+  'REFUTED',
+  'REQUIREMENT-CONFLICT',
+  'STANDS',
+] as const;
+
+const CITATION_READ_TIMEOUT_SECONDS = 30;
+
+// Each check is a synchronous spawn, so a reply padded with path-shaped
+// tokens must not run one per token.
+const MAX_CITATIONS_CHECKED = 3;
+
+// Whether `file` is a regular tracked file at HEAD with at least `line`
+// lines. A path outside the audited tree (`~/`, another absolute path), a
+// directory, a symlink or an empty file cannot hold the cited line.
+const isCitationResolvable = (
+  context: FlowContext,
+  {file, line}: {file: string; line: number}
+): boolean => {
+  const relative =
+    file.startsWith(`${context.root}/`) ?
+      file.slice(context.root.length + 1)
+    : file.replace(/^\.\//, '');
+
+  if (
+    relative === '' ||
+    relative.startsWith('/') ||
+    relative.startsWith('~') ||
+    line < 1
+  ) {
+    return false;
+  }
+
+  const listed = context.effects.run(
+    'git',
+    ['-C', context.root, 'ls-tree', 'HEAD', '--', relative],
+    {timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS}
+  );
+
+  // `100644 blob <sha>\t<path>`: a regular file, never a tree (`040000`) or
+  // a symlink (`120000`), whose content is not a line of source.
+  if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
+    return false;
+  }
+
+  const shown = context.effects.run(
+    'git',
+    ['-C', context.root, 'cat-file', 'blob', `HEAD:${relative}`],
+    {timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS}
+  );
+
+  return (
+    shown.exitCode === 0 &&
+    shown.stdout !== '' &&
+    line <= shown.stdout.replace(/\n$/, '').split('\n').length
+  );
+};
+
+/** Whether `text` cites a `file:line` that resolves at HEAD, the bar for a refute no person reviews. */
+export const citesResolvableFileLine = (
+  context: FlowContext,
+  text: string
+): boolean =>
+  citedFileLines(text)
+    .slice(0, MAX_CITATIONS_CHECKED)
+    .some((citation) => isCitationResolvable(context, citation));
+
+/**
+ * `reply` with a refute that cites no `file:line` turned into a STANDS. The
+ * citation must name a file at HEAD and a line within it, and sit in the first
+ * sentence of the text the record keeps.
+ */
+export const requireCitation = (
+  context: FlowContext,
+  reply: string
+): string => {
+  const verdict = findVerdict(reply, challengerKeywords);
+
+  if (verdict?.keyword !== 'REFUTED') return reply;
+
+  const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
+  // The summary comment shows only the first sentence of the reason, so the
+  // citation must sit there. A cut inside a token could turn `b.ts:123` into
+  // `b.ts:1`, so a token the limit cut is dropped.
+  const isCutMidToken =
+    verdict.line.length > VERDICT_TEXT_LIMIT &&
+    /\S/.test(verdict.line.charAt(VERDICT_TEXT_LIMIT));
+  const detail = verdictDetail(verdict.keyword, kept);
+  const shown = firstSentence(
+    isCutMidToken ? detail.slice(0, detail.lastIndexOf(' ') + 1) : detail
+  );
+
+  if (citesResolvableFileLine(context, shown)) return reply;
+
+  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
+};

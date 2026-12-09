@@ -222,6 +222,30 @@ describe('materializeMachinery', () => {
       ok: false,
     });
   });
+
+  test('a failed tree listing refuses with git stderr, and its git reads carry a deadline', () => {
+    const effects = fakeEffects({
+      onRun: (call) =>
+        call.args.includes('ls-tree') ? fail('fatal: bad object\n') : undefined,
+    });
+    const result = materializeMachinery(effects, input);
+
+    expect(result).toMatchObject({ok: false});
+    expect(result.ok ? '' : result.message).toContain('fatal: bad object');
+
+    const bounded = effects.runs.filter(
+      (call) =>
+        call.args.includes('ls-tree') ||
+        (call.args.includes('show') &&
+          call.args.some((argument) => argument.endsWith('packages.json')))
+    );
+
+    expect(bounded.length).toBeGreaterThan(0);
+
+    for (const call of bounded) {
+      expect(call.options?.timeoutSeconds).toBeGreaterThan(0);
+    }
+  });
 });
 
 const registration = (command: string): string =>

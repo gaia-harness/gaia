@@ -22,6 +22,7 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
+import {withFilesAtHead} from './head-files.js';
 
 const HEAD = 'a'.repeat(40);
 const FILE = 'app/sessions/token-check.server.ts';
@@ -104,7 +105,10 @@ const auditSecurityFinding = async (
     }),
   ]);
   const {call, calls} = recording(scripted.call);
-  const context = flowContext(worldEffects(newWorld()), call);
+  const context = flowContext(
+    withFilesAtHead(worldEffects(newWorld()), ['src/guard.ts']),
+    call
+  );
   const reasonings: string[] = [];
   const steps: FlowSteps = {
     challengeFindings: async () => {},
