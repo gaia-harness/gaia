@@ -108,7 +108,7 @@ export const unfixedSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-// The question alone: the finding's own text is already quoted above.
+// The question alone: a stopping finding's text is already quoted above; a requirement conflict, which parks naming no stopping finding, shows only its location.
 const questionText = (finding: Finding): string =>
   listText(finding.question ?? '') || 'no question stated';
 

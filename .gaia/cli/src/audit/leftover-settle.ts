@@ -44,7 +44,8 @@ export const acceptableStopping = (
 // A leftover finding says why it was left when anything recorded why: the
 // question itself, or the driver's line when a requirement conflict or a
 // dispute the requirements were silent on gave none. A dispute the brief
-// answered (`BRIEF-REQUIRES`) is not unsettled: the requirements settled it.
+// answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
+// requirements settled it.
 const unsettledQuestion = (finding: Finding): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 

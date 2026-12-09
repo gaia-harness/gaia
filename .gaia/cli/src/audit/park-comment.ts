@@ -24,8 +24,9 @@ const quoteLines = (
   reason: string,
   isDefused: boolean
 ): string[] => {
-  // The summary comment carries hidden markers, so quoted model text there
-  // cannot open or close one; the park comment has none.
+  // The summary comment carries start/end marker pairs, so quoted model text
+  // there must not open or close one; the park comment's only marker is the
+  // line `autonomy-park.sh` puts first.
   const text = (value: string): string =>
     quoted(isDefused ? defuseMarkup(value) : value);
 
