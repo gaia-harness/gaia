@@ -66,9 +66,9 @@ const hasQuestionRow = (
     finding.challenger === 'requirement-conflict');
 
 /**
- * A stopped run's unfixed findings, less `quoted`, the ones the comment's park
- * block quotes, any already listed as an accepted residual, and any with a
- * row under the open requirement questions.
+ * A stopped run's unfixed findings, less `quoted` (the ones a park block
+ * quotes), any already listed as an accepted residual, and any with a row
+ * under the open requirement questions.
  */
 export const unfixedSection = (
   summary: AuditSummary,
