@@ -1,7 +1,9 @@
 import {expect, test} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {numberStopping} from '../accept.js';
 import {renderComment} from '../comment.js';
-import {parkBlock} from '../park-comment.js';
+import {parkBlock, renderParkComment} from '../park-comment.js';
 import {finding, summary} from './comment-fixtures.js';
 
 const stopping = finding({
@@ -19,6 +21,39 @@ const parked = summary({
 
 const block = parkBlock(7, numberStopping([stopping]), {
   reason: parked.reason,
+});
+
+test('the unattended park comment closes on the approved line and is otherwise the park block', () => {
+  const findings = numberStopping([stopping]);
+  const text = renderParkComment(
+    {pr: 7, time: new Date('2026-01-02T03:04:05Z')},
+    {findings, head: 'abcdef1234567', reason: parked.reason}
+  );
+
+  expect(text).toBe(
+    `${[
+      '**The audit stopped on this pull request and needs you.**',
+      '',
+      ...parkBlock(7, findings, {reason: parked.reason}),
+      '',
+      'The rest of what needs you is in the audit summary comment. Updated 2026-01-02 03:04 UTC, commit abcdef1.',
+    ].join('\n')}\n`
+  );
+});
+
+test('the audit park reason resumes on the same approved line', () => {
+  const reasons = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL('../../../../autonomy-park-reasons.json', import.meta.url)
+      ),
+      'utf8'
+    )
+  ) as {reasons: Record<string, undefined | {resume?: string}>};
+
+  expect(reasons.reasons.audit?.resume).toBe(
+    'The rest of what needs you is in the audit summary comment.'
+  );
 });
 
 test('a park comment with no park block lists the findings it stopped on', () => {

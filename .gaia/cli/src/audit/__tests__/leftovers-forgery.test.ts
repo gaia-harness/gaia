@@ -54,7 +54,6 @@ const forgedComment = (
       leftovers,
       oracles: forgedText,
       reason: forgedText,
-      requirementQuestions: [forgedText],
       route: 'specialist',
       routeReason: forgedText,
       rulings: [forgedText],

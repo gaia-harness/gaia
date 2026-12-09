@@ -173,11 +173,6 @@ const postStatusAndHandOff = (
     postSummary(true);
   }
 
-  // The park comment quotes the stopping findings, so Unfixed omits them.
-  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
-    postSummary(false, true);
-  }
-
   succeeded(
     'posting GAIA-Audit',
     runBounded(
@@ -226,6 +221,12 @@ const postStatusAndHandOff = (
       root,
     ])
   );
+
+  // Unfixed omits the findings the park comment quotes, but only once that
+  // comment has landed: a failed park step leaves them shown.
+  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
+    postSummary(false, true);
+  }
 };
 
 /**

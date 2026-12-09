@@ -27698,7 +27698,6 @@ var emptyAuditState = () => ({
   isUnattended: false,
   leftovers: [],
   oracles: "",
-  requirementQuestions: [],
   requirements: [],
   route: "none",
   routeReason: "not routed",
@@ -28009,7 +28008,6 @@ var freshStep = (context, base) => {
 };
 var publicName = (finding) => finding.isSecurity ? "a security finding" : finding.id;
 var publicStem = (context, finding) => finding.isSecurity ? `security-${context.state.findings.indexOf(finding) + 1}` : pathSafe(finding.id);
-var SECURITY_QUESTION = "A security finding raised a requirement question (recorded locally).";
 var findingLocation = (finding) => finding.line === void 0 ? finding.file : `${finding.file}:${finding.line}`;
 var callRetryingRateLimit = async (context, spec) => {
   const first = await context.call(spec);
@@ -28062,9 +28060,6 @@ var applyChallengerReply = (context, finding, reply) => {
     const detail = verdictDetail(keyword, line);
     if (detail !== "") finding.question = detail;
     const question = `${finding.id} (${findingLocation(finding)}): ${detail || "no question stated"}`;
-    context.state.requirementQuestions.push(
-      finding.isSecurity ? SECURITY_QUESTION : question
-    );
     finding.notes.push(`challenger: requirement conflict: ${question}`);
     if (isCriticalOrMajor(finding)) {
       logEvent(context, {
@@ -28172,9 +28167,6 @@ var settleDispute = async (context, finding, reason) => {
   } else {
     finding.outcome = "recorded";
     if (detail !== "") finding.question = detail;
-    context.state.requirementQuestions.push(
-      finding.isSecurity ? SECURITY_QUESTION : `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${detail || "no question stated"}`
-    );
   }
   logEvent(context, {
     finding: finding.id,
@@ -31678,7 +31670,7 @@ var judgedAgainstLines = (summary) => {
   }
   const { dropped, read } = sourcesText(summary.sources);
   const count = summary.requirements.length;
-  return count === 0 ? [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
+  return count === 0 ? [`${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
 };
 
 // src/audit/gate-paths.ts
@@ -32416,7 +32408,7 @@ var leadRowLines = ({
 var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
 var renderLeftovers = (entries) => {
   const items = entries.flatMap((entry) => {
-    const severity = entry.severity === void 0 ? `(${oneLine(entry.class)}) ` : `**${oneLine(entry.severity)}** `;
+    const severity = `**${oneLine(entry.severity ?? "Minor")}** `;
     const question = entry.question === void 0 ? void 0 : oneLine(entry.question);
     return leadRowLines({
       head: `- ${severity}\`${oneLine(entry.path)}:${entry.line}\``,
@@ -32453,9 +32445,8 @@ var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.chal
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var unfixedSection = (summary, quoted2) => {
   const quotedIds = new Set(quoted2.map(({ id }) => id));
-  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   const rows = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !hasQuestionRow(finding, stopping) && !isAcceptedResidual(summary, finding)
+    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !isAcceptedResidual(summary, finding)
   ).flatMap(
     (finding) => findingRow(
       finding,
@@ -32804,7 +32795,7 @@ var openingOutcome = (findings) => {
   return findingsOutcome(visible);
 };
 var openingLines = (summary) => {
-  const line = summary.verdict === "clean" ? `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}.` : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason))}`;
+  const line = summary.verdict === "clean" ? `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}.` : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, " ").trim()))}`;
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", ...items.map((item) => `- ${item}`), ""];
@@ -33215,9 +33206,6 @@ var postStatusAndHandOff = (context, target, summary) => {
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     postSummary(true);
   }
-  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
-    postSummary(false, true);
-  }
   succeeded(
     "posting GAIA-Audit",
     runBounded(
@@ -33260,6 +33248,9 @@ var postStatusAndHandOff = (context, target, summary) => {
       root
     ])
   );
+  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
+    postSummary(false, true);
+  }
 };
 var publishVerdict = (context, summary) => {
   const { auditFolder, base, driver, effects, mainRoot, pr } = context;

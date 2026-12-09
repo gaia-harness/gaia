@@ -72,11 +72,6 @@ export const publicStem = (context: FlowContext, finding: Finding): string =>
     `security-${context.state.findings.indexOf(finding) + 1}`
   : pathSafe(finding.id);
 
-// The Open requirement questions line for a security finding; the full
-// question stays in the finding's notes.
-const SECURITY_QUESTION =
-  'A security finding raised a requirement question (recorded locally).';
-
 /** `file:line`, or the file alone when the finding names no line. */
 export const findingLocation = (
   finding: Pick<Finding, 'file' | 'line'>
@@ -165,9 +160,6 @@ export const applyChallengerReply = (
 
     const question = `${finding.id} (${findingLocation(finding)}): ${detail || 'no question stated'}`;
 
-    context.state.requirementQuestions.push(
-      finding.isSecurity ? SECURITY_QUESTION : question
-    );
     finding.notes.push(`challenger: requirement conflict: ${question}`);
 
     if (isCriticalOrMajor(finding)) {
@@ -335,12 +327,6 @@ export const settleDispute = async (
     finding.outcome = 'recorded';
 
     if (detail !== '') finding.question = detail;
-
-    context.state.requirementQuestions.push(
-      finding.isSecurity ? SECURITY_QUESTION : (
-        `${finding.id} (${findingLocation(finding)}): ${finding.summary} The fixer disputed it and the requirements are silent: ${detail || 'no question stated'}`
-      )
-    );
   }
 
   logEvent(context, {

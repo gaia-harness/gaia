@@ -208,10 +208,10 @@ test('a leftover summary quoting a key comment cannot take the entry key', () =>
   ]);
 });
 
-test('a row with no severity names its class, and a summary with no sentence end gets a period', () => {
+test('a row with no severity reads as Minor, and a summary with no sentence end gets a period', () => {
   const rendered = renderLeftovers([
     {class: 'worthiness/drop', line: 12, path: 'src/x.test.ts', summary: 'dup'},
   ]);
 
-  expect(rendered).toContain('- (worthiness/drop) `src/x.test.ts:12` dup.');
+  expect(rendered).toContain('- **Minor** `src/x.test.ts:12` dup.');
 });

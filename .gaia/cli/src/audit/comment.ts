@@ -72,7 +72,6 @@ export type AuditSummary = {
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
   reason: string;
-  requirementQuestions: readonly string[];
   requirements: readonly Requirement[];
   route: RecordRoute;
   routeReason: string;
@@ -150,7 +149,7 @@ const openingLines = (summary: AuditSummary): string[] => {
   const line =
     summary.verdict === 'clean' ?
       `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration(summary.wallSeconds)}.`
-    : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason))}`;
+    : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason.replaceAll(/\s+/g, ' ').trim()))}`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
 };

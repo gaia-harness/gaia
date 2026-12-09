@@ -66,7 +66,6 @@ export const summary = (
     {costUsd: 0.07, model: SONNET},
   ],
   reason: '',
-  requirementQuestions: [],
   requirements: [
     {id: 'R1', source: 'prompt', text: 'Keep the flag'},
     {id: 'R2', source: 'issue', text: 'Name the audit'},

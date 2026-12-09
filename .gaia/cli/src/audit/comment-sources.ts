@@ -97,6 +97,6 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   const count = summary.requirements.length;
 
   return count === 0 ?
-      [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`]
+      [`${NO_REQUIREMENTS_LINE}${dropped}`]
     : [`Judged against ${read}: ${plural(count, 'requirement')}.${dropped}`];
 };

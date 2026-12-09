@@ -1,113 +1,24 @@
 import {describe, expect, test} from 'vitest';
-import {readFileSync} from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {
   applyChallengerReply,
   challengeFindings,
   confirmedFindings,
-  settleDispute,
 } from '../challenge.js';
 import {renderComment} from '../comment.js';
 import {acceptableStopping} from '../leftover-settle.js';
-import type {CallResult, CallSpec} from '../model.js';
+import type {CallResult} from '../model.js';
 import {AuditStop} from '../model.js';
-import type {Finding, FlowContext, Severity} from '../state.js';
-import {emptyAuditState} from '../state.js';
+import type {Spec} from './challenge-fixtures.js';
+import {
+  callResult,
+  finding,
+  flowContext,
+  rateLimitedCall,
+  replyingCall,
+  withPrompts,
+} from './challenge-fixtures.js';
 import {summary} from './comment-fixtures.js';
-import type {FakeEffects} from './fake-effects.js';
 import {fakeEffects} from './fake-effects.js';
-
-type Spec = Omit<CallSpec, 'deadlineSeconds'>;
-
-const MACHINERY = '/machinery';
-const PROMPTS = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../../../audit/prompts'
-);
-
-const withPrompts = (effects: FakeEffects): FakeEffects => {
-  for (const name of ['challenger', 'dispute']) {
-    effects.files.set(
-      `${MACHINERY}/.gaia/audit/prompts/${name}.md`,
-      readFileSync(path.join(PROMPTS, `${name}.md`), 'utf8')
-    );
-  }
-
-  return effects;
-};
-
-const callResult = (overrides: Partial<CallResult>): CallResult => ({
-  isOk: true,
-  isRateLimited: false,
-  record: {
-    cliCostUsd: 0,
-    exitCode: 0,
-    kind: 'challenger',
-    label: 'Test',
-    model: 'agent:audit-refuter',
-    sessionId: 's',
-    step: 'challenge',
-    usageByModel: {},
-    wallSeconds: 1,
-  },
-  result: '',
-  structured: undefined,
-  ...overrides,
-});
-
-const finding = (
-  id: string,
-  severity: Severity,
-  overrides: Partial<Finding> = {}
-): Finding => ({
-  category: 'defect',
-  failureScenario: 'a null reaches it',
-  file: 'src/a.ts',
-  id,
-  isSecurity: false,
-  line: 12,
-  notes: [],
-  outcome: 'open',
-  severity,
-  source: 'review-1',
-  summary: 'crashes on null',
-  ...overrides,
-});
-
-const flowContext = (
-  call: (spec: Spec) => Promise<CallResult>,
-  effects: FakeEffects = withPrompts(fakeEffects())
-): FlowContext => ({
-  auditFolder: '/run/audit/t',
-  base: 'base123',
-  briefFile: '/run/audit/t/brief.md',
-  call,
-  effects,
-  hasRequirements: true,
-  isMaintainerRepo: false,
-  isUnattendedAutonomy: false,
-  machineryRoot: MACHINERY,
-  mainRoot: '/main',
-  pr: 7,
-  preAuditHead: 'head0',
-  root: '/tree',
-  runFolder: '/run',
-  state: emptyAuditState(),
-});
-
-/** Answers each call by the step it names. */
-const replyingCall = (replies: Record<string, string>) => {
-  const specs: Spec[] = [];
-
-  const call = async (spec: Spec): Promise<CallResult> => {
-    specs.push(spec);
-
-    return callResult({result: replies[spec.step] ?? ''});
-  };
-
-  return {call, specs};
-};
 
 /** A call whose each result the test releases by hand. */
 const deferredCall = () => {
@@ -130,9 +41,6 @@ const deferredCall = () => {
 
   return {call, peak: () => peak, pending};
 };
-
-const rateLimitedCall = async (): Promise<CallResult> =>
-  callResult({isOk: false, isRateLimited: true});
 
 const flush = async (): Promise<void> => {
   for (let index = 0; index < 10; index += 1) await Promise.resolve();
@@ -261,9 +169,7 @@ describe('challengeFindings', () => {
     expect((stop as AuditStop).message.length).toBeLessThan(300);
     expect(other.challenger).toBe('stands');
     expect(conflicted.challenger).toBe('requirement-conflict');
-    expect(context.state.requirementQuestions).toEqual([
-      'r#1 (src/a.ts:12): "Q1 x" vs "Q2 not x"',
-    ]);
+    expect(conflicted.question).toBe('"Q1 x" vs "Q2 not x"');
   });
 
   test('the comment for a requirement-conflict park lists the question', async () => {
@@ -369,9 +275,7 @@ describe('applyChallengerReply', () => {
       applyChallengerReply(context, target, 'REQUIREMENT-CONFLICT: Q1 vs Q2')
     ).toBeUndefined();
     expect(target.outcome).toBe('recorded');
-    expect(context.state.requirementQuestions).toEqual([
-      'r#1 (src/a.ts:12): Q1 vs Q2',
-    ]);
+    expect(target.question).toBe('Q1 vs Q2');
   });
 
   test('an echoed option list does not refute: the real verdict line after it counts', () => {
@@ -401,109 +305,4 @@ test('confirmedFindings keeps open Critical and Major only', () => {
     'a#1',
     'a#4',
   ]);
-});
-
-const dispute = async (
-  reply: string,
-  target: Finding
-): Promise<{context: FlowContext; specs: Spec[]}> => {
-  const {call, specs} = replyingCall({'dispute-r-1': reply});
-  const context = flowContext(call);
-
-  await settleDispute(context, target, 'out of scope');
-
-  return {context, specs};
-};
-
-describe('settleDispute', () => {
-  test('sends the finding, the reason and the brief to the refuter', async () => {
-    const {specs} = await dispute('', finding('r#1', 'Minor'));
-
-    expect(specs[0]).toMatchObject({
-      agent: 'audit-refuter',
-      kind: 'dispute',
-      shape: 'agentRead',
-      step: 'dispute-r-1',
-    });
-    expect(specs[0]?.prompt).toContain("The fixer's reason: out of scope");
-    expect(specs[0]?.prompt).toContain('/run/audit/t/brief.md');
-  });
-
-  test('BRIEF-REQUIRES reopens with the quoted requirement as direction', async () => {
-    const target = finding('r#1', 'Minor', {outcome: 'disputed'});
-
-    await dispute('BRIEF-REQUIRES: "Q2: reject empty names"', target);
-
-    expect(target.outcome).toBe('open');
-    expect(target.direction).toBe('"Q2: reject empty names"');
-    expect(target.notes[0]).toContain('dispute: out of scope; brief:');
-  });
-
-  test('a bare verdict keyword, or a dispute with no verdict line, leaves no question or reason', async () => {
-    const silent = finding('r#1', 'Minor');
-    const conflicted = finding('r#2', 'Minor');
-    const refuted = finding('r#3', 'Major');
-    const {context} = await dispute('no idea', silent);
-
-    applyChallengerReply(context, conflicted, 'REQUIREMENT-CONFLICT');
-    applyChallengerReply(context, refuted, 'REFUTED');
-
-    expect(silent.question).toBeUndefined();
-    expect(conflicted.question).toBeUndefined();
-    expect(refuted.refutation?.reason).toBe('');
-  });
-
-  test('BRIEF-CONTRADICTS upholds the dispute', async () => {
-    const target = finding('r#1', 'Major');
-
-    await dispute('BRIEF-CONTRADICTS: "Q3: allow it"', target);
-
-    expect(target.outcome).toBe('disputed');
-    expect(target.refutation).toEqual({
-      by: 'Requirements',
-      reason: '"Q3: allow it"',
-    });
-  });
-
-  test('BRIEF-SILENT on a challenger-confirmed Major leaves it open for the judge', async () => {
-    const target = finding('r#1', 'Major', {challenger: 'stands'});
-    const {context} = await dispute('BRIEF-SILENT: needs a rule', target);
-
-    expect(target.outcome).toBe('open');
-    expect(context.state.requirementQuestions).toEqual([]);
-  });
-
-  test('BRIEF-SILENT on a challenger-downgraded Major leaves it open for the judge', async () => {
-    const target = finding('r#1', 'Major', {challenger: 'downgrade'});
-
-    await dispute('BRIEF-SILENT: needs a rule', target);
-
-    expect(target.outcome).toBe('open');
-  });
-
-  test('BRIEF-SILENT on a Minor, or no verdict line, records an open question', async () => {
-    const minor = finding('r#1', 'Minor');
-    const silent = await dispute('BRIEF-SILENT: needs a rule', minor);
-
-    expect(minor.outcome).toBe('recorded');
-    expect(silent.context.state.requirementQuestions[0]).toContain(
-      'needs a rule'
-    );
-
-    const unchallenged = finding('r#1', 'Major');
-    const empty = await dispute('no idea', unchallenged);
-
-    expect(unchallenged.outcome).toBe('recorded');
-    expect(empty.context.state.requirementQuestions).toHaveLength(1);
-  });
-
-  test('a rate limit interrupts', async () => {
-    await expect(
-      settleDispute(
-        flowContext(rateLimitedCall),
-        finding('r#1', 'Major'),
-        'why'
-      )
-    ).rejects.toMatchObject({verdict: 'interrupted'});
-  });
 });

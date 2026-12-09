@@ -14,14 +14,31 @@ const conflict = finding({
 });
 
 describe('a park that stopped on a requirement conflict', () => {
-  test('lists the conflicting finding once, as a question', () => {
+  test('lists the conflicting finding once, as a question, when the park block quotes it', () => {
     const text = renderComment(
-      summary({findings: [conflict], verdict: 'parked'})
+      summary({findings: [conflict], verdict: 'parked'}),
+      ['park block'],
+      [conflict]
     );
 
     expect(text).toContain('### Open requirement questions');
     expect(text).not.toContain('### Unfixed');
     expect(text).not.toContain('Unsettled:');
+  });
+
+  test('shows an unquoted conflicting finding under Unfixed and its question alone', () => {
+    const text = renderComment(
+      summary({
+        findings: [{...conflict, summary: 'Retry loop never terminates.'}],
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain(
+      '### Open requirement questions\n\n- `src/a.ts:4`: which wins\n'
+    );
+    expect(text).toContain('### Unfixed');
+    expect(text).toContain('Retry loop never terminates.');
   });
 
   test('says no question was stated when the challenger gave none', () => {

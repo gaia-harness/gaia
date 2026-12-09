@@ -133,12 +133,9 @@ export const unsettledTail = (question: string | undefined): string =>
 /** The whole span, entries keyed for the residue reader. */
 export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
   const items = entries.flatMap((entry) => {
-    // An entry with no severity (the prose check, the test value check) shows
-    // its class instead, so the row says what kind of residual it is.
-    const severity =
-      entry.severity === undefined ?
-        `(${oneLine(entry.class)}) `
-      : `**${oneLine(entry.severity)}** `;
+    // An entry with no severity (the prose check, the test value check) reads
+    // as Minor, so every row keeps the one shape; its class stays in the key.
+    const severity = `**${oneLine(entry.severity ?? 'Minor')}** `;
     const question =
       entry.question === undefined ? undefined : oneLine(entry.question);
 

@@ -187,7 +187,6 @@ export type AuditState = {
   isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
-  requirementQuestions: string[];
   requirements: Requirement[];
   route: RecordRoute;
   routeReason: string;
@@ -243,7 +242,6 @@ export const emptyAuditState = (): AuditState => ({
   isUnattended: false,
   leftovers: [],
   oracles: '',
-  requirementQuestions: [],
   requirements: [],
   route: 'none',
   routeReason: 'not routed',
