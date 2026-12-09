@@ -158,8 +158,7 @@ export const applyChallengerReply = (
 
     if (detail !== '') finding.question = detail;
 
-    // Unlike `detail`, the judge's note keeps everything after the first colon,
-    // the whole line when there is none.
+    // Unlike `detail`, the judge's note keeps everything after the first colon.
     const colon = line.indexOf(':');
     const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim();
     const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
