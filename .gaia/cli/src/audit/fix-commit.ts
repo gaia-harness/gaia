@@ -102,17 +102,20 @@ export const findingClass = (finding: Finding): string =>
 
 const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 
-/** Whether `.gaia/autonomy-protected-paths.json` protects `file`. */
-export const isProtectedPath = (
+/**
+ * Whether `.gaia/autonomy-protected-paths.json` protects `file`; `unknown`
+ * when the protected set could not be read or the read timed out.
+ */
+export const protectedPathStatus = (
   context: FlowContext,
   file: string
-): boolean => {
+): 'not-protected' | 'protected' | 'unknown' => {
   const relative =
     file.startsWith(`${context.root}/`) ?
       file.slice(context.root.length + 1)
     : file.replace(/^\.\//, '');
 
-  if (relative === '' || relative.startsWith('/')) return false;
+  if (relative === '' || relative.startsWith('/')) return 'not-protected';
 
   // Exit 1 is "not protected"; exit 2 is a library or protected set that
   // could not be read, which must not pass for "not protected" without a trace.
@@ -131,12 +134,17 @@ export const isProtectedPath = (
     {timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS}
   );
 
-  if (exitCode !== 0 && exitCode !== 1) {
-    logEvent(context, {exitCode, file: relative, kind: 'protected-set-unread'});
-  }
+  if (exitCode === 0) return 'protected';
+  if (exitCode === 1) return 'not-protected';
 
-  return exitCode === 0;
+  logEvent(context, {exitCode, file: relative, kind: 'protected-set-unread'});
+
+  return 'unknown';
 };
+
+/** Whether the protected set protects `file`; an unreadable set reads as not protected. */
+export const isProtectedPath = (context: FlowContext, file: string): boolean =>
+  protectedPathStatus(context, file) === 'protected';
 
 const applyCannotFix = (
   context: FlowContext,
@@ -146,7 +154,8 @@ const applyCannotFix = (
   if (
     context.isUnattendedAutonomy &&
     entry.protectedPath !== '' &&
-    isProtectedPath(context, entry.protectedPath)
+    // Fail closed: a protected set that cannot be read is treated as protecting.
+    protectedPathStatus(context, entry.protectedPath) !== 'not-protected'
   ) {
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`

@@ -82,17 +82,22 @@ const isNestedConventionFile = (file: string): boolean =>
   !file.startsWith('.gaia/') &&
   (/^.+\/CLAUDE\.md$/.test(file) || /^.+\/\.claude\/rules\/.+\.md$/.test(file));
 
+// A stuck git (a stale lock, a slow filesystem) must not hang preflight.
+const GIT_READ_TIMEOUT_SECONDS = 120;
+
 const listBaseTree = (
   effects: Effects,
   {base, root}: {base: string; root: string}
-): string[] | undefined => {
-  const listed = effects.run('git', [
-    '-C',
-    root,
-    ...gitZArgs('ls-tree', ['-r', '--name-only', base]),
-  ]);
+): {stderr: string; tree?: string[]} => {
+  const listed = effects.run(
+    'git',
+    ['-C', root, ...gitZArgs('ls-tree', ['-r', '--name-only', base])],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
 
-  return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
+  return listed.exitCode === 0 ?
+      {stderr: '', tree: splitZStream(listed.stdout)}
+    : {stderr: listed.stderr};
 };
 
 // The built-in registry's paths (`_gaia_packages_builtin_registry` in
@@ -104,12 +109,11 @@ const registeredPackagePaths = (
   effects: Effects,
   {base, root}: {base: string; root: string}
 ): string[] => {
-  const shown = effects.run('git', [
-    '-C',
-    root,
-    'show',
-    `${base}:.gaia/packages.json`,
-  ]);
+  const shown = effects.run(
+    'git',
+    ['-C', root, 'show', `${base}:.gaia/packages.json`],
+    {timeoutSeconds: GIT_READ_TIMEOUT_SECONDS}
+  );
 
   if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
 
@@ -189,11 +193,11 @@ export const materializeMachinery = (
       ]).exitCode === 0
   );
 
-  const tree = listBaseTree(effects, {base, root});
+  const {stderr: listError, tree} = listBaseTree(effects, {base, root});
 
   if (tree === undefined) {
     return {
-      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery`,
+      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery: ${listError.trim()}`,
       ok: false,
     };
   }

@@ -20,6 +20,12 @@ describe('citesFileLine', () => {
     'the guard at /Users/me/repo/src/a.ts:12',
     'see ~/.claude/hooks/x.sh:5',
     'see:src/a.ts:12',
+    'guard at init.lua:12',
+    'see README:3',
+    'see .env.example:4',
+    'see settings.gradle:7',
+    'see CODEOWNERS:2',
+    'see app.properties:9',
   ])('counts %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(true);
   });

@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
-import {applyChallengerReply, requireCitation} from '../challenge.js';
+import {applyChallengerReply} from '../challenge.js';
 import type {CiResult} from '../ci.js';
+import {requireCitation} from '../citation.js';
 import {refutedSection} from '../comment-attention.js';
 import {renderComment} from '../comment.js';
 import type {DefaultFlowSteps} from '../default-flow.js';
@@ -8,7 +9,7 @@ import {runDefaultFlow} from '../default-flow.js';
 import {AuditStop} from '../model.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary} from './comment-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 
 type Script = {
@@ -29,7 +30,15 @@ const harness = (
 ): {context: FlowContext; log: string[]; steps: DefaultFlowSteps} => {
   const log: string[] = [];
   const context = flowContext(
-    fakeEffects(),
+    fakeEffects({
+      // `git show HEAD:<file>`: only src/b.ts exists, with 20 lines.
+      onRun: (call) =>
+        call.command === 'git' && call.args.includes('show') ?
+          call.args.at(-1) === 'HEAD:src/b.ts' ?
+            ok('line\n'.repeat(20))
+          : fail('missing', 128)
+        : undefined,
+    }),
     async () => {
       throw new Error('the default flow never calls a model itself');
     },
@@ -46,7 +55,9 @@ const harness = (
         const reason = applyChallengerReply(
           flowContext_,
           entry,
-          options?.isCitationRequired ? requireCitation(reply) : reply
+          options?.isCitationRequired ?
+            requireCitation(flowContext_, reply)
+          : reply
         );
 
         if (reason !== undefined) throw new AuditStop('parked', reason);
@@ -260,21 +271,24 @@ describe('a Major left open on a protected path', () => {
     );
   });
 
-  test('a refute with no file:line citation stands and parks', async () => {
-    const {context, steps} = protectedMajor({
-      challenge: 'REFUTED: that cannot happen',
-    });
-
-    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
-      /a confirmed Major was left open: first-review#1/
-    );
-    expect(context.state.findings[0]?.challenger).toBe('stands');
-  });
-
-  test('a refute citing only a time or a port stands and parks', async () => {
-    const {context, steps} = protectedMajor({
-      challenge: 'REFUTED: the hook only runs after 10:30 on localhost:8080',
-    });
+  test.each([
+    ['no file:line citation', 'REFUTED: that cannot happen'],
+    [
+      'only a time or a port',
+      'REFUTED: the hook only runs after 10:30 on localhost:8080',
+    ],
+    ['a file that does not exist', 'REFUTED: enforced at src/guard.ts:12'],
+    ['a line past the end of the file', 'REFUTED: enforced at src/b.ts:900'],
+    [
+      'a slash-shaped token that is no file',
+      'REFUTED: the hook only talks to redis-host/db:6379',
+    ],
+    [
+      'a citation past the text the record keeps',
+      `REFUTED: ${'x'.repeat(650)} src/b.ts:12`,
+    ],
+  ])('a refute citing %s stands and parks', async (_name, challenge) => {
+    const {context, steps} = protectedMajor({challenge});
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(
       /a confirmed Major was left open: first-review#1/
@@ -353,7 +367,7 @@ describe('a Major left open on a protected path', () => {
     );
   });
 
-  test('unattended, a discarded security test parks before the challenger or the specialist flow runs', async () => {
+  test('unattended, a discarded security test does not stop the escalation, which can re-prove it', async () => {
     const {context, log, steps} = protectedMajor({isUnattended: true});
 
     context.state.findings.push(
@@ -364,20 +378,55 @@ describe('a Major left open on a protected path', () => {
       })
     );
 
-    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
-    expect(log.some((line) => line.startsWith('specialist'))).toBe(false);
-    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
+    await runDefaultFlow(context, steps);
+
+    expect(log.at(-1)).toMatch(/^specialist specialist:/);
   });
 
-  test('a security Major is never challenged and parks', async () => {
+  test('attended, a discarded security test parks before the final gate', async () => {
     const {context, log, steps} = protectedMajor({
       challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
-      isSecurity: true,
+    });
+
+    context.state.findings.push(
+      finding({
+        discardedTestTargets: ['first-review#9'],
+        id: 'first-review#9',
+        outcome: 'recorded',
+      })
+    );
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
+    expect(log.some((line) => line.startsWith('final-gate'))).toBe(false);
+  });
+
+  test('a security Major is never challenged while its non-security sibling is, and parks', async () => {
+    const {context, log, steps} = harness({
+      challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
+      leavesOpen: true,
+      protectedPaths: ['.claude/hooks/x.sh'],
+      review: [
+        {file: '.claude/hooks/x.sh', isSecurity: true, severity: 'Major'},
+        {file: '.claude/hooks/x.sh', severity: 'Major'},
+      ],
     });
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(
       /a confirmed Major was left open: a security finding/
     );
-    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
+    expect(log).toContain('challenge first-review#2');
+    expect(log).not.toContain('challenge first-review#1,first-review#2');
+    expect(context.state.findings[0]?.challenger).toBeUndefined();
+  });
+
+  test('a requirement conflict parks naming the Major a person can accept', async () => {
+    const {context, steps} = protectedMajor({
+      challenge: 'REQUIREMENT-CONFLICT: the brief asks for both',
+    });
+
+    await expect(runDefaultFlow(context, steps)).rejects.toMatchObject({
+      stopping: [expect.objectContaining({id: 'first-review#1'})],
+      verdict: 'parked',
+    });
   });
 });

@@ -4,7 +4,7 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
-import {isProtectedPath} from '../fix-commit.js';
+import {isProtectedPath, protectedPathStatus} from '../fix-commit.js';
 import {materializeMachinery} from '../machinery.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
@@ -79,5 +79,14 @@ describe('isProtectedPath', () => {
         `${context.auditFolder}/events.jsonl`
       )
     ).toContain('"kind":"protected-set-unread"');
+  });
+
+  test('an unreadable protected set is unknown, which a caller can fail closed on', () => {
+    const context = contextWithMachinery('/nonexistent-machinery');
+
+    expect(protectedPathStatus(context, '.claude/hooks/autonomy-gate.sh')).toBe(
+      'unknown'
+    );
+    expect(protectedPathStatus(context, '')).toBe('not-protected');
   });
 });

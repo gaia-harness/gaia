@@ -18,7 +18,22 @@ import {
   withPrompts,
 } from './challenge-fixtures.js';
 import {summary} from './comment-fixtures.js';
-import {fakeEffects} from './fake-effects.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+// Makes `git show HEAD:src/a.ts` answer with 20 lines and any other path fail.
+const withSourceFile = (effects: FakeEffects): FakeEffects => {
+  const inner = effects.run;
+
+  effects.run = (command, args, options) =>
+    command === 'git' && args.includes('show') ?
+      args.at(-1) === 'HEAD:src/a.ts' ?
+        ok('line\n'.repeat(20))
+      : fail('missing', 128)
+    : inner(command, args, options);
+
+  return effects;
+};
 
 /** A call whose each result the test releases by hand. */
 const deferredCall = () => {
@@ -96,13 +111,38 @@ describe('challengeFindings', () => {
     const uncited = finding('r#1', 'Major');
     const cited = finding('r#2', 'Major');
 
-    await challengeFindings(flowContext(call), [uncited, cited], {
-      isCitationRequired: true,
-    });
+    await challengeFindings(
+      flowContext(call, withSourceFile(withPrompts(fakeEffects()))),
+      [uncited, cited],
+      {isCitationRequired: true}
+    );
 
     expect(uncited).toMatchObject({challenger: 'stands', outcome: 'open'});
     expect(cited).toMatchObject({challenger: 'refuted', outcome: 'refuted'});
   });
+
+  test.each([
+    'REFUTED: guard at src/missing.ts:9',
+    'REFUTED: guard at src/a.ts:500',
+    'REFUTED: guard at src/a.ts:21',
+    'REFUTED: guard at src/a.ts:0',
+    'REFUTED: only talks to redis-host/db:6379',
+    'REFUTED: see ~/.claude/hooks/x.sh:5',
+  ])(
+    'a required citation must resolve to a file and line at HEAD: %s',
+    async (reply) => {
+      const {call} = replyingCall({'challenge-r-1': reply});
+      const target = finding('r#1', 'Major');
+
+      await challengeFindings(
+        flowContext(call, withSourceFile(withPrompts(fakeEffects()))),
+        [target],
+        {isCitationRequired: true}
+      );
+
+      expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
+    }
+  );
 
   test('a required citation names a file and line, not a time or a port', async () => {
     const {call} = replyingCall({

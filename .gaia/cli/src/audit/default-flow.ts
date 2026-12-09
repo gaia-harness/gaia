@@ -114,9 +114,30 @@ const challengeProtectedMajors = async (
     count: protectedMajors.length,
     kind: 'protected-major-challenge',
   });
-  await steps.challengeFindings(context, protectedMajors, {
-    isCitationRequired: true,
-  });
+
+  try {
+    await steps.challengeFindings(context, protectedMajors, {
+      isCitationRequired: true,
+    });
+  } catch (error) {
+    // A requirement conflict parks naming no finding; name the conflicted
+    // Majors so a person can accept them, as the settle step would have.
+    if (
+      error instanceof AuditStop &&
+      error.verdict === 'parked' &&
+      error.stopping.length === 0
+    ) {
+      const conflicted = protectedMajors.filter(
+        (finding) =>
+          finding.challenger === 'requirement-conflict' &&
+          finding.outcome === 'open'
+      );
+
+      throw new AuditStop('parked', error.message, conflicted);
+    }
+
+    throw error;
+  }
 };
 
 /** Runs the default audit after the brief; returns on clean and throws to stop. */
@@ -139,10 +160,11 @@ export const runDefaultFlow = async (
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
 
-  // A discarded security test parks before the challenger's model call. The
-  // challenger runs in every mode, before the signal is read, so a
+  // The challenger runs in every mode, before the signal is read, so a
   // requirement conflict or interruption stops the run before any escalation.
-  parkOnDiscardedTest(context);
+  // A discarded security test is not parked on here: an escalated specialist
+  // flow retries the findings and can re-prove it, and every path that does
+  // not escalate parks on it below.
   await challengeProtectedMajors(context, steps);
 
   const signal = steps.specialistAuditSignal(context, findings);

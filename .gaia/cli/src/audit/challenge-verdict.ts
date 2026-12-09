@@ -19,16 +19,23 @@ const SOURCE_EXTENSIONS = new Set([
   'bash',
   'bats',
   'c',
+  'cfg',
   'cjs',
+  'clj',
   'conf',
   'cpp',
   'cs',
   'css',
   'cts',
+  'dart',
+  'ex',
+  'exs',
   'go',
+  'gradle',
   'graphql',
   'h',
   'hpp',
+  'hs',
   'html',
   'ini',
   'java',
@@ -38,18 +45,25 @@ const SOURCE_EXTENSIONS = new Set([
   'jsonc',
   'jsx',
   'kt',
+  'kts',
   'less',
   'lock',
+  'lua',
   'md',
   'mdx',
   'mjs',
   'mts',
   'php',
+  'pl',
   'prisma',
+  'properties',
+  'proto',
   'py',
   'rb',
   'rs',
+  'rst',
   'sass',
+  'scala',
   'scss',
   'sed',
   'sh',
@@ -71,12 +85,16 @@ const SOURCE_EXTENSIONS = new Set([
 ]);
 
 const EXTENSIONLESS_FILES = new Set([
+  'changelog',
+  'codeowners',
   'dockerfile',
   'gemfile',
   'justfile',
+  'license',
   'makefile',
   'procfile',
   'rakefile',
+  'readme',
 ]);
 
 // A dotfile with no further dot has no extension to check, so `.internal:443` in
@@ -115,20 +133,35 @@ const isSourceFile = (token: string): boolean => {
   if (target.includes('/')) return true;
 
   if (basename.startsWith('.')) {
-    const rest = basename.replace(/^\.+/, '');
+    const rest = basename.replace(/^\.+/, '').toLowerCase();
 
+    // `.env.example`: a known dotfile name followed by a variant suffix.
     return rest.includes('.') ?
-        SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase())
-      : KNOWN_DOTFILES.has(rest.toLowerCase());
+        SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase()) ||
+          KNOWN_DOTFILES.has(rest.split('.', 1)[0] ?? '')
+      : KNOWN_DOTFILES.has(rest);
   }
   if (EXTENSIONLESS_FILES.has(stem)) return true;
 
   return SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase());
 };
 
+/** Every `file:line` that `text` cites, in the order written. */
+export const citedFileLines = (text: string): {file: string; line: number}[] =>
+  [...text.matchAll(FILE_LINE)]
+    .filter(([token]) => isSourceFile(token))
+    .map(([token]) => {
+      const colon = token.lastIndexOf(':');
+
+      return {
+        file: token.slice(0, colon),
+        line: Number(token.slice(colon + 1)),
+      };
+    });
+
 /** Whether `text` cites a `file:line`, the evidence a refute must carry where it decides a merge. */
 export const citesFileLine = (text: string): boolean =>
-  [...text.matchAll(FILE_LINE)].some(([token]) => isSourceFile(token));
+  citedFileLines(text).length > 0;
 
 const stripMarkup = (text: string): string => {
   let start = 0;

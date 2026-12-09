@@ -27476,16 +27476,23 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "bash",
   "bats",
   "c",
+  "cfg",
   "cjs",
+  "clj",
   "conf",
   "cpp",
   "cs",
   "css",
   "cts",
+  "dart",
+  "ex",
+  "exs",
   "go",
+  "gradle",
   "graphql",
   "h",
   "hpp",
+  "hs",
   "html",
   "ini",
   "java",
@@ -27495,18 +27502,25 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "jsonc",
   "jsx",
   "kt",
+  "kts",
   "less",
   "lock",
+  "lua",
   "md",
   "mdx",
   "mjs",
   "mts",
   "php",
+  "pl",
   "prisma",
+  "properties",
+  "proto",
   "py",
   "rb",
   "rs",
+  "rst",
   "sass",
+  "scala",
   "scss",
   "sed",
   "sh",
@@ -27527,12 +27541,16 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "zsh"
 ]);
 var EXTENSIONLESS_FILES = /* @__PURE__ */ new Set([
+  "changelog",
+  "codeowners",
   "dockerfile",
   "gemfile",
   "justfile",
+  "license",
   "makefile",
   "procfile",
-  "rakefile"
+  "rakefile",
+  "readme"
 ]);
 var KNOWN_DOTFILES = /* @__PURE__ */ new Set([
   "babelrc",
@@ -27562,13 +27580,20 @@ var isSourceFile = (token) => {
   if (!/\w/.test(basename2) || VERSION_LIKE.test(basename2)) return false;
   if (target.includes("/")) return true;
   if (basename2.startsWith(".")) {
-    const rest = basename2.replace(/^\.+/, "");
-    return rest.includes(".") ? SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase()) : KNOWN_DOTFILES.has(rest.toLowerCase());
+    const rest = basename2.replace(/^\.+/, "").toLowerCase();
+    return rest.includes(".") ? SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase()) || KNOWN_DOTFILES.has(rest.split(".", 1)[0] ?? "") : KNOWN_DOTFILES.has(rest);
   }
   if (EXTENSIONLESS_FILES.has(stem)) return true;
   return SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase());
 };
-var citesFileLine = (text) => [...text.matchAll(FILE_LINE)].some(([token]) => isSourceFile(token));
+var citedFileLines = (text) => [...text.matchAll(FILE_LINE)].filter(([token]) => isSourceFile(token)).map(([token]) => {
+  const colon = token.lastIndexOf(":");
+  return {
+    file: token.slice(0, colon),
+    line: Number(token.slice(colon + 1))
+  };
+});
+var citesFileLine = (text) => citedFileLines(text).length > 0;
 var stripMarkup = (text) => {
   let start = 0;
   let end = text.length;
@@ -27601,6 +27626,39 @@ var verdictDetail = (keyword, line) => (
   // keyword written as code (`REFUTED`:), never when it opens a cited span.
   line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, "").trim()
 );
+
+// src/audit/citation.ts
+var VERDICT_TEXT_LIMIT = 600;
+var challengerKeywords = [
+  "DOWNGRADE",
+  "REFUTED",
+  "REQUIREMENT-CONFLICT",
+  "STANDS"
+];
+var CITATION_READ_TIMEOUT_SECONDS = 30;
+var isCitationResolvable = (context, { file: file2, line }) => {
+  const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+  if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
+    return false;
+  }
+  const shown = context.effects.run(
+    "git",
+    ["-C", context.root, "show", `HEAD:${relative}`],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  return shown.exitCode === 0 && line <= shown.stdout.replace(/\n$/, "").split("\n").length;
+};
+var requireCitation = (context, reply) => {
+  const verdict = findVerdict(reply, challengerKeywords);
+  if (verdict?.keyword !== "REFUTED") return reply;
+  const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
+  if (citedFileLines(verdictDetail(verdict.keyword, kept)).some(
+    (citation) => isCitationResolvable(context, citation)
+  )) {
+    return reply;
+  }
+  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
+};
 
 // src/audit/model.ts
 import path9 from "node:path";
@@ -27647,22 +27705,22 @@ var projectConventionPaths = [
   ".claude/settings.json"
 ];
 var isNestedConventionFile = (file2) => !file2.startsWith(".gaia/") && (/^.+\/CLAUDE\.md$/.test(file2) || /^.+\/\.claude\/rules\/.+\.md$/.test(file2));
+var GIT_READ_TIMEOUT_SECONDS = 120;
 var listBaseTree = (effects, { base, root }) => {
-  const listed = effects.run("git", [
-    "-C",
-    root,
-    ...gitZArgs("ls-tree", ["-r", "--name-only", base])
-  ]);
-  return listed.exitCode === 0 ? splitZStream(listed.stdout) : void 0;
+  const listed = effects.run(
+    "git",
+    ["-C", root, ...gitZArgs("ls-tree", ["-r", "--name-only", base])],
+    { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+  );
+  return listed.exitCode === 0 ? { stderr: "", tree: splitZStream(listed.stdout) } : { stderr: listed.stderr };
 };
 var BUILT_IN_PACKAGE_PATHS = ["apps/web"];
 var registeredPackagePaths = (effects, { base, root }) => {
-  const shown = effects.run("git", [
-    "-C",
-    root,
-    "show",
-    `${base}:.gaia/packages.json`
-  ]);
+  const shown = effects.run(
+    "git",
+    ["-C", root, "show", `${base}:.gaia/packages.json`],
+    { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+  );
   if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
   try {
     const parsed = JSON.parse(shown.stdout);
@@ -27699,10 +27757,10 @@ var materializeMachinery = (effects, input2) => {
       `${base}:${convention}`
     ]).exitCode === 0
   );
-  const tree = listBaseTree(effects, { base, root });
+  const { stderr: listError, tree } = listBaseTree(effects, { base, root });
   if (tree === void 0) {
     return {
-      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery`,
+      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery: ${listError.trim()}`,
       ok: false
     };
   }
@@ -28121,14 +28179,7 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
 // src/audit/challenge.ts
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
-var VERDICT_TEXT_LIMIT = 600;
 var NOTE_TEXT_LIMIT = 300;
-var challengerKeywords = [
-  "DOWNGRADE",
-  "REFUTED",
-  "REQUIREMENT-CONFLICT",
-  "STANDS"
-];
 var disputeKeywords = [
   "BRIEF-CONTRADICTS",
   "BRIEF-REQUIRES",
@@ -28160,13 +28211,6 @@ var callRetryingRateLimit = async (context, spec) => {
     throw new AuditStop("interrupted", `${spec.step} hit a rate limit`);
   }
   return second;
-};
-var requireCitation = (reply) => {
-  const verdict = findVerdict(reply, challengerKeywords);
-  if (verdict?.keyword !== "REFUTED" || citesFileLine(verdictDetail(verdict.keyword, verdict.line))) {
-    return reply;
-  }
-  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
 };
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
@@ -28245,7 +28289,7 @@ var challengeOne = async (context, finding, options) => {
     shape: "agentRead",
     step: freshStep(context, `challenge-${publicStem(context, finding)}`)
   });
-  const reply = options.isCitationRequired ? requireCitation(result.result) : result.result;
+  const reply = options.isCitationRequired ? requireCitation(context, result.result) : result.result;
   return applyChallengerReply(context, finding, reply);
 };
 var confirmedFindings = (findings) => findings.filter(
@@ -30216,9 +30260,9 @@ var releaseExcluded = (context) => {
 };
 var findingClass = (finding) => `defect/${finding.id}`;
 var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
-var isProtectedPath = (context, file2) => {
+var protectedPathStatus = (context, file2) => {
   const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
-  if (relative === "" || relative.startsWith("/")) return false;
+  if (relative === "" || relative.startsWith("/")) return "not-protected";
   const { exitCode } = context.effects.run(
     "bash",
     [
@@ -30233,13 +30277,15 @@ var isProtectedPath = (context, file2) => {
     ],
     { timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS }
   );
-  if (exitCode !== 0 && exitCode !== 1) {
-    logEvent(context, { exitCode, file: relative, kind: "protected-set-unread" });
-  }
-  return exitCode === 0;
+  if (exitCode === 0) return "protected";
+  if (exitCode === 1) return "not-protected";
+  logEvent(context, { exitCode, file: relative, kind: "protected-set-unread" });
+  return "unknown";
 };
+var isProtectedPath = (context, file2) => protectedPathStatus(context, file2) === "protected";
 var applyCannotFix = (context, finding, entry) => {
-  if (context.isUnattendedAutonomy && entry.protectedPath !== "" && isProtectedPath(context, entry.protectedPath)) {
+  if (context.isUnattendedAutonomy && entry.protectedPath !== "" && // Fail closed: a protected set that cannot be read is treated as protecting.
+  protectedPathStatus(context, entry.protectedPath) !== "not-protected") {
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
@@ -31682,9 +31728,19 @@ var challengeProtectedMajors = async (context, steps) => {
     count: protectedMajors.length,
     kind: "protected-major-challenge"
   });
-  await steps.challengeFindings(context, protectedMajors, {
-    isCitationRequired: true
-  });
+  try {
+    await steps.challengeFindings(context, protectedMajors, {
+      isCitationRequired: true
+    });
+  } catch (error62) {
+    if (error62 instanceof AuditStop && error62.verdict === "parked" && error62.stopping.length === 0) {
+      const conflicted = protectedMajors.filter(
+        (finding) => finding.challenger === "requirement-conflict" && finding.outcome === "open"
+      );
+      throw new AuditStop("parked", error62.message, conflicted);
+    }
+    throw error62;
+  }
 };
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
@@ -31697,7 +31753,6 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
-  parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
   const signal = steps.specialistAuditSignal(context, findings);
   context.state.specialistAuditSignal = signal;

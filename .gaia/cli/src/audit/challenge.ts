@@ -3,11 +3,12 @@
  * and the brief; a dispute settles a fixer's refusal from the brief alone.
  */
 import path from 'node:path';
+import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import {
-  citesFileLine,
-  findVerdict,
-  verdictDetail,
-} from './challenge-verdict.js';
+  challengerKeywords,
+  requireCitation,
+  VERDICT_TEXT_LIMIT,
+} from './citation.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
@@ -22,15 +23,8 @@ const MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 // separates a burst from a real usage cut.
 const RATE_LIMIT_RETRY_MILLISECONDS = 60_000;
 
-const VERDICT_TEXT_LIMIT = 600;
 const NOTE_TEXT_LIMIT = 300;
 
-const challengerKeywords = [
-  'DOWNGRADE',
-  'REFUTED',
-  'REQUIREMENT-CONFLICT',
-  'STANDS',
-] as const;
 const disputeKeywords = [
   'BRIEF-CONTRADICTS',
   'BRIEF-REQUIRES',
@@ -106,20 +100,6 @@ const callRetryingRateLimit = async (
   }
 
   return second;
-};
-
-/** `reply` with a refute that cites no `file:line` turned into a STANDS. */
-export const requireCitation = (reply: string): string => {
-  const verdict = findVerdict(reply, challengerKeywords);
-
-  if (
-    verdict?.keyword !== 'REFUTED' ||
-    citesFileLine(verdictDetail(verdict.keyword, verdict.line))
-  ) {
-    return reply;
-  }
-
-  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
 };
 
 const severityRank = (severity: Severity): number =>
@@ -238,7 +218,9 @@ const challengeOne = async (
   });
 
   const reply =
-    options.isCitationRequired ? requireCitation(result.result) : result.result;
+    options.isCitationRequired ?
+      requireCitation(context, result.result)
+    : result.result;
 
   return applyChallengerReply(context, finding, reply);
 };
