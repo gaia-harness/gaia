@@ -3314,7 +3314,9 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
   for job_id in $job_ids; do
     expression="$(read_workflow if "$workflow" "$job_id")" || return 1
     [ -n "$expression" ] || continue
-    if printf '%s' "$expression" | grep -qF -- "!= 'workflow_dispatch'" || ! printf '%s' "$expression" | grep -qF -- "github.event_name == 'workflow_dispatch'"; then
+    # A job-level gate admits a dispatch only as a top-level OR: an `&&` anywhere
+    # can wrap the dispatch disjunct in a condition a dispatch fails.
+    if printf '%s' "$expression" | grep -qF -- "!= 'workflow_dispatch'" || printf '%s' "$expression" | grep -qF -- '&&' || ! printf '%s' "$expression" | grep -qF -- "github.event_name == 'workflow_dispatch'"; then
       gaps="${gaps}job ${job_id}: excludes workflow_dispatch -> ${expression}"$'\n'
     fi
   done

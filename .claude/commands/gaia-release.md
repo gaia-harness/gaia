@@ -45,7 +45,7 @@ bash .gaia/scripts/verify-required-checks.sh
 bash .gaia/scripts/verify-main-green.sh
 ```
 
-`verify-required-checks.sh` confirms every context in its own `REQUIRED_CONTEXTS` list is required by the default branch's live rules. Exit 1 names the contexts missing from those rules; exit 2 means it could not resolve the repository or read its rules. On non-zero, STOP and report. A context newly added to that list (the cutover in `wiki/decisions/Workflow Naming Convention.md`) reads MISSING until the maintainer adds it to the `main` ruleset, so report it as that pending ruleset step and never register it yourself.
+`verify-required-checks.sh` confirms every context in its own `REQUIRED_CONTEXTS` list is required by the default branch's live rules. Exit 1 names the contexts missing from those rules; exit 2 means it could not resolve the repository or read its rules. On non-zero, STOP and report. Report every MISSING context as printed and never register one yourself; the maintainer decides whether it is a pending ruleset step (a context the CHANGELOG or pull request names as newly required) or lost protection.
 
 `verify-main-green.sh` refuses while main is red: an open `ci-red-main` issue, or a push-to-main run of `GAIA: Audit CI Tests` on the commit that is not `success`. A pull request runs only the bats suites its change can affect, and the full suite on main is the backstop for the rest, so a release cut from a red main can ship a defect no pull request run saw. Its header owns the exit codes. On non-zero, STOP and relay its refusal, which names the run or issue and the repair: fix main, wait for a run still in progress (`gh run watch <id>`), or rerun a flaky leg (`gh run rerun <id> --failed`). There is no bypass. Steps 10 and 11 run it again.
 

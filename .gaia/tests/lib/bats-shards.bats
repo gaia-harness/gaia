@@ -642,6 +642,18 @@ seed_anchor_tree() {
   [ "$route_shard" != "$eval_shard" ] || { echo "both are on $route_shard"; return 1; }
 }
 
+# S22. The third pair among the heavy suites: light-mark is anchored and loop-eval
+# is walked by bytes, so a size change can walk loop-eval onto light-mark's leg.
+# bats test_tags=whole-tree
+@test "S22: the light-mark and loop-eval suites never share a shard" {
+  local mark_shard eval_shard
+  mark_shard="$(scripts_shard_of "$SCRIPT" audit-light-mark.bats "")"
+  eval_shard="$(scripts_shard_of "$SCRIPT" audit-loop-eval.bats "")"
+  [ -n "$mark_shard" ] || { echo "audit-light-mark.bats is on no shard"; return 1; }
+  [ -n "$eval_shard" ] || { echo "audit-loop-eval.bats is on no shard"; return 1; }
+  [ "$mark_shard" != "$eval_shard" ] || { echo "both are on $mark_shard"; return 1; }
+}
+
 # A6. Proves S16's property comes from the anchoring and not from the byte
 # packing happening to separate the two files anyway. Both arms run over the
 # same seam, so the only difference between them is the list.
