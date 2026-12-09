@@ -191,17 +191,18 @@ _gaia_autonomy_regex_admits() {
 #     `F=CLAUDE; rm $F.md`);
 #   - two expansions sit in one word (`rm $D$F`, a spelling split across two
 #     variables);
-#   - a `NAME+=` value starts with a proper suffix or lies inside a spelling
-#     (`D=.cla; D+=ude/; rm ${D}hooks/h.sh`).
+#   - a `NAME+=` value starts with an expansion or a proper suffix, or lies
+#     inside a spelling (`D=.cla; D+=$X`, `D=.cla; D+=ude/; rm ${D}hooks/h.sh`).
 # Any other spelling lies whole inside one plain assignment's value, which the
 # text writes, so the first case already read it. A path built by command
 # substitution, a `${...}` form other than `${NAME}`, or a variable set any
 # other way still passes, as the gate's header says. It also admits when
-# _gaia_autonomy_unquoted returns 1, and once the hook's scan deadline has
-# passed. Defined above
-# gaia_autonomy_names_guarded_spelling so a library that half-loads (a parse
-# error below) never defines that one, whose absence skips the pre-filter,
-# without this one.
+# _gaia_autonomy_unquoted returns 1, when this function's word split is empty,
+# when a word holding a glob character runs past 4,096 characters, when a
+# fragment ERE fails to compile, and once the hook's scan deadline has passed.
+# Defined above gaia_autonomy_names_guarded_spelling so a library that
+# half-loads (a parse error below) never defines that one, whose absence skips
+# the pre-filter, without this one.
 gaia_autonomy_may_assemble_guarded_spelling() {
   local IFS=$' \t\n'
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
