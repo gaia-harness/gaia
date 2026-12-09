@@ -213,6 +213,7 @@ describe('the audit flow, dry run', () => {
         class: 'audit-recorded',
         line: 3,
         path: 'apps/web/app/a.tsx',
+        severity: 'Minor',
         summary: 'prose on a driver hunk (truthful): "Reads it once, always."',
       },
     ]);

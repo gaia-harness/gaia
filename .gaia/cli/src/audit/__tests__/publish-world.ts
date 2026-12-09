@@ -36,7 +36,6 @@ export const summary = (
   oracles: '',
   pricedCalls: [],
   reason: '',
-  requirementQuestions: [],
   requirements: [],
   route: 'specialist',
   routeReason: 'default',

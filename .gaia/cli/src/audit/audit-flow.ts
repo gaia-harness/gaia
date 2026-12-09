@@ -13,7 +13,7 @@ import {
   isRecorderChanged,
   readAccepts,
 } from './accept.js';
-import {buildBrief} from './brief.js';
+import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-commit.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
@@ -116,6 +116,9 @@ export const auditFlow: AuditFlow = async (session) => {
         ...readAccepts(acceptContext, preflight.preAuditHead),
       ]);
 
+  // The distiller's own stop is a failed distillation; a rate limit is an
+  // interruption, a tree change parks for its own reason, and a plain error is
+  // a driver fault.
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
@@ -128,7 +131,13 @@ export const auditFlow: AuditFlow = async (session) => {
       runFolder: preflight.runFolder,
     },
     call
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof DistillationStop) {
+      state.isDistillationFailed = true;
+    }
+
+    throw error;
+  });
 
   state.requirements = brief.requirements;
   state.sources = brief.sources;

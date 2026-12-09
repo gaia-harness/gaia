@@ -30,9 +30,20 @@ name: 'GAIA: Shell Lint'
 # No `push:` trigger. The job only ever has something to say about a proposed
 # change, and a push-to-main run would be a skipped no-op cluttering the
 # dashboard. Merges all land via PR, so the PR run is the gate.
+#
+# `workflow_dispatch:` is the manual re-run lane. A push made with a
+# GITHUB_TOKEN fires no `pull_request` event, and the shellcheck job is a
+# declared-required context, so dispatching this workflow is how a maintainer
+# produces the check on such a head. A dispatch has no pull-request context for
+# paths-filter, so every filter-gated step admits the event directly.
+#
+# GitHub honors `workflow_dispatch` only for the copy of a workflow on the
+# DEFAULT branch, so a dispatch of this file fails with 422 until it lands on
+# main. Expect it on the branch that introduces the trigger, not after.
 on:
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -43,8 +54,12 @@ concurrency:
 permissions: {}
 
 jobs:
+  # This name is a required context: the `main` ruleset must list it exactly as
+  # written, a maintainer-run cutover (`wiki/decisions/Workflow Naming
+  # Convention.md`); `.gaia/scripts/verify-required-checks.sh` reports it MISSING
+  # until the ruleset lists it.
   shell-lint:
-    name: Shellcheck (tracked *.sh + *.bats) (advisory)
+    name: Shellcheck (tracked *.sh + *.bats)
     runs-on: ubuntu-latest
     # A checkout, one pinned-tarball download, and a whole-tree shellcheck run.
     # Ten minutes is a wide margin for an ordinary run, wider than it looks
@@ -68,6 +83,7 @@ jobs:
       # PRs that touch no shell script report this check green without
       # installing or running anything.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
         id: filter
         with:
           filters: |
@@ -152,7 +168,7 @@ jobs:
       #   curl -fsSL <url> | shasum -a 256
       # and update SHELLCHECK_PIN in .gaia/tests/shell-lint.sh to match. The guard
       # below fails the job if the two drift apart, so they cannot silently diverge.
-      - if: steps.filter.outputs.shell == 'true'
+      - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Install shellcheck (pinned + digest-verified)
         env:
           SHELLCHECK_VERSION: '0.11.0'
@@ -180,7 +196,7 @@ jobs:
       # digest, so the shellcheck step's supply-chain reasoning above does not
       # transfer: mawk ships with the image, and the body below says why
       # asserting its presence is the whole of the job.
-      - if: steps.filter.outputs.shell == 'true'
+      - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Assert mawk is present and identifies as mawk
         run: |
           set -euo pipefail
@@ -204,7 +220,7 @@ jobs:
       # shellcheck is fast enough at this repo's size (~280 scripts + suites, low
       # seconds) that a whole-tree run is simpler than a diff-scoped one and
       # cannot drift out of sync with the paths filter above.
-      - if: steps.filter.outputs.shell == 'true'
+      - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Run shellcheck gate
         run: bash .gaia/tests/shell-lint.sh
 
@@ -231,6 +247,7 @@ jobs:
       # second entry is the self-coverage half every gated step owes -- a gate
       # blind to a change in its own definition greens having run nothing.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
         id: filter
         with:
           filters: |
@@ -253,7 +270,7 @@ jobs:
       #
       # Residual gap: Apple's /bin/bash 3.2.57 carries Apple patches over this
       # upstream build; the parse grammar is upstream's.
-      - if: steps.filter.outputs.shell == 'true'
+      - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Provide bash 3.2.57 (pinned image digest)
         env:
           BASH32_IMAGE: public.ecr.aws/docker/library/bash@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719
@@ -271,7 +288,7 @@ jobs:
           } > "$shim"
           chmod +x "$shim"
           echo "SHELL_LINT_BASH32=$shim" >> "$GITHUB_ENV"
-      - if: steps.filter.outputs.shell == 'true'
+      - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Assert the interpreter is bash 3.2.57
         run: |
           set -euo pipefail
@@ -286,6 +303,6 @@ jobs:
           esac
       # No shellcheck install step, which is the whole point of `--only`: this
       # pass needs an interpreter, not a linter.
-      - if: steps.filter.outputs.shell == 'true'
+      - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Parse every tracked *.sh with bash 3.2.57
         run: bash .gaia/tests/shell-lint.sh --only bash32-parse

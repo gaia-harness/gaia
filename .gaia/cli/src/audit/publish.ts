@@ -9,13 +9,15 @@ import {numberStopping, writeStopping} from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, scanMachineLocal, scrubForGitHub} from './comment.js';
+import {renderComment, scrubForGitHub} from './comment.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
-import {parkBlock, renderParkComment} from './park-comment.js';
+import {parkCommentArguments} from './park-comment-arguments.js';
+import {parkBlock} from './park-comment.js';
 import {checkedParkDetail} from './park.js';
 import {auditStatusCommand, STATUS_DESCRIPTION_LIMIT} from './progress.js';
 import {
+  editSummaryComment,
   removeParkComment,
   repositoryName,
   upsertSummaryComment,
@@ -76,77 +78,19 @@ export const statusDescription = ({
   : `parked: ${reason}`
   ).slice(0, STATUS_DESCRIPTION_LIMIT);
 
-/**
- * The park script's comment flags, and whether it will post the park comment
- * the driver renders: unattended it does, interactive none is posted. It
- * refuses a body its machine-local reference scan flags, so a body that scan
- * flags, or could not check, is not handed over.
- */
-const parkCommentArguments = (
-  context: PublishContext,
-  parkScript: string,
-  park: {
-    head: string;
-    isAcceptUnavailable?: boolean;
-    isUnattended: boolean;
-    reason: string;
-    stopping: readonly StoppingFinding[];
-  }
-): {flags: string[]; isParkCommentRendered: boolean} => {
-  const {auditFolder, effects, pr} = context;
-  const unrendered = {flags: ['--no-comment'], isParkCommentRendered: false};
-
-  // The script comes from the merge base, and one that predates these flags
-  // refuses them: it takes the detail alone and writes its own comment, which
-  // carries no accept line.
-  if (effects.readFile(parkScript)?.includes('--no-comment') === false) {
-    return {flags: [], isParkCommentRendered: false};
-  }
-
-  if (!park.isUnattended) return unrendered;
-
-  const bodyFile = path.join(auditFolder, 'park-comment.md');
-  const body = scrubForGitHub(
-    context,
-    renderParkComment(
-      {pr, time: effects.now()},
-      {
-        findings: park.stopping,
-        head: park.head,
-        isAcceptUnavailable: park.isAcceptUnavailable,
-        reason: park.reason,
-      }
-    )
-  );
-  const scan = scanMachineLocal(context, body);
-
-  if (scan.exitCode !== 0) {
-    appendEvent(effects, auditFolder, {
-      exitCode: scan.exitCode,
-      kind: 'park-comment-dropped',
-    });
-
-    return unrendered;
-  }
-
-  effects.writeFile(bodyFile, body);
-
-  return {flags: ['--body-file', bodyFile], isParkCommentRendered: true};
-};
-
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
-    /** Puts the "What you can do" block in the summary comment. */
-    postParkBlock: () => void;
+    /** Reposts the summary, with the "What you can do" block, or with Unfixed leaving out the stopping findings the park comment quotes. */
+    postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
     statusHead: string;
     stopping: readonly StoppingFinding[];
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {postParkBlock, repository, statusHead, stopping} = target;
-  const {effects, machineryRoot, pr, root} = context;
+  const {postSummary, repository, statusHead, stopping} = target;
+  const {auditFolder, effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
   ).trim();
@@ -170,7 +114,7 @@ const postStatusAndHandOff = (
   // Without the rendered park comment the person would have no way on: the
   // summary comment, which left the block to it, takes it back.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
-    postParkBlock();
+    postSummary(true);
   }
 
   succeeded(
@@ -221,6 +165,22 @@ const postStatusAndHandOff = (
       root,
     ])
   );
+
+  // Unfixed omits the findings the park comment quotes, but only once that
+  // comment has landed: a failed park step leaves them shown.
+  // The park has landed by now, so a failed repost never fails the publish.
+  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
+    try {
+      postSummary(false, true);
+    } catch (error) {
+      // The event is the record that the summary comment may still list the
+      // stopping findings the park comment quotes.
+      appendEvent(effects, auditFolder, {
+        error: error instanceof Error ? error.message : String(error),
+        kind: 'summary-repost-failed',
+      });
+    }
+  }
 };
 
 /**
@@ -335,8 +295,12 @@ export const publishVerdict = (
     );
   }
 
-  const postSummary = (isWithParkBlock: boolean): void => {
-    upsertSummaryComment(
+  const postSummary = (isWithParkBlock: boolean, isQuoted = false): void => {
+    // The repost that drops the quoted findings only edits the comment already
+    // there, so an account `gh` cannot name never adds a second one.
+    const write = isQuoted ? editSummaryComment : upsertSummaryComment;
+
+    write(
       context,
       repository,
       scrubForGitHub(
@@ -346,9 +310,11 @@ export const publishVerdict = (
           isWithParkBlock ?
             parkBlock(pr, stopping, {
               isAcceptUnavailable: published.isAcceptUnavailable,
+              isDefused: true,
               reason: published.reason,
             })
-          : []
+          : [],
+          isWithParkBlock || isQuoted ? stopping : []
         )
       )
     );
@@ -373,9 +339,7 @@ export const publishVerdict = (
   postStatusAndHandOff(
     context,
     {
-      postParkBlock: () => {
-        postSummary(true);
-      },
+      postSummary,
       repository,
       statusHead,
       stopping,

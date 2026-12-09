@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {citesFileLine} from './challenge-verdict.js';
 /**
  * The judge: one fresh read-only call on a Critical or Major still standing
  * at the audit's bound. It refutes, redirects or parks; it never accepts.
@@ -14,7 +15,6 @@ import {parseJson} from './preflight.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep} from './step-helpers.js';
-import {citesFileLine} from './verdict.js';
 
 const judgeDecisions = ['park', 'redirect', 'refute'] as const;
 

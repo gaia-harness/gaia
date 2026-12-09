@@ -173,6 +173,7 @@ teardown() {
 #   filtercount            total dorny/paths-filter steps in the whole file
 #   filterifs              one `<job-id>\t<normalized-if>` line per step, across
 #                         EVERY job, whose `if:` mentions steps.filter.outputs.
+#   triggers               one event name per line under the workflow's `on:`
 #   stepgates <job-id>      one `<step-name>\t<normalized-if>` line per step in
 #                         that job, in document order; `if` is empty for a
 #                         step with no gate.
@@ -387,6 +388,12 @@ elif mode == 'filterifs':
             gate = normalize(step.get('if', ''))
             if 'steps.filter.outputs.' in gate:
                 print('%s\t%s' % (job_id, gate))
+elif mode == 'triggers':
+    # YAML 1.1 reads the bare key `on` as boolean true.
+    events = document.get('on', document.get(True)) or []
+    if isinstance(events, str):
+        events = [events]
+    print('\n'.join(str(event) for event in events))
 elif mode == 'stepgates':
     # That job's steps, one `<name>\t<normalized-if>` line per step, in
     # document order. `name` falls back to `uses:` for an unnamed step, the
@@ -2068,18 +2075,18 @@ seed_seam_tree() {
     printf '#!/usr/bin/env bats\n' >"$root/clean/plain-$i.bats"
     i=$((i + 1))
   done
-  # hooks-1's pinned files go in BOTH trees because hooks-1 pins them by name
-  # and the sharder exits 2 for a shard it cannot resolve: whichever tree
+  # The pinned legs' files go in BOTH trees because those legs name them and
+  # the sharder exits 2 for a shard it cannot resolve: whichever tree
   # HOOKS_DIRECTORY is pointed at has to carry them, and the other seams point
   # at the clean one. Their names come from the sharder's answer on the real
-  # tree, so pinning another file needs no edit here. Their bodies are plain in
-  # both, so hooks-1 never joins the reported set either way.
+  # tree, so pinning another file to one of these legs needs no edit here. Their
+  # bodies are plain in both, so no pinned leg joins the reported set.
   while IFS= read -r pinned_path; do
     [ -n "$pinned_path" ] || continue
     printf '#!/usr/bin/env bats\n' >"$root/needs/${pinned_path##*/}"
     printf '#!/usr/bin/env bats\n' >"$root/clean/${pinned_path##*/}"
-  done < <(bash "$BATS_SHARDS" files hooks-1)
-  [ -f "$root/needs/local-janitor.bats" ]
+  done < <(bash "$BATS_SHARDS" files hooks-1 && bash "$BATS_SHARDS" files autonomy-gate)
+  [ -f "$root/needs/local-janitor.bats" ] && [ -f "$root/needs/autonomy-gate.bats" ]
 }
 
 # seam_tree_scan <helper> <root> [sharder]
@@ -2149,16 +2156,16 @@ case_w10_adversarial_rounding_up_stops_at_the_needing_leg_s_own_group() {
 
   # Every seam but HOOKS_DIRECTORY points at the clean tree, so no other group holds
   # a needing suite and none of their legs may appear.
-  grep -qE '^(audit|lib-[0-9]+|misc|scripts-[0-9]+)$' <<<"$legs" && {
+  grep -qE '^(audit|lib-[0-9]+|misc|scripts-[0-9]+|autonomy-gate)$' <<<"$legs" && {
     echo "rounding up reached a group with no needing suite:" >&2
     printf '%s\n' "$legs" >&2
     return 1
   }
-  # hooks-1 pins its file by name, so it cannot exchange with the weighted
-  # hooks legs and is a group of one: the plain pinned file needs nothing and
-  # rounding up must not widen to it.
-  grep -qx 'hooks-1' <<<"$legs" && {
-    echo "rounding up widened to hooks-1, which exchanges files with nothing:" >&2
+  # hooks-1 and autonomy-gate pin their files by name, so neither can exchange
+  # with the weighted hooks legs: each is a group of one whose plain pinned file
+  # needs nothing, and rounding up must not widen to either.
+  grep -qE '^(hooks-1|autonomy-gate)$' <<<"$legs" && {
+    echo "rounding up widened to a pinned leg, which exchanges files with nothing:" >&2
     printf '%s\n' "$legs" >&2
     return 1
   }
@@ -2251,8 +2258,8 @@ case_w10_adversarial_a_shard_whose_suite_names_zsh_is_detected_wherever_it() {
     printf '%s\n' "$scan_output" >&2
     return 1
   }
-  grep -qx 'hooks-1' <<<"$scan_output" && {
-    echo "hooks-1 holds only the plain pinned file, but was reported as needing a package" >&2
+  grep -qE '^(hooks-1|autonomy-gate)$' <<<"$scan_output" && {
+    echo "a pinned leg holds only its plain pinned file, but was reported as needing a package" >&2
     return 1
   }
   true
@@ -3291,4 +3298,36 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
   case_w28_the_sandbox_commitlint_and_protected_test_legs_run_on_their_own_fi
   echo "case: case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught"
   case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught
+}
+
+# W29. The shell-lint workflow carries a required check and has a dispatch lane,
+# and a dispatch has no paths-filter output, so a filter-gated step that does not
+# admit the event skips and the check greens having linted nothing. A missing
+# trigger or a job-level `if:` without the event loses the lane the same way.
+@test "W29: shell-lint.yml has a workflow_dispatch trigger that every job and filter-gated step admits" {
+  require_yaml_parser
+  local job_id expression gates triggers job_ids count=0 gaps=""
+  local workflow="$REPO_ROOT/.github/workflows/shell-lint.yml"
+  triggers="$(read_workflow triggers "$workflow")" || return 1
+  printf '%s\n' "$triggers" | grep -qxF -- workflow_dispatch || { echo "shell-lint.yml has no workflow_dispatch trigger" >&2; return 1; }
+  job_ids="$(read_workflow jobs "$workflow")" || return 1
+  for job_id in $job_ids; do
+    expression="$(read_workflow if "$workflow" "$job_id")" || return 1
+    [ -n "$expression" ] || continue
+    # A job-level gate admits a dispatch only as a top-level OR: an `&&` anywhere
+    # can wrap the dispatch disjunct in a condition a dispatch fails.
+    if printf '%s' "$expression" | grep -qF -- "!= 'workflow_dispatch'" || printf '%s' "$expression" | grep -qF -- '&&' || ! printf '%s' "$expression" | grep -qF -- "github.event_name == 'workflow_dispatch'"; then
+      gaps="${gaps}job ${job_id}: excludes workflow_dispatch -> ${expression}"$'\n'
+    fi
+  done
+  gates="$(read_workflow filterifs "$workflow")" || return 1
+  while IFS=$'\t' read -r job_id expression; do
+    [ -n "$job_id" ] || continue
+    count=$((count + 1))
+    # The exact form: a filter test OR the dispatch event at the top level. A
+    # substring check would also pass an `&&`-wrapped gate that rejects a dispatch.
+    printf '%s' "$expression" | grep -qE "^steps\.filter\.outputs\.[A-Za-z_]+ == 'true' \|\| github\.event_name == 'workflow_dispatch'\$" || gaps="${gaps}${job_id}: gate is not steps.filter.outputs.<name> == 'true' || github.event_name == 'workflow_dispatch' -> ${expression}"$'\n'
+  done <<<"$gates"
+  [ "$count" -gt 0 ] || { echo "no step in shell-lint.yml is gated on steps.filter.outputs.; W29 asserted nothing" >&2; return 1; }
+  [ -z "$gaps" ] || { printf '%s' "$gaps" >&2; return 1; }
 }

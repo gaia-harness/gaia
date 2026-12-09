@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {applyChallengerReply, requireCitation} from '../challenge.js';
 import type {CiResult} from '../ci.js';
+import {refutedSection} from '../comment-attention.js';
 import type {DefaultFlowSteps} from '../default-flow.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {AuditStop} from '../model.js';
@@ -220,7 +221,17 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]).toMatchObject({
       challengerText: 'REFUTED: the guard at src/b.ts:12 rejects that input',
       outcome: 'refuted',
+      refutation: {
+        by: 'Challenger',
+        reason: 'the guard at src/b.ts:12 rejects that input',
+      },
     });
+    expect(refutedSection(context.state.findings)).toEqual([
+      '### Refuted',
+      '',
+      '- **Major** `.claude/hooks/x.sh:3` a defect. Challenger: the guard at src/b.ts:12 rejects that input.',
+      '',
+    ]);
   });
 
   test('a refute with no file:line citation stands and parks', async () => {

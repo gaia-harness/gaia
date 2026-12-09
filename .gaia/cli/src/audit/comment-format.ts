@@ -16,12 +16,29 @@ export const duration = (seconds: number): string =>
     `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE))}m`
   : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
 
+/**
+ * Model-written text that cannot open or close an HTML comment or a fold: a
+ * comment would forge or swallow a marker, and a `</details>` would end the
+ * row's fold early, on GitHub and in the residue reader.
+ */
+export const defuseMarkup = (text: string): string =>
+  text
+    .replaceAll('<!--', '<!- -')
+    .replaceAll('-->', '- ->')
+    // `pre`, `script`, `style` and `textarea` open a CommonMark HTML block
+    // that runs to its closing tag, swallowing the rows after it.
+    .replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, '< ');
+
 /** Text safe inside one Markdown table cell. */
 export const cell = (text: string): string =>
-  text
+  defuseMarkup(text)
     .replaceAll('|', String.raw`\|`)
     .replaceAll(/\s+/g, ' ')
     .trim();
+
+/** Text safe inside one list item: no pipe escape, which a code span would show. */
+export const listText = (text: string): string =>
+  defuseMarkup(text).replaceAll(/\s+/g, ' ').trim();
 
 /**
  * A Markdown code span around `text`, fenced longer than any backtick run
@@ -60,11 +77,9 @@ export const listAnd = (items: readonly string[]): string =>
     items.join(' and ')
   : `${items.slice(0, -1).join(', ')}, and ${items.at(-1) ?? ''}`;
 
-/** `a`, `a or b`, `a, b or c`. */
-export const listOr = (items: readonly string[]): string =>
-  items.length <= 1 ?
-    items.join('')
-  : `${items.slice(0, -1).join(', ')} or ${items.at(-1) ?? ''}`;
+/** `text` with its first letter upper-cased. */
+export const capitalized = (text: string): string =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /**
  * A model id as a person reads it: `claude-sonnet-5-5` is `Sonnet 5.5`. An
@@ -78,7 +93,7 @@ export const modelDisplayName = (id: string): string => {
   const [, family = '', major = '', minor] = match;
   const version = minor === undefined ? major : `${major}.${minor}`;
 
-  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`;
+  return `${capitalized(family)} ${version}`;
 };
 
 const isSpecialistRoute = (route: RecordRoute): boolean =>
@@ -91,3 +106,44 @@ export const isSpecialistAudit = (summary: AuditSummary): boolean =>
 
 export const totalCost = (summary: AuditSummary): number =>
   summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
+
+// Abbreviations whose period does not end a sentence.
+const ABBREVIATIONS = new Set(['cf', 'e.g', 'etc', 'i.e', 'vs']);
+
+// A period, `!` or `?` ends a sentence when a space and a new sentence's
+// opening follow it, and the word before it is no abbreviation.
+const endsSentence = (text: string, index: number): boolean => {
+  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
+    return false;
+  }
+
+  const word = text
+    .slice(text.lastIndexOf(' ', index) + 1, index)
+    .replace(/^["'(*[]+/, '');
+
+  return !ABBREVIATIONS.has(word.toLowerCase());
+};
+
+/**
+ * The first sentence of model-written text, never broken inside a code span.
+ * Text with no sentence break is returned whole.
+ */
+export const firstSentence = (text: string): string => {
+  const flat = text.replaceAll(/\s+/g, ' ').trim();
+  let isInCode = false;
+
+  for (let index = 0; index < flat.length; index += 1) {
+    const character = flat[index] ?? '';
+
+    // A backtick with no closer opens no span, so it stops no later break.
+    if (character === '`') {
+      isInCode = !isInCode && flat.includes('`', index + 1);
+    }
+
+    if (!isInCode && '.!?'.includes(character) && endsSentence(flat, index)) {
+      return flat.slice(0, index + 1);
+    }
+  }
+
+  return flat;
+};

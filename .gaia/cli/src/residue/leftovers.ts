@@ -5,7 +5,16 @@
  * it; the residue tally appends it to the body it attributes, so a PR audited
  * by the driver and a PR whose body carries the old headings read the same.
  */
-import {CANON_ACCEPT} from './attribution.js';
+import {
+  asSentenceEnd,
+  defuseMarkup,
+  firstSentence,
+} from '../audit/comment-format.js';
+import {
+  CANON_ACCEPT,
+  FOLDED_DETAIL_CLOSE,
+  FOLDED_DETAIL_OPEN,
+} from './attribution.js';
 
 /** The first line of the summary comment; the driver finds it by this. */
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
@@ -28,6 +37,10 @@ export type LeftoverEntry = {
   class: string;
   line: number;
   path: string;
+  /** What a requirement would have to say to settle it, when none does. */
+  question?: string;
+  /** The finding's severity, when a review raised it. */
+  severity?: string;
   summary: string;
 };
 
@@ -53,7 +66,9 @@ export const extractLeftovers = (comments: readonly PrComment[]): string =>
       )
         return [];
 
-      const start = text.indexOf(LEFTOVERS_START);
+      // The last marker: the audit writes its span after every section that
+      // renders model-written text, which could quote one.
+      const start = text.lastIndexOf(LEFTOVERS_START);
       const end = text.indexOf(LEFTOVERS_END, start);
 
       return start === -1 || end === -1 ?
@@ -74,27 +89,70 @@ export const residueText = (
 
 // A summary is one line: a newline would end the list item and drop the rest
 // of the entry out of the unit the reader collects.
-// A comment opener or terminator in model-written text would end or forge the
-// entry's own key comment, so both are broken apart.
 const oneLine = (text: string): string =>
-  text
-    .replaceAll(/\s+/g, ' ')
-    .replaceAll('<!--', '<!- -')
-    .replaceAll('-->', '- ->')
-    .trim();
+  defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
+
+/**
+ * A finding as list lines: `head`, the summary's first sentence and `tail`.
+ * With `isFolded`, the whole summary folds in below the row, where the residue
+ * reader takes its failure mode from, so every row reads back the same way.
+ * Every text argument arrives already on one line.
+ */
+export const leadRowLines = ({
+  head,
+  isFolded,
+  summary,
+  tail,
+}: {
+  head: string;
+  isFolded: boolean;
+  summary: string;
+  tail: string;
+}): string[] => {
+  const lead = firstSentence(summary);
+  // A summary with no sentence end would run into the tail.
+  const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
+  const separator = sentence === '' ? '' : ' ';
+  const row = `${head}${separator}${sentence}${tail}`;
+
+  return isFolded ?
+      [
+        row,
+        `  ${FOLDED_DETAIL_OPEN}`,
+        '',
+        `  ${summary}`,
+        '',
+        `  ${FOLDED_DETAIL_CLOSE}`,
+      ]
+    : [row];
+};
+
+/** The row tail for a finding a requirement question left unsettled: the whole question, already on one line. */
+export const unsettledTail = (question: string | undefined): string =>
+  question === undefined ? '' : ` Unsettled: ${asSentenceEnd(question)}`;
 
 /** The whole span, entries keyed for the residue reader. */
 export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {
-  const items = entries.map(
-    (entry) =>
-      `- \`${oneLine(entry.path)}:${entry.line}\` (${oneLine(entry.class)}) ${oneLine(entry.summary)} <!-- gaia-debt-key: v1 class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line} -->`
-  );
+  const items = entries.flatMap((entry) => {
+    // An entry no review graded (the prose check, the test value check) shows
+    // no severity rather than an invented one; its class stays in the key.
+    const severity =
+      entry.severity === undefined ? '' : `**${oneLine(entry.severity)}** `;
+    const question =
+      entry.question === undefined ? undefined : oneLine(entry.question);
 
+    return leadRowLines({
+      head: `- ${severity}\`${oneLine(entry.path)}:${entry.line}\``,
+      isFolded: true,
+      summary: oneLine(entry.summary),
+      tail: `${unsettledTail(question)} <!-- gaia-debt-key: v1 class=${oneLine(entry.class)} path=${oneLine(entry.path)} line=${entry.line} -->`,
+    });
+  });
+
+  // With no entry the span stays, holding nothing a reader sees.
   return [
     LEFTOVERS_START,
-    CANON_ACCEPT,
-    '',
-    ...(items.length === 0 ? ['None.'] : items),
+    ...(items.length === 0 ? [] : [CANON_ACCEPT, '', ...items]),
     LEFTOVERS_END,
   ].join('\n');
 };

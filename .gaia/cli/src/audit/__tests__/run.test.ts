@@ -228,8 +228,10 @@ describe('the specialist route', () => {
     expect(run.log).toContain('judge fix-review-2#1');
     expect(
       run.context.state.findings.find((entry) => entry.id === 'fix-review-2#1')
-        ?.outcome
-    ).toBe('refuted');
+    ).toMatchObject({
+      outcome: 'refuted',
+      refutation: {by: 'Judge', reason: 'not reachable'},
+    });
   });
 
   test('Minors a fix review raises are fixed once and never reviewed again', async () => {

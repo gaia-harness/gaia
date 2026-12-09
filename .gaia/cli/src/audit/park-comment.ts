@@ -6,7 +6,7 @@
  */
 import type {Acceptance, StoppingFinding} from './accept.js';
 import {findingLocation} from './challenge.js';
-import {codeSpan} from './comment-format.js';
+import {codeSpan, defuseMarkup, listText} from './comment-format.js';
 
 const SECURITY_TEXT = 'a security finding (details kept on your machine)';
 
@@ -21,9 +21,16 @@ const quoted = (text: string): string => `> ${text.replaceAll('\n', ' ')}`;
 
 const quoteLines = (
   findings: readonly StoppingFinding[],
-  reason: string
+  reason: string,
+  isDefused: boolean
 ): string[] => {
-  if (findings.length === 0) return [quoted(reason)];
+  // The summary comment carries start/end marker pairs, so quoted model text
+  // there must not open or close one; the park comment's only marker is the
+  // line `autonomy-park.sh` puts first.
+  const text = (value: string): string =>
+    quoted(isDefused ? defuseMarkup(value) : value);
+
+  if (findings.length === 0) return [text(reason)];
 
   const isNumbered = findings.length > 1;
 
@@ -39,7 +46,7 @@ const quoteLines = (
       : [
           ...separator,
           `> ${label} · ${codeSpan(findingLocation(finding))}`,
-          quoted(finding.summary),
+          text(finding.summary),
         ];
   });
 };
@@ -86,14 +93,15 @@ export const parkBlock = (
   findings: readonly StoppingFinding[],
   {
     isAcceptUnavailable = false,
+    isDefused = false,
     reason,
-  }: {isAcceptUnavailable?: boolean; reason: string}
+  }: {isAcceptUnavailable?: boolean; isDefused?: boolean; reason: string}
 ): string[] => [
   findings.length === 0 ?
     'It stopped before it could finish:'
   : 'It found a problem it could not fix and would not wave through:',
   '',
-  ...quoteLines(findings, reason),
+  ...quoteLines(findings, reason, isDefused),
   '',
   '**What you can do**',
   '',
@@ -126,7 +134,7 @@ export const renderParkComment = (
     '',
     ...parkBlock(pr, findings, {isAcceptUnavailable, reason}),
     '',
-    `The full findings are in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
+    `The rest of what needs you is in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;
 
 /**
@@ -142,7 +150,7 @@ export const acceptedLines = (accepted: readonly Acceptance[]): string[] => {
   return [
     ...visible.map(
       ({finding, reason}) =>
-        `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${finding.summary.replace(/\.$/, '')}. Reason: ${reason}`
+        `Accepted by a person as by design: ${codeSpan(findingLocation(finding))} ${defuseMarkup(finding.summary).replace(/\.$/, '')}. Reason: ${listText(reason)}`
     ),
     ...(security === 0 ?
       []
