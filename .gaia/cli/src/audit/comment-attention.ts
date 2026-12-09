@@ -1,7 +1,7 @@
 /**
  * The audit comment's lists of findings that still need a person: a park's
- * blocking requirement questions and unfixed findings, and the findings a
- * challenger refuted with its reason.
+ * blocking requirement questions and unfixed findings, and the refuted
+ * findings, with who refuted each and why.
  */
 import {leadRowLines, unsettledTail} from '../residue/leftovers.js';
 import {findingLocation} from './challenge.js';
