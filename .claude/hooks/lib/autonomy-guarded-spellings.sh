@@ -175,10 +175,11 @@ _gaia_autonomy_regex_admits() {
 #   - it holds a guarded spelling, or one with its trailing `/` dropped (when
 #     the arm reads a command whole, it checks every assigned value with `/x`
 #     appended: `D=.claude; rm -r $D`);
-#   - a word holding `NAME=` (an assignment, or an option such as
-#     `--include=`), or holding an expansion, also holds a glob character (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the
-#     pattern can match a guarded path whose spelling the text never writes
-#     whole (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`). A glob in a
+#   - a word holding `NAME=` or `NAME+=` (an assignment, or an option such
+#     as `--include=`), or holding an expansion, also holds a glob character
+#     (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the pattern can
+#     match a guarded path whose spelling the text never writes whole
+#     (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`). A glob in a
 #     word with neither (`*.ts`, a `[` test) has no assigned part to complete;
 #   - a fragment of a spelling is glued to an expansion: text ending in a
 #     proper prefix just before it (`F=.md; rm CLAUDE$F`), or text starting
