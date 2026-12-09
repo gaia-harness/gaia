@@ -311,11 +311,12 @@ _gaia_autonomy_statement_gate() {
 # gaia_autonomy_bash_gate <command> <predicate> <deny> <deny-unverified>: the
 # autonomy gate's Bash arm; <deny-unverified> is for a command it stops reading
 # at a cap, or with a part it could not read (_GAIA_AUTONOMY_UNREAD), and in
-# which no reading finds a protected path, so it runs last. Needs audit-loop-write-scan.sh, bash-write-target.sh and
-# autonomy-assignments.sh loaded. Each statement is gated on its own, after a
-# variable an earlier plain-assignment
-# statement set is expanded into it; a text gaia_autonomy_statements cannot split,
-# or past an expansion cap, is gated whole, its assignment values and the words
+# which no reading finds a protected path, so it runs last. Needs
+# audit-loop-write-scan.sh, bash-write-target.sh and autonomy-assignments.sh
+# loaded. Each statement is gated on its own, after a variable an earlier
+# plain-assignment statement set is expanded into it; a text
+# gaia_autonomy_statements cannot split, or past an expansion cap, is gated
+# whole, its assignment values and the words
 # naming them included (_gaia_autonomy_assigned_values_gate), so the whole
 # reading refuses more, never less: the suite runs every Bash deny case through
 # it. A heredoc body the walker (verb-arming-walk.sh) proves is data is read

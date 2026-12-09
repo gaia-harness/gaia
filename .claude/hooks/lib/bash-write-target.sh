@@ -11,10 +11,11 @@
 #
 # It is best-effort and biased toward allowing on ambiguity: Bash vectors are
 # unbounded, so a shape it does not recognise passes. A command it cannot read
-# at all (a here-string bash 3.2 could not write to a temp file) is no
+# in full (a here-string bash 3.2 could not write to a temp file) is no
 # ambiguity: gaia_bash_command_writes_target reports a write without calling
-# the predicate, so each guard refuses it. Every PreToolUse guard
-# that sources it (grep the hooks for this file's name) gets a shape added here.
+# the predicate, so each guard treats it as a protected write. Every PreToolUse
+# guard that sources it (grep the hooks for this file's name) gets a shape
+# added here.
 #
 # It is detection only. Each guard keeps its own path rule (the predicate) and
 # any exemption, because the guards differ in what they protect, whether they
