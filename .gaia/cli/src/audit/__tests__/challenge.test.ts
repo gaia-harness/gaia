@@ -104,6 +104,32 @@ describe('challengeFindings', () => {
     expect(cited).toMatchObject({challenger: 'refuted', outcome: 'refuted'});
   });
 
+  test('a required citation names a file and line, not a time or a port', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REFUTED: only runs after 10:30 on localhost:8080',
+    });
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(flowContext(call), [target], {
+      isCitationRequired: true,
+    });
+
+    expect(target).toMatchObject({challenger: 'stands', outcome: 'open'});
+  });
+
+  test('a requirement conflict parks naming the conflicting finding', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REQUIREMENT-CONFLICT: every repair breaks the brief',
+    });
+    const target = finding('r#1', 'Major');
+    const error: unknown = await challengeFindings(flowContext(call), [
+      target,
+    ]).catch((error_: unknown) => error_);
+
+    expect(error).toBeInstanceOf(AuditStop);
+    expect((error as AuditStop).stopping).toEqual([target]);
+  });
+
   test('DOWNGRADE re-tiers to the named lower tier and notes it', async () => {
     const {call} = replyingCall({'challenge-r-1': '- DOWNGRADE Major: rare'});
     const target = finding('r#1', 'Critical');

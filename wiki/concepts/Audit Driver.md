@@ -71,7 +71,7 @@ Once a flow runs, it publishes one verdict, `clean`, `parked` or `interrupted`:
 
 An interrupted run writes the record and the comment, and posts no `GAIA-Audit` status. When the PR's head is no longer the audited head at publish time, the verdict is published as a park on the PR head. A driver error is published as a park whose reason starts `driver error:`; a failed publish (exit 1, `audit publish-failed`) leaves the PR with no verdict, or with a clean status on a PR `gh pr ready` failed to take out of draft.
 
-**Park reasons** are one line each, in the record's `reason`, the summary comment and the status description. They come from the flow (a requirement conflict, the judge, a confirmed Critical or Major left open or whose only fix edits a protected path, CI still red after its fix, a failed bundle or model call). A park holds only its own pull request: an unattended `/gaia-next` skips it and takes other work ([[GAIA Next#Skips in an unattended run]]).
+**Park reasons** are one line each, in the record's `reason`, the summary comment and the status description. They come from the flow (a requirement conflict, the judge, a confirmed Critical or Major left open or whose only fix edits a protected path, CI still red after its fix, a failed bundle or model call). A park holds only its own pull request: `.gaia/scripts/gaia-next.sh` skips it in an autonomous session and takes it up in an interactive one ([[GAIA Next#Skips in an unattended run]]).
 
 ## Accepting a parked finding
 

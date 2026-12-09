@@ -245,6 +245,17 @@ describe('a Major left open on a protected path', () => {
     expect(context.state.findings[0]?.challenger).toBe('stands');
   });
 
+  test('a refute citing only a time or a port stands and parks', async () => {
+    const {context, steps} = protectedMajor({
+      challenge: 'REFUTED: the hook only runs after 10:30 on localhost:8080',
+    });
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      /a confirmed Major was left open: first-review#1/
+    );
+    expect(context.state.findings[0]?.challenger).toBe('stands');
+  });
+
   test('a downgrade becomes a Minor leftover', async () => {
     const {context, steps} = protectedMajor({
       challenge: 'DOWNGRADE Minor: only a log line is wrong',

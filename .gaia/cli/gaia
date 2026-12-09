@@ -27469,7 +27469,7 @@ import path10 from "node:path";
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
-var citesFileLine = (text) => /[\w./-]:\d/.test(text);
+var citesFileLine = (text) => /\.\w+:\d/.test(text);
 var stripMarkup = (text) => {
   let start = 0;
   let end = text.length;
@@ -28122,6 +28122,7 @@ var confirmedFindings = (findings) => findings.filter(
 var challengeFindings = async (context, findings, options = {}) => {
   const queue = confirmedFindings(findings);
   const parkReasons = [];
+  const parkFindings = [];
   const failures = [];
   let next = 0;
   const worker = async () => {
@@ -28132,7 +28133,10 @@ var challengeFindings = async (context, findings, options = {}) => {
     next += 1;
     try {
       const reason = await challengeOne(context, finding, options);
-      if (reason !== void 0) parkReasons.push(reason);
+      if (reason !== void 0) {
+        parkReasons.push(reason);
+        parkFindings.push(finding);
+      }
     } catch (error62) {
       failures.push(error62);
     }
@@ -28145,7 +28149,9 @@ var challengeFindings = async (context, findings, options = {}) => {
     )
   );
   const [parkReason] = parkReasons;
-  if (parkReason !== void 0) throw new AuditStop("parked", parkReason);
+  if (parkReason !== void 0) {
+    throw new AuditStop("parked", parkReason, parkFindings.slice(0, 1));
+  }
   if (failures.length > 0) throw failures[0];
 };
 var settleDispute = async (context, finding, reason) => {
@@ -30083,17 +30089,26 @@ var releaseExcluded = (context) => {
   context.effects.writeFile(exclude, kept.join("\n"));
 };
 var findingClass = (finding) => `defect/${finding.id}`;
+var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 var isProtectedPath = (context, file2) => {
   const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
   if (relative === "" || relative.startsWith("/")) return false;
-  return context.effects.run("bash", [
-    "-c",
-    '. "$1" && globs=$(autonomy_protected_globs "$2") && autonomy_protected_match "$3" "$globs"',
-    "confirm-protected-path",
-    path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
-    context.root,
-    relative
-  ]).exitCode === 0;
+  const { exitCode } = context.effects.run(
+    "bash",
+    [
+      "-c",
+      '. "$1" && { globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"; }',
+      "confirm-protected-path",
+      path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      context.root,
+      relative
+    ],
+    { timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS }
+  );
+  if (exitCode !== 0 && exitCode !== 1) {
+    logEvent(context, { exitCode, file: relative, kind: "protected-set-unread" });
+  }
+  return exitCode === 0;
 };
 var applyCannotFix = (context, finding, entry) => {
   if (context.isUnattendedAutonomy && entry.protectedPath !== "" && isProtectedPath(context, entry.protectedPath)) {

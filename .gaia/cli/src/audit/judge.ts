@@ -1,9 +1,9 @@
-import {z} from 'zod';
-import {citesFileLine} from './challenge-verdict.js';
 /**
  * The judge: one fresh read-only call on a Critical or Major still standing
  * at the audit's bound. It refutes, redirects or parks; it never accepts.
  */
+import {z} from 'zod';
+import {citesFileLine} from './challenge-verdict.js';
 import {
   findingLocation,
   freshStep,

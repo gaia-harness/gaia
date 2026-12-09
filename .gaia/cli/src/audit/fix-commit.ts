@@ -100,6 +100,8 @@ export const releaseExcluded = (context: FlowContext): void => {
 export const findingClass = (finding: Finding): string =>
   `defect/${finding.id}`;
 
+const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
+
 /** Whether `.gaia/autonomy-protected-paths.json` protects `file`. */
 export const isProtectedPath = (
   context: FlowContext,
@@ -112,16 +114,27 @@ export const isProtectedPath = (
 
   if (relative === '' || relative.startsWith('/')) return false;
 
-  return (
-    context.effects.run('bash', [
+  // Exit 1 is "not protected"; exit 2 is a protected set that could not be
+  // read (jq missing, unreadable list), which must not pass for "not protected"
+  // without a trace.
+  const {exitCode} = context.effects.run(
+    'bash',
+    [
       '-c',
-      '. "$1" && globs=$(autonomy_protected_globs "$2") && autonomy_protected_match "$3" "$globs"',
+      '. "$1" && { globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"; }',
       'confirm-protected-path',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       context.root,
       relative,
-    ]).exitCode === 0
+    ],
+    {timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS}
   );
+
+  if (exitCode !== 0 && exitCode !== 1) {
+    logEvent(context, {exitCode, file: relative, kind: 'protected-set-unread'});
+  }
+
+  return exitCode === 0;
 };
 
 const applyCannotFix = (

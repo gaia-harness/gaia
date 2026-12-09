@@ -4,9 +4,9 @@
  * and the CI wait. No fix reviews, judge or PR review. After the fix, a
  * challenger takes one look at each non-security Major still open on a
  * protected path. Then the specialist-audit signal decides whether the
- * specialist audit is offered; unattended, a fired signal runs the specialist flow on top of the
- * default fix instead of the default tail, since nobody is there to be
- * offered it.
+ * specialist audit is offered; unattended, a fired signal runs the specialist
+ * flow on top of the default fix instead of the default tail, since nobody is
+ * there to be offered it.
  */
 import {challengeFindings, confirmedFindings} from './challenge.js';
 import {waitForCi} from './ci.js';

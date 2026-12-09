@@ -5,7 +5,7 @@ const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
 /** Whether `text` cites a `file:line`, the evidence a refute must carry where it decides a merge. */
-export const citesFileLine = (text: string): boolean => /[\w./-]:\d/.test(text);
+export const citesFileLine = (text: string): boolean => /\.\w+:\d/.test(text);
 
 const stripMarkup = (text: string): string => {
   let start = 0;
