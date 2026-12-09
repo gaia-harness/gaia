@@ -209,7 +209,7 @@ long_benign_heredoc() {
     [[ "$output" == *"_gate_scripts="* ]] || return 1
     echo "case: $shell, fragment patterns preset in the environment"
     payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "F=CLAUDE; rm $F.md"}}')
-    run env PATH="$bin" _GAIA_AUTONOMY_FRAGMENTS_BUILT=1 _GAIA_AUTONOMY_PREFIXES='(zzz)' "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    run env PATH="$bin" _GAIA_AUTONOMY_FRAGMENTS_BUILT=1 _GAIA_AUTONOMY_PREFIXES='(zzz)' _GAIA_AUTONOMY_SUFFIXES='(zzz)' _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME='(zzz)' "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
     [[ "$output" == *"_gate_scripts="* ]] || return 1
     echo "case: $shell, the caller's IFS empty"
     run "$shell" -c '. "$1"; IFS=""; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
