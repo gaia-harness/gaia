@@ -244,7 +244,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
     "\\\$\\{$name\\}$_GAIA_AUTONOMY_SUFFIXES"
     "\\\$$name$_GAIA_AUTONOMY_SUFFIXES_AFTER_NAME"
     "\\\$(\\{$name\\}|$name)$word_character*\\\$(\\{|[A-Za-z_])")
-  for pattern in "${fragment_patterns[@]}"; do
+  for pattern in ${fragment_patterns[@]+"${fragment_patterns[@]}"}; do
     [ "$SECONDS" -lt "$deadline" ] || return 0
     _gaia_autonomy_regex_admits "$text" "$pattern" && return 0
   done
