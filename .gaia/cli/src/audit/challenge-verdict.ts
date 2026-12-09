@@ -11,7 +11,7 @@ const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 const FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
 
 // A bare `name.tld:port` has the same shape as `file.ext:line`, so without a
-// directory only a known source extension, a dotfile or a known extensionless
+// directory only a known source extension, a known dotfile or a known extensionless
 // file counts: an allowlist, because top-level domains cannot be listed.
 const SOURCE_EXTENSIONS = new Set([
   'astro',
@@ -79,7 +79,7 @@ const EXTENSIONLESS_FILES = new Set([
   'rakefile',
 ]);
 
-// A bare dotfile with no further dot is a single word, so `.internal:443` in
+// A dotfile with no further dot has no extension to check, so `.internal:443` in
 // `*.internal:443` would pass as one; only a known name counts.
 const KNOWN_DOTFILES = new Set([
   'babelrc',

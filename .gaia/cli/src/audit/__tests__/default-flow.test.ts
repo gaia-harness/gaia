@@ -353,7 +353,7 @@ describe('a Major left open on a protected path', () => {
     );
   });
 
-  test('unattended, a discarded security test parks before the specialist flow runs', async () => {
+  test('unattended, a discarded security test parks before the challenger or the specialist flow runs', async () => {
     const {context, log, steps} = protectedMajor({isUnattended: true});
 
     context.state.findings.push(

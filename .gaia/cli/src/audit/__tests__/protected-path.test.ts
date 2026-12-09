@@ -54,8 +54,8 @@ const materializedMachinery = (): string => {
 };
 
 describe('isProtectedPath', () => {
-  // The protected set cannot be read without jq, so a missing one fails the
-  // suite rather than passing for "unprotected".
+  // The protected set cannot be read without jq, and the next test would
+  // report a missing one only as "unprotected"; this test names the cause.
   test('jq is installed, which the protected set needs', () => {
     expect(spawnSync('jq', ['--version']).status).toBe(0);
   });

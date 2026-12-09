@@ -82,7 +82,6 @@ const isNestedConventionFile = (file: string): boolean =>
   !file.startsWith('.gaia/') &&
   (/^.+\/CLAUDE\.md$/.test(file) || /^.+\/\.claude\/rules\/.+\.md$/.test(file));
 
-// The merge base's whole file list, or undefined when git cannot list it.
 const listBaseTree = (
   effects: Effects,
   {base, root}: {base: string; root: string}
@@ -96,8 +95,9 @@ const listBaseTree = (
   return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
 };
 
-// The built-in registry, used when the base carries no readable
-// `.gaia/packages.json`.
+// The built-in registry's paths (`_gaia_packages_builtin_registry` in
+// `.claude/hooks/lib/gaia-packages.sh`), used when the base's
+// `.gaia/packages.json` is absent, unreadable or names no path.
 const BUILT_IN_PACKAGE_PATHS = ['apps/web'];
 
 const registeredPackagePaths = (
