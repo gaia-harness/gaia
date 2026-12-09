@@ -3302,8 +3302,9 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
 
 # W29. The shell-lint workflow carries a required check and has a dispatch lane,
 # and a dispatch has no paths-filter output, so a filter-gated step that does not
-# admit the event skips and the check greens having linted nothing.
-@test "W29: every filter-gated step in shell-lint.yml admits workflow_dispatch" {
+# admit the event skips and the check greens having linted nothing. A missing
+# trigger or a job-level `if:` without the event loses the lane the same way.
+@test "W29: shell-lint.yml has a workflow_dispatch trigger that every job and filter-gated step admits" {
   require_yaml_parser
   local job_id expression gates triggers job_ids count=0 gaps=""
   local workflow="$REPO_ROOT/.github/workflows/shell-lint.yml"

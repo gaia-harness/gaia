@@ -10,8 +10,8 @@
 # `pipefail`, the shape whose pipeline status INVERTS on a match because the
 # short-circuiting reader closes the pipe and the upstream dies of SIGPIPE.
 #
-# THIS SUITE PROVES THE PREDICATE. shell-lint.sh runs the gate a second time over
-# the real tree, but a gate run against a tree that is already clean reports
+# THIS SUITE PROVES THE PREDICATE. shell-lint.sh runs the gate over the real
+# tree, but a gate run against a tree that is already clean reports
 # clean whether its predicate works or not, so a broken predicate is
 # indistinguishable from an honest tree there. Every test below drives the gate
 # against a fixture tree shaped one way at a time.

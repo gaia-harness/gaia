@@ -613,9 +613,9 @@ seed_anchor_tree() {
   }
 }
 
-# S20. Both suites build a fixture repository per test, and one leg holding the
-# pair passed its cap and was cancelled. Only one of them is anchored, so a size
-# change anywhere in the group can walk the other onto its leg.
+# S20. Both suites copy a fixture repository into most of their tests, and one
+# leg holding the pair passed its cap and was cancelled. Only one of them is
+# anchored, so a size change anywhere in the group can walk the other onto its leg.
 # bats test_tags=whole-tree
 @test "S20: the light-route and light-mark suites never share a shard" {
   local route_shard mark_shard
