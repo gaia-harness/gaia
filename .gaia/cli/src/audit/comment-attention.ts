@@ -108,11 +108,9 @@ export const unfixedSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-// A conflict that stated no question still shows what it is about, since the
-// finding is kept out of Unfixed.
+// The question alone: the finding's own text is already quoted above.
 const questionText = (finding: Finding): string =>
-  listText(finding.question ?? '') ||
-  `no question stated (${firstSentence(listText(finding.summary))})`;
+  listText(finding.question ?? '') || 'no question stated';
 
 /** The requirement questions a park stopped on, the question alone. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
@@ -157,7 +155,7 @@ export const refutedSection = (findings: readonly Finding[]): string[] => {
     .flatMap((finding) =>
       findingRow(
         finding,
-        ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(listText(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
+        ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(firstSentence(listText(finding.refutation?.reason ?? '')) || 'no reason recorded')}`,
         false
       )
     );

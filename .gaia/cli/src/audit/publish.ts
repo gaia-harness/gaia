@@ -176,6 +176,9 @@ const postStatusAndHandOff = (
       appendEvent(effects, auditFolder, {
         kind: 'summary-repost-failed',
       });
+      process.stderr.write(
+        'The audit summary comment could not be reposted; it may still list the stopping findings the park comment quotes.\n'
+      );
     }
   }
 };
@@ -307,6 +310,7 @@ export const publishVerdict = (
           isWithParkBlock ?
             parkBlock(pr, stopping, {
               isAcceptUnavailable: published.isAcceptUnavailable,
+              isDefused: true,
               reason: published.reason,
             })
           : [],

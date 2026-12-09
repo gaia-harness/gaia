@@ -158,7 +158,10 @@ export const applyChallengerReply = (
 
     if (detail !== '') finding.question = detail;
 
-    const question = `${finding.id} (${findingLocation(finding)}): ${detail || 'no question stated'}`;
+    // The note the judge reads keeps the text after the line's first colon.
+    const colon = line.indexOf(':');
+    const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim();
+    const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
 
     finding.notes.push(`challenger: requirement conflict: ${question}`);
 

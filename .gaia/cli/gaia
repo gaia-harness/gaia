@@ -27476,7 +27476,8 @@ var stripMarkup = (text) => {
   while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
   const stripped = text.slice(start, end);
   const trailing = text.slice(end).trimEnd();
-  return (stripped.match(/`/g) ?? []).length % 2 === 1 && trailing.includes("`") ? `${stripped}${trailing}` : stripped;
+  const closer = trailing.indexOf("`");
+  return (stripped.match(/`/g) ?? []).length % 2 === 1 && closer !== -1 ? `${stripped}${trailing.slice(0, closer + 1)}` : stripped;
 };
 var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
 var findVerdict = (reply, keywords) => {
@@ -28061,7 +28062,9 @@ var applyChallengerReply = (context, finding, reply) => {
     finding.challenger = "requirement-conflict";
     const detail = verdictDetail(keyword, line);
     if (detail !== "") finding.question = detail;
-    const question = `${finding.id} (${findingLocation(finding)}): ${detail || "no question stated"}`;
+    const colon = line.indexOf(":");
+    const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim();
+    const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
     finding.notes.push(`challenger: requirement conflict: ${question}`);
     if (isCriticalOrMajor(finding)) {
       logEvent(context, {
@@ -30707,7 +30710,9 @@ var unsettledQuestion = (finding) => {
   if (finding.challenger === "requirement-conflict") {
     return "the challenger found a requirement conflict and stated no question";
   }
-  return finding.notes.some((note) => note.startsWith("dispute:")) ? "the fixer disputed it and no requirement question was recorded" : void 0;
+  return finding.notes.some(
+    (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
+  ) ? "the fixer disputed it and no requirement question was recorded" : void 0;
 };
 var settleLeftovers = (context) => {
   context.state.isEveryStageRun = true;
@@ -31665,7 +31670,7 @@ var emptyBriefLine = (summary) => {
   return requirements.length === 0 && emptySources !== "" ? `No requirement found in ${emptySources}; the audit judged against the code alone.` : void 0;
 };
 var judgedAgainstLines = (summary) => {
-  if (summary.accepted.length > 0 && summary.sources === void 0) {
+  if (summary.accepted.length > 0 && summary.sources === void 0 && summary.isDistillationFailed !== true) {
     return [
       "Judged against nothing new; a person accepted every finding the last audit of this commit stopped on."
     ];
@@ -32422,7 +32427,7 @@ var leadRowLines = ({
 var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(firstSentence(question))}`;
 var renderLeftovers = (entries) => {
   const items = entries.flatMap((entry) => {
-    const severity = `**${oneLine(entry.severity ?? "Minor")}** `;
+    const severity = entry.severity === void 0 ? "" : `**${oneLine(entry.severity)}** `;
     const question = entry.question === void 0 ? void 0 : oneLine(entry.question);
     return leadRowLines({
       head: `- ${severity}\`${oneLine(entry.path)}:${entry.line}\``,
@@ -32474,7 +32479,7 @@ var unfixedSection = (summary, quoted2) => {
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var questionText = (finding) => listText(finding.question ?? "") || `no question stated (${firstSentence(listText(finding.summary))})`;
+var questionText = (finding) => listText(finding.question ?? "") || "no question stated";
 var blockingQuestionsSection = (summary) => {
   let hasSecurityQuestion = false;
   const items = [];
@@ -32499,7 +32504,7 @@ var refutedSection = (findings) => {
   ).flatMap(
     (finding) => findingRow(
       finding,
-      ` ${finding.refutation?.by ?? (finding.outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(listText(finding.refutation?.reason ?? "") || "no reason recorded")}`,
+      ` ${finding.refutation?.by ?? (finding.outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(firstSentence(listText(finding.refutation?.reason ?? "")) || "no reason recorded")}`,
       false
     )
   );
@@ -32670,8 +32675,9 @@ var fence = (line, indent2 = "") => [
   `${indent2}\`\`\``
 ];
 var quoted = (text) => `> ${text.replaceAll("\n", " ")}`;
-var quoteLines = (findings, reason) => {
-  if (findings.length === 0) return [quoted(defuseMarkup(reason))];
+var quoteLines = (findings, reason, isDefused) => {
+  const text = (value) => quoted(isDefused ? defuseMarkup(value) : value);
+  if (findings.length === 0) return [text(reason)];
   const isNumbered = findings.length > 1;
   return findings.flatMap((finding, index) => {
     const label = isNumbered ? `**${finding.number}. ${finding.severity}**` : `**${finding.severity}**`;
@@ -32679,7 +32685,7 @@ var quoteLines = (findings, reason) => {
     return finding.isSecurity ? [...separator, `> ${label} \xB7 ${SECURITY_TEXT}`] : [
       ...separator,
       `> ${label} \xB7 ${codeSpan(findingLocation(finding))}`,
-      quoted(defuseMarkup(finding.summary))
+      text(finding.summary)
     ];
   });
 };
@@ -32709,11 +32715,12 @@ var acceptBullet = (pr, findings, isAcceptUnavailable) => {
 };
 var parkBlock = (pr, findings, {
   isAcceptUnavailable = false,
+  isDefused = false,
   reason
 }) => [
   findings.length === 0 ? "It stopped before it could finish:" : "It found a problem it could not fix and would not wave through:",
   "",
-  ...quoteLines(findings, reason),
+  ...quoteLines(findings, reason, isDefused),
   "",
   "**What you can do**",
   "",
@@ -33282,6 +33289,9 @@ var postStatusAndHandOff = (context, target, summary) => {
       appendEvent(effects, auditFolder, {
         kind: "summary-repost-failed"
       });
+      process.stderr.write(
+        "The audit summary comment could not be reposted; it may still list the stopping findings the park comment quotes.\n"
+      );
     }
   }
 };
@@ -33365,6 +33375,7 @@ var publishVerdict = (context, summary) => {
           published,
           isWithParkBlock ? parkBlock(pr, stopping, {
             isAcceptUnavailable: published.isAcceptUnavailable,
+            isDefused: true,
             reason: published.reason
           }) : [],
           isWithParkBlock || isQuoted ? stopping : []

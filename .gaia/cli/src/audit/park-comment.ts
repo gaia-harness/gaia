@@ -21,9 +21,15 @@ const quoted = (text: string): string => `> ${text.replaceAll('\n', ' ')}`;
 
 const quoteLines = (
   findings: readonly StoppingFinding[],
-  reason: string
+  reason: string,
+  isDefused: boolean
 ): string[] => {
-  if (findings.length === 0) return [quoted(defuseMarkup(reason))];
+  // The summary comment carries hidden markers, so quoted model text there
+  // cannot open or close one; the park comment has none.
+  const text = (value: string): string =>
+    quoted(isDefused ? defuseMarkup(value) : value);
+
+  if (findings.length === 0) return [text(reason)];
 
   const isNumbered = findings.length > 1;
 
@@ -39,7 +45,7 @@ const quoteLines = (
       : [
           ...separator,
           `> ${label} · ${codeSpan(findingLocation(finding))}`,
-          quoted(defuseMarkup(finding.summary)),
+          text(finding.summary),
         ];
   });
 };
@@ -86,14 +92,15 @@ export const parkBlock = (
   findings: readonly StoppingFinding[],
   {
     isAcceptUnavailable = false,
+    isDefused = false,
     reason,
-  }: {isAcceptUnavailable?: boolean; reason: string}
+  }: {isAcceptUnavailable?: boolean; isDefused?: boolean; reason: string}
 ): string[] => [
   findings.length === 0 ?
     'It stopped before it could finish:'
   : 'It found a problem it could not fix and would not wave through:',
   '',
-  ...quoteLines(findings, reason),
+  ...quoteLines(findings, reason, isDefused),
   '',
   '**What you can do**',
   '',

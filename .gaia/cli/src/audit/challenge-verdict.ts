@@ -13,13 +13,13 @@ const stripMarkup = (text: string): string => {
 
   const stripped = text.slice(start, end);
   const trailing = text.slice(end).trimEnd();
+  const closer = trailing.indexOf('`');
 
-  // A reply ending in a code span keeps the backtick that closes it: only a
-  // backtick that closed nothing was markup around the whole line.
-  return (
-      (stripped.match(/`/g) ?? []).length % 2 === 1 && trailing.includes('`')
-    ) ?
-      `${stripped}${trailing}`
+  // A reply ending in a code span keeps the backtick that closes it, and
+  // nothing after it: only a backtick that closed nothing was markup around
+  // the whole line.
+  return (stripped.match(/`/g) ?? []).length % 2 === 1 && closer !== -1 ?
+      `${stripped}${trailing.slice(0, closer + 1)}`
     : stripped;
 };
 

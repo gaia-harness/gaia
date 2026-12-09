@@ -42,8 +42,9 @@ export const acceptableStopping = (
   : [...new Set([...stopping, ...findings.filter(isStanding)])];
 
 // A leftover finding says why it was left when anything recorded why: the
-// model's own question, or the driver's line when a dispute or a requirement
-// conflict gave none. A finding with neither carries no question.
+// question itself, or the driver's line when a requirement conflict or a
+// dispute the requirements were silent on gave none. A dispute the brief
+// answered (`BRIEF-REQUIRES`) is not unsettled: the requirements settled it.
 const unsettledQuestion = (finding: Finding): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 
@@ -51,7 +52,12 @@ const unsettledQuestion = (finding: Finding): string | undefined => {
     return 'the challenger found a requirement conflict and stated no question';
   }
 
-  return finding.notes.some((note) => note.startsWith('dispute:')) ?
+  return (
+      finding.notes.some(
+        (note) =>
+          note.startsWith('dispute:') && note.includes('; brief: BRIEF-SILENT')
+      )
+    ) ?
       'the fixer disputed it and no requirement question was recorded'
     : undefined;
 };
