@@ -1,10 +1,14 @@
 /** What the summary comment says the audit judged against. */
 import type {BriefSources} from './brief.js';
-import {NO_REQUIREMENTS_LINE, requirementLine} from './brief.js';
-import {cell, listAnd, plural} from './comment-format.js';
+import {NO_REQUIREMENTS_LINE} from './brief.js';
+import {listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
-const sourcesText = (sources: BriefSources): string => {
+// The sources read, with no closing period, then the note on capture rows
+// left out to fit the input cap.
+const sourcesText = (
+  sources: BriefSources
+): {dropped: string; read: string} => {
   const issueReferences = sources.issues.map((number) => `#${number}`);
   const issues =
     sources.issues.length === 0 ?
@@ -21,13 +25,12 @@ const sourcesText = (sources: BriefSources): string => {
     ...issues,
     captured,
   ];
-  const noIssues = sources.issues.length === 0 ? '; no closing issues' : '';
   const dropped =
     sources.droppedRows === 0 ?
       ''
     : ` The ${sources.droppedRows} oldest captured prompts were left out to fit the input cap.`;
 
-  return `${listAnd(items)}${noIssues}.${dropped}`;
+  return {dropped, read: listAnd(items)};
 };
 
 // The approved wording joins with no serial comma, unlike `listAnd`. Empty
@@ -60,34 +63,44 @@ export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
     : undefined;
 };
 
-/** The summary's "Judged against" lines: the sources read and the requirements. */
+/** The summary's one "Judged against" line: the sources read and the requirement count. */
 export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   // A run the accepts alone cleared builds no brief, so there are no sources
-  // to name.
-  if (summary.accepted.length > 0 && summary.sources === undefined) {
+  // to name. A run that tried to build a brief and failed is not that run.
+  if (
+    summary.accepted.length > 0 &&
+    summary.sources === undefined &&
+    summary.isDistillationFailed !== true
+  ) {
     return [
-      '**Judged against:** nothing new; a person accepted every finding the last audit of this commit stopped on.',
+      'Judged against nothing new; a person accepted every finding the last audit of this commit stopped on.',
     ];
   }
 
-  const read =
-    summary.sources === undefined ?
-      'nothing; the audit stopped before reading its sources.'
-    : sourcesText(summary.sources);
-  const {requirements} = summary;
-  const count = requirements.length;
   const emptyBrief = emptyBriefLine(summary);
 
   if (emptyBrief !== undefined) return [emptyBrief];
 
-  if (count === 0) {
-    return [`**Judged against:** ${read} ${NO_REQUIREMENTS_LINE}`];
+  if (summary.sources === undefined) {
+    // A failed distillation parks out of `buildBrief` before `state.sources`
+    // is set; the flow records the park, since a publish that moved the head
+    // rewrites the reason. The reason is not repeated here: the opening line
+    // already gives it, and after a moved head it no longer names the distiller.
+    if (summary.isDistillationFailed === true) {
+      return [
+        'No requirements: distillation failed; the audit stopped before judging anything.',
+      ];
+    }
+
+    return [
+      'Judged against nothing; the audit stopped before reading its sources.',
+    ];
   }
 
-  return [
-    `**Judged against:** ${read} ${plural(count, 'requirement')}:`,
-    ...requirements.map((requirement) =>
-      requirementLine({...requirement, text: cell(requirement.text)})
-    ),
-  ];
+  const {dropped, read} = sourcesText(summary.sources);
+  const count = summary.requirements.length;
+
+  return count === 0 ?
+      [`${NO_REQUIREMENTS_LINE}${dropped}`]
+    : [`Judged against ${read}: ${plural(count, 'requirement')}.${dropped}`];
 };

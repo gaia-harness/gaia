@@ -697,7 +697,7 @@ describe('gaia residue-tally', () => {
           high_water_merged_at: '2026-02-01T00:00:00Z',
           prs: {1: {}, abc: {}},
           resolutions: {},
-          schema: 'v3',
+          schema: 'v4',
         },
         corpus: corpusWithBody(
           bodyWithKey(ACCEPT_HEADING, 'x/y', 'app/a.ts', 1)
@@ -717,7 +717,7 @@ describe('gaia residue-tally', () => {
             },
           },
           resolutions: {},
-          schema: 'v3',
+          schema: 'v4',
         },
         corpus: corpusWithBody(
           bodyWithKey(ACCEPT_HEADING, 'x/y', 'app/a.ts', 1)
@@ -730,7 +730,7 @@ describe('gaia residue-tally', () => {
           high_water_merged_at: null,
           prs: {},
           resolutions: {'sha1:app/a.ts:2': null},
-          schema: 'v3',
+          schema: 'v4',
         },
         corpus: {
           blobs: {'sha1:app/a.ts': 'preamble\nthe cited line\n'},
@@ -804,7 +804,7 @@ describe('gaia residue-tally', () => {
             },
           },
           resolutions: {},
-          schema: 'v3',
+          schema: 'v4',
         })
       );
 

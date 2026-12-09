@@ -41,6 +41,28 @@ export const acceptableStopping = (
     []
   : [...new Set([...stopping, ...findings.filter(isStanding)])];
 
+// A leftover finding says why it was left when anything recorded why: the
+// question itself, or the driver's line when a requirement conflict or a
+// dispute the requirements were silent on gave none. A dispute the brief
+// answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
+// requirements settled it.
+export const unsettledQuestion = (finding: Finding): string | undefined => {
+  if (finding.question !== undefined) return finding.question;
+
+  if (finding.challenger === 'requirement-conflict') {
+    return 'the challenger found a requirement conflict and stated no question';
+  }
+
+  return (
+      finding.notes.some(
+        (note) =>
+          note.startsWith('dispute:') && note.includes('; brief: BRIEF-SILENT')
+      )
+    ) ?
+      'the fixer disputed it and no requirement question was recorded'
+    : undefined;
+};
+
 /**
  * Whatever is still open after the bound is recorded for a person, never
  * waved through: a Critical or Major left open parks.
@@ -79,6 +101,10 @@ export const settleLeftovers = (context: FlowContext): void => {
         class: `audit-${finding.outcome}`,
         line: finding.line ?? 0,
         path: finding.file || '-',
+        ...(unsettledQuestion(finding) === undefined ?
+          {}
+        : {question: unsettledQuestion(finding)}),
+        severity: finding.severity,
         summary: finding.summary,
       });
     }

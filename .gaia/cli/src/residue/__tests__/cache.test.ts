@@ -64,12 +64,25 @@ describe('attribution cache', () => {
         writeFileSync(
           cacheFilePath(root),
           readFileSync(cacheFilePath(root), 'utf8').replace(
-            '"schema":"v3"',
+            '"schema":"v4"',
             '"schema":"v2"'
           )
         );
       },
       title: 'a cache stamped v2 reads as empty',
+    },
+    {
+      setup: (root) => {
+        writeAttributionCache(root, emptyAttributionCache());
+        writeFileSync(
+          cacheFilePath(root),
+          readFileSync(cacheFilePath(root), 'utf8').replace(
+            '"schema":"v4"',
+            '"schema":"v3"'
+          )
+        );
+      },
+      title: 'a cache stamped v3 reads as empty',
     },
   ])('$title', ({setup}) => {
     const root = makeRoot();
