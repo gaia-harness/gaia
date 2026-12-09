@@ -3324,7 +3324,7 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
     count=$((count + 1))
     # The exact form: a filter test OR the dispatch event at the top level. A
     # substring check would also pass an `&&`-wrapped gate that rejects a dispatch.
-    printf '%s' "$expression" | grep -qE "^steps\.filter\.outputs\.[A-Za-z_]+ == 'true' \|\| github\.event_name == 'workflow_dispatch'\$" || gaps="${gaps}${job_id}: gate is not '<filter> == true || github.event_name == workflow_dispatch' -> ${expression}"$'\n'
+    printf '%s' "$expression" | grep -qE "^steps\.filter\.outputs\.[A-Za-z_]+ == 'true' \|\| github\.event_name == 'workflow_dispatch'\$" || gaps="${gaps}${job_id}: gate is not steps.filter.outputs.<name> == 'true' || github.event_name == 'workflow_dispatch' -> ${expression}"$'\n'
   done <<<"$gates"
   [ "$count" -gt 0 ] || { echo "no step in shell-lint.yml is gated on steps.filter.outputs.; W29 asserted nothing" >&2; return 1; }
   [ -z "$gaps" ] || { printf '%s' "$gaps" >&2; return 1; }

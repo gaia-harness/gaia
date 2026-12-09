@@ -56,7 +56,8 @@ permissions: {}
 jobs:
   # This name is a required context: the `main` ruleset must list it exactly as
   # written, a maintainer-run cutover (`wiki/decisions/Workflow Naming
-  # Convention.md`).
+  # Convention.md`); `.gaia/scripts/verify-required-checks.sh` reports it MISSING
+  # until the ruleset lists it.
   shell-lint:
     name: Shellcheck (tracked *.sh + *.bats)
     runs-on: ubuntu-latest
