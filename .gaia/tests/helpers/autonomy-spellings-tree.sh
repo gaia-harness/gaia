@@ -34,11 +34,16 @@ call() {
   local payload
   payload=$(jq -nc --arg tool "$1" --argjson input "$2" --arg cwd "$TREE" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: $tool, tool_input: $input}')
+  # shellcheck disable=SC2016 # the inner bash expands $1 and $2
   run env PATH="${3:-$PATH}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
 }
 
+# `status` and `output` are set by bats' own `run`, which shellcheck cannot see
+# in a `.sh` file.
+# shellcheck disable=SC2154
 denied() {
   [ "$status" -eq 0 ] || return 1
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ]
 }
+# shellcheck disable=SC2154
 silent() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
