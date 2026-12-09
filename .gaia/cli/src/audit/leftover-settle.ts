@@ -41,7 +41,7 @@ export const acceptableStopping = (
     []
   : [...new Set([...stopping, ...findings.filter(isStanding)])];
 
-// A recorded finding says why it was left when anything recorded why: the
+// A leftover finding says why it was left when anything recorded why: the
 // model's own question, or the driver's line when a dispute or a requirement
 // conflict gave none. A finding with neither carries no question.
 const unsettledQuestion = (finding: Finding): string | undefined => {
