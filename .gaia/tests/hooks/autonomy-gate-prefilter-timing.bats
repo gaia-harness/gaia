@@ -12,6 +12,7 @@ setup() {
 prefilter_input() {
   jq -nj --arg shape "$1" --argjson lines "$2" '
     if $shape == "escapes" then "A=1; echo $A\n" + ("\"x\"\n" * $lines)
+    elif $shape == "heredoc" then "OUT=$(mktemp)\npython3 - \"$OUT\" <<'"'"'EOF'"'"'\nimport sys, json\n" + ("value = {\"name\": \"item\", \"count\": 1, \"flag\": value == 3}\n" * $lines) + "EOF\necho \"wrote $OUT\"\n"
     else "OUT=$(mktemp)\ncat <<EOF\n" + ("value = {\"name\": \"item\", \"count\": 1}\n" * $lines) + "EOF\necho $OUT\nx+=1\n"
     end | ":" + ({command: .} | tojson) + "}"' >"$3"
 }
@@ -59,4 +60,15 @@ prefilter_ratio() {
     # costs about 4 times as much, quadratic work about 16.
     [ "$large" -lt "$((small * 8))" ]
   done
+}
+
+@test "on bash 3.2 the raw pre-filter reads a 200-line and a 500-line benign heredoc well inside the gate's deadline" {
+  local sizes small large
+  [ "$(/bin/bash -c 'printf %s "${BASH_VERSINFO[0]}"')" -eq 3 ] || skip "no bash 3.2 at /bin/bash"
+  sizes=$(prefilter_ratio heredoc 200 500)
+  small=${sizes% *} large=${sizes#* }
+  echo "case: heredoc: $small ms at 200 lines, $large ms at 500 lines"
+  # Half the gate's 6 s deadline, in milliseconds. Past the deadline the
+  # pre-filter admits on the clock, which prefilter_ratio already refuses.
+  [ "$large" -lt 3000 ]
 }

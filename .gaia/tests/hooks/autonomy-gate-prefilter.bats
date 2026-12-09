@@ -1,0 +1,233 @@
+#!/usr/bin/env bats
+# The autonomy gate's raw pre-filter (gaia_autonomy_may_assemble_guarded_spelling):
+# which commands exit at it and which it sends on to the Bash arm. Each test runs
+# a copy of the gate in a scratch tree. The deny cases here also exercise the
+# Bash arm's libraries (autonomy-assignments.sh, autonomy-statements.sh,
+# bash-write-target.sh, audit-loop-write-scan.sh), named so a change to one of
+# them selects this suite.
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  . "$REPO_ROOT/.gaia/tests/helpers/autonomy-spellings-tree.sh"
+}
+
+@test "the raw pre-filter lets a command exit when no assignment can complete a guarded spelling, and sends every shape that can on to the gate" {
+  local bin="$BATS_TEST_TMPDIR/catonly" command payload shell continued=$'F=CLAUDE; rm $F\\\n.md'
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  # A bare glob's write scan (has_write_spelling) runs sed; without it that scan sees no write.
+  ln -s "$(command -v sed)" "$bin/sed"
+  # /bin/bash is bash 3.2 on macOS, where the pre-filter's splitting and array
+  # expansion behave differently from the bash bats runs under.
+  for shell in /bin/bash "$(command -v bash)"; do
+    for command in 'ls $TMPDIR' 'git log --format=%H -1' 'D=out; ls out' 'D=out; ls $D' \
+      'git log --format=%h "$BASE"..HEAD' 'LOG=$(mktemp); make test >"$LOG" 2>&1; tail -5 "$LOG"' \
+      'for f in a b; do n=1; echo "$f $n"; done' 'rc=0; make test; rc=$?; echo $rc' \
+      'for f in *.ts; do n=1; echo "$f $n"; done' 'D=out; if [ -f "$D" ]; then echo ok; fi' \
+      'a=(x y); for i in "${a[@]}"; do echo "$i"; done' 'A=1; echo $A 2>/dev/null; ls *.ts'; do
+      echo "case: $shell exits at the pre-filter: $command"
+      payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
+      run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
+      [ "$status" -eq 0 ]
+      [[ "$output" == *"exit 0"* ]] || return 1
+      [[ "$output" != *"_gate_scripts="* ]] || return 1
+    done
+    # Past the pre-filter the gate needs tools this PATH lacks, so its exit
+    # status says nothing here; the trace alone shows how far it got. Each case
+    # is one way an assignment, or a glob in an assigned value or in a word
+    # holding an expansion, can complete a guarded spelling, or a write through
+    # a glob in a word holding neither.
+    for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
+      'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
+      'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
+      'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D' 'F=CLAUDE.; rm "$F"md' 'F=CLAUDE.; rm $F\md' \
+      'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
+      'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
+      'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh' \
+      'F=.cla; printf x > ${F}*/hooks/block.sh' 'P=( CLAUDE.m? ); printf x > $P' 'P=(CLAUDE.[m]d); printf x > $P' \
+      'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A; rm .cla*/hooks/h.sh'; do
+      echo "case: $shell reaches the gate: $command"
+      payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
+      run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+      [[ "$output" == *"_gate_scripts="* ]] || return 1
+    done
+  done
+}
+
+# bats test_tags=protected
+@test "a write through a glob in an assigned value is denied as protected with the switch live" {
+  local command
+  spellings_tree
+  # The gate expands the pattern against its working directory: the tree's own
+  # file, so the test holds wherever bats starts.
+  touch "$TREE/CLAUDE.md"
+  cd "$TREE"
+  for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'P=( CLAUDE.m? ); printf x > $P'; do
+    echo "case: denied: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
+    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a redirect through a glob beside an unrelated assignment and expansion is denied as protected with the switch live" {
+  local command
+  spellings_tree
+  touch "$TREE/CLAUDE.md"
+  cd "$TREE"
+  for command in 'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d'; do
+    echo "case: denied: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
+    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+  done
+}
+
+@test "the raw pre-filter admits an assembled spelling from a pretty-printed payload, under a preset fragment cache and under a caller's empty IFS, and admits a command whose split fails or whose bare glob's write scan cannot run" {
+  local bin="$BATS_TEST_TMPDIR/catonly" payload shell
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, a raw newline before the command"
+    payload=$(jq -n --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=.cla; D+=ude; rm -r $D"}}')
+    run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]] || return 1
+    echo "case: $shell, fragment patterns preset in the environment"
+    payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "F=CLAUDE; rm $F.md"}}')
+    run env PATH="$bin" _GAIA_AUTONOMY_FRAGMENTS_BUILT=1 _GAIA_AUTONOMY_PREFIXES='(zzz)' _GAIA_AUTONOMY_SUFFIXES='(zzz)' _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME='(zzz)' "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]] || return 1
+    echo "case: $shell, the caller's IFS empty"
+    run "$shell" -c '. "$1"; IFS=""; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"F=CLAUDE.; rm \"$F\"md"}}'
+    [ "$status" -eq 0 ]
+    # Bash falls back to /tmp when TMPDIR is unwritable, so a failed here-string
+    # split is stood in for by a `read` that reads nothing.
+    echo "case: $shell, a split that yields nothing admits a command it would let exit"
+    # Under the gate's own shell options, so an array the failed `read` left
+    # unassigned would end the hook here.
+    run "$shell" -c 'set -euo pipefail; . "$1"; read() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 0 ]
+    echo "case: $shell, a bare glob it would let exit, with the write scan's library gone"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"A=1; ls *.ts; echo $A"}}'
+    [ "$status" -eq 1 ]
+    mv "$TREE/.claude/hooks/lib/audit-loop-write-scan.sh" "$TREE/write-scan.sh"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"A=1; ls *.ts; echo $A"}}'
+    mv "$TREE/write-scan.sh" "$TREE/.claude/hooks/lib/audit-loop-write-scan.sh"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "the raw pre-filter admits a payload holding a JSON unicode escape and a command with an assignment and an expansion once the gate's deadline has passed, and the spellings check holds under a caller's empty IFS" {
+  local shell backslash
+  spellings_tree
+  # Built at run time: a literal escape in this file is one an editor may decode.
+  backslash=$(printf '\134')
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, a spelling's fragment written as JSON unicode escapes"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ":{\"command\":\"F=CLAUDE; rm \$F${backslash}u002e${backslash}u006d${backslash}u0064\"}}"
+    [ "$status" -eq 0 ]
+    echo "case: $shell, the expansion's \$ itself written as a JSON unicode escape"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ":{\"command\":\"D=.claude; rm ${backslash}u0024D/hooks/h.sh\"}}"
+    [ "$status" -eq 0 ]
+    echo "case: $shell, a command it would let exit, with the deadline already past"
+    run "$shell" -c '. "$1"; AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 0 ]
+    echo "case: $shell, the spellings check under an empty IFS"
+    run "$shell" -c '. "$1"; IFS=""; gaia_autonomy_names_guarded_spelling "rm CLAUDE.md"' _ "$TREE/$SPELLINGS_LIBRARY"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "once the gate's deadline has passed, the raw pre-filter sends a command it would let exit on to the Bash arm" {
+  local bin="$BATS_TEST_TMPDIR/catonly" payload shell
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0/' "$HOOK"
+  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0' "$HOOK"
+  payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=out; ls $D"}}')
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell"
+    run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]] || return 1
+  done
+}
+
+@test "each of the pre-filter's later deadline checks stops the scan once the deadline has passed" {
+  local shell
+  spellings_tree
+  # Each stub moves SECONDS past the deadline at one point, so only the check
+  # right after it can answer; with that check gone the scan goes on and the
+  # status or the call count changes. The first case moves SECONDS back before
+  # the second pass, so the second pass's own check cannot answer for the first
+  # pass's. The brace-removal cases pass a deadline already past, then stub the
+  # helper's rc 1 to show the caller admits.
+  for shell in /bin/bash "$(command -v bash)"; do
+    echo "case: $shell, the first quote-removal pass"
+    run "$shell" -c '. "$1"; reads=0
+      read() { reads=$((reads + 1)); [ "$reads" -ne 1 ] || SECONDS=100; [ "$reads" -ne 2 ] || SECONDS=0; builtin read "$@"; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; _gaia_autonomy_unquoted "$2"' _ "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 1 ]
+    echo "case: $shell, the second quote-removal pass"
+    run "$shell" -c '. "$1"; reads=0
+      read() { reads=$((reads + 1)); [ "$reads" -lt 2 ] || SECONDS=100; builtin read "$@"; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; _gaia_autonomy_unquoted "$2"' _ "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 1 ]
+    echo "case: $shell, before each fragment regex"
+    run "$shell" -c '. "$1"; calls=0
+      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); SECONDS=100; return 1; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$? calls=$calls"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"D=out; ls $D"}}'
+    [ "$output" = "rc=0 calls=1" ]
+    echo "case: $shell, the word loop"
+    run "$shell" -c '. "$1"; calls=0
+      _gaia_autonomy_regex_admits() { calls=$((calls + 1)); [ "$calls" -lt 4 ] || SECONDS=100; return 1; }
+      AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=50; gaia_autonomy_may_assemble_guarded_spelling "$2"; echo "rc=$? calls=$calls"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; B+=zzz; echo $A"}}'
+    [ "$output" = "rc=0 calls=4" ]
+    echo "case: $shell, the brace removal, and the pre-filter admitting on it"
+    run "$shell" -c '. "$1"; _gaia_autonomy_unbraced "x\${a}*" 0' _ "$TREE/$SPELLINGS_LIBRARY"
+    [ "$status" -eq 1 ]
+    run "$shell" -c '. "$1"; _gaia_autonomy_unbraced() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"A=1; ls *.ts; echo $A"}}'
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "a spelling holding a regex metacharacter leaves the pre-filter's fragment checks armed" {
+  local bin="$BATS_TEST_TMPDIR/catonly" command payload shell
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  sed -i.bak "s#^GAIA_AUTONOMY_GUARDED_SPELLINGS=('#GAIA_AUTONOMY_GUARDED_SPELLINGS=('x(y' '#" "$TREE/$SPELLINGS_LIBRARY"
+  rm -f "$TREE/$SPELLINGS_LIBRARY.bak"
+  bash -c '. "$1"; printf "%s\n" "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$TREE/$SPELLINGS_LIBRARY" | grep -qxF 'x(y'
+  for shell in /bin/bash "$(command -v bash)"; do
+    # One case per fragment check: prefix, braced suffix, unbraced suffix, and a
+    # `+=` value that starts with a suffix and runs past the end of the spelling,
+    # which only the suffix regex admits.
+    for command in 'F=.md; rm CLAUDE$F' 'A=CLAU; rm ${A}DE.md' 'F=CLAUDE; rm $F.md' \
+      'D=.cla; D+=ude/hooks/h.sh; rm $D'; do
+      echo "case: $shell reaches the gate: $command"
+      payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
+      run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+      [[ "$output" == *"_gate_scripts="* ]] || return 1
+    done
+    # A fragment regex that fails to compile admits every command, so this case
+    # is the one that shows the escaped `x(y` fragments compile.
+    echo "case: $shell exits at the pre-filter"
+    payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "B+=zzz; D=out; ls $D"}}')
+    run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"_gate_scripts="* ]] || return 1
+  done
+}
