@@ -113,8 +113,8 @@ const questionText = (finding: Finding): string =>
   listText(finding.question ?? '') || 'no question stated';
 
 /**
- * Whether a diverted security finding raised a requirement question, which
- * its details never reach the comment for, on any verdict.
+ * Whether a diverted security finding raised a requirement question. Its
+ * details never reach the comment, whatever the verdict.
  */
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
