@@ -89,8 +89,10 @@ has_write_spelling() {
   # Drop redirects that cannot write a guarded path: descriptor duplication
   # (2>&1, >&2) and a redirect to /dev/null. The input carries a final `.`
   # line the scrub never touches, so output without it is a scrub that did
-  # not run, told apart from one that rightly removed everything.
-  scrub=$(sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' <<<"$1"$'\n.') || return 0
+  # not run, told apart from one that rightly removed everything. Byte
+  # semantics (LC_ALL=C) keep macOS sed from failing on input that is not
+  # valid in the current locale; the patterns are ASCII.
+  scrub=$(LC_ALL=C sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' <<<"$1"$'\n.') || return 0
   case "$scrub" in
     *$'\n.') scrub=${scrub%$'\n.'} ;;
     *) return 0 ;;
@@ -238,17 +240,22 @@ shell_scan() {
 # writes_named <command> <names-regex>: rc 0 when the command writes, moves or
 # deletes what the regex names: a redirect whose target names it, or a write
 # verb outside quotes in a command that names it anywhere. On an unsound
-# reading (see shell_scan), any redirect or verb anywhere counts.
+# reading (see shell_scan), any redirect or verb anywhere counts, and so does
+# a scan that cannot run.
 writes_named() {
-  local target
+  local target read_ran=0
   [ "$SCAN_SOUND" -eq 1 ] || {
     has_write_spelling "$1"
     return
   }
+  # A here-string always yields a line, so a body that never ran is a
+  # here-string bash 3.2 could not write to a temp file: read as a write.
   while IFS= read -r target; do
+    read_ran=1
     [ -n "$target" ] || continue
     [[ "$target" =~ $2 ]] && return 0
   done <<<"$SCAN_TARGETS"
+  [ "$read_ran" -eq 1 ] || return 0
   has_write_verb "$SCAN_BARE"
 }
 
@@ -309,9 +316,10 @@ words_run_guarded_script() {
 # segment is read twice, as the shell groups its quotes (a
 # quoted path with a space stays one word) and as blank-separated words with
 # their quotes stripped (a quote the segment split cut in half), and either
-# reading executing a recorder counts.
+# reading executing a recorder counts, and so does a here-string bash 3.2
+# could not write to a temp file, since the segments then go unread.
 runs_guarded_script() {
-  local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word
+  local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word read_ran=0
   if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
     case "$matcher" in
       guarded_script_kind)
@@ -345,8 +353,9 @@ runs_guarded_script() {
   segments="${command_line//\$\(/$'\n'}"
   segments=$(printf '%s' "$segments" | tr ';&|`()' '\n')
   while IFS= read -r segment; do
+    read_ran=1
     words=()
-    read -r -a words <<<"$segment" || true
+    read -r -a words <<<"$segment" || return 0
     count=${#words[@]}
     [ "$count" -gt 0 ] || continue
     word_index=0
@@ -369,5 +378,6 @@ runs_guarded_script() {
     [ "$count" -gt 0 ] || continue
     words_run_guarded_script "$matcher" && return 0
   done <<<"$segments"
+  [ "$read_ran" -eq 1 ] || return 0
   return 1
 }

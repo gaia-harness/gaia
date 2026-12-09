@@ -34,7 +34,11 @@ _gaia_autonomy_plain_assignments() {
   _GAIA_AUTONOMY_ASSIGNED_NAMES=()
   _GAIA_AUTONOMY_ASSIGNED_VALUES=()
   _GAIA_AUTONOMY_ASSIGNED_APPENDS=()
-  read -ra words <<<"$1"
+  # A failed read is a here-string bash 3.2 could not write to a temp file.
+  read -ra words <<<"$1" || {
+    _GAIA_AUTONOMY_UNREAD=1
+    return 1
+  }
   [ "${#words[@]}" -gt 0 ] || return 1
   for word in ${words[@]+"${words[@]}"}; do
     [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || return 1
@@ -176,8 +180,9 @@ _gaia_autonomy_bind() {
 # _gaia_autonomy_assigned_values_gate <text> <predicate> <deny>: the half of
 # the whole-text reading that sees through a variable, which the raw text
 # alone cannot: `P=.claude/hooks/h.sh; ... rm $P` would pass it once the text
-# is too long or too odd to split. Only when the text carries a write spelling
-# (has_write_spelling, audit-loop-write-scan.sh) does it run. Every
+# is too long or too odd to split. Only when the text carries a write spelling,
+# or the write scan cannot run (has_write_spelling, audit-loop-write-scan.sh),
+# does it run. Every
 # `NAME=value` or `NAME+=value` word anywhere in the text binds one more value
 # of its name, order and control flow ignored, so every value stays live.
 # <deny> runs when <predicate> holds for a value, for a path inside it
@@ -188,7 +193,8 @@ _gaia_autonomy_bind() {
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
 # of its own and is expanded), with `read -a` so nothing globs. Past the
-# bound-value cap, or when _gaia_autonomy_expansions declines a word, it stops
+# bound-value cap, when _gaia_autonomy_expansions declines a word, or when the
+# split's here-string cannot be written, it stops
 # reading (each <predicate> call may fork, and the hook must finish inside its
 # 10 s timeout) and returns 1, leaving the unverified refusal to the caller,
 # whose later readings run first so a protected write one of them sees gets
@@ -198,7 +204,7 @@ _gaia_autonomy_assigned_values_gate() {
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
   local -a words candidates
   has_write_spelling "$text" || return 0
-  read -ra words <<<"${text//[$separators]/ }"
+  read -ra words <<<"${text//[$separators]/ }" || return 1
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   _GAIA_AUTONOMY_EXPANSION_TOTAL=0
