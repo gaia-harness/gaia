@@ -81,7 +81,7 @@ A park that stopped on findings writes them, with every other Critical or Major 
 - **Same, but the park cut the flow short** (the judge's, for one): the accepts enter the brief as rulings and the next run runs the PR review and everything after it, whichever flow parked. Its verdict is the run's own.
 - **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual.
 
-A security finding's accept never enters the brief, which every audit child reads, so on a new head it binds nothing.
+A security finding's accept never enters the brief, which every audit child reads, so in the last case above it binds nothing.
 
 No accept counts for a pull request that changes the files that record one (the grant hook, the guard that keeps Claude from scheduling the line, every library either loads, the settings that register them): none clears its head or enters its brief, and the park comment says so. They run from the audited branch's own tree, so a changed one is code under review.
 
