@@ -37,7 +37,10 @@ setup() {
     # status says nothing here; the trace alone shows how far it got. Each case
     # is one way an assignment, or a glob in an assigned value or in a word
     # holding an expansion, can complete a guarded spelling, or a write through
-    # a glob in a word holding neither.
+    # a glob in a word holding neither. A payload whose command hides a `$` or a
+    # fragment behind a JSON unicode escape is not in this list (the matrix
+    # sends the command through jq, which never emits one); the escape test
+    # below pins that class.
     for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
       'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
       'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
@@ -87,24 +90,33 @@ setup() {
 
 # bats test_tags=protected
 @test "a payload whose command assembles a protected path through JSON unicode escapes reaches the gate and is denied as protected with the switch live" {
-  local bin="$BATS_TEST_TMPDIR/catonly" backslash payload shell escaped
+  local bin="$BATS_TEST_TMPDIR/catonly" backslash case_line escaped expected payload shell
   spellings_tree
   mkdir -p "$bin"
   ln -s "$(command -v cat)" "$bin/cat"
   # Built at run time: a literal escape in this file is one an editor may decode.
   backslash=$(printf '\134')
-  for escaped in "F=CLAUDE; rm \$F${backslash}u002e${backslash}u006d${backslash}u0064" \
-    "D=.claude; rm ${backslash}u0024D/hooks/h.sh"; do
-    payload="{\"session_id\":\"s1\",\"cwd\":\"$TREE\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$escaped\"}}"
+  # Each case is `command|expected path`. The first holds the raw `F=` and `$F`
+  # that the branch's pre-escape narrowing already admitted; only the second
+  # hides the `$` itself and is red against that narrowing.
+  for case_line in "F=CLAUDE; rm \$F${backslash}u002e${backslash}u006d${backslash}u0064|CLAUDE.md" \
+    "D=.claude; rm ${backslash}u0024D/hooks/h.sh|.claude/hooks/h.sh"; do
+    escaped=${case_line%%|*}
+    expected=${case_line#*|}
+    # jq builds the JSON (so a quote or backslash in $TREE stays valid); only the
+    # command's escapes are spliced in afterwards.
+    payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: "COMMAND_PLACEHOLDER"}}')
+    payload=${payload/COMMAND_PLACEHOLDER/$escaped}
+    jq -e . <<<"$payload" >/dev/null || return 1
     for shell in /bin/bash "$(command -v bash)"; do
       echo "case: $shell reaches the gate: $escaped"
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
       [[ "$output" == *"_gate_scripts="* ]] || return 1
+      echo "case: $shell denied with the switch live: $escaped"
+      run "$shell" -c 'printf "%s" "$1" | "$2" "$3"' _ "$payload" "$shell" "$HOOK"
+      denied || return 1
+      grep -qF -- "$expected governs the harness itself" <<<"$output" || return 1
     done
-    echo "case: denied with the switch live: $escaped"
-    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
-    denied || return 1
-    grep -qF -- 'governs the harness itself' <<<"$output" || return 1
   done
 }
 
