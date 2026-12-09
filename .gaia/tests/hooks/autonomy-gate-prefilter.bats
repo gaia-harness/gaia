@@ -11,6 +11,14 @@ setup() {
   . "$REPO_ROOT/.gaia/tests/helpers/autonomy-spellings-tree.sh"
 }
 
+# call_with_shell <shell> <command>: run the tree's gate on one Bash command under the given bash.
+call_with_shell() {
+  local payload
+  payload=$(jq -nc --arg cwd "$TREE" --arg command "$2" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  # shellcheck disable=SC2016 # the inner shell expands $1 and $2
+  run "$1" -c 'printf "%s" "$1" | "$2" "$3"' _ "$payload" "$1" "$HOOK"
+}
+
 @test "the raw pre-filter lets a command exit when no assignment can complete a guarded spelling, and sends every shape that can on to the gate" {
   local bin="$BATS_TEST_TMPDIR/catonly" command payload shell continued=$'F=CLAUDE; rm $F\\\n.md'
   spellings_tree
@@ -61,7 +69,7 @@ setup() {
 
 # bats test_tags=protected
 @test "a write through a glob in an assigned value is denied as protected with the switch live" {
-  local command
+  local command shell
   spellings_tree
   # The gate expands the pattern against its working directory: the tree's own
   # file, so the test holds wherever bats starts.
@@ -69,29 +77,33 @@ setup() {
   cd "$TREE"
   for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'P=( CLAUDE.m? ); printf x > $P'; do
     echo "case: denied: $command"
-    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
-    denied || return 1
-    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+    for shell in /bin/bash "$(command -v bash)"; do
+      call_with_shell "$shell" "$command"
+      denied || return 1
+      grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+    done
   done
 }
 
 # bats test_tags=protected
 @test "a redirect through a glob beside an unrelated assignment and expansion is denied as protected with the switch live" {
-  local command
+  local command shell
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
   for command in 'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d'; do
     echo "case: denied: $command"
-    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
-    denied || return 1
-    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+    for shell in /bin/bash "$(command -v bash)"; do
+      call_with_shell "$shell" "$command"
+      denied || return 1
+      grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+    done
   done
 }
 
 # bats test_tags=protected
 @test "a write through a bare glob beside a quoted or escaped /dev/null redirect is denied as protected with the switch live" {
-  local command
+  local command shell
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
@@ -100,9 +112,11 @@ setup() {
   # the glob.
   for command in 'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'; do
     echo "case: denied: $command"
-    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
-    denied || return 1
-    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+    for shell in /bin/bash "$(command -v bash)"; do
+      call_with_shell "$shell" "$command"
+      denied || return 1
+      grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+    done
   done
 }
 
