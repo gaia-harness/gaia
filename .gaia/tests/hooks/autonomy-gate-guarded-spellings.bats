@@ -226,7 +226,7 @@ long_benign_heredoc() {
   done
 }
 
-@test "the raw pre-filter admits a payload holding a JSON unicode escape and any command once the gate's deadline has passed, and the spellings check holds under a caller's empty IFS" {
+@test "the raw pre-filter admits a payload holding a JSON unicode escape and a command with an assignment and an expansion once the gate's deadline has passed, and the spellings check holds under a caller's empty IFS" {
   local shell backslash
   spellings_tree
   # Built at run time: a literal escape in this file is one an editor may decode.

@@ -88,10 +88,10 @@ _gaia_autonomy_unquoted() {
   # a caller that sets none gets a value SECONDS never reaches.
   local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}"
   local -a pieces decoded
+  decoded=()
   # Assigned before each `read`: one that reads nothing leaves the array
   # unset, which bash 3.2 then refuses to count under `set -u`.
   pieces=()
-  decoded=()
   # Pass 1: decode the JSON escapes. A JSON-escaped double quote or backslash
   # becomes the marker (a single quote arrives unescaped; pass 2 drops it); a
   # JSON `\\` leaves an empty piece, and the piece after it is literal text,
@@ -175,8 +175,8 @@ _gaia_autonomy_regex_admits() {
 #   - it holds a guarded spelling, or one with its trailing `/` dropped (when
 #     the arm reads a command whole, it checks every assigned value with `/x`
 #     appended: `D=.claude; rm -r $D`);
-#   - a word that assigns a value, or that holds an expansion, also holds a
-#     glob character (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the
+#   - a word holding `NAME=` (an assignment, or an option such as
+#     `--include=`), or holding an expansion, also holds a glob character (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the
 #     pattern can match a guarded path whose spelling the text never writes
 #     whole (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`). A glob in a
 #     word with neither (`*.ts`, a `[` test) has no assigned part to complete;
