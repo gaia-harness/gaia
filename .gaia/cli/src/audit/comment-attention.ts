@@ -67,21 +67,22 @@ const hasQuestionRow = (
 
 /**
  * A stopped run's unfixed findings, less `quoted`, the ones the comment's park
- * block quotes and any already listed as an accepted residual. A requirement
- * conflict stays listed: it parks with no stopping finding to quote, and its
- * row under the open requirement questions carries the question alone.
+ * block quotes, any already listed as an accepted residual, and any with a
+ * row under the open requirement questions.
  */
 export const unfixedSection = (
   summary: AuditSummary,
   quoted: readonly Pick<Finding, 'id'>[]
 ): string[] => {
   const quotedIds = new Set(quoted.map(({id}) => id));
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
   const rows = summary.findings
     .filter(
       (finding) =>
         !finding.isSecurity &&
         unfixedOutcomes.has(finding.outcome) &&
         !quotedIds.has(finding.id) &&
+        !hasQuestionRow(finding, stopping) &&
         !isAcceptedResidual(summary, finding)
     )
     .flatMap((finding) =>

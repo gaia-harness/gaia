@@ -23,7 +23,7 @@ const block = parkBlock(7, numberStopping([stopping]), {
   reason: parked.reason,
 });
 
-test('the unattended park comment opens on the stop line, closes on the approved line, and is otherwise the park block', () => {
+test('the unattended park comment opens on the stop line, closes on the audit resume line, and is otherwise the park block', () => {
   const findings = numberStopping([stopping]);
   const text = renderParkComment(
     {pr: 7, time: new Date('2026-01-02T03:04:05Z')},
@@ -41,7 +41,7 @@ test('the unattended park comment opens on the stop line, closes on the approved
   );
 });
 
-test('the audit park reason resumes on the same approved line', () => {
+test('the audit park reason resumes on the line the park comment closes on', () => {
   const reasons = JSON.parse(
     readFileSync(
       fileURLToPath(

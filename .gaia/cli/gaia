@@ -32445,8 +32445,9 @@ var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.chal
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");
 var unfixedSection = (summary, quoted2) => {
   const quotedIds = new Set(quoted2.map(({ id }) => id));
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   const rows = summary.findings.filter(
-    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !isAcceptedResidual(summary, finding)
+    (finding) => !finding.isSecurity && unfixedOutcomes.has(finding.outcome) && !quotedIds.has(finding.id) && !hasQuestionRow(finding, stopping) && !isAcceptedResidual(summary, finding)
   ).flatMap(
     (finding) => findingRow(
       finding,
