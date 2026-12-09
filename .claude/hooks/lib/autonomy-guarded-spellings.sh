@@ -3,9 +3,11 @@
 #
 # The path spellings the autonomy gate arms on: a call or a word that names
 # none of them is never resolved against the protected set. autonomy-gate.sh
-# reads them in its raw pre-filter, before any fork, so this file stays pure
-# bash with no subprocess: substring and regex matches, and `read` splits whose
-# here-strings may write a temp file (bash 3.2). Matching a spelling is
+# reads them in its raw pre-filter, ahead of the gate's other forks, so this file
+# forks only once: the write scan's `sed`, run only for a glob no assignment or
+# expansion shares a word with (_gaia_autonomy_may_write). The rest is
+# substring and regex matches, and `read` splits whose here-strings may write a
+# temp file (bash 3.2). Matching a spelling is
 # not membership in the protected set (.gaia/autonomy-protected-paths.json): a
 # spelling added here widens what the gate reads, and, when jq is absent or no
 # main checkout resolves, what it refuses on the spelling alone.
@@ -192,8 +194,13 @@ _gaia_autonomy_unbraced() {
 #     as `--include=`), or holding an expansion, also holds a glob character
 #     (`*`, `?`, `[`) outside `$?`, `$*` and any `${...}`: the pattern can
 #     match a guarded path whose spelling the text never writes whole
-#     (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`). A glob in a
-#     word with neither (`*.ts`, a `[` test) has no assigned part to complete;
+#     (`P=CLAUDE.m?; rm $P`, `D=.cla; rm $D*/hooks/h.sh`);
+#   - a word holding neither also holds a glob character, counted as above,
+#     and the Bash arm's write scan finds a write, move or delete spelling in
+#     the text: no assigned part completes the pattern, but the arm expands a
+#     redirect target's pattern against the working directory
+#     (`A=1; echo $A > CLAUDE.m?`), while a glob in a command that writes
+#     nothing (`for f in *.ts`, a `[` test) still exits;
 #   - it holds an array assignment (`NAME=(` or `NAME+=(`) and a word holding
 #     a glob character, counted as above: each element is a word of its own,
 #     so the check above never sees its `NAME=` (`P=( CLAUDE.m? ); rm $P`);
@@ -209,9 +216,10 @@ _gaia_autonomy_unbraced() {
 # text writes, so the first case already read it. A path built by command
 # substitution, a `${...}` form other than `${NAME}`, or a variable set any
 # other way still passes, as the gate's header says. It also admits when the
-# raw text holds a JSON unicode escape, when _gaia_autonomy_unquoted returns 1,
-# when this function's word split is empty, when a fragment ERE fails to
-# compile, and once the hook's scan deadline has passed.
+# raw text holds a backslash followed by `u` (a JSON unicode escape, or an
+# escaped backslash before a `u`), when _gaia_autonomy_unquoted returns 1, when
+# this function's word split is empty, when a fragment ERE fails to compile,
+# when a bare glob's write scan cannot load, and once the hook's scan deadline has passed.
 # Defined above gaia_autonomy_names_guarded_spelling so a library that
 # half-loads (a parse error below) never defines that one, whose absence skips
 # the pre-filter, without this one.
@@ -219,7 +227,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   local IFS=$' \t\n'
   local assignment='(^|[^A-Za-z0-9_])[A-Za-z_][A-Za-z0-9_]*\+?=' expansion='\$[{A-Za-z_]'
   local name='[A-Za-z_][A-Za-z0-9_]*' word_character='[^][:space:];&|()<>`$]' text spelling value word pattern
-  local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}" glob_word assigning_word globbed=0 array_assigned=0
+  local deadline="${AUTONOMY_GATE_SCAN_DEADLINE_SECONDS:-2147483647}" glob_word assigning_word globbed=0 array_assigned=0 bare_glob=0
   local -a words fragment_patterns
   # Before the raw checks below: an escape can hide the `$` or `=` they look for.
   [[ "${1-}" != *$'\\'u* ]] || return 0
@@ -262,6 +270,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
         [ "$array_assigned" -eq 0 ] || return 0
         [[ "$glob_word" == *'$'* ]] && return 0
         [[ "$glob_word" =~ $assigning_word ]] && return 0
+        bare_glob=1
       fi
     fi
     [[ "$word" =~ $pattern ]] || continue
@@ -274,7 +283,24 @@ gaia_autonomy_may_assemble_guarded_spelling() {
       [[ "$spelling" == *"$value"* ]] && return 0
     done
   done
+  [ "$bare_glob" -eq 1 ] && _gaia_autonomy_may_write "$text" && return 0
   return 1
+}
+
+# _gaia_autonomy_may_write <text>: rc 0 when the Bash arm's own write scan
+# (has_write_spelling) finds a write, move or delete spelling in the text, and
+# when that scan cannot load, so a lost library sends the command on rather
+# than past the gate. Sourced from this file's directory on first use, since
+# only a bare glob needs it.
+_gaia_autonomy_may_write() {
+  local directory="${BASH_SOURCE[0]%/*}"
+  [ "$directory" != "${BASH_SOURCE[0]}" ] || directory=.
+  if ! type has_write_spelling >/dev/null 2>&1; then
+    # shellcheck source=/dev/null
+    { [ -f "$directory/audit-loop-write-scan.sh" ] && . "$directory/audit-loop-write-scan.sh" 2>/dev/null; } || return 0
+    type has_write_spelling >/dev/null 2>&1 || return 0
+  fi
+  has_write_spelling "$1"
 }
 
 # gaia_autonomy_names_guarded_spelling <text>: rc 0 when the text contains any

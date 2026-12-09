@@ -95,7 +95,7 @@ _gate_directory="${BASH_SOURCE[0]%/*}"
 # that, with headroom for a slow start under load, keeps the refusal the gate's own actionable one.
 AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 
-# Raw pre-filter, before any fork: every call this hook can bind names the
+# Raw pre-filter, ahead of the gate's other library loads and forks: every call this hook can bind names the
 # AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
 # ordinary Bash call stops here. Any Bash or Monitor command that

@@ -146,6 +146,8 @@ long_benign_heredoc() {
   spellings_tree
   mkdir -p "$bin"
   ln -s "$(command -v cat)" "$bin/cat"
+  # A bare glob's write scan (has_write_spelling) runs sed; without it that scan sees no write.
+  ln -s "$(command -v sed)" "$bin/sed"
   # /bin/bash is bash 3.2 on macOS, where the pre-filter's splitting and array
   # expansion behave differently from the bash bats runs under.
   for shell in /bin/bash "$(command -v bash)"; do
@@ -153,7 +155,7 @@ long_benign_heredoc() {
       'git log --format=%h "$BASE"..HEAD' 'LOG=$(mktemp); make test >"$LOG" 2>&1; tail -5 "$LOG"' \
       'for f in a b; do n=1; echo "$f $n"; done' 'rc=0; make test; rc=$?; echo $rc' \
       'for f in *.ts; do n=1; echo "$f $n"; done' 'D=out; if [ -f "$D" ]; then echo ok; fi' \
-      'a=(x y); for i in "${a[@]}"; do echo "$i"; done'; do
+      'a=(x y); for i in "${a[@]}"; do echo "$i"; done' 'A=1; echo $A 2>/dev/null; ls *.ts'; do
       echo "case: $shell exits at the pre-filter: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
@@ -164,7 +166,8 @@ long_benign_heredoc() {
     # Past the pre-filter the gate needs tools this PATH lacks, so its exit
     # status says nothing here; the trace alone shows how far it got. Each case
     # is one way an assignment, or a glob in an assigned value or in a word
-    # holding an expansion, can complete a guarded spelling.
+    # holding an expansion, can complete a guarded spelling, or a write through
+    # a glob in a word holding neither.
     for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
       'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
       'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
@@ -172,7 +175,8 @@ long_benign_heredoc() {
       'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
       'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
       'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh' \
-      'F=.cla; printf x > ${F}*/hooks/block.sh' 'P=( CLAUDE.m? ); printf x > $P' 'P=(CLAUDE.[m]d); printf x > $P'; do
+      'F=.cla; printf x > ${F}*/hooks/block.sh' 'P=( CLAUDE.m? ); printf x > $P' 'P=(CLAUDE.[m]d); printf x > $P' \
+      'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A; rm .cla*/hooks/h.sh'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
@@ -197,7 +201,21 @@ long_benign_heredoc() {
   done
 }
 
-@test "the raw pre-filter admits an assembled spelling from a pretty-printed payload, under a preset fragment cache and under a caller's empty IFS, and admits a command whose split fails" {
+# bats test_tags=protected
+@test "a redirect through a glob beside an unrelated assignment and expansion is denied as protected with the switch live" {
+  local command
+  spellings_tree
+  touch "$TREE/CLAUDE.md"
+  cd "$TREE"
+  for command in 'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d'; do
+    echo "case: denied: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
+    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+  done
+}
+
+@test "the raw pre-filter admits an assembled spelling from a pretty-printed payload, under a preset fragment cache and under a caller's empty IFS, and admits a command whose split fails or whose bare glob's write scan cannot load" {
   local bin="$BATS_TEST_TMPDIR/catonly" payload shell
   spellings_tree
   mkdir -p "$bin"
@@ -222,6 +240,15 @@ long_benign_heredoc() {
     # unassigned would end the hook here.
     run "$shell" -c 'set -euo pipefail; . "$1"; read() { return 1; }; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
       ':{"command":"D=out; ls $D"}}'
+    [ "$status" -eq 0 ]
+    echo "case: $shell, a bare glob it would let exit, with the write scan's library gone"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"A=1; ls *.ts; echo $A"}}'
+    [ "$status" -eq 1 ]
+    mv "$TREE/.claude/hooks/lib/audit-loop-write-scan.sh" "$TREE/write-scan.sh"
+    run "$shell" -c '. "$1"; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
+      ':{"command":"A=1; ls *.ts; echo $A"}}'
+    mv "$TREE/write-scan.sh" "$TREE/.claude/hooks/lib/audit-loop-write-scan.sh"
     [ "$status" -eq 0 ]
   done
 }
@@ -265,7 +292,7 @@ long_benign_heredoc() {
   done
 }
 
-@test "each of the pre-filter's later deadline checks stops the scan once the deadline passes mid-scan" {
+@test "each of the pre-filter's later deadline checks stops the scan once the deadline has passed" {
   local shell
   spellings_tree
   # The first three cases' stubs move SECONDS past the deadline at one point, so
