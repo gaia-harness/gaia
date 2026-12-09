@@ -478,6 +478,40 @@ forced_whole() { printf '%s\n: $((0))' "$1"; }
   done
 }
 
+# long_benign_heredoc: a 500-line Python heredoc with shell assignments and
+# `$OUT` expansions that names no guarded spelling and glues no expansion to a
+# fragment of one. 500 lines, because a full scan of it outruns the gate's
+# deadline on bash 5 as well as 3.2, so the test is red on either shell when
+# the pre-filter admits it.
+long_benign_heredoc() {
+  local index
+  printf 'OUT=$(mktemp)\npython3 - "$OUT" <<'"'"'EOF'"'"'\nimport sys, json\n'
+  for ((index = 0; index < 500; index++)); do
+    printf 'value_%d = {"name": "item%d", "count": %d, "flag": value_%d == 3}\n' "$index" "$index" "$index" "$index"
+  done
+  printf 'EOF\necho "wrote $OUT"\n'
+}
+
+# bats test_tags=protected
+@test "a long benign heredoc with assignments clears the live gate on /bin/bash well inside the deadline, and an assembled protected write beside it is still denied" {
+  local command payload start
+  switch_on
+  command=$(long_benign_heredoc)
+  [ "$(grep -c '^value_' <<<"$command")" -eq 500 ]
+  payload=$(jq -nc --arg cwd "$MAIN" --arg command "$command" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  start=$SECONDS
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$HOOK"
+  silent
+  [ "$((SECONDS - start))" -lt 3 ]
+  payload=$(jq -nc --arg cwd "$MAIN" --arg command "D=.claude; rm \$D/hooks/h.sh; $command" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  # The scan of this one may run to the deadline, and bash reports the killed
+  # scan on stderr; the harness reads only stdout.
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$payload" "$HOOK"
+  denied
+}
+
 # padded_past_cap <cap>: a command that binds P to a protected path, pads past
 # <cap> so the gate reads it whole, then removes $P.
 padded_past_cap() {
