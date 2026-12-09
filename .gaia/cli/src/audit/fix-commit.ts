@@ -114,14 +114,13 @@ export const isProtectedPath = (
 
   if (relative === '' || relative.startsWith('/')) return false;
 
-  // Exit 1 is "not protected"; exit 2 is a protected set that could not be
-  // read (jq missing, unreadable list), which must not pass for "not protected"
-  // without a trace.
+  // Exit 1 is "not protected"; exit 2 is a library or protected set that
+  // could not be read, which must not pass for "not protected" without a trace.
   const {exitCode} = context.effects.run(
     'bash',
     [
       '-c',
-      '. "$1" && { globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"; }',
+      '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
       'confirm-protected-path',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       context.root,

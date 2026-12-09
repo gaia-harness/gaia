@@ -30097,7 +30097,7 @@ var isProtectedPath = (context, file2) => {
     "bash",
     [
       "-c",
-      '. "$1" && { globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"; }',
+      '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
       "confirm-protected-path",
       path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root,
