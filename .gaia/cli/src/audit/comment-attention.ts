@@ -12,6 +12,7 @@ import {
   listText,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import {unsettledQuestion} from './leftover-settle.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 
@@ -94,9 +95,9 @@ export const unfixedSection = (
       findingRow(
         finding,
         unsettledTail(
-          finding.question === undefined ?
-            undefined
-          : listText(finding.question)
+          unsettledQuestion(finding) === undefined ? undefined : (
+            listText(unsettledQuestion(finding) ?? '')
+          )
         ),
         true
       )
@@ -108,35 +109,42 @@ export const unfixedSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-// A conflict that stated no question still shows what it is about, since the
-// finding is kept out of Unfixed.
 const questionText = (finding: Finding): string =>
-  listText(finding.question ?? '') ||
-  `no question stated (${firstSentence(listText(finding.summary))})`;
+  listText(finding.question ?? '') || 'no question stated';
+
+/**
+ * Whether a diverted security finding raised a requirement question, which
+ * its details never reach the comment for, on any verdict.
+ */
+export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
+  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
+
+  return summary.findings.some(
+    (finding) =>
+      finding.isSecurity &&
+      (finding.question !== undefined ||
+        (isBlocking(finding, stopping) &&
+          finding.challenger === 'requirement-conflict'))
+  );
+};
+
+/** The note a clean run shows for a security finding's requirement question. */
+export const SECURITY_QUESTION_NOTE =
+  'A security finding raised a requirement question (recorded locally).';
 
 /** The requirement questions a park stopped on, the question alone. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
-  let hasSecurityQuestion = false;
-  const items: string[] = [];
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
-
-  for (const finding of summary.findings.filter((entry) =>
-    isBlocking(entry, stopping)
-  )) {
-    if (
-      finding.isSecurity &&
-      (finding.question !== undefined ||
-        finding.challenger === 'requirement-conflict')
-    ) {
-      hasSecurityQuestion = true;
-    } else if (hasQuestionRow(finding, stopping)) {
-      items.push(
+  const items = summary.findings
+    .filter(
+      (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
+    )
+    .map(
+      (finding) =>
         `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
-      );
-    }
-  }
+    );
 
-  if (hasSecurityQuestion) items.push(SECURITY_QUESTION_LINE);
+  if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
 
   return items.length === 0 ?
       []

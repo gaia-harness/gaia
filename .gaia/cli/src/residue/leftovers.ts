@@ -112,7 +112,8 @@ export const leadRowLines = ({
   const lead = firstSentence(summary);
   // A summary with no sentence end would run into the tail.
   const sentence = /[!.?…]$/.test(lead) || lead === '' ? lead : `${lead}.`;
-  const row = `${head} ${sentence}${tail}`;
+  const separator = sentence === '' ? '' : ' ';
+  const row = `${head}${separator}${sentence}${tail}`;
 
   return isFolded ?
       [
@@ -126,11 +127,9 @@ export const leadRowLines = ({
     : [row];
 };
 
-/** The row tail for a finding a requirement question left unsettled: the question's first sentence. */
+/** The row tail for a finding a requirement question left unsettled: the whole question, already on one line. */
 export const unsettledTail = (question: string | undefined): string =>
-  question === undefined ? '' : (
-    ` Unsettled: ${asSentenceEnd(firstSentence(question))}`
-  );
+  question === undefined ? '' : ` Unsettled: ${asSentenceEnd(question)}`;
 
 /** The whole span, entries keyed for the residue reader. */
 export const renderLeftovers = (entries: readonly LeftoverEntry[]): string => {

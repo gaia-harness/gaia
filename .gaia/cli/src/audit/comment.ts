@@ -10,16 +10,18 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import {
   blockingQuestionsSection,
+  hasSecurityQuestion,
   refutedSection,
+  SECURITY_QUESTION_NOTE,
   unfixedSection,
 } from './comment-attention.js';
 import {
   asSentenceEnd,
   capitalized,
-  cell,
   defuseMarkup,
   duration,
   isSpecialistAudit,
+  listText,
   money,
   plural,
   totalCost,
@@ -161,7 +163,7 @@ const bulletSection = (heading: string, items: readonly string[]): string[] =>
 
 // A field value carries no space, so the key's fields split on spaces.
 const keyValue = (text: string): string =>
-  text.trim().replaceAll(/\s+/g, '-') || 'none';
+  defuseMarkup(text).trim().replaceAll(/\s+/g, '-') || 'none';
 
 const runLine = (summary: AuditSummary): string => {
   const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';
@@ -191,7 +193,7 @@ const specialistDetails = (summary: AuditSummary): string[] => {
   const body = [
     ...bulletSection(
       '### Challenger and judge rulings',
-      summary.rulings.map(cell)
+      summary.rulings.map(listText)
     ),
     ...(summary.oracles === '' ? [] : [...oracleSection(summary.oracles), '']),
   ];
@@ -250,7 +252,7 @@ export const renderComment = (
     ...refutedSection(summary.findings),
     ...bulletSection(
       '### Checks already red before the audit',
-      summary.ciPreexisting.map(cell)
+      summary.ciPreexisting.map(listText)
     ),
     ...block(testsLines(summary)),
     ...(diverted === 0 ?
@@ -259,6 +261,10 @@ export const renderComment = (
         `Diverted security findings: ${diverted}${unfixed} (recorded locally, not shown).`,
         '',
       ]),
+    // A park lists it under the open requirement questions.
+    ...(isClean && hasSecurityQuestion(summary) ?
+      [SECURITY_QUESTION_NOTE, '']
+    : []),
     renderLeftovers(summary.leftovers),
     '',
     renderFindingsBlock(summary),

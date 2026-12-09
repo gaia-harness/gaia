@@ -27477,7 +27477,9 @@ var stripMarkup = (text) => {
   const stripped = text.slice(start, end);
   const trailing = text.slice(end).trimEnd();
   const closer = trailing.indexOf("`");
-  return (stripped.match(/`/g) ?? []).length % 2 === 1 && closer !== -1 ? `${stripped}${trailing.slice(0, closer + 1)}` : stripped;
+  const keywordCloser = text.slice(0, start).includes("`") && /^[\w-]+`/.test(stripped) ? 1 : 0;
+  const detailBackticks = (stripped.match(/`/g) ?? []).length - keywordCloser;
+  return detailBackticks % 2 === 1 && closer !== -1 ? `${stripped}${trailing.slice(0, closer + 1)}` : stripped;
 };
 var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
 var findVerdict = (reply, keywords) => {
@@ -27497,7 +27499,7 @@ var verdictDetail = (keyword, line) => (
   // Only a separator right after the keyword goes: a later colon belongs to
   // a `file:line` the reply cites. A backtick goes only when it closes a
   // keyword written as code (`REFUTED`:), never when it opens a cited span.
-  line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—]|$))?[\s*]*[:\-–—]?\s*/, "").trim()
+  line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, "").trim()
 );
 
 // src/audit/model.ts
@@ -30833,7 +30835,7 @@ var SECONDS_PER_MINUTE = 60;
 var money = (dollars) => `$${dollars.toFixed(2)}`;
 var twoDigits = (value) => String(value).padStart(2, "0");
 var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
-var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?details\b)/gi, "< ");
+var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, "< ");
 var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
 var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
 var codeSpan = (text) => {
@@ -32414,7 +32416,8 @@ var leadRowLines = ({
 }) => {
   const lead = firstSentence(summary);
   const sentence = /[!.?…]$/.test(lead) || lead === "" ? lead : `${lead}.`;
-  const row = `${head} ${sentence}${tail}`;
+  const separator = sentence === "" ? "" : " ";
+  const row = `${head}${separator}${sentence}${tail}`;
   return isFolded ? [
     row,
     `  ${FOLDED_DETAIL_OPEN}`,
@@ -32424,7 +32427,7 @@ var leadRowLines = ({
     `  ${FOLDED_DETAIL_CLOSE}`
   ] : [row];
 };
-var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(firstSentence(question))}`;
+var unsettledTail = (question) => question === void 0 ? "" : ` Unsettled: ${asSentenceEnd(question)}`;
 var renderLeftovers = (entries) => {
   const items = entries.flatMap((entry) => {
     const severity = entry.severity === void 0 ? "" : `**${oneLine(entry.severity)}** `;
@@ -32471,7 +32474,7 @@ var unfixedSection = (summary, quoted2) => {
     (finding) => findingRow(
       finding,
       unsettledTail(
-        finding.question === void 0 ? void 0 : listText(finding.question)
+        unsettledQuestion(finding) === void 0 ? void 0 : listText(unsettledQuestion(finding) ?? "")
       ),
       true
     )
@@ -32479,23 +32482,22 @@ var unfixedSection = (summary, quoted2) => {
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var questionText = (finding) => listText(finding.question ?? "") || `no question stated (${firstSentence(listText(finding.summary))})`;
-var blockingQuestionsSection = (summary) => {
-  let hasSecurityQuestion = false;
-  const items = [];
+var questionText = (finding) => listText(finding.question ?? "") || "no question stated";
+var hasSecurityQuestion = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
-  for (const finding of summary.findings.filter(
-    (entry) => isBlocking(entry, stopping)
-  )) {
-    if (finding.isSecurity && (finding.question !== void 0 || finding.challenger === "requirement-conflict")) {
-      hasSecurityQuestion = true;
-    } else if (hasQuestionRow(finding, stopping)) {
-      items.push(
-        `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
-      );
-    }
-  }
-  if (hasSecurityQuestion) items.push(SECURITY_QUESTION_LINE);
+  return summary.findings.some(
+    (finding) => finding.isSecurity && (finding.question !== void 0 || isBlocking(finding, stopping) && finding.challenger === "requirement-conflict")
+  );
+};
+var SECURITY_QUESTION_NOTE = "A security finding raised a requirement question (recorded locally).";
+var blockingQuestionsSection = (summary) => {
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
+  const items = summary.findings.filter(
+    (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
+  ).map(
+    (finding) => `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
+  );
+  if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
   return items.length === 0 ? [] : ["### Open requirement questions", "", ...items, ""];
 };
 var refutedSection = (findings) => {
@@ -32554,7 +32556,7 @@ var offerLines = (summary) => {
   const signal = summary.specialistAuditSignal;
   if (summary.route === "light") {
     return [
-      `Light route: ${cell(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`
+      `Light route: ${listText(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`
     ];
   }
   if (isSpecialistAudit(summary)) {
@@ -32592,7 +32594,7 @@ var testValueLines = (testValue) => {
   if (testValue === void 0) return [];
   if ("failure" in testValue) {
     return [
-      `Test value check could not run: ${asSentenceEnd(cell(testValue.failure))}`
+      `Test value check could not run: ${asSentenceEnd(listText(testValue.failure))}`
     ];
   }
   const unjudgedCount = testValue.unjudged ?? 0;
@@ -32604,14 +32606,14 @@ var testsLines = (summary) => {
   const lines2 = [
     ...heldOutLine(summary.securityTests),
     ...testValueLines(summary.testValue)
-  ];
+  ].flatMap((line, index) => index === 0 ? [line] : ["", line]);
   if (summary.tests.length === 0) return lines2;
   return [
     ...lines2,
     ...lines2.length === 0 ? [] : [""],
     "Test notes:",
     "",
-    ...summary.tests.map((note) => `- ${cell(note)}`)
+    ...summary.tests.map((note) => `- ${listText(note)}`)
   ];
 };
 var oracleNames = {
@@ -32822,7 +32824,7 @@ var openingLines = (summary) => {
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", ...items.map((item) => `- ${item}`), ""];
-var keyValue = (text) => text.trim().replaceAll(/\s+/g, "-") || "none";
+var keyValue = (text) => defuseMarkup(text).trim().replaceAll(/\s+/g, "-") || "none";
 var runLine = (summary) => {
   const audit = isSpecialistAudit(summary) ? "specialist" : "default";
   return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
@@ -32844,7 +32846,7 @@ var specialistDetails = (summary) => {
   const body = [
     ...bulletSection(
       "### Challenger and judge rulings",
-      summary.rulings.map(cell)
+      summary.rulings.map(listText)
     ),
     ...summary.oracles === "" ? [] : [...oracleSection(summary.oracles), ""]
   ];
@@ -32884,13 +32886,15 @@ var renderComment = (summary, underHeading = [], quoted2 = []) => {
     ...refutedSection(summary.findings),
     ...bulletSection(
       "### Checks already red before the audit",
-      summary.ciPreexisting.map(cell)
+      summary.ciPreexisting.map(listText)
     ),
     ...block(testsLines(summary)),
     ...diverted === 0 ? [] : [
       `Diverted security findings: ${diverted}${unfixed} (recorded locally, not shown).`,
       ""
     ],
+    // A park lists it under the open requirement questions.
+    ...isClean && hasSecurityQuestion(summary) ? [SECURITY_QUESTION_NOTE, ""] : [],
     renderLeftovers(summary.leftovers),
     "",
     renderFindingsBlock(summary)
@@ -33169,7 +33173,6 @@ var writeSummaryComment = (context, target) => {
   const { body, isEditOnly, repository } = target;
   const { auditFolder, effects, pr, root } = context;
   const bodyFile = path34.join(auditFolder, "pr-comment.md");
-  effects.writeFile(bodyFile, body);
   const login = accountLogin(context);
   const found = login === void 0 ? void 0 : succeeded(
     "looking up the summary comment",
@@ -33184,6 +33187,7 @@ var writeSummaryComment = (context, target) => {
   );
   const existing = found?.stdout.trim().split("\n", 1)[0] ?? "";
   if (isEditOnly && existing === "") return;
+  effects.writeFile(bodyFile, body);
   const write = existing === "" ? ["api", "--method", "POST", `repos/${repository}/issues/${pr}/comments`] : [
     "api",
     "--method",
@@ -33285,13 +33289,11 @@ var postStatusAndHandOff = (context, target, summary) => {
   if (summary.isUnattended && comment?.isParkCommentRendered === true) {
     try {
       postSummary(false, true);
-    } catch {
+    } catch (error62) {
       appendEvent(effects, auditFolder, {
+        error: error62 instanceof Error ? error62.message : String(error62),
         kind: "summary-repost-failed"
       });
-      process.stderr.write(
-        "The audit summary comment could not be reposted; it may still list the stopping findings the park comment quotes.\n"
-      );
     }
   }
 };

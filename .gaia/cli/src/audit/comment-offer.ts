@@ -1,5 +1,10 @@
 /** Why the specialist audit ran or was offered, as the audit comment words it. */
-import {cell, isSpecialistAudit, listAnd, plural} from './comment-format.js';
+import {
+  isSpecialistAudit,
+  listAnd,
+  listText,
+  plural,
+} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {SpecialistAuditSignal} from './signal.js';
 
@@ -82,7 +87,7 @@ export const offerLines = (summary: AuditSummary): string[] => {
 
   if (summary.route === 'light') {
     return [
-      `Light route: ${cell(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`,
+      `Light route: ${listText(summary.routeReason)}; challengers, fix reviews and the PR review were skipped.`,
     ];
   }
 

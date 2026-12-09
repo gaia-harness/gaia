@@ -25,7 +25,9 @@ export const defuseMarkup = (text: string): string =>
   text
     .replaceAll('<!--', '<!- -')
     .replaceAll('-->', '- ->')
-    .replaceAll(/<(?=\/?details\b)/gi, '< ');
+    // `pre`, `script`, `style` and `textarea` open a CommonMark HTML block
+    // that runs to its closing tag, swallowing the rows after it.
+    .replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, '< ');
 
 /** Text safe inside one Markdown table cell. */
 export const cell = (text: string): string =>

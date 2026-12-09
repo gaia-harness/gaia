@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {verdictDetail} from '../challenge-verdict.js';
+import {findVerdict, verdictDetail} from '../challenge-verdict.js';
 import {defuseMarkup} from '../comment-format.js';
 import {renderComment} from '../comment.js';
 import {acceptedLines} from '../park-comment.js';
@@ -24,7 +24,7 @@ describe('a park that stopped on a requirement conflict', () => {
     expect(text).not.toContain('Unsettled:');
   });
 
-  test('says no question was stated, naming the finding, when the challenger gave none', () => {
+  test('says no question was stated, without repeating the finding, when the challenger gave none', () => {
     const text = renderComment(
       summary({
         findings: [
@@ -34,9 +34,8 @@ describe('a park that stopped on a requirement conflict', () => {
       })
     );
 
-    expect(text).toContain(
-      '- `src/a.ts:4`: no question stated (Leaks a token.)'
-    );
+    expect(text).toContain('- `src/a.ts:4`: no question stated\n');
+    expect(text).not.toContain('Leaks a token.');
   });
 
   test('puts the specialist fold after the unfixed list', () => {
@@ -170,5 +169,227 @@ describe('model-written summaries in the park block', () => {
 
     expect(line).toContain(defuseMarkup('see <!-- note'));
     expect(line).not.toContain('<!--');
+  });
+});
+
+describe('the refuted and unfixed lists', () => {
+  test('a refuted or disputed finding shows its first sentence and who or what refuted it, why', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({
+            challenger: 'refuted',
+            challengerText: 'REFUTED: guard at src/a.ts:9',
+            outcome: 'refuted',
+            refutation: {by: 'Challenger', reason: 'guard at src/a.ts:9'},
+            summary: 'The guard is missing. It lets a bad path in.',
+          }),
+          finding({
+            challenger: 'stands',
+            challengerText: 'STANDS: no guard',
+            id: 'F2',
+            line: 8,
+            outcome: 'refuted',
+            refutation: {by: 'Judge', reason: 'the caller checks it first'},
+            summary: 'Unchecked input.',
+          }),
+          finding({
+            id: 'F3',
+            line: 12,
+            outcome: 'disputed',
+            refutation: {by: 'Requirements', reason: 'Q3 allows it'},
+            summary: 'Retries are unbounded.',
+          }),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      [
+        '### Refuted',
+        '',
+        '- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.',
+        '- **Major** `src/a.ts:8` Unchecked input. Judge: the caller checks it first.',
+        '- **Major** `src/a.ts:12` Retries are unbounded. Requirements: Q3 allows it.',
+        '',
+      ].join('\n')
+    );
+    expect(text).not.toContain('bad path');
+    expect(text).not.toContain('no guard');
+  });
+
+  test('a park lists the unfixed findings it did not stop on, folded, with any question', () => {
+    const stopping = finding({id: 'F1', outcome: 'open', summary: 'stops it'});
+    const text = renderComment(
+      summary({
+        findings: [
+          stopping,
+          finding({
+            id: 'F2',
+            line: 7,
+            outcome: 'recorded',
+            question: 'say whether old records must stay readable',
+            severity: 'Minor',
+            summary: 'Old records fail to parse. Fix: make it optional.',
+          }),
+          finding({id: 'F3', line: 8, summary: 'already fixed'}),
+        ],
+        reason: 'a confirmed Major was left open',
+        stoppingFindings: [stopping],
+        verdict: 'parked',
+      }),
+      ['park block'],
+      [stopping]
+    );
+
+    expect(text).toContain(
+      [
+        '### Unfixed',
+        '',
+        '- **Minor** `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
+        '  <details><summary>Full finding</summary>',
+        '',
+        '  Old records fail to parse. Fix: make it optional.',
+        '',
+        '  </details>',
+        '',
+      ].join('\n')
+    );
+    expect(text).not.toContain('stops it');
+    expect(text).not.toContain('already fixed');
+  });
+
+  test('a park lists the question a stopping finding raised, the question alone', () => {
+    const stopping = finding({
+      outcome: 'open',
+      question: 'state which approach wins',
+      summary: 'conflicting repair',
+    });
+    const text = renderComment(
+      summary({
+        findings: [stopping],
+        reason: 'it conflicts',
+        stoppingFindings: [stopping],
+        verdict: 'parked',
+      }),
+      ['park block'],
+      []
+    );
+
+    expect(text).toContain(
+      '### Open requirement questions\n\n- `src/a.ts:4`: state which approach wins\n'
+    );
+    expect(text).not.toContain('conflicting repair');
+    expect(text).not.toContain('### Unfixed');
+  });
+
+  test('an unfixed row with no stated question takes the same unsettled tail as its residual row', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({
+            challenger: 'requirement-conflict',
+            id: 'F5',
+            outcome: 'recorded',
+            severity: 'Minor',
+            summary: 'Wording differs.',
+          }),
+        ],
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain(
+      'Wording differs. Unsettled: the challenger found a requirement conflict and stated no question.'
+    );
+  });
+
+  test('a multi-sentence question shows whole on the row', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({
+            outcome: 'recorded',
+            question: 'Should it be per-user? The brief says shared.',
+            severity: 'Minor',
+          }),
+        ],
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain(
+      'Unsettled: Should it be per-user? The brief says shared.'
+    );
+  });
+
+  test('a blocking conflict with no question shows no finding text', () => {
+    const stopping = finding({
+      challenger: 'requirement-conflict',
+      outcome: 'open',
+      summary: 'Leaks a token.',
+    });
+    const text = renderComment(
+      summary({
+        findings: [stopping],
+        reason: 'conflict',
+        stoppingFindings: [stopping],
+        verdict: 'parked',
+      }),
+      ['park block'],
+      []
+    );
+
+    expect(text).toContain('- `src/a.ts:4`: no question stated\n');
+  });
+
+  test('a security finding with a question is noted on a clean run', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({isSecurity: true, outcome: 'recorded', question: 'which?'}),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      'A security finding raised a requirement question (recorded locally).'
+    );
+    expect(text).not.toContain('### Open requirement questions');
+  });
+
+  test('a finding with an empty summary leaves no double space', () => {
+    const text = renderComment(
+      summary({
+        findings: [
+          finding({
+            outcome: 'refuted',
+            refutation: {by: 'Challenger', reason: 'guarded'},
+            summary: '',
+          }),
+        ],
+      })
+    );
+
+    expect(text).toContain('- **Major** `src/a.ts:4` Challenger: guarded.');
+  });
+});
+
+describe('a verdict line with punctuation after its keyword', () => {
+  test.each([
+    [
+      'REFUTED. The guard at a.ts:9 handles it',
+      'The guard at a.ts:9 handles it',
+    ],
+    ['REFUTED, see a.ts', 'see a.ts'],
+  ])('%j reads %j', (line, detail) => {
+    expect(verdictDetail('REFUTED', line)).toBe(detail);
+  });
+
+  test('a keyword written as code keeps the closing backtick of a trailing span', () => {
+    const found = findVerdict('`REFUTED`: see `src/a.ts`', ['REFUTED']);
+
+    expect(found?.line).toBe('REFUTED`: see `src/a.ts`');
+    expect(verdictDetail('REFUTED', found?.line ?? '')).toBe('see `src/a.ts`');
   });
 });

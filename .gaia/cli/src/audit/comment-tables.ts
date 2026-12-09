@@ -4,6 +4,7 @@ import {
   cell,
   defuseMarkup,
   duration,
+  listText,
   modelDisplayName,
   money,
   plural,
@@ -28,7 +29,7 @@ const testValueLines = (testValue: TestValueRecord | undefined): string[] => {
 
   if ('failure' in testValue) {
     return [
-      `Test value check could not run: ${asSentenceEnd(cell(testValue.failure))}`,
+      `Test value check could not run: ${asSentenceEnd(listText(testValue.failure))}`,
     ];
   }
 
@@ -47,10 +48,11 @@ const testValueLines = (testValue: TestValueRecord | undefined): string[] => {
  * tests are in the audit's commits, and test residuals in the residuals.
  */
 export const testsLines = (summary: AuditSummary): string[] => {
+  // A blank line between them, or GitHub runs adjacent lines into one paragraph.
   const lines = [
     ...heldOutLine(summary.securityTests),
     ...testValueLines(summary.testValue),
-  ];
+  ].flatMap((line, index) => (index === 0 ? [line] : ['', line]));
 
   if (summary.tests.length === 0) return lines;
 
@@ -61,7 +63,7 @@ export const testsLines = (summary: AuditSummary): string[] => {
     ...(lines.length === 0 ? [] : ['']),
     'Test notes:',
     '',
-    ...summary.tests.map((note) => `- ${cell(note)}`),
+    ...summary.tests.map((note) => `- ${listText(note)}`),
   ];
 };
 

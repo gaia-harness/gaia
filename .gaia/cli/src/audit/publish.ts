@@ -172,13 +172,13 @@ const postStatusAndHandOff = (
   if (summary.isUnattended && comment?.isParkCommentRendered === true) {
     try {
       postSummary(false, true);
-    } catch {
+    } catch (error) {
+      // The event is the record that the summary comment may still list the
+      // stopping findings the park comment quotes.
       appendEvent(effects, auditFolder, {
+        error: error instanceof Error ? error.message : String(error),
         kind: 'summary-repost-failed',
       });
-      process.stderr.write(
-        'The audit summary comment could not be reposted; it may still list the stopping findings the park comment quotes.\n'
-      );
     }
   }
 };

@@ -46,7 +46,7 @@ export const acceptableStopping = (
 // dispute the requirements were silent on gave none. A dispute the brief
 // answered (`BRIEF-REQUIRES` or `BRIEF-CONTRADICTS`) is not unsettled: the
 // requirements settled it.
-const unsettledQuestion = (finding: Finding): string | undefined => {
+export const unsettledQuestion = (finding: Finding): string | undefined => {
   if (finding.question !== undefined) return finding.question;
 
   if (finding.challenger === 'requirement-conflict') {

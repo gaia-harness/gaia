@@ -15,10 +15,16 @@ const stripMarkup = (text: string): string => {
   const trailing = text.slice(end).trimEnd();
   const closer = trailing.indexOf('`');
 
+  // A keyword written as code (`REFUTED`:) closes its own backtick right after
+  // the word, which is not a span of the detail.
+  const keywordCloser =
+    text.slice(0, start).includes('`') && /^[\w-]+`/.test(stripped) ? 1 : 0;
+  const detailBackticks = (stripped.match(/`/g) ?? []).length - keywordCloser;
+
   // A reply ending in a code span keeps the backtick that closes it, and
   // nothing after it: only a backtick that closed nothing was markup around
   // the whole line.
-  return (stripped.match(/`/g) ?? []).length % 2 === 1 && closer !== -1 ?
+  return detailBackticks % 2 === 1 && closer !== -1 ?
       `${stripped}${trailing.slice(0, closer + 1)}`
     : stripped;
 };
@@ -66,5 +72,5 @@ export const verdictDetail = (keyword: string, line: string): string =>
   // keyword written as code (`REFUTED`:), never when it opens a cited span.
   line
     .slice(keyword.length)
-    .replace(/^[\s*]*(?:`+(?=[\s*:\-–—]|$))?[\s*]*[:\-–—]?\s*/, '')
+    .replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, '')
     .trim();

@@ -120,8 +120,6 @@ const writeSummaryComment = (
   const {auditFolder, effects, pr, root} = context;
   const bodyFile = path.join(auditFolder, 'pr-comment.md');
 
-  effects.writeFile(bodyFile, body);
-
   const login = accountLogin(context);
   const found =
     login === undefined ? undefined : (
@@ -140,6 +138,10 @@ const writeSummaryComment = (
   const existing = found?.stdout.trim().split('\n', 1)[0] ?? '';
 
   if (isEditOnly && existing === '') return;
+
+  // Written only once a post is certain, so the file never shows a body that
+  // was not posted.
+  effects.writeFile(bodyFile, body);
 
   // -F reads the body from the file behind @; -f would post the path itself.
   const write =

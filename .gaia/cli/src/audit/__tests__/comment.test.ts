@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import {firstSentence, modelDisplayName} from '../comment-format.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
@@ -212,14 +211,6 @@ describe('renderComment', () => {
     expect(renderComment(summary())).not.toContain('Specialist audit');
   });
 
-  test('oracles that did not finish are reported', () => {
-    const note =
-      'The oracle script did not finish (exit 124); an oracle it did not reach did not run.';
-    const text = renderComment(summary({oracles: note, route: 'specialist'}));
-
-    expect(text).toContain(`### Oracles (advisory)\n\n${note}`);
-  });
-
   test('a parked audit opens with its reason instead of figures', () => {
     const text = renderComment(
       summary({
@@ -315,61 +306,6 @@ describe('renderComment', () => {
     );
   });
 
-  test('an oracle row the comment has no name for still shows, and no result points at a dropped column', () => {
-    const text = renderComment(
-      summary({
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '|---|---|---|---|',
-          '| knip | ran | 2 issues | /out/knip.json |',
-          '| advisories | ran (exit 0) | see output | /out/advisories.json |',
-          '| semgrep | ran | 3 hits | /out/semgrep.txt |',
-        ].join('\n'),
-        route: 'specialist',
-      })
-    );
-
-    expect(text).toContain(
-      '| Oracle | Result |\n| --- | --- |\n| knip | 2 issues |\n| dependency advisories | output kept on the auditing machine |\n| semgrep | 3 hits |'
-    );
-    expect(text).not.toContain('see output');
-  });
-
-  test('an oracle result with a scope note keeps the note and still points at no dropped column', () => {
-    const text = renderComment(
-      summary({
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '|---|---|---|---|',
-          '| react-doctor | ran | see output (scope unresolved; ran anyway) | /out/rd.json |',
-        ].join('\n'),
-        route: 'specialist',
-      })
-    );
-
-    expect(text).toContain(
-      '| react-doctor | output kept on the auditing machine (scope unresolved; ran anyway) |'
-    );
-    expect(text).not.toContain('see output');
-  });
-
-  test('a failed oracle shows its status and keeps the scope note from its result', () => {
-    const text = renderComment(
-      summary({
-        oracles: [
-          '| Oracle | Status | Result | Output |',
-          '|---|---|---|---|',
-          '| knip | failed (exit 1) | see output (scope unresolved; ran anyway) | /out/knip.json |',
-        ].join('\n'),
-        route: 'specialist',
-      })
-    );
-
-    expect(text).toContain(
-      '| knip | failed (exit 1) (scope unresolved; ran anyway) |'
-    );
-  });
-
   test('a clean run whose every finding was diverted never opens with no findings', () => {
     const text = renderComment(
       summary({
@@ -405,152 +341,10 @@ describe('renderComment', () => {
     expect(text).toContain('- **Minor** `` docs/c`d.md:4 `` wording.\n');
   });
 
-  test('a refuted or disputed finding shows its first sentence and who or what refuted it, why', () => {
-    const text = renderComment(
-      summary({
-        findings: [
-          finding({
-            challenger: 'refuted',
-            challengerText: 'REFUTED: guard at src/a.ts:9',
-            outcome: 'refuted',
-            refutation: {by: 'Challenger', reason: 'guard at src/a.ts:9'},
-            summary: 'The guard is missing. It lets a bad path in.',
-          }),
-          finding({
-            challenger: 'stands',
-            challengerText: 'STANDS: no guard',
-            id: 'F2',
-            line: 8,
-            outcome: 'refuted',
-            refutation: {by: 'Judge', reason: 'the caller checks it first'},
-            summary: 'Unchecked input.',
-          }),
-          finding({
-            id: 'F3',
-            line: 12,
-            outcome: 'disputed',
-            refutation: {by: 'Requirements', reason: 'Q3 allows it'},
-            summary: 'Retries are unbounded.',
-          }),
-        ],
-      })
-    );
-
-    expect(text).toContain(
-      [
-        '### Refuted',
-        '',
-        '- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.',
-        '- **Major** `src/a.ts:8` Unchecked input. Judge: the caller checks it first.',
-        '- **Major** `src/a.ts:12` Retries are unbounded. Requirements: Q3 allows it.',
-        '',
-      ].join('\n')
-    );
-    expect(text).not.toContain('bad path');
-    expect(text).not.toContain('no guard');
-  });
-
-  test('a park lists the unfixed findings it did not stop on, folded, with any question', () => {
-    const stopping = finding({id: 'F1', outcome: 'open', summary: 'stops it'});
-    const text = renderComment(
-      summary({
-        findings: [
-          stopping,
-          finding({
-            id: 'F2',
-            line: 7,
-            outcome: 'recorded',
-            question: 'say whether old records must stay readable',
-            severity: 'Minor',
-            summary: 'Old records fail to parse. Fix: make it optional.',
-          }),
-          finding({id: 'F3', line: 8, summary: 'already fixed'}),
-        ],
-        reason: 'a confirmed Major was left open',
-        stoppingFindings: [stopping],
-        verdict: 'parked',
-      }),
-      ['park block'],
-      [stopping]
-    );
-
-    expect(text).toContain(
-      [
-        '### Unfixed',
-        '',
-        '- **Minor** `src/a.ts:7` Old records fail to parse. Unsettled: say whether old records must stay readable.',
-        '  <details><summary>Full finding</summary>',
-        '',
-        '  Old records fail to parse. Fix: make it optional.',
-        '',
-        '  </details>',
-        '',
-      ].join('\n')
-    );
-    expect(text).not.toContain('stops it');
-    expect(text).not.toContain('already fixed');
-  });
-
-  test('a park lists the question a stopping finding raised, the question alone', () => {
-    const stopping = finding({
-      outcome: 'open',
-      question: 'state which approach wins',
-      summary: 'conflicting repair',
-    });
-    const text = renderComment(
-      summary({
-        findings: [stopping],
-        reason: 'it conflicts',
-        stoppingFindings: [stopping],
-        verdict: 'parked',
-      }),
-      ['park block'],
-      []
-    );
-
-    expect(text).toContain(
-      '### Open requirement questions\n\n- `src/a.ts:4`: state which approach wins\n'
-    );
-    expect(text).not.toContain('conflicting repair');
-    expect(text).not.toContain('### Unfixed');
-  });
-
   test('with no sources read it says so', () => {
     expect(renderComment(summary({sources: undefined}))).toContain(
       'Judged against nothing; the audit stopped before reading its sources.'
     );
-  });
-});
-
-describe('firstSentence', () => {
-  test.each([
-    ['One. Two.', 'One.'],
-    ['Use `a.B` here. Then more.', 'Use `a.B` here.'],
-    ['Say it, e.g. That works. Next.', 'Say it, e.g. That works.'],
-    ['Reads (a.ts:3) once. Next', 'Reads (a.ts:3) once.'],
-    ['no break at all', 'no break at all'],
-    ['Line\nbreak. Next', 'Line break.'],
-    ['It is missing. 3 callers pass raw input.', 'It is missing.'],
-    ['It is missing. so it leaks.', 'It is missing.'],
-    ['It is missing. **Fix** it.', 'It is missing.'],
-    ['It is missing. [a](b) shows it.', 'It is missing.'],
-    ['Use `x here. Then more.', 'Use `x here.'],
-    ['A path (e.g. src) breaks. Next.', 'A path (e.g. src) breaks.'],
-  ])('%j leads with %j', (text, lead) => {
-    expect(firstSentence(text)).toBe(lead);
-  });
-});
-
-describe('modelDisplayName', () => {
-  test.each([
-    ['claude-sonnet-5-5', 'Sonnet 5.5'],
-    ['claude-opus-5-5', 'Opus 5.5'],
-    ['claude-haiku-4-5-20251001', 'Haiku 4.5'],
-    ['claude-opus-4', 'Opus 4'],
-    ['agent:code-audit-shell', 'agent:code-audit-shell'],
-    ['default', 'default'],
-  ])('%s reads as %s', (id, name) => {
-    expect(modelDisplayName(id)).toBe(name);
   });
 });
 
