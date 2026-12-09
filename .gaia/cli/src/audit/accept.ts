@@ -245,7 +245,8 @@ export const acceptedPark = (
 /**
  * Every accept recorded on another head of this PR, as rulings for the
  * brief: on a new head a person's accept binds the judging steps but clears
- * nothing by itself.
+ * nothing by itself. A security accept binds nothing there: `acceptRulings`
+ * drops it.
  */
 export const earlierAccepts = (
   context: AcceptContext,
@@ -271,8 +272,9 @@ export const earlierAccepts = (
 
 /**
  * The accepts as ruling lines in the brief. A security accept has none: every
- * audit child reads the brief, the review whose findings are posted among
- * them, and a diverted finding's location, summary and reason stay local.
+ * audit child reads the brief, and what the children report reaches the
+ * public summary comment, but a diverted finding's location, summary and
+ * reason stay local.
  */
 export const acceptRulings = (accepts: readonly Acceptance[]): string[] =>
   accepts
