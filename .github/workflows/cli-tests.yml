@@ -6,7 +6,7 @@ name: 'GAIA: CLI Tests'
 # the job admitting it in its `if:` -- such a HEAD leaves the check absent and branch protection
 # blocks the merge with no bypass short of an admin override. Also dispatch (same --ref) the other
 # workflows that report a required or advisory check: `audit-ci-tests.yml`, `tests.yml`,
-# `chromatic.yml`, `shell-lint.yml` and `shipped-surface-leak-check.yml`.
+# `chromatic.yml`, `shell-lint.yml`, `distribution-harness.yml` and `shipped-surface-leak-check.yml`.
 #
 # GitHub honors `workflow_dispatch` only for the copy of a workflow on the
 # DEFAULT branch, so a dispatch of this file fails with 422 until it lands on

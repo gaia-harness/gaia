@@ -629,7 +629,7 @@ seed_anchor_tree() {
   [ "$route_shard" != "$mark_shard" ] || { echo "both are on $route_shard"; return 1; }
 }
 
-# S21. The two heaviest suites the anchor list leaves to the walk. A size change
+# S21. Two of the heaviest suites the anchor list leaves to the walk. A size change
 # anywhere in the group can walk both onto one leg, past its step cap, with S16
 # and S20 still green.
 # bats test_tags=whole-tree
