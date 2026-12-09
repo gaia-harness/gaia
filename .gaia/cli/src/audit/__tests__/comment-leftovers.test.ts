@@ -208,7 +208,7 @@ test('a leftover summary quoting a key comment cannot take the entry key', () =>
   ]);
 });
 
-test('a row with no severity shows none, and a summary with no sentence end gets a period', () => {
+test('a row with no severity shows no severity label, and a summary with no sentence end gets a period', () => {
   const rendered = renderLeftovers([
     {class: 'worthiness/drop', line: 12, path: 'src/x.test.ts', summary: 'dup'},
   ]);
