@@ -20,7 +20,7 @@ spellings_tree() {
   cp -R "$REPO_ROOT/.claude/hooks/lib" "$TREE/.claude/hooks/lib"
   cp -R "$REPO_ROOT/.gaia/scripts" "$TREE/.gaia/scripts"
   cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$TREE/.gaia/"
-  # The package registry's descriptor: without it the protected set cannot be
+  # The web app's package descriptor: without it the protected set cannot be
   # read and every guarded write is refused for that reason, not as protected.
   mkdir -p "$TREE/apps/web"
   cp "$REPO_ROOT/apps/web/gaia.package.json" "$TREE/apps/web/"
@@ -77,7 +77,7 @@ long_benign_heredoc() {
 }
 
 # bats test_tags=protected
-@test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, and an assembled protected write after it, or alone, is still denied" {
+@test "a long benign heredoc with assignments exits at the live gate's raw pre-filter on /bin/bash, an assembled protected write after it gets past the pre-filter, and that write alone is denied as protected" {
   local command payload trace_hook="$BATS_TEST_TMPDIR/tree/.claude/hooks/autonomy-gate-trace.sh"
   spellings_tree
   command=$(long_benign_heredoc)

@@ -163,7 +163,8 @@ _gaia_autonomy_regex_admits() {
 #   - it holds a guarded spelling, or one with its trailing `/` dropped (the
 #     arm checks every assigned value with `/x` appended: `D=.claude; rm -r $D`);
 #   - it holds a glob character (`*`, `?`, `[`): a pattern can match a guarded
-#     path while no fragment of its spelling is written (`P=CLAUDE.m?; rm $P`);
+#     path whose spelling the text never writes whole and glues to no expansion
+#     (`P=CLAUDE.m?; rm $P`);
 #   - a fragment of a spelling is glued to an expansion: text ending in a
 #     proper prefix just before it (`F=.md; rm CLAUDE$F`), or text starting
 #     with a proper suffix just after it (`D=.claude; rm $D/hooks/h.sh`,
