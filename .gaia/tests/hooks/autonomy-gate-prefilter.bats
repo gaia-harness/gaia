@@ -49,7 +49,8 @@ setup() {
       'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
       'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh' \
       'F=.cla; printf x > ${F}*/hooks/block.sh' 'P=( CLAUDE.m? ); printf x > $P' 'P=(CLAUDE.[m]d); printf x > $P' \
-      'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A; rm .cla*/hooks/h.sh'; do
+      'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A; rm .cla*/hooks/h.sh' \
+      'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
@@ -81,6 +82,22 @@ setup() {
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
   for command in 'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d'; do
+    echo "case: denied: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
+    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a write through a bare glob beside a quoted or escaped /dev/null redirect is denied as protected with the switch live" {
+  local command
+  spellings_tree
+  touch "$TREE/CLAUDE.md"
+  cd "$TREE"
+  # With its quotes removed, the redirect reads as one to /dev/null, which the
+  # write scan drops; the arm reads it quoted, finds a write and expands the glob.
+  for command in 'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'; do
     echo "case: denied: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied || return 1
@@ -247,12 +264,18 @@ setup() {
   done
 }
 
-# The checks below sit before steps that call nothing a stub can replace, so
-# each case counts the steps an xtrace shows after the clock moved.
-@test "the pre-filter's deadline checks between its whole-text steps stop the scan, and a globbed word skips the substitutions it does not need" {
+# After the first, the checks below sit before steps that call nothing a stub
+# can replace, so each of those cases counts the steps an xtrace shows after
+# the clock moved.
+@test "the pre-filter's deadline checks before and between its whole-text steps stop the scan, and a globbed word skips the substitutions it does not need" {
   local shell
   spellings_tree
   for shell in /bin/bash "$(command -v bash)"; do
+    # No assignment, so past the raw regexes the pre-filter would let it exit.
+    echo "case: $shell, before the raw assignment and expansion regexes"
+    run "$shell" -c '. "$1"; AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ \
+      "$TREE/$SPELLINGS_LIBRARY" ':{"command":"ls $TMPDIR"}}'
+    [ "$status" -eq 0 ]
     echo "case: $shell, inside the spelling-containment loop"
     run "$shell" -c '. "$1"
       _gaia_autonomy_unquoted() { AUTONOMY_UNQUOTED="$1"; SECONDS=100; echo clock-moved >&2; }
