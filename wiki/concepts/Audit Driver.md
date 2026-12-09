@@ -26,7 +26,7 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 
 ## Routes
 
-- **The audit, the default**: one review against the brief, one fix of what it raised, the final gate with at most one repair, one worthiness pass and the CI wait. No challengers, fix reviews, judge or PR review. After the fix it computes the specialist-audit signal (below).
+- **The audit, the default**: one review against the brief, one fix of what it raised, the final gate with at most one repair, one worthiness pass and the CI wait. No fix reviews, judge or PR review. After the fix, each non-security Major still open on a path `.gaia/autonomy-protected-paths.json` protects gets one challenger: a refute that cites `file:line` throws it out, a downgrade records it as a Minor, a requirement conflict parks at once, and anything else stays open, so it parks, or unattended escalates through the specialist-audit signal (below), which it computes next.
 - **The specialist audit, with `--specialist`**: the bounded flow below. Its first step picks the `light` or `specialist` route: `light` only when the quick classifier clears the whole branch and every changed path is in the web app, anything it cannot establish is `specialist`.
 - **Light**: review and one fix, no challengers, fix reviews or PR review. A light review that raises a Critical or Major switches to the specialist route with the same findings.
 
@@ -71,7 +71,7 @@ Once a flow runs, it publishes one verdict, `clean`, `parked` or `interrupted`:
 
 An interrupted run writes the record and the comment, and posts no `GAIA-Audit` status. When the PR's head is no longer the audited head at publish time, the verdict is published as a park on the PR head. A driver error is published as a park whose reason starts `driver error:`; a failed publish (exit 1, `audit publish-failed`) leaves the PR with no verdict, or with a clean status on a PR `gh pr ready` failed to take out of draft.
 
-**Park reasons** are one line each, in the record's `reason`, the summary comment and the status description. They come from the flow (a requirement conflict, the judge, a confirmed Critical or Major left open or whose only fix edits a protected path, CI still red after its fix, a failed bundle or model call).
+**Park reasons** are one line each, in the record's `reason`, the summary comment and the status description. They come from the flow (a requirement conflict, the judge, a confirmed Critical or Major left open or whose only fix edits a protected path, CI still red after its fix, a failed bundle or model call). A park holds only its own pull request: `.gaia/scripts/gaia-next.sh` skips it in an unattended run and takes it up in an interactive one ([[GAIA Next#Skips in an unattended run]]).
 
 ## Accepting a parked finding
 

@@ -6,6 +6,7 @@ import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
+import {fail} from './fake-effects.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -332,6 +333,44 @@ describe('the fixer dispositions', () => {
       /^protected path: \.claude\/hooks\/x\.sh/
     );
   });
+
+  test.each(['Critical', 'Major', 'Minor'] as const)(
+    'an unreadable protected set is treated as protected for a %s',
+    async (severity) => {
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const answer = effects.run.bind(effects);
+
+      // The matcher exits 2 when the protected set cannot be read.
+      effects.run = (command, args, options) =>
+        args[2] === 'confirm-protected-path' ?
+          fail('protected set unreadable', 2)
+        : answer(command, args, options);
+
+      const target = finding({severity});
+      const {call} = scriptedCalls([
+        fixer(world, effects, {
+          entries: [
+            {
+              disposition: 'cannot_fix',
+              protected_path: 'src/free.ts',
+              reason: 'looks protected',
+            },
+          ],
+        }),
+      ]);
+
+      await runFix(
+        flowContext(effects, call, {isUnattendedAutonomy: true}),
+        'round-1',
+        [target]
+      );
+
+      expect(target.notes[0]).toMatch(/^protected path: src\/free\.ts/);
+      expect(target.notes.join(' ')).not.toMatch(/cannot_fix/);
+      expect(target.outcome).toBe(severity === 'Major' ? 'open' : 'protected');
+    }
+  );
 
   test('an unconfirmed protected path is an ordinary cannot_fix', async () => {
     const {target} = await runWith(

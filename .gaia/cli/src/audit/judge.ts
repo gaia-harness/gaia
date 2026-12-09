@@ -1,14 +1,17 @@
-import {z} from 'zod';
 /**
  * The judge: one fresh read-only call on a Critical or Major still standing
  * at the audit's bound. It refutes, redirects or parks; it never accepts.
  */
+import {z} from 'zod';
+import {citedFileLines} from './challenge-verdict.js';
 import {
   findingLocation,
   freshStep,
   publicName,
   publicStem,
 } from './challenge.js';
+import {citesResolvableFileLine} from './citation.js';
+import {firstSentence} from './comment-format.js';
 import {readPrompt} from './model.js';
 import {parseJson} from './preflight.js';
 import type {Finding, FlowContext} from './state.js';
@@ -72,11 +75,26 @@ const readReply = (
 };
 
 const standingDecision = (
+  context: FlowContext,
   reply: z.infer<typeof judgeReplySchema>
 ): JudgeDecision => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
 
-  if (decision === 'refute' && !/[\w./-]:\d/.test(reply.evidence ?? '')) {
+  if (
+    decision === 'refute' &&
+    !citesResolvableFileLine(context, reply.evidence ?? '')
+  ) {
+    return 'park';
+  }
+
+  // The summary comment shows only the reasoning's first sentence. A refute
+  // whose reasoning cites file:line, but only after that sentence, would
+  // show a row with no evidence for a finding thrown out unreviewed.
+  if (
+    decision === 'refute' &&
+    citedFileLines(reply.reasoning ?? '').length > 0 &&
+    !citesResolvableFileLine(context, firstSentence(reply.reasoning ?? ''))
+  ) {
     return 'park';
   }
 
@@ -141,7 +159,7 @@ export const judgeFinding = async (
   const ruling: JudgeRuling = {
     approach: reply.approach ?? '',
     asked: reply.decision ?? 'none',
-    decision: standingDecision(reply),
+    decision: standingDecision(context, reply),
     evidence: reply.evidence ?? '',
     reasoning: reply.reasoning ?? '',
   };

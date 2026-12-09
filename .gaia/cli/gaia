@@ -27469,6 +27469,130 @@ import path10 from "node:path";
 // src/audit/challenge-verdict.ts
 var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
+var FILE_LINE = /(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
+var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
+  "astro",
+  "awk",
+  "bash",
+  "bats",
+  "c",
+  "cfg",
+  "cjs",
+  "clj",
+  "conf",
+  "cpp",
+  "cs",
+  "css",
+  "cts",
+  "dart",
+  "ex",
+  "exs",
+  "go",
+  "gradle",
+  "graphql",
+  "h",
+  "hpp",
+  "hs",
+  "html",
+  "ini",
+  "java",
+  "jq",
+  "js",
+  "json",
+  "jsonc",
+  "jsx",
+  "kt",
+  "kts",
+  "less",
+  "lock",
+  "lua",
+  "md",
+  "mdx",
+  "mjs",
+  "mts",
+  "php",
+  "pl",
+  "prisma",
+  "properties",
+  "proto",
+  "py",
+  "rb",
+  "rs",
+  "rst",
+  "sass",
+  "scala",
+  "scss",
+  "sed",
+  "sh",
+  "snap",
+  "sql",
+  "svelte",
+  "swift",
+  "tf",
+  "tmpl",
+  "toml",
+  "ts",
+  "tsx",
+  "txt",
+  "vue",
+  "xml",
+  "yaml",
+  "yml",
+  "zsh"
+]);
+var EXTENSIONLESS_FILES = /* @__PURE__ */ new Set([
+  "changelog",
+  "codeowners",
+  "dockerfile",
+  "gemfile",
+  "justfile",
+  "license",
+  "makefile",
+  "procfile",
+  "rakefile",
+  "readme"
+]);
+var KNOWN_DOTFILES = /* @__PURE__ */ new Set([
+  "babelrc",
+  "bashrc",
+  "dockerignore",
+  "editorconfig",
+  "env",
+  "eslintignore",
+  "eslintrc",
+  "gitattributes",
+  "gitignore",
+  "gitmodules",
+  "mailmap",
+  "npmignore",
+  "npmrc",
+  "nvmrc",
+  "prettierignore",
+  "prettierrc",
+  "zshrc"
+]);
+var VERSION_LIKE = /^v?\d+(?:\.\d+)*$/;
+var isSourceFile = (token) => {
+  const target = token.slice(0, token.lastIndexOf(":"));
+  const basename2 = target.split("/").pop() ?? "";
+  const [stem = ""] = basename2.toLowerCase().split(".");
+  const extension = basename2.includes(".") ? basename2.split(".").pop() : "";
+  if (!/\w/.test(basename2) || VERSION_LIKE.test(basename2)) return false;
+  if (target.includes("/")) return true;
+  if (basename2.startsWith(".")) {
+    const rest = basename2.replace(/^\.+/, "").toLowerCase();
+    return rest.includes(".") ? SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase()) || KNOWN_DOTFILES.has(rest.split(".", 1)[0] ?? "") : KNOWN_DOTFILES.has(rest);
+  }
+  if (EXTENSIONLESS_FILES.has(stem)) return true;
+  return SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase());
+};
+var citedFileLines = (text) => [...text.matchAll(FILE_LINE)].filter(([token]) => isSourceFile(token)).map(([token]) => {
+  const colon = token.lastIndexOf(":");
+  return {
+    file: token.slice(0, colon),
+    line: Number(token.slice(colon + 1))
+  };
+});
 var stripMarkup = (text) => {
   let start = 0;
   let end = text.length;
@@ -27502,11 +27626,390 @@ var verdictDetail = (keyword, line) => (
   line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—.,;]|$))?[\s*]*[:\-–—.,;]?\s*/, "").trim()
 );
 
+// src/audit/comment-format.ts
+var SECONDS_PER_HOUR = 3600;
+var SECONDS_PER_MINUTE = 60;
+var money = (dollars) => `$${dollars.toFixed(2)}`;
+var twoDigits = (value) => String(value).padStart(2, "0");
+var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
+var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, "< ");
+var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
+var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
+var codeSpan = (text) => {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
+  );
+  if (longestRun === 0) return `\`${text}\``;
+  const fence2 = "`".repeat(longestRun + 1);
+  return `${fence2} ${text} ${fence2}`;
+};
+var asSentenceEnd = (reason) => {
+  const text = reason.trim() || "no reason was recorded";
+  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
+  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
+};
+var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
+var capitalized = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+var modelDisplayName = (id) => {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (match === null) return id;
+  const [, family = "", major = "", minor] = match;
+  const version2 = minor === void 0 ? major : `${major}.${minor}`;
+  return `${capitalized(family)} ${version2}`;
+};
+var isSpecialistRoute = (route) => route === "light" || route === "specialist";
+var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
+var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
+var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
+var endsSentence = (text, index) => {
+  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
+    return false;
+  }
+  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
+  return !ABBREVIATIONS.has(word.toLowerCase());
+};
+var firstSentence = (text) => {
+  const flat = text.replaceAll(/\s+/g, " ").trim();
+  let isInCode = false;
+  for (let index = 0; index < flat.length; index += 1) {
+    const character = flat[index] ?? "";
+    if (character === "`") {
+      isInCode = !isInCode && flat.includes("`", index + 1);
+    }
+    if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
+      return flat.slice(0, index + 1);
+    }
+  }
+  return flat;
+};
+
+// src/audit/citation.ts
+var VERDICT_TEXT_LIMIT = 600;
+var challengerKeywords = [
+  "DOWNGRADE",
+  "REFUTED",
+  "REQUIREMENT-CONFLICT",
+  "STANDS"
+];
+var CITATION_READ_TIMEOUT_SECONDS = 30;
+var MAX_CITATIONS_CHECKED = 3;
+var isCitationResolvable = (context, { file: file2, line }) => {
+  const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+  if (relative === "" || relative.startsWith("/") || relative.startsWith("~") || line < 1) {
+    return false;
+  }
+  const listed = context.effects.run(
+    "git",
+    ["-C", context.root, "ls-tree", "HEAD", "--", relative],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
+    return false;
+  }
+  const shown = context.effects.run(
+    "git",
+    ["-C", context.root, "cat-file", "blob", `HEAD:${relative}`],
+    { timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS }
+  );
+  return shown.exitCode === 0 && shown.stdout !== "" && line <= shown.stdout.replace(/\n$/, "").split("\n").length;
+};
+var citesResolvableFileLine = (context, text) => citedFileLines(text).slice(0, MAX_CITATIONS_CHECKED).some((citation) => isCitationResolvable(context, citation));
+var requireCitation = (context, reply) => {
+  const verdict = findVerdict(reply, challengerKeywords);
+  if (verdict?.keyword !== "REFUTED") return reply;
+  const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
+  const isCutMidToken = verdict.line.length > VERDICT_TEXT_LIMIT && /\S/.test(verdict.line.charAt(VERDICT_TEXT_LIMIT));
+  const detail = verdictDetail(verdict.keyword, kept);
+  const shown = firstSentence(
+    isCutMidToken ? detail.slice(0, detail.lastIndexOf(" ") + 1) : detail
+  );
+  if (citesResolvableFileLine(context, shown)) return reply;
+  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
+};
+
 // src/audit/model.ts
 import path9 from "node:path";
 
 // src/audit/machinery.ts
 import path7 from "node:path";
+
+// src/audit/effects.ts
+import { spawn as spawn2 } from "node:child_process";
+import {
+  appendFileSync,
+  closeSync as closeSync2,
+  mkdirSync as mkdirSync2,
+  openSync as openSync2,
+  readFileSync as readFileSync3
+} from "node:fs";
+
+// src/util/run-process.ts
+import { spawn, spawnSync } from "node:child_process";
+var TIMED_OUT_EXIT = 124;
+var run = (command, args, options = {}) => {
+  const result = spawnSync(command, args, {
+    cwd: options.cwd ?? process.cwd(),
+    encoding: "utf8",
+    env: options.env ?? process.env,
+    input: options.input,
+    // Node's 1 MiB default kills the child on overflow, which reads here as a
+    // plain exit 1. `codify-tally`'s 90-day `gh pr list --json comments`
+    // window runs past 1 MiB, so the default reads it as a gh failure.
+    maxBuffer: MAX_GIT_BUFFER_BYTES,
+    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
+    timeout: options.timeoutSeconds === void 0 ? void 0 : options.timeoutSeconds * 1e3
+  });
+  const spawnError = result.error;
+  if (options.timeoutSeconds !== void 0 && spawnError?.code === "ETIMEDOUT") {
+    return {
+      exitCode: TIMED_OUT_EXIT,
+      stderr: `timed out after ${options.timeoutSeconds}s`,
+      // A timed-out child did spawn, so its partial stdout is set.
+      stdout: result.stdout
+    };
+  }
+  const exitCode = result.status ?? 1;
+  const stdout = result.stdout;
+  const stderr = result.stderr;
+  return {
+    exitCode,
+    stderr: stderr ?? result.error?.message ?? "",
+    stdout: stdout ?? ""
+  };
+};
+var runGh = (args, options = {}) => run("gh", args, options);
+var runGhAsync = async (options) => new Promise((resolve) => {
+  const child = spawn("gh", [...options.args], {
+    cwd: options.cwd ?? process.cwd(),
+    env: options.env ?? process.env,
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  let stdoutBuf = "";
+  let stderrBuf = "";
+  let settled = false;
+  let timer;
+  const settle2 = (result) => {
+    if (settled) return;
+    settled = true;
+    if (timer !== void 0) clearTimeout(timer);
+    resolve(result);
+  };
+  if (options.timeoutMs !== void 0) {
+    timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      settle2({ exitCode: -1, ok: false, stderr: "", timedOut: true });
+    }, options.timeoutMs);
+  }
+  child.stdout.on("data", (chunk) => {
+    stdoutBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  child.stderr.on("data", (chunk) => {
+    stderrBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  child.on("error", (error62) => {
+    settle2({
+      exitCode: -1,
+      ok: false,
+      stderr: error62.message
+    });
+  });
+  child.on("close", (code) => {
+    if ((code ?? 1) === 0) {
+      settle2({ ok: true, stdout: stdoutBuf });
+      return;
+    }
+    settle2({ exitCode: code ?? 1, ok: false, stderr: stderrBuf });
+  });
+  child.stdin.end();
+});
+
+// src/audit/effects.ts
+var spawnDetachedReal = (spec) => {
+  const stdoutDescriptor = openSync2(spec.stdoutFile, "w");
+  const stderrDescriptor = openSync2(spec.stderrFile, "w");
+  const child = spawn2(spec.command, [...spec.args], {
+    cwd: spec.cwd,
+    detached: true,
+    env: spec.env,
+    stdio: ["ignore", stdoutDescriptor, stderrDescriptor]
+  });
+  closeSync2(stdoutDescriptor);
+  closeSync2(stderrDescriptor);
+  const exited = new Promise((resolve) => {
+    child.on("error", () => {
+      resolve({ code: 127, signal: null });
+    });
+    child.on("exit", (code, signal) => {
+      resolve({ code, signal });
+    });
+  });
+  return { exited, pid: child.pid ?? -1 };
+};
+var killGroupReal = (pid, signal) => {
+  if (pid <= 1) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+  }
+};
+var TIMED_OUT_EXIT2 = 124;
+var GROUP_KILL_GRACE_MILLISECONDS = 5e3;
+var GROUP_POLL_MILLISECONDS = 100;
+var MAXIMUM_GROUP_POLLS = (GROUP_KILL_GRACE_MILLISECONDS + 1e3) / GROUP_POLL_MILLISECONDS;
+var isGroupAlive = (pid) => {
+  if (pid <= 1) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var runAsyncReal = async (command, args, options = {}) => new Promise((resolve) => {
+  const child = spawn2(command, [...args], {
+    cwd: options.cwd ?? process.cwd(),
+    detached: true,
+    env: options.env ?? process.env,
+    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"]
+  });
+  const pid = child.pid ?? -1;
+  const output2 = { stderr: "", stdout: "" };
+  const step = { hasOverflowed: false, hasTimedOut: false, isSettled: false };
+  const timers = [];
+  const stopGroup = () => {
+    killGroupReal(pid, "SIGTERM");
+    timers.push(
+      setTimeout(() => {
+        killGroupReal(pid, "SIGKILL");
+      }, GROUP_KILL_GRACE_MILLISECONDS)
+    );
+  };
+  const settle2 = (result) => {
+    if (step.isSettled) return;
+    step.isSettled = true;
+    clearTimeout(step.deadline);
+    for (const timer of timers) clearTimeout(timer);
+    options.children?.delete(pid);
+    resolve(result);
+  };
+  const whenGroupGone = (done2, polls = 0) => {
+    if (!isGroupAlive(pid) || polls >= MAXIMUM_GROUP_POLLS) {
+      done2();
+      return;
+    }
+    timers.push(
+      setTimeout(() => {
+        whenGroupGone(done2, polls + 1);
+      }, GROUP_POLL_MILLISECONDS)
+    );
+  };
+  if (pid > 1) options.children?.add(pid);
+  if (options.timeoutSeconds !== void 0) {
+    step.deadline = setTimeout(() => {
+      step.hasTimedOut = true;
+      stopGroup();
+    }, options.timeoutSeconds * 1e3);
+  }
+  const held = { stderr: 0, stdout: 0 };
+  const collect2 = (stream) => (chunk) => {
+    held[stream] += Buffer.byteLength(chunk);
+    if (held[stream] <= MAX_GIT_BUFFER_BYTES) {
+      output2[stream] += chunk;
+    } else if (!step.hasOverflowed) {
+      step.hasOverflowed = true;
+      stopGroup();
+    }
+  };
+  child.stdout?.setEncoding("utf8").on("data", collect2("stdout"));
+  child.stderr?.setEncoding("utf8").on("data", collect2("stderr"));
+  child.on("error", (error62) => {
+    settle2({ exitCode: 127, stderr: error62.message, stdout: "" });
+  });
+  child.on("exit", (code) => {
+    clearTimeout(step.deadline);
+    step.exitCode = code ?? 1;
+    stopGroup();
+  });
+  const settleClosed = () => {
+    if (step.hasTimedOut) {
+      settle2({
+        exitCode: TIMED_OUT_EXIT2,
+        stderr: `${output2.stderr}timed out after ${options.timeoutSeconds}s
+`,
+        stdout: output2.stdout
+      });
+      return;
+    }
+    if (step.hasOverflowed) {
+      settle2({
+        exitCode: 1,
+        stderr: `${output2.stderr}output passed ${MAX_GIT_BUFFER_BYTES} bytes
+`,
+        stdout: output2.stdout
+      });
+      return;
+    }
+    settle2({ exitCode: step.exitCode ?? 1, ...output2 });
+  };
+  child.on("close", () => {
+    whenGroupGone(settleClosed);
+  });
+  child.stdin?.on("error", () => {
+  });
+  child.stdin?.end(options.input);
+});
+var onSignalReal = (handler) => {
+  const onInterrupt = () => {
+    handler("SIGINT");
+  };
+  const onTerminate = () => {
+    handler("SIGTERM");
+  };
+  process.on("SIGINT", onInterrupt);
+  process.on("SIGTERM", onTerminate);
+  return () => {
+    process.off("SIGINT", onInterrupt);
+    process.off("SIGTERM", onTerminate);
+  };
+};
+var realEffects = {
+  appendFile: (filePath, text) => {
+    appendFileSync(filePath, text);
+  },
+  killGroup: killGroupReal,
+  mkdir: (directory) => {
+    mkdirSync2(directory, { recursive: true });
+  },
+  now: () => /* @__PURE__ */ new Date(),
+  onSignal: onSignalReal,
+  readFile: (filePath) => {
+    try {
+      return readFileSync3(filePath, "utf8");
+    } catch {
+      return void 0;
+    }
+  },
+  run,
+  runAsync: runAsyncReal,
+  setTimer: (ms, callback) => {
+    const timer = setTimeout(callback, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  },
+  spawnDetached: spawnDetachedReal,
+  writeFile: (filePath, text, mode) => {
+    atomicWriteFileSync(
+      filePath,
+      text,
+      mode === void 0 ? void 0 : { mode }
+    );
+  }
+};
+
+// src/audit/machinery.ts
 var trustedMachineryPaths = [
   ".gaia/audit/prompts",
   ".gaia/audit/checklists",
@@ -27547,18 +28050,45 @@ var projectConventionPaths = [
   ".claude/settings.json"
 ];
 var isNestedConventionFile = (file2) => !file2.startsWith(".gaia/") && (/^.+\/CLAUDE\.md$/.test(file2) || /^.+\/\.claude\/rules\/.+\.md$/.test(file2));
-var nestedConventionFiles = (effects, { base, root }) => {
-  const listed = effects.run("git", [
-    "-C",
-    root,
-    ...gitZArgs("ls-tree", ["-r", "--name-only", base])
-  ]);
-  return listed.exitCode === 0 ? splitZStream(listed.stdout).filter(isNestedConventionFile) : [];
+var GIT_READ_TIMEOUT_SECONDS = 120;
+var GIT_ARCHIVE_TIMEOUT_SECONDS = 300;
+var listBaseTree = (effects, { base, root }) => {
+  const listed = effects.run(
+    "git",
+    ["-C", root, ...gitZArgs("ls-tree", ["-r", "--name-only", base])],
+    { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+  );
+  return listed.exitCode === 0 ? { stderr: "", tree: splitZStream(listed.stdout) } : { stderr: listed.stderr };
+};
+var BUILT_IN_PACKAGE_PATHS = ["apps/web"];
+var registeredPackagePaths = (effects, { base, root }) => {
+  const shown = effects.run(
+    "git",
+    ["-C", root, "show", `${base}:.gaia/packages.json`],
+    { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+  );
+  if (shown.exitCode === TIMED_OUT_EXIT2) return void 0;
+  if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
+  try {
+    const parsed = JSON.parse(shown.stdout);
+    const paths = Array.isArray(parsed) ? parsed.flatMap(
+      (entry) => typeof entry === "object" && entry !== null && "path" in entry && typeof entry.path === "string" ? [entry.path] : []
+    ) : [];
+    return paths.length > 0 ? paths : BUILT_IN_PACKAGE_PATHS;
+  } catch {
+    return BUILT_IN_PACKAGE_PATHS;
+  }
+};
+var packageDescriptorFiles = (effects, input2, tree) => {
+  const present = new Set(tree);
+  return registeredPackagePaths(effects, input2)?.map((packagePath) => path7.posix.join(packagePath, "gaia.package.json")).filter((file2) => present.has(file2));
 };
 var materializeMachinery = (effects, input2) => {
   const { auditFolder, base, root } = input2;
   const missing = trustedMachineryPaths.filter(
-    (trusted) => effects.run("git", ["-C", root, "cat-file", "-e", `${base}:${trusted}`]).exitCode !== 0
+    (trusted) => effects.run("git", ["-C", root, "cat-file", "-e", `${base}:${trusted}`], {
+      timeoutSeconds: GIT_READ_TIMEOUT_SECONDS
+    }).exitCode !== 0
   );
   if (missing.length > 0) {
     return {
@@ -27568,28 +28098,44 @@ var materializeMachinery = (effects, input2) => {
   }
   const machineryRoot = path7.join(auditFolder, "machinery");
   const conventions = projectConventionPaths.filter(
-    (convention) => effects.run("git", [
-      "-C",
-      root,
-      "cat-file",
-      "-e",
-      `${base}:${convention}`
-    ]).exitCode === 0
+    (convention) => effects.run(
+      "git",
+      ["-C", root, "cat-file", "-e", `${base}:${convention}`],
+      { timeoutSeconds: GIT_READ_TIMEOUT_SECONDS }
+    ).exitCode === 0
   );
-  const nested = nestedConventionFiles(effects, { base, root });
+  const { stderr: listError, tree } = listBaseTree(effects, { base, root });
+  if (tree === void 0) {
+    return {
+      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery: ${listError.trim()}`,
+      ok: false
+    };
+  }
+  const descriptors = packageDescriptorFiles(effects, { base, root }, tree);
+  if (descriptors === void 0) {
+    return {
+      message: `reading .gaia/packages.json at the merge base ${base.slice(0, 9)} timed out after ${GIT_READ_TIMEOUT_SECONDS}s, so the package descriptors the protected-set reader needs cannot be copied`,
+      ok: false
+    };
+  }
+  const nested = [...tree.filter(isNestedConventionFile), ...descriptors];
   effects.mkdir(machineryRoot);
-  const extracted = effects.run("bash", [
-    "-c",
-    // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
-    'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
-    "materialize-machinery",
-    root,
-    base,
-    machineryRoot,
-    ...machineryArchivePathspecs(),
-    ...conventions,
-    ...nested.map((file2) => `:(literal)${file2}`)
-  ]);
+  const extracted = effects.run(
+    "bash",
+    [
+      "-c",
+      // eslint-disable-next-line no-template-curly-in-string -- false positive: a bash array expansion, not a JavaScript template
+      'set -o pipefail; git -C "$1" archive --format=tar "$2" -- "${@:4}" | tar -x -f - -C "$3"',
+      "materialize-machinery",
+      root,
+      base,
+      machineryRoot,
+      ...machineryArchivePathspecs(),
+      ...conventions,
+      ...nested.map((file2) => `:(literal)${file2}`)
+    ],
+    { timeoutSeconds: GIT_ARCHIVE_TIMEOUT_SECONDS }
+  );
   if (extracted.exitCode !== 0) {
     return {
       message: `cannot copy the audit machinery from the merge base: ${extracted.stderr.trim()}`,
@@ -27988,14 +28534,7 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
 // src/audit/challenge.ts
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
-var VERDICT_TEXT_LIMIT = 600;
 var NOTE_TEXT_LIMIT = 300;
-var challengerKeywords = [
-  "DOWNGRADE",
-  "REFUTED",
-  "REQUIREMENT-CONFLICT",
-  "STANDS"
-];
 var disputeKeywords = [
   "BRIEF-CONTRADICTS",
   "BRIEF-REQUIRES",
@@ -28089,7 +28628,7 @@ var applyChallengerReply = (context, finding, reply) => {
   });
   return void 0;
 };
-var challengeOne = async (context, finding) => {
+var challengeOne = async (context, finding, options) => {
   const result = await callRetryingRateLimit(context, {
     agent: "audit-refuter",
     kind: "challenger",
@@ -28105,12 +28644,13 @@ var challengeOne = async (context, finding) => {
     shape: "agentRead",
     step: freshStep(context, `challenge-${publicStem(context, finding)}`)
   });
-  return applyChallengerReply(context, finding, result.result);
+  const reply = options.isCitationRequired ? requireCitation(context, result.result) : result.result;
+  return applyChallengerReply(context, finding, reply);
 };
 var confirmedFindings = (findings) => findings.filter(
   (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
 );
-var challengeFindings = async (context, findings) => {
+var challengeFindings = async (context, findings, options = {}) => {
   const queue = confirmedFindings(findings);
   const parkReasons = [];
   const failures = [];
@@ -28122,7 +28662,7 @@ var challengeFindings = async (context, findings) => {
     }
     next += 1;
     try {
-      const reason = await challengeOne(context, finding);
+      const reason = await challengeOne(context, finding, options);
       if (reason !== void 0) parkReasons.push(reason);
     } catch (error62) {
       failures.push(error62);
@@ -28275,280 +28815,6 @@ var stateOf = (rows, name) => {
     return "fail";
   }
   return own2.some((row) => row.state === "pass") ? "pass" : "pending";
-};
-
-// src/audit/effects.ts
-import { spawn as spawn2 } from "node:child_process";
-import {
-  appendFileSync,
-  closeSync as closeSync2,
-  mkdirSync as mkdirSync2,
-  openSync as openSync2,
-  readFileSync as readFileSync3
-} from "node:fs";
-
-// src/util/run-process.ts
-import { spawn, spawnSync } from "node:child_process";
-var TIMED_OUT_EXIT = 124;
-var run = (command, args, options = {}) => {
-  const result = spawnSync(command, args, {
-    cwd: options.cwd ?? process.cwd(),
-    encoding: "utf8",
-    env: options.env ?? process.env,
-    input: options.input,
-    // Node's 1 MiB default kills the child on overflow, which reads here as a
-    // plain exit 1. `codify-tally`'s 90-day `gh pr list --json comments`
-    // window runs past 1 MiB, so the default reads it as a gh failure.
-    maxBuffer: MAX_GIT_BUFFER_BYTES,
-    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
-    timeout: options.timeoutSeconds === void 0 ? void 0 : options.timeoutSeconds * 1e3
-  });
-  const spawnError = result.error;
-  if (options.timeoutSeconds !== void 0 && spawnError?.code === "ETIMEDOUT") {
-    return {
-      exitCode: TIMED_OUT_EXIT,
-      stderr: `timed out after ${options.timeoutSeconds}s`,
-      // A timed-out child did spawn, so its partial stdout is set.
-      stdout: result.stdout
-    };
-  }
-  const exitCode = result.status ?? 1;
-  const stdout = result.stdout;
-  const stderr = result.stderr;
-  return {
-    exitCode,
-    stderr: stderr ?? result.error?.message ?? "",
-    stdout: stdout ?? ""
-  };
-};
-var runGh = (args, options = {}) => run("gh", args, options);
-var runGhAsync = async (options) => new Promise((resolve) => {
-  const child = spawn("gh", [...options.args], {
-    cwd: options.cwd ?? process.cwd(),
-    env: options.env ?? process.env,
-    stdio: ["pipe", "pipe", "pipe"]
-  });
-  let stdoutBuf = "";
-  let stderrBuf = "";
-  let settled = false;
-  let timer;
-  const settle2 = (result) => {
-    if (settled) return;
-    settled = true;
-    if (timer !== void 0) clearTimeout(timer);
-    resolve(result);
-  };
-  if (options.timeoutMs !== void 0) {
-    timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      settle2({ exitCode: -1, ok: false, stderr: "", timedOut: true });
-    }, options.timeoutMs);
-  }
-  child.stdout.on("data", (chunk) => {
-    stdoutBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-  });
-  child.stderr.on("data", (chunk) => {
-    stderrBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-  });
-  child.on("error", (error62) => {
-    settle2({
-      exitCode: -1,
-      ok: false,
-      stderr: error62.message
-    });
-  });
-  child.on("close", (code) => {
-    if ((code ?? 1) === 0) {
-      settle2({ ok: true, stdout: stdoutBuf });
-      return;
-    }
-    settle2({ exitCode: code ?? 1, ok: false, stderr: stderrBuf });
-  });
-  child.stdin.end();
-});
-
-// src/audit/effects.ts
-var spawnDetachedReal = (spec) => {
-  const stdoutDescriptor = openSync2(spec.stdoutFile, "w");
-  const stderrDescriptor = openSync2(spec.stderrFile, "w");
-  const child = spawn2(spec.command, [...spec.args], {
-    cwd: spec.cwd,
-    detached: true,
-    env: spec.env,
-    stdio: ["ignore", stdoutDescriptor, stderrDescriptor]
-  });
-  closeSync2(stdoutDescriptor);
-  closeSync2(stderrDescriptor);
-  const exited = new Promise((resolve) => {
-    child.on("error", () => {
-      resolve({ code: 127, signal: null });
-    });
-    child.on("exit", (code, signal) => {
-      resolve({ code, signal });
-    });
-  });
-  return { exited, pid: child.pid ?? -1 };
-};
-var killGroupReal = (pid, signal) => {
-  if (pid <= 1) return;
-  try {
-    process.kill(-pid, signal);
-  } catch {
-  }
-};
-var TIMED_OUT_EXIT2 = 124;
-var GROUP_KILL_GRACE_MILLISECONDS = 5e3;
-var GROUP_POLL_MILLISECONDS = 100;
-var MAXIMUM_GROUP_POLLS = (GROUP_KILL_GRACE_MILLISECONDS + 1e3) / GROUP_POLL_MILLISECONDS;
-var isGroupAlive = (pid) => {
-  if (pid <= 1) return false;
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-var runAsyncReal = async (command, args, options = {}) => new Promise((resolve) => {
-  const child = spawn2(command, [...args], {
-    cwd: options.cwd ?? process.cwd(),
-    detached: true,
-    env: options.env ?? process.env,
-    stdio: [options.input === void 0 ? "ignore" : "pipe", "pipe", "pipe"]
-  });
-  const pid = child.pid ?? -1;
-  const output2 = { stderr: "", stdout: "" };
-  const step = { hasOverflowed: false, hasTimedOut: false, isSettled: false };
-  const timers = [];
-  const stopGroup = () => {
-    killGroupReal(pid, "SIGTERM");
-    timers.push(
-      setTimeout(() => {
-        killGroupReal(pid, "SIGKILL");
-      }, GROUP_KILL_GRACE_MILLISECONDS)
-    );
-  };
-  const settle2 = (result) => {
-    if (step.isSettled) return;
-    step.isSettled = true;
-    clearTimeout(step.deadline);
-    for (const timer of timers) clearTimeout(timer);
-    options.children?.delete(pid);
-    resolve(result);
-  };
-  const whenGroupGone = (done2, polls = 0) => {
-    if (!isGroupAlive(pid) || polls >= MAXIMUM_GROUP_POLLS) {
-      done2();
-      return;
-    }
-    timers.push(
-      setTimeout(() => {
-        whenGroupGone(done2, polls + 1);
-      }, GROUP_POLL_MILLISECONDS)
-    );
-  };
-  if (pid > 1) options.children?.add(pid);
-  if (options.timeoutSeconds !== void 0) {
-    step.deadline = setTimeout(() => {
-      step.hasTimedOut = true;
-      stopGroup();
-    }, options.timeoutSeconds * 1e3);
-  }
-  const held = { stderr: 0, stdout: 0 };
-  const collect2 = (stream) => (chunk) => {
-    held[stream] += Buffer.byteLength(chunk);
-    if (held[stream] <= MAX_GIT_BUFFER_BYTES) {
-      output2[stream] += chunk;
-    } else if (!step.hasOverflowed) {
-      step.hasOverflowed = true;
-      stopGroup();
-    }
-  };
-  child.stdout?.setEncoding("utf8").on("data", collect2("stdout"));
-  child.stderr?.setEncoding("utf8").on("data", collect2("stderr"));
-  child.on("error", (error62) => {
-    settle2({ exitCode: 127, stderr: error62.message, stdout: "" });
-  });
-  child.on("exit", (code) => {
-    clearTimeout(step.deadline);
-    step.exitCode = code ?? 1;
-    stopGroup();
-  });
-  const settleClosed = () => {
-    if (step.hasTimedOut) {
-      settle2({
-        exitCode: TIMED_OUT_EXIT2,
-        stderr: `${output2.stderr}timed out after ${options.timeoutSeconds}s
-`,
-        stdout: output2.stdout
-      });
-      return;
-    }
-    if (step.hasOverflowed) {
-      settle2({
-        exitCode: 1,
-        stderr: `${output2.stderr}output passed ${MAX_GIT_BUFFER_BYTES} bytes
-`,
-        stdout: output2.stdout
-      });
-      return;
-    }
-    settle2({ exitCode: step.exitCode ?? 1, ...output2 });
-  };
-  child.on("close", () => {
-    whenGroupGone(settleClosed);
-  });
-  child.stdin?.on("error", () => {
-  });
-  child.stdin?.end(options.input);
-});
-var onSignalReal = (handler) => {
-  const onInterrupt = () => {
-    handler("SIGINT");
-  };
-  const onTerminate = () => {
-    handler("SIGTERM");
-  };
-  process.on("SIGINT", onInterrupt);
-  process.on("SIGTERM", onTerminate);
-  return () => {
-    process.off("SIGINT", onInterrupt);
-    process.off("SIGTERM", onTerminate);
-  };
-};
-var realEffects = {
-  appendFile: (filePath, text) => {
-    appendFileSync(filePath, text);
-  },
-  killGroup: killGroupReal,
-  mkdir: (directory) => {
-    mkdirSync2(directory, { recursive: true });
-  },
-  now: () => /* @__PURE__ */ new Date(),
-  onSignal: onSignalReal,
-  readFile: (filePath) => {
-    try {
-      return readFileSync3(filePath, "utf8");
-    } catch {
-      return void 0;
-    }
-  },
-  run,
-  runAsync: runAsyncReal,
-  setTimer: (ms, callback) => {
-    const timer = setTimeout(callback, ms);
-    return () => {
-      clearTimeout(timer);
-    };
-  },
-  spawnDetached: spawnDetachedReal,
-  writeFile: (filePath, text, mode) => {
-    atomicWriteFileSync(
-      filePath,
-      text,
-      mode === void 0 ? void 0 : { mode }
-    );
-  }
 };
 
 // src/audit/gate.ts
@@ -29784,8 +30050,8 @@ var parkOnDiscardedTest = (context) => {
   );
 };
 
-// src/audit/fix.ts
-import path21 from "node:path";
+// src/audit/fix-commit.ts
+import path19 from "node:path";
 
 // src/audit/fix-abandoned.ts
 var FixAbandoned = class extends Error {
@@ -29795,9 +30061,6 @@ var FixAbandoned = class extends Error {
   }
   shownReason;
 };
-
-// src/audit/fix-commit.ts
-import path19 from "node:path";
 
 // src/audit/fix-session.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -30077,20 +30340,39 @@ var releaseExcluded = (context) => {
   context.effects.writeFile(exclude, kept.join("\n"));
 };
 var findingClass = (finding) => `defect/${finding.id}`;
-var isProtectedPath = (context, file2) => {
+var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
+var protectedPathStatus = (context, file2) => {
   const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
-  if (relative === "" || relative.startsWith("/")) return false;
-  return context.effects.run("bash", [
-    "-c",
-    '. "$1" && globs=$(autonomy_protected_globs "$2") && autonomy_protected_match "$3" "$globs"',
-    "confirm-protected-path",
-    path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
-    context.root,
-    relative
-  ]).exitCode === 0;
+  if (relative === "" || relative.startsWith("/")) return "not-protected";
+  const { exitCode } = context.effects.run(
+    "bash",
+    [
+      "-c",
+      '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
+      "confirm-protected-path",
+      path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      // The merge base's copy, so the audited branch cannot place package
+      // globs through its own `.gaia/packages.json`.
+      context.machineryRoot,
+      relative
+    ],
+    { timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS }
+  );
+  if (exitCode === 0) return "protected";
+  if (exitCode === 1) return "not-protected";
+  logEvent(context, { exitCode, file: relative, kind: "protected-set-unread" });
+  return "unknown";
+};
+var isProtectedPath = (context, file2) => {
+  const status = protectedPathStatus(context, file2);
+  if (status === "unknown") {
+    logEvent(context, { file: file2, kind: "protected-major-challenge-skipped" });
+  }
+  return status === "protected";
 };
 var applyCannotFix = (context, finding, entry) => {
-  if (context.isUnattendedAutonomy && entry.protectedPath !== "" && isProtectedPath(context, entry.protectedPath)) {
+  if (context.isUnattendedAutonomy && entry.protectedPath !== "" && // Fail closed: a protected set that cannot be read is treated as protecting.
+  protectedPathStatus(context, entry.protectedPath) !== "not-protected") {
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
@@ -30190,6 +30472,9 @@ var commitAndPush = async (session, label, record2) => {
   }
   return staged;
 };
+
+// src/audit/fix.ts
+import path21 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var writeDispositions = (context, file2, {
@@ -30829,65 +31114,6 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
   return fix;
 };
 
-// src/audit/comment-format.ts
-var SECONDS_PER_HOUR = 3600;
-var SECONDS_PER_MINUTE = 60;
-var money = (dollars) => `$${dollars.toFixed(2)}`;
-var twoDigits = (value) => String(value).padStart(2, "0");
-var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
-var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, "< ");
-var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
-var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
-var codeSpan = (text) => {
-  const longestRun = Math.max(
-    0,
-    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
-  );
-  if (longestRun === 0) return `\`${text}\``;
-  const fence2 = "`".repeat(longestRun + 1);
-  return `${fence2} ${text} ${fence2}`;
-};
-var asSentenceEnd = (reason) => {
-  const text = reason.trim() || "no reason was recorded";
-  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
-  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
-};
-var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
-var capitalized = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-var modelDisplayName = (id) => {
-  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
-  if (match === null) return id;
-  const [, family = "", major = "", minor] = match;
-  const version2 = minor === void 0 ? major : `${major}.${minor}`;
-  return `${capitalized(family)} ${version2}`;
-};
-var isSpecialistRoute = (route) => route === "light" || route === "specialist";
-var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
-var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
-var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
-var endsSentence = (text, index) => {
-  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
-    return false;
-  }
-  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
-  return !ABBREVIATIONS.has(word.toLowerCase());
-};
-var firstSentence = (text) => {
-  const flat = text.replaceAll(/\s+/g, " ").trim();
-  let isInCode = false;
-  for (let index = 0; index < flat.length; index += 1) {
-    const character = flat[index] ?? "";
-    if (character === "`") {
-      isInCode = !isInCode && flat.includes("`", index + 1);
-    }
-    if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
-      return flat.slice(0, index + 1);
-    }
-  }
-  return flat;
-};
-
 // src/audit/judge.ts
 var judgeDecisions = ["park", "redirect", "refute"];
 var judgeOutputSchema = external_exports.object({
@@ -30912,9 +31138,12 @@ var readReply = (structured, text) => {
   );
   return fromText.success ? fromText.data : {};
 };
-var standingDecision = (reply) => {
+var standingDecision = (context, reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
-  if (decision === "refute" && !/[\w./-]:\d/.test(reply.evidence ?? "")) {
+  if (decision === "refute" && !citesResolvableFileLine(context, reply.evidence ?? "")) {
+    return "park";
+  }
+  if (decision === "refute" && citedFileLines(reply.reasoning ?? "").length > 0 && !citesResolvableFileLine(context, firstSentence(reply.reasoning ?? ""))) {
     return "park";
   }
   if (decision === "redirect" && (reply.approach ?? "").trim() === "") {
@@ -30964,7 +31193,7 @@ var judgeFinding = async (context, finding, why) => {
   const ruling = {
     approach: reply.approach ?? "",
     asked: reply.decision ?? "none",
-    decision: standingDecision(reply),
+    decision: standingDecision(context, reply),
     evidence: reply.evidence ?? "",
     reasoning: reply.reasoning ?? ""
   };
@@ -31486,6 +31715,8 @@ var runFlow = async (context, steps = flowSteps) => {
 
 // src/audit/default-flow.ts
 var defaultFlowSteps = {
+  challengeFindings,
+  isProtectedPath,
   repairFinalGate,
   runFix,
   runProseCheck,
@@ -31519,6 +31750,19 @@ var defaultCi = async (context, steps) => {
     );
   }
 };
+var challengeProtectedMajors = async (context, steps) => {
+  const protectedMajors = confirmedFindings(context.state.findings).filter(
+    (finding) => !finding.isSecurity && finding.severity === "Major" && steps.isProtectedPath(context, finding.file)
+  );
+  if (protectedMajors.length === 0) return;
+  logEvent(context, {
+    count: protectedMajors.length,
+    kind: "protected-major-challenge"
+  });
+  await steps.challengeFindings(context, protectedMajors, {
+    isCitationRequired: true
+  });
+};
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
   context.state.routeReason = "one review, one fix, one gate";
@@ -31530,6 +31774,8 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
+  if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
+  await challengeProtectedMajors(context, steps);
   const signal = steps.specialistAuditSignal(context, findings);
   context.state.specialistAuditSignal = signal;
   logEvent(context, { kind: "specialist-audit-signal", ...signal });
@@ -41523,7 +41769,7 @@ import { existsSync as existsSync17, readFileSync as readFileSync29, renameSync 
 import path70 from "node:path";
 var API_WRAPPER = "api";
 var SOURCE_ROOTS = ["app", "test", ".storybook", ".playwright"];
-var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
+var SOURCE_EXTENSIONS2 = /* @__PURE__ */ new Set([
   ".cjs",
   ".cts",
   ".js",
@@ -41565,7 +41811,7 @@ var rewriteServiceSpecifiers = (source, from, to) => source.replaceAll(
 );
 var rewriteImports = (packageDir, from, to) => {
   const files = SOURCE_ROOTS.map((root) => path70.join(packageDir, root)).filter((rootDir) => isDirectory3(rootDir)).flatMap(
-    (rootDir) => collectTreeFiles(rootDir, SOURCE_EXTENSIONS).map(
+    (rootDir) => collectTreeFiles(rootDir, SOURCE_EXTENSIONS2).map(
       (relative) => path70.join(rootDir, relative)
     )
   );

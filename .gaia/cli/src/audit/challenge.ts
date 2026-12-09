@@ -4,6 +4,11 @@
  */
 import path from 'node:path';
 import {findVerdict, verdictDetail} from './challenge-verdict.js';
+import {
+  challengerKeywords,
+  requireCitation,
+  VERDICT_TEXT_LIMIT,
+} from './citation.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
@@ -18,20 +23,16 @@ const MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 // separates a burst from a real usage cut.
 const RATE_LIMIT_RETRY_MILLISECONDS = 60_000;
 
-const VERDICT_TEXT_LIMIT = 600;
 const NOTE_TEXT_LIMIT = 300;
 
-const challengerKeywords = [
-  'DOWNGRADE',
-  'REFUTED',
-  'REQUIREMENT-CONFLICT',
-  'STANDS',
-] as const;
 const disputeKeywords = [
   'BRIEF-CONTRADICTS',
   'BRIEF-REQUIRES',
   'BRIEF-SILENT',
 ] as const;
+
+/** A refute with no `file:line` reads as STANDS when `isCitationRequired`. */
+type ChallengeOptions = {isCitationRequired?: boolean};
 
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
@@ -197,7 +198,8 @@ export const applyChallengerReply = (
 
 const challengeOne = async (
   context: FlowContext,
-  finding: Finding
+  finding: Finding,
+  options: ChallengeOptions
 ): Promise<string | undefined> => {
   const result = await callRetryingRateLimit(context, {
     agent: 'audit-refuter',
@@ -215,7 +217,12 @@ const challengeOne = async (
     step: freshStep(context, `challenge-${publicStem(context, finding)}`),
   });
 
-  return applyChallengerReply(context, finding, result.result);
+  const reply =
+    options.isCitationRequired ?
+      requireCitation(context, result.result)
+    : result.result;
+
+  return applyChallengerReply(context, finding, reply);
 };
 
 /** The findings still open at Critical or Major. */
@@ -231,7 +238,8 @@ export const confirmedFindings = (findings: readonly Finding[]): Finding[] =>
  */
 export const challengeFindings = async (
   context: FlowContext,
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  options: ChallengeOptions = {}
 ): Promise<void> => {
   const queue = confirmedFindings(findings);
   const parkReasons: string[] = [];
@@ -254,7 +262,7 @@ export const challengeFindings = async (
     next += 1;
 
     try {
-      const reason = await challengeOne(context, finding);
+      const reason = await challengeOne(context, finding, options);
 
       if (reason !== undefined) parkReasons.push(reason);
     } catch (error) {
