@@ -78,9 +78,9 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   if (emptyBrief !== undefined) return [emptyBrief];
 
   if (summary.sources === undefined) {
-    // A distiller stop throws out of `buildBrief` before `state.sources` is
-    // set; the flow records it, since a publish that moved the head rewrites
-    // the reason.
+    // A failed distillation parks out of `buildBrief` before `state.sources`
+    // is set; the flow records the park, since a publish that moved the head
+    // rewrites the reason.
     if (summary.isDistillationFailed === true) {
       return [
         `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, '')}); the audit stopped before judging anything.`,
