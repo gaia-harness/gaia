@@ -4,7 +4,11 @@
 # a copy of the gate in a scratch tree. The deny cases here also exercise the
 # Bash arm's libraries (autonomy-assignments.sh, autonomy-statements.sh,
 # bash-write-target.sh, audit-loop-write-scan.sh), named so a change to one of
-# them selects this suite.
+# them selects this suite. Each loop runs /bin/bash and `bash`: Linux CI runs
+# bash 5 twice, a Mac with no Homebrew bash runs bash 3.2 twice. A protected
+# deny case raises the gate's deadline to 20 s, above the 6 s default so a
+# loaded bash 3.2 scan is not refused as unverified, low enough that a hung scan
+# fails fast.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -17,14 +21,6 @@ call_with_shell() {
   payload=$(jq -nc --arg cwd "$TREE" --arg command "$2" '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   # shellcheck disable=SC2016 # the inner shell expands its positional parameters
   run "$1" -c 'printf "%s" "$1" | "$2" "$3"' _ "$payload" "$1" "$HOOK"
-}
-
-# slow_scan_deadline: give the tree's gate a deadline far above the 6 s default, so
-# a bash 3.2 scan under the runner's parallel load is not refused as unverified
-# instead of denied as protected.
-slow_scan_deadline() {
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60/' "$HOOK"
-  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60' "$HOOK"
 }
 
 @test "the raw pre-filter lets a command exit when no assignment can complete a guarded spelling, and sends every shape that can on to the gate" {
@@ -84,9 +80,10 @@ slow_scan_deadline() {
   # file, so the test holds wherever bats starts.
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
-  slow_scan_deadline
-  # Where /bin/bash and bash are one shell (Linux CI, a Mac with no Homebrew
-  # bash) the loop runs it twice: the bash 3.2 half is local-only.
+  # Under the shipped 6 s deadline, before it is raised below, so the denial is pinned there too.
+  call_with_shell "$(command -v bash)" 'P=CLAUDE.m?; printf x > $P'
+  denied || return 1
+  set_scan_deadline "$HOOK" 20
   for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'P=( CLAUDE.m? ); printf x > $P'; do
     for shell in /bin/bash "$(command -v bash)"; do
       echo "case: $shell denied: $command"
@@ -103,7 +100,7 @@ slow_scan_deadline() {
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
-  slow_scan_deadline
+  set_scan_deadline "$HOOK" 20
   for command in 'A=1; echo $A > CLAUDE.m?' 'A=1; echo $A >> CLAUDE.[m]d'; do
     for shell in /bin/bash "$(command -v bash)"; do
       echo "case: $shell denied: $command"
@@ -120,7 +117,7 @@ slow_scan_deadline() {
   spellings_tree
   touch "$TREE/CLAUDE.md"
   cd "$TREE"
-  slow_scan_deadline
+  set_scan_deadline "$HOOK" 20
   # With its quotes or backslash removed, the redirect reads as one to /dev/null,
   # which the write scan drops; the arm reads it raw, finds a write and expands
   # the glob.
@@ -233,8 +230,7 @@ slow_scan_deadline() {
   spellings_tree
   mkdir -p "$bin"
   ln -s "$(command -v cat)" "$bin/cat"
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0/' "$HOOK"
-  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=0' "$HOOK"
+  set_scan_deadline "$HOOK" 0
   payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=out; ls $D"}}')
   for shell in /bin/bash "$(command -v bash)"; do
     echo "case: $shell"

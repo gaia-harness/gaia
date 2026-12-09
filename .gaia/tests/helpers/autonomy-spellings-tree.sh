@@ -29,6 +29,13 @@ spellings_tree() {
   HOOK="$TREE/.claude/hooks/autonomy-gate.sh"
 }
 
+# set_scan_deadline <hook> <seconds>: set a copy of the gate's scan deadline, and
+# prove it took, so a no-op edit cannot pass for the change.
+set_scan_deadline() {
+  sed -i.bak "s/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=$2/" "$1"
+  grep -qxF "AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=$2" "$1"
+}
+
 # call <tool> <tool_input-json> [PATH]: run the tree's gate on one call from its root.
 call() {
   local payload

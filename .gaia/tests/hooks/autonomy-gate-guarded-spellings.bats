@@ -59,8 +59,7 @@ long_benign_heredoc() {
   cp "$HOOK" "$trace_hook"
   sed -i.bak 's/^_gate_scripts=/echo past-the-pre-filter >\&2; exit 0; &/' "$trace_hook"
   grep -qF 'echo past-the-pre-filter >&2; exit 0; _gate_scripts=' "$trace_hook"
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60/' "$trace_hook"
-  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60' "$trace_hook"
+  set_scan_deadline "$trace_hook" 60
   payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$trace_hook"
@@ -74,8 +73,7 @@ long_benign_heredoc() {
   # The full scan runs against a copy with a deadline no loaded runner outruns,
   # so the denial is the protected path's and not the unverified-command
   # fallback's.
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60/' "$HOOK"
-  grep -qxF 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=60' "$HOOK"
+  set_scan_deadline "$HOOK" 60
   payload=$(jq -nc --arg cwd "$TREE" --arg command 'D=.claude; rm $D/hooks/h.sh' \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$payload" "$HOOK"
