@@ -329,7 +329,7 @@ describe('a Major left open on a protected path', () => {
     );
   });
 
-  test('unattended, a protected Major fires the signal and escalates with no challenger', async () => {
+  test('unattended, a cited refute is challenged first and the run reaches the default tail', async () => {
     const {context, log, steps} = protectedMajor({
       challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
       isUnattended: true,
@@ -337,7 +337,17 @@ describe('a Major left open on a protected path', () => {
 
     await runDefaultFlow(context, steps);
 
-    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
+    expect(log).toContain('challenge first-review#1');
+    expect(log.some((line) => line.startsWith('specialist'))).toBe(false);
+    expect(log).toContain('worthiness');
+  });
+
+  test('unattended, a Major that stands is challenged and then escalates', async () => {
+    const {context, log, steps} = protectedMajor({isUnattended: true});
+
+    await runDefaultFlow(context, steps);
+
+    expect(log.at(-2)).toBe('challenge first-review#1');
     expect(log.at(-1)).toMatch(
       /^specialist specialist: audit, then specialist/
     );

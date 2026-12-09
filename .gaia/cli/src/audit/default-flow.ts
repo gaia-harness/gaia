@@ -138,18 +138,14 @@ export const runDefaultFlow = async (
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
 
-  let signal = steps.specialistAuditSignal(context, findings);
-
-  // A discarded security test parks before any further model call, escalating
-  // run or not. An escalating run then goes straight to the specialist flow,
-  // whose judge settles the Majors, so no challenger runs first; otherwise a
-  // refuted Major can lower the signal, so it is read again.
+  // A discarded security test parks before any model call. The challenger then
+  // looks at every open, non-security protected Major in every mode, and the
+  // signal is read only afterwards, so an unattended run escalates only on
+  // what the challenger left standing.
   parkOnDiscardedTest(context);
+  await challengeProtectedMajors(context, steps);
 
-  if (!(signal.isFired && context.isUnattendedAutonomy)) {
-    await challengeProtectedMajors(context, steps);
-    signal = steps.specialistAuditSignal(context, findings);
-  }
+  const signal = steps.specialistAuditSignal(context, findings);
 
   context.state.specialistAuditSignal = signal;
   logEvent(context, {kind: 'specialist-audit-signal', ...signal});

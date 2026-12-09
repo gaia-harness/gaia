@@ -31697,12 +31697,9 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
-  let signal = steps.specialistAuditSignal(context, findings);
   parkOnDiscardedTest(context);
-  if (!(signal.isFired && context.isUnattendedAutonomy)) {
-    await challengeProtectedMajors(context, steps);
-    signal = steps.specialistAuditSignal(context, findings);
-  }
+  await challengeProtectedMajors(context, steps);
+  const signal = steps.specialistAuditSignal(context, findings);
   context.state.specialistAuditSignal = signal;
   logEvent(context, { kind: "specialist-audit-signal", ...signal });
   if (signal.isFired && context.isUnattendedAutonomy) {
