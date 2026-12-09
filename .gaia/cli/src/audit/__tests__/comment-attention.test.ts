@@ -115,9 +115,25 @@ describe('judged against', () => {
     );
 
     expect(text).toContain(
-      'No requirements: distillation failed (the distiller returned no requirement list twice); the audit stopped before judging anything.'
+      'No requirements: distillation failed; the audit stopped before judging anything.'
     );
     expect(text).not.toContain('stopped before reading its sources');
+  });
+
+  test('a failed distillation published after the head moved still shows the warning', () => {
+    const text = renderComment(
+      summary({
+        isDistillationFailed: true,
+        reason: 'the PR head abc1234 is not the audited head',
+        requirements: [],
+        sources: undefined,
+        verdict: 'parked',
+      })
+    );
+
+    expect(text).toContain(
+      'No requirements: distillation failed; the audit stopped before judging anything.'
+    );
   });
 });
 

@@ -1,7 +1,7 @@
 /** What the summary comment says the audit judged against. */
 import type {BriefSources} from './brief.js';
 import {NO_REQUIREMENTS_LINE} from './brief.js';
-import {cell, listAnd, plural} from './comment-format.js';
+import {listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
 // The sources read, with no closing period, then the note on capture rows
@@ -80,10 +80,11 @@ export const judgedAgainstLines = (summary: AuditSummary): string[] => {
   if (summary.sources === undefined) {
     // A failed distillation parks out of `buildBrief` before `state.sources`
     // is set; the flow records the park, since a publish that moved the head
-    // rewrites the reason.
+    // rewrites the reason. The reason is not repeated here: the opening line
+    // already gives it, and after a moved head it no longer names the distiller.
     if (summary.isDistillationFailed === true) {
       return [
-        `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, '')}); the audit stopped before judging anything.`,
+        'No requirements: distillation failed; the audit stopped before judging anything.',
       ];
     }
 

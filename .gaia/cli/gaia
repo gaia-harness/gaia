@@ -31669,7 +31669,7 @@ var judgedAgainstLines = (summary) => {
   if (summary.sources === void 0) {
     if (summary.isDistillationFailed === true) {
       return [
-        `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, "")}); the audit stopped before judging anything.`
+        "No requirements: distillation failed; the audit stopped before judging anything."
       ];
     }
     return [
