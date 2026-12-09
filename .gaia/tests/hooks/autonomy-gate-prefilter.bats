@@ -16,7 +16,7 @@ setup() {
   spellings_tree
   mkdir -p "$bin"
   ln -s "$(command -v cat)" "$bin/cat"
-  # A bare glob's write scan (has_write_spelling) runs sed; without it that scan sees no write.
+  # A bare glob's write scan (has_write_spelling) runs sed and reports a write when it cannot; without sed the bare-glob must-exit cases would be admitted.
   ln -s "$(command -v sed)" "$bin/sed"
   # /bin/bash is bash 3.2 on macOS, where the pre-filter's splitting and array
   # expansion behave differently from the bash bats runs under.
@@ -82,6 +82,29 @@ setup() {
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied || return 1
     grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a payload whose command assembles a protected path through JSON unicode escapes reaches the gate and is denied as protected with the switch live" {
+  local bin="$BATS_TEST_TMPDIR/catonly" backslash payload shell escaped
+  spellings_tree
+  mkdir -p "$bin"
+  ln -s "$(command -v cat)" "$bin/cat"
+  # Built at run time: a literal escape in this file is one an editor may decode.
+  backslash=$(printf '\134')
+  for escaped in "F=CLAUDE; rm \$F${backslash}u002e${backslash}u006d${backslash}u0064" \
+    "D=.claude; rm ${backslash}u0024D/hooks/h.sh"; do
+    payload="{\"session_id\":\"s1\",\"cwd\":\"$TREE\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$escaped\"}}"
+    for shell in /bin/bash "$(command -v bash)"; do
+      echo "case: $shell reaches the gate: $escaped"
+      run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+      [[ "$output" == *"_gate_scripts="* ]] || return 1
+    done
+    echo "case: denied with the switch live: $escaped"
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    denied || return 1
+    grep -qF -- 'governs the harness itself' <<<"$output" || return 1
   done
 }
 
