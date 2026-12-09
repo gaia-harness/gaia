@@ -78,10 +78,10 @@ An interrupted run writes the record and the comment, and posts no `GAIA-Audit` 
 A park that stopped on findings writes them, with every other Critical or Major still standing, numbered, to `stopping-<pr>.json` in the protected folder; any other park, and a clean publish once it lands, empties it. A person accepts one as by design by typing `audit-accept <pr> <n>: <reason>` as the whole prompt of an interactive session on the branch. The UserPromptSubmit grant hook (`.claude/hooks/audit-loop-grant.sh`) records it to `accept-<head>.json`, copying the finding from the stopping file, never from the prompt; Claude's tools cannot write that folder, so only a typed line makes an accept. Any finding park is acceptable, Critical and security included; a CI-red or gate park is not, nor is one listing more findings than the accept line can number, whose comment says so.
 
 - **Same head and merge base, every stopping finding accepted, the park thrown after the last stage**: the next run publishes clean with no model call, the record gains `accepted`, and the summary reads `Accepted by a person as by design: <location> <finding>. Reason: <reason>`; an accepted security finding shows only as a count.
-- **Same, but the park cut the flow short** (the judge's, for one): the accepts enter the brief as rulings and the next run runs the PR review and everything after it, whichever flow parked. Its verdict is the run's own.
+- **Same, but the park cut the flow short** (the judge's, for one): the accepts, security ones aside, enter the brief as rulings and the next run runs the PR review and everything after it, whichever flow parked. Its verdict is the run's own.
 - **A new head or merge base, or the same ones with only some accepted**: each accept enters the brief as a human ruling, and the audit runs as usual.
 
-A security finding's accept never enters the brief, which every audit child reads, so in the last case above it binds nothing.
+A security finding's accept never enters the brief, which every audit child reads. It still clears a park that ran every stage and routes the rerun of one that cut the flow short, so it binds nothing only in the last case above.
 
 No accept counts for a pull request that changes the files that record one (the grant hook, the guard that keeps Claude from scheduling the line, every library either loads, the settings that register them): none clears its head or enters its brief, and the park comment says so. They run from the audited branch's own tree, so a changed one is code under review.
 

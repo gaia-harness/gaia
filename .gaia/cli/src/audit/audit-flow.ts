@@ -106,7 +106,8 @@ export const auditFlow: AuditFlow = async (session) => {
   }
 
   // This head's own accepts are rulings too: they did not end the run above,
-  // and a person's ruling still binds the judging.
+  // and a person's ruling still binds the judging, except a security accept,
+  // which `acceptRulings` drops.
   const rulings =
     state.isAcceptUnavailable ?
       []

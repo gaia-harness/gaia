@@ -245,7 +245,8 @@ export const acceptedPark = (
 /**
  * Every accept recorded on another head of this PR, as rulings for the
  * brief: on a new head a person's accept binds the judging steps but clears
- * nothing by itself.
+ * nothing by itself. A security accept binds nothing there: `acceptRulings`
+ * drops it.
  */
 export const earlierAccepts = (
   context: AcceptContext,
