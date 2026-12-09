@@ -137,7 +137,7 @@ const parkCommentArguments = (
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
-    /** Reposts the summary, with the "What you can do" block or the stopping findings quoted. */
+    /** Reposts the summary, with the "What you can do" block, or with Unfixed leaving out the stopping findings the park comment quotes. */
     postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
     statusHead: string;

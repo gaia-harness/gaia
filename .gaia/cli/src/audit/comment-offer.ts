@@ -81,7 +81,8 @@ const offerLine = (signal: SpecialistAuditSignal): string => {
 export const offerLines = (summary: AuditSummary): string[] => {
   const signal = summary.specialistAuditSignal;
 
-  // The run line's `audit=` records the route; the visible comment says
+  // The verdict record's `route` records it (the run line's `audit=` reads
+  // `specialist` for light and specialist alike); the visible comment says
   // nothing about a route that needs no one's attention.
   if (summary.route === 'light') return [];
 
