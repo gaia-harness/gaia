@@ -14,11 +14,11 @@
 # back to an allow list.
 #
 # HONEST LIMITS. --restricted leaves managed settings in force, so an organization's
-# managed allow row could still add a grant; the tree check after each attempt is
-# the backstop there. That check sees branch, HEAD, tree and porcelain status, so it
-# does not see a git-ignored path, or a further edit to a file already dirty before
-# the spawn. It catches a move after the fact and restores nothing, which is why it
-# stops for a human. The child's restricted launch also ignores user settings, so a
+# managed allow row could still add a grant; the driver's tree check after each
+# read-only model call is the backstop there. That check sees branch, HEAD, tree and
+# porcelain status, so it does not see a git-ignored path, or a further edit to a file
+# already dirty before the spawn. It catches a move after the fact and restores
+# nothing, which is why it parks the audit for a human. The child's restricted launch also ignores user settings, so a
 # provider or auth set in user `env` or `apiKeyHelper` does not reach it.
 # shellcheck disable=SC2016
 

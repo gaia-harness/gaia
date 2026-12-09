@@ -120,8 +120,7 @@ chore_deps_pull_request() {
 
 # --- a bypass pull request makes no base lookup -----------------------------------
 #
-# Neither bypass reads a branch-own digest, so the gate decides them before it
-# asks GitHub for the base branch tip. Each state below would deny any pull
+# The gate decides both bypasses before it asks GitHub for the base branch tip. Each state below would deny any pull
 # request that did need the tip: the branches endpoint fails, or the tip it
 # reports is a commit this checkout does not hold.
 

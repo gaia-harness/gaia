@@ -30,7 +30,6 @@ setup() {
 .claude/hooks/lib/audit-scope.sh
 .claude/hooks/lib/audit-machinery.sh
 .claude/hooks/lib/audit-base-provenance.sh
-.claude/hooks/lib/audit-digest.sh
 .claude/hooks/lib/gaia-version.sh
 .claude/hooks/lib/audit-bypass-stamp.sh
 .claude/hooks/lib/cross-repo-refusal.sh

@@ -52,7 +52,6 @@
     ".claude/hooks/lib/audit-base-provenance.sh": "owned",
     ".claude/hooks/lib/audit-branch-patch.sh": "owned",
     ".claude/hooks/lib/audit-bypass-stamp.sh": "owned",
-    ".claude/hooks/lib/audit-digest.sh": "owned",
     ".claude/hooks/lib/audit-light-route-lib.sh": "owned",
     ".claude/hooks/lib/audit-loop-write-scan.sh": "owned",
     ".claude/hooks/lib/audit-machinery.sh": "owned",
@@ -852,7 +851,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-09T22:17:30.844Z",
+  "generated": "2026-12-09T23:06:49.687Z",
   "regions": [],
   "version": "2.3.1"
 }

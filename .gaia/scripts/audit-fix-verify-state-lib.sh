@@ -2,10 +2,9 @@
 #
 # Repository-state helpers for audit-fix-verify.sh: the ENFORCEMENT_PATHS
 # list, the pin digest and its check, the snapshot of HEAD, index, dirty map
-# and untracked list, the delta of a snapshot from a baseline, and the judged
-# path map the check records and settled compares. Sourced by audit-fix-verify.sh
+# and untracked list, and the delta of a snapshot from a baseline. Sourced by audit-fix-verify.sh
 # from its own directory, so a pinned copy sources the pinned library; the
-# baseline-<r>.json shape these helpers read lives in that script's header.
+# baseline shape these helpers read lives in that script's header.
 #
 # Reads the caller's ROOT, TEMPORARY_DIRECTORY and _here.
 
@@ -32,7 +31,7 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-loop-state-lib.sh'     # state schema, locking and line parsing
   '.gaia/scripts/audit-fix-verify.sh'         # this verifier
   '.gaia/scripts/branch-name-lib.sh'          # branch key every state path derives from
-  '.gaia/scripts/main-root-lib.sh'            # main-checkout resolution for every state path
+  '.gaia/scripts/main-root-lib.sh'            # main-checkout resolution for the grant hook, its write guard and the merge gate
   '.gaia/scripts/exclusive-lock-lib.sh'       # the state file's lock
   '.claude/settings.json'                     # hook registrations and env knobs
   '.claude/settings.local.json'               # machine-local overrides of the same
@@ -53,12 +52,11 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-fix-verify-state-lib.sh' # this list, and this verifier's snapshot, delta and pin helpers
   '.gaia/scripts/audit-fix-verify-check-lib.sh' # this verifier's check subcommand
   '.gaia/scripts/audit-fix-verify-tests-lib.sh' # this verifier's lost-test check
-  '.claude/hooks/lib/audit-digest.sh'         # branch digests the check subcommand sources from the tree
-  '.claude/hooks/lib/audit-scope.sh'          # the digest's ownership classifier, loaded from the tree
+  '.claude/hooks/lib/audit-scope.sh'          # the ownership classifier the merge gate and member resolution load
   '.claude/hooks/lib/audit-scope-release.sh'  # the ownership classifier's release-change skip, loaded from the tree
-  '.claude/hooks/lib/audit-machinery.sh'      # the digest's machinery path list, loaded from the tree
-  '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the digest keys, loaded from the tree
-  '.claude/hooks/lib/audit-base-provenance.sh' # the digest's base and provenance resolution, loaded from the tree
+  '.claude/hooks/lib/audit-machinery.sh'      # the machinery path list the light route and base resolution load
+  '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the light route reads
+  '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and member resolution load
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
   '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
@@ -84,7 +82,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting
   '.claude/hooks/lib/autonomy-assignments.sh' # the autonomy gate's plain-assignment expansion
   '.claude/hooks/lib/autonomy-guarded-spellings.sh' # the path spellings the autonomy gate arms on
-  '.gaia/scripts/audit-key-lib.sh'            # the audit key; pinned, but audit-digest.sh loads the tree copy
+  '.gaia/scripts/audit-key-lib.sh'            # the key branch state and artifacts are named under
 )
 
 _git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$ROOT" "$@"; }
@@ -216,22 +214,4 @@ compute_delta() {
     LC_ALL=C comm -23 "$current_directory/base_untracked.txt" "$current_directory/untracked.txt"
   } | LC_ALL=C sort -u >"$current_directory/d_unt"
   return 0
-}
-
-# Writes $1/judged.json from the snapshot in $1: each path whose working
-# content differs from HEAD, and each untracked path, mapped to its
-# working-content blob hash (or deleted, or unreadable). Untracked paths are
-# hashed here, unlike in the baseline, so a later edit to a new file shows.
-judged_paths() {
-  local snapshot_directory="$1" file_path content_hash
-  : >"$snapshot_directory/untracked.tsv"
-  while IFS= read -r file_path; do
-    [ -n "$file_path" ] || continue
-    content_hash="$(_git hash-object -- "$file_path" 2>/dev/null)" || content_hash='unreadable'
-    printf '%s\t%s\n' "$content_hash" "$file_path" >>"$snapshot_directory/untracked.tsv"
-  done <"$snapshot_directory/untracked.txt"
-  jq -Rn --slurpfile dirty "$snapshot_directory/dirty.json" \
-    '$dirty[0] + ([inputs | capture("^(?<content_hash>[^\t]*)\t(?<file_path>.*)$")]
-      | map({key: .file_path, value: .content_hash}) | from_entries)' \
-    <"$snapshot_directory/untracked.tsv" >"$snapshot_directory/judged.json"
 }

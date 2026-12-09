@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# audit-machinery.sh: the one machinery path list for the audit.
+# audit-machinery.sh: the shell side's machinery path list for the audit.
 # Sourced, never executed; does no work at source time.
 #
 # Generating rule: every file whose bytes can change what the audit reviews,
@@ -9,7 +9,10 @@
 # guard too, so treat AUDIT_MACHINERY_PATHS as a naming aid for the roster
 # and for review, never as a security boundary on its own.
 #
-# One literal list, no second copy anywhere. Entries ending in `/**` are
+# The audit driver keeps a separate list under its own rule, the files it loads
+# from the merge base (trustedMachineryPaths in .gaia/cli/src/audit/machinery.ts).
+# The two are not copies of one set, and nothing keeps them in step: a path
+# added to one is not added to the other. Entries ending in `/**` are
 # directory prefixes (every tracked file under them is machinery); an entry
 # carrying any other `*` is a pattern whose `*` stays inside one path segment;
 # every other entry is an exact path.
