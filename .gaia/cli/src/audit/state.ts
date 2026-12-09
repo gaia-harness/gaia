@@ -171,6 +171,8 @@ export type AuditState = {
   fixes: FixRecord[];
   /** The branch changes what records an accept, so no accept counts for it. */
   isAcceptUnavailable?: boolean;
+  /** The requirement distiller failed twice, so the audit judged nothing. */
+  isDistillationFailed?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
    * person's accepts may clear the head with nothing run again.

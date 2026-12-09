@@ -137,15 +137,15 @@ const parkCommentArguments = (
 const postStatusAndHandOff = (
   context: PublishContext,
   target: {
-    /** Puts the "What you can do" block in the summary comment. */
-    postParkBlock: () => void;
+    /** Reposts the summary, with the "What you can do" block or the stopping findings quoted. */
+    postSummary: (isWithParkBlock: boolean, isQuoted?: boolean) => void;
     repository: string;
     statusHead: string;
     stopping: readonly StoppingFinding[];
   },
   summary: AuditSummary & {verdict: 'clean' | 'parked'}
 ): void => {
-  const {postParkBlock, repository, statusHead, stopping} = target;
+  const {postSummary, repository, statusHead, stopping} = target;
   const {effects, machineryRoot, pr, root} = context;
   const gaiaVersion = (
     effects.readFile(path.join(root, '.gaia/VERSION')) ?? ''
@@ -170,7 +170,12 @@ const postStatusAndHandOff = (
   // Without the rendered park comment the person would have no way on: the
   // summary comment, which left the block to it, takes it back.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
-    postParkBlock();
+    postSummary(true);
+  }
+
+  // The park comment quotes the stopping findings, so Unfixed omits them.
+  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
+    postSummary(false, true);
   }
 
   succeeded(
@@ -335,7 +340,7 @@ export const publishVerdict = (
     );
   }
 
-  const postSummary = (isWithParkBlock: boolean): void => {
+  const postSummary = (isWithParkBlock: boolean, isQuoted = false): void => {
     upsertSummaryComment(
       context,
       repository,
@@ -349,7 +354,7 @@ export const publishVerdict = (
               reason: published.reason,
             })
           : [],
-          isWithParkBlock ? stopping : []
+          isWithParkBlock || isQuoted ? stopping : []
         )
       )
     );
@@ -374,9 +379,7 @@ export const publishVerdict = (
   postStatusAndHandOff(
     context,
     {
-      postParkBlock: () => {
-        postSummary(true);
-      },
+      postSummary,
       repository,
       statusHead,
       stopping,

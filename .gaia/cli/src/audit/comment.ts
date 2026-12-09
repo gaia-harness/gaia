@@ -17,6 +17,7 @@ import {
   asSentenceEnd,
   capitalized,
   cell,
+  defuseMarkup,
   duration,
   isSpecialistAudit,
   money,
@@ -59,6 +60,8 @@ export type AuditSummary = {
   head: string;
   /** No accept counts for this branch; see `AuditState`. */
   isAcceptUnavailable?: boolean;
+  /** The distiller failed; see `AuditState`. */
+  isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
@@ -147,7 +150,7 @@ const openingLines = (summary: AuditSummary): string[] => {
   const line =
     summary.verdict === 'clean' ?
       `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration(summary.wallSeconds)}.`
-    : `${capitalized(summary.verdict)} because ${asSentenceEnd(summary.reason)}`;
+    : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason))}`;
 
   return [`## GAIA audit: ${summary.verdict}`, '', line];
 };
@@ -187,7 +190,10 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
 /** The specialist audit's rulings and oracle results, folded. */
 const specialistDetails = (summary: AuditSummary): string[] => {
   const body = [
-    ...bulletSection('### Challenger and judge rulings', summary.rulings),
+    ...bulletSection(
+      '### Challenger and judge rulings',
+      summary.rulings.map(cell)
+    ),
     ...(summary.oracles === '' ? [] : [...oracleSection(summary.oracles), '']),
   ];
 

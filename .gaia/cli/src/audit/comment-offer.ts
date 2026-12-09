@@ -74,17 +74,16 @@ const offerLine = (signal: SpecialistAuditSignal): string => {
 };
 
 /**
- * Why the specialist audit ran or was offered: a light route, an unattended
- * escalation (the default flow set the signal), the flag, or the offer.
+ * Why the specialist audit ran or was offered: an unattended escalation (the
+ * default flow set the signal), the flag, or the offer. A light route says
+ * nothing.
  */
 export const offerLines = (summary: AuditSummary): string[] => {
   const signal = summary.specialistAuditSignal;
 
-  if (summary.route === 'light') {
-    return [
-      `Light route: ${summary.routeReason}; challengers, fix reviews and the PR review were skipped.`,
-    ];
-  }
+  // The run line's `audit=` records the route; the visible comment says
+  // nothing about a route that needs no one's attention.
+  if (summary.route === 'light') return [];
 
   if (isSpecialistAudit(summary)) {
     return [

@@ -2,6 +2,7 @@
 import {
   asSentenceEnd,
   cell,
+  defuseMarkup,
   duration,
   modelDisplayName,
   money,
@@ -115,8 +116,13 @@ export const oracleSection = (oracles: string): string[] => {
     '### Oracles (advisory)',
     '',
     ...(rows.length === 0 ?
-      [oracles]
-    : ['| Oracle | Result |', '| --- | --- |', ...rows, ...advisories]),
+      [defuseMarkup(oracles)]
+    : [
+        '| Oracle | Result |',
+        '| --- | --- |',
+        ...rows,
+        ...advisories.map(defuseMarkup),
+      ]),
   ];
 };
 

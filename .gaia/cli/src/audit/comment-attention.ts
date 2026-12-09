@@ -21,7 +21,7 @@ const findingRow = (
   isFolded: boolean
 ): string[] =>
   leadRowLines({
-    head: `- **${finding.severity}** ${codeSpan(cell(rowLocation(finding)))}`,
+    head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, ' ').trim())}`,
     isFolded,
     summary: cell(finding.summary),
     tail,
@@ -110,7 +110,11 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   for (const finding of summary.findings.filter((entry) =>
     isBlocking(entry, stopping)
   )) {
-    if (finding.question !== undefined && finding.isSecurity) {
+    if (
+      finding.isSecurity &&
+      (finding.question !== undefined ||
+        finding.challenger === 'requirement-conflict')
+    ) {
       hasSecurityQuestion = true;
     } else if (hasQuestionRow(finding, stopping)) {
       items.push(
@@ -141,7 +145,7 @@ export const refutedSection = (findings: readonly Finding[]): string[] => {
       findingRow(
         finding,
         ` ${finding.refutation?.by ?? (finding.outcome === 'disputed' ? 'Requirements' : 'Challenger')}: ${asSentenceEnd(cell(finding.refutation?.reason ?? '') || 'no reason recorded')}`,
-        false
+        true
       )
     );
 

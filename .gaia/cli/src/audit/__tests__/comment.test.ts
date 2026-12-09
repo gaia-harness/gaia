@@ -59,7 +59,9 @@ describe('renderComment', () => {
     expect(text).toContain(
       'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.'
     );
-    expect(text).not.toContain('Judged against');
+    expect(text).toContain(
+      'Judged against the PR description, issue #7, and 29 captured prompts from 2 sessions: 0 requirements.'
+    );
   });
 
   test('unfixed and security findings share one subject in the offer clause', () => {
@@ -193,9 +195,9 @@ describe('renderComment', () => {
   });
 
   test('a specialist run with no rulings and no oracles folds nothing', () => {
-    expect(renderComment(summary({route: 'light'}))).not.toContain(
-      'Challenger rulings and oracles'
-    );
+    expect(
+      renderComment(summary({oracles: '', route: 'specialist', rulings: []}))
+    ).not.toContain('Challenger rulings and oracles');
   });
 
   test('a quiet offer that did not fire is not mentioned', () => {
@@ -431,12 +433,26 @@ describe('renderComment', () => {
         '### Refuted',
         '',
         '- **Major** `src/a.ts:4` The guard is missing. Challenger: guard at src/a.ts:9.',
+        '  <details><summary>Full finding</summary>',
+        '',
+        '  The guard is missing. It lets a bad path in.',
+        '',
+        '  </details>',
         '- **Major** `src/a.ts:8` Unchecked input. Judge: the caller checks it first.',
+        '  <details><summary>Full finding</summary>',
+        '',
+        '  Unchecked input.',
+        '',
+        '  </details>',
         '- **Major** `src/a.ts:12` Retries are unbounded. Requirements: Q3 allows it.',
+        '  <details><summary>Full finding</summary>',
+        '',
+        '  Retries are unbounded.',
+        '',
+        '  </details>',
         '',
       ].join('\n')
     );
-    expect(text).not.toContain('bad path');
     expect(text).not.toContain('no guard');
   });
 

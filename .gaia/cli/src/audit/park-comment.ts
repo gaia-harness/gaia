@@ -23,7 +23,7 @@ const quoteLines = (
   findings: readonly StoppingFinding[],
   reason: string
 ): string[] => {
-  if (findings.length === 0) return [quoted(reason)];
+  if (findings.length === 0) return [quoted(defuseMarkup(reason))];
 
   const isNumbered = findings.length > 1;
 

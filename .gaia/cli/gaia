@@ -27492,8 +27492,9 @@ var findVerdict = (reply, keywords) => {
 };
 var verdictDetail = (keyword, line) => (
   // Only a separator right after the keyword goes: a later colon belongs to
-  // a `file:line` the reply cites.
-  line.slice(keyword.length).replace(/^[\s*`]*[:\-–—]?\s*/, "").trim()
+  // a `file:line` the reply cites. A backtick goes only when it closes a
+  // keyword written as code (`REFUTED`:), never when it opens a cited span.
+  line.slice(keyword.length).replace(/^[\s*]*(?:`+(?=[\s*:\-–—]|$))?[\s*]*[:\-–—]?\s*/, "").trim()
 );
 
 // src/audit/model.ts
@@ -30816,6 +30817,64 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
   return fix;
 };
 
+// src/audit/comment-format.ts
+var SECONDS_PER_HOUR = 3600;
+var SECONDS_PER_MINUTE = 60;
+var money = (dollars) => `$${dollars.toFixed(2)}`;
+var twoDigits = (value) => String(value).padStart(2, "0");
+var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
+var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?details\b)/gi, "< ");
+var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
+var codeSpan = (text) => {
+  const longestRun = Math.max(
+    0,
+    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
+  );
+  if (longestRun === 0) return `\`${text}\``;
+  const fence2 = "`".repeat(longestRun + 1);
+  return `${fence2} ${text} ${fence2}`;
+};
+var asSentenceEnd = (reason) => {
+  const text = reason.trim() || "no reason was recorded";
+  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
+  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
+};
+var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
+var capitalized = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+var modelDisplayName = (id) => {
+  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
+  if (match === null) return id;
+  const [, family = "", major = "", minor] = match;
+  const version2 = minor === void 0 ? major : `${major}.${minor}`;
+  return `${capitalized(family)} ${version2}`;
+};
+var isSpecialistRoute = (route) => route === "light" || route === "specialist";
+var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
+var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
+var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
+var endsSentence = (text, index) => {
+  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
+    return false;
+  }
+  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
+  return !ABBREVIATIONS.has(word.toLowerCase());
+};
+var firstSentence = (text) => {
+  const flat = text.replaceAll(/\s+/g, " ").trim();
+  let isInCode = false;
+  for (let index = 0; index < flat.length; index += 1) {
+    const character = flat[index] ?? "";
+    if (character === "`") {
+      isInCode = !isInCode && flat.includes("`", index + 1);
+    }
+    if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
+      return flat.slice(0, index + 1);
+    }
+  }
+  return flat;
+};
+
 // src/audit/judge.ts
 var judgeDecisions = ["park", "redirect", "refute"];
 var judgeOutputSchema = external_exports.object({
@@ -31278,10 +31337,8 @@ var judgeStanding = async (flow, why) => {
       }
       if (ruling.decision === "refute") {
         finding.outcome = "refuted";
-        finding.refutation = {
-          by: "Judge",
-          reason: ruling.reasoning.slice(0, 300)
-        };
+        const reason = firstSentence(ruling.reasoning);
+        finding.refutation = { by: "Judge", reason };
       } else {
         await followRedirect(flow, finding, ruling.approach);
       }
@@ -31541,7 +31598,12 @@ var auditFlow = async (session) => {
       runFolder: preflight.runFolder
     },
     call
-  );
+  ).catch((error62) => {
+    if (error62 instanceof AuditStop && error62.verdict === "parked") {
+      state.isDistillationFailed = true;
+    }
+    throw error62;
+  });
   state.requirements = brief.requirements;
   state.sources = brief.sources;
   const context = {
@@ -31565,64 +31627,6 @@ var auditFlow = async (session) => {
   } finally {
     releaseExcluded(context);
   }
-};
-
-// src/audit/comment-format.ts
-var SECONDS_PER_HOUR = 3600;
-var SECONDS_PER_MINUTE = 60;
-var money = (dollars) => `$${dollars.toFixed(2)}`;
-var twoDigits = (value) => String(value).padStart(2, "0");
-var duration3 = (seconds) => seconds >= SECONDS_PER_HOUR ? `${Math.floor(seconds / SECONDS_PER_HOUR)}h${twoDigits(Math.floor(seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE))}m` : `${Math.floor(seconds / SECONDS_PER_MINUTE)}m${twoDigits(seconds % SECONDS_PER_MINUTE)}s`;
-var defuseMarkup = (text) => text.replaceAll("<!--", "<!- -").replaceAll("-->", "- ->").replaceAll(/<(?=\/?details\b)/gi, "< ");
-var cell = (text) => defuseMarkup(text).replaceAll("|", String.raw`\|`).replaceAll(/\s+/g, " ").trim();
-var codeSpan = (text) => {
-  const longestRun = Math.max(
-    0,
-    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
-  );
-  if (longestRun === 0) return `\`${text}\``;
-  const fence2 = "`".repeat(longestRun + 1);
-  return `${fence2} ${text} ${fence2}`;
-};
-var asSentenceEnd = (reason) => {
-  const text = reason.trim() || "no reason was recorded";
-  const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
-  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
-};
-var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
-var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
-var capitalized = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-var modelDisplayName = (id) => {
-  const match = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id);
-  if (match === null) return id;
-  const [, family = "", major = "", minor] = match;
-  const version2 = minor === void 0 ? major : `${major}.${minor}`;
-  return `${capitalized(family)} ${version2}`;
-};
-var isSpecialistRoute = (route) => route === "light" || route === "specialist";
-var isSpecialistAudit = (summary) => isSpecialistRoute(summary.route) || summary.route === "none" && summary.isSpecialistRequested;
-var totalCost = (summary) => summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);
-var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
-var endsSentence = (text, index) => {
-  if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
-    return false;
-  }
-  const word = text.slice(text.lastIndexOf(" ", index) + 1, index).replace(/^["'(*[]+/, "");
-  return !ABBREVIATIONS.has(word.toLowerCase());
-};
-var firstSentence = (text) => {
-  const flat = text.replaceAll(/\s+/g, " ").trim();
-  let isInCode = false;
-  for (let index = 0; index < flat.length; index += 1) {
-    const character = flat[index] ?? "";
-    if (character === "`") {
-      isInCode = !isInCode && flat.includes("`", index + 1);
-    }
-    if (!isInCode && ".!?".includes(character) && endsSentence(flat, index)) {
-      return flat.slice(0, index + 1);
-    }
-  }
-  return flat;
 };
 
 // src/audit/comment-sources.ts
@@ -31660,10 +31664,8 @@ var judgedAgainstLines = (summary) => {
       "Judged against nothing new; a person accepted every finding the last audit of this commit stopped on."
     ];
   }
-  const emptyBrief = emptyBriefLine(summary);
-  if (emptyBrief !== void 0) return [emptyBrief];
   if (summary.sources === void 0) {
-    if (summary.reason.includes("distiller")) {
+    if (summary.isDistillationFailed === true) {
       return [
         `No requirements: distillation failed (${cell(summary.reason).replace(/\.$/, "")}); the audit stopped before judging anything.`
       ];
@@ -31674,7 +31676,11 @@ var judgedAgainstLines = (summary) => {
   }
   const { dropped, read } = sourcesText(summary.sources);
   const count = summary.requirements.length;
-  return count === 0 ? [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
+  const emptyBrief = emptyBriefLine(summary);
+  if (count === 0) {
+    return emptyBrief === void 0 ? [`Judged against ${read}. ${NO_REQUIREMENTS_LINE}${dropped}`] : [`Judged against ${read}: 0 requirements.${dropped}`, emptyBrief];
+  }
+  return [`Judged against ${read}: ${plural2(count, "requirement")}.${dropped}`];
 };
 
 // src/audit/gate-paths.ts
@@ -32431,7 +32437,7 @@ var renderLeftovers = (entries) => {
 // src/audit/comment-attention.ts
 var rowLocation = (finding) => `${finding.file || "-"}:${finding.line ?? 0}`;
 var findingRow = (finding, tail, isFolded) => leadRowLines({
-  head: `- **${finding.severity}** ${codeSpan(cell(rowLocation(finding)))}`,
+  head: `- **${finding.severity}** ${codeSpan(rowLocation(finding).replaceAll(/\s+/g, " ").trim())}`,
   isFolded,
   summary: cell(finding.summary),
   tail
@@ -32471,7 +32477,7 @@ var blockingQuestionsSection = (summary) => {
   for (const finding of summary.findings.filter(
     (entry) => isBlocking(entry, stopping)
   )) {
-    if (finding.question !== void 0 && finding.isSecurity) {
+    if (finding.isSecurity && (finding.question !== void 0 || finding.challenger === "requirement-conflict")) {
       hasSecurityQuestion = true;
     } else if (hasQuestionRow(finding, stopping)) {
       items.push(
@@ -32489,7 +32495,7 @@ var refutedSection = (findings) => {
     (finding) => findingRow(
       finding,
       ` ${finding.refutation?.by ?? (finding.outcome === "disputed" ? "Requirements" : "Challenger")}: ${asSentenceEnd(cell(finding.refutation?.reason ?? "") || "no reason recorded")}`,
-      false
+      true
     )
   );
   return rows.length === 0 ? [] : ["### Refuted", "", ...rows, ""];
@@ -32536,11 +32542,7 @@ var offerLine = (signal) => {
 };
 var offerLines = (summary) => {
   const signal = summary.specialistAuditSignal;
-  if (summary.route === "light") {
-    return [
-      `Light route: ${summary.routeReason}; challengers, fix reviews and the PR review were skipped.`
-    ];
-  }
+  if (summary.route === "light") return [];
   if (isSpecialistAudit(summary)) {
     return [
       signal === void 0 ? "Asked for with `--specialist`." : escalationLine(signal)
@@ -32627,7 +32629,12 @@ var oracleSection = (oracles) => {
   return [
     "### Oracles (advisory)",
     "",
-    ...rows.length === 0 ? [oracles] : ["| Oracle | Result |", "| --- | --- |", ...rows, ...advisories]
+    ...rows.length === 0 ? [defuseMarkup(oracles)] : [
+      "| Oracle | Result |",
+      "| --- | --- |",
+      ...rows,
+      ...advisories.map(defuseMarkup)
+    ]
   ];
 };
 var costSection = (summary) => {
@@ -32655,7 +32662,7 @@ var fence = (line, indent2 = "") => [
 ];
 var quoted = (text) => `> ${text.replaceAll("\n", " ")}`;
 var quoteLines = (findings, reason) => {
-  if (findings.length === 0) return [quoted(reason)];
+  if (findings.length === 0) return [quoted(defuseMarkup(reason))];
   const isNumbered = findings.length > 1;
   return findings.flatMap((finding, index) => {
     const label = isNumbered ? `**${finding.number}. ${finding.severity}**` : `**${finding.severity}**`;
@@ -32795,7 +32802,7 @@ var openingOutcome = (findings) => {
   return findingsOutcome(visible);
 };
 var openingLines = (summary) => {
-  const line = summary.verdict === "clean" ? `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}.` : `${capitalized(summary.verdict)} because ${asSentenceEnd(summary.reason)}`;
+  const line = summary.verdict === "clean" ? `${capitalized(openingOutcome(summary.findings))}. ${money(totalCost(summary))}, ${duration3(summary.wallSeconds)}.` : `${capitalized(summary.verdict)} because ${asSentenceEnd(defuseMarkup(summary.reason))}`;
   return [`## GAIA audit: ${summary.verdict}`, "", line];
 };
 var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", ...items.map((item) => `- ${item}`), ""];
@@ -32819,7 +32826,10 @@ var renderFindingsBlock = (summary) => {
 };
 var specialistDetails = (summary) => {
   const body = [
-    ...bulletSection("### Challenger and judge rulings", summary.rulings),
+    ...bulletSection(
+      "### Challenger and judge rulings",
+      summary.rulings.map(cell)
+    ),
     ...summary.oracles === "" ? [] : [...oracleSection(summary.oracles), ""]
   ];
   return body.length === 0 ? [] : [
@@ -33187,7 +33197,7 @@ var parkCommentArguments = (context, parkScript, park2) => {
   return { flags: ["--body-file", bodyFile], isParkCommentRendered: true };
 };
 var postStatusAndHandOff = (context, target, summary) => {
-  const { postParkBlock, repository, statusHead, stopping } = target;
+  const { postSummary, repository, statusHead, stopping } = target;
   const { effects, machineryRoot, pr, root } = context;
   const gaiaVersion = (effects.readFile(path34.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
@@ -33201,7 +33211,10 @@ var postStatusAndHandOff = (context, target, summary) => {
     stopping
   }) : void 0;
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
-    postParkBlock();
+    postSummary(true);
+  }
+  if (summary.isUnattended && comment?.isParkCommentRendered === true) {
+    postSummary(false, true);
   }
   succeeded(
     "posting GAIA-Audit",
@@ -33315,7 +33328,7 @@ var publishVerdict = (context, summary) => {
       published.findings
     );
   }
-  const postSummary = (isWithParkBlock) => {
+  const postSummary = (isWithParkBlock, isQuoted = false) => {
     upsertSummaryComment(
       context,
       repository,
@@ -33327,7 +33340,7 @@ var publishVerdict = (context, summary) => {
             isAcceptUnavailable: published.isAcceptUnavailable,
             reason: published.reason
           }) : [],
-          isWithParkBlock ? stopping : []
+          isWithParkBlock || isQuoted ? stopping : []
         )
       )
     );
@@ -33346,9 +33359,7 @@ var publishVerdict = (context, summary) => {
   postStatusAndHandOff(
     context,
     {
-      postParkBlock: () => {
-        postSummary(true);
-      },
+      postSummary,
       repository,
       statusHead,
       stopping

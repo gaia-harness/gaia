@@ -55,7 +55,7 @@ const forgedComment = (
       oracles: forgedText,
       reason: forgedText,
       requirementQuestions: [forgedText],
-      route: 'light',
+      route: 'specialist',
       routeReason: forgedText,
       rulings: [forgedText],
       stoppingFindings: [stopping],

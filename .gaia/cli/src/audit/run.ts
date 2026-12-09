@@ -16,6 +16,7 @@ import {
   publicStem,
 } from './challenge.js';
 import {waitForCi} from './ci.js';
+import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
@@ -172,10 +173,9 @@ const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
 
       if (ruling.decision === 'refute') {
         finding.outcome = 'refuted';
-        finding.refutation = {
-          by: 'Judge',
-          reason: ruling.reasoning.slice(0, 300),
-        };
+        const reason = firstSentence(ruling.reasoning);
+
+        finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
         await followRedirect(flow, finding, ruling.approach);

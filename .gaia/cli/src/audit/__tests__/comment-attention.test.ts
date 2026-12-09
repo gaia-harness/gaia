@@ -97,7 +97,10 @@ describe('test notes', () => {
     );
 
     expect(text).toContain(
-      'Challenger: guarded.\n\nTest notes:\n\n- The security test for X was not written: no report\n'
+      'Challenger: guarded.\n  <details><summary>Full finding</summary>'
+    );
+    expect(text).toContain(
+      '</details>\n\nTest notes:\n\n- The security test for X was not written: no report\n'
     );
   });
 });
@@ -106,6 +109,7 @@ describe('judged against', () => {
   test('a failed distillation shows a warning, not that the sources went unread', () => {
     const text = renderComment(
       summary({
+        isDistillationFailed: true,
         reason: 'the distiller returned no requirement list twice',
         requirements: [],
         sources: undefined,
@@ -130,6 +134,8 @@ describe('verdictDetail', () => {
       '(guard at src/a.ts:42) already handles null',
     ],
     ['REFUTED', 'REFUTED**: guarded', 'guarded'],
+    ['REFUTED', 'REFUTED `src/a.ts:42` guards it', '`src/a.ts:42` guards it'],
+    ['REFUTED', 'REFUTED`: guarded', 'guarded'],
     ['REFUTED', 'REFUTED', ''],
   ])('%s line %j reads %j', (keyword, line, detail) => {
     expect(verdictDetail(keyword, line)).toBe(detail);
