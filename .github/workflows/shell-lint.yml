@@ -54,6 +54,10 @@ concurrency:
 permissions: {}
 
 jobs:
+  # This name is a required context: the `main` ruleset must list it exactly as
+  # written, a maintainer-run cutover (`wiki/decisions/Workflow Naming
+  # Convention.md`). Until it does, a red run blocks nothing and the release
+  # preflight reports it MISSING.
   shell-lint:
     name: Shellcheck (tracked *.sh + *.bats)
     runs-on: ubuntu-latest

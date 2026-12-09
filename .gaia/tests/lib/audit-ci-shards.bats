@@ -2156,16 +2156,16 @@ case_w10_adversarial_rounding_up_stops_at_the_needing_leg_s_own_group() {
 
   # Every seam but HOOKS_DIRECTORY points at the clean tree, so no other group holds
   # a needing suite and none of their legs may appear.
-  grep -qE '^(audit|lib-[0-9]+|misc|scripts-[0-9]+)$' <<<"$legs" && {
+  grep -qE '^(audit|lib-[0-9]+|misc|scripts-[0-9]+|autonomy-gate)$' <<<"$legs" && {
     echo "rounding up reached a group with no needing suite:" >&2
     printf '%s\n' "$legs" >&2
     return 1
   }
-  # hooks-1 pins its file by name, so it cannot exchange with the weighted
-  # hooks legs and is a group of one: the plain pinned file needs nothing and
-  # rounding up must not widen to it.
-  grep -qx 'hooks-1' <<<"$legs" && {
-    echo "rounding up widened to hooks-1, which exchanges files with nothing:" >&2
+  # hooks-1 and autonomy-gate pin their files by name, so neither can exchange
+  # with the weighted hooks legs: each is a group of one whose plain pinned file
+  # needs nothing, and rounding up must not widen to either.
+  grep -qE '^(hooks-1|autonomy-gate)$' <<<"$legs" && {
+    echo "rounding up widened to a pinned leg, which exchanges files with nothing:" >&2
     printf '%s\n' "$legs" >&2
     return 1
   }
@@ -2258,8 +2258,8 @@ case_w10_adversarial_a_shard_whose_suite_names_zsh_is_detected_wherever_it() {
     printf '%s\n' "$scan_output" >&2
     return 1
   }
-  grep -qx 'hooks-1' <<<"$scan_output" && {
-    echo "hooks-1 holds only the plain pinned file, but was reported as needing a package" >&2
+  grep -qE '^(hooks-1|autonomy-gate)$' <<<"$scan_output" && {
+    echo "a pinned leg holds only its plain pinned file, but was reported as needing a package" >&2
     return 1
   }
   true
@@ -3322,7 +3322,9 @@ case_w28_adversarial_a_sandbox_run_step_armed_by_code_is_caught() {
   while IFS=$'\t' read -r job_id expression; do
     [ -n "$job_id" ] || continue
     count=$((count + 1))
-    printf '%s' "$expression" | grep -qF -- "|| github.event_name == 'workflow_dispatch'" || gaps="${gaps}${job_id}: excludes workflow_dispatch -> ${expression}"$'\n'
+    # The exact form: a filter test OR the dispatch event at the top level. A
+    # substring check would also pass an `&&`-wrapped gate that rejects a dispatch.
+    printf '%s' "$expression" | grep -qE "^steps\.filter\.outputs\.[A-Za-z_]+ == 'true' \|\| github\.event_name == 'workflow_dispatch'\$" || gaps="${gaps}${job_id}: excludes workflow_dispatch -> ${expression}"$'\n'
   done <<<"$gates"
   [ "$count" -gt 0 ] || { echo "no step in shell-lint.yml is gated on steps.filter.outputs.; W29 asserted nothing" >&2; return 1; }
   [ -z "$gaps" ] || { printf '%s' "$gaps" >&2; return 1; }

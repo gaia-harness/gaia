@@ -176,7 +176,9 @@ PINNED_AUTONOMY_GATE=(autonomy-gate.bats)
 # is dominated by an external command it runs per test, AND anchoring it
 # measurably balances the group, replayed against per-file timings from CI
 # runs, against the plain walk as well as against today's list. It does NOT
-# belong here merely for being slow or large. A suite left out weighs its
+# belong here merely for being slow or large, with one exception: the group's
+# largest file by bytes is the first entry, so no other first anchor stacks on
+# its bucket. A suite left out weighs its
 # bytes; the ordering below decides which bucket each named suite anchors, so
 # keep the list shorter than SCRIPTS_IDS and leave the walk a free bucket.
 # `wiki/decisions/Sharded CI Test Matrix.md` carries the measurements.

@@ -4,9 +4,9 @@ name: 'GAIA: CLI Tests'
 # fires no `pull_request` event for the new HEAD, so that HEAD carries no `Vitest (.gaia/cli)` run.
 # `Vitest (.gaia/cli)` below is a declared-required context, so without this trigger -- and without
 # the job admitting it in its `if:` -- such a HEAD leaves the check absent and branch protection
-# blocks the merge with no bypass short of an admin override. Also dispatch (same --ref) every
-# workflow `.gaia/scripts/verify-required-checks.sh` names in `REQUIRED_CONTEXTS`, `shell-lint.yml`
-# among them, and `shipped-surface-leak-check.yml`, or its advisory check is absent.
+# blocks the merge with no bypass short of an admin override. Also dispatch (same --ref) the other
+# workflows that report a required or advisory check: `audit-ci-tests.yml`, `tests.yml`,
+# `chromatic.yml`, `shell-lint.yml` and `shipped-surface-leak-check.yml`.
 #
 # GitHub honors `workflow_dispatch` only for the copy of a workflow on the
 # DEFAULT branch, so a dispatch of this file fails with 422 until it lands on
