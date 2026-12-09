@@ -10,12 +10,13 @@
 # spelling added here widens what the gate reads, and, when jq is absent or no
 # main checkout resolves, what it refuses on the spelling alone.
 #
-# Sourced only; does no work at source time. Bash 3.2 compatible.
+# Sourced only; at source time it sets the list below and clears the fragment
+# cache, and runs nothing else. Bash 3.2 compatible.
 
 GAIA_AUTONOMY_GUARDED_SPELLINGS=('.claude/' 'CLAUDE.md' 'CLAUDE.local.md' 'local/protected' 'autonomy-' '.gaia/scripts/' '.gaia/audit/prompts/')
-# The fragment cache below is keyed on _GAIA_AUTONOMY_PREFIXES: a value the
-# environment presets would skip the build and supply all of these.
-unset _GAIA_AUTONOMY_PREFIXES _GAIA_AUTONOMY_SUFFIXES _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME _GAIA_AUTONOMY_SPELLINGS_UNSLASHED
+# Cleared so a value the environment presets can neither skip the cache's
+# build nor supply its patterns.
+unset _GAIA_AUTONOMY_FRAGMENTS_BUILT _GAIA_AUTONOMY_PREFIXES _GAIA_AUTONOMY_SUFFIXES _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME _GAIA_AUTONOMY_SPELLINGS_UNSLASHED
 
 # _gaia_autonomy_fragment_patterns: build, once per process, the regex
 # alternations of every proper prefix and suffix of the guarded spellings
@@ -24,7 +25,7 @@ unset _GAIA_AUTONOMY_PREFIXES _GAIA_AUTONOMY_SUFFIXES _GAIA_AUTONOMY_SUFFIXES_AF
 # of spellings with a trailing `/` dropped. Derived from the list above, so a
 # spelling added there reaches every check below.
 _gaia_autonomy_fragment_patterns() {
-  [ -z "${_GAIA_AUTONOMY_PREFIXES-}" ] || return 0
+  [ -z "${_GAIA_AUTONOMY_FRAGMENTS_BUILT-}" ] || return 0
   local spelling index piece prefixes='' suffixes='' suffixes_after_name=''
   _GAIA_AUTONOMY_SPELLINGS_UNSLASHED=()
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}; do
@@ -42,6 +43,7 @@ _gaia_autonomy_fragment_patterns() {
   _GAIA_AUTONOMY_PREFIXES="(${prefixes#|})"
   _GAIA_AUTONOMY_SUFFIXES="(${suffixes#|})"
   _GAIA_AUTONOMY_SUFFIXES_AFTER_NAME="(${suffixes_after_name#|})"
+  _GAIA_AUTONOMY_FRAGMENTS_BUILT=1
 }
 
 # _gaia_autonomy_regex_literal <text>: set AUTONOMY_REGEX_LITERAL to an ERE
@@ -160,6 +162,8 @@ _gaia_autonomy_regex_admits() {
 # and a split `.cla"ude/"` both join):
 #   - it holds a guarded spelling, or one with its trailing `/` dropped (the
 #     arm checks every assigned value with `/x` appended: `D=.claude; rm -r $D`);
+#   - it holds a glob character (`*`, `?`, `[`): a pattern can match a guarded
+#     path while no fragment of its spelling is written (`P=CLAUDE.m?; rm $P`);
 #   - a fragment of a spelling is glued to an expansion: text ending in a
 #     proper prefix just before it (`F=.md; rm CLAUDE$F`), or text starting
 #     with a proper suffix just after it (`D=.claude; rm $D/hooks/h.sh`,
@@ -184,6 +188,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   _gaia_autonomy_fragment_patterns
   _gaia_autonomy_unquoted "$1" || return 0
   text="$AUTONOMY_UNQUOTED"
+  [[ "$text" == *[*?[]* ]] && return 0
   for spelling in ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"} \
     ${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]+"${_GAIA_AUTONOMY_SPELLINGS_UNSLASHED[@]}"}; do
     [[ "$text" == *"$spelling"* ]] && return 0

@@ -97,7 +97,7 @@ long_benign_heredoc() {
   payload=$(jq -nc --arg cwd "$TREE" --arg command "$command"$'\n''D=.claude; rm $D/hooks/h.sh' \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2"' _ "$payload" "$trace_hook"
-  [[ "$output" == *"past-the-pre-filter"* ]]
+  [[ "$output" == *"past-the-pre-filter"* ]] || return 1
   # The full scan runs against a copy with a deadline no loaded runner outruns,
   # so the denial is the protected path's and not the unverified-command
   # fallback's.
@@ -107,7 +107,7 @@ long_benign_heredoc() {
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$payload" "$HOOK"
   denied
-  [[ "$output" == *"governs the harness itself"* ]]
+  [[ "$output" == *"governs the harness itself"* ]] || return 1
   [[ "$output" != *"could not verify"* ]]
 }
 
@@ -136,8 +136,8 @@ long_benign_heredoc() {
   payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "ls -la /tmp"}}')
   run env PATH="$bin" "$(command -v bash)" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$(command -v bash)" "$HOOK"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"exit 0"* ]]
-  [[ "$output" != *"_gate_scripts="* ]]
+  [[ "$output" == *"exit 0"* ]] || return 1
+  [[ "$output" != *"_gate_scripts="* ]] || return 1
   [[ "$output" != *"load "* ]]
 }
 
@@ -156,23 +156,37 @@ long_benign_heredoc() {
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
       [ "$status" -eq 0 ]
-      [[ "$output" == *"exit 0"* ]]
-      [[ "$output" != *"_gate_scripts="* ]]
+      [[ "$output" == *"exit 0"* ]] || return 1
+      [[ "$output" != *"_gate_scripts="* ]] || return 1
     done
     # Past the pre-filter the gate needs tools this PATH lacks, so its exit
     # status says nothing here; the trace alone shows how far it got. Each case
-    # is one way an assignment can complete a guarded spelling.
+    # is one way an assignment, or a glob in a value or beside an expansion, can
+    # complete a guarded spelling.
     for command in 'D=out; ls $D/x' 'D=.claude; rm -r $D' 'F=CLAUDE; rm $F.md' 'F=.md; rm CLAUDE$F' \
       'A=CLAU; rm ${A}DE.md' 'D=.cla; F=ude/; rm $D$F' 'D=.cla; D+=ude/; rm ${D}hooks/h.sh' \
       'D=.cla; D+=ude; rm -r $D' 'D=.cla"ude/"; rm ${D}hooks/h.sh' 'D=.claude; rm "$D"/hooks/h.sh' \
       'A=1; B+=zzz; echo ok; D=.cla; D+=ude; rm -r $D' 'F=CLAUDE.; rm "$F"md' 'F=CLAUDE.; rm $F\md' \
       'D=local/pro; rm "$D"tected' 'A=auto; rm ${A}\nomy-x' "$continued" \
-      'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D'; do
+      'X=ude/; D=.cla; D+=$X; rm ${D}h' 'D=.cla; D+=ude/hooks/h.sh; rm $D' \
+      'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P' 'F=.cla; printf x > $F*/hooks/block.sh'; do
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
-      [[ "$output" == *"_gate_scripts="* ]]
+      [[ "$output" == *"_gate_scripts="* ]] || return 1
     done
+  done
+}
+
+# bats test_tags=protected
+@test "a write through a glob in an assigned value is denied as protected with the switch live" {
+  local command
+  spellings_tree
+  for command in 'P=CLAUDE.m?; printf x > $P' 'P=CLAUDE.[m]d; printf x > $P'; do
+    echo "case: denied: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
+    grep -qF -- 'CLAUDE.md governs the harness itself' <<<"$output" || return 1
   done
 }
 
@@ -185,11 +199,11 @@ long_benign_heredoc() {
     echo "case: $shell, a raw newline before the command"
     payload=$(jq -n --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "D=.cla; D+=ude; rm -r $D"}}')
     run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
-    [[ "$output" == *"_gate_scripts="* ]]
+    [[ "$output" == *"_gate_scripts="* ]] || return 1
     echo "case: $shell, fragment patterns preset in the environment"
     payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "F=CLAUDE; rm $F.md"}}')
-    run env PATH="$bin" _GAIA_AUTONOMY_PREFIXES='(zzz)' "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
-    [[ "$output" == *"_gate_scripts="* ]]
+    run env PATH="$bin" _GAIA_AUTONOMY_FRAGMENTS_BUILT=1 _GAIA_AUTONOMY_PREFIXES='(zzz)' "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
+    [[ "$output" == *"_gate_scripts="* ]] || return 1
     echo "case: $shell, the caller's IFS empty"
     run "$shell" -c '. "$1"; IFS=""; gaia_autonomy_may_assemble_guarded_spelling "$2"' _ "$TREE/$SPELLINGS_LIBRARY" \
       ':{"command":"F=CLAUDE.; rm \"$F\"md"}}'
@@ -220,7 +234,7 @@ long_benign_heredoc() {
       echo "case: $shell reaches the gate: $command"
       payload=$(jq -nc --arg cwd "$TREE" --arg command "$command" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: $command}}')
       run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"; true' _ "$payload" "$shell" "$HOOK"
-      [[ "$output" == *"_gate_scripts="* ]]
+      [[ "$output" == *"_gate_scripts="* ]] || return 1
     done
     # A fragment regex that fails to compile admits every command, so this case
     # is the one that shows the escaped `x(y` fragments compile.
@@ -228,7 +242,7 @@ long_benign_heredoc() {
     payload=$(jq -nc --arg cwd "$TREE" '{session_id: "s1", cwd: $cwd, tool_name: "Bash", tool_input: {command: "B+=zzz; D=out; ls $D"}}')
     run env PATH="$bin" "$shell" -c 'printf "%s" "$1" | "$2" -x "$3"' _ "$payload" "$shell" "$HOOK"
     [ "$status" -eq 0 ]
-    [[ "$output" != *"_gate_scripts="* ]]
+    [[ "$output" != *"_gate_scripts="* ]] || return 1
   done
 }
 
@@ -239,7 +253,7 @@ long_benign_heredoc() {
   input="{\"file_path\":\"$TREE/CLAUDE.local.md\"}"
   call Write "$input"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"cannot load autonomy-lib.sh"* ]]
+  [[ "$output" == *"cannot load autonomy-lib.sh"* ]] || return 1
   drop_spelling CLAUDE.local.md
   call Write "$input"
   silent
@@ -261,6 +275,7 @@ long_benign_heredoc() {
   spellings_tree
   call Bash "$input"
   denied
+  grep -qF -- 'CLAUDE.local.md governs the harness itself' <<<"$output" || return 1
   drop_spelling CLAUDE.local.md
   call Bash "$input"
   silent
@@ -274,6 +289,7 @@ long_benign_heredoc() {
   [ "$(bash -c '. "$1"; printf "%s" "${#GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$TREE/$SPELLINGS_LIBRARY")" = 0 ]
   call Bash "$input"
   denied
+  grep -qF -- 'CLAUDE.local.md governs the harness itself' <<<"$output" || return 1
 }
 
 @test "an unset spellings list fails closed: a protected write is still denied with the switch live" {
@@ -284,4 +300,5 @@ long_benign_heredoc() {
   [ -z "$(bash -c '. "$1"; printf "%s" "${GAIA_AUTONOMY_GUARDED_SPELLINGS+set}"' _ "$TREE/$SPELLINGS_LIBRARY")" ]
   call Bash "$input"
   denied
+  grep -qF -- 'CLAUDE.local.md governs the harness itself' <<<"$output" || return 1
 }
