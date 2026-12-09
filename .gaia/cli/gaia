@@ -27950,6 +27950,36 @@ var sleep = async (context, milliseconds) => new Promise((resolve) => {
   context.effects.setTimer(milliseconds, resolve);
 });
 
+// src/audit/verdict.ts
+var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
+var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
+var citesFileLine = (text) => /[\w./-]:\d/.test(text);
+var stripMarkup = (text) => {
+  let start = 0;
+  let end = text.length;
+  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
+  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+};
+var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+var findVerdict = (reply, keywords) => {
+  for (const line of reply.split("\n").map(stripMarkup)) {
+    const keyword = keywords.find(
+      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
+    );
+    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
+      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
+    )) {
+      return { keyword, line };
+    }
+  }
+  return void 0;
+};
+var verdictDetail = (line) => {
+  const colon = line.indexOf(":");
+  return (colon === -1 ? line : line.slice(colon + 1)).trim();
+};
+
 // src/audit/challenge.ts
 var MAXIMUM_CONCURRENT_CHALLENGERS = 6;
 var RATE_LIMIT_RETRY_MILLISECONDS = 6e4;
@@ -27966,8 +27996,6 @@ var disputeKeywords = [
   "BRIEF-REQUIRES",
   "BRIEF-SILENT"
 ];
-var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
-var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
 var pathSafe = (id) => id.replaceAll(/[^\w.-]+/g, "-");
 var freshStep = (context, base) => {
   const isTaken = (step) => context.effects.readFile(
@@ -27996,30 +28024,12 @@ var callRetryingRateLimit = async (context, spec) => {
   }
   return second;
 };
-var stripMarkup = (text) => {
-  let start = 0;
-  let end = text.length;
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-  return text.slice(start, end);
-};
-var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
-var findVerdict = (reply, keywords) => {
-  for (const line of reply.split("\n").map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
-    );
-    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
-      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
-    )) {
-      return { keyword, line };
-    }
+var requireCitation = (reply) => {
+  const verdict = findVerdict(reply, challengerKeywords);
+  if (verdict?.keyword !== "REFUTED" || citesFileLine(verdictDetail(verdict.line))) {
+    return reply;
   }
-  return void 0;
-};
-var verdictDetail = (line) => {
-  const colon = line.indexOf(":");
-  return (colon === -1 ? line : line.slice(colon + 1)).trim();
+  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
 };
 var severityRank = (severity) => severities.indexOf(severity);
 var downgradedSeverity = (current, line) => {
@@ -28077,7 +28087,7 @@ var applyChallengerReply = (context, finding, reply) => {
   });
   return void 0;
 };
-var challengeOne = async (context, finding) => {
+var challengeOne = async (context, finding, options) => {
   const result = await callRetryingRateLimit(context, {
     agent: "audit-refuter",
     kind: "challenger",
@@ -28093,12 +28103,13 @@ var challengeOne = async (context, finding) => {
     shape: "agentRead",
     step: freshStep(context, `challenge-${publicStem(context, finding)}`)
   });
-  return applyChallengerReply(context, finding, result.result);
+  const reply = options.isCitationRequired ? requireCitation(result.result) : result.result;
+  return applyChallengerReply(context, finding, reply);
 };
 var confirmedFindings = (findings) => findings.filter(
   (finding) => finding.outcome === "open" && isCriticalOrMajor(finding)
 );
-var challengeFindings = async (context, findings) => {
+var challengeFindings = async (context, findings, options = {}) => {
   const queue = confirmedFindings(findings);
   const parkReasons = [];
   const failures = [];
@@ -28110,7 +28121,7 @@ var challengeFindings = async (context, findings) => {
     }
     next += 1;
     try {
-      const reason = await challengeOne(context, finding);
+      const reason = await challengeOne(context, finding, options);
       if (reason !== void 0) parkReasons.push(reason);
     } catch (error62) {
       failures.push(error62);
@@ -29767,8 +29778,8 @@ var parkOnDiscardedTest = (context) => {
   );
 };
 
-// src/audit/fix.ts
-import path21 from "node:path";
+// src/audit/fix-commit.ts
+import path19 from "node:path";
 
 // src/audit/fix-abandoned.ts
 var FixAbandoned = class extends Error {
@@ -29778,9 +29789,6 @@ var FixAbandoned = class extends Error {
   }
   shownReason;
 };
-
-// src/audit/fix-commit.ts
-import path19 from "node:path";
 
 // src/audit/fix-session.ts
 import { createHash as createHash2 } from "node:crypto";
@@ -30173,6 +30181,9 @@ var commitAndPush = async (session, label, record2) => {
   }
   return staged;
 };
+
+// src/audit/fix.ts
+import path21 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var writeDispositions = (context, file2, {
@@ -30827,7 +30838,7 @@ var readReply = (structured, text) => {
 };
 var standingDecision = (reply) => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
-  if (decision === "refute" && !/[\w./-]:\d/.test(reply.evidence ?? "")) {
+  if (decision === "refute" && !citesFileLine(reply.evidence ?? "")) {
     return "park";
   }
   if (decision === "redirect" && (reply.approach ?? "").trim() === "") {
@@ -31397,6 +31408,8 @@ var runFlow = async (context, steps = flowSteps) => {
 
 // src/audit/default-flow.ts
 var defaultFlowSteps = {
+  challengeFindings,
+  isProtectedPath,
   repairFinalGate,
   runFix,
   runProseCheck,
@@ -31430,6 +31443,19 @@ var defaultCi = async (context, steps) => {
     );
   }
 };
+var challengeProtectedMajors = async (context, steps) => {
+  const protectedMajors = confirmedFindings(context.state.findings).filter(
+    (finding) => !finding.isSecurity && finding.severity === "Major" && steps.isProtectedPath(context, finding.file)
+  );
+  if (protectedMajors.length === 0) return;
+  logEvent(context, {
+    count: protectedMajors.length,
+    kind: "protected-major-challenge"
+  });
+  await steps.challengeFindings(context, protectedMajors, {
+    isCitationRequired: true
+  });
+};
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
   context.state.routeReason = "one review, one fix, one gate";
@@ -31441,6 +31467,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   );
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
+  await challengeProtectedMajors(context, steps);
   const signal = steps.specialistAuditSignal(context, findings);
   context.state.specialistAuditSignal = signal;
   logEvent(context, { kind: "specialist-audit-signal", ...signal });

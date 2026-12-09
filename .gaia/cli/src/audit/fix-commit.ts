@@ -100,7 +100,11 @@ export const releaseExcluded = (context: FlowContext): void => {
 export const findingClass = (finding: Finding): string =>
   `defect/${finding.id}`;
 
-const isProtectedPath = (context: FlowContext, file: string): boolean => {
+/** Whether `.gaia/autonomy-protected-paths.json` protects `file`. */
+export const isProtectedPath = (
+  context: FlowContext,
+  file: string
+): boolean => {
   const relative =
     file.startsWith(`${context.root}/`) ?
       file.slice(context.root.length + 1)
@@ -133,9 +137,9 @@ const applyCannotFix = (
     finding.notes.push(
       `protected path: ${entry.protectedPath}: ${entry.reason.slice(0, 400)}`
     );
-    // The flow parks on a protected Critical. A protected Major stays open,
-    // so the judge rules on it like any other confirmed Major; a Minor is
-    // recorded for a human.
+    // The flow parks on a protected Critical. A protected Major stays open
+    // for the judge, or on the default route for a challenger when its own
+    // file is protected; a Minor is recorded for a human.
     if (finding.severity !== 'Major') finding.outcome = 'protected';
 
     return;

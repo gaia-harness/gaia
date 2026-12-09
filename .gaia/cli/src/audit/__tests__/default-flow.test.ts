@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {applyChallengerReply, requireCitation} from '../challenge.js';
 import type {CiResult} from '../ci.js';
 import type {DefaultFlowSteps} from '../default-flow.js';
 import {runDefaultFlow} from '../default-flow.js';
@@ -8,10 +9,14 @@ import {fakeEffects} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 
 type Script = {
+  /** The challenger's reply to each finding it is given. */
+  challenge?: string;
   ci?: CiResult[];
   isUnattended?: boolean;
   /** Whether the fix leaves the review's findings open. */
   leavesOpen?: boolean;
+  /** The files the protected-path matcher confirms. */
+  protectedPaths?: string[];
   review?: Partial<Finding>[];
   signal?: string[];
 };
@@ -30,6 +35,22 @@ const harness = (
   const ci = [...(script.ci ?? [])];
   const reasons = script.signal ?? [];
   const steps: DefaultFlowSteps = {
+    challengeFindings: async (flowContext_, findings, options) => {
+      log.push(`challenge ${findings.map((entry) => entry.id).join(',')}`);
+
+      for (const entry of findings) {
+        const reply = script.challenge ?? 'STANDS: no counter-evidence';
+        const reason = applyChallengerReply(
+          flowContext_,
+          entry,
+          options?.isCitationRequired ? requireCitation(reply) : reply
+        );
+
+        if (reason !== undefined) throw new AuditStop('parked', reason);
+      }
+    },
+    isProtectedPath: (_context, file) =>
+      (script.protectedPaths ?? []).includes(file),
     repairFinalGate: async (_context, maximumRepairs) => {
       log.push(`final-gate repairs<=${maximumRepairs}`);
 
@@ -173,5 +194,89 @@ describe('runDefaultFlow', () => {
       'prose since c0',
       'ci',
     ]);
+  });
+});
+
+const protectedMajor = ({
+  isSecurity = false,
+  ...script
+}: Script & {isSecurity?: boolean}): ReturnType<typeof harness> =>
+  harness({
+    leavesOpen: true,
+    protectedPaths: ['.claude/hooks/x.sh'],
+    review: [{file: '.claude/hooks/x.sh', isSecurity, severity: 'Major'}],
+    ...script,
+  });
+
+describe('a Major left open on a protected path', () => {
+  test('a cited refute throws it out, keeping the reason, and the audit ends clean', async () => {
+    const {context, log, steps} = protectedMajor({
+      challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
+    });
+
+    await runDefaultFlow(context, steps);
+
+    expect(log).toContain('challenge first-review#1');
+    expect(context.state.findings[0]).toMatchObject({
+      challengerText: 'REFUTED: the guard at src/b.ts:12 rejects that input',
+      outcome: 'refuted',
+    });
+  });
+
+  test('a refute with no file:line citation stands and parks', async () => {
+    const {context, steps} = protectedMajor({
+      challenge: 'REFUTED: that cannot happen',
+    });
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      /a confirmed Major was left open: first-review#1/
+    );
+    expect(context.state.findings[0]?.challenger).toBe('stands');
+  });
+
+  test('a downgrade becomes a Minor leftover', async () => {
+    const {context, steps} = protectedMajor({
+      challenge: 'DOWNGRADE Minor: only a log line is wrong',
+    });
+
+    await runDefaultFlow(context, steps);
+
+    expect(context.state.findings[0]).toMatchObject({
+      outcome: 'recorded',
+      severity: 'Minor',
+    });
+    expect(context.state.leftovers).toEqual([
+      expect.objectContaining({
+        class: 'audit-recorded',
+        path: '.claude/hooks/x.sh',
+      }),
+    ]);
+  });
+
+  test('a finding that stands parks', async () => {
+    const {context, steps} = protectedMajor({});
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      /a confirmed Major was left open: first-review#1/
+    );
+  });
+
+  test('a Major off the protected paths is not challenged', async () => {
+    const {context, log, steps} = protectedMajor({protectedPaths: []});
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
+    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
+  });
+
+  test('a security Major is never challenged and parks', async () => {
+    const {context, log, steps} = protectedMajor({
+      challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
+      isSecurity: true,
+    });
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(
+      /a confirmed Major was left open: a security finding/
+    );
+    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
   });
 });

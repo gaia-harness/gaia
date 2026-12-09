@@ -8,6 +8,7 @@ import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
 import {callStep, sleep} from './step-helpers.js';
+import {citesFileLine, findVerdict, verdictDetail} from './verdict.js';
 
 // Bounds the burst of children against the per-minute rate limit; a
 // challenger past the cap waits for a free slot.
@@ -32,9 +33,8 @@ const disputeKeywords = [
   'BRIEF-SILENT',
 ] as const;
 
-// A verdict line may carry list or emphasis markup around its text.
-const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
-const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
+/** A refute with no `file:line` reads as STANDS when `isCitationRequired`. */
+type ChallengeOptions = {isCitationRequired?: boolean};
 
 type StepSpec = Omit<CallSpec, 'deadlineSeconds'>;
 
@@ -109,53 +109,18 @@ const callRetryingRateLimit = async (
   return second;
 };
 
-const stripMarkup = (text: string): string => {
-  let start = 0;
-  let end = text.length;
+/** `reply` with a refute that cites no `file:line` turned into a STANDS. */
+export const requireCitation = (reply: string): string => {
+  const verdict = findVerdict(reply, challengerKeywords);
 
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-
-  return text.slice(start, end);
-};
-
-// A reply that echoes the option list before answering carries lines like
-// `REFUTED: <evidence>`; the placeholder is not a verdict.
-const PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
-
-/** The first line of `reply` that opens with a keyword, and that keyword. */
-const findVerdict = <Keyword extends string>(
-  reply: string,
-  keywords: readonly Keyword[]
-): undefined | {keyword: Keyword; line: string} => {
-  for (const line of reply.split('\n').map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate) =>
-        line.startsWith(candidate) &&
-        !/[\w-]/.test(line.charAt(candidate.length))
-    );
-
-    if (
-      keyword !== undefined &&
-      !PLACEHOLDER_DETAIL.test(
-        line
-          .slice(keyword.length)
-          .replace(/^\s*:?\s*/, '')
-          .trim()
-      )
-    ) {
-      return {keyword, line};
-    }
+  if (
+    verdict?.keyword !== 'REFUTED' ||
+    citesFileLine(verdictDetail(verdict.line))
+  ) {
+    return reply;
   }
 
-  return undefined;
-};
-
-/** The text after a verdict keyword's colon, or the line when it has none. */
-const verdictDetail = (line: string): string => {
-  const colon = line.indexOf(':');
-
-  return (colon === -1 ? line : line.slice(colon + 1)).trim();
+  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
 };
 
 const severityRank = (severity: Severity): number =>
@@ -246,7 +211,8 @@ export const applyChallengerReply = (
 
 const challengeOne = async (
   context: FlowContext,
-  finding: Finding
+  finding: Finding,
+  options: ChallengeOptions
 ): Promise<string | undefined> => {
   const result = await callRetryingRateLimit(context, {
     agent: 'audit-refuter',
@@ -264,7 +230,10 @@ const challengeOne = async (
     step: freshStep(context, `challenge-${publicStem(context, finding)}`),
   });
 
-  return applyChallengerReply(context, finding, result.result);
+  const reply =
+    options.isCitationRequired ? requireCitation(result.result) : result.result;
+
+  return applyChallengerReply(context, finding, reply);
 };
 
 /** The findings still open at Critical or Major. */
@@ -280,7 +249,8 @@ export const confirmedFindings = (findings: readonly Finding[]): Finding[] =>
  */
 export const challengeFindings = async (
   context: FlowContext,
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  options: ChallengeOptions = {}
 ): Promise<void> => {
   const queue = confirmedFindings(findings);
   const parkReasons: string[] = [];
@@ -303,7 +273,7 @@ export const challengeFindings = async (
     next += 1;
 
     try {
-      const reason = await challengeOne(context, finding);
+      const reason = await challengeOne(context, finding, options);
 
       if (reason !== undefined) parkReasons.push(reason);
     } catch (error) {

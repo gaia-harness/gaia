@@ -1,14 +1,17 @@
 /**
  * The default audit: one review against the brief, one fix of what it
  * raised, then the final gate with at most one repair, one worthiness pass
- * and the CI wait. No challengers, fix reviews, judge or PR review. After the
- * fix, the specialist-audit signal decides whether the specialist audit is
- * offered; unattended, a fired signal runs the specialist flow on top of the
+ * and the CI wait. No fix reviews, judge or PR review. After the fix, a
+ * challenger takes one look at each non-security Major still open on a
+ * protected path. Then the specialist-audit signal decides whether the
+ * specialist audit is offered; unattended, a fired signal runs the specialist flow on top of the
  * default fix instead of the default tail, since nobody is there to be
  * offered it.
  */
+import {challengeFindings, confirmedFindings} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
 import {settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
@@ -22,6 +25,8 @@ import {runWorthiness} from './worthiness.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
 export type DefaultFlowSteps = {
+  challengeFindings: typeof challengeFindings;
+  isProtectedPath: typeof isProtectedPath;
   repairFinalGate: typeof repairFinalGate;
   runFix: typeof runFix;
   runProseCheck: typeof runProseCheck;
@@ -33,6 +38,8 @@ export type DefaultFlowSteps = {
 };
 
 const defaultFlowSteps: DefaultFlowSteps = {
+  challengeFindings,
+  isProtectedPath,
   repairFinalGate,
   runFix,
   runProseCheck,
@@ -87,6 +94,33 @@ const defaultCi = async (
   }
 };
 
+/**
+ * Each non-security Major still open on a protected path gets one
+ * challenger. A refute must cite `file:line`, since it throws the finding out
+ * with no human review. A security finding is never challenged.
+ */
+const challengeProtectedMajors = async (
+  context: FlowContext,
+  steps: DefaultFlowSteps
+): Promise<void> => {
+  const protectedMajors = confirmedFindings(context.state.findings).filter(
+    (finding) =>
+      !finding.isSecurity &&
+      finding.severity === 'Major' &&
+      steps.isProtectedPath(context, finding.file)
+  );
+
+  if (protectedMajors.length === 0) return;
+
+  logEvent(context, {
+    count: protectedMajors.length,
+    kind: 'protected-major-challenge',
+  });
+  await steps.challengeFindings(context, protectedMajors, {
+    isCitationRequired: true,
+  });
+};
+
 /** Runs the default audit after the brief; returns on clean and throws to stop. */
 export const runDefaultFlow = async (
   context: FlowContext,
@@ -106,6 +140,8 @@ export const runDefaultFlow = async (
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   if (open.length > 0) await steps.runFix(context, 'review', open);
+
+  await challengeProtectedMajors(context, steps);
 
   const signal = steps.specialistAuditSignal(context, findings);
 

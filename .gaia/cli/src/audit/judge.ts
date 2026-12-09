@@ -14,6 +14,7 @@ import {parseJson} from './preflight.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep} from './step-helpers.js';
+import {citesFileLine} from './verdict.js';
 
 const judgeDecisions = ['park', 'redirect', 'refute'] as const;
 
@@ -76,7 +77,7 @@ const standingDecision = (
 ): JudgeDecision => {
   const decision = judgeDecisions.find((value) => value === reply.decision);
 
-  if (decision === 'refute' && !/[\w./-]:\d/.test(reply.evidence ?? '')) {
+  if (decision === 'refute' && !citesFileLine(reply.evidence ?? '')) {
     return 'park';
   }
 

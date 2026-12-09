@@ -176,6 +176,22 @@ describe('challengeFindings', () => {
     });
   });
 
+  test('a required citation turns an uncited REFUTED into STANDS and keeps a cited one', async () => {
+    const {call} = replyingCall({
+      'challenge-r-1': 'REFUTED: that cannot happen',
+      'challenge-r-2': 'REFUTED: guard at src/a.ts:9',
+    });
+    const uncited = finding('r#1', 'Major');
+    const cited = finding('r#2', 'Major');
+
+    await challengeFindings(flowContext(call), [uncited, cited], {
+      isCitationRequired: true,
+    });
+
+    expect(uncited).toMatchObject({challenger: 'stands', outcome: 'open'});
+    expect(cited).toMatchObject({challenger: 'refuted', outcome: 'refuted'});
+  });
+
   test('DOWNGRADE re-tiers to the named lower tier and notes it', async () => {
     const {call} = replyingCall({'challenge-r-1': '- DOWNGRADE Major: rare'});
     const target = finding('r#1', 'Critical');
