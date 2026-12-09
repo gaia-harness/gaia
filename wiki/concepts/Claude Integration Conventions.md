@@ -17,7 +17,7 @@ Conventions for GAIA's Claude Code config surface: extension points, monorepo re
 
 | Directory / File        | Purpose                                                                                             | Loaded                       |
 | ----------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `.claude/agents/`       | Named subagents (`.md` per agent)                            | Manual (Task tool)           |
+| `.claude/agents/`       | Named subagents (`.md` per agent)                            | Manual (Agent tool)          |
 | `.claude/commands/`     | Slash commands (e.g. `/gaia-init`, `/gaia-debt`)                                                    | Manual (slash invocation)    |
 | `.claude/hooks/`        | Bash scripts wired in `settings.json`                                                               | Auto on matched tool events  |
 | `.claude/rules/`        | Coding rules; optionally path-scoped via `paths:` frontmatter                                       | Auto (global) or path-scoped |

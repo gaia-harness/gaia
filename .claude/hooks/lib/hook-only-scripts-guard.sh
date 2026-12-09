@@ -18,7 +18,7 @@ DENY_REAPER_MESSAGE="BLOCKED: block-audit-loop-write.sh: the local-state reaper 
 DENY_CONTEXT_WRITER_MESSAGE="BLOCKED: block-audit-loop-write.sh: running the statusline (gaia-statusline.sh) or a context writer (context-reading.sh, or context-checkpoint-lib.sh, context-any-age-lib.sh, gaia-next-handoff-lib.sh, rate-limits-lib.sh or usage.sh with gaia_context_write or gaia_statusline_write_context) mints the context reading the context checkpoints trust, so Claude never runs them from Bash or Monitor. The statusline renders as its own process. Naming the files (git add, git diff, grep, cat, shellcheck, bash -n) and running a bats suite for them is allowed$DENY_QUOTED_SEPARATOR_LIMIT"
 
 # guarded_script_kind <word>: rc 0 when the word's file name is the recorder
-# or one of the four reaper scripts; sets SCRIPT_KIND to the deny
+# or a reaper script; sets SCRIPT_KIND to the deny
 # class (recorder or reaper). The default matcher of words_run_guarded_script.
 # shellcheck disable=SC2329
 guarded_script_kind() {

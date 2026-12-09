@@ -2,7 +2,7 @@
 
 Contents: Placeholders; 1. Skip a review that already ran; 2. Read the required checks once; 3. Build the bundle and open the record; 4. Dispatch the reviewer; 5. Dispose every finding; 6. Route each fix; 7. Publish and confirm; Unattended runs.
 
-This page owns the PR review's procedure for a pull request `gaia audit run` does not audit: one read-only, unanchored `pr-reviewer` dispatch per pull request, the record of its outcome, the main thread's disposition of each finding and the route each fix takes. Never run this page for a pull request `gaia audit run` audits: a specialist audit on its specialist route runs its own PR review, and the audit and the light route by design run none (`wiki/concepts/Audit Driver.md`, `## Routes`). The merge hook's bypasses, the `GAIA-Audit` status poster and `gaia wiki chain finish` refuse until this page's review is complete. The reviewer's judgment is `.claude/agents/pr-reviewer.md`. Each script's header owns its arguments, output lines and exit codes; this page names the calls and their order.
+This page owns the PR review's procedure for a pull request `gaia audit run` does not audit: one read-only, unanchored `pr-reviewer` dispatch per pull request, the record of its outcome, the main thread's disposition of each finding and the route each fix takes. Never run this page for a pull request `gaia audit run` audits: a specialist audit on its specialist route runs its own PR review, and the audit and the light route by design run none (`wiki/concepts/Audit Driver.md`, `## Routes`). The merge hook's bypasses and `gaia wiki chain finish` refuse until this page's review is complete. The reviewer's judgment is `.claude/agents/pr-reviewer.md`. Each script's header owns its arguments, output lines and exit codes; this page names the calls and their order.
 
 ## Placeholders
 
@@ -24,7 +24,7 @@ A record whose `pr` is `<N>` and whose `outcome` is `ran` means no dispatch: go 
 gh pr checks <N> --required
 ```
 
-Read it once, before the dispatch. A failing required check is handled first, the way `wiki/concepts/PR Merge Workflow.md` `#### Before the first dispatch: verify your own work` handles a red row (read the failing job's log: a flake wants a re-run, a defect a repair). A pending check does not hold the review: dispatch without waiting for it.
+Read it once, before the dispatch. A failing required check is handled first, the way `wiki/concepts/PR Merge Workflow.md` `#### Before the first audit: verify your own work` handles a red row (read the failing job's log: a flake wants a re-run, a defect a repair). A pending check does not hold the review: dispatch without waiting for it.
 
 ## 3. Build the bundle and open the record
 
@@ -100,7 +100,7 @@ bash .gaia/scripts/pr-review-record.sh dispose --run-folder <RUN_FOLDER> --id pr
 - Every review finding counts as branch-authored, so `divert` and the audit's outside-branch exceptions never apply. Never pass `--severity` or `--security` to change a finding's class: the class is the reviewer's.
 - A finding that repeats one the audit already disposed is new only when it carries evidence that disposition did not weigh, such as a failing input the audit's reason did not consider; then it is disposed like any new finding, `fix` by default. Without such evidence it takes `dismiss` with the reason `audit already disposed this: <the audit's reason>`.
 - `file` goes through `.gaia/scripts/file-tech-debt.sh` (the `file-tech-debt` skill says how to call it), and its `--issue` is the issue number that prints. With no issue number (a refusal, a failure, no issue backend) the finding is not filed: dispose it another way.
-- A finding not fixed is filed or dismissed.
+- A finding not fixed is filed, waived out of scope or dismissed.
 
 Fixes go ahead without a question. Once every finding has a disposition, print the report:
 
@@ -141,7 +141,7 @@ Then confirm, with `--out-of-scope` on a PR the merge hook's out-of-scope bypass
 bash .gaia/scripts/pr-review-gate.sh check --root <RESOLVED_ROOT> --pr <N> [--out-of-scope]
 ```
 
-Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. The merge hook's bypasses, the status poster and `gaia wiki chain finish` read the same verdict and refuse until it passes.
+Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. The merge hook's bypasses and `gaia wiki chain finish` read the same verdict and refuse until it passes.
 
 ## Unattended runs
 

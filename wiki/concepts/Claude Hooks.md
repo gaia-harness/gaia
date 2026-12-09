@@ -25,7 +25,7 @@ The consequence is a rule about how commands are composed, not just about hooks:
 
 Hooks are grouped by the safeguard they enforce, not by event type. The index below is the scannable view of the same set: one row per hook script at the root of `.claude/hooks/`, answering what fires it and what it is for. The subsections after it carry the reasoning, the payload shapes, and the failure modes, which is what a reader needs once the index has pointed them at a name.
 
-**Event or invoker.** Most rows name the event and matcher the hook is registered on in `.claude/settings.json`. A few name an invoker instead: they are not registered on any event, and are called by path from another hook or script, so the page has no event section for them to live in. They are otherwise ordinary hooks.
+**Event or invoker.** Most rows name the event and matcher the hook is registered on in `.claude/settings.json`. A row that names an invoker instead is a hook registered on no event and called by path from another hook, so the page has no event section for it to live in; it is otherwise an ordinary hook.
 
 The sourced libraries under `.claude/hooks/lib/` are deliberately absent. They are function modules with no event and no invoker of their own, loaded into the hooks above; the two shared-decision subsections below are where one gets documented when it is worth documenting.
 

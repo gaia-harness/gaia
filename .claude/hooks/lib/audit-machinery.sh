@@ -10,9 +10,9 @@
 # and for review, never as a security boundary on its own.
 #
 # The audit driver keeps a separate list under its own rule, the files it loads
-# from the merge base (trustedMachineryPaths in .gaia/cli/src/audit/machinery.ts).
-# The two are not copies of one set, and nothing keeps them in step: a path
-# added to one is not added to the other. Entries ending in `/**` are
+# from the merge base. The two are not copies of one set, and nothing keeps
+# them in step: a path added to one is not added to the other. Entries ending
+# in `/**` are
 # directory prefixes (every tracked file under them is machinery); an entry
 # carrying any other `*` is a pattern whose `*` stays inside one path segment;
 # every other entry is an exact path.

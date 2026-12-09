@@ -44,7 +44,7 @@ Work through these in order. Each finding belongs to the first item it fits.
 
 ## Severity and security
 
-Severity is one of `Critical`, `Major` or `Minor`, with the meanings the three tiers have in `.claude/hooks/lib/audit-member-protocol.md` (`## Output format`, the list under "The three tiers mean"). Read that list for the meanings and nothing else in that file. Write the tier capitalized, exactly as above. What is not worth a `Minor` is not reported.
+Severity is one of `Critical`, `Major` or `Minor`, with the meanings the three tiers have in `.claude/hooks/lib/audit-member-protocol.md` (`## Severity tiers`). Read that list for the meanings and nothing else in that file. Write the tier capitalized, exactly as above. What is not worth a `Minor` is not reported.
 
 Set `security` to `true` for a finding about access, secrets, injection or forgery, and whenever you are unsure; `false` only when you are sure none applies. Write a security finding's `summary` and `failure_scenario` in full: the record that holds them stays local.
 

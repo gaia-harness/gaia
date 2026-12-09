@@ -35,7 +35,7 @@ The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits f
 
 Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`); the merge hook denies either bypass until the review record is complete. Every other pull request runs the steps below, in order.
 
-#### Before the first dispatch: verify your own work
+#### Before the first audit: verify your own work
 
 The audit is the most expensive feedback in the workflow, and it is a **merge** gate. Its review, challengers and fix reviews each cost minutes whatever the diff size. Spending that to learn something a local check would have reported is a straight loss, because it consumes the review that should be finding what the author cannot see, and each fix it makes buys a fix review.
 
@@ -147,7 +147,7 @@ Once `gaia audit run` has ended `audit clean` on the current head, or the PR is 
 
 Does this PR's change belong in `CHANGELOG.md` under `## [Unreleased]`? The gate runs at two moments, both on the main thread; the audit never edits `CHANGELOG.md`. GAIA's `CHANGELOG.md` is release-excluded, so this gate and every entry it produces are GAIA-team-only and reach no adopter clone.
 
-**Before `gaia audit run`: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step ([[#Before the first dispatch: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
+**Before `gaia audit run`: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step ([[#Before the first audit: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
 
 **At merge: verify only.** Confirm the entry exists and is still true at the merge head. An entry promised in an earlier session may never have landed, and a fix that spanned sessions may have changed what's worth noting, so run this check on every merge, including a PR resumed days later. When the audit committed fixes (its own commits on the branch), re-read the entry against the final diff, since a fix may have changed what it describes. Commit a correction only when the entry is missing or false: that commit moves HEAD and costs one CI run and a new audit before merging.
 
@@ -245,7 +245,7 @@ See [[Audit Disposition and Debt Fix]] and [[Worktrees]].
 
 A queued `--auto` merge, and any wait on CI, can go dead while it runs: the default branch lands a change that conflicts with the PR, `mergeable` turns `CONFLICTING` within minutes, and GitHub never completes the merge. A file most branches edit makes this common, and running several worktree branches at once makes it more so. The merge wait, `bash .gaia/scripts/pr-wait-merge.sh`, exits 3 on `CONFLICTING` for that reason instead of running out its full bound. A `gh pr checks --watch` CI wait does not read `mergeable` and runs out its bound on a dead PR, which is why the hand-rolled poll guard covers `gh pr checks`; the check run in flight is spent either way, because the repair moves HEAD and starts a fresh one.
 
-The repair is the catch-up merge from [[#Before the first dispatch: verify your own work]]:
+The repair is the catch-up merge from [[#Before the first audit: verify your own work]]:
 
 1. `git fetch origin <default branch>` and `git merge --no-edit origin/<default branch>`, resolve the conflict, re-run the deterministic checks, and push.
 2. The verdict record is keyed to the head, which the merge commit moved, so run the audit again on the new head ([[#Run the audit]]); a PR the merge hook bypasses needs none.

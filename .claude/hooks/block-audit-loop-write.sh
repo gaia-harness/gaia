@@ -5,7 +5,6 @@
 # statusline and the context writers. The gate
 # inputs are
 #   <main>/.gaia/local/protected/                       hook-only and human-only state
-#     protected/audit-loop/                             per-branch audit loop state
 #     protected/checkpoint-override.json                the per-machine override
 #     protected/audit/                                  the audit driver's verdict records
 #   <main>/.gaia/local/cache/shared/context/            per-session context readings

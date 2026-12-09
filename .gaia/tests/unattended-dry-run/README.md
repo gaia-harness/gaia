@@ -20,8 +20,6 @@ bash .gaia/tests/unattended-dry-run/run-dry-run.sh --out "$(mktemp -d)" --max-us
 
 Flags: `--model` (default `sonnet`), `--permission-mode` (default `bypassPermissions`), `--max-minutes` (default 30, a wall-clock kill), `--mutate none|gate|park`. `CLAUDE_BIN` overrides the `claude` binary.
 
-Sonnet is the cheapest model that reaches the park. On Haiku the gate half passes, but Haiku ends the `pr` job before dispatching the audit unit, once citing the spend cap and once parking with reason `question` because `may_merge` is false. So the `parked` and `comment` assertions fail on a model choice, not on the harness.
-
 A plain `claude -p` session has no `AskUserQuestion` tool: ToolSearch cannot load it, so the gate's question arm never fires there. The tool exists only when a host answers prompts, so the session runs with `--input-format stream-json --permission-prompt-tool stdio`, the protocol the Agent SDK speaks, and the prompt arrives on stdin.
 
 The default permission mode is not the `auto` mode [GAIA Next](../../../wiki/concepts/GAIA%20Next.md) recommends for a real unattended run: auto mode's classifier can block a call and end the run for reasons this check is not testing. Under `bypassPermissions`, deny rules and the fixture's hooks still apply, the question gate among them. `gh` is the stub, its config directory is empty, and the remote is local. Only project and local settings load (`--setting-sources project,local`), so your own hooks never run in the fixture.

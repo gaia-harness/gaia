@@ -2,7 +2,7 @@
 
 The severity tiers and the holistic finding classes a review finding is written in. A reader sent here by path reads only the section its pointer names.
 
-## Output format
+## Severity tiers
 
 The three tiers mean:
 

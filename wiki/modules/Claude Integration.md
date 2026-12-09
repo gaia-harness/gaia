@@ -71,8 +71,6 @@ The committed command runs the session checkout's own copy of `.gaia/statusline/
 
 The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before every PR merge per [[PR Merge Workflow]]. It reviews and fixes in its own child sessions; the agent definitions it dispatches are on its trusted-machinery list, among them `audit-refuter`, the read-only check that tries to refute a Critical or Major finding.
 
-Durable findings belong in the wiki. The `.claude/agent-memory/` path is a gitignored scratch path (created on demand under a per-agent subdir), not a source of truth.
-
 `worthiness-evaluator` is an opus advisory agent that judges each changed test the worthiness selection names (the package descriptor's `emergentTests` and `unitTests` globs): every test on honesty and worth, strict included. It returns a keep / fix / delete verdict per test. It proposes only and edits no test or source file, writing its verdicts to the JSON file the dispatch names; every delete is human-gated. The shared worthiness step dispatches it, and the verdicts feed the worthiness ledger that `worthiness-presence-check.sh` enforces at merge.
 
 `security-test-writer` writes the tests of a security behavior an audit fix reports, apart from the code's author, and reports each one written or not writable. It edits no file the step does not hand it.

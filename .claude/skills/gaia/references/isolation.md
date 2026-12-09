@@ -258,7 +258,7 @@ Carry the printed path as a literal from then on. A command substitution around 
 never captured into a variable. In feature-branch mode the same plain read applies.
 
 Read it once, after the arm has switched cwd (worktree creation, or the feature-branch arm's in-place
-checkout), never before. Every later sub-agent dispatch this session makes, each task sub-agent, interpolates this same value rather than re-deriving it ad hoc.
+checkout), never before. Every later task sub-agent dispatch this session makes interpolates this same value rather than re-deriving it ad hoc.
 
 ### Resume
 

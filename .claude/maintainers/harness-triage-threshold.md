@@ -30,8 +30,8 @@ Otherwise **workable**: the close names Claude's signal and recovery. No signal:
 ## Precedence (this repo only)
 
 - Severity is separate: meeting a criterion earns its severity; meeting none waives at any severity.
-- Disposes every harness finding the audit raises; on harness paths it overrides fix-by-default and file-every-out-of-scope-finding in PR Merge Workflow and file-tech-debt.
+- Disposes every harness finding Claude disposes, a parked audit finding included (the audit driver does not read this file); on harness paths it overrides file-every-out-of-scope-finding in file-tech-debt.
 - Outranks `guards-must-fail.md`, `bats-assertions.md` when grading: a violation needs a criterion too.
 - /gaia-debt re-triages a harness issue before fixing and proposes closing workable ones. /gaia-residue never promotes a waived one. /gaia-codify drafts no check for a waived class. /gaia-cleanse and file-tech-debt apply this before filing.
 - Waived findings: one line each under a separate `## Waived below triage threshold (not filed)` heading in the PR body (no gaia-debt-key; /gaia-residue ignores it). Never waive silently.
-- Unchanged: refusals and GAIA-Audit posting. A Critical or Major left open still parks.
+- Unchanged: GAIA-Audit posting. A Critical or Major left open still parks.

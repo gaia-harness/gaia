@@ -88,7 +88,7 @@ EOF
   [ "$status" -ne 0 ]
 }
 
-# The refuter and the oracle script decide what a frontend finding survives.
+# The refuter and the frontend oracle script decide which findings survive.
 
 @test "each frontend review companion is machinery and the batch classifier flags it" {
   local companion_path

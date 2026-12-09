@@ -21,8 +21,8 @@
 # clone audits only adopter-audience surfaces.
 #
 # Light review is opt-in per member through three optional keys placed after
-# `globs:`: `light_review: true` lets a small diff route to a cheaper
-# reviewer; `light_line_cap` is the
+# `globs:`: `light_review: true` lets a small diff take the specialist
+# audit's light route; `light_line_cap` is the
 # changed-line budget for that route (a positive integer, never above 50, the
 # ceiling the router clamps to); and `light_hard_full` lists the member's own
 # globs that always route to a full review. Keys are snake_case so the roster readers end the `globs:` list on

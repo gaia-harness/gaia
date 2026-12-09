@@ -211,8 +211,9 @@ const AUDIT_FINDING_LINE_PATTERN = new RegExp(
  * The area tag of a driver finding: the finding path's top folder. A root
  * that holds packages (`apps/`, `packages/`) or a dot-folder (`.gaia/`,
  * `.claude/`, `.github/`) is a container, so it keeps its next segment
- * (`apps/web`, `.gaia/cli`); any other path keeps its first segment, and a
- * file at the repository root tags `.`.
+ * (`apps/web`, `.gaia/cli`) unless the file sits directly inside it
+ * (`.gaia/VERSION` tags `.gaia`); any other path keeps its first segment,
+ * and a file at the repository root tags `.`.
  */
 export const auditAreaTag = (filePath: string): string => {
   const segments = filePath.split('/');
