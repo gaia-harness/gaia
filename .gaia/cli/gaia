@@ -27471,6 +27471,7 @@ var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
 var FILE_LINE = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
 var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
+  "astro",
   "awk",
   "bash",
   "bats",
@@ -27480,10 +27481,13 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "cpp",
   "cs",
   "css",
+  "cts",
   "go",
+  "graphql",
   "h",
   "hpp",
   "html",
+  "ini",
   "java",
   "jq",
   "js",
@@ -27491,19 +27495,24 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "jsonc",
   "jsx",
   "kt",
+  "less",
   "lock",
   "md",
   "mdx",
   "mjs",
   "mts",
   "php",
+  "prisma",
   "py",
   "rb",
   "rs",
+  "sass",
   "scss",
   "sed",
   "sh",
+  "snap",
   "sql",
+  "svelte",
   "swift",
   "tf",
   "tmpl",
@@ -27511,6 +27520,7 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([
   "ts",
   "tsx",
   "txt",
+  "vue",
   "xml",
   "yaml",
   "yml",
@@ -27524,13 +27534,38 @@ var EXTENSIONLESS_FILES = /* @__PURE__ */ new Set([
   "procfile",
   "rakefile"
 ]);
+var KNOWN_DOTFILES = /* @__PURE__ */ new Set([
+  "babelrc",
+  "bashrc",
+  "dockerignore",
+  "editorconfig",
+  "env",
+  "eslintignore",
+  "eslintrc",
+  "gitattributes",
+  "gitignore",
+  "gitmodules",
+  "mailmap",
+  "npmignore",
+  "npmrc",
+  "nvmrc",
+  "prettierignore",
+  "prettierrc",
+  "zshrc"
+]);
+var VERSION_LIKE = /^v?\d+(?:\.\d+)*$/;
 var isSourceFile = (token) => {
   const target = token.slice(0, token.lastIndexOf(":"));
   const basename2 = target.split("/").pop() ?? "";
   const [stem = ""] = basename2.toLowerCase().split(".");
   const extension = basename2.includes(".") ? basename2.split(".").pop() : "";
-  if (EXTENSIONLESS_FILES.has(stem) || basename2.startsWith(".")) return true;
-  if (target.includes("/")) return !!extension;
+  if (!/\w/.test(basename2) || VERSION_LIKE.test(basename2)) return false;
+  if (target.includes("/")) return true;
+  if (basename2.startsWith(".")) {
+    const rest = basename2.replace(/^\.+/, "");
+    return rest.includes(".") ? SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase()) : KNOWN_DOTFILES.has(rest.toLowerCase());
+  }
+  if (EXTENSIONLESS_FILES.has(stem)) return true;
   return SOURCE_EXTENSIONS.has((extension ?? "").toLowerCase());
 };
 var citesFileLine = (text) => [...text.matchAll(FILE_LINE)].some(([token]) => isSourceFile(token));
@@ -27612,23 +27647,36 @@ var projectConventionPaths = [
   ".claude/settings.json"
 ];
 var isNestedConventionFile = (file2) => !file2.startsWith(".gaia/") && (/^.+\/CLAUDE\.md$/.test(file2) || /^.+\/\.claude\/rules\/.+\.md$/.test(file2));
-var nestedConventionFiles = (effects, { base, root }) => {
+var listBaseTree = (effects, { base, root }) => {
   const listed = effects.run("git", [
     "-C",
     root,
     ...gitZArgs("ls-tree", ["-r", "--name-only", base])
   ]);
-  return listed.exitCode === 0 ? splitZStream(listed.stdout).filter(isNestedConventionFile) : [];
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : void 0;
 };
-var packageDescriptorFiles = (effects, { base, root }) => {
-  const listed = effects.run("git", [
+var BUILT_IN_PACKAGE_PATHS = ["apps/web"];
+var registeredPackagePaths = (effects, { base, root }) => {
+  const shown = effects.run("git", [
     "-C",
     root,
-    ...gitZArgs("ls-tree", ["-r", "--name-only", base])
+    "show",
+    `${base}:.gaia/packages.json`
   ]);
-  return listed.exitCode === 0 ? splitZStream(listed.stdout).filter(
-    (file2) => path7.posix.basename(file2) === "gaia.package.json"
-  ) : [];
+  if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
+  try {
+    const parsed = JSON.parse(shown.stdout);
+    const paths = Array.isArray(parsed) ? parsed.flatMap(
+      (entry) => typeof entry === "object" && entry !== null && "path" in entry && typeof entry.path === "string" ? [entry.path] : []
+    ) : [];
+    return paths.length > 0 ? paths : BUILT_IN_PACKAGE_PATHS;
+  } catch {
+    return BUILT_IN_PACKAGE_PATHS;
+  }
+};
+var packageDescriptorFiles = (effects, input2, tree) => {
+  const present = new Set(tree);
+  return registeredPackagePaths(effects, input2).map((packagePath) => path7.posix.join(packagePath, "gaia.package.json")).filter((file2) => present.has(file2));
 };
 var materializeMachinery = (effects, input2) => {
   const { auditFolder, base, root } = input2;
@@ -27651,9 +27699,16 @@ var materializeMachinery = (effects, input2) => {
       `${base}:${convention}`
     ]).exitCode === 0
   );
+  const tree = listBaseTree(effects, { base, root });
+  if (tree === void 0) {
+    return {
+      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery`,
+      ok: false
+    };
+  }
   const nested = [
-    ...nestedConventionFiles(effects, { base, root }),
-    ...packageDescriptorFiles(effects, { base, root })
+    ...tree.filter(isNestedConventionFile),
+    ...packageDescriptorFiles(effects, { base, root }, tree)
   ];
   effects.mkdir(machineryRoot);
   const extracted = effects.run("bash", [
@@ -31643,8 +31698,8 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   const open2 = findings.filter((finding) => finding.outcome === "open");
   if (open2.length > 0) await steps.runFix(context, "review", open2);
   let signal = steps.specialistAuditSignal(context, findings);
+  parkOnDiscardedTest(context);
   if (!(signal.isFired && context.isUnattendedAutonomy)) {
-    parkOnDiscardedTest(context);
     await challengeProtectedMajors(context, steps);
     signal = steps.specialistAuditSignal(context, findings);
   }

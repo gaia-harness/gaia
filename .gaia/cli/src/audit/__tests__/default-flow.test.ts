@@ -90,12 +90,31 @@ const harness = (
     runWorthiness: async () => {
       log.push('worthiness');
     },
-    specialistAuditSignal: () => ({
-      findingCounts: {critical: 0, major: 0, security: 0},
-      firedPaths: [],
-      isFired: reasons.length > 0,
-      reasons,
-    }),
+    // Like signal.ts: an open, unresolved non-security Critical or Major
+    // fires the offer, so a refute or downgrade can lower it.
+    specialistAuditSignal: (_context, findings) => {
+      const unresolved = findings.filter(
+        (entry) =>
+          !entry.isSecurity &&
+          (entry.severity === 'Critical' || entry.severity === 'Major') &&
+          entry.outcome !== 'fixed' &&
+          entry.outcome !== 'refuted'
+      );
+      const allReasons = [
+        ...reasons,
+        ...unresolved.map(
+          (entry) =>
+            `the review left a ${entry.severity} unfixed (${entry.outcome}): ${entry.id}`
+        ),
+      ];
+
+      return {
+        findingCounts: {critical: 0, major: unresolved.length, security: 0},
+        firedPaths: [],
+        isFired: allReasons.length > 0,
+        reasons: allReasons,
+      };
+    },
     waitForCi: async () => {
       log.push('ci');
 
@@ -295,6 +314,48 @@ describe('a Major left open on a protected path', () => {
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
     expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
+  });
+
+  test('a refute lowers the specialist-audit offer, which is read again', async () => {
+    const {context, steps} = protectedMajor({
+      challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
+    });
+
+    await runDefaultFlow(context, steps);
+
+    expect(context.state.specialistAuditSignal?.isFired).toBe(false);
+    expect(context.state.routeReason).toBe(
+      'specialist audit not offered: no signal fired'
+    );
+  });
+
+  test('unattended, a protected Major fires the signal and escalates with no challenger', async () => {
+    const {context, log, steps} = protectedMajor({
+      challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
+      isUnattended: true,
+    });
+
+    await runDefaultFlow(context, steps);
+
+    expect(log.some((line) => line.startsWith('challenge'))).toBe(false);
+    expect(log.at(-1)).toMatch(
+      /^specialist specialist: audit, then specialist/
+    );
+  });
+
+  test('unattended, a discarded security test parks before the specialist flow runs', async () => {
+    const {context, log, steps} = protectedMajor({isUnattended: true});
+
+    context.state.findings.push(
+      finding({
+        discardedTestTargets: ['first-review#9'],
+        id: 'first-review#9',
+        outcome: 'recorded',
+      })
+    );
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
+    expect(log.some((line) => line.startsWith('specialist'))).toBe(false);
   });
 
   test('a security Major is never challenged and parks', async () => {

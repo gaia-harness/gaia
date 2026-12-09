@@ -12,6 +12,11 @@ describe('citesFileLine', () => {
     'see Dockerfile.dev:4',
     'see .gitignore:3',
     'hook.sh:9',
+    'guard in .husky/pre-commit:3',
+    'see bin/gaia:12',
+    'set in tsup.config.cts:4',
+    'see App.vue:7',
+    'see .eslintrc.json:2',
   ])('counts %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(true);
   });
@@ -27,6 +32,10 @@ describe('citesFileLine', () => {
     'myhost.co:80',
     'https://example.com:443',
     'no citation here',
+    'the hook only talks to *.internal:443',
+    'reaches <svc>.svc.cluster.local:6379',
+    'an ellipsis ...:3',
+    'api/v1.2:3',
   ])('does not count %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(false);
   });

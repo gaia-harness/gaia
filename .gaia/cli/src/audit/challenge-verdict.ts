@@ -12,6 +12,7 @@ const FILE_LINE = /(?<![\w./:@-])[\w@.-]+(?:\/[\w@.-]+)*:\d+/g;
 // directory only a known source extension, a dotfile or a known extensionless
 // file counts: an allowlist, because top-level domains cannot be listed.
 const SOURCE_EXTENSIONS = new Set([
+  'astro',
   'awk',
   'bash',
   'bats',
@@ -21,10 +22,13 @@ const SOURCE_EXTENSIONS = new Set([
   'cpp',
   'cs',
   'css',
+  'cts',
   'go',
+  'graphql',
   'h',
   'hpp',
   'html',
+  'ini',
   'java',
   'jq',
   'js',
@@ -32,19 +36,24 @@ const SOURCE_EXTENSIONS = new Set([
   'jsonc',
   'jsx',
   'kt',
+  'less',
   'lock',
   'md',
   'mdx',
   'mjs',
   'mts',
   'php',
+  'prisma',
   'py',
   'rb',
   'rs',
+  'sass',
   'scss',
   'sed',
   'sh',
+  'snap',
   'sql',
+  'svelte',
   'swift',
   'tf',
   'tmpl',
@@ -52,6 +61,7 @@ const SOURCE_EXTENSIONS = new Set([
   'ts',
   'tsx',
   'txt',
+  'vue',
   'xml',
   'yaml',
   'yml',
@@ -67,14 +77,49 @@ const EXTENSIONLESS_FILES = new Set([
   'rakefile',
 ]);
 
+// A bare dotfile with no further dot is a single word, so `.internal:443` in
+// `*.internal:443` would pass as one; only a known name counts.
+const KNOWN_DOTFILES = new Set([
+  'babelrc',
+  'bashrc',
+  'dockerignore',
+  'editorconfig',
+  'env',
+  'eslintignore',
+  'eslintrc',
+  'gitattributes',
+  'gitignore',
+  'gitmodules',
+  'mailmap',
+  'npmignore',
+  'npmrc',
+  'nvmrc',
+  'prettierignore',
+  'prettierrc',
+  'zshrc',
+]);
+
+const VERSION_LIKE = /^v?\d+(?:\.\d+)*$/;
+
 const isSourceFile = (token: string): boolean => {
   const target = token.slice(0, token.lastIndexOf(':'));
   const basename = target.split('/').pop() ?? '';
   const [stem = ''] = basename.toLowerCase().split('.');
   const extension = basename.includes('.') ? basename.split('.').pop() : '';
 
-  if (EXTENSIONLESS_FILES.has(stem) || basename.startsWith('.')) return true;
-  if (target.includes('/')) return !!extension;
+  if (!/\w/.test(basename) || VERSION_LIKE.test(basename)) return false;
+  // A path with a directory is a citation whatever its basename: `bin/gaia`,
+  // `.husky/pre-commit`.
+  if (target.includes('/')) return true;
+
+  if (basename.startsWith('.')) {
+    const rest = basename.replace(/^\.+/, '');
+
+    return rest.includes('.') ?
+        SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase())
+      : KNOWN_DOTFILES.has(rest.toLowerCase());
+  }
+  if (EXTENSIONLESS_FILES.has(stem)) return true;
 
   return SOURCE_EXTENSIONS.has((extension ?? '').toLowerCase());
 };

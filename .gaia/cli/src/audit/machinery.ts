@@ -82,40 +82,73 @@ const isNestedConventionFile = (file: string): boolean =>
   !file.startsWith('.gaia/') &&
   (/^.+\/CLAUDE\.md$/.test(file) || /^.+\/\.claude\/rules\/.+\.md$/.test(file));
 
-const nestedConventionFiles = (
+// The merge base's whole file list, or undefined when git cannot list it.
+const listBaseTree = (
   effects: Effects,
   {base, root}: {base: string; root: string}
-): string[] => {
+): string[] | undefined => {
   const listed = effects.run('git', [
     '-C',
     root,
     ...gitZArgs('ls-tree', ['-r', '--name-only', base]),
   ]);
 
-  return listed.exitCode === 0 ?
-      splitZStream(listed.stdout).filter(isNestedConventionFile)
-    : [];
+  return listed.exitCode === 0 ? splitZStream(listed.stdout) : undefined;
 };
 
-// The package descriptors the registry in `.gaia/packages.json` names. The
+// The built-in registry, used when the base carries no readable
+// `.gaia/packages.json`.
+const BUILT_IN_PACKAGE_PATHS = ['apps/web'];
+
+const registeredPackagePaths = (
+  effects: Effects,
+  {base, root}: {base: string; root: string}
+): string[] => {
+  const shown = effects.run('git', [
+    '-C',
+    root,
+    'show',
+    `${base}:.gaia/packages.json`,
+  ]);
+
+  if (shown.exitCode !== 0) return BUILT_IN_PACKAGE_PATHS;
+
+  try {
+    const parsed: unknown = JSON.parse(shown.stdout);
+    const paths =
+      Array.isArray(parsed) ?
+        parsed.flatMap((entry: unknown) =>
+          (
+            typeof entry === 'object' &&
+            entry !== null &&
+            'path' in entry &&
+            typeof entry.path === 'string'
+          ) ?
+            [entry.path]
+          : []
+        )
+      : [];
+
+    return paths.length > 0 ? paths : BUILT_IN_PACKAGE_PATHS;
+  } catch {
+    return BUILT_IN_PACKAGE_PATHS;
+  }
+};
+
+// The package descriptors the registry names, present in the base's tree. The
 // protected-set reader fails closed on a missing one, so a copy without them
 // would read every path as unprotected. Listed rather than globbed: an archive
 // pathspec that matches nothing is an error.
 const packageDescriptorFiles = (
   effects: Effects,
-  {base, root}: {base: string; root: string}
+  input: {base: string; root: string},
+  tree: readonly string[]
 ): string[] => {
-  const listed = effects.run('git', [
-    '-C',
-    root,
-    ...gitZArgs('ls-tree', ['-r', '--name-only', base]),
-  ]);
+  const present = new Set(tree);
 
-  return listed.exitCode === 0 ?
-      splitZStream(listed.stdout).filter(
-        (file) => path.posix.basename(file) === 'gaia.package.json'
-      )
-    : [];
+  return registeredPackagePaths(effects, input)
+    .map((packagePath) => path.posix.join(packagePath, 'gaia.package.json'))
+    .filter((file) => present.has(file));
 };
 
 export type MachineryResult =
@@ -155,9 +188,18 @@ export const materializeMachinery = (
       ]).exitCode === 0
   );
 
+  const tree = listBaseTree(effects, {base, root});
+
+  if (tree === undefined) {
+    return {
+      message: `cannot list the files at the merge base ${base.slice(0, 9)} to copy the audit machinery`,
+      ok: false,
+    };
+  }
+
   const nested = [
-    ...nestedConventionFiles(effects, {base, root}),
-    ...packageDescriptorFiles(effects, {base, root}),
+    ...tree.filter(isNestedConventionFile),
+    ...packageDescriptorFiles(effects, {base, root}, tree),
   ];
 
   effects.mkdir(machineryRoot);
