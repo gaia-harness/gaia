@@ -100,7 +100,6 @@ bash .gaia/scripts/pr-review-record.sh dispose --run-folder <RUN_FOLDER> --id pr
 - Every review finding counts as branch-authored, so `divert` and the audit's outside-branch exceptions never apply. Never pass `--severity` or `--security` to change a finding's class: the class is the reviewer's.
 - A finding that repeats one the audit already disposed is new only when it carries evidence that disposition did not weigh, such as a failing input the audit's reason did not consider; then it is disposed like any new finding, `fix` by default. Without such evidence it takes `dismiss` with the reason `audit already disposed this: <the audit's reason>`.
 - `file` goes through `.gaia/scripts/file-tech-debt.sh` (the `file-tech-debt` skill says how to call it), and its `--issue` is the issue number that prints. With no issue number (a refusal, a failure, no issue backend) the finding is not filed: dispose it another way.
-- A finding not fixed is filed, waived out of scope or dismissed.
 
 Fixes go ahead without a question. Once every finding has a disposition, print the report:
 
