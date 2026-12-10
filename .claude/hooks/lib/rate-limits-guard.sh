@@ -135,7 +135,7 @@ gaia_rate_limits_guard_edits_tier() {
   [[ $1 == *.claude.json || $2 == *.claude.json ]] || return 1
   local status=0
   printf '%s' "$3" | jq -e --arg field "$GAIA_RATE_LIMITS_GUARD_TIER_FIELD" '[.tool_input | (.content, .new_string, (.edits[]?.new_string))] | map(select(type == "string")) | any(contains($field))' >/dev/null 2>&1 || status=$?
-  # jq -e exits 1 for false; any other status is a read that did not happen.
+  # jq -e exits 1 for false or null; any other non-zero status is a read that did not happen.
   [ "$status" -ne 1 ]
 }
 

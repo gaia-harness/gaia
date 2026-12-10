@@ -31,7 +31,7 @@
 
 set -euo pipefail
 
-# The files the clearance path reads through, repo-relative.
+# The clearance path and the write checks beside it, repo-relative.
 files=(
   .claude/hooks/lib/autonomy-clearance.sh
   .claude/hooks/lib/autonomy-statements.sh

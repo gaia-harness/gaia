@@ -38,7 +38,7 @@
 # worktree of the same main checkout outside it), so every linked worktree's
 # copy of a protected file is protected too. A Bash or Monitor command
 # lib/autonomy-clearance.sh clears (no write in its text, and none an expansion
-# can assemble) is allowed unread; any other is read one
+# can assemble) skips the reading below; any other is read one
 # statement at a time (lib/autonomy-statements.sh), each with the scan
 # block-audit-loop-write.sh uses (a redirect into the path, or a write verb
 # outside quotes in the statement naming it; on an unsound reading, any write

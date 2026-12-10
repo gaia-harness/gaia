@@ -6,7 +6,7 @@
 #
 # A sed that fails after printing part of its output, and one that prints
 # nothing, stand in for a scrub that could not run (no sed on PATH, a
-# here-string temp file bash 3.2 could not write). Each case runs under
+# here-string temp file bash 3.2 could not write). Most cases run under
 # /bin/bash (3.2 on macOS) and the bash on PATH.
 
 setup() {
