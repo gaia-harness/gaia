@@ -25,7 +25,8 @@
 # run; an unattended run checks whatever it is passed. Otherwise it walks these tiers in order and prints
 # one JSON object:
 #   {"job":"parked","branch":<b>,"parked":<code>,"state_file":<abs>,"marker":<abs>,...}
-#                                                      a park on the default branch (interactive runs only)
+#                                                      a park on the default branch, then one on a detached
+#                                                      HEAD with "branch":null (interactive runs only)
 #   {"job":"pr","pr":<n>,"branch":<b>,...}            an open PR you authored whose branch is local
 #   {"job":"debt-resume","issue":<n>,"branch":<b>,...} a claimed debt fix whose local branch has no PR
 #                                                      (debt-stuck-fixes.sh owns the rule)
@@ -238,27 +239,34 @@ foreign_session_pid() {
 }
 
 pick() {
-  local branch reason hit default_marker prs number head updated_at item holder stuck issue_body_file band_job
+  local branch park_branch reason hit default_marker prs number head updated_at item holder stuck issue_body_file band_job
   band_job="$(gaia_next_band_handoff "$main_root")" && answer "$band_job"
   if [ "$skip_usage" = 0 ] || [ "$autonomous" = 1 ]; then
     band_job="$(gaia_next_usage_pause "$tree_root")" && answer "$band_job"
   fi
   read_park_marker_name
   # The default branch moves under every merge, so its marker's head never
-  # releases it: the interactive run that takes the job removes the marker.
+  # releases it: the interactive run that takes the job removes the marker. A
+  # detached-HEAD park has no branch to key it, so it sits in its session's run
+  # folder and is released the same way.
   branch="$(gaia_usage_default_branch "$tree_root")"
-  default_marker="$main_root/.gaia/local/runs/$(gaia_branch_normalize "$branch")/$PARK_MARKER_NAME"
-  if [ -e "$default_marker" ]; then
+  for default_marker in "$main_root/.gaia/local/runs/$(gaia_branch_normalize "$branch")/$PARK_MARKER_NAME" \
+    "$main_root"/.gaia/local/runs/session-*/"$PARK_MARKER_NAME"; do
+    [ -e "$default_marker" ] || continue
     reason="$(jq -r '.reason // empty' "$default_marker" 2>/dev/null)" || reason=""
     reason="${reason:-unreadable marker}"
+    park_branch="$branch" item="the park on $branch"
+    case "$default_marker" in
+      */runs/session-*) park_branch="" item="the detached-HEAD park in $(basename "$(dirname "$default_marker")")" ;;
+    esac
     if [ "$autonomous" = 1 ]; then
-      skip "the park on $branch" "parked ($reason)"
+      skip "$item" "parked ($reason)"
     else
-      answer "$(jq -cn --arg branch "$branch" --arg parked "$reason" --arg marker "$default_marker" \
-        '{job: "parked", branch: $branch, parked: $parked,
+      answer "$(jq -cn --arg branch "$park_branch" --arg parked "$reason" --arg marker "$default_marker" \
+        '{job: "parked", branch: (if $branch == "" then null else $branch end), parked: $parked,
           state_file: ($marker | sub("/[^/]*$"; "/STATE.md")), marker: $marker}')"
     fi
-  fi
+  done
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
   prs="$(cd "$tree_root" && gh pr list --author @me --state open --limit 200 --json number,headRefName,headRefOid,updatedAt \
     --jq 'sort_by(.number) | .[] | "\(.number)\t\(.headRefName)\t\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)" ||

@@ -18,7 +18,7 @@ The agent never runs `git add`, `git commit`, or `git push` *while dispositions 
 
 ## Fetch the live candidate list
 
-Read the live list from the tally primitive. Re-run it; never trust a stale count. It counts the `gaia-audit-finding: v1` lines of each merged PR's audit summary comment (`gaia audit run`), dropping refuted findings and classing each as `audit/<category>`; a PR merged before the audit driver replaced the old audit loop is read from its legacy `gaia-codify:findings` block instead. Save the tally to a file and read it from there, since the end-of-run Record section needs the same run's tally:
+Read the live list from the tally primitive. Re-run it; never trust a stale count. It counts the `gaia-audit-finding: v1` lines of every revision of each merged PR's audit summary comment (`gaia audit run`), dropping refuted findings and classing each as `audit/<category>`; a PR merged before the audit driver replaced the old audit loop is read from its legacy `gaia-codify:findings` block instead. Save the tally to a file and read it from there, since the end-of-run Record section needs the same run's tally:
 
 ```bash
 mkdir -p .gaia/local/codify && .gaia/cli/gaia codify-tally > .gaia/local/codify/review-tally.json

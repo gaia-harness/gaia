@@ -162,6 +162,44 @@ backlog() {
   jq -e '.job == "pr" and (has("parked") | not)' <<<"$output"
 }
 
+# detached_park <session id> <reason>: the marker autonomy-park.sh writes for a
+# detached HEAD, in that session's run folder.
+detached_park() {
+  local folder="$WORK/.gaia/local/runs/session-$1"
+  mkdir -p "$folder"
+  jq -n --arg reason "$2" --arg head "$(git -C "$WORK" rev-parse HEAD)" \
+    '{schema: 1, reason: $reason, branch: null, pr: null, head: $head, parked_at: "2026-01-01T00:00:00Z"}' \
+    > "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
+}
+
+@test "an interactive run takes a detached-HEAD park after the default branch's and before a pull request, and removing the marker releases it" {
+  GH_PRS='1\tfeat/1-plan-work\n'
+  detached_park lost-session question
+  park main merge-ready
+  pick
+  jq -e '.job == "parked" and .branch == "main"' <<<"$output"
+  rm -f "$(jq -r .marker <<<"$output")"
+  pick
+  [ "$status" -eq 0 ]
+  local folder="$WORK/.gaia/local/runs/session-lost-session"
+  jq -e --arg state "$folder/STATE.md" --arg marker "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")" \
+    '.job == "parked" and .branch == null and .parked == "question"
+     and .state_file == $state and .marker == $marker and .skipped == []' <<<"$output"
+  rm -f "$(jq -r .marker <<<"$output")"
+  pick
+  jq -e '.job == "pr"' <<<"$output"
+}
+
+# bats test_tags=protected
+@test "under autonomy a detached-HEAD park is skipped with its reason and the pick goes on to the queue" {
+  autonomy_on
+  GH_PRS='1\tfeat/1-plan-work\n'
+  detached_park lost-session question
+  pick
+  [ "$status" -eq 0 ]
+  jq -e '.job == "pr" and .skipped == [{item: "the detached-HEAD park in session-lost-session", reason: "parked (question)"}]' <<<"$output"
+}
+
 # bats test_tags=protected
 @test "under autonomy a park on the default branch is skipped with its reason and the pick goes on to the queue" {
   autonomy_on

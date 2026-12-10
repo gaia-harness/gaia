@@ -25,15 +25,19 @@
 #      park always posts anew, under its own marker. With --body-file, --detail
 #      feeds only STATE.md: it is neither posted nor scanned.
 #   4. writes the parked marker (the data file's `marker_file`) in the run
-#      folder: {schema, reason, branch, pr, head, parked_at}
+#      folder: {schema, reason, branch, pr, head, parked_at}, branch null on
+#      a detached HEAD
 #   5. prints one line telling Claude what to do next
 #
-# On the default branch there is no work branch to push and no pull request to
-# comment on, so it skips steps 2 and 3 and refuses --pr: the state and the
-# marker land in the default branch's run folder, which an interactive
-# /gaia-next offers first and removes the marker when it takes the park up. A
-# detached HEAD is refused, and so is a second park there while the first's
-# marker stands, since it would overwrite the first job's saved question.
+# On the default branch or a detached HEAD there is no work branch to push and
+# no pull request to comment on, so it skips steps 2 and 3 and refuses --pr:
+# the state and the marker land in the default branch's run folder, or for a
+# detached HEAD in .gaia/local/runs/session-<CLAUDE_CODE_SESSION_ID>/ with the
+# tree's path in the state, and an interactive /gaia-next offers them first
+# and removes the marker when it takes the park up. A detached HEAD with no
+# session id to name that folder is refused. A second park in either folder
+# while the first's marker stands is refused, since it would overwrite the
+# first job's saved question.
 #
 # Every input is checked before step 1, and a marker left by an earlier park
 # is removed then, so a park that fails partway never leaves a parked marker.
@@ -135,12 +139,23 @@ fi
 tree_root="$(gaia_resolve_tree_root "$root_argument")" || park_fail "not inside a git working tree: $root_argument" 2
 main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || park_fail "cannot resolve the main checkout" 2
 branch="$(git -C "$tree_root" branch --show-current 2>/dev/null)" || branch=""
-[ -n "$branch" ] || park_fail "HEAD is detached: there is no branch to park" 2
-on_default_branch=0
-[ "$branch" != "$(gaia_usage_default_branch "$tree_root")" ] || on_default_branch=1
-[ "$on_default_branch" = 0 ] || [ -z "$pr" ] ||
-  park_fail "on the default branch '$branch' there is no pull request to park: --pr is refused" 2
-branch_key="$(gaia_branch_normalize "$branch")"
+# local_only: no work branch to push and no pull request, so the park saves
+# only the state and the marker, and a standing marker refuses a second park.
+local_only=0
+if [ -z "$branch" ]; then
+  local_only=1
+  [ -z "$pr" ] || park_fail "HEAD is detached: there is no branch or pull request to park, so --pr is refused" 2
+  [[ "${CLAUDE_CODE_SESSION_ID:-}" =~ ^[A-Za-z0-9-]{1,64}$ ]] ||
+    park_fail "HEAD is detached and no CLAUDE_CODE_SESSION_ID names its run folder: create a branch at this HEAD with git switch -c <branch>, then park again" 2
+  branch_key="session-$CLAUDE_CODE_SESSION_ID"
+  park_place="a detached HEAD"
+else
+  [ "$branch" != "$(gaia_usage_default_branch "$tree_root")" ] || local_only=1
+  [ "$local_only" = 0 ] || [ -z "$pr" ] ||
+    park_fail "on the default branch '$branch' there is no pull request to park: --pr is refused" 2
+  branch_key="$(gaia_branch_normalize "$branch")"
+  park_place="the default branch '$branch'"
+fi
 [[ "$branch_key" =~ ^[A-Za-z0-9._/-]{1,128}$ ]] || park_fail "branch '$branch' cannot name a run folder" 2
 case "$branch_key" in *..* | *//* | /* | */) park_fail "branch '$branch' cannot name a run folder" 2 ;; esac
 head_sha="$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)" || park_fail "cannot read HEAD" 2
@@ -184,8 +199,8 @@ if [ -n "$pr" ] && [ "$comment" = 1 ]; then
 fi
 
 mkdir -p "$run_directory" || park_fail "cannot create the run folder $run_directory"
-if [ "$on_default_branch" = 1 ] && [ -e "$marker_file" ]; then
-  park_fail "a park is already pending on the default branch '$branch' ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
+if [ "$local_only" = 1 ] && [ -e "$marker_file" ]; then
+  park_fail "a park is already pending on $park_place ($marker_file), and this park would overwrite its saved question; an interactive /gaia-next takes it up and removes its marker" 2
 fi
 rm -f "$marker_file" || park_fail "cannot remove the earlier parked marker $marker_file"
 prior_state=""
@@ -203,12 +218,13 @@ fi
   printf -- '- Reason: %s (%s)\n' "$reason" "$summary"
   printf -- '- PR: %s\n' "${pr:+#$pr}"
   printf -- '- Head: %s\n' "$head_sha"
+  [ -n "$branch" ] || printf -- '- Tree: %s (detached HEAD)\n' "$tree_root"
   [ -z "$detail" ] || printf -- '- Detail: %s\n' "$(printf '%s' "$detail" | tr '\n' ' ')"
   printf -- '- Resume: %s\n' "$resume"
 } > "$scratch/STATE.md" || park_fail "cannot write the run state"
 mv -f "$scratch/STATE.md" "$state_file" || park_fail "cannot save $state_file"
 
-if [ "$on_default_branch" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
+if [ "$local_only" = 0 ] && ! push_output="$(git -C "$tree_root" push -u origin "$branch" 2>&1)"; then
   park_fail "push refused: $(printf '%s' "$push_output" | tail -n 1)"
 fi
 
@@ -244,9 +260,9 @@ fi
 
 jq -n --arg reason "$reason" --arg branch "$branch" --arg pr "$pr" --arg head "$head_sha" \
   --arg parked_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  '{schema: 1, reason: $reason, branch: $branch, pr: (if $pr == "" then null else ($pr | tonumber) end),
+  '{schema: 1, reason: $reason, branch: (if $branch == "" then null else $branch end), pr: (if $pr == "" then null else ($pr | tonumber) end),
     head: $head, parked_at: $parked_at}' > "$scratch/marker.json" || park_fail "cannot write the parked marker"
 mv -f "$scratch/marker.json" "$marker_file" || park_fail "cannot save the parked marker $marker_file"
 
 printf 'Parked %s on %s%s. Next: send a PushNotification if that tool is available, then end this iteration and schedule no work on this item.\n' \
-  "$reason" "$branch" "${pr:+ (PR #$pr)}"
+  "$reason" "${branch:-a detached HEAD at ${head_sha:0:12}}" "${pr:+ (PR #$pr)}"

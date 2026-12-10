@@ -746,12 +746,12 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
 }
 
-@test "a refusal on the default branch names a park command that parks there, and a detached HEAD reports there is no branch to park" {
+@test "a refusal on the default branch or a detached HEAD names a park command that parks there" {
   switch_on
   git -C "$MAIN" checkout -q main
   bash_call 'printf x > .claude/hooks/h.sh'
   denied
-  [[ "$(reason)" == *"autonomy-park.sh --reason question"*"If it reports there is no branch to park (a detached HEAD) or that a park is already pending, leave this step undone"*"say in your final message what needs a human"* ]]
+  [[ "$(reason)" == *"autonomy-park.sh --reason question"*"If it reports that a park is already pending, leave this step undone"*"say in your final message what needs a human"* ]]
   echo "case: the park command the refusal names parks the default branch in its run folder"
   run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
   [ "$status" -eq 0 ]
@@ -764,10 +764,14 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   grep -qF -- 'Detail: x' "$MAIN/.gaia/local/runs/main/STATE.md"
   grep -qF -- 'second' "$MAIN/.gaia/local/runs/main/STATE.md" && return 1
   rm -f "$MAIN/.gaia/local/runs/main/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
+  echo "case: on a detached HEAD the same park command saves the state and the marker in the session's run folder"
   git -C "$MAIN" checkout -q --detach
-  run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"there is no branch to park"* ]]
+  CLAUDE_CODE_SESSION_ID=gate-session run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Parked question on a detached HEAD at "* ]]
+  local folder="$MAIN/.gaia/local/runs/session-gate-session"
+  jq -e '.reason == "question" and .branch == null' "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
+  grep -qF -- 'Detail: x' "$folder/STATE.md"
 }
 
 @test "Claude's Edit, Write and Bash writes to the decision log are denied by the protected-folder guard" {

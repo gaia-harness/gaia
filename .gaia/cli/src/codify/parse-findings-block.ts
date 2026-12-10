@@ -193,10 +193,7 @@ export const parseFindingsBlock = (
   return {auditor, findings: result};
 };
 
-/**
- * The auditor key driver findings merge under, so a later summary comment on
- * the same PR supersedes an earlier one and never doubles it.
- */
+/** The auditor name every driver findings block carries. */
 export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
 
 // One finding line of the driver's span, as `renderFindingsBlock` writes it.
