@@ -54,8 +54,7 @@ const generatedPaths = (
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
  * review; files the merge base marks generated are listed by name only.
- * Undefined when the diff
- * cannot be read.
+ * Undefined when git cannot read the diff or the merge base's attributes.
  */
 export const writeReviewScope = (
   context: FlowContext,

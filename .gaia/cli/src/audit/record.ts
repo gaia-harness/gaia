@@ -65,8 +65,9 @@ export const auditRecordSchema = z.strictObject({
   route_reason: z.string(),
   schema: z.literal(1),
   /**
-   * The run parked on an unfixed security finding, or ended with a security
-   * fix no review read: the next run audits in full.
+   * The run parked on an unfixed security finding, ended with a security fix
+   * no review read, or could not clear a park an earlier run recorded on this
+   * head: the next run audits in full.
    */
   security_park: z.boolean().optional(),
   tier: z.literal(auditTiers).optional(),

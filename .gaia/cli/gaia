@@ -28831,8 +28831,9 @@ var auditRecordSchema = external_exports.strictObject({
   route_reason: external_exports.string(),
   schema: external_exports.literal(1),
   /**
-   * The run parked on an unfixed security finding, or ended with a security
-   * fix no review read: the next run audits in full.
+   * The run parked on an unfixed security finding, ended with a security fix
+   * no review read, or could not clear a park an earlier run recorded on this
+   * head: the next run audits in full.
    */
   security_park: external_exports.boolean().optional(),
   tier: external_exports.literal(auditTiers).optional(),

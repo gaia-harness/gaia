@@ -53,7 +53,7 @@ describe('runFix', () => {
       isCommitted: true,
     });
     expect(target.outcome).toBe('fixed');
-    // The record parks on a claimed security repair no review has read.
+    // Its id stays unread until a review reads the fix.
     expect(context.state.unreadFixIds).toEqual([target.id]);
     expect(specs[0]).toMatchObject({
       kind: 'fixer',

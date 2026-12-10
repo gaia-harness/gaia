@@ -74,8 +74,9 @@ export const mayHoldSecurityPark = (
 };
 
 /**
- * Why a recorded security park forces a full audit: HEAD's record or the pull
- * request's newest reviewed one holds one, or a record cannot be read. A park
+ * Why a recorded security park forces a full audit: HEAD's record, the pull
+ * request's newest reviewed one, or a newer one that holds a park holds one, or
+ * a record cannot be read. A park
  * need not be an ancestor or this driver's: no security finding is carried to a
  * later run, so an older seed would not re-check it, and an amend or rebase
  * drops the parked head from the history. An unreadable record that names no
