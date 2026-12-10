@@ -486,11 +486,15 @@ assert_class_diverts() {
 }
 
 # bats test_tags=protected
-@test "probe reads a null permission as an Actions token only under Actions, and a role still refuses there" {
-  printf '{"hasIssuesEnabled":true,"viewerPermission":null}\n' >"$STUB/probe-view"
-  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
-  [ "$status" -eq 0 ]
-  [ "$output" = present ]
+@test "probe reads a null permission as an Actions token only under Actions, a role still refuses there, and a missing permission stays transient and files nothing" {
+  # GraphQL answers null; `gh repo view --json` prints that null as "".
+  local permission
+  for permission in null '""'; do
+    printf '{"hasIssuesEnabled":true,"viewerPermission":%s}\n' "$permission" >"$STUB/probe-view"
+    run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+    [ "$status" -eq 0 ] || { echo "$permission: probe status $status"; return 1; }
+    [ "$output" = present ] || { echo "$permission: probe $output"; return 1; }
+  done
   # The issue-list read decides it: a failing one answers absent, not present.
   printf 'GraphQL: the repository has disabled issues\n' >"$STUB/list-probe-fail"
   run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name

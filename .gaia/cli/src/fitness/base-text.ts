@@ -34,7 +34,7 @@ export const resolveCommit = (root: string, revision: string): string => {
 const GIT_TIMEOUT_IN_MILLISECONDS = 60_000;
 
 // Only an empty tree listing means "absent at the base". It reads trees, not
-// blobs, so a blob a partial or shallow clone cannot fetch is listed and then
+// blobs, so a blob a partial (blob-filtered) clone cannot fetch is listed and then
 // fails the show: an unreadable base throws, never passing for a new file.
 const textAtCommit = (
   root: string,

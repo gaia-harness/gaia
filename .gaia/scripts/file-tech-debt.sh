@@ -275,7 +275,8 @@ probe_backend() {
     return 0
   fi
   issues_enabled="$(printf '%s' "$gh_output" | jq -r '.hasIssuesEnabled | if type == "boolean" then tostring else "unknown" end' 2>/dev/null)"
-  permission="$(printf '%s' "$gh_output" | jq -r 'if has("viewerPermission") | not then "unknown" else .viewerPermission | if type == "string" then . elif . == null then "null" else "unknown" end end' 2>/dev/null)"
+  # `gh repo view --json` prints GraphQL's null permission as the empty string.
+  permission="$(printf '%s' "$gh_output" | jq -r 'if has("viewerPermission") | not then "unknown" else .viewerPermission | if . == null or . == "" then "null" elif type == "string" then . else "unknown" end end' 2>/dev/null)"
   case "$issues_enabled" in
     false)
       printf 'absent\n'
