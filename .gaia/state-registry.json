@@ -452,8 +452,7 @@
       "why": "Serializes appends to the harness verification run record across worktrees, so two runs finishing together cannot interleave their lines. Held only for the append.",
       "writer": "code",
       "retention": {
-        "class": "owned",
-        "owner": "verify-harness.sh, which breaks a lock older than one minute"
+        "class": "keep"
       }
     },
     {
