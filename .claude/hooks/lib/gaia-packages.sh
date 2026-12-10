@@ -265,8 +265,8 @@ _gaia_packages_compile_descriptor() {
   local -a lines
   compiled=$(jq -r --arg p "$1" "$_GAIA_PKG_COMPILE_PROGRAM") || return 1
   gaia_safe_read_lines "$compiled" || return 1
-  lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${lines[@]}"; do
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     [ -n "$line" ] || continue
     case "$line" in
       =*)
@@ -326,11 +326,12 @@ gaia_packages_load() {
   fi
 
   if ! gaia_safe_read_lines "$entries"; then
+    # shellcheck disable=SC2034 # read by the sourcing caller
     GAIA_PACKAGES_ERROR='gaia-packages: safe-read.sh did not load, so the package registry cannot be read. Next step: restore .claude/hooks/lib/safe-read.sh from the GAIA release and retry.'
     return 2
   fi
-  entry_lines=("${GAIA_SAFE_LINES[@]}")
-  for entry in "${entry_lines[@]}"; do
+  entry_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for entry in ${entry_lines[@]+"${entry_lines[@]}"}; do
     gaia_safe_read_fields "$entry" $'\t'
     name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
@@ -409,8 +410,8 @@ gaia_package_globs() {
   local -a lines
   gaia_package_globs_ere "$wanted" >/dev/null || return 1
   gaia_safe_read_lines "$_GAIA_PKG_GLOBS" || return 1
-  lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${lines[@]}"; do
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     gaia_safe_read_fields "$line" $'\t'
     key="${GAIA_SAFE_FIELDS[0]-}" glob="${GAIA_SAFE_FIELDS[1]-}"
     if [ "$key" = "$wanted" ]; then
@@ -426,8 +427,8 @@ gaia_package_for_path() {
   local target="${1:-}" best='' best_length=-1 name pkg_path length line
   local -a lines
   gaia_safe_read_lines "$_GAIA_PKG_LIST" || return 1
-  lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${lines[@]}"; do
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     gaia_safe_read_fields "$line" $'\t'
     name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
@@ -452,8 +453,8 @@ gaia_package_dir() {
   local wanted="${1:-}" name pkg_path line
   local -a lines
   gaia_safe_read_lines "$_GAIA_PKG_LIST" || return 1
-  lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${lines[@]}"; do
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     gaia_safe_read_fields "$line" $'\t'
     name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
@@ -471,8 +472,8 @@ gaia_packages_web_members() {
   local name pkg_path line
   local -a lines
   gaia_safe_read_lines "$_GAIA_PKG_LIST" || return 1
-  lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${lines[@]}"; do
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     gaia_safe_read_fields "$line" $'\t'
     name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
@@ -488,8 +489,8 @@ _gaia_packages_stack_field() {
   local wanted="${1:-}" name web settings line
   local -a lines
   gaia_safe_read_lines "$_GAIA_PKG_STACK" || return 1
-  lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${lines[@]}"; do
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     gaia_safe_read_fields "$line" $'\t'
     name="${GAIA_SAFE_FIELDS[0]-}" web="${GAIA_SAFE_FIELDS[1]-}" settings="${GAIA_SAFE_FIELDS[2]-}"
     [ -n "$name" ] || continue
