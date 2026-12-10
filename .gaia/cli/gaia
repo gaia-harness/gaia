@@ -6941,13 +6941,13 @@ var createRuleContext = (input2) => {
     ignoredCache.set(relative, answer);
     return answer;
   };
-  const runWithBatchedIgnores = (run84) => {
+  const runWithBatchedIgnores = (run85) => {
     for (; ; ) {
       const missed = /* @__PURE__ */ new Set();
       let result;
       unanswered = missed;
       try {
-        result = [...run84()];
+        result = [...run85()];
       } finally {
         unanswered = void 0;
       }
@@ -27246,7 +27246,7 @@ function visit(schema, fnOrHandlers) {
     return h ? h(node2, rewritten) : node2;
   };
   const cache = /* @__PURE__ */ new Map();
-  function run84(s) {
+  function run85(s) {
     const cached2 = cache.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
@@ -27272,21 +27272,21 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newShape = {};
         for (const k of keys) {
-          const mapped = run84(oldShape[k]);
+          const mapped = run85(oldShape[k]);
           if (mapped !== oldShape[k])
             changed2 = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
-          newCatchall = run84(def.catchall);
+          newCatchall = run85(def.catchall);
           if (newCatchall !== def.catchall)
             changed2 = true;
         }
         return changed2 ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
-        const mapped = run84(def.element);
+        const mapped = run85(def.element);
         return mapped === def.element ? s : clone(s, { ...def, element: mapped });
       }
       case "tuple": {
@@ -27294,14 +27294,14 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newItems = [];
         for (const item of oldItems) {
-          const mapped = run84(item);
+          const mapped = run85(item);
           if (mapped !== item)
             changed2 = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
-          newRest = run84(def.rest);
+          newRest = run85(def.rest);
           if (newRest !== def.rest)
             changed2 = true;
         }
@@ -27309,12 +27309,12 @@ function visit(schema, fnOrHandlers) {
       }
       case "record":
       case "map": {
-        const newKey = run84(def.keyType);
-        const newVal = run84(def.valueType);
+        const newKey = run85(def.keyType);
+        const newVal = run85(def.valueType);
         return newKey === def.keyType && newVal === def.valueType ? s : clone(s, { ...def, keyType: newKey, valueType: newVal });
       }
       case "set": {
-        const newVal = run84(def.valueType);
+        const newVal = run85(def.valueType);
         return newVal === def.valueType ? s : clone(s, { ...def, valueType: newVal });
       }
       case "union": {
@@ -27322,7 +27322,7 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newOptions = [];
         for (const opt of oldOptions) {
-          const mapped = run84(opt);
+          const mapped = run85(opt);
           if (mapped !== opt)
             changed2 = true;
           newOptions.push(mapped);
@@ -27330,8 +27330,8 @@ function visit(schema, fnOrHandlers) {
         return changed2 ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
-        const newLeft = run84(def.left);
-        const newRight = run84(def.right);
+        const newLeft = run85(def.left);
+        const newRight = run85(def.right);
         return newLeft === def.left && newRight === def.right ? s : clone(s, { ...def, left: newLeft, right: newRight });
       }
       case "optional":
@@ -27343,23 +27343,23 @@ function visit(schema, fnOrHandlers) {
       case "nonoptional":
       case "promise":
       case "success": {
-        const newInner = run84(def.innerType);
+        const newInner = run85(def.innerType);
         return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
       }
       case "pipe": {
-        const newIn = run84(def.in);
-        const newOut = run84(def.out);
+        const newIn = run85(def.in);
+        const newOut = run85(def.out);
         return newIn === def.in && newOut === def.out ? s : clone(s, { ...def, in: newIn, out: newOut });
       }
       case "function": {
-        const newInput = run84(def.input);
-        const newOutput = run84(def.output);
+        const newInput = run85(def.input);
+        const newOutput = run85(def.output);
         return newInput === def.input && newOutput === def.output ? s : clone(s, { ...def, input: newInput, output: newOutput });
       }
       case "lazy": {
         const original = def.getter;
         const { _cachedInner, ...rest } = def;
-        return clone(s, { ...rest, getter: () => run84(original()) });
+        return clone(s, { ...rest, getter: () => run85(original()) });
       }
       // A leaf by choice: `parts` are regex fragments, not data positions.
       case "template_literal":
@@ -27390,7 +27390,7 @@ function visit(schema, fnOrHandlers) {
       }
     }
   }
-  return run84(schema);
+  return run85(schema);
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
@@ -27638,7 +27638,7 @@ var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
 var codeSpan = (text) => {
   const longestRun = Math.max(
     0,
-    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
+    ...(text.match(/`+/g) ?? []).map((run85) => run85.length)
   );
   if (longestRun === 0) return `\`${text}\``;
   const fence2 = "`".repeat(longestRun + 1);
@@ -35370,7 +35370,15 @@ var parseAuditFindings = (body, onReject = defaultOnReject) => {
   }
   return { auditor: AUDIT_DRIVER_AUDITOR, findings };
 };
-var parseCommentFindings = (body, onReject = defaultOnReject) => parseAuditFindings(body, onReject) ?? parseFindingsBlock(body, onReject);
+var isParsedBlock = (block3) => block3 !== null;
+var parsePrFindings = (commentBodies, onReject = defaultOnReject) => {
+  const driverBlocks = commentBodies.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock);
+  if (driverBlocks.length > 0) return { blocks: driverBlocks, isLegacy: false };
+  return {
+    blocks: commentBodies.map((body) => parseFindingsBlock(body, onReject)).filter(isParsedBlock),
+    isLegacy: true
+  };
+};
 
 // src/codify/triggers.ts
 var evaluateTriggers = ({
@@ -35534,14 +35542,14 @@ var withoutDisposed = (findings, disposed) => {
 };
 var recordFromGhPr = (pr) => {
   const byAuditor = /* @__PURE__ */ new Map();
-  for (const comment of pr.comments) {
-    const block3 = parseCommentFindings(comment.body);
-    if (block3 !== null) byAuditor.set(block3.auditor, block3.findings);
-  }
+  const { blocks, isLegacy } = parsePrFindings(
+    pr.comments.map((comment) => comment.body)
+  );
+  for (const block3 of blocks) byAuditor.set(block3.auditor, block3.findings);
   if (byAuditor.size === 0) return null;
   return {
     findings: [...byAuditor.values()].flatMap(
-      (findings) => withoutDisposed(findings, pr.disposed)
+      (findings) => isLegacy ? withoutDisposed(findings, pr.disposed) : findings
     ),
     pr_number: pr.number
   };
@@ -50173,6 +50181,33 @@ var run40 = (argv) => {
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
 
+// src/schemas/finding-class-command.ts
+var HELP_TEXT34 = `Usage: gaia finding-class <class>
+
+  Exit 0 when <class> is a valid finding class, 1 when it is not.
+`;
+var HELP_TOKENS32 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var INVALID_CLASS_EXIT_CODE = 1;
+var run41 = (argv, options = {}) => {
+  const findingClass2 = argv[0];
+  if (findingClass2 !== void 0 && HELP_TOKENS32.has(findingClass2)) {
+    process.stdout.write(HELP_TEXT34);
+    return EXIT_CODES.OK;
+  }
+  if (findingClass2 === void 0 || argv.length !== 1) {
+    structuredError({
+      code: "invalid_arguments",
+      message: "finding-class takes exactly one class",
+      subcommand: "finding-class"
+    });
+    return EXIT_CODES.INVALID_ARGUMENTS;
+  }
+  const repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
+  const { malformed, vocabulary } = readProjectFindingClassesChecked(repoRoot);
+  if (malformed) return INVALID_CLASS_EXIT_CODE;
+  return isValidFindingClass(findingClass2, vocabulary) ? EXIT_CODES.OK : INVALID_CLASS_EXIT_CODE;
+};
+
 // src/util/seed-environment-file.ts
 import { readFileSync as readFileSync55, writeFileSync as writeFileSync7 } from "node:fs";
 import path101 from "node:path";
@@ -50207,7 +50242,7 @@ var seedEnvironmentFile = (cwd, subcommand) => {
 };
 
 // src/setup/bootstrap-env.ts
-var HELP_TEXT34 = `Usage: gaia setup bootstrap-env
+var HELP_TEXT35 = `Usage: gaia setup bootstrap-env
 
   Copy .env.example to .env in the web app package root (apps/web/) when
   .env does not yet exist. No-op when .env already exists or .env.example is
@@ -50219,12 +50254,12 @@ var HELP_TEXT34 = `Usage: gaia setup bootstrap-env
     2  unexpected filesystem failure
     30 package registry could not resolve the web app package root
 `;
-var HELP_TOKENS32 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS33 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND4 = "setup bootstrap-env";
-var run41 = (argv, options = {}) => {
+var run42 = (argv, options = {}) => {
   const [first] = argv;
-  if (first !== void 0 && HELP_TOKENS32.has(first)) {
-    process.stdout.write(HELP_TEXT34);
+  if (first !== void 0 && HELP_TOKENS33.has(first)) {
+    process.stdout.write(HELP_TEXT35);
     return EXIT_CODES.OK;
   }
   if (argv.length > 0) {
@@ -50310,13 +50345,13 @@ var pendingSteps = (state) => {
 var isComplete = (state) => state?.completed_at !== null && state?.completed_at !== void 0;
 
 // src/setup/check-admin.ts
-var HELP_TEXT35 = `Usage: gaia setup check-admin --owner <o> --repo <r> [--json]
+var HELP_TEXT36 = `Usage: gaia setup check-admin --owner <o> --repo <r> [--json]
 
   Probe repo admin permission via \`gh\`. Returns admin: false for any
   non-ok auth status. Exits 0 for every probe outcome; exits 1 on a usage
   error.
 `;
-var HELP_TOKENS33 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS34 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var printHuman2 = (output2) => {
   process.stdout.write(
     `admin: ${String(output2.admin)}
@@ -50364,15 +50399,15 @@ var cacheAdmin = (cwd, admin) => {
   } catch {
   }
 };
-var run42 = async (argv, options = {}) => {
+var run43 = async (argv, options = {}) => {
   let json2 = false;
   let owner;
   let repo;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token !== void 0) {
-      if (HELP_TOKENS33.has(token)) {
-        process.stdout.write(HELP_TEXT35);
+      if (HELP_TOKENS34.has(token)) {
+        process.stdout.write(HELP_TEXT36);
         return EXIT_CODES.OK;
       }
       if (token === "--json") {
@@ -50410,11 +50445,11 @@ var run42 = async (argv, options = {}) => {
 
 // src/setup/configure-dependabot-alerts.ts
 var SUBCOMMAND5 = "setup configure-dependabot-alerts";
-var HELP_TEXT36 = `Usage: gaia setup configure-dependabot-alerts --owner <o> --repo <r> [--json]
+var HELP_TEXT37 = `Usage: gaia setup configure-dependabot-alerts --owner <o> --repo <r> [--json]
 
   Turn Dependabot alerts on and automated security fixes off, then verify both, via gh.
 `;
-var HELP_TOKENS34 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS35 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var FIXES_DISABLED_CHANGE = "automated security fixes disabled";
 var fail2 = (step, state, { owner, repo }) => {
   process.stdout.write(
@@ -50439,7 +50474,7 @@ var parseArgs6 = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token !== void 0) {
-      if (HELP_TOKENS34.has(token)) return { status: "help" };
+      if (HELP_TOKENS35.has(token)) return { status: "help" };
       if (token === "--owner") {
         owner = argv[index + 1];
         index += 1;
@@ -50520,10 +50555,10 @@ var configureAndVerify = async (owner, repo, cwd) => {
   );
   return EXIT_CODES.OK;
 };
-var run43 = async (argv, options = {}) => {
+var run44 = async (argv, options = {}) => {
   const parsed = parseArgs6(argv);
   if (parsed.status === "help") {
-    process.stdout.write(HELP_TEXT36);
+    process.stdout.write(HELP_TEXT37);
     return EXIT_CODES.OK;
   }
   if (parsed.status === "invalid") {
@@ -50608,12 +50643,12 @@ var parseRemoteUrl = (url2) => {
 };
 
 // src/setup/detect-remote.ts
-var HELP_TEXT37 = `Usage: gaia setup detect-remote [--json]
+var HELP_TEXT38 = `Usage: gaia setup detect-remote [--json]
 
   Read \`git remote get-url origin\` and parse it. Returns parsed
   owner/repo/host on success; \`found: false\` on missing remote.
 `;
-var HELP_TOKENS35 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS36 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var tryGitRemoteUrl = (cwd) => {
   try {
     const result = execFileSync3("git", ["remote", "get-url", "origin"], {
@@ -50639,11 +50674,11 @@ repo: ${String(output2.repo)}
 `
   );
 };
-var run44 = (argv, options = {}) => {
+var run45 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS35.has(token)) {
-      process.stdout.write(HELP_TEXT37);
+    if (HELP_TOKENS36.has(token)) {
+      process.stdout.write(HELP_TEXT38);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -50733,7 +50768,7 @@ var readSetupFeatures = (filePath) => {
 
 // src/setup/drift.ts
 var SUBCOMMAND6 = "setup drift";
-var HELP_TEXT38 = `Usage: gaia setup drift [--json] [--features <path>]
+var HELP_TEXT39 = `Usage: gaia setup drift [--json] [--features <path>]
 
   List the setup features in .gaia/setup-features.json (or <path>) that have
   no decision recorded. Project scope ids are read from .gaia/project.json,
@@ -50744,7 +50779,7 @@ var HELP_TEXT38 = `Usage: gaia setup drift [--json] [--features <path>]
   the file read, the recorded counts, the decided map and the undecided list.
   Exits 0 whenever it could compare.
 `;
-var HELP_TOKENS36 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS37 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var hasOwn = (record2, key) => Object.hasOwn(record2, key);
 var validDecisions = (entries) => {
   const valid = {};
@@ -50762,8 +50797,8 @@ var parseArguments4 = (argv) => {
   const remaining = [...argv];
   while (remaining.length > 0) {
     const token = remaining.shift();
-    if (HELP_TOKENS36.has(token)) {
-      process.stdout.write(HELP_TEXT38);
+    if (HELP_TOKENS37.has(token)) {
+      process.stdout.write(HELP_TEXT39);
       return { exitCode: EXIT_CODES.OK };
     }
     if (token === "--json") {
@@ -50817,7 +50852,7 @@ var formatPlain = (undecided) => {
   return `${lines2.join("\n")}
 `;
 };
-var run45 = (argv, options = {}) => {
+var run46 = (argv, options = {}) => {
   const cwd = options.cwd ?? process.cwd();
   const parsedResult = parseArguments4(argv);
   if ("exitCode" in parsedResult) return parsedResult.exitCode;
@@ -50878,19 +50913,19 @@ var run45 = (argv, options = {}) => {
 };
 
 // src/setup/enable-delete-branch.ts
-var HELP_TEXT39 = `Usage: gaia setup enable-delete-branch --owner <o> --repo <r>
+var HELP_TEXT40 = `Usage: gaia setup enable-delete-branch --owner <o> --repo <r>
 
   PATCH repos/<owner>/<repo> -f delete_branch_on_merge=true via gh.
 `;
-var HELP_TOKENS37 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var run46 = async (argv, options = {}) => {
+var HELP_TOKENS38 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var run47 = async (argv, options = {}) => {
   let owner;
   let repo;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token !== void 0) {
-      if (HELP_TOKENS37.has(token)) {
-        process.stdout.write(HELP_TEXT39);
+      if (HELP_TOKENS38.has(token)) {
+        process.stdout.write(HELP_TEXT40);
         return EXIT_CODES.OK;
       }
       if (token === "--owner") {
@@ -50941,17 +50976,17 @@ var run46 = async (argv, options = {}) => {
 };
 
 // src/setup/finalize.ts
-var HELP_TEXT40 = `Usage: gaia setup finalize [--force]
+var HELP_TEXT41 = `Usage: gaia setup finalize [--force]
 
   Marks .gaia/local/setup-state.json as complete (sets completed_at).
   Refuses if any step is still pending unless --force is passed.
 `;
-var HELP_TOKENS38 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var run47 = (argv, options = {}) => {
+var HELP_TOKENS39 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var run48 = (argv, options = {}) => {
   let force = false;
   for (const token of argv) {
-    if (HELP_TOKENS38.has(token)) {
-      process.stdout.write(HELP_TEXT40);
+    if (HELP_TOKENS39.has(token)) {
+      process.stdout.write(HELP_TEXT41);
       return EXIT_CODES.OK;
     }
     if (token === "--force") {
@@ -51019,23 +51054,23 @@ var run47 = (argv, options = {}) => {
 };
 
 // src/setup/mark-step.ts
-var HELP_TEXT41 = `Usage: gaia setup mark-step <step>
+var HELP_TEXT42 = `Usage: gaia setup mark-step <step>
 
   <step> must be one of: ${SETUP_STEPS.join(" | ")}
 
   Records the step as complete in .gaia/local/setup-state.json. Creates
   the state file on first invocation (stamping started_at to now).
 `;
-var HELP_TOKENS39 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS40 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var isSetupStep2 = (value) => SETUP_STEPS.includes(value);
-var run48 = (argv, options = {}) => {
+var run49 = (argv, options = {}) => {
   const first = argv[0];
   if (first === void 0) {
-    process.stdout.write(HELP_TEXT41);
+    process.stdout.write(HELP_TEXT42);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  if (HELP_TOKENS39.has(first)) {
-    process.stdout.write(HELP_TEXT41);
+  if (HELP_TOKENS40.has(first)) {
+    process.stdout.write(HELP_TEXT42);
     return EXIT_CODES.OK;
   }
   if (argv.length !== 1) {
@@ -51103,7 +51138,7 @@ var run48 = (argv, options = {}) => {
 
 // src/setup/record.ts
 var SUBCOMMAND7 = "setup record";
-var HELP_TEXT42 = `Usage: gaia setup record <id> <${SETUP_DECISIONS.join("|")}>
+var HELP_TEXT43 = `Usage: gaia setup record <id> <${SETUP_DECISIONS.join("|")}>
 
   Record a setup decision for an id in .gaia/setup-features.json. A project
   scope id lands in .gaia/project.json setup_decisions; a machine scope id
@@ -51113,7 +51148,7 @@ var HELP_TEXT42 = `Usage: gaia setup record <id> <${SETUP_DECISIONS.join("|")}>
 
   Prints {"id", "scope", "decision", "previous"} on success.
 `;
-var HELP_TOKENS40 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS41 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var isPlainObject5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var recordProject = (repoRoot, id, decision) => {
   const existing = readProjectConfig(repoRoot);
@@ -51184,10 +51219,10 @@ var recordMachine = (mainRoot, entry, isoNow) => {
   }
   return { previous };
 };
-var run49 = (argv, options = {}) => {
+var run50 = (argv, options = {}) => {
   const first = argv[0];
-  if (first === void 0 || HELP_TOKENS40.has(first)) {
-    process.stdout.write(HELP_TEXT42);
+  if (first === void 0 || HELP_TOKENS41.has(first)) {
+    process.stdout.write(HELP_TEXT43);
     return first === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   if (argv.length !== 2) {
@@ -51257,12 +51292,12 @@ var run49 = (argv, options = {}) => {
 };
 
 // src/setup/status.ts
-var HELP_TEXT43 = `Usage: gaia setup status [--json]
+var HELP_TEXT44 = `Usage: gaia setup status [--json]
 
   Print the per-machine setup state. Without --json, prints a human-readable
   summary. With --json, prints a single JSON line consumed by tooling.
 `;
-var HELP_TOKENS41 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS42 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var printHuman4 = (output2) => {
   if (output2.complete) {
     process.stdout.write(
@@ -51285,11 +51320,11 @@ var printHuman4 = (output2) => {
   process.stdout.write(`${lines2.join("\n")}
 `);
 };
-var run50 = (argv, options = {}) => {
+var run51 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS41.has(token)) {
-      process.stdout.write(HELP_TEXT43);
+    if (HELP_TOKENS42.has(token)) {
+      process.stdout.write(HELP_TEXT44);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -51344,11 +51379,11 @@ var run50 = (argv, options = {}) => {
 // src/setup/warn-existing-tools.ts
 import { existsSync as existsSync42, readFileSync as readFileSync58 } from "node:fs";
 import path105 from "node:path";
-var HELP_TEXT44 = `Usage: gaia setup warn-existing-tools [--json]
+var HELP_TEXT45 = `Usage: gaia setup warn-existing-tools [--json]
 
   Detect Dependabot or Renovate config files in the repo. Read-only.
 `;
-var HELP_TOKENS42 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS43 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var DEPENDABOT_PATHS = [
   [".github", "dependabot.yml"],
   [".github", "dependabot.yaml"]
@@ -51383,11 +51418,11 @@ var printHuman5 = (found) => {
   process.stdout.write(`detected: ${found.join(", ")}
 `);
 };
-var run51 = (argv, options = {}) => {
+var run52 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS42.has(token)) {
-      process.stdout.write(HELP_TEXT44);
+    if (HELP_TOKENS43.has(token)) {
+      process.stdout.write(HELP_TEXT45);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -51440,18 +51475,18 @@ var run51 = (argv, options = {}) => {
 
 // src/setup/write-isolation-policy.ts
 var SUBCOMMAND8 = "setup write-isolation-policy";
-var HELP_TEXT45 = `Usage: gaia setup write-isolation-policy <${ISOLATION_POLICIES.join("|")}>
+var HELP_TEXT46 = `Usage: gaia setup write-isolation-policy <${ISOLATION_POLICIES.join("|")}>
 
   Write isolation_policy to .gaia/project.json (committed), merged onto the
   raw parsed config so a key a newer binary wrote survives. Creates the file
   when absent. Refuses if the file is malformed, or if the value is not one
   of: ${ISOLATION_POLICIES.join(", ")}.
 `;
-var HELP_TOKENS43 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var run52 = (argv, options = {}) => {
+var HELP_TOKENS44 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var run53 = (argv, options = {}) => {
   const firstArgument = argv[0];
-  if (firstArgument === void 0 || HELP_TOKENS43.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT45);
+  if (firstArgument === void 0 || HELP_TOKENS44.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT46);
     return firstArgument === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   const valueToken = firstArgument;
@@ -51509,18 +51544,18 @@ var run52 = (argv, options = {}) => {
 
 // src/setup/write-sandbox-recommendation.ts
 var SUBCOMMAND9 = "setup write-sandbox-recommendation";
-var HELP_TEXT46 = `Usage: gaia setup write-sandbox-recommendation <true|false>
+var HELP_TEXT47 = `Usage: gaia setup write-sandbox-recommendation <true|false>
 
   Write sandbox_recommended to .gaia/project.json (committed), merged onto the
   raw parsed config so a key a newer binary wrote survives. Creates the file
   when absent. Refuses if the file is malformed, or if the value is not
   true or false.
 `;
-var HELP_TOKENS44 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var run53 = (argv, options = {}) => {
+var HELP_TOKENS45 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var run54 = (argv, options = {}) => {
   const firstArgument = argv[0];
-  if (firstArgument === void 0 || HELP_TOKENS44.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT46);
+  if (firstArgument === void 0 || HELP_TOKENS45.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT47);
     return firstArgument === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   const rest = argv.slice(1);
@@ -51576,7 +51611,7 @@ var run53 = (argv, options = {}) => {
 };
 
 // src/setup/index.ts
-var HELP_TEXT47 = `Usage: gaia setup <subcommand> [args]
+var HELP_TEXT48 = `Usage: gaia setup <subcommand> [args]
 
   status [--json]            Print whether per-machine setup is complete.
   mark-step <step>           Record a setup step as complete.
@@ -51597,27 +51632,27 @@ var HELP_TEXT47 = `Usage: gaia setup <subcommand> [args]
   configure-dependabot-alerts --owner <o> --repo <r> [--json]
                                            Turn Dependabot alerts on and automated security fixes off, then verify both, via gh.
 `;
-var HELP_TOKENS45 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS46 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS7 = {
-  "bootstrap-env": run41,
-  "check-admin": run42,
-  "configure-dependabot-alerts": run43,
-  "detect-remote": run44,
-  drift: run45,
-  "enable-delete-branch": run46,
-  finalize: run47,
-  "mark-step": run48,
-  record: run49,
-  status: run50,
-  "warn-existing-tools": run51,
-  "write-isolation-policy": run52,
-  "write-sandbox-recommendation": run53
+  "bootstrap-env": run42,
+  "check-admin": run43,
+  "configure-dependabot-alerts": run44,
+  "detect-remote": run45,
+  drift: run46,
+  "enable-delete-branch": run47,
+  finalize: run48,
+  "mark-step": run49,
+  record: run50,
+  status: run51,
+  "warn-existing-tools": run52,
+  "write-isolation-policy": run53,
+  "write-sandbox-recommendation": run54
 };
-var run54 = async (argv) => {
+var run55 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS45.has(subcommand)) {
-    process.stdout.write(HELP_TEXT47);
+  if (subcommand === void 0 || HELP_TOKENS46.has(subcommand)) {
+    process.stdout.write(HELP_TEXT48);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS7, subcommand);
@@ -53277,7 +53312,7 @@ var computeUpdates = (options) => {
 };
 
 // src/update-deps/run.ts
-var HELP_TEXT48 = `Usage: gaia update-deps run --emit-updates <path>
+var HELP_TEXT49 = `Usage: gaia update-deps run --emit-updates <path>
 
   Discover outdated packages via \`pnpm outdated --json\`, classify each
   into Wave A (minor/patch, batched) or Wave B (major, per-group), and
@@ -53287,7 +53322,7 @@ var HELP_TEXT48 = `Usage: gaia update-deps run --emit-updates <path>
   --emit-updates <path>   Required. JSON file to write. Parent dirs are
                           created on demand.
 `;
-var HELP_TOKENS46 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS47 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var parseArgs7 = (argv) => {
   let emitUpdates;
   for (let index = 0; index < argv.length; index += 1) {
@@ -53308,10 +53343,10 @@ var parseArgs7 = (argv) => {
   }
   return { emitUpdates };
 };
-var run55 = (argv, options = {}) => {
+var run56 = (argv, options = {}) => {
   for (const token of argv) {
-    if (HELP_TOKENS46.has(token)) {
-      process.stdout.write(HELP_TEXT48);
+    if (HELP_TOKENS47.has(token)) {
+      process.stdout.write(HELP_TEXT49);
       return EXIT_CODES.OK;
     }
   }
@@ -53348,7 +53383,7 @@ var run55 = (argv, options = {}) => {
 };
 
 // src/update-deps/advisories.ts
-var HELP_TEXT49 = `Usage: gaia update-deps advisories --emit <path> [--count-only] [--updates <path>]
+var HELP_TEXT50 = `Usage: gaia update-deps advisories --emit <path> [--count-only] [--updates <path>]
 
   Fetch open dependency security advisories (Dependabot alerts and
   \`pnpm audit\`, unioned), keep only validated fields, rank them, and
@@ -53361,7 +53396,7 @@ var HELP_TEXT49 = `Usage: gaia update-deps advisories --emit <path> [--count-onl
   --updates <path>   An \`update-deps run --emit-updates\` payload, used to
                      offer chain-head bumps as candidates.
 `;
-var HELP_TOKENS47 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS48 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND10 = "update-deps advisories";
 var BASELINE_FILE = ".gaia/local/dep-audit-baseline.json";
 var OPEN_STATES = /* @__PURE__ */ new Set(["open"]);
@@ -53653,9 +53688,9 @@ var resolveRootOrCwd = (cwd) => {
     return cwd;
   }
 };
-var run56 = async (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS47.has(token))) {
-    process.stdout.write(HELP_TEXT49);
+var run57 = async (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS48.has(token))) {
+    process.stdout.write(HELP_TEXT50);
     return EXIT_CODES.OK;
   }
   const args = parseArgs8(argv);
@@ -53708,7 +53743,7 @@ var run56 = async (argv, options = {}) => {
 var import_semver6 = __toESM(require_semver2(), 1);
 import { readFileSync as readFileSync64 } from "node:fs";
 import path113 from "node:path";
-var HELP_TEXT50 = `Usage: gaia update-deps advisory-landed --package <name> --vulnerable-range <range>
+var HELP_TEXT51 = `Usage: gaia update-deps advisory-landed --package <name> --vulnerable-range <range>
 
   Report whether a security resolution landed: no installed version of
   <name> in the root pnpm-lock.yaml (its project document) satisfies
@@ -53717,7 +53752,7 @@ var HELP_TEXT50 = `Usage: gaia update-deps advisory-landed --package <name> --vu
   Exit 0 landed, 1 not landed, 2 on a usage error, an invalid range, or an
   unreadable lockfile (then landed is false).
 `;
-var HELP_TOKENS48 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS49 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND11 = "update-deps advisory-landed";
 var NOT_LANDED_EXIT = 1;
 var printReport = (report2) => {
@@ -53762,9 +53797,9 @@ var readLockfile = (cwd) => {
     return null;
   }
 };
-var run57 = (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS48.has(token))) {
-    process.stdout.write(HELP_TEXT50);
+var run58 = (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS49.has(token))) {
+    process.stdout.write(HELP_TEXT51);
     return EXIT_CODES.OK;
   }
   const args = parseArgs9(argv);
@@ -53798,14 +53833,14 @@ var run57 = (argv, options = {}) => {
 };
 
 // src/update-deps/check-security-override.ts
-var HELP_TEXT51 = `Usage: gaia update-deps check-security-override --key <k> --value <v> --package <name> --first-patched <version>
+var HELP_TEXT52 = `Usage: gaia update-deps check-security-override --key <k> --value <v> --package <name> --first-patched <version>
 
   Validate a security-floor override entry before it is written. Exit 0 when
   <k> is exactly <name> or <parent>><name> and <v> is exactly
   >=<version>. Exit 1 otherwise, printing {"valid": false, "reason": "..."}.
   Exit 2 on a usage error.
 `;
-var HELP_TOKENS49 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS50 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND12 = "update-deps check-security-override";
 var INVALID_OVERRIDE_EXIT = 1;
 var FLAGS2 = [
@@ -53863,9 +53898,9 @@ var problemWith = (args) => {
   }
   return null;
 };
-var run58 = (argv) => {
-  if (argv.some((token) => HELP_TOKENS49.has(token))) {
-    process.stdout.write(HELP_TEXT51);
+var run59 = (argv) => {
+  if (argv.some((token) => HELP_TOKENS50.has(token))) {
+    process.stdout.write(HELP_TEXT52);
     return EXIT_CODES.OK;
   }
   const args = parseArgs10(argv);
@@ -53893,7 +53928,7 @@ var run58 = (argv) => {
 // src/update-deps/decline.ts
 import { readFileSync as readFileSync65 } from "node:fs";
 import path114 from "node:path";
-var HELP_TEXT52 = `Usage: gaia update-deps decline [options]
+var HELP_TEXT53 = `Usage: gaia update-deps decline [options]
 
   Snooze update groups so the statusline stops counting them until a newer
   version ships or the 14-day cap elapses. Writes
@@ -53905,7 +53940,7 @@ var HELP_TEXT52 = `Usage: gaia update-deps decline [options]
                     expands to its whole companion group.
   --clear           Clear the ledger (snooze nothing). Used on "update all".
 `;
-var HELP_TOKENS50 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS51 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var takeSourceValue = (argv, index) => {
   const value = argv[index];
   if (value === void 0 || value.length === 0) {
@@ -53969,10 +54004,10 @@ var readPayload = (cwd, source) => {
   }
   return { wave_a: obj.wave_a, wave_b: obj.wave_b };
 };
-var run59 = (argv, options = {}) => {
+var run60 = (argv, options = {}) => {
   for (const token of argv) {
-    if (HELP_TOKENS50.has(token)) {
-      process.stdout.write(HELP_TEXT52);
+    if (HELP_TOKENS51.has(token)) {
+      process.stdout.write(HELP_TEXT53);
       return EXIT_CODES.OK;
     }
   }
@@ -54032,7 +54067,7 @@ var run59 = (argv, options = {}) => {
 };
 
 // src/update-deps/dismiss-alert.ts
-var HELP_TEXT53 = `Usage: gaia update-deps dismiss-alert --alert <n> --reason <tolerable_risk|not_used> --comment <text> --confirmed
+var HELP_TEXT54 = `Usage: gaia update-deps dismiss-alert --alert <n> --reason <tolerable_risk|not_used> --comment <text> --confirmed
 
   Dismiss one Dependabot alert on GitHub. Refused (no request sent)
   without --confirmed, for an invalid argument, or without a github.com
@@ -54040,7 +54075,7 @@ var HELP_TEXT53 = `Usage: gaia update-deps dismiss-alert --alert <n> --reason <t
   Prints {"dismissed": true|false, ...} as JSON. Exit 0 dismissed, 1 refused
   or failed, 2 on a usage error.
 `;
-var HELP_TOKENS51 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS52 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND13 = "update-deps dismiss-alert";
 var MAX_COMMENT_LENGTH = 280;
 var REASONS = /* @__PURE__ */ new Set(["not_used", "tolerable_risk"]);
@@ -54111,9 +54146,9 @@ var resolveWorkingRoot = (cwd) => {
     return cwd;
   }
 };
-var run60 = async (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS51.has(token))) {
-    process.stdout.write(HELP_TEXT53);
+var run61 = async (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS52.has(token))) {
+    process.stdout.write(HELP_TEXT54);
     return EXIT_CODES.OK;
   }
   const args = parseArgs12(argv);
@@ -54157,13 +54192,13 @@ var run60 = async (argv, options = {}) => {
 import { spawnSync as spawnSync5 } from "node:child_process";
 import { readFileSync as readFileSync66 } from "node:fs";
 import path115 from "node:path";
-var HELP_TEXT54 = `Usage: gaia update-deps global-tools
+var HELP_TEXT55 = `Usage: gaia update-deps global-tools
 
   Print {"rows":[...]} describing the tools /update-deps keeps current outside
   pnpm (playwright-cli, the react-doctor pin). Always exits 0, even when a
   probe fails.
 `;
-var HELP_TOKENS52 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS53 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var INSTALL_COMMAND = "npm install -g @playwright/cli@latest";
 var STRICT_SEMVER_PATTERN = /^\d+\.\d+\.\d+$/;
 var parseStrictSegments = (value) => STRICT_SEMVER_PATTERN.test(value.trim()) ? parseSegments(value) : null;
@@ -54277,9 +54312,9 @@ var computeReactDoctorRow = (input2) => {
   }
   return row("current", `up to date at ${pinned}`, decision.latest);
 };
-var run61 = (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS52.has(token))) {
-    process.stdout.write(HELP_TEXT54);
+var run62 = (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS53.has(token))) {
+    process.stdout.write(HELP_TEXT55);
     return EXIT_CODES.OK;
   }
   const probes = options.probes ?? defaultProbes;
@@ -54308,7 +54343,7 @@ import {
   writeFileSync as writeFileSync11
 } from "node:fs";
 import path116 from "node:path";
-var HELP_TEXT55 = `Usage: gaia update-deps write-security-cache --count <n> --source <dependabot|pnpm-audit> [--reason <tokens>]
+var HELP_TEXT56 = `Usage: gaia update-deps write-security-cache --count <n> --source <dependabot|pnpm-audit> [--reason <tokens>]
 
   Rewrite securityCount, securitySource, securityUnavailableReason, and
   checkedAt in the main checkout's update-check cache, leaving every other
@@ -54317,7 +54352,7 @@ var HELP_TEXT55 = `Usage: gaia update-deps write-security-cache --count <n> --so
   Prints {"written": true|false, ...} as JSON. Exit 0 written or no-op, 1 on
   an unreadable cache, 2 on a usage error.
 `;
-var HELP_TOKENS53 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS54 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND14 = "update-deps write-security-cache";
 var SOURCES = /* @__PURE__ */ new Set(["dependabot", "pnpm-audit"]);
 var COUNT_PATTERN = /^\d+$/u;
@@ -54396,9 +54431,9 @@ var readCache = (cacheFile) => {
     return null;
   }
 };
-var run62 = (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS53.has(token))) {
-    process.stdout.write(HELP_TEXT55);
+var run63 = (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS54.has(token))) {
+    process.stdout.write(HELP_TEXT56);
     return EXIT_CODES.OK;
   }
   const args = parseArgs13(argv);
@@ -54450,7 +54485,7 @@ var run62 = (argv, options = {}) => {
 };
 
 // src/update-deps/index.ts
-var HELP_TEXT56 = `Usage: gaia update-deps <subcommand> [args]
+var HELP_TEXT57 = `Usage: gaia update-deps <subcommand> [args]
 
   run --emit-updates <path>                   Discover outdated packages,
                                               classify into Wave A / Wave B,
@@ -54480,22 +54515,22 @@ var HELP_TEXT56 = `Usage: gaia update-deps <subcommand> [args]
                                               Validate a security-floor
                                               override entry.
 `;
-var HELP_TOKENS54 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS55 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS8 = {
-  advisories: run56,
-  "advisory-landed": run57,
-  "check-security-override": run58,
-  decline: run59,
-  "dismiss-alert": run60,
-  "global-tools": run61,
-  run: run55,
-  "write-security-cache": run62
+  advisories: run57,
+  "advisory-landed": run58,
+  "check-security-override": run59,
+  decline: run60,
+  "dismiss-alert": run61,
+  "global-tools": run62,
+  run: run56,
+  "write-security-cache": run63
 };
-var run63 = async (argv) => {
+var run64 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS54.has(subcommand)) {
-    process.stdout.write(HELP_TEXT56);
+  if (subcommand === void 0 || HELP_TOKENS55.has(subcommand)) {
+    process.stdout.write(HELP_TEXT57);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS8, subcommand);
@@ -55306,7 +55341,7 @@ var runRoster = (workingDirectory) => {
 };
 
 // src/update/crossing.ts
-var HELP_TEXT57 = `Usage: gaia update crossing <verb>
+var HELP_TEXT58 = `Usage: gaia update crossing <verb>
 
   preflight                                   Checks the tree may cross; changes nothing.
   move                                        Moves the app and finishes the registry, descriptor, name and workspace edits.
@@ -55314,7 +55349,7 @@ var HELP_TEXT57 = `Usage: gaia update crossing <verb>
                                               Writes rekeyed bundle trees and rewrites decision paths.
   roster                                      Brings .gaia/audit-ci.yml to the new layout.
 `;
-var HELP_TOKENS55 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS56 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var print = (outcome) => {
   if (outcome.lines.length > 0) {
     process.stdout.write(`${outcome.lines.join("\n")}
@@ -55330,12 +55365,12 @@ var usageError5 = (verb, message) => {
   });
   return EXIT_CODES.INVALID_ARGUMENTS;
 };
-var run64 = (argv) => {
+var run65 = (argv) => {
   const verb = argv[0];
   const rest = argv.slice(1);
   const workingDirectory = process.cwd();
-  if (verb === void 0 || HELP_TOKENS55.has(verb)) {
-    process.stdout.write(HELP_TEXT57);
+  if (verb === void 0 || HELP_TOKENS56.has(verb)) {
+    process.stdout.write(HELP_TEXT58);
     return EXIT_CODES.OK;
   }
   if (verb === "rekey") {
@@ -55561,7 +55596,7 @@ var renderHumanReport2 = (command, report2) => {
 };
 
 // src/update/lockfile-command.ts
-var HELP_TEXT58 = `Usage: gaia update lockfile-command --root <dir> [--ref <git ref>] [--json]
+var HELP_TEXT59 = `Usage: gaia update lockfile-command --root <dir> [--ref <git ref>] [--json]
 
   Prints dedupe, install or none: the pnpm command the lockfile needs after the
   tree under <dir> changed against <ref> (default HEAD). Compares the root
@@ -55572,7 +55607,7 @@ var HELP_TEXT58 = `Usage: gaia update lockfile-command --root <dir> [--ref <git 
     0  success
     1  user-correctable error (missing flag, unreadable ref, malformed file)
 `;
-var HELP_TOKENS56 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS57 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var RESOLUTION_SETTINGS = [
   "overrides",
   "allowBuilds",
@@ -55711,10 +55746,10 @@ var lockfileCommand = (root, ref) => {
   }
   return command;
 };
-var run65 = (argv) => {
+var run66 = (argv) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS56.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT58);
+  if (firstArgument !== void 0 && HELP_TOKENS57.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT59);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags10(argv);
@@ -55752,7 +55787,7 @@ var run65 = (argv) => {
 // src/update/merge-audit-ci.ts
 import { existsSync as existsSync48, readFileSync as readFileSync71 } from "node:fs";
 import path123 from "node:path";
-var HELP_TEXT59 = `Usage: gaia update merge-audit-ci --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
+var HELP_TEXT60 = `Usage: gaia update merge-audit-ci --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for .gaia/audit-ci.yml. Reads three YAML files
   (baseline / latest tarball + working-tree current), classifies the auditors
@@ -55770,7 +55805,7 @@ var HELP_TEXT59 = `Usage: gaia update merge-audit-ci --baseline <file> --latest 
     0  success
     1  user-correctable error (missing flag / file, malformed YAML)
 `;
-var HELP_TOKENS57 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS58 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var ROSTER_SECTION = "auditors";
 var VALUE_FLAGS4 = {
   "--baseline": "baseline",
@@ -55855,10 +55890,10 @@ var loadAuditCi = (absPath, role) => {
   return { ok: true, root: asRecord(parsed) };
 };
 var resolvePath = (cwd, value) => path123.isAbsolute(value) ? value : path123.join(cwd, value);
-var run66 = (argv, options = {}) => {
+var run67 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS57.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT59);
+  if (firstArgument !== void 0 && HELP_TOKENS58.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT60);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags11(argv);
@@ -55922,7 +55957,7 @@ var run66 = (argv, options = {}) => {
 // src/update/merge-package.ts
 import { existsSync as existsSync49, readFileSync as readFileSync72 } from "node:fs";
 import path124 from "node:path";
-var HELP_TEXT60 = `Usage: gaia update merge-package --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
+var HELP_TEXT61 = `Usage: gaia update merge-package --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for a package.json. Reads three JSON files
   (baseline / latest tarball + working-tree current), classifies the
@@ -55940,7 +55975,7 @@ var HELP_TEXT60 = `Usage: gaia update merge-package --baseline <file> --latest <
     0  success
     1  user-correctable error (missing flag / file, malformed JSON)
 `;
-var HELP_TOKENS58 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS59 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var ENTRY_SECTIONS = [
   { name: "dependencies", versionValued: true },
   { name: "devDependencies", versionValued: true },
@@ -56047,10 +56082,10 @@ var loadPackage = (absPath, role) => {
   }
 };
 var resolvePath2 = (cwd, value) => path124.isAbsolute(value) ? value : path124.join(cwd, value);
-var run67 = (argv, options = {}) => {
+var run68 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS58.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT60);
+  if (firstArgument !== void 0 && HELP_TOKENS59.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT61);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags12(argv);
@@ -56168,7 +56203,7 @@ var maskRegion = (source, startMarker, endMarker) => {
 };
 
 // src/update/merge-region.ts
-var HELP_TEXT61 = `Usage: gaia update merge-region --baseline <file> --latest <file> --current <file> --start-marker <text> --end-marker <text> [--json]
+var HELP_TEXT62 = `Usage: gaia update merge-region --baseline <file> --latest <file> --current <file> --start-marker <text> --end-marker <text> [--json]
 
   Region-aware three-way verdict for a marker-delimited generated region
   inside an owned file. Masks the declared region on each side (a side with
@@ -56183,7 +56218,7 @@ var HELP_TEXT61 = `Usage: gaia update merge-region --baseline <file> --latest <f
     0  success (every verdict, including malformed or absent markers)
     1  user-correctable error (missing flag / file, empty marker, unreadable file)
 `;
-var HELP_TOKENS59 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS60 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var VALUE_FLAGS6 = {
   "--baseline": "baseline",
   "--current": "current",
@@ -56287,10 +56322,10 @@ var loadRegionFile = (absPath, role) => {
   }
 };
 var resolvePath3 = (cwd, value) => path125.isAbsolute(value) ? value : path125.join(cwd, value);
-var run68 = (argv, options = {}) => {
+var run69 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS59.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT61);
+  if (firstArgument !== void 0 && HELP_TOKENS60.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT62);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags13(argv);
@@ -56341,7 +56376,7 @@ var run68 = (argv, options = {}) => {
 // src/update/merge-workspace.ts
 import { existsSync as existsSync51, readFileSync as readFileSync74 } from "node:fs";
 import path126 from "node:path";
-var HELP_TEXT62 = `Usage: gaia update merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
+var HELP_TEXT63 = `Usage: gaia update merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for pnpm-workspace.yaml. Reads three YAML
   files (baseline / latest tarball + working-tree current), classifies the
@@ -56360,7 +56395,7 @@ var HELP_TEXT62 = `Usage: gaia update merge-workspace --baseline <file> --latest
     0  success
     1  user-correctable error (missing flag / file, malformed YAML)
 `;
-var HELP_TOKENS60 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS61 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var MANAGED_WHOLE_VALUE_KEYS = [
   "minimumReleaseAge",
   "minimumReleaseAgeStrict",
@@ -56454,10 +56489,10 @@ var loadWorkspace = (absPath, role) => {
   return { ok: true, root: asRecord(parsed) };
 };
 var resolvePath4 = (cwd, value) => path126.isAbsolute(value) ? value : path126.join(cwd, value);
-var run69 = (argv, options = {}) => {
+var run70 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS60.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT62);
+  if (firstArgument !== void 0 && HELP_TOKENS61.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT63);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags14(argv);
@@ -57097,7 +57132,7 @@ var processRegion = (raw, index, context) => {
 };
 
 // src/update/regen-regions.ts
-var HELP_TEXT63 = `Usage: gaia update regen-regions --manifest <path> --root <dir> [--backup-dir <dir>]
+var HELP_TEXT64 = `Usage: gaia update regen-regions --manifest <path> --root <dir> [--backup-dir <dir>]
                                   [--conflicted <repo-relative-path>]...
                                   [--absent-path <repo-relative-path>]...
                                   [--skip-region <id>]... [--json]
@@ -57125,7 +57160,7 @@ var HELP_TEXT63 = `Usage: gaia update regen-regions --manifest <path> --root <di
     1  user-correctable error (missing flag / unreadable or unparseable
        --manifest / missing --root)
 `;
-var HELP_TOKENS61 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS62 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolvePath5 = (cwd, value) => path131.isAbsolute(value) ? value : path131.join(cwd, value);
 var loadRunInputs = (cwd, flags) => {
   const manifestPath = resolvePath5(cwd, flags.manifest);
@@ -57215,10 +57250,10 @@ var printHuman7 = (report2) => {
   process.stdout.write(`${lines2.join("\n")}
 `);
 };
-var run70 = (argv, options = {}) => {
+var run71 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS61.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT63);
+  if (firstArgument !== void 0 && HELP_TOKENS62.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT64);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags15(argv);
@@ -57286,7 +57321,7 @@ var run70 = (argv, options = {}) => {
 };
 
 // src/update/index.ts
-var HELP_TEXT64 = `Usage: gaia update <subcommand> [args]
+var HELP_TEXT65 = `Usage: gaia update <subcommand> [args]
 
   merge-package   --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
                                               Field-aware package.json verdict.
@@ -57303,21 +57338,21 @@ var HELP_TEXT64 = `Usage: gaia update <subcommand> [args]
   regen-regions   --manifest <path> --root <dir> [--backup-dir <dir>] [--conflicted <path>]... [--absent-path <path>]... [--skip-region <id>]... [--json]
                                               Regenerates declared generated regions via their shipped command.
 `;
-var HELP_TOKENS62 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS63 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS9 = {
-  crossing: run64,
-  "lockfile-command": run65,
-  "merge-audit-ci": run66,
-  "merge-package": run67,
-  "merge-region": run68,
-  "merge-workspace": run69,
-  "regen-regions": run70
+  crossing: run65,
+  "lockfile-command": run66,
+  "merge-audit-ci": run67,
+  "merge-package": run68,
+  "merge-region": run69,
+  "merge-workspace": run70,
+  "regen-regions": run71
 };
-var run71 = async (argv) => {
+var run72 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS62.has(subcommand)) {
-    process.stdout.write(HELP_TEXT64);
+  if (subcommand === void 0 || HELP_TOKENS63.has(subcommand)) {
+    process.stdout.write(HELP_TEXT65);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS9, subcommand);
@@ -57336,11 +57371,11 @@ var run71 = async (argv) => {
 // src/util/router.ts
 import { realpathSync as realpathSync13 } from "node:fs";
 import { pathToFileURL } from "node:url";
-var HELP_TOKENS63 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS64 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var createSubcommandRouter = (options) => async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS63.has(subcommand)) {
+  if (subcommand === void 0 || HELP_TOKENS64.has(subcommand)) {
     process.stdout.write(options.helpText);
     return EXIT_CODES.OK;
   }
@@ -57352,14 +57387,14 @@ var createSubcommandRouter = (options) => async (argv) => {
   structuredError({ code: "unknown_subcommand", subcommand });
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
-var runWhenInvokedDirectly = async (importMetaUrl, run84) => {
+var runWhenInvokedDirectly = async (importMetaUrl, run85) => {
   const invokedPath = process.argv[1];
   const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync13(invokedPath)).href;
   if (!isDirectRun) {
     return;
   }
   try {
-    process.exitCode = await run84(process.argv.slice(2));
+    process.exitCode = await run85(process.argv.slice(2));
   } catch (error62) {
     structuredError({
       code: "cli_internal_error",
@@ -58576,8 +58611,8 @@ var collectScope = (options) => {
 var EXIT_CLEAN = 0;
 var EXIT_FINDINGS = 1;
 var EXIT_CANNOT_RUN = 2;
-var HELP_TOKENS64 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HELP_TEXT65 = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]
+var HELP_TOKENS65 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TEXT66 = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]
 
   Fail when two value sets in this project's TypeScript or shell hold the same
   three or more values, or one hand-narrows another, unless a marker declares it.
@@ -58664,8 +58699,8 @@ var runValueSets = (argv, dependencies) => {
 `);
     return EXIT_CANNOT_RUN;
   };
-  if (argv.some((token) => HELP_TOKENS64.has(token))) {
-    writeOut(HELP_TEXT65);
+  if (argv.some((token) => HELP_TOKENS65.has(token))) {
+    writeOut(HELP_TEXT66);
     return EXIT_CLEAN;
   }
   const parsed = parseArguments5(argv);
@@ -58699,7 +58734,7 @@ var runValueSets = (argv, dependencies) => {
 `).join(""));
   return EXIT_FINDINGS;
 };
-var run72 = (argv) => runValueSets(argv, {
+var run73 = (argv) => runValueSets(argv, {
   cwd: process.cwd(),
   loadTypescript: (directory) => loadTypescript(directory, { isGated: true }),
   writeErr: (text) => process.stderr.write(text),
@@ -58709,14 +58744,14 @@ var run72 = (argv) => runValueSets(argv, {
 // src/wiki/broken-links.ts
 import { readFileSync as readFileSync79 } from "node:fs";
 import path135 from "node:path";
-var HELP_TEXT66 = `Usage: gaia wiki broken-links [--json]
+var HELP_TEXT67 = `Usage: gaia wiki broken-links [--json]
 
   Report [[wikilinks]] in wiki/**/*.md whose target page does not exist, with
   the file line of each. Without --json, prints one "path:line  target" line
   per finding and nothing when clean. With --json, emits
   { "broken": [ { path, line, target } ] }.
 `;
-var HELP_TOKENS65 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS66 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var FENCE_PATTERN = /^\s*(?:```|~~~)/u;
 var CODE_SPAN_PATTERN = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)/gu;
 var WIKILINK_PATTERN2 = /\[\[([^[\]]+)\]\]/gu;
@@ -58791,11 +58826,11 @@ var findBrokenLinks = (cwd) => {
   }
   return result;
 };
-var run73 = (argv, options = {}) => {
+var run74 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS65.has(token)) {
-      process.stdout.write(HELP_TEXT66);
+    if (HELP_TOKENS66.has(token)) {
+      process.stdout.write(HELP_TEXT67);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -59404,10 +59439,10 @@ var commitDetails = (sinceSha, cwd) => {
 };
 
 // src/wiki/state.ts
-var HELP_TEXT67 = `Usage: gaia wiki state [--json]
+var HELP_TEXT68 = `Usage: gaia wiki state [--json]
 `;
 var ALL_ZERO_SHA = "0".repeat(40);
-var HELP_TOKENS66 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS67 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var classifySeverity = (commitCount) => {
   if (commitCount <= 0) return "none";
   if (commitCount <= 5) return "low";
@@ -59502,8 +59537,8 @@ var computeWikiState = (repoRoot) => {
 var parseStateArgs = (argv, write) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS66.has(token)) {
-      write(HELP_TEXT67);
+    if (HELP_TOKENS67.has(token)) {
+      write(HELP_TEXT68);
       return { exitCode: EXIT_CODES.OK, ok: false };
     }
     if (token === "--json") {
@@ -59519,7 +59554,7 @@ var parseStateArgs = (argv, write) => {
   }
   return { json: json2, ok: true };
 };
-var run74 = (argv, options = {}) => {
+var run75 = (argv, options = {}) => {
   const write = options.write ?? ((chunk) => {
     process.stdout.write(chunk);
   });
@@ -59612,8 +59647,8 @@ var wikiLandingSubject = ({ date: date5, hours, minutes }) => `wiki: ${date5} ${
 var passthroughFailure2 = (result, command, args) => passthroughFailure({ args, command, prefix: "chain", result });
 var stepOk = commandSucceeded;
 var safeOutput5 = (value) => value ?? "";
-var HELP_TOKENS67 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [args]
+var HELP_TOKENS68 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TEXT69 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [args]
 
   begin                        Refuse main/master: the run must already be
                                isolated on its own branch. No-op elsewhere.
@@ -59889,11 +59924,11 @@ var ACTIONS = {
   finish,
   "refresh-nudge": refreshNudge
 };
-var run75 = (argv, options = {}) => {
+var run76 = (argv, options = {}) => {
   const action = argv[0];
   const rest = argv.slice(1);
-  if (action === void 0 || HELP_TOKENS67.has(action)) {
-    process.stdout.write(HELP_TEXT68);
+  if (action === void 0 || HELP_TOKENS68.has(action)) {
+    process.stdout.write(HELP_TEXT69);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(ACTIONS, action);
@@ -60003,12 +60038,12 @@ var readClassifyPaths = (repoRoot) => {
 };
 
 // src/wiki/commit-classify.ts
-var HELP_TEXT69 = `Usage: gaia wiki commit-classify --since <sha> [--json]
+var HELP_TEXT70 = `Usage: gaia wiki commit-classify --since <sha> [--json]
 
   Emit a deterministic WORTHY/SKIP suggestion for every commit in
   <sha>..HEAD. Without --json, prints a tabular summary.
 `;
-var HELP_TOKENS68 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS69 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var parseFlags16 = (argv) => {
   let since;
   let json2 = false;
@@ -60217,10 +60252,10 @@ var printHuman9 = (classification) => {
   process.stdout.write(`${lines2.join("\n")}
 `);
 };
-var run76 = (argv, options = {}) => {
+var run77 = (argv, options = {}) => {
   const first = argv[0];
-  if (first === void 0 || HELP_TOKENS68.has(first)) {
-    process.stdout.write(HELP_TEXT69);
+  if (first === void 0 || HELP_TOKENS69.has(first)) {
+    process.stdout.write(HELP_TEXT70);
     return first === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   const parsed = parseFlags16(argv);
@@ -60295,7 +60330,7 @@ var run76 = (argv, options = {}) => {
 // src/wiki/empty-sections.ts
 import { readFileSync as readFileSync83 } from "node:fs";
 import path139 from "node:path";
-var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
+var HELP_TEXT71 = `Usage: gaia wiki empty-sections [--json]
 
   Scan wiki/**/*.md (excluding wiki/meta/**) for
   LEAF headings with no body, no child heading and no non-blank, non-heading
@@ -60304,7 +60339,7 @@ var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
   Without --json, prints one "path:line  heading" line per finding. With
   --json, emits { "empty": [ { path, line, heading } ] }.
 `;
-var HELP_TOKENS69 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS70 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})(?:\s|$)/u;
 var FENCE_PATTERN2 = /^\s*(?:```|~~~)/u;
 var markLastHeadingHasContent = (headings) => {
@@ -60354,11 +60389,11 @@ var findEmptySections = (cwd) => collectWikiMarkdown(cwd).filter((filePath) => !
   const offset = content.split("\n").length - body.split("\n").length;
   return findInBody(body, offset, filePath);
 });
-var run77 = (argv, options = {}) => {
+var run78 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS69.has(token)) {
-      process.stdout.write(HELP_TEXT70);
+    if (HELP_TOKENS70.has(token)) {
+      process.stdout.write(HELP_TEXT71);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -60403,14 +60438,14 @@ var run77 = (argv, options = {}) => {
 // src/wiki/frontmatter.ts
 import { readFileSync as readFileSync84 } from "node:fs";
 import path140 from "node:path";
-var HELP_TEXT71 = `Usage: gaia wiki frontmatter [--json]
+var HELP_TEXT72 = `Usage: gaia wiki frontmatter [--json]
 
   Scan wiki/**/*.md (excluding wiki/meta/**) for pages missing required
   frontmatter. Required floor is type and status. Without --json, prints one
   "path: missing a, b" line per gap. With --json, emits
   { "gaps": [ { path, missing } ] }.
 `;
-var HELP_TOKENS70 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS71 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var REQUIRED_FIELDS = ["type", "status"];
 var hasField = (frontmatter, field2) => Object.hasOwn(frontmatter, field2) && frontmatter[field2] !== null;
 var findFrontmatterGaps = (cwd) => {
@@ -60429,11 +60464,11 @@ var findFrontmatterGaps = (cwd) => {
   }
   return gaps;
 };
-var run78 = (argv, options = {}) => {
+var run79 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS70.has(token)) {
-      process.stdout.write(HELP_TEXT71);
+    if (HELP_TOKENS71.has(token)) {
+      process.stdout.write(HELP_TEXT72);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -60478,12 +60513,12 @@ var run78 = (argv, options = {}) => {
 // src/wiki/near-collisions.ts
 import { existsSync as existsSync58, readdirSync as readdirSync14, statSync as statSync16 } from "node:fs";
 import path141 from "node:path";
-var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
+var HELP_TEXT73 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
   Per-domain Levenshtein over slugs. Emits tab-separated rows:
   <domain>  <slugA>  <slugB>  <distance>
 `;
-var HELP_TOKENS71 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS72 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var DEFAULT_MAX_DISTANCE = 3;
 var DOMAIN_DIRS3 = DOMAIN_DIRS.filter((name) => name !== "meta");
 var SKIPPED_FILES2 = /* @__PURE__ */ new Set(["_index.md", "README.md"]);
@@ -60576,10 +60611,10 @@ var parseFlags17 = (argv) => {
   }
   return { flags: { maxDistance }, ok: true };
 };
-var run79 = (argv, options = {}) => {
+var run80 = (argv, options = {}) => {
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS71.has(first)) {
-    process.stdout.write(HELP_TEXT72);
+  if (first !== void 0 && HELP_TOKENS72.has(first)) {
+    process.stdout.write(HELP_TEXT73);
     return EXIT_CODES.OK;
   }
   const parsed = parseFlags17(argv);
@@ -60617,13 +60652,13 @@ var run79 = (argv, options = {}) => {
 // src/wiki/state-bump.ts
 import { existsSync as existsSync59, readFileSync as readFileSync85 } from "node:fs";
 import path142 from "node:path";
-var HELP_TEXT73 = `Usage: gaia wiki state-bump <field> <value>
+var HELP_TEXT74 = `Usage: gaia wiki state-bump <field> <value>
 
   Updates a single field in wiki/.state.json. Sibling fields and key order
   are preserved. <value> is parsed as JSON when it parses (numbers,
   booleans, null, arrays, objects); otherwise treated as a string.
 `;
-var HELP_TOKENS72 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var tryParseJson = (raw) => {
   try {
     return JSON.parse(raw);
@@ -60645,14 +60680,14 @@ var reorderObject = (source, field2, newValue) => {
   next[field2] = newValue;
   return next;
 };
-var run80 = (argv, options = {}) => {
+var run81 = (argv, options = {}) => {
   if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT73);
+    process.stdout.write(HELP_TEXT74);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS72.has(first)) {
-    process.stdout.write(HELP_TEXT73);
+  if (first !== void 0 && HELP_TOKENS73.has(first)) {
+    process.stdout.write(HELP_TEXT74);
     return EXIT_CODES.OK;
   }
   const positional = [];
@@ -60728,7 +60763,7 @@ var run80 = (argv, options = {}) => {
 import { execFileSync as execFileSync8 } from "node:child_process";
 import { existsSync as existsSync60, mkdirSync as mkdirSync25 } from "node:fs";
 import path143 from "node:path";
-var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
+var HELP_TEXT75 = `Usage: gaia wiki state-init <sha>
 
   Create wiki/.state.json with {version: 1, last_evaluated_sha,
   last_evaluated_at}. Refuses if the file already exists.
@@ -60736,7 +60771,7 @@ var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
   <sha> may be any ref (full sha, short sha, branch, tag); it is
   resolved to a full 40-char sha via \`git rev-parse\`.
 `;
-var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS74 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolveFullSha = (ref, cwd) => {
   try {
     const out = execFileSync8(
@@ -60753,14 +60788,14 @@ var resolveFullSha = (ref, cwd) => {
     return null;
   }
 };
-var run81 = (argv, options = {}) => {
+var run82 = (argv, options = {}) => {
   if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT74);
+    process.stdout.write(HELP_TEXT75);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS73.has(first)) {
-    process.stdout.write(HELP_TEXT74);
+  if (first !== void 0 && HELP_TOKENS74.has(first)) {
+    process.stdout.write(HELP_TEXT75);
     return EXIT_CODES.OK;
   }
   const positional = [];
@@ -60829,7 +60864,7 @@ var run81 = (argv, options = {}) => {
 };
 
 // src/wiki/index.ts
-var HELP_TEXT75 = `Usage: gaia wiki <subcommand> [args]
+var HELP_TEXT76 = `Usage: gaia wiki <subcommand> [args]
 
   state [--json]                              Drift report.
   commit-classify --since <sha> [--json]      Per-commit WORTHY/SKIP.
@@ -60845,26 +60880,26 @@ var HELP_TEXT75 = `Usage: gaia wiki <subcommand> [args]
   chain <begin|commit|finish|refresh-nudge> One-branch / one-PR orchestration of the
                                               full /gaia-wiki chain.
 `;
-var HELP_TOKENS74 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS75 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS10 = {
-  "broken-links": run73,
-  chain: run75,
-  "commit-classify": run76,
+  "broken-links": run74,
+  chain: run76,
+  "commit-classify": run77,
   "dead-paths": run5,
-  "empty-sections": run77,
-  frontmatter: run78,
-  "near-collisions": run79,
+  "empty-sections": run78,
+  frontmatter: run79,
+  "near-collisions": run80,
   orphans: run7,
   "page-index": run6,
-  state: run74,
-  "state-bump": run80,
-  "state-init": run81
+  state: run75,
+  "state-bump": run81,
+  "state-init": run82
 };
-var run82 = async (argv) => {
+var run83 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS74.has(subcommand)) {
-    process.stdout.write(HELP_TEXT75);
+  if (subcommand === void 0 || HELP_TOKENS75.has(subcommand)) {
+    process.stdout.write(HELP_TEXT76);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS10, subcommand);
@@ -60881,7 +60916,7 @@ var run82 = async (argv) => {
 };
 
 // src/index.ts
-var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
+var HELP_TEXT77 = `Usage: gaia <subcommand> [args]
 
   audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--progress]
   audit gate-paths < <changed paths>
@@ -60894,6 +60929,7 @@ var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
   packages sync-settings [--check]
   codify-ledger list|record|lapsed|snapshot
   codify-tally
+  finding-class <class>
   update merge-package|merge-workspace|merge-audit-ci|lockfile-command|merge-region|regen-regions|crossing
   update-deps run|decline|global-tools|advisories|advisory-landed|dismiss-alert|write-security-cache|check-security-override
   init strip-branding|configure-i18n|configure-data-layer|rename|wire-statusline|write-project-config|finalize|resume
@@ -60909,6 +60945,7 @@ var SUBCOMMAND_HANDLERS11 = {
   audit: run2,
   "codify-ledger": run3,
   "codify-tally": run4,
+  "finding-class": run41,
   fitness: run14,
   init: run24,
   labels: run26,
@@ -60921,19 +60958,19 @@ var SUBCOMMAND_HANDLERS11 = {
   "residue-tally": run35,
   sandbox: run36,
   scaffold: run40,
-  setup: run54,
-  update: run71,
-  "update-deps": run63,
-  "value-sets": run72,
-  wiki: run82
+  setup: run55,
+  update: run72,
+  "update-deps": run64,
+  "value-sets": run73,
+  wiki: run83
 };
-var run83 = createSubcommandRouter({
+var run84 = createSubcommandRouter({
   handlers: SUBCOMMAND_HANDLERS11,
-  helpText: HELP_TEXT76
+  helpText: HELP_TEXT77
 });
-await runWhenInvokedDirectly(import.meta.url, run83);
+await runWhenInvokedDirectly(import.meta.url, run84);
 export {
-  run83 as run
+  run84 as run
 };
 /*! Bundled license information:
 

@@ -165,7 +165,6 @@ wiki/decisions/Shell Guard Fixture Discrimination.md
 wiki/decisions/Local Test Runtime.md
 # Design rationale for treating Dependabot as a data source and resolving advisories in /update-deps; maintainer kept it internal
 wiki/decisions/Dependabot as a Data Source.md
-# Documents the audit dispatch-cost recorder, library and report, all release-excluded; an adopter clone has none of them.
 # Describes the maintainer-only tech-debt source record and its report, both stripped or release-excluded, so an adopter clone would carry a page about machinery it does not have.
 wiki/concepts/Maintainer-only Debt Source Record.md
 

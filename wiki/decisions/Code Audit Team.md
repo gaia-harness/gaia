@@ -64,8 +64,6 @@ The shared resolver, `audit_resolve_base_provenance`, is the one definition tree
 
 `.gaia/scripts/verify-audit-roster.sh` asserts a named set of invariants over the roster and ships to every clone (manifest class `owned`, so a roster change reaches adopters through `/update-gaia` with its check). Its header owns the invariant list and the bounded glob dialect it classifies against. Run it after a roster change: `bash .gaia/scripts/verify-audit-roster.sh`. The pre-commit hook runs it too whenever a commit stages the roster.
 
-A named limit: the check verifies coverage over paths, never over globs, so a claimant glob narrow enough to reach no file is invisible to it as a glob and surfaces only through the tracked paths it leaves ownerless.
-
 ## Pairs with
 
 - [[Audit Driver]]: the audit itself.

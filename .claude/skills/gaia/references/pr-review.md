@@ -144,7 +144,7 @@ Exit 0 ends the step. Exit 1 prints the one thing still owed; resolve it from th
 
 ## Unattended runs
 
-An unattended run follows every step above, minus printing to a human, and the review spends none of the audit budget:
+An unattended run follows every step above, minus printing to a human:
 
 - It records every disposition: a finding it does not fix it files or dismisses. The report's lines go into the run's final report.
 - Every `needs-human` stop on this page (a dirty tree, a guard change, an unreadable record, a not-run review, an unowned-path fix) parks instead of asking, before any question, with the printed line as the detail; for a security-class finding the detail is the report's redacted line:

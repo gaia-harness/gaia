@@ -212,8 +212,7 @@ resolve_base() {
 base="$(resolve_base)"
 [ -n "$base" ] || exit 0
 
-# Armed against the same base the diff below reads, as the scope resolver
-# arms its, so a keyed member is dropped from a
+# Armed against the same base the diff below reads, so a keyed member is dropped from a
 # release-applying branch here exactly where its marker stops being owed.
 audit_scope_release_context "$repo_root" "$base"
 

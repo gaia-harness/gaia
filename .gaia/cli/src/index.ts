@@ -24,6 +24,7 @@ import {run as runResidueRecord} from './residue/record-cmd.js';
 import {run as runResidueTally} from './residue/tally.js';
 import {run as runSandbox} from './sandbox/index.js';
 import {run as runScaffold} from './scaffold/index.js';
+import {run as runFindingClass} from './schemas/finding-class-command.js';
 import {run as runSetup} from './setup/index.js';
 import {run as runUpdateDeps} from './update-deps/index.js';
 import {run as runUpdate} from './update/index.js';
@@ -45,6 +46,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
   packages sync-settings [--check]
   codify-ledger list|record|lapsed|snapshot
   codify-tally
+  finding-class <class>
   update merge-package|merge-workspace|merge-audit-ci|lockfile-command|merge-region|regen-regions|crossing
   update-deps run|decline|global-tools|advisories|advisory-landed|dismiss-alert|write-security-cache|check-security-override
   init strip-branding|configure-i18n|configure-data-layer|rename|wire-statusline|write-project-config|finalize|resume
@@ -63,6 +65,7 @@ const SUBCOMMAND_HANDLERS: Readonly<
   audit: runAudit,
   'codify-ledger': runCodifyLedger,
   'codify-tally': runCodifyTally,
+  'finding-class': runFindingClass,
   fitness: runFitness,
   init: runInit,
   labels: runLabels,

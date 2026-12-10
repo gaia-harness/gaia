@@ -214,6 +214,13 @@ CASES
   [ "$output" = clear ]
 }
 
+@test "screen is clear for an audit-driver class, which the built-in vocabulary owns" {
+  make_finding '.finding_class = "audit/defect"'
+  run bash "$SCRIPT" screen --finding "$FINDING"
+  [ "$status" -eq 0 ]
+  [ "$output" = clear ]
+}
+
 @test "screen is clear for a class or oracle prefix the project vocabulary registers, and only then" {
   local value
   for value in billing/double-charge semgrep/python.lang.eval; do
@@ -808,6 +815,8 @@ build_fixture() {
     branch-name-lib.sh debt-source-lib.sh debt-list-lib.sh branch-authorship-lib.sh; do
     cp "$REAL_ROOT/.gaia/scripts/$script_name" "$FIX/.gaia/scripts/"
   done
+  mkdir -p "$FIX/.gaia/cli"
+  cp "$REAL_ROOT/.gaia/cli/gaia" "$FIX/.gaia/cli/"
   git -C "$FIX" add -A
   git -C "$FIX" commit -q -m base
   git -C "$FIX" checkout -q -b feature

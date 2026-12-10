@@ -135,7 +135,7 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "singleton per machine, one line per decision, each line keyed by its branch",
-      "why": "The decisions an unattended run took, with the session and branch: the recommended option the autonomy gate hook told Claude to take, and each merge the PR merge gate allowed. The audit renders a branch's lines into its pull request body. Lives in the protected folder, so Claude tool writes to it are denied by block-audit-loop-write.sh.",
+      "why": "The decisions an unattended run took, with the session and branch: the recommended option the autonomy gate hook told Claude to take, and each merge the PR merge gate allowed. Lives in the protected folder, so Claude tool writes to it are denied by block-audit-loop-write.sh.",
       "writer": "code",
       "retention": {
         "class": "branch-spent",
@@ -931,6 +931,41 @@
       "why": "Orphaned temporaries of the retired single shared reading's writer; version-2 code never reads or writes them.",
       "writer": "none-residue",
       "successor": "cache/shared/rate-limits/"
+    },
+    {
+      "id": "audit-loop-protected-residue",
+      "path": "protected/audit-loop/|protected/pr-review-accepts/|protected/audit-budget/",
+      "match": "prefix",
+      "why": "Round state, review accepts and budget spend of the removed audit loop; nothing reads or writes them.",
+      "writer": "none-residue"
+    },
+    {
+      "id": "audit-loop-light-residue",
+      "path": "audit/light/",
+      "match": "prefix",
+      "why": "Light-review ledger and state of the removed audit loop; nothing reads or writes them.",
+      "writer": "none-residue"
+    },
+    {
+      "id": "audit-loop-marker-residue",
+      "path": "audit/*.ok|audit/*.refused|audit/*.findings.json|audit/*.rerun.json|audit/*.scope.json|audit/*.review.diff",
+      "match": "glob",
+      "why": "Clearance markers, findings and rerun sidecars, scope digests and review diffs of the removed audit loop; nothing reads or writes them.",
+      "writer": "none-residue"
+    },
+    {
+      "id": "audit-light-routing-residue",
+      "path": "telemetry/audit-light-routing.jsonl",
+      "match": "exact",
+      "why": "Routing log of the removed light audit; nothing reads or writes it.",
+      "writer": "none-residue"
+    },
+    {
+      "id": "audit-mutation-scratch-residue",
+      "path": "cache/mutation-scratch/",
+      "match": "prefix",
+      "why": "Scratch trees of the removed audit loop's mutation step; nothing reads or writes them.",
+      "writer": "none-residue"
     }
   ],
   "report_only": [

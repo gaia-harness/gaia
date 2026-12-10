@@ -1,13 +1,13 @@
 /**
- * Deterministic parsers for the findings a PR comment carries, behind one
- * entry point, `parseCommentFindings`, which the tally calls per comment:
+ * Deterministic parsers for the findings a PR's comments carry, behind one
+ * entry point, `parsePrFindings`, which the tally calls per PR:
  *
  * - the audit driver's summary comment (`gaia audit run`): a keyed findings
  *   span of one `gaia-audit-finding: v1` line per visible finding
  *   (`renderFindingsBlock` in `audit/comment.ts`);
  * - the legacy `gaia-codify:findings` block, read only from PRs merged before
- *   the audit driver replaced the old audit loop. Its producer is gone, so no
- *   new PR carries one.
+ *   the audit driver replaced the old audit loop, so only from a PR with no
+ *   driver summary comment.
  *
  * Legacy shape:
  *
@@ -303,13 +303,30 @@ const parseAuditFindings = (
   return {auditor: AUDIT_DRIVER_AUDITOR, findings};
 };
 
+const isParsedBlock = (
+  block: null | ParsedFindingsBlock
+): block is ParsedFindingsBlock => block !== null;
+
 /**
- * The findings one PR comment carries: the driver's summary comment first,
- * else a legacy block, else `null` (the comment carries none).
+ * The findings blocks a PR's comments carry, in comment order. A PR with a
+ * driver summary comment yields only those; the legacy reader, and the PR-body
+ * dispositions that went with it (`isLegacy`), apply only to a PR with none.
  */
-export const parseCommentFindings = (
-  body: string,
+export const parsePrFindings = (
+  commentBodies: readonly string[],
   onReject: OnReject = defaultOnReject
-): null | ParsedFindingsBlock =>
-  parseAuditFindings(body, onReject) ?? parseFindingsBlock(body, onReject);
+): {blocks: ParsedFindingsBlock[]; isLegacy: boolean} => {
+  const driverBlocks = commentBodies
+    .map((body) => parseAuditFindings(body, onReject))
+    .filter(isParsedBlock);
+
+  if (driverBlocks.length > 0) return {blocks: driverBlocks, isLegacy: false};
+
+  return {
+    blocks: commentBodies
+      .map((body) => parseFindingsBlock(body, onReject))
+      .filter(isParsedBlock),
+    isLegacy: true,
+  };
+};
 // tally-semantics:end

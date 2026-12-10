@@ -625,24 +625,48 @@ moved_library_paths() {
 
 @test "enforcement allowance: an allowed path a fix entry names passes, an allowance no fix entry names fails bad-input" {
   # row: directive 3, an enforcement edit passes when allowed and a fix entry names it
-  local file_path='.gaia/scripts/audit-loop-eval.sh'
-  mkdir -p "$REPO/.gaia/scripts"
+  local file_path='.claude/hooks/audit-loop-grant.sh' entry_json result_json
+  enforcement_paths | grep -Fxq -- "$file_path" || {
+    echo "$file_path: not on the verifier's enforcement list"
+    return 1
+  }
+  mkdir -p "$REPO/$(dirname "$file_path")"
   printf 'orig\n' >"$REPO/$file_path"
   git -C "$REPO" add -A
   git -C "$REPO" commit -q -m enforcement
-  write_dispositions '[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fix"}]' '["'"$file_path"'"]'
+  entry_json='[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fix"}]'
+  result_json='{"schema":1,"round":1,"attempt":1,"results":[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fixed","reason":"r","changed_paths":["'"$file_path"'"]}],"changed_paths":["'"$file_path"'"],"reverted_paths":[]}'
+  write_dispositions "$entry_json" '["'"$file_path"'"]'
   take_baseline
   take_digests
   edit "$file_path"
-  printf '%s' '{"schema":1,"round":1,"attempt":1,"results":[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fixed","reason":"r","changed_paths":["'"$file_path"'"]}],"changed_paths":["'"$file_path"'"],"reverted_paths":[]}' >"$RESULT_FILE"
+  printf '%s' "$result_json" >"$RESULT_FILE"
   do_check
   [ "$status" -eq 0 ] || {
     echo "allowed edit: status $status: $output"
     return 1
   }
+  # row: the same edit without the allowance fails enforcement-path, so the pass above is the allowance's
+  reset_case
+  write_dispositions "$entry_json"
+  take_baseline
+  take_digests
+  edit "$file_path"
+  printf '%s' "$result_json" >"$RESULT_FILE"
+  do_check
+  [ "$status" -eq 1 ] || {
+    echo "unallowed edit did not fail: $output"
+    return 1
+  }
+  jq -e --arg path "$file_path" \
+    '[.errors[] | select(.kind == "enforcement-path" and .detail == $path)] | length == 1' \
+    "$VERIFIER_OUTPUT_FILE" >/dev/null || {
+    echo "unallowed edit: no enforcement-path error naming $file_path"
+    return 1
+  }
   # row: directive 3, an enforcement_paths_allowed entry no fix entry names fails bad-input
   reset_case
-  write_dispositions "$(default_entries)" '[".gaia/scripts/audit-loop-eval.sh"]'
+  write_dispositions "$(default_entries)" '["'"$file_path"'"]'
   take_baseline
   take_digests
   edit a.txt

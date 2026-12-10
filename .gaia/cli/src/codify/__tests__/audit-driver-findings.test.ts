@@ -12,7 +12,7 @@ import * as runProcess from '../../util/run-process.js';
 import {
   AUDIT_DRIVER_AUDITOR,
   auditAreaTag,
-  parseCommentFindings,
+  parsePrFindings,
 } from '../parse-findings-block.js';
 import {run} from '../tally.js';
 
@@ -22,7 +22,37 @@ const DRIVER_COMMENT = readFileSync(
   'utf8'
 );
 
-describe('parseCommentFindings on the audit driver summary comment', () => {
+const LEGACY_COMMENT = [
+  '<!-- gaia-codify:findings:start -->',
+  '<!--',
+  '{"schema":1,"pr_number":1,"auditor":"ci","findings":[{"finding_class":"holistic/swallowed-error","severity":"major","area_tags":["app"]}]}',
+  '-->',
+  '<!-- gaia-codify:findings:end -->',
+].join('\n');
+
+const parseOne = (
+  body: string,
+  onReject?: Parameters<typeof parsePrFindings>[1]
+): ReturnType<typeof parsePrFindings>['blocks'][number] | undefined =>
+  parsePrFindings([body], onReject).blocks[0];
+
+describe('parsePrFindings legacy cutover', () => {
+  test('a PR with a driver summary comment reads no legacy block', () => {
+    expect(parsePrFindings([LEGACY_COMMENT, DRIVER_COMMENT])).toMatchObject({
+      blocks: [{auditor: AUDIT_DRIVER_AUDITOR}],
+      isLegacy: false,
+    });
+  });
+
+  test('a PR with no driver summary comment reads its legacy block', () => {
+    expect(parsePrFindings([LEGACY_COMMENT])).toMatchObject({
+      blocks: [{auditor: 'ci'}],
+      isLegacy: true,
+    });
+  });
+});
+
+describe('parsePrFindings on the audit driver summary comment', () => {
   test('reads back every finding line renderFindingsBlock writes', () => {
     const onReject = vi.fn();
     const body = `${SUMMARY_MARKER}\n${renderFindingsBlock(
@@ -33,7 +63,7 @@ describe('parseCommentFindings on the audit driver summary comment', () => {
         ],
       })
     )}`;
-    const findings = parseCommentFindings(body, onReject)?.findings ?? [];
+    const findings = parseOne(body, onReject)?.findings ?? [];
 
     expect(onReject).not.toHaveBeenCalled();
     expect(
@@ -54,7 +84,7 @@ describe('parseCommentFindings on the audit driver summary comment', () => {
 
   test('reads every finding line with its class, severity and area tag', () => {
     const onReject = vi.fn();
-    const parsed = parseCommentFindings(DRIVER_COMMENT, onReject);
+    const parsed = parseOne(DRIVER_COMMENT, onReject);
 
     expect(onReject).not.toHaveBeenCalled();
     expect(parsed?.auditor).toBe(AUDIT_DRIVER_AUDITOR);
@@ -90,7 +120,7 @@ describe('parseCommentFindings on the audit driver summary comment', () => {
       'severity=Major outcome=fixed category=defect source=review path=.gaia/cli/src/audit/comment.ts',
       'severity=Severe outcome=fixed category=defect source=review path=.gaia/cli/src/audit/comment.ts'
     );
-    const findings = parseCommentFindings(body, onReject)?.findings ?? [];
+    const findings = parseOne(body, onReject)?.findings ?? [];
 
     expect(findings).toHaveLength(13);
     expect(
@@ -102,7 +132,7 @@ describe('parseCommentFindings on the audit driver summary comment', () => {
   test('ignores a findings span outside a summary comment', () => {
     const body = DRIVER_COMMENT.replace('<!-- gaia-audit-summary -->\n', '');
 
-    expect(parseCommentFindings(body)).toBeNull();
+    expect(parseOne(body)).toBeUndefined();
   });
 
   test.each([

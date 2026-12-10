@@ -64,11 +64,10 @@ case_lacks() {
 # cases the shipped state machine does, including a start and end on one line
 # and an end with no open block (which the shipped parser keeps).
 #
-# This awk is a hand-kept model, not held to the real parser by a test. Two
-# sibling suites carry the same block for the same reason
-# (`audit-write-clearance.bats`,
-# `.gaia/tests/statusline/statusline-worktree.bats`), so a change here belongs
-# in all of them, and in the real parser too if the transform it models changed.
+# This awk is a hand-kept model, not held to the real parser by a test. A
+# sibling suite carries the same block for the same reason
+# (`.gaia/tests/statusline/statusline-worktree.bats`), so a change here belongs
+# in both, and in the real parser too if the transform it models changed.
 # stage_roster_check <scripts-directory> <filter> [argument...]: write the check
 # and its verify-audit-roster-*.sh siblings into <scripts-directory>, each one
 # through <filter>, which is handed the source file as its last argument.

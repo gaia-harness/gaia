@@ -289,15 +289,9 @@ jobs:
               # pointer wiring, naming each.
               - '.claude/skills/gaia/references/isolation.md'
               - '.claude/skills/gaia/references/debt.md'
-              # The difficulty-grading rubric and one of its filing routes, and
-              # the code-audit roster several .gaia/tests/lib/ doc-conformance
-              # suites derive from. The `.claude/agents/**/*.md` root above
-              # already covers the roster; this glob names it so that narrowing
-              # that root cannot silently drop it, and it self-maintains when a
-              # new member joins.
+              # The difficulty-grading rubric and one of its filing routes.
               - '.claude/skills/file-tech-debt/SKILL.md'
               - '.claude/skills/gaia/references/cleanse.md'
-              - '.claude/agents/code-audit-*.md'
               # main-only-lib.bats (.gaia/scripts/tests/) renders this doc's
               # fenced block and names it.
               - '.claude/commands/setup-gaia.md'

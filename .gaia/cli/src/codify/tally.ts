@@ -43,7 +43,7 @@ import {coveredClassesFromRules} from './covered-classes.js';
 import {loadDeclineSources} from './decline-suppression.js';
 import type {DeclineSources} from './decline-suppression.js';
 import {TALLY_SCHEMA_VERSION} from './material-rise.js';
-import {parseCommentFindings} from './parse-findings-block.js';
+import {parsePrFindings} from './parse-findings-block.js';
 import {resolveCodifyRoot} from './state-dir.js';
 import {evaluateTriggers} from './triggers.js';
 import type {CodifyTrigger} from './triggers.js';
@@ -289,18 +289,17 @@ const withoutDisposed = (
 // when no comment carries a parseable block.
 const recordFromGhPr = (pr: GhPr): null | TallyPrRecord => {
   const byAuditor = new Map<string, TallyPrRecord['findings']>();
+  const {blocks, isLegacy} = parsePrFindings(
+    pr.comments.map((comment) => comment.body)
+  );
 
-  for (const comment of pr.comments) {
-    const block = parseCommentFindings(comment.body);
-
-    if (block !== null) byAuditor.set(block.auditor, block.findings);
-  }
+  for (const block of blocks) byAuditor.set(block.auditor, block.findings);
 
   if (byAuditor.size === 0) return null;
 
   return {
     findings: [...byAuditor.values()].flatMap((findings) =>
-      withoutDisposed(findings, pr.disposed)
+      isLegacy ? withoutDisposed(findings, pr.disposed) : findings
     ),
     pr_number: pr.number,
   };
