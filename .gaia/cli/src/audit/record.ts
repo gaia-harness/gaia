@@ -45,9 +45,9 @@ export const auditRecordSchema = z.strictObject({
   reason: z.string(),
   /**
    * A review of this head finished, a prose run that built on one passed, or
-   * the flow ran every stage after fix commits its last review never read;
-   * `reviewed_head` then names the head that review read. The next run audits
-   * in full from a record without it.
+   * the flow ran every stage or parked after fix commits its last review never
+   * read; `reviewed_head` then names the head that review read. The next run
+   * audits in full from a record without it.
    */
   reviewed: z.boolean().optional(),
   /**

@@ -94,6 +94,27 @@ describe('whyNotProse: changes that are not', () => {
       'a.js changes a directive comment',
     ],
     [
+      'a workflow lint suppression',
+      'a.yml',
+      'a: 1\n',
+      '# zizmor: ignore[template-injection]\na: 1\n',
+      'a.yml changes a directive comment',
+    ],
+    [
+      'a Renovate annotation',
+      'a.yml',
+      'a: 1\n',
+      '# renovate: datasource=npm depName=x\na: 1\n',
+      'a.yml changes a directive comment',
+    ],
+    [
+      'a bundler ignore comment',
+      'a.ts',
+      'const a = import(/* the path */ b);\n',
+      'const a = import(/* @vite-ignore */ b);\n',
+      'a.ts changes a directive comment',
+    ],
+    [
       'a shellcheck directive',
       'a.sh',
       'echo hi\n',

@@ -28813,9 +28813,9 @@ var auditRecordSchema = external_exports.strictObject({
   reason: external_exports.string(),
   /**
    * A review of this head finished, a prose run that built on one passed, or
-   * the flow ran every stage after fix commits its last review never read;
-   * `reviewed_head` then names the head that review read. The next run audits
-   * in full from a record without it.
+   * the flow ran every stage or parked after fix commits its last review never
+   * read; `reviewed_head` then names the head that review read. The next run
+   * audits in full from a record without it.
    */
   reviewed: external_exports.boolean().optional(),
   /**
@@ -30206,7 +30206,7 @@ var readPathClasses = (effects, machineryRoot) => {
   };
 };
 var globMatcher = (patterns) => patterns.length === 0 ? () => false : (0, import_picomatch.default)([...patterns], { dot: true });
-var WIKI_PAGE_REFERENCE = /wiki\/(?:[\w.-]+\/)*[\w.-][^\n`"'()[\]<>|*]*?\.md/g;
+var WIKI_PAGE_REFERENCE = /wiki\/(?:[\w.-]+\/)*[\w.-](?:[^\n`"'()[\]<>|*]|\([^\n`"'()/]*\))*?\.md/g;
 var instructionWikiPages = (context, instructionGlobs) => {
   if (instructionGlobs.length === 0) return /* @__PURE__ */ new Set();
   const result = git(
@@ -30598,7 +30598,7 @@ var stripYaml = (text) => {
 };
 
 // src/audit/prose-only.ts
-var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
+var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*ignore\b|\w-ignore\b|actionlint\s+ignore|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
 var JSDOC_TYPE = /@(?:type|typedef|template|satisfies|import|callback)\b|@(?:param|returns?|property|prop|this|enum)\s*\{/;
 var JAVASCRIPT_FAMILY = /\.(?:js|jsx|mjs|cjs)$/;
 var SCRIPT_FAMILY = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -30670,15 +30670,28 @@ var recordFor = (context, head) => {
   return record2?.pr === context.pr ? record2 : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
-var findAncestorRecord = (context, driver, accepts = () => true) => {
+var pullRequestRecords = (context) => {
   const directory = recordDirectory(context.mainRoot);
   const listed = context.effects.run("ls", ["-1", directory]);
-  if (listed.exitCode !== 0) return void 0;
-  const head = git(context, "rev-parse", "HEAD").stdout.trim();
-  return listed.stdout.split("\n").filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map((name) => readRecord(context, path21.join(directory, name))).filter(
-    (record2) => record2?.pr === context.pr && record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && accepts(record2)
-  ).toSorted(
+  if (listed.exitCode !== 0) return [];
+  return listed.stdout.split("\n").filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map((name) => readRecord(context, path21.join(directory, name))).filter((record2) => record2?.pr === context.pr).toSorted(
     (first, second) => second.written_at.localeCompare(first.written_at)
+  );
+};
+var securityParkedHead = (context) => {
+  const records = pullRequestRecords(context);
+  const head = git(context, "rev-parse", "HEAD").stdout.trim();
+  return [
+    records.find((record2) => record2.head === head),
+    records.find(
+      (record2) => record2.verdict !== "interrupted" || record2.security_park === true
+    )
+  ].find((record2) => record2?.security_park === true)?.head;
+};
+var findAncestorRecord = (context, driver, accepts = () => true) => {
+  const head = git(context, "rev-parse", "HEAD").stdout.trim();
+  return pullRequestRecords(context).filter(
+    (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && accepts(record2)
   ).find((record2) => isAncestor(context, record2.head));
 };
 var whyDeltaNotProse = (context, {
@@ -30711,8 +30724,11 @@ var whyRecordUnusable = (record2, isSpecialist) => {
 var branchChangesSince = (context, head) => {
   const sinceHead = changedPaths2(context, `${head}..HEAD`);
   const onBranch = changedPaths2(context, `${context.base}...HEAD`);
-  if (sinceHead === void 0 || onBranch === void 0) return void 0;
-  const branchPaths = new Set(onBranch);
+  const onBranchThen = changedPaths2(context, `${context.base}...${head}`);
+  if (sinceHead === void 0 || onBranch === void 0 || onBranchThen === void 0) {
+    return void 0;
+  }
+  const branchPaths = /* @__PURE__ */ new Set([...onBranch, ...onBranchThen]);
   return sinceHead.filter((file2) => branchPaths.has(file2));
 };
 var specialistPrReview = (context, driver) => {
@@ -30731,14 +30747,20 @@ var unusableRecordPlan = (context, driver, { since, unusable }) => {
   const plan = full(`the run on ${since} ${unusable}`);
   return unusable === NOT_SPECIALIST ? withPrReview(plan, specialistPrReview(context, driver)) : plan;
 };
-var planTier = (context, driver, { isSpecialist = false } = {}) => {
-  const classes = readPathClasses(context.effects, context.machineryRoot);
+var whyNeverNarrow = (context, classes) => {
   if (!classes.ok || classes.classes.isLegacy) {
-    return full("the merge base has no path classes");
+    return "the merge base has no path classes";
   }
   if (!hasDeltaPrompt(context)) {
-    return full("the merge base has no scoped review prompt");
+    return "the merge base has no scoped review prompt";
   }
+  const parked = securityParkedHead(context);
+  return parked === void 0 ? void 0 : `the run on ${parked.slice(0, 9)} parked on a security finding`;
+};
+var planTier = (context, driver, { isSpecialist = false } = {}) => {
+  const classes = readPathClasses(context.effects, context.machineryRoot);
+  const neverNarrow = whyNeverNarrow(context, classes);
+  if (neverNarrow !== void 0) return full(neverNarrow);
   const record2 = findAncestorRecord(context, driver);
   if (record2 === void 0) return full("no earlier record on this branch");
   const since = record2.head.slice(0, 9);
@@ -30976,7 +30998,7 @@ var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var LOG_TAIL_LINES = 60;
-var PRE_AUDIT_CI_STAGE = "Waiting for pre-audit CI";
+var CI_WAIT_STAGE = "Waiting for CI";
 var AUDIT_STATUS = "GAIA-Audit";
 var readRequiredNames = (context) => {
   const base = context.effects.run(
@@ -31105,7 +31127,7 @@ var waitOutPreAuditChecks = async (context, required2) => {
       (name) => stateOf(rows, name) === "pending" && !wasRed(rows, name) && rows.some((row) => row.name === name)
     );
     if (running.length === 0) return;
-    context.stage?.(PRE_AUDIT_CI_STAGE);
+    context.stage?.(CI_WAIT_STAGE);
     logEvent(context, { attempt, kind: "pre-audit-ci-wait", running });
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   }
@@ -31117,15 +31139,15 @@ var settlePreAuditCi = async (context) => {
   if (required2 === void 0) return;
   await timeStage(
     context,
-    PRE_AUDIT_CI_STAGE,
+    CI_WAIT_STAGE,
     async () => waitOutPreAuditChecks(context, required2)
   );
 };
 var waitForCi = async (context) => {
-  context.stage?.("Waiting for CI");
+  context.stage?.(CI_WAIT_STAGE);
   const waited = await timeStage(
     context,
-    "Waiting for CI",
+    CI_WAIT_STAGE,
     async () => context.effects.runAsync(
       "bash",
       [
@@ -32063,6 +32085,8 @@ var writeReviewScope = (context, {
     "-c",
     `core.attributesFile=${attributesFile}`,
     "diff",
+    "--no-ext-diff",
+    "--no-color",
     "--no-renames",
     "-W",
     from,
@@ -32084,14 +32108,21 @@ var writeReviewScope = (context, {
   );
   return { contextFile, priorFindingsFile };
 };
-var standingFindings = (findings) => findings.filter(
-  (finding) => !finding.isSecurity && finding.outcome !== "fixed" && finding.outcome !== "refuted"
-).map(({ file: file2, line, severity, summary }) => ({
+var toRecordFinding = ({
+  file: file2,
+  line,
+  severity,
+  summary
+}) => ({
   file: file2,
   ...line === void 0 ? {} : { line },
   severity,
   summary
-}));
+});
+var standingFindings = (findings) => findings.filter(
+  (finding) => !finding.isSecurity && finding.outcome !== "fixed" && finding.outcome !== "refuted"
+).map((finding) => toRecordFinding(finding));
+var fixReviewFindings = (findings) => findings.filter((finding) => finding.outcome !== "refuted").map((finding) => toRecordFinding(finding));
 
 // src/audit/pr-review.ts
 var ATTEMPTS = 2;
@@ -32707,7 +32738,7 @@ var fixReviewRange = (context, step, fix) => {
     from: fix.before,
     label: step,
     paths,
-    priorFindings: standingFindings(context.state.findings),
+    priorFindings: fixReviewFindings(context.state.findings),
     to: fix.after
   });
   return { range, scope };
@@ -35019,7 +35050,7 @@ var tierFields = (published, verdict) => {
   const plan = published.tier;
   const isNarrow = plan !== void 0 && plan.tier !== "full";
   const isFixUnread = published.isFixUnreviewed === true;
-  const unreadSince = isFixUnread && published.isEveryStageRun ? published.reviewedHead : void 0;
+  const unreadSince = isFixUnread && (published.isEveryStageRun || verdict === "parked") ? published.reviewedHead : void 0;
   const isReviewed = published.isReviewed === true && (!isFixUnread || unreadSince !== void 0);
   const prReviewedHead = prReviewedHeadOf(published);
   return {
@@ -35162,6 +35193,9 @@ var publishVerdict = (context, summary) => {
         }))
       },
       ...tierFields(published, verdict),
+      // An interrupted run settled nothing, so it may not clear a security park
+      // an earlier run recorded on this head.
+      ...verdict === "interrupted" && recordFor({ effects, mainRoot, pr }, published.head)?.security_park === true ? { security_park: true } : {},
       audit_folder: auditFolder,
       base,
       cost_usd: Number(totalCost(published).toFixed(2)),

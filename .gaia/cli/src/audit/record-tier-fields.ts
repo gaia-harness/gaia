@@ -45,10 +45,10 @@ export const tierFields = (
   const plan = published.tier;
   const isNarrow = plan !== undefined && plan.tier !== 'full';
   const isFixUnread = published.isFixUnreviewed === true;
-  // A run that ran every stage may leave fix commits no review read; the next
-  // delta then starts at the head the last review did read.
+  // A run that ran every stage, or parked, may leave fix commits no review
+  // read; the next delta then starts at the head the last review did read.
   const unreadSince =
-    isFixUnread && published.isEveryStageRun ?
+    isFixUnread && (published.isEveryStageRun || verdict === 'parked') ?
       published.reviewedHead
     : undefined;
   const isReviewed =

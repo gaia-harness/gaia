@@ -407,14 +407,14 @@ describe('settlePreAuditCi', () => {
     expect(preAuditReads(effects)).toBe(3);
   });
 
-  test('times the pre-audit wait on its own row, apart from the final CI wait', async () => {
+  test('times the pre-audit wait under the same row as the final CI wait', async () => {
     const {context} = setup({wait: {exitCode: 0}});
 
     await settlePreAuditCi(context);
     await waitForCi(context);
 
     expect(context.state.stageTimings.map(({name}) => name)).toEqual([
-      'Waiting for pre-audit CI',
+      'Waiting for CI',
       'Waiting for CI',
     ]);
   });

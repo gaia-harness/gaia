@@ -733,6 +733,51 @@ describe('publishVerdict', () => {
     ).toMatchObject({reviewed: true, reviewed_head: reviewedHead});
   });
 
+  test('a run parked before its last stage still records the head its last review read', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const reviewedHead = 'c'.repeat(40);
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        isEveryStageRun: false,
+        isFixUnreviewed: true,
+        isReviewed: true,
+        reason: 'a confirmed Major stands',
+        reviewedHead,
+        verdict: 'parked',
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({reviewed: true, reviewed_head: reviewedHead});
+  });
+
+  test('an interrupted rerun keeps the security park recorded for the head', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const file = `${recordDirectory('/main')}/record-${HEAD}.json`;
+    const context = contextFor(effects);
+
+    publishVerdict(context, summary({verdict: 'parked'}));
+    effects.files.set(
+      file,
+      JSON.stringify({
+        ...JSON.parse(effects.files.get(file) ?? '{}'),
+        security_park: true,
+      })
+    );
+    publishVerdict(context, summary({verdict: 'interrupted'}));
+
+    expect(JSON.parse(effects.files.get(file) ?? '{}')).toMatchObject({
+      security_park: true,
+      verdict: 'interrupted',
+    });
+  });
+
   test('the record carries the run cost the comment prices', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 

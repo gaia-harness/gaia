@@ -155,10 +155,11 @@ export const globMatcher = (
   patterns.length === 0 ? () => false : picomatch([...patterns], {dot: true});
 
 // A wiki page path as instruction prose names it: folders, then a file name
-// that may hold spaces, ending in `.md`. Matched here and not by `git grep`,
-// since a git built without PCRE refuses `-P`.
+// that may hold spaces and parenthesized words, ending in `.md`. A parenthesized
+// part holds no `/`, so a match cannot run on into a second path. Matched here
+// and not by `git grep`, since a git built without PCRE refuses `-P`.
 const WIKI_PAGE_REFERENCE =
-  /wiki\/(?:[\w.-]+\/)*[\w.-][^\n`"'()[\]<>|*]*?\.md/g;
+  /wiki\/(?:[\w.-]+\/)*[\w.-](?:[^\n`"'()[\]<>|*]|\([^\n`"'()/]*\))*?\.md/g;
 
 /**
  * Every wiki page an instruction file names by path, at HEAD: instruction

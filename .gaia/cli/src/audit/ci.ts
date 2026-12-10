@@ -30,8 +30,8 @@ const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 const LOG_TAIL_LINES = 60;
 
-// Apart from the final wait's stage, so the cost table times each on its own row.
-const PRE_AUDIT_CI_STAGE = 'Waiting for pre-audit CI';
+// Both waits take this stage name, so the cost table adds them into one row.
+const CI_WAIT_STAGE = 'Waiting for CI';
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
@@ -265,7 +265,7 @@ const waitOutPreAuditChecks = async (
 
     if (running.length === 0) return;
 
-    context.stage?.(PRE_AUDIT_CI_STAGE);
+    context.stage?.(CI_WAIT_STAGE);
     logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
@@ -288,15 +288,15 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
   if (required === undefined) return;
 
-  await timeStage(context, PRE_AUDIT_CI_STAGE, async () =>
+  await timeStage(context, CI_WAIT_STAGE, async () =>
     waitOutPreAuditChecks(context, required)
   );
 };
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
-  context.stage?.('Waiting for CI');
-  const waited = await timeStage(context, 'Waiting for CI', async () =>
+  context.stage?.(CI_WAIT_STAGE);
+  const waited = await timeStage(context, CI_WAIT_STAGE, async () =>
     context.effects.runAsync(
       'bash',
       [

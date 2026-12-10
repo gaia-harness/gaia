@@ -93,6 +93,43 @@ export const recordFor = (
 const isAncestor = (context: FlowContext, head: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
 
+/** Every record of this pull request, newest first. */
+const pullRequestRecords = (context: FlowContext): AuditRecord[] => {
+  const directory = recordDirectory(context.mainRoot);
+  const listed = context.effects.run('ls', ['-1', directory]);
+
+  if (listed.exitCode !== 0) return [];
+
+  return listed.stdout
+    .split('\n')
+    .filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name))
+    .map((name) => readRecord(context, path.join(directory, name)))
+    .filter((record): record is AuditRecord => record?.pr === context.pr)
+    .toSorted((first, second) =>
+      second.written_at.localeCompare(first.written_at)
+    );
+};
+
+/**
+ * The head whose run parked on a security finding, when HEAD's record or the
+ * pull request's newest one says so. Neither needs to be an ancestor or this
+ * driver's: no security finding is carried to a later run, so an older seed
+ * would not re-check it, and an amend or rebase drops the parked head from the
+ * history.
+ */
+const securityParkedHead = (context: FlowContext): string | undefined => {
+  const records = pullRequestRecords(context);
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  return [
+    records.find((record) => record.head === head),
+    records.find(
+      (record) =>
+        record.verdict !== 'interrupted' || record.security_park === true
+    ),
+  ].find((record) => record?.security_park === true)?.head;
+};
+
 /**
  * The newest clean or parked record this pull request's main-checkout driver
  * wrote for a strict ancestor of HEAD that `accepts` takes, or undefined.
@@ -102,27 +139,15 @@ const findAncestorRecord = (
   driver: string,
   accepts: (record: AuditRecord) => boolean = () => true
 ): AuditRecord | undefined => {
-  const directory = recordDirectory(context.mainRoot);
-  const listed = context.effects.run('ls', ['-1', directory]);
-
-  if (listed.exitCode !== 0) return undefined;
-
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
 
-  return listed.stdout
-    .split('\n')
-    .filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name))
-    .map((name) => readRecord(context, path.join(directory, name)))
+  return pullRequestRecords(context)
     .filter(
-      (record): record is AuditRecord =>
-        record?.pr === context.pr &&
+      (record) =>
         record.driver === driver &&
         record.verdict !== 'interrupted' &&
         record.head !== head &&
         accepts(record)
-    )
-    .toSorted((first, second) =>
-      second.written_at.localeCompare(first.written_at)
     )
     .find((record) => isAncestor(context, record.head));
 };
@@ -181,17 +206,28 @@ const whyRecordUnusable = (
     : undefined;
 };
 
-/** Paths changed since `head` that the branch's own diff holds. */
+/**
+ * Paths changed since `head` that the branch's own diff holds, now or at
+ * `head`: a file put back to its base version leaves the diff, and the change
+ * still has to be read.
+ */
 export const branchChangesSince = (
   context: FlowContext,
   head: string
 ): string[] | undefined => {
   const sinceHead = changedPaths(context, `${head}..HEAD`);
   const onBranch = changedPaths(context, `${context.base}...HEAD`);
+  const onBranchThen = changedPaths(context, `${context.base}...${head}`);
 
-  if (sinceHead === undefined || onBranch === undefined) return undefined;
+  if (
+    sinceHead === undefined ||
+    onBranch === undefined ||
+    onBranchThen === undefined
+  ) {
+    return undefined;
+  }
 
-  const branchPaths = new Set(onBranch);
+  const branchPaths = new Set([...onBranch, ...onBranchThen]);
 
   return sinceHead.filter((file) => branchPaths.has(file));
 };
@@ -250,6 +286,26 @@ const unusableRecordPlan = (
     : plan;
 };
 
+/** Why no run on these inputs can be narrowed, if anything. */
+const whyNeverNarrow = (
+  context: FlowContext,
+  classes: ReturnType<typeof readPathClasses>
+): string | undefined => {
+  if (!classes.ok || classes.classes.isLegacy) {
+    return 'the merge base has no path classes';
+  }
+
+  if (!hasDeltaPrompt(context)) {
+    return 'the merge base has no scoped review prompt';
+  }
+
+  const parked = securityParkedHead(context);
+
+  return parked === undefined ? undefined : (
+      `the run on ${parked.slice(0, 9)} parked on a security finding`
+    );
+};
+
 /** Decides the run's tier; `driver` is the bundle the records must name. */
 export const planTier = (
   context: FlowContext,
@@ -258,13 +314,9 @@ export const planTier = (
 ): TierPlan => {
   const classes = readPathClasses(context.effects, context.machineryRoot);
 
-  if (!classes.ok || classes.classes.isLegacy) {
-    return full('the merge base has no path classes');
-  }
+  const neverNarrow = whyNeverNarrow(context, classes);
 
-  if (!hasDeltaPrompt(context)) {
-    return full('the merge base has no scoped review prompt');
-  }
+  if (neverNarrow !== undefined) return full(neverNarrow);
 
   const record = findAncestorRecord(context, driver);
 

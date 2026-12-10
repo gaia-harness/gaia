@@ -40,6 +40,8 @@ export const writeReviewScope = (
     '-c',
     `core.attributesFile=${attributesFile}`,
     'diff',
+    '--no-ext-diff',
+    '--no-color',
     '--no-renames',
     '-W',
     from,
@@ -65,6 +67,18 @@ export const writeReviewScope = (
   return {contextFile, priorFindingsFile};
 };
 
+const toRecordFinding = ({
+  file,
+  line,
+  severity,
+  summary,
+}: Finding): RecordFinding => ({
+  file,
+  ...(line === undefined ? {} : {line}),
+  severity,
+  summary,
+});
+
 /** The findings a record carries forward: non-security, not fixed or refuted. */
 export const standingFindings = (
   findings: readonly Finding[]
@@ -76,9 +90,15 @@ export const standingFindings = (
         finding.outcome !== 'fixed' &&
         finding.outcome !== 'refuted'
     )
-    .map(({file, line, severity, summary}) => ({
-      file,
-      ...(line === undefined ? {} : {line}),
-      severity,
-      summary,
-    }));
+    .map((finding) => toRecordFinding(finding));
+
+/**
+ * The findings a fix review re-checks: all but the refuted ones. A `fixed`
+ * outcome is only the fixer's claim, which is what the review is there to test.
+ */
+export const fixReviewFindings = (
+  findings: readonly Finding[]
+): RecordFinding[] =>
+  findings
+    .filter((finding) => finding.outcome !== 'refuted')
+    .map((finding) => toRecordFinding(finding));

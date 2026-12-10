@@ -29,6 +29,7 @@ import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
+import {recordFor} from './tier.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -246,6 +247,15 @@ export const publishVerdict = (
           })),
         }),
       ...tierFields(published, verdict),
+      // An interrupted run settled nothing, so it may not clear a security park
+      // an earlier run recorded on this head.
+      ...((
+        verdict === 'interrupted' &&
+        recordFor({effects, mainRoot, pr}, published.head)?.security_park ===
+          true
+      ) ?
+        {security_park: true}
+      : {}),
       audit_folder: auditFolder,
       base,
       cost_usd: Number(totalCost(published).toFixed(2)),

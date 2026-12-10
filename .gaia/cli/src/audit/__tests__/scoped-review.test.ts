@@ -94,6 +94,30 @@ describe('fixReviewRange', () => {
     });
   });
 
+  test('re-checks the findings the fix claims to have repaired, not the refuted ones', () => {
+    const context = scopedContext();
+    const finding = {file: 'src/a.ts', severity: 'Major' as const};
+
+    context.state.findings = [
+      {...finding, outcome: 'fixed', summary: 'claimed fixed'},
+      {...finding, isSecurity: true, outcome: 'fixed', summary: 'a secret'},
+      {...finding, outcome: 'refuted', summary: 'refuted'},
+    ] as never;
+
+    fixReviewRange(context, 'fix-review-1', fix);
+
+    expect(
+      JSON.parse(
+        (context.effects as ReturnType<typeof fakeEffects>).files.get(
+          `${AUDIT}/fix-review-1-prior-findings.json`
+        ) ?? '[]'
+      )
+    ).toEqual([
+      {...finding, summary: 'claimed fixed'},
+      {...finding, summary: 'a secret'},
+    ]);
+  });
+
   test('a fix that touched an enforcement path re-reviews the whole branch', () => {
     const context = scopedContext({
       changed: ['.claude/settings.json'],

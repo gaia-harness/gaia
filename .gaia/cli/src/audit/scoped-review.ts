@@ -4,7 +4,7 @@
  * touched a protected or enforcement path, which re-reviews the whole branch.
  */
 import {changedPaths, fullAuditReasons} from './path-classes.js';
-import {standingFindings, writeReviewScope} from './review-scope.js';
+import {fixReviewFindings, writeReviewScope} from './review-scope.js';
 import type {ReviewScope} from './review-scope.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -69,7 +69,7 @@ export const fixReviewRange = (
     from: fix.before,
     label: step,
     paths,
-    priorFindings: standingFindings(context.state.findings),
+    priorFindings: fixReviewFindings(context.state.findings),
     to: fix.after,
   });
 
