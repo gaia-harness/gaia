@@ -1,15 +1,14 @@
 #!/usr/bin/env bats
 # .gaia/scripts/chore-deps-skip.sh: the shared chore(deps) predicate, and the
-# three CI workflow steps that feed it a changed-path list.
+# CI workflow steps that call it.
 #
-# The predicate itself decides on a subject plus a changed-path list on
-# stdin. Each workflow step is responsible for computing that list (a `git
-# diff` scoped to the right range) and handing it to the predicate as a
-# here-string, never a live pipe. The workflow tests below extract and
-# execute the real `run:` body from each workflow file against a sandbox
-# repo, so they exercise shipped code rather than a description of it.
+# The workflow tests below extract and execute the real `run:` body from each
+# workflow file against a sandbox repo, so they exercise shipped code rather
+# than a description of it.
 #
 # Assertion style per .claude/rules/bats-assertions.md.
+
+bats_require_minimum_version 1.5.0
 
 setup() {
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
@@ -195,6 +194,17 @@ commit_file() {
   [ "$(field "$result" skip)" = "false" ]
 }
 
+# bats test_tags=protected
+@test "tests.yml 'Check chore-deps title': a predicate that prints nothing does not skip" {
+  body="$(extract_step_body "$REPO_ROOT/.github/workflows/tests.yml" "Check chore-deps title")"
+  [ -n "$body" ]
+  setup_sandbox_repo
+  : > "$SANDBOX/.gaia/scripts/chore-deps-skip.sh"
+  result="$(run_step_capture "$body" PR_TITLE="chore(deps): bump x" "PR_BASE_SHA=HEAD" "EVENT_NAME=pull_request")"
+  [ "$(field "$result" exit_status)" -eq 0 ]
+  [ "$(field "$result" skip)" = "false" ]
+}
+
 # chromatic.yml reads a subject off HEAD directly and needs a real remote
 # (refs/remotes/origin/main) for the branch-vs-default-branch range, so it
 # gets its own sandbox with a bare remote.
@@ -218,6 +228,17 @@ setup_chromatic_sandbox() {
 
   commit_file app/x.ts "export const x = 1;" "chore(deps): bump x"
   result="$(run_step_capture "$body" "DEFAULT_BRANCH=main" "REF_NAME=feature" "BEFORE=")"
+  [ "$(field "$result" skip)" = "false" ]
+}
+
+# bats test_tags=protected
+@test "chromatic.yml: a predicate that prints nothing does not skip" {
+  body="$(extract_step_body "$REPO_ROOT/.github/workflows/chromatic.yml" "Check chore-deps commit")"
+  [ -n "$body" ]
+  setup_chromatic_sandbox
+  : > "$SANDBOX/.gaia/scripts/chore-deps-skip.sh"
+  result="$(run_step_capture "$body" "DEFAULT_BRANCH=main" "REF_NAME=feature" "BEFORE=")"
+  [ "$(field "$result" exit_status)" -eq 0 ]
   [ "$(field "$result" skip)" = "false" ]
 }
 
@@ -382,6 +403,108 @@ expect_decision() {
   sandbox_predicate_split 'chore(deps): bump x' 'package.json'
   [ "$STDOUT_TEXT" = "false" ]
   grep -qF -- "gaia-packages: " <<<"$STDERR_TEXT"
+}
+
+# Runs $1 on stdin path list $2 where no file over 64 blocks can be written. A
+# here-string fed to the script's reads would then fail: bash 5.1+ writes one
+# past the pipe buffer to a temporary file, and older bash writes every one.
+predicate_without_temporary_files() {
+  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" "chore(deps): bump x" < "$2"' _ "$1" "$2"
+}
+
+# bats test_tags=protected
+@test "a large path list is still decided when no temporary file can be written" {
+  setup_sandbox_repo
+  { awk 'BEGIN { for (i = 0; i < 20000; i++) print "package.json" }'; printf 'app/x.ts\n'; } > "$BATS_TEST_TMPDIR/paths"
+  predicate_without_temporary_files "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$BATS_TEST_TMPDIR/paths"
+  [ "$status" -eq 0 ]
+  [ "$output" = "false" ]
+}
+
+# bats test_tags=protected
+@test "a long manifest path is still matched when no temporary file can be written" {
+  make_sandbox
+  printf '[{"name":"web","path":"."}]\n' > "$SANDBOX/.gaia/packages.json"
+  write_package .
+  sed 's|"dependencyManifests": \["package.json"\]|"dependencyManifests": ["**/package.json"]|' \
+    "$SANDBOX/gaia.package.json" > "$BATS_TEST_TMPDIR/descriptor"
+  cp "$BATS_TEST_TMPDIR/descriptor" "$SANDBOX/gaia.package.json"
+  printf '%s/package.json\n' "$(printf 'a%.0s' $(seq 1 200000))" > "$BATS_TEST_TMPDIR/paths"
+  predicate_without_temporary_files "$SANDBOX_PREDICATE" "$BATS_TEST_TMPDIR/paths"
+  [ "$status" -eq 0 ]
+  [ "$output" = "true" ]
+}
+
+# bats test_tags=protected
+@test "--base: an msw bump does not skip when no temporary file can be written" {
+  setup_sandbox_repo
+  commit_file package.json $'{\n"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  # Guards against feeding the msw search a here-string: the diff has to outgrow
+  # both a pipe buffer, past which bash 5.1+ spools a here-string to a temporary
+  # file, and the file-size limit, which makes that write fail. The limit is
+  # above zero because older bash spools every here-string, and the registry
+  # load's small ones have to succeed.
+  commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
+  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
+  [ "$status" -eq 0 ]
+  [ "$output" = "false" ]
+}
+
+# bats test_tags=protected
+@test "--base: an msw bump does not skip when the diff holds an invalid UTF-8 byte" {
+  setup_sandbox_repo
+  # The byte sits on an unchanged line above the bump, so the diff reaches it
+  # before either msw line.
+  commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.2"\n}'
+  # Without the locale bash falls back to C, where this passes whatever the
+  # script does.
+  grep -qiE '^en_US\.utf-?8$' <<<"$(locale -a)" \
+    || { echo "en_US.UTF-8 is not installed, so this test cannot fail here" >&2; return 1; }
+  run --separate-stderr env LC_ALL=en_US.UTF-8 bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
+  [ "$status" -eq 0 ]
+  [ "$output" = "false" ]
+}
+
+@test "--base: an msw bump does not skip when a carriage return precedes the key" {
+  setup_sandbox_repo
+  commit_file package.json $'{\n\r"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  commit_file package.json $'{\n\r"msw": "3.0.2"\n}'
+  run bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
+  [ "$status" -eq 0 ]
+  [ "$output" = "false" ]
+}
+
+# bats test_tags=protected
+@test "--base: an msw bump does not skip when git config or attributes hide the diff text" {
+  setup_sandbox_repo
+  commit_file package.json $'{\n"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  commit_file package.json $'{\n"msw": "3.0.2"\n}'
+
+  # `true` as a driver prints nothing, so the diff it stands in for is empty.
+  for setting in binary textconv external color; do
+    echo "case: $setting"
+    git -C "$SANDBOX" config --unset diff.hidden.textconv || [ "$?" -eq 5 ]
+    case "$setting" in
+      binary) printf 'package.json -diff\n' > "$SANDBOX/.git/info/attributes" ;;
+      textconv)
+        printf 'package.json diff=hidden\n' > "$SANDBOX/.git/info/attributes"
+        git -C "$SANDBOX" config diff.hidden.textconv true
+        ;;
+      external)
+        rm "$SANDBOX/.git/info/attributes"
+        git -C "$SANDBOX" config diff.external true
+        ;;
+      color) git -C "$SANDBOX" config color.diff always ;;
+    esac
+    run bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
+    [ "$status" -eq 0 ]
+    [ "$output" = "false" ]
+  done
 }
 
 @test "tests.yml 'Check chore-deps title': a manifest-only diff skips unless it changes the msw entry" {

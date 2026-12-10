@@ -45,7 +45,7 @@ changed() {
 # reset_scenarios: removes every fixture scenario and recorded run, so each row
 # of a case table starts from an empty runner directory.
 reset_scenarios() {
-  rm -f "$DISTRIBUTION"/[0-9]*.sh "$RAN"/*
+  rm -f "${DISTRIBUTION:?}"/[0-9]*.sh "${RAN:?}"/*
 }
 
 @test "the skip marker keeps a scenario from running and failing the run, wins over exclusive and over a matching paths declaration, and an unmarked failing scenario runs and fails" {
