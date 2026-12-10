@@ -459,7 +459,7 @@ predicate_without_temporary_files() {
   commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.1"\n}'
   base="$(git -C "$SANDBOX" rev-parse HEAD)"
   commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.2"\n}'
-  # stderr apart: where the locale is not installed, bash warns there.
+  # Where the locale is not installed, bash warns on stderr.
   run --separate-stderr env LC_ALL=en_US.UTF-8 bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
   [ "$status" -eq 0 ]
   [ "$output" = "false" ]
@@ -483,7 +483,7 @@ predicate_without_temporary_files() {
   commit_file package.json $'{\n"msw": "3.0.2"\n}'
 
   # `true` as a driver prints nothing, so the diff it stands in for is empty.
-  for setting in binary textconv external; do
+  for setting in binary textconv external color; do
     echo "case: $setting"
     git -C "$SANDBOX" config --unset diff.hidden.textconv || [ "$?" -eq 5 ]
     case "$setting" in
@@ -496,6 +496,7 @@ predicate_without_temporary_files() {
         rm "$SANDBOX/.git/info/attributes"
         git -C "$SANDBOX" config diff.external true
         ;;
+      color) git -C "$SANDBOX" config color.diff always ;;
     esac
     run bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
     [ "$status" -eq 0 ]
