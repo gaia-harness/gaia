@@ -161,7 +161,7 @@ Pick the variant by who owns the data:
 - Server-rendered data comes from a server loader; Query is for client-owned data. Never `ensureQueryData`, `fetchQuery`, or `prefetchQuery` (lint enforces it).
 - Any identity change (logout, login, account switch) calls `queryClient.clear()` or does a full document navigation, so one user's cache never reaches the next.
 - `clientLoader` and Query variants suit unauthenticated or cookie-authenticated APIs; tokens and secrets never enter the root-loader `ENV`.
-- Parse where data enters (`.json(schema)` in `requests.ts`, `parseWithZod` in an action), never during render: a render-time parse repeats on every render and fails as a render error.
+- Parse where data enters (the `schema` option to `api()` in `requests.ts`, `parseWithZod` in an action), never during render: a render-time parse repeats on every render and fails as a render error.
 - Never create a `QueryClient` at module scope: on the server every request shares it, so one user's cached data reaches another's HTML. Use `getQueryClient()` (`wiki/concepts/Data Loading.md`, `## QueryClient scope`).
 - Call `invalidateQueries` only from a `clientAction` or a mutation callback, so each refetch traces to the mutation that changed the data.
 
