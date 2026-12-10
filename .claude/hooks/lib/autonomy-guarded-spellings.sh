@@ -29,6 +29,18 @@ gaia_autonomy_may_assemble_guarded_spelling() {
   [[ "${1-}" =~ $assignment ]] && [[ "${1-}" =~ $expansion ]]
 }
 
+# gaia_autonomy_may_glob <tool_input region>: rc 0 when the region, past the
+# brace that opens tool_input, holds `*`, `?`, `[` or `{`, so a command may
+# expand a glob or brace word to a guarded spelling it never writes
+# (`rm CLAUDE.m?`). The raw pre-filter then hands it to the Bash arm, whose
+# predicate expands such a word against the tree.
+gaia_autonomy_may_glob() {
+  case "${1#*\{}" in
+    *[\*\?\[\{]*) return 0 ;;
+  esac
+  return 1
+}
+
 # gaia_autonomy_names_guarded_spelling <text>: rc 0 when the text contains any
 # guarded spelling, or when the list has no members (fail closed: the gate then
 # reads the call rather than allowing it).

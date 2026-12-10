@@ -248,31 +248,9 @@ gaia_autonomy_statements() {
   done
 }
 
-# _gaia_autonomy_glob_word_gate <word> <predicate> <deny>: any word but a lone
-# `*` that holds `*`, `?` or `[` is expanded against the hook's working
-# directory, so a glob spelling of a protected path (`.claude/*/h.sh`) still
-# denies on an unsound reading. A lone `*` stays a word: in command text it
-# is prose (`export * from`) far more often than a file list.
-_gaia_autonomy_glob_word_gate() {
-  local word="$1" predicate="$2" deny="$3" match glob_was_off=0 matches
-  case "$word" in
-    '*') return 0 ;;
-    *'*'* | *'?'* | *'['*) ;;
-    *) return 0 ;;
-  esac
-  case $- in *f*) glob_was_off=1 ;; esac
-  set +f
-  # shellcheck disable=SC2206 # pathname expansion of the word on purpose
-  matches=($word)
-  [ "$glob_was_off" -eq 0 ] || set -f
-  for match in "${matches[@]+"${matches[@]}"}"; do
-    ! "$predicate" "$match" || "$deny"
-  done
-}
-
 # _gaia_autonomy_statement_gate <text> <predicate> <deny>: call <deny> when the
 # text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
-# uses: a redirect target, or any word beside a write verb outside quotes; on an
+# uses: a redirect target, or any word beside a write verb (scan_has_write_verb); on an
 # unsound reading, any blank-separated word when the text holds any write
 # spelling or the write scan cannot run. A target list safe-read.sh cannot
 # read sets _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
@@ -290,7 +268,7 @@ _gaia_autonomy_statement_gate() {
     else
       _GAIA_AUTONOMY_UNREAD=1
     fi
-    if has_write_verb "$SCAN_BARE"; then
+    if scan_has_write_verb; then
       for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
         ! "$predicate" "$word" || "$deny"
       done
@@ -304,9 +282,10 @@ _gaia_autonomy_statement_gate() {
     # shellcheck disable=SC2206 # split into blank-separated words on purpose
     words=($text)
     [ "$glob_was_off" -eq 1 ] || set +f
+    # A lone `*` stays a word: in command text it is prose (`export * from`)
+    # far more often than a file list.
     for word in "${words[@]+"${words[@]}"}"; do
-      ! "$predicate" "$word" || "$deny"
-      _gaia_autonomy_glob_word_gate "$word" "$predicate" "$deny"
+      [ "$word" = '*' ] || ! "$predicate" "$word" || "$deny"
     done
   fi
 }

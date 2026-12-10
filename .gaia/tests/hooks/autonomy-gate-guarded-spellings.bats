@@ -159,3 +159,34 @@ no_jq_path() {
   call Bash "$input"
   denied
 }
+
+# glob_tree: spellings_tree with protected files a glob can reach from its
+# root, and an unprotected one beside them.
+glob_tree() {
+  spellings_tree
+  mkdir -p "$TREE/.claude/agents" "$TREE/out"
+  touch "$TREE/CLAUDE.md" "$TREE/.claude/agents/a.md" "$TREE/out/x.log"
+}
+
+# bats test_tags=protected
+@test "under autonomy, a glob or brace word that can reach a protected path is denied, from the raw pre-filter on" {
+  local command
+  glob_tree
+  for command in 'rm -f CLAUDE.m?' 'rm -f CLAUDE.[m]d' 'rm -f ?claude/agents/a.md' 'rm -f .c*/agents/a.md' \
+    'rm -f .claude/agen*/a.md' 'rm -f .claude/nomatch*/a.md' 'rm -f {CLAUDE,README}.md' 'rm -f *' \
+    'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+  done
+}
+
+@test "under autonomy, a glob word whose every match is outside the protected set passes" {
+  local command
+  glob_tree
+  for command in 'rm -f out/*.log' 'rm -f out/{x,y}.log' 'ls *.md' 'rm -f nothing*here'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
+  done
+}

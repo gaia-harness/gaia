@@ -80,6 +80,16 @@ WRITE_SPELLING_COMMANDS=(
   'rm -f .claude/agents/a.md'
   "sed -i '' s/a/b/ CLAUDE.md"
   'echo x | sponge apps/web/.claude/settings.overlay.json'
+  '"rm" -f .claude/agents/a.md'
+  "r''m -f .claude/agents/a.md"
+  '\rm -f .claude/agents/a.md'
+  'r\m -f .claude/agents/a.md'
+  "\$'rm' -f .claude/agents/a.md"
+  '$(echo rm) -f .claude/agents/a.md'
+  '$(printf r)m -f .claude/agents/a.md'
+  '`echo rm` -f .claude/agents/a.md'
+  'true; $(true)rm -f .claude/agents/a.md'
+  "\"sed\" -i '' s/a/b/ CLAUDE.md"
 )
 DENIED_BESIDE_READ_COMMANDS=(
   'cat .claude/skills/s/SKILL.md; printf x > .claude/hooks/h.sh'
@@ -228,12 +238,23 @@ DENIED_BESIDE_READ_COMMANDS=(
   true
 }
 
-@test "with jq missing, a bare AskUserQuestion is allowed and a guarded spelling is refused" {
-  local bin payload tool
+# bats test_tags=protected
+@test "with jq missing, an AskUserQuestion is refused while a switch file may exist, and a guarded spelling is refused" {
+  local bin payload tool cwd
   bin="$BATS_TEST_TMPDIR/nojq"
   mkdir -p "$bin"
-  for tool in bash cat dirname tr sed grep; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
-  payload='{"session_id":"s1","cwd":"/x","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+  for tool in bash cat dirname tr sed grep git env; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+  for cwd in "$MAIN" "$WORKTREE" /x; do
+    echo "case: switch file present or unresolvable, cwd $cwd"
+    [ "$cwd" = /x ] || switch_on
+    payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"jq is not on PATH"*"end this task"* ]]
+  done
+  echo "case: no switch file, so the switch is off and the question is allowed"
+  rm "$SWITCH"
+  payload='{"session_id":"s1","cwd":"'"$MAIN"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
   [ "$status" -eq 0 ]
   payload='{"session_id":"s1","cwd":"/x","tool_name":"Write","tool_input":{"file_path":"/x/.claude/settings.json"}}'
