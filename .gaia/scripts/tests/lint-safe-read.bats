@@ -78,7 +78,8 @@ plant() {
 
 @test "fails on a jq read that assigns a fallback" {
   local spelling
-  for spelling in "value=''" 'value=""' 'value=null' 'value=' 'true' ':' "echo ''" 'echo ""' 'echo'; do
+  for spelling in "value=''" 'value=""' 'value=null' 'value=' 'true' ':' "echo ''" 'echo ""' 'echo' \
+    "value='' && next" 'true&& next' "value='' }" "value='' | cat" "value='' &"; do
     printf '#!/usr/bin/env bash\n' >"$FIXTURE/.claude/hooks/lib/autonomy-clearance.sh"
     plant "value=\$(jq -r .field <<EOF) || $spelling"
     run_linter
@@ -94,6 +95,32 @@ plant() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"autonomy-gate.sh:4:"* ]] || return 1
   [[ "$output" != *"autonomy-gate.sh:2:"* ]]
+}
+
+@test "each excepted gate line passes while another here-string in the gate is flagged" {
+  local gate="$FIXTURE/.claude/hooks/autonomy-gate.sh" literal
+  for literal in \
+    'done < <(git -C "$target" ls-files -u -z 2>/dev/null)' \
+    'library=$(grep -F "/${1##*/}" <<<"$_gate_conflict_libraries")'; do
+    printf '  %s\n  read -r name <<<"$text"\n' "$literal" >"$gate"
+    run_linter
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"autonomy-gate.sh:2:"* ]] || return 1
+    [[ "$output" != *"autonomy-gate.sh:1:"* ]] || return 1
+  done
+}
+
+@test "the AskUserQuestion exemption ends at a commented closing brace and fails when it never ends" {
+  local gate="$FIXTURE/.claude/hooks/autonomy-gate.sh"
+  printf '%s\n' 'ask_gate() {' '}  # end ask_gate' 'read -r name <<<"$text"' >"$gate"
+  run_linter
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autonomy-gate.sh:3:"* ]] || return 1
+
+  printf '%s\n' 'ask_gate() {' '  }' 'read -r name <<<"$text"' >"$gate"
+  run_linter
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ends inside the ask_gate exemption"* ]]
 }
 
 @test "a jq status capture is not a fallback" {

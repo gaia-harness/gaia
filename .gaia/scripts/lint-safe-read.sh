@@ -56,10 +56,11 @@ files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATH
 here_string='<<<'
 tr_pipe='\|[[:space:]]*(LC_ALL=[^[:space:]]+[[:space:]]+)?tr([[:space:]]|$)'
 process_substitution_loop='done[[:space:]]*<[[:space:]]*<\('
-jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=(''|\"\"|null)?|true|:|echo([[:space:]]+(''|\"\"))?)([[:space:]]*([;)#]|$))"
+jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=(''|\"\"|null)?|true|:|echo([[:space:]]+(''|\"\"))?)([[:space:]]*([;)#&|}]|$))"
 banned="$here_string|$tr_pipe|$process_substitution_loop|$jq_fallback"
 
 gate=.claude/hooks/autonomy-gate.sh
+function_end='^}[[:space:]]*(#.*)?$'
 # shellcheck disable=SC2016 # literal source text, matched as written
 repair_list_read='done < <(git -C "$target" ls-files -u -z 2>/dev/null)'
 # shellcheck disable=SC2016 # literal source text, matched as written
@@ -80,11 +81,11 @@ for file in ${files[@]+"${files[@]}"}; do
     line_number=$((line_number + 1))
     [[ ! "$line" =~ ^[[:space:]]*# ]] || continue
     if [ "$is_gate" -eq 1 ]; then
-      case "$line" in
-        'ask_gate() {') in_ask_gate=1 ;;
-        '}') in_ask_gate=0 ;;
-      esac
-      [ "$in_ask_gate" -eq 0 ] || continue
+      [ "$line" != 'ask_gate() {' ] || in_ask_gate=1
+      if [ "$in_ask_gate" -eq 1 ]; then
+        [[ ! "$line" =~ $function_end ]] || in_ask_gate=0
+        continue
+      fi
       case "$line" in *"$repair_list_read"* | *"$refusal_lookup"*) continue ;; esac
     fi
     if [[ "$line" =~ $banned ]]; then
@@ -92,6 +93,10 @@ for file in ${files[@]+"${files[@]}"}; do
       status=1
     fi
   done <"$file"
+  if [ "$in_ask_gate" -eq 1 ]; then
+    printf 'lint-safe-read: %s ends inside the ask_gate exemption; close the function with a } at the start of its line\n' "$file" >&2
+    status=1
+  fi
 done
 
 if [ "$status" -ne 0 ]; then

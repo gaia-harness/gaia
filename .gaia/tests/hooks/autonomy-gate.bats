@@ -264,10 +264,16 @@ DENIED_BESIDE_READ_COMMANDS=(
   denied
 }
 
-# /bin/bash is bash 3.2 on a Mac, where a split of a long text with blank lines
-# once outran the scan deadline.
-@test "under autonomy, a long read-only heredoc with blank lines is allowed inside the scan deadline" {
-  local body='' line command index
+# The deadline is raised in a copy so the verdict does not depend on the host's
+# load; autonomy-clearance.bats holds the cost of the split this command takes.
+@test "under autonomy, a long read-only heredoc with blank lines is allowed" {
+  local body='' line command index patient="$BATS_TEST_TMPDIR/patient"
+  mkdir -p "$patient/.claude" "$patient/.gaia"
+  cp -R "$REPO_ROOT/.claude/hooks" "$patient/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$patient/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$patient/.gaia/"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$patient/.claude/hooks/autonomy-gate.sh"
+  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$patient/.claude/hooks/autonomy-gate.sh"
   for ((index = 0; index < 600; index++)); do
     [ $((index % 4)) -ne 0 ] || body+=$'\n'
     body+='value = {"name": "item", "count": 1}'$'\n'
@@ -277,7 +283,7 @@ DENIED_BESIDE_READ_COMMANDS=(
   line=$(jq -nc --arg cwd "$MAIN" --arg command "$command" \
     '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
   # stderr dropped: bash 3.2 reports the killed watchdog there.
-  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$line" "$HOOK"
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$line" "$patient/.claude/hooks/autonomy-gate.sh"
   silent
 }
 

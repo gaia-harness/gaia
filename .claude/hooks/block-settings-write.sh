@@ -29,8 +29,9 @@
 # Detection is the shared lib/bash-write-target.sh, which the manifest guard
 # also sources: redirects, tee, sponge, sed -i, perl -i and a cp/mv destination.
 # It is best-effort and biased toward allowing on ambiguity. Shapes it does not
-# recognise pass, for example python -c writing the file, and git-mediated
-# restores.
+# recognise pass, for example an in-place flag that does not begin with -i
+# (perl -pi, sed -Ei, sed --in-place), python -c writing the file, and
+# git-mediated restores.
 #
 # The decision is JSON on stdout and the hook exits 0 with it.
 set -euo pipefail

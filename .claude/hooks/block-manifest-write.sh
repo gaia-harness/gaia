@@ -16,8 +16,8 @@
 #     prepend it: the /update-gaia skill (.claude/skills/update-gaia/SKILL.md),
 #     the remove-i18n instructions and the 2.0.0 migration prompt.
 #   - Otherwise denied when the command writes the guarded path via an output
-#     redirect (>, >>), tee, sed -i (with or without a macOS '' backup
-#     suffix), sponge, or cp/mv with the guarded path as destination. Reading
+#     redirect (>, >>), tee, sed -i or perl -i (with or without a macOS ''
+#     backup suffix), sponge, or cp/mv with the guarded path as destination. Reading
 #     the manifest as a cp/mv source, or any other command, is allowed. The
 #     detection lives in the shared lib/bash-write-target.sh; this hook keeps
 #     the path rule and the exemption.

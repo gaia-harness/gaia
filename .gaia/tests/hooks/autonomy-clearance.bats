@@ -194,6 +194,41 @@ verdicts() {
   done
 }
 
+# A ratio of two sizes, best of three each, so a loaded host slows both alike.
+# Eight times the lines costs about eight times as much when the walk is linear
+# and about sixty-four when each line copies the rest of the text.
+@test "the line split of a text with blank lines costs in proportion to its length" {
+  local shell
+  for shell in "${SHELLS[@]}"; do
+    run env LC_ALL=en_US.UTF-8 "$shell" -c '
+      . "$1/safe-read.sh"
+      TIMEFORMAT=%3R
+      block=""
+      for ((i = 0; i < 150; i++)); do
+        block+=$'"'"'\nvalue = {"name": "item", "count": 1}\n'"'"'
+      done
+      small="$block$block$block$block"
+      large="$small$small$small$small$small$small$small$small"
+      best() {
+        local run seconds lowest=999999
+        for run in 1 2 3; do
+          seconds=$( { time gaia_safe_read_lines "$1"; } 2>&1 )
+          seconds=$((10#${seconds/[.,]/}))
+          [ "$seconds" -ge "$lowest" ] || lowest=$seconds
+        done
+        printf %s "$lowest"
+      }
+      echo "$(best "$small") $(best "$large")"
+    ' _ "$LIBRARY"
+    [ "$status" -eq 0 ]
+    local small_milliseconds=${output% *} large_milliseconds=${output#* }
+    echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
+    # The floor keeps a near-zero small reading from failing a linear split.
+    [ "$small_milliseconds" -ge 10 ] || small_milliseconds=10
+    [ "$large_milliseconds" -lt $((small_milliseconds * 24)) ]
+  done
+}
+
 # bats test_tags=protected
 @test "the pipe read reports a failed filter, a short read and a forged sentinel as unread, never as empty" {
   local shell
