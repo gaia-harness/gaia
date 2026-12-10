@@ -98,8 +98,8 @@ extract_function() {
 }
 
 # ---------------------------------------------------------------------------
-# Part 2: every consumer sources the module and calls audit_scope_init once
-# per run, never once per path.
+# Part 2: every consumer sources the module and calls audit_scope_init a fixed
+# number of times per run, never once per path.
 # ---------------------------------------------------------------------------
 
 @test "surfaces exist: the classifier, its classes, the machinery list, and every consumer" {
