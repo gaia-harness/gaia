@@ -129,7 +129,7 @@ derive_member_sets() {
     return 1
   }
   for specialist in "${SPECIALISTS[@]}"; do
-    printf '%s\n' "${MEMBERS[@]}" | grep -qxF "$specialist" || {
+    grep -qxF "$specialist" < <(printf '%s\n' "${MEMBERS[@]}") || {
       printf 'specialist %s is not a roster member\n' "$specialist" >&2
       return 1
     }

@@ -157,7 +157,7 @@ TOOLING_EXCLUDE=SC1091,SC1090
 # `shellcheck` and 0.11.0 does not, so this script passed locally and failed in CI
 # on its own first run. CI installs exactly this version; a local mismatch warns
 # rather than blocks, because CI is the authority.
-SHELLCHECK_PIN=0.11.0
+SHELLCHECK_PIN=0.12.0
 
 REPO_ROOT="$(git -C "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" rev-parse --show-toplevel)"
 

@@ -130,7 +130,7 @@ jobs:
           # would read as no relevant change while its importers break.
           changed=$(set -o pipefail; git diff --name-only -z --no-renames "${CHECK_BASE}...HEAD" | tr '\0' '\n')
           pattern='^(apps|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version)$|^\.gaia/packages\.json$|^\.github/workflows/tests\.yml$|^\.github/actions/gaia-apt-cache/|^\.gaia/scripts/frontend-lint-delta\.sh$'
-          if printf '%s\n' "$changed" | grep -qE "$pattern"; then
+          if grep -qE "$pattern" <<<"$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
@@ -359,8 +359,8 @@ jobs:
       - if: steps.select.outputs.lint != 'none'
         name: Install shellcheck (pinned and digest-verified)
         env:
-          SHELLCHECK_VERSION: '0.11.0'
-          SHELLCHECK_SHA256: '8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198'
+          SHELLCHECK_VERSION: '0.12.0'
+          SHELLCHECK_SHA256: '28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754'
         run: |
           set -euo pipefail
           url="https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"

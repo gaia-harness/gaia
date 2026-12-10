@@ -96,7 +96,7 @@ seed_base() {
   catchup_base_commit .claude/hooks/lib/machinery.sh "machinery two"
   catchup_merge_base
   # The base's line numbers moved under the branch hunk.
-  catchup_git show HEAD:P.txt | grep -qx 'base inserted'
+  grep -qx 'base inserted' < <(catchup_git show HEAD:P.txt)
 
   after="$(identities_text)"
   [ "$after" = "$before" ]
@@ -191,7 +191,7 @@ seed_base() {
   catchup_symlink branch steady target-steady
   catchup_binary branch image.bin one
   catchup_binary branch steady.bin steady
-  catchup_git diff-tree -p "$(tip)" HEAD -- image.bin | grep -q '^Binary files'
+  grep -q '^Binary files' < <(catchup_git diff-tree -p "$(tip)" HEAD -- image.bin)
   ignore_whitespace="$(mutate ignore-whitespace 's/-U3/-U3 -w/')"
   no_mode="$(mutate no-mode '/# frame: modes$/d')"
   no_blobs="$(mutate no-blobs '/# frame: blobs$/d')"
@@ -487,7 +487,7 @@ seed_base() {
   catchup_branch_commit 'quo"te.txt' "quote"
   catchup_branch_commit "ta	b.txt" "tab"
   catchup_branch_commit 'back\slash.txt' "backslash"
-  catchup_git diff-tree -p HEAD~6 HEAD -- T.txt | grep -c '^diff --git' | grep -qx 2
+  grep -qx 2 < <(catchup_git diff-tree -p HEAD~6 HEAD -- T.txt | grep -c '^diff --git')
 
   merge_base="$(audit_branch_patch_merge_base "$CATCHUP_ROOT" "$(tip)")"
   audit_branch_patch_identities "$CATCHUP_ROOT" "$merge_base" HEAD >"$BATS_TEST_TMPDIR/records"
@@ -536,7 +536,7 @@ build_merge_scenario() {
 
   catchup_git config diff.upper.textconv "$(upper_driver)"
   # The fixture is hostile: plain git now shows the converted text.
-  catchup_git diff --no-color "$(tip)" HEAD -- P.txt | grep -q 'BRANCH THIRTY'
+  grep -q 'BRANCH THIRTY' < <(catchup_git diff --no-color "$(tip)" HEAD -- P.txt)
   catchup_git config diff.external 'sh -c "echo external"'
   catchup_git config diff.noprefix true
   catchup_git config diff.algorithm patience
@@ -565,7 +565,7 @@ build_merge_scenario() {
   export GIT_CONFIG_KEY_2=diff.noprefix GIT_CONFIG_VALUE_2=true
   export GIT_CONFIG_PARAMETERS="'diff.context'='0'"
   # The fixture is hostile: plain git now shows the converted text.
-  catchup_git diff --no-color "$(tip)" HEAD -- P.txt | grep -q 'BRANCH THIRTY'
+  grep -q 'BRANCH THIRTY' < <(catchup_git diff --no-color "$(tip)" HEAD -- P.txt)
   export GIT_EXTERNAL_DIFF=false GIT_DIFF_OPTS=--unified=0
 
   [ "$(identities_text)" = "$clean" ]
@@ -576,7 +576,7 @@ build_merge_scenario() {
   catchup_merge_base
   build_merge_scenario
   # The fixture is hostile: plain git hides the evil edit as binary.
-  catchup_git diff "$(tip)" HEAD -- X.sh | grep -q '^Binary files'
+  grep -q '^Binary files' < <(catchup_git diff "$(tip)" HEAD -- X.sh)
 
   [ "$(identities_text)" = "$clean" ]
 }

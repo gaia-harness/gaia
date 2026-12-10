@@ -203,7 +203,7 @@ terminal_segments() {
   local lines
   lines="$(terminal_segments "$GATE")"
   [ -n "$lines" ] || { echo "no terminal statement read in ${GATE_RELATIVE_PATH}" >&2; return 1; }
-  printf '%s\n' "$lines" | grep -qi -- 'inline' && {
+  grep -qi -- 'inline' <<<"$lines" && {
     echo "${GATE_RELATIVE_PATH}'s terminal statement now names an inline ending, which is the substitution the marker gate refuses:" >&2
     printf '%s\n' "$lines" | grep -i -- 'inline' >&2
     return 1

@@ -157,7 +157,7 @@ jobs:
       # depending on which machine ran it.
       #
       # The digest is pinned, not just the version. A GitHub release TAG is mutable
-      # (an asset can be deleted and re-uploaded under the same `v0.11.0`), so
+      # (an asset can be deleted and re-uploaded under the same `v0.12.0`), so
       # pinning the version alone would still let a compromised upstream feed this
       # job an arbitrary binary that the next step then executes. Verify the tarball
       # against SHELLCHECK_SHA256 BEFORE extracting it, and never pipe the download
@@ -171,8 +171,8 @@ jobs:
       - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Install shellcheck (pinned + digest-verified)
         env:
-          SHELLCHECK_VERSION: '0.11.0'
-          SHELLCHECK_SHA256: '8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198'
+          SHELLCHECK_VERSION: '0.12.0'
+          SHELLCHECK_SHA256: '28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754'
         run: |
           set -euo pipefail
           pin="$(awk -F= '/^SHELLCHECK_PIN=/{print $2; exit}' .gaia/tests/shell-lint.sh)"

@@ -96,7 +96,7 @@ case "$subject" in
         .gaia/cli/package.json) ;;
       # gaia:maintainer-only:end
         *)
-          if [ -z "$manifest_ere" ] || ! printf '%s\n' "$changed_path" | grep -Eq -- "$manifest_ere"; then
+          if [ -z "$manifest_ere" ] || ! grep -Eq -- "$manifest_ere" <<<"$changed_path"; then
             manifest_only=0
           fi
           ;;
@@ -106,7 +106,7 @@ case "$subject" in
       # A grep miss is the skip, so it must not abort under set -e; an
       # unreadable msw diff is `false`.
       if [ -n "$base" ] && { ! msw_diff="$(git -C "$repo_root" diff --no-renames "${base}...HEAD" -- '*package.json' 2>/dev/null)" \
-        || printf '%s\n' "$msw_diff" | grep -qE '^[+-][[:space:]]*"msw":'; }; then
+        || grep -qE '^[+-][[:space:]]*"msw":' <<<"$msw_diff"; }; then
         printf 'false\n'
       else
         printf 'true\n'

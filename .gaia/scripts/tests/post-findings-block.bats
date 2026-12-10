@@ -205,7 +205,7 @@ run_script() {
 # reset_run: clear one case's sidecars, gh log and posted body so a case table
 # can run several cases in one sandbox.
 reset_run() {
-  rm -f "$AUDIT_DIRECTORY"/* "$GH_LOG" "$SANDBOX/posted_body.txt" "$SANDBOX/last_method.txt"
+  rm -f "${AUDIT_DIRECTORY:?}"/* "$GH_LOG" "$SANDBOX/posted_body.txt" "$SANDBOX/last_method.txt"
 }
 
 # extract_payload: the rendered block is always five lines (see the script's
