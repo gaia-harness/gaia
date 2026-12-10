@@ -37,7 +37,7 @@
 #       up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES) is non-empty, starts with no
 #       `-`, ends with no `=`, holds no quote or backslash, names no assigned
 #       name, has a last path segment outside write-programs.sh's sets, and
-#       passes C1 on its own.
+#       passes C1, read apart from the command text.
 #
 # WHY THIS IS NEVER WEAKER THAN THE ARM. The arm denies only through a write
 # a detector finds: in the text, in a statement after the binder expands it,
@@ -146,7 +146,8 @@ _gaia_autonomy_clearance_unmasked() {
 # _gaia_autonomy_clearance_arm_forms <text>: rc 0 when C1 holds for the
 # statements gaia_autonomy_bash_gate reads, built here as it builds them. A
 # splitter that declines (status 1) leaves the arm no statements; any other
-# failure is not a clearance.
+# failure is not a clearance. The caller has already run C1 on <text>, so
+# statements that join back into it are not read a second time.
 _gaia_autonomy_clearance_arm_forms() {
   local statement joined='' status=0
   _gaia_autonomy_unbrace "$1"
@@ -159,7 +160,8 @@ _gaia_autonomy_clearance_arm_forms() {
     _gaia_autonomy_clearance_finds_none gaia_bash_command_writes_target "$statement" _gaia_autonomy_clearance_operand || return 1
     joined="$joined$statement"$'\n'
   done
-  [ -z "$joined" ] || _gaia_autonomy_clearance_reads_only "${joined%$'\n'}"
+  joined="${joined%$'\n'}"
+  [ -z "$joined" ] || [ "$joined" = "$1" ] || _gaia_autonomy_clearance_reads_only "$joined"
 }
 
 # _gaia_autonomy_clearance_is_boundary <character> [quotes]: rc 0 when the
@@ -284,17 +286,20 @@ _gaia_autonomy_clearance_assignments() {
 # costs the most, last: a command this declines pays the full arm too, inside
 # the same deadline.
 _gaia_autonomy_clearance() {
-  local text="$1" value
+  local text="$1" value values=''
   _gaia_autonomy_clearance_unmasked "$text" || return 0
   _gaia_autonomy_clearance_assignments "$text" || return 0
   [ "${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}" -eq 0 ] || _gaia_autonomy_clearance_whole_words "$text" || return 0
   for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
     _gaia_autonomy_clearance_value_shaped "$value" || return 0
+    values+="$value"$'\n'
   done
   _gaia_autonomy_clearance_reads_only "$text" || return 0
-  for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
-    _gaia_autonomy_clearance_reads_only "$value" || return 0
-  done
+  # The values are read together, one a line: each reading forks, and up to the
+  # bound-value cap of them would spend the deadline. No shaped value holds a
+  # quote or backslash, so none can reach past its line, and a line that matches
+  # only beside its neighbor refuses, the safe side.
+  [ -z "$values" ] || _gaia_autonomy_clearance_reads_only "${values%$'\n'}" || return 0
   _gaia_autonomy_clearance_arm_forms "$text" || return 0
   printf 'CLEAR'
 }
