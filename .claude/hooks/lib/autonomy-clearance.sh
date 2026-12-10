@@ -426,12 +426,13 @@ _gaia_autonomy_clearance_mask_word() {
 # with continued lines joined, a BASH_CMDS or BASH_ALIASES spelling, an `=`
 # after a `${` that is more than a plain `${NAME}`, a `$[` or `$NAME[`
 # subscript (arithmetic, which can assign PATH), or a `{NAME}>` redirect (which
-# assigns NAME). A line that only sets shell options is kept unscanned: `set`
-# is otherwise a binding word, and those options rebind nothing. rc 1 when the
-# text cannot be read.
+# assigns NAME), or any `PS4` spelling. A line that only sets errexit, nounset,
+# errtrace or pipefail is kept unscanned: `set` is otherwise a binding word.
+# xtrace is not among them, since tracing expands PS4 before each command, which
+# can rebind `cat`. rc 1 when the text cannot be read.
 _gaia_autonomy_clearance_mask() {
   local opener='^[[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*('\''([A-Za-z0-9_.-]+)'\''|"([A-Za-z0-9_.-]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))[[:blank:]]*$'
-  local options_only='^[[:blank:]]*set([[:blank:]]+(-[euxEo]+|errexit|nounset|pipefail|xtrace))+[[:blank:]]*$'
+  local options_only='^[[:blank:]]*set([[:blank:]]+(-[euEo]+|errexit|nounset|pipefail))+[[:blank:]]*$'
   local braced='\$\{[_[:alnum:]]*(=|[^}_[:alnum:]].*=)'
   local subscripted='\$[]_#+=~^@*?!$[:alnum:]-]*\['
   local descriptor='(^|[^$])\{[_[:alnum:]]+(\[[^]]*\])?\}[<>]'
@@ -471,7 +472,7 @@ _gaia_autonomy_clearance_mask() {
     case "$line" in *\\) joined+="${line%\\}" ;; *) joined+="$line"$'\n' ;; esac
     index=$((index + 1))
   done
-  case "$joined" in *BASH_CMDS* | *BASH_ALIASES*) return 0 ;; esac
+  case "$joined" in *BASH_CMDS* | *BASH_ALIASES* | *PS4*) return 0 ;; esac
   ! [[ "$joined" =~ $braced || "$joined" =~ $subscripted || "$joined" =~ $descriptor ]] || return 0
   _GAIA_AUTONOMY_CLEARANCE_MASKED="${masked%$'\n'}"
 }

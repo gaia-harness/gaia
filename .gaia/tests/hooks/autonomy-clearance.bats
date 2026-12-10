@@ -353,6 +353,62 @@ setup() {
   done
 }
 
+# Tracing expands PS4 before each command, so either half alone is enough to
+# refuse: PS4 may be set by an earlier call, and tracing may already be on. A
+# PS4 built across `+=` lines can bind `cat` while no line spells the whole
+# expansion.
+# bats test_tags=protected
+@test "under autonomy, a protected write in a bare cat heredoc is denied when the text turns xtrace on or names PS4" {
+  local prefix heredoc=$'cat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  local parts=$'PS4=$\nPS4+={BASH_\nPS4+=CMDS[cat]=/bin/sh}'
+  gate_fixture
+  # The control: the heredoc alone passes, so each denial below is owed to the
+  # lines put ahead of it.
+  run_hook bash "$HOOK" "$heredoc"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # In order: xtrace turned on with PS4 never named; PS4 named with tracing
+  # never turned on; and both together.
+  for prefix in \
+    'set -x' \
+    'set -ex' \
+    'set -xe' \
+    'set -euxo pipefail' \
+    'set -euo pipefail -x' \
+    'set -o xtrace' \
+    'set -euo xtrace' \
+    'set -o errexit -o xtrace' \
+    'set -o pipefail -o xtrace' \
+    'set "-x"' \
+    "set -o 'xtrace'" \
+    'set -x # trace' \
+    'true && set -x' \
+    $'set \\\n-x' \
+    $'se\\\nt -x' \
+    $'set -o x\\\ntrace' \
+    'shopt -so xtrace' \
+    'shopt -s -o xtrace' \
+    'setopt xtrace' \
+    'setopt XTRACE' \
+    'setopt x_trace' \
+    "PS4='+ '" \
+    'PS4+=x' \
+    'export PS4=x' \
+    'export "PS"4=x' \
+    ': ${PS4:=x}' \
+    'echo "$PS4"' \
+    'printf -v PS4 x' \
+    'read -r PS4 </dev/null' \
+    'unset PS4' \
+    $'P\\\nS4=x' \
+    "$parts"$'\nset -x' \
+    "$parts"$'\nset -o xtrace'; do
+    echo "case: $prefix"
+    run_hook bash "$HOOK" "$prefix"$'\n'"$heredoc"
+    denied || return 1
+  done
+}
+
 # The shell resolves a relative or empty PATH entry against the working
 # directory, which could then pick the `cat` that runs the body.
 # bats test_tags=protected
