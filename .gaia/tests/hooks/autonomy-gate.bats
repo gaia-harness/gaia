@@ -347,6 +347,59 @@ DENIED_BESIDE_READ_COMMANDS=(
   [[ "$(reason)" == *" .claude/agents/a.md governs the harness"* ]]
 }
 
+# The shapes only a form of the text other than the raw one shows as a write: a
+# quote in a comment or in a heredoc body written to /dev/null that joins the
+# lines after it, and a verb that ends at a separator.
+# bats test_tags=protected
+@test "under autonomy, a protected write is denied after a quoted comment or heredoc body, and before a separator" {
+  local command
+  switch_on
+  for command in \
+    $'echo start # \'note\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end' \
+    $'echo start # \'note\necho hi | sponge .claude/settings.json' \
+    $'cat >/dev/null <<\'EOF\'\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end' \
+    $'cat >/dev/null <<EOF\n"\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end"' \
+    $'cat >/dev/null <<-\'EOF\'\n\t\'\n\tEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
+    $'cat >/dev/null <<\'EOF\'\n\'\nEOF\necho hi | sponge .claude/settings.json # end\'' \
+    'ls .claude/hooks/h.sh | xargs rm; true' \
+    'ls .claude/hooks/h.sh | xargs rm&& true'; do
+    echo "case: $command"
+    bash_call "$command"
+    denied
+  done
+}
+
+# bats test_tags=protected
+@test "under autonomy, a protected write is denied when an expanded value is empty, starts with - or ends with =" {
+  local command
+  switch_on
+  for command in \
+    'V=; sed $V -i .claude/hooks/h.sh' \
+    'V=; python3 $V -c pass .claude/hooks/h.sh' \
+    'V=-i; sed $V s/x/y/ .claude/hooks/h.sh' \
+    'V=out=; sed -e s/x/y/ -i $V .claude/hooks/h.sh'; do
+    echo "case: $command"
+    bash_call "$command"
+    denied
+  done
+}
+
+# The hook as shipped, its scan deadline included, on /bin/bash (3.2 on a Mac).
+@test "under autonomy, a long read-only command is allowed inside the real scan deadline" {
+  local body='' line command index
+  for ((index = 0; index < 600; index++)); do
+    [ $((index % 4)) -ne 0 ] || body+=$'\n'
+    body+='value = {"name": "item", "count": 1}'$'\n'
+  done
+  command=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$body")
+  switch_on
+  line=$(jq -nc --arg cwd "$MAIN" --arg command "$command" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  # stderr dropped: bash 3.2 reports the killed watchdog there.
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$line" "$HOOK"
+  silent
+}
+
 @test "under autonomy, reads and writes outside the protected set pass" {
   switch_on
   call Edit "{\"file_path\":\"$MAIN/src/CLAUDE.md\"}"

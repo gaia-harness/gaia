@@ -28,12 +28,13 @@
 #
 # Detection is the shared lib/bash-write-target.sh, which the manifest guard
 # also sources: redirects, tee, sponge, sed -i, perl -i and a cp/mv destination.
-# It is best-effort and biased toward allowing on ambiguity. Shapes it does not
-# recognise pass, for example an in-place flag that does not begin with -i
-# (perl -pi, sed -Ei, sed --in-place), python -c writing the file, and
-# git-mediated restores.
+# It is best-effort: shapes it does not recognise pass, for example an in-place
+# flag that does not begin with -i (perl -pi, sed -Ei, sed --in-place),
+# python -c writing the file, and git-mediated restores. A command the detector
+# cannot read in full counts as a write and asks.
 #
-# The decision is JSON on stdout and the hook exits 0 with it.
+# The ask is JSON on stdout with exit 0. A payload the hook cannot read, or a
+# library it cannot load, blocks the call with exit 2.
 set -euo pipefail
 
 payload=$(cat)

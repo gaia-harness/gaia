@@ -23,7 +23,11 @@
 #   C1, no write in the text. has_write_spelling finds nothing; every
 #       shell_scan redirect target and every gaia_bash_command_writes_target
 #       operand is the literal /dev/null; and has_write_verb finds nothing in
-#       shell_scan's bare text.
+#       shell_scan's bare text. This holds for the raw text and for each other
+#       form the arm reads: its heredoc view (gaia_verb_arm_view) and, when
+#       gaia_autonomy_statements splits that view, its statements joined by
+#       newlines, with no gaia_bash_command_writes_target operand in any one
+#       statement either.
 #   C2, no write assembled by an expansion. For every name the text assigns
 #       (NAME= or NAME+=, anywhere), each `$NAME` and `${NAME}` has a blank, a
 #       separator, a quote or the text's edge on each side. Every value the
@@ -38,9 +42,12 @@
 # a detector finds: in the text, in a statement after the binder expands it,
 # or in an assigned value its whole-text reading checks, which runs only when
 # has_write_spelling finds a write in the text. C1 runs every one of those
-# detectors on the text with a predicate that accepts any operand but
-# /dev/null, which names no guarded spelling and so is never a path the arm's
-# predicate accepts. No detector pattern holds a quote, and the value holds
+# detectors, on each form of the text the arm hands them, with a predicate that
+# accepts any operand but /dev/null, which names no guarded spelling and so is
+# never a path the arm's predicate accepts. The forms matter: a quote in a
+# comment or a masked heredoc body can swallow a later write in the raw text,
+# and a verb glued to a separator (`rm;`) matches only once the statements are
+# split. No detector pattern holds a quote, and the value holds
 # none, so a match the expansion could add either lies inside the value, which
 # C1 on the value rules out, or crosses a blank or separator beside it, where
 # it needs the value to be a write program, an in-place or inline-code flag,
@@ -49,11 +56,6 @@
 # gaia_write_target_join_quoted, regrouping the words after it; a `$` in the
 # value could carry another assigned name in. So the expanded statements hold
 # no write a detector finds either.
-#
-# The heredoc view the arm applies (gaia_verb_arm_view) is not applied here: it
-# masks only the body of a heredoc read into a file by `cat >` or `tee`, a
-# write C1 already refuses, so reading the raw text costs nothing in clearance
-# and only ever refuses more.
 #
 # Bash 3.2 compatible.
 
@@ -88,6 +90,33 @@ _gaia_autonomy_clearance_reads_only() {
     [ -z "$target" ] || _gaia_autonomy_clearance_finds_none _gaia_autonomy_clearance_operand "$target" || return 1
   done
   _gaia_autonomy_clearance_finds_none has_write_verb "$SCAN_BARE"
+}
+
+# _gaia_autonomy_clearance_arm_forms <text>: rc 0 when C1 holds for the forms
+# of the text gaia_autonomy_bash_gate reads besides the raw one, built here as
+# it builds them. A splitter that declines (status 1) leaves the arm no
+# statements; any other failure is not a clearance.
+_gaia_autonomy_clearance_arm_forms() {
+  local view="$1" statement joined='' status=0
+  case "$view" in
+    *'<<'*)
+      # shellcheck source=/dev/null
+      type gaia_verb_arm_view >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || true
+      ! type gaia_verb_arm_view >/dev/null 2>&1 || ! gaia_verb_arm_view "$view" || view="$GAIA_VERB_ARM_VIEW"
+      ;;
+  esac
+  [ "$view" = "$1" ] || _gaia_autonomy_clearance_reads_only "$view" || return 1
+  _gaia_autonomy_unbrace "$view"
+  gaia_autonomy_statements "$AUTONOMY_UNBRACED" || status=$?
+  [ "$status" -ne 1 ] || return 0
+  [ "$status" -eq 0 ] || return 1
+  # One statement at a time, so a quote one leaves open for the tokenizer cannot
+  # swallow a later one's write.
+  for statement in ${AUTONOMY_STATEMENTS[@]+"${AUTONOMY_STATEMENTS[@]}"}; do
+    _gaia_autonomy_clearance_finds_none gaia_bash_command_writes_target "$statement" _gaia_autonomy_clearance_operand || return 1
+    joined="$joined$statement"$'\n'
+  done
+  [ -z "$joined" ] || _gaia_autonomy_clearance_reads_only "${joined%$'\n'}"
 }
 
 # _gaia_autonomy_clearance_is_boundary <character> [quotes]: rc 0 when the
@@ -218,6 +247,7 @@ _gaia_autonomy_clearance() {
     _gaia_autonomy_clearance_value_shaped "$value" || return 0
   done
   _gaia_autonomy_clearance_reads_only "$text" || return 0
+  _gaia_autonomy_clearance_arm_forms "$text" || return 0
   for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
     _gaia_autonomy_clearance_reads_only "$value" || return 0
   done

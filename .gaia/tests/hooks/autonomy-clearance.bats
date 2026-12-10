@@ -3,8 +3,9 @@
 # early allow ahead of the Bash arm, and the read primitive under it
 # (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
-# autonomy-assignments.sh and the program sets in write-programs.sh, named so a
-# change to one of them selects this suite.
+# autonomy-assignments.sh, the heredoc view in verb-arming-walk.sh and the
+# program sets in write-programs.sh, named so a change to one of them selects
+# this suite.
 #
 # Each case runs under /bin/bash and `bash`: on a Mac /bin/bash is bash 3.2,
 # whose splitting and here-strings differ; Linux CI runs bash 5 twice.
@@ -196,11 +197,14 @@ verdicts() {
 
 # A ratio of two sizes, best of three each, so a loaded host slows both alike.
 # Eight times the lines costs about eight times as much when the walk is linear
-# and about sixty-four when each line copies the rest of the text.
+# and about sixty-four when each line copies the rest of the text; the bound
+# sits between them, far enough above eight that a burst of load does not reach
+# it. The multibyte locale is what makes a copying walk slow on bash 3.2.
 @test "the line split of a text with blank lines costs in proportion to its length" {
-  local shell
+  local shell utf8_locale
+  utf8_locale=$(locale -a 2>/dev/null | grep -iE -m 1 '^(en_US|C)\.utf-?8$') || skip 'no en_US or C UTF-8 locale on this host'
   for shell in "${SHELLS[@]}"; do
-    run env LC_ALL=en_US.UTF-8 "$shell" -c '
+    run env LC_ALL="$utf8_locale" "$shell" -c '
       . "$1/safe-read.sh"
       TIMEFORMAT=%3R
       block=""
@@ -221,11 +225,13 @@ verdicts() {
       echo "$(best "$small") $(best "$large")"
     ' _ "$LIBRARY"
     [ "$status" -eq 0 ]
-    local small_milliseconds=${output% *} large_milliseconds=${output#* }
+    # The last line only: anything the shell warns about lands above it.
+    local timings="${lines[${#lines[@]} - 1]}"
+    local small_milliseconds=${timings% *} large_milliseconds=${timings#* }
     echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
     # The floor keeps a near-zero small reading from failing a linear split.
     [ "$small_milliseconds" -ge 10 ] || small_milliseconds=10
-    [ "$large_milliseconds" -lt $((small_milliseconds * 24)) ]
+    [ "$large_milliseconds" -lt $((small_milliseconds * 40)) ]
   done
 }
 
