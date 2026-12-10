@@ -68,7 +68,8 @@
 # autonomy_protected_match <repo-relative path> <globs>
 #   Returns 0 when the path matches one of the newline-separated globs, read
 #   as `case` patterns: `*` and `**` both match any run, `/` included.
-#   Returns 1 when none matches, and 2 when safe-read.sh did not load.
+#   Returns 1 when none matches. Returns 0 for every path when safe-read.sh
+#   did not load, so a caller that tests the status fails closed.
 
 _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_autonomy_library_directory" != "${BASH_SOURCE[0]}" ] || _autonomy_library_directory=.
@@ -277,7 +278,7 @@ autonomy_relative_path() {
 
 autonomy_protected_match() {
   local path="${1-}" glob
-  type gaia_safe_read_lines >/dev/null 2>&1 || return 2
+  type gaia_safe_read_lines >/dev/null 2>&1 || return 0
   gaia_safe_read_lines "${2-}"
   for glob in "${GAIA_SAFE_LINES[@]}"; do
     [ -n "$glob" ] || continue
