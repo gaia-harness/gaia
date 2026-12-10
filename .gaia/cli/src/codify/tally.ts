@@ -282,9 +282,10 @@ const withoutDisposed = (
 // block from the SAME auditor supersedes its own earlier one (a re-run audit
 // supersedes an earlier run), while blocks from DIFFERENT auditors on the
 // same PR both survive. The merged record flattens every auditor's surviving
-// findings in Map insertion order (gh's chronological comment order), less
-// the findings the PR body disposes of. A PR with at least one parseable block
-// (even one with an empty findings array, or one the body empties) is
+// findings in Map insertion order (gh's chronological comment order), less,
+// on a legacy PR only (`isLegacy`), the findings the PR body disposes of. A PR
+// with at least one parseable block (even one with an empty findings array, or
+// one a legacy PR's body empties) is
 // "audited": this is the predicate `audited_pr_count` counts. Returns null
 // when no comment carries a parseable block.
 const recordFromGhPr = (pr: GhPr): null | TallyPrRecord => {
