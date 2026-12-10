@@ -14,13 +14,9 @@ import {
   readPathClasses,
 } from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
-import type {
-  AuditRecord,
-  Finding,
-  FlowContext,
-  RecordFinding,
-} from './state.js';
-import {auditRecordSchema, recordDirectory} from './state.js';
+import {auditRecordSchema, recordDirectory} from './record.js';
+import type {AuditRecord} from './record.js';
+import type {FlowContext, RecordFinding} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 
 export type TierPlan =
@@ -45,6 +41,8 @@ type TierScope = PrReviewScope & {
   isPrReviewed: boolean;
   /** The ancestor's own run took the specialist route. */
   isSpecialistSeed: boolean;
+  /** The head that chain's last PR review read, where its PR review starts. */
+  prReviewedHead?: string;
 };
 
 /** The prompt a scoped review appends; a merge base without it reviews in full. */
@@ -219,7 +217,7 @@ const specialistPrReview = (
 
   if (record?.findings === undefined) return undefined;
 
-  const from = reviewedUpTo(record);
+  const from = record.pr_reviewed_head ?? reviewedUpTo(record);
   const paths = branchChangesSince(context, from);
 
   return (
@@ -304,6 +302,9 @@ export const planTier = (
     isSpecialistSeed: record.route === 'specialist',
     paths,
     priorFindings: record.findings,
+    ...(record.pr_reviewed_head === undefined ?
+      {}
+    : {prReviewedHead: record.pr_reviewed_head}),
   };
 
   // A catch-up merge since the ancestor puts the base branch's changes in
@@ -334,83 +335,3 @@ export const planTier = (
       withPrReview(plan, specialistPrReview(context, driver))
     );
 };
-
-/** A scoped review's two inputs, written into the audit folder. */
-export type ReviewScope = {contextFile: string; priorFindingsFile: string};
-
-// git's built-in function-context drivers, so `diff -W` widens a hunk to its
-// whole section or function rather than to a blank-line-bounded guess.
-const ATTRIBUTES = '*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n';
-
-/**
- * Writes the changed hunks of `paths` between two revisions, each widened to
- * its enclosing function or section, and the earlier findings, for a scoped
- * review; undefined when the diff cannot be read.
- */
-export const writeReviewScope = (
-  context: FlowContext,
-  {
-    from,
-    label,
-    paths,
-    priorFindings,
-    to,
-  }: {
-    from: string;
-    label: string;
-    paths: readonly string[];
-    priorFindings: readonly RecordFinding[];
-    to: string;
-  }
-): ReviewScope | undefined => {
-  const attributesFile = path.join(context.auditFolder, 'scope-attributes');
-
-  context.effects.writeFile(attributesFile, ATTRIBUTES);
-
-  const diff = git(
-    context,
-    '-c',
-    `core.attributesFile=${attributesFile}`,
-    'diff',
-    '--no-renames',
-    '-W',
-    from,
-    to,
-    '--',
-    ...paths.map((file) => `:(literal)${file}`)
-  );
-
-  if (diff.exitCode !== 0) return undefined;
-
-  const contextFile = path.join(context.auditFolder, `${label}-context.diff`);
-  const priorFindingsFile = path.join(
-    context.auditFolder,
-    `${label}-prior-findings.json`
-  );
-
-  context.effects.writeFile(contextFile, diff.stdout);
-  context.effects.writeFile(
-    priorFindingsFile,
-    `${JSON.stringify(priorFindings, null, 2)}\n`
-  );
-
-  return {contextFile, priorFindingsFile};
-};
-
-/** The findings a record carries forward: non-security, not fixed or refuted. */
-export const standingFindings = (
-  findings: readonly Finding[]
-): RecordFinding[] =>
-  findings
-    .filter(
-      (finding) =>
-        !finding.isSecurity &&
-        finding.outcome !== 'fixed' &&
-        finding.outcome !== 'refuted'
-    )
-    .map(({file, line, severity, summary}) => ({
-      file,
-      ...(line === undefined ? {} : {line}),
-      severity,
-      summary,
-    }));

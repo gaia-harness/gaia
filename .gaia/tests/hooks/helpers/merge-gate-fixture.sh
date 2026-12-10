@@ -195,7 +195,7 @@ mgf_record() {
 
 # mgf_audit_record <number> <verdict> [<head>] [<record-pr>]: the audit
 # driver's verdict record for <head> (default REPO's HEAD) in the main
-# checkout's protected store, in the shape .gaia/cli/src/audit/state.ts
+# checkout's protected store, in the shape .gaia/cli/src/audit/record.ts
 # validates, naming <record-pr> (default <number>) and, as its base, the merge
 # base of <head> (of REPO's HEAD when <head> is no local commit) with the base
 # branch's remote-tracking ref, and, as its driver, REPO's own bundle path.

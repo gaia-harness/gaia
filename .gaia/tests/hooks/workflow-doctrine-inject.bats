@@ -704,6 +704,22 @@ assert_no_rename_instruction() {
   grep -qxF 'Last line.' "$TEMPORARY_DIRECTORY/ctx"
 }
 
+@test "a compact injects STATE.md alone when the doctrine is over the byte cap or missing" {
+  git -C "$REPO" checkout -q -b feat/123-example
+  mkdir -p "$REPO/.gaia/local/runs/feat/123-example"
+  printf 'NEXT: wait for the audit log\n' >"$REPO/.gaia/local/runs/feat/123-example/STATE.md"
+  local header="Run state re-injected after compaction, from $REPO/.gaia/local/runs/feat/123-example/STATE.md:"
+  awk 'BEGIN { for (line = 1; line <= 200; line++) print "doctrine line padded to pass the cap" }' >"$DOCTRINE_PATH"
+  run_hook "$(session_start_payload c5 compact "$REPO")"
+  assert_envelope SessionStart
+  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "$header" ]
+  [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = 'NEXT: wait for the audit log' ]
+  rm "$DOCTRINE_PATH"
+  run_hook "$(session_start_payload c6 compact "$REPO")"
+  assert_envelope SessionStart
+  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "$header" ]
+}
+
 @test "UAT-024: an oversize STATE.md is cut to fit the 10,000-character cap and ends naming the full file" {
   git -C "$REPO" checkout -q -b feat/123-example
   local state_file="$REPO/.gaia/local/runs/feat/123-example/STATE.md"

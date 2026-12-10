@@ -1,0 +1,39 @@
+import {challengeFindings} from './challenge.js';
+import {waitForCi} from './ci.js';
+import {repairFinalGate, runFix} from './fix.js';
+import {runOracles} from './gate.js';
+import {judgeFinding} from './judge.js';
+import {runPrReview} from './pr-review.js';
+import {runProseCheck} from './prose-check.js';
+import {runReview} from './review.js';
+import {routeAudit} from './route.js';
+import {runWorthiness} from './worthiness.js';
+
+/** The steps the bound orders; vitest swaps in fakes. */
+export type FlowSteps = {
+  challengeFindings: typeof challengeFindings;
+  judgeFinding: typeof judgeFinding;
+  repairFinalGate: typeof repairFinalGate;
+  routeAudit: typeof routeAudit;
+  runFix: typeof runFix;
+  runOracles: typeof runOracles;
+  runProseCheck: typeof runProseCheck;
+  runPrReview: typeof runPrReview;
+  runReview: typeof runReview;
+  runWorthiness: typeof runWorthiness;
+  waitForCi: typeof waitForCi;
+};
+
+export const flowSteps: FlowSteps = {
+  challengeFindings,
+  judgeFinding,
+  repairFinalGate,
+  routeAudit,
+  runFix,
+  runOracles,
+  runProseCheck,
+  runPrReview,
+  runReview,
+  runWorthiness,
+  waitForCi,
+};

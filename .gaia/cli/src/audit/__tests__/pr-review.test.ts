@@ -155,6 +155,37 @@ describe('runPrReview', () => {
     );
   });
 
+  test('a delta narrows from the head the last PR review read, not the newer ancestor', async () => {
+    const {context, effects} = setup({});
+    const diffed: string[][] = [];
+    context.effects = {
+      ...effects,
+      run: (command, args, options) => {
+        if (args.includes('--name-only')) {
+          diffed.push([...args]);
+
+          return ok('src/a.ts\0');
+        }
+
+        return effects.run(command, args, options);
+      },
+    };
+    context.state.tier = {
+      ancestor: 'b'.repeat(40),
+      isPrReviewed: true,
+      isSpecialistSeed: true,
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      prReviewedHead: 'a'.repeat(40),
+      reason: 'changes since bbbbbbbbb',
+      tier: 'delta',
+    };
+
+    await runPrReview(context);
+
+    expect(diffed.flat()).toContain(`${'a'.repeat(40)}..HEAD`);
+  });
+
   test('retries once when no array was written, then reads it', async () => {
     const {calls, context} = setup({outputs: [undefined, '[]']});
 

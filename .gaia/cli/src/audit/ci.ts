@@ -30,6 +30,9 @@ const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 const LOG_TAIL_LINES = 60;
 
+// Apart from the final wait's stage, so the cost table times each on its own row.
+const PRE_AUDIT_CI_STAGE = 'Waiting for pre-audit CI';
+
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
 const AUDIT_STATUS = 'GAIA-Audit';
@@ -262,7 +265,7 @@ const waitOutPreAuditChecks = async (
 
     if (running.length === 0) return;
 
-    context.stage?.('Waiting for CI');
+    context.stage?.(PRE_AUDIT_CI_STAGE);
     logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
@@ -285,7 +288,7 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
   if (required === undefined) return;
 
-  await timeStage(context, 'Waiting for CI', async () =>
+  await timeStage(context, PRE_AUDIT_CI_STAGE, async () =>
     waitOutPreAuditChecks(context, required)
   );
 };

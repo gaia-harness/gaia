@@ -4,10 +4,11 @@
  * touched a protected or enforcement path, which re-reviews the whole branch.
  */
 import {changedPaths, fullAuditReasons} from './path-classes.js';
+import {standingFindings, writeReviewScope} from './review-scope.js';
+import type {ReviewScope} from './review-scope.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import type {ReviewScope} from './tier.js';
-import {hasDeltaPrompt, standingFindings, writeReviewScope} from './tier.js';
+import {hasDeltaPrompt} from './tier.js';
 
 export type ScopedRange = {range: string; scope?: ReviewScope};
 

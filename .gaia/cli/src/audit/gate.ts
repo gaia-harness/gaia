@@ -7,6 +7,7 @@
  */
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
+import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git, lines} from './step-helpers.js';
@@ -27,18 +28,6 @@ type GateStep = {
   name: string;
   timeoutSeconds: number;
 };
-
-/**
- * The Quality Gate's Quick check: a changed path matching it is something
- * typecheck, lint, tests or the build can inspect. The page's Quick check
- * runs it through `gaia audit gate-paths`.
- */
-export const GATE_PATH_PATTERN =
-  /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
-
-/** The paths GATE_PATH_PATTERN matches. */
-export const selectGatePaths = (paths: readonly string[]): string[] =>
-  paths.filter((file) => GATE_PATH_PATTERN.test(file));
 
 /**
  * The page's maintainer frontend filter: a path under these folders is not

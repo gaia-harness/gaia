@@ -122,6 +122,34 @@ describe('whyNotProse: changes that are not', () => {
       'a.yml changes a directive comment',
     ],
     [
+      'a `#` after an escaped quote in a shell ANSI-C string',
+      'a.sh',
+      "echo $'x\\' #y'\n",
+      "echo $'x\\' #rm -rf'\n",
+      'a.sh changes code',
+    ],
+    [
+      'a `#` after an escaped quote in a YAML double-quoted scalar',
+      'a.yml',
+      'a: "x \\" # y"\n',
+      'a: "x \\" # z"\n',
+      'a.yml changes code',
+    ],
+    [
+      'a `#` joined to a command substitution',
+      'a.sh',
+      'echo $(date)#v1\n',
+      'echo $(date)#v2\n',
+      'a.sh could not be scanned',
+    ],
+    [
+      'a `#` a continuation joins to a command substitution',
+      'a.sh',
+      'echo $(date)\\\n#v1\n',
+      'echo $(date)\\\n#v2\n',
+      'a.sh could not be scanned',
+    ],
+    [
       'a heredoc body',
       'a.sh',
       'cat <<EOF\n# kept\nEOF\n',
@@ -236,6 +264,94 @@ describe('whyNotProse: changes that are not', () => {
   ])('%s', (_kind, file, before, after, why) => {
     expect(proven(file, before, after)).toBe(why);
   });
+
+  test.each([
+    [
+      'a shell command argument',
+      'a.sh',
+      'rm -r build\n',
+      'rm -r dist\n',
+      'a.sh',
+    ],
+    [
+      'a shell command commented out',
+      'a.sh',
+      'set -e\ncheck\n',
+      'set -e\n# check\n',
+      'a.sh',
+    ],
+    [
+      'a shell command uncommented',
+      'a.sh',
+      '# rm -rf build\n',
+      'rm -rf build\n',
+      'a.sh',
+    ],
+    [
+      'a shell command changed with its comment',
+      'a.sh',
+      'run --safe # old\n',
+      'run --force # new\n',
+      'a.sh',
+    ],
+    ['a YAML value', 'a.yml', 'a: read\n', 'a: write\n', 'a.yml'],
+    [
+      'a YAML key commented out',
+      'a.yml',
+      'a: 1\nb: 2\n',
+      'a: 1\n# b: 2\n',
+      'a.yml',
+    ],
+    [
+      'a heredoc body under a backslash-quoted delimiter',
+      'a.sh',
+      'cat <<\\EOF\n# one\nEOF\n',
+      'cat <<\\EOF\n# two\nEOF\n',
+      'a.sh',
+    ],
+    [
+      'a `#` in a string nested in a quoted command substitution',
+      'a.sh',
+      'x="$(echo " # one")"\n',
+      'x="$(echo " # two")"\n',
+      'a.sh',
+    ],
+    [
+      'a `#` in a parameter expansion default',
+      'a.sh',
+      // eslint-disable-next-line no-template-curly-in-string -- shell source text under test, not a template
+      'echo ${a:- #one}\n',
+      // eslint-disable-next-line no-template-curly-in-string -- shell source text under test, not a template
+      'echo ${a:- #two}\n',
+      'a.sh',
+    ],
+    [
+      'a YAML block scalar with an indentation and chomping indicator',
+      'a.yml',
+      'run: |2-\n  # one\n',
+      'run: |2-\n  # two\n',
+      'a.yml',
+    ],
+    [
+      'an anchored YAML block scalar',
+      'a.yml',
+      'run: &script |\n  # one\n',
+      'run: &script |\n  # two\n',
+      'a.yml',
+    ],
+    [
+      'a tagged YAML block scalar',
+      'a.yml',
+      'run: !!str |\n  # one\n',
+      'run: !!str |\n  # two\n',
+      'a.yml',
+    ],
+  ])(
+    'a shell or YAML change to program text is refused: %s',
+    (_kind, file, before, after, refused) => {
+      expect(proven(file, before, after)).toContain(`${refused} `);
+    }
+  );
 
   test('instruction prose is never prose only', () => {
     expect(proven('.claude/rules/a.md', 'Old.\n', 'New.\n', true)).toBe(

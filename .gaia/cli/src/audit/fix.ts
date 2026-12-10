@@ -7,12 +7,9 @@ import path from 'node:path';
 import {settlePreAuditCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {
-  applyDispositions,
-  commitAndPush,
-  excludeUntracked,
-} from './fix-commit.js';
+import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
+import {excludeUntracked} from './fix-exclude.js';
 import {fixTreeChecks} from './fix-guards.js';
 import {
   enforcementPromptList,
@@ -214,6 +211,7 @@ const fixAndCommit = async (
         enforcementPaths,
         session.context.machineryRoot
       ),
+      NEIGHBOURS_FILE: session.context.neighboursFile ?? '',
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),

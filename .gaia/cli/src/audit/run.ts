@@ -9,19 +9,13 @@
  * review. The flow returns on clean and throws
  * `AuditStop` to park; nothing in it can add a round.
  */
-import {
-  challengeFindings,
-  confirmedFindings,
-  publicName,
-  publicStem,
-} from './challenge.js';
-import {waitForCi} from './ci.js';
+import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
-import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
+import {PR_BODY_FILE} from './fix.js';
 import type {FixOutcome} from './fix.js';
-import {runOracles} from './gate.js';
-import {judgeFinding} from './judge.js';
+import {flowSteps} from './flow-steps.js';
+import type {FlowSteps} from './flow-steps.js';
 import {
   isProtectedCritical,
   parkOnLeftovers,
@@ -29,43 +23,9 @@ import {
   settleLeftovers,
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
-import {runPrReview} from './pr-review.js';
-import {runProseCheck} from './prose-check.js';
-import {runReview} from './review.js';
-import {routeAudit} from './route.js';
 import {firstReviewRange, fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
-import {runWorthiness} from './worthiness.js';
-
-/** The steps the bound orders; vitest swaps in fakes. */
-export type FlowSteps = {
-  challengeFindings: typeof challengeFindings;
-  judgeFinding: typeof judgeFinding;
-  repairFinalGate: typeof repairFinalGate;
-  routeAudit: typeof routeAudit;
-  runFix: typeof runFix;
-  runOracles: typeof runOracles;
-  runProseCheck: typeof runProseCheck;
-  runPrReview: typeof runPrReview;
-  runReview: typeof runReview;
-  runWorthiness: typeof runWorthiness;
-  waitForCi: typeof waitForCi;
-};
-
-export const flowSteps: FlowSteps = {
-  challengeFindings,
-  judgeFinding,
-  repairFinalGate,
-  routeAudit,
-  runFix,
-  runOracles,
-  runProseCheck,
-  runPrReview,
-  runReview,
-  runWorthiness,
-  waitForCi,
-};
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;

@@ -78,6 +78,25 @@ describe('runProseCheck', () => {
     expect(tiers).toEqual(['final']);
   });
 
+  test('a prose finding the fix left unfixed parks, though the fix committed', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+
+    await expect(
+      runProseCheck(context, 'head-1', {
+        runFix: async (_context, _label, findings) => {
+          for (const finding of findings) finding.outcome = 'polish';
+
+          return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+        },
+        runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
+      })
+    ).rejects.toThrow('the prose fix left 1 unfixed');
+  });
+
   test('a clean answer makes one call and no fix', async () => {
     const {calls, context} = contextAt('head-2', {findings: []});
 
@@ -92,19 +111,25 @@ describe('runProseCheck', () => {
       {findings: []},
       false,
       'has no prompt at the merge base; head-1..head-2 is unchecked',
+      undefined,
     ],
     [
       'an answer that does not parse',
       'not json',
       true,
       'did not answer on head-1..head-2',
+      'the prose check did not answer on head-1..head-2',
     ],
   ])(
     '%s is recorded as unchecked, never as finding nothing',
-    async (_name, answer, hasPrompt, why) => {
+    async (_name, answer, hasPrompt, why, parksWith) => {
       const {context} = contextAt('head-2', answer, hasPrompt);
+      const parked = await runProseCheck(context, 'head-1', noSteps).then(
+        () => undefined,
+        (error: unknown) => (error as Error).message
+      );
 
-      await runProseCheck(context, 'head-1', noSteps);
+      expect(parked).toBe(parksWith);
       expect(context.state.leftovers).toEqual([
         {
           class: 'audit-prose-unchecked',
@@ -115,6 +140,24 @@ describe('runProseCheck', () => {
       ]);
     }
   );
+
+  test('a merge base with no prompt parks the prose tier', async () => {
+    const {context} = contextAt('head-2', {findings: []}, false);
+
+    context.state.tier = {
+      ancestor: 'a'.repeat(40),
+      isPrReviewed: false,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      reason: 'prose only since aaaaaaaaa',
+      tier: 'prose',
+    };
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'has no prompt at the merge base'
+    );
+  });
 });
 
 describe('the prose check neighbours', () => {
@@ -161,6 +204,55 @@ describe('the prose check neighbours', () => {
       'the prose neighbours lister failed (exit 3) on head-1..head-2'
     );
     expect(calls).toEqual([]);
+  });
+
+  test("the fixer gets the check's neighbours file", async () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.command === 'node') return ok(NEIGHBOURS);
+
+        return call.command === 'git' && call.args.includes('rev-parse') ?
+            ok('head-2\n')
+          : undefined;
+      },
+    });
+
+    effects.files.set(PROMPT, 'Read `git diff {{RANGE}}`.');
+    effects.files.set(LISTER, '');
+
+    const context = flowContext(
+      effects,
+      async () =>
+        ({
+          isOk: true,
+          isRateLimited: false,
+          result: '',
+          structured: {
+            findings: [
+              {
+                criterion: 'consistent',
+                file: 'a.ts',
+                fix: 'cut',
+                line: 1,
+                text: 'stale',
+              },
+            ],
+          },
+        }) as CallResult
+    );
+    const received: unknown[] = [];
+
+    await expect(
+      runProseCheck(context, 'head-1', {
+        runFix: async (fixContext) => {
+          received.push(effects.files.get(fixContext.neighboursFile ?? ''));
+
+          return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+        },
+        runGate: noFix,
+      })
+    ).rejects.toThrow('the prose fix committed nothing');
+    expect(received).toEqual([NEIGHBOURS]);
   });
 
   test("the check reads the lister's answer", async () => {

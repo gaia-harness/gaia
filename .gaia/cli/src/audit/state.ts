@@ -1,7 +1,7 @@
 import {z} from 'zod';
 /**
- * The audit's value sets, its findings and model-call records, the verdict
- * record, and the event log.
+ * The audit's value sets, its findings and model-call records, and the event
+ * log; the verdict record's schema is `record.ts`.
  */
 import path from 'node:path';
 import type {LeftoverEntry} from '../residue/leftovers.js';
@@ -13,7 +13,7 @@ import type {SpecialistAuditSignal} from './signal.js';
 import type {TierPlan} from './tier.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
-const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
+export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -47,10 +47,10 @@ const auditRoutes = ['default', 'light', 'specialist'] as const;
  * How much of the branch a run reviews: all of it, only the changes since an
  * earlier record's head, or those changes proven prose only.
  */
-const auditTiers = ['full', 'delta', 'prose'] as const;
+export const auditTiers = ['full', 'delta', 'prose'] as const;
 
 /** A finding a record carries forward for the next run to re-check. */
-const recordFindingSchema = z.strictObject({
+export const recordFindingSchema = z.strictObject({
   file: z.string(),
   line: z.number().int().optional(),
   severity: z.literal(severities),
@@ -60,7 +60,7 @@ const recordFindingSchema = z.strictObject({
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
-const recordRoutes = [...auditRoutes, 'none'] as const;
+export const recordRoutes = [...auditRoutes, 'none'] as const;
 
 export type CaptureKind = (typeof captureKinds)[number];
 
@@ -143,64 +143,6 @@ export type TokenBuckets = {
   output: number;
 };
 
-/**
- * The verdict record, one per audited head. Its fields are snake_case for a
- * jq reader.
- */
-export const auditRecordSchema = z.strictObject({
-  /** The findings a person accepted as by design, when that cleared the head. */
-  accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
-  /** The head a delta or prose run reviewed changes since. */
-  ancestor: z
-    .string()
-    .regex(/^[0-9a-f]{40}$/)
-    .optional(),
-  audit_folder: z.string(),
-  base: z.string(),
-  /** The run's model cost in USD, as the summary comment prices it. */
-  cost_usd: z.number().nonnegative().optional(),
-  /** The bundle that wrote the record; the merge gate requires the main checkout's. */
-  driver: z.string(),
-  /** The non-security findings still standing, for the next run to re-check. */
-  findings: z.array(recordFindingSchema).optional(),
-  /** `reviewed` is false because a fix commit after the last review went unread. */
-  fix_unreviewed: z.boolean().optional(),
-  head: z.string().regex(/^[0-9a-f]{40}$/),
-  pr: z.number().int().positive(),
-  /** A PR review ran on this head or on an ancestor record this run built on. */
-  pr_reviewed: z.boolean().optional(),
-  reason: z.string(),
-  /**
-   * A review of this head finished, a prose run that built on one passed, or
-   * the flow ran every stage after fix commits its last review never read;
-   * `reviewed_head` then names the head that review read. The next run audits
-   * in full from a record without it.
-   */
-  reviewed: z.boolean().optional(),
-  /**
-   * The head the last review read, when fix commits after it went unread: the
-   * next run's delta starts here, so it reads them.
-   */
-  reviewed_head: z
-    .string()
-    .regex(/^[0-9a-f]{40}$/)
-    .optional(),
-  route: z.literal(recordRoutes),
-  route_reason: z.string(),
-  schema: z.literal(1),
-  /** The run left an unfixed security finding: the next run audits in full. */
-  security_park: z.boolean().optional(),
-  tier: z.literal(auditTiers).optional(),
-  verdict: z.literal(recordVerdicts),
-  written_at: z.iso.datetime(),
-});
-
-export type AuditRecord = z.infer<typeof auditRecordSchema>;
-
-/** The directory of records, which Claude's tools cannot write. */
-export const recordDirectory = (mainRoot: string): string =>
-  path.join(mainRoot, '.gaia/local/protected/audit');
-
 /** Appends one row to the audit folder's `events.jsonl`. */
 export const appendEvent = (
   effects: Effects,
@@ -246,6 +188,8 @@ export type AuditState = {
   isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
+  /** The head this run's PR review read. */
+  prReviewedHead?: string;
   requirements: Requirement[];
   /** The head the last finished review read. */
   reviewedHead?: string;
@@ -344,6 +288,8 @@ export type FlowContext = {
    */
   machineryRoot: string;
   mainRoot: string;
+  /** A prose fix's neighbours list, for the fixer to read; absent otherwise. */
+  neighboursFile?: string;
   pr: number;
   /** The head when the audit started, for telling new CI failures apart. */
   preAuditHead: string;

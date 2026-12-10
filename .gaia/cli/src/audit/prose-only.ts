@@ -6,8 +6,10 @@
  * proof the scanners cannot give is a refusal, never a pass: a wrong "prose
  * only" skips the review of a code change.
  */
+import {stripShell} from './comment-strip-shell.js';
+import {stripYaml} from './comment-strip-yaml.js';
 import type {Stripped} from './comment-strip.js';
-import {stripScript, stripShell, stripYaml} from './comment-strip.js';
+import {stripScript} from './comment-strip.js';
 
 /** Comment text a tool parses: changing it changes behavior. */
 const DIRECTIVE =

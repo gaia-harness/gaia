@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import type {FixOutcome} from '../fix.js';
+import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
 import {AuditStop} from '../model.js';
-import type {FlowSteps} from '../run.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';

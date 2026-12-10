@@ -8,10 +8,10 @@ import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
+import type {ReviewScope} from './review-scope.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
 import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
-import type {ReviewScope} from './tier.js';
 import {DELTA_PROMPT} from './tier.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';

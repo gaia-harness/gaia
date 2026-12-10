@@ -11,8 +11,8 @@ import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
 import {priceCalls} from '../price-calls.js';
 import {upsertSummaryComment} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
-import type {AuditRecord} from '../state.js';
-import {recordDirectory} from '../state.js';
+import {recordDirectory} from '../record.js';
+import type {AuditRecord} from '../record.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {finding} from './fix-world.js';
@@ -597,6 +597,68 @@ describe('publishVerdict', () => {
       security_park: true,
       tier: 'delta',
     });
+  });
+
+  test('a delta whose own PR review did not run keeps the head the last one read', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const prReviewedHead = 'd'.repeat(40);
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        isReviewed: true,
+        tier: {
+          ancestor: 'c'.repeat(40),
+          isPrReviewed: true,
+          isSpecialistSeed: true,
+          paths: ['src/a.ts'],
+          priorFindings: [],
+          prReviewedHead,
+          reason: 'changes since ccccccccc',
+          tier: 'delta',
+        },
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({pr_reviewed: true, pr_reviewed_head: prReviewedHead});
+  });
+
+  test('a prose run records the findings its ancestor left standing', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const prior = {
+      file: 'src/b.ts',
+      severity: 'Minor' as const,
+      summary: 'left before',
+    };
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: [],
+        isReviewed: true,
+        tier: {
+          ancestor: 'c'.repeat(40),
+          isPrReviewed: false,
+          isSpecialistSeed: false,
+          paths: ['src/a.ts'],
+          priorFindings: [prior],
+          reason: 'prose only since ccccccccc',
+          tier: 'prose',
+        },
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({findings: [prior], tier: 'prose'});
   });
 
   test('a run stopped before a review read its fix commit records the head as unreviewed', () => {

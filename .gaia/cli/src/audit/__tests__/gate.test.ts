@@ -3,7 +3,8 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
-import {GATE_PATH_PATTERN, runBounded, runGate, runOracles} from '../gate.js';
+import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
+import {runBounded, runGate, runOracles} from '../gate.js';
 import {argvOf, fakeEffects} from './fake-effects.js';
 import {
   AUDIT,

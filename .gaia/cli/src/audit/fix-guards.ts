@@ -42,6 +42,17 @@ export const approvedLines = (text: string): string[] =>
     .map((line) => withoutMarkers(line))
     .filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
 
+// Lines of words the length floor drops; a fence or a rule holds no wording.
+const shortLines = (text: string): string[] =>
+  text
+    .split('\n')
+    .filter((line) => !/^\s*(?:`{3}|~{3})/.test(line))
+    .map((line) => withoutMarkers(line))
+    .filter(
+      (line) =>
+        line.length < MINIMUM_APPROVED_LINE_LENGTH && /[\p{L}\p{N}]/u.test(line)
+    );
+
 /** A text with its wrapping taken out, so a reflowed sentence still matches. */
 const unwrapped = (text: string): string =>
   text
@@ -89,8 +100,12 @@ const filesHolding = (context: FlowContext, line: string): string[] => {
 };
 
 // Once per line: every fix of a run checks the same approved text.
-const recordUnchecked = (context: FlowContext, line: string): void => {
-  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
+const recordUnchecked = (
+  context: FlowContext,
+  line: string,
+  why = 'found in no file'
+): void => {
+  const summary = `approved wording ${why}, so no fix is checked against it: "${line}"`;
   const {leftovers} = context.state;
 
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
@@ -116,6 +131,10 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
     : context.effects.readFile(context.approvedFile);
 
   if (text === undefined) return undefined;
+
+  for (const line of shortLines(text)) {
+    recordUnchecked(context, line, 'too short to check');
+  }
 
   const lostFrom = new Set<string>();
   const missing = approvedLines(text).filter((line) => {

@@ -11,9 +11,12 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
-import type {AuditRecord, FlowContext} from '../state.js';
-import {emptyAuditState, recordDirectory} from '../state.js';
-import {planTier, writeReviewScope} from '../tier.js';
+import {recordDirectory} from '../record.js';
+import type {AuditRecord} from '../record.js';
+import {writeReviewScope} from '../review-scope.js';
+import type {FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import {planTier} from '../tier.js';
 
 const DRIVER = '/main/.gaia/cli/gaia';
 const PR = 7;
@@ -330,6 +333,26 @@ describe('planTier', () => {
         paths: ['src/other.ts', 'src/read.ts'],
       },
       tier: 'full',
+    });
+  });
+
+  test('a plan carries the head the last PR review in the chain read', () => {
+    const prReviewedHead = 'd'.repeat(40);
+
+    writeRecord({
+      head: git('rev-parse', 'HEAD'),
+      pr_reviewed: true,
+      pr_reviewed_head: prReviewedHead,
+      route: 'specialist',
+      verdict: 'parked',
+    });
+    write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
+    commit('fix');
+
+    expect(planTier(context(), DRIVER, {isSpecialist: true})).toMatchObject({
+      isPrReviewed: true,
+      prReviewedHead,
+      tier: 'delta',
     });
   });
 

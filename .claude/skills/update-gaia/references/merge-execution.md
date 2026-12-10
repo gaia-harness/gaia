@@ -209,6 +209,7 @@ After Step 7b, regenerate declared regions (Step 7d), then the package settings 
 Every path in the baseline manifest but not the latest manifest, and every deferred path absent from both manifests, is an upstream removal with `class: null`. Its B is the deferred entry's baseline copy when the decision log defers it, else `$BASELINE_DIR/<path>`:
 
 - **A missing:** already reconciled. Status `removed`.
+- **A is `.gaia/audit-ci.yml`**, edited or not: `.gaia/audit/path-classes.json` replaced it and nothing reads it, so it is never an open item. Back up A to `$BACKUP_DIR/<path>`, delete it, status `deleted` with `backedUp: true`.
 - **A equals B** (the adopter never edited it): back up A to `$BACKUP_DIR/<path>`, delete it, status `deleted` with `backedUp: true`.
 - **A differs from B:** an open item of kind `removal`. Run `bash .gaia/scripts/update-gaia-report.sh references --tree <acting tree> --path <path>`. `UNREFERENCED` orders the options `remove, keep, defer`; `REFERENCED <file>` orders them `keep, remove, defer`, and the `reason` names that referencing file. Neither option needs a candidate.
 

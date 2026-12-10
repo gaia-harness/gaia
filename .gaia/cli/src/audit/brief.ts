@@ -7,6 +7,7 @@ import {z} from 'zod';
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
 import path from 'node:path';
+import {approvedWording} from './approved-wording.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import {
   capRows,
@@ -288,27 +289,6 @@ const distill = async (
       'the requirement distiller did not read its whole input'
     : 'the distiller returned no requirement list twice'
   );
-};
-
-/** The heading of the PR body section a maintainer approved word for word. */
-const APPROVED_WORDING_HEADING = '## Approved wording';
-
-/**
- * The PR body's approved-wording section, verbatim, up to the next level-two
- * heading; empty when the body has none.
- */
-export const approvedWording = (description: string): string => {
-  const lines = description.split('\n');
-  const start = lines.findIndex(
-    (line) => line.trimEnd() === APPROVED_WORDING_HEADING
-  );
-
-  if (start === -1) return '';
-
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => line.startsWith('## '));
-
-  return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
 };
 
 /**

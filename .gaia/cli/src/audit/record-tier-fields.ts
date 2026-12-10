@@ -1,0 +1,79 @@
+/** The record fields the next run plans its tier from. */
+import type {AuditSummary} from './comment.js';
+import type {AuditRecord} from './record.js';
+import {standingFindings} from './review-scope.js';
+import {isUnfixedSecurity} from './security-record.js';
+import type {RecordVerdict} from './state.js';
+
+// A run whose own PR review did not run keeps the head the chain's last one
+// read, so the next PR review does not skip what that one never saw.
+const prReviewedHeadOf = ({
+  isPrReviewed,
+  prReviewedHead,
+  tier,
+}: AuditSummary): string | undefined => {
+  if (isPrReviewed === true) return prReviewedHead;
+
+  return tier !== undefined && tier.tier !== 'full' && tier.isPrReviewed ?
+      tier.prReviewedHead
+    : undefined;
+};
+
+/**
+ * What the next run plans its tier from: this run's tier and ancestor, the
+ * findings left standing, whether it parked on a security finding, whether
+ * this head was reviewed, and whether a PR review covers the pull request up
+ * to it.
+ */
+export const tierFields = (
+  published: AuditSummary,
+  verdict: RecordVerdict
+): Pick<
+  AuditRecord,
+  | 'ancestor'
+  | 'findings'
+  | 'fix_unreviewed'
+  | 'pr_reviewed'
+  | 'pr_reviewed_head'
+  | 'reviewed'
+  | 'reviewed_head'
+  | 'security_park'
+  | 'tier'
+> => {
+  const plan = published.tier;
+  const isNarrow = plan !== undefined && plan.tier !== 'full';
+  const isFixUnread = published.isFixUnreviewed === true;
+  // A run that ran every stage may leave fix commits no review read; the next
+  // delta then starts at the head the last review did read.
+  const unreadSince =
+    isFixUnread && published.isEveryStageRun ?
+      published.reviewedHead
+    : undefined;
+  const isReviewed =
+    published.isReviewed === true &&
+    (!isFixUnread || unreadSince !== undefined);
+
+  const prReviewedHead = prReviewedHeadOf(published);
+
+  return {
+    ...(isNarrow ? {ancestor: plan.ancestor} : {}),
+    // No review runs in the prose tier, so what the ancestor left still stands.
+    findings: [
+      ...(plan?.tier === 'prose' ? plan.priorFindings : []),
+      ...standingFindings(published.findings),
+    ],
+    pr_reviewed:
+      published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
+    ...(prReviewedHead === undefined ? {} : {pr_reviewed_head: prReviewedHead}),
+    reviewed: isReviewed,
+    ...(isReviewed && unreadSince !== undefined ?
+      {reviewed_head: unreadSince}
+    : {}),
+    ...(published.isReviewed === true && !isReviewed ?
+      {fix_unreviewed: true}
+    : {}),
+    security_park:
+      verdict === 'parked' && published.findings.some(isUnfixedSecurity),
+    tier: plan?.tier ?? 'full',
+  };
+};

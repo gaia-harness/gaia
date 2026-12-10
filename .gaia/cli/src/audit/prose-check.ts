@@ -50,7 +50,7 @@ type ProseCheckSteps = {runFix: typeof runFix; runGate: typeof runGate};
 const proseCheckSteps: ProseCheckSteps = {runFix, runGate};
 
 // A check that could not run is shown, never read as finding nothing.
-const unchecked = (context: FlowContext, why: string): Finding[] => {
+const unchecked = (context: FlowContext, why: string): void => {
   context.state.leftovers.push({
     class: 'audit-prose-unchecked',
     line: 0,
@@ -58,8 +58,6 @@ const unchecked = (context: FlowContext, why: string): Finding[] => {
     summary: `the prose check ${why}`,
   });
   logEvent(context, {kind: 'prose-check-failed', why});
-
-  return [];
 };
 
 /** A park whose reason fits the record's one-line field. */
@@ -112,11 +110,19 @@ const writeNeighbours = (
   return file;
 };
 
+type Checked = {found: Finding[]; neighboursFile: string};
+
+/**
+ * One check of `range`. A call with no answer it can parse parks, since a
+ * clean verdict would then publish on prose no check read. A merge base with no
+ * prompt records the range instead, except in the prose tier, whose only review
+ * this check is.
+ */
 const check = async (
   context: FlowContext,
   range: string,
   step: string
-): Promise<Finding[]> => {
+): Promise<Checked> => {
   // The machinery comes from the merge base, and a branch cut before the
   // check shipped has no prompt for it.
   const prompt = path.join(
@@ -125,19 +131,25 @@ const check = async (
   );
 
   if (context.effects.readFile(prompt) === undefined) {
-    return unchecked(
-      context,
-      `has no prompt at the merge base; ${range} is unchecked`
-    );
+    const why = `has no prompt at the merge base; ${range} is unchecked`;
+
+    unchecked(context, why);
+
+    if (context.state.tier?.tier === 'prose') {
+      throw park(`the prose check ${why}`);
+    }
+
+    return {found: [], neighboursFile: ''};
   }
 
+  const neighboursFile = writeNeighbours(context, range, step);
   const result = await callStep(context, {
     jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
     kind: 'prose-check',
     label: 'Prose check',
     model: 'opus',
     prompt: readPrompt(context, 'prose-check', {
-      NEIGHBOURS_FILE: writeNeighbours(context, range, step),
+      NEIGHBOURS_FILE: neighboursFile,
       RANGE: range,
     }),
     shape: 'readOnly',
@@ -145,7 +157,13 @@ const check = async (
   });
   const parsed = proseOutputSchema.safeParse(result.structured);
 
-  if (!parsed.success) return unchecked(context, `did not answer on ${range}`);
+  if (!parsed.success) {
+    const why = `did not answer on ${range}`;
+
+    unchecked(context, why);
+
+    throw park(`the prose check ${why}`);
+  }
 
   // Named as prose on a driver hunk, so a person's own prose pass finds it.
   const found = addFindings(
@@ -165,7 +183,7 @@ const check = async (
 
   logEvent(context, {findings: found.length, kind: 'prose-check', range, step});
 
-  return found;
+  return {found, neighboursFile};
 };
 
 /** Why a prose fix that committed nothing parks the run. */
@@ -204,7 +222,7 @@ export const proseLoop = async (
   for (let round = 1; round <= MAXIMUM_PROSE_ROUNDS; round += 1) {
     const step = round === 1 ? stem : `${stem}-recheck-${round - 1}`;
     // eslint-disable-next-line no-await-in-loop -- each check reads the fix the previous round committed
-    const found = await check(context, range, step);
+    const {found, neighboursFile} = await check(context, range, step);
 
     if (found.length === 0) return span;
 
@@ -215,12 +233,28 @@ export const proseLoop = async (
     }
 
     // eslint-disable-next-line no-await-in-loop -- the fix repairs what this round's check found
-    const fix = await steps.runFix(context, 'prose', found);
+    const fix = await steps.runFix(
+      {...context, neighboursFile},
+      'prose',
+      found
+    );
 
     if (!fix.isCommitted) throw park(uncommittedReason(fix));
 
     // eslint-disable-next-line no-await-in-loop -- the gate reads the fix just committed
     await gate(fix, `final-${step}`);
+
+    // The recheck reads only the fix's hunks, so a finding the fix left would
+    // never be seen again.
+    const left = found.filter(
+      ({outcome}) => outcome !== 'fixed' && outcome !== 'refuted'
+    );
+
+    if (left.length > 0) {
+      throw park(
+        `the prose fix left ${left.length} unfixed: ${left[0]?.summary ?? ''}`
+      );
+    }
 
     span =
       span === undefined ? fix : (

@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {approvedWording} from '../brief.js';
+import {approvedWording} from '../approved-wording.js';
 import {realEffects} from '../effects.js';
 import {
   approvedLines,
@@ -91,6 +91,14 @@ describe('approvedWording', () => {
     ).toBe(`> ${APPROVED_SENTENCE}`);
   });
 
+  test('keeps a level-two line inside a fenced block in the section', () => {
+    expect(
+      approvedWording(
+        '## Approved wording\n\n```markdown\n## Heading in a sample\n```\n\nAfter the fence.\n\n## Test plan\n'
+      )
+    ).toBe('```markdown\n## Heading in a sample\n```\n\nAfter the fence.');
+  });
+
   test('is empty when the body has no such section', () => {
     expect(approvedWording('## Summary\n\nText.')).toBe('');
   });
@@ -130,6 +138,15 @@ describe('approvedWordingCheck', () => {
     expect(approvedWordingCheck(flow)).toBeUndefined();
     expect(flow.state.leftovers.map(({summary}) => summary)).toEqual([
       expect.stringContaining('A sentence nobody committed yet.'),
+    ]);
+  });
+
+  test('a line too short to check is recorded for a person, a fence is not', () => {
+    const flow = context('Run it now.\n```bash\n---\n');
+
+    expect(approvedWordingCheck(flow)).toBeUndefined();
+    expect(flow.state.leftovers.map(({summary}) => summary)).toEqual([
+      'approved wording too short to check, so no fix is checked against it: "Run it now."',
     ]);
   });
 

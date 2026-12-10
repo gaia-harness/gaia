@@ -22,11 +22,13 @@ import {
   repositoryName,
   upsertSummaryComment,
 } from './publish-comments.js';
+import {tierFields} from './record-tier-fields.js';
+import {auditRecordSchema, recordDirectory} from './record.js';
+import type {AuditRecord} from './record.js';
 import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
-import type {AuditRecord, RecordVerdict} from './state.js';
-import {appendEvent, auditRecordSchema, recordDirectory} from './state.js';
+import type {RecordVerdict} from './state.js';
+import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
-import {standingFindings} from './tier.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -60,57 +62,6 @@ export const writeRecord = (
   effects.writeFile(file, `${JSON.stringify(valid, null, 2)}\n`);
 
   return file;
-};
-
-/**
- * What the next run plans its tier from: this run's tier and ancestor, the
- * findings left standing, whether it parked on a security finding, whether
- * this head was reviewed, and whether a PR review covers the pull request up
- * to it.
- */
-const tierFields = (
-  published: AuditSummary,
-  verdict: RecordVerdict
-): Pick<
-  AuditRecord,
-  | 'ancestor'
-  | 'findings'
-  | 'fix_unreviewed'
-  | 'pr_reviewed'
-  | 'reviewed'
-  | 'reviewed_head'
-  | 'security_park'
-  | 'tier'
-> => {
-  const plan = published.tier;
-  const isNarrow = plan !== undefined && plan.tier !== 'full';
-  const isFixUnread = published.isFixUnreviewed === true;
-  // A run that ran every stage may leave fix commits no review read; the next
-  // delta then starts at the head the last review did read.
-  const unreadSince =
-    isFixUnread && published.isEveryStageRun ?
-      published.reviewedHead
-    : undefined;
-  const isReviewed =
-    published.isReviewed === true &&
-    (!isFixUnread || unreadSince !== undefined);
-
-  return {
-    ...(isNarrow ? {ancestor: plan.ancestor} : {}),
-    findings: standingFindings(published.findings),
-    pr_reviewed:
-      published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
-    reviewed: isReviewed,
-    ...(isReviewed && unreadSince !== undefined ?
-      {reviewed_head: unreadSince}
-    : {}),
-    ...(published.isReviewed === true && !isReviewed ?
-      {fix_unreviewed: true}
-    : {}),
-    security_park:
-      verdict === 'parked' && published.findings.some(isUnfixedSecurity),
-    tier: plan?.tier ?? 'full',
-  };
 };
 
 /** The GAIA-Audit status description for a verdict. */
