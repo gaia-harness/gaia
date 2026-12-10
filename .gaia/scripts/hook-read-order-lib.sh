@@ -17,12 +17,17 @@
 # Returns awk's status, so a walk that could not run is not an empty answer.
 #
 # An arm is conditional after `&&`, `||`, `then`, `else`, `do` or `case` on its
-# line, on a line following a trailing `&&` or `||`, or on a line indented
-# unlike its scope (the file's top level, or the first line of the function
-# holding it). So an unindented block body reads as unconditional, as a
-# function body whose `}` is indented unlike its header reads as longer than it
-# is. The body of an `if [[ "${BASH_SOURCE[0]}" == "${0}" ]]` guard is in the
-# guard's own scope, since a hook is always executed.
+# line, on a line following a trailing `&&`, `||` or `|`, after a `return` in
+# the same function body, in a subshell (`( )`, `$( )`, backticks, either side
+# of a pipe, a `&` job, a `name() ( )` function body), or on a line indented unlike its scope (the file's top
+# level, or the first line of the function holding it). So an unindented block
+# body reads as unconditional, as a function body whose `}` is indented unlike
+# its header reads as longer than it is. The then-body of an
+# `if [[ "${BASH_SOURCE[0]}" == "${0}" ]]` guard is in the guard's own scope,
+# since a hook is always executed; its `else` or `elif` body is not.
+#
+# `command`, `builtin` and `exec` skip shell functions, so a call after one is
+# no arm and enters no function; it still counts as a reader call.
 #
 # With every_line set, read every line whatever runs it: print `arm` when the
 # script calls gaia_require_jq anywhere and `read` when it calls a reader.
@@ -48,12 +53,17 @@ payload_read_order() {
       sub(/(^|[[:space:]])#.*$/, "", result)
       return result
     }
-    function visit(number, inherited, scope,    line, segment, delimiter, chained, blocked, name, body) {
+    function visit(number, inherited, scope,    line, segment, delimiter, previous, chained, blocked, name, body, depth, tick, external, skips, left) {
       line = text[number]
-      if ((number in header) && !sub(/^[^{]*\{[[:space:]]*/, "", line)) line = ""
+      if (number in subshell_header) line = subshell_header[number]
+      else if ((number in header) && !sub(/^[^{]*\{[[:space:]]*/, "", line)) line = ""
       chained = (number in continued)
       blocked = 0
+      depth = 0
+      tick = 0
+      delimiter = ""
       while (line != "" && verdict == "") {
+        previous = delimiter
         delimiter = ""
         segment = line
         line = ""
@@ -62,28 +72,40 @@ payload_read_order() {
           line = substr(segment, RSTART + RLENGTH)
           segment = substr(segment, 1, RSTART - 1)
         }
+        if (previous == "(") depth++
+        else if (previous == ")" && depth) depth--
+        else if (previous == "`") tick = !tick
         sub(/^[[:space:]]+/, "", segment)
+        external = 0
         while (match(segment, /^(if|elif|while|until|then|else|do|!|command|builtin|exec|time|[A-Za-z_][A-Za-z0-9_]*[+]?=("[^"]*"|[^[:space:]]*))[[:space:]]+/)) {
           if (substr(segment, 1, RLENGTH) ~ /^(then|else|do|elif)[[:space:]]/) blocked = 1
+          if (substr(segment, 1, RLENGTH) ~ /^(command|builtin|exec)[[:space:]]/) external = 1
           segment = substr(segment, RLENGTH + 1)
         }
         if (segment ~ /^case[[:space:]]/) blocked = 1
         name = segment
         sub(/[[:space:]].*$/, "", name)
+        skips = inherited || blocked || chained || returned || depth || tick || previous == "|" || delimiter == "|" || (delimiter == "&" && segment !~ /[<>]$/ && line !~ /^>/) || (!(number in header) && indent[number] != scope)
         if (name ~ /^gaia_hook_payload_read(_[A-Za-z0-9_]*)?$/) {
           if (every) found_read = 1
           else { verdict = skippable ? "conditional" : "read"; return }
-        } else if (name == "gaia_require_jq" && segment ~ /^gaia_require_jq[[:space:]]/) {
+        } else if (!external && name == "gaia_require_jq" && segment ~ /^gaia_require_jq[[:space:]]/) {
           if (every) found_arm = 1
-          else if (inherited || blocked || chained || (!(number in header) && indent[number] != scope)) skippable = 1
+          else if (skips) skippable = 1
           else { verdict = "armed"; return }
-        } else if (!every && (name in first) && !(name in active)) {
+        } else if (!every && !external && (name in first) && !(name in active)) {
           active[name] = 1
+          left = returned
+          returned = 0
           for (body = first[name]; body <= last[name] && verdict == ""; body++) {
-            visit(body, inherited || blocked || chained || (!(number in header) && indent[number] != scope), inner[name])
+            visit(body, skips || (name in subshell_body), inner[name])
           }
+          returned = left
           delete active[name]
         }
+        # Only a `return` lets the script reach a read past the arm it skipped;
+        # an `exit` ends the hook before any.
+        if (name == "return") returned = 1
         if (delimiter == "&&" || delimiter == "||") chained = 1
         else if (delimiter == ";") chained = 0
         else if (delimiter == "{" && chained) blocked = 1
@@ -99,7 +121,7 @@ payload_read_order() {
       text[NR] = mask(line)
       # A hook is always executed, so the body of a run-only-when-executed
       # guard sits in the scope of the guard itself.
-      if (guard_open && line ~ /^fi([[:space:];]|$)/ && indent[NR] == guard_indent) guard_open = 0
+      if (guard_open && line ~ /^(fi|else|elif)([[:space:];]|$)/ && indent[NR] == guard_indent) guard_open = 0
       if (guard_open && line != "") {
         if (body_indent == "") body_indent = indent[NR]
         if (indent[NR] == body_indent) indent[NR] = guard_indent
@@ -110,24 +132,41 @@ payload_read_order() {
         body_indent = ""
       }
       if (chain_open) continued[NR] = 1
-      if (text[NR] != "") chain_open = (text[NR] ~ /(&&|\|\|)[[:space:]]*\\?[[:space:]]*$/)
+      if (text[NR] != "") chain_open = (text[NR] ~ /(&&|\|)[[:space:]]*\\?[[:space:]]*$/)
     }
     END {
       for (number = 1; number <= NR; number++) {
         if (!match(text[number], /^(function[[:space:]]+[A-Za-z_][A-Za-z0-9_]*([[:space:]]*\(\))?|[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\))/)) continue
         name = substr(text[number], 1, RLENGTH)
+        rest = substr(text[number], RLENGTH + 1)
         sub(/^function[[:space:]]+/, "", name)
         sub(/[[:space:]]*(\(\))?$/, "", name)
-        # A header whose braces balance on its own line is the whole function,
-        # whatever follows the closing one.
+        sub(/^[[:space:]]+/, "", rest)
+        opener = rest
+        for (body = number + 1; opener == "" && body <= NR; body++) {
+          opener = text[body]
+          sub(/^[[:space:]]+/, "", opener)
+        }
+        # A header whose braces, or whose parentheses for a subshell body,
+        # balance on its own line is the whole function, whatever follows.
         braces = text[number]
         gsub(/\$\{[^{}]*\}/, "", braces)
-        opened = gsub(/\{/, "", braces)
-        closed = gsub(/\}/, "", braces)
+        closer = "}"
+        if (opener ~ /^\(/) {
+          closer = ")"
+          subshell_body[name] = 1
+          subshell_header[number] = rest
+          braces = rest
+          opened = gsub(/\(/, "", braces)
+          closed = gsub(/\)/, "", braces)
+        } else {
+          opened = gsub(/\{/, "", braces)
+          closed = gsub(/\}/, "", braces)
+        }
         end_number = number
         if (opened == 0 || opened != closed) {
           for (end_number = number + 1; end_number < NR; end_number++) {
-            if (index(raw[end_number], indent[number] "}") == 1) break
+            if (index(raw[end_number], indent[number] closer) == 1) break
           }
         }
         header[number] = 1

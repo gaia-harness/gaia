@@ -198,8 +198,11 @@ setup() {
 # A ratio of two sizes, as in the line split's cost case below. Sixteen times the
 # continued lines costs about sixteen times as much when the joined line is read
 # a word at a time, and about 256 times when each reference cuts the whole of it.
+# The multibyte locale is what makes a copying walk slow on bash 3.2.
 @test "the whole-word reading of a continued command costs in proportion to its length" {
-  local shell
+  local shell utf8_locale
+  utf8_locale=$(locale -a 2>/dev/null | grep -iE -m 1 '^(en_US|C)\.utf-?8$') || skip 'no en_US or C UTF-8 locale on this host'
+  local -x LC_ALL="$utf8_locale"
   for shell in "${SHELLS[@]}"; do
     in_shell "$shell" '
       TIMEFORMAT="%3U %3S"

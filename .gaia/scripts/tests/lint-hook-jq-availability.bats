@@ -97,6 +97,19 @@ write_settings() {
 #                   read from an `if` body, an `else` body, after `&&`, after
 #                   `||`, on the line after a trailing `&&`, from a `case` arm
 #                   or from a loop body
+# kind=libcondparen, libcondsubst, libcondquoted, libcondtick, libcondpiped,
+#                   libcondpipesource, libcondpipeline  run the arm in a
+#                   subshell ahead of the read
+# kind=libcondbackground, libcondblock, libcondprocess, libcondfunctionparen,
+#                   libcondsubshellbody  run the arm outside the hook's own
+#                   shell ahead of the read: as a background job, in a
+#                   multi-line subshell, in a process substitution, through a
+#                   function called in parentheses, or in a function whose body
+#                   is a subshell
+# kind=libcondcommand, libcondbuiltin, libcondexec  call the arm after a prefix
+#                   that skips shell functions
+# kind=libcondreturn  returns from the arm's function ahead of the arm
+# kind=libcondguardelse  arms only in the `else` of the run-when-executed guard
 # kind=libifarm     calls the arm as an `if` condition ahead of the read
 # kind=libmainguard arms and reads inside `main`, called from the guard that
 #                   runs a script only when it is executed
@@ -219,6 +232,43 @@ write_hook() {
           libcondcase) printf 'case "$x" in y) %s ;; esac\n' "$arm" ;;
           libcondloop) printf 'for item in $x; do\n  %s\ndone\n' "$arm" ;;
         esac
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondparen | libcondsubst | libcondquoted | libcondtick | libcondpiped | libcondpipesource | libcondpipeline | libcondcommand | libcondbuiltin | libcondexec)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        case "$kind" in
+          libcondparen) printf '( %s ) || true\n' "$arm" ;;
+          libcondsubst) printf "x=\$(%s) || x=''\n" "$arm" ;;
+          libcondquoted) printf 'echo "$(%s)"\n' "$arm" ;;
+          libcondtick) printf "x=\`%s\` || x=''\n" "$arm" ;;
+          libcondpiped) printf 'echo x | %s\n' "$arm" ;;
+          libcondpipesource) printf '%s | cat\n' "$arm" ;;
+          libcondpipeline) printf 'echo x |\n%s\n' "$arm" ;;
+          libcondcommand) printf 'command %s\n' "$arm" ;;
+          libcondbuiltin) printf 'builtin %s\n' "$arm" ;;
+          libcondexec) printf 'exec %s\n' "$arm" ;;
+        esac
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondbackground | libcondblock | libcondprocess | libcondfunctionparen | libcondsubshellbody)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        case "$kind" in
+          libcondbackground) printf '%s &\nwait\n' "$arm" ;;
+          libcondblock) printf '(\n  %s\n) || true\n' "$arm" ;;
+          libcondprocess) printf 'cat <(%s)\n' "$arm" ;;
+          libcondfunctionparen) printf 'arm() {\n  %s\n}\n( arm ) || true\n' "$arm" ;;
+          libcondsubshellbody) printf 'arm() (\n  %s\n)\narm || true\n' "$arm" ;;
+        esac
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondreturn)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\narm() {\n'
+        printf '  [ -n "$fast" ] && return 0\n  %s\n}\n' "$arm"
+        printf 'arm\ngaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondguardelse)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        printf 'if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then\n  :\nelse\n  %s\nfi\n' "$arm"
         printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
         ;;
       libifarm)
@@ -453,13 +503,25 @@ expect_check() {
   write_settings "$fixture_directory" PreToolUse armed.sh later.sh
   expect_check 'a wrapper defined above the arm and called after it passes' 0 clean -- "$fixture_directory"
 
-  for kind in libcondarm libcondif libcondelse libcondand libcondor libcondchain libcondcase libcondloop; do
+  for kind in libcondarm libcondif libcondelse libcondand libcondor libcondchain libcondcase libcondloop \
+    libcondparen libcondsubst libcondquoted libcondtick libcondpiped libcondpipesource libcondpipeline \
+    libcondbackground libcondblock libcondprocess libcondfunctionparen libcondsubshellbody \
+    libcondreturn libcondguardelse; do
     fixture_directory="$(make_fixture "red-$kind")"
     write_hook "$fixture_directory" armed.sh armed
     write_hook "$fixture_directory" sometimes.sh "$kind"
     write_settings "$fixture_directory" PreToolUse armed.sh sometimes.sh
     expect_check "$kind: an arm only some path runs does not arm the read" 1 sometimes.sh \
       'does not run on every path' -- "$fixture_directory"
+  done
+
+  for kind in libcondcommand libcondbuiltin libcondexec; do
+    fixture_directory="$(make_fixture "red-$kind")"
+    write_hook "$fixture_directory" armed.sh armed
+    write_hook "$fixture_directory" skipped.sh "$kind"
+    write_settings "$fixture_directory" PreToolUse armed.sh skipped.sh
+    expect_check "$kind: a prefix that skips shell functions is no arm" 1 skipped.sh \
+      'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
   done
 
   fixture_directory="$(make_fixture clean-libifarm)"
@@ -486,6 +548,23 @@ expect_check() {
   printf '#!/bin/sh\ncase "$*" in *"function visit"*) exit 2 ;; esac\nexec %s "$@"\n' "$real_awk" >"$BATS_TEST_TMPDIR/bin/awk"
   chmod +x "$BATS_TEST_TMPDIR/bin/awk"
   PATH="$BATS_TEST_TMPDIR/bin:$PATH" expect_check 'a failed walk is not a clean result' 2 'could not read' -- "$fixture_directory"
+
+  # The first registered hook reads only through the shared reader, so the walk
+  # that decides whether it is a subject is the one that fails.
+  fixture_directory="$(make_fixture awk-failure-reader)"
+  write_hook "$fixture_directory" reader.sh libread
+  write_hook "$fixture_directory" readerarmed.sh libreadarmed
+  write_settings "$fixture_directory" PreToolUse reader.sh readerarmed.sh
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" expect_check 'a failed subject walk is not a no' 2 \
+    'could not read .claude/hooks/reader.sh' -- "$fixture_directory"
+
+  printf '#!/bin/sh\ncase "$*" in *probe*) exit 2 ;; esac\nexec %s "$@"\n' "$real_awk" >"$BATS_TEST_TMPDIR/bin/awk"
+  # The stub matches the probe's own variable, so the fixture path must not.
+  fixture_directory="$(make_fixture awk-failure-jq-use)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_settings "$fixture_directory" PreToolUse armed.sh
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" expect_check 'a failed jq-use probe is not a no' 2 \
+    'could not read .claude/hooks/armed.sh' -- "$fixture_directory"
 }
 
 # --- fail-closed discovery ---------------------------------------------------
