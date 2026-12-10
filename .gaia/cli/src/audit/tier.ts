@@ -198,8 +198,9 @@ export const branchChangesSince = (
 
 /**
  * What a specialist run's PR review may cover alone: the changes since the head
- * the last PR review read, from the newest specialist record that ran one, for a plan whose own seed is a
- * default record. Undefined leaves the whole pull request.
+ * the last PR review read (the head the record's review read up to when no head
+ * was kept), from the newest specialist record that ran one, for a plan whose
+ * own seed is a default record. Undefined leaves the whole pull request.
  */
 const specialistPrReview = (
   context: FlowContext,
