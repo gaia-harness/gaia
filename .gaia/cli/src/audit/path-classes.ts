@@ -155,11 +155,12 @@ export const globMatcher = (
   patterns.length === 0 ? () => false : picomatch([...patterns], {dot: true});
 
 /**
- * The instruction files' lines that mention `wiki/`, at HEAD. A wiki page is
- * named by them when its whole path occurs there: matching a known path rather
- * than parsing one out keeps a folder or file name with spaces or parentheses.
- * A pointer a branch adds only widens the class. Undefined when git cannot read
- * the instruction files.
+ * The instruction files' lines that mention `wiki/`, at the merge base and at
+ * HEAD. A wiki page is named by them when its whole path occurs there:
+ * matching a known path rather than parsing one out keeps a folder or file
+ * name with spaces or parentheses. Reading both only widens the class, so a
+ * pointer the branch added or removed still counts. Undefined when git cannot
+ * read the instruction files.
  */
 const instructionWikiMentions = (
   context: FlowContext,
@@ -174,6 +175,7 @@ const instructionWikiMentions = (
     '-F',
     '-e',
     'wiki/',
+    context.base,
     'HEAD',
     '--',
     ...instructionGlobs.map((glob) => `:(glob)${glob}`)
@@ -207,11 +209,16 @@ export const instructionProseFor = (
       mentions.includes(file));
 };
 
+// A symlink's blob is its target and a submodule's is a commit, so comparing
+// their text proves nothing.
+const LINK_MODES = new Set(['120000', '160000']);
+
 /**
- * The paths whose file mode `git diff` shows as changed (an added or deleted
- * file has no mode to change), or undefined when git cannot list them.
+ * The paths whose text the prose-only proof cannot judge: a changed file mode
+ * (an added or deleted file has no mode to change), or a symlink or submodule
+ * on either side. Undefined when git cannot list them.
  */
-export const modeChangedPaths = (
+export const unprovableModePaths = (
   context: FlowContext,
   range: string
 ): ReadonlySet<string> | undefined => {
@@ -231,7 +238,10 @@ export const modeChangedPaths = (
       .slice(1)
       .split(' ');
 
-    if (before !== after && before !== '000000' && after !== '000000') {
+    const isModeChange =
+      before !== after && before !== '000000' && after !== '000000';
+
+    if (isModeChange || LINK_MODES.has(before) || LINK_MODES.has(after)) {
       changed.add(records[index + 1] ?? '');
     }
   }

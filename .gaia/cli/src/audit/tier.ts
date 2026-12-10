@@ -10,8 +10,8 @@ import {
   changedPaths,
   fullAuditReasons,
   instructionProseFor,
-  modeChangedPaths,
   readPathClasses,
+  unprovableModePaths,
 } from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
@@ -141,12 +141,14 @@ const whyDeltaNotProse = (
     paths: readonly string[];
   }
 ): string | undefined => {
-  const modeChanged = modeChangedPaths(context, `${ancestor}..HEAD`);
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
 
-  if (modeChanged === undefined) return 'the file modes could not be read';
+  if (unprovable === undefined) return 'the file modes could not be read';
 
   for (const file of paths) {
-    if (modeChanged.has(file)) return `${file} changes its file mode`;
+    if (unprovable.has(file)) {
+      return `${file} changes its file mode, or is a link or submodule`;
+    }
 
     const why = whyNotProse({
       after: showAt(context, 'HEAD', file),

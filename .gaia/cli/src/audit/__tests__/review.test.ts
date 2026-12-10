@@ -5,11 +5,16 @@ import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {AuditStop} from '../model.js';
+import {runPrReview} from '../pr-review.js';
+import {publishVerdict} from '../publish.js';
+import {standingFindings} from '../review-scope.js';
 import {addFindings, runReview} from '../review.js';
+import {firstReviewRange} from '../scoped-review.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
+import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const MACHINERY = '/machinery';
@@ -333,6 +338,155 @@ test('a scoped review marks a finding in a file a handed security finding names 
     ['src/a.ts', true],
     ['src/b.ts', false],
   ]);
+  // Marked by its file alone, so the next run still re-checks it, unpublished.
+  expect(standingFindings(findings)).toEqual([
+    {
+      file: 'src/a.ts',
+      severity: 'Major',
+      summary: 'reported again',
+      unpublished: true,
+    },
+    {file: 'src/b.ts', severity: 'Minor', summary: 'unrelated'},
+  ]);
+});
+
+test('a finding marked security only by its file is never published, including when a later run re-checks it', async () => {
+  const byFile = 'an expired token is accepted at the callback';
+  const plain = 'the list renders its rows twice';
+  const earlier = setup({
+    results: [
+      reviewAnswer([
+        {file: 'src/a.ts', severity: 'Major', summary: byFile},
+        {file: 'src/b.ts', severity: 'Minor', summary: plain},
+      ]),
+    ],
+  });
+
+  earlier.effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
+    '{{CONTEXT_FILE}} {{PRIOR_FINDINGS_FILE}}\n'
+  );
+  earlier.context.state.findings = addFindings(earlier.context, 'review', [
+    {file: 'src/a.ts', security: true, severity: 'Major', summary: 'secret'},
+  ]);
+  earlier.context.state.findings[0]!.outcome = 'fixed';
+
+  const findings = await runReview(
+    earlier.context,
+    {
+      label: 'Fix review',
+      scope: {contextFile: '/c.diff', priorFindingsFile: '/p.json'},
+      step: 'fix-review-1',
+    },
+    'before...after'
+  );
+
+  expect(findings.map(({file, isSecurity}) => [file, isSecurity])).toEqual([
+    ['src/a.ts', true],
+    ['src/b.ts', false],
+  ]);
+
+  // Marked by its file alone, so the next run still re-checks it, unpublished.
+  const carried = standingFindings(findings);
+
+  expect(carried).toEqual([
+    {file: 'src/a.ts', severity: 'Major', summary: byFile, unpublished: true},
+    {file: 'src/b.ts', severity: 'Minor', summary: plain},
+  ]);
+
+  // The later run: each of its reviewers reports again whatever it was handed,
+  // with no security mark of its own.
+  const {context, effects} = setup();
+  const temporary = '/scratch/pr-review';
+  const answer = effects.run.bind(effects);
+
+  context.effects = {
+    ...effects,
+    run: (command, args, options) =>
+      command === 'mktemp' ?
+        ok(`${temporary}\n`)
+      : answer(command, args, options),
+  };
+
+  for (const name of ['review-delta', 'pr-review']) {
+    effects.files.set(
+      `${MACHINERY}/.gaia/audit/prompts/${name}.md`,
+      `${name}\n`
+    );
+  }
+
+  context.state.tier = {
+    ancestor: 'a'.repeat(40),
+    isPrReviewed: true,
+    isSpecialistSeed: true,
+    paths: ['src/a.ts', 'src/b.ts'],
+    priorFindings: carried,
+    reason: 'changes since aaaaaaaaa',
+    tier: 'delta',
+  };
+
+  const {range, scope} = firstReviewRange(context);
+  const handedTo = (label: string): string =>
+    effects.files.get(`${context.auditFolder}/${label}-prior-findings.json`) ??
+    '[]';
+
+  context.call = async (spec) => {
+    if (spec.kind !== 'pr-review') {
+      return callResult({result: handedTo('review')});
+    }
+
+    effects.files.set(`${temporary}/pr-review.json`, handedTo('pr-review'));
+
+    return callResult({});
+  };
+
+  await runReview(context, {label: 'Review', scope, step: 'review'}, range);
+  await runPrReview(context);
+
+  // The later run did re-check it.
+  expect(context.state.findings.map(({summary: text}) => text)).toContain(
+    byFile
+  );
+
+  // The PR review was handed the earlier findings too, not an empty list.
+  expect(
+    context.state.findings
+      .filter(({source}) => source === 'pr-review')
+      .map(({summary: text}) => text)
+  ).toContain(plain);
+
+  const published = fakeEffects({
+    onRun: (call) => {
+      if (isGh(call, 'repo')) return ok('owner/repository\n');
+
+      return isGh(call, 'pr', 'view') ? ok(`${HEAD}\n`) : undefined;
+    },
+  });
+
+  publishVerdict(
+    contextFor(published),
+    summary({
+      findings: context.state.findings,
+      isReviewed: true,
+      reason: 'findings still stand',
+      verdict: 'parked',
+    })
+  );
+
+  const comment = published.files.get(`${FOLDER}/pr-comment.md`);
+
+  expect(comment).toContain(plain);
+  expect(comment).not.toContain(byFile);
+  expect(JSON.stringify(published.runs.map((run) => run.args))).not.toContain(
+    byFile
+  );
+
+  // The run after that is told the same.
+  expect(
+    standingFindings(context.state.findings).filter(
+      (finding) => finding.summary === byFile && finding.unpublished !== true
+    )
+  ).toEqual([]);
 });
 
 test('addFindings numbers on from the findings a source already has', () => {

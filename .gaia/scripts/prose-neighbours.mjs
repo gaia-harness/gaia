@@ -137,7 +137,11 @@ const unquote = (quoted) =>
 
 /** The range's changed lines: added lines with their new line numbers, removed lines' text. */
 const changedLines = (root, range) => {
-  const diff = git(root, ['diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', range]);
+  // The parse below needs git's stock shape, whatever the user's settings say.
+  const diff = git(root, [
+    'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames', '--no-ext-diff',
+    '--src-prefix=a/', '--dst-prefix=b/', range,
+  ]);
   if (diff.status !== 0) fail(3, `git diff ${range} failed: ${diff.stderr.trim()}`);
   const added = [];
   const removed = [];
@@ -275,7 +279,8 @@ const main = () => {
     writeFileSync(patternFile, `${[...literals].join('\n')}\n`);
     grep = git(options.root, [
       // -z, so a path git would C-quote arrives as the file it names.
-      'grep', '-z', '-n', '-I', '-F', '-w', '--no-color', '-f', patternFile,
+      // --no-column: `grep.column` would add a field to each row.
+      'grep', '-z', '-n', '--no-column', '-I', '-F', '-w', '--no-color', '-f', patternFile,
       '--', '.', ...EXCLUDED_PATHSPECS,
     ]);
   } finally {

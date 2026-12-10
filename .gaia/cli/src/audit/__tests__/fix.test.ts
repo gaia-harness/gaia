@@ -6,7 +6,7 @@ import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {fail} from './fake-effects.js';
+import {fail, ok} from './fake-effects.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -381,6 +381,55 @@ describe('runFix', () => {
     expect(resets(effects.runs)).toBe(1);
     expect(context.state.fixes[0]?.outcome).toMatch(/commit refused/);
   });
+
+  // Each file's edit changes a comment alone, so only its path can refuse it.
+  test.each([
+    ['.claude/hooks/x.sh', 'protected'],
+    ['.gaia/scripts/x-lib.sh', 'an enforcement path'],
+  ])(
+    'a prose-tier fix that edits %s, %s, is refused and never committed',
+    async (file, kind) => {
+      const world = newWorld({
+        enforcementPaths: ['.gaia/scripts/x-lib.sh'],
+        protectedPaths: ['.claude/hooks/x.sh'],
+      });
+      const effects = worldEffects(world);
+      const {call} = scriptedCalls([fixer(world, effects, {changes: [file]})]);
+      const context = flowContext(effects, call);
+      const {files, run, runs} = effects;
+
+      files.set(`/tree/${file}`, '# the new comment\n:\n');
+
+      effects.run = (command, args, options) => {
+        if (command === 'git' && args.includes('status')) {
+          return ok(world.changed.map((path) => ` M ${path}\0`).join(''));
+        }
+
+        return command === 'git' && args.includes(`HEAD:${file}`) ?
+            ok('# the old comment\n:\n')
+          : run(command, args, options);
+      };
+      context.state.tier = {
+        ancestor: 'a'.repeat(40),
+        isPrReviewed: true,
+        isSpecialistSeed: false,
+        paths: ['src/a.ts'],
+        priorFindings: [],
+        reason: 'prose only since aaaaaaaaa',
+        tier: 'prose',
+      };
+
+      const target = finding();
+      const outcome = await runFix(context, 'prose', [target]);
+
+      expect(outcome.abandoned?.message).toContain(`${file} is ${kind}`);
+      expect(outcome.isCommitted).toBe(false);
+      expect(commits(world)).toEqual([]);
+      expect(world.runs.filter((argv) => argv.includes('push'))).toEqual([]);
+      expect(resets(runs)).toBe(1);
+      expect(target.outcome).toBe('open');
+    }
+  );
 });
 
 const runWith = async (

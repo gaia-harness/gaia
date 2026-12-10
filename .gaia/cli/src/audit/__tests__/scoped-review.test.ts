@@ -195,6 +195,37 @@ describe('fixReviewRange', () => {
     });
   });
 
+  test('a scope git cannot write reviews the whole branch, and a first review stops calling itself delta', () => {
+    const context = scopedContext();
+    const effects = context.effects as ReturnType<typeof fakeEffects>;
+    const run = effects.run.bind(effects);
+
+    context.effects = {
+      ...effects,
+      run: (command, args, options) =>
+        args.includes('check-attr') ?
+          {exitCode: 129, stderr: 'unknown option', stdout: ''}
+        : run(command, args, options),
+    };
+
+    expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+      range: 'base...HEAD',
+    });
+
+    context.state.tier = {
+      ancestor: ANCESTOR,
+      isPrReviewed: false,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      reason: 'changes since aaaaaaaaa',
+      tier: 'delta',
+    };
+
+    expect(firstReviewRange(context)).toEqual({range: 'base...HEAD'});
+    expect(context.state.tier.tier).toBe('full');
+  });
+
   test('a merge base without the scoped prompt reviews the fix range as before', () => {
     expect(
       fixReviewRange(

@@ -46,7 +46,11 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
     from: since.ancestor,
     label: 'pr-review',
     paths,
-    priorFindings: since.priorFindings,
+    // The PR review's findings are not marked security by file, so it is never
+    // handed one that must stay unpublished.
+    priorFindings: since.priorFindings.filter(
+      (finding) => finding.unpublished !== true
+    ),
     to: 'HEAD',
   });
   const delta =

@@ -153,6 +153,13 @@ describe('whyNotProse: changes that are not', () => {
       'a.ts changes a directive comment',
     ],
     [
+      'a line directive moved from its own line onto the code line above',
+      'a.ts',
+      'foo();\n// eslint-disable-line no-console\n',
+      'foo(); // eslint-disable-line no-console\n',
+      'a.ts changes a directive comment',
+    ],
+    [
       'a shellcheck directive moved to another command',
       'a.sh',
       '# shellcheck disable=SC2086\necho $a\necho $b\n',

@@ -15,6 +15,7 @@ import {
   approvedLines,
   approvedWordingCheck,
   askAboutApprovedWording,
+  fixTreeChecks,
   proseOnlyCheck,
 } from '../fix-guards.js';
 import type {FlowContext} from '../state.js';
@@ -76,6 +77,16 @@ beforeEach(() => {
   write('src/a.ts', 'export const a = 1; // one\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
+  // The merge-base copies that name no protected or enforcement path here.
+  mkdirSync(path.join(scratch, '.gaia/scripts'), {recursive: true});
+  writeFileSync(
+    path.join(scratch, '.gaia/scripts/autonomy-lib.sh'),
+    'autonomy_protected_globs() { printf "guarded/**"; }\nautonomy_protected_match() { return 1; }\n'
+  );
+  writeFileSync(
+    path.join(scratch, '.gaia/scripts/audit-fix-verify-state-lib.sh'),
+    "ENFORCEMENT_PATHS=('enforced.sh')\n"
+  );
 });
 
 afterEach(() => {
@@ -218,6 +229,9 @@ describe('approvedWordingCheck', () => {
 
 const notInstruction = (): boolean => false;
 
+const checkAll = (label: string): (string | undefined)[] =>
+  fixTreeChecks(context(''), label).map((check) => check(context(''))?.message);
+
 describe('proseOnlyCheck', () => {
   test('passes a comment-only edit', () => {
     write('src/a.ts', 'export const a = 1; // the first\n');
@@ -240,6 +254,15 @@ describe('proseOnlyCheck', () => {
     expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
       'src/a.ts changes its file mode'
     );
+  });
+
+  test("the prose loop's fix is held to prose in any tier, other fixes are not", () => {
+    write('src/a.ts', 'export const a = 2; // one\n');
+
+    expect(checkAll('prose')).toContain(
+      'the prose fix is not prose only: src/a.ts changes code'
+    );
+    expect(checkAll('review').filter(Boolean)).toEqual([]);
   });
 
   test('refuses a new file, which the uncommitted listing includes', () => {

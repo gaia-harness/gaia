@@ -28085,6 +28085,10 @@ var trustedMachineryPaths = [
   ".claude/hooks/block-secrets-write.sh",
   ".claude/hooks/lib/cross-repo-refusal.sh"
 ];
+var optionalMachineryPaths = [
+  ".gaia/scripts/prose-neighbours.mjs",
+  ".gaia/scripts/cleanse/cross-file-blocks.mjs"
+];
 var machineryArchivePathspecs = () => [
   ...new Set(
     trustedMachineryPaths.map(
@@ -28260,7 +28264,12 @@ var recordFindingSchema = external_exports.strictObject({
   file: external_exports.string(),
   line: external_exports.number().int().optional(),
   severity: external_exports.literal(severities),
-  summary: external_exports.string()
+  summary: external_exports.string(),
+  /**
+   * Marked security only because its file held a security finding: re-checked
+   * by the next run, and still never published.
+   */
+  unpublished: external_exports.literal(true).optional()
 });
 var recordRoutes = [...auditRoutes, "none"];
 var requirementSchema = external_exports.object({
@@ -30234,6 +30243,7 @@ var instructionWikiMentions = (context, instructionGlobs) => {
     "-F",
     "-e",
     "wiki/",
+    context.base,
     "HEAD",
     "--",
     ...instructionGlobs.map((glob) => `:(glob)${glob}`)
@@ -30248,7 +30258,8 @@ var instructionProseFor = (context, classes) => {
   if (mentions === void 0) return () => true;
   return (file2) => matches(file2) || file2.startsWith("wiki/") && file2.endsWith(".md") && mentions.includes(file2);
 };
-var modeChangedPaths = (context, range) => {
+var LINK_MODES = /* @__PURE__ */ new Set(["120000", "160000"]);
+var unprovableModePaths = (context, range) => {
   const diff = git(
     context,
     ...gitZArgs("diff", ["--raw", "--no-renames", range])
@@ -30258,7 +30269,8 @@ var modeChangedPaths = (context, range) => {
   const changed2 = /* @__PURE__ */ new Set();
   for (let index = 0; index + 1 < records.length; index += 2) {
     const [before = "", after = ""] = (records[index] ?? "").slice(1).split(" ");
-    if (before !== after && before !== "000000" && after !== "000000") {
+    const isModeChange = before !== after && before !== "000000" && after !== "000000";
+    if (isModeChange || LINK_MODES.has(before) || LINK_MODES.has(after)) {
       changed2.add(records[index + 1] ?? "");
     }
   }
@@ -30286,6 +30298,7 @@ var changedPaths2 = (context, range) => {
 };
 
 // src/audit/comment-strip.ts
+var placementOf = (before, after) => `${before.trim() !== ""}:${after.trim() !== ""}`;
 var codeWeight = (code) => code.replaceAll(/\s/g, "").length;
 var REGEX_PRECEDER = /^$|[(,=:[!&|?{};+\-*%<>~^]$/;
 var REGEX_KEYWORD = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
@@ -30351,13 +30364,20 @@ var readRegex = (state) => {
   return keepLiteral(state, cursor);
 };
 var readComment = (state, isBlock) => {
-  const { anchors, code, comments, index, text } = state;
+  const { anchors, code, comments, index, placements, text } = state;
   const close = isBlock ? text.indexOf("*/", index + 2) : text.indexOf("\n", index);
   if (isBlock && close === -1) return false;
   const end = isBlock ? close + 2 : close === -1 ? text.length : close;
   const comment = text.slice(index, end);
+  const lineEnd = text.indexOf("\n", end);
   comments.push(comment);
   anchors.push(codeWeight(code));
+  placements.push(
+    placementOf(
+      text.slice(text.lastIndexOf("\n", index - 1) + 1, index),
+      text.slice(end, lineEnd === -1 ? text.length : lineEnd)
+    )
+  );
   if (isBlock) state.code += comment.includes("\n") ? "\n" : " ";
   state.index = end;
   return true;
@@ -30400,6 +30420,7 @@ var stripScript = (text) => {
     comments: [],
     index: 0,
     literals: [],
+    placements: [],
     templates: [],
     text
   };
@@ -30409,7 +30430,8 @@ var stripScript = (text) => {
   return state.templates.length === 0 ? {
     anchors: state.anchors,
     code: [collapseLines(state.code), ...state.literals].join("\0"),
-    comments: state.comments
+    comments: state.comments,
+    placements: state.placements
   } : void 0;
 };
 
@@ -30527,6 +30549,7 @@ var readShellLine = (state, line) => {
   if (scan.comment !== void 0) {
     state.comments.push(scan.comment);
     state.anchors.push(codeWeight(state.kept.join("")) + codeWeight(scan.code));
+    state.placements.push(placementOf(scan.code, ""));
   }
   state.heredoc = scan.heredoc;
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
@@ -30548,6 +30571,7 @@ var stripShell = (text) => {
     isContinuation: false,
     isWordOpen: false,
     kept: lines2.slice(0, bodyStart),
+    placements: [],
     stack: []
   };
   for (const line of lines2.slice(bodyStart)) {
@@ -30560,7 +30584,8 @@ var stripShell = (text) => {
   return state.heredoc === void 0 && state.stack.length === 0 ? {
     anchors: state.anchors,
     code: state.kept.join("\n"),
-    comments: state.comments
+    comments: state.comments,
+    placements: state.placements
   } : void 0;
 };
 
@@ -30586,11 +30611,13 @@ var isBlockBody = (line, indent2, blockIndent) => blockIndent !== void 0 && (lin
 var keepYamlLine = (scan, {
   anchors,
   comments,
-  kept
+  kept,
+  placements
 }) => {
   if (scan.comment !== void 0) {
     comments.push(scan.comment);
     anchors.push(codeWeight(kept.join("")) + codeWeight(scan.code));
+    placements.push(placementOf(scan.code, ""));
   }
   const code = scan.code.trimEnd();
   if (code !== "" || scan.comment === void 0) kept.push(code);
@@ -30599,6 +30626,7 @@ var stripYaml = (text) => {
   const anchors = [];
   const comments = [];
   const kept = [];
+  const placements = [];
   let blockIndent;
   for (const line of text.split("\n")) {
     const indent2 = line.length - line.trimStart().length;
@@ -30608,10 +30636,10 @@ var stripYaml = (text) => {
       const scan = scanYamlLine(line);
       if (scan === void 0) return void 0;
       blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent2 : void 0;
-      keepYamlLine(scan, { anchors, comments, kept });
+      keepYamlLine(scan, { anchors, comments, kept, placements });
     }
   }
-  return { anchors, code: kept.join("\n"), comments };
+  return { anchors, code: kept.join("\n"), comments, placements };
 };
 
 // src/audit/prose-only.ts
@@ -30631,7 +30659,9 @@ var stripperFor = (file2) => {
 };
 var isDirective = (file2, comment) => DIRECTIVE.test(comment) || JAVASCRIPT_FAMILY.test(file2) && JSDOC_TYPE.test(comment);
 var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
-  (comment, index) => isDirective(file2, comment) ? [`${stripped.anchors[index] ?? -1}\0${comment}`] : []
+  (comment, index) => isDirective(file2, comment) ? [
+    `${stripped.anchors[index] ?? -1}\0${stripped.placements[index] ?? ""}\0${comment}`
+  ] : []
 ).toSorted((left, right) => left.localeCompare(right));
 var whyNotProse = ({
   after,
@@ -30761,10 +30791,12 @@ var whyDeltaNotProse = (context, {
   isInstruction,
   paths
 }) => {
-  const modeChanged = modeChangedPaths(context, `${ancestor}..HEAD`);
-  if (modeChanged === void 0) return "the file modes could not be read";
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+  if (unprovable === void 0) return "the file modes could not be read";
   for (const file2 of paths) {
-    if (modeChanged.has(file2)) return `${file2} changes its file mode`;
+    if (unprovable.has(file2)) {
+      return `${file2} changes its file mode, or is a link or submodule`;
+    }
     const why = whyNotProse({
       after: showAt(context, "HEAD", file2),
       before: showAt(context, ancestor, file2),
@@ -31005,12 +31037,24 @@ var addFindings = (context, source, raw) => {
   findings.push(...added);
   return added;
 };
-var handedSecurityFiles = (context) => new Set(
-  context.state.findings.filter((finding) => finding.isSecurity && finding.outcome !== "refuted").map((finding) => finding.file)
-);
+var handedSecurityFiles = (context) => {
+  const { findings, tier } = context.state;
+  const carried = tier === void 0 || tier.tier === "full" ? [] : tier.priorFindings;
+  return new Set(
+    [
+      ...findings.filter(
+        (finding) => finding.isSecurity && finding.outcome !== "refuted"
+      ),
+      ...carried.filter((finding) => finding.unpublished === true)
+    ].map((finding) => finding.file)
+  );
+};
 var markSecurity = (findings, securityFiles) => {
   for (const finding of findings) {
-    if (securityFiles.has(finding.file)) finding.isSecurity = true;
+    if (!finding.isSecurity && securityFiles.has(finding.file)) {
+      finding.isSecurity = true;
+      finding.isSecurityByFile = true;
+    }
   }
   return findings;
 };
@@ -31479,18 +31523,22 @@ var needsCode = (why) => new FixAbandoned(
   "its repair needs a code change",
   { kind: "needs-code", why }
 );
-var proseOnlyCheck = (isInstruction) => (context) => {
+var proseOnlyCheck = (isInstruction, { isAudited = false } = {}) => (context) => {
   const paths = uncommittedPaths(context);
   if (paths === void 0) {
     return needsCode("the changed paths could not be read");
   }
-  const modeChanged = modeChangedPaths(context, "HEAD");
-  if (modeChanged === void 0) {
+  const [reason] = isAudited ? [] : fullAuditReasons(context, paths);
+  if (reason !== void 0) return needsCode(reason);
+  const unprovable = unprovableModePaths(context, "HEAD");
+  if (unprovable === void 0) {
     return needsCode("the file modes could not be read");
   }
   for (const file2 of paths) {
-    if (modeChanged.has(file2)) {
-      return needsCode(`${file2} changes its file mode`);
+    if (unprovable.has(file2)) {
+      return needsCode(
+        `${file2} changes its file mode, or is a link or submodule`
+      );
     }
     const why = whyNotProse({
       after: context.effects.readFile(path25.join(context.root, file2)),
@@ -31502,13 +31550,15 @@ var proseOnlyCheck = (isInstruction) => (context) => {
   }
   return void 0;
 };
-var fixTreeChecks = (context) => {
-  if (context.state.tier?.tier !== "prose") return [approvedWordingCheck];
-  const isInstruction = instructionProseFor(
-    context,
-    readPathClasses(context.effects, context.machineryRoot)
-  );
-  return [approvedWordingCheck, proseOnlyCheck(isInstruction)];
+var fixTreeChecks = (context, label) => {
+  if (context.state.tier?.tier === "prose") {
+    const isInstruction = instructionProseFor(
+      context,
+      readPathClasses(context.effects, context.machineryRoot)
+    );
+    return [approvedWordingCheck, proseOnlyCheck(isInstruction)];
+  }
+  return label === "prose" ? [approvedWordingCheck, proseOnlyCheck(() => false, { isAudited: true })] : [approvedWordingCheck];
 };
 
 // src/audit/fix-security.ts
@@ -31934,7 +31984,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
-  for (const check3 of fixTreeChecks(session.context)) {
+  for (const check3 of fixTreeChecks(session.context, label)) {
     const problem = check3(session.context);
     if (problem !== void 0) throw problem;
   }
@@ -32232,12 +32282,17 @@ var toRecordFinding = ({
   severity,
   summary
 });
-var standingFindings = (findings) => findings.filter(
-  (finding) => !finding.isSecurity && finding.outcome !== "fixed" && finding.outcome !== "refuted"
-).map((finding) => toRecordFinding(finding));
-var fixReviewFindings = (findings) => findings.filter((finding) => finding.outcome !== "refuted").map((finding) => ({
+var isCarried = (finding) => !finding.isSecurity || finding.isSecurityByFile === true;
+var toCarriedFinding = (finding) => ({
   ...toRecordFinding(finding),
-  ...finding.isSecurity ? { security: true } : {}
+  ...finding.isSecurityByFile === true ? { unpublished: true } : {}
+});
+var standingFindings = (findings) => findings.filter(
+  (finding) => isCarried(finding) && finding.outcome !== "fixed" && finding.outcome !== "refuted"
+).map((finding) => toCarriedFinding(finding));
+var fixReviewFindings = (findings) => findings.filter((finding) => finding.outcome !== "refuted").map((finding) => ({
+  ...toCarriedFinding(finding),
+  ...finding.isSecurity && finding.isSecurityByFile !== true ? { security: true } : {}
 }));
 
 // src/audit/pr-review.ts
@@ -32253,7 +32308,11 @@ var narrowToDelta = (context, bundle) => {
     from: since.ancestor,
     label: "pr-review",
     paths,
-    priorFindings: since.priorFindings,
+    // The PR review's findings are not marked security by file, so it is never
+    // handed one that must stay unpublished.
+    priorFindings: since.priorFindings.filter(
+      (finding) => finding.unpublished !== true
+    ),
     to: "HEAD"
   });
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
@@ -32408,9 +32467,12 @@ var proseOutputSchema = external_exports.object({
   )
 });
 var PROSE_CHECK_OUTPUT_SCHEMA = external_exports.toJSONSchema(proseOutputSchema);
+var truncatedListSchema = external_exports.object({ truncated: external_exports.boolean() });
 var PROSE_SOURCE = "prose-check";
 var MAXIMUM_PROSE_ROUNDS = 3;
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
+var NEIGHBOURS_MAXIMUM_FILES = "100";
+var NEIGHBOURS_MAXIMUM_LINES = "2000";
 var PROSE_DIRECTION = "A prose finding: the sentence is the defect. Make the replacement its failure_mode gives, editing only that text or the neighbouring prose it contradicts; change no code.";
 var proseCheckSteps = { runFix, runGate };
 var unchecked = (context, why) => {
@@ -32423,6 +32485,12 @@ var unchecked = (context, why) => {
   logEvent(context, { kind: "prose-check-failed", why });
 };
 var park = (reason) => new AuditStop("parked", reason.slice(0, 300));
+var recordPartialNeighbours = (context, kind, summary) => {
+  const { leftovers } = context.state;
+  logEvent(context, { kind });
+  if (leftovers.some((leftover) => leftover.class === `audit-${kind}`)) return;
+  leftovers.push({ class: `audit-${kind}`, line: 0, path: "-", summary });
+};
 var writeNeighbours = (context, range, step) => {
   const file2 = path30.join(context.auditFolder, `${step}-neighbours.json`);
   const lister = path30.join(
@@ -32431,11 +32499,26 @@ var writeNeighbours = (context, range, step) => {
   );
   if (context.effects.readFile(lister) === void 0) {
     context.effects.writeFile(file2, '{"neighbours": []}\n');
+    recordPartialNeighbours(
+      context,
+      "prose-neighbours-missing",
+      "the prose check read no neighbouring prose: the merge base has no lister"
+    );
     return file2;
   }
   const listed = context.effects.run(
     "node",
-    [lister, "--root", context.root, "--range", range],
+    [
+      lister,
+      "--root",
+      context.root,
+      "--range",
+      range,
+      "--max-df",
+      NEIGHBOURS_MAXIMUM_FILES,
+      "--max-lines",
+      NEIGHBOURS_MAXIMUM_LINES
+    ],
     { timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS }
   );
   if (listed.exitCode !== 0) {
@@ -32449,6 +32532,13 @@ var writeNeighbours = (context, range, step) => {
     );
   }
   context.effects.writeFile(file2, listed.stdout);
+  if (truncatedListSchema.safeParse(parseJson(listed.stdout)).data?.truncated === true) {
+    recordPartialNeighbours(
+      context,
+      "prose-neighbours-truncated",
+      `the prose check read a truncated neighbours list for ${range}`
+    );
+  }
   return file2;
 };
 var check2 = async (context, range, step) => {
@@ -32837,6 +32927,11 @@ var firstReviewRange = (context) => {
   });
   if (scope === void 0) {
     logEvent(context, { kind: "scope-unreadable", step: "review" });
+    context.state.tier = {
+      ...plan.prReviewSince === void 0 ? {} : { prReviewSince: plan.prReviewSince },
+      reason: "the delta scope could not be read",
+      tier: "full"
+    };
     return wholeBranch(context);
   }
   return { range: `${plan.ancestor}..HEAD`, scope };
@@ -32857,6 +32952,10 @@ var fixReviewRange = (context, step, fix) => {
     priorFindings: fixReviewFindings(context.state.findings),
     to: fix.after
   });
+  if (scope === void 0) {
+    logEvent(context, { kind: "scope-unreadable", step });
+    return wholeBranch(context);
+  }
   return { range, scope };
 };
 
@@ -33055,7 +33154,7 @@ var runFlow = async (context, steps = flowSteps) => {
 };
 
 // src/audit/signal.ts
-var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || LEGACY_SIGNAL_FILES.includes(file2) || trustedMachineryPaths.some(
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || LEGACY_SIGNAL_FILES.includes(file2) || optionalMachineryPaths.includes(file2) || trustedMachineryPaths.some(
   (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
 );
 var MAXIMUM_NAMED_PATHS = 3;
@@ -35178,7 +35277,7 @@ var tierFields = (published, verdict) => {
       // A fix no review read leaves `fixed` a claim, so the next delta
       // re-checks those too.
       ...unreadSince === void 0 ? standingFindings(published.findings) : fixReviewFindings(
-        published.findings.filter((finding) => !finding.isSecurity)
+        published.findings.filter((finding) => isCarried(finding))
       )
     ],
     pr_reviewed: published.isPrReviewed === true || isNarrow && plan.isPrReviewed,

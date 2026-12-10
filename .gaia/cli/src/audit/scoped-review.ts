@@ -32,6 +32,15 @@ export const firstReviewRange = (context: FlowContext): ScopedRange => {
 
   if (scope === undefined) {
     logEvent(context, {kind: 'scope-unreadable', step: 'review'});
+    // The whole branch is reviewed, so the record and comment must not say
+    // delta.
+    context.state.tier = {
+      ...(plan.prReviewSince === undefined ?
+        {}
+      : {prReviewSince: plan.prReviewSince}),
+      reason: 'the delta scope could not be read',
+      tier: 'full',
+    };
 
     return wholeBranch(context);
   }
@@ -72,6 +81,13 @@ export const fixReviewRange = (
     priorFindings: fixReviewFindings(context.state.findings),
     to: fix.after,
   });
+
+  // A fix review without its hunks and prior findings would re-check nothing.
+  if (scope === undefined) {
+    logEvent(context, {kind: 'scope-unreadable', step});
+
+    return wholeBranch(context);
+  }
 
   return {range, scope};
 };

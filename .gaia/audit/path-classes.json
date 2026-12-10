@@ -5,7 +5,9 @@
     "**/*.sh",
     "**/*.bats",
     ".claude/hooks/**",
-    ".claude/settings.json"
+    ".claude/settings.json",
+    ".gaia/audit/path-classes.json",
+    ".gaia/autonomy-protected-paths.json"
   ],
   "maintainerAudited": [
     ".gaia/scripts/lib/*.awk",
@@ -78,7 +80,9 @@
     "**/CLAUDE.md",
     "**/CLAUDE.local.md",
     ".gaia/audit/prompts/**",
-    ".gaia/migrations/**"
+    ".gaia/migrations/**",
+    ".gaia/templates/**/SKILL.md",
+    ".gaia/templates/**/references/**"
   ],
   "specialist": [
     ".github/workflows/**",

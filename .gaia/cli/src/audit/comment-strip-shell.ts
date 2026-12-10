@@ -1,5 +1,5 @@
 /** The shell comment stripper; `comment-strip.ts` states the strippers' contract. */
-import {codeWeight} from './comment-strip.js';
+import {codeWeight, placementOf} from './comment-strip.js';
 import type {Stripped} from './comment-strip.js';
 
 const BOUNDARY = /[ \t;|&(]/;
@@ -219,6 +219,7 @@ type ShellState = {
   /** The continued line ends inside a word, which the next line extends. */
   isWordOpen: boolean;
   kept: string[];
+  placements: string[];
   stack: ShellStack;
 };
 
@@ -258,6 +259,7 @@ const readShellLine = (state: ShellState, line: string): boolean => {
   if (scan.comment !== undefined) {
     state.comments.push(scan.comment);
     state.anchors.push(codeWeight(state.kept.join('')) + codeWeight(scan.code));
+    state.placements.push(placementOf(scan.code, ''));
   }
   state.heredoc = scan.heredoc;
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
@@ -295,6 +297,7 @@ export const stripShell = (text: string): Stripped | undefined => {
     isContinuation: false,
     isWordOpen: false,
     kept: lines.slice(0, bodyStart),
+    placements: [],
     stack: [],
   };
 
@@ -311,6 +314,7 @@ export const stripShell = (text: string): Stripped | undefined => {
         anchors: state.anchors,
         code: state.kept.join('\n'),
         comments: state.comments,
+        placements: state.placements,
       }
     : undefined;
 };

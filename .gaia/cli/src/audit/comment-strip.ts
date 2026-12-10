@@ -11,9 +11,19 @@
  * carries no meaning in the language give the same string. `anchors[i]` places
  * `comments[i]` in that code: the count of non-whitespace code characters
  * before it, so a comment moved past code gets a new anchor and one moved only
- * across whitespace keeps it.
+ * across whitespace keeps it. `placements[i]` says whether code shares the
+ * comment's line before and after it, which the anchor cannot: a line break is
+ * whitespace to it.
  */
-export type Stripped = {anchors: number[]; code: string; comments: string[]};
+export type Stripped = {
+  anchors: number[];
+  code: string;
+  comments: string[];
+  placements: string[];
+};
+
+export const placementOf = (before: string, after: string): string =>
+  `${before.trim() !== ''}:${after.trim() !== ''}`;
 
 /** The non-whitespace characters of a piece of code, which anchors count. */
 export const codeWeight = (code: string): number =>
@@ -33,6 +43,7 @@ type ScriptState = {
   index: number;
   /** String, template and regular expression text, kept exactly as written. */
   literals: string[];
+  placements: string[];
   /** The brace depth each open template substitution closes at, innermost last. */
   templates: number[];
   text: string;
@@ -125,7 +136,7 @@ const readRegex = (state: ScriptState): boolean => {
 };
 
 const readComment = (state: ScriptState, isBlock: boolean): boolean => {
-  const {anchors, code, comments, index, text} = state;
+  const {anchors, code, comments, index, placements, text} = state;
   const close =
     isBlock ? text.indexOf('*/', index + 2) : text.indexOf('\n', index);
 
@@ -138,8 +149,16 @@ const readComment = (state: ScriptState, isBlock: boolean): boolean => {
 
   const comment = text.slice(index, end);
 
+  const lineEnd = text.indexOf('\n', end);
+
   comments.push(comment);
   anchors.push(codeWeight(code));
+  placements.push(
+    placementOf(
+      text.slice(text.lastIndexOf('\n', index - 1) + 1, index),
+      text.slice(end, lineEnd === -1 ? text.length : lineEnd)
+    )
+  );
   // A block comment separates tokens, and one spanning lines is also the line
   // break automatic semicolon insertion reads; a line comment ends at its
   // newline.
@@ -212,6 +231,7 @@ export const stripScript = (text: string): Stripped | undefined => {
     comments: [],
     index: 0,
     literals: [],
+    placements: [],
     templates: [],
     text,
   };
@@ -225,6 +245,7 @@ export const stripScript = (text: string): Stripped | undefined => {
         anchors: state.anchors,
         code: [collapseLines(state.code), ...state.literals].join('\u0000'),
         comments: state.comments,
+        placements: state.placements,
       }
     : undefined;
 };

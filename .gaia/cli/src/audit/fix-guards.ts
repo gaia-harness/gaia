@@ -8,9 +8,10 @@ import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {
+  fullAuditReasons,
   instructionProseFor,
-  modeChangedPaths,
   readPathClasses,
+  unprovableModePaths,
 } from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
 import type {Finding, FlowContext} from './state.js';
@@ -264,9 +265,16 @@ const needsCode = (why: string): FixAbandoned =>
     {kind: 'needs-code', why}
   );
 
-/** A check that the fix changed only prose, as the prose tier requires. */
+/**
+ * A check that the fix changed only prose. A prose-tier run also refuses a
+ * protected or enforcement path, which only a full audit may carry;
+ * `isAudited` says this run already is one.
+ */
 export const proseOnlyCheck =
-  (isInstruction: (file: string) => boolean): FixTreeCheck =>
+  (
+    isInstruction: (file: string) => boolean,
+    {isAudited = false}: {isAudited?: boolean} = {}
+  ): FixTreeCheck =>
   (context) => {
     const paths = uncommittedPaths(context);
 
@@ -274,15 +282,21 @@ export const proseOnlyCheck =
       return needsCode('the changed paths could not be read');
     }
 
-    const modeChanged = modeChangedPaths(context, 'HEAD');
+    const [reason] = isAudited ? [] : fullAuditReasons(context, paths);
 
-    if (modeChanged === undefined) {
+    if (reason !== undefined) return needsCode(reason);
+
+    const unprovable = unprovableModePaths(context, 'HEAD');
+
+    if (unprovable === undefined) {
       return needsCode('the file modes could not be read');
     }
 
     for (const file of paths) {
-      if (modeChanged.has(file)) {
-        return needsCode(`${file} changes its file mode`);
+      if (unprovable.has(file)) {
+        return needsCode(
+          `${file} changes its file mode, or is a link or submodule`
+        );
       }
 
       const why = whyNotProse({
@@ -299,16 +313,25 @@ export const proseOnlyCheck =
   };
 
 /**
- * The checks every fix's tree must pass: approved wording always, and in a
- * prose-only run, that the fix is prose only.
+ * The checks every fix's tree must pass: approved wording always, and for a
+ * prose-only run or the prose loop's fix (label `prose`), that the fix is
+ * prose only. The loop's fix in a delta or full run may edit instruction prose
+ * and protected paths, since that run's own review covers the branch.
  */
-export const fixTreeChecks = (context: FlowContext): FixTreeCheck[] => {
-  if (context.state.tier?.tier !== 'prose') return [approvedWordingCheck];
+export const fixTreeChecks = (
+  context: FlowContext,
+  label: string
+): FixTreeCheck[] => {
+  if (context.state.tier?.tier === 'prose') {
+    const isInstruction = instructionProseFor(
+      context,
+      readPathClasses(context.effects, context.machineryRoot)
+    );
 
-  const isInstruction = instructionProseFor(
-    context,
-    readPathClasses(context.effects, context.machineryRoot)
-  );
+    return [approvedWordingCheck, proseOnlyCheck(isInstruction)];
+  }
 
-  return [approvedWordingCheck, proseOnlyCheck(isInstruction)];
+  return label === 'prose' ?
+      [approvedWordingCheck, proseOnlyCheck(() => false, {isAudited: true})]
+    : [approvedWordingCheck];
 };

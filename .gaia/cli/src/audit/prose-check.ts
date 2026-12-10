@@ -14,7 +14,7 @@ import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {callStep, gitText} from './step-helpers.js';
+import {callStep, gitText, parseJson} from './step-helpers.js';
 
 const proseOutputSchema = z.object({
   findings: z.array(
@@ -30,6 +30,8 @@ const proseOutputSchema = z.object({
 
 const PROSE_CHECK_OUTPUT_SCHEMA = z.toJSONSchema(proseOutputSchema);
 
+const truncatedListSchema = z.object({truncated: z.boolean()});
+
 /** The source every prose finding carries. */
 const PROSE_SOURCE = 'prose-check';
 
@@ -38,6 +40,11 @@ const PROSE_SOURCE = 'prose-check';
 const MAXIMUM_PROSE_ROUNDS = 3;
 
 const NEIGHBOURS_TIMEOUT_SECONDS = 120;
+
+// Wider than the lister's own defaults: a widely referenced name is the one a
+// rename leaves stale in the most places.
+const NEIGHBOURS_MAXIMUM_FILES = '100';
+const NEIGHBOURS_MAXIMUM_LINES = '2000';
 
 // A prose finding is the wrong sentence itself, not polish the fixer may
 // decline, and its repair is that sentence alone.
@@ -64,10 +71,26 @@ const unchecked = (context: FlowContext, why: string): void => {
 export const park = (reason: string): AuditStop =>
   new AuditStop('parked', reason.slice(0, 300));
 
+// A neighbours list that misses lines is shown, once per run, so a check over
+// it never reads as having read every one.
+const recordPartialNeighbours = (
+  context: FlowContext,
+  kind: 'prose-neighbours-missing' | 'prose-neighbours-truncated',
+  summary: string
+): void => {
+  const {leftovers} = context.state;
+
+  logEvent(context, {kind});
+
+  if (leftovers.some((leftover) => leftover.class === `audit-${kind}`)) return;
+
+  leftovers.push({class: `audit-${kind}`, line: 0, path: '-', summary});
+};
+
 /**
  * Writes the neighbours of `range` (prose elsewhere naming its literals) for
- * the check; the file lists none when the merge base has no lister. A lister
- * that fails parks: a check without the neighbours it should read would pass
+ * the check; the file lists none when the merge base has no lister, which is
+ * recorded as a leftover, as is a truncated list. A lister that fails parks: a check without the neighbours it should read would pass
  * prose that contradicts them.
  */
 const writeNeighbours = (
@@ -83,13 +106,28 @@ const writeNeighbours = (
 
   if (context.effects.readFile(lister) === undefined) {
     context.effects.writeFile(file, '{"neighbours": []}\n');
+    recordPartialNeighbours(
+      context,
+      'prose-neighbours-missing',
+      'the prose check read no neighbouring prose: the merge base has no lister'
+    );
 
     return file;
   }
 
   const listed = context.effects.run(
     'node',
-    [lister, '--root', context.root, '--range', range],
+    [
+      lister,
+      '--root',
+      context.root,
+      '--range',
+      range,
+      '--max-df',
+      NEIGHBOURS_MAXIMUM_FILES,
+      '--max-lines',
+      NEIGHBOURS_MAXIMUM_LINES,
+    ],
     {timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS}
   );
 
@@ -106,6 +144,17 @@ const writeNeighbours = (
   }
 
   context.effects.writeFile(file, listed.stdout);
+
+  if (
+    truncatedListSchema.safeParse(parseJson(listed.stdout)).data?.truncated ===
+    true
+  ) {
+    recordPartialNeighbours(
+      context,
+      'prose-neighbours-truncated',
+      `the prose check read a truncated neighbours list for ${range}`
+    );
+  }
 
   return file;
 };

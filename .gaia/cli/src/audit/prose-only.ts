@@ -43,14 +43,17 @@ const isDirective = (file: string, comment: string): boolean =>
   (JAVASCRIPT_FAMILY.test(file) && JSDOC_TYPE.test(comment));
 
 /**
- * A side's directive comments, each keyed by its anchor too: a directive
- * applies to the code beside it, so the same text moved past code is a change.
+ * A side's directive comments, each keyed by its anchor and placement too: a
+ * directive applies to the code beside it, so the same text moved past code,
+ * or onto or off a code line, is a change.
  */
 const directiveKeys = (file: string, stripped: Stripped): string[] =>
   stripped.comments
     .flatMap((comment, index) =>
       isDirective(file, comment) ?
-        [`${stripped.anchors[index] ?? -1}\u0000${comment}`]
+        [
+          `${stripped.anchors[index] ?? -1}\u0000${stripped.placements[index] ?? ''}\u0000${comment}`,
+        ]
       : []
     )
     .toSorted((left, right) => left.localeCompare(right));

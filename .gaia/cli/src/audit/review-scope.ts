@@ -157,18 +157,30 @@ const toRecordFinding = ({
   summary,
 });
 
-/** The findings still standing: non-security, not fixed or refuted. */
+/**
+ * Whether the next run may re-check a finding: never a security finding the
+ * reviewer named as one. One marked by its file alone is carried, unpublished.
+ */
+export const isCarried = (finding: Finding): boolean =>
+  !finding.isSecurity || finding.isSecurityByFile === true;
+
+const toCarriedFinding = (finding: Finding): RecordFinding => ({
+  ...toRecordFinding(finding),
+  ...(finding.isSecurityByFile === true ? {unpublished: true as const} : {}),
+});
+
+/** The findings still standing: carried, not fixed or refuted. */
 export const standingFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>
   findings
     .filter(
       (finding) =>
-        !finding.isSecurity &&
+        isCarried(finding) &&
         finding.outcome !== 'fixed' &&
         finding.outcome !== 'refuted'
     )
-    .map((finding) => toRecordFinding(finding));
+    .map((finding) => toCarriedFinding(finding));
 
 /**
  * The findings a fix review re-checks: all but the refuted ones. A `fixed`
@@ -181,6 +193,8 @@ export const fixReviewFindings = (
   findings
     .filter((finding) => finding.outcome !== 'refuted')
     .map((finding) => ({
-      ...toRecordFinding(finding),
-      ...(finding.isSecurity ? {security: true as const} : {}),
+      ...toCarriedFinding(finding),
+      ...(finding.isSecurity && finding.isSecurityByFile !== true ?
+        {security: true as const}
+      : {}),
     }));

@@ -438,7 +438,7 @@ CASES
 # bats test_tags=protected
 @test "a branch that widens its own outOfScope classes still needs an audit record" {
   local widened
-  widened="$(jq -c '.outOfScope += ["apps/**"] | .maintainerAudited = ((.maintainerAudited // []) - [".gaia/audit/**"])' "$REPO/.gaia/audit/path-classes.json")"
+  widened="$(jq -c '.outOfScope += ["apps/**"] | .audited -= [".gaia/audit/path-classes.json"] | .maintainerAudited = ((.maintainerAudited // []) - [".gaia/audit/**", ".gaia/*.json"])' "$REPO/.gaia/audit/path-classes.json")"
   mgf_commit ".gaia/audit/path-classes.json" "$widened" "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "chore: x" ".gaia/audit/path-classes.json" "apps/web/app/x.ts"
   [ -z "$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" ] || { echo "the widened branch copy still labels the change; the case proves nothing" >&2; return 1; }
@@ -488,19 +488,39 @@ class_sample() {
   [ "$unlabeled" -gt 0 ] && [ "$labeled" -gt 0 ]
 }
 
-# outOfScope takes all of .claude/, so a hook or settings change sits inside it;
-# only the audited class that claims the file keeps the bypass shut.
+# outOfScope takes all of .claude/ and .gaia/, so a hook, settings, path-class
+# or protected-path change sits inside it; only the audited class that claims
+# the file keeps the bypass shut. A `stripped` row runs on a base whose path
+# classes carry no maintainer key, so no maintainer glob can claim the file.
+# The path-classes row rewrites the file in compact form, so the branch's copy
+# still classifies and the deny cannot come from a resolver that failed.
 # bats test_tags=protected
 @test "a member-owned change under an allowlisted folder needs an audit record (case table)" {
-  local row cases=0
-  for row in .claude/settings.json .claude/hooks/probe-hook.sh; do
+  local row path copy content classes cases=0
+  for row in '.claude/settings.json full' '.claude/hooks/probe-hook.sh full' \
+    '.gaia/audit/path-classes.json full' '.gaia/audit/path-classes.json stripped' \
+    '.gaia/autonomy-protected-paths.json full' '.gaia/autonomy-protected-paths.json stripped'; do
     echo "case: $row"
+    path="${row% *}"
+    copy="${row#* }"
     cases=$((cases + 1))
     rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
     mgf_init
     write_builtin_descriptor "$REPO"
-    mgf_commit "$row" "{}"
-    mgf_record 12 false "chore: x" "$row"
+    classes="$REPO/.gaia/audit/path-classes.json"
+    if [ "$copy" = stripped ]; then
+      git -C "$REPO" checkout -q main
+      jq 'with_entries(select(.key | startswith("maintainer") | not))' "$classes" > "$BATS_TEST_TMPDIR/stripped.json"
+      cp "$BATS_TEST_TMPDIR/stripped.json" "$classes"
+      git -C "$REPO" commit -q -m "strip maintainer keys" .gaia/audit/path-classes.json
+      git -C "$REPO" push -q origin main
+      git -C "$REPO" checkout -q -B feature main
+      jq -e '[keys[] | select(startswith("maintainer"))] == []' "$classes" >/dev/null || { echo "fixture: maintainer keys survive" >&2; return 1; }
+    fi
+    content="{}"
+    [ "$path" != .gaia/audit/path-classes.json ] || content="$(jq -c . "$classes")"
+    mgf_commit "$path" "$content"
+    mgf_record 12 false "chore: x" "$path"
     mgf_run_merge
     assert_denied || return 1
     reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
@@ -510,7 +530,7 @@ class_sample() {
     assert_allowed || return 1
     [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted on the audited allow" >&2; return 1; }
   done
-  [ "$cases" -eq 2 ]
+  [ "$cases" -eq 6 ]
 }
 
 # The diff is docs-only, so the out-of-scope bypass would allow it with a

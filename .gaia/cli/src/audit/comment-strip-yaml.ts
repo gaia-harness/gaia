@@ -1,5 +1,5 @@
 /** The YAML comment stripper; `comment-strip.ts` states the strippers' contract. */
-import {codeWeight} from './comment-strip.js';
+import {codeWeight, placementOf} from './comment-strip.js';
 import type {Stripped} from './comment-strip.js';
 
 type LineScan = {code: string; comment?: string};
@@ -47,11 +47,18 @@ const keepYamlLine = (
     anchors,
     comments,
     kept,
-  }: {anchors: number[]; comments: string[]; kept: string[]}
+    placements,
+  }: {
+    anchors: number[];
+    comments: string[];
+    kept: string[];
+    placements: string[];
+  }
 ): void => {
   if (scan.comment !== undefined) {
     comments.push(scan.comment);
     anchors.push(codeWeight(kept.join('')) + codeWeight(scan.code));
+    placements.push(placementOf(scan.code, ''));
   }
 
   const code = scan.code.trimEnd();
@@ -69,6 +76,7 @@ export const stripYaml = (text: string): Stripped | undefined => {
   const anchors: number[] = [];
   const comments: string[] = [];
   const kept: string[] = [];
+  const placements: string[] = [];
   let blockIndent: number | undefined;
 
   for (const line of text.split('\n')) {
@@ -81,9 +89,9 @@ export const stripYaml = (text: string): Stripped | undefined => {
 
       if (scan === undefined) return undefined;
       blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent : undefined;
-      keepYamlLine(scan, {anchors, comments, kept});
+      keepYamlLine(scan, {anchors, comments, kept, placements});
     }
   }
 
-  return {anchors, code: kept.join('\n'), comments};
+  return {anchors, code: kept.join('\n'), comments, placements};
 };

@@ -55,6 +55,11 @@ export const recordFindingSchema = z.strictObject({
   line: z.number().int().optional(),
   severity: z.literal(severities),
   summary: z.string(),
+  /**
+   * Marked security only because its file held a security finding: re-checked
+   * by the next run, and still never published.
+   */
+  unpublished: z.literal(true).optional(),
 });
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
@@ -81,6 +86,8 @@ export type Finding = {
   id: string;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** `isSecurity` came from its file alone, not from the reviewer. */
+  isSecurityByFile?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];

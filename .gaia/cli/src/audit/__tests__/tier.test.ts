@@ -1,12 +1,15 @@
 /** Which narrow tier a change since an earlier record gets. */
 import {describe, expect, test} from 'vitest';
-import {chmodSync, rmSync} from 'node:fs';
+import {chmodSync, rmSync, symlinkSync} from 'node:fs';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
+import {globMatcher, readPathClasses} from '../path-classes.js';
 import {planTier} from '../tier.js';
 import {CODE, createTierWorld, DRIVER} from './tier-world.js';
 
 const world = createTierWorld();
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 
 describe('planTier', () => {
   test('a first run, with no earlier record, audits in full', () => {
@@ -151,6 +154,42 @@ describe('planTier', () => {
     world.commit('touch');
 
     expect(planTier(world.context(), DRIVER)).toEqual({reason, tier: 'full'});
+  });
+
+  test('a Markdown symlink whose target changed is never the prose tier', () => {
+    const link = path.join(world.root, 'docs/guide.md');
+
+    world.write('docs/real.md', 'Real.\n');
+    symlinkSync('real.md', link);
+    world.writeRecord({head: world.commit('link')});
+    rmSync(link);
+    symlinkSync('../src/read.ts', link);
+    world.commit('retarget');
+
+    expect(planTier(world.context(), DRIVER).tier).toBe('delta');
+  });
+
+  test('a wiki page whose pointer an earlier commit removed is still instruction prose', () => {
+    world.write('.claude/rules/rule.md', 'No pointer.\n');
+    world.writeRecord({head: world.commit('drop the pointer')});
+    world.write('wiki/concepts/Named Page.md', 'Changed.\n');
+    world.commit('edit the page');
+
+    expect(planTier(world.context(), DRIVER).tier).toBe('delta');
+  });
+
+  test('the shipped instruction class covers the skill templates', () => {
+    const classes = readPathClasses(realEffects, REPOSITORY_ROOT);
+    const isInstruction = globMatcher(
+      classes.ok ? classes.classes.instruction : []
+    );
+
+    expect(
+      [
+        '.gaia/templates/react-doctor/SKILL.md',
+        '.gaia/templates/react-doctor/references/explain.md',
+      ].filter((file) => !isInstruction(file))
+    ).toEqual([]);
   });
 
   test('a mode change alone is never the prose tier', () => {

@@ -8,7 +8,7 @@
  */
 import type {Effects} from './effects.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
-import {trustedMachineryPaths} from './machinery.js';
+import {optionalMachineryPaths, trustedMachineryPaths} from './machinery.js';
 import {
   changedPaths,
   globMatcher,
@@ -29,6 +29,7 @@ const isMachinery = (file: string): boolean =>
   file === '.gaia/autonomy-protected-paths.json' ||
   file === PATH_CLASSES_FILE ||
   (LEGACY_SIGNAL_FILES as readonly string[]).includes(file) ||
+  (optionalMachineryPaths as readonly string[]).includes(file) ||
   trustedMachineryPaths.some(
     (trusted) => file === trusted || file.startsWith(`${trusted}/`)
   );

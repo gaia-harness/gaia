@@ -185,6 +185,19 @@ listed() {
   true
 }
 
+@test "git settings that reshape diff and grep output leave the list unchanged" {
+  write_file src/limits.ts 'export const readTimeoutSeconds = 30;'
+  write_file wiki/Limits.md 'The `readTimeoutSeconds` bound.'
+  commit base
+  write_file src/limits.ts 'export const readDeadlineSeconds = 30;'
+  commit rename
+  git -C "$REPO" config diff.noprefix true
+  git -C "$REPO" config grep.column true
+
+  neighbours
+  listed wiki/Limits.md 1
+}
+
 @test "a range git cannot read exits 3 with nothing on stdout" {
   write_file a.md 'x'
   commit base

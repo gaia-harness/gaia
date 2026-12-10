@@ -1,7 +1,11 @@
 /** The record fields the next run plans its tier from. */
 import type {AuditSummary} from './comment.js';
 import type {AuditRecord} from './record.js';
-import {fixReviewFindings, standingFindings} from './review-scope.js';
+import {
+  fixReviewFindings,
+  isCarried,
+  standingFindings,
+} from './review-scope.js';
 import {isUnfixedSecurity} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 
@@ -67,7 +71,7 @@ export const tierFields = (
       ...(unreadSince === undefined ?
         standingFindings(published.findings)
       : fixReviewFindings(
-          published.findings.filter((finding) => !finding.isSecurity)
+          published.findings.filter((finding) => isCarried(finding))
         )),
     ],
     pr_reviewed:

@@ -255,24 +255,35 @@ export const addFindings = (
   return added;
 };
 
-// The files of the security findings a scoped review is handed (every one
-// but the refuted, as `fixReviewFindings` hands them). The model's own
-// `security` echo is not trusted to keep a re-reported one unpublished, so any
-// finding in such a file is marked security: over-marking keeps a finding
-// local, which is the safe direction.
-const handedSecurityFiles = (context: FlowContext): Set<string> =>
-  new Set(
-    context.state.findings
-      .filter((finding) => finding.isSecurity && finding.outcome !== 'refuted')
-      .map((finding) => finding.file)
+// The files of the security findings a scoped review is handed: every one but
+// the refuted, as `fixReviewFindings` hands them, and the unpublished ones an
+// earlier record carried. The model's own `security` echo is not trusted to
+// keep a re-reported one unpublished, so any finding in such a file is marked
+// security: over-marking keeps a finding local, which is the safe direction.
+const handedSecurityFiles = (context: FlowContext): Set<string> => {
+  const {findings, tier} = context.state;
+  const carried =
+    tier === undefined || tier.tier === 'full' ? [] : tier.priorFindings;
+
+  return new Set(
+    [
+      ...findings.filter(
+        (finding) => finding.isSecurity && finding.outcome !== 'refuted'
+      ),
+      ...carried.filter((finding) => finding.unpublished === true),
+    ].map((finding) => finding.file)
   );
+};
 
 const markSecurity = (
   findings: Finding[],
   securityFiles: ReadonlySet<string>
 ): Finding[] => {
   for (const finding of findings) {
-    if (securityFiles.has(finding.file)) finding.isSecurity = true;
+    if (!finding.isSecurity && securityFiles.has(finding.file)) {
+      finding.isSecurity = true;
+      finding.isSecurityByFile = true;
+    }
   }
 
   return findings;

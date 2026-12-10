@@ -244,6 +244,14 @@ const checklistListing = [...machineryFiles.keys()]
   .map((file) => path.basename(file))
   .join('\n');
 
+// Commands that answer the same in every world; `node` is the prose check's
+// neighbours lister.
+const fixedOutputs = new Map([
+  ['ls', checklistListing],
+  ['mktemp', `${SCRATCH}\n`],
+  ['node', '{"neighbours": []}\n'],
+]);
+
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
     onRun: (call: RunCall) => {
@@ -251,8 +259,10 @@ export const worldEffects = (world: World): FakeEffects => {
 
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
-      if (command === 'mktemp') return ok(`${SCRATCH}\n`);
-      if (command === 'ls') return ok(checklistListing);
+
+      const fixed = fixedOutputs.get(command);
+
+      if (fixed !== undefined) return ok(fixed);
 
       if (args[0]?.endsWith('audit-light-route.sh')) {
         return ok(`${world.route}\n`);
@@ -279,6 +289,7 @@ export const worldEffects = (world: World): FakeEffects => {
   });
 
   for (const [file, text] of machineryFiles) effects.files.set(file, text);
+  effects.files.set(`${MACHINERY}/.gaia/scripts/prose-neighbours.mjs`, '');
 
   return effects;
 };
