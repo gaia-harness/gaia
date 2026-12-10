@@ -127,6 +127,23 @@ assert_settings_ask() {
   done
 }
 
+@test "safe-read functions preset in the environment do not narrow the guard" {
+  local shape
+  # shellcheck disable=SC2034 # the stand-ins fill the results the hook reads
+  {
+    gaia_safe_read_words() { GAIA_SAFE_WORDS=(); }
+    gaia_safe_read_all_words() { GAIA_SAFE_WORDS=(); }
+    gaia_safe_read_fields() { GAIA_SAFE_FIELDS=(); }
+    gaia_safe_read_lines() { GAIA_SAFE_LINES=(); }
+    gaia_safe_read_pipe() { GAIA_SAFE_OUTPUT=''; }
+  }
+  export -f gaia_safe_read_words gaia_safe_read_all_words gaia_safe_read_fields gaia_safe_read_lines gaia_safe_read_pipe
+  for shape in "echo x > .claude/settings.json" "sed -i 's/a/b/' .claude/settings.json" "echo x | tee .claude/settings.json"; do
+    run_hook_command Bash "$shape"
+    assert_settings_ask || { printf 'did not ask: %s\n' "$shape" >&2; return 1; }
+  done
+}
+
 @test "the manifest-write exemption marker does not exempt a settings write" {
   local tool_name
   for tool_name in Bash Monitor; do

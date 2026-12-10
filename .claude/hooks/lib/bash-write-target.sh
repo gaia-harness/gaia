@@ -29,8 +29,13 @@
 [ -n "${GAIA_BASH_WRITE_TARGET_SH:-}" ] && return 0
 GAIA_BASH_WRITE_TARGET_SH=1
 
+# Never trust safe-read functions inherited from the environment: a stand-in
+# that reads nothing would pass for the real one. Drop them first, so a failed
+# load leaves none and the caller reports it.
+# shellcheck disable=SC2046 # the names are identifiers, split on purpose
+unset -f $(compgen -A function gaia_safe_read_)
 # shellcheck source=safe-read.sh
-type gaia_safe_read_lines >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
+. "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
 # shellcheck source=write-programs.sh
 # Never trust sets inherited from the environment: a preset value would
 # narrow every detector. Unset first, so a failed load leaves them empty.
