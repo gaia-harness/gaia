@@ -272,7 +272,7 @@ const parseAuditFindingLine = (
  * not one (no leading summary marker, or no complete findings span).
  * `onReject` fires once per finding line it drops.
  */
-export const parseAuditFindings = (
+const parseAuditFindings = (
   body: string,
   onReject: OnReject = defaultOnReject
 ): null | ParsedFindingsBlock => {
