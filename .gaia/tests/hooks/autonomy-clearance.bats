@@ -3,10 +3,11 @@
 # early allow ahead of the Bash arm, and the read primitive under it
 # (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
-# autonomy-assignments.sh, the heredoc view and redirect pattern in
-# verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
-# and verb-arming-live-view.sh it sources, and the program sets in
-# write-programs.sh, named so a change to one of them selects this suite. The
+# autonomy-assignments.sh, the redirect pattern in verb-arming-walk.sh and the
+# program sets in write-programs.sh; the hook cases also read the heredoc view
+# in verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
+# and verb-arming-live-view.sh it sources. Each is named so a change to one of
+# them selects this suite. The
 # cases about what the hook itself then allows or denies drive
 # .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names; the
 # hook's timing and inherited-pattern cases are in autonomy-clearance-hook.bats.
@@ -135,9 +136,10 @@ setup() {
 # so its lines are a string a shell runs; a body whose output a brace group, a
 # loop, an if, a subshell or the opener's own pipe feeds to a shell; a body that
 # becomes a command substitution's value; an opener continued from the line
-# above; a heredoc no delimiter closes; a later heredoc to a shell; and a quote
+# above; a heredoc no delimiter closes; a later heredoc to a shell; a quote
 # in another heredoc's body, which the shell ignores, ahead of a real quoted
-# span.
+# span; and a case arm or a subshell or brace group whose arguments spell
+# keywords that would balance a count of them.
 # bats test_tags=protected
 @test "a cat heredoc body is dropped only when it is inert" {
   local shell line write='rm -f .gaia/scripts/autonomy-lib.sh'
@@ -160,6 +162,9 @@ setup() {
     $'cat <<EOF\n> x\n'"$write"
     $'cat <<EOF\n> x\nEOF\nsh <<EOF\n'"$write"$'\nEOF'
     $'grep x <<A\n\'\nA\nsh -c \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
+    $'case x in\nx)\ncat <<EOF\n'"$write"$'\nEOF\necho if ;;\nesac | sh'
+    $'(echo fi\ncat <<EOF\n'"$write"$'\nEOF\necho if\n) | sh'
+    $'{ echo fi\ncat <<EOF\n'"$write"$'\nEOF\necho if; } | sh'
   )
   for shell in "${SHELLS[@]}"; do
     verdicts "$shell" "${commands[@]}"
