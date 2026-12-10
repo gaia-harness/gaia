@@ -263,7 +263,7 @@ EOF
   cp "$RUN_FOLDER/pr-review.json" "$BATS_TEST_TMPDIR/before.json"
   record fix-commit --sha "$unnamed"
   [ "$status" -eq 1 ] || return 1
-  [ "$output" = "no finding's fixed record names ${unnamed:0:12}, so it is not a review fix. Record a finding's repair with \`fixed --id <finding> --commit <sha>\`; for any other commit, run the audit on the new head, \`<main checkout>/.gaia/cli/gaia audit run --pr 7\`, whose clean record clears the merge." ] || return 1
+  [ "$output" = "no finding's fixed record names ${unnamed:0:12}, so it is not a review fix. Record a routed finding's repair with \`fixed --root <root> --run-folder <run-folder> --id <finding> --commit <sha>\`; for any other commit, run the audit on the new head, \`<main checkout>/.gaia/cli/gaia audit run --pr 7\`, whose clean record clears the merge." ] || return 1
   cmp -s "$BATS_TEST_TMPDIR/before.json" "$RUN_FOLDER/pr-review.json" || return 1
   record fix-commit --sha "$repair"
   [ "$status" -eq 0 ] || return 1

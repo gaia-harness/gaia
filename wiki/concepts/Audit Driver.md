@@ -18,7 +18,7 @@ Every model call, gate tier, CI wait, commit and push is a supervised process gr
 
 ## The brief
 
-The requirement distiller turns the session captures, the PR description and the closing issues into the brief every stage judges against. Its input, `distiller-input.md`, sits in the audit folder in the main checkout, which each child is granted with `--add-dir`, so a worktree audit reads it too. The distiller must echo the marker that ends its input and every read check, which closes each section and recurs at intervals shorter than one `Read` page: a reply missing any is retried once, then parks. The checks catch a skipped stretch; a search that collects them without reading the text between still passes. A merge-base prompt that never asks for the marker or the checks is not held to them. When the distiller read its sources and found no requirement, the summary comment says so and that the audit judged against the code alone.
+The requirement distiller turns the session captures, the PR description and the closing issues into the brief every stage judges against. Its input, `distiller-input.md`, sits in the audit folder in the main checkout, which each child is granted with `--add-dir`, so a worktree audit reads it too. The distiller must echo the marker that ends its input and every read check (one closes each section, more recur within long ones): a reply missing any is retried once, then parks. The checks catch a skipped stretch; a search that collects them without reading the text between still passes. A merge-base prompt that never asks for the marker or the checks is not held to them. When the distiller read its sources and found no requirement, the summary comment says so and that the audit judged against the code alone.
 
 ## While it runs
 

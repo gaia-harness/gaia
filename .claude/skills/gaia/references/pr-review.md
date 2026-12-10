@@ -10,7 +10,7 @@ This page owns the PR review's procedure for a pull request `gaia audit run` doe
 
 ## 1. Skip a review that already ran
 
-The review runs once per pull request and never re-runs on its own fixes or on a later HEAD. A later commit that is not a recorded fix is cleared by an audit of that head instead (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`): the merge hook accepts its clean record in place of the review. Read the record first:
+The review runs once per pull request and never re-runs on its own fixes or on a later HEAD. A later commit that is not a recorded fix needs an audit of that head (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`). Read the record first:
 
 ```bash
 bash .gaia/scripts/pr-review-record.sh read --run-folder <RUN_FOLDER>

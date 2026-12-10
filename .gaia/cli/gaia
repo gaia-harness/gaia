@@ -29023,7 +29023,7 @@ var captureRowSchema = external_exports.looseObject({
 var distilledSchema = external_exports.object({
   /** The input's last line, echoed back: proof the distiller read to its end. */
   endMarker: external_exports.string(),
-  /** Every read check in the input, echoed back: proof it skipped no stretch. */
+  /** Every read check in the input, echoed back: catches a skipped stretch. */
   readChecks: external_exports.array(external_exports.string()).optional(),
   requirements: external_exports.array(requirementSchema)
 });

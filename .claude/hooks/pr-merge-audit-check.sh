@@ -46,7 +46,8 @@
 #   not clean, when the pull request's review record is incomplete
 #   (pr-merge-audit-check-review.sh), and when the merge's `--match-head-commit`
 #   names a head other than local HEAD or it runs `--auto` without that flag,
-#   before it posts any stamp. A clean one sends it to the record check (4).
+#   before it posts any stamp. A clean record for local HEAD sends it to the
+#   record check (4), with no review and no stamp.
 #
 #   4. The record check above.
 #

@@ -69,7 +69,7 @@ const captureRowSchema = z.looseObject({
 const distilledSchema = z.object({
   /** The input's last line, echoed back: proof the distiller read to its end. */
   endMarker: z.string(),
-  /** Every read check in the input, echoed back: proof it skipped no stretch. */
+  /** Every read check in the input, echoed back: catches a skipped stretch. */
   readChecks: z.array(z.string()).optional(),
   requirements: z.array(requirementSchema),
 });

@@ -1,7 +1,7 @@
 /**
  * The one file the requirement distiller reads: captures, closing issues and
  * the PR description, capped to fit its window. A read check closes each
- * section and recurs at least every READ_CHECK_INTERVAL characters, and an end
+ * section and recurs after every READ_CHECK_INTERVAL characters, and an end
  * marker closes the file: a distiller that skips a stretch of the input misses
  * a check it must echo. The checks are plain lines, so a search can collect
  * them without the text between: they catch a skipped middle, never force a
@@ -31,9 +31,10 @@ export type PullRequestContext = {
 const INPUT_TOKEN_CAP = 150_000;
 const CHARACTERS_PER_TOKEN = 4;
 
-// At most this many characters run between two read checks, well under one
-// Read page (2,000 lines or about 25,000 tokens), so a skipped page skips a
-// check. Only a single line longer than this runs past it.
+// A check follows the line that brings a run to this many characters, well
+// under one Read page by tokens (about 25,000), so a skipped page of ordinary
+// text skips a check. A page of very short lines (the 2,000-line cap) can hold
+// fewer characters than this, so skipping one may skip no check.
 const READ_CHECK_INTERVAL = 20_000;
 
 // One read check line and the blank line after it: `READ-CHECK-<n>-` and 12
@@ -119,7 +120,7 @@ const digest = (text: string): string =>
 /**
  * The one input file the distiller reads. Each read check is a digest of the
  * input and its index, so it cannot be guessed, and the end marker a digest of
- * everything above it; the same input always gives the same file.
+ * everything above its `# End of input` heading; the same input always gives the same file.
  */
 export const renderDistillerInput = (
   rows: readonly CaptureRow[],
