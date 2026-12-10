@@ -10,6 +10,7 @@ import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import type {SpecialistAuditSignal} from './signal.js';
+import type {TierPlan} from './tier.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -41,6 +42,24 @@ type FindingOutcome = (typeof findingOutcomes)[number];
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
 const auditRoutes = ['default', 'light', 'specialist'] as const;
+
+/**
+ * How much of the branch a run reviews: all of it, only the changes since an
+ * earlier record's head, or those changes proven prose only.
+ */
+export const auditTiers = ['full', 'delta', 'prose'] as const;
+
+export type AuditTier = (typeof auditTiers)[number];
+
+/** A finding a record carries forward for the next run to re-check. */
+export const recordFindingSchema = z.strictObject({
+  file: z.string(),
+  line: z.number().int().optional(),
+  severity: z.literal(severities),
+  summary: z.string(),
+});
+
+export type RecordFinding = z.infer<typeof recordFindingSchema>;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
 const recordRoutes = [...auditRoutes, 'none'] as const;
@@ -131,18 +150,30 @@ export type TokenBuckets = {
 export const auditRecordSchema = z.strictObject({
   /** The findings a person accepted as by design, when that cleared the head. */
   accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
+  /** The earlier record's head a delta or prose run reviewed changes since. */
+  ancestor: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .optional(),
   audit_folder: z.string(),
   base: z.string(),
   /** The run's model cost in USD, as the summary comment prices it. */
   cost_usd: z.number().nonnegative().optional(),
   /** The bundle that wrote the record; the merge gate requires the main checkout's. */
   driver: z.string(),
+  /** The non-security findings still standing, for the next run to re-check. */
+  findings: z.array(recordFindingSchema).optional(),
   head: z.string().regex(/^[0-9a-f]{40}$/),
   pr: z.number().int().positive(),
+  /** A PR review ran on this head or on an ancestor record this run built on. */
+  pr_reviewed: z.boolean().optional(),
   reason: z.string(),
   route: z.literal(recordRoutes),
   route_reason: z.string(),
   schema: z.literal(1),
+  /** The run left an unfixed security finding: the next run audits in full. */
+  security_park: z.boolean().optional(),
+  tier: z.literal(auditTiers).optional(),
   verdict: z.literal(recordVerdicts),
   written_at: z.iso.datetime(),
 });
@@ -185,6 +216,8 @@ export type AuditState = {
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
+  /** A PR review ran in this run. */
+  isPrReviewed?: boolean;
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.
@@ -206,6 +239,8 @@ export type AuditState = {
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
   testValue: TestValueRecord | undefined;
+  /** The tier the run planned before its first review; undefined is full. */
+  tier: TierPlan | undefined;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
@@ -259,10 +294,13 @@ export const emptyAuditState = (): AuditState => ({
   stageTimings: [],
   tests: [],
   testValue: undefined,
+  tier: undefined,
 });
 
 /** Everything a flow step reads: one audit's facts, its calls and its state. */
 export type FlowContext = {
+  /** The PR body's approved wording, verbatim; absent or empty when none. */
+  approvedFile?: string;
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;

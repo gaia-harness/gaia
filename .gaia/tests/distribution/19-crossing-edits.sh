@@ -143,12 +143,10 @@ STOCK_TAIL='
 minimumReleaseAge: 4320
 '
 printf 'packages:\n  - frontend\n%s' "$STOCK_TAIL" >"$STOCK/pnpm-workspace.yaml"
-printf 'auditors:\n  - name: code-audit-frontend\n    globs:\n      - "frontend/app/**"\n      - "package.json"\n    audience: adopter\n    default: true\nunowned:\n  - "*.md"\n' \
-  >"$STOCK/.gaia/audit-ci.yml"
 jq -n '{files: {"frontend/app/index.ts": "owned", ".gaia/VERSION": "owned"}, version: "2.3.1"}' >"$STOCK/.gaia/manifest.json"
 printf '2.3.1\n' >"$STOCK/.gaia/VERSION"
 _crossed_fixture_commit "$STOCK" seed
-for verb in preflight move roster; do
+for verb in preflight move; do
   (cd "$STOCK" && run_cli "$GAIA" update crossing "$verb") >"$WORK/stock-$verb.log" \
     || fail_with_stderr "crossing $verb failed on the stock tree"
   _crossed_fixture_commit "$STOCK" "$verb"

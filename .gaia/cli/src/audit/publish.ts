@@ -26,6 +26,7 @@ import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {AuditRecord, RecordVerdict} from './state.js';
 import {appendEvent, auditRecordSchema, recordDirectory} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
+import {standingFindings} from './tier.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -59,6 +60,32 @@ export const writeRecord = (
   effects.writeFile(file, `${JSON.stringify(valid, null, 2)}\n`);
 
   return file;
+};
+
+/**
+ * What the next run plans its tier from: this run's tier and ancestor, the
+ * findings left standing, whether it parked on a security finding, and
+ * whether a PR review covers the pull request up to this head.
+ */
+const tierFields = (
+  published: AuditSummary,
+  verdict: RecordVerdict
+): Pick<
+  AuditRecord,
+  'ancestor' | 'findings' | 'pr_reviewed' | 'security_park' | 'tier'
+> => {
+  const plan = published.tier;
+  const isNarrow = plan !== undefined && plan.tier !== 'full';
+
+  return {
+    ...(isNarrow ? {ancestor: plan.ancestor} : {}),
+    findings: standingFindings(published.findings),
+    pr_reviewed:
+      published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
+    security_park:
+      verdict === 'parked' && published.findings.some(isUnfixedSecurity),
+    tier: plan?.tier ?? 'full',
+  };
 };
 
 /** The GAIA-Audit status description for a verdict. */
@@ -242,6 +269,7 @@ export const publishVerdict = (
             reason: why,
           })),
         }),
+      ...tierFields(published, verdict),
       audit_folder: auditFolder,
       base,
       cost_usd: Number(totalCost(published).toFixed(2)),

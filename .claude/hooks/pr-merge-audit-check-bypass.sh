@@ -62,25 +62,22 @@ resolve_pr_record() {
   pr_record_head_ref=$(printf '%s' "$pr_record" | jq -r '.headRefName // ""' 2>/dev/null || true)
 }
 
-# gate_resolve_members: set $gate_members to the Code Audit Team members this
-# diff dispatches, one per line, from the ACTING tree's resolver
+# gate_resolve_labels: set $gate_labels to the audit labels this diff carries,
+# one per line, from the ACTING tree's resolver
 # (.gaia/scripts/resolve-audit-members.sh), the same one PR Merge Workflow's
-# out-of-scope rule names. An empty set is what lets the out-of-scope bypass fire: the
-# classifier's allowlist takes whole folders (.claude/, .gaia/), and a member
-# owns paths inside them (hooks, scripts), so the allowlist alone would clear a
-# hook change with no audit. A resolver that is absent, not executable, or
-# exits non-zero returns 1: an unanswerable member query is not an empty set,
-# so neither bypass fires and the record check decides, which never needs the
-# member set. The `cd` lives in a command substitution, so it never reaches the
-# rest of the hook.
-gate_members=""
-gate_resolve_members() {
+# out-of-scope rule names. An empty set is what lets the out-of-scope bypass
+# fire. A resolver that is absent, not executable, or exits non-zero returns 1:
+# an unanswerable label query is not an empty set, so neither bypass fires and
+# the record check decides, which never needs the label set. The `cd` lives in
+# a command substitution, so it never reaches the rest of the hook.
+gate_labels=""
+gate_resolve_labels() {
   local resolver_exit_status=0
   if [ ! -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ]; then
-    echo "PR merge gate: the Code Audit Team member resolver is missing or not executable in the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
+    echo "PR merge gate: the audit label resolver is missing or not executable in the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
     return 1
   fi
-  gate_members="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
+  gate_labels="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
     || resolver_exit_status=$?
   [ "$resolver_exit_status" -eq 0 ] && return 0
   echo "PR merge gate: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
@@ -218,17 +215,14 @@ gate_resolve_base() {
 }
 
 # Out-of-scope bypass: accept the merge when every file this PR changes lives
-# on a surface outside audit scope. The agent has no rules that apply to wiki,
-# instruction files, .gaia metadata, or prose, so there is nothing to audit and
-# no audit record is required. The allowlist itself lives in the shared
-# classifier (audit_out_of_scope_allowlisted), the ONE place this literal set is
-# defined.
+# on a surface outside audit scope, so there is nothing to audit and no audit
+# record is required. The classes live in .gaia/audit/path-classes.json, read
+# by the shared classifier the resolver uses too.
 #
-# Strict allowlist, evaluated fail-closed: the diff base must resolve, the diff
-# must be non-empty OR its emptiness must be decisive under
-# gate_empty_is_decisive above, and EVERY path must be out of scope. Any
-# unresolved base, diff error, or in-scope path (apps/web/app/, apps/web/test/, configs,
-# .github/workflows/) leaves the merge to the record check. A PR that touches
+# Evaluated fail-closed: the diff base must resolve, the diff must be non-empty
+# OR its emptiness must be decisive under gate_empty_is_decisive above, and
+# EVERY path must carry no label. Any unresolved base, diff error, or labeled
+# path leaves the merge to the record check. A PR that touches
 # auditable source therefore can never reach this bypass, so it cannot mask an
 # audit that parked; and a decisive empty range says the merge introduces no
 # content into its base at all. No dependence on a CI stamp; the
@@ -252,7 +246,7 @@ check_out_of_scope_pr() {
   changed="$(audit_provenance_changed_files "$tree_root" "$gate_base")" || return 1
 
   # Arm the classifier against the same base: a release-bookkeeping change
-  # allowlists its paths only once the release context has seen it.
+  # leaves its paths unlabeled only once the release context has seen it.
   audit_scope_release_context "$tree_root" "$gate_base"
 
   if [ -z "$changed" ]; then
@@ -270,19 +264,12 @@ check_out_of_scope_pr() {
     return 0
   fi
 
-  # The first path the shared classifier does not allowlist makes the record
-  # mandatory.
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    audit_out_of_scope_allowlisted "$path" || return 1
-  done <<< "$changed"
-
-  # The member resolver's empty answer is not taken on trust: it also answers
-  # empty, exit 0, when its own base does not resolve. Any path in this diff
-  # that a roster member owns needs that member's audit.
-  local owned_paths
-  owned_paths="$(printf '%s\n' "$changed" | audit_owners_for_paths | awk -F'\t' '$2 != "-" { print $1 }')" || return 1
-  [ -z "$owned_paths" ] || return 1
+  # The resolver's empty answer is not taken on trust: it also answers empty,
+  # exit 0, when its own base does not resolve. Any labeled path in this diff
+  # makes the record mandatory.
+  local labeled_paths
+  labeled_paths="$(printf '%s\n' "$changed" | audit_labels_for_paths | awk -F'\t' '$2 != "-" { print $1 }')" || return 1
+  [ -z "$labeled_paths" ] || return 1
 
   # Bind to the pull request the COMMAND names, for the reason the chore(deps)
   # bypass above gives: every path checked so far belongs to the CURRENT

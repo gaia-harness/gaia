@@ -19,7 +19,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-roster.sh"
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
   . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
   export MGF_PLANT_REVIEW=1
@@ -431,8 +431,48 @@ CASES
   done
 }
 
-# The out-of-scope classifier allowlists all of .claude/, so a hook or settings
-# change passes it; only the member that owns the file keeps the bypass shut.
+# class_sample <glob>: one path the glob matches, derived from the glob itself
+# so no class is retyped here: `**/` drops, `**` and `*` become a name.
+class_sample() {
+  printf '%s\n' "$1" | sed -e 's#\*\*/##g' -e 's#\*\*#agreement-sample.txt#g' -e 's#\*#agreement-sample#g'
+}
+
+# The resolver and the gate's out-of-scope bypass read the same classes, and
+# must agree on every path: the bypass fires on a one-path diff exactly when
+# the resolver prints no label for it. Every outOfScope glob in the committed
+# path-classes.json contributes a sample that must be unlabeled and bypass, and
+# every app glob one that must be labeled and deny, so the table cannot pass by
+# both sides answering the same way everywhere.
+@test "the label resolver and the out-of-scope bypass agree on every outOfScope and app glob of the path classes" {
+  local classes="$MGF_REPO_ROOT/.gaia/audit/path-classes.json" row class glob sample labels rows=0 unlabeled=0 labeled=0
+  [ -f "$classes" ]
+  while IFS="$(printf '\t')" read -r class glob; do
+    sample="$(class_sample "$glob")"
+    echo "case: $class $glob -> $sample"
+    rows=$((rows + 1))
+    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
+    mgf_init
+    write_builtin_descriptor "$REPO"
+    mgf_commit "$sample" "agreement"
+    mgf_record 12 false "chore: agreement" "$sample"
+    labels="$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" || { echo "resolver failed on $sample" >&2; return 1; }
+    mgf_run_merge
+    if [ -z "$labels" ]; then
+      unlabeled=$((unlabeled + 1))
+      [ "$class" = outOfScope ] || { echo "app sample $sample is unlabeled" >&2; return 1; }
+      assert_allowed || { echo "resolver prints no label for $sample, but the bypass did not fire" >&2; return 1; }
+    else
+      labeled=$((labeled + 1))
+      [ "$class" = app ] || { echo "outOfScope sample $sample is labeled $labels" >&2; return 1; }
+      assert_denied || { echo "resolver labels $sample $labels, but the bypass fired" >&2; return 1; }
+    fi
+  done < <(jq -r '(.outOfScope[] | ["outOfScope", .]), (.app[] | ["app", .]) | @tsv' "$classes")
+  [ "$rows" -eq "$(jq '(.outOfScope | length) + (.app | length)' "$classes")" ]
+  [ "$unlabeled" -gt 0 ] && [ "$labeled" -gt 0 ]
+}
+
+# outOfScope takes all of .claude/, so a hook or settings change sits inside it;
+# only the audited class that claims the file keeps the bypass shut.
 # bats test_tags=protected
 @test "a member-owned change under an allowlisted folder needs an audit record (case table)" {
   local row cases=0
@@ -447,7 +487,7 @@ CASES
     mgf_run_merge
     assert_denied || return 1
     reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for a member-owned change" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an audited change" >&2; return 1; }
     mgf_audit_record 12 clean >/dev/null
     mgf_run_merge
     assert_allowed || return 1
@@ -472,13 +512,13 @@ CASES
   [ "$(mgf_post_count)" -eq 0 ]
 }
 
-# The resolver is replaced by one that answers an empty member set, exit 0, so
-# only the roster's own ownership of a changed path can keep the bypass shut.
+# The resolver is replaced by one that answers an empty label set, exit 0, so
+# only the gate's own classification of a changed path can keep the bypass shut.
 # Each case first proves that resolver lets a docs-only diff bypass (allow, a
 # stamp POST), so the later deny comes from the owned path alone.
 # bats test_tags=protected
 @test "an empty member set never fires the out-of-scope bypass on a roster-owned path (case table)" {
-  local row posts_before owner cases=0
+  local row posts_before label cases=0
   for row in .claude/hooks/probe-hook.sh .claude/settings.json; do
     echo "case: $row"
     cases=$((cases + 1))
@@ -496,13 +536,13 @@ CASES
     [ "$posts_before" -ge 1 ] || { echo "control allow posted no bypass stamp" >&2; return 1; }
 
     mgf_commit "$row" "{}"
-    owner="$(bash -c '. "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" && audit_owner_for_path "$2"' _ "$REPO" "$row")"
-    [ -n "$owner" ] || { echo "fixture: $row has no roster owner" >&2; return 1; }
+    label="$(bash -c '. "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" && audit_label_for_path "$2"' _ "$REPO" "$row")"
+    [ "$label" = audited ] || { echo "fixture: $row is not labeled audited" >&2; return 1; }
     mgf_record 12 false "docs: guide" "docs/guide.md" "$row"
     mgf_run_merge
     assert_denied || return 1
     reason | grep -qF -- "has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
-    [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted for a roster-owned change" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq "$posts_before" ] || { echo "a bypass stamp was posted for an audited change" >&2; return 1; }
   done
   [ "$cases" -eq 2 ]
 }
@@ -510,7 +550,7 @@ CASES
 # Each case first proves the out-of-scope bypass fires (allow, one stamp POST)
 # with the resolver intact, so the later deny can only come from the resolver
 # being gone or unrunnable, and the POST count staying put proves no bypass
-# fired on the unknown member set.
+# fired on the unknown label set.
 # bats test_tags=protected
 @test "a missing or non-executable member resolver fires no bypass on an out-of-scope diff (case table)" {
   local row resolver posts_before cases=0

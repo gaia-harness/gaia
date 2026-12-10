@@ -1,10 +1,10 @@
 import {z} from 'zod';
 /**
- * The prose check: one read-only call over the prose the driver's own fix
- * commits wrote, one fix of what it finds, and one recheck of that fix's
- * hunks. A finding still standing is a Minor, which the leftovers record for
- * a person; no finding parks. A fix that commits lands after the final gate,
- * so the final tier runs again over it and a failure there parks.
+ * The prose loop: a read-only check of new prose against the criteria and
+ * the prose elsewhere that names the same literals, a fix of what it finds,
+ * a gate, and a recheck of that fix's hunks, until a check finds nothing. A
+ * finding still standing after the last round parks, as does a fix that
+ * cannot land: the loop never leaves a finding behind.
  */
 import path from 'node:path';
 import {runFix} from './fix.js';
@@ -33,6 +33,17 @@ const PROSE_CHECK_OUTPUT_SCHEMA = z.toJSONSchema(proseOutputSchema);
 /** The source every prose finding carries. */
 const PROSE_SOURCE = 'prose-check';
 
+// Each round is a check and, while it finds something, a fix: three checks
+// allow two fixes and a recheck of the second.
+const MAXIMUM_PROSE_ROUNDS = 3;
+
+const NEIGHBOURS_TIMEOUT_SECONDS = 120;
+
+// A prose finding is the wrong sentence itself, not polish the fixer may
+// decline, and its repair is that sentence alone.
+const PROSE_DIRECTION =
+  'A prose finding: the sentence is the defect. Make the replacement its failure_mode gives, editing only that text or the neighbouring prose it contradicts; change no code.';
+
 /** The steps the check orders; vitest swaps in fakes. */
 type ProseCheckSteps = {runFix: typeof runFix; runGate: typeof runGate};
 
@@ -49,6 +60,44 @@ const unchecked = (context: FlowContext, why: string): Finding[] => {
   logEvent(context, {kind: 'prose-check-failed', why});
 
   return [];
+};
+
+/**
+ * Writes the neighbours of `range` (prose elsewhere naming its literals) for
+ * the check; the file lists none when the merge base has no lister or it fails.
+ */
+const writeNeighbours = (
+  context: FlowContext,
+  range: string,
+  step: string
+): string => {
+  const file = path.join(context.auditFolder, `${step}-neighbours.json`);
+  const listed = context.effects.run(
+    'node',
+    [
+      path.join(context.machineryRoot, '.gaia/scripts/prose-neighbours.mjs'),
+      '--root',
+      context.root,
+      '--range',
+      range,
+    ],
+    {timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS}
+  );
+
+  if (listed.exitCode !== 0) {
+    logEvent(context, {
+      exitCode: listed.exitCode,
+      kind: 'prose-neighbours-failed',
+      step,
+    });
+  }
+
+  context.effects.writeFile(
+    file,
+    listed.exitCode === 0 ? listed.stdout : '{"neighbours": []}\n'
+  );
+
+  return file;
 };
 
 const check = async (
@@ -75,7 +124,10 @@ const check = async (
     kind: 'prose-check',
     label: 'Prose check',
     model: 'opus',
-    prompt: readPrompt(context, 'prose-check', {RANGE: range}),
+    prompt: readPrompt(context, 'prose-check', {
+      NEIGHBOURS_FILE: writeNeighbours(context, range, step),
+      RANGE: range,
+    }),
     shape: 'readOnly',
     step,
   });
@@ -97,15 +149,93 @@ const check = async (
     }))
   );
 
+  for (const finding of found) finding.direction = PROSE_DIRECTION;
+
   logEvent(context, {findings: found.length, kind: 'prose-check', range, step});
 
   return found;
 };
 
+/** A park whose reason fits the record's one-line field. */
+export const park = (reason: string): AuditStop =>
+  new AuditStop('parked', reason.slice(0, 300));
+
+/** Why a prose fix that committed nothing parks the run. */
+const uncommittedReason = ({abandoned}: FixOutcome): string => {
+  if (abandoned?.guard?.kind === 'needs-code') {
+    return `the prose fix needs a code change, so it needs the full audit path: ${abandoned.guard.why}`;
+  }
+
+  if (abandoned?.guard?.kind === 'approved-wording') {
+    return 'the prose fix would change maintainer-approved wording';
+  }
+
+  return abandoned === undefined ?
+      'the prose fix committed nothing'
+    : `the prose fix committed nothing: ${abandoned.message}`;
+};
+
+export type ProseLoop = {
+  /** Runs after each committed fix; throws to park. */
+  gate: (fix: FixOutcome, step: string) => Promise<void>;
+  /** What the first check reads, as `git diff` takes it. */
+  range: string;
+  stem: string;
+};
+
 /**
- * Checks the prose the driver committed since `since`, fixes it once, and
- * rechecks the fix once. Nothing to check when the driver committed nothing.
- * Returns the fix when it committed, which the specialist flow reviews.
+ * Checks `range`, then fixes, gates and rechecks each fix's hunks until a
+ * check finds nothing. Returns the fixes' combined span, undefined when none
+ * committed; parks on a fix that commits nothing or a finding left after the
+ * last round.
+ */
+export const proseLoop = async (
+  context: FlowContext,
+  {gate, range: firstRange, stem}: ProseLoop,
+  steps: Pick<ProseCheckSteps, 'runFix'> = proseCheckSteps
+): Promise<FixOutcome | undefined> => {
+  let range = firstRange;
+  let span: FixOutcome | undefined;
+
+  for (let round = 1; round <= MAXIMUM_PROSE_ROUNDS; round += 1) {
+    const step = round === 1 ? stem : `${stem}-recheck-${round - 1}`;
+    // eslint-disable-next-line no-await-in-loop -- each check reads the fix the previous round committed
+    const found = await check(context, range, step);
+
+    if (found.length === 0) return span;
+
+    if (round === MAXIMUM_PROSE_ROUNDS) {
+      throw park(
+        `the prose check still found ${found.length} after ${MAXIMUM_PROSE_ROUNDS} rounds: ${found[0]?.summary ?? ''}`
+      );
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- the fix repairs what this round's check found
+    const fix = await steps.runFix(context, 'prose', found);
+
+    if (!fix.isCommitted) throw park(uncommittedReason(fix));
+
+    // eslint-disable-next-line no-await-in-loop -- the gate reads the fix just committed
+    await gate(fix, `final-${step}`);
+
+    span =
+      span === undefined ? fix : (
+        {
+          ...fix,
+          before: span.before,
+          heldOut: [...span.heldOut, ...fix.heldOut],
+        }
+      );
+    range = `${fix.before}..${fix.after}`;
+  }
+
+  return span;
+};
+
+/**
+ * The in-run prose loop over what the driver committed since `since`, gated
+ * by the final tier, since a prose fix can reword text an end-to-end test or
+ * the build reads. Returns the fixes' span, which the specialist flow reviews.
  */
 export const runProseCheck = async (
   context: FlowContext,
@@ -116,26 +246,19 @@ export const runProseCheck = async (
 
   if (head === since) return undefined;
 
-  const stem = `prose-check-${since.slice(0, 9)}`;
-  const found = await check(context, `${since}..${head}`, stem);
+  return proseLoop(
+    context,
+    {
+      gate: async (_fix, step) => {
+        const gate = await steps.runGate(context, 'final', step);
 
-  if (found.length === 0) return undefined;
-
-  const fix = await steps.runFix(context, 'prose', found);
-
-  if (!fix.isCommitted) return undefined;
-
-  // A prose fix can reword text an end-to-end test or the build reads.
-  const gate = await steps.runGate(context, 'final', `final-${stem}`);
-
-  if (!gate.isPassing) {
-    throw new AuditStop(
-      'parked',
-      `final gate: ${gate.failedStep ?? 'unknown'}`
-    );
-  }
-
-  await check(context, `${fix.before}..${fix.after}`, `${stem}-recheck`);
-
-  return fix;
+        if (!gate.isPassing) {
+          throw park(`final gate: ${gate.failedStep ?? 'unknown'}`);
+        }
+      },
+      range: `${since}..${head}`,
+      stem: `prose-check-${since.slice(0, 9)}`,
+    },
+    steps
+  );
 };

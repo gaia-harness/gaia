@@ -83,13 +83,12 @@ guard_stage_args() {
   [ -z "$offenders" ] && [ -z "$unused" ]
 }
 
-# The sync-land scan: prints path:line for every hit outside the ledgers, the
-# frozen routing fixture, and this guard's two files; exit 0 only when none.
+# The sync-land scan: prints path:line for every hit outside the ledgers and
+# this guard's two files; exit 0 only when none.
 guard_sync_land() {
   local root="$1" hits
   hits="$(git -C "$root" grep -n -E "$LAND_PATTERN" -- . \
     ':!CHANGELOG.md' ':!wiki/meta/**' \
-    ':!.gaia/tests/hooks/fixtures/audit-routing-before.tsv' \
     ':!.gaia/tests/lib/wiki-stage-args-retired.bats' \
     ':!.gaia/tests/fixtures/wiki-stage-args-retired.allowlist' || true)"
   if [ -n "$hits" ]; then

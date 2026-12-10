@@ -83,7 +83,7 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 
 ## The audit's tiers
 
-`gaia audit run` runs this page's steps in two tiers, a fix tier after each of its fixes and a final tier once before its worthiness pass, and runs neither step 1 nor step 2.
+`gaia audit run` runs this page's steps in two tiers, a fix tier after each of its fixes and a final tier once before its worthiness pass, and runs neither step 1 nor step 2. A prose-only rerun ([[Audit Driver#Reruns]]) gates each fix with `pnpm lint` and the fitness check alone.
 
 ## Behavior when the gate runs
 

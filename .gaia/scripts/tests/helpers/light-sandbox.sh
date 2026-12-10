@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared bats sandbox for the light-review routing suites: a scratch repository
 # carrying copies of this checkout's audit machinery (.gaia/scripts,
-# .claude/hooks, .claude/agents, .github/audit, the roster and the version
+# .claude/hooks, .claude/agents, .github/audit, the path classes and the version
 # file) on `main`, an `origin` remote, and a feature branch, plus commit and
 # catch-up builders. Sourced from a suite's `setup()`:
 #
@@ -101,7 +101,8 @@ _lsb_build() {
   # and nothing under test reads them; every digest walk and commit in the
   # sandbox pays for each file it carries.
   rm -rf "$LSB_ROOT/.gaia/scripts/tests"
-  cp "$LSB_REPO_ROOT/.gaia/audit-ci.yml" "$LSB_ROOT/.gaia/audit-ci.yml" || return 1
+  mkdir -p "$LSB_ROOT/.gaia/audit" || return 1
+  cp "$LSB_REPO_ROOT/.gaia/audit/path-classes.json" "$LSB_ROOT/.gaia/audit/path-classes.json" || return 1
   cp "$LSB_REPO_ROOT/.gaia/VERSION" "$LSB_ROOT/.gaia/VERSION" || return 1
   printf '.gaia/local/\n' >"$LSB_ROOT/.gitignore"
   mkdir -p "$LSB_ROOT/apps/web/app"
@@ -167,7 +168,7 @@ lsb_remove() {
 }
 
 # lsb_main_base_begin: after lsb_init, check out `main`, so every later
-# lsb_commit, lsb_remove, lsb_strip_maintainer_only or roster
+# lsb_commit, lsb_remove, lsb_strip_maintainer_only or path-classes
 # edit lands on the base and not in the branch's own delta. The router
 # measures the whole merge-base..HEAD range, so the `branch-start`
 # commit lsb_init makes on the branch would count; this pair replaces it.

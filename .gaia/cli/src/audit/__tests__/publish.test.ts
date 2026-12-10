@@ -15,6 +15,7 @@ import type {AuditRecord} from '../state.js';
 import {recordDirectory} from '../state.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
+import {finding} from './fix-world.js';
 import {
   contextFor,
   DRIVER,
@@ -552,6 +553,47 @@ describe('publishVerdict', () => {
         run.args.some((arg) => arg.endsWith('autonomy-park.sh'))
       )
     ).toBe(false);
+  });
+
+  test('the record carries what the next run plans its tier from', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const ancestor = 'c'.repeat(40);
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: [
+          finding({outcome: 'fixed', summary: 'fixed one'}),
+          finding({id: 'review#2', outcome: 'open', summary: 'left one'}),
+          finding({id: 'review#3', isSecurity: true, outcome: 'open'}),
+        ],
+        reason: 'a security finding',
+        tier: {
+          ancestor,
+          isPrReviewed: true,
+          paths: ['src/a.ts'],
+          priorFindings: [],
+          reason: 'changes since ccccccccc',
+          tier: 'delta',
+        },
+        verdict: 'parked',
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({
+      ancestor,
+      findings: [
+        {file: 'src/a.ts', line: 3, severity: 'Major', summary: 'left one'},
+      ],
+      pr_reviewed: true,
+      security_park: true,
+      tier: 'delta',
+    });
   });
 
   test('the record carries the run cost the comment prices', () => {

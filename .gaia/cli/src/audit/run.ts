@@ -33,6 +33,7 @@ import {runPrReview} from './pr-review.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {routeAudit} from './route.js';
+import {firstReviewRange, fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {runWorthiness} from './worthiness.js';
@@ -95,10 +96,11 @@ const reviewFix = async (
   step: string,
   fix: FixOutcome
 ): Promise<Finding[]> => {
+  const {range, scope} = fixReviewRange(flow.context, step, fix);
   const found = await flow.steps.runReview(
     flow.context,
-    {label: 'Fix review', step},
-    `${fix.before}...${fix.after}`
+    {label: 'Fix review', scope, step},
+    range
   );
 
   await flow.steps.challengeFindings(flow.context, found);
@@ -384,10 +386,11 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
+  const {range, scope} = firstReviewRange(context);
   const findings = await steps.runReview(
     context,
-    {label: 'Review', step: 'review'},
-    `${context.base}...HEAD`
+    {label: 'Review', scope, step: 'review'},
+    range
   );
   const isLightDone =
     routed.route === 'light' && (await lightRoute(flow, findings));

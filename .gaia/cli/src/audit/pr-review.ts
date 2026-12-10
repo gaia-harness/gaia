@@ -1,6 +1,6 @@
 /**
- * The PR review: one read-only reviewer over a bundle of the whole pull
- * request, with the brief standing in as its spec. Its findings take the same
+ * The PR review: one read-only reviewer over a bundle of the pull request,
+ * with the brief standing in as its spec. Its findings take the same
  * path as the code review's. A finding about the PR body stays in the list;
  * the fix step records it.
  */
@@ -10,11 +10,50 @@ import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {callStep, makeTempDirectory, parseArray} from './step-helpers.js';
+import {writeReviewScope} from './tier.js';
 
 const ATTEMPTS = 2;
 
 const script = (context: FlowContext, name: string): string =>
   path.join(context.machineryRoot, '.gaia/scripts', name);
+
+/**
+ * A delta run whose ancestor chain already ran a PR review narrows the bundle
+ * to the changes since that ancestor; any other run reviews the whole pull
+ * request. A delta that cannot be written leaves the whole bundle.
+ */
+const narrowToDelta = (context: FlowContext, bundle: string): void => {
+  const plan = context.state.tier;
+
+  if (plan?.tier !== 'delta' || !plan.isPrReviewed) return;
+
+  const scope = writeReviewScope(context, {
+    from: plan.ancestor,
+    label: 'pr-review',
+    paths: plan.paths,
+    priorFindings: plan.priorFindings,
+    to: 'HEAD',
+  });
+  const delta =
+    scope === undefined ? undefined : (
+      context.effects.readFile(scope.contextFile)
+    );
+
+  if (delta === undefined) return;
+
+  const since = plan.ancestor.slice(0, 9);
+
+  context.effects.writeFile(path.join(bundle, 'diff.patch'), delta);
+  context.effects.writeFile(
+    path.join(bundle, 'changed-files.txt'),
+    `${plan.paths.join('\n')}\n`
+  );
+  context.effects.appendFile(
+    path.join(bundle, 'spec.md'),
+    `\n\nThis review covers only the changes since ${since}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.\n`
+  );
+  logEvent(context, {kind: 'pr-review-narrowed', since});
+};
 
 const buildBundle = (context: FlowContext, directory: string): string => {
   const bundle = path.join(directory, 'bundle');
@@ -41,6 +80,7 @@ const buildBundle = (context: FlowContext, directory: string): string => {
   const brief = context.effects.readFile(context.briefFile) ?? '';
 
   context.effects.writeFile(path.join(bundle, 'spec.md'), brief);
+  narrowToDelta(context, bundle);
 
   return bundle;
 };
@@ -155,6 +195,8 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
 
     if (raw !== undefined) {
       const findings = addFindings(context, 'pr-review', raw);
+
+      context.state.isPrReviewed = true;
 
       logEvent(context, {findings: findings.length, kind: 'pr-review'});
 

@@ -13,6 +13,7 @@ import {
   excludeUntracked,
 } from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
+import {askAboutApprovedWording, fixTreeChecks} from './fix-guards.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -38,6 +39,8 @@ import {logEvent} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
 
 export type FixOutcome = {
+  /** Why the fix was abandoned and reset, when it was. */
+  abandoned?: FixAbandoned;
   after: string;
   before: string;
   /** Majors raised for security tests still red after one code fix. */
@@ -127,7 +130,9 @@ const isIdle = (session: FixSession): boolean =>
 /** The fix tier after the fix, each failing step repaired once, two in all. */
 const gateWithRepairs = async (session: FixSession): Promise<void> => {
   const repaired = new Set<string>();
-  let gate = await runGate(session.context, 'fix', `fix-${session.round}-1`);
+  // A prose-only run's fixes are proven prose only before they commit.
+  const tier = session.context.state.tier?.tier === 'prose' ? 'prose' : 'fix';
+  let gate = await runGate(session.context, tier, `fix-${session.round}-1`);
 
   while (!gate.isPassing) {
     const failedStep = gate.failedStep ?? 'unknown';
@@ -171,7 +176,7 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
     // eslint-disable-next-line no-await-in-loop -- the tier reruns on the repair just made
     gate = await runGate(
       session.context,
-      'fix',
+      tier,
       `fix-${session.round}-${repaired.size + 1}`
     );
   }
@@ -199,6 +204,7 @@ const fixAndCommit = async (
   await callFixer(
     session,
     readPrompt(session.context, 'fixer', {
+      APPROVED_FILE: session.context.approvedFile ?? '',
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
       ENFORCEMENT_PATHS: enforcementPromptList(
@@ -224,6 +230,12 @@ const fixAndCommit = async (
   );
   await gateWithRepairs(session);
 
+  for (const check of fixTreeChecks(session.context)) {
+    const problem = check(session.context);
+
+    if (problem !== undefined) throw problem;
+  }
+
   await settlePreAuditCi(session.context);
 
   const committedPaths = await commitAndPush(session, label, record);
@@ -243,6 +255,8 @@ const fixAndCommit = async (
  * Fixes the open findings in `findings` once and commits the repair. A
  * finding about the PR body is recorded, never fixed, and one on a path the
  * fixer may not edit is settled without a fixer call (`routeUnfixable`).
+ * Before it commits, the tree must pass `fixTreeChecks`; a failure abandons
+ * the fix.
  */
 export const runFix = async (
   context: FlowContext,
@@ -283,6 +297,7 @@ export const runFix = async (
 
   const securityTestsBefore = context.state.securityTests.length;
   const session = await openSession(context, record.round, targets);
+  let abandoned: FixAbandoned | undefined;
 
   try {
     await fixAndCommit(session, {
@@ -306,7 +321,13 @@ export const runFix = async (
 
     if (!(error instanceof FixAbandoned)) throw error;
 
+    abandoned = error;
     record.outcome = `not committed: ${error.message}`;
+
+    if (error.guard?.kind === 'approved-wording') {
+      askAboutApprovedWording(targets, error.guard.lines);
+    }
+
     discardHeldOut(session, targets);
     context.state.tests.push(
       `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
@@ -326,6 +347,7 @@ export const runFix = async (
   }
 
   return {
+    ...(abandoned === undefined ? {} : {abandoned}),
     after: record.after,
     before,
     heldOut: session.heldOut,

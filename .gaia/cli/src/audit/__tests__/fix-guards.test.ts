@@ -1,0 +1,163 @@
+import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {spawnSync} from 'node:child_process';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {approvedWording} from '../brief.js';
+import {realEffects} from '../effects.js';
+import {
+  approvedLines,
+  approvedWordingCheck,
+  askAboutApprovedWording,
+  proseOnlyCheck,
+} from '../fix-guards.js';
+import type {FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import {finding} from './fix-world.js';
+
+const APPROVED_SENTENCE =
+  'The audit reviews only what changed since its last record.';
+
+let scratch: string;
+let root: string;
+
+const git = (...args: string[]): void => {
+  const result = spawnSync('git', ['-C', root, ...args], {encoding: 'utf8'});
+
+  if (result.status !== 0) throw new Error(result.stderr);
+};
+
+const write = (file: string, text: string): void => {
+  mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+  writeFileSync(path.join(root, file), text);
+};
+
+const context = (approved: string): FlowContext => {
+  const approvedFile = path.join(scratch, 'approved.md');
+
+  writeFileSync(approvedFile, approved);
+
+  return {
+    approvedFile,
+    auditFolder: scratch,
+    base: 'HEAD',
+    briefFile: path.join(scratch, 'brief.md'),
+    call: async () => {
+      throw new Error('no model call');
+    },
+    effects: realEffects,
+    hasRequirements: false,
+    isMaintainerRepo: false,
+    isUnattendedAutonomy: false,
+    machineryRoot: scratch,
+    mainRoot: scratch,
+    pr: 1,
+    preAuditHead: 'HEAD',
+    root,
+    runFolder: scratch,
+    state: emptyAuditState(),
+  };
+};
+
+beforeEach(() => {
+  scratch = mkdtempSync(path.join(os.tmpdir(), 'fix-guards-'));
+  root = path.join(scratch, 'repo');
+  mkdirSync(root);
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  write('wiki/page.md', `# Page\n\n${APPROVED_SENTENCE}\n`);
+  write('src/a.ts', 'export const a = 1; // one\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+});
+
+afterEach(() => {
+  rmSync(scratch, {force: true, recursive: true});
+});
+
+describe('approvedWording', () => {
+  test('takes the section verbatim up to the next level-two heading', () => {
+    expect(
+      approvedWording(
+        `Intro.\n\n## Approved wording\n\n> ${APPROVED_SENTENCE}\n\n## Test plan\n\nRun it.`
+      )
+    ).toBe(`> ${APPROVED_SENTENCE}`);
+  });
+
+  test('is empty when the body has no such section', () => {
+    expect(approvedWording('## Summary\n\nText.')).toBe('');
+  });
+});
+
+describe('approvedLines', () => {
+  test('strips quote and list markers and drops lines too short to prove anything', () => {
+    expect(
+      approvedLines(`> ${APPROVED_SENTENCE}\n- Keep the flag.\n1. Short\n`)
+    ).toEqual([APPROVED_SENTENCE, 'Keep the flag.']);
+  });
+});
+
+describe('approvedWordingCheck', () => {
+  test('passes while every approved line in HEAD is still in the tree', () => {
+    write('wiki/page.md', `# Page\n\nNew intro.\n\n${APPROVED_SENTENCE}\n`);
+
+    expect(
+      approvedWordingCheck(context(`> ${APPROVED_SENTENCE}\n`))
+    ).toBeUndefined();
+  });
+
+  test('fails when the fix rewords an approved line', () => {
+    write('wiki/page.md', '# Page\n\nThe audit reviews what changed.\n');
+
+    const problem = approvedWordingCheck(context(`> ${APPROVED_SENTENCE}\n`));
+
+    expect(problem?.guard).toEqual({
+      kind: 'approved-wording',
+      lines: [APPROVED_SENTENCE],
+    });
+  });
+
+  test('a line HEAD never held is not the fix to answer for', () => {
+    expect(
+      approvedWordingCheck(context('A sentence nobody committed yet.\n'))
+    ).toBeUndefined();
+  });
+
+  test('turns the abandoned fix findings into questions: a Major stays open, a Minor is recorded', () => {
+    const major = finding({severity: 'Major'});
+    const minor = finding({id: 'review#2', severity: 'Minor'});
+
+    askAboutApprovedWording([major, minor], [APPROVED_SENTENCE]);
+
+    expect([major.outcome, minor.outcome]).toEqual(['open', 'recorded']);
+    expect(major.question).toContain(APPROVED_SENTENCE);
+  });
+});
+
+const notInstruction = (): boolean => false;
+
+describe('proseOnlyCheck', () => {
+  test('passes a comment-only edit', () => {
+    write('src/a.ts', 'export const a = 1; // the first\n');
+
+    expect(proseOnlyCheck(notInstruction)(context(''))).toBeUndefined();
+  });
+
+  test('refuses a code edit', () => {
+    write('src/a.ts', 'export const a = 2; // one\n');
+
+    expect(proseOnlyCheck(notInstruction)(context(''))?.guard).toEqual({
+      kind: 'needs-code',
+      why: 'src/a.ts changes code',
+    });
+  });
+
+  test('refuses a new file, which the uncommitted listing includes', () => {
+    write('src/b.ts', '// new\n');
+
+    expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
+      'src/b.ts is added or deleted'
+    );
+  });
+});

@@ -63,9 +63,9 @@ GAIA maintainers: in this repository the job runs beside the maintainer shell ga
 - Run a single file while iterating, and the whole directory before you push.
 - When the suite grows slow, shard by file across CI jobs so each job runs a slice of the suite files.
 
-## Roster interaction
+## Audit scope
 
-The roster's `code-audit-shell` entry, a routing label, sits after the maintainer-only block and before `unowned:`; `.gaia/audit-ci.yml` owns its globs. Claimants match first-match-wins in roster order, so a shell claimant of your own listed earlier keeps ownership of the paths it claims: `/update-gaia` appends a new entry after yours. When a new entry makes an `unowned:` entry overbroad, `/update-gaia` removes that entry and reports it in the run summary. The roster mechanics are in [[Code Audit Team]].
+Shell files are in the `audited` class of `.gaia/audit/path-classes.json`, so a shell change is always in audit scope and never takes the light route ([[Code Audit Team#Labels]]).
 
 ## Pairs with
 

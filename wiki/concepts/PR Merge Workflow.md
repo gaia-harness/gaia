@@ -30,8 +30,8 @@ The order matters because every script step here (the verification, the checks) 
 
 The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits for CI and publishes one verdict ([[Audit Driver]]). Two kinds of pull request run no audit, because the merge hook clears them with no record and posts their `GAIA-Audit` stamp itself ([[#The bypass stamp]]):
 
-- **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` names no roster member ([[Code Audit Team]]) and every changed path is outside audit scope. An in-scope path no member owns still owes the audit. The resolver lists changed files without rename detection, so a rename counts both its old and its new path.
-- **A `chore(deps)` manifest-only bump**: the resolver names no member but the roster's default, `code-audit-frontend`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
+- **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` prints no label ([[Code Audit Team#Labels]]): every changed path is outside audit scope. The resolver lists changed files without rename detection, so a rename counts both its old and its new path.
+- **A `chore(deps)` manifest-only bump**: the resolver prints no label or exactly `app`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
 
 Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`); the merge hook denies either bypass until the review record is complete. Every other pull request runs the steps below, in order.
 
@@ -101,6 +101,8 @@ The same checkpoint comes before `bash .gaia/tests/verify-harness.sh branch`, wi
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
 
+Put text a maintainer approved word for word in a `## Approved wording` section of the PR body before the run: the fixer receives it verbatim and a fix may not remove it. A rerun on a later head reviews only what changed since the newest record on an ancestor head when it can ([[Audit Driver#Reruns]]).
+
 Run it in the background with its output redirected to a log, and wait for the notification that it exited: it takes a while, CI wait included, so never poll it by hand. Then read the log's last line, `audit <verdict> head <sha>`:
 
 - **`audit clean`** (exit 0): the driver has posted the `GAIA-Audit` status and marked the PR ready for review. Go on to [[#4. Merge]] when the request asks to merge, after the offer below.
@@ -114,7 +116,7 @@ Run it in the background with its output redirected to a log, and wait for the n
 Branch protection that requires `GAIA-Audit` waits on that context for every pull request, a bypassed one included, and no audit run posts one for a bypass, so whichever of these classified the pull request as a bypass posts the status itself:
 
 - **The merge hook.** `pr-merge-audit-check.sh` posts `GAIA-Audit` success on local HEAD immediately before it allows the merge, with description `skipped: out of scope` or `skipped: chore(deps) manifest-only`. It posts only on an allow it classified itself, never when the head already carries a cleared `GAIA-Audit` status for an out-of-scope pull request, and never when the pull request's recorded head differs from local HEAD: both bypasses require the two to match, and a mismatch falls to the record check. Before the stamp it denies until the PR review record is complete ([[PR Review Step]]).
-- **The CLI wiki flows.** `gaia wiki chain finish` merges its own wiki-only pull requests with `gh pr merge --auto`, outside the hook, so it posts the `skipped: out of scope` stamp itself before queuing the merge. It reads the subject from the pull request, never the local checkout, and posts nothing unless the pull request lists only `wiki/` paths, its recorded head equals local `HEAD`, and `bash .gaia/scripts/resolve-audit-members.sh --base origin/<base>`, run after fetching that base, names no member. A record, fetch or resolver that cannot answer refuses too, since "could not answer" is not "nobody is owed"; an incomplete review record stops it before the stamp and the merge.
+- **The CLI wiki flows.** `gaia wiki chain finish` merges its own wiki-only pull requests with `gh pr merge --auto`, outside the hook, so it posts the `skipped: out of scope` stamp itself before queuing the merge. It reads the subject from the pull request, never the local checkout, and posts nothing unless the pull request lists only `wiki/` paths, its recorded head equals local `HEAD`, and `bash .gaia/scripts/resolve-audit-members.sh --base origin/<base>`, run after fetching that base, prints no label. A record, fetch or resolver that cannot answer refuses too, since "could not answer" is not "nobody is owed"; an incomplete review record stops it before the stamp and the merge.
 - **A pull request merged from the GitHub UI** without the local hook, a raw Dependabot PR for one, is never stamped and waits on `GAIA-Audit` indefinitely. Run one local merge of it through Claude Code: the hook classifies it, posts the stamp, and allows the merge.
 
 The stamp is best-effort: a failed POST prints one stderr line naming the manual `gh api` command and never turns the allow into a failure. The `chore(deps)` bypass mirrors the skip narrowing `tests.yml` and `chromatic.yml` apply in CI, so a manifest-only bump from `/update-deps` is turnkey and one carrying a migration edit or a rebuilt bundle is not; `tests.yml` still runs its suite on a bump that changes the `msw` version, since that changes the committed worker script.

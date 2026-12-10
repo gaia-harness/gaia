@@ -16,10 +16,12 @@ import {
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-commit.js';
+import {runProseTier} from './prose-tier.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
+import {planTier} from './tier.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -150,6 +152,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   const context: FlowContext = {
     ...roots,
+    approvedFile: brief.approvedFile,
     auditFolder: preflight.auditFolder,
     briefFile: brief.briefFile,
     call,
@@ -166,9 +169,20 @@ export const auditFlow: AuditFlow = async (session) => {
 
   const flow = options.isSpecialist ? runFlow : runDefaultFlow;
 
+  if (accepted === undefined) {
+    state.tier = planTier(context, options.recordedDriver ?? options.driver);
+    appendEvent(effects, preflight.auditFolder, {
+      kind: 'tier',
+      reason: state.tier.reason,
+      tier: state.tier.tier,
+    });
+  }
+
   try {
     await (accepted === undefined ?
-      flow(context)
+      state.tier?.tier === 'prose' ?
+        runProseTier(context)
+      : flow(context)
     : runStagesAfterAcceptedPark(context));
   } finally {
     releaseExcluded(context);

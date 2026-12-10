@@ -78,11 +78,17 @@ const offerLine = (signal: SpecialistAuditSignal): string => {
   return `**Specialist audit offered** for ${kinds}: ${reasons.join(', and ')}.`;
 };
 
-/**
- * Why the specialist audit ran or was offered: a light route, an unattended
- * escalation (the default flow set the signal), the flag, or the offer.
- */
-export const offerLines = (summary: AuditSummary): string[] => {
+/** A narrow tier's line: the run reviewed only the changes since a record. */
+const tierLines = ({tier}: AuditSummary): string[] =>
+  tier === undefined || tier.tier === 'full' ?
+    []
+  : [
+      tier.tier === 'prose' ?
+        `Prose only: checked the changes since ${tier.ancestor.slice(0, 9)}, each proven prose only; no code review ran.`
+      : `Reviewed the changes since ${tier.ancestor.slice(0, 9)}, with each earlier finding re-checked.`,
+    ];
+
+const routeLines = (summary: AuditSummary): string[] => {
   const signal = summary.specialistAuditSignal;
 
   if (summary.route === 'light') {
@@ -102,6 +108,15 @@ export const offerLines = (summary: AuditSummary): string[] => {
   // An offer that did not fire needs no one's attention, so it goes unsaid.
   return signal?.isFired ? [offerLine(signal)] : [];
 };
+
+/**
+ * Why the specialist audit ran or was offered: a light route, an unattended
+ * escalation (the default flow set the signal), the flag, or the offer.
+ */
+export const offerLines = (summary: AuditSummary): string[] => [
+  ...tierLines(summary),
+  ...routeLines(summary),
+];
 
 /** The run line's `offered=` and `reasons=` fields. */
 export const offeredFields = (summary: AuditSummary): string => {

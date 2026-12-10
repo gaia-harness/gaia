@@ -101,7 +101,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 <!-- gaia:maintainer-only:end -->
 - [[Workflow Naming Convention]]: how to name a workflow file, its `name:` and its jobs, including any workflow you add: Title Case workflow names, sentence-case `Tool (scope)` job names, `(advisory)` on non-blocking pull request jobs.
 - [[Composite Action Step Timeouts]]: Node-provisioning steps are bounded by their owning job's `timeout-minutes`; a step-level cap is a per-workflow choice, not a rule.
-- [[Code Audit Team]]: the roster `.gaia/audit-ci.yml` as routing config (member names are labels): ownership classifier, base provenance, member resolver and the roster check.
+- [[Code Audit Team]]: the audit's one path-class definition `.gaia/audit/path-classes.json`: its classes, the path labels every consumer reads, base provenance and the label resolver.
 - [[Local Bundle Sync (Decision)|Local Bundle Sync]]: a local build is recorded in a sidecar file and a prerelease `-dev` tag, never a version suffix, so every version-file reader stays untouched.
 - [[Shared Codify Declines]]: a `/gaia-codify` decline is one committed file per decline, published through the codify pull request; it lapses by age, a teammate overrides it by approving, and the folder is the adopter's own data.
 - [[Deliberate Configuration Asymmetries]]: config that differs from its siblings on purpose; the `.claude/hooks/` Edit carve-out, the skill `model:` pinning criterion, the non-opt-outable update check, and why the agent-teams flag is not enabled.

@@ -14,7 +14,8 @@ setup() {
   command -v jq >/dev/null 2>&1 || skip "jq required"
   FIXTURE="$BATS_TEST_TMPDIR/fixture"
   mkdir -p "$FIXTURE/.gaia" "$FIXTURE/apps/web"
-  cp "$REPO_ROOT/.gaia/audit-ci.yml" "$FIXTURE/.gaia/audit-ci.yml"
+  mkdir -p "$FIXTURE/.gaia/audit"
+  cp "$REPO_ROOT/.gaia/audit/path-classes.json" "$FIXTURE/.gaia/audit/path-classes.json"
   printf '2.0.0\n' >"$FIXTURE/.gaia/VERSION"
   git -C "$FIXTURE" init -q -b feat
   git -C "$FIXTURE" config user.email t@example.com

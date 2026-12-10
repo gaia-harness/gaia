@@ -19,6 +19,7 @@ import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {flowSteps, runFlow} from './run.js';
+import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -135,10 +136,11 @@ export const runDefaultFlow = async (
 
   // Its own step name: an escalated specialist flow runs its own `review`
   // step, whose call files would otherwise overwrite these.
+  const {range, scope} = firstReviewRange(context);
   const findings = await steps.runReview(
     context,
-    {label: 'Review', step: 'first-review'},
-    `${context.base}...HEAD`
+    {label: 'Review', scope, step: 'first-review'},
+    range
   );
   const open = findings.filter((finding) => finding.outcome === 'open');
 

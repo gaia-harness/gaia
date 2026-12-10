@@ -579,18 +579,18 @@ describe('runAudit', () => {
     expect(flow.mock.calls).toHaveLength(1);
   });
 
-  test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
-    'refuses a malformed signal file before any model call and names --specialist: %s',
+  test.each(['{not json', JSON.stringify({specialist: ['a/**']})])(
+    'refuses a malformed path-class file before any model call and names --specialist: %s',
     async (signalFile) => {
       const effects = passingEffects();
 
       effects.files.set(
-        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/specialist-audit-signal.json',
+        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/path-classes.json',
         signalFile
       );
 
       await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
-      expect(output.stderr).toContain('not a valid signal file');
+      expect(output.stderr).toContain('is not valid');
       expect(output.stderr).toContain('--specialist');
       expect(effects.spawned).toEqual([]);
 

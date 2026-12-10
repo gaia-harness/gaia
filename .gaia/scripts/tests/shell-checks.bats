@@ -378,16 +378,16 @@ tests/a.bats" ]
 # ---------- parity with the audit's release rule ---------------------------
 
 # audit_shell_paths <branch>: changed .sh/.bats paths still present at the head
-# that the audit routes to the release-skipping member.
+# that the audit labels `audited`, which the release skip clears on a release.
 audit_shell_paths() {
   bash -c '
     library="$1" root="$2"
     . "$library/audit-scope.sh" || exit 9
-    audit_scope_init "$root" "$root/.gaia/audit-ci.yml" || exit 9
+    audit_scope_init "$root" || exit 9
     audit_scope_release_context "$root" main HEAD
     git -C "$root" diff --name-only -z --no-renames --diff-filter=d "$(git -C "$root" merge-base main HEAD)" HEAD \
-      | tr "\0" "\n" | grep -E "\.(sh|bats)$" | audit_owners_for_paths
-  ' _ "$REPO_ROOT/.claude/hooks/lib" "$FIXTURE" | awk -F'\t' '$2 == "fixture-shell" { print $1 }' | sort
+      | tr "\0" "\n" | grep -E "\.(sh|bats)$" | audit_labels_for_paths
+  ' _ "$REPO_ROOT/.claude/hooks/lib" "$FIXTURE" | awk -F'\t' '$2 == "audited" { print $1 }' | sort
 }
 
 @test "the selector and the audit agree on every release-skip branch kind" {

@@ -47,6 +47,7 @@ import type {
   TestValueRecord,
 } from './state.js';
 import {appendEvent, findingOutcomes} from './state.js';
+import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
 
@@ -67,6 +68,8 @@ export type AuditSummary = {
   isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
+  /** A PR review ran in this run; see `AuditState`. */
+  isPrReviewed?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;
@@ -88,6 +91,8 @@ export type AuditSummary = {
   stoppingFindings: readonly Finding[];
   tests: readonly string[];
   testValue: TestValueRecord | undefined;
+  /** The tier the run planned; undefined is full. */
+  tier?: TierPlan;
   verdict: RecordVerdict;
   wallSeconds: number;
 };

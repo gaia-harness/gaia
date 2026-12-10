@@ -11,6 +11,8 @@ import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
 import {callStep, parseArray, stringOrEmpty} from './step-helpers.js';
+import type {ReviewScope} from './tier.js';
+import {DELTA_PROMPT} from './tier.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -112,8 +114,7 @@ const changedPathsOf = (
 
 const reviewPrompt = (
   context: FlowContext,
-  step: string,
-  range: string
+  {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
 ): string => {
   const {briefFile, hasRequirements} = context;
   const checklists = matchedChecklists(
@@ -131,6 +132,14 @@ const reviewPrompt = (
       ]
     : []),
     readPrompt(context, 'review', {}).trim(),
+    ...(scope === undefined ?
+      []
+    : [
+        readPrompt(context, DELTA_PROMPT, {
+          CONTEXT_FILE: scope.contextFile,
+          PRIOR_FINDINGS_FILE: scope.priorFindingsFile,
+        }).trim(),
+      ]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -241,13 +250,16 @@ export const addFindings = (
   return added;
 };
 
-/** Reviews `range` once, retrying an unreadable answer once before parking. */
+/**
+ * Reviews `range` once, retrying an unreadable answer once before parking;
+ * with a scope, only its hunks and the findings it re-checks.
+ */
 export const runReview = async (
   context: FlowContext,
-  {label, step}: {label: string; step: string},
+  {label, scope, step}: {label: string; scope?: ReviewScope; step: string},
   range: string
 ): Promise<Finding[]> => {
-  const prompt = reviewPrompt(context, step, range);
+  const prompt = reviewPrompt(context, {range, scope, step});
   const attempts = [
     {label, step},
     {label: `${label} (retry)`, step: `${step}-retry`},
@@ -277,6 +289,7 @@ export const runReview = async (
           ])
         ),
         findings: findings.length,
+        isScoped: scope !== undefined,
         kind: 'review',
         range,
         step,

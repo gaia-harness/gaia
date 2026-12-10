@@ -10,13 +10,12 @@ const ENFORCEMENT_LIST_PATH = '.gaia/scripts/audit-fix-verify-state-lib.sh';
 
 /**
  * The fix verifier's ENFORCEMENT_PATHS, read from its own definition in the
- * merge base's copy, so the audited branch cannot shorten it. Unreadable
- * returns none: the verifier still refuses an edit to a listed file, so the
- * cost is only the fixer call this saves.
+ * merge base's copy, so the audited branch cannot shorten it; undefined when
+ * it cannot be read.
  */
-export const readEnforcementPaths = (
+export const tryReadEnforcementPaths = (
   context: FlowContext
-): readonly string[] => {
+): readonly string[] | undefined => {
   const {exitCode, stdout} = context.effects.run(
     'bash',
     [
@@ -32,11 +31,18 @@ export const readEnforcementPaths = (
   if (exitCode !== 0) {
     logEvent(context, {exitCode, kind: 'enforcement-paths-unread'});
 
-    return [];
+    return undefined;
   }
 
   return stdout.split('\n').filter((line) => line !== '');
 };
+
+/**
+ * The enforcement paths, none when unreadable: the verifier still refuses an
+ * edit to a listed file, so the cost is only the fixer call this saves.
+ */
+export const readEnforcementPaths = (context: FlowContext): readonly string[] =>
+  tryReadEnforcementPaths(context) ?? [];
 
 /**
  * The fixer prompt's never-edit list. An unread list names where to read it,

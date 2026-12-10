@@ -21,6 +21,8 @@ import {captureKinds, requirementSchema} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 export type Brief = {
+  /** The PR body's approved wording, verbatim; empty when it has none. */
+  approvedFile: string;
   briefFile: string;
   requirements: Requirement[];
   sources: BriefSources;
@@ -288,7 +290,32 @@ const distill = async (
   );
 };
 
-/** Builds the brief and writes `brief.md` into the audit folder. */
+/** The heading of the PR body section a maintainer approved word for word. */
+export const APPROVED_WORDING_HEADING = '## Approved wording';
+
+/**
+ * The PR body's approved-wording section, verbatim, up to the next level-two
+ * heading; empty when the body has none.
+ */
+export const approvedWording = (description: string): string => {
+  const lines = description.split('\n');
+  const start = lines.findIndex(
+    (line) => line.trimEnd() === APPROVED_WORDING_HEADING
+  );
+
+  if (start === -1) return '';
+
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith('## '));
+
+  return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
+};
+
+/**
+ * Builds the brief and writes `brief.md` into the audit folder, with the
+ * approved wording beside it in `approved.md`: the distiller paraphrases, and
+ * approved text reaches the fixer only as written.
+ */
 export const buildBrief = async (
   input: BriefInput,
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>
@@ -349,5 +376,10 @@ export const buildBrief = async (
 
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
 
-  return {briefFile, requirements, sources};
+  const approvedFile = path.join(auditFolder, 'approved.md');
+  const approved = approvedWording(context.description);
+
+  effects.writeFile(approvedFile, approved === '' ? '' : `${approved}\n`);
+
+  return {approvedFile, briefFile, requirements, sources};
 };

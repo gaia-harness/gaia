@@ -33,8 +33,6 @@ export const MANIFEST_FILE = '.gaia/manifest.json';
 
 export const DECISIONS_FILE = '.gaia/update-decisions.json';
 
-export const AUDIT_ROSTER_FILE = '.gaia/audit-ci.yml';
-
 export const UPDATE_CACHE = '.gaia/local/cache/shared/update-gaia';
 
 export const DESCRIPTOR_FILE = 'gaia.package.json';
