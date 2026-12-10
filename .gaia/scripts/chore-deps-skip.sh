@@ -104,10 +104,10 @@ case "$subject" in
       esac
     done < <(printf '%s\n' "$paths")
     if [ "$load_status" -eq 0 ] && [ "$saw_path" -eq 1 ] && [ "$manifest_only" -eq 1 ]; then
-      # With a base, only a miss (status 1) skips; an unreadable msw diff or a
-      # bad pattern is `false`. The match stays inside the shell: a redirection
-      # that feeds a reader and fails returns 1, the same as a miss. `LC_ALL=C`
-      # because in a UTF-8 locale an invalid byte can turn a match into a miss.
+      # With a base, only a miss (status 1) skips; an unreadable msw diff is
+      # `false`. The match stays inside the shell: a redirection that feeds a
+      # reader and fails returns 1, the same as a miss. `LC_ALL=C` because in a
+      # UTF-8 locale an invalid byte can turn a match into a miss.
       msw_search_status=1
       if [ -n "$base" ]; then
         msw_search_status=2

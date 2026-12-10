@@ -441,7 +441,7 @@ predicate_without_temporary_files() {
 }
 
 # bats test_tags=protected
-@test "--base: an msw bump does not skip when the diff holds a byte invalid in the locale" {
+@test "--base: an msw bump does not skip when the diff holds an invalid UTF-8 byte" {
   setup_sandbox_repo
   # The byte sits on an unchanged line above the bump, so the diff reaches it
   # before either msw line.
