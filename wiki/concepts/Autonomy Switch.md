@@ -31,7 +31,7 @@ On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let t
 f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 'del(.audit_extra_units_per_pr, .audit_units_pool) + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
-Off. It removes only the switch fields and keeps any line field:
+Off. It removes the switch fields and the two retired audit keys, and keeps any line field:
 
 ```
 f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge, .audit_extra_units_per_pr, .audit_units_pool)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"

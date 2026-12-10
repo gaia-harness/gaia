@@ -260,8 +260,9 @@ const CLOSED_SLUG_MAX_LENGTH = 128;
 
 /**
  * True when the debt filer may file under `value`: a valid class, or a
- * well-shaped slug in a closed bucket. An unseeded closed member never counts
- * in the tally, but its shape carries no free text, so it is not malformed.
+ * well-shaped slug in a closed bucket. The tally counts an unseeded closed
+ * member only as the fallback class, but its shape carries no free text, so it
+ * is not malformed.
  */
 export const isFileableFindingClass = (
   value: string,
