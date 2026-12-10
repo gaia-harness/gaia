@@ -13,9 +13,10 @@
 # Usage: bash .gaia/scripts/chore-deps-skip.sh <subject> <<<"$paths"
 # One path per line on stdin, blank lines ignored. This predicate drains all
 # of stdin on every path, including a non-matching title, so a pipefail
-# caller may pipe a live writer directly in with no SIGPIPE risk. The
-# prescribed form is still a here-string built from a variable first, so the
-# caller can tell a failed diff apart from an empty one.
+# caller may pipe a live writer directly in with no SIGPIPE risk. Still build
+# the list into a variable first, so the caller can tell a failed diff apart
+# from an empty one. A here-string of that variable that cannot be written
+# stops this script from running, so nothing prints `true`.
 #
 # A registry or descriptor that cannot be read prints `false` (not
 # dependency-only) with the reason on stderr; it never prints `true`.
@@ -96,20 +97,33 @@ case "$subject" in
         .gaia/cli/package.json) ;;
       # gaia:maintainer-only:end
         *)
-          if [ -z "$manifest_ere" ] || ! printf '%s\n' "$changed_path" | grep -Eq -- "$manifest_ere"; then
+          if [ -z "$manifest_ere" ] || ! grep -Eq -- "$manifest_ere" < <(printf '%s\n' "$changed_path"); then
             manifest_only=0
           fi
           ;;
       esac
-    done <<<"$paths"
+    done < <(printf '%s\n' "$paths")
     if [ "$load_status" -eq 0 ] && [ "$saw_path" -eq 1 ] && [ "$manifest_only" -eq 1 ]; then
-      # A grep miss is the skip, so it must not abort under set -e; an
-      # unreadable msw diff is `false`.
-      if [ -n "$base" ] && { ! msw_diff="$(git -C "$repo_root" diff --no-renames "${base}...HEAD" -- '*package.json' 2>/dev/null)" \
-        || printf '%s\n' "$msw_diff" | grep -qE '^[+-][[:space:]]*"msw":'; }; then
-        printf 'false\n'
-      else
+      # With a base, only a miss (status 1) skips; an unreadable msw diff is
+      # `false`. The match stays inside the shell: a redirection that feeds a
+      # reader and fails returns 1, the same as a miss. `LC_ALL=C` because in a
+      # UTF-8 locale an invalid byte can turn a match into a miss. `--no-color`,
+      # `--no-ext-diff`, `--no-textconv` and `--text` keep git config and
+      # attributes from replacing, coloring or omitting the text.
+      msw_search_status=1
+      if [ -n "$base" ]; then
+        msw_search_status=2
+        if msw_diff="$(git -C "$repo_root" diff --no-renames --no-color --no-ext-diff --no-textconv --text "${base}...HEAD" -- '*package.json' 2>/dev/null)"; then
+          msw_search_status=0
+          LC_ALL=C
+          msw_entry_ere=$'(^|\n)[+-][[:space:]]*"msw":'
+          [[ "$msw_diff" =~ $msw_entry_ere ]] || msw_search_status=$?
+        fi
+      fi
+      if [ "$msw_search_status" -eq 1 ]; then
         printf 'true\n'
+      else
+        printf 'false\n'
       fi
     else
       printf 'false\n'

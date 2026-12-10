@@ -31,7 +31,7 @@ setup() {
   cat > "$STUB_DIRECTORY/shellcheck" <<'STUB'
 #!/usr/bin/env bash
 if [ "$1" = "--version" ]; then
-  printf 'ShellCheck - shell script analysis tool\nversion: 0.11.0\n'
+  printf 'ShellCheck - shell script analysis tool\nversion: 0.12.0\n'
   exit 0
 fi
 # Record one line per invocation when a log path is set, so a test can assert
