@@ -49,7 +49,7 @@ missing_manifest_diagnostic() {
 
 # One fixture for every case: the branch case runs on the feature branch, then
 # the round case on a commit of its own. Each change touches a suite and a file
-# suites name, which is what selected bats before, so an empty bats log means
+# suites name, which the change selector would pick, so an empty bats log means
 # no bats ran for a reason other than an empty selection.
 @test "no mode runs a bats step, even with bats installed and a change touching a suite" {
   command -v bats >/dev/null || skip "bats not installed"

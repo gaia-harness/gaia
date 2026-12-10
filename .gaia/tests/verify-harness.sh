@@ -23,8 +23,9 @@
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit. No mode runs bats: required Linux CI runs the bats suites on
 # every push, and the first audit and the audit driver's fix loop both wait for
-# that CI, so a local bats run would add minutes and catch nothing that wait
-# misses. Round mode's delta (the uncommitted tracked changes when there are
+# that CI, so a local bats run would add minutes and catch only a macOS-only
+# regression (stock bash 3.2, BSD tools), which no required check runs. Round
+# mode's delta (the uncommitted tracked changes when there are
 # any, else the HEAD commit) narrows shell-lint only.
 #
 # Branch mode on a branch whose whole change since the merge base is GAIA
@@ -44,8 +45,9 @@
 # 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
-# Run record: every branch and round run, whatever its exit (a refusal, a
-# failure, INT or TERM included), appends one JSON line to
+# Run record: every branch and round run that gets past the argument and
+# checkout checks, whatever its exit after that (a refusal, a failure, INT or
+# TERM included), appends one JSON line to
 #   <main-root>/.gaia/local/protected/verify-runs/runs.jsonl
 # from the EXIT trap, so every worktree's runs land in one file: the mode,
 # head, merge base, timing and CPU per step, host load and swap across the

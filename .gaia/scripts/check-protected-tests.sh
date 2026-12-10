@@ -19,7 +19,7 @@
 # The base defaults to the merge base of HEAD with the remote default branch.
 # With no such ref (a shallow CI checkout, such as the bats legs' run of
 # shell-lint) the gate prints that it checked nothing and exits 0:
-# `verify-harness.sh branch`, which every audit dispatch waits on, runs it
+# `verify-harness.sh branch`, run once before a pull request's first audit, runs it
 # with the full history, shellcheck installed or not. Under GitHub Actions
 # the notice is also a `::warning::` line, an annotation wherever stdout
 # reaches the job log (shell-lint.yml's run, not a bats test's capture).

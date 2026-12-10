@@ -374,7 +374,7 @@ count_hook_work() {
   local hook="$1" command_text="$2" jsonfile trace_file elapsed_seconds call_file
   jsonfile=$(json_envelope_for "$command_text")
   trace_file=$(mktemp)
-  rm -f "$COUNT_CALLS"/*
+  rm -f "${COUNT_CALLS:?}"/*
   elapsed_seconds=$(
     cd "$REPO" || exit 1
     PATH="$GH_BIN:$COUNT_SHIMS:$PATH"
