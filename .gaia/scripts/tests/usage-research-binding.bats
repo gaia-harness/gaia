@@ -29,10 +29,26 @@ setup_file() {
 # mid-suite. The `.lock.d` directories and `specs.lock` are the ledger and
 # sweep locks a live flush holds while it writes; a flush over a large ledger
 # holds them for longer the more loaded the machine is, so a snapshot taken
-# while one is held differs from one taken after with nothing wrong.
+# while one is held differs from one taken after with nothing wrong. A `.lock.d`
+# whose owner process has ended was left behind, so it is listed.
 telemetry_names() {
+  local entry_name
   [ -d "$1" ] || return 0
-  ls -A "$1" | { grep -vE '^\..*\.tmp\.|\.lock\.d$|^specs\.lock$' || true; } | LC_ALL=C sort
+  ls -A "$1" | { grep -vE '^\..*\.tmp\.|^specs\.lock$' || true; } | LC_ALL=C sort |
+    while IFS= read -r entry_name; do
+      case "$entry_name" in
+        *.lock.d) lock_is_in_use "$1/$entry_name" && continue ;;
+      esac
+      printf '%s\n' "$entry_name"
+    done
+}
+
+# lock_is_in_use <lock directory>: its owner is running, or it is being taken or
+# released (no owner to read).
+lock_is_in_use() {
+  local owner=""
+  read -r owner 2>/dev/null <"$1/owner" || return 0
+  kill -0 "$owner" 2>/dev/null
 }
 
 assert_telemetry_names_unchanged() {
@@ -181,9 +197,16 @@ binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
   telemetry_names "$stand_in" >"$BATS_TEST_TMPDIR/stand-in-before"
   : >"$stand_in/.usage-cursors.tmp.4242"
   mkdir "$stand_in/specs.lock.d" "$stand_in/usage-sweep.lock.d"
+  printf '%s\n' "$$" >"$stand_in/specs.lock.d/owner"
   : >"$stand_in/specs.lock"
   head -c 9000 /dev/zero >>"$stand_in/usage.jsonl"
   assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
+
+  # A lock whose owner has ended was left behind.
+  bash -c 'echo $$' >"$stand_in/specs.lock.d/owner"
+  run assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
+  [ "$status" -eq 1 ]
+  grep -qF '> specs.lock.d' <<<"$output"
 }
 
 @test "the real checkout's telemetry directory is untouched by this suite" {

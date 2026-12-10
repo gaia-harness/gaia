@@ -3,12 +3,80 @@
 # single-quoted reproduce text is shell text printed for a person.
 # shellcheck disable=SC2154,SC2034,SC2016
 #
-# Private to .gaia/tests/verify-harness.sh: the steps only one mode takes, the
+# Private to .gaia/tests/verify-harness.sh: the steps only one mode takes (the
 # release-bookkeeping replacement run in branch mode, round mode's delta and
-# push mode's per-commit loop. Sourced by that runner after
-# verify-harness-lib.sh, whose helpers it calls. Defines functions only.
+# push mode's per-commit loop) and the steps before and between the checks (the
+# untracked-file warning, the tool probes and the line-limit step). Sourced by
+# that runner after verify-harness-lib.sh, whose helpers it calls. Defines
+# functions only.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
+
+# verify_warn_untracked_harness_paths: name the untracked files under harness
+# paths, which a run of the committed HEAD does not cover.
+verify_warn_untracked_harness_paths() {
+  local untracked_path untracked_harness_paths="" untracked_harness_count=0
+  while IFS= read -r -d '' untracked_path; do
+    if verify_is_harness_path "$untracked_path"; then
+      untracked_harness_count=$((untracked_harness_count + 1))
+      [ "$untracked_harness_count" -le 5 ] && untracked_harness_paths="$untracked_harness_paths $untracked_path"
+    fi
+  done < <(verify_git -c core.quotepath=false ls-files --others --exclude-standard -z 2>/dev/null)
+  if [ "$untracked_harness_count" -gt 0 ]; then
+    printf 'WARN  %s untracked file(s) under harness paths are not covered by this run:%s\n' \
+      "$untracked_harness_count" "$untracked_harness_paths"
+  fi
+}
+
+# verify_probe_tools: set each <tool>_missing flag and warn for what is missing.
+verify_probe_tools() {
+  shellcheck_missing=0
+  node_missing=0
+  jq_missing=0
+  rsync_missing=0
+  if [ "$mode" != push ] && tool_missing shellcheck; then
+    shellcheck_missing=1
+    warn_missing_tool shellcheck 'brew install shellcheck' 'the shellcheck and bash-3.2 parse passes of shell-lint'
+  fi
+  if [ "$mode" != push ] && tool_missing node; then
+    node_missing=1
+    warn_missing_tool node 'brew install node' 'line-limit'
+  fi
+  if tool_missing jq; then
+    jq_missing=1
+    warn_missing_tool jq 'brew install jq' '01-files-present'
+  fi
+  if tool_missing rsync; then
+    rsync_missing=1
+    warn_missing_tool rsync 'brew install rsync' 'release-scrub leak check, 01-files-present, 02-marker-strip'
+  fi
+}
+
+# verify_run_line_limit: the line-limit step, or the reason it is skipped.
+verify_run_line_limit() {
+  # The audit driver names its pull request's base, which for a PR into a branch
+  # other than main differs from the merge base with main.
+  local line_limit_base="$merge_base"
+  if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
+    if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
+      line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
+    else
+      printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
+    fi
+  fi
+  if [ "$node_missing" -eq 1 ]; then
+    verify_skip line-limit "node not found"
+  elif [ ! -x "$verified_root/.gaia/cli/gaia" ]; then
+    printf 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit\n'
+    verify_skip line-limit ".gaia/cli/gaia not found or not executable"
+  elif [ -z "$line_limit_base" ]; then
+    # The rules report nothing without a base, which would print as a PASS.
+    verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
+  else
+    verify_line_limit_base="$line_limit_base"
+    verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
+  fi
+}
 
 # verify_run_pushed_commits: the distribution checks of each commit in
 # pushed_shas, in the checkout itself when it is HEAD with a clean tracked tree

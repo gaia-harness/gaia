@@ -327,6 +327,10 @@ release_fixture() {
   has_line '^PASS  release manifest --check \([0-9]+s\)$'
   every_label_is SKIP shell-lint line-limit 'distribution checks'
   [ ! -s "$VERIFY_FIXTURE_LOG" ]
+  if command -v jq >/dev/null; then
+    [ "$(tail -n 1 "$VHF_RUNS" | jq .changed_paths)" = \
+      "$(vhf_git diff --name-only --no-renames refs/remotes/origin/main HEAD -- | wc -l | tr -d ' ')" ] || return 1
+  fi
 
   printf 'case: %s\n' "a release-bookkeeping branch whose manifest check fails fails the run"
   MANIFEST_CHECK_FAILS=1 run_runner branch

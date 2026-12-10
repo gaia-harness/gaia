@@ -4,7 +4,7 @@
 #
 # Private to .gaia/tests/verify-harness.sh: collects the fields of the run
 # record, which the runner assembles and appends (its "Run record" header
-# owns when and where).
+# owns when and where), and reclaims an abandoned record lock.
 # A collector whose tool is missing or fails leaves an empty reading, and no
 # caller checks a collector's status, so a host without a tool other than jq
 # records null for that field and the run itself is never affected.
@@ -14,6 +14,38 @@
 # The 1-minute load average moves slowly, so a sample every 30 seconds shows
 # the load a run met without the sampler's own ps adding to it.
 verify_sampler_interval_seconds=30
+
+# verify_record_lock_is_abandoned <lock>: the lock's owner process is gone, or
+# the lock is over a minute old, which no append takes.
+verify_record_lock_is_abandoned() {
+  local owner=""
+  [ -d "$1" ] || return 1
+  [ -z "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ] || return 0
+  read -r owner 2>/dev/null <"$1/owner" || return 1
+  case "$owner" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  ! kill -0 "$owner" 2>/dev/null
+}
+
+# verify_reclaim_record_lock <lock>: remove an abandoned lock. One reclaimer at
+# a time, decided by a marker inside the lock, and only while the owner is the
+# one judged abandoned, so a lock another run has since taken is never removed.
+verify_reclaim_record_lock() {
+  local lock="$1" abandoned_owner
+  verify_record_lock_is_abandoned "$lock" || return 0
+  abandoned_owner="$(cat "$lock/owner" 2>/dev/null)"
+  if ! (set -C && : >"$lock/reclaiming") 2>/dev/null; then
+    # A marker this old was left by a reclaimer that was killed.
+    [ -z "$(find "$lock/reclaiming" -mmin +1 2>/dev/null)" ] || rm -f "$lock/reclaiming"
+    return 0
+  fi
+  if [ "$(cat "$lock/owner" 2>/dev/null)" = "$abandoned_owner" ]; then
+    gaia_exclusive_lock_release "$lock"
+  else
+    rm -f "$lock/reclaiming"
+  fi
+}
 
 # verify_now: wall-clock seconds, fractional where the shell offers it (bash 5's
 # EPOCHREALTIME; its separator follows the locale, so a comma is normalized).

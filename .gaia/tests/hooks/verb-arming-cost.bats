@@ -377,13 +377,14 @@ CEILING_VIEW_16K_TRACED=600
 # the row counts the work on the path that cannot confirm a merge (flush, failed read,
 # pr-branch, render). The stub is local to this row and replaces the shared one
 # only inside this test's own $REPO.
-# Like the all-hooks rows it bounds the work by count, not time: about 100
-# launches measured (git and jq most of them; a flusher still running at the cap
-# has its later launches left out). Ceiling 115, so a second render (21
-# launches) fails. The `sleep` launches are left out: they are the poll loops'
-# 0.1s ticks, whose number grows with the time the background jobs take, so with
-# load. The backstop catches a hang, and the row's second run bounds the cap.
-CEILING_USAGE_MERGE_LAUNCHES=115
+# Like the all-hooks rows it bounds the work by count, not time: 78 launches
+# measured (git and jq most of them), with a flusher that does nothing, so the
+# figure is the hook's own work and does not move with how far a background
+# flush got. Ceiling 90, so a second render (21 launches) fails. The `sleep`
+# launches are left out: they are the poll loops' 0.1s ticks, whose number grows
+# with the time the background jobs take, so with load. The backstop catches a
+# hang, and the row's second run bounds the cap.
+CEILING_USAGE_MERGE_LAUNCHES=90
 
 # bats test_tags=whole-tree
 @test "cost: the merge hook with the usage block live bounds its launches when gh cannot answer" {
@@ -406,7 +407,11 @@ CEILING_USAGE_MERGE_LAUNCHES=115
   chmod +x "$GH_BIN/gh"
 
   unset GAIA_USAGE_HOOKS_DISABLE
-  export GAIA_USAGE_MERGE_CAP_SECONDS=1
+  # The counted run's flusher does nothing: a real one runs behind the hook, so
+  # the launches read at the hook's return would depend on how far it got. The
+  # caps are far away, so a loaded run cuts nothing short either.
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$REPO/.gaia/scripts/usage-flush.sh"
+  export GAIA_USAGE_MERGE_CAP_SECONDS=30 GAIA_USAGE_RENDER_CAP_SECONDS=30
   build_counting_shims || return 1
   count_hook_work "$REPO/.claude/hooks/pr-merge-cost.sh" "gh pr merge 30 --squash" || return 1
   local sleeps=0 launches
@@ -423,6 +428,8 @@ CEILING_USAGE_MERGE_LAUNCHES=115
   # the merge block's, stands in; it records its pid first and execs its sleep,
   # so that pid stays its own.
   local payload_file waited=0
+  export GAIA_USAGE_MERGE_CAP_SECONDS=1
+  unset GAIA_USAGE_RENDER_CAP_SECONDS
   FLUSH_PID_FILE="$REPO/flush.pid"
   printf '#!/usr/bin/env bash\n[ -e "%s" ] && exit 0\nprintf "%%s\\n" "$$" >"%s"\nexec sleep 40\n' \
     "$FLUSH_PID_FILE" "$FLUSH_PID_FILE" >"$REPO/.gaia/scripts/usage-flush.sh"

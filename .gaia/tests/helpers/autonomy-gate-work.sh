@@ -3,8 +3,8 @@
 # text is the child shell's program.
 # shellcheck disable=SC2154,SC2016
 #
-# Counted-work helpers for .gaia/tests/hooks/autonomy-gate.bats. Defines
-# functions and one constant only.
+# Counted-work helpers for .gaia/tests/hooks/autonomy-gate.bats. Sources
+# work-count.sh for its bash floor, and defines functions and one constant only.
 #
 # The long-command tests bound the gate's work, not its time: a wall-clock bound
 # failed under parallel machine load with nothing wrong. The expansion and the
@@ -23,9 +23,13 @@
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 
+# shellcheck source=work-count.sh
+. "${BASH_SOURCE[0]%/*}/work-count.sh"
+
 # GATE_BACKSTOP_SECONDS kills a counted run that hangs; it sits far above a
-# loaded run because the count, not this, is the bound.
-GATE_BACKSTOP_SECONDS=60
+# loaded run because the count, not this, is the bound. A traced run of the
+# larger cases takes tens of seconds on an idle machine.
+GATE_BACKSTOP_SECONDS=300
 
 # cap_work_ceiling <cap>: the work ceiling for padded_past_cap's <cap> case.
 cap_work_ceiling() {
@@ -46,10 +50,11 @@ cap_work_ceiling() {
 # backstop, and traced at least a quarter of <ceiling> and at most <ceiling>.
 # The trace is counted as it arrives, through a pipe: kept as a file it reaches
 # hundreds of MB on the larger cases. BASH_XTRACEFD keeps the trace off stderr
-# and needs bash 4.1; an older bash counts zero and fails.
+# and needs bash 4.1; an older bash fails here, saying so.
 gate_work_within() {
   local library="${HOOK%/*}/lib" trace_pipe="$BATS_TEST_TMPDIR/gate-trace" count_file="$BATS_TEST_TMPDIR/gate-count"
   local counter_process gate_process watchdog_process gate_status=0 traced
+  bash_traces_to_descriptor "$(command -v bash)" || return 1
   rm -f "$trace_pipe"
   mkfifo "$trace_pipe" || return 1
   # Only lines that open a command: a traced value holding a newline continues

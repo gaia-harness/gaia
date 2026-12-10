@@ -326,6 +326,8 @@ verify_run_check() {
       base_run_seconds="$(verify_seconds_since "$base_started")"
       verify_extract_items "$kind" "$base_tree" "$base_output" >"$base_items"
     else
+      # The failed attempt took time too, and the run record holds it.
+      base_worktree_seconds="$(verify_seconds_since "$base_started")"
       verify_no_base_reason="the merge-base worktree could not be created"
     fi
   fi
@@ -334,7 +336,7 @@ verify_run_check() {
     "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
   [ "$new_failure_count" -gt "$failures_before" ] && step_result=fail
   [ "$verify_last_reproduced" -eq 1 ] && reproduced=true
-  if [ -n "$base_status" ]; then
+  if [ -n "$base_worktree_seconds" ]; then
     verify_step_end "$label" "$step_result" "$base_worktree_seconds" "$base_run_seconds" "$reproduced"
   else
     verify_step_end "$label" "$step_result"

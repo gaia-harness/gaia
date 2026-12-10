@@ -77,6 +77,7 @@ verify_start_time="${verify_start_time/,/.}"
 verify_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 verify_run_record_enabled=0
 verify_refused=0
+run_temporary_directory=""
 
 # The EXIT trap, installed before the first exit so every path writes the
 # `verify-harness exit <status>` line last: a backgrounded run's waiter keys on
@@ -84,8 +85,15 @@ verify_refused=0
 # shellcheck disable=SC2329
 verify_finish() {
   local exit_status_at_trap=$?
+  # A second signal would end the trap before the cleanup and the exit line.
+  trap '' HUP INT TERM
   if declare -F verify_stop_sampler >/dev/null; then
     verify_stop_sampler
+  fi
+  # Before the record, whose lock wait could outlast the grace a bounding
+  # caller leaves between TERM and KILL.
+  if declare -F verify_cleanup >/dev/null; then
+    verify_cleanup
   fi
   if [ "$verify_run_record_enabled" -eq 1 ]; then
     # A subshell, so nothing the record does (an unset variable under set -u
@@ -158,13 +166,13 @@ verify_finish() {
         exit 0
       fi
       # Every worktree appends to this one file, and bash writes a long line in
-      # several write() calls, so appends are serialized. An append takes far
-      # under a minute, so an older lock was left by a holder killed mid-append.
+      # several write() calls, so appends are serialized. The wait stays under
+      # the 5 s a bounding caller leaves between TERM and KILL.
       record_lock="$record_directory/runs.lock.d"
-      [ -z "$(find "$record_lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || gaia_exclusive_lock_release "$record_lock"
       waited_tenths=0
       until gaia_exclusive_lock_take "$record_lock"; do
-        [ "$waited_tenths" -lt 100 ] || {
+        verify_reclaim_record_lock "$record_lock"
+        [ "$waited_tenths" -lt 40 ] || {
           printf 'WARN  run record not written: %s is held\n' "$record_lock"
           exit 0
         }
@@ -176,9 +184,8 @@ verify_finish() {
       gaia_exclusive_lock_release "$record_lock"
     ) || printf 'WARN  the run record could not be written\n'
   fi
-  if declare -F verify_cleanup >/dev/null; then
-    verify_cleanup
-  fi
+  # Last, because the record reads its step, sample and failure files from here.
+  [ -z "$run_temporary_directory" ] || rm -rf "$run_temporary_directory"
   printf 'verify-harness exit %s\n' "$exit_status_at_trap"
   exit "$exit_status_at_trap"
 }
@@ -297,7 +304,6 @@ verify_cleanup() {
     git -C "$verified_root" worktree remove --force "$cleanup_path" >/dev/null 2>&1 || rm -rf "$cleanup_path"
   done <"$worktree_list_file"
   [ -s "$worktree_list_file" ] && git -C "$verified_root" worktree prune >/dev/null 2>&1
-  rm -rf "$run_temporary_directory"
 }
 
 [ "$mode" != push ] && verify_start_sampler "$verify_samples_file" "$$"
@@ -305,41 +311,12 @@ verify_cleanup() {
 tracked_tree_clean=0
 verify_git diff --quiet HEAD -- 2>/dev/null && tracked_tree_clean=1
 
-if [ "$mode" = branch ]; then
-  untracked_harness_paths=""
-  untracked_harness_count=0
-  while IFS= read -r -d '' untracked_path; do
-    if verify_is_harness_path "$untracked_path"; then
-      untracked_harness_count=$((untracked_harness_count + 1))
-      [ "$untracked_harness_count" -le 5 ] && untracked_harness_paths="$untracked_harness_paths $untracked_path"
-    fi
-  done < <(verify_git -c core.quotepath=false ls-files --others --exclude-standard -z 2>/dev/null)
-  if [ "$untracked_harness_count" -gt 0 ]; then
-    printf 'WARN  %s untracked file(s) under harness paths are not covered by this run:%s\n' \
-      "$untracked_harness_count" "$untracked_harness_paths"
-  fi
-fi
-
+[ "$mode" = branch ] && verify_warn_untracked_harness_paths
 # Tool probes, before any check runs.
-shellcheck_missing=0
-node_missing=0
-jq_missing=0
-rsync_missing=0
-if [ "$mode" != push ] && tool_missing shellcheck; then
-  shellcheck_missing=1
-  warn_missing_tool shellcheck 'brew install shellcheck' 'the shellcheck and bash-3.2 parse passes of shell-lint'
-fi
-if [ "$mode" != push ] && tool_missing node; then
-  node_missing=1
-  warn_missing_tool node 'brew install node' 'line-limit'
-fi
-if tool_missing jq; then
-  jq_missing=1
-  warn_missing_tool jq 'brew install jq' '01-files-present'
-fi
-if tool_missing rsync; then
-  rsync_missing=1
-  warn_missing_tool rsync 'brew install rsync' 'release-scrub leak check, 01-files-present, 02-marker-strip'
+verify_probe_tools
+
+if [ "$mode" = branch ] && changed_base="$(verify_merge_base HEAD 2>/dev/null)" && [ -n "$changed_base" ]; then
+  verify_changed_path_count="$(verify_git diff --name-only --no-renames "$changed_base" HEAD -- 2>/dev/null | wc -l | tr -d ' ')"
 fi
 
 # Branch mode on a GAIA release-bookkeeping branch: the change is version
@@ -364,12 +341,6 @@ else
   binary_missing=0
   verify_maintainer_binary_missing "$verified_root" && binary_missing=1
 
-  if [ "$mode" = branch ]; then
-    if [ -n "$merge_base" ]; then
-      verify_changed_path_count="$(verify_git diff --name-only --no-renames "$merge_base" HEAD -- 2>/dev/null | wc -l | tr -d ' ')"
-    fi
-  fi
-
   # The round's change: shell-lint lints only its files.
   verify_round_delta_file=""
   [ "$mode" = round ] && verify_prepare_round_delta
@@ -381,28 +352,7 @@ else
   if [ "$shellcheck_missing" -eq 1 ]; then
     verify_skip "shell-lint shellcheck and bash-3.2 parse passes" "shellcheck not found"
   fi
-  # The audit driver names its pull request's base, which for a PR into a branch
-  # other than main differs from the merge base with main.
-  line_limit_base="$merge_base"
-  if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
-    if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
-      line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
-    else
-      printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
-    fi
-  fi
-  if [ "$node_missing" -eq 1 ]; then
-    verify_skip line-limit "node not found"
-  elif [ ! -x "$verified_root/.gaia/cli/gaia" ]; then
-    printf 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit\n'
-    verify_skip line-limit ".gaia/cli/gaia not found or not executable"
-  elif [ -z "$line_limit_base" ]; then
-    # The rules report nothing without a base, which would print as a PASS.
-    verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
-  else
-    verify_line_limit_base="$line_limit_base"
-    verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
-  fi
+  verify_run_line_limit
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
   if [ "$mode" = round ]; then
     # Printed, never recorded: the run record holds the checks that run.

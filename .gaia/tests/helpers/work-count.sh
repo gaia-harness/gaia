@@ -6,7 +6,7 @@
 # Counted-work helpers for .gaia/tests/hooks/verb-arming-cost.bats: how many
 # executables a run launches and how many shell commands it executes, both the
 # same on a loaded machine as on an idle one, which a timing is not. Defines
-# functions only.
+# functions only. autonomy-gate-work.sh also sources it, for the bash floor.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 

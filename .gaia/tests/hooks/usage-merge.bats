@@ -215,16 +215,20 @@ elapsed_since() { echo $(( $(date +%s) - $1 )); }
 
 # killed_process_gone <pid file> <command text>: passes once no process runs a
 # command holding <command text>, and the pid the file holds (when the stand-in
-# lived long enough to write one) is gone, polling up to 5 s because a killed
-# process can outlive the hook's return until it is reaped. The process listing
-# is what proves the kill: a stand-in that was never killed is in it from the
-# moment it starts, whether or not it has written its pid yet.
+# lived long enough to write one) no longer runs a command of this test's,
+# polling up to 5 s because a killed process can outlive the hook's return until
+# it is reaped. The pid is judged by its command line because a loaded machine
+# can hand a dead pid to an unrelated process. The process listing is what
+# proves the kill: a stand-in that was never killed is in it from the moment it
+# starts, whether or not it has written its pid yet.
 killed_process_gone() {
-  local pid="" processes tries=0
+  local pid="" pid_command processes tries=0
   while [ "$tries" -lt 50 ]; do
     [ -s "$1" ] && pid="$(cat "$1")"
     processes="$(ps -A -o command=)" || return 1
-    if ! grep -qF -- "$2" <<<"$processes" && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then return 0; fi
+    pid_command=""
+    [ -z "$pid" ] || pid_command="$(ps -p "$pid" -o command= 2>/dev/null)" || pid_command=""
+    if ! grep -qF -- "$2" <<<"$processes" && ! grep -qF -- "$TEMPORARY_DIRECTORY" <<<"$pid_command"; then return 0; fi
     sleep 0.1
     tries=$((tries + 1))
   done

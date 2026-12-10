@@ -230,6 +230,52 @@ EOF
   [ ! -e "$lock_directory" ]
 }
 
+@test "an append reclaims the lock a dead holder left" {
+  fixture
+  local lock_directory="${VHF_RUNS%/*}/runs.lock.d" dead_pid
+  dead_pid="$(bash -c 'echo $$')"
+  mkdir -p "$lock_directory"
+  printf '%s\n' "$dead_pid" >"$lock_directory/owner"
+  run_runner branch
+  [ "$status" -eq 0 ]
+  record_count_is 1
+  [ ! -e "$lock_directory" ]
+}
+
+@test "a TERM while the run is already exiting still writes the record and the exit line" {
+  fixture
+  local log_file="$BATS_TEST_TMPDIR/runner.log" lock_directory="${VHF_RUNS%/*}/runs.lock.d" runner_pid waited=0
+  mkdir -p "$lock_directory"
+  printf '%s\n' "$$" >"$lock_directory/owner"
+  bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch </dev/null >"$log_file" 2>&1 3>&- &
+  runner_pid=$!
+  while ! grep -q '^VERDICT' "$log_file" && [ "$waited" -lt 600 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  sleep 1
+  kill -TERM "$runner_pid"
+  sleep 0.5
+  rm -rf "$lock_directory"
+  wait "$runner_pid" || { cat "$log_file" >&2; return 1; }
+  [ "$(tail -n 1 "$log_file")" = "verify-harness exit 0" ]
+  record_count_is 1
+}
+
+@test "a merge-base re-run that cannot start still records what the attempt cost" {
+  fixture
+  local real_git
+  real_git="$(command -v git)"
+  vhf_control 02-marker-strip "  - broken on the branch"
+  vhf_commit "a failing change"
+  printf '#!/bin/sh\ncase " $* " in *" worktree add "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_git" >"$VHF_SHIM/git"
+  chmod +x "$VHF_SHIM/git"
+  run_runner branch
+  rm -f "$VHF_SHIM/git"
+  [ "$status" -eq 1 ]
+  last_record_has '.steps[] | select(.name == "02-marker-strip") | .base_rerun.reproduced == false and .base_rerun.run_seconds == null and (.base_rerun.worktree_seconds | type) == "number"'
+}
+
 @test "an unwritable run record warns and leaves the exit status and the exit line unchanged" {
   fixture
   # A file where the record directory belongs: no mkdir or append can succeed,
