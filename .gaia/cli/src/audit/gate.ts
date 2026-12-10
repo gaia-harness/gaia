@@ -7,7 +7,7 @@
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {git, lines} from './step-helpers.js';
 
 export type GateResult = {
@@ -272,21 +272,20 @@ const tierSteps = (
   ];
 };
 
-/**
- * Runs one tier in the audited root, stopping at the first failing step.
- * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
- * header line naming the step.
- */
-export const runGate = async (
+const runSteps = async (
   context: FlowContext,
-  tier: GateTier,
-  label: string
+  {
+    label,
+    logFile,
+    steps,
+    tier,
+  }: {
+    label: string;
+    logFile: string;
+    steps: readonly GateStep[];
+    tier: GateTier;
+  }
 ): Promise<GateResult> => {
-  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
-
-  context.stage?.('Checks');
-
   for (const step of steps) {
     context.effects.appendFile(
       logFile,
@@ -319,6 +318,26 @@ export const runGate = async (
   });
 
   return {isPassing: true, logFile};
+};
+
+/**
+ * Runs one tier in the audited root, stopping at the first failing step.
+ * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
+ * header line naming the step.
+ */
+export const runGate = async (
+  context: FlowContext,
+  tier: GateTier,
+  label: string
+): Promise<GateResult> => {
+  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, tier, changedPaths(context, tier));
+
+  context.stage?.('Checks');
+
+  return timeStage(context, 'Checks', async () =>
+    runSteps(context, {label, logFile, steps, tier})
+  );
 };
 
 /**

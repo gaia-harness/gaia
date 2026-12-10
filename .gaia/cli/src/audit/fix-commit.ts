@@ -214,7 +214,12 @@ const applyEntry = async (
   ) {
     // A Critical or Major never takes the polish label: it goes to the
     // dispute call, so the fixer's self-label cannot wave it past the judge.
-    finding.outcome = 'polish';
+    // A polish edit the fixer made anyway and the commit shows is fixed, so
+    // no residual row lists it as left at the head.
+    finding.outcome =
+      entry.changedPaths.some((file) => committedPaths.includes(file)) ?
+        'fixed'
+      : 'polish';
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === 'disputed') {
     await settleDispute(session.context, finding, entry.reason);

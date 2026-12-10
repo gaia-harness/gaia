@@ -27697,7 +27697,7 @@ var codeSpan = (text) => {
 var asSentenceEnd = (reason) => {
   const text = reason.trim() || "no reason was recorded";
   const stripped = text.replace(/(?<![.…])[.…]+$/, "") || text;
-  return /[!.?…]$/.test(stripped) ? stripped : `${stripped}.`;
+  return /[!.?…]["')\]’”]*$/.test(stripped) ? stripped : `${stripped}.`;
 };
 var plural2 = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 var listAnd = (items) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1) ?? ""}`;
@@ -27776,7 +27776,7 @@ var requireCitation = (context, reply) => {
     isCutMidToken ? detail.slice(0, detail.lastIndexOf(" ") + 1) : detail
   );
   if (citesResolvableFileLine(context, shown)) return reply;
-  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
+  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
 };
 
 // src/audit/model.ts
@@ -28305,12 +28305,27 @@ var emptyAuditState = () => ({
   securityTests: [],
   sources: void 0,
   specialistAuditSignal: void 0,
+  stageTimings: [],
   tests: [],
   testValue: void 0
 });
 var isCriticalOrMajor = (finding) => finding.severity === "Critical" || finding.severity === "Major";
 var logEvent = (context, event) => {
   appendEvent(context.effects, context.auditFolder, event);
+};
+var timeStage = async (context, name, run85) => {
+  const startMs = context.effects.now().getTime();
+  try {
+    return await run85();
+  } finally {
+    const endMs = context.effects.now().getTime();
+    context.state.stageTimings.push({ endMs, name, startMs });
+    logEvent(context, {
+      kind: "stage-time",
+      name,
+      seconds: Math.round((endMs - startMs) / 1e3)
+    });
+  }
 };
 
 // src/audit/supervise.ts
@@ -28485,6 +28500,7 @@ var callModel = async (context, spec) => {
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : "default"),
     sessionId: output2.session_id ?? "",
+    startedAtMs: started,
     step: spec.step,
     usageByModel: usageBuckets(output2.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
@@ -29397,10 +29413,12 @@ var tierSteps = (context, tier, paths) => {
     ...fixTierSteps
   ];
 };
-var runGate = async (context, tier, label) => {
-  const logFile = path14.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
-  context.stage?.("Checks");
+var runSteps = async (context, {
+  label,
+  logFile,
+  steps,
+  tier
+}) => {
   for (const step of steps) {
     context.effects.appendFile(
       logFile,
@@ -29430,6 +29448,16 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
     tier
   });
   return { isPassing: true, logFile };
+};
+var runGate = async (context, tier, label) => {
+  const logFile = path14.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, tier, changedPaths(context, tier));
+  context.stage?.("Checks");
+  return timeStage(
+    context,
+    "Checks",
+    async () => runSteps(context, { label, logFile, steps, tier })
+  );
 };
 var runOracles = async (context) => {
   const script2 = path14.join(
@@ -29750,11 +29778,7 @@ var classifyFailures = async (context) => {
   }));
   return { findings: addFindings(context, "ci", raw), kind: "new-failures" };
 };
-var settlePreAuditCi = async (context) => {
-  if (context.state.isPreAuditCiSettled) return;
-  context.state.isPreAuditCiSettled = true;
-  const required2 = readRequiredNames(context);
-  if (required2 === void 0) return;
+var waitOutPreAuditChecks = async (context, required2) => {
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
     const rows = readRows(context, context.preAuditHead);
     if (rows === void 0) return;
@@ -29767,21 +29791,36 @@ var settlePreAuditCi = async (context) => {
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   }
 };
+var settlePreAuditCi = async (context) => {
+  if (context.state.isPreAuditCiSettled) return;
+  context.state.isPreAuditCiSettled = true;
+  const required2 = readRequiredNames(context);
+  if (required2 === void 0) return;
+  await timeStage(
+    context,
+    "Waiting for CI",
+    async () => waitOutPreAuditChecks(context, required2)
+  );
+};
 var waitForCi = async (context) => {
   context.stage?.("Waiting for CI");
-  const waited = await context.effects.runAsync(
-    "bash",
-    [
-      path16.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
-      "--pr",
-      String(context.pr),
-      "--until-green",
-      "--attempts",
-      String(WAIT_ATTEMPTS),
-      "--interval",
-      String(WAIT_INTERVAL_SECONDS)
-    ],
-    { cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS }
+  const waited = await timeStage(
+    context,
+    "Waiting for CI",
+    async () => context.effects.runAsync(
+      "bash",
+      [
+        path16.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+        "--pr",
+        String(context.pr),
+        "--until-green",
+        "--attempts",
+        String(WAIT_ATTEMPTS),
+        "--interval",
+        String(WAIT_INTERVAL_SECONDS)
+      ],
+      { cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS }
+    )
   );
   logEvent(context, { exitCode: waited.exitCode, kind: "ci-wait" });
   if (waited.exitCode === 0) return { kind: "green" };
@@ -30190,7 +30229,7 @@ var applyEntry = async (session, finding, {
       );
     }
   } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && /^polish\b/i.test(entry.reason)) {
-    finding.outcome = "polish";
+    finding.outcome = entry.changedPaths.some((file2) => committedPaths.includes(file2)) ? "fixed" : "polish";
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === "disputed") {
     await settleDispute(session.context, finding, entry.reason);
@@ -30420,10 +30459,13 @@ var owningPackage = (context, file2) => {
 var runSecurityTest = async (session, file2) => {
   const { directory, relative } = owningPackage(session.context, file2);
   const [command, args] = file2.endsWith(".bats") ? ["pnpm", ["test:shell", file2]] : /(?:^|\/)(?:e2e|playwright)\//.test(file2) || file2.includes(".e2e.") ? ["pnpm", ["-C", directory, "exec", "playwright", "test", relative]] : ["pnpm", ["-C", directory, "exec", "vitest", "run", relative]];
-  const result = await runBoundedAsync(
+  const result = await timeStage(
     session.context,
-    SECURITY_TEST_TIMEOUT_SECONDS,
-    [command, ...args]
+    "Security tests",
+    async () => runBoundedAsync(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
+      command,
+      ...args
+    ])
   );
   const isPassing = result.exitCode === 0;
   logEvent(session.context, { file: file2, isPassing, kind: "security-test" });
@@ -31177,7 +31219,11 @@ var attemptReview = async (context, paths, attempt) => {
 };
 var runPrReview = async (context) => {
   const directory = makeTempDirectory(context, "the PR review");
-  const bundle = buildBundle(context, directory);
+  const bundle = await timeStage(
+    context,
+    "PR review bundle",
+    () => buildBundle(context, directory)
+  );
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     const raw = await attemptReview(context, { bundle, directory }, attempt);
     if (raw !== void 0) {
@@ -32866,7 +32912,7 @@ var unfixedSection = (summary, quoted2) => {
   return rows.length === 0 ? [] : ["### Unfixed", "", ...rows, ""];
 };
 var SECURITY_QUESTION_LINE = "- A security finding raised a requirement question (recorded locally).";
-var questionText = (finding) => listText(finding.question ?? "") || "no question stated";
+var questionText = (finding, stopping) => listText(finding.question ?? "") || (stopping.has(finding.id) ? "no question stated" : `no question stated (${firstSentence(listText(finding.summary))})`);
 var hasSecurityQuestion = (summary) => {
   const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
   return summary.findings.some(
@@ -32879,7 +32925,7 @@ var blockingQuestionsSection = (summary) => {
   const items = summary.findings.filter(
     (finding) => !finding.isSecurity && hasQuestionRow(finding, stopping)
   ).map(
-    (finding) => `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
+    (finding) => `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding, stopping)}`
   );
   if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);
   return items.length === 0 ? [] : ["### Open requirement questions", "", ...items, ""];
@@ -33037,11 +33083,69 @@ var oracleSection = (oracles) => {
     ]
   ];
 };
+var unionMs = (intervals) => {
+  let covered = 0;
+  let reachedMs = Number.NEGATIVE_INFINITY;
+  for (const { endMs, startMs } of intervals.toSorted(
+    (first, second) => first.startMs - second.startMs
+  )) {
+    if (endMs > reachedMs) {
+      covered += endMs - Math.max(startMs, reachedMs);
+      reachedMs = endMs;
+    }
+  }
+  return covered;
+};
+var stageRows = (summary) => {
+  const byName2 = /* @__PURE__ */ new Map();
+  for (const { endMs, name, startMs } of summary.stageTimings ?? []) {
+    const entry = byName2.get(name) ?? { runs: 0, totalMs: 0 };
+    byName2.set(name, {
+      runs: entry.runs + 1,
+      totalMs: entry.totalMs + endMs - startMs
+    });
+  }
+  return [...byName2].flatMap(([name, { runs, totalMs }]) => {
+    const seconds = Math.round(totalMs / 1e3);
+    if (seconds === 0) return [];
+    return [{ label: runs === 1 ? name : `${name} (${runs} runs)`, seconds }];
+  });
+};
+var coveredSeconds = (summary) => {
+  const intervals = (summary.stageTimings ?? []).map(
+    ({ endMs, startMs }) => ({ endMs, startMs })
+  );
+  let unplaced = 0;
+  for (const call of summary.calls) {
+    if (call.startedAtMs === void 0) {
+      unplaced += call.wallSeconds;
+    } else {
+      intervals.push({
+        endMs: call.startedAtMs + call.wallSeconds * 1e3,
+        startMs: call.startedAtMs
+      });
+    }
+  }
+  return Math.round(unionMs(intervals) / 1e3) + unplaced;
+};
+var signedDuration = (seconds) => seconds < 0 ? `-${duration3(-seconds)}` : duration3(seconds);
 var costSection = (summary) => {
-  const rows = summary.calls.map((call, index) => {
+  const callRows = summary.calls.map((call, index) => {
     const priced = summary.pricedCalls[index];
     return `| ${cell(call.label)} | ${cell(modelDisplayName(priced?.model ?? call.model))} | ${money(priced?.costUsd ?? 0)} | ${duration3(call.wallSeconds)} |`;
   });
+  const stages = stageRows(summary);
+  const rowSeconds = summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) + stages.reduce((sum, stage2) => sum + stage2.seconds, 0);
+  const overlap = Math.min(0, coveredSeconds(summary) - rowSeconds);
+  const other = Math.max(0, summary.wallSeconds - rowSeconds - overlap);
+  const timeRows = [
+    ...stages.map(({ label, seconds }) => ({ label, seconds })),
+    { label: "Parallel overlap", seconds: overlap },
+    { label: "Other", seconds: other }
+  ].filter(({ seconds }) => seconds !== 0).map(
+    ({ label, seconds }) => `| ${cell(label)} | - | ${money(0)} | ${signedDuration(seconds)} |`
+  );
+  const rows = [...callRows, ...timeRows];
   return [
     "<details><summary>Cost and time</summary>",
     "",

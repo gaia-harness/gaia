@@ -414,6 +414,21 @@ describe('the fixer dispositions', () => {
     expect(settleDispute).not.toHaveBeenCalled();
   });
 
+  test('a polish dispute whose edit the commit shows is fixed', async () => {
+    const {target} = await runWith(
+      [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'disputed',
+          reason: 'polish: re-wrap only, made while nearby',
+        },
+      ],
+      finding({severity: 'Minor'})
+    );
+
+    expect(target.outcome).toBe('fixed');
+  });
+
   test.each(['Critical', 'Major'] as const)(
     'a polish dispute of a %s goes to the dispute call',
     async (severity) => {

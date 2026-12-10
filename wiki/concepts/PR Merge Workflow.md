@@ -92,6 +92,11 @@ Push first, then wait for every required check on the pushed head to pass with `
 
 Run the main checkout's bundle, never the audited branch's: the bundle is the driver itself, and the branch's copy is code under review. `<main-checkout>` is the main checkout's absolute path, the first line of `git worktree list`. `--root <worktree>` is the absolute path of the checkout that holds the PR branch; omitted, it resolves from the working directory. `--progress` prints each stage to stderr; the PR's pending `GAIA-Audit progress` status shows the stage either way.
 
+**Checkpoint before the wait.** Idle compaction can summarize a session that waits on the run, and the summary can drop what it needs to act on the result. Before starting the run, rewrite the run's `STATE.md` (`.gaia/local/runs/<branch>/STATE.md`, or `.gaia/local/runs/session-<session id>/STATE.md` from the default branch) in place as a resume point: what is running and its log path, the head sha, the rulings and decisions in force, and what to do on each outcome (clean, parked, interrupted, exit 1 or 2, the specialist-audit offer). After a compaction `.claude/hooks/workflow-doctrine-inject.sh` puts that file back in context; read it before acting.
+<!-- gaia:maintainer-only:start -->
+The same checkpoint comes before `bash .gaia/tests/verify-harness.sh branch`, with its outcomes pass and fail.
+<!-- gaia:maintainer-only:end -->
+
 ```bash
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```

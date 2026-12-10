@@ -688,3 +688,44 @@ assert_no_rename_instruction() {
   tail -n +3 "$TEMPORARY_DIRECTORY/ctx" >"$TEMPORARY_DIRECTORY/rest"
   cmp "$TEMPORARY_DIRECTORY/rest" "$DOCTRINE_PATH"
 }
+
+@test "UAT-023: a compact re-injects the branch's run STATE.md after the doctrine; startup and a branch with no STATE.md do not" {
+  git -C "$REPO" checkout -q -b feat/123-example
+  run_hook "$(session_start_payload c1 compact "$REPO")"
+  assert_injects_keyed SessionStart "Branch key: branch:feat/123-example. "
+  mkdir -p "$REPO/.gaia/local/runs/feat/123-example"
+  printf 'NEXT: wait for the audit log at /tmp/audit.log\nhead abc123\n' >"$REPO/.gaia/local/runs/feat/123-example/STATE.md"
+  run_hook "$(session_start_payload c2 startup "$REPO")"
+  assert_injects_keyed SessionStart "Branch key: branch:feat/123-example. "
+  run_hook "$(session_start_payload c3 compact "$REPO")"
+  assert_envelope SessionStart
+  grep -qxF "Run state re-injected after compaction, from $REPO/.gaia/local/runs/feat/123-example/STATE.md:" "$TEMPORARY_DIRECTORY/ctx"
+  grep -qxF 'NEXT: wait for the audit log at /tmp/audit.log' "$TEMPORARY_DIRECTORY/ctx"
+  grep -qxF 'Last line.' "$TEMPORARY_DIRECTORY/ctx"
+}
+
+@test "UAT-024: an oversize STATE.md is cut to fit the 10,000-character cap and ends naming the full file" {
+  git -C "$REPO" checkout -q -b feat/123-example
+  local state_file="$REPO/.gaia/local/runs/feat/123-example/STATE.md"
+  mkdir -p "${state_file%/*}"
+  awk 'BEGIN { for (line = 1; line <= 400; line++) printf "state line %04d padded to be long enough\n", line }' >"$state_file"
+  [ "$(wc -c <"$state_file")" -gt 10000 ]
+  run_hook "$(session_start_payload c4 compact "$REPO")"
+  assert_envelope SessionStart
+  [ "$(wc -m <"$TEMPORARY_DIRECTORY/ctx")" -le 10000 ]
+  [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "[truncated: read the full file at $state_file]" ]
+  grep -qxF 'state line 0001 padded to be long enough' "$TEMPORARY_DIRECTORY/ctx"
+}
+
+@test "UAT-025: a default-branch session in the main checkout gets only its session STATE.md on compact, and nothing without one" {
+  run_hook "$(session_start_payload s25 compact "$REPO")"
+  assert_silent
+  mkdir -p "$REPO/.gaia/local/runs/session-s25"
+  printf 'NEXT: the audit of the worktree is running\n' >"$REPO/.gaia/local/runs/session-s25/STATE.md"
+  run_hook "$(session_start_payload s25 compact "$REPO")"
+  assert_envelope SessionStart
+  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "Run state re-injected after compaction, from $REPO/.gaia/local/runs/session-s25/STATE.md:" ]
+  [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = 'NEXT: the audit of the worktree is running' ]
+  run_hook "$(session_start_payload s25 startup "$REPO")"
+  assert_silent
+}

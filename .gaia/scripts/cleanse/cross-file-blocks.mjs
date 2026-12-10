@@ -1,5 +1,6 @@
 // Block parsing and literal extraction for the cross-file cleanse candidate
-// script, which imports `parseBlocks` from here.
+// script, which imports `parseBlocks` from here, and for the prose-neighbours
+// script, which imports `literalsOf`.
 
 // Blocks: YAML frontmatter is skipped; a fenced code block is one block; a
 // heading is its own block and carries no literals; each top-level list item
@@ -60,7 +61,7 @@ const normalizeUnit = (unit) => {
   return lower.replace(/s$/, '');
 };
 
-const literalsOf = (lines) => {
+export const literalsOf = (lines) => {
   const found = new Set();
   const add = (text) => {
     const value = collapse(text);

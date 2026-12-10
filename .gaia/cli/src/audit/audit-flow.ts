@@ -77,7 +77,7 @@ export const auditFlow: AuditFlow = async (session) => {
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
   // After a park that ran every stage, preflight decides whether an accept ends
-  // the run: one recorded since its read had no required check held to exist,
+  // the run: one recorded since its read had no required check held to have a run,
   // so it settles nothing here and the run audits again.
   const accepted =
     (

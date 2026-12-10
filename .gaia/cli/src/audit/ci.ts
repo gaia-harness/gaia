@@ -11,7 +11,7 @@ import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
@@ -244,22 +244,10 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
   return {findings: addFindings(context, 'ci', raw), kind: 'new-failures'};
 };
 
-/**
- * Waits, once, for the required checks still running at the head the audit
- * started from, before the audit's first push. That push cancels them, and a
- * cancelled run is no verdict, so a failure already there would be blamed on
- * the audit. A check with no run yet is not waited for: it may never start.
- * At the bound the push goes ahead, and a cancelled check is blamed as before.
- */
-export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
-  if (context.state.isPreAuditCiSettled) return;
-
-  context.state.isPreAuditCiSettled = true;
-
-  const required = readRequiredNames(context);
-
-  if (required === undefined) return;
-
+const waitOutPreAuditChecks = async (
+  context: FlowContext,
+  required: readonly string[]
+): Promise<void> => {
   for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
     const rows = readRows(context, context.preAuditHead);
 
@@ -281,22 +269,45 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
   }
 };
 
+/**
+ * Waits, once, for the required checks still running at the head the audit
+ * started from, before the audit's first push. That push cancels them, and a
+ * cancelled run is no verdict, so a failure already there would be blamed on
+ * the audit. A check with no run yet is not waited for: it may never start.
+ * At the bound the push goes ahead, and a cancelled check is blamed as before.
+ */
+export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
+  if (context.state.isPreAuditCiSettled) return;
+
+  context.state.isPreAuditCiSettled = true;
+
+  const required = readRequiredNames(context);
+
+  if (required === undefined) return;
+
+  await timeStage(context, 'Waiting for CI', async () =>
+    waitOutPreAuditChecks(context, required)
+  );
+};
+
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   context.stage?.('Waiting for CI');
-  const waited = await context.effects.runAsync(
-    'bash',
-    [
-      path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
-      '--pr',
-      String(context.pr),
-      '--until-green',
-      '--attempts',
-      String(WAIT_ATTEMPTS),
-      '--interval',
-      String(WAIT_INTERVAL_SECONDS),
-    ],
-    {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
+  const waited = await timeStage(context, 'Waiting for CI', async () =>
+    context.effects.runAsync(
+      'bash',
+      [
+        path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
+        '--pr',
+        String(context.pr),
+        '--until-green',
+        '--attempts',
+        String(WAIT_ATTEMPTS),
+        '--interval',
+        String(WAIT_INTERVAL_SECONDS),
+      ],
+      {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
+    )
   );
 
   logEvent(context, {exitCode: waited.exitCode, kind: 'ci-wait'});

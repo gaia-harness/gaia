@@ -1,0 +1,103 @@
+#!/usr/bin/env bats
+# The prose-neighbours script: the Markdown lines and code comments outside a
+# change that name one of its literals. Each fixture repo is built in
+# $BATS_TEST_TMPDIR with a base commit and a change commit.
+#
+# Assertion style per .claude/rules/bats-assertions.md.
+
+setup() {
+  bats_require_minimum_version 1.5.0
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  SCRIPT="$REPO_ROOT/.gaia/scripts/prose-neighbours.mjs"
+  REPO="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$REPO"
+  git -C "$REPO" init -q
+  git -C "$REPO" config user.email test@example.com
+  git -C "$REPO" config user.name test
+}
+
+# write_file <path> <line>...: writes the lines to the path in $REPO.
+write_file() {
+  local file="$1"
+  shift
+  mkdir -p "$REPO/$(dirname "$file")"
+  printf '%s\n' "$@" >"$REPO/$file"
+}
+
+commit() {
+  git -C "$REPO" add -A
+  git -C "$REPO" commit -q -m "$1"
+}
+
+neighbours() {
+  run node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD "$@"
+  [ "$status" -eq 0 ]
+}
+
+listed() {
+  jq -e --arg file "$1" --argjson line "$2" \
+    'any(.neighbours[]; .file == $file and .line == $line)' <<<"$output" >/dev/null
+}
+
+@test "a code rename lists the wiki line and the comment still naming the old name" {
+  write_file src/limits.ts 'export const readTimeoutSeconds = 30;'
+  write_file wiki/Limits.md '# Limits' '' 'The `readTimeoutSeconds` bound is 30 seconds.'
+  write_file src/caller.ts '// readTimeoutSeconds bounds the read.' 'const unrelated = readTimeoutSeconds;'
+  commit base
+  write_file src/limits.ts 'export const readDeadlineSeconds = 30;'
+  commit rename
+
+  neighbours
+  listed wiki/Limits.md 3
+  listed src/caller.ts 1
+  # The code line names it too, but it is not prose.
+  listed src/caller.ts 2 && return 1
+  true
+}
+
+@test "a new comment lists the wiki sentence it may contradict" {
+  write_file wiki/Gate.md '# Gate' '' 'The `--max-rounds` flag defaults to 3.'
+  write_file src/gate.ts 'export const rounds = 3;'
+  commit base
+  write_file src/gate.ts '// --max-rounds defaults to 2 here.' 'export const rounds = 2;'
+  commit comment
+
+  neighbours
+  listed wiki/Gate.md 3
+}
+
+@test "the change's own lines are not neighbours" {
+  write_file wiki/A.md '# A'
+  commit base
+  write_file wiki/A.md '# A' '' 'Run `scripts/deploy-the-site.sh` first.'
+  commit add
+
+  neighbours
+  [ "$(jq '.neighbours | length' <<<"$output")" -eq 0 ]
+}
+
+@test "a literal in more files than --max-df is not counted" {
+  write_file src/a.ts 'export const sharedSetting = 1;'
+  write_file wiki/One.md 'Uses `sharedSetting`.'
+  write_file wiki/Two.md 'Also `sharedSetting`.'
+  write_file wiki/Three.md 'And `sharedSetting`.'
+  commit base
+  write_file src/a.ts 'export const sharedSetting = 2;'
+  commit change
+
+  neighbours --max-df 2
+  [ "$(jq '[.literals[] | select(.text == "sharedSetting")][0].counted' <<<"$output")" = false ]
+  [ "$(jq '.neighbours | length' <<<"$output")" -eq 0 ]
+
+  neighbours --max-df 3
+  listed wiki/One.md 1
+}
+
+@test "a range git cannot read exits 3 with nothing on stdout" {
+  write_file a.md 'x'
+  commit base
+
+  run --separate-stderr node "$SCRIPT" --root "$REPO" --range no-such-ref..HEAD
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+}

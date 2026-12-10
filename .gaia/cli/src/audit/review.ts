@@ -167,12 +167,9 @@ const readSeverity = (value: unknown): Severity =>
       typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
   ) ?? 'Major';
 
-// A reviewer may cite a file by its absolute path, under the audited
-// worktree or under the main checkout, and the fix verifier refuses an
-// absolute path. The worktree root is tried first: it sits inside the main
-// checkout, so the other order would leave `.claude/worktrees/<name>/` on.
-// Both spellings of a path: a root with a trailing slash, or a checkout
-// reached through a symlink, is otherwise missed and the next root matches.
+// The path resolved and, when it exists, its real path: a root with a
+// trailing slash, or a checkout reached through a symlink, is otherwise
+// missed and the next root matches.
 const spellings = (file: string): string[] => {
   const normal = path.resolve(file);
 
@@ -183,6 +180,10 @@ const spellings = (file: string): string[] => {
   }
 };
 
+// A reviewer may cite a file by its absolute path, under the audited
+// worktree or under the main checkout, and the fix verifier refuses an
+// absolute path. The worktree root is tried first: it sits inside the main
+// checkout, so the other order would leave `.claude/worktrees/<name>/` on.
 const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
   if (!path.isAbsolute(file)) return file;
 

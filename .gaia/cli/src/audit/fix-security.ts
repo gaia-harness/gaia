@@ -16,7 +16,7 @@ import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
 
 // The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
@@ -136,10 +136,11 @@ const runSecurityTest = async (
     : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
       ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
     : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
-  const result = await runBoundedAsync(
-    session.context,
-    SECURITY_TEST_TIMEOUT_SECONDS,
-    [command, ...args]
+  const result = await timeStage(session.context, 'Security tests', async () =>
+    runBoundedAsync(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
+      command,
+      ...args,
+    ])
   );
   const isPassing = result.exitCode === 0;
 

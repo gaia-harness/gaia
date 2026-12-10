@@ -8,7 +8,7 @@ import path from 'node:path';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {callStep, makeTempDirectory, parseArray} from './step-helpers.js';
 
 const ATTEMPTS = 2;
@@ -143,7 +143,9 @@ const attemptReview = async (
 /** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   const directory = makeTempDirectory(context, 'the PR review');
-  const bundle = buildBundle(context, directory);
+  const bundle = await timeStage(context, 'PR review bundle', () =>
+    buildBundle(context, directory)
+  );
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     // Attempts are sequential on purpose: the second runs only after the first

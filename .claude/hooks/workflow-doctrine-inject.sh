@@ -61,6 +61,13 @@
 # A doctrine file that is missing or over the byte cap is skipped silently,
 # never truncated.
 #
+# On SessionStart source `compact`, the run's STATE.md follows the doctrine,
+# cut to what fits under Claude Code's 10,000-character additionalContext cap
+# (.claude/hooks/lib/run-state-inject.sh says which file and how it is cut). A
+# default-branch session in the main checkout gets only its `session-<id>`
+# STATE.md, alone. It needs jq and a well-formed session id; without them no
+# STATE.md is injected.
+#
 # Without jq only SessionStart injects: the event and session id are read from
 # the flat payload with sed, the tree is the process cwd, the JSON is built with
 # awk, and no marker is read or written. PostToolUse exits silently, which is
@@ -120,6 +127,7 @@ case "$here" in */*) here="${here%/*}" ;; *) here=. ;; esac
 doctrine_document="$here/../doctrine/execution.md"
 scripts="$here/../../.gaia/scripts"
 maximum_bytes=3584
+context_cap=10000
 
 payload=$(cat)
 
@@ -451,9 +459,24 @@ resolve_marker() {
   marker="$main_root/.gaia/local/cache/doctrine-injected.$session_id"
 }
 
+# run_state_after_compact <branch folder or empty> <bytes already used>: the
+# STATE.md block for a compact, or nothing. Needs resolve_marker's main_root.
+run_state_after_compact() {
+  [ "$source" = compact ] && [ "$use_marker" = 1 ] && [ -n "$main_root" ] || return 0
+  # shellcheck source=/dev/null
+  . "$here/lib/run-state-inject.sh" 2>/dev/null || return 0
+  type run_state_block >/dev/null 2>&1 || return 0
+  run_state_block "$main_root" "$1" "$session_id" $((context_cap - $2))
+}
+
 if [ "$inject" = 0 ]; then
   if [ "$refresh" = 1 ] && [ "$use_marker" = 1 ] && resolve_marker; then
     rm -f "$marker" 2>/dev/null
+    state_block=$(run_state_after_compact "" 0)
+    if [ -n "$state_block" ]; then
+      jq -n --arg event_name "$event" --arg state_text "$state_block" \
+        '{hookSpecificOutput:{hookEventName:$event_name, additionalContext:$state_text}}' 2>/dev/null || true
+    fi
   fi
   exit 0
 fi
@@ -524,6 +547,13 @@ if [ "$backstop_pending" = 1 ]; then
   backstop_pending=0
 fi
 
+case "$key" in
+  branch:%* | session:*) state_folder="" ;;
+  *) state_folder="${key#branch:}" ;;
+esac
+state_block=$(run_state_after_compact "$state_folder" $((${#keyline} + 1 + ${#content} + 1)))
+[ -z "$state_block" ] || content="$content"$'\n'"$state_block"
+
 if [ "$have_jq" = 1 ]; then
   # The doctrine already sits in $content. Plain printable ASCII is encoded in
   # bash, in the pretty-printed shape jq emits; anything else (a control byte,
@@ -537,7 +567,7 @@ if [ "$have_jq" = 1 ]; then
   text=${text//$'\r'/\\r}
   case "$text" in
     *[![:print:]]*)
-      hook_output=$(jq -n --arg event_name "$event" --arg keyline "$keyline" --rawfile doctrine "$doctrine_document" \
+      hook_output=$(jq -n --arg event_name "$event" --arg keyline "$keyline" --arg doctrine "$content" \
         '{hookSpecificOutput:{hookEventName:$event_name, additionalContext:(if $keyline == "" then $doctrine else $keyline + "\n" + $doctrine end)}}') || exit 0
       ;;
     *)

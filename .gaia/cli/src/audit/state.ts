@@ -91,6 +91,8 @@ export type ModelCallRecord = {
   label: string;
   model: string;
   sessionId: string;
+  /** When the call started, in epoch milliseconds; the cost table nets overlapping calls with it. */
+  startedAtMs?: number;
   step: string;
   /** Token buckets per model, in the usage ledger's spelling. */
   usageByModel: Record<string, TokenBuckets>;
@@ -98,6 +100,9 @@ export type ModelCallRecord = {
 };
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
+
+/** One timed run of a stage that makes no model call, for the cost table. */
+export type StageTiming = {endMs: number; name: string; startMs: number};
 
 export const requirementSchema = z.object({
   id: z.string(),
@@ -195,6 +200,8 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The gate runs, CI waits and other stages that make no model call, timed. */
+  stageTimings: StageTiming[];
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
@@ -249,6 +256,7 @@ export const emptyAuditState = (): AuditState => ({
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,
+  stageTimings: [],
   tests: [],
   testValue: undefined,
 });
@@ -296,4 +304,29 @@ export const logEvent = (
   event: Record<string, unknown> & {kind: string}
 ): void => {
   appendEvent(context.effects, context.auditFolder, event);
+};
+
+/**
+ * Runs a stage that makes no model call and records its wall time, so the
+ * cost table can show where the run's time went.
+ */
+export const timeStage = async <T>(
+  context: Pick<FlowContext, 'auditFolder' | 'effects' | 'state'>,
+  name: string,
+  run: () => Promise<T> | T
+): Promise<T> => {
+  const startMs = context.effects.now().getTime();
+
+  try {
+    return await run();
+  } finally {
+    const endMs = context.effects.now().getTime();
+
+    context.state.stageTimings.push({endMs, name, startMs});
+    logEvent(context, {
+      kind: 'stage-time',
+      name,
+      seconds: Math.round((endMs - startMs) / 1000),
+    });
+  }
 };
