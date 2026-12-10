@@ -347,10 +347,10 @@ _gaia_autonomy_clearance_mask_scan() {
 }
 
 # _gaia_autonomy_clearance_mask_word <word>: rc 1 on an if, loop, case or
-# select keyword, `function` or a brace. A word only matches its spelling, never its
-# role, so it is refused wherever it stands rather than counted: an argument
-# spelled `fi`, or a case arm's `)`, would balance a count while the compound
-# command is still open.
+# select keyword, `function` or a brace. A word only matches its spelling,
+# never its role, so it is refused wherever it stands rather than counted: an
+# argument spelled `fi`, or a case arm's `)`, would balance a count while the
+# compound command is still open.
 _gaia_autonomy_clearance_mask_word() {
   case "$1" in
     'if' | 'then' | 'else' | 'elif' | 'fi' | 'for' | 'while' | 'until' | 'do' | 'done' | 'case' | 'esac' | 'select' | 'function' | '{' | '}') return 1 ;;

@@ -8,8 +8,9 @@
 # in verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
 # and verb-arming-live-view.sh it sources. Each is named so a change to one of
 # them selects this suite. The cases about what the hook itself then allows or
-# denies drive .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names; the
-# hook's timing and inherited-pattern cases are in autonomy-clearance-hook.bats.
+# denies drive .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK
+# names; the hook's timing and inherited-pattern cases are in
+# autonomy-clearance-hook.bats.
 #
 # Each clearance case runs under every shell the shared fixture names
 # (.gaia/tests/helpers/autonomy-clearance-fixture.sh).
