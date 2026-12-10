@@ -240,6 +240,7 @@ classify_after() {
   mkdir -p "$FIXTURE/.claude/hooks/lib" "$FIXTURE/.gaia/scripts" "$FIXTURE/.gaia/cli"
   cp "$REPO_ROOT/.claude/settings.json" "$FIXTURE/.claude/settings.json"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$FIXTURE/.claude/hooks/lib/gaia-packages.sh"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$FIXTURE/.claude/hooks/lib/safe-read.sh"
   cp "$REPO_ROOT/.gaia/scripts/check-settings-drift.sh" "$FIXTURE/.gaia/scripts/check-settings-drift.sh"
   cp "$GAIA" "$FIXTURE/.gaia/cli/gaia"
   chmod +x "$FIXTURE/.gaia/cli/gaia"

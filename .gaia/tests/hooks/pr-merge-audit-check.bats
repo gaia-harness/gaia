@@ -748,6 +748,7 @@ chore_deps_row() {
   write_builtin_descriptor "$REPO"
   cp "$MGF_REPO_ROOT/.gaia/scripts/chore-deps-skip.sh" "$REPO/.gaia/scripts/"
   cp "$MGF_LIBRARY_DIRECTORY/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
+  cp "$MGF_LIBRARY_DIRECTORY/safe-read.sh" "$REPO/.claude/hooks/lib/"
   mgf_commit "$commit_path" "{}"
   mgf_record 12 false "$title" "$@"
 }

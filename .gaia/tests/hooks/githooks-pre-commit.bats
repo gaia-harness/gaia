@@ -43,6 +43,7 @@ setup() {
   mkdir -p "$REPO/.gaia/scripts" "$REPO/.claude/hooks/lib"
   cp "$REPO_ROOT/.gaia/scripts/precommit-packages.sh" "$REPO/.gaia/scripts/"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
 
   # Every stub invocation appends its argv and succeeds, so the hook runs to
   # completion under errexit and each test reads back which steps fired.

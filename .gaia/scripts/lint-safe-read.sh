@@ -57,6 +57,7 @@ files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATH
   .claude/hooks/lib/rate-limits-guard.sh
   .claude/hooks/lib/jq-availability.sh
   .claude/hooks/lib/hook-payload.sh
+  .claude/hooks/lib/gaia-packages.sh
   .gaia/scripts/autonomy-lib.sh
 )
 

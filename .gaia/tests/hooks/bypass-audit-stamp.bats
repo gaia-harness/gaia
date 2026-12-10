@@ -75,6 +75,7 @@ chore_deps_pull_request() {
   cp "$MGF_REPO_ROOT/.gaia/scripts/chore-deps-skip.sh" "$REPO/.gaia/scripts/chore-deps-skip.sh"
   mkdir -p "$REPO/.claude/hooks/lib"
   cp "$MGF_REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/gaia-packages.sh"
+  cp "$MGF_REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/safe-read.sh"
   mgf_commit "package.json" '{"name":"x","version":"1.0.1"}'
   mgf_record 12 false "chore(deps): bump x from 1.0.0 to 1.0.1" "package.json"
 }
