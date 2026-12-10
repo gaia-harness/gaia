@@ -254,7 +254,9 @@ export const isValidFindingClass = (
   return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
 };
 
-const CLOSED_SLUG_PATTERN = /^[a-z0-9-]+$/;
+const KEBAB_SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
+const CLOSED_SLUG_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
+const CLOSED_SLUG_MAX_LENGTH = 128;
 
 /**
  * True when the debt filer may file under `value`: a valid class, or a
@@ -273,6 +275,7 @@ export const isFileableFindingClass = (
     parts !== undefined &&
     (FINDING_CLASS_PREFIXES as readonly string[]).includes(parts.prefix) &&
     !isOpenPrefix(parts.prefix, vocabulary) &&
+    parts.slug.length <= CLOSED_SLUG_MAX_LENGTH &&
     CLOSED_SLUG_PATTERN.test(parts.slug)
   );
 };
@@ -282,7 +285,6 @@ export const FindingClassSchema = z.string().refine(isValidFindingClass, {
     'finding_class must match the per-bucket convention (oracle id or controlled vocabulary)',
 });
 
-const KEBAB_SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const PROJECT_PREFIX_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
 const PROJECT_CLASS_PATTERN = new RegExp(`^${KEBAB_SEGMENT}/${KEBAB_SEGMENT}$`);
 

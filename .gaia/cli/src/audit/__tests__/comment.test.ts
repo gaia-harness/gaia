@@ -351,7 +351,9 @@ describe('renderComment', () => {
 test('a category or path holding a comment delimiter cannot close its finding line', () => {
   const line = renderFindingsBlock(
     summary({
-      findings: [finding({category: 'x --> <!-- y', file: 'docs/a-->b.md'})],
+      findings: [
+        finding({category: 'x --> <!-- y --!> z', file: 'docs/a-->b--!>c.md'}),
+      ],
     })
   )
     .split('\n')
@@ -359,6 +361,7 @@ test('a category or path holding a comment delimiter cannot close its finding li
 
   expect(line?.indexOf('-->')).toBe((line?.length ?? 0) - '-->'.length);
   expect(line?.lastIndexOf('<!--')).toBe(0);
+  expect(line).not.toContain('--!>');
 });
 
 test('renderFindingsBlock keys the run and each visible finding on one line', () => {

@@ -263,7 +263,7 @@ assert_class_diverts() {
   [ "$status" -eq 0 ] || { echo "$1: status $status ($output)"; return 1; }
   [ "$(jq -r '.outcome' "$OUTCOMES")" = diverted ] || { echo "$1: not diverted ($output)"; return 1; }
   [ "$(record_count)" -eq 1 ] || { echo "$1: record count $(record_count)"; return 1; }
-  grep -q 'FAILURE-SENTINEL' "$FINDING" || { echo "$1: the finding lacks its detail"; return 1; }
+  grep -rq 'FAILURE-SENTINEL' "$WORK_REPO/.gaia/local/audit/security" || { echo "$1: the record lacks the finding's detail"; return 1; }
   has_write_call && { echo "$1: a gh write ran"; return 1; }
   grep -qs 'SENTINEL' "$STUB/log" && { echo "$1: finding text in a gh call"; return 1; }
   true
@@ -312,6 +312,23 @@ assert_class_diverts() {
   done
 
   rm -f "$WORK_REPO/.gaia/finding-classes.json"
+
+  # A checkout whose root git cannot resolve. A linked worktree marked bare in
+  # its own config is one the filer still places its record from.
+  local broken_tree="$BATS_TEST_TMPDIR/broken-tree"
+  git -C "$WORK_REPO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \
+    commit -q --no-verify --allow-empty -m base
+  git -C "$WORK_REPO" worktree add -q "$broken_tree"
+  git -C "$WORK_REPO" config extensions.worktreeConfig true
+  git -C "$broken_tree" config --worktree core.bare true
+  git -C "$broken_tree" rev-parse --show-toplevel >/dev/null 2>&1 && { echo "git still resolves the root"; return 1; }
+  cd "$broken_tree" || return 1
+  for value in "${fileable[@]}" holistic/unclassified; do
+    make_finding ".finding_class = \"$value\""
+    assert_class_diverts "unresolvable repository root, $value" || return 1
+  done
+  cd "$WORK_REPO" || return 1
+
   # The CLI is a node program, so a node that fails is a CLI that cannot run.
   printf '#!/bin/sh\nexit 127\n' >"$BATS_TEST_TMPDIR/bin/node"
   chmod +x "$BATS_TEST_TMPDIR/bin/node"

@@ -14,7 +14,8 @@
 #      the frontend member makes the same check fail, naming that glob.
 #   3. The staged roster is the adopter shape: its members are exactly the
 #      source roster's non-maintainer members, which include the frontend,
-#      workflow and shell members, and no code-audit-maintainer-*.md ships.
+#      workflow and shell members. Neither the source tree nor the staged one
+#      holds a .claude/agents/code-audit-*.md: members are routing labels.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/lib/lib.sh"
@@ -110,10 +111,10 @@ for adopter_member in code-audit-frontend code-audit-github-workflows code-audit
     || { fail "staged roster lacks the adopter member $adopter_member"; exit 1; }
 done
 shopt -s nullglob
-staged_maintainer_definitions=("$STAGING"/.claude/agents/code-audit-maintainer-*.md)
+member_definitions=("$PROJECT_ROOT"/.claude/agents/code-audit-*.md "$STAGING"/.claude/agents/code-audit-*.md)
 shopt -u nullglob
-if [ "${#staged_maintainer_definitions[@]}" -gt 0 ]; then
-  fail "staged .claude/agents/ still ships ${#staged_maintainer_definitions[@]} code-audit-maintainer-*.md file(s): ${staged_maintainer_definitions[*]}"
+if [ "${#member_definitions[@]}" -gt 0 ]; then
+  fail "a roster member has an agent file again: ${member_definitions[*]}"
   exit 1
 fi
 

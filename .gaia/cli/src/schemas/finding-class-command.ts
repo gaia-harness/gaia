@@ -5,8 +5,11 @@
  * unseeded, well-shaped closed-bucket class. The shell filer asks this instead
  * of restating the buckets. An unreadable project vocabulary answers 1, so a
  * caller that diverts on an invalid class fails closed. Outside a git tree
- * there is no project vocabulary, and the built-in one answers.
+ * there is no project vocabulary, and the built-in one answers. Inside one, a
+ * root git cannot resolve counts as an unreadable vocabulary.
  */
+import {existsSync} from 'node:fs';
+import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
@@ -32,13 +35,32 @@ const INVALID_CLASS_EXIT_CODE = 1;
 
 type RunOptions = {cwd?: string};
 
+// Asks the filesystem, not git: a git failure and its message cannot say
+// whether `directory` is in a checkout.
+const isInsideCheckout = (directory: string): boolean =>
+  existsSync(path.join(directory, '.git')) ||
+  (path.dirname(directory) !== directory &&
+    isInsideCheckout(path.dirname(directory)));
+
 const readVocabulary = (cwd: string): ProjectFindingClassesRead => {
   let repoRoot: string;
 
   try {
     repoRoot = resolveRepoRoot(cwd);
-  } catch {
-    return {malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY};
+  } catch (error) {
+    const isMalformed = isInsideCheckout(path.resolve(cwd));
+
+    if (isMalformed) {
+      structuredError({
+        code: 'malformed_finding_classes',
+        message: `cannot resolve the repository root: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+
+    return {
+      malformed: isMalformed,
+      vocabulary: EMPTY_FINDING_CLASS_VOCABULARY,
+    };
   }
 
   return readProjectFindingClassesChecked(repoRoot);

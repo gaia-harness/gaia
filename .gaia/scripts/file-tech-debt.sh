@@ -23,9 +23,10 @@
 # screen: stdout `clear` (exit 0) or `security <trigger>` (exit 1). Triggers:
 #   flag-true, flag-absent, flag-non-boolean, severity-critical,
 #   issue-severity-critical, secret-shaped, class-absent, class-malformed.
-#   `holistic/unclassified` is a valid class and never a trigger. The class
-#   check is a shape check; membership in the closed vocabulary is the
-#   CLI's finding-class schema's job.
+#   `holistic/unclassified` is a fileable class and never a trigger by itself.
+#   The class check asks the CLI, so when the CLI cannot run or the project
+#   vocabulary is malformed every class, that one included, answers
+#   class-malformed. Membership in the closed vocabulary is not required.
 # screen-text: exit 1 with `security secret-shaped` when the text holds a
 #   secret-shaped token (ghp_/gho_/ghs_/github_pat_ tokens, AKIA access keys, a
 #   PEM private-key header), 0 with `clear` otherwise.
