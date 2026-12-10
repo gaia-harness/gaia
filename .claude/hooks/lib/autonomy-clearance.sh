@@ -17,8 +17,8 @@
 # missing function or a crash leaves no token, and the caller runs the full
 # arm: a case this file misses costs a refusal, never an allow.
 #
-# CLEARANCE. Both of these hold, on the command text exactly as the arm
-# receives it:
+# CLEARANCE. Both of these hold, on the command text as the arm receives it,
+# inert cat heredocs dropped (C1):
 #
 #   C1, no write in the text. has_write_spelling finds nothing; every
 #       shell_scan redirect target and every gaia_bash_command_writes_target
@@ -28,7 +28,15 @@
 #       newlines, with no gaia_bash_command_writes_target operand in any one
 #       statement either. The arm's heredoc view (gaia_verb_arm_view) is not
 #       built: a text it could mask is not cleared, so every cleared text is the
-#       one the arm reads.
+#       one the arm reads, with one exception. Every check here runs on the
+#       text with each inert cat heredoc dropped (_gaia_autonomy_clearance_mask
+#       states when one is inert): such a body only prints, cannot expand, and
+#       sits in no quote, substitution, compound command or pipe that could run
+#       it, so dropping it hides no write. The arm walks such a body with a view
+#       whose cost grows steeply with its length, past the gate's deadline on a
+#       few hundred lines, and its detectors read body lines such as `> text`
+#       as redirects; so here the clearance can allow a command the arm would
+#       refuse.
 #   C2, no write assembled by an expansion. For every name the text assigns
 #       (NAME= or NAME+=, anywhere), each `$NAME` and `${NAME}` has a blank, a
 #       separator, a quote or the text's edge on each side. Every value the
@@ -39,9 +47,10 @@
 #       name, has a last path segment outside write-programs.sh's sets, and
 #       passes C1 on its own.
 #
-# WHY THIS IS NEVER WEAKER THAN THE ARM. The arm denies only through a write
-# a detector finds: in the text, in a statement after the binder expands it,
-# or in an assigned value its whole-text reading checks, which runs only when
+# WHY THIS IS NEVER WEAKER THAN THE ARM, inert cat heredocs apart (C1). The
+# arm denies only through a write a detector finds: in the text, in a
+# statement after the binder expands it, or in an assigned value its
+# whole-text reading checks, which runs only when
 # has_write_spelling finds a write in the text. C1 runs every one of those
 # detectors, on each form of the text the arm hands them, with a predicate that
 # accepts any operand but /dev/null, which names no guarded spelling and so is
@@ -278,13 +287,127 @@ _gaia_autonomy_clearance_assignments() {
   done
 }
 
+# _gaia_autonomy_clearance_mask_scan <line>: carry the shell state across one
+# line the mask keeps: `quote` (the open quote, or empty), `depth` (open
+# parentheses and compound commands: if, for, while, until, case, select and
+# brace groups) and `continued` (the line ends in a backslash outside quotes).
+# rc 1 on a shape it does not follow (a backtick, `$'`, a `$(` inside double
+# quotes, a `<<` outside quotes, a closer with nothing open), which keeps the
+# whole text unmasked.
+_gaia_autonomy_clearance_mask_scan() {
+  local line="$1" index=0 length=${#1} character word='' in_word=0
+  continued=0
+  while [ "$index" -lt "$length" ]; do
+    character="${line:index:1}"
+    if [ "$quote" = "'" ]; then
+      [ "$character" != "'" ] || quote=''
+    elif [ "$quote" = '"' ]; then
+      case "$character" in
+        \\) index=$((index + 1)) ;;
+        \") quote='' ;;
+        \`) return 1 ;;
+        \$) [ "${line:index+1:1}" != '(' ] || return 1 ;;
+      esac
+    else
+      case "$character" in
+        \\)
+          [ "$((index + 1))" -lt "$length" ] || continued=1
+          index=$((index + 1))
+          in_word=1
+          ;;
+        \') quote="'" in_word=1 ;;
+        \") quote='"' in_word=1 ;;
+        \`) return 1 ;;
+        \#) [ "$in_word" -eq 1 ] || break ;;
+        \$)
+          [ "${line:index+1:1}" != "'" ] || return 1
+          word+="$character" in_word=1
+          ;;
+        '<') [ "${line:index+1:1}" != '<' ] || return 1 ;;
+        '(' | ')' | ' ' | $'\t' | ';' | '&' | '|')
+          _gaia_autonomy_clearance_mask_word "$word" || return 1
+          word='' in_word=0
+          case "$character" in
+            '(') depth=$((depth + 1)) ;;
+            ')')
+              depth=$((depth - 1))
+              [ "$depth" -ge 0 ] || return 1
+              ;;
+          esac
+          ;;
+        *) word+="$character" in_word=1 ;;
+      esac
+    fi
+    index=$((index + 1))
+  done
+  _gaia_autonomy_clearance_mask_word "$word"
+}
+
+# _gaia_autonomy_clearance_mask_word <word>: count a compound command's opening
+# or closing word into `depth`; rc 1 on a closer with nothing open.
+_gaia_autonomy_clearance_mask_word() {
+  case "$1" in
+    'if' | 'for' | 'while' | 'until' | 'case' | 'select' | '{') depth=$((depth + 1)) ;;
+    'fi' | 'done' | 'esac' | '}')
+      depth=$((depth - 1))
+      [ "$depth" -ge 0 ] || return 1
+      ;;
+  esac
+}
+
+# _gaia_autonomy_clearance_mask <text>: set _GAIA_AUTONOMY_CLEARANCE_MASKED to
+# the text with each inert cat heredoc dropped, opener and delimiter lines
+# included, or to the text unchanged when any line falls outside what the mask
+# follows. A heredoc is inert when its opener line is a bare `cat <<DELIM` or
+# `cat <<-DELIM` (the delimiter quoted or not) with nothing else on it, opened
+# outside every quote, parenthesis and compound command and after no
+# continuation backslash; when, under an unquoted delimiter, its body holds no
+# `$`, backtick or backslash; and when a delimiter line closes it. rc 1 when
+# the text cannot be read.
+_gaia_autonomy_clearance_mask() {
+  local opener='^[[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*('\''([A-Za-z0-9_.-]+)'\''|"([A-Za-z0-9_.-]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))[[:blank:]]*$'
+  local -a lines
+  local count index=0 end line body delimiter strip_tabs literal masked=''
+  local quote='' depth=0 continued=0
+  _GAIA_AUTONOMY_CLEARANCE_MASKED="$1"
+  case "$1" in *'<<'*) ;; *) return 0 ;; esac
+  gaia_safe_read_lines "$1" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  count=${#lines[@]}
+  while [ "$index" -lt "$count" ]; do
+    line="${lines[index]}"
+    if [ -z "$quote" ] && [ "$depth" -eq 0 ] && [ "$continued" -eq 0 ] && [[ "$line" =~ $opener ]]; then
+      strip_tabs="${BASH_REMATCH[1]}"
+      delimiter="${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}${BASH_REMATCH[6]}"
+      literal=1
+      [ -z "${BASH_REMATCH[6]}" ] || literal=0
+      for ((end = index + 1; end < count; end++)); do
+        body="${lines[end]}"
+        [ -z "$strip_tabs" ] || body="${body#"${body%%[!$'\t']*}"}"
+        [ "$body" != "$delimiter" ] || break
+        [ "$literal" -eq 1 ] && continue
+        case "$body" in *[\$\`\\]*) return 0 ;; esac
+      done
+      [ "$end" -lt "$count" ] || return 0
+      index=$((end + 1))
+      continue
+    fi
+    _gaia_autonomy_clearance_mask_scan "$line" || return 0
+    masked+="$line"$'\n'
+    index=$((index + 1))
+  done
+  _GAIA_AUTONOMY_CLEARANCE_MASKED="${masked%$'\n'}"
+}
+
 # _gaia_autonomy_clearance <command>: print CLEAR when the command meets C1
 # and C2, as the last thing it does; print nothing otherwise. The cheap
 # refusals run first, then C1's detectors, and the arm's statements, whose walk
 # costs the most, last: a command this declines pays the full arm too, inside
 # the same deadline.
 _gaia_autonomy_clearance() {
-  local text="$1" value
+  local text='' value
+  _gaia_autonomy_clearance_mask "$1" || return 0
+  text="$_GAIA_AUTONOMY_CLEARANCE_MASKED"
   _gaia_autonomy_clearance_unmasked "$text" || return 0
   _gaia_autonomy_clearance_assignments "$text" || return 0
   [ "${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}" -eq 0 ] || _gaia_autonomy_clearance_whole_words "$text" || return 0

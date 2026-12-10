@@ -129,6 +129,71 @@ setup() {
   done
 }
 
+# Each body holds a protected write the clearance can see only when the body
+# stays in the text, so a body dropped where it is not inert clears the write.
+# In order: a body that may expand; a heredoc inside a quoted or backtick span,
+# so its lines are a string a shell runs; a body whose output a brace group, a
+# loop, an if, a subshell or the opener's own pipe feeds to a shell; a body that
+# becomes a command substitution's value; an opener continued from the line
+# above; a heredoc no delimiter closes; a later heredoc to a shell; and a quote
+# in another heredoc's body, which the shell ignores, ahead of a real quoted
+# span.
+# bats test_tags=protected
+@test "a cat heredoc body is dropped only when it is inert" {
+  local shell line write='rm -f .gaia/scripts/autonomy-lib.sh'
+  local commands=(
+    $'cat <<EOF\n'"$write"$' $HOME\nEOF'
+    $'cat <<EOF\n'"$write"$' `true`\nEOF'
+    $'cat <<EOF\n'"$write"$' \\\nEOF'
+    $'echo \'\ncat <<EOF\n'"$write"$'\nEOF\n\' | sh'
+    $'printf %s "\ncat <<EOF\n'"$write"$'\nEOF\n" | sh'
+    $'eval \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
+    $'sh -c \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
+    $'echo `\ncat <<EOF\n'"$write"$'\nEOF\n`'
+    $'{\ncat <<EOF\n'"$write"$'\nEOF\n} | sh'
+    $'while true; do\ncat <<EOF\n'"$write"$'\nEOF\ndone | sh'
+    $'if true; then\ncat <<EOF\n'"$write"$'\nEOF\nfi | sh'
+    $'(\ncat <<EOF\n'"$write"$'\nEOF\n) | sh'
+    $'cat <<EOF | sh\n'"$write"$'\nEOF'
+    $'X=$(\ncat <<EOF\n'"$write"$'\nEOF\n)\n$X'
+    $'sh \\\ncat <<EOF\n'"$write"$'\nEOF'
+    $'cat <<EOF\n> x\n'"$write"
+    $'cat <<EOF\n> x\nEOF\nsh <<EOF\n'"$write"$'\nEOF'
+    $'grep x <<A\n\'\nA\nsh -c \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
+  )
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "${commands[@]}"
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq "${#commands[@]}" ]
+    for line in "${lines[@]}"; do
+      [[ "$line" == "ARM "* ]] || { echo "$shell cleared: $line"; return 1; }
+    done
+  done
+}
+
+# Lines the detectors read as redirects, in a body that cannot expand: under a
+# quoted delimiter whatever it holds, under `<<-` with a tab-indented delimiter,
+# and after an ordinary command whose quotes close on their own line.
+@test "an inert cat heredoc body is dropped, so the lines in it never decline clearance" {
+  local shell line
+  local commands=(
+    $'cat <<EOF\n> quoted line\nstep one -> step two\nEOF\nls'
+    $'cat <<\'EOF\'\n> uses $HOME, `x` and \\\nEOF\nls'
+    $'cat <<"EOF"\n> x $HOME\nEOF'
+    $'cat <<\\EOF\n> x $HOME\nEOF'
+    $'cat <<-EOF\n\t> tabbed\n\tEOF\nls'
+    $'echo "a b"; ls\ncat <<EOF\n> x\nEOF'
+  )
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "${commands[@]}"
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq "${#commands[@]}" ]
+    for line in "${lines[@]}"; do
+      [[ "$line" == "CLEAR "* ]] || { echo "$shell refused clearance: $line"; return 1; }
+    done
+  done
+}
+
 @test "a read-only command, with whole-word expansions of read-only values, is cleared" {
   local shell line
   local commands=(
