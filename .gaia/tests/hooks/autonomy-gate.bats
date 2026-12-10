@@ -8,6 +8,9 @@
 # AUTONOMY_GATE_HOOK points the suite at another copy of the hook (its
 # libraries reached through `.gaia` and `.claude/hooks/lib` beside it).
 #
+# The Bash cases also read through autonomy-clearance.sh, safe-read.sh and
+# write-programs.sh, named so a change to one of them selects this suite.
+#
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/autonomy-gate.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 

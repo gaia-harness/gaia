@@ -32,7 +32,8 @@
 #       text with each inert cat heredoc dropped (_gaia_autonomy_clearance_mask
 #       states when one is inert): such a body only prints, cannot expand, and
 #       sits in no quote, substitution, compound command or pipe that could run
-#       it, so dropping it hides no write. The arm walks such a body with a view
+#       it, in a text with no command that rebinds `cat`, so dropping it hides
+#       no write. The arm walks such a body with a view
 #       whose cost grows steeply with its length, past the gate's deadline on a
 #       few hundred lines, and its detectors read body lines such as `> text`
 #       as redirects; so here the clearance can allow a command the arm would
@@ -288,14 +289,22 @@ _gaia_autonomy_clearance_assignments() {
 }
 
 # _gaia_autonomy_clearance_mask_scan <line>: carry the shell state across one
-# line the mask keeps: `quote` (the open quote, or empty), `depth` (open `$(`
-# substitutions) and `continued` (the line ends in a backslash outside quotes).
-# rc 1 on a shape it does not follow (a backtick, `$'`, a `$(` inside double
-# quotes, a `<<` outside quotes, a parenthesis that opens no `$(` or closes
-# nothing, an if, loop, case or select keyword, `function` or a brace), which
-# keeps the whole text unmasked.
+# line the mask keeps: `quote` (the open quote, or empty), `starts` (one entry
+# per open `$(`, the at_start it was opened under), `at_start` (the next word
+# is a command word) and `continued` (the line ends in a backslash outside
+# quotes). rc 1 on a shape it does not follow (a backtick, `$'`, a `$(` inside
+# double quotes, a `<<` outside quotes, a parenthesis that opens no `$(` or
+# closes nothing, an if, loop, case or select keyword, `function`, a brace, a
+# continuation that could split a command word, or a command word
+# _gaia_autonomy_clearance_mask_flush refuses), which keeps the whole text
+# unmasked.
 _gaia_autonomy_clearance_mask_scan() {
   local line="$1" index=0 length=${#1} character word='' in_word=0
+  # dirty and prefix: the word holds a quote, escape or `$`, and what preceded
+  # it. suffix: the word goes on from a substitution or an earlier line's quote.
+  local dirty=0 prefix='' suffix=0 previous
+  [ -n "$quote" ] || [ "$continued" -eq 1 ] || at_start=1
+  [ -z "$quote" ] || in_word=1 suffix=1
   continued=0
   while [ "$index" -lt "$length" ]; do
     character="${line:index:1}"
@@ -310,8 +319,16 @@ _gaia_autonomy_clearance_mask_scan() {
       esac
     else
       case "$character" in
+        \\ | \' | \" | \$) [ "$dirty" -eq 1 ] || { dirty=1 prefix="$word"; } ;;
+      esac
+      case "$character" in
         \\)
-          [ "$((index + 1))" -lt "$length" ] || continued=1
+          if [ "$((index + 1))" -ge "$length" ]; then
+            # Only between two words after the command word.
+            [ "$in_word" -eq 0 ] && [ "$at_start" -eq 0 ] || return 1
+            continued=1
+            break
+          fi
           index=$((index + 1))
           in_word=1
           ;;
@@ -323,27 +340,60 @@ _gaia_autonomy_clearance_mask_scan() {
           [ "${line:index+1:1}" != "'" ] || return 1
           word+="$character" in_word=1
           ;;
-        '<') [ "${line:index+1:1}" != '<' ] || return 1 ;;
+        '<')
+          [ "${line:index+1:1}" != '<' ] || return 1
+          word+="$character" in_word=1
+          ;;
         '(' | ')' | ' ' | $'\t' | ';' | '&' | '|')
-          _gaia_autonomy_clearance_mask_word "$word" || return 1
+          previous="$word"
+          _gaia_autonomy_clearance_mask_flush || return 1
           case "$character" in
             '(')
-              case "$word" in *\$) ;; *) return 1 ;; esac
-              depth=$((depth + 1))
+              case "$previous" in *\$) ;; *) return 1 ;; esac
+              starts+="$at_start"
+              at_start=1
               ;;
             ')')
-              depth=$((depth - 1))
-              [ "$depth" -ge 0 ] || return 1
+              [ -n "$starts" ] || return 1
+              at_start="${starts:${#starts}-1:1}"
+              starts="${starts%?}"
+              in_word=1 suffix=1
               ;;
+            # sanctioned copy of .claude/hooks/lib/verb-arming-live-view.sh#GAIA_VERB_ARM_COMMAND_SEPARATORS
+            ';' | '&' | '|') at_start=1 ;;
           esac
-          word='' in_word=0
           ;;
         *) word+="$character" in_word=1 ;;
       esac
     fi
     index=$((index + 1))
   done
-  _gaia_autonomy_clearance_mask_word "$word"
+  _gaia_autonomy_clearance_mask_flush
+}
+
+# _gaia_autonomy_clearance_mask_flush: end the word mask_scan holds in its
+# locals. A command word is refused when it could rebind what a later `cat`
+# runs: a PATH assignment, a binding word (autonomy-statements.sh), `printf` or
+# `print` (their -v assigns), or a word whose spelling is not the literal one
+# (quoted, escaped, expanded, globbed or behind a redirect).
+_gaia_autonomy_clearance_mask_flush() {
+  local leading="$word"
+  _gaia_autonomy_clearance_mask_word "$word" || return 1
+  if [ "$in_word" -eq 1 ] && [ "$suffix" -eq 0 ] && [ "$at_start" -eq 1 ]; then
+    [ "$dirty" -eq 0 ] || leading="$prefix"
+    if [[ "$leading" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]]; then
+      case "$leading" in PATH=* | PATH+=* | path=* | path+=*) return 1 ;; esac
+    else
+      [ "$dirty" -eq 0 ] || return 1
+      case "$word" in
+        '[') ;;
+        - | printf | print | *[\<\>\*\?\[\{\}]*) return 1 ;;
+      esac
+      _gaia_autonomy_clearance_finds_none _gaia_autonomy_first_word_binds "$word" || return 1
+      at_start=0
+    fi
+  fi
+  word='' in_word=0 dirty=0 prefix='' suffix=0
 }
 
 # _gaia_autonomy_clearance_mask_word <word>: rc 1 on an if, loop, case or
@@ -365,12 +415,15 @@ _gaia_autonomy_clearance_mask_word() {
 # or not) with nothing else on it, opened outside every quote, parenthesis and
 # compound command and after no continuation backslash; when, under an
 # unquoted delimiter, its body holds no `$`, backtick or backslash; and when a
-# delimiter line closes it. rc 1 when the text cannot be read.
+# delimiter line closes it. Nothing is dropped when a line outside the bodies
+# could rebind `cat` (mask_scan, or a BASH_CMDS, BASH_ALIASES or assigning
+# `${...=...}` spelling), since the body would then run. rc 1 when the text
+# cannot be read.
 _gaia_autonomy_clearance_mask() {
   local opener='^[[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*('\''([A-Za-z0-9_.-]+)'\''|"([A-Za-z0-9_.-]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))[[:blank:]]*$'
   local -a lines
   local count index=0 end line body delimiter strip_tabs literal masked=''
-  local quote='' depth=0 continued=0
+  local quote='' starts='' continued=0 at_start=1
   _GAIA_AUTONOMY_CLEARANCE_MASKED="$1"
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
   gaia_safe_read_lines "$1" || return 1
@@ -378,7 +431,7 @@ _gaia_autonomy_clearance_mask() {
   count=${#lines[@]}
   while [ "$index" -lt "$count" ]; do
     line="${lines[index]}"
-    if [ -z "$quote" ] && [ "$depth" -eq 0 ] && [ "$continued" -eq 0 ] && [[ "$line" =~ $opener ]]; then
+    if [ -z "$quote" ] && [ -z "$starts" ] && [ "$continued" -eq 0 ] && [[ "$line" =~ $opener ]]; then
       strip_tabs="${BASH_REMATCH[1]}"
       delimiter="${BASH_REMATCH[3]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}${BASH_REMATCH[6]}"
       literal=1
@@ -398,6 +451,7 @@ _gaia_autonomy_clearance_mask() {
     masked+="$line"$'\n'
     index=$((index + 1))
   done
+  case "$masked" in *BASH_CMDS* | *BASH_ALIASES* | *\$\{*=*) return 0 ;; esac
   _GAIA_AUTONOMY_CLEARANCE_MASKED="${masked%$'\n'}"
 }
 

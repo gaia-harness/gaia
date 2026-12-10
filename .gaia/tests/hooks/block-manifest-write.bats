@@ -9,6 +9,9 @@
 # and the two legitimate Bash writers that prepend the GAIA_MANIFEST_WRITE=
 # exemption marker. The guard is best-effort, not airtight: it always exits 0,
 # carrying the allow/deny decision in stdout JSON.
+#
+# The Bash cases read through safe-read.sh and write-programs.sh, named so a
+# change to one of them selects this suite.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"

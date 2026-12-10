@@ -272,6 +272,29 @@ setup() {
   done
 }
 
+# The body only prints when `cat` is the real one. A command beside it that can
+# rebind the name could hand the body to a shell, so the write in it counts.
+# bats test_tags=protected
+@test "under autonomy, a protected write in a bare cat heredoc is denied when the text can rebind cat" {
+  local rebinder
+  gate_fixture
+  for rebinder in \
+    'hash -p /bin/sh cat' \
+    "eval 'cat() { sh; }'" \
+    'alias cat=sh' \
+    'enable -f /tmp/cat.so cat' \
+    'enable -n cat' \
+    'source /tmp/rebind.sh' \
+    '. /tmp/rebind.sh' \
+    'PATH=/tmp/bin' \
+    'PATH+=:/tmp/bin' \
+    'export PATH=/tmp/bin:$PATH'; do
+    echo "case: $rebinder"
+    run_hook bash "$HOOK" "$rebinder"$'\ncat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+    denied || return 1
+  done
+}
+
 # Apart from the value's own shape, nothing in these commands reads as a write
 # before the value is expanded into them. The last one's `=` opens a quoted run
 # that regroups the words after it.
@@ -392,8 +415,10 @@ setup() {
     local timings="${lines[${#lines[@]} - 1]}"
     local small_milliseconds=${timings% *} large_milliseconds=${timings#* }
     echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
-    # The floor keeps a near-zero small reading from failing a linear split.
-    [ "$small_milliseconds" -ge 10 ] || small_milliseconds=10
+    # The floor keeps a near-zero small reading from failing a linear split: it
+    # puts the bound past a large reading that contention inflated several
+    # times over, and far under what a quadratic walk takes.
+    [ "$small_milliseconds" -ge 40 ] || small_milliseconds=40
     [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
   done
 }
