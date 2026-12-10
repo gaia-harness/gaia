@@ -1,0 +1,48 @@
+name: 'TEMP: diagnose split filer token answers'
+
+# Temporary, read-only: removed before this branch's verify. Prints what each
+# gh read of file-tech-debt.sh answers under an Actions GITHUB_TOKEN.
+
+on:
+  push:
+    branches: [ perf/verify-slim ]
+
+permissions: {}
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read each gh answer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          r="$GITHUB_REPOSITORY"
+          echo "GITHUB_ACTIONS=$GITHUB_ACTIONS"
+          gh --version
+          echo '--- repo view hasIssuesEnabled,viewerPermission'
+          gh repo view "$r" --json hasIssuesEnabled,viewerPermission; echo "exit=$?"
+          echo '--- repo view hasIssuesEnabled'
+          gh repo view "$r" --json hasIssuesEnabled; echo "exit=$?"
+          echo '--- repo view viewerPermission'
+          gh repo view "$r" --json viewerPermission; echo "exit=$?"
+          echo '--- graphql viewerPermission'
+          gh api graphql -f query="query { repository(owner: \"${r%/*}\", name: \"${r#*/}\") { hasIssuesEnabled viewerPermission } }"; echo "exit=$?"
+          echo '--- issue list'
+          gh issue list --repo "$r" --limit 1 --json number; echo "exit=$?"
+          echo '--- open tech-debt list (first page, count only)'
+          gh api "repos/$r/issues?labels=tech-debt&state=open&per_page=100" --jq length; echo "exit=$?"
+          echo '--- label list'
+          gh label list --repo "$r" --limit 5 --json name --jq length; echo "exit=$?"
+          echo '--- repo view visibility'
+          gh repo view "$r" --json visibility; echo "exit=$?"
+          echo '--- filer probe'
+          bash .gaia/scripts/file-tech-debt.sh probe --repo "$r"; echo "exit=$?"
