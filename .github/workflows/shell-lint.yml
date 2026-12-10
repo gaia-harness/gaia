@@ -166,8 +166,11 @@ jobs:
       #
       # To bump: change SHELLCHECK_VERSION, recompute the digest
       #   curl -fsSL <url> | shasum -a 256
-      # and update SHELLCHECK_PIN in .gaia/tests/shell-lint.sh to match. The guard
-      # below fails the job if the two drift apart, so they cannot silently diverge.
+      # and update SHELLCHECK_PIN in .gaia/tests/shell-lint.sh, SHELLCHECK_VERSION
+      # and SHELLCHECK_SHA256 in .github/workflows/tests.yml, and the `--version`
+      # stubs in .gaia/scripts/tests/shell-lint.bats and shell-lint-bash32.bats to
+      # match. The guard below fails the job if shell-lint.sh or tests.yml drifts
+      # from this step; it does not read the stubs.
       - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Install shellcheck (pinned + digest-verified)
         env:
@@ -180,6 +183,13 @@ jobs:
             echo "::error::shellcheck pin drift: workflow pins ${SHELLCHECK_VERSION}, .gaia/tests/shell-lint.sh pins ${pin}" >&2
             exit 1
           fi
+          for name in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
+            other="$(sed -n "s/^ *${name}: '\([^']*\)'.*/\1/p" .github/workflows/tests.yml)"
+            if [ "$other" != "${!name}" ]; then
+              echo "::error::shellcheck pin drift: ${name} is ${!name} here, '${other}' in .github/workflows/tests.yml" >&2
+              exit 1
+            fi
+          done
           url="https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
           curl -fsSL "$url" -o shellcheck.tar.xz
           echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
