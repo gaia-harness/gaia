@@ -14,6 +14,7 @@ import {
   fixer,
   flowContext,
   idle,
+  MACHINERY,
   newWorld,
   ranGateSteps,
   scriptedCalls,
@@ -110,6 +111,161 @@ describe('runFix', () => {
     expect(outcome.isCommitted).toBe(false);
     expect(specs).toHaveLength(0);
     expect(context.state.fixes).toHaveLength(0);
+  });
+
+  test('a finding on an enforcement path costs no fixer call: a Minor is recorded, a Major stays open', async () => {
+    const world = newWorld({enforcementPaths: ['.gaia/scripts/x-lib.sh']});
+    const {call, specs} = scriptedCalls([]);
+    const context = flowContext(worldEffects(world), call);
+    const minor = finding({file: '.gaia/scripts/x-lib.sh', severity: 'Minor'});
+    const major = finding({file: '.gaia/scripts/x-lib.sh', id: 'review#2'});
+    const outcome = await runFix(context, 'round-1', [minor, major]);
+
+    expect(specs).toHaveLength(0);
+    expect(outcome.isCommitted).toBe(false);
+    expect(context.state.fixes).toHaveLength(0);
+    expect(minor.outcome).toBe('recorded');
+    expect(major.outcome).toBe('open');
+    expect(major.notes[0]).toMatch(/^cannot_fix: .*enforcement list/);
+  });
+
+  test('beside an enforcement-path finding, the other finding is fixed and the prompt lists the enforcement paths', async () => {
+    const world = newWorld({
+      enforcementPaths: ['.gaia/scripts/x-lib.sh', '.claude/hooks/y.sh'],
+    });
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const routed = finding({file: '.gaia/scripts/x-lib.sh', id: 'review#2'});
+    const target = finding();
+
+    await runFix(context, 'round-1', [routed, target]);
+
+    expect(target.outcome).toBe('fixed');
+    expect(routed.outcome).toBe('open');
+    expect(
+      JSON.parse(
+        effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+      ).entries.map(({path}: {path: string}) => path)
+    ).toEqual(['src/a.ts']);
+    expect(specs[0]?.prompt).toContain(
+      'returns cannot_fix): .gaia/scripts/x-lib.sh, .claude/hooks/y.sh'
+    );
+  });
+
+  test('a finding on a file outside the repository costs no fixer call and stays out of the dispositions', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const outside = finding({file: '/elsewhere/CLAUDE.md', id: 'review#2'});
+    const target = finding();
+
+    await runFix(context, 'round-1', [outside, target]);
+
+    expect(target.outcome).toBe('fixed');
+    expect(outside.outcome).toBe('open');
+    expect(
+      JSON.parse(
+        effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+      ).entries.map(({path}: {path: string}) => path)
+    ).toEqual(['src/a.ts']);
+    expect(specs).toHaveLength(1);
+  });
+
+  test('an unread enforcement list sends the fixer to where it is defined', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[0]?.prompt).toContain(
+      'returns cannot_fix): every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh'
+    );
+    // The merge base's copy, which the audited tree cannot shorten.
+    expect(specs[0]?.prompt).toContain(
+      `read the copy at ${MACHINERY}/.gaia/scripts/audit-fix-verify-state-lib.sh`
+    );
+    // The copy that failed to load may be unreadable for the fixer too.
+    expect(specs[0]?.prompt).toContain(
+      'if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/'
+    );
+  });
+
+  test('unattended, a finding on a protected path costs no fixer call and a Critical is marked protected', async () => {
+    const world = newWorld({protectedPaths: ['.claude/hooks/z.sh']});
+    const {call, specs} = scriptedCalls([]);
+    const context = flowContext(worldEffects(world), call, {
+      isUnattendedAutonomy: true,
+    });
+    const critical = finding({
+      file: '.claude/hooks/z.sh',
+      severity: 'Critical',
+    });
+
+    await runFix(context, 'round-1', [critical]);
+
+    expect(specs).toHaveLength(0);
+    expect(critical.outcome).toBe('protected');
+  });
+
+  test('unattended, a protected path on the enforcement list too is marked protected', async () => {
+    const world = newWorld({
+      enforcementPaths: ['.claude/hooks/z.sh'],
+      protectedPaths: ['.claude/hooks/z.sh'],
+    });
+    const {call} = scriptedCalls([]);
+    const context = flowContext(worldEffects(world), call, {
+      isUnattendedAutonomy: true,
+    });
+    const critical = finding({
+      file: '.claude/hooks/z.sh',
+      severity: 'Critical',
+    });
+
+    await runFix(context, 'round-1', [critical]);
+
+    expect(critical.outcome).toBe('protected');
+  });
+
+  test.each([
+    {outcome: 'protected', severity: 'Critical'},
+    {outcome: 'open', severity: 'Major'},
+    {outcome: 'protected', severity: 'Minor'},
+  ] as const)(
+    'unattended, a $severity on a protected path also on the enforcement list gets protected-path handling and no fixer call',
+    async ({outcome, severity}) => {
+      const world = newWorld({
+        enforcementPaths: ['.claude/hooks/z.sh'],
+        protectedPaths: ['.claude/hooks/z.sh'],
+      });
+      const {call, specs} = scriptedCalls([]);
+      const context = flowContext(worldEffects(world), call, {
+        isUnattendedAutonomy: true,
+      });
+      const target = finding({file: '.claude/hooks/z.sh', severity});
+
+      const result = await runFix(context, 'round-1', [target]);
+
+      expect(specs).toHaveLength(0);
+      expect(result.isCommitted).toBe(false);
+      expect(target.outcome).toBe(outcome);
+      expect(target.notes[0]).toMatch(
+        /^protected path: \.claude\/hooks\/z\.sh/
+      );
+    }
+  );
+
+  test('attended, a protected path still goes to the fixer', async () => {
+    const world = newWorld({protectedPaths: ['src/a.ts']});
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+
+    await runFix(context, 'round-1', [finding()]);
+
+    expect(specs).toHaveLength(1);
   });
 
   test('an idle fixer gets one continuation in its own session', async () => {

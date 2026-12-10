@@ -381,6 +381,204 @@ describe('runAudit', () => {
     expect(output.stderr).toContain(message);
   });
 
+  test.each<[string, string]>([
+    ['no run', ''],
+    ['a red run', 'failure'],
+    ['a running run', 'running'],
+  ])(
+    'refuses an accepted park whose head has %s of a required check',
+    async (_title, conclusion) => {
+      const effects = passingEffects((call) => {
+        if (call.command === 'git' && call.args.includes('merge-base')) {
+          return ok(`${'b'.repeat(40)}\n`);
+        }
+
+        if (!isCheckRunsRead(call)) return undefined;
+
+        return ok(
+          conclusion === '' ? '' : (
+            JSON.stringify({
+              id: 1,
+              name: 'test',
+              state: conclusion === 'running' ? null : conclusion,
+              url: '',
+            })
+          )
+        );
+      });
+      const stopping = {
+        file: 'src/a.ts',
+        id: 'review#1',
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'a null id crashes the reader',
+      };
+      const records = '/main/.gaia/local/protected/audit';
+
+      effects.files.set(
+        `${records}/stopping-12.json`,
+        JSON.stringify({
+          base: 'b'.repeat(40),
+          findings: [stopping],
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+      effects.files.set(
+        `${records}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: [
+            {
+              at: '2026-12-08T00:00:00Z',
+              finding: stopping,
+              reason: 'by design',
+            },
+          ],
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
+      expect(output.stderr).toContain('required check test');
+    }
+  );
+
+  // `test` passes in every case, so only the second required check can refuse.
+  test.each<[string, null | string | undefined]>([
+    ['no run', undefined],
+    ['a red run', 'failure'],
+    ['a cancelled run', 'cancelled'],
+    ['a running run', null],
+  ])(
+    'refuses an accepted park whose head passes one required check and has %s of another',
+    async (_title, lintConclusion) => {
+      const effects = passingEffects((call) => {
+        if (call.command === 'git' && call.args.includes('merge-base')) {
+          return ok(`${'b'.repeat(40)}\n`);
+        }
+
+        if (bashScript(call).includes('resolve_declared_required')) {
+          return ok(JSON.stringify(['test', 'lint', 'GAIA-Audit']));
+        }
+
+        if (!isCheckRunsRead(call)) return undefined;
+
+        const rows = [
+          {id: 1, name: 'test', state: 'success', url: ''},
+          ...(lintConclusion === undefined ?
+            []
+          : [{id: 2, name: 'lint', state: lintConclusion, url: ''}]),
+        ];
+
+        return ok(rows.map((row) => JSON.stringify(row)).join('\n'));
+      });
+      const stopping = {
+        file: 'src/a.ts',
+        id: 'review#1',
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'a null id crashes the reader',
+      };
+      const records = '/main/.gaia/local/protected/audit';
+
+      effects.files.set(
+        `${records}/stopping-12.json`,
+        JSON.stringify({
+          base: 'b'.repeat(40),
+          findings: [stopping],
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+      effects.files.set(
+        `${records}/accept-${HEAD}.json`,
+        JSON.stringify({
+          accepted: [
+            {
+              at: '2026-12-08T00:00:00Z',
+              finding: stopping,
+              reason: 'by design',
+            },
+          ],
+          head: HEAD,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      const flow = vi.fn<AuditFlow>(async () => {});
+
+      await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(2);
+      expect(output.stderr).toContain('required check lint');
+      expect(flow).not.toHaveBeenCalled();
+      expect(effects.spawned).toEqual([]);
+      expect(effects.files.has(RECORD)).toBe(false);
+    }
+  );
+
+  // The flow ignores such an accept and waits for CI itself.
+  test('starts on an accepted park with an unstarted required check when the branch changes the accept recorder', async () => {
+    const effects = passingEffects((call) => {
+      if (call.command === 'git' && call.args.includes('merge-base')) {
+        return ok(`${'b'.repeat(40)}\n`);
+      }
+
+      if (call.command === 'git' && call.args.includes('--quiet')) {
+        return call.args.includes('diff') ? fail('', 1) : undefined;
+      }
+
+      return bashScript(call).includes('resolve_declared_required') ?
+          ok(JSON.stringify(['test', 'lint']))
+        : undefined;
+    });
+    const stopping = {
+      file: 'src/a.ts',
+      id: 'review#1',
+      isSecurity: false,
+      number: 1,
+      severity: 'Major',
+      summary: 'a null id crashes the reader',
+    };
+    const records = '/main/.gaia/local/protected/audit';
+
+    effects.files.set(
+      `${records}/stopping-12.json`,
+      JSON.stringify({
+        base: 'b'.repeat(40),
+        findings: [stopping],
+        head: HEAD,
+        isEveryStageRun: true,
+        pr: 12,
+        schema: 1,
+      })
+    );
+    effects.files.set(
+      `${records}/accept-${HEAD}.json`,
+      JSON.stringify({
+        accepted: [
+          {at: '2026-12-08T00:00:00Z', finding: stopping, reason: 'by design'},
+        ],
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+
+    const flow = vi.fn<AuditFlow>(async () => {});
+
+    await runAudit(effects, OPTIONS, flow);
+
+    expect(flow.mock.calls).toHaveLength(1);
+  });
+
   test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
     'refuses a malformed signal file before any model call and names --specialist: %s',
     async (signalFile) => {
@@ -1064,6 +1262,106 @@ describe('a park that stopped on findings', () => {
         )
       ).resolves.toBe(exitCode);
       expect(recordOf(effects).verdict).toBe(verdict);
+    }
+  );
+
+  // After a park that ran every stage. `test` is the required check: with no
+  // run on the head, preflight lets the start through only because it saw no
+  // accept to end it. A run that audits again stops at the brief, whose prompt
+  // this world does not hold.
+  test.each<
+    [string, 'after' | 'before', 'passed' | 'unstarted', number, string, string]
+  >([
+    ['before preflight, check passed', 'before', 'passed', 0, 'clean', ''],
+    [
+      'after preflight, check passed',
+      'after',
+      'passed',
+      1,
+      'parked',
+      'driver error: cannot read the review-brief prompt',
+    ],
+    [
+      'after preflight, check unstarted',
+      'after',
+      'unstarted',
+      1,
+      'parked',
+      'driver error: cannot read the review-brief prompt',
+    ],
+  ])(
+    'an accept ends the run only if preflight saw it: recorded %s',
+    async (_title, recordedAt, check, exitCode, verdict, reason) => {
+      const effects = passingEffects((call) => {
+        if (call.command === 'git' && call.args.includes('merge-base')) {
+          return ok(`${'b'.repeat(40)}\n`);
+        }
+
+        // The brief's read of an empty PR description, so no distiller runs.
+        if (
+          isGh(call, 'pr', 'view') &&
+          call.args.some((arg) => arg.includes('closingIssuesReferences'))
+        ) {
+          return ok(JSON.stringify({body: '', closingIssuesReferences: []}));
+        }
+
+        return check === 'unstarted' && isCheckRunsRead(call) ?
+            ok('')
+          : undefined;
+      });
+      const records = path.dirname(RECORD);
+      const stopping = {
+        file: 'src/a.ts',
+        id: 'review#1',
+        isSecurity: false,
+        number: 1,
+        severity: 'Major',
+        summary: 'a null id crashes the reader',
+      };
+
+      const recordAcceptWhen = (point: 'after' | 'before'): void => {
+        if (point !== recordedAt) return;
+
+        effects.files.set(
+          `${records}/accept-${HEAD}.json`,
+          JSON.stringify({
+            accepted: [
+              {
+                at: '2026-12-08T00:00:00Z',
+                finding: stopping,
+                reason: 'by design',
+              },
+            ],
+            head: HEAD,
+            pr: 12,
+            schema: 1,
+          })
+        );
+      };
+
+      effects.files.set(
+        `${records}/stopping-12.json`,
+        JSON.stringify({
+          base: 'b'.repeat(40),
+          findings: [stopping],
+          head: HEAD,
+          isEveryStageRun: true,
+          pr: 12,
+          schema: 1,
+        })
+      );
+
+      recordAcceptWhen('before');
+
+      await expect(
+        runAudit(effects, OPTIONS, async (session) => {
+          recordAcceptWhen('after');
+
+          await auditFlow(session);
+        })
+      ).resolves.toBe(exitCode);
+      expect(recordOf(effects).verdict).toBe(verdict);
+      expect(recordOf(effects).reason).toContain(reason);
     }
   );
 });

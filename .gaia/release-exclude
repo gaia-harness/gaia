@@ -133,7 +133,7 @@
 .gaia/retired-paths-allowlist.tsv
 # The protected-test gate guards GAIA's own bats suites, which are release-excluded, and its runner (shell-lint.sh) is too, so an adopter clone would carry a check nothing invokes.
 .gaia/scripts/check-protected-tests.sh
-# Derives the bats suites a change must re-run before an audit dispatch and in each audit round. Every caller sits inside a maintainer-only block the bundle-time scrub removes, and the suites it selects are release-excluded, so an adopter clone would carry a helper nothing invokes.
+# Derives the bats suites a change must re-run before an audit dispatch (verify-harness's branch and delta modes; audit rounds run no bats). Every caller sits inside a maintainer-only block the bundle-time scrub removes, and the suites it selects are release-excluded, so an adopter clone would carry a helper nothing invokes.
 .gaia/scripts/bats-suites-for-change.sh
 # Deterministic lint over GAIA's own framework shell; every runner (shell-lint.sh and its sibling bats suite) is release-excluded, so an adopter clone would carry a check nothing invokes.
 .gaia/scripts/lint-hook-array-guard.sh
@@ -322,7 +322,10 @@ apps/web/test/mock-url.test.ts
 # harness (already excluded by the `.gaia/tests` entry in category 3); adopters
 # run that bash but never author it, so the linter guarding it has no adopter
 # surface. `distribution-harness.yml` runs the adopter-tarball scenarios under
-# `.gaia/tests/distribution/`, which adopters never receive. All would be
+# `.gaia/tests/distribution/`, which adopters never receive.
+# `harness-split-issues.yml` files GAIA's own line-limit split issues through
+# `.gaia/scripts/harness-split-issues.sh`, whose line-limit rules fire only in
+# GAIA's repository. All would be
 # silent passengers at best and confusing CI failures at worst on adopter
 # clones.
 # Every workflow excluded here must carry the `GAIA: ` prefix on its workflow
@@ -334,6 +337,8 @@ apps/web/test/mock-url.test.ts
 .github/workflows/audit-ci-tests.yml
 .github/workflows/forensics-triage.yml
 .github/workflows/shell-lint.yml
+.github/workflows/harness-split-issues.yml
+.gaia/scripts/harness-split-issues.sh
 .github/forensics
 # Maintainer-only PR gate over the shipped surface; an adopter clone never runs it.
 .github/workflows/shipped-surface-leak-check.yml

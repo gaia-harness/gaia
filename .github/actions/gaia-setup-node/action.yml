@@ -10,10 +10,10 @@ description: |
   workspace, so folding checkout in would be both behavior-changing and
   self-defeating.
 
-  Deliberately excludes two callers, both of which want the pinned Node
-  runtime and nothing else. One gates two steps behind a narrow multi-clause
-  `if:` with no install step; the other runs a single script against a
-  committed binary. Adding a `cache` toggle to serve them would widen this
+  Deliberately excludes the callers that want the pinned Node runtime and
+  nothing else. One gates two steps behind a narrow multi-clause `if:` with
+  no install step; the others run a single script against a committed
+  binary. Adding a `cache` toggle to serve them would widen this
   contract for no shared benefit.
 
   The rule that puts a caller in that set: `cache: 'pnpm'` below is

@@ -24,6 +24,7 @@ import {runOracles} from './gate.js';
 import {judgeFinding} from './judge.js';
 import {
   isProtectedCritical,
+  parkOnLeftovers,
   parkProtectedCritical,
   settleLeftovers,
 } from './leftover-settle.js';
@@ -317,8 +318,12 @@ const proseCheck = async (
   if (fix !== undefined) await reviewOnce(flow, label, fix);
 };
 
+// A run that will park parks before the wait.
 const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
+
+  parkOnLeftovers(context);
+
   const first = await steps.waitForCi(context);
 
   if (first.kind === 'green') return;

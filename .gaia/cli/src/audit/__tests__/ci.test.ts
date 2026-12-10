@@ -374,6 +374,20 @@ describe('requiredChecksProblem', () => {
         .map(({options}) => options?.timeoutSeconds === undefined)
     ).toEqual([false, false, false]);
   });
+
+  test('asks for a dispatch of a required check with no run when every check must exist', () => {
+    const {context} = setup({
+      heads: {[OLD_HEAD]: {runs: [build('success')]}},
+      required: ['build', 'path-filtered'],
+      wait: {exitCode: 0},
+    });
+
+    expect(
+      requiredChecksProblem(context, OLD_HEAD, {isEveryRowRequired: true})
+    ).toBe(
+      `required check path-filtered has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${OLD_HEAD}.json and run the audit again for a full audit`
+    );
+  });
 });
 
 describe('settlePreAuditCi', () => {

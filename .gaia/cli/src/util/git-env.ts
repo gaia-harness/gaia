@@ -25,7 +25,10 @@ import {MAX_GIT_BUFFER_BYTES} from './git-buffer.js';
 export const execGaiaGitRaw = (
   args: string[],
   cwd: string,
-  input?: string
+  {
+    input,
+    timeoutInMilliseconds,
+  }: {input?: string; timeoutInMilliseconds?: number} = {}
 ): string => {
   const env = {...process.env};
   delete env.GIT_DIR;
@@ -44,6 +47,7 @@ export const execGaiaGitRaw = (
     // next caller to need it.
     maxBuffer: MAX_GIT_BUFFER_BYTES,
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    timeout: timeoutInMilliseconds,
   });
 };
 

@@ -72,7 +72,7 @@ toplevel="$(git rev-parse --show-toplevel)"
 printf 'line-limit|%s\n' "$toplevel" >>"${VERIFY_FIXTURE_LOG:?}"
 printf '%s\n' "$*" >"$VERIFY_FIXTURE_LOG.line-limit-arguments"
 if [ -s "$toplevel/control/line-limit" ]; then
-  jq -R '{rule_id: "authoring.harness.max-lines", severity: "error", file: ., line: 1, message: "over the limit"}' \
+  jq -R '{rule_id: "authoring.harness.growth", severity: "error", file: ., line: 1, message: "over the limit"}' \
     "$toplevel/control/line-limit" | jq -s '{findings: .}'
   exit 1
 fi

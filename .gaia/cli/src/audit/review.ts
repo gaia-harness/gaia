@@ -4,6 +4,7 @@ import picomatch from 'picomatch';
  * brief, the severity request and every checklist whose globs the range
  * touches appended, and its findings added to the audit's state.
  */
+import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
@@ -166,6 +167,40 @@ const readSeverity = (value: unknown): Severity =>
       typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
   ) ?? 'Major';
 
+// A reviewer may cite a file by its absolute path, under the audited
+// worktree or under the main checkout, and the fix verifier refuses an
+// absolute path. The worktree root is tried first: it sits inside the main
+// checkout, so the other order would leave `.claude/worktrees/<name>/` on.
+// Both spellings of a path: a root with a trailing slash, or a checkout
+// reached through a symlink, is otherwise missed and the next root matches.
+const spellings = (file: string): string[] => {
+  const normal = path.resolve(file);
+
+  try {
+    return [normal, realpathSync(file)];
+  } catch {
+    return [normal];
+  }
+};
+
+const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
+  if (!path.isAbsolute(file)) return file;
+
+  const candidates = spellings(file);
+
+  for (const checkout of [root, mainRoot]) {
+    for (const prefix of spellings(checkout)) {
+      const inside = candidates.find((candidate) =>
+        candidate.startsWith(`${prefix}/`)
+      );
+
+      if (inside !== undefined) return inside.slice(prefix.length + 1);
+    }
+  }
+
+  return file;
+};
+
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns them; an unknown severity reads as Major so it is challenged.
@@ -188,7 +223,7 @@ export const addFindings = (
       return {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
-        file: stringOrEmpty(entry.file),
+        file: repoRelative(context, stringOrEmpty(entry.file)),
         id: `${source}#${count}`,
         isSecurity: entry.security === true,
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,

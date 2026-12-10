@@ -14,7 +14,7 @@ import {waitForCi} from './ci.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
-import {settleLeftovers} from './leftover-settle.js';
+import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
@@ -69,12 +69,14 @@ const escalate = async (
   });
 };
 
-// One fix for the failures the audit introduced, one more wait; still red
-// parks.
+// A run that will park parks before the wait; otherwise one fix for the
+// failures the audit introduced, one more wait, and still red parks.
 const defaultCi = async (
   context: FlowContext,
   steps: DefaultFlowSteps
 ): Promise<void> => {
+  parkOnLeftovers(context);
+
   const first = await steps.waitForCi(context);
 
   if (first.kind === 'green') return;

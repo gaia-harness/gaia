@@ -23,7 +23,7 @@ const EXPECTED_RULE_IDS = [
   'authoring.ask-user-question.human-only-header',
   'authoring.ask-user-question.recommendation',
   'authoring.content.time-sensitive',
-  'authoring.harness.ceiling-stale',
+  'authoring.harness.growth',
   'authoring.harness.max-lines',
   'authoring.path.windows-separator',
   'authoring.playbook.max-lines',

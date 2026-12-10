@@ -5,7 +5,10 @@
 # only when this says no. Prints exactly one JSON line on exit 0 or 1.
 #
 # Usage:
-#   bash .gaia/scripts/debt-dedup.sh --path <repo-relative-posix-path> --line <integer>
+#   bash .gaia/scripts/debt-dedup.sh --path <repo-relative-posix-path> --line <integer> [--key-only]
+#
+# --key-only skips tier 3, for a caller whose subject is one file: a keyless
+# issue citing several files is no one file's issue.
 #
 # Identity is the key comment's `path` (byte-equal) plus `line` (integer
 # equal). The class is ignored: a finding reclassified between two runs is the
@@ -50,6 +53,7 @@ search_path=""
 search_line=""
 open_file=""
 closed_file=""
+key_only=false
 
 die_usage() {
   printf 'debt-dedup: %s\n' "$1" >&2
@@ -71,6 +75,10 @@ while [ "$#" -gt 0 ]; do
         --closed-json) closed_file="$2" ;;
       esac
       shift 2
+      ;;
+    --key-only)
+      key_only=true
+      shift
       ;;
     *) die_usage "unknown argument $1" ;;
   esac
@@ -115,7 +123,7 @@ for list_name in open closed; do
 done
 
 verdict="$(
-  jq -n -c --arg path "$search_path" --argjson line "$search_line" \
+  jq -n -c --arg path "$search_path" --argjson line "$search_line" --argjson key_only "$key_only" \
     --slurpfile open "$open_copy" --slurpfile closed "$closed_copy" '
     def key_of:
       ([(.body // "") | capture("<!-- gaia-debt-key: v1 class=(?<class>[^ ]+) path=(?<path>[^>\n]+) line=(?<line>[0-9]+) -->")] | .[0]) // null;
@@ -141,7 +149,7 @@ verdict="$(
     | ($closed[0] | map(. + {k: key_of}) | sort_by(.number)) as $closed_issues
     | ([$open_issues[] | select(.k | key_matches)] | .[0]) as $tier1
     | ([$closed_issues[] | select((.k | key_matches) and declined)] | .[0]) as $tier2
-    | ([$open_issues[] | select(.k == null and ((.body // "") | cites($needle)))] | .[0]) as $tier3
+    | ([$open_issues[] | select(($key_only | not) and .k == null and ((.body // "") | cites($needle)))] | .[0]) as $tier3
     | if $tier1 then $tier1 | result("OPEN"; false; "key")
       elif $tier2 then $tier2 | result("CLOSED"; true; "key")
       elif $tier3 then $tier3 | result("OPEN"; false; "keyless")

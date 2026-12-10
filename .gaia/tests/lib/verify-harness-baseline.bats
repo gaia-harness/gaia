@@ -286,11 +286,11 @@ write_flaky_suite() {
   [ "$(jq -c .flaky "$VHF_RECORD")" = '["suites/flaky.bats: flaky budget"]' ]
   [ "$(jq -r .head "$VHF_RECORD")" = "$(vhf_git rev-parse HEAD)" ]
 
-  # Round mode, where the suite is selected by the HEAD commit that edits it.
+  # The selector picks the suite once the branch edits it.
   rm -f "$BATS_TEST_TMPDIR/flaky-attempts"
   printf '# edited\n' >>suites/flaky.bats
   vhf_commit "edit the load-sensitive suite"
-  run_runner round
+  run_runner branch
   [ "$status" -eq 0 ]
   has 'FLAKY  bats selected: suites/flaky.bats: flaky budget failed under parallel load and passed when re-run alone'
   has_line '^PASS  bats selected \([0-9]+s\)$'

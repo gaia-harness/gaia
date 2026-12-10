@@ -31,3 +31,11 @@ export const RULE_LINE_BUDGET = 200;
  * every audit round re-reads it.
  */
 export const HARNESS_CODE_LINE_BUDGET = 400;
+
+/**
+ * The share of its size at the base one change may add to a harness file that
+ * ends over the line budget. A file over the budget is a split the tech-debt
+ * queue tracks, not a failure; growing one by more than this in a single
+ * change is new code that belongs in a new file.
+ */
+export const HARNESS_CODE_GROWTH_FRACTION = 0.25;

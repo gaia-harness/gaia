@@ -3,6 +3,7 @@ import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {takeNonFlagValue} from '../util/argv.js';
+import {resolveCommit} from './base-text.js';
 import {defaultRoot} from './cli-args.js';
 import {
   applySuppressions,
@@ -34,6 +35,8 @@ import type {
 import {CATEGORIES} from './types.js';
 
 export type RunCheckOptions = {
+  /** A commit the rules that compare against a base read from. */
+  base?: string;
   catalog?: readonly RuleDefinition[];
   configPath?: string;
   /** Tests only: where the ownership classifier seam is read. */
@@ -236,6 +239,9 @@ export const runCheck = (options: RunCheckOptions): CheckReport => {
   const canonical = canonicalRuleIds(knownRules);
   const {context, runWithBatchedIgnores} = createRuleContext({
     allTrackedPaths: discovery.allTrackedPaths,
+    ...(options.base === undefined ?
+      {}
+    : {base: resolveCommit(root, options.base)}),
     files: linted,
     inGit: discovery.inGit,
     knownRuleIds: new Set(canonical.keys()),
@@ -346,6 +352,7 @@ export const runCheck = (options: RunCheckOptions): CheckReport => {
 };
 
 type ParsedArguments = {
+  base: string | undefined;
   configPath: string | undefined;
   enforce: string[];
   failOn: Severity;
@@ -358,6 +365,7 @@ type ParseResult =
   {message: string; ok: false} | {ok: true; options: ParsedArguments};
 
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '--base',
   '--config',
   '--enforce',
   '--fail-on',
@@ -372,7 +380,8 @@ const applyFlag = (
   flag: string,
   value: string
 ): string | undefined => {
-  if (flag === '--config') options.configPath = value;
+  if (flag === '--base') options.base = value;
+  else if (flag === '--config') options.configPath = value;
   else if (flag === '--enforce') options.enforce.push(value);
   else if (flag === '--only') options.only.push(value);
   else if (flag === '--root') options.root = value;
@@ -389,6 +398,7 @@ const applyFlag = (
 
 const parseArguments = (args: readonly string[]): ParseResult => {
   const options: ParsedArguments = {
+    base: undefined,
     configPath: undefined,
     enforce: [],
     failOn: 'error',
@@ -456,7 +466,7 @@ export const run = (args: readonly string[]): number => {
 
   if (!parsed.ok) return usageError(parsed.message);
 
-  const {configPath, enforce, failOn, only, root, scope} = parsed.options;
+  const {base, configPath, enforce, failOn, only, root, scope} = parsed.options;
 
   for (const selector of [...enforce, ...only]) {
     if (!RULE_CATALOG.some((rule) => ruleMatches(rule, selector))) {
@@ -467,7 +477,13 @@ export const run = (args: readonly string[]): number => {
   const resolvedRoot = path.resolve(root ?? defaultRoot());
 
   try {
-    const report = runCheck({configPath, only, root: resolvedRoot, scope});
+    const report = runCheck({
+      base,
+      configPath,
+      only,
+      root: resolvedRoot,
+      scope,
+    });
 
     process.stdout.write(`${JSON.stringify(redactDeep(report), null, 2)}\n`);
 

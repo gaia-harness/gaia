@@ -691,6 +691,43 @@ describe('accepts', () => {
     ]);
   });
 
+  test('an accept recorded after preflight read it does not end the run', async () => {
+    // An empty PR description and no captures, so no distiller call runs.
+    const effects = fakeEffects({
+      onRun: (call) =>
+        isGh(call, 'pr', 'view') ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : undefined,
+    });
+
+    effects.files.set(STOPPING, published(parked).files.get(STOPPING) ?? '');
+    seedAccepts(effects, HEAD, [1, 2]);
+
+    const state = emptyAuditState();
+
+    // The run goes on to the review brief rather than ending on the accept.
+    await expect(
+      auditFlow({
+        call: () => {
+          throw new Error('stop here');
+        },
+        effects,
+        options: {isSpecialist: false, mainRoot: '/main', pr: 12, root: '/x'},
+        preflight: {
+          auditFolder: FOLDER,
+          base: 'b'.repeat(40),
+          isEndedByAccept: false,
+          machineryRoot: '/machinery',
+          preAuditHead: HEAD,
+          runFolder: '/main/.gaia/local/runs/feat/x',
+        },
+        state,
+      } as unknown as Parameters<typeof auditFlow>[0])
+    ).rejects.toThrow('cannot read the review-brief prompt');
+
+    expect(state.accepted).toEqual(emptyAuditState().accepted);
+  });
+
   test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {
     const effects = published(parked);
 
@@ -712,6 +749,7 @@ describe('accepts', () => {
       preflight: {
         auditFolder: FOLDER,
         base: 'b'.repeat(40),
+        isEndedByAccept: true,
         machineryRoot: '/machinery',
         preAuditHead: HEAD,
         runFolder: '/main/.gaia/local/runs/feat/x',

@@ -1,9 +1,9 @@
 /** What each model call of a run cost, as the usage ledger prices it. */
 import path from 'node:path';
 import {runBounded} from './gate.js';
-import {parseJson} from './preflight.js';
 import type {PublishContext} from './publish.js';
 import type {ModelCallRecord, TokenBuckets} from './state.js';
+import {parseJson} from './step-helpers.js';
 
 // One jq pass over the run's calls; a stall would hang publish before any
 // verdict is posted.

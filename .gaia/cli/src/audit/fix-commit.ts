@@ -160,7 +160,8 @@ export const isProtectedPath = (
   return status === 'protected';
 };
 
-const applyCannotFix = (
+/** The fixer's cannot_fix for one finding: unattended on a protected path, the protected handling; else a Minor recorded and a Critical or Major left open. */
+export const applyCannotFix = (
   context: FlowContext,
   finding: Finding,
   entry: {protectedPath: string; reason: string}

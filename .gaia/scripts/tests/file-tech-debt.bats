@@ -485,6 +485,46 @@ assert_class_diverts() {
   [ "$status" -eq 11 ]
 }
 
+# bats test_tags=protected
+@test "probe reads a null permission as an Actions token only under Actions, and a role still refuses there" {
+  printf '{"hasIssuesEnabled":true,"viewerPermission":null}\n' >"$STUB/probe-view"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$output" = present ]
+  # The issue-list read decides it: a failing one answers absent, not present.
+  printf 'GraphQL: the repository has disabled issues\n' >"$STUB/list-probe-fail"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 10 ]
+  rm -f "$STUB/list-probe-fail"
+  run env -u GITHUB_ACTIONS bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 11 ]
+  [ "$output" = transient ]
+  printf '{"hasIssuesEnabled":true,"viewerPermission":"READ"}\n' >"$STUB/probe-view"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 10 ]
+  [ "$output" = absent ]
+  # A missing field is not a null one: it stays unclassified under Actions too,
+  # and the filer writes nothing.
+  printf '{"hasIssuesEnabled":true}\n' >"$STUB/probe-view"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 11 ]
+  [ "$output" = transient ]
+  local actions
+  for actions in true unset; do
+    if [ "$actions" = true ]; then export GITHUB_ACTIONS=true; else unset GITHUB_ACTIONS; fi
+    run bash "$SCRIPT" probe --repo owner/name
+    [ "$status" -eq 11 ] || { echo "$actions: probe status $status"; return 1; }
+    [ "$output" = transient ] || { echo "$actions: probe $output"; return 1; }
+    reset_state
+    run_file
+    [ "$status" -eq 0 ] || { echo "$actions: file status $status ($output)"; return 1; }
+    [ "$output" = transient ] || { echo "$actions: file $output"; return 1; }
+    [ "$(jq -r '.outcome' "$OUTCOMES")" = transient ] || { echo "$actions: outcome line"; return 1; }
+    has_write_call && { echo "$actions: a gh write ran"; return 1; }
+  done
+  true
+}
+
 @test "probe without --repo is a usage error" {
   run bash "$SCRIPT" probe
   [ "$status" -eq 2 ]

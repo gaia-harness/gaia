@@ -1,7 +1,6 @@
 import type {ActionFunction, LoaderFunction} from 'react-router';
 import {createRoutesStub, Outlet, useNavigation} from 'react-router';
 import {QueryClientProvider, useIsFetching} from '@tanstack/react-query';
-import type {QueryClient} from '@tanstack/react-query';
 import type {SetupWorker} from 'msw/browser';
 import {afterAll, beforeAll, beforeEach, describe, expect, test} from 'vitest';
 import {render} from 'vitest-browser-react';
@@ -29,7 +28,6 @@ const originalProcess = (globalThis as ProcessHolder).process;
 
 let worker: SetupWorker;
 let resetItems: (seed?: {display_name: string; id: string}[]) => Promise<void>;
-let queryClient: QueryClient;
 
 const counts: Counts = {detail: 0, list: 0};
 
@@ -112,19 +110,19 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetItems([{display_name: 'Original name', id: '1'}]);
-  // A fresh client per test, registered as the browser client so the route
-  // modules' clientLoader and clientAction use the one the provider holds.
-  queryClient = createQueryClient({
-    ...QUERY_DEFAULT_OPTIONS,
-    queries: {...QUERY_DEFAULT_OPTIONS.queries, retry: false},
-  });
-  setBrowserQueryClient(queryClient);
 });
 
 // Walks list -> detail -> rename -> redirect back to the list, resetting the
 // counters immediately before each navigation and asserting them once the new
 // screen shows and the router and the client are both idle.
 const runFlow = async () => {
+  // A fresh client per run, registered as the browser client so the route
+  // modules' clientLoader and clientAction use the one the provider holds.
+  const queryClient = createQueryClient({
+    ...QUERY_DEFAULT_OPTIONS,
+    queries: {...QUERY_DEFAULT_OPTIONS.queries, retry: false},
+  });
+  setBrowserQueryClient(queryClient);
   resetCounts();
   const view = await render(
     <QueryClientProvider client={queryClient}>

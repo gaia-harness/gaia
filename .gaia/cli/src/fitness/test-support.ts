@@ -15,6 +15,8 @@ import type {FixtureMap, FixtureProject, RuleDefinition} from './types.js';
 import {run as runRouter} from './index.js';
 
 export type ScratchProject = {
+  /** The base commit, when the project named `baseFiles`. */
+  base?: string;
   cleanup: () => void;
   env: Record<string, string>;
   root: string;
@@ -27,7 +29,7 @@ const writeProjectFile = (root: string, relative: string, text: string) => {
   writeFileSync(absolute, text);
 };
 
-const git = (root: string, args: readonly string[]): void => {
+const git = (root: string, args: readonly string[]): string => {
   const environment = {...process.env};
 
   delete environment.GIT_DIR;
@@ -43,6 +45,23 @@ const git = (root: string, args: readonly string[]): void => {
   if (spawned.status !== 0) {
     throw new Error(`git ${args.join(' ')} failed: ${spawned.stderr}`);
   }
+
+  return spawned.stdout.trim();
+};
+
+const initRepository = (root: string): void => {
+  git(root, ['init', '-q']);
+  git(root, ['config', 'user.email', 'fitness@example.com']);
+  git(root, ['config', 'user.name', 'Fitness Test']);
+  git(root, ['config', 'commit.gpgsign', 'false']);
+};
+
+const commitAll = (root: string, message: string): string => {
+  git(root, ['add', '-A']);
+  // A project whose files equal its base still gets its own commit.
+  git(root, ['commit', '-q', '--no-verify', '--allow-empty', '-m', message]);
+
+  return git(root, ['rev-parse', 'HEAD']);
 };
 
 const repoClassifierPath = (): string =>
@@ -57,6 +76,16 @@ export const createScratchProject = (
 ): ScratchProject => {
   const root = mkdtempSync(path.join(tmpdir(), 'gaia-fitness-'));
   const mode = project.classifier ?? 'repo';
+  let base: string | undefined;
+
+  if (project.baseFiles !== undefined) {
+    for (const [relative, text] of Object.entries(project.baseFiles)) {
+      writeProjectFile(root, relative, text);
+    }
+
+    initRepository(root);
+    base = commitAll(root, 'base');
+  }
 
   for (const [relative, text] of Object.entries(project.files)) {
     writeProjectFile(root, relative, text);
@@ -88,13 +117,11 @@ export const createScratchProject = (
     );
   }
 
-  if (project.git === true) {
-    git(root, ['init', '-q']);
-    git(root, ['config', 'user.email', 'fitness@example.com']);
-    git(root, ['config', 'user.name', 'Fitness Test']);
-    git(root, ['config', 'commit.gpgsign', 'false']);
-    git(root, ['add', '-A']);
-    git(root, ['commit', '-q', '--no-verify', '-m', 'fixture']);
+  if (base !== undefined) {
+    commitAll(root, 'fixture');
+  } else if (project.git === true) {
+    initRepository(root);
+    commitAll(root, 'fixture');
   }
 
   const classifier =
@@ -103,6 +130,7 @@ export const createScratchProject = (
     : mode;
 
   return {
+    ...(base === undefined ? {} : {base}),
     cleanup: () => {
       rmSync(root, {force: true, recursive: true});
     },
@@ -179,6 +207,7 @@ const idsFound = (
 
   try {
     const report = runCheck({
+      base: scratch.base,
       catalog,
       env: scratch.env,
       root: scratch.root,

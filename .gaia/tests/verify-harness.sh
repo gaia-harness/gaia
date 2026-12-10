@@ -17,22 +17,23 @@
 # passes over the round's delta only, or the whole tree when the delta changes
 # an input of the gate's own verdict; the folded guards its header names over
 # the same delta, the rest over the whole tree),
-# line-limit (branch, round: the
-# fitness lint's harness line-limit rule alone), the release-scrub leak check
+# line-limit (the fitness lint's harness line-limit rules, against the merge
+# base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
+# names a commit, as the audit driver sets it to the pull request's own base),
+# the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
-# then the bats tests carrying the whole-tree mark (branch) and the suites the
-# change selector picks (branch, round). A mark is per file (every test in the
+# then, outside round mode, the bats tests carrying the whole-tree mark and the suites the
+# change selector picks. A mark is per file (every test in the
 # suite) or per test (the one test below it). Branch mode selects over
 # <merge-base> HEAD and always runs the marked tests: the whole-tree step runs
 # the marked suites the selector did not pick, filtered to the whole-tree tag,
 # so an unmarked test in a per-test-marked suite does not run there. A suite the
-# selector picks runs once, in full, under bats selected. Round mode selects
-# over the round's delta (the uncommitted tracked changes when there are any,
-# else the HEAD commit) and never runs the marked set: branch mode ran it
-# before the first audit, and pre-merge CI covers the marked set, so re-running
-# it on every fix the audit driver gates would add minutes per fix and catch
-# nothing those two runs miss. A marked suite the round's own selection picks
-# still runs, under bats selected.
+# selector picks runs once, in full, under bats selected. Round mode, the audit
+# driver's gate after each fix, runs no bats: pre-merge CI runs the selected
+# and marked suites on the pushed fix, and the driver's CI wait sends a
+# failure there to its repair, so bats in the round would add minutes per fix
+# and catch nothing that wait misses. Its round delta (the uncommitted tracked
+# changes when there are any, else the HEAD commit) narrows shell-lint only.
 #
 # Delta mode verifies only what changed since the branch's last pass record:
 # shell-lint and the change selector over <recorded head>..HEAD, plus
@@ -271,7 +272,7 @@ if tool_missing rsync; then
   rsync_missing=1
   warn_missing_tool rsync 'brew install rsync' 'release-scrub leak check, 01-files-present, 02-marker-strip'
 fi
-if [ "$mode" != push ] && tool_missing bats; then
+if [ "$mode" != push ] && [ "$mode" != round ] && tool_missing bats; then
   bats_missing=1
   warn_missing_tool bats 'brew install bats-core' 'bats whole-tree, bats selected'
 fi
@@ -408,7 +409,7 @@ else
   verify_maintainer_binary_missing "$verified_root" && binary_missing=1
 
   # The round's or the delta's change: shell-lint lints only its files, and
-  # the change selector picks suites over it.
+  # in delta mode the change selector picks suites over it.
   round_delta_arguments=()
   verify_round_delta_file=""
   if [ "$mode" = round ] || [ "$mode" = delta ]; then
@@ -450,13 +451,27 @@ else
   if [ "$shellcheck_missing" -eq 1 ]; then
     verify_skip "shell-lint shellcheck and bash-3.2 parse passes" "shellcheck not found"
   fi
+  # The audit driver names its pull request's base, which for a PR into a branch
+  # other than main differs from the merge base with main.
+  line_limit_base="$merge_base"
+  if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
+    if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
+      line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
+    else
+      printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
+    fi
+  fi
   if [ "$node_missing" -eq 1 ]; then
     verify_skip line-limit "node not found"
   elif [ ! -x "$verified_root/.gaia/cli/gaia" ]; then
     printf 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit\n'
     verify_skip line-limit ".gaia/cli/gaia not found or not executable"
+  elif [ -z "$line_limit_base" ]; then
+    # The rules report nothing without a base, which would print as a PASS.
+    verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
   else
-    verify_run_check line-limit "$verified_root" "$merge_base" "" ""
+    verify_line_limit_base="$line_limit_base"
+    verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
   fi
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
 
@@ -466,8 +481,6 @@ else
   selector_error="$run_temporary_directory/selector-error"
   : >"$marked_suites"
   : >"$selected_suites"
-  run_whole_tree=1
-  whole_tree_skip_reason=""
   selected_skip_reason=""
   selector_status=0
   selector_arguments=()
@@ -479,26 +492,23 @@ else
     fi
   else
     selector_arguments=(${round_delta_arguments[@]+"${round_delta_arguments[@]}"})
-    if [ "$mode" = round ]; then
-      run_whole_tree=0
-      whole_tree_skip_reason="round mode leaves the whole-tree suites to branch mode and CI"
-    fi
   fi
 
-  if [ "$bats_missing" -eq 1 ]; then
+  if [ "$mode" = round ]; then
+    verify_skip "bats whole-tree" "round mode leaves bats to CI"
+    verify_skip "bats selected" "round mode leaves bats to CI"
+  elif [ "$bats_missing" -eq 1 ]; then
     verify_skip "bats whole-tree" "bats not found"
     verify_skip "bats selected" "bats not found"
   else
     marked_discovery_failed=0
-    if [ "$run_whole_tree" -eq 1 ]; then
-      verify_marked_suites "$verified_root" >"$marked_suites" 2>"$selector_error" || marked_discovery_failed=1
-    fi
+    verify_marked_suites "$verified_root" >"$marked_suites" 2>"$selector_error" || marked_discovery_failed=1
     if [ "${#selector_arguments[@]}" -gt 0 ]; then
       bash "$verified_root/.gaia/scripts/bats-suites-for-change.sh" --dir "$verified_root" \
         ${selector_arguments[@]+"${selector_arguments[@]}"} >"$selected_suites" 2>>"$selector_error"
       selector_status=$?
     fi
-    if [ "$run_whole_tree" -eq 1 ] && [ "$selector_status" -eq 0 ]; then
+    if [ "$selector_status" -eq 0 ]; then
       # A suite in both sets runs once, in full, under bats selected: the
       # whole-tree step keeps only the marked suites the selector did not pick,
       # because it runs just the tagged tests and would drop the rest.
@@ -515,8 +525,6 @@ else
       verify_print_raw_detail "$selector_error"
       printf "  reproduce: git grep -l -E '%s' -- '*.bats'\n" "$verify_whole_tree_mark_pattern"
       new_failure_count=$((new_failure_count + 1))
-    elif [ "$run_whole_tree" -eq 0 ]; then
-      verify_skip "bats whole-tree" "$whole_tree_skip_reason"
     elif [ ! -s "$marked_suites" ]; then
       if [ "${marked_discovered_count:-0}" -gt 0 ]; then
         verify_skip "bats whole-tree" "every marked suite runs in full under bats selected"
@@ -538,9 +546,7 @@ else
       printf '\n'
       new_failure_count=$((new_failure_count + 1))
     elif [ ! -s "$selected_suites" ]; then
-      if [ "$mode" = round ]; then
-        verify_skip "bats selected" "no suite references the round's delta"
-      elif [ "$mode" = delta ]; then
+      if [ "$mode" = delta ]; then
         verify_skip "bats selected" "no suite references the delta"
       else
         verify_skip "bats selected" "no suite references the change"
