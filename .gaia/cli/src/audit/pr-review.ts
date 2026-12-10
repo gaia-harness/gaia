@@ -20,7 +20,8 @@ const script = (context: FlowContext, name: string): string =>
 
 /**
  * A run whose ancestor chain already ran a PR review narrows the bundle to the
- * changes since that review's record; any other run reviews the whole pull
+ * changes since the head that review read (the record's ancestor when no head
+ * was kept); any other run reviews the whole pull
  * request. A delta that cannot be written leaves the whole bundle.
  */
 const narrowToDelta = (context: FlowContext, bundle: string): void => {

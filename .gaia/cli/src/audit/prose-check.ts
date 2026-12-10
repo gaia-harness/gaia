@@ -203,8 +203,8 @@ export type ProseLoop = {
 /**
  * Checks `range`, then fixes, gates and rechecks each fix's hunks until a
  * check finds nothing. Returns the fixes' combined span, undefined when none
- * committed; parks on a fix that commits nothing or a finding left after the
- * last round.
+ * committed; parks on a fix that commits nothing, a fix that leaves one of its
+ * findings neither fixed nor refuted, or a finding left after the last round.
  */
 export const proseLoop = async (
   context: FlowContext,

@@ -197,8 +197,8 @@ export const branchChangesSince = (
 };
 
 /**
- * What a specialist run's PR review may cover alone: the changes since the
- * newest specialist record that ran one, for a plan whose own seed is a
+ * What a specialist run's PR review may cover alone: the changes since the head
+ * the last PR review read, from the newest specialist record that ran one, for a plan whose own seed is a
  * default record. Undefined leaves the whole pull request.
  */
 const specialistPrReview = (

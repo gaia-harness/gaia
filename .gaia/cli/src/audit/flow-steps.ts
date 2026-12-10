@@ -9,7 +9,7 @@ import {runReview} from './review.js';
 import {routeAudit} from './route.js';
 import {runWorthiness} from './worthiness.js';
 
-/** The steps the bound orders; vitest swaps in fakes. */
+/** The steps the specialist flow orders; vitest swaps in fakes. */
 export type FlowSteps = {
   challengeFindings: typeof challengeFindings;
   judgeFinding: typeof judgeFinding;
