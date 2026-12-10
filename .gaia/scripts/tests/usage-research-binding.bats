@@ -29,15 +29,20 @@ setup_file() {
 # mid-suite. The `.lock.d` directories and `specs.lock` are the ledger and
 # sweep locks a live flush holds while it writes; a flush over a large ledger
 # holds them for longer the more loaded the machine is, so a snapshot taken
-# while one is held differs from one taken after with nothing wrong. A `.lock.d`
-# whose owner process has ended was left behind, so it is listed.
+# while one is held differs from one taken after with nothing wrong. In the
+# real directory other sessions also leave and reclaim dead-owner locks
+# mid-suite, so every `.lock.d` is ignored there; `list-dead-locks`, for a
+# directory only the test writes, lists one whose owner process has ended.
 telemetry_names() {
   local entry_name
   [ -d "$1" ] || return 0
   ls -A "$1" | { grep -vE '^\..*\.tmp\.|^specs\.lock$' || true; } | LC_ALL=C sort |
     while IFS= read -r entry_name; do
       case "$entry_name" in
-        *.lock.d) lock_is_in_use "$1/$entry_name" && continue ;;
+        *.lock.d)
+          [ "${2:-}" = list-dead-locks ] || continue
+          lock_is_in_use "$1/$entry_name" && continue
+          ;;
       esac
       printf '%s\n' "$entry_name"
     done
@@ -53,7 +58,7 @@ lock_is_in_use() {
 
 assert_telemetry_names_unchanged() {
   local changes
-  changes="$(diff "$1" <(telemetry_names "$2"))" && return 0
+  changes="$(diff "$1" <(telemetry_names "$2" "${3:-}"))" && return 0
   printf 'telemetry names changed (< removed, > added):\n%s\n' "$changes"
   return 1
 }
@@ -202,9 +207,12 @@ binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
   head -c 9000 /dev/zero >>"$stand_in/usage.jsonl"
   assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
 
-  # A lock whose owner has ended was left behind.
-  bash -c 'echo $$' >"$stand_in/specs.lock.d/owner"
-  run assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
+  # A lock whose owner has ended was left behind. The pid is past every
+  # platform's maximum, so no process can ever hold it.
+  printf '99999999\n' >"$stand_in/specs.lock.d/owner"
+  # The comparison the real directory gets ignores it all the same.
+  assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
+  run assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in" list-dead-locks
   [ "$status" -eq 1 ]
   grep -qF '> specs.lock.d' <<<"$output"
 }

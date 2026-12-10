@@ -336,6 +336,8 @@ verify_run_check() {
     "$short_base" "$output_file" "$reproduce_prefix$(verify_reproduce_for "$kind")"
   [ "$new_failure_count" -gt "$failures_before" ] && step_result=fail
   [ "$verify_last_reproduced" -eq 1 ] && reproduced=true
+  # No base run, so neither answer is known.
+  [ -n "$base_status" ] || reproduced=""
   if [ -n "$base_worktree_seconds" ]; then
     verify_step_end "$label" "$step_result" "$base_worktree_seconds" "$base_run_seconds" "$reproduced"
   else

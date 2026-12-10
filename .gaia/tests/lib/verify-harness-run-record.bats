@@ -209,20 +209,39 @@ EOF
   last_record_has '.verdict == "killed" and .exit_status == 2'
 }
 
+# watch_lock_attempts: shim mkdir to log each try at the record lock.
+watch_lock_attempts() {
+  LOCK_ATTEMPTS="$BATS_TEST_TMPDIR/lock-attempts"
+  : >"$LOCK_ATTEMPTS"
+  printf '#!/bin/sh\ncase "$*" in */runs.lock.d) echo >>"%s" ;; esac\nexec "%s" "$@"\n' \
+    "$LOCK_ATTEMPTS" "$(command -v mkdir)" >"$VHF_SHIM/mkdir"
+  chmod +x "$VHF_SHIM/mkdir"
+}
+
+# wait_for_lock_attempts <n> <runner pid>: return once the runner has tried the
+# record lock <n> times, so the caller acts while the runner is waiting however
+# loaded the machine is. Gives up when the runner is gone.
+wait_for_lock_attempts() {
+  local waited=0
+  while [ "$(wc -l <"$LOCK_ATTEMPTS")" -lt "$1" ] && [ "$waited" -lt 600 ] && kill -0 "$2" 2>/dev/null; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  [ "$(wc -l <"$LOCK_ATTEMPTS")" -ge "$1" ]
+}
+
 @test "an append waits for the record lock another run holds" {
   fixture
-  local log_file="$BATS_TEST_TMPDIR/runner.log" lock_directory="${VHF_RUNS%/*}/runs.lock.d" runner_pid waited=0
+  local log_file="$BATS_TEST_TMPDIR/runner.log" lock_directory="${VHF_RUNS%/*}/runs.lock.d" runner_pid
   printf 'x two\n' >src/x-input.txt
   vhf_commit "a change"
   mkdir -p "$lock_directory"
   printf '%s\n' "$$" >"$lock_directory/owner"
+  watch_lock_attempts
   bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch </dev/null >"$log_file" 2>&1 3>&- &
   runner_pid=$!
-  while ! grep -q '^VERDICT' "$log_file" && [ "$waited" -lt 600 ]; do
-    sleep 0.1
-    waited=$((waited + 1))
-  done
-  sleep 2
+  # A second try means the first found the lock held and the runner stayed.
+  wait_for_lock_attempts 2 "$runner_pid" || { cat "$log_file" >&2; return 1; }
   [ ! -s "$VHF_RUNS" ] || { printf 'a record was appended while the lock was held\n' >&2; return 1; }
   rm -rf "$lock_directory"
   wait "$runner_pid" || { cat "$log_file" >&2; return 1; }
@@ -233,7 +252,8 @@ EOF
 @test "an append reclaims the lock a dead holder left" {
   fixture
   local lock_directory="${VHF_RUNS%/*}/runs.lock.d" dead_pid
-  dead_pid="$(bash -c 'echo $$')"
+  # Past every platform's maximum pid, so no process can ever hold it.
+  dead_pid=99999999
   mkdir -p "$lock_directory"
   printf '%s\n' "$dead_pid" >"$lock_directory/owner"
   run_runner branch
@@ -244,18 +264,18 @@ EOF
 
 @test "a TERM while the run is already exiting still writes the record and the exit line" {
   fixture
-  local log_file="$BATS_TEST_TMPDIR/runner.log" lock_directory="${VHF_RUNS%/*}/runs.lock.d" runner_pid waited=0
+  local log_file="$BATS_TEST_TMPDIR/runner.log" lock_directory="${VHF_RUNS%/*}/runs.lock.d" runner_pid tries
   mkdir -p "$lock_directory"
   printf '%s\n' "$$" >"$lock_directory/owner"
+  watch_lock_attempts
   bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch </dev/null >"$log_file" 2>&1 3>&- &
   runner_pid=$!
-  while ! grep -q '^VERDICT' "$log_file" && [ "$waited" -lt 600 ]; do
-    sleep 0.1
-    waited=$((waited + 1))
-  done
-  sleep 1
+  # The lock is tried from the EXIT trap, so the run is already exiting.
+  wait_for_lock_attempts 1 "$runner_pid" || { cat "$log_file" >&2; return 1; }
   kill -TERM "$runner_pid"
-  sleep 0.5
+  tries="$(wc -l <"$LOCK_ATTEMPTS")"
+  # Another try shows the TERM did not end the wait.
+  wait_for_lock_attempts "$((tries + 1))" "$runner_pid" || { cat "$log_file" >&2; return 1; }
   rm -rf "$lock_directory"
   wait "$runner_pid" || { cat "$log_file" >&2; return 1; }
   [ "$(tail -n 1 "$log_file")" = "verify-harness exit 0" ]
@@ -273,7 +293,7 @@ EOF
   run_runner branch
   rm -f "$VHF_SHIM/git"
   [ "$status" -eq 1 ]
-  last_record_has '.steps[] | select(.name == "02-marker-strip") | .base_rerun.reproduced == false and .base_rerun.run_seconds == null and (.base_rerun.worktree_seconds | type) == "number"'
+  last_record_has '.steps[] | select(.name == "02-marker-strip") | .base_rerun.reproduced == null and .base_rerun.run_seconds == null and (.base_rerun.worktree_seconds | type) == "number"'
 }
 
 @test "an unwritable run record warns and leaves the exit status and the exit line unchanged" {

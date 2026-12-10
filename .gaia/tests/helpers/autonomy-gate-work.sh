@@ -29,7 +29,7 @@
 # GATE_BACKSTOP_SECONDS kills a counted run that hangs; it sits far above a
 # loaded run because the count, not this, is the bound. A traced run of the
 # larger cases takes tens of seconds on an idle machine.
-GATE_BACKSTOP_SECONDS=300
+GATE_BACKSTOP_SECONDS=120
 
 # cap_work_ceiling <cap>: the work ceiling for padded_past_cap's <cap> case.
 cap_work_ceiling() {

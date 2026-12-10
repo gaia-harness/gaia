@@ -31,6 +31,10 @@ verify_record_lock_is_abandoned() {
 # verify_reclaim_record_lock <lock>: remove an abandoned lock. One reclaimer at
 # a time, decided by a marker inside the lock, and only while the owner is the
 # one judged abandoned, so a lock another run has since taken is never removed.
+# A lock judged ownerless looks the same as one a newcomer has made and not yet
+# signed, so it is removed only after taking its owner file under noclobber,
+# which leaves the newcomer's own write to fail. An owner file left empty by a
+# killed taker is removed once it is a minute old.
 verify_reclaim_record_lock() {
   local lock="$1" abandoned_owner
   verify_record_lock_is_abandoned "$lock" || return 0
@@ -40,7 +44,14 @@ verify_reclaim_record_lock() {
     [ -z "$(find "$lock/reclaiming" -mmin +1 2>/dev/null)" ] || rm -f "$lock/reclaiming"
     return 0
   fi
-  if [ "$(cat "$lock/owner" 2>/dev/null)" = "$abandoned_owner" ]; then
+  if [ -z "$abandoned_owner" ]; then
+    if (set -C && printf '%s\n' "$$" >"$lock/owner") 2>/dev/null ||
+      [ -n "$(find "$lock/owner" -empty -mmin +1 2>/dev/null)" ]; then
+      gaia_exclusive_lock_release "$lock"
+    else
+      rm -f "$lock/reclaiming"
+    fi
+  elif [ "$(cat "$lock/owner" 2>/dev/null)" = "$abandoned_owner" ]; then
     gaia_exclusive_lock_release "$lock"
   else
     rm -f "$lock/reclaiming"
@@ -89,7 +100,7 @@ verify_step_begin() {
   verify_step_cpu_before="$verify_children_cpu_reading"
 }
 
-# verify_step_end <name> <result> [<base worktree seconds> <base run seconds> <reproduced: true|false>]
+# verify_step_end <name> <result> [<base worktree seconds> <base run seconds> <reproduced: true|false|"">]
 # Appends the step's tab-separated row; the CPU figures are the children's
 # CPU spent since verify_step_begin. A skipped step has no begin and no timing.
 verify_step_end() {

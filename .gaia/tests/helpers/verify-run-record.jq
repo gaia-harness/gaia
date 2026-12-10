@@ -33,7 +33,8 @@ def heavy: if . == null then null else {verify_harness: (.[0] | number), audit_r
       cpu_user_seconds: (.[3] | number),
       cpu_system_seconds: (.[4] | number),
       base_rerun: (if (.[5] // "") == "" and (.[6] // "") == "" then null
-        else {worktree_seconds: (.[5] | number), run_seconds: (.[6] | number), reproduced: (.[7] == "true")} end)
+        else {worktree_seconds: (.[5] | number), run_seconds: (.[6] | number),
+          reproduced: (if (.[7] // "") == "" then null else .[7] == "true" end)} end)
     })),
     host: {cores: ($cores | number), os: ($os | text)},
     runner: {

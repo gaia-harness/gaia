@@ -84,7 +84,7 @@ run_temporary_directory=""
 # it, and the status it carries is the runner's own, re-exited unchanged.
 # shellcheck disable=SC2329
 verify_finish() {
-  local exit_status_at_trap=$?
+  local exit_status_at_trap=$? trap_started_seconds=$SECONDS
   # A second signal would end the trap before the cleanup and the exit line.
   trap '' HUP INT TERM
   if declare -F verify_stop_sampler >/dev/null; then
@@ -166,18 +166,17 @@ verify_finish() {
         exit 0
       fi
       # Every worktree appends to this one file, and bash writes a long line in
-      # several write() calls, so appends are serialized. The wait stays under
-      # the 5 s a bounding caller leaves between TERM and KILL.
+      # several write() calls, so appends are serialized. The wait ends 4 s
+      # after the trap began, cleanup included, to stay under the 5 s a
+      # bounding caller leaves between TERM and KILL.
       record_lock="$record_directory/runs.lock.d"
-      waited_tenths=0
       until gaia_exclusive_lock_take "$record_lock"; do
         verify_reclaim_record_lock "$record_lock"
-        [ "$waited_tenths" -lt 40 ] || {
+        [ "$((SECONDS - trap_started_seconds))" -lt 4 ] || {
           printf 'WARN  run record not written: %s is held\n' "$record_lock"
           exit 0
         }
         sleep 0.1
-        waited_tenths=$((waited_tenths + 1))
       done
       { printf '%s\n' "$record_line" >>"$record_directory/runs.jsonl"; } 2>/dev/null \
         || printf 'WARN  run record not written: %s/runs.jsonl is not writable\n' "$record_directory"
