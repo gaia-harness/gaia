@@ -166,10 +166,6 @@ const uncommittedReason = ({abandoned}: FixOutcome): string => {
     return `the prose fix needs a code change, so it needs the full audit path: ${abandoned.guard.why}`;
   }
 
-  if (abandoned?.guard?.kind === 'approved-wording') {
-    return 'the prose fix would change maintainer-approved wording';
-  }
-
   return abandoned === undefined ?
       'the prose fix committed nothing'
     : `the prose fix committed nothing: ${abandoned.message}`;

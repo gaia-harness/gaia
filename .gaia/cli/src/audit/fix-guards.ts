@@ -4,11 +4,16 @@
  */
 import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
-import {gitZArgs} from '../util/git-z.js';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {instructionProseFor, readPathClasses} from './path-classes.js';
+import {
+  instructionProseFor,
+  modeChangedPaths,
+  readPathClasses,
+} from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
 import type {Finding, FlowContext} from './state.js';
+import {logEvent} from './state.js';
 import {git, showAt} from './step-helpers.js';
 
 /** A check on the fix's uncommitted tree: the refusal, or undefined. */
@@ -18,36 +23,86 @@ export type FixTreeCheck = (context: FlowContext) => FixAbandoned | undefined;
 // prove the approved sentence is still there.
 const MINIMUM_APPROVED_LINE_LENGTH = 12;
 
+// Quote, comment, heading and list markers: a wrapped line carries them
+// mid-sentence once its lines are joined.
+const withoutMarkers = (line: string): string =>
+  line
+    .replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+    .trim();
+
 /** The approved lines worth checking, quote and list markers stripped. */
 export const approvedLines = (text: string): string[] =>
   text
     .split('\n')
-    .map((line) =>
-      line
-        .replace(/^\s*(?:>\s*)+/, '')
-        .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
-        .trim()
-    )
+    .map((line) => withoutMarkers(line))
     .filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
 
-const isInTree = (
-  context: FlowContext,
-  line: string,
-  revision: string | undefined
-): boolean =>
-  git(
+/** A text with its wrapping taken out, so a reflowed sentence still matches. */
+const unwrapped = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => withoutMarkers(line))
+    .join(' ')
+    .replaceAll(/\s+/g, ' ');
+
+// The longest words narrow the files read without depending on where a file
+// wraps the line.
+const SEARCH_WORDS = 3;
+
+/** The files at HEAD whose unwrapped text holds `line`. */
+const filesHolding = (context: FlowContext, line: string): string[] => {
+  const words = line
+    .split(/\s+/)
+    .toSorted((first, second) => second.length - first.length)
+    .slice(0, SEARCH_WORDS);
+  const found = git(
     context,
-    'grep',
-    '-q',
-    '-F',
-    '-e',
-    line,
-    ...(revision === undefined ? ['--untracked'] : [revision])
-  ).exitCode === 0;
+    ...gitZArgs('grep', [
+      '-l',
+      '-I',
+      '-F',
+      '--all-match',
+      ...words.flatMap((word) => ['-e', word]),
+      'HEAD',
+    ])
+  );
+
+  // Exit 1 is "no match".
+  if (found.exitCode === 1) return [];
+
+  if (found.exitCode !== 0) {
+    throw new Error(`git grep failed: ${found.stderr.trim()}`);
+  }
+
+  const wanted = unwrapped(line);
+
+  return splitZStream(found.stdout)
+    .map((entry) => entry.replace(/^HEAD:/, ''))
+    .filter((file) =>
+      unwrapped(showAt(context, 'HEAD', file) ?? '').includes(wanted)
+    );
+};
+
+// Once per line: every fix of a run checks the same approved text.
+const recordUnchecked = (context: FlowContext, line: string): void => {
+  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
+  const {leftovers} = context.state;
+
+  if (leftovers.some((leftover) => leftover.summary === summary)) return;
+
+  leftovers.push({
+    class: 'audit-approved-wording-unchecked',
+    line: 0,
+    path: '-',
+    summary,
+  });
+  logEvent(context, {kind: 'approved-wording-unfound'});
+};
 
 /**
- * Each approved line in HEAD's tree must still be in the fixed tree; a line
- * already absent before the fix is not the fix's doing.
+ * Each file that holds an approved line in HEAD must still hold it after the
+ * fix. A line no file holds cannot be checked, so it is recorded for a person.
  */
 export const approvedWordingCheck: FixTreeCheck = (context) => {
   const text =
@@ -57,10 +112,20 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
 
   if (text === undefined) return undefined;
 
-  const missing = approvedLines(text).filter(
-    (line) =>
-      isInTree(context, line, 'HEAD') && !isInTree(context, line, undefined)
-  );
+  const missing = approvedLines(text).filter((line) => {
+    const holders = filesHolding(context, line);
+
+    if (holders.length === 0) recordUnchecked(context, line);
+
+    const wanted = unwrapped(line);
+
+    return holders.some(
+      (file) =>
+        !unwrapped(
+          context.effects.readFile(path.join(context.root, file)) ?? ''
+        ).includes(wanted)
+    );
+  });
 
   return missing.length === 0 ?
       undefined
@@ -73,19 +138,20 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
 
 /**
  * Turns the findings of a fix that changed approved wording into questions
- * for a person: a Critical or Major stays open, a Minor is recorded.
+ * for a person, and returns them: each stays open, whatever its severity,
+ * since the run parks on them.
  */
 export const askAboutApprovedWording = (
   findings: readonly Finding[],
   lines: readonly string[]
-): void => {
-  for (const finding of findings.filter(
-    (candidate) => candidate.outcome === 'open'
-  )) {
-    finding.question = `Its repair changes maintainer-approved wording ("${lines[0] ?? ''}"): may that wording change?`;
+): Finding[] => {
+  const asked = findings.filter((candidate) => candidate.outcome === 'open');
 
-    if (finding.severity === 'Minor') finding.outcome = 'recorded';
+  for (const finding of asked) {
+    finding.question = `Its repair changes maintainer-approved wording ("${lines[0] ?? ''}"): may that wording change?`;
   }
+
+  return asked;
 };
 
 /** Paths the fix changed and has not committed, untracked ones included. */
@@ -115,7 +181,17 @@ export const proseOnlyCheck =
       return needsCode('the changed paths could not be read');
     }
 
+    const modeChanged = modeChangedPaths(context, 'HEAD');
+
+    if (modeChanged === undefined) {
+      return needsCode('the file modes could not be read');
+    }
+
     for (const file of paths) {
+      if (modeChanged.has(file)) {
+        return needsCode(`${file} changes its file mode`);
+      }
+
       const why = whyNotProse({
         after: context.effects.readFile(path.join(context.root, file)),
         before: showAt(context, 'HEAD', file),

@@ -1,6 +1,12 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {approvedWording} from '../brief.js';
@@ -118,19 +124,36 @@ describe('approvedWordingCheck', () => {
     });
   });
 
-  test('a line HEAD never held is not the fix to answer for', () => {
-    expect(
-      approvedWordingCheck(context('A sentence nobody committed yet.\n'))
-    ).toBeUndefined();
+  test('a line HEAD never held is not the fix to answer for, and is recorded as unchecked', () => {
+    const flow = context('A sentence nobody committed yet.\n');
+
+    expect(approvedWordingCheck(flow)).toBeUndefined();
+    expect(flow.state.leftovers.map(({summary}) => summary)).toEqual([
+      expect.stringContaining('A sentence nobody committed yet.'),
+    ]);
   });
 
-  test('turns the abandoned fix findings into questions: a Major stays open, a Minor is recorded', () => {
+  test('a line the file wraps is still checked, and surviving elsewhere does not excuse it', () => {
+    const wrapped =
+      'The audit reviews only what changed\nsince its last record.';
+
+    write('wiki/page.md', `# Page\n\n${wrapped}\n`);
+    git('commit', '-q', '-a', '-m', 'wrap');
+    write('wiki/page.md', '# Page\n\nThe audit reviews what changed.\n');
+    write('wiki/other.md', `${APPROVED_SENTENCE}\n`);
+
+    expect(
+      approvedWordingCheck(context(`> ${APPROVED_SENTENCE}\n`))?.guard
+    ).toEqual({kind: 'approved-wording', lines: [APPROVED_SENTENCE]});
+  });
+
+  test('turns the abandoned fix findings into questions, each left open', () => {
     const major = finding({severity: 'Major'});
     const minor = finding({id: 'review#2', severity: 'Minor'});
 
     askAboutApprovedWording([major, minor], [APPROVED_SENTENCE]);
 
-    expect([major.outcome, minor.outcome]).toEqual(['open', 'recorded']);
+    expect([major.outcome, minor.outcome]).toEqual(['open', 'open']);
     expect(major.question).toContain(APPROVED_SENTENCE);
   });
 });
@@ -151,6 +174,14 @@ describe('proseOnlyCheck', () => {
       kind: 'needs-code',
       why: 'src/a.ts changes code',
     });
+  });
+
+  test('refuses a file mode change with no content change', () => {
+    chmodSync(path.join(root, 'src/a.ts'), 0o755);
+
+    expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
+      'src/a.ts changes its file mode'
+    );
   });
 
   test('refuses a new file, which the uncommitted listing includes', () => {

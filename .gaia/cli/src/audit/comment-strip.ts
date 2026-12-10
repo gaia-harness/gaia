@@ -3,7 +3,11 @@
  * code and its comments, or refuses (undefined) when it cannot scan the text,
  * so an unclosed quote or heredoc never reads as a comment-only change.
  */
-/** A file's code with its comments taken out, and the comments. */
+/**
+ * A file's code with its comments taken out, and the comments. The code is
+ * canonical: two texts differing only in comments and in whitespace that
+ * carries no meaning in the language give the same string.
+ */
 export type Stripped = {code: string; comments: string[]};
 
 // The last code character after which a `/` starts a regular expression, not
@@ -17,6 +21,8 @@ type ScriptState = {
   code: string;
   comments: string[];
   index: number;
+  /** String, template and regular expression text, kept exactly as written. */
+  literals: string[];
   /** The brace depth each open template substitution closes at, innermost last. */
   templates: number[];
   text: string;
@@ -30,6 +36,18 @@ const keep = (state: ScriptState, end: number): true => {
   return true;
 };
 
+// Stands in the code for a literal, so collapsing whitespace never reaches one.
+const LITERAL_MARK = '\u0001';
+
+/** Takes the text from the cursor up to `end` as a literal. */
+const keepLiteral = (state: ScriptState, end: number): true => {
+  state.literals.push(state.text.slice(state.index, end));
+  state.code += LITERAL_MARK;
+  state.index = end;
+
+  return true;
+};
+
 const readQuoted = (state: ScriptState, quote: string): boolean => {
   let cursor = state.index + 1;
 
@@ -37,7 +55,7 @@ const readQuoted = (state: ScriptState, quote: string): boolean => {
     const character = state.text[cursor];
 
     if (character === '\\') cursor += 2;
-    else if (character === quote) return keep(state, cursor + 1);
+    else if (character === quote) return keepLiteral(state, cursor + 1);
     else if (character === '\n') return false;
     else cursor += 1;
   }
@@ -55,10 +73,11 @@ const readTemplateChunk = (state: ScriptState): boolean => {
     if (character === '\\') {
       cursor += 2;
     } else if (character === '`') {
-      return keep(state, cursor + 1);
+      return keepLiteral(state, cursor + 1);
     } else if (character === '$' && state.text[cursor + 1] === '{') {
       state.templates.push(state.braces);
       state.braces += 1;
+      keepLiteral(state, cursor);
 
       return keep(state, cursor + 2);
     } else {
@@ -92,7 +111,7 @@ const readRegex = (state: ScriptState): boolean => {
 
   while (/[a-z]/i.test(state.text[cursor] ?? '')) cursor += 1;
 
-  return keep(state, cursor);
+  return keepLiteral(state, cursor);
 };
 
 const readComment = (state: ScriptState, isBlock: boolean): boolean => {
@@ -160,6 +179,15 @@ const readScriptToken = (state: ScriptState): boolean => {
   return keep(state, state.index + 1);
 };
 
+// Collapses whitespace between tokens and drops blank lines; a line break is
+// kept, since automatic semicolon insertion reads it.
+const collapseLines = (code: string): string =>
+  code
+    .split('\n')
+    .map((line) => line.replaceAll(/\s+/g, ' ').trim())
+    .filter((line) => line !== '')
+    .join('\n');
+
 /** JavaScript and TypeScript: strings, templates and regexes kept, comments taken out. */
 export const stripScript = (text: string): Stripped | undefined => {
   const state: ScriptState = {
@@ -167,6 +195,7 @@ export const stripScript = (text: string): Stripped | undefined => {
     code: '',
     comments: [],
     index: 0,
+    literals: [],
     templates: [],
     text,
   };
@@ -176,27 +205,43 @@ export const stripScript = (text: string): Stripped | undefined => {
   }
 
   return state.templates.length === 0 ?
-      {code: state.code, comments: state.comments}
+      {
+        code: [collapseLines(state.code), ...state.literals].join('\u0000'),
+        comments: state.comments,
+      }
     : undefined;
 };
 
 type LineScan = {code: string; comment?: string; quote?: string};
 
-/** One shell line: its code, its comment, and the quote still open at its end. */
+/**
+ * One shell line: its code, its comment, and the quote still open at its end.
+ * Whitespace outside quotes collapses to one space and is dropped at either
+ * end; inside quotes, and escaped, it is kept. A line continuing a backslash
+ * keeps its leading space, which separates words.
+ */
 const scanShellLine = (
   line: string,
-  openQuote: string | undefined
+  openQuote: string | undefined,
+  isContinuation: boolean
 ): LineScan => {
   let quote = openQuote;
   let code = '';
   let cursor = 0;
+  let isSpacePending = false;
+
+  const append = (token: string): void => {
+    if (isSpacePending && (code !== '' || isContinuation)) code += ' ';
+    isSpacePending = false;
+    code += token;
+  };
 
   while (cursor < line.length) {
     const character = line[cursor] ?? '';
     const isEscape = character === '\\' && quote !== "'";
 
     if (isEscape) {
-      code += line.slice(cursor, cursor + 2);
+      append(line.slice(cursor, cursor + 2));
       cursor += 2;
     } else if (
       quote === undefined &&
@@ -204,6 +249,9 @@ const scanShellLine = (
       (cursor === 0 || /[\s;|&()]/.test(line[cursor - 1] ?? ''))
     ) {
       return {code, comment: line.slice(cursor)};
+    } else if (quote === undefined && /\s/.test(character)) {
+      isSpacePending = true;
+      cursor += 1;
     } else {
       if (quote === undefined && (character === "'" || character === '"')) {
         quote = character;
@@ -211,7 +259,7 @@ const scanShellLine = (
         quote = undefined;
       }
 
-      code += character;
+      append(character);
       cursor += 1;
     }
   }
@@ -225,34 +273,51 @@ const heredocOpened = (scan: LineScan): string | undefined =>
     /<<-?\s*(['"]?)([\w-]+)\1/.exec(scan.code)?.[2]
   : undefined;
 
+type ShellState = {
+  comments: string[];
+  heredoc?: string;
+  isContinuation: boolean;
+  kept: string[];
+  quote?: string;
+};
+
+/** Reads one shell line outside a heredoc body into the state. */
+const readShellLine = (state: ShellState, line: string): void => {
+  const wasQuoted = state.quote !== undefined;
+  const scan = scanShellLine(line, state.quote, state.isContinuation);
+
+  state.quote = scan.quote;
+  if (scan.comment !== undefined) state.comments.push(scan.comment);
+  state.heredoc = heredocOpened(scan);
+  state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
+  // A blank line inside a quoted string is part of the string.
+  if (scan.code !== '' || wasQuoted) state.kept.push(scan.code);
+};
+
 /**
  * Shell: quotes and heredoc bodies kept as code, a `#` that starts a word
  * taken out as a comment. The shebang is code.
  */
 export const stripShell = (text: string): Stripped | undefined => {
-  const comments: string[] = [];
   const lines = text.split('\n');
   const bodyStart = text.startsWith('#!') ? 1 : 0;
-  const kept = lines.slice(0, bodyStart);
-  let heredoc: string | undefined;
-  let quote: string | undefined;
+  const state: ShellState = {
+    comments: [],
+    isContinuation: false,
+    kept: lines.slice(0, bodyStart),
+  };
 
   for (const line of lines.slice(bodyStart)) {
-    if (heredoc === undefined) {
-      const scan = scanShellLine(line, quote);
-
-      ({quote} = scan);
-      if (scan.comment !== undefined) comments.push(scan.comment);
-      heredoc = heredocOpened(scan);
-      kept.push(scan.code);
+    if (state.heredoc === undefined) {
+      readShellLine(state, line);
     } else {
-      kept.push(line);
-      if (line.replace(/^\t+/, '') === heredoc) heredoc = undefined;
+      state.kept.push(line);
+      if (line.replace(/^\t+/, '') === state.heredoc) state.heredoc = undefined;
     }
   }
 
-  return heredoc === undefined && quote === undefined ?
-      {code: kept.join('\n'), comments}
+  return state.heredoc === undefined && state.quote === undefined ?
+      {code: state.kept.join('\n'), comments: state.comments}
     : undefined;
 };
 
@@ -289,9 +354,22 @@ const isBlockBody = (
 ): boolean =>
   blockIndent !== undefined && (line.trim() === '' || indent > blockIndent);
 
+const keepYamlLine = (
+  scan: LineScan,
+  {comments, kept}: {comments: string[]; kept: string[]}
+): void => {
+  if (scan.comment !== undefined) comments.push(scan.comment);
+
+  const code = scan.code.trimEnd();
+
+  if (code !== '' || scan.comment === undefined) kept.push(code);
+};
+
 /**
  * YAML: a `#` that starts a word outside quotes is a comment; a block
- * scalar's body (after `|` or `>`) is data, so it is kept whole.
+ * scalar's body (after `|` or `>`) is data, so it is kept whole. Indentation
+ * and inner spacing carry meaning, so only a line's trailing space and a line
+ * holding nothing but a comment are dropped.
  */
 export const stripYaml = (text: string): Stripped | undefined => {
   const comments: string[] = [];
@@ -307,9 +385,8 @@ export const stripYaml = (text: string): Stripped | undefined => {
       const scan = scanYamlLine(line);
 
       if (scan === undefined) return undefined;
-      if (scan.comment !== undefined) comments.push(scan.comment);
       blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent : undefined;
-      kept.push(scan.code);
+      keepYamlLine(scan, {comments, kept});
     }
   }
 

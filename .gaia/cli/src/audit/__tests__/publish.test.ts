@@ -567,10 +567,12 @@ describe('publishVerdict', () => {
           finding({id: 'review#2', outcome: 'open', summary: 'left one'}),
           finding({id: 'review#3', isSecurity: true, outcome: 'open'}),
         ],
+        isReviewed: true,
         reason: 'a security finding',
         tier: {
           ancestor,
           isPrReviewed: true,
+          isSpecialistSeed: false,
           paths: ['src/a.ts'],
           priorFindings: [],
           reason: 'changes since ccccccccc',
@@ -591,6 +593,7 @@ describe('publishVerdict', () => {
         {file: 'src/a.ts', line: 3, severity: 'Major', summary: 'left one'},
       ],
       pr_reviewed: true,
+      reviewed: true,
       security_park: true,
       tier: 'delta',
     });

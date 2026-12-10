@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Lists the prose elsewhere in the repo that a change may have made false:
-// every Markdown line and code comment, outside the change itself, that names
-// one of the change's distinctive literals. No model call; the prose check
+// every Markdown line, code comment and help-text line, outside the change
+// itself, that names one of the change's distinctive literals. No model call; the prose check
 // and the author read the list against the consistency criterion.
 //
 // Usage:
@@ -17,13 +17,15 @@
 // leaves every line still naming it stale: Markdown lines through the
 // cross-file cleanse parser (`literalsOf` in cleanse/cross-file-blocks.mjs),
 // and every line through the token patterns below (paths, flags, camelCase,
-// snake_case and kebab-case names).
+// snake_case and kebab-case names, numbers and number-unit spellings).
 //
-// A neighbour is a line of a tracked Markdown or text file, or the comment
-// part of a code line (after `#`, `//`, `/*`, `*` or `<!--`), matched as a
-// whole word (`git grep -w`; macOS `git grep -E` has no `\b`). Lines the
-// range adds are not neighbours. Help text inside string literals is not
-// read: a stale usage string is the review's to find.
+// A neighbour is a line of a tracked Markdown or text file, the comment part
+// of a code line (after `#`, `//`, `/*`, `*` or `<!--`), or a line of help
+// text, matched as a whole word (`git grep -w`; macOS `git grep -E` has no
+// `\b`). Lines the range adds are not neighbours. Help text is found by name:
+// the body of a function or value named for usage or help, a heredoc whose
+// delimiter says so, and any line holding `usage:`. A string printed some
+// other way is not read.
 //
 // stdout (exit 0), one JSON object:
 //   {"schema": 1, "range": "...", "max_df": n, "truncated": bool,
@@ -33,7 +35,7 @@
 // failed (one `prose-neighbours: <reason>` line on stderr, nothing on stdout).
 
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {literalsOf} from './cleanse/cross-file-blocks.mjs';
@@ -66,7 +68,20 @@ const TOKEN_PATTERNS = [
   /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g,
   // kebab-case names of three or more parts: script and command names.
   /\b[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\b/g,
+  // A number with its unit, as spelled: the form `git grep` has to match.
+  /(?<![\w.#])\d+(?:\.\d+)?\s?(?:lines?|words?|tokens?|characters?|days?|hours?|h|minutes?|seconds?|ms|s|files?|bytes?|rounds?|attempts?|items?|pages?|steps?|times)\b/g,
+  // A bare number of two or more digits; a single digit names nothing.
+  /(?<![\w.#])\d{2,}(?!\w|\.\d)/g,
 ];
+// A function, value or heredoc delimiter named for usage or help, not helpers.
+const HELP_NAME = '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp(?!er)|HELP(?!ER))[A-Za-z0-9_]*';
+const HELP_FUNCTION = new RegExp(
+  `^(\\s*)(?:(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+${HELP_NAME}\\s*\\(|${HELP_NAME}\\s*\\(\\)\\s*\\{)`
+);
+const HELP_VALUE = new RegExp(
+  `^(\\s*)(?:(?:export|const|let|var|readonly|local)\\s+)*${HELP_NAME}\\s*=\\s*(.*)$`
+);
+const HELP_HEREDOC = new RegExp(`<<-?\\s*['"]?(${HELP_NAME})['"]?`);
 const COMMENT_START = /^\s*(?:#(?!!)|\/\/|\/\*|\*|<!--)/;
 const TRAILING_COMMENT = /\s(?:\/\/|#)\s(.*)$/;
 
@@ -96,7 +111,8 @@ const parseArguments = (argv) => {
 };
 
 const git = (root, args) => {
-  const result = spawnSync('git', ['-C', root, ...args], {
+  // Unquoted, so a non-ASCII path reads as the file it names.
+  const result = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
   });
@@ -112,17 +128,25 @@ const changedLines = (root, range) => {
   let file = '';
   let oldFile = '';
   let newLine = 0;
+  // `---` and `+++` name files only in a header: a changed line may start so.
+  let isHeader = false;
+  // git ends a header path holding a space with a tab.
+  const headerPath = (line, prefix) =>
+    line.startsWith(prefix) ? line.slice(prefix.length).replace(/\t$/, '') : '';
   for (const line of diff.stdout.split('\n')) {
-    if (line.startsWith('--- ')) {
-      oldFile = line.startsWith('--- a/') ? line.slice(6) : '';
-    } else if (line.startsWith('+++ ')) {
-      file = line.startsWith('+++ b/') ? line.slice(6) : '';
+    if (line.startsWith('diff --git ')) {
+      isHeader = true;
+    } else if (isHeader && line.startsWith('--- ')) {
+      oldFile = headerPath(line, '--- a/');
+    } else if (isHeader && line.startsWith('+++ ')) {
+      file = headerPath(line, '+++ b/');
     } else if (line.startsWith('@@')) {
+      isHeader = false;
       newLine = Number(/\+(\d+)/.exec(line)?.[1] ?? 0);
-    } else if (line.startsWith('+') && file !== '') {
+    } else if (!isHeader && line.startsWith('+') && file !== '') {
       added.push({file, line: newLine, text: line.slice(1)});
       newLine += 1;
-    } else if (line.startsWith('-') && oldFile !== '') {
+    } else if (!isHeader && line.startsWith('-') && oldFile !== '') {
       removed.push({file: oldFile, text: line.slice(1)});
     }
   }
@@ -135,9 +159,52 @@ const literalsOfLine = ({file, text}) => {
   for (const pattern of TOKEN_PATTERNS) {
     for (const match of text.matchAll(pattern)) found.add(match[0]);
   }
+  // A number is short and still names a bound the prose may repeat.
   return [...found].filter(
-    (literal) => literal.length >= MINIMUM_LITERAL_LENGTH && !literal.includes('\n')
+    (literal) =>
+      (literal.length >= MINIMUM_LITERAL_LENGTH || /^\d/.test(literal)) &&
+      !literal.includes('\n')
   );
+};
+
+/** Matches the line closing a help value that `opening` starts, or null when it closes itself. */
+const valueCloser = (indent, opening) => {
+  const quote = opening[0];
+  if (quote === '`' || quote === "'" || quote === '"') {
+    return opening.indexOf(quote, 1) === -1 ? (line) => line.includes(quote) : null;
+  }
+  if (quote === '[' || quote === '(') {
+    return /[\])];?\s*$/.test(opening) ? null : (line) => new RegExp(`^${indent}[\\])]`).test(line);
+  }
+  return /;\s*$/.test(opening) ? null : (line) => line.trim() === '' || /;\s*$/.test(line);
+};
+
+/** The 1-based numbers of the lines that are help text. */
+const helpLinesOf = (content) => {
+  const found = new Set();
+  let closes = null;
+  content.split('\n').forEach((line, index) => {
+    if (closes !== null) {
+      found.add(index + 1);
+      if (closes(line)) closes = null;
+      return;
+    }
+    const heredoc = HELP_HEREDOC.exec(line);
+    const declared = HELP_FUNCTION.exec(line);
+    const value = HELP_VALUE.exec(line);
+    if (heredoc !== null) {
+      closes = (next) => next.trim() === heredoc[1];
+    } else if (declared !== null) {
+      const indent = declared[1];
+      if (!/\{.*\}\s*;?\s*$/.test(line)) closes = (next) => next.startsWith(`${indent}}`);
+    } else if (value !== null) {
+      closes = valueCloser(value[1], value[2]);
+    } else if (!/\busage:/i.test(line)) {
+      return;
+    }
+    found.add(index + 1);
+  });
+  return found;
 };
 
 /** The part of a matched line that is prose: all of it in a prose file, else its comment. */
@@ -193,6 +260,18 @@ const main = () => {
     }
     return false;
   };
+  const helpByFile = new Map();
+  const isHelpText = (file, lineNumber) => {
+    if (!helpByFile.has(file)) {
+      let content = '';
+      // A tracked file may be gone from the tree: it then holds no help text.
+      try {
+        content = readFileSync(path.join(options.root, file), 'utf8');
+      } catch {}
+      helpByFile.set(file, helpLinesOf(content));
+    }
+    return helpByFile.get(file).has(lineNumber);
+  };
   const candidates = [];
   const filesByLiteral = new Map([...literals].map((literal) => [literal, new Set()]));
   for (const row of grep.stdout.split('\n')) {
@@ -200,9 +279,13 @@ const main = () => {
     if (match === null) continue;
     const [, file, lineNumber, text] = match;
     if (addedAt.has(`${file}:${lineNumber}`)) continue;
-    const prose = proseOf(file, text);
-    if (prose === undefined) continue;
-    const named = [...literals].filter((literal) => wordAt(prose, literal));
+    const comment = proseOf(file, text);
+    let named = comment === undefined ? [] : [...literals].filter((literal) => wordAt(comment, literal));
+    // Read only when the comment part names nothing, so a file is opened once
+    // a code line of it matched.
+    if (named.length === 0 && isHelpText(file, Number(lineNumber))) {
+      named = [...literals].filter((literal) => wordAt(text, literal));
+    }
     if (named.length === 0) continue;
     for (const literal of named) filesByLiteral.get(literal).add(file);
     candidates.push({file, line: Number(lineNumber), literals: named, text: text.trim()});

@@ -35,7 +35,7 @@ import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
 
 export type FixOutcome = {
@@ -77,17 +77,19 @@ const openSession = async (
     tree,
   });
   const baselineFile = path.join(folder, 'baseline.json');
-  const baseline = await runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
-    'bash',
-    path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),
-    'baseline',
-    '--root',
-    context.root,
-    '--round',
-    String(round),
-    '--out',
-    baselineFile,
-  ]);
+  const baseline = await timeStage(context, 'Fix verifier', async () =>
+    runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
+      'bash',
+      path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),
+      'baseline',
+      '--root',
+      context.root,
+      '--round',
+      String(round),
+      '--out',
+      baselineFile,
+    ])
+  );
 
   if (baseline.exitCode !== 0) {
     const output = (baseline.stdout + baseline.stderr).trim().slice(-300);
@@ -324,9 +326,10 @@ export const runFix = async (
     abandoned = error;
     record.outcome = `not committed: ${error.message}`;
 
-    if (error.guard?.kind === 'approved-wording') {
-      askAboutApprovedWording(targets, error.guard.lines);
-    }
+    const asked =
+      error.guard?.kind === 'approved-wording' ?
+        askAboutApprovedWording(targets, error.guard.lines)
+      : [];
 
     discardHeldOut(session, targets);
     context.state.tests.push(
@@ -344,6 +347,15 @@ export const runFix = async (
       round: record.round,
       why: error.message,
     });
+
+    // Only a person may change approved text, so no flow goes on past this.
+    if (error.guard?.kind === 'approved-wording') {
+      throw new AuditStop(
+        'parked',
+        'a fix would change maintainer-approved wording',
+        asked
+      );
+    }
   }
 
   return {

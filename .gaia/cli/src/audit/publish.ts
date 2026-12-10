@@ -64,15 +64,21 @@ export const writeRecord = (
 
 /**
  * What the next run plans its tier from: this run's tier and ancestor, the
- * findings left standing, whether it parked on a security finding, and
- * whether a PR review covers the pull request up to this head.
+ * findings left standing, whether it parked on a security finding, whether
+ * this head was reviewed, and whether a PR review covers the pull request up
+ * to it.
  */
 const tierFields = (
   published: AuditSummary,
   verdict: RecordVerdict
 ): Pick<
   AuditRecord,
-  'ancestor' | 'findings' | 'pr_reviewed' | 'security_park' | 'tier'
+  | 'ancestor'
+  | 'findings'
+  | 'pr_reviewed'
+  | 'reviewed'
+  | 'security_park'
+  | 'tier'
 > => {
   const plan = published.tier;
   const isNarrow = plan !== undefined && plan.tier !== 'full';
@@ -82,6 +88,7 @@ const tierFields = (
     findings: standingFindings(published.findings),
     pr_reviewed:
       published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
+    reviewed: published.isReviewed === true,
     security_park:
       verdict === 'parked' && published.findings.some(isUnfixedSecurity),
     tier: plan?.tier ?? 'full',

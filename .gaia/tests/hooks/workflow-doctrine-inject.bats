@@ -717,6 +717,18 @@ assert_no_rename_instruction() {
   grep -qxF 'state line 0001 padded to be long enough' "$TEMPORARY_DIRECTORY/ctx"
 }
 
+@test "an oversize multibyte STATE.md still ends naming the full file" {
+  git -C "$REPO" checkout -q -b feat/123-example
+  local state_file="$REPO/.gaia/local/runs/feat/123-example/STATE.md"
+  mkdir -p "${state_file%/*}"
+  awk 'BEGIN { for (line = 1; line <= 400; line++) printf "état %04d éééééééééééééééééééé\n", line }' >"$state_file"
+  [ "$(wc -c <"$state_file")" -gt 10000 ]
+  run_hook "$(session_start_payload s26 compact "$REPO")"
+  [ "$status" -eq 0 ]
+  jq -r '.hookSpecificOutput.additionalContext' <<<"$output" >"$TEMPORARY_DIRECTORY/ctx"
+  [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "[truncated: read the full file at $state_file]" ]
+}
+
 @test "UAT-025: a default-branch session in the main checkout gets only its session STATE.md on compact, and nothing without one" {
   run_hook "$(session_start_payload s25 compact "$REPO")"
   assert_silent

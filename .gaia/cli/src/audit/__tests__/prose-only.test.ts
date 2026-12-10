@@ -30,6 +30,18 @@ describe('whyNotProse: changes that are prose only', () => {
       '#!/usr/bin/env bash\n# new\necho "#not"\n',
     ],
     ['a YAML comment', 'a.yml', 'a: 1 # old\n', 'a: 1 # new\n'],
+    [
+      'a whole-line YAML comment added',
+      'a.yml',
+      'a:\n  b: 1\n',
+      'a:\n  # new\n  b: 1\n',
+    ],
+    [
+      'shell re-indentation around a comment',
+      'a.sh',
+      'if x; then\n  run\nfi\n',
+      'if x; then\n    # why\n    run\nfi\n',
+    ],
   ])('%s', (_kind, file, before, after) => {
     expect(proven(file, before, after)).toBeUndefined();
   });
@@ -95,6 +107,55 @@ describe('whyNotProse: changes that are not', () => {
       'run: |\n  # one\n',
       'run: |\n  # two\n',
       'a.yml changes code',
+    ],
+    [
+      'YAML indentation',
+      'a.yml',
+      'a:\n  b: 1\n  c: 2\n',
+      'a:\n  b: 1\nc: 2\n',
+      'a.yml changes code',
+    ],
+    [
+      'whitespace inside a TypeScript string',
+      'a.ts',
+      "const a = 'x  y';\n",
+      "const a = 'x y';\n",
+      'a.ts changes code',
+    ],
+    [
+      'indentation inside a template literal',
+      'a.ts',
+      'const a = `x\n  y`;\n',
+      'const a = `x\ny`;\n',
+      'a.ts changes code',
+    ],
+    [
+      'whitespace inside a shell string',
+      'a.sh',
+      'echo "x  y"\n',
+      'echo "x y"\n',
+      'a.sh changes code',
+    ],
+    [
+      'code after a URL in JSX text',
+      'a.tsx',
+      'const a = <p>See https://docs</p>;\n',
+      'const a = <p>See https://other</p>;\n',
+      'a.tsx holds JSX, whose comments the proof cannot tell from text',
+    ],
+    [
+      'an MDX page',
+      'a.mdx',
+      'Old.\n',
+      'New.\n',
+      'a.mdx is not a file whose comments the proof reads',
+    ],
+    [
+      'a triple-slash directive',
+      'a.ts',
+      '/// <reference types="vite/client" />\n',
+      '/// <reference types="node" />\n',
+      'a.ts changes a directive comment',
     ],
     [
       'a file the proof cannot read',

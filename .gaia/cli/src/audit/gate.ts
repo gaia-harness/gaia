@@ -375,16 +375,18 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
     context.machineryRoot,
     '.gaia/scripts/audit-frontend-oracles.sh'
   );
-  const result = await runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
-    'bash',
-    script,
-    '--root',
-    context.root,
-    '--base',
-    context.base,
-    '--out',
-    path.join(context.auditFolder, 'oracles'),
-  ]);
+  const result = await timeStage(context, 'Oracles', async () =>
+    runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
+      'bash',
+      script,
+      '--root',
+      context.root,
+      '--base',
+      context.base,
+      '--out',
+      path.join(context.auditFolder, 'oracles'),
+    ])
+  );
   // A timeout or failure must not read as a clean run: the comment folds an
   // empty table into "nothing to report".
   const failure =

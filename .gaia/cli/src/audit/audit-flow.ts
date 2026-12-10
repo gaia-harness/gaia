@@ -100,6 +100,8 @@ export const auditFlow: AuditFlow = async (session) => {
     // Every accept on this head, so one an earlier park of it collected still
     // reaches the record and the comment.
     state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
+    // A park offers accepts only for what a review of this head led to.
+    state.isReviewed = true;
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
       kind: 'accepted-park',
@@ -170,7 +172,9 @@ export const auditFlow: AuditFlow = async (session) => {
   const flow = options.isSpecialist ? runFlow : runDefaultFlow;
 
   if (accepted === undefined) {
-    state.tier = planTier(context, options.recordedDriver ?? options.driver);
+    state.tier = planTier(context, options.recordedDriver ?? options.driver, {
+      isSpecialist: options.isSpecialist,
+    });
     appendEvent(effects, preflight.auditFolder, {
       kind: 'tier',
       reason: state.tier.reason,

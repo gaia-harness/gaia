@@ -26,6 +26,9 @@
 # Prints the block, or nothing when no STATE.md exists or the budget cannot
 # hold the header and the truncation line. Always returns 0.
 run_state_block() {
+  # Bash 3.2's `read -n` counts bytes while `${#body}` counts characters in a
+  # UTF-8 locale, so a cut multibyte file would read as whole.
+  local LC_ALL=C
   local main_root="$1" branch_folder="$2" session_id="$3" budget="$4"
   local runs="$main_root/.gaia/local/runs" state_file="" header cut_line body
   if [ -n "$branch_folder" ] && [ -f "$runs/$branch_folder/STATE.md" ]; then

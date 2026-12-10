@@ -23,6 +23,7 @@ const proseContext = (): ReturnType<typeof flowContext> => {
   context.state.tier = {
     ancestor: ANCESTOR,
     isPrReviewed: true,
+    isSpecialistSeed: false,
     paths: ['src/a.ts'],
     priorFindings: [],
     reason: 'prose only since aaaaaaaaa',
@@ -55,6 +56,7 @@ describe('runProseTier', () => {
     expect(loops[0]?.range).toBe(`${ANCESTOR}..HEAD`);
     expect(context.state.routeReason).toBe('prose only since aaaaaaaaa');
     expect(context.state.isEveryStageRun).toBe(true);
+    expect(context.state.isReviewed).toBe(true);
   });
 
   test('CI red on a prose-only change parks for the full audit', async () => {
@@ -74,5 +76,7 @@ describe('runProseTier', () => {
         'CI red on a prose-only change, which needs the full audit: lint fails'
       )
     );
+    // The record then says unreviewed, which plans that full audit.
+    expect(context.state.isReviewed).toBeUndefined();
   });
 });

@@ -93,6 +93,52 @@ listed() {
   listed wiki/One.md 1
 }
 
+@test "a changed page with a space or non-ASCII name still yields its literals and hides its own lines" {
+  write_file 'wiki/Merge Flow.md' '# Flow' '' 'Run `old-gate-name` first.'
+  write_file 'wiki/Café.md' '# Café' '' 'Then `cafe-bar-open` runs.'
+  write_file wiki/Other.md 'Uses `old-gate-name` and `cafe-bar-open`.'
+  commit base
+  write_file 'wiki/Merge Flow.md' '# Flow' '' 'Run `new-gate-name` first.'
+  write_file 'wiki/Café.md' '# Café' '' 'Then `cafe-bar-close` runs, not `cafe-bar-open`.'
+  commit rename
+
+  neighbours
+  listed wiki/Other.md 1
+  listed 'wiki/Merge Flow.md' 3 && return 1
+  listed 'wiki/Café.md' 3 && return 1
+  true
+}
+
+@test "a changed number lists the prose still stating the old one" {
+  write_file src/cap.sh 'QUICK_LINE_CAP=40'
+  write_file wiki/Cap.md 'A change over 40 lines audits in full.' 'It waits 72h.'
+  write_file src/wait.sh 'wait_for 72h'
+  commit base
+  write_file src/cap.sh 'QUICK_LINE_CAP=30'
+  write_file src/wait.sh 'wait_for 24h'
+  commit lower
+
+  neighbours
+  listed wiki/Cap.md 1
+  listed wiki/Cap.md 2
+}
+
+@test "a renamed flag lists the help text still printing the old one" {
+  write_file src/run.sh 'case "$1" in --first-dispatch) ;; esac'
+  write_file src/help.sh 'print_usage() {' "  cat <<'EOF'" '  --first-dispatch  route' 'EOF' '}' 'echo --first-dispatch'
+  write_file src/help.ts 'export const HELP_TEXT = `' '  --first-dispatch  route' '`;'
+  commit base
+  write_file src/run.sh 'case "$1" in --route) ;; esac'
+  commit rename
+
+  neighbours
+  listed src/help.sh 3
+  listed src/help.ts 2
+  # An ordinary string is not help text.
+  listed src/help.sh 6 && return 1
+  true
+}
+
 @test "a range git cannot read exits 3 with nothing on stdout" {
   write_file a.md 'x'
   commit base

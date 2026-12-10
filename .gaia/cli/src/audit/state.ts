@@ -166,6 +166,11 @@ export const auditRecordSchema = z.strictObject({
   /** A PR review ran on this head or on an ancestor record this run built on. */
   pr_reviewed: z.boolean().optional(),
   reason: z.string(),
+  /**
+   * A review of this head finished, or a prose run that built on one passed.
+   * The next run audits in full from a record without it.
+   */
+  reviewed: z.boolean().optional(),
   route: z.literal(recordRoutes),
   route_reason: z.string(),
   schema: z.literal(1),
@@ -216,6 +221,8 @@ export type AuditState = {
   isPreAuditCiSettled: boolean;
   /** A PR review ran in this run. */
   isPrReviewed?: boolean;
+  /** This head's changes have been reviewed; see the record's `reviewed`. */
+  isReviewed?: boolean;
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.

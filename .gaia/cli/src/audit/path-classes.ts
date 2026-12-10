@@ -155,47 +155,44 @@ export const globMatcher = (
   patterns.length === 0 ? () => false : picomatch([...patterns], {dot: true});
 
 // A wiki page path as instruction prose names it: folders, then a file name
-// that may hold spaces, ending in `.md`.
-const WIKI_PAGE_REFERENCE = String.raw`wiki/(?:[\w.-]+/)*[\w.-][^\n\`"'()\[\]<>|*]*?\.md`;
+// that may hold spaces, ending in `.md`. Matched here and not by `git grep`,
+// since a git built without PCRE refuses `-P`.
+const WIKI_PAGE_REFERENCE =
+  /wiki\/(?:[\w.-]+\/)*[\w.-][^\n`"'()[\]<>|*]*?\.md/g;
 
 /**
  * Every wiki page an instruction file names by path, at HEAD: instruction
  * prose is the instruction globs plus these. A pointer a branch adds only
- * widens the class.
+ * widens the class. Undefined when git cannot read the instruction files.
  */
 const instructionWikiPages = (
   context: FlowContext,
   instructionGlobs: readonly string[]
-): ReadonlySet<string> => {
-  if (instructionGlobs.length === 0) return new Set();
+): ReadonlySet<string> | undefined => {
+  if (instructionGlobs.length === 0) return new Set<string>();
 
   const result = git(
     context,
     'grep',
     '-h',
-    '-o',
-    '-P',
-    WIKI_PAGE_REFERENCE,
+    '-F',
+    '-e',
+    'wiki/',
     'HEAD',
     '--',
     ...instructionGlobs.map((glob) => `:(glob)${glob}`)
   );
 
   // Exit 1 is "no match".
-  if (result.exitCode !== 0) return new Set();
+  if (result.exitCode > 1) return undefined;
 
-  return new Set(
-    result.stdout
-      .split('\n')
-      .map((line) => line.replace(/^HEAD:/, '').trim())
-      .filter((line) => line !== '')
-  );
+  return new Set(result.stdout.match(WIKI_PAGE_REFERENCE));
 };
 
 /**
  * Whether a file is instruction prose: an `instruction` glob or a wiki page an
- * instruction file names. Unreadable classes make every file instruction
- * prose, so nothing is proven prose only.
+ * instruction file names. Unreadable classes or instruction files make every
+ * file instruction prose, so nothing is proven prose only.
  */
 export const instructionProseFor = (
   context: FlowContext,
@@ -207,7 +204,41 @@ export const instructionProseFor = (
   const matches = globMatcher(instruction);
   const wikiPages = instructionWikiPages(context, instruction);
 
+  if (wikiPages === undefined) return () => true;
+
   return (file) => matches(file) || wikiPages.has(file);
+};
+
+/**
+ * The paths whose file mode `git diff` shows as changed (an added or deleted
+ * file has no mode to change), or undefined when git cannot list them.
+ */
+export const modeChangedPaths = (
+  context: FlowContext,
+  range: string
+): ReadonlySet<string> | undefined => {
+  const diff = git(
+    context,
+    ...gitZArgs('diff', ['--raw', '--no-renames', range])
+  );
+
+  if (diff.exitCode !== 0) return undefined;
+
+  // Each record is `:<old mode> <new mode> <old> <new> <status>` then its path.
+  const records = splitZStream(diff.stdout);
+  const changed = new Set<string>();
+
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const [before = '', after = ''] = (records[index] ?? '')
+      .slice(1)
+      .split(' ');
+
+    if (before !== after && before !== '000000' && after !== '000000') {
+      changed.add(records[index + 1] ?? '');
+    }
+  }
+
+  return changed;
 };
 
 /**

@@ -65,10 +65,8 @@ const checkWriterDelta = async (
   session: FixSession,
   snapshot: string
 ): Promise<{errors: string; isPassing: boolean}> => {
-  const result = await runBoundedAsync(
-    session.context,
-    WRITER_CHECK_TIMEOUT_SECONDS,
-    [
+  const result = await timeStage(session.context, 'Fix verifier', async () =>
+    runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
       'bash',
       session.verifierScript,
       'check',
@@ -76,7 +74,7 @@ const checkWriterDelta = async (
       session.context.root,
       '--writer-snapshot',
       snapshot,
-    ]
+    ])
   );
 
   return {

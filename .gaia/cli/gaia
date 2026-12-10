@@ -28286,6 +28286,11 @@ var auditRecordSchema = external_exports.strictObject({
   /** A PR review ran on this head or on an ancestor record this run built on. */
   pr_reviewed: external_exports.boolean().optional(),
   reason: external_exports.string(),
+  /**
+   * A review of this head finished, or a prose run that built on one passed.
+   * The next run audits in full from a record without it.
+   */
+  reviewed: external_exports.boolean().optional(),
   route: external_exports.literal(recordRoutes),
   route_reason: external_exports.string(),
   schema: external_exports.literal(1),
@@ -29519,16 +29524,20 @@ var runOracles = async (context) => {
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
-  const result = await runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
-    "bash",
-    script2,
-    "--root",
-    context.root,
-    "--base",
-    context.base,
-    "--out",
-    path14.join(context.auditFolder, "oracles")
-  ]);
+  const result = await timeStage(
+    context,
+    "Oracles",
+    async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
+      "bash",
+      script2,
+      "--root",
+      context.root,
+      "--base",
+      context.base,
+      "--out",
+      path14.join(context.auditFolder, "oracles")
+    ])
+  );
   const failure2 = result.exitCode === 0 ? [] : [
     `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
   ];
@@ -29743,10 +29752,13 @@ var verify = async (session, extraDeclared) => {
     );
     args.push("--extra-declared", extraFile);
   }
-  const check3 = await runBoundedAsync(
+  const check3 = await timeStage(
     session.context,
-    VERIFIER_TIMEOUT_SECONDS,
-    ["bash", ...args]
+    "Fix verifier",
+    async () => runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
+      "bash",
+      ...args
+    ])
   );
   const report2 = readJson(session, out);
   const errors = (isRecord(report2) && Array.isArray(report2.errors) ? report2.errors : []).filter(isRecord).map(
@@ -29884,6 +29896,26 @@ var applyCannotFix = (context, finding, entry) => {
   finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
   if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
 };
+var isCitedLineCommitted = (session, { file: file2, line }) => {
+  if (line === void 0) return false;
+  const diff = git(
+    session.context,
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "HEAD^",
+    "HEAD",
+    "--",
+    `:(literal)${file2}`
+  );
+  if (diff.exitCode !== 0) return false;
+  return [...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].some((hunk) => {
+    const start = Number(hunk[1]);
+    const count = hunk[2] === void 0 ? 1 : Number(hunk[2]);
+    return line >= start && line <= start + (count === 0 ? 1 : count - 1);
+  });
+};
 var applyEntry = async (session, finding, {
   committedPaths,
   entry
@@ -29898,7 +29930,7 @@ var applyEntry = async (session, finding, {
       );
     }
   } else if (entry.disposition === "disputed" && !isCriticalOrMajor(finding) && /^polish\b/i.test(entry.reason)) {
-    finding.outcome = entry.changedPaths.some((file2) => committedPaths.includes(file2)) ? "fixed" : "polish";
+    finding.outcome = entry.changedPaths.includes(finding.file) && committedPaths.includes(finding.file) && isCitedLineCommitted(session, finding) ? "fixed" : "polish";
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === "disputed") {
     await settleDispute(session.context, finding, entry.reason);
@@ -30114,31 +30146,46 @@ var readPathClasses = (effects, machineryRoot) => {
   };
 };
 var globMatcher = (patterns) => patterns.length === 0 ? () => false : (0, import_picomatch.default)([...patterns], { dot: true });
-var WIKI_PAGE_REFERENCE = String.raw`wiki/(?:[\w.-]+/)*[\w.-][^\n\`"'()\[\]<>|*]*?\.md`;
+var WIKI_PAGE_REFERENCE = /wiki\/(?:[\w.-]+\/)*[\w.-][^\n`"'()[\]<>|*]*?\.md/g;
 var instructionWikiPages = (context, instructionGlobs) => {
   if (instructionGlobs.length === 0) return /* @__PURE__ */ new Set();
   const result = git(
     context,
     "grep",
     "-h",
-    "-o",
-    "-P",
-    WIKI_PAGE_REFERENCE,
+    "-F",
+    "-e",
+    "wiki/",
     "HEAD",
     "--",
     ...instructionGlobs.map((glob) => `:(glob)${glob}`)
   );
-  if (result.exitCode !== 0) return /* @__PURE__ */ new Set();
-  return new Set(
-    result.stdout.split("\n").map((line) => line.replace(/^HEAD:/, "").trim()).filter((line) => line !== "")
-  );
+  if (result.exitCode > 1) return void 0;
+  return new Set(result.stdout.match(WIKI_PAGE_REFERENCE));
 };
 var instructionProseFor = (context, classes) => {
   if (!classes.ok) return () => true;
   const { instruction } = classes.classes;
   const matches = globMatcher(instruction);
   const wikiPages = instructionWikiPages(context, instruction);
+  if (wikiPages === void 0) return () => true;
   return (file2) => matches(file2) || wikiPages.has(file2);
+};
+var modeChangedPaths = (context, range) => {
+  const diff = git(
+    context,
+    ...gitZArgs("diff", ["--raw", "--no-renames", range])
+  );
+  if (diff.exitCode !== 0) return void 0;
+  const records = splitZStream(diff.stdout);
+  const changed2 = /* @__PURE__ */ new Set();
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const [before = "", after = ""] = (records[index] ?? "").slice(1).split(" ");
+    if (before !== after && before !== "000000" && after !== "000000") {
+      changed2.add(records[index + 1] ?? "");
+    }
+  }
+  return changed2;
 };
 var fullAuditReasons = (context, files) => {
   const enforcement = tryReadEnforcementPaths(context);
@@ -30169,12 +30216,19 @@ var keep = (state, end) => {
   state.index = end;
   return true;
 };
+var LITERAL_MARK = "";
+var keepLiteral = (state, end) => {
+  state.literals.push(state.text.slice(state.index, end));
+  state.code += LITERAL_MARK;
+  state.index = end;
+  return true;
+};
 var readQuoted = (state, quote) => {
   let cursor = state.index + 1;
   while (cursor < state.text.length) {
     const character = state.text[cursor];
     if (character === "\\") cursor += 2;
-    else if (character === quote) return keep(state, cursor + 1);
+    else if (character === quote) return keepLiteral(state, cursor + 1);
     else if (character === "\n") return false;
     else cursor += 1;
   }
@@ -30187,10 +30241,11 @@ var readTemplateChunk = (state) => {
     if (character === "\\") {
       cursor += 2;
     } else if (character === "`") {
-      return keep(state, cursor + 1);
+      return keepLiteral(state, cursor + 1);
     } else if (character === "$" && state.text[cursor + 1] === "{") {
       state.templates.push(state.braces);
       state.braces += 1;
+      keepLiteral(state, cursor);
       return keep(state, cursor + 2);
     } else {
       cursor += 1;
@@ -30215,7 +30270,7 @@ var readRegex = (state) => {
   if (cursor >= state.text.length) return false;
   cursor += 1;
   while (/[a-z]/i.test(state.text[cursor] ?? "")) cursor += 1;
-  return keep(state, cursor);
+  return keepLiteral(state, cursor);
 };
 var readComment = (state, isBlock) => {
   const { comments, index, text } = state;
@@ -30256,65 +30311,85 @@ var readScriptToken = (state) => {
   if (character === "{") state.braces += 1;
   return keep(state, state.index + 1);
 };
+var collapseLines = (code) => code.split("\n").map((line) => line.replaceAll(/\s+/g, " ").trim()).filter((line) => line !== "").join("\n");
 var stripScript = (text) => {
   const state = {
     braces: 0,
     code: "",
     comments: [],
     index: 0,
+    literals: [],
     templates: [],
     text
   };
   while (state.index < text.length) {
     if (!readScriptToken(state)) return void 0;
   }
-  return state.templates.length === 0 ? { code: state.code, comments: state.comments } : void 0;
+  return state.templates.length === 0 ? {
+    code: [collapseLines(state.code), ...state.literals].join("\0"),
+    comments: state.comments
+  } : void 0;
 };
-var scanShellLine = (line, openQuote) => {
+var scanShellLine = (line, openQuote, isContinuation) => {
   let quote = openQuote;
   let code = "";
   let cursor = 0;
+  let isSpacePending = false;
+  const append2 = (token) => {
+    if (isSpacePending && (code !== "" || isContinuation)) code += " ";
+    isSpacePending = false;
+    code += token;
+  };
   while (cursor < line.length) {
     const character = line[cursor] ?? "";
     const isEscape = character === "\\" && quote !== "'";
     if (isEscape) {
-      code += line.slice(cursor, cursor + 2);
+      append2(line.slice(cursor, cursor + 2));
       cursor += 2;
     } else if (quote === void 0 && character === "#" && (cursor === 0 || /[\s;|&()]/.test(line[cursor - 1] ?? ""))) {
       return { code, comment: line.slice(cursor) };
+    } else if (quote === void 0 && /\s/.test(character)) {
+      isSpacePending = true;
+      cursor += 1;
     } else {
       if (quote === void 0 && (character === "'" || character === '"')) {
         quote = character;
       } else if (character === quote) {
         quote = void 0;
       }
-      code += character;
+      append2(character);
       cursor += 1;
     }
   }
   return quote === void 0 ? { code } : { code, quote };
 };
 var heredocOpened = (scan) => scan.quote === void 0 ? /<<-?\s*(['"]?)([\w-]+)\1/.exec(scan.code)?.[2] : void 0;
+var readShellLine = (state, line) => {
+  const wasQuoted = state.quote !== void 0;
+  const scan = scanShellLine(line, state.quote, state.isContinuation);
+  state.quote = scan.quote;
+  if (scan.comment !== void 0) state.comments.push(scan.comment);
+  state.heredoc = heredocOpened(scan);
+  state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
+  if (scan.code !== "" || wasQuoted) state.kept.push(scan.code);
+};
 var stripShell = (text) => {
-  const comments = [];
   const lines2 = text.split("\n");
   const bodyStart = text.startsWith("#!") ? 1 : 0;
-  const kept = lines2.slice(0, bodyStart);
-  let heredoc;
-  let quote;
+  const state = {
+    comments: [],
+    isContinuation: false,
+    kept: lines2.slice(0, bodyStart)
+  };
   for (const line of lines2.slice(bodyStart)) {
-    if (heredoc === void 0) {
-      const scan = scanShellLine(line, quote);
-      ({ quote } = scan);
-      if (scan.comment !== void 0) comments.push(scan.comment);
-      heredoc = heredocOpened(scan);
-      kept.push(scan.code);
+    if (state.heredoc === void 0) {
+      readShellLine(state, line);
     } else {
-      kept.push(line);
-      if (line.replace(/^\t+/, "") === heredoc) heredoc = void 0;
+      state.kept.push(line);
+      if (line.replace(/^\t+/, "") === state.heredoc) state.heredoc = void 0;
     }
   }
-  return heredoc === void 0 && quote === void 0 ? { code: kept.join("\n"), comments } : void 0;
+  return state.heredoc === void 0 && state.quote === void 0 ? { code: state.kept.join("\n"), comments: state.comments } : void 0;
 };
 var scanYamlLine = (line) => {
   let quote;
@@ -30332,6 +30407,11 @@ var scanYamlLine = (line) => {
 };
 var BLOCK_SCALAR_START = /(?::|^\s*-)\s*[|>][+-]?\d*\s*$/;
 var isBlockBody = (line, indent2, blockIndent) => blockIndent !== void 0 && (line.trim() === "" || indent2 > blockIndent);
+var keepYamlLine = (scan, { comments, kept }) => {
+  if (scan.comment !== void 0) comments.push(scan.comment);
+  const code = scan.code.trimEnd();
+  if (code !== "" || scan.comment === void 0) kept.push(code);
+};
 var stripYaml = (text) => {
   const comments = [];
   const kept = [];
@@ -30343,29 +30423,28 @@ var stripYaml = (text) => {
     } else {
       const scan = scanYamlLine(line);
       if (scan === void 0) return void 0;
-      if (scan.comment !== void 0) comments.push(scan.comment);
       blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent2 : void 0;
-      kept.push(scan.code);
+      keepYamlLine(scan, { comments, kept });
     }
   }
   return { code: kept.join("\n"), comments };
 };
 
 // src/audit/prose-only.ts
-var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh/;
+var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__/;
 var JSDOC_TYPE = /@(?:type|typedef|template|satisfies|import|callback)\b|@(?:param|returns?|property|prop|this|enum)\s*\{/;
 var JAVASCRIPT_FAMILY = /\.(?:js|jsx|mjs|cjs)$/;
 var SCRIPT_FAMILY = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 var SHELL_FAMILY = /\.(?:sh|bash|bats)$/;
 var YAML_FAMILY = /\.(?:yml|yaml)$/;
-var MARKDOWN = /\.(?:md|mdx)$/;
+var JSX_FAMILY = /\.(?:tsx|jsx|js)$/;
+var JSX_TAG = /<\/(?:[a-z_][\w.:-]*)?\s*>|\/>/i;
 var stripperFor = (file2) => {
   if (SCRIPT_FAMILY.test(file2)) return stripScript;
   if (SHELL_FAMILY.test(file2)) return stripShell;
   if (YAML_FAMILY.test(file2)) return stripYaml;
   return void 0;
 };
-var normalize = (code) => code.split("\n").map((line) => line.replaceAll(/\s+/g, " ").trim()).filter((line) => line !== "").join("\n");
 var changedComments = (before, after) => {
   const counts = /* @__PURE__ */ new Map();
   for (const comment of before) {
@@ -30389,7 +30468,7 @@ var whyNotProse = ({
   isInstruction
 }) => {
   if (isInstruction) return `${file2} is instruction prose`;
-  if (MARKDOWN.test(file2)) return void 0;
+  if (file2.endsWith(".md")) return void 0;
   if (before === void 0 || after === void 0) {
     return `${file2} is added or deleted`;
   }
@@ -30397,12 +30476,15 @@ var whyNotProse = ({
   if (strip === void 0) {
     return `${file2} is not a file whose comments the proof reads`;
   }
+  if (JSX_FAMILY.test(file2) && (JSX_TAG.test(before) || JSX_TAG.test(after))) {
+    return `${file2} holds JSX, whose comments the proof cannot tell from text`;
+  }
   const old = strip(before);
   const current = strip(after);
   if (old === void 0 || current === void 0) {
     return `${file2} could not be scanned`;
   }
-  if (normalize(old.code) !== normalize(current.code)) {
+  if (old.code !== current.code) {
     return `${file2} changes code`;
   }
   return changedComments(old.comments, current.comments).some(
@@ -30443,7 +30525,10 @@ var whyDeltaNotProse = (context, {
   isInstruction,
   paths
 }) => {
+  const modeChanged = modeChangedPaths(context, `${ancestor}..HEAD`);
+  if (modeChanged === void 0) return "the file modes could not be read";
   for (const file2 of paths) {
+    if (modeChanged.has(file2)) return `${file2} changes its file mode`;
     const why = whyNotProse({
       after: showAt(context, "HEAD", file2),
       before: showAt(context, ancestor, file2),
@@ -30454,7 +30539,12 @@ var whyDeltaNotProse = (context, {
   }
   return void 0;
 };
-var planTier = (context, driver) => {
+var whyRecordUnusable = (record2, isSpecialist) => {
+  if (record2.security_park === true) return "parked on a security finding";
+  if (record2.reviewed !== true) return "stopped before its review finished";
+  return isSpecialist && record2.route !== "specialist" ? "was not a specialist audit" : void 0;
+};
+var planTier = (context, driver, { isSpecialist = false } = {}) => {
   const classes = readPathClasses(context.effects, context.machineryRoot);
   if (!classes.ok || classes.classes.isLegacy) {
     return full("the merge base has no path classes");
@@ -30468,9 +30558,8 @@ var planTier = (context, driver) => {
   if (record2.findings === void 0 || record2.security_park === void 0) {
     return full(`the record for ${since} predates scoped reruns`);
   }
-  if (record2.security_park) {
-    return full(`the run on ${since} parked on a security finding`);
-  }
+  const unusable = whyRecordUnusable(record2, isSpecialist);
+  if (unusable !== void 0) return full(`the run on ${since} ${unusable}`);
   const sinceAncestor = changedPaths2(context, `${record2.head}..HEAD`);
   const onBranch = changedPaths2(context, `${context.base}...HEAD`);
   if (sinceAncestor === void 0 || onBranch === void 0) {
@@ -30486,6 +30575,7 @@ var planTier = (context, driver) => {
   const scope = {
     ancestor: record2.head,
     isPrReviewed: record2.pr_reviewed === true,
+    isSpecialistSeed: record2.route === "specialist",
     paths,
     priorFindings: record2.findings
   };
@@ -30698,6 +30788,7 @@ var runReview = async (context, { label, scope, step }, range) => {
     const raw = result.isOk ? lastJsonArray(result.result) : void 0;
     if (raw !== void 0) {
       const findings = addFindings(context, step, raw);
+      context.state.isReviewed = true;
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [
@@ -31011,24 +31102,57 @@ var porcelainZPaths = (out) => {
 
 // src/audit/fix-guards.ts
 var MINIMUM_APPROVED_LINE_LENGTH = 12;
-var approvedLines = (text) => text.split("\n").map(
-  (line) => line.replace(/^\s*(?:>\s*)+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim()
-).filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
-var isInTree = (context, line, revision) => git(
-  context,
-  "grep",
-  "-q",
-  "-F",
-  "-e",
-  line,
-  ...revision === void 0 ? ["--untracked"] : [revision]
-).exitCode === 0;
+var withoutMarkers = (line) => line.replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+var approvedLines = (text) => text.split("\n").map((line) => withoutMarkers(line)).filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
+var unwrapped = (text) => text.split("\n").map((line) => withoutMarkers(line)).join(" ").replaceAll(/\s+/g, " ");
+var SEARCH_WORDS = 3;
+var filesHolding = (context, line) => {
+  const words = line.split(/\s+/).toSorted((first, second) => second.length - first.length).slice(0, SEARCH_WORDS);
+  const found = git(
+    context,
+    ...gitZArgs("grep", [
+      "-l",
+      "-I",
+      "-F",
+      "--all-match",
+      ...words.flatMap((word) => ["-e", word]),
+      "HEAD"
+    ])
+  );
+  if (found.exitCode === 1) return [];
+  if (found.exitCode !== 0) {
+    throw new Error(`git grep failed: ${found.stderr.trim()}`);
+  }
+  const wanted = unwrapped(line);
+  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter(
+    (file2) => unwrapped(showAt(context, "HEAD", file2) ?? "").includes(wanted)
+  );
+};
+var recordUnchecked = (context, line) => {
+  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
+  const { leftovers } = context.state;
+  if (leftovers.some((leftover) => leftover.summary === summary)) return;
+  leftovers.push({
+    class: "audit-approved-wording-unchecked",
+    line: 0,
+    path: "-",
+    summary
+  });
+  logEvent(context, { kind: "approved-wording-unfound" });
+};
 var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
-  const missing = approvedLines(text).filter(
-    (line) => isInTree(context, line, "HEAD") && !isInTree(context, line, void 0)
-  );
+  const missing = approvedLines(text).filter((line) => {
+    const holders = filesHolding(context, line);
+    if (holders.length === 0) recordUnchecked(context, line);
+    const wanted = unwrapped(line);
+    return holders.some(
+      (file2) => !unwrapped(
+        context.effects.readFile(path22.join(context.root, file2)) ?? ""
+      ).includes(wanted)
+    );
+  });
   return missing.length === 0 ? void 0 : new FixAbandoned(
     `the fix changed approved wording: "${missing[0] ?? ""}"`,
     "it changed maintainer-approved wording",
@@ -31036,12 +31160,11 @@ var approvedWordingCheck = (context) => {
   );
 };
 var askAboutApprovedWording = (findings, lines2) => {
-  for (const finding of findings.filter(
-    (candidate2) => candidate2.outcome === "open"
-  )) {
+  const asked = findings.filter((candidate2) => candidate2.outcome === "open");
+  for (const finding of asked) {
     finding.question = `Its repair changes maintainer-approved wording ("${lines2[0] ?? ""}"): may that wording change?`;
-    if (finding.severity === "Minor") finding.outcome = "recorded";
   }
+  return asked;
 };
 var uncommittedPaths = (context) => {
   const status = git(
@@ -31060,7 +31183,14 @@ var proseOnlyCheck = (isInstruction) => (context) => {
   if (paths === void 0) {
     return needsCode("the changed paths could not be read");
   }
+  const modeChanged = modeChangedPaths(context, "HEAD");
+  if (modeChanged === void 0) {
+    return needsCode("the file modes could not be read");
+  }
   for (const file2 of paths) {
+    if (modeChanged.has(file2)) {
+      return needsCode(`${file2} changes its file mode`);
+    }
     const why = whyNotProse({
       after: context.effects.readFile(path22.join(context.root, file2)),
       before: showAt(context, "HEAD", file2),
@@ -31099,10 +31229,10 @@ var readReport = (session, file2) => {
   }));
 };
 var checkWriterDelta = async (session, snapshot) => {
-  const result = await runBoundedAsync(
+  const result = await timeStage(
     session.context,
-    WRITER_CHECK_TIMEOUT_SECONDS,
-    [
+    "Fix verifier",
+    async () => runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
       "bash",
       session.verifierScript,
       "check",
@@ -31110,7 +31240,7 @@ var checkWriterDelta = async (session, snapshot) => {
       session.context.root,
       "--writer-snapshot",
       snapshot
-    ]
+    ])
   );
   return {
     errors: `${result.stderr}${result.stdout}`.trim(),
@@ -31335,17 +31465,21 @@ var openSession = async (context, round, findings) => {
     tree
   });
   const baselineFile = path24.join(folder, "baseline.json");
-  const baseline = await runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
-    "bash",
-    path24.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
-    "baseline",
-    "--root",
-    context.root,
-    "--round",
-    String(round),
-    "--out",
-    baselineFile
-  ]);
+  const baseline = await timeStage(
+    context,
+    "Fix verifier",
+    async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
+      "bash",
+      path24.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
+      "baseline",
+      "--root",
+      context.root,
+      "--round",
+      String(round),
+      "--out",
+      baselineFile
+    ])
+  );
   if (baseline.exitCode !== 0) {
     const output2 = (baseline.stdout + baseline.stderr).trim().slice(-300);
     throw new Error(
@@ -31514,9 +31648,7 @@ var runFix = async (context, label, findings) => {
     if (!(error62 instanceof FixAbandoned)) throw error62;
     abandoned = error62;
     record2.outcome = `not committed: ${error62.message}`;
-    if (error62.guard?.kind === "approved-wording") {
-      askAboutApprovedWording(targets, error62.guard.lines);
-    }
+    const asked = error62.guard?.kind === "approved-wording" ? askAboutApprovedWording(targets, error62.guard.lines) : [];
     discardHeldOut(session, targets);
     context.state.tests.push(
       `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
@@ -31531,6 +31663,13 @@ var runFix = async (context, label, findings) => {
       round: record2.round,
       why: error62.message
     });
+    if (error62.guard?.kind === "approved-wording") {
+      throw new AuditStop(
+        "parked",
+        "a fix would change maintainer-approved wording",
+        asked
+      );
+    }
   }
   return {
     ...abandoned === void 0 ? {} : { abandoned },
@@ -31742,9 +31881,6 @@ var park = (reason) => new AuditStop("parked", reason.slice(0, 300));
 var uncommittedReason = ({ abandoned }) => {
   if (abandoned?.guard?.kind === "needs-code") {
     return `the prose fix needs a code change, so it needs the full audit path: ${abandoned.guard.why}`;
-  }
-  if (abandoned?.guard?.kind === "approved-wording") {
-    return "the prose fix would change maintainer-approved wording";
   }
   return abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.message}`;
 };
@@ -32550,6 +32686,16 @@ var DEFAULT_FINAL_GATE_REPAIRS = 1;
 var escalate = async (context, steps, reasons) => {
   const reason = `audit, then specialist: ${reasons.join("; ")}`;
   logEvent(context, { kind: "escalated", reasons });
+  const { state } = context;
+  const { tier } = state;
+  if (tier !== void 0 && tier.tier !== "full" && !tier.isSpecialistSeed) {
+    const widened = {
+      reason: "escalated from a record no specialist audit wrote",
+      tier: "full"
+    };
+    state.tier = widened;
+    logEvent(context, { kind: "tier", ...widened });
+  }
   await steps.runSpecialistFlow(context, {
     ...flowSteps,
     routeAudit: () => ({ reason, route: "specialist" })
@@ -32637,6 +32783,7 @@ var runProseTier = async (context, steps = proseTierSteps2) => {
       `CI red on a prose-only change, which needs the full audit: ${ci.findings[0]?.summary ?? "a required check"}`
     );
   }
+  context.state.isReviewed = true;
   settleLeftovers(context);
 };
 
@@ -32678,6 +32825,7 @@ var auditFlow = async (session) => {
   );
   if (accepted !== void 0) {
     state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
+    state.isReviewed = true;
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
       kind: "accepted-park"
@@ -32729,7 +32877,9 @@ var auditFlow = async (session) => {
   };
   const flow = options.isSpecialist ? runFlow : runDefaultFlow;
   if (accepted === void 0) {
-    state.tier = planTier(context, options.recordedDriver ?? options.driver);
+    state.tier = planTier(context, options.recordedDriver ?? options.driver, {
+      isSpecialist: options.isSpecialist
+    });
     appendEvent(effects, preflight.auditFolder, {
       kind: "tier",
       reason: state.tier.reason,
@@ -34554,6 +34704,7 @@ var tierFields = (published, verdict) => {
     ...isNarrow ? { ancestor: plan.ancestor } : {},
     findings: standingFindings(published.findings),
     pr_reviewed: published.isPrReviewed === true || isNarrow && plan.isPrReviewed,
+    reviewed: published.isReviewed === true,
     security_park: verdict === "parked" && published.findings.some(isUnfixedSecurity),
     tier: plan?.tier ?? "full"
   };
@@ -55712,7 +55863,7 @@ var LIFECYCLE_SCRIPTS = [
   "prepare",
   "postprepare"
 ];
-var normalize2 = (value) => {
+var normalize = (value) => {
   let normalized = value.trim().replace(/^\.\//u, "");
   while (normalized.endsWith("/")) normalized = normalized.slice(0, -1);
   return normalized;
@@ -55741,7 +55892,7 @@ var editWorkspacePackages = (text) => {
   if (last === void 0) {
     return { message: "the packages list has no entries", ok: false };
   }
-  const values = items.map(({ item }) => normalize2(item.value));
+  const values = items.map(({ item }) => normalize(item.value));
   const hasApps = values.includes(APPS_GLOB);
   const hasPackages = values.includes(PACKAGES_GLOB);
   const dropped = /* @__PURE__ */ new Set();

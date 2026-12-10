@@ -294,6 +294,7 @@ test('runOracles runs the trusted script and stores its table', async () => {
 
   expect(await runOracles(context)).toBe(table);
   expect(context.state.oracles).toBe(table);
+  expect(context.state.stageTimings.map(({name}) => name)).toEqual(['Oracles']);
   expect(argvOf(effects.runs[0] ?? {args: [], command: ''})).toEqual([
     'bash',
     '/machinery/.gaia/scripts/audit-frontend-oracles.sh',

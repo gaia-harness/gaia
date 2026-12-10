@@ -64,6 +64,22 @@ const escalate = async (
   const reason = `audit, then specialist: ${reasons.join('; ')}`;
 
   logEvent(context, {kind: 'escalated', reasons});
+
+  // The default run planned its delta before anyone knew a specialist would
+  // run, and a specialist has read nothing a default run reviewed.
+  const {state} = context;
+  const {tier} = state;
+
+  if (tier !== undefined && tier.tier !== 'full' && !tier.isSpecialistSeed) {
+    const widened = {
+      reason: 'escalated from a record no specialist audit wrote',
+      tier: 'full',
+    } as const;
+
+    state.tier = widened;
+    logEvent(context, {kind: 'tier', ...widened});
+  }
+
   await steps.runSpecialistFlow(context, {
     ...flowSteps,
     routeAudit: () => ({reason, route: 'specialist'}),

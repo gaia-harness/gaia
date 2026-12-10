@@ -70,6 +70,8 @@ export type AuditSummary = {
   isEveryStageRun: boolean;
   /** A PR review ran in this run; see `AuditState`. */
   isPrReviewed?: boolean;
+  /** This head's changes have been reviewed; see `AuditState`. */
+  isReviewed?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;

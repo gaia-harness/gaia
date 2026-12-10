@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -61,6 +62,7 @@ const writeRecord = (record: Partial<AuditRecord> & {head: string}): void => {
       findings: [],
       pr: PR,
       reason: 'clean',
+      reviewed: true,
       route: 'default',
       route_reason: 'one review',
       schema: 1,
@@ -166,6 +168,7 @@ describe('planTier', () => {
     expect(planTier(context(), DRIVER)).toEqual({
       ancestor: parked,
       isPrReviewed: false,
+      isSpecialistSeed: false,
       paths: ['src/read.ts'],
       priorFindings: [finding],
       reason: `changes since ${parked.slice(0, 9)}`,
@@ -270,6 +273,56 @@ describe('planTier', () => {
     commit('fix');
 
     expect(planTier(context(), DRIVER).tier).toBe('full');
+  });
+
+  test('a record from a run whose review never finished audits in full', () => {
+    const head = git('rev-parse', 'HEAD');
+
+    writeRecord({head, reviewed: false, verdict: 'parked'});
+    write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
+    commit('fix');
+
+    expect(planTier(context(), DRIVER)).toEqual({
+      reason: `the run on ${head.slice(0, 9)} stopped before its review finished`,
+      tier: 'full',
+    });
+  });
+
+  test.each([
+    ['default', 'full'],
+    ['specialist', 'delta'],
+  ] as const)('a specialist run after a %s record plans %s', (route, tier) => {
+    writeRecord({head: git('rev-parse', 'HEAD'), route, verdict: 'parked'});
+    write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
+    commit('fix');
+
+    expect(planTier(context(), DRIVER, {isSpecialist: true}).tier).toBe(tier);
+  });
+
+  test('a mode change alone is never the prose tier', () => {
+    writeRecord({head: git('rev-parse', 'HEAD')});
+    chmodSync(path.join(root, 'src/read.ts'), 0o755);
+    commit('chmod');
+
+    expect(planTier(context(), DRIVER).tier).toBe('delta');
+  });
+
+  test('an unreadable grep of the instruction files rules out the prose tier', () => {
+    writeRecord({head: git('rev-parse', 'HEAD')});
+    write('wiki/page.md', 'A new page.\n');
+    commit('words');
+
+    const flow = context();
+
+    flow.effects = {
+      ...realEffects,
+      run: (command, args, options) =>
+        args.includes('grep') ?
+          {exitCode: 128, stderr: 'fatal', stdout: ''}
+        : realEffects.run(command, args, options),
+    };
+
+    expect(planTier(flow, DRIVER).tier).toBe('delta');
   });
 
   test('a record written before tiers audits in full', () => {

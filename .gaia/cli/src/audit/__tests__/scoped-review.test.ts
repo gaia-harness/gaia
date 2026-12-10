@@ -59,6 +59,7 @@ describe('firstReviewRange', () => {
     context.state.tier = {
       ancestor: ANCESTOR,
       isPrReviewed: false,
+      isSpecialistSeed: false,
       paths: ['src/a.ts'],
       priorFindings: [{file: 'src/a.ts', severity: 'Major', summary: 'x'}],
       reason: 'changes since aaaaaaaaa',

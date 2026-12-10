@@ -281,6 +281,7 @@ export const runReview = async (
     if (raw !== undefined) {
       const findings = addFindings(context, step, raw);
 
+      context.state.isReviewed = true;
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [

@@ -50,5 +50,8 @@ export const runProseTier = async (
     );
   }
 
+  // Set only here: a run that stopped above leaves the head unreviewed, so the
+  // next one audits in full, as the park reasons say.
+  context.state.isReviewed = true;
   settleLeftovers(context);
 };

@@ -188,6 +188,40 @@ export const applyCannotFix = (
   if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
 };
 
+/**
+ * Whether the fix commit at HEAD changed the line a finding cites; false when
+ * it cites none or the diff cannot be read.
+ */
+const isCitedLineCommitted = (
+  session: FixSession,
+  {file, line}: Finding
+): boolean => {
+  if (line === undefined) return false;
+
+  const diff = git(
+    session.context,
+    'diff',
+    '-U0',
+    '--no-color',
+    '--no-ext-diff',
+    'HEAD^',
+    'HEAD',
+    '--',
+    `:(literal)${file}`
+  );
+
+  if (diff.exitCode !== 0) return false;
+
+  // A hunk's old side is `-<start>[,<count>]`; a count of 0 is an insertion
+  // after `start`, which touches the lines on both sides of it.
+  return [...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].some((hunk) => {
+    const start = Number(hunk[1]);
+    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+
+    return line >= start && line <= start + (count === 0 ? 1 : count - 1);
+  });
+};
+
 const applyEntry = async (
   session: FixSession,
   finding: Finding,
@@ -214,10 +248,15 @@ const applyEntry = async (
   ) {
     // A Critical or Major never takes the polish label: it goes to the
     // dispute call, so the fixer's self-label cannot wave it past the judge.
-    // A polish edit the fixer made anyway and the commit shows is fixed, so
-    // no residual row lists it as left at the head.
+    // A polish edit the fixer made anyway is fixed, so no residual row lists
+    // it as left at the head. A committed file alone does not show it: the
+    // commit may hold that file for another finding.
     finding.outcome =
-      entry.changedPaths.some((file) => committedPaths.includes(file)) ?
+      (
+        entry.changedPaths.includes(finding.file) &&
+        committedPaths.includes(finding.file) &&
+        isCitedLineCommitted(session, finding)
+      ) ?
         'fixed'
       : 'polish';
     finding.notes.push(entry.reason.slice(0, 400));

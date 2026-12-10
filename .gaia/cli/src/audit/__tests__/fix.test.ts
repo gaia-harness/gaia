@@ -389,9 +389,10 @@ const runWith = async (
     reason?: string;
   }[],
   target = finding(),
-  autonomy = false
+  autonomy = false,
+  hunks = ''
 ) => {
-  const world = newWorld({protectedPaths: ['.claude/hooks/x.sh']});
+  const world = newWorld({hunks, protectedPaths: ['.claude/hooks/x.sh']});
   const effects = worldEffects(world);
   const {call, specs} = scriptedCalls([fixer(world, effects, {entries})]);
   const context = flowContext(effects, call, {
@@ -423,10 +424,66 @@ describe('the fixer dispositions', () => {
           reason: 'polish: re-wrap only, made while nearby',
         },
       ],
-      finding({severity: 'Minor'})
+      finding({severity: 'Minor'}),
+      false,
+      '@@ -3 +3 @@\n'
     );
 
     expect(target.outcome).toBe('fixed');
+  });
+
+  test('a polish dispute on a file committed for another line stays polish', async () => {
+    const {target} = await runWith(
+      [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'disputed',
+          reason: 'polish: rename only',
+        },
+      ],
+      finding({severity: 'Minor'}),
+      false,
+      '@@ -50,2 +50,2 @@\n'
+    );
+
+    expect(target.outcome).toBe('polish');
+  });
+
+  test('a fix that rewords approved text parks with its question open, whatever the severity', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call, {
+      approvedFile: '/audit/approved.md',
+    });
+    const {files, run} = effects;
+
+    files.set('/audit/approved.md', 'The wording a person approved.\n');
+
+    // HEAD holds the sentence in a page the fixed tree no longer shows it in.
+    effects.run = (command, args, options) => {
+      if (command === 'git' && args.includes('grep')) {
+        return {exitCode: 0, stderr: '', stdout: 'HEAD:wiki/page.md\0'};
+      }
+
+      if (command === 'git' && args.includes('HEAD:wiki/page.md')) {
+        return {
+          exitCode: 0,
+          stderr: '',
+          stdout: 'The wording a person approved.\n',
+        };
+      }
+
+      return run(command, args, options);
+    };
+
+    const target = finding({severity: 'Minor'});
+
+    await expect(runFix(context, 'review', [target])).rejects.toThrow(
+      'a fix would change maintainer-approved wording'
+    );
+    expect(target.outcome).toBe('open');
+    expect(target.question).toContain('The wording a person approved.');
   });
 
   test.each(['Critical', 'Major'] as const)(

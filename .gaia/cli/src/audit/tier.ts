@@ -10,6 +10,7 @@ import {
   changedPaths,
   fullAuditReasons,
   instructionProseFor,
+  modeChangedPaths,
   readPathClasses,
 } from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
@@ -31,6 +32,8 @@ type TierScope = {
   ancestor: string;
   /** The ancestor's chain ran a PR review, so this run's covers only the delta. */
   isPrReviewed: boolean;
+  /** The ancestor's own run took the specialist route. */
+  isSpecialistSeed: boolean;
   /** Paths the branch changed since the ancestor, its catch-up merges left out. */
   paths: string[];
   priorFindings: RecordFinding[];
@@ -112,7 +115,13 @@ const whyDeltaNotProse = (
     paths: readonly string[];
   }
 ): string | undefined => {
+  const modeChanged = modeChangedPaths(context, `${ancestor}..HEAD`);
+
+  if (modeChanged === undefined) return 'the file modes could not be read';
+
   for (const file of paths) {
+    if (modeChanged.has(file)) return `${file} changes its file mode`;
+
     const why = whyNotProse({
       after: showAt(context, 'HEAD', file),
       before: showAt(context, ancestor, file),
@@ -126,8 +135,26 @@ const whyDeltaNotProse = (
   return undefined;
 };
 
+/** Why nothing can be scoped from the record's run, if anything. */
+const whyRecordUnusable = (
+  record: AuditRecord,
+  isSpecialist: boolean
+): string | undefined => {
+  if (record.security_park === true) return 'parked on a security finding';
+  if (record.reviewed !== true) return 'stopped before its review finished';
+
+  // A specialist has read nothing a default run reviewed.
+  return isSpecialist && record.route !== 'specialist' ?
+      'was not a specialist audit'
+    : undefined;
+};
+
 /** Decides the run's tier; `driver` is the bundle the records must name. */
-export const planTier = (context: FlowContext, driver: string): TierPlan => {
+export const planTier = (
+  context: FlowContext,
+  driver: string,
+  {isSpecialist = false}: {isSpecialist?: boolean} = {}
+): TierPlan => {
   const classes = readPathClasses(context.effects, context.machineryRoot);
 
   if (!classes.ok || classes.classes.isLegacy) {
@@ -149,9 +176,9 @@ export const planTier = (context: FlowContext, driver: string): TierPlan => {
     return full(`the record for ${since} predates scoped reruns`);
   }
 
-  if (record.security_park) {
-    return full(`the run on ${since} parked on a security finding`);
-  }
+  const unusable = whyRecordUnusable(record, isSpecialist);
+
+  if (unusable !== undefined) return full(`the run on ${since} ${unusable}`);
 
   const sinceAncestor = changedPaths(context, `${record.head}..HEAD`);
   const onBranch = changedPaths(context, `${context.base}...HEAD`);
@@ -174,6 +201,7 @@ export const planTier = (context: FlowContext, driver: string): TierPlan => {
   const scope: TierScope = {
     ancestor: record.head,
     isPrReviewed: record.pr_reviewed === true,
+    isSpecialistSeed: record.route === 'specialist',
     paths,
     priorFindings: record.findings,
   };

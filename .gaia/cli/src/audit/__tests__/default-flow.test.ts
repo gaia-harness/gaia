@@ -379,6 +379,24 @@ describe('a Major left open on a protected path', () => {
     );
   });
 
+  test('unattended, escalating from a record no specialist wrote audits in full', async () => {
+    const {context, steps} = protectedMajor({isUnattended: true});
+
+    context.state.tier = {
+      ancestor: 'a'.repeat(40),
+      isPrReviewed: false,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [],
+      reason: 'changes since aaaaaaaaa',
+      tier: 'delta',
+    };
+
+    await runDefaultFlow(context, steps);
+
+    expect(context.state.tier).toMatchObject({tier: 'full'});
+  });
+
   test('unattended, a discarded security test does not stop the escalation, which can re-prove it', async () => {
     const {context, log, steps} = protectedMajor({isUnattended: true});
 
