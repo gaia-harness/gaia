@@ -316,10 +316,13 @@ words_run_guarded_script() {
 # segment is read twice, as the shell groups its quotes (a
 # quoted path with a space stays one word) and as blank-separated words with
 # their quotes stripped (a quote the segment split cut in half), and either
-# reading executing a recorder counts, and so does a here-string bash 3.2
-# could not write to a temp file, since the segments then go unread.
+# reading executing a recorder counts, and so does a segment split or a
+# here-string that fails (bash 3.2 writes a here-string to a temp file), since
+# the segments then go unread, with SCRIPT_KIND set to unread.
 runs_guarded_script() {
   local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word read_ran=0
+  # shellcheck disable=SC2034 # read by the sourcing guard's deny
+  SCRIPT_KIND=unread
   if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
     case "$matcher" in
       guarded_script_kind)
@@ -351,7 +354,11 @@ runs_guarded_script() {
     esac
   fi
   segments="${command_line//\$\(/$'\n'}"
-  segments=$(printf '%s' "$segments" | tr ';&|`()' '\n')
+  # The `.` line after the input is one tr leaves alone: output without it is
+  # a split that did not run.
+  segments=$(printf '%s\n.' "$segments" | LC_ALL=C tr ';&|`()' '\n') || return 0
+  [[ "$segments" == *$'\n.' ]] || return 0
+  segments="${segments%$'\n.'}"
   while IFS= read -r segment; do
     read_ran=1
     words=()

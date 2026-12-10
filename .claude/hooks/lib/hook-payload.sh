@@ -7,6 +7,7 @@
 # work at source time. Bash 3.2 compatible.
 #
 #   gaia_hook_payload_read <raw-payload>
+#   gaia_hook_payload_read_or_refuse <raw-payload> <hook name>
 #
 # Runs exactly one jq process and returns 0 with these globals set, or returns 1
 # with every one of them set to "":
@@ -39,8 +40,15 @@
 # `tool_input` absent or not an object (a SessionStart payload) gives "" for the
 # four `tool_input.*` fields.
 #
-# The function never calls `exit`, never prints, and leaves `set -e` and
-# `pipefail` as it found them: every read is guarded.
+# gaia_hook_payload_read never calls `exit`, never prints, and leaves `set -e`
+# and `pipefail` as it found them: every read is guarded. jq reads the payload
+# from a pipe, not a here-string, which bash 3.2 writes to a temp file and
+# fails on when it cannot.
+#
+# gaia_hook_payload_read_or_refuse is the read for a hook that guards writes,
+# where an unread payload may name a protected write: an empty payload exits
+# 0, and one the reader cannot read exits 2 with a BLOCKED reason on stderr
+# (the exit-code contract, since the hook's own deny builds its JSON with jq).
 #
 # CALLER CONTRACT.
 #   - Source it AFTER the jq-availability arm (`gaia_require_jq` in a blocking
@@ -71,12 +79,19 @@ GAIA_HOOK_COMMAND=""
 # The tools that write a file through `tool_input.file_path`.
 GAIA_HOOK_EDIT_TOOLS=(Edit Write MultiEdit)
 
-# Defined above gaia_hook_payload_read, so a hook's load test for that covers this.
+# Defined above gaia_hook_payload_read, so a hook's load test for that covers these.
 gaia_hook_is_command_tool() {
   case "$1" in
     Bash | Monitor) return 0 ;;
     *) return 1 ;;
   esac
+}
+
+gaia_hook_payload_read_or_refuse() {
+  gaia_hook_payload_read "$1" && return 0
+  [ -n "$1" ] || exit 0
+  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check whether the call writes a protected path. Retry the call; if it is refused again, stop and report it.\n' "$2" >&2
+  exit 2
 }
 
 gaia_hook_payload_read() {
@@ -104,7 +119,7 @@ gaia_hook_payload_read() {
     if IFS= read -r -d '' _; then
       read_failed=1
     fi
-  } < <(jq -j '
+  } < <(printf '%s' "$payload" | jq -j '
     def text: if type == "string" then .
               elif . == null or . == false then ""
               else tojson end;
@@ -123,7 +138,7 @@ gaia_hook_payload_read() {
     else
       error("payload is not a JSON object")
     end
-  ' <<<"$payload" 2>/dev/null)
+  ' 2>/dev/null)
 
   [ "$read_failed" -eq 0 ] || return 1
   [ "$sentinel_record" = "$sentinel" ] || return 1

@@ -297,6 +297,21 @@ DENIED_BESIDE_READ_COMMANDS=(
 }
 
 # bats test_tags=protected
+@test "under autonomy, a NotebookEdit whose notebook_path jq cannot read is denied, not let through" {
+  local stub_directory="$BATS_TEST_TMPDIR/jq-stub" payload
+  mkdir -p "$stub_directory"
+  # Fails only the gate's notebook_path read, not the jq its deny runs.
+  printf '#!/bin/sh\ncase "$*" in *'\''tool_input["notebook_path"]'\''*) exit 5 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$stub_directory/jq"
+  chmod +x "$stub_directory/jq"
+  switch_on
+  payload=$(jq -nc --arg cwd "$MAIN" --arg path "$MAIN/.claude/hooks/notes.ipynb" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "NotebookEdit", tool_input: {notebook_path: $path}}')
+  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+  denied
+  [[ "$(reason)" == *"could not read this NotebookEdit call's notebook_path"* ]]
+}
+
+# bats test_tags=protected
 @test "under autonomy, a write to the audit driver's distiller prompt, review, pricing, scrub and usage scripts parks instead of landing" {
   local path tool
   switch_on

@@ -255,7 +255,9 @@ load_autonomy_library() {
 
 load_autonomy_library "$_gate_scripts/autonomy-lib.sh"
 
-gaia_hook_payload_read "$payload" || exit 0
+# An empty payload names nothing to guard; one the reader cannot read is
+# refused, since it may name a protected write.
+gaia_hook_payload_read_or_refuse "$payload" 'the autonomy gate'
 cwd="$GAIA_HOOK_CWD"
 case "$cwd" in /*) ;; *) cwd=$PWD ;; esac
 
@@ -440,7 +442,8 @@ case "$GAIA_HOOK_TOOL_NAME" in
     load "$_gate_directory/lib/autonomy-assignments.sh" _gaia_autonomy_bind
     case "$GAIA_HOOK_TOOL_NAME" in
       NotebookEdit)
-        target=$(jq -r '.tool_input["notebook_path"] // "" | strings' <<<"$payload" 2>/dev/null) || target=''
+        target=$(printf '%s' "$payload" | jq -r '.tool_input["notebook_path"] // "" | strings' 2>/dev/null) ||
+          deny "the gate could not read this NotebookEdit call's notebook_path, so it is refused. Retry the call; if it is refused again, stop and report it."
         [ -z "$target" ] || ! is_protected "$target" || deny_protected
         ;;
       *)

@@ -68,8 +68,9 @@ if ! type gaia_bash_command_writes_target >/dev/null 2>&1; then
   exit 2
 fi
 
-# An empty or unreadable payload names nothing to guard.
-gaia_hook_payload_read "$payload" || exit 0
+# An empty payload names nothing to guard; one the reader cannot read is
+# refused, since it may name a protected write.
+gaia_hook_payload_read_or_refuse "$payload" block-settings-write.sh
 
 ASK_REASON='CONFIRM: this command writes .claude/settings.json, the file that registers every GAIA hook and permission rule. This guard asks on the target alone, whatever the change does, because no automatic test tells an intended settings change apart from a guard being switched off. Approve only a change you meant; otherwise deny it. Claude: do not retry this write by another route (another tool, shell shape or path spelling) to get past this prompt.'
 
