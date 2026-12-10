@@ -25,19 +25,19 @@ Fields, all required unless marked:
 
 Run these in your own terminal from the main checkout's root. Never run them through Claude: not as a request to Claude, not as a `!` command, not as a typed prompt line. A typed-prompt recorder is ruled out on purpose: a `/loop`, `ScheduleWakeup` or `CronCreate` prompt is Claude-authored and fires `UserPromptSubmit` like a typed one, with no field that tells them apart.
 
-On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let the run merge). It merges into an existing file, so a line field stays, and deletes the retired audit keys `audit_extra_units_per_pr` and `audit_units_pool`:
+On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let the run merge). It merges into an existing file, so a line field stays:
 
 ```
 f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 'del(.audit_extra_units_per_pr, .audit_units_pool) + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
-Off. It removes the switch fields and the two retired audit keys (`audit_extra_units_per_pr` and `audit_units_pool`), and keeps any line field:
+Off. It removes the switch fields and the two retired audit keys, and keeps any line field:
 
 ```
 f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge, .audit_extra_units_per_pr, .audit_units_pool)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
-Set a usage line (change the field name and the number). It creates the file as `{"usage_line_five_hour": 80}` when there is none, and deletes the retired audit keys `audit_extra_units_per_pr` and `audit_units_pool`:
+Set a usage line (change the field name and the number). It creates the file as `{"usage_line_five_hour": 80}` when there is none:
 
 ```
 f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq 'del(.audit_extra_units_per_pr, .audit_units_pool) | .usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
