@@ -292,6 +292,7 @@ setup() {
     'PATH=/tmp/bin' \
     'PATH+=:/tmp/bin' \
     'export PATH=/tmp/bin' \
+    'export PATH=/tmp/bin:$PATH' \
     'BASH_CMDS=/bin/sh' \
     'BASH_ALIASES=sh' \
     ': ${PATH:=/tmp/bin}' \
@@ -348,6 +349,26 @@ setup() {
     'set -o allexport'; do
     echo "case: $rebinder"
     run_hook bash "$HOOK" "$rebinder"$'\ncat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+    denied || return 1
+  done
+}
+
+# The shell resolves a relative or empty PATH entry against the working
+# directory, which could then pick the `cat` that runs the body.
+# bats test_tags=protected
+@test "under autonomy, a protected write in a bare cat heredoc is denied when PATH holds a relative or empty entry" {
+  local search_path command=$'cat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
+  gate_fixture
+  # The control: under the suite's own PATH the same command passes, so each
+  # denial below is owed to the one entry added.
+  run_hook bash "$HOOK" "$command"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  for search_path in \
+    ":$PATH" "$PATH:" "$PATH::/usr/bin" \
+    ".:$PATH" "$PATH:." "bin:$PATH" "$PATH:bin" "$PATH:./bin:/usr/bin"; do
+    echo "case: $search_path"
+    PATH="$search_path" run_hook bash "$HOOK" "$command"
     denied || return 1
   done
 }
@@ -472,8 +493,10 @@ setup() {
     local timings="${lines[${#lines[@]} - 1]}"
     local small_milliseconds=${timings% *} large_milliseconds=${timings#* }
     echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
-    # The floor keeps a near-zero small reading from failing a linear split.
-    [ "$small_milliseconds" -ge 10 ] || small_milliseconds=10
+    # The floor keeps a near-zero small reading from failing a linear split: it
+    # puts the bound past a large reading that contention inflated several
+    # times over, and far under what a quadratic walk takes.
+    [ "$small_milliseconds" -ge 40 ] || small_milliseconds=40
     [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
   done
 }

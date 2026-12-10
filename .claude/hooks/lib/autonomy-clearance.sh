@@ -32,7 +32,8 @@
 #       text with each inert cat heredoc dropped (_gaia_autonomy_clearance_mask
 #       states when one is inert): such a body only prints, cannot expand, and
 #       sits in no quote, substitution, compound command or pipe that could run
-#       it, in a text with no command that rebinds `cat`, so dropping it hides
+#       it, in a text with no command that rebinds `cat`, under a PATH of
+#       absolute entries only, so dropping it hides
 #       no write. The arm walks such a body with a view
 #       whose cost grows steeply with its length, past the gate's deadline on a
 #       few hundred lines, and its detectors read body lines such as `> text`
@@ -375,7 +376,8 @@ _gaia_autonomy_clearance_mask_scan() {
 # _gaia_autonomy_clearance_mask_flush: end the word mask_scan holds in its
 # locals. A command word is refused when it could rebind what a later `cat`
 # runs: a PATH assignment, a binding word (autonomy-statements.sh; `cd` apart,
-# which assigns nothing a later command word resolves through), `printf` or
+# which assigns nothing, and the mask drops nothing under a PATH entry the
+# working directory could move), `printf` or
 # `print` (their -v assigns), `shift` (zsh reads its argument as arithmetic,
 # which can assign), or a word whose spelling is not the literal one (quoted,
 # escaped, expanded, globbed or behind a redirect).
@@ -418,7 +420,8 @@ _gaia_autonomy_clearance_mask_word() {
 # or not) with nothing else on it, opened outside every quote, parenthesis and
 # compound command and after no continuation backslash; when, under an
 # unquoted delimiter, its body holds no `$`, backtick or backslash; and when a
-# delimiter line closes it. Nothing is dropped when a line outside the bodies
+# delimiter line closes it. Nothing is dropped when PATH has a relative or empty
+# entry, or when a line outside the bodies
 # could rebind `cat`, since the body would then run: one mask_scan refuses, or,
 # with continued lines joined, a BASH_CMDS or BASH_ALIASES spelling, an `=`
 # after a `${` that is more than a plain `${NAME}`, a `$[` or `$NAME[`
@@ -437,6 +440,9 @@ _gaia_autonomy_clearance_mask() {
   local quote='' starts='' continued=0 at_start=1
   _GAIA_AUTONOMY_CLEARANCE_MASKED="$1"
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
+  # A relative or empty PATH entry resolves against the working directory, so a
+  # `cd`, here or in an earlier command, could pick the file `cat` runs.
+  case ":${PATH-}" in *:[!/]* | *:) return 0 ;; esac
   gaia_safe_read_lines "$1" || return 1
   lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
   count=${#lines[@]}
