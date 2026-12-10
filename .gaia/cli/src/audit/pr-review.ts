@@ -10,7 +10,7 @@ import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {callStep, makeTempDirectory, parseArray} from './step-helpers.js';
-import {writeReviewScope} from './tier.js';
+import {branchChangesSince, writeReviewScope} from './tier.js';
 
 const ATTEMPTS = 2;
 
@@ -31,10 +31,17 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
 
   if (since === undefined) return;
 
+  // Read now, not at planning: the run's own fixes have committed since, and
+  // may have touched paths the plan did not list.
+  const paths = branchChangesSince(context, since.ancestor);
+
+  // With no path, the diff below would cover the whole range, base and all.
+  if (paths === undefined || paths.length === 0) return;
+
   const scope = writeReviewScope(context, {
     from: since.ancestor,
     label: 'pr-review',
-    paths: since.paths,
+    paths,
     priorFindings: since.priorFindings,
     to: 'HEAD',
   });
@@ -50,7 +57,7 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
   context.effects.writeFile(path.join(bundle, 'diff.patch'), delta);
   context.effects.writeFile(
     path.join(bundle, 'changed-files.txt'),
-    `${since.paths.join('\n')}\n`
+    `${paths.join('\n')}\n`
   );
   context.effects.appendFile(
     path.join(bundle, 'spec.md'),

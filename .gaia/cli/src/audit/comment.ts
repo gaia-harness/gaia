@@ -83,6 +83,8 @@ export type AuditSummary = {
   pricedCalls: readonly PricedCall[];
   reason: string;
   requirements: readonly Requirement[];
+  /** The head the last finished review read; see `AuditState`. */
+  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: readonly string[];

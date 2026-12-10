@@ -75,9 +75,10 @@ const TOKEN_PATTERNS = [
   /(?<![\w.#])\d{2,}(?!\w|\.\d)/g,
 ];
 // A function, value or heredoc delimiter named for usage or help: the name ends
-// there, or in `text` or `message`, so `helpFor` and `helper` are not read.
+// there, or in `text`, `message`, `Screen`, `_and_exit` or `_EOF`, so `helpFor`
+// and `helper` are not read.
 const HELP_NAME =
-  '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp|HELP)(?:_?(?:TEXT|Text|text|MESSAGE|Message|message))?(?![A-Za-z0-9_])';
+  '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp|HELP)(?:_?(?:TEXT|Text|text|MESSAGE|Message|message|Screen|screen)|_and_exit|_EOF)?(?![A-Za-z0-9_])';
 // A `usage: Type;` annotation or object member, which is code.
 const USAGE_ANNOTATION = /^\s*(?:readonly\s+)?usage\??:\s*[\w.<>[\]| ]+[;,]?\s*$/;
 const HELP_FUNCTION = new RegExp(
@@ -189,9 +190,15 @@ const literalsOfLine = ({file, text}) => {
 
 /** Matches the line closing a help value that `opening` starts, or null when it closes itself. */
 const valueCloser = (indent, opening) => {
+  const closesAtEnd = (line) => line.trim() === '' || /;\s*$/.test(line);
+  // `$(cat <<'EOF'`: the value is the heredoc body, closed by its delimiter.
+  const heredoc = /<<-?\s*['"]?(\w+)['"]?\s*$/.exec(opening);
+  if (heredoc !== null) return (line) => line.trim() === heredoc[1];
   const quote = opening[0];
   if (quote === '`' || quote === "'" || quote === '"') {
-    return opening.indexOf(quote, 1) === -1 ? (line) => line.includes(quote) : null;
+    if (opening.indexOf(quote, 1) === -1) return (line) => line.includes(quote);
+    // A string closed on its first line, then concatenated or listed.
+    return /[+,]\s*$/.test(opening) ? closesAtEnd : null;
   }
   const closesAtIndent = (line) => new RegExp(`^${indent}[\\])}]`).test(line);
   if (quote === '[' || quote === '(') {
@@ -203,7 +210,7 @@ const valueCloser = (indent, opening) => {
   if ((opening.match(/`/g)?.length ?? 0) % 2 === 1) return (line) => line.includes('`');
   // Only a value that visibly continues spans lines; a shell `help=false` ends here.
   if (opening !== '' && !/(?:=>|[=+?:&|,])\s*$/.test(opening)) return null;
-  return (line) => line.trim() === '' || /;\s*$/.test(line);
+  return closesAtEnd;
 };
 
 /** The 1-based numbers of the lines that are help text. */

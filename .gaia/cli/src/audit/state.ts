@@ -150,7 +150,7 @@ export type TokenBuckets = {
 export const auditRecordSchema = z.strictObject({
   /** The findings a person accepted as by design, when that cleared the head. */
   accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
-  /** The earlier record's head a delta or prose run reviewed changes since. */
+  /** The head a delta or prose run reviewed changes since. */
   ancestor: z
     .string()
     .regex(/^[0-9a-f]{40}$/)
@@ -163,6 +163,8 @@ export const auditRecordSchema = z.strictObject({
   driver: z.string(),
   /** The non-security findings still standing, for the next run to re-check. */
   findings: z.array(recordFindingSchema).optional(),
+  /** `reviewed` is false because a fix commit after the last review went unread. */
+  fix_unreviewed: z.boolean().optional(),
   head: z.string().regex(/^[0-9a-f]{40}$/),
   pr: z.number().int().positive(),
   /** A PR review ran on this head or on an ancestor record this run built on. */
@@ -170,10 +172,19 @@ export const auditRecordSchema = z.strictObject({
   reason: z.string(),
   /**
    * A review of this head finished, a prose run that built on one passed, or
-   * the flow ran every stage over the fix commits since its last review. The
-   * next run audits in full from a record without it.
+   * the flow ran every stage over the fix commits since its last review, which
+   * `reviewed_head` then names. The next run audits in full from a record
+   * without it.
    */
   reviewed: z.boolean().optional(),
+  /**
+   * The head the last review read, when fix commits after it went unread: the
+   * next run's delta starts here, so it reads them.
+   */
+  reviewed_head: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .optional(),
   route: z.literal(recordRoutes),
   route_reason: z.string(),
   schema: z.literal(1),
@@ -236,6 +247,8 @@ export type AuditState = {
   leftovers: Leftover[];
   oracles: string;
   requirements: Requirement[];
+  /** The head the last finished review read. */
+  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: string[];

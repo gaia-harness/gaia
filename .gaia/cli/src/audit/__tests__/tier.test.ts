@@ -275,16 +275,38 @@ describe('planTier', () => {
     expect(planTier(context(), DRIVER).tier).toBe('full');
   });
 
-  test('a record from a run whose review never finished audits in full', () => {
+  test.each([
+    ['whose review never finished', {}, 'stopped before its review finished'],
+    [
+      'that left a fix commit unread',
+      {fix_unreviewed: true},
+      'left a fix commit no review read',
+    ],
+  ])('a record from a run %s audits in full', (_kind, fields, why) => {
     const head = git('rev-parse', 'HEAD');
 
-    writeRecord({head, reviewed: false, verdict: 'parked'});
+    writeRecord({head, reviewed: false, verdict: 'parked', ...fields});
     write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
     commit('fix');
 
     expect(planTier(context(), DRIVER)).toEqual({
-      reason: `the run on ${head.slice(0, 9)} stopped before its review finished`,
+      reason: `the run on ${head.slice(0, 9)} ${why}`,
       tier: 'full',
+    });
+  });
+
+  test('the delta after a record with an unread fix commit starts at the head its last review read', () => {
+    const reviewed = git('rev-parse', 'HEAD');
+
+    write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
+    writeRecord({head: commit('unread fix'), reviewed_head: reviewed});
+    write('src/other.ts', 'export const other = 1;\n');
+    commit('more');
+
+    expect(planTier(context(), DRIVER)).toMatchObject({
+      ancestor: reviewed,
+      paths: ['src/other.ts', 'src/read.ts'],
+      tier: 'delta',
     });
   });
 

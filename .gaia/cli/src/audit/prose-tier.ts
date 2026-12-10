@@ -53,5 +53,7 @@ export const runProseTier = async (
   // Set only here: a run that stopped above leaves the head unreviewed, so the
   // next one audits in full, as the park reasons say.
   context.state.isReviewed = true;
+  // The prose fixes were proven prose only and checked, so none is left unread.
+  context.state.isFixUnreviewed = false;
   settleLeftovers(context);
 };

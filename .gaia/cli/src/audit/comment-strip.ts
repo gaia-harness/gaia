@@ -218,6 +218,13 @@ export const stripScript = (text: string): Stripped | undefined => {
 
 type LineScan = {code: string; comment?: string; quote?: string};
 
+const startsWord = (
+  line: string,
+  cursor: number,
+  isWordOpen: boolean
+): boolean =>
+  cursor === 0 ? !isWordOpen : /[ \t;|&()]/.test(line[cursor - 1] ?? '');
+
 /**
  * One shell line: its code, its comment, and the quote still open at its end.
  * Whitespace outside quotes collapses to one space and is dropped at either
@@ -227,7 +234,7 @@ type LineScan = {code: string; comment?: string; quote?: string};
 const scanShellLine = (
   line: string,
   openQuote: string | undefined,
-  isContinuation: boolean
+  {isContinuation, isWordOpen}: {isContinuation: boolean; isWordOpen: boolean}
 ): LineScan => {
   let quote = openQuote;
   let code = '';
@@ -250,7 +257,7 @@ const scanShellLine = (
     } else if (
       quote === undefined &&
       character === '#' &&
-      (cursor === 0 || /[ \t;|&()]/.test(line[cursor - 1] ?? ''))
+      startsWord(line, cursor, isWordOpen)
     ) {
       return {code, comment: line.slice(cursor)};
     } else if (quote === undefined && /[ \t]/.test(character)) {
@@ -283,20 +290,36 @@ type ShellState = {
   comments: string[];
   heredoc?: string;
   isContinuation: boolean;
+  /** The continued line ends inside a word, which the next line extends. */
+  isWordOpen: boolean;
   kept: string[];
   quote?: string;
+};
+
+/**
+ * Whether a continuing line's code leaves a word open: bash drops the
+ * backslash-newline, so a `#` opening the next line then joins that word.
+ */
+const leavesWordOpen = (code: string, wasOpen: boolean): boolean => {
+  const before = code.slice(0, -1);
+
+  return before === '' ? wasOpen : (
+      !/(?:^|[^\\])(?:\\\\)*[ \t;|&()]$/.test(before)
+    );
 };
 
 /** Reads one shell line outside a heredoc body into the state. */
 const readShellLine = (state: ShellState, line: string): void => {
   const wasQuoted = state.quote !== undefined;
   const wasContinued = state.isContinuation;
-  const scan = scanShellLine(line, state.quote, state.isContinuation);
+  const scan = scanShellLine(line, state.quote, state);
 
   state.quote = scan.quote;
   if (scan.comment !== undefined) state.comments.push(scan.comment);
   state.heredoc = heredocOpened(scan);
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
+  state.isWordOpen =
+    state.isContinuation && leavesWordOpen(scan.code, state.isWordOpen);
   // A blank line inside a quoted string is part of the string, and a blank or
   // comment line after a continuation ends the command there.
   if (scan.code !== '' || wasQuoted || wasContinued) state.kept.push(scan.code);
@@ -312,6 +335,7 @@ export const stripShell = (text: string): Stripped | undefined => {
   const state: ShellState = {
     comments: [],
     isContinuation: false,
+    isWordOpen: false,
     kept: lines.slice(0, bodyStart),
   };
 

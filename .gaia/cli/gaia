@@ -28271,7 +28271,7 @@ var requirementSchema = external_exports.object({
 var auditRecordSchema = external_exports.strictObject({
   /** The findings a person accepted as by design, when that cleared the head. */
   accepted: external_exports.array(external_exports.object({ id: external_exports.string(), reason: external_exports.string() })).optional(),
-  /** The earlier record's head a delta or prose run reviewed changes since. */
+  /** The head a delta or prose run reviewed changes since. */
   ancestor: external_exports.string().regex(/^[0-9a-f]{40}$/).optional(),
   audit_folder: external_exports.string(),
   base: external_exports.string(),
@@ -28281,6 +28281,8 @@ var auditRecordSchema = external_exports.strictObject({
   driver: external_exports.string(),
   /** The non-security findings still standing, for the next run to re-check. */
   findings: external_exports.array(recordFindingSchema).optional(),
+  /** `reviewed` is false because a fix commit after the last review went unread. */
+  fix_unreviewed: external_exports.boolean().optional(),
   head: external_exports.string().regex(/^[0-9a-f]{40}$/),
   pr: external_exports.number().int().positive(),
   /** A PR review ran on this head or on an ancestor record this run built on. */
@@ -28288,10 +28290,16 @@ var auditRecordSchema = external_exports.strictObject({
   reason: external_exports.string(),
   /**
    * A review of this head finished, a prose run that built on one passed, or
-   * the flow ran every stage over the fix commits since its last review. The
-   * next run audits in full from a record without it.
+   * the flow ran every stage over the fix commits since its last review, which
+   * `reviewed_head` then names. The next run audits in full from a record
+   * without it.
    */
   reviewed: external_exports.boolean().optional(),
+  /**
+   * The head the last review read, when fix commits after it went unread: the
+   * next run's delta starts here, so it reads them.
+   */
+  reviewed_head: external_exports.string().regex(/^[0-9a-f]{40}$/).optional(),
   route: external_exports.literal(recordRoutes),
   route_reason: external_exports.string(),
   schema: external_exports.literal(1),
@@ -30350,7 +30358,8 @@ var stripScript = (text) => {
     comments: state.comments
   } : void 0;
 };
-var scanShellLine = (line, openQuote, isContinuation) => {
+var startsWord = (line, cursor, isWordOpen) => cursor === 0 ? !isWordOpen : /[ \t;|&()]/.test(line[cursor - 1] ?? "");
+var scanShellLine = (line, openQuote, { isContinuation, isWordOpen }) => {
   let quote = openQuote;
   let code = "";
   let cursor = 0;
@@ -30366,7 +30375,7 @@ var scanShellLine = (line, openQuote, isContinuation) => {
     if (isEscape) {
       append2(line.slice(cursor, cursor + 2));
       cursor += 2;
-    } else if (quote === void 0 && character === "#" && (cursor === 0 || /[ \t;|&()]/.test(line[cursor - 1] ?? ""))) {
+    } else if (quote === void 0 && character === "#" && startsWord(line, cursor, isWordOpen)) {
       return { code, comment: line.slice(cursor) };
     } else if (quote === void 0 && /[ \t]/.test(character)) {
       isSpacePending = true;
@@ -30384,14 +30393,19 @@ var scanShellLine = (line, openQuote, isContinuation) => {
   return quote === void 0 ? { code } : { code, quote };
 };
 var heredocOpened = (scan) => scan.quote === void 0 ? /<<-?\s*(['"]?)([\w-]+)\1/.exec(scan.code)?.[2] : void 0;
+var leavesWordOpen = (code, wasOpen) => {
+  const before = code.slice(0, -1);
+  return before === "" ? wasOpen : !/(?:^|[^\\])(?:\\\\)*[ \t;|&()]$/.test(before);
+};
 var readShellLine = (state, line) => {
   const wasQuoted = state.quote !== void 0;
   const wasContinued = state.isContinuation;
-  const scan = scanShellLine(line, state.quote, state.isContinuation);
+  const scan = scanShellLine(line, state.quote, state);
   state.quote = scan.quote;
   if (scan.comment !== void 0) state.comments.push(scan.comment);
   state.heredoc = heredocOpened(scan);
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
+  state.isWordOpen = state.isContinuation && leavesWordOpen(scan.code, state.isWordOpen);
   if (scan.code !== "" || wasQuoted || wasContinued) state.kept.push(scan.code);
 };
 var stripShell = (text) => {
@@ -30400,6 +30414,7 @@ var stripShell = (text) => {
   const state = {
     comments: [],
     isContinuation: false,
+    isWordOpen: false,
     kept: lines2.slice(0, bodyStart)
   };
   for (const line of lines2.slice(bodyStart)) {
@@ -30529,6 +30544,14 @@ var readRecord = (context, file2) => {
   const parsed = auditRecordSchema.safeParse(parseJson(text));
   return parsed.success ? parsed.data : void 0;
 };
+var reviewedUpTo = (record2) => record2.reviewed_head ?? record2.head;
+var recordFor = (context, head) => {
+  const record2 = readRecord(
+    context,
+    path19.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+  );
+  return record2?.pr === context.pr ? record2 : void 0;
+};
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
 var findAncestorRecord = (context, driver, accepts = () => true) => {
   const directory = recordDirectory(context.mainRoot);
@@ -30563,7 +30586,9 @@ var whyDeltaNotProse = (context, {
 var NOT_SPECIALIST = "was not a specialist audit";
 var whyRecordUnusable = (record2, isSpecialist) => {
   if (record2.security_park === true) return "parked on a security finding";
-  if (record2.reviewed !== true) return "stopped before its review finished";
+  if (record2.reviewed !== true) {
+    return record2.fix_unreviewed === true ? "left a fix commit no review read" : "stopped before its review finished";
+  }
   return isSpecialist && record2.route !== "specialist" ? NOT_SPECIALIST : void 0;
 };
 var branchChangesSince = (context, head) => {
@@ -30580,8 +30605,9 @@ var specialistPrReview = (context, driver) => {
     (candidate2) => candidate2.route === "specialist" && candidate2.pr_reviewed === true && candidate2.reviewed === true && candidate2.security_park === false
   );
   if (record2?.findings === void 0) return void 0;
-  const paths = branchChangesSince(context, record2.head);
-  return paths === void 0 || paths.length === 0 || fullAuditReasons(context, paths).length > 0 ? void 0 : { ancestor: record2.head, paths, priorFindings: record2.findings };
+  const from = reviewedUpTo(record2);
+  const paths = branchChangesSince(context, from);
+  return paths === void 0 || paths.length === 0 || fullAuditReasons(context, paths).length > 0 ? void 0 : { ancestor: from, paths, priorFindings: record2.findings };
 };
 var withPrReview = (plan, prReviewSince) => prReviewSince === void 0 ? plan : { ...plan, prReviewSince };
 var unusableRecordPlan = (context, driver, { since, unusable }) => {
@@ -30606,35 +30632,37 @@ var planTier = (context, driver, { isSpecialist = false } = {}) => {
   if (unusable !== void 0) {
     return unusableRecordPlan(context, driver, { since, unusable });
   }
-  const paths = branchChangesSince(context, record2.head);
+  const from = reviewedUpTo(record2);
+  const fromShort = from.slice(0, 9);
+  const paths = branchChangesSince(context, from);
   if (paths === void 0) return full("the changed paths could not be read");
   if (paths.length === 0) {
-    return full(`the branch changed nothing of its own since ${since}`);
+    return full(`the branch changed nothing of its own since ${fromShort}`);
   }
   const reasons = fullAuditReasons(context, paths);
   if (reasons.length > 0) return full(reasons[0] ?? "a protected path changed");
   const scope = {
-    ancestor: record2.head,
+    ancestor: from,
     isPrReviewed: record2.pr_reviewed === true,
     isSpecialistSeed: record2.route === "specialist",
     paths,
     priorFindings: record2.findings
   };
-  const merges = git(context, "rev-list", "--merges", `${record2.head}..HEAD`);
+  const merges = git(context, "rev-list", "--merges", `${from}..HEAD`);
   const isLinear = merges.exitCode === 0 && merges.stdout.trim() === "";
   if (record2.verdict === "clean" && isLinear) {
     const why = whyDeltaNotProse(context, {
-      ancestor: record2.head,
+      ancestor: from,
       isInstruction: instructionProseFor(context, classes),
       paths
     });
     if (why === void 0) {
-      return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
+      return { ...scope, reason: `prose only since ${fromShort}`, tier: "prose" };
     }
   }
   const plan = {
     ...scope,
-    reason: `changes since ${since}`,
+    reason: `changes since ${fromShort}`,
     tier: "delta"
   };
   return scope.isSpecialistSeed ? plan : withPrReview(plan, specialistPrReview(context, driver));
@@ -30840,6 +30868,11 @@ var runReview = async (context, { label, scope, step }, range) => {
       const findings = addFindings(context, step, raw);
       context.state.isReviewed = true;
       context.state.isFixUnreviewed = false;
+      const head = git(context, "rev-parse", "HEAD");
+      const sha = head.stdout.trim();
+      if (head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha)) {
+        context.state.reviewedHead = sha;
+      }
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [
@@ -32117,10 +32150,12 @@ var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
   const since = plan?.tier === "delta" && plan.isPrReviewed ? plan : plan?.prReviewSince;
   if (since === void 0) return;
+  const paths = branchChangesSince(context, since.ancestor);
+  if (paths === void 0 || paths.length === 0) return;
   const scope = writeReviewScope(context, {
     from: since.ancestor,
     label: "pr-review",
-    paths: since.paths,
+    paths,
     priorFindings: since.priorFindings,
     to: "HEAD"
   });
@@ -32130,7 +32165,7 @@ var narrowToDelta = (context, bundle) => {
   context.effects.writeFile(path26.join(bundle, "diff.patch"), delta);
   context.effects.writeFile(
     path26.join(bundle, "changed-files.txt"),
-    `${since.paths.join("\n")}
+    `${paths.join("\n")}
 `
   );
   context.effects.appendFile(
@@ -32781,7 +32816,12 @@ var escalate = async (context, steps, reasons) => {
       tier: "full"
     };
     state.tier = widened;
-    logEvent(context, { kind: "tier", ...widened });
+    logEvent(context, {
+      ancestor: widened.prReviewSince?.ancestor,
+      kind: "tier",
+      reason: widened.reason,
+      tier: widened.tier
+    });
   }
   await steps.runSpecialistFlow(context, {
     ...flowSteps,
@@ -32871,6 +32911,7 @@ var runProseTier = async (context, steps = proseTierSteps2) => {
     );
   }
   context.state.isReviewed = true;
+  context.state.isFixUnreviewed = false;
   settleLeftovers(context);
 };
 
@@ -32913,6 +32954,14 @@ var auditFlow = async (session) => {
   if (accepted !== void 0) {
     state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
     state.isReviewed = true;
+    const unreadSince = recordFor(
+      acceptContext,
+      preflight.preAuditHead
+    )?.reviewed_head;
+    if (unreadSince !== void 0) {
+      state.isFixUnreviewed = true;
+      state.reviewedHead = unreadSince;
+    }
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
       kind: "accepted-park"
@@ -34787,11 +34836,16 @@ var writeRecord = (effects, mainRoot, record2) => {
 var tierFields = (published, verdict) => {
   const plan = published.tier;
   const isNarrow = plan !== void 0 && plan.tier !== "full";
+  const isFixUnread = published.isFixUnreviewed === true;
+  const unreadSince = isFixUnread && published.isEveryStageRun ? published.reviewedHead : void 0;
+  const isReviewed = published.isReviewed === true && (!isFixUnread || unreadSince !== void 0);
   return {
     ...isNarrow ? { ancestor: plan.ancestor } : {},
     findings: standingFindings(published.findings),
     pr_reviewed: published.isPrReviewed === true || isNarrow && plan.isPrReviewed,
-    reviewed: published.isReviewed === true && (published.isFixUnreviewed !== true || published.isEveryStageRun),
+    reviewed: isReviewed,
+    ...isReviewed && unreadSince !== void 0 ? { reviewed_head: unreadSince } : {},
+    ...published.isReviewed === true && !isReviewed ? { fix_unreviewed: true } : {},
     security_park: verdict === "parked" && published.findings.some(isUnfixedSecurity),
     tier: plan?.tier ?? "full"
   };

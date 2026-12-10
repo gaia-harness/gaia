@@ -75,22 +75,38 @@ const tierFields = (
   AuditRecord,
   | 'ancestor'
   | 'findings'
+  | 'fix_unreviewed'
   | 'pr_reviewed'
   | 'reviewed'
+  | 'reviewed_head'
   | 'security_park'
   | 'tier'
 > => {
   const plan = published.tier;
   const isNarrow = plan !== undefined && plan.tier !== 'full';
+  const isFixUnread = published.isFixUnreviewed === true;
+  // A run that ran every stage may leave fix commits no review read; the next
+  // delta then starts at the head the last review did read.
+  const unreadSince =
+    isFixUnread && published.isEveryStageRun ?
+      published.reviewedHead
+    : undefined;
+  const isReviewed =
+    published.isReviewed === true &&
+    (!isFixUnread || unreadSince !== undefined);
 
   return {
     ...(isNarrow ? {ancestor: plan.ancestor} : {}),
     findings: standingFindings(published.findings),
     pr_reviewed:
       published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
-    reviewed:
-      published.isReviewed === true &&
-      (published.isFixUnreviewed !== true || published.isEveryStageRun),
+    reviewed: isReviewed,
+    ...(isReviewed && unreadSince !== undefined ?
+      {reviewed_head: unreadSince}
+    : {}),
+    ...(published.isReviewed === true && !isReviewed ?
+      {fix_unreviewed: true}
+    : {}),
     security_park:
       verdict === 'parked' && published.findings.some(isUnfixedSecurity),
     tier: plan?.tier ?? 'full',

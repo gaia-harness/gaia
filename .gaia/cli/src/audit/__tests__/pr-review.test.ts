@@ -129,6 +129,32 @@ describe('runPrReview', () => {
     expect(effects.files.get(`${TEMP}/bundle/spec.md`)).toBe('the brief');
   });
 
+  test('a narrowed bundle lists the paths changed since the record, fix commits included', async () => {
+    const {context, effects} = setup({});
+    context.effects = {
+      ...effects,
+      run: (command, args, options) =>
+        args.includes('--name-only') ?
+          ok('src/a.ts\0src/b.ts\0')
+        : effects.run(command, args, options),
+    };
+    context.state.tier = {
+      prReviewSince: {
+        ancestor: 'a'.repeat(40),
+        paths: ['src/a.ts'],
+        priorFindings: [],
+      },
+      reason: 'escalated',
+      tier: 'full',
+    };
+
+    await runPrReview(context);
+
+    expect(effects.files.get(`${TEMP}/bundle/changed-files.txt`)).toBe(
+      'src/a.ts\nsrc/b.ts\n'
+    );
+  });
+
   test('retries once when no array was written, then reads it', async () => {
     const {calls, context} = setup({outputs: [undefined, '[]']});
 

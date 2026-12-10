@@ -288,6 +288,14 @@ export const runReview = async (
 
       context.state.isReviewed = true;
       context.state.isFixUnreviewed = false;
+
+      const head = git(context, 'rev-parse', 'HEAD');
+      const sha = head.stdout.trim();
+
+      if (head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha)) {
+        context.state.reviewedHead = sha;
+      }
+
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [

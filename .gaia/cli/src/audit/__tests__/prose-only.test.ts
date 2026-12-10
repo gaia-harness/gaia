@@ -172,6 +172,13 @@ describe('whyNotProse: changes that are not', () => {
       'a.sh changes code',
     ],
     [
+      'a `#` line a continuation joins to the previous word',
+      'a.sh',
+      'echo a\\\n#x\n',
+      'echo a\\\n#y\n',
+      'a.sh changes code',
+    ],
+    [
       'a shell file converted from CRLF line endings',
       'a.sh',
       'echo hi\r\n',

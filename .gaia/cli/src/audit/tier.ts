@@ -63,7 +63,7 @@ export const hasDeltaPrompt = (context: FlowContext): boolean =>
 const full = (reason: string): TierPlan => ({reason, tier: 'full'});
 
 const readRecord = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'effects'>,
   file: string
 ): AuditRecord | undefined => {
   const text = context.effects.readFile(file);
@@ -73,6 +73,23 @@ const readRecord = (
   const parsed = auditRecordSchema.safeParse(parseJson(text));
 
   return parsed.success ? parsed.data : undefined;
+};
+
+/** The head a review of the record's run read up to. */
+const reviewedUpTo = (record: AuditRecord): string =>
+  record.reviewed_head ?? record.head;
+
+/** This pull request's record for `head`, if one reads. */
+export const recordFor = (
+  context: Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>,
+  head: string
+): AuditRecord | undefined => {
+  const record = readRecord(
+    context,
+    path.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+  );
+
+  return record?.pr === context.pr ? record : undefined;
 };
 
 const isAncestor = (context: FlowContext, head: string): boolean =>
@@ -153,7 +170,12 @@ const whyRecordUnusable = (
   isSpecialist: boolean
 ): string | undefined => {
   if (record.security_park === true) return 'parked on a security finding';
-  if (record.reviewed !== true) return 'stopped before its review finished';
+
+  if (record.reviewed !== true) {
+    return record.fix_unreviewed === true ?
+        'left a fix commit no review read'
+      : 'stopped before its review finished';
+  }
 
   // A specialist has read nothing a default run reviewed.
   return isSpecialist && record.route !== 'specialist' ?
@@ -162,7 +184,7 @@ const whyRecordUnusable = (
 };
 
 /** Paths changed since `head` that the branch's own diff holds. */
-const branchChangesSince = (
+export const branchChangesSince = (
   context: FlowContext,
   head: string
 ): string[] | undefined => {
@@ -197,7 +219,8 @@ const specialistPrReview = (
 
   if (record?.findings === undefined) return undefined;
 
-  const paths = branchChangesSince(context, record.head);
+  const from = reviewedUpTo(record);
+  const paths = branchChangesSince(context, from);
 
   return (
       paths === undefined ||
@@ -205,7 +228,7 @@ const specialistPrReview = (
         fullAuditReasons(context, paths).length > 0
     ) ?
       undefined
-    : {ancestor: record.head, paths, priorFindings: record.findings};
+    : {ancestor: from, paths, priorFindings: record.findings};
 };
 
 const withPrReview = <Plan extends TierPlan>(
@@ -261,12 +284,14 @@ export const planTier = (
     return unusableRecordPlan(context, driver, {since, unusable});
   }
 
-  const paths = branchChangesSince(context, record.head);
+  const from = reviewedUpTo(record);
+  const fromShort = from.slice(0, 9);
+  const paths = branchChangesSince(context, from);
 
   if (paths === undefined) return full('the changed paths could not be read');
 
   if (paths.length === 0) {
-    return full(`the branch changed nothing of its own since ${since}`);
+    return full(`the branch changed nothing of its own since ${fromShort}`);
   }
 
   const reasons = fullAuditReasons(context, paths);
@@ -274,7 +299,7 @@ export const planTier = (
   if (reasons.length > 0) return full(reasons[0] ?? 'a protected path changed');
 
   const scope: TierScope = {
-    ancestor: record.head,
+    ancestor: from,
     isPrReviewed: record.pr_reviewed === true,
     isSpecialistSeed: record.route === 'specialist',
     paths,
@@ -283,24 +308,24 @@ export const planTier = (
 
   // A catch-up merge since the ancestor puts the base branch's changes in
   // `ancestor..HEAD`, which the prose loop reads whole.
-  const merges = git(context, 'rev-list', '--merges', `${record.head}..HEAD`);
+  const merges = git(context, 'rev-list', '--merges', `${from}..HEAD`);
   const isLinear = merges.exitCode === 0 && merges.stdout.trim() === '';
 
   if (record.verdict === 'clean' && isLinear) {
     const why = whyDeltaNotProse(context, {
-      ancestor: record.head,
+      ancestor: from,
       isInstruction: instructionProseFor(context, classes),
       paths,
     });
 
     if (why === undefined) {
-      return {...scope, reason: `prose only since ${since}`, tier: 'prose'};
+      return {...scope, reason: `prose only since ${fromShort}`, tier: 'prose'};
     }
   }
 
   const plan: TierPlan = {
     ...scope,
-    reason: `changes since ${since}`,
+    reason: `changes since ${fromShort}`,
     tier: 'delta',
   };
 

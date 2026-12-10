@@ -80,7 +80,13 @@ const escalate = async (
     } as const;
 
     state.tier = widened;
-    logEvent(context, {kind: 'tier', ...widened});
+    // Not the whole scope: its paths and findings would bloat the event log.
+    logEvent(context, {
+      ancestor: widened.prReviewSince?.ancestor,
+      kind: 'tier',
+      reason: widened.reason,
+      tier: widened.tier,
+    });
   }
 
   await steps.runSpecialistFlow(context, {

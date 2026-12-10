@@ -139,6 +139,25 @@ listed() {
   true
 }
 
+@test "help text under a suffixed name, a heredoc value or a concatenation is read" {
+  write_file src/run.sh 'case "$1" in --first-dispatch) ;; esac'
+  write_file src/exit.sh 'print_usage_and_exit() {' "  echo '--first-dispatch'" '}'
+  write_file src/value.sh "USAGE=\$(cat <<'EOF'" '  --first-dispatch  route' 'EOF' ')'
+  write_file src/delimiter.sh 'cat <<USAGE_EOF' '  --first-dispatch  route' 'USAGE_EOF'
+  write_file src/screen.ts 'const showHelpScreen = () => {' "  print('--first-dispatch');" '};'
+  write_file src/join.ts "const usage = 'Usage: run\\n' +" "  '  --first-dispatch  route\\n';"
+  commit base
+  write_file src/run.sh 'case "$1" in --route) ;; esac'
+  commit rename
+
+  neighbours
+  listed src/exit.sh 2
+  listed src/value.sh 2
+  listed src/delimiter.sh 2
+  listed src/screen.ts 2
+  listed src/join.ts 2
+}
+
 @test "ordinary code after a help-named value or a usage annotation is not help text" {
   write_file src/run.sh 'case "$1" in --first-dispatch) ;; esac'
   write_file src/help.sh 'local show_help=false' 'echo --first-dispatch'

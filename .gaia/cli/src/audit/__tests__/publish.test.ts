@@ -618,7 +618,29 @@ describe('publishVerdict', () => {
         effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
           '{}'
       )
-    ).toMatchObject({reviewed: false});
+    ).toMatchObject({fix_unreviewed: true, reviewed: false});
+  });
+
+  test('a run that ran every stage with an unread fix commit records the head its last review read', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const reviewedHead = 'c'.repeat(40);
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        isEveryStageRun: true,
+        isFixUnreviewed: true,
+        isReviewed: true,
+        reviewedHead,
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({reviewed: true, reviewed_head: reviewedHead});
   });
 
   test('the record carries the run cost the comment prices', () => {
