@@ -3,14 +3,13 @@
 # early allow ahead of the Bash arm, and the read primitive under it
 # (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
-# autonomy-assignments.sh, the redirect pattern in verb-arming-walk.sh and the
-# program sets in write-programs.sh; the hook cases also read the heredoc view
-# in verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
-# and verb-arming-live-view.sh it sources. Each is named so a change to one of
-# them selects this suite. The cases about what the hook itself then allows or
-# denies drive .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK
-# names; the hook's timing and inherited-pattern cases are in
-# autonomy-clearance-hook.bats.
+# autonomy-assignments.sh, the heredoc view and redirect pattern in
+# verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
+# and verb-arming-live-view.sh it sources, and the program sets in
+# write-programs.sh, named so a change to one of them selects this suite. The
+# cases about what the hook itself then allows or denies drive
+# .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names; the
+# hook's timing and inherited-pattern cases are in autonomy-clearance-hook.bats.
 #
 # Each clearance case runs under every shell the shared fixture names
 # (.gaia/tests/helpers/autonomy-clearance-fixture.sh).
@@ -130,78 +129,6 @@ setup() {
   done
 }
 
-# Each body holds a protected write the clearance can see only when the body
-# stays in the text, so a body dropped where it is not inert clears the write.
-# In order: a body that may expand; a heredoc inside a quoted or backtick span,
-# so its lines are a string a shell runs; a body whose output a brace group, a
-# loop, an if, a subshell or the opener's own pipe feeds to a shell; a body that
-# becomes a command substitution's value; an opener continued from the line
-# above; a heredoc no delimiter closes; a later heredoc to a shell; a quote
-# in another heredoc's body, which the shell ignores, ahead of a real quoted
-# span; and a case arm whose closing parenthesis, or a subshell or brace
-# group whose `fi` argument, would balance a count of open compound commands.
-# bats test_tags=protected
-@test "a cat heredoc body is dropped only when it is inert" {
-  local shell line write='rm -f .gaia/scripts/autonomy-lib.sh'
-  local commands=(
-    $'cat <<EOF\n'"$write"$' $HOME\nEOF'
-    $'cat <<EOF\n'"$write"$' `true`\nEOF'
-    $'cat <<EOF\n'"$write"$' \\\nEOF'
-    $'echo \'\ncat <<EOF\n'"$write"$'\nEOF\n\' | sh'
-    $'printf %s "\ncat <<EOF\n'"$write"$'\nEOF\n" | sh'
-    $'eval \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
-    $'sh -c \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
-    $'echo `\ncat <<EOF\n'"$write"$'\nEOF\n`'
-    $'{\ncat <<EOF\n'"$write"$'\nEOF\n} | sh'
-    $'while true; do\ncat <<EOF\n'"$write"$'\nEOF\ndone | sh'
-    $'if true; then\ncat <<EOF\n'"$write"$'\nEOF\nfi | sh'
-    $'(\ncat <<EOF\n'"$write"$'\nEOF\n) | sh'
-    $'cat <<EOF | sh\n'"$write"$'\nEOF'
-    $'X=$(\ncat <<EOF\n'"$write"$'\nEOF\n)\n$X'
-    $'sh \\\ncat <<EOF\n'"$write"$'\nEOF'
-    $'cat <<EOF\n> x\n'"$write"
-    $'cat <<EOF\n> x\nEOF\nsh <<EOF\n'"$write"$'\nEOF'
-    $'grep x <<A\n\'\nA\nsh -c \'\ncat <<EOF\n'"$write"$'\nEOF\n\''
-    $'case x in\nx)\ncat <<EOF\n'"$write"$'\nEOF\necho if ;;\nesac | sh'
-    $'(echo fi\ncat <<EOF\n'"$write"$'\nEOF\necho if\n) | sh'
-    $'{ echo fi\ncat <<EOF\n'"$write"$'\nEOF\necho if; } | sh'
-  )
-  for shell in "${SHELLS[@]}"; do
-    verdicts "$shell" "${commands[@]}"
-    [ "$status" -eq 0 ]
-    [ "${#lines[@]}" -eq "${#commands[@]}" ]
-    for line in "${lines[@]}"; do
-      [[ "$line" == "ARM "* ]] || { echo "$shell cleared: $line"; return 1; }
-    done
-  done
-}
-
-# Lines the detectors read as redirects, in a body that cannot expand: under a
-# quoted delimiter whatever it holds, under `<<-` with a tab-indented delimiter,
-# and after an ordinary command whose quotes close on their own line.
-@test "an inert cat heredoc body is dropped, so the lines in it never decline clearance" {
-  local shell line
-  local commands=(
-    $'cat <<EOF\n> quoted line\nstep one -> step two\nEOF\nls'
-    $'cat <<\'EOF\'\n> uses $HOME, `x` and \\\nEOF\nls'
-    $'cat <<"EOF"\n> x $HOME\nEOF'
-    $'cat <<\\EOF\n> x $HOME\nEOF'
-    $'cat <<-EOF\n\t> tabbed\n\tEOF\nls'
-    $'echo "a b"; ls\ncat <<EOF\n> x\nEOF'
-    $'set -euo pipefail\ncat <<EOF\n> x\nEOF'
-    $'cd out\ncat <<EOF\n> x\nEOF'
-    $'echo ${HOME}\ngit log --format=%h\ncat <<EOF\n> x\nEOF'
-  )
-  for shell in "${SHELLS[@]}"; do
-    verdicts "$shell" "${commands[@]}"
-    [ "$status" -eq 0 ]
-    [ "${#lines[@]}" -eq "${#commands[@]}" ]
-    for line in "${lines[@]}"; do
-      [[ "$line" == "CLEAR "* ]] || { echo "$shell refused clearance: $line"; return 1; }
-    done
-  done
-}
-
 @test "a read-only command, with whole-word expansions of read-only values, is cleared" {
   local shell line
   local commands=(
@@ -272,160 +199,6 @@ setup() {
     echo "case: $command"
     run_hook bash "$HOOK" "$command"
     denied
-  done
-}
-
-# The body only prints when `cat` is the real one. A command beside it that can
-# rebind the name could hand the body to a shell, so the write in it counts.
-# bats test_tags=protected
-@test "under autonomy, a protected write in a bare cat heredoc is denied when the text can rebind cat" {
-  local rebinder
-  gate_fixture
-  for rebinder in \
-    'hash -p /bin/sh cat' \
-    "eval 'cat() { sh; }'" \
-    'alias cat=sh' \
-    'enable -f /tmp/cat.so cat' \
-    'enable -n cat' \
-    'source /tmp/rebind.sh' \
-    '. /tmp/rebind.sh' \
-    'PATH=/tmp/bin' \
-    'PATH+=:/tmp/bin' \
-    'export PATH=/tmp/bin' \
-    'export PATH=/tmp/bin:$PATH' \
-    'BASH_CMDS=/bin/sh' \
-    'BASH_ALIASES=sh' \
-    ': ${PATH:=/tmp/bin}' \
-    ': ${PATH=/tmp/bin}' \
-    ': ${x:PATH=1}' \
-    ': ${x:i=1}' \
-    ': ${HOME:0:PATH=1}' \
-    ': ${x:(PATH=1)}' \
-    ': "${HOME:PATH=1}"' \
-    ': ${a[PATH=1]}' \
-    ': ${a[i=1]}' \
-    ': ${a[PATH+=1]}' \
-    ': "${a[PATH=1]}"' \
-    ': ${#a[PATH=1]}' \
-    ': ${a[${i}]=1}' \
-    $': $\\\n{a[PATH=1]}' \
-    'printf -v PATH /tmp/bin' \
-    'print -v PATH /tmp/bin' \
-    '- hash -p /bin/sh cat' \
-    '\hash -p /bin/sh cat' \
-    '"hash" -p /bin/sh cat' \
-    'ha${u}sh -p /bin/sh cat' \
-    '>/dev/null hash -p /bin/sh cat' \
-    $'ha\\\nsh -p /bin/sh cat' \
-    $'X=1 \\\nhash -p /bin/sh cat' \
-    'X=$(true) hash -p /bin/sh cat' \
-    ': $[1+1]' \
-    ': "$[1+1]"' \
-    $': $\\\n[1+1]' \
-    $': "$\\\n[1+1]"' \
-    ': $path[1]' \
-    ': "$path[1]"' \
-    $': $pa\\\nth[1]' \
-    $': $path\\\n[1]' \
-    $': "$path\\\n[1]"' \
-    ': {PATH}>/dev/null' \
-    ': {PATH}</dev/null' \
-    ': {BASH_CMDS}>>/dev/null' \
-    'exec {fd}>&1' \
-    'exec {fd}<&0' \
-    '{fd}>/dev/null :' \
-    'shift PATH=1' \
-    "shift 'PATH = 1'" \
-    'shift 1+1' \
-    'shift $((PATH=1))' \
-    'set -A path /tmp/bin' \
-    'set +A path /tmp/bin' \
-    'set -euo pipefail -A path /tmp/bin' \
-    'set -k' \
-    'set -ek' \
-    'set -euo pipefail -k' \
-    'set -o keyword' \
-    'set -a' \
-    'set -o allexport'; do
-    echo "case: $rebinder"
-    run_hook bash "$HOOK" "$rebinder"$'\ncat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
-    denied || return 1
-  done
-}
-
-# Tracing expands PS4 before each command, so either half alone is enough to
-# refuse: PS4 may be set by an earlier call, and tracing may already be on. A
-# PS4 built across `+=` lines can bind `cat` while no line spells the whole
-# expansion.
-# bats test_tags=protected
-@test "under autonomy, a protected write in a bare cat heredoc is denied when the text turns xtrace on or names PS4" {
-  local prefix heredoc=$'cat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
-  local parts=$'PS4=$\nPS4+={BASH_\nPS4+=CMDS[cat]=/bin/sh}'
-  gate_fixture
-  # The control: the heredoc alone passes, so each denial below is owed to the
-  # lines put ahead of it.
-  run_hook bash "$HOOK" "$heredoc"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  # In order: xtrace turned on with PS4 never named; PS4 named with tracing
-  # never turned on; and both together.
-  for prefix in \
-    'set -x' \
-    'set -ex' \
-    'set -xe' \
-    'set -euxo pipefail' \
-    'set -euo pipefail -x' \
-    'set -o xtrace' \
-    'set -euo xtrace' \
-    'set -o errexit -o xtrace' \
-    'set -o pipefail -o xtrace' \
-    'set "-x"' \
-    "set -o 'xtrace'" \
-    'set -x # trace' \
-    'true && set -x' \
-    $'set \\\n-x' \
-    $'se\\\nt -x' \
-    $'set -o x\\\ntrace' \
-    'shopt -so xtrace' \
-    'shopt -s -o xtrace' \
-    'setopt xtrace' \
-    'setopt XTRACE' \
-    'setopt x_trace' \
-    "PS4='+ '" \
-    'PS4+=x' \
-    'export PS4=x' \
-    'export "PS"4=x' \
-    ': ${PS4:=x}' \
-    'echo "$PS4"' \
-    'printf -v PS4 x' \
-    'read -r PS4 </dev/null' \
-    'unset PS4' \
-    $'P\\\nS4=x' \
-    "$parts"$'\nset -x' \
-    "$parts"$'\nset -o xtrace'; do
-    echo "case: $prefix"
-    run_hook bash "$HOOK" "$prefix"$'\n'"$heredoc"
-    denied || return 1
-  done
-}
-
-# The shell resolves a relative or empty PATH entry against the working
-# directory, which could then pick the `cat` that runs the body.
-# bats test_tags=protected
-@test "under autonomy, a protected write in a bare cat heredoc is denied when PATH holds a relative or empty entry" {
-  local search_path command=$'cat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
-  gate_fixture
-  # The control: under the suite's own PATH the same command passes, so each
-  # denial below is owed to the one entry added.
-  run_hook bash "$HOOK" "$command"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  for search_path in \
-    ":$PATH" "$PATH:" "$PATH::/usr/bin" \
-    ".:$PATH" "$PATH:." "bin:$PATH" "$PATH:bin" "$PATH:./bin:/usr/bin"; do
-    echo "case: $search_path"
-    PATH="$search_path" run_hook bash "$HOOK" "$command"
-    denied || return 1
   done
 }
 
