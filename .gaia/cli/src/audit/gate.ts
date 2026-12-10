@@ -69,7 +69,9 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
     name: 'verify-harness',
-    timeoutSeconds: 900,
+    // A whole-tree shell-lint, the distribution checks, and a merge-base
+    // re-run of each that fails.
+    timeoutSeconds: 1800,
   },
 ];
 

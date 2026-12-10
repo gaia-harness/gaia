@@ -75,9 +75,11 @@ if ! jq -e '.findings | type == "array"' "$report" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Empty when there is no x.y.z milestone or the read fails: the issue then gets
+# none, and the run goes on to its line count and the next file.
 highest_open_milestone() {
   gh api "repos/$repo/milestones?state=open&per_page=100" --jq '.[].title' |
-    grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+    grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true
 }
 
 # set_line_count <issue> <path>: replaces or appends the issue body's line-count line.

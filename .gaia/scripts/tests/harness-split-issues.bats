@@ -6,6 +6,8 @@
 # filer outcome fails the run. The script runs from a copy beside a stub
 # file-tech-debt.sh, against a stub fitness CLI and a stub gh, in a temporary
 # repository.
+# The last test runs the run step of .github/workflows/harness-split-issues.yml
+# under a logging git, to hold where its token goes.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/scripts/tests/harness-split-issues.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -42,7 +44,10 @@ CLI
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/gh-log"
 case "$*" in
-  "api repos/owner/name/milestones"*) printf '2.4.0\n2.10.0\n2.9.1\nBacklog\n' ;;
+  "api repos/owner/name/milestones"*)
+    [ -z "${STUB_MILESTONE_READ_FAILS:-}" ] || exit 1
+    printf '%b' "${STUB_MILESTONES-2.4.0\n2.10.0\n2.9.1\nBacklog\n}"
+    ;;
   "issue view "*) cat "$STUB_DIR/body-$3" ;;
   "issue edit "*"--body-file "*)
     previous=""
@@ -106,9 +111,27 @@ write_report() {
 
   run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
   [ "$status" -eq 1 ]
-  [[ "$output" == *".gaia/hooks/grown.sh: refused-authored"* ]]
-  [[ "$output" == *"matched 7 .gaia/hooks/doubled.sh"* ]]
-  [ ! -e "$STUB/edited-41" ]
+  grep -qF -- '.gaia/hooks/grown.sh: refused-authored' <<<"$output" || return 1
+  grep -qF -- 'matched 7 .gaia/hooks/doubled.sh' <<<"$output" || return 1
+  # The only edit is the matched file's body.
+  [ "$(grep -c '^issue edit ' "$STUB/gh-log")" -eq 1 ]
+  grep -q '^issue edit 7 --repo owner/name --body-file ' "$STUB/gh-log"
+}
+
+@test "with no x.y.z milestone to give, or a failed milestone read, every file still gets its line count" {
+  write_report
+  printf 'filed 41\n' >"$STUB/answer-grown.sh"
+  printf 'filed 42\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-41"
+  printf 'Body.\n' >"$STUB/body-42"
+
+  local milestone_case
+  for milestone_case in 'STUB_MILESTONES=Backlog\n' 'STUB_MILESTONE_READ_FAILS=1'; do
+    rm -f "$STUB/edited-41" "$STUB/edited-42"
+    run env "$milestone_case" bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+    [ "$status" -eq 0 ] || { printf '%s: exit %s\n' "$milestone_case" "$status" >&2; return 1; }
+    [ -e "$STUB/edited-41" ] && [ -e "$STUB/edited-42" ] || { printf '%s: a line count is missing\n' "$milestone_case" >&2; return 1; }
+  done
   grep -q -- '--milestone' "$STUB/gh-log" && return 1
   true
 }
@@ -117,11 +140,110 @@ write_report() {
   printf 'boom\n' >"$STUB/report.json"
   run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
   [ "$status" -eq 1 ]
-  [[ "$output" == *"produced no report"* ]]
+  grep -qF -- 'produced no report' <<<"$output" || return 1
   [ ! -e "$STUB/filer-log" ]
 }
 
 @test "--base is required" {
   run bash "$SCRIPTS/harness-split-issues.sh" --repo owner/name
   [ "$status" -eq 2 ]
+}
+
+# bats test_tags=protected
+@test "the split-issue workflow persists no git credential and passes its token to git only for the one base fetch" {
+  local workflow="$REAL_ROOT/.github/workflows/harness-split-issues.yml"
+
+  # Every checkout persists nothing, and the token is referenced once.
+  local checkouts persist_off
+  checkouts="$(grep -cE 'uses:[[:space:]]*actions/checkout@' "$workflow")"
+  persist_off="$(grep -cE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$' "$workflow")"
+  [ "$checkouts" -ge 1 ]
+  [ "$persist_off" -eq "$checkouts" ]
+  [ "$(grep -cE 'github\.token|secrets\.|GITHUB_TOKEN' "$workflow")" -eq 1 ]
+
+  # The one run step is the whole of what the workflow executes with it.
+  [ "$(grep -cE '^[[:space:]]+(- )?run:' "$workflow")" -eq 1 ]
+  local step_body="$BATS_TEST_TMPDIR/step.sh"
+  awk '!inside && /^        run: \|[[:space:]]*$/ { inside = 1; next }
+    inside && /^      - / { exit }
+    inside { print }' "$workflow" | sed 's/^          //' >"$step_body"
+  [ -s "$step_body" ]
+
+  # git logs each call, marking one that hands git a credential. A fetch stops
+  # at the log, so nothing reaches a network.
+  export REAL_GIT
+  REAL_GIT="$(command -v git)"
+  cat >"$BATS_TEST_TMPDIR/bin/git" <<'GIT'
+#!/usr/bin/env bash
+credential=plain
+subcommand=""
+skip_value=""
+for argument in "$@"; do
+  case "$argument" in
+    credential*helper=?* | *extraheader=* | *"$TOKEN_SENTINEL"* | *://*@* | --config-env*) credential=credential ;;
+  esac
+  if [ -n "$skip_value" ]; then
+    skip_value=""
+  elif [ -z "$subcommand" ]; then
+    case "$argument" in
+      -c | -C) skip_value=1 ;;
+      -*) ;;
+      *) subcommand="$argument" ;;
+    esac
+  fi
+done
+[ -z "${GIT_ASKPASS:-}${GIT_CONFIG_PARAMETERS:-}${GIT_CONFIG_COUNT:-}" ] || credential=credential
+printf '%s %s %s\n' "$credential" "$subcommand" "$*" >>"$STUB_DIR/git-log"
+[ "$subcommand" = fetch ] && exit 0
+exec "$REAL_GIT" "$@"
+GIT
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+
+  mkdir -p "$WORK_REPO/.gaia/scripts"
+  cp "$SCRIPTS/harness-split-issues.sh" "$SCRIPTS/file-tech-debt.sh" "$WORK_REPO/.gaia/scripts/"
+  write_report
+  printf 'filed 41\n' >"$STUB/answer-grown.sh"
+  printf 'matched 7\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-41"
+  printf 'Body.\n' >"$STUB/body-7"
+
+  local token=ghs_sentinel0123456789 missing_base=1111111111111111111111111111111111111111
+  local present_base home base expected_fetches
+  present_base="$("$REAL_GIT" -C "$WORK_REPO" rev-parse HEAD)"
+
+  for base in "$missing_base" "$present_base"; do
+    expected_fetches=0
+    [ "$base" = "$missing_base" ] && expected_fetches=1
+    home="$BATS_TEST_TMPDIR/home-$expected_fetches"
+    mkdir -p "$home"
+    rm -f "$STUB/git-log" "$STUB/gh-log"
+
+    run env -u GIT_ASKPASS -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_CONFIG_GLOBAL -u XDG_CONFIG_HOME \
+      HOME="$home" TOKEN_SENTINEL="$token" GH_TOKEN="$token" PUSH_BEFORE="$base" DISPATCH_BASE= \
+      GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=owner/name bash -e "$step_body"
+    [ "$status" -eq 0 ] || { printf 'base %s: exit %s: %s\n' "$base" "$status" "$output" >&2; return 1; }
+
+    # The log is live: the step and the script both reached git and gh.
+    grep -q '^plain cat-file ' "$STUB/git-log"
+    grep -q '^plain rev-parse ' "$STUB/git-log"
+    [ -s "$STUB/gh-log" ]
+
+    # Only the base fetch is handed a credential, and only when it is needed.
+    [ "$(grep -c '^credential ' "$STUB/git-log")" -eq "$expected_fetches" ] || { cat "$STUB/git-log" >&2; return 1; }
+    [ "$(grep -cE '^[a-z]+ fetch ' "$STUB/git-log")" -eq "$expected_fetches" ]
+    if [ "$expected_fetches" -eq 1 ]; then
+      grep -qE "^credential fetch .* origin $base\$" "$STUB/git-log"
+    fi
+
+    # Nothing is persisted: no token or credential setting in any config or file.
+    grep -qE '^[a-z]+ (config|remote) ' "$STUB/git-log" && return 1
+    grep -qE '^auth ' "$STUB/gh-log" && return 1
+    grep -rqF -- "$token" "$home" "$WORK_REPO" "$STUB" && return 1
+    local scope
+    for scope in --local --global; do
+      grep -qiE '^(credential\.|http\..*extraheader=)' \
+        <(HOME="$home" "$REAL_GIT" -C "$WORK_REPO" config "$scope" --list 2>/dev/null) && return 1
+    done
+    [ ! -e "$home/.git-credentials" ]
+  done
 }

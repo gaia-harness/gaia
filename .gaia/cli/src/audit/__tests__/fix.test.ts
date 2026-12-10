@@ -152,6 +152,38 @@ describe('runFix', () => {
     );
   });
 
+  test('a finding on a file outside the repository costs no fixer call and stays out of the dispositions', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call);
+    const outside = finding({file: '/elsewhere/CLAUDE.md', id: 'review#2'});
+    const target = finding();
+
+    await runFix(context, 'round-1', [outside, target]);
+
+    expect(target.outcome).toBe('fixed');
+    expect(outside.outcome).toBe('open');
+    expect(
+      JSON.parse(
+        effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+      ).entries.map(({path}: {path: string}) => path)
+    ).toEqual(['src/a.ts']);
+    expect(specs).toHaveLength(1);
+  });
+
+  test('an unread enforcement list sends the fixer to where it is defined', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[0]?.prompt).toContain(
+      'returns cannot_fix): every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh'
+    );
+  });
+
   test('unattended, a finding on a protected path costs no fixer call and a Critical is marked protected', async () => {
     const world = newWorld({protectedPaths: ['.claude/hooks/z.sh']});
     const {call, specs} = scriptedCalls([]);

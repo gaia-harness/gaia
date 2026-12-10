@@ -19,10 +19,13 @@ on:
         required: false
         default: ''
 
-# One run per commit, never cancelled: each merge's crossings are its own.
+# One run at a time, so two runs never both find no issue for a file and file
+# it twice. `queue: max` keeps every waiting run: each merge's crossings are
+# its own, and the default queue cancels all but the newest pending run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 
@@ -58,5 +61,13 @@ jobs:
           else
             base="${DISPATCH_BASE:-$(git rev-parse HEAD^)}"
           fi
-          git fetch --no-tags --depth=1 origin "$base"
+          # A push that names no previous head sends all zeros.
+          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            base="$(git rev-parse HEAD^)"
+          fi
+          # The checkout persists no credential, so a fetch a private
+          # repository needs borrows the token for this one command.
+          git cat-file -e "$base^{commit}" 2>/dev/null ||
+            git -c credential.helper= -c credential.helper='!gh auth git-credential' \
+              fetch --no-tags --depth=1 origin "$base"
           bash .gaia/scripts/harness-split-issues.sh --base "$base" --repo "$GITHUB_REPOSITORY"

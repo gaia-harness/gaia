@@ -46,8 +46,9 @@ export type RuleContext = {
   /** Every linted `**\/.claude/settings.json` and `settings.local.json`. */
   settingsFiles: readonly SettingsFile[];
   /**
-   * A path's text at the `--base` commit, undefined when it is absent there.
-   * Undefined itself when the run was given no base.
+   * A path's text at the `--base` commit, read under its old path when the
+   * change renamed it, undefined when it is absent there. Undefined itself
+   * when the run was given no base.
    */
   textAtBase: ((relative: string) => string | undefined) | undefined;
 };
@@ -148,6 +149,36 @@ const textAtCommit = (
   }
 
   return execGaiaGitRaw(['-C', root, 'show', `${commit}:${relative}`], root);
+};
+
+// New path to old, since `commit`. The floor is under git's 50% default, which
+// is measured against the larger file: a moved file that doubled reads as new.
+const renamesSince = (
+  root: string,
+  commit: string
+): ReadonlyMap<string, string> => {
+  const records = splitZStream(
+    execGaiaGitRaw(
+      [
+        '-C',
+        root,
+        'diff',
+        '--name-status',
+        '-z',
+        '--find-renames=30%',
+        '--diff-filter=R',
+        commit,
+      ],
+      root
+    )
+  );
+  const renames = new Map<string, string>();
+
+  for (let index = 0; index + 2 < records.length; index += 3) {
+    renames.set(records[index + 2] ?? '', records[index + 1] ?? '');
+  }
+
+  return renames;
 };
 
 /** `git check-ignore -q` exits 0 ignored, 1 not ignored, and 128 when git cannot answer. */
@@ -265,6 +296,24 @@ export const createRuleContext = (
     }
   };
 
+  let renames: ReadonlyMap<string, string> | undefined;
+
+  const textAtBaseCommit = (
+    commit: string,
+    relative: string
+  ): string | undefined => {
+    const text = textAtCommit(root, commit, relative);
+
+    if (text !== undefined) return text;
+
+    renames ??= renamesSince(root, commit);
+    const oldPath = renames.get(relative);
+
+    return oldPath === undefined ? undefined : (
+        textAtCommit(root, commit, oldPath)
+      );
+  };
+
   const ignoredCache = new Map<string, boolean | undefined>();
   let unanswered: Set<string> | undefined;
 
@@ -343,7 +392,7 @@ export const createRuleContext = (
     settingsFiles,
     textAtBase:
       baseRevision === undefined ? undefined : (
-        (relative) => textAtCommit(root, baseRevision, relative)
+        (relative) => textAtBaseCommit(baseRevision, relative)
       ),
   };
 

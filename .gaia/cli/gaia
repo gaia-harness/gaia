@@ -4199,7 +4199,7 @@ var parseAuditArguments = (argv, currentDirectory) => {
 };
 
 // src/audit/audit-flow.ts
-import path27 from "node:path";
+import path26 from "node:path";
 
 // src/fitness/rules/line-limit.ts
 import { readFileSync as readFileSync2 } from "node:fs";
@@ -6877,6 +6877,28 @@ var textAtCommit = (root, commit2, relative) => {
   }
   return execGaiaGitRaw(["-C", root, "show", `${commit2}:${relative}`], root);
 };
+var renamesSince = (root, commit2) => {
+  const records = splitZStream(
+    execGaiaGitRaw(
+      [
+        "-C",
+        root,
+        "diff",
+        "--name-status",
+        "-z",
+        "--find-renames=30%",
+        "--diff-filter=R",
+        commit2
+      ],
+      root
+    )
+  );
+  const renames = /* @__PURE__ */ new Map();
+  for (let index = 0; index + 2 < records.length; index += 3) {
+    renames.set(records[index + 2] ?? "", records[index + 1] ?? "");
+  }
+  return renames;
+};
 var checkIgnoreOne = (root, relative) => {
   try {
     execGaiaGitRaw(["-C", root, "check-ignore", "-q", "--", relative], root);
@@ -6943,6 +6965,14 @@ var createRuleContext = (input2) => {
       return false;
     }
   };
+  let renames;
+  const textAtBaseCommit = (commit2, relative) => {
+    const text = textAtCommit(root, commit2, relative);
+    if (text !== void 0) return text;
+    renames ??= renamesSince(root, commit2);
+    const oldPath = renames.get(relative);
+    return oldPath === void 0 ? void 0 : textAtCommit(root, commit2, oldPath);
+  };
   const ignoredCache = /* @__PURE__ */ new Map();
   let unanswered;
   const answerIgnored = (paths) => {
@@ -6997,7 +7027,7 @@ var createRuleContext = (input2) => {
     resolve,
     rootDirectory: root,
     settingsFiles,
-    textAtBase: baseRevision === void 0 ? void 0 : ((relative) => textAtCommit(root, baseRevision, relative))
+    textAtBase: baseRevision === void 0 ? void 0 : ((relative) => textAtBaseCommit(baseRevision, relative))
   };
   return { context, runWithBatchedIgnores };
 };
@@ -27434,7 +27464,7 @@ function date4(params) {
 }
 
 // src/audit/accept.ts
-import path16 from "node:path";
+import path11 from "node:path";
 
 // src/audit/challenge.ts
 import path10 from "node:path";
@@ -28450,6 +28480,13 @@ var readPrompt = ({ effects, machineryRoot }, name, values) => {
 
 // src/audit/step-helpers.ts
 var GH_TIMEOUT_SECONDS = 60;
+var parseJson = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+};
 var git = (context, ...args) => context.effects.run("git", ["-C", context.root, ...args]);
 var gitText = (context, ...args) => {
   const result = git(context, ...args);
@@ -28691,11 +28728,395 @@ var settleDispute = async (context, finding, reason) => {
   });
 };
 
-// src/audit/preflight.ts
-import path15 from "node:path";
+// src/audit/accept.ts
+var stoppingFindingSchema = external_exports.object({
+  file: external_exports.string(),
+  id: external_exports.string(),
+  isSecurity: external_exports.boolean(),
+  line: external_exports.number().int().optional(),
+  number: external_exports.number().int().positive(),
+  severity: external_exports.literal(severities),
+  summary: external_exports.string()
+});
+var stoppingFileSchema = external_exports.object({
+  /** The merge base the parked run reviewed from. */
+  base: external_exports.string(),
+  findings: external_exports.array(stoppingFindingSchema),
+  head: external_exports.string(),
+  /** False when the park cut a stage short. */
+  isEveryStageRun: external_exports.boolean(),
+  pr: external_exports.number().int().positive(),
+  schema: external_exports.literal(1)
+});
+var acceptFileSchema = external_exports.object({
+  accepted: external_exports.array(
+    external_exports.object({
+      at: external_exports.string(),
+      finding: stoppingFindingSchema,
+      reason: external_exports.string().min(1)
+    })
+  ),
+  head: external_exports.string(),
+  pr: external_exports.number().int().positive(),
+  schema: external_exports.literal(1)
+});
+var PROTECTED_RECORDER_PATHS = [
+  ".claude/hooks/audit-loop-grant.sh",
+  ".claude/hooks/block-scheduled-audit-line.sh",
+  ".claude/hooks/lib/audit-park-accept.sh",
+  ".claude/hooks/lib/jq-availability.sh",
+  ".claude/settings.json",
+  ".gaia/scripts/audit-key-lib.sh",
+  ".gaia/scripts/audit-loop-state-lib.sh",
+  ".gaia/scripts/audit-triage-lib.sh",
+  ".gaia/scripts/branch-authorship-lib.sh",
+  ".gaia/scripts/branch-name-lib.sh",
+  ".gaia/scripts/context-checkpoint-lib.sh",
+  ".gaia/scripts/exclusive-lock-lib.sh",
+  ".gaia/scripts/main-root-lib.sh"
+];
+var RECORDER_PATHS = [
+  ...PROTECTED_RECORDER_PATHS,
+  "apps/web/.claude/settings.json"
+];
+var isRecorderChanged = ({
+  base,
+  effects,
+  root
+}, head) => effects.run("git", [
+  "-C",
+  root,
+  "diff",
+  "--quiet",
+  "--no-renames",
+  base,
+  head,
+  "--",
+  ...RECORDER_PATHS
+]).exitCode !== 0;
+var stoppingFile = (mainRoot, pr) => path11.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
+var acceptFile = (mainRoot, head) => path11.join(recordDirectory(mainRoot), `accept-${head}.json`);
+var numberStopping = (findings) => severities.flatMap(
+  (severity) => findings.filter((finding) => finding.severity === severity)
+).map((finding, index) => ({
+  file: finding.file,
+  id: finding.id,
+  isSecurity: finding.isSecurity,
+  ...finding.line === void 0 ? {} : { line: finding.line },
+  number: index + 1,
+  severity: finding.severity,
+  summary: finding.summary
+}));
+var writeStopping = (context, {
+  base,
+  head,
+  isEveryStageRun
+}, findings) => {
+  context.effects.writeFile(
+    stoppingFile(context.mainRoot, context.pr),
+    `${JSON.stringify({ base, findings, head, isEveryStageRun, pr: context.pr, schema: 1 }, null, 2)}
+`
+  );
+};
+var readStopping = (context) => {
+  const parsed = stoppingFileSchema.safeParse(
+    parseJson(
+      context.effects.readFile(stoppingFile(context.mainRoot, context.pr)) ?? ""
+    )
+  );
+  return parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
+};
+var readAccepts = (context, head) => {
+  const parsed = acceptFileSchema.safeParse(
+    parseJson(
+      context.effects.readFile(acceptFile(context.mainRoot, head)) ?? ""
+    )
+  );
+  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== head) {
+    return [];
+  }
+  return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
+};
+var isSameFinding = (a, b) => a.id === b.id && a.file === b.file && a.summary === b.summary;
+var didParkRunEveryStage = (context) => readStopping(context)?.isEveryStageRun === true;
+var acceptedPark = (context, head) => {
+  const stopping = readStopping(context);
+  if (stopping?.head !== head || stopping.base !== context.base || stopping.findings.length === 0) {
+    return void 0;
+  }
+  const accepts = readAccepts(context, head);
+  const cleared = stopping.findings.map(
+    (finding) => accepts.findLast((accept2) => isSameFinding(accept2.finding, finding))
+  );
+  return cleared.every((accept2) => accept2 !== void 0) ? cleared : void 0;
+};
+var earlierAccepts = (context, head) => {
+  const listed = context.effects.run("find", [
+    recordDirectory(context.mainRoot),
+    "-maxdepth",
+    "1",
+    "-name",
+    "accept-*.json"
+  ]);
+  if (listed.exitCode !== 0) return [];
+  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
+};
+var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map(
+  ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
+);
+
+// src/audit/brief.ts
+import path12 from "node:path";
+
+// src/audit/distiller-input.ts
+import { createHash } from "node:crypto";
+var INPUT_TOKEN_CAP = 15e4;
+var CHARACTERS_PER_TOKEN = 4;
+var ROW_FRAMING_CHARACTERS = 20;
+var capRows = (rows, fixedCharacters) => {
+  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
+  const kept = [];
+  let used = 0;
+  for (const row of rows.toReversed()) {
+    used += row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    if (used > budget) break;
+    kept.unshift(row);
+  }
+  return { dropped: rows.length - kept.length, kept };
+};
+var renderDistillerInput = (rows, context, droppedRows) => {
+  const sections = ["# Captures, oldest first", ""];
+  if (droppedRows > 0) {
+    sections.push(
+      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
+      ""
+    );
+  }
+  rows.forEach((row, index) => {
+    sections.push(
+      `## ${index + 1}. ${row.kind} at ${row.ts}`,
+      "",
+      row.text,
+      ""
+    );
+  });
+  if (rows.length === 0) sections.push("(no captures)", "");
+  for (const issue2 of context.issues) {
+    sections.push(
+      `# issue #${issue2.number}: ${issue2.title}`,
+      "",
+      issue2.body,
+      ""
+    );
+  }
+  sections.push("# PR description", "", context.description || "(empty)", "");
+  return sections.join("\n");
+};
+var withEndMarker = (input2) => {
+  const marker = `END-${createHash("sha256").update(input2).digest("hex").slice(0, 16)}`;
+  return { marker, text: `${input2}
+# End of input
+
+${marker}
+` };
+};
+
+// src/audit/brief.ts
+var DistillationStop = class extends AuditStop {
+  constructor(message) {
+    super("parked", message);
+  }
+};
+var NO_REQUIREMENTS_LINE = "No requirements were recorded for this change.";
+var captureRowSchema = external_exports.looseObject({
+  answer: external_exports.unknown().optional(),
+  kind: external_exports.literal(captureKinds),
+  notes: external_exports.string().optional(),
+  question: external_exports.string().optional(),
+  text: external_exports.string().optional(),
+  ts: external_exports.string()
+});
+var distilledSchema = external_exports.object({
+  /** The input's last line, echoed back: proof the distiller read to its end. */
+  endMarker: external_exports.string(),
+  requirements: external_exports.array(requirementSchema)
+});
+var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
+var rowText = (row) => {
+  if (row.kind !== "answer") return row.text ?? "";
+  const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
+  const notes = row.notes === void 0 ? "" : `
+Notes: ${row.notes}`;
+  return `Question: ${row.question ?? ""}
+Answer: ${answer}${notes}`;
+};
+var readCaptureRows = (effects, mainRoot, runFolder) => {
+  const sessionIds = (effects.readFile(path12.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessions = new Set(sessionIds);
+  const rows = [];
+  for (const sessionId of sessions) {
+    const file2 = path12.join(
+      mainRoot,
+      ".gaia/local/captures",
+      `${sessionId}.jsonl`
+    );
+    for (const line of (effects.readFile(file2) ?? "").split("\n")) {
+      const row = captureRowSchema.safeParse(parseJson(line));
+      if (row.success) {
+        rows.push({
+          kind: row.data.kind,
+          text: rowText(row.data),
+          ts: row.data.ts
+        });
+      }
+    }
+  }
+  const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
+  const seenPrompts = /* @__PURE__ */ new Set();
+  const deduplicated = ordered.filter((row) => {
+    if (row.kind !== "prompt") return true;
+    if (seenPrompts.has(row.text)) return false;
+    seenPrompts.add(row.text);
+    return true;
+  });
+  return { rows: deduplicated, sessions: sessions.size };
+};
+var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
+var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
+var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
+var readPullRequest = (effects, root, pr) => {
+  const view = effects.run(
+    "gh",
+    ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
+    { cwd: root }
+  );
+  if (view.exitCode !== 0) {
+    throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
+  }
+  const parsed = external_exports.object({
+    body: external_exports.string().nullable(),
+    closingIssuesReferences: external_exports.array(external_exports.object({ number: external_exports.number() }))
+  }).parse(JSON.parse(view.stdout));
+  const issues = parsed.closingIssuesReferences.flatMap(({ number: number4 }) => {
+    const issue2 = effects.run(
+      "gh",
+      ["issue", "view", String(number4), "--json", "number,title,body"],
+      { cwd: root }
+    );
+    if (issue2.exitCode !== 0) return [];
+    return [
+      external_exports.object({ body: external_exports.string(), number: external_exports.number(), title: external_exports.string() }).parse(JSON.parse(issue2.stdout))
+    ];
+  });
+  return { description: stripGaiaSpans(parsed.body ?? ""), issues };
+};
+var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
+  const hook = path12.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  return requirements.map((requirement) => {
+    const payload = JSON.stringify({
+      tool_input: { content: requirement.text, file_path: "brief.md" },
+      tool_name: "Write"
+    });
+    const checked = effects.run("bash", [hook], { cwd: root, input: payload });
+    const isSafe = checked.exitCode === 0 && !checked.stdout.includes('"deny"');
+    return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
+  });
+};
+var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
+var renderBrief = (requirements, rulings) => {
+  const listed = requirements.length === 0 ? `# Requirements
+
+${NO_REQUIREMENTS_LINE}
+` : `# Requirements
+
+${requirements.map(requirementLine).join("\n")}
+`;
+  return rulings.length === 0 ? listed : `${listed}
+# Rulings by a person
+
+${rulings.join("\n")}
+`;
+};
+var distill = async (call, prompt, marker) => {
+  const attempt = async (step, label) => {
+    const result = await call({
+      jsonSchema: DISTILLER_OUTPUT_SCHEMA,
+      kind: "distiller",
+      label,
+      model: "sonnet",
+      prompt,
+      shape: "readOnly",
+      step
+    });
+    if (result.isRateLimited) {
+      throw new AuditStop("interrupted", "the distiller hit a rate limit");
+    }
+    const parsed = distilledSchema.safeParse(result.structured);
+    if (!result.isOk || !parsed.success) return { kind: "invalid" };
+    return marker === void 0 || parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
+  };
+  const first = await attempt("distiller-1", "Brief");
+  const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
+  if (final.kind === "ok") return final.requirements;
+  throw new DistillationStop(
+    final.kind === "unread" ? "the requirement distiller did not read its whole input" : "the distiller returned no requirement list twice"
+  );
+};
+var buildBrief = async (input2, call) => {
+  const {
+    auditFolder,
+    effects,
+    machineryRoot,
+    mainRoot,
+    pr,
+    root,
+    rulings = [],
+    runFolder
+  } = input2;
+  const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
+  const context = readPullRequest(effects, root, pr);
+  const fixed = renderDistillerInput([], context, 0).length;
+  const { dropped, kept } = capRows(rows, fixed);
+  const sources = {
+    captureRows: kept.length,
+    droppedRows: dropped,
+    issues: context.issues.map((issue2) => issue2.number),
+    sessions,
+    usedPrDescription: context.description !== ""
+  };
+  const briefFile = path12.join(auditFolder, "brief.md");
+  const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
+  let requirements = [];
+  if (hasSource) {
+    const inputFile = path12.join(auditFolder, "distiller-input.md");
+    const template = effects.readFile(
+      path12.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+    );
+    if (template === void 0) {
+      throw new Error("cannot read .gaia/audit/prompts/distiller.md");
+    }
+    const distillerInput = withEndMarker(
+      renderDistillerInput(kept, context, dropped)
+    );
+    effects.writeFile(inputFile, distillerInput.text);
+    requirements = redactSecrets(
+      effects,
+      { machineryRoot, root },
+      await distill(
+        call,
+        template.replaceAll("{{INPUT_FILE}}", inputFile),
+        // The prompt comes from the merge base, and one that never asks for
+        // the marker would have the distiller guess it.
+        template.includes("endMarker") ? distillerInput.marker : void 0
+      )
+    );
+  }
+  effects.writeFile(briefFile, renderBrief(requirements, rulings));
+  return { briefFile, requirements, sources };
+};
 
 // src/audit/ci.ts
-import path13 from "node:path";
+import path15 from "node:path";
 
 // src/audit/ci-checks.ts
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -28786,7 +29207,7 @@ var stateOf = (rows, name) => {
 };
 
 // src/audit/gate.ts
-import path11 from "node:path";
+import path13 from "node:path";
 var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
 var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
@@ -28811,7 +29232,9 @@ var maintainerFixTierSteps = [
     args: [".gaia/tests/verify-harness.sh", "round"],
     command: "bash",
     name: "verify-harness",
-    timeoutSeconds: 900
+    // A whole-tree shell-lint, the distribution checks, and a merge-base
+    // re-run of each that fails.
+    timeoutSeconds: 1800
   }
 ];
 var finalTierSteps = [
@@ -28918,7 +29341,7 @@ var tierSteps = (context, tier, paths) => {
   ];
 };
 var runGate = async (context, tier, label) => {
-  const logFile = path11.join(context.auditFolder, `gate-${label}.log`);
+  const logFile = path13.join(context.auditFolder, `gate-${label}.log`);
   const steps = tierSteps(context, tier, changedPaths(context, tier));
   context.stage?.("Checks");
   for (const step of steps) {
@@ -28952,7 +29375,7 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
   return { isPassing: true, logFile };
 };
 var runOracles = async (context) => {
-  const script2 = path11.join(
+  const script2 = path13.join(
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
@@ -28964,7 +29387,7 @@ var runOracles = async (context) => {
     "--base",
     context.base,
     "--out",
-    path11.join(context.auditFolder, "oracles")
+    path13.join(context.auditFolder, "oracles")
   ]);
   const failure2 = result.exitCode === 0 ? [] : [
     `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
@@ -28977,10 +29400,10 @@ var runOracles = async (context) => {
 
 // src/audit/review.ts
 var import_picomatch = __toESM(require_picomatch2(), 1);
-import path12 from "node:path";
+import path14 from "node:path";
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
-  const file2 = path12.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
+  const file2 = path14.join(context.machineryRoot, CHECKLIST_DIRECTORY, fileName);
   const text = context.effects.readFile(file2);
   if (text === void 0) {
     throw new Error(`cannot read the ${fileName} checklist`);
@@ -28998,7 +29421,7 @@ var readChecklist = (context, fileName) => {
   };
 };
 var matchedChecklists = (context, changedPaths2) => {
-  const directory = path12.join(context.machineryRoot, CHECKLIST_DIRECTORY);
+  const directory = path14.join(context.machineryRoot, CHECKLIST_DIRECTORY);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) {
     throw new Error("cannot list the review checklists");
@@ -29156,7 +29579,7 @@ var readRequiredNames = (context) => {
     "-c",
     'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
     "read-required",
-    path13.join(
+    path15.join(
       context.machineryRoot,
       ".gaia/scripts/pr-wait-merge-green-lib.sh"
     ),
@@ -29185,7 +29608,7 @@ var failureLogTail = (context, row, logs) => {
   const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");
   return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
 };
-var requiredChecksProblem = (context, head) => {
+var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {}) => {
   const required2 = readRequiredNames(context);
   const rows = readRows(context, head);
   if (required2 === void 0 || rows === void 0) {
@@ -29196,7 +29619,7 @@ var requiredChecksProblem = (context, head) => {
     return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
   }
   const pending = required2.find(
-    (name) => stateOf(rows, name) === "pending" && rows.some((row) => row.name === name)
+    (name) => stateOf(rows, name) === "pending" && (isEveryRowRequired || rows.some((row) => row.name === name))
   );
   return pending === void 0 ? void 0 : `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`;
 };
@@ -29275,7 +29698,7 @@ var waitForCi = async (context) => {
   const waited = await context.effects.runAsync(
     "bash",
     [
-      path13.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+      path15.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
       "--pr",
       String(context.pr),
       "--until-green",
@@ -29316,662 +29739,6 @@ var waitForCi = async (context) => {
   );
 };
 
-// src/audit/signal.ts
-var import_picomatch2 = __toESM(require_picomatch2(), 1);
-import path14 from "node:path";
-var SIGNAL_FILE = ".gaia/audit/specialist-audit-signal.json";
-var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
-var signalFileSchema = external_exports.object({
-  maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
-  paths: external_exports.array(external_exports.string().min(1)),
-  schema: external_exports.literal(1)
-});
-var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || file2 === PREVIOUS_SIGNAL_FILE || trustedMachineryPaths.some(
-  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
-);
-var MAXIMUM_NAMED_PATHS = 3;
-var invalidSignal = (file2, detail) => ({
-  message: `${file2} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
-  ok: false
-});
-var readSignalGlobs = (effects, machineryRoot) => {
-  const current = effects.readFile(path14.join(machineryRoot, SIGNAL_FILE));
-  const file2 = current === void 0 ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
-  const text = current ?? effects.readFile(path14.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
-  if (text === void 0) return { globs: [], ok: true };
-  let json2;
-  try {
-    json2 = JSON.parse(text);
-  } catch (error62) {
-    return invalidSignal(
-      file2,
-      error62 instanceof Error ? error62.message : "bad JSON"
-    );
-  }
-  const parsed = signalFileSchema.safeParse(json2);
-  if (!parsed.success) {
-    return invalidSignal(file2, parsed.error.issues[0]?.message ?? "bad schema");
-  }
-  return {
-    globs: [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []],
-    ok: true
-  };
-};
-var signalFileProblem = (effects, machineryRoot) => {
-  const result = readSignalGlobs(effects, machineryRoot);
-  return result.ok ? void 0 : result.message;
-};
-var configuredGlobs = (context) => {
-  const result = readSignalGlobs(context.effects, context.machineryRoot);
-  if (!result.ok) throw new Error(result.message);
-  return result.globs;
-};
-var firedPathsOf = (context) => {
-  const diff = git(
-    context,
-    ...gitZArgs("diff", [
-      "--name-only",
-      "--no-renames",
-      `${context.base}...HEAD`
-    ])
-  );
-  if (diff.exitCode !== 0) return void 0;
-  const globs = configuredGlobs(context);
-  const configured = globs.length === 0 ? () => false : (0, import_picomatch2.default)(globs, { dot: true });
-  return splitZStream(diff.stdout).filter(
-    (file2) => configured(file2) || isMachinery(file2)
-  );
-};
-var pathReasons = (fired) => {
-  if (fired === void 0) return ["the changed paths could not be read"];
-  const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
-  const more = fired.length - named.length;
-  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
-};
-var resolvedOutcomes = /* @__PURE__ */ new Set([
-  "fixed",
-  "refuted"
-]);
-var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
-var findingReasons = (unresolved, findings) => {
-  const severe = unresolved.map(
-    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
-  );
-  const security = findings.filter((finding) => finding.isSecurity).length;
-  return security > 0 ? [
-    ...severe,
-    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
-  ] : severe;
-};
-var countWhere = (findings, keep) => findings.filter(keep).length;
-var specialistAuditSignal = (context, findings) => {
-  const firedPaths = firedPathsOf(context);
-  const unresolved = findings.filter(isUnresolvedSevere);
-  const reasons = [
-    ...pathReasons(firedPaths),
-    ...findingReasons(unresolved, findings)
-  ];
-  return {
-    findingCounts: {
-      critical: countWhere(
-        unresolved,
-        (finding) => finding.severity === "Critical"
-      ),
-      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
-      security: countWhere(findings, (finding) => finding.isSecurity)
-    },
-    firedPaths,
-    isFired: reasons.length > 0,
-    reasons
-  };
-};
-
-// src/audit/preflight.ts
-var pullRequestSchema = external_exports.object({
-  baseRefName: external_exports.string(),
-  headRefOid: external_exports.string(),
-  state: external_exports.string()
-});
-var refuse = (message) => ({ message, ok: false });
-var parseJson = (text) => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return void 0;
-  }
-};
-var git2 = (effects, root, args) => effects.run("git", ["-C", root, ...args]).stdout.trim();
-var checkClaudeVersion = (effects) => {
-  const version2 = effects.run("claude", ["--version"]).stdout.trim();
-  return isVersionAtLeast(version2, CLAUDE_VERSION_FLOOR) ? void 0 : `claude ${version2 || "is missing"}; the audit needs ${CLAUDE_VERSION_FLOOR} or later`;
-};
-var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
-  "bash",
-  [
-    "-c",
-    '. "$1" && gaia_pr_is_cross_repository "$2"',
-    "cross-repo",
-    path15.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
-    String(pr)
-  ],
-  { cwd: root }
-).exitCode === 1;
-var normalizedBranch = (effects, mainRoot, branch) => {
-  const key = effects.run("bash", [
-    "-c",
-    '. "$1" && gaia_branch_normalize "$2"',
-    "branch-normalize",
-    path15.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
-    branch
-  ]).stdout.trim();
-  return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
-};
-var fetchBranch = (effects, root, branch) => runBounded({ effects, root }, GH_TIMEOUT_SECONDS, [
-  "git",
-  "-C",
-  root,
-  "fetch",
-  "--no-tags",
-  "origin",
-  branch
-]);
-var BUNDLE_PATH = ".gaia/cli/gaia";
-var defaultBranchRefs = (effects, mainRoot) => {
-  const named = git2(effects, mainRoot, [
-    "symbolic-ref",
-    "--quiet",
-    "--short",
-    "refs/remotes/origin/HEAD"
-  ]);
-  return named === "" ? ["origin/main", "origin/master"] : [named];
-};
-var driverContentProblem = (effects, { driver, mainRoot }) => {
-  const candidates = defaultBranchRefs(effects, mainRoot);
-  const running = git2(effects, mainRoot, ["hash-object", "--", driver]);
-  let fetchFailure = "";
-  for (const ref of candidates) {
-    const fetched = fetchBranch(effects, mainRoot, ref.slice("origin/".length));
-    if (fetched.exitCode !== 0) {
-      fetchFailure = ` (git fetch of ${ref} failed, so that ref may be stale)`;
-    }
-    const committed = git2(effects, mainRoot, [
-      "rev-parse",
-      "--verify",
-      "--quiet",
-      `${ref}:${BUNDLE_PATH}`
-    ]);
-    if (committed !== "") {
-      return committed === running ? void 0 : `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again${fetchFailure}`;
-    }
-  }
-  return `cannot read ${BUNDLE_PATH} on ${candidates.join(" or ")} to check the running driver against it${fetchFailure}`;
-};
-var checkPreflight = (effects, options) => {
-  const { isSpecialist, mainRoot, pr, root } = options;
-  if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
-    return refuse("commit or discard tracked changes first");
-  }
-  const branch = git2(effects, root, ["branch", "--show-current"]);
-  if (branch === "") return refuse("HEAD is detached; check out the PR branch");
-  const view = effects.run(
-    "gh",
-    ["pr", "view", String(pr), "--json", "baseRefName,headRefOid,state"],
-    { cwd: root }
-  );
-  const parsed = pullRequestSchema.safeParse(
-    view.exitCode === 0 ? parseJson(view.stdout) : void 0
-  );
-  if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);
-  if (parsed.data.state !== "OPEN") return refuse(`PR ${pr} is not open`);
-  const head = git2(effects, root, ["rev-parse", "HEAD"]);
-  if (head !== parsed.data.headRefOid) {
-    return refuse(
-      `local HEAD ${head.slice(0, 9)} is not PR ${pr}'s head ${parsed.data.headRefOid.slice(0, 9)}; push or pull first`
-    );
-  }
-  if (options.baseBranch !== void 0 && options.baseBranch !== parsed.data.baseRefName) {
-    return refuse(
-      `--base ${options.baseBranch} is not PR ${pr}'s base ${parsed.data.baseRefName}`
-    );
-  }
-  const baseBranch = parsed.data.baseRefName;
-  fetchBranch(effects, root, baseBranch);
-  const mergeBase = effects.run("git", [
-    "-C",
-    root,
-    "merge-base",
-    `origin/${baseBranch}`,
-    "HEAD"
-  ]);
-  if (mergeBase.exitCode !== 0) {
-    return refuse(`no merge base with origin/${baseBranch}`);
-  }
-  const branchKey = normalizedBranch(effects, mainRoot, branch);
-  if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
-  const runFolder = path15.join(mainRoot, ".gaia/local/runs", branchKey);
-  const auditFolder = path15.join(
-    runFolder,
-    "audit",
-    effects.now().toISOString().replaceAll(":", "-")
-  );
-  const base = mergeBase.stdout.trim();
-  effects.mkdir(auditFolder);
-  const machinery = materializeMachinery(effects, { auditFolder, base, root });
-  if (!machinery.ok) return refuse(machinery.message);
-  const { machineryRoot } = machinery;
-  if (!isSameRepository(effects, { machineryRoot, root }, pr)) {
-    return refuse(
-      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
-    );
-  }
-  const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head);
-  if (problem !== void 0) return refuse(problem);
-  return {
-    ok: true,
-    value: {
-      auditFolder,
-      base,
-      branch,
-      machineryRoot,
-      preAuditHead: head,
-      runFolder
-    }
-  };
-};
-var runPreflight = (effects, options) => {
-  const { driver, mainDriver } = options;
-  return mainDriver !== "" && driver === mainDriver ? checkPreflight(effects, options) : refuse(
-    `run the main checkout's own driver, ${mainDriver || "<main checkout>/.gaia/cli/gaia"}, not ${driver}`
-  );
-};
-
-// src/audit/accept.ts
-var stoppingFindingSchema = external_exports.object({
-  file: external_exports.string(),
-  id: external_exports.string(),
-  isSecurity: external_exports.boolean(),
-  line: external_exports.number().int().optional(),
-  number: external_exports.number().int().positive(),
-  severity: external_exports.literal(severities),
-  summary: external_exports.string()
-});
-var stoppingFileSchema = external_exports.object({
-  /** The merge base the parked run reviewed from. */
-  base: external_exports.string(),
-  findings: external_exports.array(stoppingFindingSchema),
-  head: external_exports.string(),
-  /** False when the park cut a stage short. */
-  isEveryStageRun: external_exports.boolean(),
-  pr: external_exports.number().int().positive(),
-  schema: external_exports.literal(1)
-});
-var acceptFileSchema = external_exports.object({
-  accepted: external_exports.array(
-    external_exports.object({
-      at: external_exports.string(),
-      finding: stoppingFindingSchema,
-      reason: external_exports.string().min(1)
-    })
-  ),
-  head: external_exports.string(),
-  pr: external_exports.number().int().positive(),
-  schema: external_exports.literal(1)
-});
-var PROTECTED_RECORDER_PATHS = [
-  ".claude/hooks/audit-loop-grant.sh",
-  ".claude/hooks/block-scheduled-audit-line.sh",
-  ".claude/hooks/lib/audit-park-accept.sh",
-  ".claude/hooks/lib/jq-availability.sh",
-  ".claude/settings.json",
-  ".gaia/scripts/audit-key-lib.sh",
-  ".gaia/scripts/audit-loop-state-lib.sh",
-  ".gaia/scripts/audit-triage-lib.sh",
-  ".gaia/scripts/branch-authorship-lib.sh",
-  ".gaia/scripts/branch-name-lib.sh",
-  ".gaia/scripts/context-checkpoint-lib.sh",
-  ".gaia/scripts/exclusive-lock-lib.sh",
-  ".gaia/scripts/main-root-lib.sh"
-];
-var RECORDER_PATHS = [
-  ...PROTECTED_RECORDER_PATHS,
-  "apps/web/.claude/settings.json"
-];
-var isRecorderChanged = ({
-  base,
-  effects,
-  root
-}, head) => effects.run("git", [
-  "-C",
-  root,
-  "diff",
-  "--quiet",
-  "--no-renames",
-  base,
-  head,
-  "--",
-  ...RECORDER_PATHS
-]).exitCode !== 0;
-var stoppingFile = (mainRoot, pr) => path16.join(recordDirectory(mainRoot), `stopping-${pr}.json`);
-var acceptFile = (mainRoot, head) => path16.join(recordDirectory(mainRoot), `accept-${head}.json`);
-var numberStopping = (findings) => severities.flatMap(
-  (severity) => findings.filter((finding) => finding.severity === severity)
-).map((finding, index) => ({
-  file: finding.file,
-  id: finding.id,
-  isSecurity: finding.isSecurity,
-  ...finding.line === void 0 ? {} : { line: finding.line },
-  number: index + 1,
-  severity: finding.severity,
-  summary: finding.summary
-}));
-var writeStopping = (context, {
-  base,
-  head,
-  isEveryStageRun
-}, findings) => {
-  context.effects.writeFile(
-    stoppingFile(context.mainRoot, context.pr),
-    `${JSON.stringify({ base, findings, head, isEveryStageRun, pr: context.pr, schema: 1 }, null, 2)}
-`
-  );
-};
-var readStopping = (context) => {
-  const parsed = stoppingFileSchema.safeParse(
-    parseJson(
-      context.effects.readFile(stoppingFile(context.mainRoot, context.pr)) ?? ""
-    )
-  );
-  return parsed.success && parsed.data.pr === context.pr ? parsed.data : void 0;
-};
-var readAccepts = (context, head) => {
-  const parsed = acceptFileSchema.safeParse(
-    parseJson(
-      context.effects.readFile(acceptFile(context.mainRoot, head)) ?? ""
-    )
-  );
-  if (!parsed.success || parsed.data.pr !== context.pr || parsed.data.head !== head) {
-    return [];
-  }
-  return parsed.data.accepted.map(({ finding, reason }) => ({ finding, reason }));
-};
-var isSameFinding = (a, b) => a.id === b.id && a.file === b.file && a.summary === b.summary;
-var didParkRunEveryStage = (context) => readStopping(context)?.isEveryStageRun === true;
-var acceptedPark = (context, head) => {
-  const stopping = readStopping(context);
-  if (stopping?.head !== head || stopping.base !== context.base || stopping.findings.length === 0) {
-    return void 0;
-  }
-  const accepts = readAccepts(context, head);
-  const cleared = stopping.findings.map(
-    (finding) => accepts.findLast((accept2) => isSameFinding(accept2.finding, finding))
-  );
-  return cleared.every((accept2) => accept2 !== void 0) ? cleared : void 0;
-};
-var earlierAccepts = (context, head) => {
-  const listed = context.effects.run("find", [
-    recordDirectory(context.mainRoot),
-    "-maxdepth",
-    "1",
-    "-name",
-    "accept-*.json"
-  ]);
-  if (listed.exitCode !== 0) return [];
-  return listed.stdout.split("\n").map((file2) => /accept-([0-9a-f]{40})\.json$/.exec(file2)?.[1]).filter((other) => other !== void 0 && other !== head).toSorted((a, b) => a.localeCompare(b)).flatMap((other) => readAccepts(context, other));
-};
-var acceptRulings = (accepts) => accepts.filter(({ finding }) => !finding.isSecurity).map(
-  ({ finding, reason }) => `- A person accepted this ${finding.severity} as by design: ${findingLocation(finding)}: ${finding.summary} Their reason: ${reason}`
-);
-
-// src/audit/brief.ts
-import path17 from "node:path";
-
-// src/audit/distiller-input.ts
-import { createHash } from "node:crypto";
-var INPUT_TOKEN_CAP = 15e4;
-var CHARACTERS_PER_TOKEN = 4;
-var ROW_FRAMING_CHARACTERS = 20;
-var capRows = (rows, fixedCharacters) => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
-  const kept = [];
-  let used = 0;
-  for (const row of rows.toReversed()) {
-    used += row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
-    if (used > budget) break;
-    kept.unshift(row);
-  }
-  return { dropped: rows.length - kept.length, kept };
-};
-var renderDistillerInput = (rows, context, droppedRows) => {
-  const sections = ["# Captures, oldest first", ""];
-  if (droppedRows > 0) {
-    sections.push(
-      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
-      ""
-    );
-  }
-  rows.forEach((row, index) => {
-    sections.push(
-      `## ${index + 1}. ${row.kind} at ${row.ts}`,
-      "",
-      row.text,
-      ""
-    );
-  });
-  if (rows.length === 0) sections.push("(no captures)", "");
-  for (const issue2 of context.issues) {
-    sections.push(
-      `# issue #${issue2.number}: ${issue2.title}`,
-      "",
-      issue2.body,
-      ""
-    );
-  }
-  sections.push("# PR description", "", context.description || "(empty)", "");
-  return sections.join("\n");
-};
-var withEndMarker = (input2) => {
-  const marker = `END-${createHash("sha256").update(input2).digest("hex").slice(0, 16)}`;
-  return { marker, text: `${input2}
-# End of input
-
-${marker}
-` };
-};
-
-// src/audit/brief.ts
-var DistillationStop = class extends AuditStop {
-  constructor(message) {
-    super("parked", message);
-  }
-};
-var NO_REQUIREMENTS_LINE = "No requirements were recorded for this change.";
-var captureRowSchema = external_exports.looseObject({
-  answer: external_exports.unknown().optional(),
-  kind: external_exports.literal(captureKinds),
-  notes: external_exports.string().optional(),
-  question: external_exports.string().optional(),
-  text: external_exports.string().optional(),
-  ts: external_exports.string()
-});
-var distilledSchema = external_exports.object({
-  /** The input's last line, echoed back: proof the distiller read to its end. */
-  endMarker: external_exports.string(),
-  requirements: external_exports.array(requirementSchema)
-});
-var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
-var rowText = (row) => {
-  if (row.kind !== "answer") return row.text ?? "";
-  const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
-  const notes = row.notes === void 0 ? "" : `
-Notes: ${row.notes}`;
-  return `Question: ${row.question ?? ""}
-Answer: ${answer}${notes}`;
-};
-var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path17.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
-  const sessions = new Set(sessionIds);
-  const rows = [];
-  for (const sessionId of sessions) {
-    const file2 = path17.join(
-      mainRoot,
-      ".gaia/local/captures",
-      `${sessionId}.jsonl`
-    );
-    for (const line of (effects.readFile(file2) ?? "").split("\n")) {
-      const row = captureRowSchema.safeParse(parseJson(line));
-      if (row.success) {
-        rows.push({
-          kind: row.data.kind,
-          text: rowText(row.data),
-          ts: row.data.ts
-        });
-      }
-    }
-  }
-  const ordered = rows.toSorted((a, b) => a.ts.localeCompare(b.ts));
-  const seenPrompts = /* @__PURE__ */ new Set();
-  const deduplicated = ordered.filter((row) => {
-    if (row.kind !== "prompt") return true;
-    if (seenPrompts.has(row.text)) return false;
-    seenPrompts.add(row.text);
-    return true;
-  });
-  return { rows: deduplicated, sessions: sessions.size };
-};
-var GAIA_SPAN_PATTERN = /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;
-var GAIA_COMMENT_PATTERN = /<!-- ?gaia[:-][^>]*-->/g;
-var stripGaiaSpans = (body) => body.replaceAll(GAIA_SPAN_PATTERN, "").replaceAll(GAIA_COMMENT_PATTERN, "").trim();
-var readPullRequest = (effects, root, pr) => {
-  const view = effects.run(
-    "gh",
-    ["pr", "view", String(pr), "--json", "body,closingIssuesReferences"],
-    { cwd: root }
-  );
-  if (view.exitCode !== 0) {
-    throw new Error(`gh pr view ${pr} failed: ${view.stderr.trim()}`);
-  }
-  const parsed = external_exports.object({
-    body: external_exports.string().nullable(),
-    closingIssuesReferences: external_exports.array(external_exports.object({ number: external_exports.number() }))
-  }).parse(JSON.parse(view.stdout));
-  const issues = parsed.closingIssuesReferences.flatMap(({ number: number4 }) => {
-    const issue2 = effects.run(
-      "gh",
-      ["issue", "view", String(number4), "--json", "number,title,body"],
-      { cwd: root }
-    );
-    if (issue2.exitCode !== 0) return [];
-    return [
-      external_exports.object({ body: external_exports.string(), number: external_exports.number(), title: external_exports.string() }).parse(JSON.parse(issue2.stdout))
-    ];
-  });
-  return { description: stripGaiaSpans(parsed.body ?? ""), issues };
-};
-var redactSecrets = (effects, { machineryRoot, root }, requirements) => {
-  const hook = path17.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
-  return requirements.map((requirement) => {
-    const payload = JSON.stringify({
-      tool_input: { content: requirement.text, file_path: "brief.md" },
-      tool_name: "Write"
-    });
-    const checked = effects.run("bash", [hook], { cwd: root, input: payload });
-    const isSafe = checked.exitCode === 0 && !checked.stdout.includes('"deny"');
-    return isSafe ? requirement : { ...requirement, text: "[redacted: held a secret]" };
-  });
-};
-var requirementLine = ({ id, source, text }) => `- ${id} (${source}): ${text}`;
-var renderBrief = (requirements, rulings) => {
-  const listed = requirements.length === 0 ? `# Requirements
-
-${NO_REQUIREMENTS_LINE}
-` : `# Requirements
-
-${requirements.map(requirementLine).join("\n")}
-`;
-  return rulings.length === 0 ? listed : `${listed}
-# Rulings by a person
-
-${rulings.join("\n")}
-`;
-};
-var distill = async (call, prompt, marker) => {
-  const attempt = async (step, label) => {
-    const result = await call({
-      jsonSchema: DISTILLER_OUTPUT_SCHEMA,
-      kind: "distiller",
-      label,
-      model: "sonnet",
-      prompt,
-      shape: "readOnly",
-      step
-    });
-    if (result.isRateLimited) {
-      throw new AuditStop("interrupted", "the distiller hit a rate limit");
-    }
-    const parsed = distilledSchema.safeParse(result.structured);
-    if (!result.isOk || !parsed.success) return { kind: "invalid" };
-    return marker === void 0 || parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
-  };
-  const first = await attempt("distiller-1", "Brief");
-  const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
-  if (final.kind === "ok") return final.requirements;
-  throw new DistillationStop(
-    final.kind === "unread" ? "the requirement distiller did not read its whole input" : "the distiller returned no requirement list twice"
-  );
-};
-var buildBrief = async (input2, call) => {
-  const {
-    auditFolder,
-    effects,
-    machineryRoot,
-    mainRoot,
-    pr,
-    root,
-    rulings = [],
-    runFolder
-  } = input2;
-  const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
-  const context = readPullRequest(effects, root, pr);
-  const fixed = renderDistillerInput([], context, 0).length;
-  const { dropped, kept } = capRows(rows, fixed);
-  const sources = {
-    captureRows: kept.length,
-    droppedRows: dropped,
-    issues: context.issues.map((issue2) => issue2.number),
-    sessions,
-    usedPrDescription: context.description !== ""
-  };
-  const briefFile = path17.join(auditFolder, "brief.md");
-  const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
-  let requirements = [];
-  if (hasSource) {
-    const inputFile = path17.join(auditFolder, "distiller-input.md");
-    const template = effects.readFile(
-      path17.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
-    );
-    if (template === void 0) {
-      throw new Error("cannot read .gaia/audit/prompts/distiller.md");
-    }
-    const distillerInput = withEndMarker(
-      renderDistillerInput(kept, context, dropped)
-    );
-    effects.writeFile(inputFile, distillerInput.text);
-    requirements = redactSecrets(
-      effects,
-      { machineryRoot, root },
-      await distill(
-        call,
-        template.replaceAll("{{INPUT_FILE}}", inputFile),
-        // The prompt comes from the merge base, and one that never asks for
-        // the marker would have the distiller guess it.
-        template.includes("endMarker") ? distillerInput.marker : void 0
-      )
-    );
-  }
-  effects.writeFile(briefFile, renderBrief(requirements, rulings));
-  return { briefFile, requirements, sources };
-};
-
 // src/audit/discarded-test.ts
 var discardHeldOut = (session, targets) => {
   for (const finding of session.heldOut) {
@@ -30004,7 +29771,7 @@ var parkOnDiscardedTest = (context) => {
 };
 
 // src/audit/fix-commit.ts
-import path19 from "node:path";
+import path17 from "node:path";
 
 // src/audit/fix-abandoned.ts
 var FixAbandoned = class extends Error {
@@ -30017,7 +29784,7 @@ var FixAbandoned = class extends Error {
 
 // src/audit/fix-session.ts
 import { createHash as createHash2 } from "node:crypto";
-import path18 from "node:path";
+import path16 from "node:path";
 var lostTestKinds = ["assertion-removed", "test-deleted"];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
@@ -30033,7 +29800,7 @@ var resetTree = (context) => {
   git(context, "clean", "-fdq");
 };
 var workingTreeId = (session, name) => {
-  const indexFile = path18.join(session.folder, `index-${name}`);
+  const indexFile = path16.join(session.folder, `index-${name}`);
   const realIndex = gitText(
     session.context,
     "rev-parse",
@@ -30074,7 +29841,7 @@ var restoreFromTree = (session, tree, file2) => {
     session.context.effects.run("rm", [
       "-f",
       "--",
-      path18.join(session.context.root, file2)
+      path16.join(session.context.root, file2)
     ]);
   }
 };
@@ -30159,7 +29926,7 @@ var verify = async (session, extraDeclared) => {
     `${JSON.stringify({ ...raw, attempt: session.attempts, round: session.round })}
 `
   );
-  const out = path18.join(session.folder, `verifier-${session.attempts}.json`);
+  const out = path16.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,
     "check",
@@ -30183,7 +29950,7 @@ var verify = async (session, extraDeclared) => {
     out
   ];
   if (extraDeclared.length > 0) {
-    const extraFile = path18.join(
+    const extraFile = path16.join(
       session.folder,
       `extra-${session.attempts}.paths`
     );
@@ -30254,8 +30021,8 @@ var excludeFile = (context) => (
     "info/exclude"
   )
 );
-var excludeStart = (context) => `# gaia audit exclusions start ${path19.basename(context.auditFolder)}`;
-var excludeEnd = (context) => `# gaia audit exclusions end ${path19.basename(context.auditFolder)}`;
+var excludeStart = (context) => `# gaia audit exclusions start ${path17.basename(context.auditFolder)}`;
+var excludeEnd = (context) => `# gaia audit exclusions end ${path17.basename(context.auditFolder)}`;
 var excludePattern = (file2) => {
   const escaped = file2.replaceAll(/[*?[\\\]]/g, String.raw`\$&`);
   return `/${escaped}`;
@@ -30265,7 +30032,7 @@ var excludeUntracked = (context) => {
   if (untracked.length === 0) return;
   const exclude = excludeFile(context);
   const existing = context.effects.readFile(exclude) ?? "";
-  context.effects.mkdir(path19.dirname(exclude));
+  context.effects.mkdir(path17.dirname(exclude));
   context.effects.appendFile(
     exclude,
     [
@@ -30303,7 +30070,7 @@ var protectedPathStatus = (context, file2) => {
       "-c",
       '. "$1" || exit 2; globs=$(autonomy_protected_globs "$2") || exit 2; autonomy_protected_match "$3" "$globs"',
       "confirm-protected-path",
-      path19.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path17.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       // The merge base's copy, so the audited branch cannot place package
       // globs through its own `.gaia/packages.json`.
       context.machineryRoot,
@@ -30427,7 +30194,7 @@ var commitAndPush = async (session, label, record2) => {
 };
 
 // src/audit/fix.ts
-import path22 from "node:path";
+import path20 from "node:path";
 
 // src/audit/fix-dispositions.ts
 var writeDispositions = (context, file2, {
@@ -30465,7 +30232,7 @@ var writeDispositions = (context, file2, {
 };
 
 // src/audit/fix-routing.ts
-import path20 from "node:path";
+import path18 from "node:path";
 var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
 var readEnforcementPaths = (context) => {
   const { exitCode, stdout } = context.effects.run(
@@ -30475,7 +30242,7 @@ var readEnforcementPaths = (context) => {
       // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       "enforcement-paths",
-      path20.join(
+      path18.join(
         context.machineryRoot,
         ".gaia/scripts/audit-fix-verify-state-lib.sh"
       )
@@ -30488,7 +30255,15 @@ var readEnforcementPaths = (context) => {
   }
   return stdout.split("\n").filter((line) => line !== "");
 };
+var enforcementPromptList = (enforcementPaths) => enforcementPaths.join(", ") || "every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh (read it before your first edit)";
 var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
+  if (path18.isAbsolute(finding.file)) {
+    applyCannotFix(context, finding, {
+      protectedPath: "",
+      reason: "its file is outside the repository, which no fixer may edit"
+    });
+    return false;
+  }
   if (enforcementPaths.includes(finding.file)) {
     applyCannotFix(context, finding, {
       protectedPath: "",
@@ -30507,7 +30282,7 @@ var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((fin
 });
 
 // src/audit/fix-security.ts
-import path21 from "node:path";
+import path19 from "node:path";
 var securityKinds = ["access", "forgery", "secret"];
 var kindNote = (kind) => securityKinds.includes(kind) ? ` (${kind})` : "";
 var SECURITY_TEST_TIMEOUT_SECONDS = 1800;
@@ -30559,14 +30334,14 @@ var revertDelta = (session, snapshot) => {
   for (const file2 of changed2) restoreFromTree(session, snapshot, file2);
 };
 var owningPackage = (context, file2) => {
-  let directory = path21.dirname(file2);
+  let directory = path19.dirname(file2);
   while (directory !== "." && directory !== "/") {
     if (context.effects.readFile(
-      path21.join(context.root, directory, "package.json")
+      path19.join(context.root, directory, "package.json")
     ) !== void 0) {
-      return { directory, relative: path21.relative(directory, file2) };
+      return { directory, relative: path19.relative(directory, file2) };
     }
-    directory = path21.dirname(directory);
+    directory = path19.dirname(directory);
   }
   return { directory: ".", relative: file2 };
 };
@@ -30640,7 +30415,7 @@ var runWrittenTest = async (session, test, snapshot) => {
 };
 var writeOne = async (session, behavior, index) => {
   const snapshot = workingTreeId(session, `writer-${index}`);
-  const report2 = path21.join(session.scratch, `security-${index}.json`);
+  const report2 = path19.join(session.scratch, `security-${index}.json`);
   const step = `security-${session.round}-${index}`;
   const values = {
     BEHAVIOR: behavior.behavior,
@@ -30730,7 +30505,7 @@ var repairWriterFile = async (session, file2, gate) => {
     }),
     resume: writer.session || void 0,
     shape: "agentWrite",
-    step: `security-${session.round}-gate-${session.attempts}-${path21.basename(file2)}`
+    step: `security-${session.round}-gate-${session.attempts}-${path19.basename(file2)}`
   });
   const delta = await checkWriterDelta(session, before);
   if (delta.isPassing) return;
@@ -30746,21 +30521,21 @@ var PR_BODY_FILE = "PR body";
 var MAX_GATE_REPAIRS = 2;
 var BASELINE_TIMEOUT_SECONDS = 600;
 var openSession = async (context, round, findings) => {
-  const folder = path22.join(context.auditFolder, `fix-${round}`);
+  const folder = path20.join(context.auditFolder, `fix-${round}`);
   context.effects.mkdir(folder);
   excludeUntracked(context);
   const scratch = makeTempDirectory(context, "the fixer's scratch folder");
-  const dispositionsFile = path22.join(folder, "dispositions.json");
+  const dispositionsFile = path20.join(folder, "dispositions.json");
   const tree = gitText(context, "rev-parse", "HEAD^{tree}");
   const dispositionsSha = writeDispositions(context, dispositionsFile, {
     findings,
     round,
     tree
   });
-  const baselineFile = path22.join(folder, "baseline.json");
+  const baselineFile = path20.join(folder, "baseline.json");
   const baseline = await runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
     "bash",
-    path22.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
+    path20.join(context.machineryRoot, ".gaia/scripts/audit-fix-verify.sh"),
     "baseline",
     "--root",
     context.root,
@@ -30786,11 +30561,11 @@ var openSession = async (context, round, findings) => {
     folder,
     hasUsedVerifierRetry: false,
     heldOut: [],
-    resultFile: path22.join(scratch, "fixer-result.json"),
+    resultFile: path20.join(scratch, "fixer-result.json"),
     round,
     scratch,
     securityPaths: [],
-    verifierScript: path22.join(
+    verifierScript: path20.join(
       folder,
       `verifier-bin-${round}`,
       "audit-fix-verify.sh"
@@ -30853,7 +30628,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     readPrompt(session.context, "fixer", {
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
-      ENFORCEMENT_PATHS: enforcementPaths.join(", "),
+      ENFORCEMENT_PATHS: enforcementPromptList(enforcementPaths),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),
@@ -31008,8 +30783,7 @@ var unsettledQuestion = (finding) => {
     (note) => note.startsWith("dispute:") && note.includes("; brief: BRIEF-SILENT")
   ) ? "the fixer disputed it and no requirement question was recorded" : void 0;
 };
-var parkOnLeftovers = (context) => {
-  context.state.isEveryStageRun = true;
+var parkOnStanding = (context) => {
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
   parkProtectedCritical(protectedCriticals);
   const leftOpen = context.state.findings.filter(
@@ -31025,7 +30799,16 @@ var parkOnLeftovers = (context) => {
   }
   parkOnDiscardedTest(context);
 };
+var parkOnLeftovers = (context) => {
+  try {
+    parkOnStanding(context);
+  } catch (error62) {
+    context.state.isEveryStageRun = true;
+    throw error62;
+  }
+};
 var settleLeftovers = (context) => {
+  context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
   for (const finding of context.state.findings) {
     if (finding.outcome === "open") finding.outcome = "recorded";
@@ -31043,7 +30826,7 @@ var settleLeftovers = (context) => {
 };
 
 // src/audit/prose-check.ts
-import path23 from "node:path";
+import path21 from "node:path";
 var proseOutputSchema = external_exports.object({
   findings: external_exports.array(
     external_exports.object({
@@ -31069,7 +30852,7 @@ var unchecked = (context, why) => {
   return [];
 };
 var check2 = async (context, range, step) => {
-  const prompt = path23.join(
+  const prompt = path21.join(
     context.machineryRoot,
     ".gaia/audit/prompts/prose-check.md"
   );
@@ -31222,11 +31005,11 @@ var judgeFinding = async (context, finding, why) => {
 };
 
 // src/audit/pr-review.ts
-import path24 from "node:path";
+import path22 from "node:path";
 var ATTEMPTS = 2;
-var script = (context, name) => path24.join(context.machineryRoot, ".gaia/scripts", name);
+var script = (context, name) => path22.join(context.machineryRoot, ".gaia/scripts", name);
 var buildBundle = (context, directory) => {
-  const bundle = path24.join(directory, "bundle");
+  const bundle = path22.join(directory, "bundle");
   const built = context.effects.run("bash", [
     script(context, "pr-review-bundle.sh"),
     "--root",
@@ -31244,7 +31027,7 @@ var buildBundle = (context, directory) => {
     );
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
-  context.effects.writeFile(path24.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(path22.join(bundle, "spec.md"), brief);
   return bundle;
 };
 var guard = (context, args) => {
@@ -31259,14 +31042,14 @@ var guard = (context, args) => {
 };
 var ownCallFiles = (context, step) => [
   ...["prompt.txt", "out.json", "stderr.txt"].map(
-    (suffix) => path24.join(context.auditFolder, "calls", `${step}.${suffix}`)
+    (suffix) => path22.join(context.auditFolder, "calls", `${step}.${suffix}`)
   ),
-  path24.join(context.auditFolder, "events.jsonl")
+  path22.join(context.auditFolder, "events.jsonl")
 ];
 var attemptReview = async (context, paths, attempt) => {
-  const before = path24.join(paths.directory, `guard-before-${attempt}.json`);
-  const after = path24.join(paths.directory, `guard-after-${attempt}.json`);
-  const output2 = path24.join(paths.directory, "pr-review.json");
+  const before = path22.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path22.join(paths.directory, `guard-after-${attempt}.json`);
+  const output2 = path22.join(paths.directory, "pr-review.json");
   const step = `pr-review-${attempt}`;
   const snapshot = guard(context, [
     "snapshot",
@@ -31335,7 +31118,7 @@ var runPrReview = async (context) => {
 };
 
 // src/audit/route.ts
-import path25 from "node:path";
+import path23 from "node:path";
 var ROUTER_SCRIPT = ".gaia/scripts/audit-light-route.sh";
 var CLASSIFIER_NOT_LIGHT = "full";
 var WEB_APP_PREFIX = "apps/web/";
@@ -31346,7 +31129,7 @@ var specialist = (reason) => ({
 var routeAudit = (context) => {
   const { base, effects, machineryRoot, root } = context;
   const routed = effects.run("bash", [
-    path25.join(machineryRoot, ROUTER_SCRIPT),
+    path23.join(machineryRoot, ROUTER_SCRIPT),
     "--root",
     root,
     "--first-dispatch",
@@ -31385,7 +31168,7 @@ var routeAudit = (context) => {
 };
 
 // src/audit/worthiness.ts
-import path26 from "node:path";
+import path24 from "node:path";
 var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
 var isRouteElement = (value) => {
   if (value === null || typeof value !== "object") return false;
@@ -31400,7 +31183,7 @@ var parseRoutes = (text) => {
     return void 0;
   }
 };
-var stepScript = (context) => path26.join(context.machineryRoot, ".gaia/scripts/worthiness-step.sh");
+var stepScript = (context) => path24.join(context.machineryRoot, ".gaia/scripts/worthiness-step.sh");
 var runStep = (context, verb, args) => context.effects.run("bash", [stepScript(context), verb, ...args]);
 var routeOnce = (context) => {
   const routed = runStep(context, "route", [
@@ -31424,9 +31207,9 @@ var routeOnce = (context) => {
 };
 var evaluate = async (context, elements) => {
   const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const folder = path26.join(context.auditFolder, "worthiness");
-  const routeFile = path26.join(folder, "route.json");
-  const verdictFile = path26.join(folder, "verdicts.json");
+  const folder = path24.join(context.auditFolder, "worthiness");
+  const routeFile = path24.join(folder, "route.json");
+  const verdictFile = path24.join(folder, "verdicts.json");
   context.effects.mkdir(folder);
   context.effects.writeFile(routeFile, JSON.stringify(elements));
   const before = snapshotTree(context.effects, context.root, "no");
@@ -31724,6 +31507,116 @@ var runFlow = async (context, steps = flowSteps) => {
   await finishFlow(flow);
 };
 
+// src/audit/signal.ts
+var import_picomatch2 = __toESM(require_picomatch2(), 1);
+import path25 from "node:path";
+var SIGNAL_FILE = ".gaia/audit/specialist-audit-signal.json";
+var PREVIOUS_SIGNAL_FILE = ".gaia/audit/full-audit-signal.json";
+var signalFileSchema = external_exports.object({
+  maintainerPaths: external_exports.array(external_exports.string().min(1)).optional(),
+  paths: external_exports.array(external_exports.string().min(1)),
+  schema: external_exports.literal(1)
+});
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === SIGNAL_FILE || file2 === PREVIOUS_SIGNAL_FILE || trustedMachineryPaths.some(
+  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
+);
+var MAXIMUM_NAMED_PATHS = 3;
+var invalidSignal = (file2, detail) => ({
+  message: `${file2} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
+  ok: false
+});
+var readSignalGlobs = (effects, machineryRoot) => {
+  const current = effects.readFile(path25.join(machineryRoot, SIGNAL_FILE));
+  const file2 = current === void 0 ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
+  const text = current ?? effects.readFile(path25.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
+  if (text === void 0) return { globs: [], ok: true };
+  let json2;
+  try {
+    json2 = JSON.parse(text);
+  } catch (error62) {
+    return invalidSignal(
+      file2,
+      error62 instanceof Error ? error62.message : "bad JSON"
+    );
+  }
+  const parsed = signalFileSchema.safeParse(json2);
+  if (!parsed.success) {
+    return invalidSignal(file2, parsed.error.issues[0]?.message ?? "bad schema");
+  }
+  return {
+    globs: [...parsed.data.paths, ...parsed.data.maintainerPaths ?? []],
+    ok: true
+  };
+};
+var signalFileProblem = (effects, machineryRoot) => {
+  const result = readSignalGlobs(effects, machineryRoot);
+  return result.ok ? void 0 : result.message;
+};
+var configuredGlobs = (context) => {
+  const result = readSignalGlobs(context.effects, context.machineryRoot);
+  if (!result.ok) throw new Error(result.message);
+  return result.globs;
+};
+var firedPathsOf = (context) => {
+  const diff = git(
+    context,
+    ...gitZArgs("diff", [
+      "--name-only",
+      "--no-renames",
+      `${context.base}...HEAD`
+    ])
+  );
+  if (diff.exitCode !== 0) return void 0;
+  const globs = configuredGlobs(context);
+  const configured = globs.length === 0 ? () => false : (0, import_picomatch2.default)(globs, { dot: true });
+  return splitZStream(diff.stdout).filter(
+    (file2) => configured(file2) || isMachinery(file2)
+  );
+};
+var pathReasons = (fired) => {
+  if (fired === void 0) return ["the changed paths could not be read"];
+  const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
+  const more = fired.length - named.length;
+  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
+};
+var resolvedOutcomes = /* @__PURE__ */ new Set([
+  "fixed",
+  "refuted"
+]);
+var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
+var findingReasons = (unresolved, findings) => {
+  const severe = unresolved.map(
+    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+  );
+  const security = findings.filter((finding) => finding.isSecurity).length;
+  return security > 0 ? [
+    ...severe,
+    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
+  ] : severe;
+};
+var countWhere = (findings, keep) => findings.filter(keep).length;
+var specialistAuditSignal = (context, findings) => {
+  const firedPaths = firedPathsOf(context);
+  const unresolved = findings.filter(isUnresolvedSevere);
+  const reasons = [
+    ...pathReasons(firedPaths),
+    ...findingReasons(unresolved, findings)
+  ];
+  return {
+    findingCounts: {
+      critical: countWhere(
+        unresolved,
+        (finding) => finding.severity === "Critical"
+      ),
+      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
+      security: countWhere(findings, (finding) => finding.isSecurity)
+    },
+    firedPaths,
+    isFired: reasons.length > 0,
+    reasons
+  };
+};
+
 // src/audit/default-flow.ts
 var defaultFlowSteps = {
   challengeFindings,
@@ -31815,7 +31708,7 @@ var autonomyFacts = (context) => {
       "-c",
       '. "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
-      path27.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path26.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
@@ -31989,10 +31882,10 @@ var runGatePaths = (args, io = realIo) => {
 };
 
 // src/audit/isolation.ts
-import path29 from "node:path";
+import path28 from "node:path";
 
 // src/audit/child-permissions.ts
-import path28 from "node:path";
+import path27 from "node:path";
 var DRIVER_OWNED_FILES = [
   "brief.md",
   "calls/**",
@@ -32013,7 +31906,7 @@ var DRIVER_OWNED_FILES = [
   "write-settings.json"
 ];
 var UNREADABLE_BY_CHILDREN = "calls/**";
-var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path28.join(auditFolder, file2)})`;
+var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path27.join(auditFolder, file2)})`;
 var denyPrivateReads = (auditFolder) => ({
   permissions: {
     deny: [permissionRule("Read", auditFolder, UNREADABLE_BY_CHILDREN)]
@@ -32092,7 +31985,7 @@ var localProviderSettings = (effects, mainRoot) => {
   ]);
   if (tracked2.exitCode === 0) return {};
   const local = parseSettings(
-    effects.readFile(path29.join(mainRoot, LOCAL_SETTINGS)),
+    effects.readFile(path28.join(mainRoot, LOCAL_SETTINGS)),
     `your ${LOCAL_SETTINGS}`
   );
   return {
@@ -32102,7 +31995,7 @@ var localProviderSettings = (effects, mainRoot) => {
 };
 var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
   const committed = parseSettings(
-    effects.readFile(path29.join(machineryRoot, ".claude/settings.json")),
+    effects.readFile(path28.join(machineryRoot, ".claude/settings.json")),
     "the merge base's .claude/settings.json"
   );
   const local = localProviderSettings(effects, mainRoot);
@@ -32116,16 +32009,16 @@ var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
     ...settings,
     hooks: rewriteHookCommands(
       settings.hooks,
-      path29.join(machineryRoot, ".claude/hooks")
+      path28.join(machineryRoot, ".claude/hooks")
     )
   };
 };
 var baseInstructions = (effects, machineryRoot) => {
-  const rootInstructions = path29.join(machineryRoot, "CLAUDE.md");
+  const rootInstructions = path28.join(machineryRoot, "CLAUDE.md");
   const listed = effects.run("find", [
     machineryRoot,
     "-path",
-    path29.join(machineryRoot, ".gaia"),
+    path28.join(machineryRoot, ".gaia"),
     "-prune",
     "-o",
     "-type",
@@ -32143,7 +32036,7 @@ var baseInstructions = (effects, machineryRoot) => {
   return [rootInstructions, ...others].map((file2) => ({ file: file2, text: effects.readFile(file2) })).filter(
     (entry) => entry.text !== void 0
   ).map(
-    ({ file: file2, text }) => `# ${path29.relative(machineryRoot, file2)}
+    ({ file: file2, text }) => `# ${path28.relative(machineryRoot, file2)}
 
 ${text.trim()}
 `
@@ -32152,8 +32045,8 @@ ${text.trim()}
 var removeChildSettings = (effects, auditFolder) => {
   effects.run("rm", [
     "-f",
-    path29.join(auditFolder, "write-settings.json"),
-    path29.join(auditFolder, "read-only-settings.json")
+    path28.join(auditFolder, "write-settings.json"),
+    path28.join(auditFolder, "read-only-settings.json")
   ]);
 };
 var writeChildIsolation = (effects, {
@@ -32161,7 +32054,7 @@ var writeChildIsolation = (effects, {
   machineryRoot,
   mainRoot
 }) => {
-  const writeSettingsFile = path29.join(auditFolder, "write-settings.json");
+  const writeSettingsFile = path28.join(auditFolder, "write-settings.json");
   const instructions = baseInstructions(effects, machineryRoot);
   effects.writeFile(
     writeSettingsFile,
@@ -32177,7 +32070,7 @@ var writeChildIsolation = (effects, {
     OWNER_ONLY
   );
   if (instructions === "") return { writeSettingsFile };
-  const instructionsFile = path29.join(auditFolder, "instructions.md");
+  const instructionsFile = path28.join(auditFolder, "instructions.md");
   effects.writeFile(instructionsFile, instructions);
   return { instructionsFile, writeSettingsFile };
 };
@@ -32192,16 +32085,16 @@ var writeReadOnlySettings = (effects, {
   mainRoot,
   root
 }) => {
-  const library = path29.join(
+  const library = path28.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-child.sh"
   );
-  const guard2 = path29.join(
+  const guard2 = path28.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-guard.sh"
   );
-  const attempt = path29.join(auditFolder, "read-only-attempt");
-  const settingsFile = path29.join(auditFolder, "read-only-settings.json");
+  const attempt = path28.join(auditFolder, "read-only-attempt");
+  const settingsFile = path28.join(auditFolder, "read-only-settings.json");
   effects.mkdir(attempt);
   const printed = effects.run("bash", [
     "-c",
@@ -32236,6 +32129,163 @@ var writeReadOnlySettings = (effects, {
     OWNER_ONLY
   );
   return settingsFile;
+};
+
+// src/audit/preflight.ts
+import path29 from "node:path";
+var pullRequestSchema = external_exports.object({
+  baseRefName: external_exports.string(),
+  headRefOid: external_exports.string(),
+  state: external_exports.string()
+});
+var refuse = (message) => ({ message, ok: false });
+var git2 = (effects, root, args) => effects.run("git", ["-C", root, ...args]).stdout.trim();
+var checkClaudeVersion = (effects) => {
+  const version2 = effects.run("claude", ["--version"]).stdout.trim();
+  return isVersionAtLeast(version2, CLAUDE_VERSION_FLOOR) ? void 0 : `claude ${version2 || "is missing"}; the audit needs ${CLAUDE_VERSION_FLOOR} or later`;
+};
+var isSameRepository = (effects, { machineryRoot, root }, pr) => effects.run(
+  "bash",
+  [
+    "-c",
+    '. "$1" && gaia_pr_is_cross_repository "$2"',
+    "cross-repo",
+    path29.join(machineryRoot, ".claude/hooks/lib/cross-repo-refusal.sh"),
+    String(pr)
+  ],
+  { cwd: root }
+).exitCode === 1;
+var normalizedBranch = (effects, mainRoot, branch) => {
+  const key = effects.run("bash", [
+    "-c",
+    '. "$1" && gaia_branch_normalize "$2"',
+    "branch-normalize",
+    path29.join(mainRoot, ".gaia/scripts/branch-name-lib.sh"),
+    branch
+  ]).stdout.trim();
+  return key.startsWith("/") || key.split("/").includes("..") ? "" : key;
+};
+var fetchBranch = (effects, root, branch) => runBounded({ effects, root }, GH_TIMEOUT_SECONDS, [
+  "git",
+  "-C",
+  root,
+  "fetch",
+  "--no-tags",
+  "origin",
+  branch
+]);
+var BUNDLE_PATH = ".gaia/cli/gaia";
+var defaultBranchRefs = (effects, mainRoot) => {
+  const named = git2(effects, mainRoot, [
+    "symbolic-ref",
+    "--quiet",
+    "--short",
+    "refs/remotes/origin/HEAD"
+  ]);
+  return named === "" ? ["origin/main", "origin/master"] : [named];
+};
+var driverContentProblem = (effects, { driver, mainRoot }) => {
+  const candidates = defaultBranchRefs(effects, mainRoot);
+  const running = git2(effects, mainRoot, ["hash-object", "--", driver]);
+  let fetchFailure = "";
+  for (const ref of candidates) {
+    const fetched = fetchBranch(effects, mainRoot, ref.slice("origin/".length));
+    if (fetched.exitCode !== 0) {
+      fetchFailure = ` (git fetch of ${ref} failed, so that ref may be stale)`;
+    }
+    const committed = git2(effects, mainRoot, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${ref}:${BUNDLE_PATH}`
+    ]);
+    if (committed !== "") {
+      return committed === running ? void 0 : `the main checkout's ${BUNDLE_PATH} is not the one committed on ${ref}; check out and pull the default branch there, then run the audit again${fetchFailure}`;
+    }
+  }
+  return `cannot read ${BUNDLE_PATH} on ${candidates.join(" or ")} to check the running driver against it${fetchFailure}`;
+};
+var checkPreflight = (effects, options) => {
+  const { isSpecialist, mainRoot, pr, root } = options;
+  if (git2(effects, root, ["status", "--porcelain", "--untracked-files=no"])) {
+    return refuse("commit or discard tracked changes first");
+  }
+  const branch = git2(effects, root, ["branch", "--show-current"]);
+  if (branch === "") return refuse("HEAD is detached; check out the PR branch");
+  const view = effects.run(
+    "gh",
+    ["pr", "view", String(pr), "--json", "baseRefName,headRefOid,state"],
+    { cwd: root }
+  );
+  const parsed = pullRequestSchema.safeParse(
+    view.exitCode === 0 ? parseJson(view.stdout) : void 0
+  );
+  if (!parsed.success) return refuse(`cannot read PR ${pr} with gh`);
+  if (parsed.data.state !== "OPEN") return refuse(`PR ${pr} is not open`);
+  const head = git2(effects, root, ["rev-parse", "HEAD"]);
+  if (head !== parsed.data.headRefOid) {
+    return refuse(
+      `local HEAD ${head.slice(0, 9)} is not PR ${pr}'s head ${parsed.data.headRefOid.slice(0, 9)}; push or pull first`
+    );
+  }
+  if (options.baseBranch !== void 0 && options.baseBranch !== parsed.data.baseRefName) {
+    return refuse(
+      `--base ${options.baseBranch} is not PR ${pr}'s base ${parsed.data.baseRefName}`
+    );
+  }
+  const baseBranch = parsed.data.baseRefName;
+  fetchBranch(effects, root, baseBranch);
+  const mergeBase = effects.run("git", [
+    "-C",
+    root,
+    "merge-base",
+    `origin/${baseBranch}`,
+    "HEAD"
+  ]);
+  if (mergeBase.exitCode !== 0) {
+    return refuse(`no merge base with origin/${baseBranch}`);
+  }
+  const branchKey = normalizedBranch(effects, mainRoot, branch);
+  if (branchKey === "") return refuse(`cannot normalize branch ${branch}`);
+  const runFolder = path29.join(mainRoot, ".gaia/local/runs", branchKey);
+  const auditFolder = path29.join(
+    runFolder,
+    "audit",
+    effects.now().toISOString().replaceAll(":", "-")
+  );
+  const base = mergeBase.stdout.trim();
+  effects.mkdir(auditFolder);
+  const machinery = materializeMachinery(effects, { auditFolder, base, root });
+  if (!machinery.ok) return refuse(machinery.message);
+  const { machineryRoot } = machinery;
+  if (!isSameRepository(effects, { machineryRoot, root }, pr)) {
+    return refuse(
+      `PR ${pr} is from a fork, or gh could not say; GAIA never audits a fork PR locally`
+    );
+  }
+  const accept2 = { base, effects, mainRoot, pr };
+  const isEndedByAccept = didParkRunEveryStage(accept2) && acceptedPark(accept2, head) !== void 0;
+  const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head, {
+    isEveryRowRequired: isEndedByAccept
+  });
+  if (problem !== void 0) return refuse(problem);
+  return {
+    ok: true,
+    value: {
+      auditFolder,
+      base,
+      branch,
+      machineryRoot,
+      preAuditHead: head,
+      runFolder
+    }
+  };
+};
+var runPreflight = (effects, options) => {
+  const { driver, mainDriver } = options;
+  return mainDriver !== "" && driver === mainDriver ? checkPreflight(effects, options) : refuse(
+    `run the main checkout's own driver, ${mainDriver || "<main checkout>/.gaia/cli/gaia"}, not ${driver}`
+  );
 };
 
 // src/audit/price-calls.ts

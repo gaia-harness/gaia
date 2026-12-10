@@ -443,6 +443,22 @@ describe('after the bound', () => {
     ]);
   });
 
+  test('a park on the CI fix records that its stages were cut short', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical'}],
+          kind: 'new-failures',
+        },
+      ],
+      judge: {'ci-fix-review#1': {decision: 'park', reasoning: 'open hole'}},
+      reviews: {'ci-fix-review': [{severity: 'Major'}]},
+    });
+
+    await parksWith(run, /the judge parked/);
+    expect(run.context.state.isEveryStageRun).toBe(false);
+  });
+
   test('CI still red after its fix parks', async () => {
     const red: ScriptedCi = {
       findings: [{file: 'Lint', severity: 'Critical'}],

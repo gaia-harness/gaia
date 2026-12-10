@@ -454,6 +454,9 @@ else
   elif [ ! -x "$verified_root/.gaia/cli/gaia" ]; then
     printf 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit\n'
     verify_skip line-limit ".gaia/cli/gaia not found or not executable"
+  elif [ -z "$merge_base" ]; then
+    # The rules report nothing without a base, which would print as a PASS.
+    verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
   else
     verify_line_limit_base="$merge_base"
     verify_run_check line-limit "$verified_root" "$merge_base" "" ""

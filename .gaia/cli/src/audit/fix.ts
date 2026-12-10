@@ -13,7 +13,11 @@ import {
   excludeUntracked,
 } from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
-import {readEnforcementPaths, routeUnfixable} from './fix-routing.js';
+import {
+  enforcementPromptList,
+  readEnforcementPaths,
+  routeUnfixable,
+} from './fix-routing.js';
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
@@ -197,7 +201,7 @@ const fixAndCommit = async (
     readPrompt(session.context, 'fixer', {
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
-      ENFORCEMENT_PATHS: enforcementPaths.join(', '),
+      ENFORCEMENT_PATHS: enforcementPromptList(enforcementPaths),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),

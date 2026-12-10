@@ -315,9 +315,10 @@ jobs:
       # and falls back to the head's.
       #
       # The harness line-limit rules compare each file with its size at the
-      # base branch's tip, which this pull-request checkout (the merge of the
-      # pull request into that tip) grows from. Off a pull request the base is
-      # HEAD itself, so they report nothing.
+      # first parent of this pull-request checkout (the merge of the pull
+      # request into the base branch), the base the merge was built on; the
+      # branch's tip may have moved since. Off a pull request the base is HEAD
+      # itself, so they report nothing.
       - if: steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch'
         name: Fitness lint over GAIA's harness
         env:
@@ -331,7 +332,7 @@ jobs:
             # A failed fetch stops the job: falling back to the head's file
             # here would let a pull request choose its own suppressions.
             git fetch --no-tags --depth=1 origin "refs/heads/$BASE_REF"
-            base=$(git rev-parse FETCH_HEAD)
+            base=$(git rev-parse 'HEAD^1')
             if git cat-file -e "FETCH_HEAD:.claude/gaia-fitness.json" 2>/dev/null; then
               git show "FETCH_HEAD:.claude/gaia-fitness.json" > "$suppressions"
               echo "Using the suppressions from the base branch."

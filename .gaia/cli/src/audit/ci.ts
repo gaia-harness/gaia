@@ -122,11 +122,14 @@ const failureLogTail = (
  * Why an audit may not start on `head`: a required check red, cancelled or
  * not yet finished there. The CI wait lists a check already red at the
  * starting head as pre-existing and never fixes it, so a run started on one
- * is spent for nothing. Checks that cannot be read refuse too.
+ * is spent for nothing. Checks that cannot be read refuse too. With
+ * `isEveryRowRequired`, for a start that waits for no CI of its own, a
+ * required check with no run on the head refuses as well.
  */
 export const requiredChecksProblem = (
   context: CiReadContext,
-  head: string
+  head: string,
+  {isEveryRowRequired = false}: {isEveryRowRequired?: boolean} = {}
 ): string | undefined => {
   const required = readRequiredNames(context);
   const rows = readRows(context, head);
@@ -141,11 +144,12 @@ export const requiredChecksProblem = (
     return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
   }
 
-  // A check with no run on the head is not waited for, as in
+  // Otherwise a check with no run on the head is not waited for, as in
   // `settlePreAuditCi`: a path-filtered or renamed one never starts.
   const pending = required.find(
     (name) =>
-      stateOf(rows, name) === 'pending' && rows.some((row) => row.name === name)
+      stateOf(rows, name) === 'pending' &&
+      (isEveryRowRequired || rows.some((row) => row.name === name))
   );
 
   return pending === undefined ? undefined : (

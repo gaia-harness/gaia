@@ -508,6 +508,7 @@ real_fitness_cli() {
   [ "$status" -eq 1 ]
   has 'WARN  refs/remotes/origin/main not found: run git fetch origin main'
   has 'SKIP  bats selected: no merge base with refs/remotes/origin/main (run git fetch origin main)'
+  every_label_is SKIP line-limit
   has_line '^FAIL  01-files-present \([0-9]+s\)$'
   has '  reproduce: bash .gaia/tests/distribution/01-files-present.sh'
   lacks 'PRE-EXISTING'

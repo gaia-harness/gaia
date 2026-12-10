@@ -322,7 +322,7 @@ const verifierRefusals = (paths: readonly string[]): string =>
       'validate-paths',
       path.join(REPOSITORY_ROOT, '.gaia/scripts/audit-fix-verify-check-lib.sh'),
     ],
-    {encoding: 'utf8', input: `${paths.join('\n')}\n`}
+    {encoding: 'utf8', input: `${paths.join('\n')}\n`, timeout: 10_000}
   );
 
 test('addFindings makes a path under the worktree or the main checkout repo-relative, which the fix verifier accepts', () => {

@@ -1,4 +1,5 @@
 import {afterEach, describe, expect, test} from 'vitest';
+import {execGaiaGitRaw} from '../../util/git-env.js';
 import {runCheck} from '../check.js';
 import {
   createScratchProject,
@@ -97,6 +98,28 @@ describe('line-limit rules', () => {
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({rule_id: GROWTH, severity: 'error'});
     expect(finding?.message).toContain('from 400 to 501 lines');
+  });
+
+  test('a renamed file is measured against its size under the old path', () => {
+    const moved = '.gaia/scripts/example-core.sh';
+    const scratch = createScratchProject(
+      maintainerChange({[SCRIPT_PATH]: filler(450)}, {[moved]: filler(900)})
+    );
+
+    cleanups.push(scratch.cleanup);
+    execGaiaGitRaw(['-C', scratch.root, 'rm', '-q', SCRIPT_PATH], scratch.root);
+
+    const [finding, ...rest] = runCheck({
+      base: scratch.base,
+      catalog: LINE_LIMIT_RULES,
+      env: scratch.env,
+      root: scratch.root,
+      scope: 'all',
+    }).findings;
+
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({file: moved, rule_id: GROWTH});
+    expect(finding?.message).toContain('from 450 to 900 lines');
   });
 
   test('growth past a quarter that carries a file across the limit fails', () => {

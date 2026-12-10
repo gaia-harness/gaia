@@ -40,8 +40,19 @@ export const readEnforcementPaths = (
 };
 
 /**
+ * The fixer prompt's never-edit list. An unread list names where to read it,
+ * so the fixer never sees an empty one and edits a file the verifier refuses.
+ */
+export const enforcementPromptList = (
+  enforcementPaths: readonly string[]
+): string =>
+  enforcementPaths.join(', ') ||
+  'every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh (read it before your first edit)';
+
+/**
  * Takes out of `targets` each finding whose own file the fixer may not edit:
- * one on the verifier's enforcement list in every run, and, in an unattended
+ * one still absolute (outside the repository, which the verifier refuses), one
+ * on the verifier's enforcement list in every run, and, in an unattended
  * run, a confirmed protected path. Each gets the fixer's cannot_fix handling;
  * the rest are returned for the fixer. An unreadable protected set routes
  * nothing here: the fixer's own cannot_fix report fails closed on it.
@@ -52,6 +63,16 @@ export const routeUnfixable = (
   enforcementPaths: readonly string[]
 ): Finding[] =>
   targets.filter((finding) => {
+    // An empty file is not routed: a final-gate repair names none.
+    if (path.isAbsolute(finding.file)) {
+      applyCannotFix(context, finding, {
+        protectedPath: '',
+        reason: 'its file is outside the repository, which no fixer may edit',
+      });
+
+      return false;
+    }
+
     if (enforcementPaths.includes(finding.file)) {
       applyCannotFix(context, finding, {
         protectedPath: '',
