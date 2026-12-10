@@ -52,9 +52,9 @@ dead_paths() {
 
 @test "every path in the guidance resolves on the branch" {
   section_of "$DESCRIPTOR_PAGE" '## Adding an app or package' > "$BATS_TEST_TMPDIR/adding.md"
-  section_of "$CONVENTIONS_PAGE" '## 6. Monorepo retrofit playbook' > "$BATS_TEST_TMPDIR/section-six.md"
+  section_of "$CONVENTIONS_PAGE" '## 5. Monorepo retrofit playbook' > "$BATS_TEST_TMPDIR/retrofit-playbook.md"
   section_of "$CUSTOMIZING_PAGE" '## Structure tolerance' > "$BATS_TEST_TMPDIR/tolerance.md"
-  for file in "$RULE" "$DESCRIPTOR_PAGE" "$BATS_TEST_TMPDIR/section-six.md" "$BATS_TEST_TMPDIR/tolerance.md"; do
+  for file in "$RULE" "$DESCRIPTOR_PAGE" "$BATS_TEST_TMPDIR/retrofit-playbook.md" "$BATS_TEST_TMPDIR/tolerance.md"; do
     [ -s "$file" ]
     run dead_paths "$file"
     [ "$status" -eq 0 ]

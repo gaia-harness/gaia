@@ -13,8 +13,7 @@
 # at every find(1) precision.
 #
 # Variables set: ALF_ROOT (physical repo root, also the main checkout),
-# ALF_ORIGIN, ALF_BRANCH (raw), ALF_NORMALIZED_BRANCH (normalized branch),
-# ALF_COMMIT and ALF_TREE (HEAD after alf_commit).
+# ALF_ORIGIN, and ALF_COMMIT (HEAD after alf_commit).
 
 # alf_git <args...>: git in the fixture repo with a fixed identity.
 alf_git() {
@@ -63,10 +62,7 @@ alf_init() {
 
 # alf_branch <raw-name>: cut and check out a feature branch from main.
 alf_branch() {
-  ALF_BRANCH="$1"
-  alf_git checkout -q -b "$1" || return 1
-  ALF_NORMALIZED_BRANCH="${1#worktree-}"
-  ALF_NORMALIZED_BRANCH="${ALF_NORMALIZED_BRANCH//+//}"
+  alf_git checkout -q -b "$1"
 }
 
 # alf_set_line <path> <line> <text>: set one line, padding the file to it.
@@ -90,11 +86,11 @@ alf_fill() {
   while [ "$i" -le "$2" ]; do printf '%s %s\n' "$3" "$i" >>"$file_path"; i=$((i + 1)); done
 }
 
-# alf_commit [message]: commit everything; sets ALF_COMMIT and ALF_TREE.
+# alf_commit [message]: commit everything; sets ALF_COMMIT.
 alf_commit() {
   alf_git add -A && alf_git commit -q -m "${1:-change}" || return 1
+  # shellcheck disable=SC2034 # read by the suites that source this file
   ALF_COMMIT="$(alf_git rev-parse HEAD)"
-  ALF_TREE="$(alf_git rev-parse 'HEAD^{tree}')"
 }
 
 # alf_time <minutes>: a `touch -t` stamp that many minutes after the epoch.

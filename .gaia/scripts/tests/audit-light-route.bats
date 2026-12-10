@@ -61,10 +61,10 @@ expect_route() {
   [ "$output" = "$(printf '%s\t%s' "$1" "$2")" ] || { printf 'want %s %s, got: %s\n' "$1" "$2" "$output" >&2; return 1; }
 }
 
-# first_dispatch_route [extra args]: run the sandbox's router the way the
+# first_dispatch_route: run the sandbox's router the way the
 # audit driver does.
 first_dispatch_route() {
-  run bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --first-dispatch "$@"
+  run bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --first-dispatch
 }
 
 # reset_sandbox_to <sha>: put a sandbox back on <sha> with no local state.

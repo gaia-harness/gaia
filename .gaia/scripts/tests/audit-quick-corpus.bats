@@ -35,7 +35,6 @@ setup() {
   . "$REPO_ROOT/.claude/hooks/lib/audit-light-route-lib.sh"
   # shellcheck source=.claude/hooks/lib/audit-quick-classify-lib.sh
   . "$CLASSIFIER_LIB"
-  FRONTEND="code-audit-frontend"
   TAB="$(printf '\t')"
 }
 

@@ -42,7 +42,7 @@ AUDIT_MACHINERY_PATHS="$(cat <<'EOF'
 .github/audit/**
 .claude/agents/audit-refuter.md
 .gaia/scripts/audit-frontend-oracles.sh
-# The headless review's child, its permissions and bounds, and its read guard.
+# The headless review child, its permissions and bounds, and its read guard.
 .gaia/scripts/audit-code-review-child.sh
 .gaia/scripts/audit-code-review-guard.sh
 # gaia:maintainer-only:start
