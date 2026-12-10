@@ -130,7 +130,7 @@ jobs:
           # would read as no relevant change while its importers break.
           changed=$(set -o pipefail; git diff --name-only -z --no-renames "${CHECK_BASE}...HEAD" | tr '\0' '\n')
           pattern='^(apps|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.node-version)$|^\.gaia/packages\.json$|^\.github/workflows/tests\.yml$|^\.github/actions/gaia-apt-cache/|^\.gaia/scripts/frontend-lint-delta\.sh$'
-          if grep -qE "$pattern" <<<"$changed"; then
+          if grep -qE "$pattern" < <(printf '%s\n' "$changed"); then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"

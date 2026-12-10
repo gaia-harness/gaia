@@ -389,10 +389,12 @@ expect_decision() {
   setup_sandbox_repo
   commit_file package.json $'{\n"msw": "3.0.1"\n}'
   base="$(git -C "$SANDBOX" rev-parse HEAD)"
-  # The diff has to outgrow a pipe buffer: bash spools a here-string that large
-  # to a temporary file, and `ulimit -f 0` makes that write fail.
+  # The diff has to outgrow both a pipe buffer, past which bash 5.1+ spools a
+  # here-string to a temporary file, and the file-size limit, which makes that
+  # write fail. The limit is above zero because older bash spools every
+  # here-string, and the script's small ones have to succeed.
   commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
-  run bash -c 'trap "" XFSZ; ulimit -f 0; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
+  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
   [ "$status" -eq 0 ]
   [ "${lines[${#lines[@]} - 1]}" = "false" ]
 }

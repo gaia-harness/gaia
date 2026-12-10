@@ -97,7 +97,7 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/forensics-handoff"
           labels="$(gh issue view "$ISSUE_NUMBER" --json labels --jq '[.labels[].name] | join(",")')"
           echo "labels=$labels"
-          if grep -q ',gaia-triaged,' <<<",$labels,"; then
+          if grep -q ',gaia-triaged,' < <(printf '%s' ",$labels,"); then
             echo "already_triaged=true" >> "$GITHUB_OUTPUT"
             printf 'route=already-triaged\n' > "${RUNNER_TEMP}/forensics-handoff/route.env"
           else
