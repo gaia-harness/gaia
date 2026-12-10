@@ -1,13 +1,10 @@
 #!/usr/bin/env bats
 # .gaia/scripts/chore-deps-skip.sh: the shared chore(deps) predicate, and the
-# three CI workflow steps that feed it a changed-path list.
+# CI workflow steps that call it.
 #
-# The predicate itself decides on a subject plus a changed-path list on
-# stdin. Each workflow step is responsible for computing that list (a `git
-# diff` scoped to the right range) and handing it to the predicate as a
-# here-string, never a live pipe. The workflow tests below extract and
-# execute the real `run:` body from each workflow file against a sandbox
-# repo, so they exercise shipped code rather than a description of it.
+# The workflow tests below extract and execute the real `run:` body from each
+# workflow file against a sandbox repo, so they exercise shipped code rather
+# than a description of it.
 #
 # Assertion style per .claude/rules/bats-assertions.md.
 
@@ -438,9 +435,20 @@ predicate_without_temporary_files() {
   # above zero because older bash spools every here-string, and the registry
   # load's small ones have to succeed.
   commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
-  # stderr is split off: where SIGPIPE is ignored, the printf feeding a grep
-  # that exits on its match reports a broken pipe there.
-  run --separate-stderr bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
+  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
+  [ "$status" -eq 0 ]
+  [ "$output" = "false" ]
+}
+
+# bats test_tags=protected
+@test "--base: an msw bump does not skip when the diff holds a byte invalid in the locale" {
+  setup_sandbox_repo
+  # The byte sits on an unchanged line above the bump, so the diff reaches it
+  # before either msw line.
+  commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.2"\n}'
+  run env LC_ALL=en_US.UTF-8 bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
   [ "$status" -eq 0 ]
   [ "$output" = "false" ]
 }

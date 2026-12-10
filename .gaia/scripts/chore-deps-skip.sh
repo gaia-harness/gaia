@@ -13,9 +13,10 @@
 # Usage: bash .gaia/scripts/chore-deps-skip.sh <subject> <<<"$paths"
 # One path per line on stdin, blank lines ignored. This predicate drains all
 # of stdin on every path, including a non-matching title, so a pipefail
-# caller may pipe a live writer directly in with no SIGPIPE risk. The
-# prescribed form is still a here-string built from a variable first, so the
-# caller can tell a failed diff apart from an empty one.
+# caller may pipe a live writer directly in with no SIGPIPE risk. Still build
+# the list into a variable first, so the caller can tell a failed diff apart
+# from an empty one. A here-string of that variable that cannot be written
+# stops this script from running, so nothing prints `true`.
 #
 # A registry or descriptor that cannot be read prints `false` (not
 # dependency-only) with the reason on stderr; it never prints `true`.
@@ -103,15 +104,18 @@ case "$subject" in
       esac
     done < <(printf '%s\n' "$paths")
     if [ "$load_status" -eq 0 ] && [ "$saw_path" -eq 1 ] && [ "$manifest_only" -eq 1 ]; then
-      # With a base, only a grep miss (status 1) skips; an unreadable msw diff
-      # or a grep error is `false`. Process substitution needs no temporary
-      # file; a here-string can, and its failed write would read as a miss.
+      # With a base, only a miss (status 1) skips; an unreadable msw diff or a
+      # bad pattern is `false`. The match stays inside the shell: a redirection
+      # that feeds a reader and fails returns 1, the same as a miss. `LC_ALL=C`
+      # because in a UTF-8 locale an invalid byte can turn a match into a miss.
       msw_search_status=1
       if [ -n "$base" ]; then
         msw_search_status=2
         if msw_diff="$(git -C "$repo_root" diff --no-renames "${base}...HEAD" -- '*package.json' 2>/dev/null)"; then
           msw_search_status=0
-          grep -qE '^[+-][[:space:]]*"msw":' < <(printf '%s\n' "$msw_diff") || msw_search_status=$?
+          LC_ALL=C
+          msw_entry_ere=$'(^|\n)[+-][[:blank:]]*"msw":'
+          [[ "$msw_diff" =~ $msw_entry_ere ]] || msw_search_status=$?
         fi
       fi
       if [ "$msw_search_status" -eq 1 ]; then
