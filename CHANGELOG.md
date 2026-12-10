@@ -54,6 +54,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **The Shellcheck pin moves to 0.12.0:** the Tests workflow's shell lint, on unless `.gaia/project.json` sets `"shellcheck": false`, now installs 0.12.0, and your `/update-gaia` pull request re-lints all your own shell under it, so new warnings may appear. **Action required:** fix any the check reports, and upgrade your local copy to 0.12.0 so verdicts match, on Homebrew with `brew upgrade shellcheck` (#4121)
 - **`/gaia-codify` sees the audit's findings:** it reads them from the audit summary comment on each merged pull request, so findings that recur across `gaia audit run` audits can become a codify proposal.
 - **The style-level Shellcheck job blocks merges, and audits wait less on CI (maintainer repo only):** `Shellcheck (tracked *.sh + *.bats)` is a required check once a maintainer adds it to the `main` ruleset, and the slowest scripts bats shard is rebalanced (#4097)
 - **The merge gate trusts only an audit record it can vouch for:** it accepts a record only from the main checkout's own audit bundle, a clean record is written only after every GitHub step lands, and a confirmed Major on a protected path no longer slips through as a recorded leftover (#4072, #4077, #4080). **Action required:** run `gaia audit run` again on any open pull request audited clean before this version, since its record no longer clears the merge.

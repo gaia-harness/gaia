@@ -31,7 +31,7 @@ On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let t
 f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 'del(.audit_extra_units_per_pr, .audit_units_pool) + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
-Off. It removes only the switch fields and keeps any line field:
+Off. It removes the switch fields and the two retired audit keys, and keeps any line field:
 
 ```
 f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge, .audit_extra_units_per_pr, .audit_units_pool)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
@@ -65,7 +65,7 @@ Expiry is read against the clock on every call, never cached at session start. E
 
 A checkout still running an older reader (a linked worktree branched before this reader, an adopter not yet updated, a revert) reads a file carrying a usage line field as malformed, so switch off. Write the line fields only once every checkout using the switch runs this reader; removing them restores an older reader's live switch.
 
-The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_pool`, so a file holding either reads as switch off and both usage lines read the default `90`. Each command under [[#Turning it on and off]] drops them.
+The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_pool`, so a file holding either reads as switch off and both usage lines read the default `90`. The On and usage-line commands under [[#Turning it on and off]] drop them too.
 
 ## The SessionStart notice
 
