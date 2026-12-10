@@ -32181,9 +32181,8 @@ var writeReviewScope = (context, {
   const shown = paths.filter((file2) => !generated.has(file2));
   const diff = shown.length === 0 ? void 0 : git(
     context,
-    // The repository's own `-diff`, `binary` and `diff=<driver>`
-    // attributes would otherwise hide text files; git's content check
-    // still keeps a real binary out.
+    // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
+    // attributes would otherwise hide text files.
     `--attr-source=${EMPTY_TREE}`,
     "-c",
     `core.attributesFile=${attributesFile}`,
@@ -32199,8 +32198,13 @@ var writeReviewScope = (context, {
     ...shown.map((file2) => `:(literal)${file2}`)
   );
   if (diff !== void 0 && diff.exitCode !== 0) return void 0;
-  const generatedList = [...generated].map((file2) => `# Generated files changed (content not shown): ${file2}
-`).join("");
+  if (diff?.stdout.split("\n").some((line) => line.startsWith("Binary files "))) {
+    return void 0;
+  }
+  const generatedList = [...generated].map(
+    (file2) => `# Generated files changed (content not shown): ${JSON.stringify(file2)}
+`
+  ).join("");
   const contextFile = path28.join(context.auditFolder, `${label}-context.diff`);
   const priorFindingsFile = path28.join(
     context.auditFolder,

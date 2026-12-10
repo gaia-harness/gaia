@@ -54,7 +54,8 @@ const generatedPaths = (
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
  * review; files the merge base marks generated are listed by name only.
- * Undefined when git cannot read the diff or the merge base's attributes.
+ * Undefined when git cannot read the diff or the merge base's attributes, or
+ * reads a shown file as binary.
  */
 export const writeReviewScope = (
   context: FlowContext,
@@ -89,9 +90,8 @@ export const writeReviewScope = (
       undefined
     : git(
         context,
-        // The repository's own `-diff`, `binary` and `diff=<driver>`
-        // attributes would otherwise hide text files; git's content check
-        // still keeps a real binary out.
+        // The repository's own in-tree `-diff`, `binary` and `diff=<driver>`
+        // attributes would otherwise hide text files.
         `--attr-source=${EMPTY_TREE}`,
         '-c',
         `core.attributesFile=${attributesFile}`,
@@ -109,8 +109,22 @@ export const writeReviewScope = (
 
   if (diff !== undefined && diff.exitCode !== 0) return undefined;
 
+  // git's binary check (a NUL byte, UTF-16, or a `-diff` in
+  // `$GIT_DIR/info/attributes`, which `--attr-source` does not replace) would
+  // hide a text file's content, so a shown file git calls binary makes the
+  // scope unreadable and the review falls back to its unscoped range.
+  if (
+    diff?.stdout.split('\n').some((line) => line.startsWith('Binary files '))
+  ) {
+    return undefined;
+  }
+
+  // A name is quoted, since git allows a newline in one.
   const generatedList = [...generated]
-    .map((file) => `# Generated files changed (content not shown): ${file}\n`)
+    .map(
+      (file) =>
+        `# Generated files changed (content not shown): ${JSON.stringify(file)}\n`
+    )
     .join('');
 
   const contextFile = path.join(context.auditFolder, `${label}-context.diff`);

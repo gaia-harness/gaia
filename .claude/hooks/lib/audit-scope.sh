@@ -84,8 +84,8 @@ _AUDIT_SCOPE_GLOB_AWK='
 '
 
 # The jq program that flattens the definition into `<class>\t<glob>` records.
-# A schema other than 1, or a class that is not an array of strings, fails the
-# read: a definition this reader does not understand is unanswerable, never
+# A schema other than 1, or a class that is not an array of non-empty strings
+# (an empty glob matches every path), fails the read: a definition this reader does not understand is unanswerable, never
 # empty. `skip` marks an `audited` glob the release skip may drop.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _AUDIT_SCOPE_CLASSES_JQ='
@@ -93,7 +93,7 @@ _AUDIT_SCOPE_CLASSES_JQ='
   | . as $root
   | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull"] as $keys
   | ($keys[] | . as $key | ($root[$key] // []) as $value
-      | if ($value | type) != "array" or ($value | all(type == "string") | not) then error($key) else . end
+      | if ($value | type) != "array" or ($value | all(type == "string" and length > 0) | not) then error($key) else . end
       | $value[] | [$key, .]),
     (($root.releaseSkip // []) as $skip | ($root.audited // [])[] | select(. as $glob | $skip | index([$glob])) | ["skip", .])
   | @tsv

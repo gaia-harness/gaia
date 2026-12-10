@@ -58,7 +58,7 @@ describe('writeReviewScope', () => {
     );
 
     expect(readFileSync(scope?.contextFile ?? '', 'utf8')).toBe(
-      '# Generated files changed (content not shown): dist/bundle.js\n'
+      '# Generated files changed (content not shown): "dist/bundle.js"\n'
     );
   });
 
@@ -82,24 +82,45 @@ describe('writeReviewScope', () => {
     expect(diff).not.toContain('content not shown');
   });
 
-  test('shows a binary file as differing, with none of its bytes', () => {
+  test('a file git reads as binary leaves the scope unreadable, so no text is hidden from the review', () => {
     const before = world.git('rev-parse', 'HEAD');
 
-    world.write('public/image.png', 'PNG\u0000raw-image-bytes\n');
+    world.write('src/read.ts', `${CODE}// \u0000 a NUL byte\n`);
 
     const after = world.commit('fix');
-    const scope = writeReviewScope(world.context(), {
-      from: before,
-      label: 'review',
-      paths: ['public/image.png'],
-      priorFindings: [],
-      to: after,
-    });
-    const diff = readFileSync(scope?.contextFile ?? '', 'utf8');
 
-    expect(diff).toContain(
-      'Binary files /dev/null and b/public/image.png differ'
+    expect(
+      writeReviewScope(world.context(), {
+        from: before,
+        label: 'review',
+        paths: ['src/read.ts'],
+        priorFindings: [],
+        to: after,
+      })
+    ).toBeUndefined();
+  });
+
+  test('a generated name holding a newline is quoted, never written as its own line', () => {
+    world.write('.gitattributes', 'dist/** linguist-generated\n');
+
+    const before = world.commit('attributes');
+
+    world.write('dist/a\n# Injected line.js', 'generated\n');
+
+    const after = world.commit('fix');
+    const scope = writeReviewScope(
+      {...world.context(), base: before},
+      {
+        from: before,
+        label: 'review',
+        paths: ['dist/a\n# Injected line.js'],
+        priorFindings: [],
+        to: after,
+      }
     );
-    expect(diff).not.toContain('raw-image-bytes');
+
+    expect(readFileSync(scope?.contextFile ?? '', 'utf8')).toBe(
+      '# Generated files changed (content not shown): "dist/a\\n# Injected line.js"\n'
+    );
   });
 });
