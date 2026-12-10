@@ -65,7 +65,7 @@ GAIA maintainers: in this repository the job runs beside the maintainer shell ga
 
 ## Audit scope
 
-Shell files are in the `audited` class of `.gaia/audit/path-classes.json`, so a shell change is always in audit scope and never takes the light route ([[Code Audit Team#Labels]]).
+Shell files are in the `audited` class of `.gaia/audit/path-classes.json`, so a shell change is in audit scope and never takes the light route, except a shell file GAIA ships on a branch that applies a GAIA release (`releaseSkip`) ([[Code Audit Team#Labels]]).
 
 ## Pairs with
 
