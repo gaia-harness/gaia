@@ -64,13 +64,12 @@ patient_hook() {
 }
 
 # The first heredoc is cleared. The second holds the shapes the clearance
-# declines, so it pays the full arm, whose cost grows steeply with such a body:
-# it is kept short. That cost is the arm's heredoc view, whose time grows
-# superlinearly with a body's length; #4142 tracks its fix for 2.4.0, and until
-# then a long body of such shapes can outrun the deadline. A wall-clock deadline would fail either on a loaded host, so
-# both run the patient copy and each one's CPU time, best of three, is held to
-# two thirds of the deadline the hook under test sets. The UTF-8 locale is where
-# bash 3.2 handles a long text slowest.
+# declines, so it pays the full arm, whose heredoc view grows superlinearly
+# with such a body: it is kept short, since a long one can outrun the deadline
+# (#4142 tracks that cost). A wall-clock deadline would fail either on a loaded
+# host, so both run the patient copy and each one's CPU time, best of three, is
+# held to two thirds of the deadline the hook under test sets. The UTF-8 locale
+# is where bash 3.2 handles a long text slowest.
 @test "under autonomy, long read-only heredocs are allowed inside the gate's own deadline" {
   local cleared='' declined='' command index line attempt user system spent lowest utf8_locale deadline budget
   gate_fixture
