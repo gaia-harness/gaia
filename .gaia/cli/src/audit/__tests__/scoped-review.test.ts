@@ -1,7 +1,15 @@
 import {describe, expect, test} from 'vitest';
+import {publishVerdict} from '../publish.js';
+import {addFindings} from '../review.js';
 import {firstReviewRange, fixReviewRange} from '../scoped-review.js';
 import {fakeEffects, ok} from './fake-effects.js';
-import {AUDIT, flowContext, MACHINERY} from './fix-world.js';
+import {
+  AUDIT,
+  finding as buildFinding,
+  flowContext,
+  MACHINERY,
+} from './fix-world.js';
+import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 const ANCESTOR = 'a'.repeat(40);
 
@@ -114,8 +122,66 @@ describe('fixReviewRange', () => {
       )
     ).toEqual([
       {...finding, summary: 'claimed fixed'},
-      {...finding, summary: 'a secret'},
+      {...finding, security: true, summary: 'a secret'},
     ]);
+  });
+
+  test('a security finding reported again by the fix review stays off the pull request', () => {
+    const context = scopedContext();
+    const shared = {file: 'src/a.ts', line: 3, severity: 'Major' as const};
+    const secret = 'an expired token is accepted at the callback';
+    const plain = 'the list renders its rows twice';
+
+    context.state.findings = [
+      buildFinding({outcome: 'fixed', summary: plain}),
+      buildFinding({
+        id: 'review#2',
+        isSecurity: true,
+        outcome: 'fixed',
+        summary: secret,
+      }),
+      buildFinding({id: 'review#3', outcome: 'refuted', summary: 'refuted'}),
+    ];
+
+    fixReviewRange(context, 'fix-review-1', fix);
+
+    const handed = JSON.parse(
+      (context.effects as ReturnType<typeof fakeEffects>).files.get(
+        `${AUDIT}/fix-review-1-prior-findings.json`
+      ) ?? '[]'
+    ) as unknown[];
+
+    expect(handed).toEqual([
+      {...shared, summary: plain},
+      {...shared, security: true, summary: secret},
+    ]);
+
+    // The review reports every earlier finding again, as it was handed over.
+    const reported = addFindings(context, 'fix-review-1', handed);
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (isGh(call, 'repo')) return ok('owner/repository\n');
+
+        return isGh(call, 'pr', 'view') ? ok(`${HEAD}\n`) : undefined;
+      },
+    });
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: reported,
+        isReviewed: true,
+        reason: 'findings still stand',
+        verdict: 'parked',
+      })
+    );
+
+    const comment = effects.files.get(`${FOLDER}/pr-comment.md`);
+    const sent = JSON.stringify(effects.runs.map((run) => run.args));
+
+    expect(comment).toContain(plain);
+    expect(comment).not.toContain(secret);
+    expect(sent).not.toContain(secret);
   });
 
   test('a fix that touched an enforcement path re-reviews the whole branch', () => {

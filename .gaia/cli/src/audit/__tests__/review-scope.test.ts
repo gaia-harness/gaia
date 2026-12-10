@@ -16,6 +16,8 @@ describe('writeReviewScope', () => {
     // The reader's own diff settings must not change what a review reads.
     world.git('config', 'diff.external', 'echo external');
     world.git('config', 'color.diff', 'always');
+    // Nor may the repository's attributes hide the code.
+    world.write('.gitattributes', 'src/** -diff\n');
 
     const scope = writeReviewScope(world.context(), {
       from: before,

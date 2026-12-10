@@ -130,7 +130,7 @@ export const createTierWorld = () => {
     write('README.md', '# Repo\n');
     write(
       '.claude/rules/rule.md',
-      'Read wiki/concepts/Named Page.md first, then `wiki/concepts/Local Sync (Concept).md`.\n'
+      'Read wiki/concepts/Named Page.md first, then `wiki/concepts/Local Sync (Concept).md`.\nPages in wiki/concepts follow wiki/concepts/Followed Page.md.\n'
     );
     paths.base = commit('base');
     git('checkout', '-q', '-b', 'feature');

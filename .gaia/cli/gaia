@@ -28826,11 +28826,22 @@ var auditRecordSchema = external_exports.strictObject({
   route: external_exports.literal(recordRoutes),
   route_reason: external_exports.string(),
   schema: external_exports.literal(1),
-  /** The run left an unfixed security finding: the next run audits in full. */
+  /**
+   * The run left a security finding unfixed, or parked with its fix unread:
+   * the next run audits in full.
+   */
   security_park: external_exports.boolean().optional(),
   tier: external_exports.literal(auditTiers).optional(),
   verdict: external_exports.literal(recordVerdicts),
   written_at: external_exports.iso.datetime()
+});
+var auditParkSchema = external_exports.object({
+  head: external_exports.string(),
+  pr: external_exports.number(),
+  reviewed: external_exports.boolean().optional(),
+  security_park: external_exports.boolean().optional(),
+  verdict: external_exports.string(),
+  written_at: external_exports.string()
 });
 var recordDirectory = (mainRoot) => path12.join(mainRoot, ".gaia/local/protected/audit");
 
@@ -30206,7 +30217,7 @@ var readPathClasses = (effects, machineryRoot) => {
   };
 };
 var globMatcher = (patterns) => patterns.length === 0 ? () => false : (0, import_picomatch.default)([...patterns], { dot: true });
-var WIKI_PAGE_REFERENCE = /wiki\/(?:[\w.-]+\/)*[\w.-](?:[^\n`"'()[\]<>|*]|\([^\n`"'()/]*\))*?\.md/g;
+var WIKI_PAGE_REFERENCE = /wiki\/(?:[\w.-]+\/)*[\w.-](?:[^\n`"'()[\]<>|*/]|\([^\n`"'()/]*\))*?\.md/g;
 var instructionWikiPages = (context, instructionGlobs) => {
   if (instructionGlobs.length === 0) return /* @__PURE__ */ new Set();
   const result = git(
@@ -30598,7 +30609,7 @@ var stripYaml = (text) => {
 };
 
 // src/audit/prose-only.ts
-var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*ignore\b|\w-ignore\b|actionlint\s+ignore|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
+var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*ignore\b|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
 var JSDOC_TYPE = /@(?:type|typedef|template|satisfies|import|callback)\b|@(?:param|returns?|property|prop|this|enum)\s*\{/;
 var JAVASCRIPT_FAMILY = /\.(?:js|jsx|mjs|cjs)$/;
 var SCRIPT_FAMILY = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -30670,23 +30681,62 @@ var recordFor = (context, head) => {
   return record2?.pr === context.pr ? record2 : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
+var recordedHeads = (context) => {
+  const listed = context.effects.run("ls", [
+    "-1",
+    recordDirectory(context.mainRoot)
+  ]);
+  if (listed.exitCode !== 0) return [];
+  return listed.stdout.split("\n").flatMap((name) => /^record-([0-9a-f]{40})\.json$/.exec(name)?.[1] ?? []);
+};
+var readPark = (context, head) => {
+  const text = context.effects.readFile(
+    path21.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+  );
+  if (text === void 0) return { isUnreadable: false };
+  const json2 = parseJson(text);
+  const parsed = auditParkSchema.safeParse(json2);
+  if (parsed.success) {
+    return {
+      isUnreadable: false,
+      ...parsed.data.pr === context.pr ? { record: parsed.data } : {}
+    };
+  }
+  const owner = external_exports.object({ pr: external_exports.number() }).safeParse(json2);
+  return { isUnreadable: !owner.success || owner.data.pr === context.pr };
+};
+var mayHoldSecurityPark = (context, head) => {
+  const { isUnreadable: isUnreadable2, record: record2 } = readPark(context, head);
+  return isUnreadable2 || record2?.security_park === true;
+};
 var pullRequestRecords = (context) => {
   const directory = recordDirectory(context.mainRoot);
-  const listed = context.effects.run("ls", ["-1", directory]);
-  if (listed.exitCode !== 0) return [];
-  return listed.stdout.split("\n").filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map((name) => readRecord(context, path21.join(directory, name))).filter((record2) => record2?.pr === context.pr).toSorted(
+  return recordedHeads(context).map(
+    (head) => readRecord(context, path21.join(directory, `record-${head}.json`))
+  ).filter((record2) => record2?.pr === context.pr).toSorted(
     (first, second) => second.written_at.localeCompare(first.written_at)
   );
 };
-var securityParkedHead = (context) => {
-  const records = pullRequestRecords(context);
+var whySecurityParked = (context) => {
+  const records = [];
+  for (const recorded of recordedHeads(context)) {
+    const { isUnreadable: isUnreadable2, record: record2 } = readPark(context, recorded);
+    if (isUnreadable2) {
+      return `the record for ${recorded.slice(0, 9)} could not be read`;
+    }
+    if (record2 !== void 0) records.push(record2);
+  }
+  records.sort(
+    (first, second) => second.written_at.localeCompare(first.written_at)
+  );
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
-  return [
+  const parked = [
     records.find((record2) => record2.head === head),
     records.find(
-      (record2) => record2.verdict !== "interrupted" || record2.security_park === true
+      (record2) => record2.verdict !== "interrupted" && record2.reviewed === true || record2.security_park === true
     )
-  ].find((record2) => record2?.security_park === true)?.head;
+  ].find((record2) => record2?.security_park === true);
+  return parked === void 0 ? void 0 : `the run on ${parked.head.slice(0, 9)} parked on a security finding`;
 };
 var findAncestorRecord = (context, driver, accepts = () => true) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
@@ -30754,8 +30804,7 @@ var whyNeverNarrow = (context, classes) => {
   if (!hasDeltaPrompt(context)) {
     return "the merge base has no scoped review prompt";
   }
-  const parked = securityParkedHead(context);
-  return parked === void 0 ? void 0 : `the run on ${parked.slice(0, 9)} parked on a security finding`;
+  return whySecurityParked(context);
 };
 var planTier = (context, driver, { isSpecialist = false } = {}) => {
   const classes = readPathClasses(context.effects, context.machineryRoot);
@@ -32086,6 +32135,10 @@ var writeReviewScope = (context, {
     `core.attributesFile=${attributesFile}`,
     "diff",
     "--no-ext-diff",
+    // The repository's own `-diff`, `binary` and textconv attributes would
+    // otherwise show the reviewer no code.
+    "--text",
+    "--no-textconv",
     "--no-color",
     "--no-renames",
     "-W",
@@ -32122,7 +32175,10 @@ var toRecordFinding = ({
 var standingFindings = (findings) => findings.filter(
   (finding) => !finding.isSecurity && finding.outcome !== "fixed" && finding.outcome !== "refuted"
 ).map((finding) => toRecordFinding(finding));
-var fixReviewFindings = (findings) => findings.filter((finding) => finding.outcome !== "refuted").map((finding) => toRecordFinding(finding));
+var fixReviewFindings = (findings) => findings.filter((finding) => finding.outcome !== "refuted").map((finding) => ({
+  ...toRecordFinding(finding),
+  ...finding.isSecurity ? { security: true } : {}
+}));
 
 // src/audit/pr-review.ts
 var ATTEMPTS = 2;
@@ -35058,14 +35114,22 @@ var tierFields = (published, verdict) => {
     // No review runs in the prose tier, so what the ancestor left still stands.
     findings: [
       ...plan?.tier === "prose" ? plan.priorFindings : [],
-      ...standingFindings(published.findings)
+      // A fix no review read leaves `fixed` a claim, so the next delta
+      // re-checks those too.
+      ...unreadSince === void 0 ? standingFindings(published.findings) : fixReviewFindings(
+        published.findings.filter((finding) => !finding.isSecurity)
+      )
     ],
     pr_reviewed: published.isPrReviewed === true || isNarrow && plan.isPrReviewed,
     ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
     reviewed: isReviewed,
     ...isReviewed && unreadSince !== void 0 ? { reviewed_head: unreadSince } : {},
     ...published.isReviewed === true && !isReviewed ? { fix_unreviewed: true } : {},
-    security_park: verdict === "parked" && published.findings.some(isUnfixedSecurity),
+    // No security finding is carried forward, so one whose fix no review read
+    // counts as unfixed: only a full audit sees it again.
+    security_park: verdict === "parked" && published.findings.some(
+      (finding) => isUnfixedSecurity(finding) || isFixUnread && finding.isSecurity
+    ),
     tier: plan?.tier ?? "full"
   };
 };
@@ -35184,7 +35248,12 @@ var publishVerdict = (context, summary) => {
     }
   }
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings) : [];
+  const hadSecurityPark = mayHoldSecurityPark(
+    { effects, mainRoot, pr },
+    published.head
+  );
   const record2 = (verdict, reason) => {
+    const fields = tierFields(published, verdict);
     writeRecord(effects, mainRoot, {
       ...published.accepted.length === 0 ? {} : {
         accepted: published.accepted.map(({ finding, reason: why }) => ({
@@ -35192,10 +35261,10 @@ var publishVerdict = (context, summary) => {
           reason: why
         }))
       },
-      ...tierFields(published, verdict),
-      // An interrupted run settled nothing, so it may not clear a security park
-      // an earlier run recorded on this head.
-      ...verdict === "interrupted" && recordFor({ effects, mainRoot, pr }, published.head)?.security_park === true ? { security_park: true } : {},
+      ...fields,
+      // A run that was interrupted, reviewed nothing or left a fix unread may
+      // not clear a security park an earlier run recorded on this head.
+      ...hadSecurityPark && (verdict === "interrupted" || fields.reviewed !== true || published.isFixUnreviewed === true) ? { security_park: true } : {},
       audit_folder: auditFolder,
       base,
       cost_usd: Number(totalCost(published).toFixed(2)),

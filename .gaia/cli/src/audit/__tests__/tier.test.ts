@@ -82,6 +82,11 @@ describe('planTier', () => {
       'wiki/concepts/Local Sync (Concept).md',
       'Changed.\n',
     ],
+    [
+      'a wiki page named after a folder mention on its line',
+      'wiki/concepts/Followed Page.md',
+      'Changed.\n',
+    ],
   ])('%s is never the prose tier', (_kind, file, text) => {
     world.writeRecord({head: world.git('rev-parse', 'HEAD')});
     world.write(file, text);

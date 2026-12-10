@@ -1,7 +1,7 @@
 /** The record fields the next run plans its tier from. */
 import type {AuditSummary} from './comment.js';
 import type {AuditRecord} from './record.js';
-import {standingFindings} from './review-scope.js';
+import {fixReviewFindings, standingFindings} from './review-scope.js';
 import {isUnfixedSecurity} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 
@@ -62,7 +62,13 @@ export const tierFields = (
     // No review runs in the prose tier, so what the ancestor left still stands.
     findings: [
       ...(plan?.tier === 'prose' ? plan.priorFindings : []),
-      ...standingFindings(published.findings),
+      // A fix no review read leaves `fixed` a claim, so the next delta
+      // re-checks those too.
+      ...(unreadSince === undefined ?
+        standingFindings(published.findings)
+      : fixReviewFindings(
+          published.findings.filter((finding) => !finding.isSecurity)
+        )),
     ],
     pr_reviewed:
       published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
@@ -74,8 +80,14 @@ export const tierFields = (
     ...(published.isReviewed === true && !isReviewed ?
       {fix_unreviewed: true}
     : {}),
+    // No security finding is carried forward, so one whose fix no review read
+    // counts as unfixed: only a full audit sees it again.
     security_park:
-      verdict === 'parked' && published.findings.some(isUnfixedSecurity),
+      verdict === 'parked' &&
+      published.findings.some(
+        (finding) =>
+          isUnfixedSecurity(finding) || (isFixUnread && finding.isSecurity)
+      ),
     tier: plan?.tier ?? 'full',
   };
 };

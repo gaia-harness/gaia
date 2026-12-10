@@ -29,7 +29,7 @@ import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
-import {recordFor} from './tier.js';
+import {mayHoldSecurityPark} from './tier.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -236,7 +236,15 @@ export const publishVerdict = (
       numberStopping(published.stoppingFindings)
     : [];
 
+  // Read before this run's first write replaces the head's record.
+  const hadSecurityPark = mayHoldSecurityPark(
+    {effects, mainRoot, pr},
+    published.head
+  );
+
   const record = (verdict: RecordVerdict, reason: string): void => {
+    const fields = tierFields(published, verdict);
+
     writeRecord(effects, mainRoot, {
       ...(published.accepted.length === 0 ?
         {}
@@ -246,13 +254,14 @@ export const publishVerdict = (
             reason: why,
           })),
         }),
-      ...tierFields(published, verdict),
-      // An interrupted run settled nothing, so it may not clear a security park
-      // an earlier run recorded on this head.
+      ...fields,
+      // A run that was interrupted, reviewed nothing or left a fix unread may
+      // not clear a security park an earlier run recorded on this head.
       ...((
-        verdict === 'interrupted' &&
-        recordFor({effects, mainRoot, pr}, published.head)?.security_park ===
-          true
+        hadSecurityPark &&
+        (verdict === 'interrupted' ||
+          fields.reviewed !== true ||
+          published.isFixUnreviewed === true)
       ) ?
         {security_park: true}
       : {}),

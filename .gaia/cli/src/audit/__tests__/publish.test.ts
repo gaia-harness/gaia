@@ -778,6 +778,58 @@ describe('publishVerdict', () => {
     });
   });
 
+  test('a rerun that stopped before its review keeps the security park recorded for the head', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const file = `${recordDirectory('/main')}/record-${HEAD}.json`;
+    const context = contextFor(effects);
+
+    publishVerdict(
+      context,
+      summary({
+        findings: [finding({isSecurity: true, outcome: 'open'})],
+        isReviewed: true,
+        verdict: 'parked',
+      })
+    );
+    publishVerdict(
+      context,
+      summary({isReviewed: false, reason: 'driver error', verdict: 'parked'})
+    );
+
+    expect(JSON.parse(effects.files.get(file) ?? '{}')).toMatchObject({
+      reviewed: false,
+      security_park: true,
+    });
+  });
+
+  test('a park with a fix no review read keeps the claimed repairs for the next run', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: [
+          finding({outcome: 'fixed', summary: 'claimed fixed'}),
+          finding({id: 'review#2', isSecurity: true, outcome: 'fixed'}),
+        ],
+        isFixUnreviewed: true,
+        isReviewed: true,
+        reviewedHead: 'c'.repeat(40),
+        verdict: 'parked',
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({
+      findings: [{summary: 'claimed fixed'}],
+      security_park: true,
+    });
+  });
+
   test('the record carries the run cost the comment prices', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 

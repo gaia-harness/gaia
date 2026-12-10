@@ -51,6 +51,51 @@ describe('planTier: the seeding record', () => {
     });
   });
 
+  const unreviewed = {
+    head: 'f'.repeat(40),
+    reviewed: false,
+    verdict: 'parked' as const,
+    written_at: '2026-12-10T02:00:00.000Z',
+  };
+
+  test.each([
+    ['carries fields this driver does not know', {added_later: true}, []],
+    ['is followed by one whose run reviewed nothing', {}, [unreviewed]],
+  ])(
+    'a security park whose record %s audits in full',
+    (_kind, extra, newer) => {
+      const parked = 'e'.repeat(40);
+
+      world.writeRecord({head: world.git('rev-parse', 'HEAD')});
+      world.writeRecord({
+        head: parked,
+        security_park: true,
+        verdict: 'parked',
+        written_at: '2026-12-10T01:00:00.000Z',
+        ...extra,
+      });
+
+      for (const later of newer) world.writeRecord(later);
+
+      commitFix();
+
+      expect(planTier(world.context(), DRIVER).reason).toBe(
+        `the run on ${parked.slice(0, 9)} parked on a security finding`
+      );
+    }
+  );
+
+  test('a record whose park fields do not parse audits in full', () => {
+    const head = world.git('rev-parse', 'HEAD');
+
+    world.writeRecord({head, security_park: 'yes' as never});
+    commitFix();
+
+    expect(planTier(world.context(), DRIVER).reason).toBe(
+      `the record for ${head.slice(0, 9)} could not be read`
+    );
+  });
+
   test.each([
     ['another pull request', {pr: 8}],
     ['another driver', {driver: '/branch/.gaia/cli/gaia'}],

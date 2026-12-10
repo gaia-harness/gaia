@@ -107,6 +107,22 @@ describe('whyNotProse: changes that are not', () => {
       '# renovate: datasource=npm depName=x\na: 1\n',
       'a.yml changes a directive comment',
     ],
+    ...[
+      'stylelint-disable',
+      'markdownlint-disable-next-line',
+      'yamllint disable-line',
+      'pylint: disable=x',
+      'hadolint ignore=DL3008',
+      'noqa',
+      'gitleaks:allow',
+      'pragma: allowlist secret',
+    ].map((marker) => [
+      `the \`${marker}\` marker`,
+      'a.yml',
+      'a: 1\n',
+      `a: 1 # ${marker}\n`,
+      'a.yml changes a directive comment',
+    ]),
     [
       'a bundler ignore comment',
       'a.ts',

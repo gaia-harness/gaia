@@ -41,6 +41,10 @@ export const writeReviewScope = (
     `core.attributesFile=${attributesFile}`,
     'diff',
     '--no-ext-diff',
+    // The repository's own `-diff`, `binary` and textconv attributes would
+    // otherwise show the reviewer no code.
+    '--text',
+    '--no-textconv',
     '--no-color',
     '--no-renames',
     '-W',
@@ -95,10 +99,14 @@ export const standingFindings = (
 /**
  * The findings a fix review re-checks: all but the refuted ones. A `fixed`
  * outcome is only the fixer's claim, which is what the review is there to test.
+ * A security finding keeps its mark, so one reported again stays unpublished.
  */
 export const fixReviewFindings = (
   findings: readonly Finding[]
-): RecordFinding[] =>
+): (RecordFinding & {security?: true})[] =>
   findings
     .filter((finding) => finding.outcome !== 'refuted')
-    .map((finding) => toRecordFinding(finding));
+    .map((finding) => ({
+      ...toRecordFinding(finding),
+      ...(finding.isSecurity ? {security: true as const} : {}),
+    }));

@@ -61,7 +61,10 @@ export const auditRecordSchema = z.strictObject({
   route: z.literal(recordRoutes),
   route_reason: z.string(),
   schema: z.literal(1),
-  /** The run left an unfixed security finding: the next run audits in full. */
+  /**
+   * The run left a security finding unfixed, or parked with its fix unread:
+   * the next run audits in full.
+   */
   security_park: z.boolean().optional(),
   tier: z.literal(auditTiers).optional(),
   verdict: z.literal(recordVerdicts),
@@ -69,6 +72,19 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/**
+ * The fields park detection reads. Loose, so a record another driver wrote with
+ * more fields still shows its park.
+ */
+export const auditParkSchema = z.object({
+  head: z.string(),
+  pr: z.number(),
+  reviewed: z.boolean().optional(),
+  security_park: z.boolean().optional(),
+  verdict: z.string(),
+  written_at: z.string(),
+});
 
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>
