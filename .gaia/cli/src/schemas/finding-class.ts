@@ -16,8 +16,9 @@
  *   oracle: `isOracleFindingClass` stays false for it.
  * - Holistic / rule / workflow subagent buckets carry a CLOSED controlled
  *   vocabulary (the `as const` unions below). A holistic, rule, or workflow
- *   finding only becomes a countable class once it has a seeded member; an
- *   unseeded member is rejected so free-text drift never reaches the tally.
+ *   finding only becomes a countable class once its class is a seeded member:
+ *   `isValidFindingClass` rejects an unseeded one, and the tally counts it
+ *   under `holistic/unclassified`.
  * - A project extends both through `.gaia/finding-classes.json`: extra closed
  *   classes and extra open oracle prefixes, read by
  *   `readProjectFindingClasses` and passed as an optional vocabulary.
@@ -113,8 +114,10 @@ export const HOLISTIC_FINDING_CLASSES = [
 export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
 
 /**
- * Dedup-key fallback for an out-of-scope finding that maps to no seeded
- * finding_class.
+ * The class for an out-of-scope finding that fits no seeded finding_class, the
+ * dedup-key fallback for a class the filing check rejects, and the codify
+ * tally's bucket for any class `isValidFindingClass` rejects, an unseeded
+ * closed-bucket member included.
  *
  * This sits outside the closed finding_class vocabulary on purpose, so
  * `isValidFindingClass` rejects it and it is never a draftable candidate. The
@@ -124,8 +127,8 @@ export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
  * severity, never on this constant, and treating it as a "classless,
  * therefore assume the worst" trigger would divert every out-of-scope
  * finding on a public repo and file none of them. The fail-safe trigger is
- * an absent or malformed `finding_class`, never `holistic/unclassified`. See
- * the file-tech-debt skill (`.claude/skills/file-tech-debt/SKILL.md`).
+ * an absent or malformed `finding_class`, never `holistic/unclassified` by
+ * itself. See the file-tech-debt skill (`.claude/skills/file-tech-debt/SKILL.md`).
  */
 export const OUT_OF_SCOPE_FALLBACK_FINDING_CLASS = 'holistic/unclassified';
 
@@ -260,8 +263,9 @@ const CLOSED_SLUG_MAX_LENGTH = 128;
 
 /**
  * True when the debt filer may file under `value`: a valid class, or a
- * well-shaped slug in a closed bucket. An unseeded closed member never counts
- * in the tally, but its shape carries no free text, so it is not malformed.
+ * well-shaped slug in a closed bucket. The tally counts an unseeded closed
+ * member only as the fallback class, but its shape carries no free text, so it
+ * is not malformed.
  */
 export const isFileableFindingClass = (
   value: string,

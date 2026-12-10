@@ -3,10 +3,11 @@
  * the vocabulary (the built-in buckets widened by the project's
  * `.gaia/finding-classes.json`), 1 when it is not. `--filing` also accepts an
  * unseeded, well-shaped closed-bucket class. The shell filer asks this instead
- * of restating the buckets. An unreadable project vocabulary answers 1, so a
- * caller that diverts on an invalid class fails closed. Outside a git tree
- * there is no project vocabulary, and the built-in one answers. Inside one, a
- * root git cannot resolve counts as an unreadable vocabulary.
+ * of restating the buckets. An unreadable project vocabulary answers 1, so the
+ * debt filer treats every class as malformed and every finding as
+ * security-class. Outside a git tree there is no project vocabulary, and the
+ * built-in one answers. Inside one, a root git cannot resolve counts as an
+ * unreadable vocabulary.
  */
 import {existsSync} from 'node:fs';
 import path from 'node:path';
