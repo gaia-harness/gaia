@@ -579,7 +579,7 @@ run_merge_hook_library_absent() {
   local libname="$1" command="$2" json stage
   stage="$BATS_TEST_TMPDIR/staged-hooks-${libname}"
   if [ ! -d "$stage" ]; then
-    cp -r "$(dirname "$HOOK_ABSOLUTE_PATH")" "$stage"
+    cp -R "$(dirname "$HOOK_ABSOLUTE_PATH")" "$stage"
     rm -f "$stage/lib/$libname"
   fi
   json=$(jq -nc --arg c "$command" '{tool_name:"Bash", tool_input:{command:$c}}')
@@ -612,7 +612,7 @@ run_merge_hook_staged_root() {
   stage="$BATS_TEST_TMPDIR/staged-root-${libname:-intact}"
   if [ ! -d "$stage" ]; then
     mkdir -p "$stage/.claude" "$stage/.gaia"
-    cp -r "$(dirname "$HOOK_ABSOLUTE_PATH")" "$stage/.claude/hooks"
+    cp -R "$(dirname "$HOOK_ABSOLUTE_PATH")" "$stage/.claude/hooks"
     ln -sfn "$HOME_ROOT/.gaia/scripts" "$stage/.gaia/scripts"
     [ -z "$libname" ] || rm -f "$stage/.claude/hooks/lib/$libname"
   fi

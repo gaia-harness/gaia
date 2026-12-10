@@ -53,7 +53,7 @@
 # Why a repo-authored gate rather than a linter setting: three oracles were
 # measured against the shape and none of them sees it.
 #
-#   - shellcheck 0.11.0 at severity `style`, the strictest floor
+#   - shellcheck 0.12.0 at severity `style`, the strictest floor
 #     .gaia/tests/shell-lint.sh uses, exits 0 on the snippet above. SC2181 fires
 #     on `if [ $? -ne 0 ]` after a PLAIN COMMAND and it does still fire on that
 #     spelling here, but a capture into a variable draws nothing, and shellcheck

@@ -706,7 +706,7 @@ EOF
     [ -n "$label" ] || continue
     printf '%s\n' "$profile_text" >"$profile_dir/.claude.json"
     rm -rf "$MAIN/.gaia/local"
-    rm -f "$scratch"/*
+    rm -f "${scratch:?}"/*
     rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day "$percentage" "$reset"
 
     dispatch_hook "$now"

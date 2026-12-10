@@ -157,7 +157,7 @@ jobs:
       # depending on which machine ran it.
       #
       # The digest is pinned, not just the version. A GitHub release TAG is mutable
-      # (an asset can be deleted and re-uploaded under the same `v0.11.0`), so
+      # (an asset can be deleted and re-uploaded under the same `v0.12.0`), so
       # pinning the version alone would still let a compromised upstream feed this
       # job an arbitrary binary that the next step then executes. Verify the tarball
       # against SHELLCHECK_SHA256 BEFORE extracting it, and never pipe the download
@@ -166,13 +166,16 @@ jobs:
       #
       # To bump: change SHELLCHECK_VERSION, recompute the digest
       #   curl -fsSL <url> | shasum -a 256
-      # and update SHELLCHECK_PIN in .gaia/tests/shell-lint.sh to match. The guard
-      # below fails the job if the two drift apart, so they cannot silently diverge.
+      # and update SHELLCHECK_PIN in .gaia/tests/shell-lint.sh, SHELLCHECK_VERSION
+      # and SHELLCHECK_SHA256 in .github/workflows/tests.yml, and the `--version`
+      # stubs in .gaia/scripts/tests/shell-lint.bats and shell-lint-bash32.bats to
+      # match. The guard below fails the job if shell-lint.sh or tests.yml drifts
+      # from this step; it does not read the stubs.
       - if: steps.filter.outputs.shell == 'true' || github.event_name == 'workflow_dispatch'
         name: Install shellcheck (pinned + digest-verified)
         env:
-          SHELLCHECK_VERSION: '0.11.0'
-          SHELLCHECK_SHA256: '8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198'
+          SHELLCHECK_VERSION: '0.12.0'
+          SHELLCHECK_SHA256: '28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754'
         run: |
           set -euo pipefail
           pin="$(awk -F= '/^SHELLCHECK_PIN=/{print $2; exit}' .gaia/tests/shell-lint.sh)"
@@ -180,6 +183,13 @@ jobs:
             echo "::error::shellcheck pin drift: workflow pins ${SHELLCHECK_VERSION}, .gaia/tests/shell-lint.sh pins ${pin}" >&2
             exit 1
           fi
+          for name in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
+            other="$(sed -n "s/^ *${name}: '\([^']*\)'.*/\1/p" .github/workflows/tests.yml)"
+            if [ "$other" != "${!name}" ]; then
+              echo "::error::shellcheck pin drift: ${name} is ${!name} here, '${other}' in .github/workflows/tests.yml" >&2
+              exit 1
+            fi
+          done
           url="https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
           curl -fsSL "$url" -o shellcheck.tar.xz
           echo "${SHELLCHECK_SHA256}  shellcheck.tar.xz" | sha256sum -c -
