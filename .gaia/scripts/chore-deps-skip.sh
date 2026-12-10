@@ -109,7 +109,7 @@ case "$subject" in
       # reader and fails returns 1, the same as a miss. `LC_ALL=C` because in a
       # UTF-8 locale an invalid byte can turn a match into a miss. `--no-color`,
       # `--no-ext-diff`, `--no-textconv` and `--text` keep git config and
-      # attributes from replacing or omitting the text.
+      # attributes from replacing, coloring or omitting the text.
       msw_search_status=1
       if [ -n "$base" ]; then
         msw_search_status=2
