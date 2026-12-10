@@ -8,7 +8,8 @@
 # it sources, and the program sets in write-programs.sh, named so a change to
 # one of them selects this suite. The cases about what the hook itself then
 # allows or denies drive .claude/hooks/autonomy-gate.sh, or the copy
-# AUTONOMY_GATE_HOOK names.
+# AUTONOMY_GATE_HOOK names; the long-heredoc case always drives a copy of the
+# repo's hook with a raised deadline.
 #
 # Each clearance case runs under /bin/bash and `bash`: on a Mac /bin/bash is
 # bash 3.2, whose splitting and here-strings differ; Linux CI runs bash 5 twice.
