@@ -229,7 +229,7 @@ describe('line-limit rules', () => {
       scratch.root
     ).trim();
 
-    // As in a partial or shallow clone: the tree lists the file, its blob is gone.
+    // As in a partial (blob-filtered) clone: the tree lists the file, its blob is gone.
     rmSync(
       path.join(scratch.root, '.git/objects', blob.slice(0, 2), blob.slice(2))
     );

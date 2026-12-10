@@ -163,6 +163,9 @@ auditors:
       # The awk programs the shell scripts load are executed code that no
       # `*.sh` glob reaches.
       - ".gaia/scripts/lib/*.awk"
+      # The jq programs the test runner loads from its helpers folder, executed
+      # code for the same reason.
+      - ".gaia/tests/helpers/*.jq"
       - ".claude/hooks/**/*.sh"
       - ".github/**/*.sh"
       - ".github/**/*.bats"

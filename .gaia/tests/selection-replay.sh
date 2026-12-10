@@ -113,7 +113,7 @@ python3 -c 'import yaml' >/dev/null 2>&1 || die 'python3 needs PyYAML to read th
 sharder="$repo/.gaia/tests/bats-shards.sh"
 selector="$repo/.gaia/scripts/bats-suites-for-change.sh"
 classifier="$repo/.gaia/tests/bats-change-scope.sh"
-mark_library="$repo/.gaia/tests/helpers/verify-harness-bats-lib.sh"
+mark_library="$repo/.gaia/tests/helpers/bats-mark-patterns.sh"
 workflow="$repo/.github/workflows/audit-ci-tests.yml"
 for required in "$sharder" "$selector" "$classifier" "$mark_library" "$workflow"; do
   [ -f "$required" ] || die "missing in $repo: ${required#"$repo"/}"

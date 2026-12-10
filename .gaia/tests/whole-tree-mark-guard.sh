@@ -5,12 +5,12 @@
 # A test is whole-tree when its outcome depends on tracked files it does not
 # name. The change selector (.gaia/scripts/bats-suites-for-change.sh) picks a
 # suite only when the suite names a changed file, so a whole-tree test is never
-# picked by it. The mark makes the verification runner's branch whole-tree step
-# run the test. It comes in two bats-native spellings: a test tag on the line
-# above one `@test` marks that test, a file tag before the first `@test` marks
-# every test in the suite. The canonical patterns the runner discovers are the
+# picked by it. The mark makes CI's change-scoped bats legs run the test. It
+# comes in two bats-native spellings: a test tag on the line above one `@test`
+# marks that test, a file tag before the first `@test` marks every test in the
+# suite. The canonical patterns CI's sharder discovers are the
 # verify_whole_tree_*_mark_pattern variables in
-# .gaia/tests/helpers/verify-harness-bats-lib.sh, read from there, never
+# .gaia/tests/helpers/bats-mark-patterns.sh, read from there, never
 # restated here.
 #
 # Recognized idioms and calls (the ONLY ones this guard recognizes). First the
@@ -175,10 +175,10 @@ case "$GAIA_AWK_STATUS" in
     ;;
 esac
 
-# shellcheck source=.gaia/tests/helpers/verify-harness-bats-lib.sh
-. "$_gaia_guard_script_directory/helpers/verify-harness-bats-lib.sh" 2>/dev/null
+# shellcheck source=.gaia/tests/helpers/bats-mark-patterns.sh
+. "$_gaia_guard_script_directory/helpers/bats-mark-patterns.sh" 2>/dev/null
 if [ -z "${verify_whole_tree_file_mark_pattern:-}" ] || [ -z "${verify_whole_tree_test_mark_pattern:-}" ]; then
-  echo "whole-tree-mark-guard: the mark patterns did not load from $_gaia_guard_script_directory/helpers/verify-harness-bats-lib.sh" >&2
+  echo "whole-tree-mark-guard: the mark patterns did not load from $_gaia_guard_script_directory/helpers/bats-mark-patterns.sh" >&2
   exit 2
 fi
 

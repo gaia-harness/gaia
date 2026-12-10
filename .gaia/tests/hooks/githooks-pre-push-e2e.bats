@@ -257,7 +257,7 @@ path_without() {
 
   [ ! -e "$staging/.githooks/pre-push" ]
   [ ! -e "$staging/.gaia/tests/verify-harness.sh" ]
-  [ ! -e "$staging/.gaia/tests/helpers/verify-pass-record.sh" ]
+  [ ! -e "$staging/.gaia/tests/helpers/verify-run-record.sh" ]
   [ ! -e "$staging/.gaia/tests/whole-tree-mark-guard.sh" ]
 
   manifest_hooks="$(jq -r '.files | keys[] | select(startswith(".githooks/"))' "$staging/.gaia/manifest.json" | LC_ALL=C sort)"

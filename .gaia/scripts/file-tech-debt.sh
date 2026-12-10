@@ -20,7 +20,8 @@
 # probe: stdout `present` (exit 0), `absent` (10) or `transient` (11), usage 2.
 #   absent is a definitive answer (repo unresolvable, gh unauthenticated,
 #   Issues disabled, viewer lacks write permission); transient is a timeout,
-#   rate limit, 5xx or any answer that cannot be classified.
+#   rate limit, 5xx or any answer that cannot be classified. A transient answer,
+#   from probe or file, names the gh call and its error on stderr.
 # screen: stdout `clear` (exit 0) or `security <trigger>` (exit 1). Triggers:
 #   flag-true, flag-absent, flag-non-boolean, severity-critical,
 #   issue-severity-critical, secret-shaped, class-absent, class-malformed.
@@ -239,9 +240,17 @@ screen_trigger() {
 gh_output=""
 gh_error=""
 gh_status=0
+gh_call=""
+
+# report_transient <detail>: names the gh call behind a transient answer, on
+# stderr, so stdout stays the one-word answer and the log says what failed.
+report_transient() {
+  printf 'file-tech-debt: transient: %s: %s\n' "$gh_call" "$1" >&2
+}
 
 # run_gh <args...>: runs gh once, capturing stdout, stderr and the status.
 run_gh() {
+  gh_call="gh $1 $2"
   gh_output="$(gh "$@" 2>"$work_directory/gh-error")"
   gh_status=$?
   gh_error="$(cat "$work_directory/gh-error" 2>/dev/null)"
@@ -254,15 +263,13 @@ classify_gh_failure() {
   local lowered
   lowered="$(printf '%s' "$gh_error" | tr '[:upper:]' '[:lower:]')"
   case "$lowered" in
-    *"rate limit"* | *"timeout"* | *"timed out"* | *"http 5"* | *"http 429"* | *"abuse"* | *"temporarily"*)
-      printf 'transient\n'
-      return 0
-      ;;
+    *"rate limit"* | *"timeout"* | *"timed out"* | *"http 5"* | *"http 429"* | *"abuse"* | *"temporarily"*) ;;
     *"gh auth login"* | *"gh_token"* | *"not logged"* | *"authentication"* | *"http 401"* | *"http 404"* | *"could not resolve to a repository"* | *"none of the git remotes"* | *"not a git repository"* | *"has disabled issues"* | *"issues are disabled"*)
       printf 'absent\n'
       return 0
       ;;
   esac
+  report_transient "$gh_error"
   printf 'transient\n'
 }
 
@@ -275,7 +282,8 @@ probe_backend() {
     return 0
   fi
   issues_enabled="$(printf '%s' "$gh_output" | jq -r '.hasIssuesEnabled | if type == "boolean" then tostring else "unknown" end' 2>/dev/null)"
-  permission="$(printf '%s' "$gh_output" | jq -r 'if has("viewerPermission") | not then "unknown" else .viewerPermission | if type == "string" then . elif . == null then "null" else "unknown" end end' 2>/dev/null)"
+  # `gh repo view --json` prints GraphQL's null permission as the empty string.
+  permission="$(printf '%s' "$gh_output" | jq -r 'if has("viewerPermission") | not then "unknown" else .viewerPermission | if . == null or . == "" then "null" elif type == "string" then . else "unknown" end end' 2>/dev/null)"
   case "$issues_enabled" in
     false)
       printf 'absent\n'
@@ -283,6 +291,7 @@ probe_backend() {
       ;;
     true) ;;
     *)
+      report_transient "unclassified hasIssuesEnabled in: $gh_output"
       printf 'transient\n'
       return 0
       ;;
@@ -299,11 +308,13 @@ probe_backend() {
     # that grant fails the create itself.
     null)
       if [ "${GITHUB_ACTIONS:-}" != true ]; then
+        report_transient "null viewerPermission outside GitHub Actions"
         printf 'transient\n'
         return 0
       fi
       ;;
     *)
+      report_transient "unclassified viewerPermission $permission in: $gh_output"
       printf 'transient\n'
       return 0
       ;;
@@ -516,8 +527,13 @@ finish_diverted() {
 # fetch_lists: the open and closed tech-debt lists into the work directory.
 # Sets list_status: 0 ok, 1 gh could not answer.
 fetch_lists() {
-  gaia_debt_list_read "$repo" open "$work_directory/open.json" 2>"$work_directory/gh-error" || return 1
-  gaia_debt_list_read "$repo" closed "$work_directory/closed.json" 2>"$work_directory/gh-error" || return 1
+  local list_state
+  for list_state in open closed; do
+    gaia_debt_list_read "$repo" "$list_state" "$work_directory/$list_state.json" 2>"$work_directory/gh-error" && continue
+    gh_call="gh api (tech-debt issues, $list_state)"
+    report_transient "$(cat "$work_directory/gh-error" 2>/dev/null)"
+    return 1
+  done
   return 0
 }
 
@@ -625,8 +641,11 @@ cmd_file() {
     elif [ "$sensitive" -eq 1 ]; then
       finish_diverted "$security_trigger"
     elif [ "$gh_status" -eq 0 ]; then
+      gh_call="gh repo view"
+      report_transient "returned no nameWithOwner"
       finish_transient
     else
+      gh_call="gh repo view"
       case "$(classify_gh_failure)" in
         absent) finish_absent ;;
         *) finish_transient ;;
@@ -757,7 +776,7 @@ cmd_file() {
   esac
 
   run_gh label list --repo "$repo" --limit 200 --json name --jq '.[].name'
-  [ "$gh_status" -eq 0 ] || { [ "$sensitive" -eq 1 ] && finish_diverted "$security_trigger"; finish_transient; }
+  [ "$gh_status" -eq 0 ] || { [ "$sensitive" -eq 1 ] && finish_diverted "$security_trigger"; report_transient "$gh_error"; finish_transient; }
   local present_labels="$gh_output"
 
   # The last gh call before the first write.

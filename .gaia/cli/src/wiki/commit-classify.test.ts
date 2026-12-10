@@ -19,6 +19,11 @@ import {committedFrontendDescriptor} from '../util/package-fixture.js';
 import {run} from './commit-classify.js';
 import type {CommitClassification} from './commit-classify.js';
 
+// Every test and setup here runs real git: the slowest test, 25 commits, takes
+// about 0.9 s alone and timed out under parallel machine load, so the 5 s
+// default and 10 s hook default are raised to a budget a loaded run fits.
+vi.setConfig({hookTimeout: 30_000, testTimeout: 30_000});
+
 type Sandbox = {
   cleanup: () => void;
   commit: (message: string, files: Record<string, string>) => string;
