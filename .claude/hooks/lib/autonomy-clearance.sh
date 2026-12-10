@@ -106,9 +106,10 @@ _gaia_autonomy_clearance_reads_only() {
 # the mkdir, rm or touch that heads their `&&` chain, and runs past a newline
 # only through a quote or a trailing backslash. So a line starting that way is
 # tested alone, with its `<<`; once it holds a quote (a quoted delimiter apart),
-# a backtick or a trailing backslash, every later line is tested too.
+# a backtick or a trailing backslash, it and every later line are tested as one
+# string, since the pattern's blank class also matches a newline.
 _gaia_autonomy_clearance_unmasked() {
-  local line stripped spanning=0
+  local line stripped shorter spanning=0 tail=''
   local opener='^[[:blank:]]*((cat|tee)[[:blank:]]|(mkdir|rm|touch)([[:blank:]&\\]|$))'
   local delimiter='<<-?[[:blank:]]*('\''[A-Za-z0-9_.-]+'\''|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)'
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
@@ -121,14 +122,25 @@ _gaia_autonomy_clearance_unmasked() {
     if [ "$spanning" -eq 0 ]; then
       [[ "$line" =~ $opener ]] || continue
       stripped="$line"
-      while [[ "$stripped" =~ $delimiter ]]; do stripped="${stripped/"${BASH_REMATCH[0]}"/}"; done
+      # A removal that changes nothing would loop until the gate's deadline; the
+      # delimiter it leaves in place only widens what is tested.
+      while [[ "$stripped" =~ $delimiter ]]; do
+        shorter="${stripped/"${BASH_REMATCH[0]}"/}"
+        [ "$shorter" != "$stripped" ] || break
+        stripped="$shorter"
+      done
       case "$stripped" in
         *[\'\"\`]* | *\\) spanning=1 ;;
-        *) case "$line" in *'<<'*) ;; *) continue ;; esac ;;
+        *)
+          case "$line" in *'<<'*) ;; *) continue ;; esac
+          ! [[ "$line" =~ $_GAIA_VA_REDIRECT_REGEX ]] || return 1
+          continue
+          ;;
       esac
     fi
-    ! [[ "$line" =~ $_GAIA_VA_REDIRECT_REGEX ]] || return 1
+    tail+="$line"$'\n'
   done
+  ! [[ "$tail" =~ $_GAIA_VA_REDIRECT_REGEX ]]
 }
 
 # _gaia_autonomy_clearance_arm_forms <text>: rc 0 when C1 holds for the
