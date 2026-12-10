@@ -31004,8 +31004,18 @@ var addFindings = (context, source, raw) => {
   findings.push(...added);
   return added;
 };
+var handedSecurityFiles = (context) => new Set(
+  context.state.findings.filter((finding) => finding.isSecurity && finding.outcome !== "refuted").map((finding) => finding.file)
+);
+var markSecurity = (findings, securityFiles) => {
+  for (const finding of findings) {
+    if (securityFiles.has(finding.file)) finding.isSecurity = true;
+  }
+  return findings;
+};
 var runReview = async (context, { label, scope, step }, range) => {
   const prompt = reviewPrompt(context, { range, scope, step });
+  const securityFiles = scope === void 0 ? /* @__PURE__ */ new Set() : handedSecurityFiles(context);
   const attempts = [
     { label, step },
     { label: `${label} (retry)`, step: `${step}-retry` }
@@ -31021,7 +31031,10 @@ var runReview = async (context, { label, scope, step }, range) => {
     });
     const raw = result.isOk ? lastJsonArray(result.result) : void 0;
     if (raw !== void 0) {
-      const findings = addFindings(context, step, raw);
+      const findings = markSecurity(
+        addFindings(context, step, raw),
+        securityFiles
+      );
       context.state.isReviewed = true;
       context.state.isFixUnreviewed = false;
       context.state.unreadFixIds = [];
@@ -32162,7 +32175,7 @@ var writeReviewScope = (context, {
 }) => {
   const attributesFile = path28.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, ATTRIBUTES);
-  const generated = generatedPaths(context, to, paths);
+  const generated = generatedPaths(context, context.base, paths);
   if (generated === void 0) return void 0;
   const shown = paths.filter((file2) => !generated.has(file2));
   const diff = shown.length === 0 ? void 0 : git(

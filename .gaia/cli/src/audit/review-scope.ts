@@ -53,7 +53,8 @@ const generatedPaths = (
 /**
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
- * review; generated files are listed by name only. Undefined when the diff
+ * review; files the merge base marks generated are listed by name only.
+ * Undefined when the diff
  * cannot be read.
  */
 export const writeReviewScope = (
@@ -76,7 +77,9 @@ export const writeReviewScope = (
 
   context.effects.writeFile(attributesFile, ATTRIBUTES);
 
-  const generated = generatedPaths(context, to, paths);
+  // The merge base's attributes, never the reviewed revision's: a branch that
+  // marks its own file generated would otherwise hide its content.
+  const generated = generatedPaths(context, context.base, paths);
 
   if (generated === undefined) return undefined;
 

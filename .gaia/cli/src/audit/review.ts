@@ -255,6 +255,29 @@ export const addFindings = (
   return added;
 };
 
+// The files of the security findings a scoped review is handed (every one
+// but the refuted, as `fixReviewFindings` hands them). The model's own
+// `security` echo is not trusted to keep a re-reported one unpublished, so any
+// finding in such a file is marked security: over-marking keeps a finding
+// local, which is the safe direction.
+const handedSecurityFiles = (context: FlowContext): Set<string> =>
+  new Set(
+    context.state.findings
+      .filter((finding) => finding.isSecurity && finding.outcome !== 'refuted')
+      .map((finding) => finding.file)
+  );
+
+const markSecurity = (
+  findings: Finding[],
+  securityFiles: ReadonlySet<string>
+): Finding[] => {
+  for (const finding of findings) {
+    if (securityFiles.has(finding.file)) finding.isSecurity = true;
+  }
+
+  return findings;
+};
+
 /**
  * Reviews `range` once, retrying an unreadable answer once before parking;
  * with a scope, only its hunks and the findings it re-checks.
@@ -265,6 +288,8 @@ export const runReview = async (
   range: string
 ): Promise<Finding[]> => {
   const prompt = reviewPrompt(context, {range, scope, step});
+  const securityFiles =
+    scope === undefined ? new Set<string>() : handedSecurityFiles(context);
   const attempts = [
     {label, step},
     {label: `${label} (retry)`, step: `${step}-retry`},
@@ -284,7 +309,10 @@ export const runReview = async (
     const raw = result.isOk ? lastJsonArray(result.result) : undefined;
 
     if (raw !== undefined) {
-      const findings = addFindings(context, step, raw);
+      const findings = markSecurity(
+        addFindings(context, step, raw),
+        securityFiles
+      );
 
       context.state.isReviewed = true;
       context.state.isFixUnreviewed = false;

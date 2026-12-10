@@ -300,6 +300,41 @@ test('findings are added open with an unknown severity as Major, a default categ
   expect(context.state.findings).toEqual(findings);
 });
 
+test('a scoped review marks a finding in a file a handed security finding names as security, whatever the model echoes', async () => {
+  const {context, effects} = setup({
+    results: [
+      reviewAnswer([
+        {file: 'src/a.ts', severity: 'Major', summary: 'reported again'},
+        {file: 'src/b.ts', severity: 'Minor', summary: 'unrelated'},
+      ]),
+    ],
+  });
+
+  effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/review-delta.md`,
+    '{{CONTEXT_FILE}} {{PRIOR_FINDINGS_FILE}}\n'
+  );
+  context.state.findings = addFindings(context, 'review', [
+    {file: 'src/a.ts', security: true, severity: 'Major', summary: 'secret'},
+  ]);
+  context.state.findings[0]!.outcome = 'fixed';
+
+  const findings = await runReview(
+    context,
+    {
+      label: 'Fix review',
+      scope: {contextFile: '/c.diff', priorFindingsFile: '/p.json'},
+      step: 'fix-review-1',
+    },
+    'before...after'
+  );
+
+  expect(findings.map(({file, isSecurity}) => [file, isSecurity])).toEqual([
+    ['src/a.ts', true],
+    ['src/b.ts', false],
+  ]);
+});
+
 test('addFindings numbers on from the findings a source already has', () => {
   const {context} = setup();
 
