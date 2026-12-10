@@ -1,10 +1,10 @@
 /**
  * The mechanical proof that a change is prose only: every changed file is
- * Markdown outside the instruction set, or code whose text with comments and
+ * Markdown, or code whose text with comments and
  * meaningless whitespace removed is the same on both sides and whose changed
  * comments carry no directive. MDX holds code, so it is not Markdown here. A
  * proof the scanners cannot give is a refusal, never a pass: a wrong "prose
- * only" skips the review of a code change.
+ * only" lets a code change commit as a prose fix.
  */
 import {stripShell} from './comment-strip-shell.js';
 import {stripYaml} from './comment-strip-yaml.js';
@@ -137,7 +137,6 @@ export type ProseCandidate = {
   /** Passes a JSX file whose changed lines are provably all comments. */
   canProveJsxComments?: boolean;
   file: string;
-  isInstruction: boolean;
 };
 
 /** Why one changed file is not prose only, or undefined when it is. */
@@ -146,9 +145,7 @@ export const whyNotProse = ({
   before,
   canProveJsxComments = false,
   file,
-  isInstruction,
 }: ProseCandidate): string | undefined => {
-  if (isInstruction) return `${file} is instruction prose`;
   if (file.endsWith('.md')) return undefined;
 
   // An added or deleted code file is a code change, readable or not.

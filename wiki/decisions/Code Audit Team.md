@@ -10,7 +10,7 @@ tags: [decision, claude, audit]
 
 # Code Audit Team
 
-`.gaia/audit/path-classes.json` is the audit's one path-class definition: named glob classes that decide which changed paths are in audit scope and how a first audit routes. It routes; it dispatches nothing. The review itself is `gaia audit run` ([[Audit Driver]]).
+`.gaia/audit/path-classes.json` is the audit's one path-class definition: named glob classes that decide which changed paths are in audit scope and how an audit routes. It routes; it dispatches nothing. The review itself is `gaia audit run` ([[Audit Driver]]).
 
 ## Path classes
 

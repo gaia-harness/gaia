@@ -31048,10 +31048,8 @@ var whyNotProse = ({
   after,
   before,
   canProveJsxComments = false,
-  file: file2,
-  isInstruction
+  file: file2
 }) => {
-  if (isInstruction) return `${file2} is instruction prose`;
   if (file2.endsWith(".md")) return void 0;
   if (before === void 0 || after === void 0) {
     return `${file2} is added or deleted`;
@@ -31215,8 +31213,7 @@ var proseOnlyCheck = (context) => {
       after: context.effects.readFile(path22.join(context.root, file2)),
       before: showAt(context, "HEAD", file2),
       canProveJsxComments: true,
-      file: file2,
-      isInstruction: false
+      file: file2
     });
     if (why !== void 0) return needsCode(why);
   }

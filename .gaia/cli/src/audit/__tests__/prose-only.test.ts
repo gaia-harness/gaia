@@ -4,9 +4,8 @@ import {whyNotProse} from '../prose-only.js';
 const proven = (
   file: string,
   before: string,
-  after: string,
-  isInstruction = false
-): string | undefined => whyNotProse({after, before, file, isInstruction});
+  after: string
+): string | undefined => whyNotProse({after, before, file});
 
 describe('whyNotProse: changes that are prose only', () => {
   test.each([
@@ -446,19 +445,12 @@ describe('whyNotProse: changes that are not', () => {
     }
   );
 
-  test('instruction prose is never prose only', () => {
-    expect(proven('.claude/rules/a.md', 'Old.\n', 'New.\n', true)).toBe(
-      '.claude/rules/a.md is instruction prose'
-    );
-  });
-
   test('an added or deleted file is never prose only', () => {
     expect(
       whyNotProse({
         after: '// new\n',
         before: undefined,
         file: 'a.ts',
-        isInstruction: false,
       })
     ).toBe('a.ts is added or deleted');
   });

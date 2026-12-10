@@ -290,7 +290,6 @@ export const proseOnlyCheck: FixTreeCheck = (context) => {
       before: showAt(context, 'HEAD', file),
       canProveJsxComments: true,
       file,
-      isInstruction: false,
     });
 
     if (why !== undefined) return needsCode(why);

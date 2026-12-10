@@ -72,7 +72,7 @@ const specialistGlobs = (context: FlowContext): readonly string[] => {
 };
 
 // An unreadable enforcement list fires nothing here: the fix verifier still
-// refuses an edit to a listed file, and the tier planner fails closed on it.
+// refuses an edit to a listed file.
 const firedPathsOf = (context: FlowContext): string[] | undefined => {
   const changed = changedPaths(context, `${context.base}...HEAD`);
 
