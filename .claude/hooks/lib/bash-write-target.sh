@@ -162,8 +162,8 @@ gaia_write_target_tokenize_command() {
     GAIA_WRITE_TARGET_UNREAD=1
     return 0
   }
-  command_lines=("${GAIA_SAFE_LINES[@]}")
-  for line in "${command_lines[@]}"; do
+  command_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${command_lines[@]+"${command_lines[@]}"}; do
     line="$continued$line"
     continued=""
     case "$line" in

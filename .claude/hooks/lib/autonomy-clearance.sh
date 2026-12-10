@@ -84,7 +84,7 @@ _gaia_autonomy_clearance_reads_only() {
   _gaia_autonomy_clearance_finds_none gaia_bash_command_writes_target "$1" _gaia_autonomy_clearance_operand || return 1
   shell_scan "$1" || return 1
   gaia_safe_read_lines "$SCAN_TARGETS" || return 1
-  for target in "${GAIA_SAFE_LINES[@]}"; do
+  for target in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     [ -z "$target" ] || _gaia_autonomy_clearance_finds_none _gaia_autonomy_clearance_operand "$target" || return 1
   done
   _gaia_autonomy_clearance_finds_none has_write_verb "$SCAN_BARE"
@@ -110,7 +110,7 @@ _gaia_autonomy_clearance_whole_words() {
   local line reference="$2"
   case "$1" in *"$reference"*) ;; *) return 0 ;; esac
   gaia_safe_read_lines "$1" || return 1
-  for line in "${GAIA_SAFE_LINES[@]}"; do
+  for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$line" in *"$reference"*) _gaia_autonomy_clearance_whole_words_in_line "$line" "$reference" || return 1 ;; esac
   done
 }
@@ -137,7 +137,7 @@ _gaia_autonomy_clearance_value_admitted() {
   local value="$1" name programs
   [ -n "$value" ] || return 1
   case "$value" in -* | *= | *\"* | *\'* | *\\*) return 1 ;; esac
-  for name in "${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"; do
+  for name in ${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}; do
     case "$value" in *"\$$name"* | *"\${$name"*) return 1 ;; esac
   done
   [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_INTERPRETER_PROGRAMS:-}" ] &&

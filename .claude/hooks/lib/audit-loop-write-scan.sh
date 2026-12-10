@@ -151,7 +151,7 @@ shell_scan() {
     SCAN_SOUND=0
     return 0
   }
-  scan_lines=("${GAIA_SAFE_LINES[@]}")
+  scan_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
   line_count=${#scan_lines[@]}
   for ((line_number = 0; line_number < line_count; line_number++)); do
   scanned_text="${scan_lines[line_number]}"
@@ -268,7 +268,7 @@ shell_scan() {
   # Joined once: on bash 3.2 each append copies the whole string, so appending
   # every character to SCAN_BARE made the walk quadratic in the text.
   local IFS=''
-  SCAN_BARE="${bare_lines[*]}"
+  SCAN_BARE=${bare_lines[*]+"${bare_lines[*]}"}
   [ -z "$open_quote" ] || SCAN_SOUND=0
   return 0
 }
@@ -285,7 +285,7 @@ writes_named() {
     return
   }
   gaia_safe_read_lines "$SCAN_TARGETS" || return 0
-  for target in "${GAIA_SAFE_LINES[@]}"; do
+  for target in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     [ -n "$target" ] || continue
     [[ "$target" =~ $2 ]] && return 0
   done
@@ -390,8 +390,8 @@ runs_guarded_script() {
   segments="${command_line//\$\(/$'\n'}"
   segments="${segments//[;&|\`()]/$'\n'}"
   gaia_safe_read_lines "$segments" || return 0
-  segment_lines=("${GAIA_SAFE_LINES[@]}")
-  for segment in "${segment_lines[@]}"; do
+  segment_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for segment in ${segment_lines[@]+"${segment_lines[@]}"}; do
     gaia_safe_read_words "$segment" || return 0
     words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
     count=${#words[@]}

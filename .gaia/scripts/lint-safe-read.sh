@@ -32,7 +32,7 @@
 set -euo pipefail
 
 # The files to scan, repo-relative.
-files=(
+files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATHS
   .claude/hooks/lib/autonomy-clearance.sh
   .claude/hooks/lib/autonomy-statements.sh
   .claude/hooks/lib/autonomy-assignments.sh
@@ -53,7 +53,7 @@ jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*[A-Za-z_][A
 banned="$here_string|$tr_pipe|$process_substitution_loop|$jq_fallback"
 
 status=0
-for file in "${files[@]}"; do
+for file in ${files[@]+"${files[@]}"}; do
   if [ ! -f "$file" ]; then
     printf 'lint-safe-read: %s is missing; update the list in this script when a file moves\n' "$file" >&2
     status=1

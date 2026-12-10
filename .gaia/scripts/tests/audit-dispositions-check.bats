@@ -566,7 +566,7 @@ tree_state() {
 }
 
 @test "cost: check-all over nine snapshotted rounds never calls the evaluator and bounds its tool launches by count, not wall time" {
-  local round shim="$BATS_TEST_TMPDIR/shim" counter="$BATS_TEST_TMPDIR/call-counter" calls="$BATS_TEST_TMPDIR/tool-calls" tool call_file jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
+  local round shim="$BATS_TEST_TMPDIR/tree/.gaia/scripts" counter="$BATS_TEST_TMPDIR/call-counter" calls="$BATS_TEST_TMPDIR/tool-calls" tool call_file jq_calls tool_calls ceiling count start_milliseconds end_milliseconds
   write_dispositions 1 "$(fill "$FINDINGS_JSON" "[$(disposition_entry f.txt 3 c/imp fix)]")"
   run_check 1 --snapshot-dir "$SNAPSHOT_DIRECTORY"
   green || return 1
@@ -580,8 +580,11 @@ tree_state() {
   done
   count="$(find "$SNAPSHOT_DIRECTORY" -name 'dispositions-*.checked.json' | wc -l | tr -d ' ')"
   [ "$count" -eq 9 ] || { echo "snapshots: $count"; return 1; }
-  mkdir -p "$shim"
+  # The copies sit at their tree paths: autonomy-lib.sh loads the read
+  # primitive from .claude/hooks/lib two levels up.
+  mkdir -p "$shim" "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib"
   cp "$SCRIPT" "$SCRIPTS"/*-lib.sh "$shim/"
+  cp "$SCRIPTS/../../.claude/hooks/lib/safe-read.sh" "$BATS_TEST_TMPDIR/tree/.claude/hooks/lib/"
   printf '#!/usr/bin/env bash\nprintf "called\\n" >>"%s/calls"\nexit 9\n' "$BATS_TEST_TMPDIR" >"$shim/audit-loop-eval.sh"
   # The tight bound counts jq calls, the grading work, not wall time, which
   # measures the machine's load as much as the script. The run measured 52

@@ -282,8 +282,8 @@ _gaia_autonomy_statement_gate() {
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
     if gaia_safe_read_lines "$SCAN_TARGETS"; then
-      targets=("${GAIA_SAFE_LINES[@]}")
-      for target in "${targets[@]}"; do
+      targets=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+      for target in ${targets[@]+"${targets[@]}"}; do
         [ -n "$target" ] || continue
         ! "$predicate" "$target" || "$deny"
       done
