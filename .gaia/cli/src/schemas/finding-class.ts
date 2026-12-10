@@ -17,7 +17,8 @@
  * - Holistic / rule / workflow subagent buckets carry a CLOSED controlled
  *   vocabulary (the `as const` unions below). A holistic, rule, or workflow
  *   finding only becomes a countable class once it has a seeded member; an
- *   unseeded member is rejected so free-text drift never reaches the tally.
+ *   unseeded member is rejected, so free-text drift is never counted as its own
+ *   class: the tally counts it under `holistic/unclassified`.
  * - A project extends both through `.gaia/finding-classes.json`: extra closed
  *   classes and extra open oracle prefixes, read by
  *   `readProjectFindingClasses` and passed as an optional vocabulary.
@@ -113,8 +114,10 @@ export const HOLISTIC_FINDING_CLASSES = [
 export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
 
 /**
- * The class for an out-of-scope finding that fits no seeded finding_class, and
- * the dedup-key fallback for a class the filing check rejects.
+ * The class for an out-of-scope finding that fits no seeded finding_class, the
+ * dedup-key fallback for a class the filing check rejects, and the codify
+ * tally's bucket for any class `isValidFindingClass` rejects, an unseeded
+ * closed-bucket member included.
  *
  * This sits outside the closed finding_class vocabulary on purpose, so
  * `isValidFindingClass` rejects it and it is never a draftable candidate. The
