@@ -197,7 +197,7 @@ finding_text() {
 # the project's .gaia/finding-classes.json in the caller's checkout; for filing
 # it also accepts an unseeded closed-bucket slug, the out-of-scope fallback
 # included. A CLI that cannot run, like a malformed project vocabulary, answers
-# malformed for every class, so the finding diverts.
+# malformed for every class, so every finding is security-class.
 class_is_well_formed() {
   "$script_directory/../cli/gaia" finding-class --filing "$1" >/dev/null 2>&1
 }
