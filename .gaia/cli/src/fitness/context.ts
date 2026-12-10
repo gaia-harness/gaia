@@ -59,7 +59,7 @@ export type SettingsFile = {
   text: string;
 };
 
-export const parseJsonFile = (relative: string, text: string): SettingsFile => {
+const parseJsonFile = (relative: string, text: string): SettingsFile => {
   try {
     return {
       parsed: JSON.parse(text) as unknown,
