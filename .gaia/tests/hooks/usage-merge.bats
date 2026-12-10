@@ -203,6 +203,32 @@ cost_line() { grep -q "^Cost: $1, [0-9hms]*\$" <<<"$output" || { printf 'no "Cos
 
 # ---------- 4. the cap ----------
 
+# The cap tests prove the cap by what it did, not by how long the merge took:
+# a wall-clock bound just above the cap failed under parallel machine load
+# with nothing wrong. What a missing cap would cost is made far longer than
+# BACKSTOP_SECONDS (a 30 s hang, a 60 s lock timeout), so the backstop fails
+# it while a loaded run, a few seconds, stays well under.
+BACKSTOP_SECONDS=20
+
+# elapsed_since <start seconds>: whole seconds since then.
+elapsed_since() { echo $(( $(date +%s) - $1 )); }
+
+# killed_process_gone <pid file>: passes once the process whose pid the file
+# holds is gone, polling up to 5 s because a killed process can outlive the
+# hook's return until it is reaped. A stand-in killed before it wrote its pid
+# leaves the file empty, while one that was never killed writes it within the
+# wait, so a file still empty at the end passes.
+killed_process_gone() {
+  local pid="" tries=0
+  while [ "$tries" -lt 50 ]; do
+    [ -s "$1" ] && pid="$(cat "$1")"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then return 0; fi
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  [ -z "$pid" ] || { echo "pid $pid from $1 is still alive" >&2; return 1; }
+}
+
 seed_unflushed() {
   local transcript_file
   transcript_file="$PROJECTS_DIRECTORY/$(encode_project_path "$REPO")/s-un.jsonl"
@@ -215,25 +241,28 @@ seed_unflushed() {
   gh_view 106 106 fix/unfl MERGED 2026-10-02T00:00:00Z
 }
 
-@test "the flush cap: a held ledger lock returns within the cap and marks partial; a free lock flushes synchronously" {
+@test "the flush cap: a held ledger lock holds the merge to the cap, not the lock's own timeout, and marks partial; a free lock flushes synchronously" {
   seed_unflushed
-  export GAIA_USAGE_MERGE_CAP_SECONDS=1 GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=6
+  # The lock's own timeout is three times the backstop, so a ledger write that
+  # waited on it instead of on what the cap has left fails the backstop.
+  export GAIA_USAGE_MERGE_CAP_SECONDS=1 GAIA_LEDGER_LOCK_FORCE_FALLBACK=1 GAIA_LEDGER_LOCK_TIMEOUT_SECONDS=60
   mkdir "$TELEMETRY_DIRECTORY/specs.lock.d"
-  local started_at_seconds ended_at_seconds
+  local started_at_seconds elapsed_seconds
   started_at_seconds="$(date +%s)"
   run_merge "gh pr merge 106" s-un
-  ended_at_seconds="$(date +%s)"
+  elapsed_seconds="$(elapsed_since "$started_at_seconds")"
   [ "$status" -eq 0 ]
-  [ "$((ended_at_seconds - started_at_seconds))" -le 4 ]
+  [ "$elapsed_seconds" -le "$BACKSTOP_SECONDS" ] || { echo "merge took ${elapsed_seconds}s" >&2; return 1; }
   has_line "  ! Some usage was still being saved, so these figures may be low. For the final numbers run: bash .gaia/scripts/usage.sh pr 106"
   grep -qF '! merge not confirmed; boundary not recorded' <<<"$output"
   [ ! -s "$TELEMETRY_DIRECTORY/links.jsonl" ]
   rmdir "$TELEMETRY_DIRECTORY/specs.lock.d"
 
   # Control: a free lock flushes synchronously, so the unflushed spend is in
-  # the block with no partial marker.
+  # the block with no partial marker. The cap is the backstop, not a tight
+  # one, so a loaded flush still finishes inside it.
   unset GAIA_LEDGER_LOCK_FORCE_FALLBACK GAIA_LEDGER_LOCK_TIMEOUT_SECONDS
-  export GAIA_USAGE_MERGE_CAP_SECONDS=5
+  export GAIA_USAGE_MERGE_CAP_SECONDS="$BACKSTOP_SECONDS"
   run_merge "gh pr merge 106" s-un
   [ "$status" -eq 0 ]
   grep -q '^Cost: 0\.0M tokens, \$0\.0[1-9]' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
@@ -246,14 +275,20 @@ seed_unflushed() {
 @test "a hung gh read is killed at the cap and treated as unavailable" {
   seed_uat007
   printf '30' >"$GH_STUB_DIRECTORY/sleep"
+  # The stub records its pid first; exec keeps that pid for the stub itself.
+  mv "$TEMPORARY_DIRECTORY/bin/gh" "$TEMPORARY_DIRECTORY/bin/gh-stub"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$$" >"%s/gh.pid"\nexec bash "%s/gh-stub" "$@"\n' \
+    "$GH_STUB_DIRECTORY" "$TEMPORARY_DIRECTORY/bin" >"$TEMPORARY_DIRECTORY/bin/gh"
+  chmod +x "$TEMPORARY_DIRECTORY/bin/gh"
   gh_view 103 103 fix/foo MERGED 2026-09-25T02:00:00Z
   export GAIA_USAGE_MERGE_CAP_SECONDS=1
-  local started_at_seconds ended_at_seconds
+  local started_at_seconds elapsed_seconds
   started_at_seconds="$(date +%s)"
   run_merge "gh pr merge 103"
-  ended_at_seconds="$(date +%s)"
+  elapsed_seconds="$(elapsed_since "$started_at_seconds")"
   [ "$status" -eq 0 ]
-  [ "$((ended_at_seconds - started_at_seconds))" -le 4 ]
+  [ "$elapsed_seconds" -le "$BACKSTOP_SECONDS" ] || { echo "merge took ${elapsed_seconds}s" >&2; return 1; }
+  killed_process_gone "$GH_STUB_DIRECTORY/gh.pid"
   has_line "[PR cost] pr:103 (branch unresolved)"
   grep -qF '! merge not confirmed' <<<"$output"
   [ "$(merge_rows 103)" -eq 0 ]
@@ -261,25 +296,27 @@ seed_unflushed() {
 
 # ---------- 4b. the render cap ----------
 
-# slow_render <secs>: usage.sh becomes a stand-in whose `pr` readout sleeps
-# <secs> before printing; every other subcommand runs the real script.
+# slow_render <secs>: usage.sh becomes a stand-in whose `pr` readout records
+# its pid in $TEMPORARY_DIRECTORY/render.pid, then sleeps <secs> before
+# printing; every other subcommand runs the real script.
 slow_render() {
   mv "$REPO/.gaia/scripts/usage.sh" "$REPO/.gaia/scripts/usage-real.sh"
-  printf '#!/usr/bin/env bash\nif [ "${1-}" = pr ]; then sleep %s; printf "[PR cost] late\\n"; exit 0; fi\nexec bash "${BASH_SOURCE[0]%%/*}/usage-real.sh" "$@"\n' \
-    "$1" >"$REPO/.gaia/scripts/usage.sh"
+  printf '#!/usr/bin/env bash\nif [ "${1-}" = pr ]; then printf "%%s\\n" "$$" >"%s/render.pid"; sleep %s; printf "[PR cost] late\\n"; exit 0; fi\nexec bash "${BASH_SOURCE[0]%%/*}/usage-real.sh" "$@"\n' \
+    "$TEMPORARY_DIRECTORY" "$1" >"$REPO/.gaia/scripts/usage.sh"
 }
 
 @test "the render cap: a past-cap render is killed with one timed-out line, numberless names the branch, inside-cap prints the block" {
   seed_uat007
-  slow_render 8
+  slow_render 30
   gh_view 103 103 fix/foo MERGED 2026-09-25T02:00:00Z
   export GAIA_USAGE_RENDER_CAP_SECONDS=1
-  local started_at_seconds ended_at_seconds
+  local started_at_seconds elapsed_seconds
   started_at_seconds="$(date +%s)"
   run_merge "gh pr merge 103"
-  ended_at_seconds="$(date +%s)"
+  elapsed_seconds="$(elapsed_since "$started_at_seconds")"
   [ "$status" -eq 0 ]
-  [ "$((ended_at_seconds - started_at_seconds))" -le 4 ]
+  [ "$elapsed_seconds" -le "$BACKSTOP_SECONDS" ] || { echo "merge took ${elapsed_seconds}s" >&2; return 1; }
+  killed_process_gone "$TEMPORARY_DIRECTORY/render.pid"
   has_line "! readout timed out after 1s; rerun: bash .gaia/scripts/usage.sh pr 103"
   [ "$(grep -c 'readout timed out' <<<"$output")" -eq 1 ]
   lacks "[PR cost]"
@@ -288,13 +325,16 @@ slow_render() {
 
   # Numberless: the rerun line names the branch the block would have used.
   git -C "$REPO" checkout -q -b worktree-fix+bar
+  rm -f "$TEMPORARY_DIRECTORY/render.pid"
   run_merge "gh pr merge"
   [ "$status" -eq 0 ]
+  killed_process_gone "$TEMPORARY_DIRECTORY/render.pid"
   [ "$output" = "! readout timed out after 1s; rerun: bash .gaia/scripts/usage.sh pr --key branch:fix/bar" ]
 
   # Control: a render inside the cap prints the block and no timed-out line.
+  # The cap is the backstop, not a tight one, so a loaded render still fits.
   mv "$REPO/.gaia/scripts/usage-real.sh" "$REPO/.gaia/scripts/usage.sh"
-  export GAIA_USAGE_RENDER_CAP_SECONDS=5
+  export GAIA_USAGE_RENDER_CAP_SECONDS="$BACKSTOP_SECONDS"
   run_merge "gh pr merge 103"
   [ "$status" -eq 0 ]
   cost_line '0\.4M tokens, \$1\.20'

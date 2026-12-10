@@ -1,12 +1,14 @@
 #!/usr/bin/env bats
 #
 # Tests for .gaia/tests/verify-harness.sh: argument handling, branch-mode
-# preconditions and selection, round mode's bats-free gate, the line-limit step, and the missing-tool
-# probes. Most tests build a fixture repository and its origin under $BATS_TEST_TMPDIR with
+# preconditions, the checks each mode runs, round mode's delta, the line-limit
+# step and the release-bookkeeping fast path. Most tests build a fixture
+# repository and its origin under $BATS_TEST_TMPDIR with
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks log the
 # toplevel they ran from, so a passing case proves a check ran rather than a
-# label printed. The merge-base comparison and the pass record live in
-# verify-harness-baseline.bats.
+# label printed. The missing-tool probes live in verify-harness-tools.bats,
+# the merge-base comparison and push mode in verify-harness-baseline.bats, and
+# the run record in verify-harness-run-record.bats.
 #
 # VERIFY_HARNESS_SOURCE_DIRECTORY points the fixture at a scratch copy of the
 # runner and its helpers, which is how a mutant runs without touching the
@@ -23,194 +25,57 @@ setup() {
   . "$REPO_ROOT/.gaia/tests/lib/helpers/verify-harness-fixture.sh"
 }
 
-fixture() {
-  vhf_init "$@" || return 1
-  PATH="$VHF_SHIM:$PATH"
-  cd "$VHF_ROOT" || return 1
-}
-
-run_runner() {
-  run bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" "$@"
-}
-
-has() {
-  grep -qF -- "$1" <<<"$output" && return 0
-  printf 'expected output to contain: %s\n--- output ---\n%s\n' "$1" "$output" >&2
-  return 1
-}
-
-lacks() {
-  grep -qF -- "$1" <<<"$output" || return 0
-  printf 'expected output not to contain: %s\n--- output ---\n%s\n' "$1" "$output" >&2
-  return 1
-}
-
-has_line() {
-  grep -qE -- "$1" <<<"$output" && return 0
-  printf 'expected a line matching: %s\n--- output ---\n%s\n' "$1" "$output" >&2
-  return 1
-}
-
-# every_label_is <SKIP|PASS> <label>...: each label's one outcome line.
-every_label_is() {
-  local outcome="$1" label
-  shift
-  for label in "$@"; do
-    if [ "$outcome" = SKIP ]; then
-      has_line "^SKIP  $label: " || return 1
-      grep -qE -- "^PASS  $label " <<<"$output" && { printf 'skipped step printed PASS: %s\n' "$label" >&2; return 1; }
-    else
-      has_line "^PASS  $label \\([0-9]+s\\)$" || return 1
-      grep -qE -- "^SKIP  $label: " <<<"$output" && { printf 'passing step printed SKIP: %s\n' "$label" >&2; return 1; }
-    fi
-  done
-  true
-}
-
 missing_manifest_diagnostic() {
   printf '  - Manifest claims paths missing from staging tree:\n  -   apps/web/app/gone.ts\nFAIL  01-files-present.sh: 1 manifest path(s) missing from staging'
 }
 
 # bats test_tags=protected
-@test "branch mode reports every failure and withholds the pass record" {
+@test "branch mode reports every failure" {
   fixture
-  mkdir -p content
-  printf 'FORBIDDEN\n' >content/new-page.txt
   vhf_control 01-files-present "$(missing_manifest_diagnostic)"
-  vhf_commit "break the whole-tree suite and the manifest"
+  vhf_control 02-marker-strip "  - Source has marker block but staged counterpart missing: .claude/hooks/x.sh"
+  vhf_commit "break the manifest and the marker strip"
   run_runner branch
   [ "$status" -eq 1 ]
-  has 'suites/whole.bats: whole content'
-  has_line '^FAIL  bats whole-tree \([0-9]+s\)$'
   has_line '^FAIL  01-files-present \([0-9]+s\)$'
   has 'apps/web/app/gone.ts'
+  has_line '^FAIL  02-marker-strip \([0-9]+s\)$'
+  has '.claude/hooks/x.sh'
   has_line '^PASS  shell-lint \([0-9]+s\)$'
   has '  reproduce: bash .gaia/tests/distribution/01-files-present.sh'
-  has '  reproduce: bash .gaia/scripts/bats5.sh --filter-tags whole-tree suites/whole.bats < /dev/null'
+  has 'VERDICT  fail: 2 check(s) with a failure absent on the merge base'
   lacks 'PRE-EXISTING'
-  has 'No pass record written'
-  [ ! -e "$VHF_RECORD" ]
 }
 
-@test "branch mode selects over the merge-base range, not only the HEAD commit" {
+# One fixture for every case: the branch case runs on the feature branch, then
+# the round case on a commit of its own. Each change touches a suite and a file
+# suites name, which is what selected bats before, so an empty bats log means
+# no bats ran for a reason other than an empty selection.
+@test "no mode runs a bats step, even with bats installed and a change touching a suite" {
+  command -v bats >/dev/null || skip "bats not installed"
   fixture
-  vhf_control x-input "broken"
-  vhf_commit "break the x suite"
-  printf 'page two\n' >apps/web/app/page.txt
-  vhf_commit "an unrelated HEAD commit"
-  run_runner branch
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  bats selected \([0-9]+s\)$'
-  has 'suites/x.bats: x input'
-  has '  reproduce: bash .gaia/scripts/bats5.sh suites/x.bats < /dev/null'
-  lacks '--filter-tags suites/x.bats'
-}
 
-# case_fixture <directory> [--no-branch]: a fresh fixture for a case of a
-# table whose history the earlier cases cannot share, in its own directory
-# under the test's temporary directory, with PATH reset so an earlier
-# fixture's shim does not stay first.
-case_fixture() {
-  local case_directory="$1"
-  shift
-  BATS_TEST_TMPDIR="$TABLE_TMPDIR/$case_directory"
-  mkdir -p "$BATS_TEST_TMPDIR"
-  PATH="$TABLE_PATH"
-  fixture "$@"
-}
-
-# begin_case <label>: name the case in the output and start its check log
-# empty, so one case's log entries never satisfy the next case's assertions.
-begin_case() {
-  printf 'case: %s\n' "$1"
-  : >"$VERIFY_FIXTURE_LOG"
-}
-
-# The per-test-marked cases share one fixture whose main carries the marked
-# suites, and the file-marked cases share the plain fixture. The second case of
-# each pair builds on the first: branch mode selects over the merge-base range,
-# so the earlier unrelated commit stays in the range.
-@test "the whole-tree step runs the marked tests of an unselected suite, and a marked suite the change selects runs once in full" {
-  TABLE_TMPDIR="$BATS_TEST_TMPDIR"
-  TABLE_PATH="$PATH"
-
-  case_fixture per-test --no-branch
-  begin_case "the whole-tree step runs only the per-test-marked tests of a suite nothing selects"
-  vhf_write_suite suites/pertest.bats tests:keep keep dropone droptwo
-  vhf_write_suite suites/listed.bats tests+:listed listed other
-  vhf_commit "suites marking one test each"
-  vhf_branch
-  printf 'page two\n' >apps/web/app/page.txt
-  vhf_commit "an unrelated branch change"
-  run_runner branch
-  [ "$status" -eq 0 ]
-  every_label_is PASS 'bats whole-tree'
-  [ "$(vhf_suite_runs suites/pertest.bats "$VHF_ROOT")" = "pertest keep" ]
-  [ "$(vhf_suite_runs suites/listed.bats "$VHF_ROOT")" = "listed listed" ]
-
-  begin_case "a per-test-marked suite the change selects runs every test exactly once"
-  vhf_add_test suites/pertest.bats extra
-  vhf_commit "the branch changes the marked suite"
-  run_runner branch
-  [ "$status" -eq 0 ]
-  every_label_is PASS 'bats whole-tree' 'bats selected'
-  [ "$(vhf_suite_runs suites/pertest.bats "$VHF_ROOT" | LC_ALL=C sort | tr '\n' ',')" = "pertest dropone,pertest droptwo,pertest extra,pertest keep," ]
-
-  case_fixture file-marked
-  begin_case "the whole-tree step runs every test of a file-marked suite nothing selects"
-  printf 'page two\n' >apps/web/app/page.txt
-  vhf_commit "an unrelated branch change"
-  run_runner branch
-  [ "$status" -eq 0 ]
-  every_label_is PASS 'bats whole-tree'
-  [ "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT" | LC_ALL=C sort | tr '\n' ',')" = "whole content,whole one,whole zero," ]
-
-  begin_case "a file-marked suite the change selects runs once in full and the whole-tree step says so"
+  begin_case "branch mode runs every non-bats check and no bats"
   vhf_add_test suites/whole.bats two
-  vhf_commit "the branch changes the file-marked suite"
+  printf 'x two\n' >src/x-input.txt
+  vhf_commit "a change to a marked suite and to a file another suite names"
   run_runner branch
   [ "$status" -eq 0 ]
-  has_line '^SKIP  bats whole-tree: every marked suite runs in full under bats selected$'
-  has_line '^PASS  bats selected \([0-9]+s\)$'
-  [ "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT" | LC_ALL=C sort | tr '\n' ',')" = "whole content,whole one,whole two,whole zero," ]
-}
+  every_label_is PASS shell-lint line-limit 'release-scrub leak check' 01-files-present 02-marker-strip
+  lacks 'bats'
+  grep -q '^bats' "$VERIFY_FIXTURE_LOG" && { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
+  [ "$(vhf_log_entries shell-lint)" = "$VHF_ROOT" ]
 
-# One fixture for every case. Round mode reads only the HEAD commit or the
-# uncommitted delta, so each case's own commit (or staged change) is its whole
-# delta. The parentless case runs first, on main's root commit.
-@test "round mode runs no bats step, whatever its delta touches" {
-  fixture --no-branch
-
-  begin_case "round mode on a parentless HEAD runs no bats"
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'DELTA  the root commit'
-  has 'SKIP  bats whole-tree: round mode leaves bats to CI'
-  has 'SKIP  bats selected: round mode leaves bats to CI'
-  vhf_branch
-
-  begin_case "round mode runs no bats for a harness change a suite names, and still runs the other checks"
+  begin_case "round mode runs every non-bats check and no bats"
   printf 's2 two\n' >.claude/rules/s2-rule.md
-  vhf_commit "a HEAD commit touching a harness rule s2 names"
+  vhf_commit "a harness change a suite names"
   run_runner round
   [ "$status" -eq 0 ]
   has 'DELTA  the HEAD commit: 1 path(s)'
-  has 'SKIP  bats whole-tree: round mode leaves bats to CI'
-  has 'SKIP  bats selected: round mode leaves bats to CI'
+  every_label_is PASS shell-lint line-limit 'release-scrub leak check' 01-files-present 02-marker-strip
+  lacks 'bats'
   grep -q '^bats' "$VERIFY_FIXTURE_LOG" && { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
-  [ "$(vhf_log_entries shell-lint)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries line-limit)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]
-
-  begin_case "round mode runs no bats for a staged edit to a marked suite"
-  vhf_add_test suites/whole.bats two
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'DELTA  uncommitted tracked changes against HEAD'
-  has 'SKIP  bats selected: round mode leaves bats to CI'
-  [ -z "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT")" ]
+  true
 }
 
 @test "round mode hands shell-lint the round's delta as its path list" {
@@ -229,50 +94,6 @@ STUB
   run_runner round
   [ "$status" -eq 0 ]
   [ "$(vhf_log_entries shell-lint-path)" = "src/s1-input.txt" ] || { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
-}
-
-# A harness commit, so both bats steps would run with every tool present.
-harness_commit() {
-  printf 's2 two\n' >.claude/rules/s2-rule.md
-  vhf_commit "a harness change s2 names"
-}
-
-@test "the tool farm skips a non-executable file that comes earlier on PATH" {
-  fixture
-  shadow_directory="$BATS_TEST_TMPDIR/shadow"
-  mkdir -p "$shadow_directory"
-  printf 'export PATH\n' >"$shadow_directory/env"
-  chmod 644 "$shadow_directory/env"
-  PATH="$shadow_directory:$PATH"
-  farm="$(vhf_path_without)"
-  run "$farm/env" true
-  [ "$status" -eq 0 ]
-}
-
-@test "a missing linter still runs shell-lint's folded guards and says so" {
-  fixture
-  cat >.gaia/tests/shell-lint.sh <<'STUB'
-#!/usr/bin/env bash
-# Carries the `| guards)` literal the runner probes for before passing it.
-case "$1 $2" in
-  "--only guards") printf 'shell-lint-mode|guards only\n' >>"$VERIFY_FIXTURE_LOG" ;;
-  *) printf 'shell-lint-mode|whole\n' >>"$VERIFY_FIXTURE_LOG" ; exit 1 ;;
-esac
-# '' | bash32-parse | guards) ;;
-STUB
-  vhf_commit "a shell-lint stub that logs its mode"
-  harness_commit
-  farm="$(vhf_path_without shellcheck)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
-  [ "$status" -eq 0 ]
-  has 'WARN  shellcheck not found: install with brew install shellcheck; CI remains the only check for the shellcheck and bash-3.2 parse passes of shell-lint'
-  [ "$(vhf_log_entries shell-lint-mode)" = "guards only" ] || { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
-  every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip 'bats selected'
-  # The partial run shows in the summary and in the pass record, not only in
-  # the WARN at the top of the run.
-  every_label_is SKIP 'shell-lint shellcheck and bash-3.2 parse passes'
-  jq -e '.skipped | index("shell-lint shellcheck and bash-3.2 parse passes: shellcheck not found")' "$VHF_RECORD" >/dev/null \
-    || { cat "$VHF_RECORD" >&2; return 1; }
 }
 
 # A delta that changes a shell-lint input, such as the gate itself, could create
@@ -301,107 +122,6 @@ STUB
   [ "$status" -eq 0 ]
   lacks 'NOTE  the round delta changes an input of shell-lint'
   [ "$(vhf_log_entries shell-lint-mode)" = "narrowed" ] || { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
-}
-
-# One fixture for every case. The branch-mode jq case runs first, while the
-# tree is clean; each chmod case restores the mode after its run, since the
-# executable bit is tracked and a later case would otherwise see it as a change.
-# bats test_tags=protected
-@test "a missing tool or non-executable binary skips only its own steps, warns, and (jq in branch mode) withholds the record" {
-  fixture
-  harness_commit
-
-  begin_case "a missing jq in branch mode skips 01 and writes no pass record, loudly"
-  farm="$(vhf_path_without jq)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
-  [ "$status" -eq 0 ]
-  has 'WARN  jq not found: install with brew install jq'
-  every_label_is SKIP 01-files-present
-  every_label_is PASS shell-lint 'release-scrub leak check' 02-marker-strip 'bats whole-tree' 'bats selected'
-  has 'WARN  no pass record written: jq not found; the audit dispatch gate will deny until jq is installed (brew install jq) and branch mode is re-run'
-  lacks 'Pass record written'
-  [ ! -e "$VHF_RECORD" ]
-
-  begin_case "a missing rsync skips the three distribution checks and says so"
-  farm="$(vhf_path_without rsync)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
-  [ "$status" -eq 0 ]
-  has 'WARN  rsync not found: install with brew install rsync; CI remains the only check for release-scrub leak check, 01-files-present, 02-marker-strip'
-  every_label_is SKIP 'release-scrub leak check' 01-files-present 02-marker-strip
-  every_label_is PASS shell-lint
-  [ -z "$(vhf_log_entries build-staging)" ]
-
-  begin_case "a missing bats skips both bats steps and says so"
-  farm="$(vhf_path_without bats)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
-  [ "$status" -eq 0 ]
-  has 'WARN  bats not found: install with brew install bats-core; CI remains the only check for bats whole-tree, bats selected'
-  every_label_is SKIP 'bats whole-tree' 'bats selected'
-  every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip
-
-  begin_case "a missing node skips only the line-limit step and says so"
-  farm="$(vhf_path_without node)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
-  [ "$status" -eq 0 ]
-  has 'WARN  node not found: install with brew install node; CI remains the only check for line-limit'
-  every_label_is SKIP line-limit
-  every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip
-  [ -z "$(vhf_log_entries line-limit)" ]
-
-  begin_case "a non-executable maintainer binary skips the three distribution checks and says so"
-  chmod -x .gaia/cli/gaia-maintainer
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'WARN  .gaia/cli/gaia-maintainer not found: install with pnpm -C .gaia/cli bundle; CI remains the only check for release-scrub leak check, 01-files-present, 02-marker-strip'
-  every_label_is SKIP 'release-scrub leak check' 01-files-present 02-marker-strip
-  every_label_is PASS shell-lint
-  chmod +x .gaia/cli/gaia-maintainer
-
-  begin_case "a non-executable fitness CLI skips only the line-limit step and says so"
-  chmod -x .gaia/cli/gaia
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit'
-  every_label_is SKIP line-limit
-  every_label_is PASS shell-lint 01-files-present
-  chmod +x .gaia/cli/gaia
-}
-
-# A bash that reports major version 3 to bats5.sh's probe and runs the real
-# bash for everything else.
-write_bash_three_shim() {
-  local real_bash shim_directory="$BATS_TEST_TMPDIR/bash-three"
-  real_bash="$(command -v bash)"
-  mkdir -p "$shim_directory"
-  cat >"$shim_directory/bash" <<EOF
-#!$real_bash
-if [ "\${1:-}" = -c ]; then
-  case "\${2:-}" in *BASH_VERSINFO*) echo 3; exit 0 ;; esac
-fi
-exec "$real_bash" "\$@"
-EOF
-  chmod +x "$shim_directory/bash"
-  printf '%s\n' "$shim_directory"
-}
-
-@test "bats still runs under a degraded bash or without a parallel runner and relays the warning" {
-  fixture
-  vhf_empty_candidates
-  harness_commit
-
-  begin_case "bats still runs under a bash 3.2 and relays the bats5 warning"
-  shim_directory="$(write_bash_three_shim)"
-  run env PATH="$shim_directory:$PATH" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
-  [ "$status" -eq 0 ]
-  has 'WARNING: bats will run under bash 3'
-  every_label_is PASS 'bats selected'
-
-  begin_case "bats still runs without a parallel runner and relays the serial warning"
-  farm="$(vhf_path_without parallel rush)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
-  [ "$status" -eq 0 ]
-  has 'bats5: --jobs needs GNU parallel (brew install parallel); running serially.'
-  every_label_is PASS 'bats selected'
 }
 
 @test "round mode measures line growth from the pull request's base the audit names, not the merge base with main" {
@@ -492,7 +212,6 @@ real_fitness_cli() {
   [ "$status" -eq 3 ]
   has 'REFUSED  uncommitted tracked changes (see git status): commit first'
   [ ! -s "$VERIFY_FIXTURE_LOG" ]
-  [ ! -e "$VHF_RECORD" ]
   vhf_git checkout -q -- src/x-input.txt
 
   printf 'case: %s\n' "branch mode refuses a detached HEAD and runs nothing"
@@ -501,7 +220,6 @@ real_fitness_cli() {
   [ "$status" -eq 3 ]
   has 'REFUSED  branch mode verifies a branch, and HEAD is detached'
   [ ! -s "$VERIFY_FIXTURE_LOG" ]
-  [ ! -e "$VHF_RECORD" ]
 }
 
 @test "branch mode warns about untracked harness files it does not cover" {
@@ -513,7 +231,7 @@ real_fitness_cli() {
 }
 
 # bats test_tags=protected
-@test "a missing origin/main warns, skips the selection and fails a failing check" {
+@test "a missing origin/main warns, skips line-limit and fails a failing check" {
   fixture
   vhf_control 01-files-present "$(missing_manifest_diagnostic)"
   vhf_commit "a manifest failure"
@@ -521,7 +239,6 @@ real_fitness_cli() {
   run_runner branch
   [ "$status" -eq 1 ]
   has 'WARN  refs/remotes/origin/main not found: run git fetch origin main'
-  has 'SKIP  bats selected: no merge base with refs/remotes/origin/main (run git fetch origin main)'
   every_label_is SKIP line-limit
   has_line '^FAIL  01-files-present \([0-9]+s\)$'
   has '  reproduce: bash .gaia/tests/distribution/01-files-present.sh'
@@ -532,7 +249,7 @@ real_fitness_cli() {
 @test "no flag, operand or mode skips the run" {
   fixture
   local arguments
-  for arguments in "branch --skip" "branch extra" "round --force" "-n" "bogus" "push" "push not-a-sha" ""; do
+  for arguments in "branch --skip" "branch extra" "round --force" "delta" "-n" "bogus" "push" "push not-a-sha" ""; do
     # shellcheck disable=SC2086
     run bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" $arguments
     [ "$status" -eq 2 ] || { printf 'arguments [%s] exited %s\n' "$arguments" "$status" >&2; return 1; }
@@ -551,19 +268,21 @@ real_fitness_cli() {
 }
 
 @test "the runner's own suites carry no whole-tree mark and pass the mark guard" {
-  local own_suite
+  local own_suite own_suites
+  own_suites=("$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-tools.bats"
+    "$BATS_TEST_DIRNAME/verify-harness-baseline.bats" "$BATS_TEST_DIRNAME/verify-harness-run-record.bats"
+    "$BATS_TEST_DIRNAME/verify-harness-exit-line.bats")
   # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
-  for own_suite in "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats"; do
+  . "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
+  for own_suite in "${own_suites[@]}"; do
     [ -f "$own_suite" ] || { printf 'missing suite %s\n' "$own_suite" >&2; return 1; }
-    # shellcheck disable=SC2154 # assigned by the sourced bats lib
+    # shellcheck disable=SC2154 # assigned by the sourced pattern file
     grep -qE "$verify_whole_tree_mark_pattern" "$own_suite" && { printf 'marked: %s\n' "$own_suite" >&2; return 1; }
   done
   [ -f "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" ] || skip "the whole-tree mark guard is not in this tree"
   # gaia-lint-ignore whole-tree-mark-guard: the operand is not the tracked tree; the guard
-  # scans only the two suites named below, and this suite names both
-  run bash "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" --root "$REPO_ROOT" \
-    "$BATS_TEST_DIRNAME/verify-harness.bats" "$BATS_TEST_DIRNAME/verify-harness-baseline.bats"
+  # scans only the runner's own suites, and this suite names each of them
+  run bash "$REPO_ROOT/.gaia/tests/whole-tree-mark-guard.sh" --root "$REPO_ROOT" "${own_suites[@]}"
   [ "$status" -eq 0 ]
 }
 
@@ -591,34 +310,29 @@ release_fixture() {
 }
 
 # One release fixture for every case. The passing case runs first, on an empty
-# check log; the failing case clears the record the passing case wrote, so
-# only its own run decides whether a record exists; the mixed case commits
-# last, on top of the bookkeeping commit.
+# check log; the mixed case commits last, on top of the bookkeeping commit.
 # bats test_tags=protected
 @test "a release-bookkeeping branch runs only the manifest check; any other change takes the full verification" {
   command -v node >/dev/null || skip "node not installed"
   release_fixture
 
-  printf 'case: %s\n' "a release-bookkeeping branch runs only the manifest check and writes the pass record"
+  printf 'case: %s\n' "a release-bookkeeping branch runs only the manifest check"
   run_runner branch
   [ "$status" -eq 0 ]
   has 'RELEASE  bookkeeping 1.0.0 -> 1.1.0'
   has_line '^PASS  release manifest --check \([0-9]+s\)$'
-  every_label_is SKIP shell-lint 'distribution checks' 'bats whole-tree' 'bats selected'
+  every_label_is SKIP shell-lint line-limit 'distribution checks'
   [ ! -s "$VERIFY_FIXTURE_LOG" ]
-  [ -f "$VHF_RECORD" ]
 
-  printf 'case: %s\n' "a release-bookkeeping branch whose manifest check fails withholds the pass record"
-  rm -f "$VHF_RECORD"
+  printf 'case: %s\n' "a release-bookkeeping branch whose manifest check fails fails the run"
   MANIFEST_CHECK_FAILS=1 run_runner branch
   [ "$status" -eq 1 ]
   has_line '^FAIL  release manifest --check \([0-9]+s\)$'
-  [ ! -e "$VHF_RECORD" ]
 
   printf 'case: %s\n' "a release branch that also changes anything else takes the full verification"
   printf 'x2\n' >src/x-input.txt
   vhf_commit "a code change riding the release"
   run_runner branch
   lacks 'RELEASE  '
-  has_line '^PASS  bats selected \([0-9]+s\)$'
+  has_line '^PASS  shell-lint \([0-9]+s\)$'
 }

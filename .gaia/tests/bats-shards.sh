@@ -22,8 +22,8 @@
 #   bash .gaia/tests/bats-shards.sh -h | --help
 #
 # The change-scoped commands are what a leg runs for a change that is not a
-# full run. They run the shard's share of what .gaia/tests/verify-harness.sh
-# runs in branch mode: every suite of the shard the change selector
+# full run. They run the shard's share of the change-scoped set: every suite
+# of the shard the change selector
 # (.gaia/scripts/bats-suites-for-change.sh, handed the diff arguments verbatim)
 # picks, in full, and every other whole-tree-marked suite of the shard under
 # the whole-tree tag. `files-for-change` prints the suites that run hands bats.
@@ -233,8 +233,8 @@ SUITES_FOR_CHANGE_SCRIPT="${SUITES_FOR_CHANGE_SCRIPT:-$REPO_ROOT/.gaia/scripts/b
 CHANGE_SCOPE_SCRIPT="${CHANGE_SCOPE_SCRIPT:-$REPO_ROOT/.gaia/tests/bats-change-scope.sh}"
 
 # The whole-tree mark patterns, defined once there and restated nowhere.
-# shellcheck source=.gaia/tests/helpers/verify-harness-bats-lib.sh
-. "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
+# shellcheck source=.gaia/tests/helpers/bats-mark-patterns.sh
+. "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
 
 usage() {
   printf 'Usage: bash .gaia/tests/bats-shards.sh shards\n'
@@ -688,7 +688,7 @@ EOF
   while IFS= read -r suite_path; do
     [ -n "$suite_path" ] || continue
     suite_path="$(resolve_directory "$suite_path")"
-    # shellcheck disable=SC2154 # assigned by the sourced verify-harness-bats-lib.sh
+    # shellcheck disable=SC2154 # assigned by the sourced bats-mark-patterns.sh
     if grep -qxF -- "$suite_path" <<<"$selected"; then
       printf 'full%s%s\n' "$TAB" "$suite_path"
     elif [ "$dependency_change" -eq 1 ] && grep -qE "$verify_installed_dependencies_mark_pattern" "$suite_path"; then

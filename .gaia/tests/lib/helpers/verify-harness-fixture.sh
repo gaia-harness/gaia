@@ -13,20 +13,19 @@
 #     file's content as its diagnostic, when the tracked control/<name> file is
 #     non-empty. A commit flips a result and the merge base keeps its own, and
 #     a runner that runs a check from the wrong directory logs the wrong root.
-#   - real copies of the runner, its helpers, the scripts it loads and the CI
-#     change classifier delta mode asks, from the working tree.
-#     VERIFY_HARNESS_SOURCE_DIRECTORY swaps in a scratch copy of the runner
-#     and its helpers, which is how a mutant runs.
-#   - fixture suites logging "bats|<suite>|<test>|<root>" per test run: a
-#     whole-tree-marked suite, and suites naming src/x-input.txt,
-#     src/s1-input.txt and .claude/rules/s2-rule.md.
+#   - real copies of the runner, its helpers and the script it loads, from the
+#     working tree. VERIFY_HARNESS_SOURCE_DIRECTORY swaps in a scratch copy of
+#     the runner and its helpers, which is how a mutant runs.
+#   - fixture suites logging "bats|<suite>|<test>|<root>" per test run, should
+#     anything run them: a whole-tree-marked suite, and suites naming
+#     src/x-input.txt, src/s1-input.txt and .claude/rules/s2-rule.md.
 #
 # Only .gaia/local/ is ignored, so every stub, control file and suite is
 # tracked. Everything lands under $BATS_TEST_TMPDIR.
 #
 # Variables set: VHF_ROOT (physical root), VHF_ORIGIN, VHF_SHIM (a stub
-# linter and a logging bats), VERIFY_FIXTURE_LOG (exported), VHF_RECORD
-# (the feature branch's pass record path).
+# linter and a logging bats), VERIFY_FIXTURE_LOG (exported), VHF_RUNS (the
+# run record file, under the fixture, which is its own main checkout).
 #
 # vhf_init leaves the feature branch feat/verify checked out; with
 # --no-branch it stops on main's root commit, and vhf_branch cuts the branch
@@ -165,15 +164,11 @@ vhf_init() {
   printf '.gaia/local/\n' >"$VHF_ROOT/.gitignore"
 
   mkdir -p "$VHF_ROOT/.gaia/scripts" "$VHF_ROOT/.gaia/tests/helpers" "$VHF_ROOT/.gaia/cli" "$VHF_ROOT/.claude" || return 1
-  for script_name in bats-suites-for-change.sh bats-selector-reach-lib.sh bats-selector-helper-lib.sh bats5.sh audit-loop-state-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh branch-name-lib.sh \
-    main-root-lib.sh audit-key-lib.sh react-doctor-version-lib.sh; do
-    cp "$source_root/.gaia/scripts/$script_name" "$VHF_ROOT/.gaia/scripts/$script_name" || return 1
-  done
-  cp "$source_root/.gaia/tests/bats-change-scope.sh" "$VHF_ROOT/.gaia/tests/bats-change-scope.sh" || return 1
+  cp "$source_root/.gaia/scripts/main-root-lib.sh" "$VHF_ROOT/.gaia/scripts/main-root-lib.sh" || return 1
   cp "$source_tests/verify-harness.sh" "$VHF_ROOT/.gaia/tests/verify-harness.sh" || return 1
-  cp "$source_tests/helpers/verify-harness-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-lib.sh" || return 1
-  cp "$source_tests/helpers/verify-harness-bats-lib.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh" || return 1
-  cp "$source_tests/helpers/verify-pass-record.sh" "$VHF_ROOT/.gaia/tests/helpers/verify-pass-record.sh" || return 1
+  for script_name in verify-harness-lib.sh verify-harness-base-lib.sh verify-run-record.sh; do
+    cp "$source_tests/helpers/$script_name" "$VHF_ROOT/.gaia/tests/helpers/$script_name" || return 1
+  done
 
   vhf_write_stub .gaia/tests/shell-lint.sh shell-lint
   vhf_write_stub .gaia/tests/distribution/lib/build-staging.sh build-staging
@@ -191,7 +186,7 @@ vhf_init() {
   vhf_write_suite suites/x.bats no input
   vhf_write_suite suites/s1.bats no input
   vhf_write_suite suites/s2.bats no rule
-  # The selector picks a suite by the basename it names.
+  # Each suite names a file, so a change there would select it.
   printf '# reads src/x-input.txt\n' >>"$VHF_ROOT/suites/x.bats"
   printf '# reads src/s1-input.txt\n' >>"$VHF_ROOT/suites/s1.bats"
   printf '# reads .claude/rules/s2-rule.md\n' >>"$VHF_ROOT/suites/s2.bats"
@@ -219,7 +214,7 @@ EOF
   vhf_commit base || return 1
   vhf_git remote add origin "$VHF_ORIGIN" && vhf_git push -q origin main 2>/dev/null || return 1
   vhf_git fetch -q origin || return 1
-  VHF_RECORD="$VHF_ROOT/.gaia/local/protected/verify-pass/feat/verify.json"
+  VHF_RUNS="$VHF_ROOT/.gaia/local/protected/verify-runs/runs.jsonl"
   [ "${1:-}" = --no-branch ] && return 0
   vhf_git checkout -q -b feat/verify
 }
@@ -227,15 +222,6 @@ EOF
 # vhf_branch: push main as it stands, fetch it, and cut the feature branch.
 vhf_branch() {
   vhf_git push -q origin main 2>/dev/null && vhf_git fetch -q origin && vhf_git checkout -q -b feat/verify
-}
-
-# vhf_empty_candidates: make the fixture's bats5.sh copy prefer no Homebrew
-# bash, so a PATH shim decides which bash and which parallel runner it sees.
-vhf_empty_candidates() {
-  sed 's#^  for candidate_directory in /opt/homebrew/bin /usr/local/bin; do#  for candidate_directory in ; do#' \
-    "$VHF_ROOT/.gaia/scripts/bats5.sh" >"$VHF_ROOT/.gaia/scripts/bats5.sh.edit" \
-    && mv "$VHF_ROOT/.gaia/scripts/bats5.sh.edit" "$VHF_ROOT/.gaia/scripts/bats5.sh"
-  grep -q '^  for candidate_directory in ; do' "$VHF_ROOT/.gaia/scripts/bats5.sh"
 }
 
 # vhf_path_without <tool...>: print a PATH directory holding every command of
@@ -278,13 +264,57 @@ vhf_log_entries() {
   awk -F'|' -v name="$1" '$1 == name { print $2 }' "$VERIFY_FIXTURE_LOG"
 }
 
-# vhf_suite_runs <suite> <root>: test names that ran in <suite> at <root>.
-vhf_suite_runs() {
-  awk -F'|' -v suite="$1" -v root="$2" '$1 == "bats" && $2 == suite && $4 == root { print $3 }' "$VERIFY_FIXTURE_LOG"
+# fixture [--no-branch]: vhf_init, the shim first on PATH, and the fixture as
+# the working directory.
+fixture() {
+  vhf_init "$@" || return 1
+  PATH="$VHF_SHIM:$PATH"
+  cd "$VHF_ROOT" || return 1
 }
 
-# vhf_suite_runs_elsewhere <suite> <root>: test names that ran in <suite>
-# anywhere but <root>.
-vhf_suite_runs_elsewhere() {
-  awk -F'|' -v suite="$1" -v root="$2" '$1 == "bats" && $2 == suite && $4 != root { print $3 }' "$VERIFY_FIXTURE_LOG"
+run_runner() {
+  run bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" "$@"
+}
+
+# has / lacks <text>, has_line <regex>: assertions on $output that print the
+# output when they fail.
+has() {
+  grep -qF -- "$1" <<<"$output" && return 0
+  printf 'expected output to contain: %s\n--- output ---\n%s\n' "$1" "$output" >&2
+  return 1
+}
+
+lacks() {
+  grep -qF -- "$1" <<<"$output" || return 0
+  printf 'expected output not to contain: %s\n--- output ---\n%s\n' "$1" "$output" >&2
+  return 1
+}
+
+has_line() {
+  grep -qE -- "$1" <<<"$output" && return 0
+  printf 'expected a line matching: %s\n--- output ---\n%s\n' "$1" "$output" >&2
+  return 1
+}
+
+# every_label_is <SKIP|PASS> <label>...: each label's one outcome line.
+every_label_is() {
+  local outcome="$1" label
+  shift
+  for label in "$@"; do
+    if [ "$outcome" = SKIP ]; then
+      has_line "^SKIP  $label: " || return 1
+      grep -qE -- "^PASS  $label " <<<"$output" && { printf 'skipped step printed PASS: %s\n' "$label" >&2; return 1; }
+    else
+      has_line "^PASS  $label \\([0-9]+s\\)$" || return 1
+      grep -qE -- "^SKIP  $label: " <<<"$output" && { printf 'passing step printed SKIP: %s\n' "$label" >&2; return 1; }
+    fi
+  done
+  true
+}
+
+# begin_case <label>: name the case in the output and start its check log
+# empty, so one case's log entries never satisfy the next case's assertions.
+begin_case() {
+  printf 'case: %s\n' "$1"
+  : >"$VERIFY_FIXTURE_LOG"
 }

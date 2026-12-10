@@ -26,10 +26,13 @@ setup_file() {
 # Entry names only, so a live session's flush growing usage.jsonl changes
 # nothing. The dot-prefixed `.tmp.` names are the writers' temp files, which a
 # live session's flush or branch-memo save creates in the shared main checkout
-# mid-suite.
+# mid-suite. The `.lock.d` directories and `specs.lock` are the ledger and
+# sweep locks a live flush holds while it writes; a flush over a large ledger
+# holds them for longer the more loaded the machine is, so a snapshot taken
+# while one is held differs from one taken after with nothing wrong.
 telemetry_names() {
   [ -d "$1" ] || return 0
-  ls -A "$1" | { grep -vE '^\..*\.tmp\.' || true; } | LC_ALL=C sort
+  ls -A "$1" | { grep -vE '^\..*\.tmp\.|\.lock\.d$|^specs\.lock$' || true; } | LC_ALL=C sort
 }
 
 assert_telemetry_names_unchanged() {
@@ -171,12 +174,14 @@ binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
   has_line "  total (distinct segments): tokens 3,300  est. \$0.01"
 }
 
-@test "the telemetry-untouched check passes over a writer's temp file and a grown ledger" {
+@test "the telemetry-untouched check passes over a writer's temp file, a held lock and a grown ledger" {
   local stand_in="$BATS_TEST_TMPDIR/stand-in-telemetry"
   mkdir -p "$stand_in"
   head -c 4000 /dev/zero >"$stand_in/usage.jsonl"
   telemetry_names "$stand_in" >"$BATS_TEST_TMPDIR/stand-in-before"
   : >"$stand_in/.usage-cursors.tmp.4242"
+  mkdir "$stand_in/specs.lock.d" "$stand_in/usage-sweep.lock.d"
+  : >"$stand_in/specs.lock"
   head -c 9000 /dev/zero >>"$stand_in/usage.jsonl"
   assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
 }

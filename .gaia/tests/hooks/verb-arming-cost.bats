@@ -332,6 +332,102 @@ time_view_ms() {
   [ "$REPLY_MS" -gt 0 ] || return 1
 }
 
+# Puts a counting shim for every executable on PATH into COUNT_SHIMS: each
+# launch appends one byte to COUNT_CALLS/<tool>, then execs the real tool.
+# The shims run under the bash bats resolves, not /bin/sh, because
+# count_hook_work exports SHELLOPTS=xtrace: macOS /bin/sh is bash 3.2, which
+# imports that option but ignores BASH_XTRACEFD, so a /bin/sh shim would write
+# its trace into the hook's stderr and change what a `2>&1` capture reads.
+# BASH_XTRACEFD needs bash 4.1, so an older bash fails here rather than
+# counting nothing.
+build_counting_shims() {
+  local shim_bash
+  shim_bash=$(command -v bash)
+  "$shim_bash" -c '[ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }' \
+    || { echo "counting needs bash 4.1 or later on PATH (BASH_XTRACEFD); $shim_bash is older" >&2; return 1; }
+  COUNT_SHIMS="$BATS_TEST_TMPDIR/count-shims"
+  COUNT_CALLS="$BATS_TEST_TMPDIR/count-calls"
+  mkdir -p "$COUNT_SHIMS" "$COUNT_CALLS"
+  # In its own bash: bats traps every command, which makes this loop crawl.
+  bash -c '
+    IFS=:
+    for directory in $PATH; do
+      for real_tool in "$directory"/*; do
+        tool="${real_tool##*/}"
+        [ -f "$real_tool" ] && [ -x "$real_tool" ] && [ ! -e "$1/$tool" ] || continue
+        printf "#!%s\nprintf x >>\"%s\"\nexec \"%s\" \"\$@\"\n" "$3" "$2/$tool" "$real_tool" >"$1/$tool"
+      done
+    done
+    cd "$1" && printf "%s\0" * | xargs -0 chmod +x
+  ' shim-every-tool "$COUNT_SHIMS" "$COUNT_CALLS" "$shim_bash"
+}
+
+# Runs HOOK against CMD's JSON envelope the way time_hook_ms does, with the
+# counting shims on PATH and every bash in the run tracing to its own file
+# descriptor, and sets three figures: REPLY_LAUNCHES, the executables the run
+# launched, counted per tool in COUNT_CALLS; REPLY_TRACED, the shell commands
+# every bash in the run executed, which is where the verb-arming walk spends
+# its time, since it is pure shell and launches nothing; and REPLY_MS, the
+# wall time, for a backstop only. Both counts are the same on a loaded machine
+# as on an idle one, which a timing is not. Call build_counting_shims first.
+count_hook_work() {
+  local hook="$1" command_text="$2" jsonfile trace_file elapsed_seconds call_file
+  jsonfile=$(json_envelope_for "$command_text")
+  trace_file=$(mktemp)
+  rm -f "$COUNT_CALLS"/*
+  elapsed_seconds=$(
+    cd "$REPO" || exit 1
+    PATH="$GH_BIN:$COUNT_SHIMS:$PATH"
+    export GAIA_TALLY_PROJECTS_ROOT="$TALLY_ROOT"
+    # Radix pin, for the reason time_hook_ms gives.
+    LC_ALL=C
+    TIMEFORMAT='%R'
+    # SHELLOPTS in the environment turns xtrace on in every bash the hook
+    # starts, and BASH_XTRACEFD keeps the trace off stderr, which the hooks
+    # capture and read.
+    { time env SHELLOPTS=xtrace BASH_XTRACEFD=7 PS4='+ ' bash "$hook" <"$jsonfile" >/dev/null 2>&1 7>"$trace_file"; } 2>&1
+  )
+  rm -f "$jsonfile"
+  REPLY_MS=$(LC_ALL=C awk -v seconds="$elapsed_seconds" 'BEGIN{printf "%d", (seconds*1000)+0.5}')
+  # Only lines that open a command: a traced value holding a newline continues
+  # on lines of its own.
+  REPLY_TRACED=$(grep -c '^+' "$trace_file" || true)
+  rm -f "$trace_file"
+  REPLY_LAUNCHES=0
+  for call_file in "$COUNT_CALLS"/*; do
+    [ -f "$call_file" ] || continue
+    REPLY_LAUNCHES=$(( REPLY_LAUNCHES + $(wc -c <"$call_file") ))
+  done
+  [ "$REPLY_MS" -gt 0 ] || return 1
+}
+
+# all_hooks_work_within <command text> <label> <launch ceiling> <traced ceiling>:
+# runs every adopting hook once on the command and holds the summed counts to
+# the ceilings and the summed wall time to the backstop.
+all_hooks_work_within() {
+  local command_text="$1" label="$2" launch_ceiling="$3" traced_ceiling="$4"
+  local launches=0 traced=0 total_ms=0 hook_name armed=0
+  build_counting_shims || return 1
+  while IFS= read -r hook_name; do
+    count_hook_work "$HOOKS_DIRECTORY/$hook_name" "$command_text" || return 1
+    echo "  $hook_name: ${REPLY_LAUNCHES} launches, ${REPLY_TRACED} traced commands, ${REPLY_MS}ms" >&2
+    # Every hook launches at least its jq parse and traces its own lines, so a
+    # zero means the shims or the trace did not apply, not a cheap hook.
+    [ "$REPLY_LAUNCHES" -gt 0 ] && [ "$REPLY_TRACED" -gt 0 ] || { echo "$hook_name counted nothing" >&2; return 1; }
+    launches=$(( launches + REPLY_LAUNCHES ))
+    traced=$(( traced + REPLY_TRACED ))
+    total_ms=$(( total_ms + REPLY_MS ))
+    armed=$(( armed + 1 ))
+  done < <(adopting_hooks)
+  # A derivation that fails yields no hooks, and a loop over none of them sums
+  # to zero, which sits under every ceiling.
+  [ "$armed" -gt 0 ] || return 1
+  echo "all-hooks total over ${armed} hooks, ${label}: ${launches} launches (ceiling ${launch_ceiling}), ${traced} traced commands (ceiling ${traced_ceiling}), ${total_ms}ms (backstop ${BACKSTOP_COUNTED_ROW_MS}ms)" >&2
+  [ "$launches" -le "$launch_ceiling" ] || return 1
+  [ "$traced" -le "$traced_ceiling" ] || return 1
+  [ "$total_ms" -le "$BACKSTOP_COUNTED_ROW_MS" ]
+}
+
 # The adopting hooks: the root .claude/hooks/*.sh files that load
 # lib/verb-arming.sh (grep -l 'lib/verb-arming.sh' .claude/hooks/*.sh).
 adopting_hooks() {
@@ -364,21 +460,29 @@ CEILING_ONE_HOOK_RAWMATCH_MS=300
 # byte-walk figure): 1010/150 ~= 6.7x, conservatively.
 CEILING_ONE_HOOK_NONMATCH_MS=150
 
-# Every adopting hook, one 200-character ordinary `git commit` tool call.
-# Measured ~180-195ms. Headroom: 1000/195 ~= 5.1x. Margin below one byte-walk
-# per adopting hook, at the list length this was measured at, each paying
-# the 1010ms byte-walk figure (the "walk gets paid unconditionally" failure
-# this also guards against): 8080/1000 ~= 8.1x. The ceiling itself is
-# unchanged: it is set against the 1010ms byte-walk reference rather than
-# against this machine's number, so re-measuring the number does not move it.
-CEILING_ALL_HOOKS_ORDINARY_MS=1000
+# Every adopting hook, one tool call: these rows bound the work, not the
+# time. The sum of a hook process's wall time measured the machine's load as
+# much as the hooks, and failed under parallel runs with nothing wrong. They
+# count instead what that time is spent on, which no load changes: the
+# executables the hooks launch, a hook's fixed cost, and the shell commands
+# they run, where the walk spends its time.
+#
+# Measured on bash 5.3 (macOS): a 200-character `git commit` makes 35
+# launches and 1113 traced commands over the hooks; a 16KB raw-matching
+# heredoc makes 40 and 2455, the walk's share being the ~270 extra commands
+# each walking hook runs. Launch ceilings sit at 1.5x, so three more launches
+# a hook fails. Traced ceilings sit at 2x, room for ordinary hook edits and a
+# bash version's own tracing, while a walk that steps a 16KB body a character
+# at a time adds over 16,000 commands per walking hook, and a walk paid on
+# every 200-character call adds about 400 per hook.
+CEILING_ALL_HOOKS_ORDINARY_LAUNCHES=52
+CEILING_ALL_HOOKS_ORDINARY_TRACED=2200
+CEILING_ALL_HOOKS_RAWMATCH_LAUNCHES=60
+CEILING_ALL_HOOKS_RAWMATCH_TRACED=4900
 
-# Every adopting hook, one 16KB raw-matching `gh pr merge` tool call (most pay
-# the walk; the rest raw-miss and skip it). Measured ~315-355ms. Headroom:
-# 2000/355 ~= 5.6x. Margin below one byte-walk per adopting hook, at the list
-# length this was measured at, each paying the 1010ms byte-walk figure:
-# 8080/2000 ~= 4.0x. Ceiling unchanged, for the reason the ordinary one gives.
-CEILING_ALL_HOOKS_RAWMATCH_MS=2000
+# Wall-time backstop for every counted row, so a hang still fails. Far above
+# a loaded run, because the counts, not this, are the bound.
+BACKSTOP_COUNTED_ROW_MS=30000
 
 # Past-bound (32KB), one hook (pr-merge-cost.sh), armed for real: the walker's
 # length check must short-circuit before it does any real work. What is left
@@ -474,51 +578,36 @@ CEILING_VIEW_16K_MS=100
 @test "cost: every adopting hook processes one ordinary 200-byte git-commit tool call within budget" {
   local command_text
   command_text="git commit -m x $(head -c 180 < /dev/zero | tr '\0' 'y')"
-  local total=0 hook_name armed=0
-  while IFS= read -r hook_name; do
-    time_hook_ms "$HOOKS_DIRECTORY/$hook_name" "$command_text"
-    total=$(( total + REPLY_MS ))
-    armed=$(( armed + 1 ))
-  done < <(adopting_hooks)
-  # A derivation that fails yields no hooks, and a loop over none of them sums
-  # to zero, which sits under every ceiling. Without this the test greens on
-  # exactly the failure that leaves it measuring nothing.
-  [ "$armed" -gt 0 ]
-  echo "all-hooks total over ${armed} hooks, 200B ordinary git commit: ${total}ms (ceiling ${CEILING_ALL_HOOKS_ORDINARY_MS}ms)" >&2
-  [ "$total" -le "$CEILING_ALL_HOOKS_ORDINARY_MS" ]
+  all_hooks_work_within "$command_text" "200B ordinary git commit" \
+    "$CEILING_ALL_HOOKS_ORDINARY_LAUNCHES" "$CEILING_ALL_HOOKS_ORDINARY_TRACED"
 }
 
 # bats test_tags=whole-tree
 @test "cost: every adopting hook processes one 16KB raw-matching gh-pr-merge tool call within budget" {
   local command_text
   command_text=$(build_armed_payload "gh pr merge 1" 16384)
-  local total=0 hook_name armed=0
-  while IFS= read -r hook_name; do
-    time_hook_ms "$HOOKS_DIRECTORY/$hook_name" "$command_text"
-    total=$(( total + REPLY_MS ))
-    armed=$(( armed + 1 ))
-  done < <(adopting_hooks)
-  # Same non-empty guard as the row above, for the same reason.
-  [ "$armed" -gt 0 ]
-  echo "all-hooks total over ${armed} hooks, 16KB raw-matching gh pr merge: ${total}ms (ceiling ${CEILING_ALL_HOOKS_RAWMATCH_MS}ms)" >&2
-  [ "$total" -le "$CEILING_ALL_HOOKS_RAWMATCH_MS" ]
+  all_hooks_work_within "$command_text" "16KB raw-matching gh pr merge" \
+    "$CEILING_ALL_HOOKS_RAWMATCH_LAUNCHES" "$CEILING_ALL_HOOKS_RAWMATCH_TRACED"
 }
 
 # The merge hook with the usage block live: a repo carrying the usage scripts,
 # the seam unset, a cap of one second, and a `gh` whose `pr view` exits 1, so
-# the row times the path that cannot confirm a merge (flush, failed read,
+# the row counts the work on the path that cannot confirm a merge (flush, failed read,
 # pr-branch, render). The stub is local to this row and replaces the shared one
 # only inside this test's own $REPO.
 # Measured ~550-620ms over four runs on the maintainer machine; that is the
 # fixed cost of the flusher, the pr-branch lookup, and the render, none of which
-# waits on the cap here because nothing is slow. Ceiling 4000ms: the cap plus
-# the 3s of headroom usage-merge.bats asserts by wall clock. Headroom:
-# 4000/623 ~= 6.4x, so a runner several times slower than this machine does
-# not red it.
-CEILING_USAGE_MERGE_MS=4000
+# waits on the cap here because nothing is slow. Like the all-hooks rows it
+# bounds that work by count, not time: 100 launches measured (git and jq most
+# of them, the same whether or not the flusher outlives the cap). Ceiling 115,
+# so a second render (21 launches) fails. The `sleep` launches are left out:
+# they are the poll loops' 0.1s ticks, whose number grows with the time the
+# background jobs take, so with load; the caps bound them, and
+# usage-merge.bats tests the caps. The backstop catches a hang.
+CEILING_USAGE_MERGE_LAUNCHES=115
 
 # bats test_tags=whole-tree
-@test "cost: the merge hook with the usage block live stays inside the cap plus headroom when gh cannot answer" {
+@test "cost: the merge hook with the usage block live bounds its launches when gh cannot answer" {
   local copied_file
   mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts"
   cp "$HOOKS_DIRECTORY/pr-merge-cost.sh" "$REPO/.claude/hooks/"
@@ -539,7 +628,13 @@ CEILING_USAGE_MERGE_MS=4000
 
   unset GAIA_USAGE_HOOKS_DISABLE
   export GAIA_USAGE_MERGE_CAP_SECONDS=1
-  time_hook_ms "$REPO/.claude/hooks/pr-merge-cost.sh" "gh pr merge 30 --squash"
-  echo "pr-merge-cost.sh with the usage block live, gh failing, cap 1s: ${REPLY_MS}ms (ceiling ${CEILING_USAGE_MERGE_MS}ms)" >&2
-  [ "$REPLY_MS" -le "$CEILING_USAGE_MERGE_MS" ]
+  build_counting_shims || return 1
+  count_hook_work "$REPO/.claude/hooks/pr-merge-cost.sh" "gh pr merge 30 --squash" || return 1
+  local sleeps=0 launches
+  [ ! -f "$COUNT_CALLS/sleep" ] || sleeps=$(( $(wc -c <"$COUNT_CALLS/sleep") ))
+  launches=$(( REPLY_LAUNCHES - sleeps ))
+  echo "pr-merge-cost.sh with the usage block live, gh failing, cap 1s: ${launches} launches besides ${sleeps} poll sleeps (ceiling ${CEILING_USAGE_MERGE_LAUNCHES}), ${REPLY_MS}ms (backstop ${BACKSTOP_COUNTED_ROW_MS}ms)" >&2
+  [ -s "$COUNT_CALLS/jq" ] || { echo "the jq counter saw no call; the shims did not apply" >&2; return 1; }
+  [ "$launches" -le "$CEILING_USAGE_MERGE_LAUNCHES" ] || return 1
+  [ "$REPLY_MS" -le "$BACKSTOP_COUNTED_ROW_MS" ]
 }

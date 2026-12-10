@@ -224,8 +224,8 @@ const idsFound = (
   }
 };
 
-// Each rule builds a red and a green scratch project plus a classifier spawn, far past vitest's 5000ms default under suite load.
-export const FIXTURE_PARITY_TIMEOUT_MS = 60_000;
+// Each rule builds a red and a green scratch project plus a classifier spawn: the whole catalog takes about 11 s alone and passed 60 s at a 1-minute machine load of 12-33, so 180 s holds a loaded run while a hang still fails.
+export const FIXTURE_PARITY_TIMEOUT_MS = 180_000;
 
 /**
  * Asserts every rule has a red fixture that fires it and a green fixture that

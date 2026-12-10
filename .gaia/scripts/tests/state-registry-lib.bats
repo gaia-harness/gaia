@@ -470,6 +470,7 @@ gh-artifact-pr-cache branch-spent 7 slug-glob - - -
 residual-triage-caches keep - - - - -
 audit-records keep - - - - -
 harness-verify-pass branch-spent 7 normalized-file - - -
+harness-verify-runs keep - - - - -
 install-id keep - - - - -
 declined-updates keep - - - - -
 statusline-wrappers keep - - - - -

@@ -421,12 +421,25 @@
       "kind": "dir",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "Per-branch record that the maintainer harness verification passed for a commit, resolved to main so every tree reads one record. Written by the verification runner and read back by its delta mode, which extends the branch's last pass to HEAD; a project without the maintainer test tree never writes it.",
+      "why": "Per-branch pass records the maintainer harness verification wrote in earlier versions. Nothing writes or reads them any more; the row exists only so the reaper ages out the records left on maintainer machines.",
       "writer": "code",
       "retention": {
         "class": "branch-spent",
         "days": 7,
         "key": "normalized-file"
+      }
+    },
+    {
+      "id": "harness-verify-runs",
+      "path": "protected/verify-runs/runs.jsonl",
+      "match": "exact",
+      "kind": "file",
+      "scope": "main-only",
+      "keyed_by": null,
+      "why": "Append-only record of every maintainer harness verification run in branch or round mode: its verdict, per-step timing and CPU, host load and overlapping heavy runs. Resolved to main so every tree appends to one file; it is measurement for tuning the verification, and nothing gates on it. A project without the maintainer test tree never writes it.",
+      "writer": "code",
+      "retention": {
+        "class": "keep"
       }
     },
     {
