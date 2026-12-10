@@ -16,7 +16,7 @@
  *   oracle: `isOracleFindingClass` stays false for it.
  * - Holistic / rule / workflow subagent buckets carry a CLOSED controlled
  *   vocabulary (the `as const` unions below). A holistic, rule, or workflow
- *   finding only becomes a countable class once it has a seeded member:
+ *   finding only becomes a countable class once its class is a seeded member:
  *   `isValidFindingClass` rejects an unseeded one, and the tally counts it
  *   under `holistic/unclassified`.
  * - A project extends both through `.gaia/finding-classes.json`: extra closed
