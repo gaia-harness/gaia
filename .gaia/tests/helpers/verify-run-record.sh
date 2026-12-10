@@ -5,8 +5,9 @@
 # Private to .gaia/tests/verify-harness.sh: collects the fields of the run
 # record, which the runner assembles and appends (its "Run record" header
 # owns when and where).
-# Every collector yields an empty reading rather than failing, so a host without
-# a tool records null for that field and the run itself is never affected.
+# A collector whose tool is missing or fails leaves an empty reading, and no
+# caller checks a collector's status, so a host without a tool records null for
+# that field and the run itself is never affected.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 
