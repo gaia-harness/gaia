@@ -1,5 +1,5 @@
 /** The shell comment stripper; `comment-strip.ts` states the strippers' contract. */
-import {codeWeight, placementOf} from './comment-strip.js';
+import {codeWeight, gapsToCode, placementOf} from './comment-strip.js';
 import type {Stripped} from './comment-strip.js';
 
 const BOUNDARY = /[ \t;|&(]/;
@@ -213,6 +213,10 @@ const scanShellLine = (
 
 type ShellState = {
   anchors: number[];
+  /** Per line so far, whether it holds code. */
+  codeLines: boolean[];
+  /** The line of each comment. */
+  commentLines: number[];
   comments: string[];
   heredoc?: Heredoc;
   isContinuation: boolean;
@@ -257,6 +261,7 @@ const readShellLine = (state: ShellState, line: string): boolean => {
   }
 
   if (scan.comment !== undefined) {
+    state.commentLines.push(state.codeLines.length);
     state.comments.push(scan.comment);
     state.anchors.push(codeWeight(state.kept.join('')) + codeWeight(scan.code));
     state.placements.push(placementOf(scan.code, ''));
@@ -268,6 +273,7 @@ const readShellLine = (state: ShellState, line: string): boolean => {
   // A blank line inside a quoted string is part of the string, and a blank or
   // comment line after a continuation ends the command there.
   if (scan.code !== '' || wasQuoted || wasContinued) state.kept.push(scan.code);
+  state.codeLines.push(scan.code !== '' || wasQuoted);
 
   return true;
 };
@@ -281,6 +287,7 @@ const readHeredocLine = (
   const ending = isTabStripped ? line.replace(/^\t+/, '') : line;
 
   state.kept.push(line);
+  state.codeLines.push(true);
   if (ending === delimiter) state.heredoc = undefined;
 };
 
@@ -293,6 +300,8 @@ export const stripShell = (text: string): Stripped | undefined => {
   const bodyStart = text.startsWith('#!') ? 1 : 0;
   const state: ShellState = {
     anchors: [],
+    codeLines: lines.slice(0, bodyStart).map(() => true),
+    commentLines: [],
     comments: [],
     isContinuation: false,
     isWordOpen: false,
@@ -314,6 +323,7 @@ export const stripShell = (text: string): Stripped | undefined => {
         anchors: state.anchors,
         code: state.kept.join('\n'),
         comments: state.comments,
+        gaps: gapsToCode(state.codeLines, state.commentLines),
         placements: state.placements,
       }
     : undefined;

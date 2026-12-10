@@ -24,6 +24,7 @@ import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {widenedPlan} from './tier.js';
 import {runWorthiness} from './worthiness.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
@@ -72,13 +73,10 @@ const escalate = async (
   const {tier} = state;
 
   if (tier !== undefined && tier.tier !== 'full' && !tier.isSpecialistSeed) {
-    const widened = {
-      ...(tier.prReviewSince === undefined ?
-        {}
-      : {prReviewSince: tier.prReviewSince}),
-      reason: 'escalated from a record no specialist audit wrote',
-      tier: 'full',
-    } as const;
+    const widened = widenedPlan(
+      tier,
+      'escalated from a record no specialist audit wrote'
+    );
 
     state.tier = widened;
     // Not the whole scope: its paths and findings would bloat the event log.

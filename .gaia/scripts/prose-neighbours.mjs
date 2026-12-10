@@ -41,6 +41,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {literalsOf} from './cleanse/cross-file-blocks.mjs';
 
+// git's well-known empty tree: as the attribute source it holds no
+// `.gitattributes`.
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DEFAULT_MAX_DF = 8;
 const DEFAULT_MAX_LINES = 300;
 // Shorter tokens are mostly ordinary words and short identifiers.
@@ -138,9 +141,11 @@ const unquote = (quoted) =>
 /** The range's changed lines: added lines with their new line numbers, removed lines' text. */
 const changedLines = (root, range) => {
   // The parse below needs git's stock shape, whatever the user's settings say.
+  // A tree's `-diff` or `diff=<driver>` attribute would hide or convert lines.
   const diff = git(root, [
+    `--attr-source=${EMPTY_TREE}`,
     'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames', '--no-ext-diff',
-    '--src-prefix=a/', '--dst-prefix=b/', range,
+    '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', range,
   ]);
   if (diff.status !== 0) fail(3, `git diff ${range} failed: ${diff.stderr.trim()}`);
   const added = [];

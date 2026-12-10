@@ -39,7 +39,7 @@ describe('whyNotProse: changes that are prose only', () => {
     [
       'a directive moved only across a blank line',
       'a.ts',
-      '// eslint-disable-next-line no-console -- x\n\nconst a = 1;\n',
+      '// eslint-disable-next-line no-console -- x\nconst a = 1;\n',
       '\n// eslint-disable-next-line no-console -- x\nconst a = 1;\n',
     ],
     [
@@ -151,6 +151,34 @@ describe('whyNotProse: changes that are not', () => {
       '// eslint-disable-next-line no-console -- x\nconst a = 1;\nconst b = 2;\n',
       'const a = 1;\n// eslint-disable-next-line no-console -- x\nconst b = 2;\n',
       'a.ts changes a directive comment',
+    ],
+    [
+      'a plain comment removed from between a next-line directive and its code',
+      'a.ts',
+      '// eslint-disable-next-line no-console -- x\n// note\nconsole.log(a);\n',
+      '// eslint-disable-next-line no-console -- x\nconsole.log(a);\n',
+      'a.ts changes a directive comment',
+    ],
+    [
+      'a blank line removed from between a next-line directive and its code',
+      'a.ts',
+      '// eslint-disable-next-line no-console -- x\n\nconsole.log(a);\n',
+      '// eslint-disable-next-line no-console -- x\nconsole.log(a);\n',
+      'a.ts changes a directive comment',
+    ],
+    [
+      'a comment added between a shellcheck directive and its command',
+      'a.sh',
+      '# shellcheck disable=SC2086\necho $a\n',
+      '# shellcheck disable=SC2086\n# note\necho $a\n',
+      'a.sh changes a directive comment',
+    ],
+    [
+      'a plain comment removed after a YAML next-line directive',
+      'a.yml',
+      '# yamllint disable-line rule:line-length\n# note\na: 1\n',
+      '# yamllint disable-line rule:line-length\na: 1\n',
+      'a.yml changes a directive comment',
     ],
     [
       'a line directive moved from its own line onto the code line above',

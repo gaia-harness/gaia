@@ -13,14 +13,28 @@
  * before it, so a comment moved past code gets a new anchor and one moved only
  * across whitespace keeps it. `placements[i]` says whether code shares the
  * comment's line before and after it, which the anchor cannot: a line break is
- * whitespace to it.
+ * whitespace to it. `gaps[i]` counts the lines from the comment's last line to
+ * the next line holding code, so a blank or comment line added or removed
+ * between them shows.
  */
 export type Stripped = {
   anchors: number[];
   code: string;
   comments: string[];
+  gaps: number[];
   placements: string[];
 };
+
+/** Lines from `commentLine` down to the next code line; -1 when none follows. */
+export const gapsToCode = (
+  codeLines: readonly boolean[],
+  commentLines: readonly number[]
+): number[] =>
+  commentLines.map((commentLine) => {
+    const next = codeLines.indexOf(true, commentLine + 1);
+
+    return next === -1 ? -1 : next - commentLine;
+  });
 
 export const placementOf = (before: string, after: string): string =>
   `${before.trim() !== ''}:${after.trim() !== ''}`;
@@ -44,6 +58,8 @@ type ScriptState = {
   /** String, template and regular expression text, kept exactly as written. */
   literals: string[];
   placements: string[];
+  /** Each comment's start and end offset in `text`. */
+  spans: [number, number][];
   /** The brace depth each open template substitution closes at, innermost last. */
   templates: number[];
   text: string;
@@ -136,7 +152,7 @@ const readRegex = (state: ScriptState): boolean => {
 };
 
 const readComment = (state: ScriptState, isBlock: boolean): boolean => {
-  const {anchors, code, comments, index, placements, text} = state;
+  const {anchors, code, comments, index, placements, spans, text} = state;
   const close =
     isBlock ? text.indexOf('*/', index + 2) : text.indexOf('\n', index);
 
@@ -152,6 +168,7 @@ const readComment = (state: ScriptState, isBlock: boolean): boolean => {
   const lineEnd = text.indexOf('\n', end);
 
   comments.push(comment);
+  spans.push([index, end]);
   anchors.push(codeWeight(code));
   placements.push(
     placementOf(
@@ -222,6 +239,25 @@ const collapseLines = (code: string): string =>
     .filter((line) => line !== '')
     .join('\n');
 
+const scriptGaps = (text: string, spans: [number, number][]): number[] => {
+  let withoutComments = '';
+  let from = 0;
+
+  for (const [start, end] of spans) {
+    withoutComments +=
+      text.slice(from, start) +
+      text.slice(start, end).replaceAll(/[^\n]/g, ' ');
+    from = end;
+  }
+
+  withoutComments += text.slice(from);
+
+  return gapsToCode(
+    withoutComments.split('\n').map((line) => line.trim() !== ''),
+    spans.map(([, end]) => text.slice(0, end).split('\n').length - 1)
+  );
+};
+
 /** JavaScript and TypeScript: strings, templates and regexes kept, comments taken out. */
 export const stripScript = (text: string): Stripped | undefined => {
   const state: ScriptState = {
@@ -232,6 +268,7 @@ export const stripScript = (text: string): Stripped | undefined => {
     index: 0,
     literals: [],
     placements: [],
+    spans: [],
     templates: [],
     text,
   };
@@ -245,6 +282,7 @@ export const stripScript = (text: string): Stripped | undefined => {
         anchors: state.anchors,
         code: [collapseLines(state.code), ...state.literals].join('\u0000'),
         comments: state.comments,
+        gaps: scriptGaps(text, state.spans),
         placements: state.placements,
       }
     : undefined;

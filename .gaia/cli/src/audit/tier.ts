@@ -21,13 +21,17 @@ import type {RecordLocation} from './security-park.js';
 import type {FlowContext, RecordFinding} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 
-export type TierPlan =
+export type TierPlan = (
   | (TierScope & {
       prReviewSince?: PrReviewScope;
       reason: string;
       tier: 'delta' | 'prose';
     })
-  | {prReviewSince?: PrReviewScope; reason: string; tier: 'full'};
+  | {prReviewSince?: PrReviewScope; reason: string; tier: 'full'}
+) & {
+  /** Files the seeding record kept a finding in unpublished, whatever the tier. */
+  unpublishedFiles?: string[];
+};
 
 /** What changed since which record, and what it left. */
 type PrReviewScope = {
@@ -45,6 +49,43 @@ type TierScope = PrReviewScope & {
   isSpecialistSeed: boolean;
   /** The head that chain's last PR review read, where its PR review starts. */
   prReviewedHead?: string;
+};
+
+const unpublishedFilesOf = (findings: readonly RecordFinding[]): string[] =>
+  findings
+    .filter((finding) => finding.unpublished === true)
+    .map((finding) => finding.file);
+
+/** Every file the plan carries an unpublished finding for. */
+export const carriedUnpublishedFiles = (
+  plan: TierPlan | undefined
+): string[] => {
+  if (plan === undefined) return [];
+
+  return [
+    ...new Set([
+      ...(plan.unpublishedFiles ?? []),
+      ...unpublishedFilesOf(plan.tier === 'full' ? [] : plan.priorFindings),
+      ...unpublishedFilesOf(plan.prReviewSince?.priorFindings ?? []),
+    ]),
+  ];
+};
+
+/**
+ * The full plan a narrow one becomes mid-run: it still covers the earlier PR
+ * review and still keeps the carried unpublished files unpublished.
+ */
+export const widenedPlan = (plan: TierPlan, reason: string): TierPlan => {
+  const unpublishedFiles = carriedUnpublishedFiles(plan);
+
+  return {
+    ...(plan.prReviewSince === undefined ?
+      {}
+    : {prReviewSince: plan.prReviewSince}),
+    ...(unpublishedFiles.length === 0 ? {} : {unpublishedFiles}),
+    reason,
+    tier: 'full',
+  };
 };
 
 /** The prompt a scoped review appends; a merge base without it reviews in full. */
@@ -280,8 +321,7 @@ const whyNeverNarrow = (
   return whySecurityParked(context);
 };
 
-/** Decides the run's tier; `driver` is the bundle the records must name. */
-export const planTier = (
+const planScope = (
   context: FlowContext,
   driver: string,
   {isSpecialist = false}: {isSpecialist?: boolean} = {}
@@ -361,4 +401,34 @@ export const planTier = (
   return scope.isSpecialistSeed ? plan : (
       withPrReview(plan, specialistPrReview(context, driver))
     );
+};
+
+// Read whatever the tier: a full audit re-reports the same issue with no
+// security mark of its own, and only the file says to keep it local. A run
+// that stopped before reviewing carried nothing, so it is passed over.
+const seedingUnpublishedFiles = (
+  context: FlowContext,
+  driver: string
+): string[] => {
+  const record = findAncestorRecord(
+    context,
+    driver,
+    (candidate) =>
+      candidate.reviewed === true ||
+      unpublishedFilesOf(candidate.findings ?? []).length > 0
+  );
+
+  return [...new Set(unpublishedFilesOf(record?.findings ?? []))];
+};
+
+/** Decides the run's tier; `driver` is the bundle the records must name. */
+export const planTier = (
+  context: FlowContext,
+  driver: string,
+  options: {isSpecialist?: boolean} = {}
+): TierPlan => {
+  const plan = planScope(context, driver, options);
+  const unpublishedFiles = seedingUnpublishedFiles(context, driver);
+
+  return unpublishedFiles.length === 0 ? plan : {...plan, unpublishedFiles};
 };

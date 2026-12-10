@@ -22,6 +22,7 @@ import {
 import {
   machineryArchivePathspecs,
   materializeMachinery,
+  optionalMachineryPaths,
   trustedMachineryPaths,
 } from '../machinery.js';
 import {readPrompt, shapeArguments} from '../model.js';
@@ -123,13 +124,13 @@ describe('the trusted machinery set', () => {
     expect(trustedMachineryPaths.length).toBeGreaterThan(0);
 
     expect(
-      trustedMachineryPaths.filter(
+      [...trustedMachineryPaths, ...optionalMachineryPaths].filter(
         (trusted) => !existsSync(path.join(REPOSITORY_ROOT, trusted))
       )
     ).toEqual([]);
   });
 
-  test.each([...trustedMachineryPaths])(
+  test.each([...trustedMachineryPaths, ...optionalMachineryPaths])(
     '%s is in the autonomy protected set',
     (trusted) => {
       expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);

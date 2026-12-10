@@ -145,6 +145,21 @@ export const writeReviewScope = (
   return {contextFile, priorFindingsFile};
 };
 
+/** Marks as security, by file alone, every finding in one of `securityFiles`. */
+export const markSecurityByFile = (
+  findings: Finding[],
+  securityFiles: ReadonlySet<string>
+): Finding[] => {
+  for (const finding of findings) {
+    if (!finding.isSecurity && securityFiles.has(finding.file)) {
+      finding.isSecurity = true;
+      finding.isSecurityByFile = true;
+    }
+  }
+
+  return findings;
+};
+
 const toRecordFinding = ({
   file,
   line,

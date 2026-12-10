@@ -12,6 +12,7 @@ import {addFindings, runReview} from '../review.js';
 import {firstReviewRange} from '../scoped-review.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import type {TierPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
@@ -488,6 +489,166 @@ test('a finding marked security only by its file is never published, including w
     )
   ).toEqual([]);
 });
+
+test('a whole-branch review and the PR review keep a carried unpublished file unpublished', async () => {
+  const reported = reviewAnswer([
+    {file: 'src/a.ts', severity: 'Major', summary: 'reported again'},
+  ]);
+  const {context, effects} = setup();
+  const temporary = '/scratch/pr-review';
+  const answer = effects.run.bind(effects);
+
+  context.effects = {
+    ...effects,
+    run: (command, args, options) =>
+      command === 'mktemp' ?
+        ok(`${temporary}\n`)
+      : answer(command, args, options),
+  };
+
+  effects.files.set(
+    `${MACHINERY}/.gaia/audit/prompts/pr-review.md`,
+    'pr-review\n'
+  );
+  context.state.tier = {
+    reason: 'the run on aaaaaaaaa parked on a security finding',
+    tier: 'full',
+    unpublishedFiles: ['src/a.ts'],
+  };
+
+  context.call = async (spec) => {
+    if (spec.kind !== 'pr-review') return reported;
+
+    effects.files.set(
+      `${temporary}/pr-review.json`,
+      JSON.stringify([{file: 'src/a.ts', summary: 'seen by the PR review'}])
+    );
+
+    return callResult({});
+  };
+
+  await runReview(context, {label: 'Review', step: 'review'}, 'base...HEAD');
+  await runPrReview(context);
+
+  expect(
+    context.state.findings.map(({isSecurity, source}) => [source, isSecurity])
+  ).toEqual([
+    ['review', true],
+    ['pr-review', true],
+  ]);
+});
+
+const carriedPlan: TierPlan = {
+  reason: 'the run on aaaaaaaaa parked on a security finding',
+  tier: 'full',
+  unpublishedFiles: ['src/a.ts'],
+};
+
+const deltaPlan: TierPlan = {
+  ancestor: 'a'.repeat(40),
+  isPrReviewed: true,
+  isSpecialistSeed: true,
+  paths: ['src/a.ts', 'src/b.ts'],
+  priorFindings: [
+    {
+      file: 'src/a.ts',
+      severity: 'Major',
+      summary: 'an earlier finding kept local',
+      unpublished: true,
+    },
+  ],
+  reason: 'changes since aaaaaaaaa',
+  tier: 'delta',
+};
+
+const reviewFirstRange = async (context: FlowContext): Promise<unknown> => {
+  const {range, scope} = firstReviewRange(context);
+
+  return runReview(context, {label: 'Review', scope, step: 'review'}, range);
+};
+
+test.each([
+  {plan: deltaPlan, review: reviewFirstRange, reviewer: 'delta review'},
+  {
+    plan: carriedPlan,
+    review: reviewFirstRange,
+    reviewer: 'whole-branch review',
+  },
+  {plan: carriedPlan, review: runPrReview, reviewer: 'PR review'},
+  {plan: deltaPlan, review: runPrReview, reviewer: 'PR review'},
+])(
+  'a finding in a file an earlier run kept unpublished is never published: $reviewer on a $plan.tier plan',
+  async ({plan, review}) => {
+    const kept = 'an expired token is accepted at the callback';
+    const plain = 'the list renders its rows twice';
+    const reported = [
+      {file: 'src/a.ts', severity: 'Major', summary: kept},
+      {file: 'src/b.ts', severity: 'Minor', summary: plain},
+    ];
+    const {context, effects} = setup();
+    const temporary = '/scratch/pr-review';
+    const answer = effects.run.bind(effects);
+
+    context.effects = {
+      ...effects,
+      run: (command, args, options) =>
+        command === 'mktemp' ?
+          ok(`${temporary}\n`)
+        : answer(command, args, options),
+    };
+
+    for (const name of ['review-delta', 'pr-review']) {
+      effects.files.set(
+        `${MACHINERY}/.gaia/audit/prompts/${name}.md`,
+        `${name}\n`
+      );
+    }
+
+    context.state.tier = plan;
+
+    context.call = async (spec) => {
+      if (spec.kind !== 'pr-review') return reviewAnswer(reported);
+
+      effects.files.set(
+        `${temporary}/pr-review.json`,
+        JSON.stringify(reported)
+      );
+
+      return callResult({});
+    };
+
+    await review(context);
+
+    // The review did report it.
+    expect(context.state.findings.map(({summary: text}) => text)).toContain(
+      kept
+    );
+
+    const published = fakeEffects({
+      onRun: (call) => {
+        if (isGh(call, 'repo')) return ok('owner/repository\n');
+
+        return isGh(call, 'pr', 'view') ? ok(`${HEAD}\n`) : undefined;
+      },
+    });
+
+    publishVerdict(
+      contextFor(published),
+      summary({
+        findings: context.state.findings,
+        isReviewed: true,
+        reason: 'findings still stand',
+        verdict: 'parked',
+      })
+    );
+
+    const comment = published.files.get(`${FOLDER}/pr-comment.md`);
+
+    expect(comment).toContain(plain);
+    expect(comment).not.toContain(kept);
+    expect(JSON.stringify(published.runs)).not.toContain(kept);
+  }
+);
 
 test('addFindings numbers on from the findings a source already has', () => {
   const {context} = setup();

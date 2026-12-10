@@ -226,6 +226,38 @@ describe('fixReviewRange', () => {
     expect(context.state.tier.tier).toBe('full');
   });
 
+  test('a delta whose scope cannot be written keeps its unpublished files as it widens', () => {
+    const context = scopedContext();
+    const effects = context.effects as ReturnType<typeof fakeEffects>;
+    const run = effects.run.bind(effects);
+
+    context.effects = {
+      ...effects,
+      run: (command, args, options) =>
+        args.includes('check-attr') ?
+          {exitCode: 129, stderr: 'unknown option', stdout: ''}
+        : run(command, args, options),
+    };
+    context.state.tier = {
+      ancestor: ANCESTOR,
+      isPrReviewed: false,
+      isSpecialistSeed: false,
+      paths: ['src/a.ts'],
+      priorFindings: [
+        {file: 'src/a.ts', severity: 'Major', summary: 'x', unpublished: true},
+      ],
+      reason: 'changes since aaaaaaaaa',
+      tier: 'delta',
+    };
+
+    firstReviewRange(context);
+
+    expect(context.state.tier).toMatchObject({
+      tier: 'full',
+      unpublishedFiles: ['src/a.ts'],
+    });
+  });
+
   test('a merge base without the scoped prompt reviews the fix range as before', () => {
     expect(
       fixReviewRange(

@@ -8,7 +8,7 @@ import {fixReviewFindings, writeReviewScope} from './review-scope.js';
 import type {ReviewScope} from './review-scope.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {hasDeltaPrompt} from './tier.js';
+import {hasDeltaPrompt, widenedPlan} from './tier.js';
 
 export type ScopedRange = {range: string; scope?: ReviewScope};
 
@@ -34,13 +34,7 @@ export const firstReviewRange = (context: FlowContext): ScopedRange => {
     logEvent(context, {kind: 'scope-unreadable', step: 'review'});
     // The whole branch is reviewed, so the record and comment must not say
     // delta.
-    context.state.tier = {
-      ...(plan.prReviewSince === undefined ?
-        {}
-      : {prReviewSince: plan.prReviewSince}),
-      reason: 'the delta scope could not be read',
-      tier: 'full',
-    };
+    context.state.tier = widenedPlan(plan, 'the delta scope could not be read');
 
     return wholeBranch(context);
   }

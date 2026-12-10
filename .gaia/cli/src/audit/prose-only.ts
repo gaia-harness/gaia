@@ -43,16 +43,22 @@ const isDirective = (file: string, comment: string): boolean =>
   (JAVASCRIPT_FAMILY.test(file) && JSDOC_TYPE.test(comment));
 
 /**
- * A side's directive comments, each keyed by its anchor and placement too: a
- * directive applies to the code beside it, so the same text moved past code,
- * or onto or off a code line, is a change.
+ * A side's directive comments, each keyed by its anchor, placement and gap
+ * too: a directive applies to the code beside it or on the next line, so the
+ * same text moved past code, onto or off a code line, or nearer to or farther
+ * from the code below it, is a change.
  */
 const directiveKeys = (file: string, stripped: Stripped): string[] =>
   stripped.comments
     .flatMap((comment, index) =>
       isDirective(file, comment) ?
         [
-          `${stripped.anchors[index] ?? -1}\u0000${stripped.placements[index] ?? ''}\u0000${comment}`,
+          [
+            stripped.anchors[index],
+            stripped.placements[index],
+            stripped.gaps[index],
+            comment,
+          ].join('\u0000'),
         ]
       : []
     )
@@ -62,6 +68,8 @@ const directiveKeys = (file: string, stripped: Stripped): string[] =>
 export type ProseCandidate = {
   after: string | undefined;
   before: string | undefined;
+  /** Passes a file the proof cannot read, refusing only what it can see. */
+  canSkipUnreadable?: boolean;
   file: string;
   isInstruction: boolean;
 };
@@ -70,31 +78,39 @@ export type ProseCandidate = {
 export const whyNotProse = ({
   after,
   before,
+  canSkipUnreadable = false,
   file,
   isInstruction,
 }: ProseCandidate): string | undefined => {
   if (isInstruction) return `${file} is instruction prose`;
   if (file.endsWith('.md')) return undefined;
 
-  if (before === undefined || after === undefined) {
-    return `${file} is added or deleted`;
-  }
-
+  const unreadable = (why: string): string | undefined =>
+    canSkipUnreadable ? undefined : `${file} ${why}`;
   const strip = stripperFor(file);
 
+  // An added or deleted code file is a code change, readable or not.
+  if (before === undefined || after === undefined) {
+    return strip === undefined ?
+        unreadable('is added or deleted')
+      : `${file} is added or deleted`;
+  }
+
   if (strip === undefined) {
-    return `${file} is not a file whose comments the proof reads`;
+    return unreadable('is not a file whose comments the proof reads');
   }
 
   if (JSX_FAMILY.test(file) && (JSX_TAG.test(before) || JSX_TAG.test(after))) {
-    return `${file} holds JSX, whose comments the proof cannot tell from text`;
+    return unreadable(
+      'holds JSX, whose comments the proof cannot tell from text'
+    );
   }
 
   const old = strip(before);
   const current = strip(after);
 
   if (old === undefined || current === undefined) {
-    return `${file} could not be scanned`;
+    return unreadable('could not be scanned');
   }
 
   if (old.code !== current.code) {

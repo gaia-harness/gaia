@@ -265,6 +265,18 @@ describe('proseOnlyCheck', () => {
     expect(checkAll('review').filter(Boolean)).toEqual([]);
   });
 
+  test("a full run's prose fix passes a comment in a file the proof cannot read", () => {
+    write('src/view.tsx', '// one\nexport const view = <p />;\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'view');
+    write('src/view.tsx', '// the view\nexport const view = <p />;\n');
+
+    expect(checkAll('prose').filter(Boolean)).toEqual([]);
+    expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
+      'src/view.tsx holds JSX'
+    );
+  });
+
   test('refuses a new file, which the uncommitted listing includes', () => {
     write('src/b.ts', '// new\n');
 

@@ -143,6 +143,31 @@ describe('planTier: the seeding record', () => {
     });
   });
 
+  test('a full plan still names the files the record kept unpublished', () => {
+    const head = world.git('rev-parse', 'HEAD');
+
+    world.writeRecord({
+      findings: [
+        {
+          file: 'src/read.ts',
+          severity: 'Major',
+          summary: 'kept local',
+          unpublished: true,
+        },
+      ],
+      head,
+      security_park: true,
+      verdict: 'parked',
+    });
+    world.write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
+    world.commit('fix');
+
+    expect(planTier(world.context(), DRIVER)).toMatchObject({
+      tier: 'full',
+      unpublishedFiles: ['src/read.ts'],
+    });
+  });
+
   test('the delta after a record with an unread fix commit starts at the head its last review read', () => {
     const reviewed = world.git('rev-parse', 'HEAD');
 

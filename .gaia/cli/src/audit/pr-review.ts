@@ -6,12 +6,12 @@
  */
 import path from 'node:path';
 import {AuditStop, readPrompt} from './model.js';
-import {writeReviewScope} from './review-scope.js';
+import {markSecurityByFile, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {callStep, git, makeTempDirectory, parseArray} from './step-helpers.js';
-import {branchChangesSince} from './tier.js';
+import {branchChangesSince, carriedUnpublishedFiles} from './tier.js';
 
 const ATTEMPTS = 2;
 
@@ -46,8 +46,7 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
     from: since.ancestor,
     label: 'pr-review',
     paths,
-    // The PR review's findings are not marked security by file, so it is never
-    // handed one that must stay unpublished.
+    // The reviewer is never handed one that must stay unpublished.
     priorFindings: since.priorFindings.filter(
       (finding) => finding.unpublished !== true
     ),
@@ -216,7 +215,12 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     const raw = await attemptReview(context, {bundle, directory}, attempt);
 
     if (raw !== undefined) {
-      const findings = addFindings(context, 'pr-review', raw);
+      // It reads the same files on its own, so it can report a carried
+      // unpublished one again.
+      const findings = markSecurityByFile(
+        addFindings(context, 'pr-review', raw),
+        new Set(carriedUnpublishedFiles(context.state.tier))
+      );
 
       // A review whose head `git rev-parse` could not read claims no coverage:
       // the next one would start at this run's record and skip what led up to it.

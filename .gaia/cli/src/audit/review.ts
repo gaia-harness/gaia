@@ -8,11 +8,12 @@ import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
+import {markSecurityByFile} from './review-scope.js';
 import type {ReviewScope} from './review-scope.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
 import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
-import {DELTA_PROMPT} from './tier.js';
+import {carriedUnpublishedFiles, DELTA_PROMPT} from './tier.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -255,38 +256,21 @@ export const addFindings = (
   return added;
 };
 
-// The files of the security findings a scoped review is handed: every one but
-// the refuted, as `fixReviewFindings` hands them, and the unpublished ones an
-// earlier record carried. The model's own `security` echo is not trusted to
-// keep a re-reported one unpublished, so any finding in such a file is marked
-// security: over-marking keeps a finding local, which is the safe direction.
+// The files of the run's security findings, every one but the refuted, as
+// `fixReviewFindings` hands them to a scoped review, and of the unpublished
+// ones an earlier record carried. A review, scoped or whole, can report one of
+// those again, and the model's own `security` echo is not trusted to keep it
+// unpublished, so any finding in such a file is marked security: over-marking
+// keeps a finding local, which is the safe direction.
 const handedSecurityFiles = (context: FlowContext): Set<string> => {
   const {findings, tier} = context.state;
-  const carried =
-    tier === undefined || tier.tier === 'full' ? [] : tier.priorFindings;
 
-  return new Set(
-    [
-      ...findings.filter(
-        (finding) => finding.isSecurity && finding.outcome !== 'refuted'
-      ),
-      ...carried.filter((finding) => finding.unpublished === true),
-    ].map((finding) => finding.file)
-  );
-};
-
-const markSecurity = (
-  findings: Finding[],
-  securityFiles: ReadonlySet<string>
-): Finding[] => {
-  for (const finding of findings) {
-    if (!finding.isSecurity && securityFiles.has(finding.file)) {
-      finding.isSecurity = true;
-      finding.isSecurityByFile = true;
-    }
-  }
-
-  return findings;
+  return new Set([
+    ...findings
+      .filter((finding) => finding.isSecurity && finding.outcome !== 'refuted')
+      .map((finding) => finding.file),
+    ...carriedUnpublishedFiles(tier),
+  ]);
 };
 
 /**
@@ -299,8 +283,7 @@ export const runReview = async (
   range: string
 ): Promise<Finding[]> => {
   const prompt = reviewPrompt(context, {range, scope, step});
-  const securityFiles =
-    scope === undefined ? new Set<string>() : handedSecurityFiles(context);
+  const securityFiles = handedSecurityFiles(context);
   const attempts = [
     {label, step},
     {label: `${label} (retry)`, step: `${step}-retry`},
@@ -320,7 +303,7 @@ export const runReview = async (
     const raw = result.isOk ? lastJsonArray(result.result) : undefined;
 
     if (raw !== undefined) {
-      const findings = markSecurity(
+      const findings = markSecurityByFile(
         addFindings(context, step, raw),
         securityFiles
       );

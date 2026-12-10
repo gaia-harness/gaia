@@ -198,6 +198,22 @@ listed() {
   listed wiki/Limits.md 1
 }
 
+@test "diff attributes the tree sets neither convert nor hide the changed lines" {
+  write_file .gitattributes '*.ts diff=strip' '*.sh -diff'
+  write_file src/limits.ts 'export const readTimeoutSeconds = 30;'
+  write_file src/cap.sh 'QUICK_LINE_CAP=40'
+  write_file wiki/Limits.md 'The `readTimeoutSeconds` bound.' 'The `QUICK_LINE_CAP` cap.'
+  commit base
+  write_file src/limits.ts 'export const readDeadlineSeconds = 30;'
+  write_file src/cap.sh 'SLOW_LINE_CAP=40'
+  commit rename
+  git -C "$REPO" config diff.strip.textconv 'sed s/Seconds//g'
+
+  neighbours
+  listed wiki/Limits.md 1
+  listed wiki/Limits.md 2
+}
+
 @test "a range git cannot read exits 3 with nothing on stdout" {
   write_file a.md 'x'
   commit base
