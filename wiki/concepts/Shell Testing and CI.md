@@ -3,17 +3,17 @@ type: concept
 title: Shell Testing and CI
 status: active
 created: 2026-10-27
-updated: 2026-10-29
+updated: 2026-12-10
 tags: [concept, testing, shell, ci]
 ---
 
 # Shell Testing and CI
 
-GAIA gives a project three things for the shell it writes: an audit member at the merge gate, a bats stack for tests, and a CI job that lints changed shell and runs the bats suite. This page ties them together.
+GAIA gives a project three things for the shell it writes: a shell checklist in the pre-merge audit, a bats stack for tests, and a CI job that lints changed shell and runs the bats suite. This page ties them together.
 
 ## What GAIA gives an adopter for shell
 
-- **The shell audit member.** `code-audit-shell` (`.claude/agents/code-audit-shell.md`) is a member of the [[Code Audit Team]]. It reviews the shell you author, the hooks you add or edit, and your own edits to a shell file GAIA ships. It skips a change to a file the manifest lists as owned when that change comes from applying a GAIA release, so a GAIA update never dispatches it for GAIA's own shell. It also reviews `.claude/settings.json`, the file that registers the hooks, with a settings lens that lists every hook or permission rule a change removes, weakens or re-scopes; its GAIA-release skip never drops that file, since GAIA ships it for the project to edit.
+- **The shell checklist.** The pre-merge audit's review ([[Audit Driver]]) applies `.gaia/audit/checklists/shell.md` whenever the reviewed range touches a path its `globs:` name: the shell you author, bats suites, Claude hooks, git hooks and `.claude/settings.json`, the file that registers the hooks.
 - **The bats stack.** `pnpm test:shell` runs suites under `tests/shell/` with the pinned npm `bats` package.
 - **The CI job.** The `Shellcheck and bats` job in `.github/workflows/tests.yml` lints the shell a pull request changes and runs the bats suite when shell changed. It is on by default.
 
@@ -38,7 +38,7 @@ What it does on a pull request:
 - **Selects first, before any checkout.** Its first step reads the pull request's changed files and the few small files the rules below need through the GitHub API. With nothing to lint and no bats run due, the job ends there, green, in seconds.
 - **Lints the changed shell.** Every `.sh` and `.bats` file the pull request adds or modifies is linted with a pinned, digest-verified shellcheck at warning severity; `.bats` files are linted as bash. A deleted file is never linted. The whole pull request's selection is linted on every push, not only the newest push's files, so a head commit never passes while an earlier push's failing file is still in the pull request. A `.shellcheckrc` in the repository applies, so your own policy (disabled codes, severity) is honored.
 - **Lints everything when the policy changes.** A change to a `.shellcheckrc` or to the job's pinned shellcheck version lints every shell file in the repository.
-- **Skips GAIA's own shell only on a GAIA update.** A file the manifest lists as owned is skipped only when the pull request changes `.gaia/VERSION`, which is what applying a GAIA update does. On any other pull request, your edit to a shell file GAIA ships is your code and is linted. This is the same rule the shell audit member uses.
+- **Skips GAIA's own shell only on a GAIA update.** A file the manifest lists as owned is skipped only when the pull request changes `.gaia/VERSION`, which is what applying a GAIA update does. On any other pull request, your edit to a shell file GAIA ships is your code and is linted.
 - **Runs bats when shell changed.** When `tests/shell/` holds a `.bats` suite and the pull request changed selected shell or anything under `tests/shell/`, the job installs only the pinned `bats` from the root `package.json` and runs `pnpm test:shell` over the whole `tests/shell/` directory. It never maps a changed script to one suite, because a suite can source any script.
 
 A manual run of the workflow lints every shell file and runs the bats suite when one exists.
@@ -65,13 +65,11 @@ GAIA maintainers: in this repository the job runs beside the maintainer shell ga
 
 ## Roster interaction
 
-The member sits in the roster after the maintainer-only block and before `unowned:`; `.gaia/audit-ci.yml` owns its globs. Claimants match first-match-wins in roster order, so a shell claimant of your own listed earlier keeps ownership of the paths it claims: `/update-gaia` appends the new member after your members.
-
-Shell and bats files the frontend member used to review anywhere in the tree now belong to the shell member. When the new member makes an `unowned:` entry overbroad, `/update-gaia` removes that entry and reports it in the run summary. The roster mechanics are in [[Code Audit Team]].
+The roster's `code-audit-shell` entry, a routing label, sits after the maintainer-only block and before `unowned:`; `.gaia/audit-ci.yml` owns its globs. Claimants match first-match-wins in roster order, so a shell claimant of your own listed earlier keeps ownership of the paths it claims: `/update-gaia` appends a new entry after yours. When a new entry makes an `unowned:` entry overbroad, `/update-gaia` removes that entry and reports it in the run summary. The roster mechanics are in [[Code Audit Team]].
 
 ## Pairs with
 
 - [[Code Audit Team]]
 - [[Customizing GAIA]]
-- [[Registering a Code Audit Team Member]]
+- [[Audit Driver]]
 - [[Update Workflow]]

@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-07
+updated: 2026-12-10
 tags: [decision, ci, quality]
 ---
 
@@ -18,7 +18,7 @@ Every change must pass the Quality Gate. Pre-commit hooks enforce a subset; Clau
 
 The contract lives at the repo root. Steps 3 to 5 are root scripts that run across every workspace member that defines the script, so a library or a second app is checked with no gate edit. Steps 6 to 8 exercise the web app only; each root `pnpm <script>` there is a proxy that forwards to the `pnpm -C apps/web <script>` shown beside it, and either spelling runs the same command.
 
-1. **Simplify**: run `simplify` skill; apply all endorsed changes. An audit fix round's commit skips it, and the Simplify row says `skipped: <reason>`, because only the fixer edits inside the loop.
+1. **Simplify**: run `simplify` skill; apply all endorsed changes.
 2. **Localization check**: no hardcoded user-facing strings or unfilled keys.
 3. `pnpm typecheck`: zero errors in every member. This is the sole enforcer for type-only tests (`expectTypeOf`/`assertType`/`@ts-expect-error`).
 4. `pnpm lint`: zero errors in every member, zero warnings. In the web app it runs `eslint --fix`, so it auto-fixes every fixable lint rule **and** Prettier formatting (Prettier is wired in as an `eslint` rule via `prettier/prettier`); only non-auto-fixable issues need manual attention. Hand-formatting while authoring is wasted effort; this step normalizes it. Outside the `.gaia/cli` member, `pnpm lint` ignores `.gaia/**`.
@@ -85,14 +85,6 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 
 `gaia audit run` runs this page's steps in two tiers, a fix tier after each of its fixes and a final tier once before its worthiness pass, and runs neither step 1 nor step 2.
 
-## The smaller gate
-
-Inside a fix round of the audit loop the merge workflow no longer runs (`gaia audit run` uses [[#The audit's tiers]]) whose `bash .gaia/scripts/audit-gate-owed.sh choose` prints `smaller`, run every step of this page, the value-set step included, except step 1, which a fix round skips, and steps 6, 7 and 8 (Playwright, the dev smoke test, the production build); the skip logic above still applies. Report each deferred step as owed in the result table, not as not run. Those three steps run once on the final tree before the audit status posts, and that run of step 7 passes and stops exactly as step 7 says. A Major, Critical or security fix, and a fix entry with no sidecar row, takes the full gate. `.gaia/scripts/audit-gate-owed.sh`'s header owns the owed record and the rule that picks the gate.
-
-<!-- gaia:maintainer-only:start -->
-The maintainer `bash .gaia/tests/verify-harness.sh round` step is unchanged: the smaller gate does not shorten it.
-<!-- gaia:maintainer-only:end -->
-
 ## Behavior when the gate runs
 
 - **Fix issues as you encounter them** rather than just reporting them.
@@ -103,7 +95,7 @@ Localization: all user-facing strings must be localized; no hardcoded strings in
 
 ## Source of truth
 
-This page is the source of truth for quality gate steps, the full gate and the smaller gate alike; the audit owns only how its tiers group them. The always-loaded `.claude/rules/quality-gate.md` rule points commits at this page.
+This page is the source of truth for quality gate steps; the audit owns only how its tiers group them. The always-loaded `.claude/rules/quality-gate.md` rule points commits at this page.
 
 See [[Pre-commit Hooks]], [[Workflow Doctrine]] (the gate runs once per commit, on the main thread; a /gaia-debt budget batch runs it once over its combined staged diff before its per-part commits), [[PR Merge Workflow]], [[Claude Hooks]] (the source-edit and Bash safeguards keep `.env`, lockfile, secrets, and destructive-git footguns out of the staged surface before the gate ever runs).
 

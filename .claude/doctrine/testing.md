@@ -110,7 +110,7 @@ Outside it, a `.bats` file is shell. A harness self-check that opens no page is 
 
 **Absence requirement.** For a value that must never be exposed, sent, stored or rendered, every change that adds a way for it to reach the forbidden surface tests its absence on that surface while the value is present upstream. Served HTML, a cookie or the session is a real-server check; returned data, an outgoing request or any other write is a route test.
 
-A failing security test is fixed in the code, never weakened. The security writer (`.claude/skills/gaia/references/security-writer.md`) writes it from the stated rule, never from the code, and only the maintainer rules a security test wrong or retires one.
+A failing security test is fixed in the code, never weakened. The security writer (`.claude/agents/security-test-writer.md`) writes it from the stated rule, never from the code, and only the maintainer rules a security test wrong or retires one.
 
 ## Components, pages and stories
 

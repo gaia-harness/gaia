@@ -35,14 +35,13 @@
 #   checks PAST each hook's gate and an armed hook pays those on top of its
 #   pre-gate one. Traced with `bash -x` against these rows' own fixtures:
 #
-#     200B ordinary `git commit`: 2 forks. No adopting hook arms on a git
-#       verb, so each of the two parse-checked hooks (capture-gh-artifact.sh,
-#       post-findings-block-on-merge.sh) pays its one pre-gate check.
-#       Bound: ~+6.2ms on 3.2.57, ~+11.4ms on 5.3.15.
-#     16KB raw-matching heredoc: 2 forks. The fixture raw-matches but ends up
+#     200B ordinary `git commit`: 1 fork. No adopting hook arms on a git
+#       verb, so the parse-checked hook (capture-gh-artifact.sh) pays its one
+#       pre-gate check. Bound: ~+3.1ms on 3.2.57, ~+5.7ms on 5.3.15.
+#     16KB raw-matching heredoc: 1 fork. The fixture raw-matches but ends up
 #       UNARMED once the walker proves the body is data (the cat-HEREDOC note
-#       below), so every parse-checked hook pays its pre-gate check and nothing
-#       more. Bound: ~+6.2ms on 3.2.57, ~+11.4ms on 5.3.15.
+#       below), so the parse-checked hook pays its pre-gate check and nothing
+#       more. Bound: ~+3.1ms on 3.2.57, ~+5.7ms on 5.3.15.
 #
 #   Sizing a fifth parse-checked hook means asking which rows arm it, since an
 #   armed hook pays its post-gate checks on top. "None" is a valid answer, and
@@ -63,11 +62,10 @@
 #   threshold 8x too low and makes the 8KB and 16KB rows look past it, which
 #   would contradict the 16KB bullet directly above.
 #
-#   The transition is a clean step: 2 forks at 16,384 characters or fewer, 3 at
-#   16,385 or more, matching the `-le` test the guard above names. It is uneven
-#   per hook rather than blurred, because the hooks arm on different verbs:
-#   across a `gh pr merge` boundary capture-gh-artifact.sh stays at its
-#   pre-gate check and post-findings-block-on-merge.sh goes 1 -> 2.
+#   Across that boundary capture-gh-artifact.sh stays at its pre-gate check, so
+#   the parse-check count is 1 fork on both sides; a parse-checked hook that
+#   arms on `gh pr merge` would add its post-gate check at 16,385 characters or
+#   more, matching the `-le` test the guard above names.
 #
 #   An off-by-one sits between a requested size and the length the walker
 #   measures, and a sweep that misses it reads the boundary in the wrong
@@ -143,7 +141,7 @@
 # unarmed once the walker proves the body is data. That "ends up unarmed"
 # property is also what keeps this fixture cheap and hook-agnostic: the hook
 # takes its normal not-armed fast exit right after the arming call, so no
-# fixture here needs the audit-clearance/resolver machinery real merges need.
+# fixture here needs the audit record and resolver machinery real merges need.
 
 bats_require_minimum_version 1.5.0
 
@@ -340,7 +338,6 @@ adopting_hooks() {
   printf '%s\n' \
     pr-merge-audit-check.sh \
     worthiness-presence-check.sh \
-    post-findings-block-on-merge.sh \
     pr-merge-cost.sh \
     issue-claim-release.sh \
     debt-sentinel-touch.sh \

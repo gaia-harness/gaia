@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# verify-audit-roster-dialect.sh: the remit-region and unowned-glob dialect
-# invariant.
+# verify-audit-roster-dialect.sh: the roster-reader drift check and the
+# member-glob, unowned-glob and light_hard_full dialect invariants.
 #
-# One contiguous span of the roster check, moved here unchanged.
-# verify-audit-roster.sh sources it from its own directory at the point the
-# span stood, so it runs in the same order over the same globals; it is never
-# run on its own. Its last line tells the parent it was read to the end.
+# verify-audit-roster.sh sources it from its own directory in the loader's
+# order, so it runs over the same globals; it is never run on its own. Its last
+# line tells the parent it was read to the end.
 #
 # Bash 3.2 compatible (macOS-default bash).
 
 # SC2016: single-quoted awk and printf text is literal, as in the parent.
 # shellcheck disable=SC2016,SC2034,SC2154  # the roster globals cross files: the parent and the other siblings set and read them
 
-# --- Invariant: the remit-region and unowned-glob dialect --------------------
+# --- Invariant: the member-glob and unowned-glob dialect ---------------------
 #
 # One awk pass, which is where the classifier's own glob compiler lives too.
 # It reads the record streams, tab-normalized, and emits one machine-readable
@@ -27,7 +26,6 @@ violation_records="$(
     printf '%s\n' "$class_records" |
       awk '{ record_kind = $1; member = $2; record_remainder = $0; sub(/^[^ ]+[ ]+[^ ]+[ ]*/, "", record_remainder); printf "%s\t%s\t%s\n", record_kind, member, record_remainder }'
     printf '%s\n' "$raw_records"
-    printf '%s\n' "$region_records"
     printf '%s\n' "$unowned_records"
     printf '%s\n' "$light_records"
     printf '%s\n' "$skip_class_records"
@@ -64,16 +62,8 @@ violation_records="$(
     $1 == "GLOB" || $1 == "DEFAULTGLOB" { compiled_glob_count[$2]++; next }
     $1 == "MEMBER" { member_count++; members[member_count] = $2; next }
     $1 == "RAW" { raw_glob_count[$2]++; raw[$2, raw_glob_count[$2]] = $3; next }
-    # An exact field compare, so REGIONOK / REGIONMISSING / REGIONDUP /
-    # REGIONUNBALANCED / REGIONREVERSED never match the REGION handler. These
-    # four shape records fall through every handler here and are ignored,
-    # which is right: they are rendered shell-side, and a member whose region
-    # could not be read carries no has_region entry, so the parity section below
-    # skips it.
-    $1 == "REGIONOK" { has_region[$2] = 1; next }
-    $1 == "REGION" { region_glob_count[$2]++; region_globs[$2, region_glob_count[$2]] = $3; next }
     # Field 3 is the compiled regex, which this pass never reads: it classifies
-    # the raw glob, exactly as the claimant and region positions do.
+    # the raw glob, exactly as the member-glob position does.
     $1 == "UNOWNED" { unowned_entry_count++; unowned_globs[unowned_entry_count] = $2; next }
     $1 == "RELEASESKIP" && $3 == "true" { raw_skip[$2] = 1; next }
     $1 == "SKIPREADER" { class_skip_reader = 1; next }
@@ -100,57 +90,26 @@ violation_records="$(
       }
       if (drift) exit 0
 
-      # --- Remit region parity, and the region-glob dialect -------------------
+      # --- The member-glob dialect -------------------------------------------
       #
-      # Parity is an ORDERED string comparison between a member remit region and
-      # its roster entry; it needs no glob-language decision. The dialect
-      # classification does, and it reuses glob_items() rather than a second
-      # copy of it. That reuse is also why every region glob of the DEFAULT
-      # member and of a lone claimant is classified here: a lone claimant plus
-      # a default is the whole adopter roster shape.
-      #
-      # Membership is a nested string comparison over lists of at most a dozen
-      # globs. A hash keyed on the glob string would have to handle SUBSEP
-      # collisions to be correct; the nested loop is clearer and fast enough.
-      split("", seen_region_member)
+      # Every raw roster glob of every member is classified, the DEFAULT member
+      # and a lone claimant included: a lone claimant plus a default is the
+      # whole adopter roster shape.
+      split("", seen_dialect_member)
       for (i = 1; i <= member_count; i++) {
         member = members[i]
-        if (member in seen_region_member) continue
-        seen_region_member[member] = 1
-        if (!(member in has_region)) continue
-        for (k = 1; k <= (region_glob_count[member] + 0); k++) {
-          if (glob_items(region_globs[member, k], REGION_ITEMS) < 0)
-            printf "REMITUNDECIDABLE\t%s\t%s\t%s\n", member, region_globs[member, k], REJECTION_REASON
-        }
-        missing_count = 0; extra_count = 0
-        for (raw_index = 1; raw_index <= (raw_glob_count[member] + 0); raw_index++) {
-          hit = 0
-          for (region_index = 1; region_index <= (region_glob_count[member] + 0); region_index++) if (raw[member, raw_index] == region_globs[member, region_index]) { hit = 1; break }
-          if (!hit) { printf "REMITMISSING\t%s\t%s\n", member, raw[member, raw_index]; missing_count++ }
-        }
-        for (region_index = 1; region_index <= (region_glob_count[member] + 0); region_index++) {
-          hit = 0
-          for (raw_index = 1; raw_index <= (raw_glob_count[member] + 0); raw_index++) if (region_globs[member, region_index] == raw[member, raw_index]) { hit = 1; break }
-          if (!hit) { printf "REMITEXTRA\t%s\t%s\n", member, region_globs[member, region_index]; extra_count++ }
-        }
-        # Order is only meaningful once the two lists hold the same globs; a
-        # set comparison must never pass a permuted region, so the first
-        # differing position is reported.
-        if (missing_count == 0 && extra_count == 0 && (region_glob_count[member] + 0) == (raw_glob_count[member] + 0)) {
-          for (position = 1; position <= (raw_glob_count[member] + 0); position++) {
-            if (raw[member, position] != region_globs[member, position]) {
-              printf "REMITORDER\t%s\t%d\t%s\t%s\n", member, position, raw[member, position], region_globs[member, position]
-              break
-            }
-          }
+        if (member in seen_dialect_member) continue
+        seen_dialect_member[member] = 1
+        for (k = 1; k <= (raw_glob_count[member] + 0); k++) {
+          if (glob_items(raw[member, k], MEMBER_ITEMS) < 0)
+            printf "REMITUNDECIDABLE\t%s\t%s\t%s\n", member, raw[member, k], REJECTION_REASON
         }
       }
 
       # --- The `unowned:` dialect ---------------------------------------------
       #
-      # The one glob position that had no bounded-dialect gate. Its sibling, a
-      # region glob, fails undecidable-remit-glob -- and this position needs it
-      # MORE, because an exemption that compiles wider than its author read it
+      # Its sibling, a member glob, fails undecidable-remit-glob -- and this
+      # position needs the gate MORE, because an exemption that compiles wider than its author read it
       # does not merely misdescribe a remit, it SUPPRESSES the ownerless
       # finding for every extra path it reaches. `docs**` is the concrete
       # shape: `**` inside a segment rather than as a whole one, which the
@@ -205,11 +164,11 @@ while IFS=$'\t' read -r kind first_field second_field third_field fourth_field; 
       printf '  member: %s\n' "$first_field"
       printf '  globs scraped by this check: %s; globs compiled by the classifier: %s\n' "$second_field" "$third_field"
       printf '  This check scrapes the raw globs while the classifier compiles\n'
-      printf '  them, and the two disagree, so no remit-parity verdict was\n'
-      printf '  produced: one of the two readers has drifted from the roster\n'
-      printf '  format. The remit-region parity, unowned-dialect and\n'
-      printf '  light_hard_full dialect-and-coverage checks below did not run\n'
-      printf '  either, for the same reason. Fix that before trusting this check.\n'
+      printf '  them, and the two disagree: one of the two readers has drifted\n'
+      printf '  from the roster format. The member-glob, unowned and\n'
+      printf '  light_hard_full dialect checks below did not run, because\n'
+      printf '  neither reading can be trusted. Fix that before trusting this\n'
+      printf '  check.\n'
       printf '\n'
       ;;
     SKIPDRIFT)
@@ -217,57 +176,9 @@ while IFS=$'\t' read -r kind first_field second_field third_field fourth_field; 
       printf 'verify-audit-roster: FAIL roster-reader-drift\n'
       printf '  member: %s\n' "$first_field"
       printf '  `skip_gaia_release_changes` is read as true by %s and not by %s.\n' "$second_field" "$third_field"
-      printf '  The two readers disagree about the roster, so no remit-parity\n'
-      printf '  verdict was produced, and the unowned-dialect and light_hard_full\n'
-      printf '  dialect-and-coverage checks below did not run either. Fix that\n'
-      printf '  before trusting this check.\n'
-      printf '\n'
-      ;;
-    REMITMISSING)
-      findings=$((findings + 1))
-      printf 'verify-audit-roster: FAIL remit-glob-missing\n'
-      printf '  member:     %s\n' "$first_field"
-      printf '  glob:       %s\n' "$second_field"
-      printf '  roster:     %s\n' "$config"
-      printf '  agent file: .claude/agents/%s.md\n' "$first_field"
-      printf '  The roster grants this member the glob above and its remit region\n'
-      printf '  omits it, so the dispatched member filters the changed-file list\n'
-      printf '  against a narrower remit than the one it was dispatched for and\n'
-      printf '  self-skips work the gate sent it to do. The roster is the\n'
-      printf '  authority; regenerate the region rather than editing the roster\n'
-      printf '  down to fit it.\n'
-      printf '  repair:  bash .gaia/scripts/write-audit-remits.sh\n'
-      printf '\n'
-      ;;
-    REMITEXTRA)
-      findings=$((findings + 1))
-      printf 'verify-audit-roster: FAIL remit-glob-ungranted\n'
-      printf '  member:     %s\n' "$first_field"
-      printf '  glob:       %s\n' "$second_field"
-      printf '  roster:     %s\n' "$config"
-      printf '  agent file: .claude/agents/%s.md\n' "$first_field"
-      printf '  This remit region claims a glob the roster does not grant this\n'
-      printf '  member, so a file matching it reads as covered while dispatching\n'
-      printf '  nobody: no clearance is ever demanded for it and the diff clears\n'
-      printf '  the merge gate having been reviewed by no one. Regenerate the\n'
-      printf '  region, or grant the glob in the roster if the claim is the\n'
-      printf '  intended one.\n'
-      printf '  repair:  bash .gaia/scripts/write-audit-remits.sh\n'
-      printf '\n'
-      ;;
-    REMITORDER)
-      findings=$((findings + 1))
-      printf 'verify-audit-roster: FAIL remit-glob-order\n'
-      printf '  member:   %s\n' "$first_field"
-      printf '  position: %s\n' "$second_field"
-      printf '  roster:   %s\n' "$third_field"
-      printf '  region:   %s\n' "$fourth_field"
-      printf '  The region holds exactly the globs the roster grants, in a\n'
-      printf '  different order. Ownership is first-match-wins over roster order,\n'
-      printf '  so a reordered region is a different reading order and a path two\n'
-      printf '  of its globs both match resolves differently than dispatch does.\n'
-      printf '  Parity is ordered; it is never a set comparison.\n'
-      printf '  repair:  bash .gaia/scripts/write-audit-remits.sh\n'
+      printf '  The two readers disagree about the roster, so the member-glob,\n'
+      printf '  unowned and light_hard_full dialect checks below did not run.\n'
+      printf '  Fix that before trusting this check.\n'
       printf '\n'
       ;;
     REMITUNDECIDABLE)
@@ -280,10 +191,9 @@ while IFS=$'\t' read -r kind first_field second_field third_field fourth_field; 
       printf '  literals, `*` within one segment, and a whole-segment `**`. It\n'
       printf '  fails an undecidable glob rather than passing it, because a glob\n'
       printf '  silently called harmless is the fail-open it exists to catch.\n'
-      printf '  Every glob inside a region is classified, the default member and\n'
-      printf '  a lone claimant included. Express the glob in the dialect, or\n'
-      printf '  teach the classifier and this check the new construct together.\n'
-      printf '  repair:  bash .gaia/scripts/write-audit-remits.sh\n'
+      printf '  Every member glob is classified, the default member and a lone\n'
+      printf '  claimant included. Express the glob in the dialect, or teach the\n'
+      printf '  classifier and this check the new construct together.\n'
       printf '\n'
       ;;
     UNOWNEDUNDECIDABLE)

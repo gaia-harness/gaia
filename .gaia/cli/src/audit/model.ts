@@ -96,29 +96,23 @@ const FIX_KINDS = new Set(['fixer', 'security-writer']);
 const RATE_LIMIT_PATTERN =
   /rate[ _-]?limit|usage limit|\b429\b|overloaded_error/i;
 
-const REVIEW_SCRIPT = '.gaia/scripts/audit-code-review.sh';
+/**
+ * The review child's deadline: twice the longer of the 271 second
+ * whole-branch capture and the 9 minute whole-tree benchmark. The review's
+ * cost grows with the diff, and a kill at this bound costs the attempt, not
+ * the branch.
+ */
+const REVIEW_TIMEOUT_SECONDS = 1080;
 
 /**
- * Reads `NAME=value` from the review script, which owns the review child's
- * version floor and deadline until the script is retired.
+ * The oldest `claude` the audit runs on: `--max-findings` and the
+ * tool-registration fix for a restricted launch both shipped by this version.
  */
-export const readReviewConstant = (
-  effects: Effects,
-  root: string,
-  name: 'REVIEW_TIMEOUT_SECONDS' | 'REVIEW_VERSION_FLOOR'
-): string | undefined => {
-  const text = effects.readFile(path.join(root, REVIEW_SCRIPT));
-  const match = new RegExp(`^${name}=([0-9.]+)$`, 'm').exec(text ?? '');
-
-  return match?.[1];
-};
+export const CLAUDE_VERSION_FLOOR = '2.1.296';
 
 /** The deadline for one call kind, in seconds. */
-export const deadlineSecondsFor = (
-  kind: string,
-  reviewTimeoutSeconds: number
-): number => {
-  if (kind === 'review') return reviewTimeoutSeconds;
+export const deadlineSecondsFor = (kind: string): number => {
+  if (kind === 'review') return REVIEW_TIMEOUT_SECONDS;
 
   return FIX_KINDS.has(kind) ? FIX_DEADLINE_SECONDS : DEFAULT_DEADLINE_SECONDS;
 };

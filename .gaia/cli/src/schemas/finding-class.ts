@@ -9,6 +9,11 @@
  *   after the prefix; the tool owns that id space, so any slug of the safe id
  *   shape is accepted: `react-doctor/<rule-id>`, `axe/<rule-id>`, `knip/<issue-type>`,
  *   `cve/<advisory-id>`.
+ * - The audit bucket is open too: `audit/<category>` carries the audit
+ *   driver's finding category (`gaia audit run`'s summary comment). The
+ *   driver keeps no closed category set (a reviewer names it, `defect` by
+ *   default), so any slug of the same safe id shape is accepted. It is not an
+ *   oracle: `isOracleFindingClass` stays false for it.
  * - Holistic / rule / workflow subagent buckets carry a CLOSED controlled
  *   vocabulary (the `as const` unions below). A holistic, rule, or workflow
  *   finding only becomes a countable class once it has a seeded member; an
@@ -28,6 +33,7 @@ const FINDING_CLASS_PREFIXES = [
   'axe',
   'knip',
   'cve',
+  'audit',
   'holistic',
   'rule',
   'workflow',
@@ -56,6 +62,17 @@ const ORACLE_SLUG_MAX_LENGTH = 128;
 
 const isOracleSlug = (slug: string): boolean =>
   slug.length <= ORACLE_SLUG_MAX_LENGTH && ORACLE_SLUG_PATTERN.test(slug);
+
+// The open bucket for the audit driver's finding categories.
+const AUDIT_CATEGORY_PREFIX: FindingClassPrefix = 'audit';
+
+/**
+ * The finding_class of an audit-driver finding: `audit/<category>`, the
+ * category lowercased so the reviewer's casing never splits one class in two.
+ * Validate the result with `isValidFindingClass`.
+ */
+export const auditFindingClass = (category: string): string =>
+  `${AUDIT_CATEGORY_PREFIX}/${category.toLowerCase()}`;
 
 /**
  * Closed-vocabulary members for the holistic bucket: one closed set of
@@ -131,9 +148,8 @@ export const RULE_FINDING_CLASSES = [
 ] as const;
 
 /**
- * Closed-vocabulary members for the workflow bucket. Seeded from the
- * workflow-security surface the `code-audit-github-workflows` member owns
- * (GitHub-Actions supply-chain, injection, and permission defects).
+ * Closed-vocabulary members for the workflow bucket: GitHub-Actions
+ * supply-chain, injection, and permission defects.
  */
 export const WORKFLOW_FINDING_CLASSES = [
   'workflow/script-injection',
@@ -183,6 +199,22 @@ const isOraclePrefix = (
   (ORACLE_PREFIXES as readonly string[]).includes(prefix) ||
   vocabulary.oracle_prefixes.includes(prefix);
 
+// Every bucket whose id space is open: the oracles plus the audit bucket.
+const isOpenPrefix = (
+  prefix: string,
+  vocabulary: FindingClassVocabulary
+): boolean =>
+  prefix === AUDIT_CATEGORY_PREFIX || isOraclePrefix(prefix, vocabulary);
+
+const hasOpenPrefix = (findingClass: string): boolean => {
+  const parts = splitPrefix(findingClass);
+
+  return (
+    parts !== undefined &&
+    isOpenPrefix(parts.prefix, EMPTY_FINDING_CLASS_VOCABULARY)
+  );
+};
+
 /**
  * True when `findingClass` carries a known oracle prefix (`react-doctor/`,
  * `axe/`, `knip/`, `cve/`, or one the project vocabulary adds), the
@@ -200,8 +232,8 @@ export const isOracleFindingClass = (
 };
 
 /**
- * True when `value` matches the per-bucket convention: a well-formed oracle id
- * (open id space after a known oracle prefix, bounded to the safe id shape) or
+ * True when `value` matches the per-bucket convention: a well-formed open id
+ * (any slug of the safe id shape after a known oracle prefix or `audit/`) or
  * a seeded closed-vocabulary member (holistic, rule, or workflow), each
  * widened by the project `vocabulary` when one is passed. Everything else
  * (free text, unknown prefix, empty or malformed slug, unseeded
@@ -215,11 +247,37 @@ export const isValidFindingClass = (
 
   if (parts === undefined) return false;
 
-  if (isOraclePrefix(parts.prefix, vocabulary)) {
+  if (isOpenPrefix(parts.prefix, vocabulary)) {
     return isOracleSlug(parts.slug);
   }
 
   return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
+};
+
+const KEBAB_SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
+const CLOSED_SLUG_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
+const CLOSED_SLUG_MAX_LENGTH = 128;
+
+/**
+ * True when the debt filer may file under `value`: a valid class, or a
+ * well-shaped slug in a closed bucket. An unseeded closed member never counts
+ * in the tally, but its shape carries no free text, so it is not malformed.
+ */
+export const isFileableFindingClass = (
+  value: string,
+  vocabulary: FindingClassVocabulary = EMPTY_FINDING_CLASS_VOCABULARY
+): boolean => {
+  if (isValidFindingClass(value, vocabulary)) return true;
+
+  const parts = splitPrefix(value);
+
+  return (
+    parts !== undefined &&
+    (FINDING_CLASS_PREFIXES as readonly string[]).includes(parts.prefix) &&
+    !isOpenPrefix(parts.prefix, vocabulary) &&
+    parts.slug.length <= CLOSED_SLUG_MAX_LENGTH &&
+    CLOSED_SLUG_PATTERN.test(parts.slug)
+  );
 };
 
 export const FindingClassSchema = z.string().refine(isValidFindingClass, {
@@ -227,7 +285,6 @@ export const FindingClassSchema = z.string().refine(isValidFindingClass, {
     'finding_class must match the per-bucket convention (oracle id or controlled vocabulary)',
 });
 
-const KEBAB_SEGMENT = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const PROJECT_PREFIX_PATTERN = new RegExp(`^${KEBAB_SEGMENT}$`);
 const PROJECT_CLASS_PATTERN = new RegExp(`^${KEBAB_SEGMENT}/${KEBAB_SEGMENT}$`);
 
@@ -237,8 +294,8 @@ const ProjectClassSchema = z
   .refine((value) => value !== OUT_OF_SCOPE_FALLBACK_FINDING_CLASS, {
     error: `${OUT_OF_SCOPE_FALLBACK_FINDING_CLASS} is the classless fallback, never a class`,
   })
-  .refine((value) => !isOracleFindingClass(value), {
-    error: 'a built-in oracle prefix already accepts any id',
+  .refine((value) => !hasOpenPrefix(value), {
+    error: 'a built-in open prefix already accepts any id',
   });
 
 const ProjectOraclePrefixSchema = z

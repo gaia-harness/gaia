@@ -81,7 +81,7 @@ Feature-branch mode skips this step.
 
 ## 5. Commit and open the draft PR
 
-Commit through the Quality Gate. Push the branch with `git push -u origin <branch-name>`, then open the PR with `gh pr create --draft` and a Conventional Commits title per `wiki/decisions/Naming Conventions.md`. `.claude/hooks/block-invalid-pr-title.sh` and `.claude/hooks/block-pr-create-without-draft.sh` enforce the title and the draft; their headers own the rules. Then stamp the body with `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`. Only a hand-posted `GAIA-Audit` success reads the stamp (`.claude/hooks/post-audit-status.sh` refuses one whose stamp does not name the PR's head); `gaia audit run` posts its own status and strips the stamp from the body.
+Commit through the Quality Gate. Push the branch with `git push -u origin <branch-name>`, then open the PR with `gh pr create --draft` and a Conventional Commits title per `wiki/decisions/Naming Conventions.md`. `.claude/hooks/block-invalid-pr-title.sh` and `.claude/hooks/block-pr-create-without-draft.sh` enforce the title and the draft; their headers own the rules. Then stamp the body with `bash .gaia/scripts/pr-body-stamp.sh write --pr <N>`; `gaia audit run` posts its own status and strips the stamp from the body.
 
 The PR body puts its issue lines at the end of `## Summary`: one `Closes #<n>` per issue the work closes, and a `Refs #<n>` or `Part of #<n>` line for one it only touches. No commit message on the branch carries a closing keyword against an issue. A squash merge concatenates the branch's commit bodies into the merge commit, and GitHub reads closing keywords from that message, so a keyword in a commit closes the issue whatever the PR body says. The PR body is the sole carrier.
 

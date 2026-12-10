@@ -87,16 +87,6 @@ both_lines() {
   printf '%s %s\n' "$(lib autonomy_usage_line five_hour "$CHECKOUT")" "$(lib autonomy_usage_line seven_day "$CHECKOUT")"
 }
 
-# spend_unit: spend one audit unit under one key against the fixture checkout.
-spend_unit() {
-  bash -c '
-    scripts="$1/.gaia/scripts"
-    . "$scripts/autonomy-lib.sh"
-    . "$scripts/audit-loop-state-lib.sh"
-    . "$scripts/audit-budget-lib.sh"
-    gaia_audit_budget_spend "$2" "pr:1"' _ "$REPO_ROOT" "$CHECKOUT"
-}
-
 # bats test_tags=protected
 @test "a set usage line applies whatever the switch says, only from a placed object file with no unknown key" {
   fixture_checkout
@@ -184,19 +174,4 @@ spend_unit() {
   [ "$status" -eq 0 ] || return 1
   [ "$(lib autonomy_usage_line five_hour "$CHECKOUT")" = 90 ] || return 1
 
-  echo "case: editing a line on a live switch with spent audit units starts a fresh budget"
-  jq -n --arg at "$ahead" '{enabled: true, expires_at: $at, may_merge: false, audit_extra_units_per_pr: 1, audit_units_pool: 1, usage_line_five_hour: 80}' >"$SWITCH"
-  run spend_unit
-  [ "$status" -eq 0 ] || return 1
-  [ "$output" = "spent 1 0" ] || return 1
-  run spend_unit
-  [ "$status" -eq 1 ] || return 1
-  [ "$output" = "refused per-pr-limit" ] || return 1
-  jq '.usage_line_five_hour = 70' "$SWITCH" >"$CHECKOUT/edited.json"
-  mv "$CHECKOUT/edited.json" "$SWITCH"
-  run lib autonomy_active "$CHECKOUT"
-  [ "$status" -eq 0 ] || return 1
-  run spend_unit
-  [ "$status" -eq 0 ] || return 1
-  [ "$output" = "spent 1 0" ] || return 1
 }

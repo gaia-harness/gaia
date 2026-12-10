@@ -214,6 +214,20 @@ CASES
   [ "$output" = clear ]
 }
 
+@test "screen is clear for a well-shaped closed-bucket class that is not seeded" {
+  make_finding '.finding_class = "holistic/race-on-reload"'
+  run bash "$SCRIPT" screen --finding "$FINDING"
+  [ "$status" -eq 0 ]
+  [ "$output" = clear ]
+}
+
+@test "screen is clear for an audit-driver class, which the built-in vocabulary owns" {
+  make_finding '.finding_class = "audit/defect"'
+  run bash "$SCRIPT" screen --finding "$FINDING"
+  [ "$status" -eq 0 ]
+  [ "$output" = clear ]
+}
+
 @test "screen is clear for a class or oracle prefix the project vocabulary registers, and only then" {
   local value
   for value in billing/double-charge semgrep/python.lang.eval; do
@@ -238,6 +252,90 @@ CASES
   make_finding '.finding_class = "billing/double-charge"'
   run bash "$SCRIPT" screen --finding "$FINDING"
   [ "$output" = "security class-malformed" ]
+}
+
+# assert_class_diverts <label>: the finding on a public repository diverts, and
+# none of its text reaches a gh call.
+assert_class_diverts() {
+  reset_state
+  printf 'PUBLIC\n' >"$STUB/visibility"
+  run_file
+  [ "$status" -eq 0 ] || { echo "$1: status $status ($output)"; return 1; }
+  [ "$(jq -r '.outcome' "$OUTCOMES")" = diverted ] || { echo "$1: not diverted ($output)"; return 1; }
+  [ "$(record_count)" -eq 1 ] || { echo "$1: record count $(record_count)"; return 1; }
+  grep -rq 'FAILURE-SENTINEL' "$WORK_REPO/.gaia/local/audit/security" || { echo "$1: the record lacks the finding's detail"; return 1; }
+  has_write_call && { echo "$1: a gh write ran"; return 1; }
+  grep -qs 'SENTINEL' "$STUB/log" && { echo "$1: finding text in a gh call"; return 1; }
+  true
+}
+
+# bats test_tags=protected
+@test "an absent or unfileable class diverts, and every class diverts when the class CLI cannot run or the vocabulary is malformed" {
+  local filter value vocabulary
+  local fileable=(
+    holistic/swallowed-error holistic/race-on-reload rule/switch-statement
+    rule/not-seeded-2 workflow/unpinned-action workflow/not-seeded
+    audit/defect knip/exports billing/double-charge semgrep/python.lang.eval
+  )
+  mkdir -p "$WORK_REPO/.gaia"
+
+  for filter in 'del(.finding_class)' '.finding_class = null' '.finding_class = ""' \
+    '.finding_class = 7' '.finding_class = "holistic"' '.finding_class = "holistic/"' \
+    '.finding_class = "not a class!"' '.finding_class = "holistic/Race-On-Reload"' \
+    '.finding_class = "rule/not_seeded"' '.finding_class = "workflow/has space"' \
+    '.finding_class = "holistic/nested/slug"' '.finding_class = "unknown/race-on-reload"' \
+    '.finding_class = "billing/double-charge"' '.finding_class = "semgrep/python.lang.eval"' \
+    '.finding_class = "knip/has space"'; do
+    make_finding "$filter"
+    assert_class_diverts "$filter" || return 1
+  done
+
+  printf '{"classes":["billing/double-charge"],"oracle_prefixes":["semgrep"]}\n' >"$WORK_REPO/.gaia/finding-classes.json"
+  for value in "${fileable[@]}"; do
+    make_finding ".finding_class = \"$value\""
+    run bash "$SCRIPT" screen --finding "$FINDING"
+    [ "$status" -eq 0 ] || { echo "diverted fileable $value ($output)"; return 1; }
+    [ "$output" = clear ] || { echo "not clear: $value ($output)"; return 1; }
+  done
+
+  for filter in '.finding_class = "billing/refund-race"' '.finding_class = "semgrep/has space"'; do
+    make_finding "$filter"
+    assert_class_diverts "$filter beside a registered vocabulary" || return 1
+  done
+
+  for vocabulary in '{' '{"classes":"billing/double-charge","oracle_prefixes":[]}'; do
+    printf '%s\n' "$vocabulary" >"$WORK_REPO/.gaia/finding-classes.json"
+    for value in "${fileable[@]}" holistic/unclassified; do
+      make_finding ".finding_class = \"$value\""
+      assert_class_diverts "vocabulary $vocabulary, $value" || return 1
+    done
+  done
+
+  rm -f "$WORK_REPO/.gaia/finding-classes.json"
+
+  # A checkout whose root git cannot resolve. A linked worktree marked bare in
+  # its own config is one the filer still places its record from.
+  local broken_tree="$BATS_TEST_TMPDIR/broken-tree"
+  git -C "$WORK_REPO" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false \
+    commit -q --no-verify --allow-empty -m base
+  git -C "$WORK_REPO" worktree add -q "$broken_tree"
+  git -C "$WORK_REPO" config extensions.worktreeConfig true
+  git -C "$broken_tree" config --worktree core.bare true
+  git -C "$broken_tree" rev-parse --show-toplevel >/dev/null 2>&1 && { echo "git still resolves the root"; return 1; }
+  cd "$broken_tree" || return 1
+  for value in "${fileable[@]}" holistic/unclassified; do
+    make_finding ".finding_class = \"$value\""
+    assert_class_diverts "unresolvable repository root, $value" || return 1
+  done
+  cd "$WORK_REPO" || return 1
+
+  # The CLI is a node program, so a node that fails is a CLI that cannot run.
+  printf '#!/bin/sh\nexit 127\n' >"$BATS_TEST_TMPDIR/bin/node"
+  chmod +x "$BATS_TEST_TMPDIR/bin/node"
+  for value in "${fileable[@]}" holistic/unclassified; do
+    make_finding ".finding_class = \"$value\""
+    assert_class_diverts "CLI cannot run, $value" || return 1
+  done
 }
 
 @test "screen-text exits 1 on each secret fixture and 0 on clean text" {
@@ -621,74 +719,6 @@ CASES
   grep -q -e '--label difficulty:hard' "$STUB/log"
 }
 
-# The audit filing path end to end: a member's sidecar, written by the shared
-# writer, becomes the finding the audit loop unit hands this script (the
-# sidecar entry plus the member). The member's grade is the only grade source
-# on that path, so a graded entry files with exactly one difficulty label and
-# an ungraded one with none, each passing the metadata check that runs before
-# the create.
-@test "an audit sidecar entry's grade files as exactly one difficulty label; an ungraded entry files with none" {
-  local audit_root="$BATS_TEST_TMPDIR/audit-root" sidecar entry_filter label_count
-  git init -q "$audit_root"
-  git -C "$audit_root" -c user.email=t@example.com -c user.name=T -c commit.gpgsign=false commit -q --allow-empty -m init
-  git -C "$audit_root" checkout -q -b feat/x
-  for entry_filter in '.grade = "hard"' '.'; do
-    reset_state
-    jq -n -c "[{finding_class: \"holistic/swallowed-error\", severity: \"major\", security: false, path: \"app/a.ts\", line: 10,
-      title: \"TITLE-SENTINEL\", failure_mode: \"FAILURE-SENTINEL\", verified_by: \"VERIFIED-SENTINEL\",
-      suggested_fix: \"FIX-SENTINEL\", audience: \"adopter\"} | $entry_filter]" >"$BATS_TEST_TMPDIR/sidecar-input.json"
-    sidecar="$(bash "$REAL_ROOT/.gaia/scripts/audit-write-findings.sh" --root "$audit_root" --member code-audit-frontend \
-      --base "$(git -C "$audit_root" rev-parse HEAD)" --findings "$BATS_TEST_TMPDIR/sidecar-input.json")" \
-      || { echo "$entry_filter: writer refused"; return 1; }
-    jq -c '.member as $member | .findings[0] + {member: $member}' "$sidecar" >"$FINDING"
-    run_file
-    [ "$status" -eq 0 ] || { echo "$entry_filter: status $status: $output"; return 1; }
-    [ "$output" = "filed 101" ] || { echo "$entry_filter: $output"; return 1; }
-    label_count="$(grep '^issue create' "$STUB/log" | grep -o -e '--label difficulty:[a-z]*' | wc -l | tr -d ' ')"
-    if [ "$entry_filter" = '.' ]; then
-      [ "$label_count" = 0 ] || { echo "ungraded: $label_count difficulty labels"; return 1; }
-    else
-      [ "$label_count" = 1 ] || { echo "graded: $label_count difficulty labels"; return 1; }
-      grep '^issue create' "$STUB/log" | grep -q -e '--label difficulty:hard' || return 1
-    fi
-  done
-}
-
-# Same path for the maintainer repository's audience label: the member writes
-# it on the sidecar, the unit carries it, and a sidecar entry without it is
-# refused at the metadata check because the label has no fallback here.
-@test "an audit sidecar entry's audience files as its one audience label; an entry without it is refused" {
-  local audit_root="$BATS_TEST_TMPDIR/audit-root" sidecar entry_filter
-  git init -q "$audit_root"
-  git -C "$audit_root" -c user.email=t@example.com -c user.name=T -c commit.gpgsign=false commit -q --allow-empty -m init
-  git -C "$audit_root" checkout -q -b feat/x
-  for entry_filter in '.audience = "maintainer"' '.'; do
-    reset_state
-    jq -n -c "[{finding_class: \"holistic/swallowed-error\", severity: \"major\", security: false, path: \"app/a.ts\", line: 10,
-      title: \"TITLE-SENTINEL\", failure_mode: \"FAILURE-SENTINEL\", verified_by: \"VERIFIED-SENTINEL\",
-      suggested_fix: \"FIX-SENTINEL\"} | $entry_filter]" >"$BATS_TEST_TMPDIR/sidecar-input.json"
-    sidecar="$(bash "$REAL_ROOT/.gaia/scripts/audit-write-findings.sh" --root "$audit_root" --member code-audit-maintainer-shell \
-      --base "$(git -C "$audit_root" rev-parse HEAD)" --findings "$BATS_TEST_TMPDIR/sidecar-input.json")" \
-      || { echo "$entry_filter: writer refused"; return 1; }
-    jq -c '.member as $member | .findings[0] + {member: $member}' "$sidecar" >"$FINDING"
-    run_file
-    if [ "$entry_filter" = '.' ]; then
-      [ "$status" -eq 1 ] || { echo "no audience: status $status: $output"; return 1; }
-      case "$output" in
-        *"audience-count"*"failed metadata-check") ;;
-        *) echo "no audience: $output"; return 1 ;;
-      esac
-      grep -q '^issue create' "$STUB/log" && { echo "no audience: created"; return 1; }
-    else
-      [ "$status" -eq 0 ] || { echo "audience: status $status: $output"; return 1; }
-      [ "$output" = "filed 101" ] || { echo "audience: $output"; return 1; }
-      [ "$(grep '^issue create' "$STUB/log" | grep -o -e '--label audience:[a-z]*' | wc -l | tr -d ' ')" = 1 ] || return 1
-      grep '^issue create' "$STUB/log" | grep -q -e '--label audience:maintainer' || return 1
-    fi
-  done
-  true
-}
-
 # --- severity:investigate ------------------------------------------------------
 
 investigate_filter='.severity = "investigate" | .investigate_question = "QUESTION-SENTINEL" | .investigate_settled_by = "SETTLED-SENTINEL"'
@@ -876,6 +906,8 @@ build_fixture() {
     branch-name-lib.sh debt-source-lib.sh debt-list-lib.sh branch-authorship-lib.sh; do
     cp "$REAL_ROOT/.gaia/scripts/$script_name" "$FIX/.gaia/scripts/"
   done
+  mkdir -p "$FIX/.gaia/cli"
+  cp "$REAL_ROOT/.gaia/cli/gaia" "$FIX/.gaia/cli/"
   git -C "$FIX" add -A
   git -C "$FIX" commit -q -m base
   git -C "$FIX" checkout -q -b feature

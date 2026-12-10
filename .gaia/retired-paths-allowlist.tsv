@@ -1,6 +1,5 @@
 # file<TAB>needle<TAB>reason. A retired-path hit is allowed when its file matches and the line contains the needle.
 # An entry that matches no hit fails the gate as stale. Read by .gaia/scripts/check-retired-paths.sh.
-.gaia/cli/src/release/runtime-deps.ts	'.claude/agents/code-audit-frontend/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
 .gaia/cli/src/release/runtime-deps.ts	'.claude/instructions/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
 .gaia/cli/src/release/runtime-deps.ts	'.claude/rules/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
 .gaia/cli/src/release/runtime-deps.ts	'.claude/skills/	Withheld-token list: names the retired root homes of the moved frontend-only units so a stray root copy never ships.
@@ -13,12 +12,10 @@
 .gaia/scripts/precommit-packages.sh	.claude/skills/	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
 .gaia/scripts/precommit-packages.sh	.claude/rules/	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
 .gaia/scripts/precommit-packages.sh	.claude/instructions/	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
-.gaia/scripts/precommit-packages.sh	.claude/agents/code-audit-frontend/	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
 .claude/hooks/block-sensitive-read.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
 .claude/hooks/block-secrets-write.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
 .gaia/scripts/link-worktree.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
 .claude/skills/gaia/references/setup/sandbox.md	.env.example	Prose naming the placeholder file by basename, not a root path.
-.claude/agents/code-audit-frontend.md	<root>/.claude/agents/code-audit-frontend/	Root extension-directory glob by design.
 .claude/skills/gaia/references/debt/recommend.md	app/foo/index.ts	Illustrative file path in an example, not a path the skill reads.
 .claude/skills/gaia/references/forensics/redaction.md	app/i18n.ts	Redaction example for an arbitrary user project layout.
 .claude/skills/naming-conventions/SKILL.md	Dockerfile ARG	The generic word Dockerfile, not the retired root file.
@@ -56,8 +53,6 @@
 .gaia/scripts/classifier/classify-determinism.mjs	a test under app/route-tests/<route>/tests/	Reason string naming the frontend package-relative home of route tests, not a root path.
 .claude/hooks/lib/audit-quick-classify-lines-lib.sh	"${prefix}"app/languages/}	The path is composed onto the owning web member prefix from the registry, so app/languages is member-relative here, not a root path.
 .claude/hooks/lib/audit-quick-classify-lines-lib.sh	"${prefix}app/languages/	The path is composed onto the owning web member prefix from the registry, so app/languages is member-relative here, not a root path.
-.gaia/scripts/audit-resolve-scope.sh	[[ "$1" =~ ^(.*/)?app/languages/	Fail-open pattern for an unreadable registry: matches app/languages under any path prefix, not a root path.
-.gaia/scripts/audit-resolve-scope.sh	[[ "$remainder" =~ ^app/languages/	The member directory is stripped first, so app/languages is member-relative here, not a root path.
 .gaia/cli/src/util/gaia-packages-corpus-fixture.ts	'frontend/gaia.package.json'	Corpus cases keep their descriptor in a case-local directory named frontend; it is a fixture directory, not the app root.
 .gaia/scripts/fitness-nudge-lib.sh	'chore: point references at frontend/'	Literal commit subject the 2.0.0 migration wrote into adopter history, matched as a prefix.
 .gaia/migrations/2.0.0.md	frontend/	Frozen migration note: describes the 2.0.0 move into the old package root.

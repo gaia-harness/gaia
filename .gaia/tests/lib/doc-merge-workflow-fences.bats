@@ -1,11 +1,10 @@
 #!/usr/bin/env bats
-# Executable-truth coverage for the shell fences in
-# the three audit-gate pages: `wiki/concepts/PR Merge Workflow.md` (the runbook),
-# `wiki/concepts/Audit Round Procedure.md` and `wiki/concepts/Audit Gate Reference.md`.
+# Executable-truth coverage for the shell fences in the merge runbook,
+# `wiki/concepts/PR Merge Workflow.md`.
 #
 # Why this suite exists, and how it differs from every other prose suite in
-# this directory. The existing prose suites (doc-machinery-waive-prose.bats,
-# doc-countability-prose.bats, doc-debt-query.bats, ...) assert phrase
+# this directory. The existing prose suites (doc-countability-prose.bats,
+# doc-debt-query.bats, ...) assert phrase
 # presence, phrase absence, or cross-file byte-identity. All of them enforce
 # prose-to-prose consistency, and none of them can tell whether a sentence is
 # TRUE. A claim can be identical across five files, pinned by four tests, and
@@ -33,7 +32,7 @@
 # The fence body is pulled out of the page at run time and executed, never
 # transcribed into this file. That is the whole point: a transcription would
 # make this one more prose-to-prose suite, green while the page drifts. Where
-# a fence carries a placeholder (`<N>`, `<wave-stamp>`) or reaches the
+# a fence carries a placeholder (`<N>`, `<main-checkout>`) or reaches the
 # network, the test substitutes a fixture value into the extracted body by
 # literal replacement, and says at the substitution site what it replaced and
 # why.
@@ -51,10 +50,7 @@
 #     keep the lens green, which is the shape it exists to catch.
 #   - Nothing here reads the page's prose. A false sentence sitting beside a
 #     correct fence is invisible to this suite. That class has no oracle in
-#     this repository and is addressed by procedure instead: the page's own
-#     `### 2. Fix all issues` tells the sweep to grep the tree for the claim
-#     rather than re-read a citation list, and states when the sweep has
-#     converged.
+#     this repository.
 #   - Backticked repo paths in the page's BODY PROSE are already covered, for
 #     the whole wiki rather than this page, by `gaia wiki dead-paths` behind
 #     the lint stage of `/gaia-wiki`. That primitive reads inline code spans, which fence
@@ -66,19 +62,11 @@
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
-  # The fences are read from the three pages as one document: the split moved
-  # fences between pages and the disposition table names each by content.
-  local audited_page
-  PAGE="${BATS_TEST_TMPDIR}/audit-gate-pages.md"
-  : >"$PAGE"
-  for audited_page in "PR Merge Workflow" "Audit Round Procedure" "Audit Gate Reference"; do
-    [ -f "${REPO_ROOT}/wiki/concepts/${audited_page}.md" ] || {
-      echo "the audited page is absent: ${audited_page}" >&2
-      return 1
-    }
-    cat "${REPO_ROOT}/wiki/concepts/${audited_page}.md" >>"$PAGE"
-    printf "\n" >>"$PAGE"
-  done
+  PAGE="${REPO_ROOT}/wiki/concepts/PR Merge Workflow.md"
+  [ -f "$PAGE" ] || {
+    echo "the audited page is absent: ${PAGE}" >&2
+    return 1
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -99,24 +87,8 @@ setup() {
 fence_table() {
   cat <<'TABLE'
 fork-check|--json isCrossRepository|static|reaches github.com for a live PR's fork flag
-audit-run|gaia audit run --pr <N>|static|runs the audit driver against a live PR
 catchup-merge|git merge --no-edit "origin/$default_branch"|static|merges the default branch from origin into this checkout
-spawn-roster|resolve-audit-members.sh|exec|runs verbatim against this checkout
-noop-classify|audit-noop-detect.sh --shape audit-team-member|exec|runs against a fixture root, marker and sidecar
-wave-stamp|WAVE_STAMP="$(mktemp)"|exec|runs verbatim, and the claim under test is where mktemp puts the file
-loop-round-index|audit-loop-eval.sh current-round|exec|runs against a fixture branch whose seeded history records two rounds
-fix-baseline|audit-fix-verify.sh baseline --root|exec|runs against a clean fixture checkout, and against a dirty one it must refuse, writing into a fixture run folder
-fixer-classify|audit-noop-detect.sh --shape agent-report-file|exec|runs against fixture fixer results, one complete and one short
-fix-verify|audit-fix-verify.sh check --root|static|needs a live round's dispositions, baseline, fixer result and the digests recorded for them
-fix-settled|audit-fix-verify.sh settled --root|static|needs a live round's passing verifier output and the fixer result it judged
-fix-stage-delta|.changed_paths[], .reverted_paths[]|exec|runs against a fixture checkout and run folder, and the claim under test is which paths it stages
-gate-paths|gate_snapshot() {|exec|runs against a fixture checkout with a stand-in autofix substituted for the gate placeholder
-fix-round-check|audit-fix-verify.sh round-check|exec|runs against a fixture run folder with and without a passing verifier output
-filing-reconcile|audit-dispositions-check.sh check-outcomes|static|needs a live round's dispositions file and the outcome file the filing script wrote against a live issue backend
-record-publish|audit-loop-record.sh --pr <N> --values-json -|static|rewrites a live PR's body
-resume-drift|audit-fix-verify.sh drift --root|exec|runs against a fixture checkout before and after a stand-in fixer edit
-residual-enumerate|gh pr list --state merged|exec|the --jq PROGRAM TEXT is extracted and run against the committed residue-corpus fixture, standing in for the network call
-findings-block|post-findings-block.sh --pr|static|posts a comment to a live PR
+audit-run|gaia audit run --pr <N>|static|runs the audit driver against a live PR
 merge-and-poll|gh pr merge <N> --squash|static|merges a live PR
 merge-poll|pr-wait-merge.sh --pr <N>|static|waits on a live PR's merge state and required checks; the local-sync confirmation fence repeats the same line|2
 main-checkout-head|rev-parse --abbrev-ref HEAD|exec|read-only git plumbing, runs against a fixture checkout substituted for the placeholder
@@ -229,30 +201,6 @@ sub_literal() {
   mv "$substituted_file_path" "$file"
 }
 
-# emit_values <script> <var>...: append a marker-prefixed print of each named
-# variable to the materialized fence, so an assertion reads a value by name.
-#
-# Positional reads are what this exists to avoid. A fence's own commands write
-# to stderr, `run` merges stderr into $output, and one warning line shifts
-# every position after it. That is not hypothetical here: the per-author mode
-# resolver emits an advisory warning whenever it cannot confirm the required
-# check is registered, which it cannot without gh credentials, so the value
-# that sits on line 1 with credentials sits on line 2 without them.
-emit_values() {
-  local script="$1"
-  shift
-  local variable_name
-  for variable_name in "$@"; do
-    printf 'printf "GAIA_FENCE_VALUE %s=%%s\\n" "$%s"\n' "$variable_name" "$variable_name" >>"$script"
-  done
-}
-
-# value_of <name>: the value emit_values printed for <name>, read out of
-# $output by name rather than by line.
-value_of() {
-  sed -n "s/^GAIA_FENCE_VALUE $1=//p" <<<"$output" | head -1
-}
-
 # all_fence_bodies: every fence body concatenated, for the whole-page lenses.
 all_fence_bodies() {
   local total i
@@ -324,91 +272,6 @@ flags_for() {
 # which is precisely the drift the lens exists to see.
 script_parses_flag() {
   grep -qE "(^|[|[:space:]])${2//./\\.}[)|=]" "$1"
-}
-
-# ---------------------------------------------------------------------------
-# Enumeration-query program extraction (residual-enumerate)
-# ---------------------------------------------------------------------------
-
-# jq_bin: `jq` or `gojq`, whichever is on PATH; empty when neither is.
-# The enumeration query is line-scoped (the fence splits each pull-request
-# body on newlines before it captures), so the negated bracket class the
-# path field uses cannot cross a line either way; unlike debt.md's
-# body-scoped capture, there is no newline-exclusion behavior here that
-# differs between jq's Oniguruma and gojq's Go RE2, so one engine suffices.
-jq_bin() {
-  if command -v jq >/dev/null 2>&1; then
-    echo jq
-  elif command -v gojq >/dev/null 2>&1; then
-    echo gojq
-  fi
-}
-
-# extract_enumeration_jq_program <fence-file>: the residual-enumerate
-# fence's bare --jq PROGRAM TEXT, run directly rather than transcribed.
-#
-# A different shape from doc-debt-query.bats' extract_jq_program, and
-# reusing that extractor here would silently drop this program's first
-# clause: debt.md opens its fence with a bare `--jq '` line and the program
-# starts on the line AFTER it; this fence opens with `--jq '.[] as $pr` and
-# the program starts on that SAME line, at the text following the quote. It
-# closes the way this fence writes it too: the final unescaped `'` inline at
-# the end of the last program line, never a bare-quote line of its own.
-#
-# Asserts the program's own first line is the literal `.[] as $pr` before
-# returning it, so a future reflow of the fence, or a page edit that moves
-# the anchor, reds here with a message naming the extraction rather than
-# handing jq a truncated or empty program that fails somewhere else with no
-# clue why.
-extract_enumeration_jq_program() {
-  awk -v single_quote="'" '
-    !found {
-      opener_position = index($0, "--jq " single_quote)
-      if (opener_position == 0) next
-      found = 1
-      program_lines[++line_count] = substr($0, opener_position + length("--jq " single_quote))
-      next
-    }
-    { program_lines[++line_count] = $0 }
-    END {
-      if (line_count == 0) {
-        print "extract_enumeration_jq_program: no --jq " single_quote " opener found" > "/dev/stderr"
-        exit 1
-      }
-      last = program_lines[line_count]
-      if (substr(last, length(last), 1) != single_quote) {
-        print "extract_enumeration_jq_program: the last program line does not end with a closing quote, the fence shape may have changed: " last > "/dev/stderr"
-        exit 1
-      }
-      program_lines[line_count] = substr(last, 1, length(last) - 1)
-      if (program_lines[1] != ".[] as $pr") {
-        print "extract_enumeration_jq_program: expected the program to start with .[] as $pr, got: " program_lines[1] > "/dev/stderr"
-        exit 1
-      }
-      for (i = 1; i <= line_count; i++) print program_lines[i]
-    }
-  ' "$1"
-}
-
-# residue_pr_fixture <number>...: a JSON array subset of the committed
-# residue corpus (.gaia/tests/fixtures/residue-corpus/prs.json) holding only
-# the named pull requests, written to a fresh file whose path is printed.
-# Reusing that committed corpus, rather than hand-writing a pull-request
-# body here, keeps this suite's subject the same body the
-# residue-attribution conformance suite pins, not a second copy of it.
-residue_pr_fixture() {
-  local corpus="${REPO_ROOT}/.gaia/tests/fixtures/residue-corpus/prs.json"
-  local subset_file_path pull_request_numbers
-  # No .json suffix on the template: macOS mktemp does not randomize the
-  # X-run when a literal suffix follows it, and silently reuses the same
-  # literal path on a second call in the same test, which collided here.
-  subset_file_path="$(mktemp "${BATS_TEST_TMPDIR}/pr-subset-XXXXXX")"
-  pull_request_numbers="$(printf '%s,' "$@")"
-  pull_request_numbers="[${pull_request_numbers%,}]"
-  "$(jq_bin)" -c --argjson pull_request_numbers "$pull_request_numbers" \
-    '[.[] | select(.number as $pull_request_number | $pull_request_numbers | index($pull_request_number) != null)]' \
-    "$corpus" >"$subset_file_path"
-  printf '%s\n' "$subset_file_path"
 }
 
 # ---------------------------------------------------------------------------
@@ -572,64 +435,6 @@ residue_pr_fixture() {
 # Lens 3: the runnable fences run, and do what the page says
 # ---------------------------------------------------------------------------
 
-@test "fence spawn-roster: it exits 0 and prints deduped, sorted member names" {
-  script="$(materialize 'resolve-audit-members.sh')"
-  run bash -c "cd '$REPO_ROOT' && bash '$script' 2>/dev/null"
-  [ "$status" -eq 0 ]
-  sorted="$(printf '%s\n' "$output" | LC_ALL=C sort -u)"
-  [ "$(printf '%s\n' "$output")" = "$sorted" ]
-}
-
-@test "fence noop-classify: a marker with its sidecar is real, and without it is a no-op" {
-  root="${BATS_TEST_TMPDIR}/root"
-  mkdir -p "${root}/.gaia/local/audit"
-  git -C "$root" init -q -b fixture-branch
-  member=code-audit-maintainer-shell
-  digest="$(printf 'ab%.0s' $(seq 1 32))"
-  marker="${BATS_TEST_TMPDIR}/${digest}.${member}.ok"
-  printf '{"version":"1.6.1","schema":3,"member":"%s","provenance":"earned","digest":"%s","tree":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef","sha":"deadbeef","audited_at":"2026-01-01T00:00:00Z","sidecar":true}\n' \
-    "$member" "$digest" >"$marker"
-  stamp="${BATS_TEST_TMPDIR}/wave-stamp"
-  : >"$stamp"
-
-  script="$(materialize 'audit-noop-detect.sh --shape audit-team-member')"
-  sub_literal "$script" '<expected-marker-path>' "$marker"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$root"
-  sub_literal "$script" '<wave-stamp>' "$stamp"
-
-  # The lost-report shape first: the member wrote its marker and its report
-  # never landed. The page says that classifies no-op and earns the one retry.
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 1 ]
-
-  sidecar="${root}/.gaia/local/audit/deadbeef.fixture-branch.${member}.findings.json"
-  printf '{"member":"%s","findings":[]}\n' "$member" >"$sidecar"
-  touch "$sidecar"
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 0 ]
-  grep -qx 'real' <<<"$output"
-}
-
-@test "fence wave-stamp: the stamp lands outside the audit directory" {
-  script="$(materialize 'WAVE_STAMP="$(mktemp)"')"
-  emit_values "$script" WAVE_STAMP
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 0 ]
-  stamp="$(value_of WAVE_STAMP)"
-  [ -f "$stamp" ]
-  # The claim under test: a stamp under .gaia/local/audit/ would be shared by
-  # every worktree auditing at once, because a linked worktree symlinks that
-  # directory to main's.
-  case "$stamp" in
-    */.gaia/local/audit/*)
-      echo "the wave stamp landed in the shared audit directory: ${stamp}" >&2
-      rm -f "$stamp"
-      return 1
-      ;;
-  esac
-  rm -f "$stamp"
-}
-
 @test "fence main-checkout-head: it names the branch the main checkout is holding" {
   script="$(materialize 'rev-parse --abbrev-ref HEAD')"
   # A fixture checkout rather than this one. The page's claim is that this
@@ -648,220 +453,4 @@ residue_pr_fixture() {
   run bash "$script"
   [ "$status" -eq 0 ]
   grep -qx 'peer-branch' <<<"$output"
-}
-
-@test "fence residual-enumerate: the extracted enumeration query emits the spaced-path residual verbatim" {
-  bin="$(jq_bin)"
-  [ -n "$bin" ] || skip "neither jq nor gojq on PATH"
-  fence="$(materialize 'gh pr list --state merged')"
-  program="$(extract_enumeration_jq_program "$fence")"
-  fixture="$(residue_pr_fixture 3006)"
-  # PR 3006 is the committed residue-corpus fixture standing in for the
-  # network call: the live merged record carries no dedup key on a spaced
-  # path, so this residual is otherwise unreachable without editing a merged
-  # pull request body, which the convention forbids.
-  output="$("$bin" -r "$program" "$fixture")"
-  expected=$'3006\tapp/my dir/file.ts:1\tv1 class=lint path=app/my dir/file.ts line=1'
-  if [ "$output" != "$expected" ]; then
-    echo "enumeration query emitted: ${output}" >&2
-    echo "expected:                  ${expected}" >&2
-    return 1
-  fi
-}
-
-# ---------------------------------------------------------------------------
-# The fix round's fences (`#### The fix round: fixer, verifier, gate`)
-# ---------------------------------------------------------------------------
-
-# fix_fixture: a committed checkout holding a.txt, b.txt and c.txt, plus an
-# empty run folder beside it. Sets FIX_ROOT and FIX_RUN_FOLDER.
-fix_fixture() {
-  FIX_ROOT="${BATS_TEST_TMPDIR}/fix-root"
-  FIX_RUN_FOLDER="${BATS_TEST_TMPDIR}/run-folder"
-  git init -q -b feat/fence-fix "$FIX_ROOT"
-  printf 'a\n' >"${FIX_ROOT}/a.txt"
-  printf 'b\n' >"${FIX_ROOT}/b.txt"
-  printf 'c\n' >"${FIX_ROOT}/c.txt"
-  git -C "$FIX_ROOT" add -A
-  git -C "$FIX_ROOT" -c user.email=fence@example.invalid -c user.name=fence -c commit.gpgsign=false \
-    commit -q -m fixture
-  mkdir -p "$FIX_RUN_FOLDER"
-}
-
-@test "fence loop-round-index: it prints the round count the branch history records" {
-  . "${REPO_ROOT}/.gaia/tests/helpers/audit-loop-fixture.sh"
-  alf_init
-  alf_branch feat/fence-round
-  alf_fill f.txt 2 one
-  alf_commit r1
-  alf_add_round '["code-audit-frontend"]'
-  alf_set_line f.txt 1 two
-  alf_commit r2
-  alf_add_round '["code-audit-frontend"]'
-  script="$(materialize 'audit-loop-eval.sh current-round')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$ALF_ROOT"
-  run bash -c "cd '$REPO_ROOT' && bash '$script' 2>/dev/null"
-  [ "$status" -eq 0 ]
-  [ "$output" = "2" ]
-}
-
-@test "fence fix-baseline: a clean tree records an empty dirty set and both digests print" {
-  fix_fixture
-  printf '{"schema":1,"round":1,"entries":[]}\n' >"${FIX_RUN_FOLDER}/dispositions-1.json"
-  script="$(materialize 'audit-fix-verify.sh baseline --root')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$FIX_ROOT"
-  sub_literal "$script" '<RUN_FOLDER>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 0 ]
-  jq -e '.dirty == {}' "${FIX_RUN_FOLDER}/baseline-1.json" >/dev/null
-  # The pinned verifier the later fences run sits beside the baseline.
-  [ -f "${FIX_RUN_FOLDER}/verifier-bin-1/audit-fix-verify.sh" ]
-  jq -e '.verifier_digest | test("^[0-9a-f]{64}$")' "${FIX_RUN_FOLDER}/baseline-1.json" >/dev/null
-  [ "$(grep -cE '^[0-9a-f]{64} ' <<<"$output")" -eq 2 ]
-  grep -qF -- 'dispositions-1.json' <<<"$output"
-  grep -qF -- 'baseline-1.json' <<<"$output"
-}
-
-@test "fence fix-baseline: a tree the member wave left dirty is refused with exit 4 and member-wave-dirty" {
-  fix_fixture
-  printf 'member edit\n' >>"${FIX_ROOT}/a.txt"
-  printf 'member file\n' >"${FIX_ROOT}/fresh.txt"
-  printf '{"schema":1,"round":1,"entries":[]}\n' >"${FIX_RUN_FOLDER}/dispositions-1.json"
-  script="$(materialize 'audit-fix-verify.sh baseline --root')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$FIX_ROOT"
-  sub_literal "$script" '<RUN_FOLDER>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 4 ]
-  grep -qx 'member-wave-dirty' <<<"$output"
-  grep -qx 'dirty a.txt' <<<"$output"
-  grep -qx 'dirty fresh.txt' <<<"$output"
-  [ ! -e "${FIX_RUN_FOLDER}/baseline-1.json" ]
-}
-
-@test "fence fix-verify: check, settled, round-check and drift run the pinned copy and no fence runs the working-tree verifier except baseline" {
-  local body runs
-  body="$(all_fence_bodies)"
-  runs="$(grep -E 'audit-fix-verify\.sh (baseline|check|settled|round-check|drift)' <<<"$body")"
-  [ "$(wc -l <<<"$runs" | tr -d ' ')" -eq 5 ]
-  [ "$(grep -c '^bash <RUN_FOLDER>/verifier-bin-<r>/audit-fix-verify.sh ' <<<"$runs")" -eq 4 ]
-  [ "$(grep -c '^bash .gaia/scripts/audit-fix-verify.sh baseline ' <<<"$runs")" -eq 1 ]
-  for sub in check settled round-check drift; do
-    grep -qE "^bash <RUN_FOLDER>/verifier-bin-<r>/audit-fix-verify.sh $sub " <<<"$runs"
-  done
-}
-
-@test "fence fixer-classify: a complete fixer result is real and a short one is a no-op" {
-  fix_fixture
-  printf '{"schema":1,"round":1,"attempt":1,"results":[{"member":"code-audit-frontend","finding_class":"rule/x","path":"b.txt","line":1,"disposition":"fixed","reason":"r","changed_paths":["b.txt"]}],"changed_paths":["b.txt"],"reverted_paths":[]}\n' \
-    >"${FIX_RUN_FOLDER}/fixer-1-audit.json"
-  script="$(materialize 'audit-noop-detect.sh --shape agent-report-file')"
-  sub_literal "$script" '<RUN_FOLDER>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  short="${script}.short"
-  cp "$script" "$short"
-  sub_literal "$script" '<FIX_COUNT>' 1
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 0 ]
-  grep -qx 'real' <<<"$output"
-  # Two fix entries and one result: the truncated write the expected count
-  # exists to catch.
-  sub_literal "$short" '<FIX_COUNT>' 2
-  run bash -c "cd '$REPO_ROOT' && bash '$short'"
-  [ "$status" -eq 1 ]
-}
-
-@test "fence fix-stage-delta: it stages the fixer and autofix paths and nothing else" {
-  fix_fixture
-  bash "${REPO_ROOT}/.gaia/scripts/audit-fix-verify.sh" baseline --root "$FIX_ROOT" --round 1 \
-    --out "${FIX_RUN_FOLDER}/baseline-1.json"
-  printf 'fixer\n' >>"${FIX_ROOT}/b.txt"
-  printf 'stray\n' >>"${FIX_ROOT}/c.txt"
-  printf 'autofix\n' >"${FIX_ROOT}/e.txt"
-  printf '{"schema":1,"round":1,"attempt":2,"results":[],"changed_paths":["b.txt"],"reverted_paths":[]}\n' \
-    >"${FIX_RUN_FOLDER}/fixer-1-audit.json"
-  printf 'e.txt\n' >"${FIX_RUN_FOLDER}/gate-1-1.paths"
-  script="$(materialize '.changed_paths[], .reverted_paths[]')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$FIX_ROOT"
-  sub_literal "$script" '<RUN_FOLDER>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  run bash "$script"
-  [ "$status" -eq 0 ]
-  staged="$(git -C "$FIX_ROOT" diff --cached --name-only -z | tr '\0' ' ')"
-  [ "$staged" = "b.txt e.txt " ]
-}
-
-@test "fence gate-paths: it records the paths the gate changed, and none it left alone, with or without a before-snapshot" {
-  local script
-  # Case: the gate rewrites a staged path and creates a new one beside an
-  # unstaged change it never touches.
-  fix_fixture
-  printf 'delta\n' >>"${FIX_ROOT}/a.txt"
-  git -C "$FIX_ROOT" add -- a.txt
-  printf 'untouched\n' >>"${FIX_ROOT}/b.txt"
-  script="$(materialize 'gate_snapshot() {')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$FIX_ROOT"
-  sub_literal "$script" '<SCRATCH>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  sub_literal "$script" '<k>' 1
-  # The stand-in autofix: rewrites a staged path and creates a new one. The
-  # needle is the placeholder comment's own text, so the rest of that line
-  # stays a comment after the substitution.
-  sub_literal "$script" '# run the per-round verification here' "echo fixed >>'${FIX_ROOT}/a.txt'; echo new >'${FIX_ROOT}/n.txt' #"
-  run bash "$script"
-  [ "$status" -eq 0 ] || { echo "case with unstaged change: exit $status" >&2; return 1; }
-  [ "$(LC_ALL=C sort "${FIX_RUN_FOLDER}/gate-1-1.paths" | tr '\n' ' ')" = "a.txt n.txt " ] || {
-    echo "case with unstaged change: wrong paths" >&2
-    return 1
-  }
-
-  # Case: staging the whole delta first leaves nothing unstaged or untracked,
-  # the documented common case; an NR == FNR comparison prints nothing here.
-  rm -rf "$FIX_ROOT" "$FIX_RUN_FOLDER"
-  fix_fixture
-  printf 'delta\n' >>"${FIX_ROOT}/a.txt"
-  git -C "$FIX_ROOT" add -- a.txt
-  [ -z "$(git -C "$FIX_ROOT" diff --name-only -z | tr '\0' '\n')" ]
-  [ -z "$(git -C "$FIX_ROOT" ls-files -z --others --exclude-standard | tr '\0' '\n')" ]
-  script="$(materialize 'gate_snapshot() {')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$FIX_ROOT"
-  sub_literal "$script" '<SCRATCH>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  sub_literal "$script" '<k>' 1
-  sub_literal "$script" '# run the per-round verification here' "echo new >'${FIX_ROOT}/n.txt' #"
-  run bash "$script"
-  [ "$status" -eq 0 ] || { echo "case with empty before-snapshot: exit $status" >&2; return 1; }
-  [ "$(tr '\n' ' ' <"${FIX_RUN_FOLDER}/gate-1-1.paths")" = "n.txt " ]
-}
-
-@test "fence fix-round-check: a gate log without a passing verifier output fails the round" {
-  fix_fixture
-  bash "${REPO_ROOT}/.gaia/scripts/audit-fix-verify.sh" baseline --root "$FIX_ROOT" --round 1 \
-    --out "${FIX_RUN_FOLDER}/baseline-1.json"
-  : >"${FIX_RUN_FOLDER}/gate-1-1.log"
-  script="$(materialize 'audit-fix-verify.sh round-check')"
-  sub_literal "$script" '<RUN_FOLDER>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 1 ]
-  printf '{"schema":1,"round":1,"attempt":1,"pass":true,"errors":[]}\n' >"${FIX_RUN_FOLDER}/verifier-1-1.json"
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 0 ]
-}
-
-@test "fence resume-drift: it passes on the baseline tree and names the path a fixer edited" {
-  fix_fixture
-  bash "${REPO_ROOT}/.gaia/scripts/audit-fix-verify.sh" baseline --root "$FIX_ROOT" --round 1 \
-    --out "${FIX_RUN_FOLDER}/baseline-1.json"
-  script="$(materialize 'audit-fix-verify.sh drift --root')"
-  sub_literal "$script" '<RESOLVED_ROOT>' "$FIX_ROOT"
-  sub_literal "$script" '<RUN_FOLDER>' "$FIX_RUN_FOLDER"
-  sub_literal "$script" '<r>' 1
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 0 ]
-  printf 'fixer\n' >>"${FIX_ROOT}/b.txt"
-  run bash -c "cd '$REPO_ROOT' && bash '$script'"
-  [ "$status" -eq 1 ]
-  grep -qx 'drift: b.txt' <<<"$output"
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Tests for the Code Audit Team roster arm of .githooks/pre-commit: a staged
-# roster, member definition or machinery list runs
+# Tests for the audit roster arm of .githooks/pre-commit: a staged roster or
+# machinery list runs
 # .gaia/scripts/verify-audit-roster.sh, and a failing check refuses the commit.
 #
 # Each test commits through the real hook in a sandbox copy of the tracked tree,
@@ -41,6 +41,15 @@ commit_through_hook() {
   run git -C "$SANDBOX" -c core.hooksPath=.githooks commit -qm "chore: roster arm"
 }
 
+# break_roster: drop the roster's grant of the CLI's TypeScript source, so every
+# tracked .ts file under it dispatches no member and the check fails
+# ownerless-path. Fails when the grant is not there to drop.
+break_roster() {
+  grep -qF -- '- ".gaia/cli/src/**/*.ts"' "$SANDBOX/.gaia/audit-ci.yml" || return 1
+  grep -vF -- '- ".gaia/cli/src/**/*.ts"' "$SANDBOX/.gaia/audit-ci.yml" > "$SANDBOX/roster.tmp"
+  mv "$SANDBOX/roster.tmp" "$SANDBOX/.gaia/audit-ci.yml"
+}
+
 @test "a staged roster edit that keeps the roster valid runs the check and commits" {
   printf '# a reviewed comment\n' >> "$SANDBOX/.gaia/audit-ci.yml"
   git -C "$SANDBOX" add .gaia/audit-ci.yml
@@ -51,33 +60,16 @@ commit_through_hook() {
 
 # bats test_tags=protected
 @test "a staged roster edit that breaks an invariant refuses the commit and names the finding" {
-  sed -e 's/name: code-audit-github-workflows/name: workflows-reviewer/' "$SANDBOX/.gaia/audit-ci.yml" > "$SANDBOX/roster.tmp"
-  mv "$SANDBOX/roster.tmp" "$SANDBOX/.gaia/audit-ci.yml"
+  break_roster
   git -C "$SANDBOX" add .gaia/audit-ci.yml
   commit_through_hook
   [ "$status" -ne 0 ] || { echo "roster edit: commit succeeded"; return 1; }
-  grep -qF "member-name-prefix" <<<"$output" || { echo "roster edit: got '$output'"; return 1; }
+  grep -qF "FAIL ownerless-path" <<<"$output" || { echo "roster edit: got '$output'"; return 1; }
   grep -qF "roster check failed" <<<"$output" || { echo "roster edit: got '$output'"; return 1; }
-
-  git -C "$SANDBOX" reset -q --hard HEAD
-  local definition="$SANDBOX/.claude/agents/code-audit-github-workflows.md"
-  awk '
-    $0 == "<!-- gaia:audit-remit:start -->" { in_region = 1; print; next }
-    $0 == "<!-- gaia:audit-remit:end -->" { in_region = 0 }
-    in_region && /^- `/ && !dropped { dropped = 1; next }
-    { print }
-  ' "$definition" > "$SANDBOX/definition.tmp"
-  mv "$SANDBOX/definition.tmp" "$definition"
-  git -C "$SANDBOX" add .claude/agents/code-audit-github-workflows.md
-  commit_through_hook
-  [ "$status" -ne 0 ] || { echo "remit drift: commit succeeded"; return 1; }
-  grep -qF "remit-glob-missing" <<<"$output" || { echo "remit drift: got '$output'"; return 1; }
-  grep -qF "bash .gaia/scripts/write-audit-remits.sh" <<<"$output" || { echo "remit drift: got '$output'"; return 1; }
 }
 
 @test "a broken roster left unstaged does not run the check for an unrelated commit" {
-  sed -e 's/name: code-audit-github-workflows/name: workflows-reviewer/' "$SANDBOX/.gaia/audit-ci.yml" > "$SANDBOX/roster.tmp"
-  mv "$SANDBOX/roster.tmp" "$SANDBOX/.gaia/audit-ci.yml"
+  break_roster
   printf 'unrelated\n' > "$SANDBOX/notes.txt"
   git -C "$SANDBOX" add notes.txt
   commit_through_hook

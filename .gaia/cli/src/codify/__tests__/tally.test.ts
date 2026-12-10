@@ -1201,7 +1201,7 @@ describe('codify-tally run', () => {
   });
 });
 
-// Merged PR bodies as `audit-dispositions-check.sh pr-sections` renders them,
+// Merged PR bodies as the old audit loop rendered their disposition sections,
 // copied from real merged pull requests: a triage waive is
 // `- <path>:<line> <class>: <reason>`, an accepted residual carries a wrapped
 // dedup key. The trailing lines are what follows the sections in a real body.

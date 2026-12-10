@@ -3,7 +3,7 @@ type: concept
 title: Usage Ledger
 status: active
 created: 2026-09-30
-updated: 2026-12-03
+updated: 2026-12-10
 tags: [concept, cost, usage, data-contract]
 ---
 
@@ -75,7 +75,7 @@ A segment is covered when it carries `act`, or when an `activity` row of the sam
 
 The flusher reads the session's ledger rows once per run and extends them with a tail read from a recorded line boundary, leaving a half-written row for the next read, so its cost does not grow with other sessions' rows. It parses outside the ledger lock, then takes the lock for a short commit that re-checks the cursor before appending (compare-and-swap), so two flushers racing over one file count each message once. A close binding that lands after the flusher prepared is a conflict too: the flusher re-prepares, so no committed segment straddles a close. On a lock timeout it appends nothing and leaves the file due for the next run; there is no unlocked fallback. The trailing, possibly still-growing group of a live transcript is held back until it is quiet, and a finished session is flushed whole.
 
-The audit's headless code review session is the exception to the Stop flush: it has no parent link, and its restricted launch fires no `Stop` hook. Its cost reaches the ledger only at a later session's bounded SessionStart sweep, so a merge's cost box can miss it. The review record's cost field is the source for the review's cost ([[Audit Gate Reference#The code review record]]).
+The audit driver's headless child sessions are the exception to the Stop flush: they have no parent link, and their launch (`--setting-sources user`) loads no project hook, so no `Stop` hook fires. Their cost reaches the ledger only at a later session's bounded SessionStart sweep, so a merge's cost box can miss it. The verdict record's `cost_usd` is the source for the audit's model cost ([[Audit Driver#The verdict]]).
 
 The merge hook and `usage.sh record` each add a capped synchronous flush of their own session (see Recording a run and Readouts). Nothing runs without `jq`.
 
@@ -133,7 +133,7 @@ The close binding row's `effort` field is optional. It holds the effort level th
 
 `record`, `represented`, `handoff` and `join` skip the other subcommands' `jq`-absent preamble, which prints the inactive line and exits 0, and exit 2 instead.
 
-**A run continued in another session.** A start binding belongs to the session that wrote it, and `/clear` or a fresh launch mints a new session id. So a session handing a run off runs `bash .gaia/scripts/usage.sh handoff`, which flushes it and prints the join line for its newest open run, and the continuation prompt carries that line as its first step: `bash .gaia/scripts/usage.sh join --workflow <w> --session <sid> --start <iso>`. `join` writes the continuing session a start binding that names the run's origin, the session and start time of the run's first start, so a chain of handoffs binds every session to one run. The binding sits at the origin's start when the session holds no spend from before it, and at the join time otherwise. `handoff` prints a second line naming how the run closes (its `usage.sh record` command), and prints nothing when no recorded run is open. The context checkpoint and the audit loop's new-session option both run it before printing their continuation prompt.
+**A run continued in another session.** A start binding belongs to the session that wrote it, and `/clear` or a fresh launch mints a new session id. So a session handing a run off runs `bash .gaia/scripts/usage.sh handoff`, which flushes it and prints the join line for its newest open run, and the continuation prompt carries that line as its first step: `bash .gaia/scripts/usage.sh join --workflow <w> --session <sid> --start <iso>`. `join` writes the continuing session a start binding that names the run's origin, the session and start time of the run's first start, so a chain of handoffs binds every session to one run. The binding sits at the origin's start when the session holds no spend from before it, and at the join time otherwise. `handoff` prints a second line naming how the run closes (its `usage.sh record` command), and prints nothing when no recorded run is open. The context checkpoint runs it before printing its continuation prompt.
 
 When `record` pairs a close with a start bound to an origin, or with an origin other sessions joined, it also closes each of those sessions under the same ref, so every readout attributes their spend to the run. The Cost line sums them and measures elapsed time from the origin's start. A session whose start an earlier `record` already claimed is left out, so nothing counts twice.
 

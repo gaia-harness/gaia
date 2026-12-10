@@ -45,12 +45,11 @@
 # guarding the framework's own shell has no adopter surface. Excluded from the
 # release tarball by the `.gaia/tests` entry in `.gaia/release-exclude`.
 #
-# Why a gate and not just the audit agent: the code-audit-maintainer-shell agent
-# is model-dispatched, so nothing deterministic enforces a clean tree through
-# it. Hand-applied linting regresses silently. This is the deterministic
-# backstop: `verify-harness.sh branch` runs it before the first member
-# dispatch and `verify-harness.sh round` runs it in every audit round, so a
-# member is dispatched on a tree that already passed it. The agent keeps the
+# Why a gate and not just the audit review: the review's maintainer shell
+# checklist is model-run, so nothing deterministic enforces a clean tree
+# through it. Hand-applied linting regresses silently. This is the
+# deterministic backstop: `verify-harness.sh branch` runs it before the audit,
+# so the review reads a tree that already passed it. The review keeps the
 # lenses shellcheck cannot model (hook fail-open, stdin-JSON shape,
 # `jq -n` injection safety).
 #
@@ -422,9 +421,9 @@ fi
 # is observable only on a maintainer's own machine. That is where
 # the one shipped instance of the class sat undetected: an apostrophe in a
 # comment inside a quoted heredoc nested in a command substitution made
-# .claude/hooks/lib/audit-rules-changed.sh unparseable on 3.2, and sourcing it
-# aborted .github/audit/resolve-audit-base.sh with no output at all, emptying
-# the audit review scope at status 0.
+# a hook library unparseable on 3.2, and sourcing it aborted the audit's
+# review-base resolver with no output at all, emptying the audit review scope
+# at status 0.
 #
 # Scoped to *.sh. Bats syntax is not bash syntax -- a bare `@test "..." {` is a
 # syntax error to every bash -- so `-n` over a .bats file would report on the

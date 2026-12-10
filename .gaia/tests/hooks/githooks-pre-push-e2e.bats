@@ -35,10 +35,6 @@ setup_file() {
     | rsync -a --from0 --files-from=- "$SOURCE_ROOT/" "$BASE_FIXTURE/" || copy_status=$?
   [ "$copy_status" -eq 0 ] || [ "$copy_status" -eq 23 ]
 
-  # The dispatch gate hook is edited by a sibling task while this suite is
-  # written; the committed copy is the stable one.
-  git -C "$SOURCE_ROOT" show HEAD:.claude/hooks/audit-loop-bound.sh > "$BASE_FIXTURE/.claude/hooks/audit-loop-bound.sh"
-
   git init --quiet --initial-branch=main "$BASE_FIXTURE"
   git -C "$BASE_FIXTURE" config user.email "test@example.com"
   git -C "$BASE_FIXTURE" config user.name "Test"
@@ -129,7 +125,7 @@ path_without() {
 # bats test_tags=protected
 @test "a shipped agent file referencing a maintainer-only path is refused by the leak check" {
   enable_hook
-  agent_path=".claude/agents/code-audit-frontend.md"
+  agent_path=".claude/agents/audit-refuter.md"
   [ "$(manifest_path_matching "^${agent_path//./\\.}\$")" = "$agent_path" ]
   git -C "$REPO" checkout --quiet -b feat/leak
   printf '\nSee .claude/rules/maintainers/harness-triage-threshold.md for the threshold.\n' >> "$REPO/$agent_path"

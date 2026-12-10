@@ -1,7 +1,7 @@
 /**
  * The CLI (`run`) tests live in `manifest-cli.test.ts`.
  */
-import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -21,6 +21,22 @@ import {
   validateExcludeText,
 } from './manifest.js';
 import type {ManifestShape} from './manifest.js';
+
+// The shipped registry is empty, so a fixture region stands in for it: the
+// round trip below runs the same scan production `buildManifest` runs.
+vi.mock('./region-registry.js', () => ({
+  REGION_REGISTRY: [
+    {
+      args: [],
+      endMarker: '<!-- gaia:test-region:end -->',
+      id: 'test-region',
+      interpreter: 'bash',
+      operand: '.gaia/scripts/write-test-region.sh',
+      rewrites: () => new Set(['.claude/agents/test-auditor.md']),
+      startMarker: '<!-- gaia:test-region:start -->',
+    },
+  ],
+}));
 
 type Sandbox = {
   cleanup: () => void;
@@ -504,10 +520,8 @@ describe('computeDrift: regionDrift', () => {
 });
 
 describe('buildManifest: region round trip', () => {
-  // Uses the real REGION_REGISTRY (the `audit-remit` entry), against a
-  // sandbox that carries both a roster and an agent definition whose region
-  // it declares, so this exercises the same code path production `buildManifest`
-  // runs, not a fabricated registry.
+  // Against a sandbox that carries an agent definition whose region the
+  // fixture registry declares.
   test('ManifestSchema.parse(buildManifest(...)) succeeds on a scan that produces a non-empty regions array, and serialize is deterministic with regions between generated and version', () => {
     const sandbox = setupSandbox();
 
@@ -516,22 +530,9 @@ describe('buildManifest: region round trip', () => {
         '.claude/agents/test-auditor.md': [
           '# Test Auditor',
           '',
-          '## Remit and self-skip',
-          '',
-          '<!-- gaia:audit-remit:start -->',
+          '<!-- gaia:test-region:start -->',
           '- `app/**`',
-          '',
-          'Filter the changed-file list against the globs above.',
-          '<!-- gaia:audit-remit:end -->',
-          '',
-        ].join('\n'),
-        '.gaia/audit-ci.yml': [
-          'auditors:',
-          '  - name: test-auditor',
-          '    globs:',
-          '      - "app/**"',
-          '    audience: adopter',
-          '    default: true',
+          '<!-- gaia:test-region:end -->',
           '',
         ].join('\n'),
         '.gaia/release-exclude': '# none\n',
@@ -545,15 +546,15 @@ describe('buildManifest: region round trip', () => {
 
       expect(manifest.regions).toEqual([
         {
-          endMarker: '<!-- gaia:audit-remit:end -->',
-          id: 'audit-remit',
+          endMarker: '<!-- gaia:test-region:end -->',
+          id: 'test-region',
           paths: ['.claude/agents/test-auditor.md'],
           regenerate: {
             args: [],
             interpreter: 'bash',
-            operand: '.gaia/scripts/write-audit-remits.sh',
+            operand: '.gaia/scripts/write-test-region.sh',
           },
-          startMarker: '<!-- gaia:audit-remit:start -->',
+          startMarker: '<!-- gaia:test-region:start -->',
         },
       ]);
       expect(() => ManifestSchema.parse(manifest)).not.toThrow();

@@ -2,10 +2,9 @@
 #
 # Repository-state helpers for audit-fix-verify.sh: the ENFORCEMENT_PATHS
 # list, the pin digest and its check, the snapshot of HEAD, index, dirty map
-# and untracked list, the delta of a snapshot from a baseline, and the judged
-# path map the check records and settled compares. Sourced by audit-fix-verify.sh
+# and untracked list, and the delta of a snapshot from a baseline. Sourced by audit-fix-verify.sh
 # from its own directory, so a pinned copy sources the pinned library; the
-# baseline-<r>.json shape these helpers read lives in that script's header.
+# baseline shape these helpers read lives in that script's header.
 #
 # Reads the caller's ROOT, TEMPORARY_DIRECTORY and _here.
 
@@ -19,10 +18,9 @@
 # out of the tree.
 # shellcheck disable=SC2034 # read by audit-fix-verify-check-lib.sh
 ENFORCEMENT_PATHS=(
-  '.claude/hooks/audit-loop-bound.sh'         # denies a dispatch past the allowance
-  '.claude/hooks/audit-loop-grant.sh'         # records the human's grant or accept line
+  '.claude/hooks/audit-loop-grant.sh'         # records the human's park-accept line
   '.claude/hooks/lib/audit-park-accept.sh'    # that hook's park-accept writer: the accept file can clear a merge
-  '.claude/hooks/block-scheduled-audit-line.sh' # denies the grant and accept lines in a prompt Claude schedules or sends
+  '.claude/hooks/block-scheduled-audit-line.sh' # denies the park-accept line in a prompt Claude schedules or sends
   '.claude/hooks/block-audit-loop-write.sh'   # keeps Claude off the branch state files
   '.claude/hooks/lib/audit-loop-write-scan.sh'   # that hook's path and command scan
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and context classes
@@ -31,43 +29,21 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/jq-availability.sh'      # every hook's fail-closed jq check
   '.claude/hooks/lib/hook-payload.sh'         # the Bash-path hooks' one-jq payload reader
   '.gaia/scripts/audit-loop-state-lib.sh'     # state schema, locking and line parsing
-  '.gaia/scripts/audit-loop-eval.sh'          # verdict and allowance formulas
-  '.gaia/scripts/audit-loop-allowance-lib.sh' # the allowance fold and the gate decision
-  '.gaia/scripts/audit-loop-round-lib.sh'     # the finding set and the round snapshot
-  '.gaia/scripts/audit-loop-report-lib.sh'    # the checkpoint brief and the record values
-  '.gaia/scripts/audit-budget-lib.sh'         # the unattended audit budget's limits and spend record
   '.gaia/scripts/audit-fix-verify.sh'         # this verifier
   '.gaia/scripts/branch-name-lib.sh'          # branch key every state path derives from
-  '.gaia/scripts/main-root-lib.sh'            # main-checkout resolution for every state path
+  '.gaia/scripts/main-root-lib.sh'            # main-checkout resolution for the grant hook, its write guard and the merge gate
   '.gaia/scripts/exclusive-lock-lib.sh'       # the state file's lock
   '.claude/settings.json'                     # hook registrations and env knobs
   '.claude/settings.local.json'               # machine-local overrides of the same
   'apps/web/.claude/settings.json'            # the same registrations, for a session launched in the web app
-  '.claude/hooks/audit-loop-ask-grant.sh'     # records the human's AskUserQuestion answer
   '.claude/hooks/autonomy-gate.sh'            # parks a human-only question and denies a protected edit while the switch is live
   '.gaia/scripts/context-checkpoint-lib.sh'   # shared context threshold and bands
-  '.gaia/scripts/audit-dispositions-check.sh' # deterministic dispositions check
-  '.gaia/scripts/audit-dispositions-grade-lib.sh'    # the dispositions grading program, lookups and outcome check
-  '.gaia/scripts/audit-dispositions-snapshot-lib.sh' # the dispositions check frozen-snapshot helpers and live and snapshot checks
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
-  '.gaia/scripts/audit-pr-sections-lib.sh'    # renders the PR-body records and the recorded residuals
-  '.gaia/scripts/audit-pr-sections-publish.sh' # writes those records into the PR body
-  '.gaia/scripts/audit-record-residual-lib.sh' # the dispositions check's record-residual command and its refusals
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share
   '.gaia/scripts/pr-review-record.sh'         # writes the PR review record
-  '.gaia/scripts/pr-review-record-lib.sh'     # the PR review record writer's helpers and audit veto state
-  '.gaia/scripts/audit-recorded-decision-lib.sh' # writes a recorded fix decision's veto
-  '.gaia/scripts/audit-decided-unattended-lib.sh' # renders the decision log's PR-body section
-  '.gaia/scripts/autonomy-lib.sh'             # whether the switch is live, the audit budget's size, and the decision log a spend is written to and the PR-body section reads
-  '.gaia/scripts/filing-outcomes-lib.sh'      # reads which keys the filer refused as branch-authored
-  '.gaia/scripts/audit-loop-signals-lib.sh'   # rubric signals and unit/member decisions
-  '.gaia/scripts/audit-loop-automatic-lib.sh' # the round cap and the trigger set an unattended admission may cover
-  '.gaia/scripts/audit-veto-lib.sh'           # decides veto satisfaction
-  '.gaia/scripts/audit-veto-spans-lib.sh'     # where a vetoed line sits after a fix, read by veto satisfaction
-  '.gaia/scripts/audit-loop-stop-lib.sh'      # decides the default-stop inputs, the stop override and the reopened round
-  '.gaia/scripts/audit-triage-lib.sh'         # the triage mark the dispositions check honors
-  '.gaia/scripts/audit-gate-owed.sh'          # the owed-gate record the status refusal trusts
-  '.claude/agents/audit-loop-unit.md'         # the unit orchestrator's definition
+  '.gaia/scripts/pr-review-record-lib.sh'     # the PR review record writer's helpers
+  '.gaia/scripts/autonomy-lib.sh'             # whether the switch is live
+  '.gaia/scripts/audit-triage-lib.sh'         # the requirement-quote check this verifier's check subcommand runs
   '.gaia/statusline/gaia-statusline.sh'       # writes the context reading the gate trusts
   '.gaia/statusline/context-reading.sh'       # the context reading writer
   '.gaia/statusline/gaia-statusline-left.sh'  # statusline left side, same writer chain
@@ -76,20 +52,18 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-fix-verify-state-lib.sh' # this list, and this verifier's snapshot, delta and pin helpers
   '.gaia/scripts/audit-fix-verify-check-lib.sh' # this verifier's check subcommand
   '.gaia/scripts/audit-fix-verify-tests-lib.sh' # this verifier's lost-test check
-  '.claude/hooks/lib/audit-digest.sh'         # branch digests the check subcommand sources from the tree
-  '.claude/hooks/lib/audit-scope.sh'          # the digest's ownership classifier, loaded from the tree
+  '.claude/hooks/lib/audit-scope.sh'          # the ownership classifier the merge gate and member resolution load
   '.claude/hooks/lib/audit-scope-release.sh'  # the ownership classifier's release-change skip, loaded from the tree
-  '.claude/hooks/lib/audit-machinery.sh'      # the digest's machinery path list, loaded from the tree
-  '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the digest keys, loaded from the tree
-  '.claude/hooks/lib/audit-base-provenance.sh' # the digest's base and provenance resolution, loaded from the tree
-  '.claude/hooks/lib/audit-clearance.sh'      # the marker reader the default stop trusts
+  '.claude/hooks/lib/audit-machinery.sh'      # the machinery path list the light route and base resolution load
+  '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the light route reads
+  '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and member resolution load
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
   '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
   '.claude/hooks/pr-merge-audit-check-bypass.sh'     # the merge gate's bypasses and their stamp
   '.claude/hooks/pr-merge-audit-check-review.sh'     # the PR review a bypassed merge owes
   '.claude/hooks/pr-merge-audit-check-unattended.sh' # the merge gate's unattended arm
-  '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the checkpoint and the merge gate apply
+  '.claude/hooks/lib/cross-repo-refusal.sh'   # the fork refusal the audit and the merge gate apply
   '.claude/hooks/lib/verb-arming.sh'          # whether the merge gate arms on a tool call
   '.claude/hooks/lib/verb-arming-walk.sh'     # that decision's data-proof walk and liveness scan
   '.claude/hooks/lib/verb-arming-view.sh'     # that walk's heredoc view
@@ -111,10 +85,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/autonomy-clearance.sh'  # the autonomy gate's early allow for a command that writes nothing
   '.claude/hooks/lib/safe-read.sh'           # the read primitive the write checks and the clearance read through
   '.claude/hooks/lib/write-programs.sh'      # the program names the write checks read as writes
-  # gaia:maintainer-only:start
-  '.gaia/tests/helpers/verify-pass-record.sh' # the pass-record check audit-loop-bound.sh's pre-dispatch verify gate sources
-  # gaia:maintainer-only:end
-  '.gaia/scripts/audit-key-lib.sh'            # the audit key; pinned, but audit-digest.sh loads the tree copy
+  '.gaia/scripts/audit-key-lib.sh'            # the key branch state and artifacts are named under
 )
 
 _git() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git -C "$ROOT" "$@"; }
@@ -246,22 +217,4 @@ compute_delta() {
     LC_ALL=C comm -23 "$current_directory/base_untracked.txt" "$current_directory/untracked.txt"
   } | LC_ALL=C sort -u >"$current_directory/d_unt"
   return 0
-}
-
-# Writes $1/judged.json from the snapshot in $1: each path whose working
-# content differs from HEAD, and each untracked path, mapped to its
-# working-content blob hash (or deleted, or unreadable). Untracked paths are
-# hashed here, unlike in the baseline, so a later edit to a new file shows.
-judged_paths() {
-  local snapshot_directory="$1" file_path content_hash
-  : >"$snapshot_directory/untracked.tsv"
-  while IFS= read -r file_path; do
-    [ -n "$file_path" ] || continue
-    content_hash="$(_git hash-object -- "$file_path" 2>/dev/null)" || content_hash='unreadable'
-    printf '%s\t%s\n' "$content_hash" "$file_path" >>"$snapshot_directory/untracked.tsv"
-  done <"$snapshot_directory/untracked.txt"
-  jq -Rn --slurpfile dirty "$snapshot_directory/dirty.json" \
-    '$dirty[0] + ([inputs | capture("^(?<content_hash>[^\t]*)\t(?<file_path>.*)$")]
-      | map({key: .file_path, value: .content_hash}) | from_entries)' \
-    <"$snapshot_directory/untracked.tsv" >"$snapshot_directory/judged.json"
 }

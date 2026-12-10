@@ -4,8 +4,7 @@
 # work at source time. Bash 3.2 compatible (macOS default). Never `cd`, with one
 # stated exception: each gh call here runs inside a subshell that changes into
 # <root>, because gh derives the repository and the current branch's pull
-# request from its working directory, and the repository must equal the status
-# poster's own derivation byte for byte.
+# request from its working directory.
 #
 # The base-ladder functions:
 #
@@ -27,17 +26,13 @@
 #       has nothing left to audit". The only definition of that predicate
 #       tree-wide.
 #
-#   audit_github_repository <root>
 #   audit_github_pr_base_branch <root>
-#   audit_github_base_tip <root> <repository> <base-branch>
-#       The GitHub-verified base: the repository GAIA-Audit is posted to, the
-#       pull request's base branch name, and that branch's current tip, each
-#       read through gh. The merge gate and the status poster trust nothing
-#       else for the base.
+#       The current branch's pull request base branch name, read through gh;
+#       the cache fill of audit_local_base_reference.
 #
 #   audit_local_base_reference <root>
-#       The fully-qualified local remote-tracking ref every other caller
-#       computes against.
+#       The fully-qualified local remote-tracking ref callers compute the
+#       branch's change against.
 #
 # Conflating the trust predicate (audit_provenance_empty_is_decisive) with the
 # anchor (the second field audit_resolve_base_provenance prints) is a
@@ -45,14 +40,6 @@
 # and only the trust predicate says whether an empty range against that base
 # is decisive. A caller that infers decisiveness from the anchor reimplements
 # the predicate badly and can disagree with it.
-#
-# Why the GitHub-verified base sits beside the ladder and is not one of its
-# rungs: a ladder falls through from a rung that fails to the next, and the
-# gate must never fall through from a failed GitHub lookup to a local ref. A
-# stale or forged local ref would then supply the base the gate trusts. The
-# GitHub functions return a failure the caller turns into a denial, and the
-# ladder stays the answer for callers that deliberately accept a local base.
-# They live in this file so base derivation keeps one home.
 #
 # Why a sibling of audit-scope.sh rather than an addition to it: that file's
 # own header says it holds ownership classification alone and that mixing
@@ -219,10 +206,10 @@ audit_provenance_empty_is_decisive() {
   esac
 }
 
-# --- GitHub-verified base and the local base reference -------------------------
+# --- gh reads and the local base reference -------------------------------------
 
 # _audit_github_fail <message>: the single stderr line of a gh failure, and the
-# gh-failure return code every caller maps to a denial.
+# gh-failure return code, 5.
 _audit_github_fail() {
   printf 'audit-base-provenance: %s\n' "$1" >&2
   return 5
@@ -308,22 +295,6 @@ _audit_github_query() {
   printf '%s\n' "$answer"
 }
 
-# audit_github_repository <root>
-#
-# stdout: owner/name of the repository GAIA-Audit is posted to, derived the way
-# the status poster derives it. return: 0, or 5 with nothing on stdout.
-audit_github_repository() {
-  local repository
-  repository="$(_audit_github_query "$1" "the repository" repo view --json nameWithOwner --jq .nameWithOwner)" \
-    || return $?
-  case "$repository" in
-    *[!A-Za-z0-9._/-]* | */*/* | /* | */) _audit_github_fail "gh returned an unusable repository name"; return ;;
-    */*) ;;
-    *) _audit_github_fail "gh returned an unusable repository name"; return ;;
-  esac
-  printf '%s\n' "$repository"
-}
-
 # audit_github_pr_base_branch <root>
 #
 # stdout: the base branch name of the current branch's pull request. return: 0,
@@ -337,45 +308,6 @@ audit_github_pr_base_branch() {
     return
   fi
   printf '%s\n' "$base_branch"
-}
-
-# audit_stale_cached_base <root> <github-base-branch>
-#
-# return: 0 when the branch's cached base name (branch.<branch>.gaia-audit-base)
-# differs from the base GitHub reports, with the recovery command on stdout;
-# 1 otherwise. The cache drives the local digest producers and GitHub drives the
-# gate and the status poster, so a retargeted pull request leaves them keyed to
-# different bases until the cache is unset.
-audit_stale_cached_base() {
-  local root="$1" github_base="$2" branch cached_name
-  branch="$(git -C "$root" symbolic-ref --quiet --short HEAD 2>/dev/null)" || return 1
-  cached_name="$(git -C "$root" config --get "branch.${branch}.gaia-audit-base" 2>/dev/null)" || return 1
-  [ -n "$cached_name" ] && [ "$cached_name" != "$github_base" ] || return 1
-  printf 'git config --unset branch.%s.gaia-audit-base\n' "$branch"
-}
-
-# audit_github_base_tip <root> <repository> <base-branch>
-#
-# stdout: the base branch's current tip, 40 lowercase hex. return: 0, or 5 on gh
-# absence, an authentication or network failure, a non-40-hex answer or the
-# deadline expiring, with one stderr line and nothing on stdout.
-audit_github_base_tip() {
-  local root="$1" repository="$2" base_branch="$3" tip
-  if [ -z "$repository" ] || [ -z "$base_branch" ] \
-    || ! git check-ref-format "refs/remotes/origin/${base_branch}" 2>/dev/null; then
-    _audit_github_fail "no repository or usable base branch to look up"
-    return
-  fi
-  tip="$(_audit_github_query "$root" "the base branch tip" api "repos/${repository}/branches/${base_branch}" --jq .commit.sha)" \
-    || return $?
-  case "$tip" in
-    *[!0-9a-f]*) _audit_github_fail "gh returned a base tip that is not a commit id"; return ;;
-  esac
-  if [ "${#tip}" -ne 40 ]; then
-    _audit_github_fail "gh returned a base tip that is not a commit id"
-    return
-  fi
-  printf '%s\n' "$tip"
 }
 
 # audit_local_base_reference <root>

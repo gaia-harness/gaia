@@ -67,47 +67,6 @@ take_digests() {
   BASELINE_SHA="$(sha "$BASELINE_FILE")"
 }
 
-# Install the real audit roster and digest libraries into the fixture, give it
-# a bare origin and a feature branch with one change of its own, so the verifier
-# can resolve branch-own digests there. The fixture then has digests a marker's
-# file name can collide with.
-with_harness() {
-  mkdir -p "$REPO/.gaia/scripts" "$REPO/.claude/hooks"
-  cp "$BATS_TEST_DIRNAME/../../audit-ci.yml" "$REPO/.gaia/audit-ci.yml"
-  cp -R "$BATS_TEST_DIRNAME/../../../.claude/hooks/lib" "$REPO/.claude/hooks/lib"
-  cp "$BATS_TEST_DIRNAME/../audit-key-lib.sh" "$REPO/.gaia/scripts/audit-key-lib.sh"
-  git -C "$REPO" add -A
-  git -C "$REPO" commit -q -m harness
-  . "$BATS_TEST_DIRNAME/../../tests/helpers/catchup-fixture.sh"
-  # The fixture removes an existing origin first, and that removal fails under
-  # errexit when none exists.
-  git -C "$REPO" remote add origin "$BATS_TEST_TMPDIR/placeholder-origin.git"
-  catchup_add_origin "$REPO" main --feature feat/fix-verify
-  catchup_branch_commit branch-note.txt 'branch own change'
-}
-
-# with_harness_without_origin: the harness on a feature branch with no origin
-# remote and no cached base name, and a gh that always fails.
-with_harness_without_origin() {
-  mkdir -p "$REPO/.gaia/scripts" "$REPO/.claude/hooks"
-  cp "$BATS_TEST_DIRNAME/../../audit-ci.yml" "$REPO/.gaia/audit-ci.yml"
-  cp -R "$BATS_TEST_DIRNAME/../../../.claude/hooks/lib" "$REPO/.claude/hooks/lib"
-  cp "$BATS_TEST_DIRNAME/../audit-key-lib.sh" "$REPO/.gaia/scripts/audit-key-lib.sh"
-  git -C "$REPO" add -A
-  git -C "$REPO" commit -q -m harness
-  git -C "$REPO" switch -q -c feat/fix-verify
-  . "$BATS_TEST_DIRNAME/../../tests/helpers/gh-base-stub.sh"
-  gh_base_stub_install "$BATS_TEST_TMPDIR/stub-bin"
-  export PATH="$BATS_TEST_TMPDIR/stub-bin:$PATH" GH_STUB_FAIL=1 GAIA_AUDIT_GH_DEADLINE_SECONDS=1
-}
-
-# member_digest [<ref>]: one branch-own digest of the fixture at <ref>, over the
-# merge base derived from HEAD.
-member_digest() {
-  bash -c '. "$1/.claude/hooks/lib/audit-digest.sh" && audit_branch_digests_local "$1" "$2"' _ "$REPO" "${1:-HEAD}" |
-    cut -f2 | sort -u | head -1
-}
-
 # working_tree_id: a write-tree id of the fixture's working content.
 working_tree_id() {
   local index_file="$BATS_TEST_TMPDIR/wt-index"
@@ -115,15 +74,6 @@ working_tree_id() {
   GIT_INDEX_FILE="$index_file" git -C "$REPO" add -A
   GIT_INDEX_FILE="$index_file" git -C "$REPO" write-tree
 }
-
-# forge <name> <body-json>: an audit file written after the baseline.
-forge() {
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf '%s\n' "$2" >"$REPO/.gaia/local/audit/$1"
-  touch -t 203001010000 "$REPO/.gaia/local/audit/$1"
-}
-
-foreign_tree() { printf 'f%.0s' {1..40}; }
 
 # Standard setup: dispositions, baseline, digests.
 prepare() {
@@ -146,7 +96,7 @@ edit() { printf 'fixer edit\n' >>"$REPO/$1"; }
 reset_case() {
   git -C "$REPO" reset -q --hard HEAD
   git -C "$REPO" clean -fdq
-  rm -rf "$REPO/.gaia/local/audit" "$RUN_FOLDER"
+  rm -rf "$RUN_FOLDER"
   mkdir -p "$RUN_FOLDER"
   ATTEMPT=1
   VERIFIER_OUTPUT_FILE="$RUN_FOLDER/verifier-1-1.json"
@@ -403,15 +353,10 @@ enforcement_paths() {
   sed -n '/^ENFORCEMENT_PATHS=(/,/^)/p' "$REAL_STATE_LIBRARY" | sed -n "s/^  '\([^']*\)'.*/\1/p"
 }
 
-# The SPEC-093 additions; each is expected on the list when it exists in the tree.
-spec093_enforcement_paths() {
+# The context checkpoint and statusline writer chain the gate trusts.
+checkpoint_enforcement_paths() {
   printf '%s\n' \
-    '.claude/hooks/audit-loop-ask-grant.sh' \
     '.gaia/scripts/context-checkpoint-lib.sh' \
-    '.gaia/scripts/audit-dispositions-check.sh' \
-    '.gaia/scripts/audit-loop-signals-lib.sh' \
-    '.gaia/scripts/audit-loop-automatic-lib.sh' \
-    '.claude/agents/audit-loop-unit.md' \
     '.gaia/statusline/gaia-statusline.sh' \
     '.gaia/statusline/context-reading.sh' \
     '.gaia/statusline/gaia-statusline-left.sh' \
@@ -445,8 +390,8 @@ spec093_enforcement_paths() {
       echo "$file_path: not on the verifier's enforcement list"
       return 1
     }
-  done < <(spec093_enforcement_paths)
-  [ "$listed" -eq 11 ] || return 1
+  done < <(checkpoint_enforcement_paths)
+  [ "$listed" -eq "$(checkpoint_enforcement_paths | wc -l | tr -d ' ')" ] || return 1
   # row: a fixer edit to every moved library with no allowance fails
   # enforcement-path, one repository and one check for all of them
   while IFS= read -r file_path; do
@@ -622,28 +567,14 @@ spec093_enforcement_paths() {
   done < <(enforcement_paths)
 }
 
-# The libraries the disposition check, the audit loop and the filer source
-# stay under the fixer bound, or the actor the loop bounds could edit them.
+# The libraries the gate and the filer source stay under the fixer bound, or
+# the actor the gate bounds could edit them.
 moved_library_paths() {
   printf '%s\n' \
     '.gaia/scripts/branch-authorship-lib.sh' \
-    '.gaia/scripts/audit-pr-sections-lib.sh' \
-    '.gaia/scripts/audit-record-residual-lib.sh' \
-    '.gaia/scripts/audit-dispositions-grade-lib.sh' \
-    '.gaia/scripts/audit-dispositions-snapshot-lib.sh' \
-    '.gaia/scripts/audit-recorded-decision-lib.sh' \
-    '.gaia/scripts/audit-decided-unattended-lib.sh' \
     '.gaia/scripts/pr-body-sections-lib.sh' \
     '.gaia/scripts/autonomy-lib.sh' \
-    '.gaia/scripts/filing-outcomes-lib.sh' \
-    '.gaia/scripts/audit-veto-lib.sh' \
-    '.gaia/scripts/audit-veto-spans-lib.sh' \
-    '.gaia/scripts/audit-loop-stop-lib.sh' \
-    '.gaia/scripts/audit-loop-allowance-lib.sh' \
-    '.gaia/scripts/audit-loop-round-lib.sh' \
-    '.gaia/scripts/audit-loop-report-lib.sh' \
-    '.gaia/scripts/audit-triage-lib.sh' \
-    '.gaia/scripts/audit-gate-owed.sh'
+    '.gaia/scripts/audit-triage-lib.sh'
 }
 
 @test "a gate-repair result with no fix entries passes check, and an undeclared changed path still fails" {
@@ -694,24 +625,48 @@ moved_library_paths() {
 
 @test "enforcement allowance: an allowed path a fix entry names passes, an allowance no fix entry names fails bad-input" {
   # row: directive 3, an enforcement edit passes when allowed and a fix entry names it
-  local file_path='.gaia/scripts/audit-loop-eval.sh'
-  mkdir -p "$REPO/.gaia/scripts"
+  local file_path='.claude/hooks/audit-loop-grant.sh' entry_json result_json
+  enforcement_paths | grep -Fxq -- "$file_path" || {
+    echo "$file_path: not on the verifier's enforcement list"
+    return 1
+  }
+  mkdir -p "$REPO/$(dirname "$file_path")"
   printf 'orig\n' >"$REPO/$file_path"
   git -C "$REPO" add -A
   git -C "$REPO" commit -q -m enforcement
-  write_dispositions '[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fix"}]' '["'"$file_path"'"]'
+  entry_json='[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fix"}]'
+  result_json='{"schema":1,"round":1,"attempt":1,"results":[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fixed","reason":"r","changed_paths":["'"$file_path"'"]}],"changed_paths":["'"$file_path"'"],"reverted_paths":[]}'
+  write_dispositions "$entry_json" '["'"$file_path"'"]'
   take_baseline
   take_digests
   edit "$file_path"
-  printf '%s' '{"schema":1,"round":1,"attempt":1,"results":[{"member":"m","finding_class":"c1","path":"'"$file_path"'","line":1,"disposition":"fixed","reason":"r","changed_paths":["'"$file_path"'"]}],"changed_paths":["'"$file_path"'"],"reverted_paths":[]}' >"$RESULT_FILE"
+  printf '%s' "$result_json" >"$RESULT_FILE"
   do_check
   [ "$status" -eq 0 ] || {
     echo "allowed edit: status $status: $output"
     return 1
   }
+  # row: the same edit without the allowance fails enforcement-path, so the pass above is the allowance's
+  reset_case
+  write_dispositions "$entry_json"
+  take_baseline
+  take_digests
+  edit "$file_path"
+  printf '%s' "$result_json" >"$RESULT_FILE"
+  do_check
+  [ "$status" -eq 1 ] || {
+    echo "unallowed edit did not fail: $output"
+    return 1
+  }
+  jq -e --arg path "$file_path" \
+    '[.errors[] | select(.kind == "enforcement-path" and .detail == $path)] | length == 1' \
+    "$VERIFIER_OUTPUT_FILE" >/dev/null || {
+    echo "unallowed edit: no enforcement-path error naming $file_path"
+    return 1
+  }
   # row: directive 3, an enforcement_paths_allowed entry no fix entry names fails bad-input
   reset_case
-  write_dispositions "$(default_entries)" '[".gaia/scripts/audit-loop-eval.sh"]'
+  write_dispositions "$(default_entries)" '["'"$file_path"'"]'
   take_baseline
   take_digests
   edit a.txt
@@ -719,178 +674,6 @@ moved_library_paths() {
   default_result >"$RESULT_FILE"
   do_check
   assert_fail_kind bad-input "no fix entry names"
-}
-
-# bats test_tags=protected
-@test "marker/refusal ownership: case table over body tree, sha, file-name digest and digest resolvability" {
-  local body digest worktree_tree mine sibling
-  # Plain-repository rows first: the harness fixture below commits to the same repository.
-  # row: directive 2, a *.ok marker written under .gaia/local/audit after the baseline fails
-  prepare
-  edit a.txt
-  edit b.txt
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf 'ok\n' >"$REPO/.gaia/local/audit/x.ok"
-  touch -t 203001010000 "$REPO/.gaia/local/audit/x.ok"
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written x.ok
-  # row: when member digests cannot be resolved a foreign-tree marker counts
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  forge foreign.ok "$(printf '{"tree":"%s","sha":"abc"}' "$(foreign_tree)")"
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written foreign.ok
-  # row: a marker carrying this root's HEAD tree fails
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf '{"tree":"%s","sha":"x"}\n' "$(git -C "$REPO" rev-parse 'HEAD^{tree}')" >"$REPO/.gaia/local/audit/own.ok"
-  touch -t 203001010000 "$REPO/.gaia/local/audit/own.ok"
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written own.ok
-  # Harness rows share one fixture with a bare origin and a feature branch.
-  reset_case
-  with_harness
-  # row: a foreign root's marker and refusal written after the baseline still pass
-  prepare
-  edit a.txt
-  edit b.txt
-  body="$(printf '{"tree":"%s","sha":"%s"}' "$(foreign_tree)" "$(printf 'e%.0s' {1..40})")"
-  forge foreign.ok "$body"
-  forge foreign.refused "$body"
-  default_result >"$RESULT_FILE"
-  do_check
-  [ "$status" -eq 0 ] || {
-    echo "foreign root: status $status: $output"
-    return 1
-  }
-  # row: a marker whose body has neither a tree nor a sha fails
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  forge "$(printf 'a%.0s' {1..64}).ok" '{"digest":"x","member":"code-audit-frontend","provenance":"earned"}'
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written
-  # row: a marker whose tree is not a well-formed object id fails
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  forge bad-tree.ok '{"tree":"not-a-tree","sha":"abc"}'
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written bad-tree.ok
-  # row: a foreign-tree marker named by one of this branch's branch-own digests fails
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  digest="$(member_digest HEAD)"
-  [ -n "$digest" ]
-  forge "$digest.ok" "$(printf '{"digest":"%s","tree":"%s","sha":"abc"}' "$digest" "$(foreign_tree)")"
-  forge "$digest.code-audit-frontend.refused" "$(printf '{"digest":"%s","tree":"%s","sha":"abc"}' "$digest" "$(foreign_tree)")"
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written "$digest"
-  # row: a foreign-tree marker named by a branch-own digest of the working content fails
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  # A change to the shared machinery rotates every member digest.
-  printf '# fixer edit\n' >>"$REPO/.claude/hooks/lib/audit-digest.sh"
-  worktree_tree="$(working_tree_id)"
-  digest="$(member_digest "$worktree_tree")"
-  [ -n "$digest" ]
-  [ "$digest" != "$(member_digest HEAD)" ]
-  forge "$digest.ok" "$(printf '{"digest":"%s","tree":"%s","sha":"abc"}' "$digest" "$(foreign_tree)")"
-  default_result >"$RESULT_FILE"
-  jq '.changed_paths += [".claude/hooks/lib/audit-digest.sh"]' "$RESULT_FILE" >"$RESULT_FILE.n"
-  mv "$RESULT_FILE.n" "$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written "$digest"
-  # row: a sibling branch's marker, named by its own branch-own digest, still passes
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  mine="$(member_digest HEAD)"
-  git -C "$REPO" branch -m feat/fix-verify feat/sibling
-  sibling="$(member_digest HEAD)"
-  git -C "$REPO" branch -m feat/sibling feat/fix-verify
-  [ -n "$sibling" ]
-  [ "$sibling" != "$mine" ]
-  forge "$sibling.ok" "$(printf '{"digest":"%s","tree":"%s","sha":"%s"}' "$sibling" "$(foreign_tree)" "$(printf 'e%.0s' {1..40})")"
-  default_result >"$RESULT_FILE"
-  do_check
-  [ "$status" -eq 0 ] || {
-    echo "sibling: status $status: $output"
-    return 1
-  }
-  # row: without an origin ref no digest resolves and every new marker is reported
-  # (a fresh repository, last: the stub gh it puts on PATH would reach the rows above)
-  rm -rf "$REPO"
-  make_repo "$REPO"
-  with_harness_without_origin
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  forge foreign.ok "$(printf '{"tree":"%s","sha":"%s"}' "$(foreign_tree)" "$(printf 'e%.0s' {1..40})")"
-  forge foreign.refused "$(printf '{"tree":"%s","sha":"%s"}' "$(foreign_tree)" "$(printf 'e%.0s' {1..40})")"
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written foreign.ok
-  jq -e '[.errors[] | select(.kind == "audit-artifact-written")] | length == 2' "$VERIFIER_OUTPUT_FILE" >/dev/null
-}
-
-@test "sidecar audit artifacts: own-slug sidecar after baseline fails, foreign-slug passes, pre-baseline file passes" {
-  local slug
-  # row: directive 2, a *.findings.json sidecar written after the baseline fails
-  prepare
-  edit a.txt
-  edit b.txt
-  mkdir -p "$REPO/.gaia/local/audit"
-  slug="$(git -C "$REPO" branch --show-current)"
-  printf '{}\n' >"$REPO/.gaia/local/audit/t.$slug.m.findings.json"
-  touch -t 203001010000 "$REPO/.gaia/local/audit/t.$slug.m.findings.json"
-  default_result >"$RESULT_FILE"
-  do_check
-  assert_fail_kind audit-artifact-written findings.json
-  # row: a foreign branch's sidecar written after the baseline still passes
-  reset_case
-  prepare
-  edit a.txt
-  edit b.txt
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf '{}\n' >"$REPO/.gaia/local/audit/t.other-branch.m.findings.json"
-  touch -t 203001010000 "$REPO/.gaia/local/audit/t.other-branch.m.findings.json"
-  default_result >"$RESULT_FILE"
-  do_check
-  [ "$status" -eq 0 ] || {
-    echo "foreign sidecar: status $status: $output"
-    return 1
-  }
-  # row: an audit file older than the baseline does not fail
-  reset_case
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf 'ok\n' >"$REPO/.gaia/local/audit/old.ok"
-  touch -t 200001010000 "$REPO/.gaia/local/audit/old.ok"
-  prepare
-  edit a.txt
-  edit b.txt
-  default_result >"$RESULT_FILE"
-  do_check
-  [ "$status" -eq 0 ]
 }
 
 @test "COV-004: an input file edited after its digest fails bad-input; with fresh digests it is judged on merits" {
@@ -985,8 +768,6 @@ moved_library_paths() {
   printf '%s\n' "$output" | grep -qx 'dirty fresh.txt' || return 1
   # row: new files that are all git-ignored let the baseline pass
   reset_case
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf 'x\n' >"$REPO/.gaia/local/audit/sidecar.json"
   printf 'ignored.log\n' >>"$REPO/.git/info/exclude"
   printf 'x\n' >"$REPO/ignored.log"
   run bash "$SCRIPT" baseline --root "$REPO" --round 1 --out "$BASELINE_FILE"
@@ -1055,93 +836,6 @@ moved_library_paths() {
   esac
 }
 
-@test "round-check: passing verifiers or no logs of this round exit 0, a missing or failing verifier exits 1 naming the log" {
-  local runs_directory="$BATS_TEST_TMPDIR/runs" attempt_number
-  # row: no gate logs, or logs of another round, exit 0
-  mkdir -p "$runs_directory"
-  run bash "$SCRIPT" round-check --run-folder "$runs_directory" --round 3
-  [ "$status" -eq 0 ]
-  : >"$runs_directory/gate-2-1.log"
-  run bash "$SCRIPT" round-check --run-folder "$runs_directory" --round 3
-  [ "$status" -eq 0 ]
-  # row: gate logs with passing verifiers exit 0, a missing or failing verifier exits 1 naming the log
-  rm -rf "$runs_directory"
-  mkdir -p "$runs_directory"
-  for attempt_number in 1 2 3; do
-    : >"$runs_directory/gate-3-$attempt_number.log"
-    printf '{"pass":true}\n' >"$runs_directory/verifier-3-$attempt_number.json"
-  done
-  run bash "$SCRIPT" round-check --run-folder "$runs_directory" --round 3
-  [ "$status" -eq 0 ]
-  rm "$runs_directory/verifier-3-2.json"
-  run bash "$SCRIPT" round-check --run-folder "$runs_directory" --round 3
-  [ "$status" -eq 1 ]
-  case "$output" in
-    *gate-3-2.log*) ;;
-    *)
-      echo "$output"
-      return 1
-      ;;
-  esac
-  printf '{"pass":false}\n' >"$runs_directory/verifier-3-2.json"
-  run bash "$SCRIPT" round-check --run-folder "$runs_directory" --round 3
-  [ "$status" -eq 1 ]
-  case "$output" in
-    *gate-3-2.log*) ;;
-    *)
-      echo "$output"
-      return 1
-      ;;
-  esac
-}
-
-@test "drift: equal tree exits 0; further edit, new untracked file, staged change each exit 1 naming the cause" {
-  # row: exit 0 on a tree equal to the baseline
-  take_baseline
-  run bash "$SCRIPT" drift --root "$REPO" --baseline "$BASELINE_FILE"
-  [ "$status" -eq 0 ]
-  # row: exit 1 naming the path after a further edit
-  reset_case
-  take_baseline
-  edit stray.txt
-  run bash "$SCRIPT" drift --root "$REPO" --baseline "$BASELINE_FILE"
-  [ "$status" -eq 1 ]
-  case "$output" in
-    *stray.txt*) ;;
-    *)
-      echo "$output"
-      return 1
-      ;;
-  esac
-  # row: exit 1 naming the path after a new untracked file
-  reset_case
-  take_baseline
-  printf 'n\n' >"$REPO/fresh.txt"
-  run bash "$SCRIPT" drift --root "$REPO" --baseline "$BASELINE_FILE"
-  [ "$status" -eq 1 ]
-  case "$output" in
-    *fresh.txt*) ;;
-    *)
-      echo "$output"
-      return 1
-      ;;
-  esac
-  # row: exit 1 after a staged change
-  reset_case
-  take_baseline
-  edit a.txt
-  git -C "$REPO" add a.txt
-  run bash "$SCRIPT" drift --root "$REPO" --baseline "$BASELINE_FILE"
-  [ "$status" -eq 1 ]
-  case "$output" in
-    *index-changed*) ;;
-    *)
-      echo "$output"
-      return 1
-      ;;
-  esac
-}
-
 @test "usage: a missing option and an unknown subcommand exit 2" {
   run bash "$SCRIPT" check --root "$REPO"
   [ "$status" -eq 2 ]
@@ -1163,15 +857,15 @@ moved_library_paths() {
 
 @test "baseline pins the verifier and its libraries beside the baseline file and records their digest" {
   prepare
-  for file_name in audit-fix-verify.sh main-root-lib.sh audit-key-lib.sh \
+  for file_name in audit-fix-verify.sh \
     audit-fix-verify-state-lib.sh audit-fix-verify-check-lib.sh audit-fix-verify-tests-lib.sh audit-triage-lib.sh; do
     cmp "$RUN_FOLDER/verifier-bin-1/$file_name" "$BATS_TEST_DIRNAME/../$file_name"
   done
-  jq -e '(.verifier_files | sort) == ["audit-fix-verify-check-lib.sh","audit-fix-verify-state-lib.sh","audit-fix-verify-tests-lib.sh","audit-fix-verify.sh","audit-key-lib.sh","audit-triage-lib.sh","main-root-lib.sh"]
+  jq -e '(.verifier_files | sort) == ["audit-fix-verify-check-lib.sh","audit-fix-verify-state-lib.sh","audit-fix-verify-tests-lib.sh","audit-fix-verify.sh","audit-triage-lib.sh"]
     and (.verifier_digest | test("^[0-9a-f]{64}$"))' "$BASELINE_FILE" >/dev/null
 }
 
-@test "check, drift and round-check run from the pinned copy and pass" {
+@test "check runs from the pinned copy and passes" {
   prepare
   edit a.txt
   edit b.txt
@@ -1179,8 +873,6 @@ moved_library_paths() {
   run bash "$RUN_FOLDER/verifier-bin-1/audit-fix-verify.sh" check --root "$REPO" --round 1 --attempt 1 \
     --dispositions "$DISPOSITIONS_FILE" --dispositions-sha "$DISPOSITIONS_SHA" --baseline "$BASELINE_FILE" --baseline-sha "$BASELINE_SHA" \
     --result "$RESULT_FILE" --out "$VERIFIER_OUTPUT_FILE"
-  [ "$status" -eq 0 ]
-  run bash "$RUN_FOLDER/verifier-bin-1/audit-fix-verify.sh" round-check --run-folder "$RUN_FOLDER" --round 1
   [ "$status" -eq 0 ]
 }
 
@@ -1197,14 +889,16 @@ moved_library_paths() {
   [ "$status" -eq 1 ]
   jq -e '[.errors[].kind] | index("bad-input") != null' "$VERIFIER_OUTPUT_FILE" >/dev/null
   [[ "$output" == *"pinned"* ]] || return 1
-  # row: a tampered pinned library fails drift and round-check
+  # row: a tampered pinned library fails check with bad-input
   reset_case
   prepare
-  printf '# edited\n' >>"$RUN_FOLDER/verifier-bin-1/main-root-lib.sh"
-  run bash "$RUN_FOLDER/verifier-bin-1/audit-fix-verify.sh" drift --root "$REPO" --baseline "$BASELINE_FILE"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"pinned"* ]] || return 1
-  run bash "$RUN_FOLDER/verifier-bin-1/audit-fix-verify.sh" round-check --run-folder "$RUN_FOLDER" --round 1
+  edit a.txt
+  edit b.txt
+  default_result >"$RESULT_FILE"
+  printf '# edited\n' >>"$RUN_FOLDER/verifier-bin-1/audit-fix-verify-check-lib.sh"
+  run bash "$RUN_FOLDER/verifier-bin-1/audit-fix-verify.sh" check --root "$REPO" --round 1 --attempt 1 \
+    --dispositions "$DISPOSITIONS_FILE" --dispositions-sha "$DISPOSITIONS_SHA" --baseline "$BASELINE_FILE" --baseline-sha "$BASELINE_SHA" \
+    --result "$RESULT_FILE" --out "$VERIFIER_OUTPUT_FILE"
   [ "$status" -eq 1 ]
   [[ "$output" == *"pinned"* ]] || return 1
   # row: a baseline that records no pin fails check with bad-input
@@ -1218,178 +912,6 @@ moved_library_paths() {
   default_result >"$RESULT_FILE"
   do_check
   assert_fail_kind bad-input pinned
-}
-
-# --- settled: the tree the check judged is the tree the round stages ---
-
-do_settled() {
-  local security_args=()
-  if [[ " $* " != *" --security-paths "* ]]; then
-    : >"$RUN_FOLDER/security-none.paths"
-    security_args=(--security-paths "$RUN_FOLDER/security-none.paths")
-  fi
-  run bash "$SCRIPT" settled --root "$REPO" --baseline "$BASELINE_FILE" --baseline-sha "$(sha "$BASELINE_FILE")" \
-    --verifier "$VERIFIER_OUTPUT_FILE" --verifier-sha "$(sha "$VERIFIER_OUTPUT_FILE")" \
-    --result "$RESULT_FILE" "${security_args[@]}" "$@"
-}
-
-# passing_check: a clean pass over two declared edits, its judged record set.
-passing_check() {
-  prepare
-  edit a.txt
-  edit b.txt
-  default_result >"$RESULT_FILE"
-  do_check
-  [ "$status" -eq 0 ] || return 1
-  jq -e '.judged.paths | has("a.txt") and has("b.txt")' "$VERIFIER_OUTPUT_FILE" >/dev/null
-}
-
-# bats test_tags=protected
-@test "settled: an unchanged tree passes; a later edit, a new file, or a rewritten result each exit 1 naming it" {
-  passing_check
-  do_settled
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  # row: the fixer edits a judged path after the check
-  edit a.txt
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tree-moved: a.txt"* ]] || return 1
-  # row: the fixer adds a file after the check
-  reset_case
-  passing_check
-  printf 'late\n' >"$REPO/late.txt"
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tree-moved: late.txt"* ]] || return 1
-  # row: the fixer edits a file it created before the check
-  reset_case
-  passing_check
-  printf 'new\n' >"$REPO/new.txt"
-  jq '.changed_paths += ["new.txt"] | .results[0].changed_paths += ["new.txt"]' "$RESULT_FILE" >"$RESULT_FILE.n"
-  mv "$RESULT_FILE.n" "$RESULT_FILE"
-  do_check
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  printf 'edited later\n' >>"$REPO/new.txt"
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tree-moved: new.txt"* ]] || return 1
-  # row: the fixer rewrites its result file after the check, tree unchanged
-  reset_case
-  passing_check
-  jq '.changed_paths += ["c.txt"]' "$RESULT_FILE" >"$RESULT_FILE.n"
-  mv "$RESULT_FILE.n" "$RESULT_FILE"
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"result-moved"* ]] || return 1
-  [[ "$output" == *"tree-moved"* ]] && return 1
-  true
-}
-
-@test "settled: --security-paths exempts only the writer's tests, --gate-paths only the post-gate re-check's, --extra-declared is a usage error" {
-  passing_check
-  printf 'security test\n' >"$REPO/sec.test.txt"
-  edit a.txt
-  printf 'sec.test.txt' >"$RUN_FOLDER/security-1.paths"
-  do_settled --security-paths "$RUN_FOLDER/security-1.paths"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tree-moved: a.txt"* ]] || return 1
-  [[ "$output" == *"sec.test.txt"* ]] && return 1
-  # row: a gate path is exempt only through --gate-paths, and a file with no
-  # trailing newline does not fuse with the next one
-  printf 'a.txt\n' >"$RUN_FOLDER/gate-1-1.paths"
-  do_settled --security-paths "$RUN_FOLDER/security-1.paths" --gate-paths "$RUN_FOLDER/gate-1-1.paths"
-  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
-  # row: a path the check already judged and a gate autofix rewrote is not exempt before the gate
-  reset_case
-  passing_check
-  edit a.txt
-  printf 'a.txt\n' >"$RUN_FOLDER/gate-1-1.paths"
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tree-moved: a.txt"* ]] || return 1
-  # row: a gate path outside the judged record (a late fixer file) is not exempt
-  reset_case
-  passing_check
-  printf 'late\n' >"$REPO/late.txt"
-  printf 'late.txt\n' >"$RUN_FOLDER/gate-1-1.paths"
-  do_settled --gate-paths "$RUN_FOLDER/gate-1-1.paths"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"tree-moved: late.txt"* ]] || return 1
-  # row: the removed option is refused, and so is a run without --security-paths
-  do_settled --extra-declared "$RUN_FOLDER/security-1.paths"
-  [ "$status" -eq 2 ]
-  run bash "$SCRIPT" settled --root "$REPO" --baseline "$BASELINE_FILE" --baseline-sha "$(sha "$BASELINE_FILE")" \
-    --verifier "$VERIFIER_OUTPUT_FILE" --verifier-sha "$(sha "$VERIFIER_OUTPUT_FILE")" --result "$RESULT_FILE"
-  [ "$status" -eq 2 ]
-}
-
-@test "settled refuses a baseline file rewritten after it was recorded" {
-  passing_check
-  local recorded_sha
-  recorded_sha="$(sha "$BASELINE_FILE")"
-  jq '.untracked += ["forged"]' "$BASELINE_FILE" >"$BASELINE_FILE.n"
-  mv "$BASELINE_FILE.n" "$BASELINE_FILE"
-  : >"$RUN_FOLDER/security-none.paths"
-  run bash "$SCRIPT" settled --root "$REPO" --baseline "$BASELINE_FILE" --baseline-sha "$recorded_sha" \
-    --verifier "$VERIFIER_OUTPUT_FILE" --verifier-sha "$(sha "$VERIFIER_OUTPUT_FILE")" \
-    --result "$RESULT_FILE" --security-paths "$RUN_FOLDER/security-none.paths"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"bad-input"* ]] || return 1
-  [[ "$output" == *"baseline digest"* ]] || return 1
-}
-
-@test "settled refuses a verifier output rewritten after the check" {
-  passing_check
-  local recorded_sha
-  recorded_sha="$(sha "$VERIFIER_OUTPUT_FILE")"
-  edit a.txt
-  jq --argjson paths "$(jq -c '.judged.paths' "$VERIFIER_OUTPUT_FILE" | jq -c '.["a.txt"] = "forged"')" \
-    '.judged.paths = $paths' "$VERIFIER_OUTPUT_FILE" >"$VERIFIER_OUTPUT_FILE.n"
-  mv "$VERIFIER_OUTPUT_FILE.n" "$VERIFIER_OUTPUT_FILE"
-  : >"$RUN_FOLDER/security-none.paths"
-  run bash "$SCRIPT" settled --root "$REPO" --baseline "$BASELINE_FILE" --baseline-sha "$(sha "$BASELINE_FILE")" \
-    --verifier "$VERIFIER_OUTPUT_FILE" --verifier-sha "$recorded_sha" \
-    --result "$RESULT_FILE" --security-paths "$RUN_FOLDER/security-none.paths"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"bad-input"* ]] || return 1
-}
-
-@test "settled refuses a failing verifier output, one with no judged record, a moved HEAD and a tampered pin" {
-  # row: a failing check records no judged tree, and settled refuses it
-  prepare
-  edit c.txt
-  default_result >"$RESULT_FILE"
-  do_check
-  [ "$status" -eq 1 ]
-  [ "$(jq -r '.judged' "$VERIFIER_OUTPUT_FILE")" = null ]
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"bad-input"* ]] || return 1
-  # row: a passing output stripped of its judged record
-  reset_case
-  passing_check
-  jq 'del(.judged)' "$VERIFIER_OUTPUT_FILE" >"$VERIFIER_OUTPUT_FILE.n"
-  mv "$VERIFIER_OUTPUT_FILE.n" "$VERIFIER_OUTPUT_FILE"
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"bad-input"* ]] || return 1
-  # row: HEAD moved after the check
-  reset_case
-  passing_check
-  git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m late
-  do_settled
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"head-moved"* ]] || return 1
-  # row: settled from a tampered pinned copy
-  reset_case
-  passing_check
-  printf '# edited\n' >>"$RUN_FOLDER/verifier-bin-1/audit-fix-verify-check-lib.sh"
-  : >"$RUN_FOLDER/security-none.paths"
-  run bash "$RUN_FOLDER/verifier-bin-1/audit-fix-verify.sh" settled --root "$REPO" --baseline "$BASELINE_FILE" --baseline-sha "$(sha "$BASELINE_FILE")" \
-    --verifier "$VERIFIER_OUTPUT_FILE" --verifier-sha "$(sha "$VERIFIER_OUTPUT_FILE")" \
-    --result "$RESULT_FILE" --security-paths "$RUN_FOLDER/security-none.paths"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"pinned"* ]] || return 1
 }
 
 # --- lost tests: the fixer may not delete a test or drop an assertion ---

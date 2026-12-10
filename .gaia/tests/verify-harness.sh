@@ -9,7 +9,7 @@
 # Usage:
 #   bash .gaia/tests/verify-harness.sh branch          # full verification; writes the pass record on success
 #   bash .gaia/tests/verify-harness.sh delta           # extends this branch's last pass to HEAD; writes the pass record on success
-#   bash .gaia/tests/verify-harness.sh round           # one audit round's delta; no pass record
+#   bash .gaia/tests/verify-harness.sh round           # the audit driver's gate on one fix's delta; no pass record
 #   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks only
 #
 # Checks, in order, each run with the tree under check as its working
@@ -29,10 +29,10 @@
 # selector picks runs once, in full, under bats selected. Round mode selects
 # over the round's delta (the uncommitted tracked changes when there are any,
 # else the HEAD commit) and never runs the marked set: branch mode ran it
-# before the first audit dispatch, and pre-merge CI covers the marked set, so
-# re-running it every round would cost minutes each round (the rationale is the
-# maintainer block in wiki/concepts/Audit Round Procedure.md). A marked suite
-# the round's own selection picks still runs, under bats selected.
+# before the first audit, and pre-merge CI covers the marked set, so re-running
+# it on every fix the audit driver gates would add minutes per fix and catch
+# nothing those two runs miss. A marked suite the round's own selection picks
+# still runs, under bats selected.
 #
 # Delta mode verifies only what changed since the branch's last pass record:
 # shell-lint and the change selector over <recorded head>..HEAD, plus
@@ -85,7 +85,7 @@
 # path that forced the fallback, say). Branch and delta mode write a new record
 # only on exit 0 with jq installed:
 #   <main-root>/.gaia/local/protected/verify-pass/<branch-key>.json
-# The audit-loop dispatch gate reads it through the read-only
+# Delta mode reads it back through the read-only
 # .gaia/tests/helpers/verify-pass-record.sh. The writer lives inline below and
 # nowhere else, so no sourceable function can stamp a record.
 #

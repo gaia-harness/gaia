@@ -153,7 +153,7 @@ describe('extractPathRefs', () => {
       equal: ['.claude/agents'],
       file: '.claude/hooks/foo.sh',
       name: 'reduces a pattern that truncates mid-basename to its directory',
-      text: 'reason="rewrites .claude/agents/code-audit-*.md, which are machinery"\n',
+      text: 'reason="rewrites .claude/agents/review-*.md, which are machinery"\n',
     },
     {
       // Control for the rule above, and the idiom already in the tree
@@ -411,13 +411,13 @@ describe('release runtime-deps CLI', () => {
       // pattern is legitimate and must not cost a release.
       exit: 0,
       files: {
-        '.claude/hooks/audit-loop-bound.sh': script(
-          'deny "rewrites .claude/agents/code-audit-*.md, which are machinery"'
+        '.claude/hooks/review-bound.sh': script(
+          'deny "rewrites .claude/agents/review-*.md, which are machinery"'
         ),
       },
       manifest: {
-        '.claude/agents/code-audit-frontend.md': 'owned',
-        '.claude/hooks/audit-loop-bound.sh': 'owned',
+        '.claude/agents/review-frontend.md': 'owned',
+        '.claude/hooks/review-bound.sh': 'owned',
       },
       name: 'passes when a shipped script names a file family by pattern',
       out: ['runtime-dependency leaks: none'],

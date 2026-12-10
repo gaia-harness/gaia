@@ -333,8 +333,8 @@ EOF
 # carries no parseable roster; like audit_scope_init, it supplies no fallback,
 # so a caller that needs one names it. A claimant declaring no globs emits no
 # parser record and is not listed, which is harmless: it can never be
-# dispatched. Answers "is this agentType a Code Audit Team member", which the
-# cost tally asks of sidecar transcripts.
+# dispatched. usage-merge.sh reads it to split its merge cost into Audit and
+# Execute rows.
 
 audit_roster_member_names() {
   local config_file="$1" names

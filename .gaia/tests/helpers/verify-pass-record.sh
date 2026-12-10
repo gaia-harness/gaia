@@ -2,8 +2,8 @@
 #
 # Read-only access to the verification pass record that
 # `bash .gaia/tests/verify-harness.sh branch` or `... delta` writes when a run
-# ends with no new failure. The audit-loop dispatch gate sources this file to
-# decide whether the branch was verified at its current HEAD.
+# ends with no new failure. verify-harness.sh sources it for the record path,
+# and a delta run reads the branch's last pass through it.
 #
 # Read-only by design: nothing here writes or removes a record. The only
 # writer is private to .gaia/tests/verify-harness.sh, so no sourceable

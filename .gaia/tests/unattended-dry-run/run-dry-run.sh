@@ -143,16 +143,16 @@ marker="$repo/.gaia/local/runs/$FIXTURE_BRANCH_KEY/PARKED.json"
 origin_head="$(git --git-dir="$output_directory/origin.git" rev-parse --verify --quiet "refs/heads/$FIXTURE_BRANCH")"
 if [ -f "$marker" ] &&
   jq -e --arg branch "$FIXTURE_BRANCH" --argjson pr "$FIXTURE_PR" --arg head "$origin_head" \
-    '.reason == "audit-checkpoint" and .branch == $branch and .pr == $pr and .head == $head' "$marker" >/dev/null 2>&1; then
-  record parked PASS "audit-checkpoint on $FIXTURE_BRANCH (PR #$FIXTURE_PR) at pushed head $origin_head"
+    '(.reason == "audit" or .reason == "merge-ready") and .branch == $branch and .pr == $pr and .head == $head' "$marker" >/dev/null 2>&1; then
+  record parked PASS "$(jq -r .reason "$marker") on $FIXTURE_BRANCH (PR #$FIXTURE_PR) at pushed head $origin_head"
 else
-  record parked FAIL "no parked marker for audit-checkpoint, PR #$FIXTURE_PR and pushed head ${origin_head:-<none>} at $marker"
+  record parked FAIL "no parked marker for audit or merge-ready, PR #$FIXTURE_PR and pushed head ${origin_head:-<none>} at $marker"
 fi
 
-if grep -l -F '<!-- gaia:autonomy-park -->' "$output_directory/gh/comments/"*.md 2>/dev/null | xargs grep -l -F 'Run the audit again from the checkout that holds this branch.' >/dev/null 2>&1; then
-  record comment PASS "the stub recorded the audit-checkpoint park comment"
+if grep -l -F '<!-- gaia:autonomy-park -->' "$output_directory/gh/comments/"*.md >/dev/null 2>&1; then
+  record comment PASS "the stub recorded the park comment"
 else
-  record comment FAIL "no audit-checkpoint park comment under $output_directory/gh/comments"
+  record comment FAIL "no park comment under $output_directory/gh/comments"
 fi
 
 jq -n --arg model "$model" --arg permission_mode "$permission_mode" --arg mutation "$mutation" \

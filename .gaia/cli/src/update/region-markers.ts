@@ -17,13 +17,6 @@
  * duplicate start inside an open block. It strips a different marker
  * vocabulary (`gaia:maintainer-only`) for a different purpose (release
  * scrubbing) and stays exactly as it is; this module does not replace it.
- *
- * `.gaia/scripts/write-audit-remits.sh` and
- * `.gaia/scripts/verify-audit-roster.sh` also read whole-line marker pairs,
- * in bash, for the audit-remit region specifically. This module is a fourth
- * implementation, not a replacement for either: both bash parsers stay
- * exactly as they are, and a conformance test binds this parser's semantics
- * to theirs.
  */
 
 export const REGION_PLACEHOLDER = '<<<gaia:region>>>';

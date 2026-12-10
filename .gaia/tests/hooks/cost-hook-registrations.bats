@@ -27,7 +27,7 @@ merge_commands() {
   local settings_file hook gh_commands
   for settings_file in "${SETTINGS_FILES[@]}"; do
     gh_commands="$(jq -r '[.hooks[] | .[] | .hooks[]? | select((.if // "") == "Bash(gh *)") | .command] | .[]' "$settings_file")"
-    for hook in issue-claim-release.sh post-findings-block-on-merge.sh pr-merge-cost.sh; do
+    for hook in issue-claim-release.sh pr-merge-cost.sh; do
       [ "$(grep -c "/$hook" <<<"$gh_commands")" -eq 1 ]
     done
   done

@@ -112,7 +112,6 @@ regenerate() {
     'allow|absent|Edit(public/**)' \
     'allow|absent|Edit(.playwright/**)' \
     'allow|absent|Edit(.storybook/**)' \
-    'allow|present|Edit(apps/web/.claude/agents/**)' \
     'allow|present|Edit(apps/web/.claude/instructions/**)' \
     'allow|present|Edit(apps/web/.claude/rules/**)' \
     'allow|present|Edit(apps/web/.claude/skills/**)' \

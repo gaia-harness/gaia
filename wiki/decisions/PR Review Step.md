@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-11-25
-updated: 2026-12-07
+updated: 2026-12-10
 promoted_at: 2026-11-25T09:37:31Z
 promoted_hash: sha256:66d8ac0316c37212db97f0ce6aa9bc5f3db1f1bc2b65d8f0c9202695dc6d7bb5
 pr_number: 3841
@@ -15,14 +15,14 @@ A pull request the merge hook bypasses (out of audit scope, or a manifest-only `
 
 ## Decisions
 
-- **Why a whole-PR reviewer at all.** The Code Audit Team reviews by remit: each member clears its own paths and lenses, and nothing reads the PR as one artifact against what it was meant to do. A completion criterion with no coverage, a body that overstates the change, a test that proves nothing, or a stale CHANGELOG line could all reach the human merge reviewer with every gate green, and a PR wholly outside audit scope reached the human with no reader at all.
+- **Why a whole-PR reviewer at all.** A bypassed pull request runs no audit, so nothing else reads it as one artifact against what it was meant to do. A completion criterion with no coverage, a body that overstates the change, a test that proves nothing, or a stale CHANGELOG line would reach the human merge reviewer with every gate green, and a PR wholly outside audit scope would reach the human with no reader at all.
 - **Unanchored by construction.** The reviewer gets only a bundle built by `.gaia/scripts/pr-review-bundle.sh`: the changed files, the closed issues' requirements, the PR body with the audit-written sections stripped, the relevant rules, and the CHANGELOG and PR template. A hook denies its reads of audit state. A reviewer that saw the audit's conclusions would re-find what the audit already found and miss the PR-level gaps it exists to catch.
-- **It gates the bypass, the status poster and the wiki chain.** The merge hook denies either bypass until the local record is complete, before it posts the bypass stamp (`.claude/hooks/pr-merge-audit-check-review.sh`). The `GAIA-Audit` success poster and `gaia wiki chain finish` refuse on the same test, because GitHub auto-merge completes on the status alone and the wiki chain posts its own stamp without the poster. All three read only completeness (a record, a disposition per finding, fixes recorded fixed, a current PR-body section), never a finding's content or severity.
-- **The record is local.** The PR body section must match the local record but never serves as a substitute for it, because it can be edited independently. From another clone, or without the original review data, all three refuse until the review runs again on that machine.
-- **Fixes go through a human and the audit, never the reviewer.** A `fix` on a path a member owns stops for a human, who repairs it, and the PR then runs `gaia audit run`, whose review covers the repair. A `fix` on a path no member owns stops for a human as well. PR-body findings go to the body-truth rewrite.
+- **It gates the bypass and the wiki chain.** The merge hook denies either bypass until the local record is complete, before it posts the bypass stamp (`.claude/hooks/pr-merge-audit-check-review.sh`). `gaia wiki chain finish` refuses on the same test (`.gaia/scripts/pr-review-gate.sh check`), because GitHub auto-merge completes on the `GAIA-Audit` status alone and the wiki chain posts its own stamp. Both read only completeness (a record, a disposition per finding, fixes recorded fixed, a current PR-body section), never a finding's content or severity.
+- **The record is local.** The PR body section must match the local record but never serves as a substitute for it, because it can be edited independently. From another clone, or without the original review data, both refuse until the review runs again on that machine.
+- **Fixes go through a human and the audit, never the reviewer.** A `fix` on a path a roster member owns (`.gaia/audit-ci.yml`) stops for a human, who repairs it, and the PR then runs `gaia audit run`, whose review covers the repair. A `fix` on a path no member owns stops for a human as well. PR-body findings go to the body-truth rewrite.
 - **Once per PR.** The review runs at the merge step and never re-runs on its own fixes, so it cannot loop. A second silent dispatch stops for a human rather than being done inline, because an inline review by the main thread would be anchored on the ledger.
 - **Severity and class are the reviewer's.** A Critical or security-class finding takes only `fix` (`dismiss` only after its fix was dropped with evidence), and neither the main thread nor the reviewer can change its class after the reviewer writes it. A security-class finding leaves the local record only by severity and class.
-- **Cost.** About one audit member dispatch per bypassed PR, plus one `gaia audit run` when an owned-path finding is disposed `fix`. Small and docs-only PRs do not skip it, since they are the ones that reached the human unread.
+- **Cost.** One reviewer dispatch per bypassed PR, plus one `gaia audit run` when an owned-path finding is disposed `fix`. Small and docs-only PRs do not skip it, since they are the ones that reached the human unread.
 <!-- gaia:maintainer-only:start -->
 - **Release version PRs are waived, by diff.** A `chore(release): v<x.y.z>` PR needs no review only when `release-bookkeeping-check.sh` also passes on its diff (`.claude/hooks/lib/pr-review-waiver.sh`), so a forged title on any other change still owes the review; there is no code in a pure release for a reviewer to read. The shipped copy never waives. The `@gaia-harness/lint` version PR lives in a sibling repository the merge gate does not cover.
 <!-- gaia:maintainer-only:end -->

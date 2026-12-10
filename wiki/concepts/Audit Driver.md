@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-08
+updated: 2026-12-10
 tags: [concept, audit, review]
 ---
 
@@ -91,4 +91,4 @@ No accept counts for a pull request that changes the files that record one (the 
 `.gaia/cli/src/audit/`. `index.ts`'s header owns the usage, the output lines and the exit codes; `run.ts`'s header owns the specialist flow's order and counts (`MAXIMUM_FIX_REVIEWS`). Preflight `preflight.ts`; trusted machinery `machinery.ts` (`trustedMachineryPaths`); routes `default-flow.ts`, `run.ts`, `route.ts`; stages `review.ts`, `challenge.ts` (with `settleDispute`), `challenge-verdict.ts` (verdict-line parsing), `fix.ts`, `judge.ts`, `pr-review.ts`, `ci.ts`; gate tiers `gate.ts`; the signal and its file schema, including its maintainer-only key, `signal.ts`; the brief `brief.ts` and `distiller-input.ts`; progress `progress.ts`; the prose check `prose-check.ts`; accepts `accept.ts`; the verdict `publish.ts`, `publish-comments.ts`, `park.ts`, `park-comment.ts`, `park-comment-arguments.ts` (the park script's comment flags), `comment-attention.ts` (the summary's attention sections), `price-calls.ts`, `security-record.ts` and `state.ts` (`recordVerdicts`, and the record's schema `auditRecordSchema`). Each park reason is thrown where it arises in `run.ts`, `default-flow.ts`, `challenge.ts`, `ci.ts`, `fix.ts` and `discarded-test.ts`.
 <!-- gaia:maintainer-only:end -->
 
-See [[PR Merge Workflow]], [[Quality Gate]], [[Autonomy Switch]].
+See [[PR Merge Workflow]], [[Quality Gate]], [[Autonomy Switch]], [[Code Audit Team]] (the roster the route classifier reads).

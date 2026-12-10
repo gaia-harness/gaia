@@ -5,8 +5,7 @@
 # and each fallback to branch mode. The fixture is
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks and
 # fixture suites log where they ran, so a case proves what ran rather than a
-# label printed. The dispatch gate's reading of a delta record is in
-# .gaia/tests/hooks/audit-loop-verify-gate.bats.
+# label printed.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/lib/verify-harness-delta.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.

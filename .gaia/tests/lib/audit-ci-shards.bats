@@ -2470,9 +2470,8 @@ case_w10_adversarial_a_grep_hard_error_fails_the_scan_rather_than_reporting() {
 # asserted here for the same reason. None of the literal tokens in
 # distribution-harness' gated steps is or implies the manifest either -- each
 # names a runner, a committed binary, or a composite action, never the files
-# those read -- while two of the scenarios it runs read the staged manifest
-# (01-files-present.sh walks its files{} keys; 06-audit-remit-parity.sh reads
-# two classes out of it). A manifest-only change -- a regeneration, a
+# those read -- while scenarios it runs read the staged manifest
+# (01-files-present.sh walks its files{} keys). A manifest-only change -- a regeneration, a
 # ship-or-withhold answer -- matches no other entry in that filter, so before
 # #1473 it resolved code=false and greened the job having run the scenarios
 # that would have caught a bad manifest zero times.

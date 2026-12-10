@@ -138,11 +138,6 @@ const passingEffects = (
     onRunAsync,
   });
 
-  effects.files.set(
-    '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/scripts/audit-code-review.sh',
-    'REVIEW_TIMEOUT_SECONDS=1080\nREVIEW_VERSION_FLOOR=2.1.296\n'
-  );
-
   return effects;
 };
 
@@ -756,11 +751,6 @@ const effectsOnCheckout = (mainRoot: string): FakeEffects => {
         realEffects.run(command, args, {env: isolatedGitEnvironment()})
       : undefined;
   });
-
-  effects.files.set(
-    `${mainRoot}/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/scripts/audit-code-review.sh`,
-    'REVIEW_TIMEOUT_SECONDS=1080\nREVIEW_VERSION_FLOOR=2.1.296\n'
-  );
 
   return effects;
 };

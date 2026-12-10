@@ -91,7 +91,7 @@ The judgment pass then reads B to A and B to L in those normalized bodies. A div
 
 ## Step 7d: Regenerate declared regions
 
-**This step runs after the field-aware merges (Step 7c) and before Step 8, and the ordering is the whole point of the step.** A declared region's body is derived from the adopter's own post-merge tree, and for the shipped audit-remit region that source is the `auditors` roster in `.gaia/audit-ci.yml`, which Step 7c merges. Regenerating before Step 7c would derive every region from the **pre-merge** roster, so a GAIA-authored member this release just added would be missing from the region the adopter ends up with. Running before Step 8 keeps the whole merge, including this write, inside the window `.gaia/VERSION` still names the baseline, so an interrupted run stays resumable.
+**This step runs after the field-aware merges (Step 7c) and before Step 8, and the ordering is the whole point of the step.** A declared region's body is derived from the adopter's own post-merge tree, which Step 7c merges. Regenerating before Step 7c would derive every region from the **pre-merge** tree, so a GAIA-authored change this release just merged would be missing from the region the adopter ends up with. Running before Step 8 keeps the whole merge, including this write, inside the window `.gaia/VERSION` still names the baseline, so an interrupted run stays resumable.
 
 ```bash
 if [ "$REGION_AWARE" = true ] && [ "$REGION_DECLS" != "[]" ]; then
@@ -112,7 +112,7 @@ Build the three repeatable flag groups from this run's own entries:
 
 - `${conflicted_flags}`: one `--conflicted <path>` per declared path whose entry is `open` or `pending-judgment`. An unresolved path is **not** regenerated on this run; regenerating would discard whatever the adopter is about to choose. The orchestrator re-runs regeneration after the answers, with no `--conflicted` flag for a path the answers resolved.
 - `${absent_path_flags}`: one `--absent-path <path>` per declared path whose entry is `removed`. A path the adopter deliberately deleted must not be resurrected, and the runner cannot infer that on its own: mid-run, a deliberately deleted file and an ordinary pre-region absence look identical on disk. Passing them explicitly is what makes "deletions are respected" a property of the mechanism rather than a coincidence of one writer's behavior.
-- `${skip_region_flags}`: one `--skip-region <id>` per region whose inputs this run did not reconcile. Today that means the `.gaia/audit-ci.yml` entry carries an open item (a roster conflict, an absent baseline, or a `merge-error` fallback), so the roster the audit-remit region derives from is not yet the merged one.
+- `${skip_region_flags}`: one `--skip-region <id>` per region whose inputs this run did not reconcile, so its source is not yet the merged one. GAIA ships no region today, so the group is empty.
 
 **Suppression is region-granular.** One `--conflicted` or `--absent-path` hit suppresses the **whole region**, not just that path, and the region lands in `skipped[]` with the reason naming the paths responsible. Its sibling declared paths may already carry the release copy from the walk, so they now hold GAIA's version of the region rather than the adopter's. Every declared path of a skipped, refused, or failed region goes into `regions.unregeneratedPaths`, whatever status its own entry has.
 

@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-05
+updated: 2026-12-10
 tags: [concepts, autonomy]
 ---
 
@@ -19,8 +19,6 @@ Fields, all required unless marked:
 - `enabled` (boolean): the switch.
 - `expires_at` (UTC timestamp, `YYYY-MM-DDTHH:MM:SSZ`): from then on the file reads as off.
 - `may_merge` (boolean): whether an unattended run may merge an audited pull request.
-- `audit_extra_units_per_pr` (whole number, optional): the most extra audit units the budget may answer for a single pull request. One unit is one grant window.
-- `audit_units_pool` (whole number, optional): audit units shared by every pull request under this file. The audit loop records the spend ([[#The audit budget]]); nothing writes it here.
 - `usage_line_five_hour` and `usage_line_seven_day` (whole number from 1 to 100, optional, default 90): the usage line of the 5-hour and the 7-day window at or past which `/gaia-next` takes no job ([[GAIA Next]]). They read whatever the switch says, on, off or expired. A file holding only line fields is valid for the lines and reads as switch off. An unknown key anywhere in the file voids both lines, and they read 90. A line field that is not a whole number from 1 to 100 reads 90 and never makes the switch malformed.
 
 ## Turning it on and off
@@ -30,7 +28,7 @@ Run these in your own terminal from the main checkout's root. Never run them thr
 On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let the run merge). It merges into an existing file, so a line field stays:
 
 ```
-f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 '. + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false, audit_extra_units_per_pr: 1, audit_units_pool: 3}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 'del(.audit_extra_units_per_pr, .audit_units_pool) + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
 Off. It removes only the switch fields and keeps any line field:
@@ -42,7 +40,7 @@ f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_mer
 Set a usage line (change the field name and the number). It creates the file as `{"usage_line_five_hour": 80}` when there is none:
 
 ```
-f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq '.usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq 'del(.audit_extra_units_per_pr, .audit_units_pool) | .usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
 Each command writes through a temporary file, so a jq failure leaves the file as it was.
@@ -63,11 +61,11 @@ Expiry is read against the clock on every call, never cached at session start. E
 - a malformed file: not one JSON object, an unknown field (the two usage line fields are known), a missing required field, a wrong type, or a timestamp in any other form or naming an impossible date
 - a symlinked file or `protected` folder, a symlinked `.gaia` or `.gaia/local` in the main checkout, a missing `jq`, or a directory whose main checkout can't be resolved
 
-The two `audit_*` fields are the exception to malformed: missing, non-integer or negative reads as `0` (no budget is spent) and the file stays valid, so autonomy stays on without a budget.
-
 ## Version skew
 
 A checkout still running an older reader (a linked worktree branched before this reader, an adopter not yet updated, a revert) reads a file carrying a usage line field as malformed, so switch off. Write the line fields only once every checkout using the switch runs this reader; removing them restores an older reader's live switch.
+
+The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_pool`, so a file holding either reads as switch off and both usage lines read the default `90`. Each command under [[#Turning it on and off]] drops them.
 
 ## The SessionStart notice
 
@@ -78,9 +76,9 @@ A checkout still running an older reader (a linked worktree branched before this
 `.claude/hooks/autonomy-gate.sh` keeps an unattended run from stalling on a prompt. While the switch is live it denies every `AskUserQuestion`, and the denial tells Claude what to do instead:
 
 - **Take the recommendation.** A question with exactly one option ending ` (Recommended)` is answered with that option.
-- **Park.** The pinned audit checkpoint question, a question whose header is on the human-only list, a question with no recommended option or more than one, and a question whose recommended option is a merge (a label whose first word is `Merge`, in any case) while `may_merge` is not `true`: Claude runs `.gaia/scripts/autonomy-park.sh` with the reason code the denial names, and stops. On the default branch the park saves its state and marker without a push or a comment, and an interactive `/gaia-next` offers it first ([[GAIA Next#The queue]]). A second park there while the first's marker stands is refused. On a detached HEAD, or when a park is already pending on the default branch, every denial but the checkpoint's has Claude leave the step undone and name what needs a human in its final message.
+- **Park.** A question whose header is on the human-only list, a question with no recommended option or more than one, and a question whose recommended option is a merge (a label whose first word is `Merge`, in any case) while `may_merge` is not `true`: Claude runs `.gaia/scripts/autonomy-park.sh` with the reason code the denial names, and stops. On the default branch the park saves its state and marker without a push or a comment, and an interactive `/gaia-next` offers it first ([[GAIA Next#The queue]]). A second park there while the first's marker stands is refused. On a detached HEAD, or when a park is already pending on the default branch, every denial has Claude leave the step undone and name what needs a human in its final message.
 
-The human-only list is `.gaia/autonomy-human-only-headers.json`. The checkpoint question is recognised by its whole content, never by its header.
+The human-only list is `.gaia/autonomy-human-only-headers.json`.
 
 `.gaia/autonomy-park-reasons.json` defines each park reason code and what it requires. `autonomy-park.sh` refuses with exit 2, before it checks any input, a caller whose environment holds `GAIA_AUDIT_CHILD=1`. The audit driver sets it on every model child it starts, so a model child cannot park an audit. A caller that carries it reports what blocked it in its reply, even when a hook's denial tells it to park.
 
@@ -90,13 +88,7 @@ Under the switch, a write to a file that governs the harness itself parks too. A
 
 ### The decision log
 
-`<main checkout>/.gaia/local/protected/autonomy-log.jsonl` records every option the gate told Claude to take, every audit unit the budget spent (header `Audit budget`) and every merge the merge gate allowed (header `Unattended merge`), one JSON object per line: `time`, `session_id`, `branch`, `header`, `option`. Each hook writes its entry before it lets the action through, so the record never depends on Claude. A failed write parks or denies instead. The log is main-anchored, so every worktree's decisions land in one file, and it sits in the protected folder, so Claude cannot rewrite it.
-
-The audit's PR-body sections (`audit-dispositions-check.sh pr-sections`) include the branch's entries under `## Decided unattended`, one `header: option` line each (`.gaia/scripts/audit-decided-unattended-lib.sh`). An entry whose text fails the secret screen or the machine-local reference screen (`.gaia/scripts/machine-local-ref-lib.sh`) is withheld and counted. A branch with no entries gets no section. The backstop state reaper drops an entry once no local branch or worktree maps onto its branch and the entry is older than the `autonomy-decision-log` registry row's window.
-
-## The audit budget
-
-The two `audit_*` fields are spent only by the audit loop the merge workflow no longer runs, whose bound hook is not registered, so nothing spends them; `gaia audit run` has no checkpoint. In that loop, `.claude/hooks/audit-loop-bound.sh` spends one unit in place of a grant, only after its own automatic continue declines (the rule is in `.gaia/scripts/audit-loop-automatic-lib.sh`'s header) and still bounded by the hard round cap, under the rule its header states (`THE AUTONOMY BUDGET`). The spend lives in `<main checkout>/.gaia/local/protected/audit-budget/`, one record per switch content, written only by that hook (`.gaia/scripts/audit-budget-lib.sh`). The per-PR limit counts the units a branch spent before its pull request linked as well as after. The pool is shared by every branch under one switch, and rewriting the switch starts a fresh budget. A human edit of a usage line field rewrites the file, so it starts a fresh budget like any other rewrite. The PR body's `## Audit rounds` line reports the units spent as `budget grants:`, apart from `human grants:` and `automatic grants:`.
+`<main checkout>/.gaia/local/protected/autonomy-log.jsonl` records every option the gate told Claude to take and every merge the merge gate allowed (header `Unattended merge`), one JSON object per line: `time`, `session_id`, `branch`, `header`, `option`. Each hook writes its entry before it lets the action through, so the record never depends on Claude. A failed write parks or denies instead. The log is main-anchored, so every worktree's decisions land in one file, and it sits in the protected folder, so Claude cannot rewrite it.
 
 ## The merge
 
@@ -104,7 +96,7 @@ With `may_merge` not `true`, `.claude/hooks/pr-merge-audit-check.sh` denies ever
 
 ## The guard and its accepted residuals
 
-`.claude/hooks/block-audit-loop-write.sh` guards everything under `.gaia/local/protected/` by placement, so it denies Claude's Edit, Write, MultiEdit, Bash and Monitor writes that name the switch, in the main-checkout and worktree spellings. Like the audit-loop allowance in the same folder, the guard stops drift, not an adversary. These stay open on purpose:
+`.claude/hooks/block-audit-loop-write.sh` guards everything under `.gaia/local/protected/` by placement, so it denies Claude's Edit, Write, MultiEdit, Bash and Monitor writes that name the switch, in the main-checkout and worktree spellings. The guard stops drift, not an adversary. These stay open on purpose:
 
 - a path held in a variable
 - `cd` into the folder, then a relative name
