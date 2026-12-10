@@ -82,7 +82,7 @@ verdicts() {
   # reads differently once the value is in.
   local commands=(
     'V=-i; sed $V CLAUDE.md' 'V=; sed $V -i CLAUDE.md' 'V=; python3 $V -c x' 'V="-i"; sed $V CLAUDE.md'
-    'V=x\"; echo $V' "V=x\\'; echo \$V"
+    'V=x\"; echo $V' 'V=x\'\''; echo $V'
     'V=a\\b; echo $V' 'V=out=; echo $V "x y"' 'P=perl; $P -e 1' 'P=/usr/bin/tee; echo x | $P'
     'A=$B; B=1; echo $A' 'A=1; echo ${A}x' 'A=1; echo x$A'
   )
