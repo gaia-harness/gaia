@@ -141,13 +141,24 @@ describe('approvedWordingCheck', () => {
     ]);
   });
 
-  test('a line too short to check is recorded for a person, a fence is not', () => {
+  test('a short line no file holds is recorded for a person, a fence is not', () => {
     const flow = context('Run it now.\n```bash\n---\n');
 
     expect(approvedWordingCheck(flow)).toBeUndefined();
     expect(flow.state.leftovers.map(({summary}) => summary)).toEqual([
-      'approved wording too short to check, so no fix is checked against it: "Run it now."',
+      'approved wording found in no file, so no fix is checked against it: "Run it now."',
     ]);
+  });
+
+  test('fails when the fix rewords a short approved line', () => {
+    write('wiki/page.md', '# Page\n\n## Run it now.\n');
+    git('commit', '-q', '-a', '-m', 'heading');
+    write('wiki/page.md', '# Page\n\n## Run it later.\n');
+
+    expect(approvedWordingCheck(context('## Run it now.\n'))?.guard).toEqual({
+      kind: 'approved-wording',
+      lines: ['Run it now.'],
+    });
   });
 
   test('a line the file wraps is still checked, and surviving elsewhere does not excuse it', () => {

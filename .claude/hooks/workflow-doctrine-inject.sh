@@ -10,8 +10,9 @@
 # EnterWorktree, and PostToolUse Bash when the command arms the
 # checkout/switch/worktree-add fragment below. The arm only decides whether to
 # look; the doctrine decision is always the tree's HEAD after the command ran.
-# Branch detection and keys reuse the usage ledger's primitives (usage-lib.sh,
-# branch-name-lib.sh, main-root-lib.sh); this hook adds no second branch rule.
+# Branch detection and keys (lib/doctrine-branch.sh) reuse the usage ledger's
+# primitives (usage-lib.sh, branch-name-lib.sh, main-root-lib.sh); neither adds
+# a second branch rule.
 #
 # Worktree backstop: a session that never read the lifecycle can make a tree
 # with a plain Bash `git worktree add` and then work on it by absolute path
@@ -196,51 +197,12 @@ case "$tree" in
 esac
 [ -d "$tree" ] || exit 0
 
-# Repository state is read from git's on-disk layout after one git call, which
-# costs a third of the git processes the plumbing commands would. A reftable
-# repository or any HEAD this reader does not recognize falls back to git.
-git_directory=$(git -C "$tree" rev-parse --absolute-git-dir 2>/dev/null) || exit 0
-[ -n "$git_directory" ] || exit 0
-
-# A linked worktree's git dir carries a commondir file; the main checkout's
-# does not.
-linked=0
-common="$git_directory"
-if [ -f "$git_directory/commondir" ]; then
-  linked=1
-  commondir_content=""
-  IFS= read -r commondir_content <"$git_directory/commondir" || true
-  case "$commondir_content" in
-    "") exit 0 ;;
-    /*) common="$commondir_content" ;;
-    *) common="$git_directory/$commondir_content" ;;
-  esac
-fi
-
-# Current branch; empty when detached.
-raw=""
-head_ok=0
-if [ ! -d "$common/reftable" ]; then
-  headline=""
-  IFS= read -r headline <"$git_directory/HEAD" || true
-  case "$headline" in
-    "ref: refs/heads/.invalid") ;;
-    "ref: refs/heads/"?*) raw="${headline#ref: refs/heads/}"; head_ok=1 ;;
-    "ref: "*) ;;
-    *[!0-9a-f]* | "") ;;
-    *) head_ok=1 ;;
-  esac
-fi
-if [ "$head_ok" = 0 ]; then
-  # symbolic-ref exits 1 on a detached HEAD and 128 outside a repository.
-  exit_status=0
-  raw=$(git -C "$tree" symbolic-ref --quiet --short HEAD 2>/dev/null) || exit_status=$?
-  case "$exit_status" in
-    0) ;;
-    1) raw="" ;;
-    *) exit 0 ;;
-  esac
-fi
+# Set by the two reads in lib/doctrine-branch.sh.
+common="" linked=0 raw="" normalized_branch_name="" inject=0 key="" state_folder=""
+# shellcheck source=/dev/null
+. "$here/lib/doctrine-branch.sh" 2>/dev/null || exit 0
+type doctrine_read_branch >/dev/null 2>&1 || exit 0
+doctrine_read_branch || exit 0
 
 # Marker work is possible only with jq and a valid session id.
 use_marker=0
@@ -249,54 +211,6 @@ refresh=0
 if [ "$event" = SessionStart ]; then
   case "$source" in clear | compact | resume) refresh=1 ;; esac
 fi
-
-# Names that survive normalization unchanged skip the library.
-normalized_branch_name=""
-if [ -n "$raw" ]; then
-  case "$raw" in
-    worktree-* | *+*)
-      # shellcheck source=/dev/null
-      . "$scripts/branch-name-lib.sh" 2>/dev/null || exit 0
-      type gaia_branch_normalize >/dev/null 2>&1 || exit 0
-      normalized_branch_name=$(gaia_branch_normalize "$raw")
-      ;;
-    *) normalized_branch_name="$raw" ;;
-  esac
-fi
-
-# The default branch, by the ledger's own rules: origin/HEAD's target, else
-# main, else master, else main. Rules one and two are file reads (a loose main
-# ref); the ledger's function answers anything they leave open, such as a
-# packed main or a master default.
-default=""
-if [ -n "$normalized_branch_name" ] && [ "$normalized_branch_name" != HEAD ]; then
-  default_branch_reference=""
-  if [ -d "$common/reftable" ]; then
-    default_branch_reference=$(git -C "$tree" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) || default_branch_reference=""
-  else
-    if [ -f "$common/refs/remotes/origin/HEAD" ]; then
-      IFS= read -r default_branch_reference <"$common/refs/remotes/origin/HEAD" || default_branch_reference=""
-    fi
-    case "$default_branch_reference" in "ref: "*) default_branch_reference="${default_branch_reference#ref: }" ;; *) default_branch_reference="" ;; esac
-  fi
-  default_branch_reference="${default_branch_reference#refs/remotes/origin/}"
-  if [ -n "$default_branch_reference" ]; then
-    default="$default_branch_reference"
-  elif [ "$normalized_branch_name" = main ]; then
-    default=main
-  elif [ ! -d "$common/reftable" ] && { [ -f "$common/refs/heads/main" ] || [ -f "$common/refs/remotes/origin/main" ]; }; then
-    default=main
-  else
-    # shellcheck source=/dev/null
-    . "$scripts/usage-lib.sh" 2>/dev/null || exit 0
-    type gaia_usage_default_branch >/dev/null 2>&1 || exit 0
-    default=$(gaia_usage_default_branch "$tree")
-  fi
-fi
-
-# A linked worktree injects whatever its branch.
-inject="$linked"
-if [ -n "$normalized_branch_name" ] && [ "$normalized_branch_name" != HEAD ] && [ "$normalized_branch_name" != "$default" ]; then inject=1; fi
 
 # The main checkout's root, which anchors the marker. A standard layout (git
 # dir named .git) reads straight off the common directory; any other layout
@@ -359,27 +273,7 @@ fi
 # A compact still gets the run's STATE.md, which needs the key below.
 [ "$doctrine_usable" = 1 ] || [ "$source" = compact ] || exit 0
 
-# Key, mirroring the ledger's key derivation: detached, an agent worktree
-# branch, and the default branch are session spend.
-type gaia_usage_valid_reference >/dev/null 2>&1 || {
-  # shellcheck source=/dev/null
-  . "$scripts/usage-lib.sh" 2>/dev/null || exit 0
-}
-type gaia_usage_valid_reference >/dev/null 2>&1 || exit 0
-case "$raw" in
-  "" | worktree-agent-*) key="session:$session_id" ;;
-  *)
-    if [ -z "$normalized_branch_name" ] || [ "$normalized_branch_name" = HEAD ] || [ "$normalized_branch_name" = "$default" ]; then
-      key="session:$session_id"
-    else
-      key=$(gaia_usage_branch_key "$normalized_branch_name") || exit 0
-    fi
-    ;;
-esac
-case "$key" in
-  branch:%* | session:*) state_folder="" ;;
-  *) state_folder="${key#branch:}" ;;
-esac
+doctrine_derive_key "$session_id" || exit 0
 
 if [ "$doctrine_usable" = 0 ]; then
   if [ "$use_marker" = 1 ] && resolve_marker; then

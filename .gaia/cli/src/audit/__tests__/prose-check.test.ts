@@ -111,7 +111,7 @@ describe('runProseCheck', () => {
       {findings: []},
       false,
       'has no prompt at the merge base; head-1..head-2 is unchecked',
-      undefined,
+      'the prose check has no prompt at the merge base; head-1..head-2 is unchecked',
     ],
     [
       'an answer that does not parse',

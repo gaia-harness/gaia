@@ -30397,7 +30397,8 @@ var stripScript = (text) => {
 };
 
 // src/audit/comment-strip-shell.ts
-var startsWord = (line, cursor, isWordOpen) => cursor === 0 ? !isWordOpen : /[ \t;|&(]/.test(line[cursor - 1] ?? "");
+var ENDS_ON_BOUNDARY = /(?:^|[^\\])(?:\\\\)*[ \t;|&(]$/;
+var startsWord = (line, cursor, isWordOpen) => cursor === 0 ? !isWordOpen : ENDS_ON_BOUNDARY.test(line.slice(0, cursor));
 var CLOSERS = {
   '"': '"',
   "$'": "'",
@@ -31262,8 +31263,10 @@ var shortLines = (text) => text.split("\n").filter((line) => !/^\s*(?:`{3}|~{3})
   (line) => line.length < MINIMUM_APPROVED_LINE_LENGTH && /[\p{L}\p{N}]/u.test(line)
 );
 var unwrapped = (text) => text.split("\n").map((line) => withoutMarkers(line)).join(" ").replaceAll(/\s+/g, " ");
+var holdsSentence = (text, line) => unwrapped(text).includes(unwrapped(line));
+var holdsWholeLine = (text, line) => text.split("\n").some((candidate2) => withoutMarkers(candidate2) === line);
 var SEARCH_WORDS = 3;
-var filesHolding = (context, line) => {
+var filesHolding = (context, line, holds) => {
   const words = line.split(/\s+/).toSorted((first, second) => second.length - first.length).slice(0, SEARCH_WORDS);
   const found = git(
     context,
@@ -31280,13 +31283,10 @@ var filesHolding = (context, line) => {
   if (found.exitCode !== 0) {
     throw new Error(`git grep failed: ${found.stderr.trim()}`);
   }
-  const wanted = unwrapped(line);
-  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter(
-    (file2) => unwrapped(showAt(context, "HEAD", file2) ?? "").includes(wanted)
-  );
+  return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds(showAt(context, "HEAD", file2) ?? "", line));
 };
-var recordUnchecked = (context, line, why = "found in no file") => {
-  const summary = `approved wording ${why}, so no fix is checked against it: "${line}"`;
+var recordUnchecked = (context, line) => {
+  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
   const { leftovers } = context.state;
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
   leftovers.push({
@@ -31300,22 +31300,23 @@ var recordUnchecked = (context, line, why = "found in no file") => {
 var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
-  for (const line of shortLines(text)) {
-    recordUnchecked(context, line, "too short to check");
-  }
   const lostFrom = /* @__PURE__ */ new Set();
-  const missing = approvedLines(text).filter((line) => {
-    const holders = filesHolding(context, line);
+  const isLost = (line, holds) => {
+    const holders = filesHolding(context, line, holds);
     if (holders.length === 0) recordUnchecked(context, line);
-    const wanted = unwrapped(line);
     const lost = holders.filter(
-      (file2) => !unwrapped(
-        context.effects.readFile(path24.join(context.root, file2)) ?? ""
-      ).includes(wanted)
+      (file2) => !holds(
+        context.effects.readFile(path24.join(context.root, file2)) ?? "",
+        line
+      )
     );
     for (const file2 of lost) lostFrom.add(file2);
     return lost.length > 0;
-  });
+  };
+  const missing = [
+    ...approvedLines(text).filter((line) => isLost(line, holdsSentence)),
+    ...shortLines(text).filter((line) => isLost(line, holdsWholeLine))
+  ];
   if (missing.length === 0) return void 0;
   const abandoned = new FixAbandoned(
     `the fix changed approved wording: "${missing[0] ?? ""}"`,
@@ -32186,7 +32187,8 @@ var attemptReview = async (context, paths, attempt) => {
 };
 var runPrReview = async (context) => {
   const directory = makeTempDirectory(context, "the PR review");
-  const reviewedHead = git(context, "rev-parse", "HEAD").stdout.trim();
+  const head = git(context, "rev-parse", "HEAD");
+  const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : "";
   const bundle = await timeStage(
     context,
     "PR review bundle",
@@ -32196,8 +32198,10 @@ var runPrReview = async (context) => {
     const raw = await attemptReview(context, { bundle, directory }, attempt);
     if (raw !== void 0) {
       const findings = addFindings(context, "pr-review", raw);
-      context.state.isPrReviewed = true;
-      if (reviewedHead !== "") context.state.prReviewedHead = reviewedHead;
+      if (reviewedHead !== "") {
+        context.state.isPrReviewed = true;
+        context.state.prReviewedHead = reviewedHead;
+      }
       logEvent(context, { findings: findings.length, kind: "pr-review" });
       return findings;
     }
@@ -32273,10 +32277,7 @@ var check2 = async (context, range, step) => {
   if (context.effects.readFile(prompt) === void 0) {
     const why = `has no prompt at the merge base; ${range} is unchecked`;
     unchecked(context, why);
-    if (context.state.tier?.tier === "prose") {
-      throw park(`the prose check ${why}`);
-    }
-    return { found: [], neighboursFile: "" };
+    throw park(`the prose check ${why}`);
   }
   const neighboursFile = writeNeighbours(context, range, step);
   const result = await callStep(context, {
@@ -34977,7 +34978,7 @@ var prReviewedHeadOf = ({
   tier
 }) => {
   if (isPrReviewed === true) return prReviewedHead;
-  return tier !== void 0 && tier.tier !== "full" && tier.isPrReviewed ? tier.prReviewedHead : void 0;
+  return tier !== void 0 && tier.tier !== "full" && tier.isPrReviewed ? tier.prReviewedHead ?? tier.ancestor : void 0;
 };
 var tierFields = (published, verdict) => {
   const plan = published.tier;

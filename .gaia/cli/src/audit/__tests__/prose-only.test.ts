@@ -303,6 +303,13 @@ describe('whyNotProse: changes that are not', () => {
       'a.yml',
     ],
     [
+      'a `#` after an escaped blank',
+      'a.sh',
+      'echo a\\ #b\n',
+      'echo a\\ #c\n',
+      'a.sh',
+    ],
+    [
       'a heredoc body under a backslash-quoted delimiter',
       'a.sh',
       'cat <<\\EOF\n# one\nEOF\n',

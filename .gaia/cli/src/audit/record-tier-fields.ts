@@ -6,7 +6,9 @@ import {isUnfixedSecurity} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 
 // A run whose own PR review did not run keeps the head the chain's last one
-// read, so the next PR review does not skip what that one never saw.
+// read, so the next PR review does not skip what that one never saw. A record
+// that kept no head stands in with the ancestor this run planned from, never
+// with this run's own head.
 const prReviewedHeadOf = ({
   isPrReviewed,
   prReviewedHead,
@@ -15,7 +17,7 @@ const prReviewedHeadOf = ({
   if (isPrReviewed === true) return prReviewedHead;
 
   return tier !== undefined && tier.tier !== 'full' && tier.isPrReviewed ?
-      tier.prReviewedHead
+      (tier.prReviewedHead ?? tier.ancestor)
     : undefined;
 };
 

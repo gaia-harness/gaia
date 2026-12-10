@@ -628,6 +628,34 @@ describe('publishVerdict', () => {
     ).toMatchObject({pr_reviewed: true, pr_reviewed_head: prReviewedHead});
   });
 
+  test('a delta seeded by a record with no PR-reviewed head keeps the ancestor, not its own head', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const ancestor = 'c'.repeat(40);
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        isReviewed: true,
+        tier: {
+          ancestor,
+          isPrReviewed: true,
+          isSpecialistSeed: true,
+          paths: ['src/a.ts'],
+          priorFindings: [],
+          reason: 'changes since ccccccccc',
+          tier: 'delta',
+        },
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({pr_reviewed: true, pr_reviewed_head: ancestor});
+  });
+
   test('a prose run records the findings its ancestor left standing', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
     const prior = {

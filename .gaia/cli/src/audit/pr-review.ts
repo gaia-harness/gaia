@@ -198,7 +198,8 @@ const attemptReview = async (
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   const directory = makeTempDirectory(context, 'the PR review');
   // The head the bundle holds, which the record keeps for the next PR review.
-  const reviewedHead = git(context, 'rev-parse', 'HEAD').stdout.trim();
+  const head = git(context, 'rev-parse', 'HEAD');
+  const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : '';
   const bundle = await timeStage(context, 'PR review bundle', () =>
     buildBundle(context, directory)
   );
@@ -212,8 +213,12 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     if (raw !== undefined) {
       const findings = addFindings(context, 'pr-review', raw);
 
-      context.state.isPrReviewed = true;
-      if (reviewedHead !== '') context.state.prReviewedHead = reviewedHead;
+      // A review of an unread head claims no coverage: the next one would
+      // start at this run's record and skip what led up to it.
+      if (reviewedHead !== '') {
+        context.state.isPrReviewed = true;
+        context.state.prReviewedHead = reviewedHead;
+      }
 
       logEvent(context, {findings: findings.length, kind: 'pr-review'});
 

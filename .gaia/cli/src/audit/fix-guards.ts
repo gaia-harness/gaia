@@ -20,8 +20,8 @@ import {git, showAt} from './step-helpers.js';
 /** A check on the fix's uncommitted tree: the refusal, or undefined. */
 export type FixTreeCheck = (context: FlowContext) => FixAbandoned | undefined;
 
-// Shorter lines (a bare word, a list number) match too much of the tree to
-// prove the approved sentence is still there.
+// Shorter lines (a heading, a label) match too much of the tree as substrings,
+// so a file holds one only as a whole line.
 const MINIMUM_APPROVED_LINE_LENGTH = 12;
 
 // Quote, comment, heading and list markers: a wrapped line carries them
@@ -35,14 +35,14 @@ const withoutMarkers = (line: string): string =>
 const lineHash = (line: string): string =>
   createHash('sha256').update(line).digest('hex').slice(0, 12);
 
-/** The approved lines worth checking, quote, comment, heading and list markers stripped. */
+/** The approved lines long enough to find in running text, markers stripped. */
 export const approvedLines = (text: string): string[] =>
   text
     .split('\n')
     .map((line) => withoutMarkers(line))
     .filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
 
-// Lines of words the length floor drops; a fence or a rule holds no wording.
+// The lines of words under the length floor; a fence or a rule holds no wording.
 const shortLines = (text: string): string[] =>
   text
     .split('\n')
@@ -61,12 +61,25 @@ const unwrapped = (text: string): string =>
     .join(' ')
     .replaceAll(/\s+/g, ' ');
 
+/** Whether a file's text still holds an approved line. */
+type Holds = (text: string, line: string) => boolean;
+
+const holdsSentence: Holds = (text, line) =>
+  unwrapped(text).includes(unwrapped(line));
+
+const holdsWholeLine: Holds = (text, line) =>
+  text.split('\n').some((candidate) => withoutMarkers(candidate) === line);
+
 // The longest words narrow the files read without depending on where a file
 // wraps the line.
 const SEARCH_WORDS = 3;
 
-/** The files at HEAD whose unwrapped text holds `line`. */
-const filesHolding = (context: FlowContext, line: string): string[] => {
+/** The files at HEAD that hold `line`. */
+const filesHolding = (
+  context: FlowContext,
+  line: string,
+  holds: Holds
+): string[] => {
   const words = line
     .split(/\s+/)
     .toSorted((first, second) => second.length - first.length)
@@ -90,22 +103,14 @@ const filesHolding = (context: FlowContext, line: string): string[] => {
     throw new Error(`git grep failed: ${found.stderr.trim()}`);
   }
 
-  const wanted = unwrapped(line);
-
   return splitZStream(found.stdout)
     .map((entry) => entry.replace(/^HEAD:/, ''))
-    .filter((file) =>
-      unwrapped(showAt(context, 'HEAD', file) ?? '').includes(wanted)
-    );
+    .filter((file) => holds(showAt(context, 'HEAD', file) ?? '', line));
 };
 
 // Once per line: every fix of a run checks the same approved text.
-const recordUnchecked = (
-  context: FlowContext,
-  line: string,
-  why = 'found in no file'
-): void => {
-  const summary = `approved wording ${why}, so no fix is checked against it: "${line}"`;
+const recordUnchecked = (context: FlowContext, line: string): void => {
+  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
   const {leftovers} = context.state;
 
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
@@ -132,28 +137,30 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
 
   if (text === undefined) return undefined;
 
-  for (const line of shortLines(text)) {
-    recordUnchecked(context, line, 'too short to check');
-  }
-
   const lostFrom = new Set<string>();
-  const missing = approvedLines(text).filter((line) => {
-    const holders = filesHolding(context, line);
+
+  const isLost = (line: string, holds: Holds): boolean => {
+    const holders = filesHolding(context, line, holds);
 
     if (holders.length === 0) recordUnchecked(context, line);
 
-    const wanted = unwrapped(line);
     const lost = holders.filter(
       (file) =>
-        !unwrapped(
-          context.effects.readFile(path.join(context.root, file)) ?? ''
-        ).includes(wanted)
+        !holds(
+          context.effects.readFile(path.join(context.root, file)) ?? '',
+          line
+        )
     );
 
     for (const file of lost) lostFrom.add(file);
 
     return lost.length > 0;
-  });
+  };
+
+  const missing = [
+    ...approvedLines(text).filter((line) => isLost(line, holdsSentence)),
+    ...shortLines(text).filter((line) => isLost(line, holdsWholeLine)),
+  ];
 
   if (missing.length === 0) return undefined;
 

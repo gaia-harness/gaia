@@ -113,10 +113,9 @@ const writeNeighbours = (
 type Checked = {found: Finding[]; neighboursFile: string};
 
 /**
- * One check of `range`. A call with no answer it can parse parks, since a
- * clean verdict would then publish on prose no check read. A merge base with no
- * prompt records the range instead, except in the prose tier, whose only review
- * this check is.
+ * One check of `range`. A call with no answer it can parse parks, as does a
+ * merge base with no prompt, since a clean verdict would then publish on prose
+ * no check read.
  */
 const check = async (
   context: FlowContext,
@@ -135,11 +134,7 @@ const check = async (
 
     unchecked(context, why);
 
-    if (context.state.tier?.tier === 'prose') {
-      throw park(`the prose check ${why}`);
-    }
-
-    return {found: [], neighboursFile: ''};
+    throw park(`the prose check ${why}`);
   }
 
   const neighboursFile = writeNeighbours(context, range, step);
