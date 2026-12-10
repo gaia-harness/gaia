@@ -7,9 +7,8 @@
 # program sets in write-programs.sh; the hook cases also read the heredoc view
 # in verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
 # and verb-arming-live-view.sh it sources. Each is named so a change to one of
-# them selects this suite. The
-# cases about what the hook itself then allows or denies drive
-# .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names; the
+# them selects this suite. The cases about what the hook itself then allows or
+# denies drive .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names; the
 # hook's timing and inherited-pattern cases are in autonomy-clearance-hook.bats.
 #
 # Each clearance case runs under every shell the shared fixture names
@@ -138,8 +137,8 @@ setup() {
 # becomes a command substitution's value; an opener continued from the line
 # above; a heredoc no delimiter closes; a later heredoc to a shell; a quote
 # in another heredoc's body, which the shell ignores, ahead of a real quoted
-# span; and a case arm or a subshell or brace group whose arguments spell
-# keywords that would balance a count of them.
+# span; and a case arm whose `)`, or a subshell or brace group whose `fi`
+# argument, would balance a count of open compound commands.
 # bats test_tags=protected
 @test "a cat heredoc body is dropped only when it is inert" {
   local shell line write='rm -f .gaia/scripts/autonomy-lib.sh'

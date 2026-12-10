@@ -4,11 +4,10 @@
 # The autonomy gate's clearance: an early allow, ahead of the Bash arm
 # (gaia_autonomy_bash_gate, autonomy-statements.sh), for a command no deny
 # path of that arm can fire on once its inert cat heredoc bodies are dropped
-# (C1). The arm reads a command statement by
-# statement, binding and expanding every plain assignment, which on bash 3.2
-# costs seconds on a long text that writes nothing. Sourced by autonomy-gate.sh
-# after the arm's libraries, whose detectors it calls; defines functions and
-# does no work at source time.
+# (C1). The arm reads a command statement by statement, binding and expanding
+# every plain assignment, which on bash 3.2 costs seconds on a long text that
+# writes nothing. Sourced by autonomy-gate.sh after the arm's libraries, whose
+# detectors it calls; defines functions and does no work at source time.
 #
 #   gaia_autonomy_cleared <command>
 #
@@ -293,8 +292,8 @@ _gaia_autonomy_clearance_assignments() {
 # substitutions) and `continued` (the line ends in a backslash outside quotes).
 # rc 1 on a shape it does not follow (a backtick, `$'`, a `$(` inside double
 # quotes, a `<<` outside quotes, a parenthesis that opens no `$(` or closes
-# nothing, a reserved word of a compound command or a brace), which keeps the
-# whole text unmasked.
+# nothing, an if, loop, case or select keyword, `function` or a brace), which
+# keeps the whole text unmasked.
 _gaia_autonomy_clearance_mask_scan() {
   local line="$1" index=0 length=${#1} character word='' in_word=0
   continued=0
@@ -347,8 +346,8 @@ _gaia_autonomy_clearance_mask_scan() {
   _gaia_autonomy_clearance_mask_word "$word"
 }
 
-# _gaia_autonomy_clearance_mask_word <word>: rc 1 on a reserved word of a
-# compound command or a brace. A word only matches its spelling, never its
+# _gaia_autonomy_clearance_mask_word <word>: rc 1 on an if, loop, case or
+# select keyword, `function` or a brace. A word only matches its spelling, never its
 # role, so it is refused wherever it stands rather than counted: an argument
 # spelled `fi`, or a case arm's `)`, would balance a count while the compound
 # command is still open.
@@ -361,12 +360,12 @@ _gaia_autonomy_clearance_mask_word() {
 # _gaia_autonomy_clearance_mask <text>: set _GAIA_AUTONOMY_CLEARANCE_MASKED to
 # the text with each inert cat heredoc dropped, opener and delimiter lines
 # included, or to the text unchanged when any bare cat heredoc is not inert or
-# any line falls outside what the mask follows. A heredoc is inert when its opener line is a bare `cat <<DELIM` or
-# `cat <<-DELIM` (the delimiter quoted or not) with nothing else on it, opened
-# outside every quote, parenthesis and compound command and after no
-# continuation backslash; when, under an unquoted delimiter, its body holds no
-# `$`, backtick or backslash; and when a delimiter line closes it. rc 1 when
-# the text cannot be read.
+# any line falls outside what the mask follows. A heredoc is inert when its
+# opener line is a bare `cat <<DELIM` or `cat <<-DELIM` (the delimiter quoted
+# or not) with nothing else on it, opened outside every quote, parenthesis and
+# compound command and after no continuation backslash; when, under an
+# unquoted delimiter, its body holds no `$`, backtick or backslash; and when a
+# delimiter line closes it. rc 1 when the text cannot be read.
 _gaia_autonomy_clearance_mask() {
   local opener='^[[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*('\''([A-Za-z0-9_.-]+)'\''|"([A-Za-z0-9_.-]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))[[:blank:]]*$'
   local -a lines
