@@ -459,7 +459,10 @@ predicate_without_temporary_files() {
   commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.1"\n}'
   base="$(git -C "$SANDBOX" rev-parse HEAD)"
   commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.2"\n}'
-  # Where the locale is not installed, bash warns on stderr.
+  # Without the locale bash falls back to C, where this passes whatever the
+  # script does.
+  grep -qiE '^en_US\.utf-?8$' <<<"$(locale -a)" \
+    || { echo "en_US.UTF-8 is not installed, so this test cannot fail here" >&2; return 1; }
   run --separate-stderr env LC_ALL=en_US.UTF-8 bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
   [ "$status" -eq 0 ]
   [ "$output" = "false" ]

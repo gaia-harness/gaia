@@ -220,6 +220,13 @@ gate_pass_headers() {
   printf '#!/usr/bin/env bash\nexit 99\n' >"$STUB_DIRECTORY/curl"
   chmod +x "$STUB_DIRECTORY/curl"
 
+  echo "case: matching pins reach the download"
+  cp "$REPO_ROOT/.github/workflows/tests.yml" "$sandbox/.github/workflows/tests.yml"
+  run env PATH="$STUB_DIRECTORY:$PATH" SHELLCHECK_VERSION="$version" SHELLCHECK_SHA256="$digest" \
+    bash -c 'cd "$1" && bash -e "$2"' _ "$sandbox" "$step"
+  [ "$status" -eq 99 ]
+  grep -qF -- "shellcheck pin drift" <<<"$output" && return 1
+
   for name in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
     echo "case: $name drifts in tests.yml"
     sed "s/^\( *${name}: '\)[^']*'/\10'/" "$REPO_ROOT/.github/workflows/tests.yml" >"$sandbox/.github/workflows/tests.yml"
