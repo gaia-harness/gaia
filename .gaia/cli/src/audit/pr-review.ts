@@ -213,8 +213,8 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     if (raw !== undefined) {
       const findings = addFindings(context, 'pr-review', raw);
 
-      // A review of an unread head claims no coverage: the next one would
-      // start at this run's record and skip what led up to it.
+      // A review whose head `git rev-parse` could not read claims no coverage:
+      // the next one would start at this run's record and skip what led up to it.
       if (reviewedHead !== '') {
         context.state.isPrReviewed = true;
         context.state.prReviewedHead = reviewedHead;

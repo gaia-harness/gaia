@@ -11,8 +11,8 @@
 # checkout/switch/worktree-add fragment below. The arm only decides whether to
 # look; the doctrine decision is always the tree's HEAD after the command ran.
 # Branch detection and keys (lib/doctrine-branch.sh) reuse the usage ledger's
-# primitives (usage-lib.sh, branch-name-lib.sh, main-root-lib.sh); neither adds
-# a second branch rule.
+# primitives (usage-lib.sh, branch-name-lib.sh, main-root-lib.sh); neither the
+# hook nor that library adds a second branch rule.
 #
 # Worktree backstop: a session that never read the lifecycle can make a tree
 # with a plain Bash `git worktree add` and then work on it by absolute path

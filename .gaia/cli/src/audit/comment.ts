@@ -81,7 +81,7 @@ export type AuditSummary = {
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
-  /** The head that PR review read; see `AuditState`. */
+  /** The head this run's PR review read; see `AuditState`. */
   prReviewedHead?: string;
   reason: string;
   requirements: readonly Requirement[];
