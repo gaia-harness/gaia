@@ -103,9 +103,9 @@ case "$subject" in
       esac
     done <<<"$paths"
     if [ "$load_status" -eq 0 ] && [ "$saw_path" -eq 1 ] && [ "$manifest_only" -eq 1 ]; then
-      # Only a grep miss (status 1) skips; an unreadable msw diff or a grep
-      # error is `false`. Process substitution needs no temporary file; a
-      # here-string can, and its failed write would read as a miss.
+      # With a base, only a grep miss (status 1) skips; an unreadable msw diff
+      # or a grep error is `false`. Process substitution needs no temporary
+      # file; a here-string can, and its failed write would read as a miss.
       msw_search_status=1
       if [ -n "$base" ]; then
         msw_search_status=2
