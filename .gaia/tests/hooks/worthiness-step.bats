@@ -55,7 +55,7 @@ setup() {
 install_harness() {
   mkdir -p "$REPO/.claude/hooks/lib" "$REPO/.gaia/scripts"
   local library
-  for library in gaia-packages.sh test-signals.sh worthiness-ledger.sh worthiness-selection.sh audit-base-provenance.sh; do
+  for library in gaia-packages.sh safe-read.sh test-signals.sh worthiness-ledger.sh worthiness-selection.sh audit-base-provenance.sh; do
     ln -sfn "$HOME_ROOT/.claude/hooks/lib/$library" "$REPO/.claude/hooks/lib/$library"
   done
   for library in branch-authorship-lib.sh main-root-lib.sh machine-local-ref-lib.sh audit-ledger test-signals classifier; do

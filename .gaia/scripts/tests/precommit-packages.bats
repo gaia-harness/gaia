@@ -31,6 +31,7 @@ make_sandbox() {
   mkdir -p "$REPO/.gaia/scripts" "$REPO/.claude/hooks/lib"
   cp "$HELPER" "$REPO/.gaia/scripts/"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
   SANDBOX_HELPER="$REPO/.gaia/scripts/precommit-packages.sh"
 }
 

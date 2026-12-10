@@ -7,7 +7,9 @@
 #
 # Conformance suite for .gaia/scripts/lint-hook-jq-availability.sh -- the gate
 # that reds when a blocking PreToolUse hook's jq-availability arm stands the
-# hook down instead of refusing.
+# hook down instead of refusing. Its read-order walk is
+# .gaia/scripts/hook-read-order-lib.sh, named so a change to it selects this
+# suite.
 #
 # THIS SUITE PROVES THE PREDICATE. shell-lint.sh runs the gate over the real
 # tree, but a gate run against a tree whose arms are already
@@ -72,12 +74,51 @@ write_settings() {
 #                   shared arm without ever calling it
 # kind=libread      blocking, reads its payload only through the shared one-jq
 #                   reader, and has no gaia_require_jq call
+# kind=librefuse    the same through the reader's refusing form
 # kind=libreadarmed blocking, calls gaia_require_jq ahead of the shared reader
+# kind=librefusearmed  the same ahead of the reader's refusing form
+# kind=libvariant   calls another reader of the family after `if !`, unarmed
+# kind=libchained   calls the shared reader after `&&`, unarmed
+# kind=liblatearm   calls gaia_require_jq after the shared reader's refusing form
+# kind=liblatearmread  the same after the plain shared reader
+# kind=libwrappedearly defines a one-line reader wrapper and calls it, both ahead
+#                   of the arm
+# kind=libwrappedearlyblock  the same with a multi-line wrapper
+# kind=libwrappedarmed defines a reader wrapper above the arm, calls it after
+# kind=libearlycase, libearlyprefix  call a multi-line reader wrapper ahead of
+#                   the arm, from a case arm or after an assignment prefix
+# kind=libearlyoneliner  reads ahead of the arm, after a one-line function that
+#                   carries a trailing comment and before a multi-line one
+# kind=libearlykeyword  defines the arm in a `function name {` wrapper above the
+#                   read and calls it after
+# kind=libcondarm   calls its arm wrapper inside an `if` ahead of the read
+# kind=libcondif, libcondelse, libcondand, libcondor, libcondchain,
+#                   libcondcase, libcondloop  call the arm itself ahead of the
+#                   read from an `if` body, an `else` body, after `&&`, after
+#                   `||`, on the line after a trailing `&&`, from a `case` arm
+#                   or from a loop body
+# kind=libcondparen, libcondsubst, libcondquoted, libcondtick, libcondpiped,
+#                   libcondpipesource, libcondpipeline  run the arm in a
+#                   subshell ahead of the read
+# kind=libcondbackground, libcondblock, libcondprocess, libcondfunctionparen,
+#                   libcondsubshellbody  run the arm outside the hook's own
+#                   shell ahead of the read: as a background job, in a
+#                   multi-line subshell, in a process substitution, through a
+#                   function called in parentheses, or in a function whose body
+#                   is a subshell
+# kind=libcondcommand, libcondbuiltin, libcondexec  call the arm after a prefix
+#                   that skips shell functions
+# kind=libcondreturn  returns from the arm's function ahead of the arm
+# kind=libcondguardelse  arms only in the `else` of the run-when-executed guard
+# kind=libifarm     calls the arm as an `if` condition ahead of the read
+# kind=libmainguard arms and reads inside `main`, called from the guard that
+#                   runs a script only when it is executed
 # kind=approver     only ever allows, its reason on a line of its own, and
 #                   stands down without jq (the correct posture)
 # kind=denier       the same shape returning deny, so blocking and standing down
 write_hook() {
   local fixture_directory="$1" name="$2" kind="$3"
+  local arm="gaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'"
   {
     printf '#!/usr/bin/env bash\nset -euo pipefail\npayload=$(cat)\n'
     case "$kind" in
@@ -118,9 +159,127 @@ write_hook() {
       libread)
         printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\nexit 2\n'
         ;;
+      librefuse)
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read_or_refuse "$payload" guard.sh\nexit 2\n'
+        ;;
       libreadarmed)
         printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
         printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\nexit 2\n'
+        ;;
+      librefusearmed)
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read_or_refuse "$payload" guard.sh\nexit 2\n'
+        ;;
+      libvariant)
+        printf '. lib/hook-payload.sh\nif ! gaia_hook_payload_read_strict "$payload"; then exit 2; fi\nexit 2\n'
+        ;;
+      libchained)
+        printf '. lib/hook-payload.sh\n[ -n "$payload" ] && gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      liblatearm)
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read_or_refuse "$payload" guard.sh\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      liblatearmread)
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libwrappedearly)
+        printf '. lib/hook-payload.sh\nread_input() { gaia_hook_payload_read_or_refuse "$payload" guard.sh; }\nread_input\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libwrappedearlyblock)
+        printf '. lib/hook-payload.sh\nread_input() {\n  gaia_hook_payload_read "$payload"\n}\nread_input || exit 0\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libwrappedarmed)
+        printf '. lib/hook-payload.sh\nread_input() {\n  gaia_hook_payload_read "$payload"\n}\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
+        printf 'read_input\nexit 2\n'
+        ;;
+      libearlycase | libearlyprefix)
+        printf '. lib/hook-payload.sh\nread_input() {\n  gaia_hook_payload_read "$payload"\n}\n'
+        if [ "$kind" = libearlycase ]; then
+          printf 'case "$payload" in a) read_input ;; esac\n'
+        else
+          printf 'LC_ALL=C read_input\n'
+        fi
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libearlyoneliner)
+        printf '. lib/hook-payload.sh\nhelper() { :; }  # noop\ngaia_hook_payload_read "$payload"\n'
+        printf 'other() {\n  :\n}\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libearlykeyword)
+        printf '. lib/hook-payload.sh\nfunction arm {\n'
+        printf "  gaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n}\n"
+        printf 'gaia_hook_payload_read "$payload"\narm\nexit 2\n'
+        ;;
+      libcondarm)
+        printf '. lib/hook-payload.sh\narm() {\n'
+        printf "  gaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n}\n"
+        printf 'if [ "$x" = y ]; then arm; fi\ngaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondif | libcondelse | libcondand | libcondor | libcondchain | libcondcase | libcondloop)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        case "$kind" in
+          libcondif) printf 'if [ "$x" = y ]; then\n  %s\nfi\n' "$arm" ;;
+          libcondelse) printf 'if [ "$x" = y ]; then\n  :\nelse\n  %s\nfi\n' "$arm" ;;
+          libcondand) printf '[ "$x" = y ] && %s\n' "$arm" ;;
+          libcondor) printf '[ "$x" = y ] || %s\n' "$arm" ;;
+          libcondchain) printf '[ "$x" = y ] &&\n  %s\n' "$arm" ;;
+          libcondcase) printf 'case "$x" in y) %s ;; esac\n' "$arm" ;;
+          libcondloop) printf 'for item in $x; do\n  %s\ndone\n' "$arm" ;;
+        esac
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondparen | libcondsubst | libcondquoted | libcondtick | libcondpiped | libcondpipesource | libcondpipeline | libcondcommand | libcondbuiltin | libcondexec)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        case "$kind" in
+          libcondparen) printf '( %s ) || true\n' "$arm" ;;
+          libcondsubst) printf "x=\$(%s) || x=''\n" "$arm" ;;
+          libcondquoted) printf 'echo "$(%s)"\n' "$arm" ;;
+          libcondtick) printf "x=\`%s\` || x=''\n" "$arm" ;;
+          libcondpiped) printf 'echo x | %s\n' "$arm" ;;
+          libcondpipesource) printf '%s | cat\n' "$arm" ;;
+          libcondpipeline) printf 'echo x |\n%s\n' "$arm" ;;
+          libcondcommand) printf 'command %s\n' "$arm" ;;
+          libcondbuiltin) printf 'builtin %s\n' "$arm" ;;
+          libcondexec) printf 'exec %s\n' "$arm" ;;
+        esac
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondbackground | libcondblock | libcondprocess | libcondfunctionparen | libcondsubshellbody)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        case "$kind" in
+          libcondbackground) printf '%s &\nwait\n' "$arm" ;;
+          libcondblock) printf '(\n  %s\n) || true\n' "$arm" ;;
+          libcondprocess) printf 'cat <(%s)\n' "$arm" ;;
+          libcondfunctionparen) printf 'arm() {\n  %s\n}\n( arm ) || true\n' "$arm" ;;
+          libcondsubshellbody) printf 'arm() (\n  %s\n)\narm || true\n' "$arm" ;;
+        esac
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondreturn)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\narm() {\n'
+        printf '  [ -n "$fast" ] && return 0\n  %s\n}\n' "$arm"
+        printf 'arm\ngaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libcondguardelse)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\n'
+        printf 'if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then\n  :\nelse\n  %s\nfi\n' "$arm"
+        printf 'gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      libifarm)
+        printf ". lib/jq-availability.sh\nif ! gaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'; then exit 2; fi\n"
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\nexit 2\n'
+        ;;
+      libmainguard)
+        printf '. lib/jq-availability.sh\n. lib/hook-payload.sh\nmain() {\n'
+        printf "  gaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
+        printf '  gaia_hook_payload_read "$payload" || exit 0\n  exit 2\n}\n'
+        printf 'if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then\n  main "$@"\nfi\n'
         ;;
       approver | denier)
         local decision=allow
@@ -192,6 +351,12 @@ expect_check() {
   write_hook "$fixture_directory" reader.sh libreadarmed
   write_settings "$fixture_directory" PreToolUse armed.sh reader.sh
   expect_check 'a gaia_require_jq call ahead of the shared payload reader passes' 0 -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture clean-librefuse)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" refuser.sh librefusearmed
+  write_settings "$fixture_directory" PreToolUse armed.sh refuser.sh
+  expect_check 'a gaia_require_jq call ahead of the refusing reader passes' 0 clean -- "$fixture_directory"
 
   # An allow cannot stop a call, so a hook that only ever approves stands down
   # like an advisory one; its reason line must not read as a decision.
@@ -276,6 +441,130 @@ expect_check() {
   write_settings "$fixture_directory" PreToolUse armed.sh reader.sh
   expect_check 'a blocking hook reading only through the shared payload reader needs the arm' 1 reader.sh \
     'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-librefuse)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" refuser.sh librefuse
+  write_settings "$fixture_directory" PreToolUse armed.sh refuser.sh
+  expect_check 'the refusing form of the shared payload reader needs the arm too' 1 refuser.sh \
+    'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+}
+
+@test "red: a reader variant, a reader call mid-line and an arm after the read are reported" {
+  local fixture_directory
+
+  fixture_directory="$(make_fixture red-libvariant)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" variant.sh libvariant
+  write_settings "$fixture_directory" PreToolUse armed.sh variant.sh
+  expect_check 'another reader of the family, called after if !, needs the arm' 1 variant.sh \
+    'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-libchained)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" chained.sh libchained
+  write_settings "$fixture_directory" PreToolUse armed.sh chained.sh
+  expect_check 'a reader called after && needs the arm' 1 chained.sh \
+    'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-liblatearm)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" late.sh liblatearm
+  write_settings "$fixture_directory" PreToolUse armed.sh late.sh
+  expect_check 'an arm after the reader call does not satisfy the check' 1 late.sh \
+    'comes after its shared payload reader call' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-liblatearmread)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" late-read.sh liblatearmread
+  write_settings "$fixture_directory" PreToolUse armed.sh late-read.sh
+  expect_check 'an arm after the plain reader call does not satisfy the check' 1 late-read.sh \
+    'comes after its shared payload reader call' -- "$fixture_directory"
+}
+
+# bats test_tags=protected
+@test "red: a shared payload read run ahead of the arm, directly or through the hook's own function, is reported" {
+  local fixture_directory kind
+
+  for kind in liblatearmread libwrappedearly libwrappedearlyblock libearlycase libearlyprefix libearlyoneliner libearlykeyword; do
+    fixture_directory="$(make_fixture "red-$kind")"
+    write_hook "$fixture_directory" armed.sh armed
+    write_hook "$fixture_directory" early.sh "$kind"
+    write_settings "$fixture_directory" PreToolUse armed.sh early.sh
+    expect_check "$kind reads ahead of the arm" 1 early.sh \
+      'comes after its shared payload reader call' -- "$fixture_directory"
+  done
+
+  # The same wrapper called after the arm passes, so the refusals above come
+  # from the order of the calls rather than from the wrapper itself.
+  fixture_directory="$(make_fixture clean-wrappedarmed)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" later.sh libwrappedarmed
+  write_settings "$fixture_directory" PreToolUse armed.sh later.sh
+  expect_check 'a wrapper defined above the arm and called after it passes' 0 clean -- "$fixture_directory"
+
+  for kind in libcondarm libcondif libcondelse libcondand libcondor libcondchain libcondcase libcondloop \
+    libcondparen libcondsubst libcondquoted libcondtick libcondpiped libcondpipesource libcondpipeline \
+    libcondbackground libcondblock libcondprocess libcondfunctionparen libcondsubshellbody \
+    libcondreturn libcondguardelse; do
+    fixture_directory="$(make_fixture "red-$kind")"
+    write_hook "$fixture_directory" armed.sh armed
+    write_hook "$fixture_directory" sometimes.sh "$kind"
+    write_settings "$fixture_directory" PreToolUse armed.sh sometimes.sh
+    expect_check "$kind: an arm only some path runs does not arm the read" 1 sometimes.sh \
+      'does not run on every path' -- "$fixture_directory"
+  done
+
+  for kind in libcondcommand libcondbuiltin libcondexec; do
+    fixture_directory="$(make_fixture "red-$kind")"
+    write_hook "$fixture_directory" armed.sh armed
+    write_hook "$fixture_directory" skipped.sh "$kind"
+    write_settings "$fixture_directory" PreToolUse armed.sh skipped.sh
+    expect_check "$kind: a prefix that skips shell functions is no arm" 1 skipped.sh \
+      'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+  done
+
+  fixture_directory="$(make_fixture clean-libifarm)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" condition.sh libifarm
+  write_settings "$fixture_directory" PreToolUse armed.sh condition.sh
+  expect_check 'an arm called as an if condition ahead of the read passes' 0 clean -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture clean-libmainguard)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" guarded.sh libmainguard
+  write_settings "$fixture_directory" PreToolUse armed.sh guarded.sh
+  expect_check 'a main called from the run-when-executed guard is not conditional' 0 clean -- "$fixture_directory"
+}
+
+@test "exits 2 when the read-order walk cannot run" {
+  local fixture_directory real_awk
+  fixture_directory="$(make_fixture awk-failure)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" reader.sh libread
+  write_settings "$fixture_directory" PreToolUse armed.sh reader.sh
+  real_awk="$(command -v awk)"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\ncase "$*" in *"function visit"*) exit 2 ;; esac\nexec %s "$@"\n' "$real_awk" >"$BATS_TEST_TMPDIR/bin/awk"
+  chmod +x "$BATS_TEST_TMPDIR/bin/awk"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" expect_check 'a failed walk is not a clean result' 2 'could not read' -- "$fixture_directory"
+
+  # The first registered hook reads only through the shared reader, so the walk
+  # that decides whether it is a subject is the one that fails.
+  fixture_directory="$(make_fixture awk-failure-reader)"
+  write_hook "$fixture_directory" reader.sh libread
+  write_hook "$fixture_directory" readerarmed.sh libreadarmed
+  write_settings "$fixture_directory" PreToolUse reader.sh readerarmed.sh
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" expect_check 'a failed subject walk is not a no' 2 \
+    'could not read .claude/hooks/reader.sh' -- "$fixture_directory"
+
+  printf '#!/bin/sh\ncase "$*" in *probe*) exit 2 ;; esac\nexec %s "$@"\n' "$real_awk" >"$BATS_TEST_TMPDIR/bin/awk"
+  # The stub matches the probe's own variable, so the fixture path must not.
+  fixture_directory="$(make_fixture awk-failure-jq-use)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_settings "$fixture_directory" PreToolUse armed.sh
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" expect_check 'a failed jq-use probe is not a no' 2 \
+    'could not read .claude/hooks/armed.sh' -- "$fixture_directory"
 }
 
 # --- fail-closed discovery ---------------------------------------------------
@@ -329,7 +618,7 @@ stage_check_with_baseline() {
   local entry="$1" fixture_directory staged
   fixture_directory="$BATS_TEST_TMPDIR/staged-check-$entry"
   mkdir -p "$fixture_directory"
-  cp "$SCRIPT_DIRECTORY/hook-registration-lib.sh" "$fixture_directory/hook-registration-lib.sh"
+  cp "$SCRIPT_DIRECTORY/hook-registration-lib.sh" "$SCRIPT_DIRECTORY/hook-read-order-lib.sh" "$fixture_directory/"
   staged="$fixture_directory/lint-hook-jq-availability.sh"
   # The real assignment may span one line (`BASELINE="x"`) or several
   # (`BASELINE="x` ... `y"`), so the whole assignment is replaced rather than

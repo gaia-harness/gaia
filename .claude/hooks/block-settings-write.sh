@@ -27,12 +27,14 @@
 # asks, because that marker is the manifest guard's and means nothing here.
 #
 # Detection is the shared lib/bash-write-target.sh, which the manifest guard
-# also sources: redirects, tee, sponge, sed -i and a cp/mv destination. It is
-# best-effort and biased toward allowing on ambiguity. Shapes it does not
-# recognise pass, for example perl -i, python -c writing the file, and
-# git-mediated restores.
+# also sources: redirects, tee, sponge, sed -i, perl -i and a cp/mv destination.
+# It is best-effort: shapes it does not recognise pass, for example an in-place
+# flag that does not begin with -i (perl -pi, sed -Ei, sed --in-place),
+# python -c writing the file, and git-mediated restores. A command the detector
+# cannot read in full counts as a write and asks.
 #
-# The decision is JSON on stdout and the hook exits 0 with it.
+# The ask is JSON on stdout with exit 0. A payload the hook cannot read, or a
+# library it cannot load, blocks the call with exit 2.
 set -euo pipefail
 
 payload=$(cat)
@@ -67,9 +69,19 @@ if ! type gaia_bash_command_writes_target >/dev/null 2>&1; then
   printf 'BLOCKED: block-settings-write.sh cannot load lib/bash-write-target.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
+# The detector reports a write when one of its own libraries did not load, which
+# would ask with the wrong reason. Each test names what that file defines last.
+unloaded_library=''
+type gaia_safe_read_pipe >/dev/null 2>&1 || unloaded_library=safe-read.sh
+[ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || unloaded_library=write-programs.sh
+if [ -n "$unloaded_library" ]; then
+  printf 'BLOCKED: block-settings-write.sh cannot load lib/%s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "$unloaded_library" >&2
+  exit 2
+fi
 
-# An empty or unreadable payload names nothing to guard.
-gaia_hook_payload_read "$payload" || exit 0
+# An empty payload names nothing to guard; one the reader cannot read is
+# refused, since it may name a protected write.
+gaia_hook_payload_read_or_refuse "$payload" block-settings-write.sh
 
 ASK_REASON='CONFIRM: this command writes .claude/settings.json, the file that registers every GAIA hook and permission rule. This guard asks on the target alone, whatever the change does, because no automatic test tells an intended settings change apart from a guard being switched off. Approve only a change you meant; otherwise deny it. Claude: do not retry this write by another route (another tool, shell shape or path spelling) to get past this prompt.'
 

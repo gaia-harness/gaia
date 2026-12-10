@@ -18,6 +18,7 @@ setup() {
   WORKSPACE="$(cd "$(mktemp -d "$BATS_TEST_TMPDIR/gate.XXXXXX")" && pwd -P)"
   mkdir -p "$WORKSPACE/.gaia" "$WORKSPACE/.claude/hooks/lib"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$WORKSPACE/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$WORKSPACE/.claude/hooks/lib/"
 }
 
 # add_member <name> <test_globs_json> <scripts_json> [file...]

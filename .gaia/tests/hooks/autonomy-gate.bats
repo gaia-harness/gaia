@@ -8,6 +8,9 @@
 # AUTONOMY_GATE_HOOK points the suite at another copy of the hook (its
 # libraries reached through `.gaia` and `.claude/hooks/lib` beside it).
 #
+# The Bash cases also read through autonomy-clearance.sh, safe-read.sh and
+# write-programs.sh, named so a change to one of them selects this suite.
+#
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/autonomy-gate.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
@@ -262,6 +265,21 @@ DENIED_BESIDE_READ_COMMANDS=(
   echo "case: Monitor"
   call Monitor '{"command":"tee .claude/settings.local.json"}'
   denied
+}
+
+# bats test_tags=protected
+@test "under autonomy, a NotebookEdit whose notebook_path jq cannot read is denied, not let through" {
+  local stub_directory="$BATS_TEST_TMPDIR/jq-stub" payload
+  mkdir -p "$stub_directory"
+  # Fails only the gate's notebook_path read, not the jq its deny runs.
+  printf '#!/bin/sh\ncase "$*" in *'\''tool_input["notebook_path"]'\''*) exit 5 ;; esac\nexec %s "$@"\n' "$(command -v jq)" >"$stub_directory/jq"
+  chmod +x "$stub_directory/jq"
+  switch_on
+  payload=$(jq -nc --arg cwd "$MAIN" --arg path "$MAIN/.claude/hooks/notes.ipynb" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "NotebookEdit", tool_input: {notebook_path: $path}}')
+  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+  denied
+  [[ "$(reason)" == *"could not read this NotebookEdit call's notebook_path"* ]]
 }
 
 # bats test_tags=protected
@@ -716,8 +734,8 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   [ "$(scan_deadline_value "$slow/.claude/hooks/autonomy-gate.sh")" = 0 ]
   # A deadline of 0 alone races the kill against a scan that finishes in
   # milliseconds; the slept scan cannot finish before the watchdog fires.
-  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (sleep 2; gaia_autonomy_bash_gate /' "$slow/.claude/hooks/autonomy-gate.sh"
-  grep -qF '(sleep 2; gaia_autonomy_bash_gate ' "$slow/.claude/hooks/autonomy-gate.sh"
+  sed -i.bak 's/^  (gaia_autonomy_cleared /  (sleep 2; gaia_autonomy_cleared /' "$slow/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(sleep 2; gaia_autonomy_cleared ' "$slow/.claude/hooks/autonomy-gate.sh"
   switch_on
   echo "case: the real hook lets a read of a protected path through"
   bash_call 'cat .claude/hooks/x.sh'
@@ -737,8 +755,8 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$crashing/.gaia/"
   # The scan child exits 1 at once: no kill, far inside the real deadline, and
   # no output, which would read as an allow if the failure were not denied.
-  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (exit 1; gaia_autonomy_bash_gate /' "$crashing/.claude/hooks/autonomy-gate.sh"
-  grep -qF '(exit 1; gaia_autonomy_bash_gate ' "$crashing/.claude/hooks/autonomy-gate.sh"
+  sed -i.bak 's/^  (gaia_autonomy_cleared /  (exit 1; gaia_autonomy_cleared /' "$crashing/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(exit 1; gaia_autonomy_cleared ' "$crashing/.claude/hooks/autonomy-gate.sh"
   [ "$(scan_deadline_value "$crashing/.claude/hooks/autonomy-gate.sh")" -gt 0 ]
   switch_on
   call Bash '{"command":"cat .claude/hooks/x.sh"}' "$MAIN" "$crashing/.claude/hooks/autonomy-gate.sh"

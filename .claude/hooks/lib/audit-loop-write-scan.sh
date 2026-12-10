@@ -7,9 +7,30 @@
 # simple command executes a guarded script. Sourced by that guard before its
 # class libraries; rate-limits-guard.sh calls these functions, and the walker
 # here calls hook-only-scripts-guard.sh's guarded_script_kind by name. It is
-# not a hook and carries no registration.
+# not a hook and carries no registration. Every read here goes through
+# safe-read.sh, and the programs the write patterns arm through a later word
+# come from write-programs.sh; both are sourced below, and a reading whose
+# helper did not load reports a write.
 #
 # Bash 3.2 compatible.
+
+# Never trust safe-read functions inherited from the environment: a stand-in
+# that reads nothing would pass for the real one. Drop them first, so a failed
+# load leaves none and the caller reports it. declare -F, not compgen, which
+# bash builds without programmable completion lack.
+for _audit_loop_function_name in $(declare -F); do
+  case "$_audit_loop_function_name" in
+    gaia_safe_read_*) unset -f "$_audit_loop_function_name" ;;
+  esac
+done
+unset _audit_loop_function_name
+# shellcheck source=safe-read.sh
+. "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
+# shellcheck source=write-programs.sh
+# Never trust sets inherited from the environment: a preset value would
+# narrow every detector. Unset first, so a failed load leaves them empty.
+unset GAIA_WRITE_IN_PLACE_PROGRAMS GAIA_WRITE_INTERPRETER_PROGRAMS GAIA_WRITE_OPERAND_PROGRAMS
+. "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
 
 # physical_path <path> <base-dir>: print the physically resolved absolute path.
 # Walks the segments; while each prefix exists as a directory it is entered with
@@ -67,12 +88,13 @@ physical_path() {
 }
 
 # has_write_verb <text>: rc 0 when the text carries a write, move or delete
-# verb.
+# verb, or when write-programs.sh's sets did not load.
 has_write_verb() {
   local verbs_re sedi_re interpreter_re
+  [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_INTERPRETER_PROGRAMS:-}" ] || return 0
   verbs_re='(^|[[:space:];&|(`/])(rm|mv|cp|tee|ln|install|dd|touch|truncate|chmod|rsync|unlink|shred)([[:space:]]|$)'
-  sedi_re='(^|[[:space:];&|(`/])(sed|perl)[[:space:]]+(-[a-zA-Z]*i|--in-place)'
-  interpreter_re='(^|[[:space:];&|(`/])(python[0-9.]*|node|perl|ruby)[[:space:]]+-[a-zA-Z]*[ce]'
+  sedi_re='(^|[[:space:];&|(`/])('"$GAIA_WRITE_IN_PLACE_PROGRAMS"')[[:space:]]+(-[a-zA-Z]*i|--in-place)'
+  interpreter_re='(^|[[:space:];&|(`/])('"$GAIA_WRITE_INTERPRETER_PROGRAMS"')[[:space:]]+-[a-zA-Z]*[ce]'
   [[ "$1" =~ $verbs_re ]] && return 0
   [[ "$1" =~ $sedi_re ]] && return 0
   [[ "$1" =~ $interpreter_re ]] && return 0
@@ -80,13 +102,23 @@ has_write_verb() {
 }
 
 # has_write_spelling <command>: rc 0 when the command carries a write, move or
-# delete spelling anywhere, quoted text included. The fallback reading.
+# delete spelling anywhere, quoted text included. The fallback reading. Also
+# rc 0 when the scrub cannot run (no sed, or a read safe-read.sh reports
+# unread).
 has_write_spelling() {
   local scrub
 
   # Drop redirects that cannot write a guarded path: descriptor duplication
-  # (2>&1, >&2) and a redirect to /dev/null.
-  scrub=$(sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' <<<"$1")
+  # (2>&1, >&2) and a redirect to /dev/null. The input carries a final `.`
+  # line the scrub never touches, so output without it is a sed that exited 0
+  # without reading to the end, told apart from a scrub that rightly removed
+  # everything.
+  gaia_safe_read_pipe "$1"$'\n.' sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' || return 0
+  scrub="$GAIA_SAFE_OUTPUT"
+  case "$scrub" in
+    *$'\n.') scrub=${scrub%$'\n.'} ;;
+    *) return 0 ;;
+  esac
 
   # A redirect to anything else.
   case "$scrub" in
@@ -113,13 +145,34 @@ has_write_spelling() {
 # A heredoc body is unquoted prose whose apostrophes this reading would take
 # for quotes, and a quoted substitution runs commands this reading takes for
 # text, so on SCAN_SOUND=0 the caller falls back to the whole-text reading.
+#
+# The text is walked one line at a time, each line with its newline, so every
+# character read is a short substring: on bash 3.2 reading a character of a
+# long string costs time in proportion to the string. No lookahead reaches past
+# a newline, so the walk reads what a walk of the whole text reads. The last
+# line is walked one character past its end, the end of the text, as the whole
+# walk was.
 shell_scan() {
-  local scanned_text="$1" text_length=${#1} i=0 character open_quote='' word='' inword=0 want=0
+  local scanned_text i=0 character open_quote='' word='' inword=0 want=0
+  local line_number line_count text_length line_bare
+  local -a scan_lines bare_lines=()
   SCAN_WORDS=()
   SCAN_TARGETS=''
   SCAN_BARE=''
   SCAN_SOUND=1
-  while [ "$i" -le "$text_length" ]; do
+  gaia_safe_read_lines "$1" || {
+    SCAN_SOUND=0
+    return 0
+  }
+  scan_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  line_count=${#scan_lines[@]}
+  for ((line_number = 0; line_number < line_count; line_number++)); do
+  scanned_text="${scan_lines[line_number]}"
+  [ "$line_number" -eq "$((line_count - 1))" ] || scanned_text="$scanned_text"$'\n'
+  text_length=${#scanned_text}
+  i=0
+  line_bare=''
+  while [ "$i" -lt "$text_length" ] || { [ "$i" -eq "$text_length" ] && [ "$line_number" -eq "$((line_count - 1))" ]; }; do
     character="${scanned_text:i:1}"
     if [ -n "$open_quote" ] && [ "$i" -lt "$text_length" ]; then
       if [ "$character" = "$open_quote" ]; then
@@ -143,13 +196,13 @@ shell_scan() {
       "'" | '"')
         open_quote="$character"
         inword=1
-        SCAN_BARE="${SCAN_BARE}Q"
+        line_bare="${line_bare}Q"
         ;;
       "\\")
         i=$((i + 1))
         word="$word${scanned_text:i:1}"
         inword=1
-        SCAN_BARE="$SCAN_BARE$character${scanned_text:i:1}"
+        line_bare="$line_bare$character${scanned_text:i:1}"
         ;;
       '' | ' ' | $'\t' | $'\n' | ';' | '&' | '|' | '(' | ')' | '`' | '>')
         # The end of the text, or a character that ends the word in hand.
@@ -170,17 +223,17 @@ shell_scan() {
         fi
         word=''
         inword=0
-        SCAN_BARE="$SCAN_BARE$character"
+        line_bare="$line_bare$character"
         if [ "$character" = '>' ]; then
           case "${scanned_text:i+1:1}" in
             '>' | '|')
               i=$((i + 1))
-              SCAN_BARE="$SCAN_BARE${scanned_text:i:1}"
+              line_bare="$line_bare${scanned_text:i:1}"
               ;;
           esac
           if [ "${scanned_text:i+1:1}" = '&' ]; then
             i=$((i + 1))
-            SCAN_BARE="$SCAN_BARE&"
+            line_bare="$line_bare&"
             case "${scanned_text:i+1:1}" in
               [0-9-]) ;;
               *) want=1 ;;
@@ -193,7 +246,7 @@ shell_scan() {
       '#')
         if [ "$inword" -eq 1 ]; then
           word="$word$character"
-          SCAN_BARE="$SCAN_BARE$character"
+          line_bare="$line_bare$character"
         else
           # A comment runs to the end of the line; its apostrophes are not
           # quotes. The newline itself is read next, as a separator.
@@ -207,22 +260,28 @@ shell_scan() {
         if [ "${scanned_text:i+1:2}" = '<<' ]; then
           i=$((i + 2))
           word="$word<<"
-          SCAN_BARE="$SCAN_BARE<<"
+          line_bare="$line_bare<<"
         elif [ "${scanned_text:i+1:1}" = '<' ]; then
           SCAN_SOUND=0
         fi
         word="$word$character"
         inword=1
-        SCAN_BARE="$SCAN_BARE$character"
+        line_bare="$line_bare$character"
         ;;
       *)
         word="$word$character"
         inword=1
-        SCAN_BARE="$SCAN_BARE$character"
+        line_bare="$line_bare$character"
         ;;
     esac
     i=$((i + 1))
   done
+  bare_lines[line_number]="$line_bare"
+  done
+  # Joined once: on bash 3.2 each append copies the whole string, so appending
+  # every character to SCAN_BARE made the walk quadratic in the text.
+  local IFS=''
+  SCAN_BARE=${bare_lines[*]+"${bare_lines[*]}"}
   [ -z "$open_quote" ] || SCAN_SOUND=0
   return 0
 }
@@ -230,17 +289,19 @@ shell_scan() {
 # writes_named <command> <names-regex>: rc 0 when the command writes, moves or
 # deletes what the regex names: a redirect whose target names it, or a write
 # verb outside quotes in a command that names it anywhere. On an unsound
-# reading (see shell_scan), any redirect or verb anywhere counts.
+# reading (see shell_scan), any redirect or verb anywhere counts, and so does
+# a scan that cannot run.
 writes_named() {
   local target
   [ "$SCAN_SOUND" -eq 1 ] || {
     has_write_spelling "$1"
     return
   }
-  while IFS= read -r target; do
+  gaia_safe_read_lines "$SCAN_TARGETS" || return 0
+  for target in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     [ -n "$target" ] || continue
     [[ "$target" =~ $2 ]] && return 0
-  done <<<"$SCAN_TARGETS"
+  done
   has_write_verb "$SCAN_BARE"
 }
 
@@ -301,9 +362,14 @@ words_run_guarded_script() {
 # segment is read twice, as the shell groups its quotes (a
 # quoted path with a space stays one word) and as blank-separated words with
 # their quotes stripped (a quote the segment split cut in half), and either
-# reading executing a recorder counts.
+# reading executing a recorder counts, and so does a split safe-read.sh
+# cannot run, since the segments then go unread, with SCRIPT_KIND set to
+# unread.
 runs_guarded_script() {
   local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word
+  local -a segment_lines
+  # shellcheck disable=SC2034 # read by the sourcing guard's deny
+  SCRIPT_KIND=unread
   if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
     case "$matcher" in
       guarded_script_kind)
@@ -335,10 +401,12 @@ runs_guarded_script() {
     esac
   fi
   segments="${command_line//\$\(/$'\n'}"
-  segments=$(printf '%s' "$segments" | tr ';&|`()' '\n')
-  while IFS= read -r segment; do
-    words=()
-    read -r -a words <<<"$segment" || true
+  segments="${segments//[;&|\`()]/$'\n'}"
+  gaia_safe_read_lines "$segments" || return 0
+  segment_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for segment in ${segment_lines[@]+"${segment_lines[@]}"}; do
+    gaia_safe_read_words "$segment" || return 0
+    words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
     count=${#words[@]}
     [ "$count" -gt 0 ] || continue
     word_index=0
@@ -360,6 +428,6 @@ runs_guarded_script() {
     done
     [ "$count" -gt 0 ] || continue
     words_run_guarded_script "$matcher" && return 0
-  done <<<"$segments"
+  done
   return 1
 }

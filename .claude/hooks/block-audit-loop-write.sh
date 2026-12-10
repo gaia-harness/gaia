@@ -238,9 +238,9 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# An empty or unreadable payload names nothing to guard, and the hook stands
-# down with status 0, as the per-field reads did for an empty payload.
-gaia_hook_payload_read "$payload" || exit 0
+# An empty payload names nothing to guard; one the reader cannot read is
+# refused, since it may name a protected write.
+gaia_hook_payload_read_or_refuse "$payload" block-audit-loop-write.sh
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
 # The shell reading, then the per-class libraries: each is fail-loud, so a
@@ -283,6 +283,7 @@ deny() {
     folder) message="$DENY_FOLDER_MESSAGE" ;;
     recorder) message="$DENY_RECORDER_MESSAGE" ;;
     reaper) message="$DENY_REAPER_MESSAGE" ;;
+    unread) message="BLOCKED: block-audit-loop-write.sh could not read this command in full, so it cannot tell whether it runs a hook-only script. Retry it; if it is refused again, stop and report it." ;;
     context-writer) message="$DENY_CONTEXT_WRITER_MESSAGE" ;;
     rate-limits) message="$DENY_RATE_LIMITS_MESSAGE" ;;
     rate-limits-tier) message="$DENY_RATE_LIMITS_TIER_MESSAGE" ;;
