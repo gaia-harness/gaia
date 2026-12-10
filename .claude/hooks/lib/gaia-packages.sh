@@ -15,8 +15,8 @@
 # crashes. Status:
 #   0  ok: the registry, or the built-in default registry when
 #      `.gaia/packages.json` is absent, loaded and every descriptor validated
-#   2  the registry is malformed, the built-in registry cannot be read, or no
-#      repository root was given
+#   2  the registry is malformed, the built-in registry cannot be read, no
+#      repository root was given, or safe-read.sh did not load
 #   3  a registered package's descriptor is missing, malformed or invalid
 #   4  jq is not on PATH; nothing was read
 # On any non-zero status `GAIA_PACKAGES_ERROR` holds one line beginning
@@ -326,7 +326,7 @@ gaia_packages_load() {
   fi
 
   if ! gaia_safe_read_lines "$entries"; then
-    _gaia_packages_registry_error ''
+    GAIA_PACKAGES_ERROR='gaia-packages: safe-read.sh did not load, so the package registry cannot be read. Next step: restore .claude/hooks/lib/safe-read.sh from the GAIA release and retry.'
     return 2
   fi
   entry_lines=("${GAIA_SAFE_LINES[@]}")
