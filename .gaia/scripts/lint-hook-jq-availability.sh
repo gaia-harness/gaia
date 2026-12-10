@@ -54,8 +54,8 @@
 # function whose name begins `gaia_hook_payload_read` (the shared one-jq reader
 # and its variants), so moving a hook's only jq read into that library does not
 # drop it out of the subject set. A blocking hook's `gaia_require_jq` call must
-# also sit on no later line than its first such reader call. A direct `jq`
-# call is not ordered against it.
+# also run before its first such reader call, following calls into the hook's
+# own functions. A direct `jq` call is not ordered against it.
 #
 # Fail-closed by construction, at each stage guards-must-fail.md names:
 #   discovery -- settings.json missing, unparseable, or registering no PreToolUse
@@ -114,32 +114,74 @@ uses_jq() {
 # reads_payload_with_jq <hook_script_path>
 #
 # Succeed when the script reads jq either directly (uses_jq) or through a
-# shared payload reader call (payload_reader_call_line), so a hook
-# that moved its only jq read into the library stays in the subject set.
+# shared payload reader call anywhere in it, so a hook that moved its only jq
+# read into the library stays in the subject set.
 reads_payload_with_jq() {
-  uses_jq "$1" || [ -n "$(payload_reader_call_line "$1")" ]
+  uses_jq "$1" || [ "$(payload_read_order "$1" 1)" = read ]
 }
 
-# payload_reader_call_line <hook_script_path>
+# payload_read_order <hook_script_path> [every_line]
 #
-# Print the line number of the first call of the shared payload reader family,
-# or nothing when there is none. A call is the command word of a line or of an
-# `&&` / `||` segment, after any `if`, `elif`, `while`, `until` or `!`, so
-# `type gaia_hook_payload_read` in a loader block is not one. A call opened any
-# other way (after `;`, inside `$( )` or braces) is not seen.
-payload_reader_call_line() {
-  awk '
-    {
-      line = $0
-      sub(/^[[:space:]]+/, "", line)
-      if (line ~ /^#/) next
-      count = split(line, segments, /&&|\|\|/)
-      for (i = 1; i <= count; i++) {
+# Walk the script in the order it runs, entering a function of its own where it
+# is called and skipping it where it is only defined. Print `armed` when a
+# gaia_require_jq line is reached first, `read` when a shared payload reader
+# call is, and nothing when the walk reaches neither. A function entered any
+# other way (a trap, a name held in a variable) is not followed; a function
+# body ends at a `}` indented as its first line is.
+#
+# With every_line set, read every line and ignore gaia_require_jq: print `read`
+# when the script calls a reader anywhere. A call is a command word, so
+# `type gaia_hook_payload_read` in a loader block is not one.
+payload_read_order() {
+  awk -v every="${2:-0}" '
+    function visit(number,    line, count, segments, i, segment, name, body) {
+      line = text[number]
+      if (number in header) sub(/^[^{]*\{[[:space:]]*/, "", line)
+      if (!every && line ~ /^gaia_require_jq[[:space:]]/) { verdict = "armed"; return }
+      count = split(line, segments, /[;&|({]/)
+      for (i = 1; i <= count && verdict == ""; i++) {
         segment = segments[i]
         sub(/^[[:space:]]+/, "", segment)
-        while (sub(/^(if|elif|while|until|!)[[:space:]]+/, "", segment)) {}
-        if (segment ~ /^gaia_hook_payload_read[[:space:]_]/) { print NR; exit }
+        while (sub(/^(if|elif|while|until|then|else|do|!)[[:space:]]+/, "", segment)) {}
+        name = segment
+        sub(/[[:space:])}].*$/, "", name)
+        if (name ~ /^gaia_hook_payload_read(_[A-Za-z0-9_]*)?$/) { verdict = "read"; return }
+        if (every || !(name in first) || (name in active)) continue
+        active[name] = 1
+        for (body = first[name]; body <= last[name] && verdict == ""; body++) visit(body)
+        delete active[name]
       }
+    }
+    {
+      raw[NR] = $0
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      if (line ~ /^#/) line = ""
+      text[NR] = line
+    }
+    END {
+      for (number = 1; number <= NR; number++) {
+        if (!match(text[number], /^(function[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/)) continue
+        name = substr(text[number], 1, RLENGTH)
+        sub(/^function[[:space:]]+/, "", name)
+        sub(/[[:space:]]*\(\)$/, "", name)
+        indent = raw[number]
+        sub(/[^[:space:]].*$/, "", indent)
+        end_number = number
+        if (text[number] !~ /\}[[:space:]]*$/) {
+          for (end_number = number + 1; end_number < NR; end_number++) {
+            if (index(raw[end_number], indent "}") == 1) break
+          }
+        }
+        header[number] = 1
+        first[name] = number
+        last[name] = end_number
+        for (body = number; body <= end_number; body++) inside[body] = 1
+      }
+      for (number = 1; number <= NR && verdict == ""; number++) {
+        if (every || !(number in inside)) visit(number)
+      }
+      print verdict
     }
   ' "$1"
 }
@@ -235,7 +277,7 @@ main() {
   fi
 
   local parsers=0 blocking=0 unguarded='' baselined=''
-  local arm_line reader_line reason
+  local arm_line reason
   while IFS= read -r hook; do
     [ -n "$hook" ] || continue
     path="$root/.claude/hooks/$hook"
@@ -249,10 +291,9 @@ main() {
     if gaia_hook_blocks "$path"; then
       blocking=$((blocking + 1))
       arm_line="$(command_position_line 'gaia_require_jq' "$path")"
-      reader_line="$(payload_reader_call_line "$path")"
       if [ -z "$arm_line" ]; then
         reason='blocking, and no gaia_require_jq call reaches its payload read'
-      elif [ -n "$reader_line" ] && [ "$arm_line" -gt "$reader_line" ]; then
+      elif [ "$(payload_read_order "$path")" != armed ] && [ "$(payload_read_order "$path" 1)" = read ]; then
         reason='blocking, and its gaia_require_jq call comes after its shared payload reader call'
       else
         continue

@@ -40,6 +40,25 @@ setup() {
     'A=1; curl -o CLAUDE.m? "x$(echo $A)" 2>"/dev/null"' 'A=1; curl -o CLAUDE.m? "x$(echo $A)" >\/dev/null'
     'V=r; V+=m; F=CLAUDE.md; $V $F' 'P=sed; $P -i CLAUDE.md' 'A=1; echo $A >/dev/null/../CLAUDE.md'
     'LOG=$(mktemp); make test >"$LOG" 2>&1; tail -5 "$LOG"' 'rm -rf build' 'printf x > out.txt'
+    # An expansion operator, an indirect name, a quote or a continuation joins
+    # the value to the words around it.
+    'X=rmdir; ${X:0:2} h' 'X=rmX; ${X%X} h' 'X=r; ${X/r/rm} h' 'X=rm; R=X; ${!R} h'
+    'X=r; $X"m" h' 'X=r; $X""m h' 'X=m; r"$X" h' 'A=1; echo x"$A"'
+    $'X=m; r\\\n$X h' $'X=r; $\\\nX"m" h' $'X=rmX; ${X\\\n%X} h'
+    # The same shapes with a value and a program that write nothing, so only
+    # the expansion's own form can refuse them. Each operator, bare and quoted:
+    'A=1; echo ${A:-x}' 'A=1; echo ${A-x}' 'A=1; echo ${A:=x}' 'A=1; echo ${A=x}'
+    'A=1; echo ${A:+x}' 'A=1; echo ${A+x}' 'A=1; echo ${A:?x}' 'A=1; echo ${A?x}'
+    'A=1; echo ${A#1}' 'A=1; echo ${A##1}' 'A=1; echo ${A%1}' 'A=1; echo ${A%%1}'
+    'A=1; echo ${A/1/2}' 'A=1; echo ${A//1/2}' 'A=1; echo ${A:0}' 'A=1; echo ${A: -1}'
+    'A=1; echo ${A^^}' 'A=1; echo ${A,,}' 'A=1; echo ${A@Q}' 'A=1; echo "${A:-x}"'
+    # An indirect name or a name listing.
+    'A=1; R=A; echo ${!R}' 'A=1; R=A; echo "${!R}"' 'A=1; echo ${!A@}' 'A=1; echo ${!A*}'
+    # Text joined past a quote, on each side.
+    'A=1; echo "$A"x' 'A=1; echo "x"$A' "A=1; echo 'x'\$A" "A=1; echo \$A'x'"
+    'A=1; echo $A"x"' 'A=1; echo $A""x' 'A=1; echo x""$A' 'A=1; echo ${A}"x"' 'A=1; echo "x"${A}'
+    # Text joined past a backslash-newline, on each side.
+    $'A=1; echo x\\\n$A' $'A=1; echo $A\\\nx' $'A=1; echo ${A}\\\nx' $'A=1; echo x\\\n"$A"' $'A=1; echo "$A"\\\nx'
   )
   for shell in "${SHELLS[@]}"; do
     verdicts "$shell" "${commands[@]}"
@@ -133,7 +152,7 @@ setup() {
   local shell line
   local commands=(
     'OUT=$(mktemp); echo $OUT' 'git log --format=%h "$BASE"..HEAD' 'for f in a b; do n=1; echo "$f $n"; done'
-    'A=1; echo $A 2>/dev/null; ls *.ts' 'A=1; echo "$A"' 'A=1; echo x"$A"' 'A=1; echo $A >/dev/null'
+    'A=1; echo $A 2>/dev/null; ls *.ts' 'A=1; echo "$A"' 'A=1; echo "${A} done" "$A"' 'A=1; echo $A >/dev/null'
     'echo operand foo' 'git status --short' 'jq . <<<"$j" >/dev/null'
     $'command -v jq >/dev/null && cat <<EOF\nrun it >/dev/null\nEOF'
     $'cat <<\'EOF\'\nrun it >/dev/null\nEOF\necho ok >/dev/null'

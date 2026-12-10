@@ -79,6 +79,10 @@ write_settings() {
 # kind=libchained   calls the shared reader after `&&`, unarmed
 # kind=liblatearm   calls gaia_require_jq after the shared reader's refusing form
 # kind=liblatearmread  the same after the plain shared reader
+# kind=libwrappedearly defines a one-line reader wrapper and calls it, both ahead
+#                   of the arm
+# kind=libwrappedearlyblock  the same with a multi-line wrapper
+# kind=libwrappedarmed defines a reader wrapper above the arm, calls it after
 # kind=approver     only ever allows, its reason on a line of its own, and
 #                   stands down without jq (the correct posture)
 # kind=denier       the same shape returning deny, so blocking and standing down
@@ -148,6 +152,19 @@ write_hook() {
       liblatearmread)
         printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\n'
         printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libwrappedearly)
+        printf '. lib/hook-payload.sh\nread_input() { gaia_hook_payload_read_or_refuse "$payload" guard.sh; }\nread_input\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libwrappedearlyblock)
+        printf '. lib/hook-payload.sh\nread_input() {\n  gaia_hook_payload_read "$payload"\n}\nread_input || exit 0\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      libwrappedarmed)
+        printf '. lib/hook-payload.sh\nread_input() {\n  gaia_hook_payload_read "$payload"\n}\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
+        printf 'read_input\nexit 2\n'
         ;;
       approver | denier)
         local decision=allow
@@ -348,6 +365,28 @@ expect_check() {
   write_settings "$fixture_directory" PreToolUse armed.sh late-read.sh
   expect_check 'an arm after the plain reader call does not satisfy the check' 1 late-read.sh \
     'comes after its shared payload reader call' -- "$fixture_directory"
+}
+
+# bats test_tags=protected
+@test "red: a shared payload read run ahead of the arm, directly or through the hook's own function, is reported" {
+  local fixture_directory kind
+
+  for kind in liblatearmread libwrappedearly libwrappedearlyblock; do
+    fixture_directory="$(make_fixture "red-$kind")"
+    write_hook "$fixture_directory" armed.sh armed
+    write_hook "$fixture_directory" early.sh "$kind"
+    write_settings "$fixture_directory" PreToolUse armed.sh early.sh
+    expect_check "$kind reads ahead of the arm" 1 early.sh \
+      'comes after its shared payload reader call' -- "$fixture_directory"
+  done
+
+  # The same wrapper called after the arm passes, so the refusals above come
+  # from the order of the calls rather than from the wrapper itself.
+  fixture_directory="$(make_fixture clean-wrappedarmed)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" later.sh libwrappedarmed
+  write_settings "$fixture_directory" PreToolUse armed.sh later.sh
+  expect_check 'a wrapper defined above the arm and called after it passes' 0 clean -- "$fixture_directory"
 }
 
 # --- fail-closed discovery ---------------------------------------------------

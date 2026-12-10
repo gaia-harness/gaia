@@ -31,7 +31,9 @@
 #       one the arm reads.
 #   C2, no write assembled by an expansion. For every name the text assigns
 #       (NAME= or NAME+=, anywhere), each `$NAME` and `${NAME}` has a blank, a
-#       separator, a quote or the text's edge on each side. Every value the
+#       separator or the text's edge on each side, past any quotes and with
+#       backslash-newline pairs removed; the text holds no other `${NAME...}`
+#       form of it and no `${!`. Every value the
 #       arm's binder could give the name (each assignment's value, also cut at
 #       each `;`, `&` or `|`, and each `+=` value appended to every earlier one,
 #       up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES) is non-empty, starts with no
@@ -64,7 +66,7 @@
 #
 # Bash 3.2 compatible.
 
-# The characters that may stand beside an expansion C2 allows, quotes apart.
+# The characters that may stand beside an expansion C2 allows.
 _GAIA_AUTONOMY_CLEARANCE_BOUNDARY=$' \t\n;&|()`<'
 
 # _gaia_autonomy_clearance_operand <word>: rc 0 for every operand but the
@@ -165,46 +167,69 @@ _gaia_autonomy_clearance_arm_forms() {
   [ -z "$joined" ] || [ "$joined" = "$1" ] || _gaia_autonomy_clearance_reads_only "$joined"
 }
 
-# _gaia_autonomy_clearance_is_boundary <character> [quotes]: rc 0 when the
-# character may stand beside an expansion (the start or end of the text when
-# empty); with a second argument, a quote counts too.
+# _gaia_autonomy_clearance_is_boundary <character>: rc 0 when the character may
+# stand beside an expansion (the start or end of the text when empty).
 _gaia_autonomy_clearance_is_boundary() {
   [ -n "$1" ] || return 0
   case "$_GAIA_AUTONOMY_CLEARANCE_BOUNDARY" in *"$1"*) return 0 ;; esac
-  [ -n "${2-}" ] || return 1
-  case "$1" in \" | \') return 0 ;; esac
   return 1
 }
 
 # _gaia_autonomy_clearance_whole_words <text>: rc 0 when every occurrence of
 # `$NAME` (not followed by a name character) and `${NAME}`, for each name in
-# _GAIA_AUTONOMY_CLEARANCE_NAMES, stands as a whole word. It splits the text
-# once and walks one line at a time: on bash 3.2 each pattern cut costs time in
+# _GAIA_AUTONOMY_CLEARANCE_NAMES, stands as a whole word, and the text holds no
+# other `${NAME...}` form of those names and no `${!`. It splits the text once
+# and walks one line at a time: on bash 3.2 each pattern cut costs time in
 # proportion to the string, and a newline is a boundary, so a line's edge reads
-# as the text's edge does.
+# as the text's edge does. A line ending in a backslash is read twice: as it
+# stands, where the backslash is no boundary after a reference, and joined to
+# the next, as the shell removes that pair before it reads an expansion. One
+# with no next line is not a clearance.
 _gaia_autonomy_clearance_whole_words() {
-  local line name reference
+  local line pending=''
   gaia_safe_read_lines "$1" || return 1
   for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
-    case "$line" in *'$'*) ;; *) continue ;; esac
-    for name in ${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}; do
-      for reference in "\$$name" "\${$name}"; do
-        case "$line" in *"$reference"*) _gaia_autonomy_clearance_whole_words_in_line "$line" "$reference" || return 1 ;; esac
-      done
+    case "$line" in *\\)
+      _gaia_autonomy_clearance_line_words "$line" || return 1
+      pending+="${line%\\}"
+      continue
+      ;;
+    esac
+    _gaia_autonomy_clearance_line_words "$pending$line" || return 1
+    pending=''
+  done
+  [ -z "$pending" ]
+}
+
+# _gaia_autonomy_clearance_line_words <line>: the whole-word reading of one line.
+_gaia_autonomy_clearance_line_words() {
+  local line="$1" name reference
+  case "$line" in *'$'*) ;; *) return 0 ;; esac
+  case "$line" in *"\${!"*) return 1 ;; esac
+  for name in ${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}; do
+    case "$line" in *"\${$name"[!\}A-Za-z0-9_]* | *"\${$name") return 1 ;; esac
+    for reference in "\$$name" "\${$name}"; do
+      case "$line" in *"$reference"*) _gaia_autonomy_clearance_whole_words_in_line "$line" "$reference" || return 1 ;; esac
     done
   done
 }
 
+# A quote beside a reference is no boundary of its own, since the shell joins
+# what lies past it into the same word: the first character past the quotes
+# decides.
 _gaia_autonomy_clearance_whole_words_in_line() {
-  local rest="$1" reference="$2" before previous='' next
+  local rest="$1" reference="$2" before previous='' index
   while [[ "$rest" == *"$reference"* ]]; do
     before="${rest%%"$reference"*}"
     rest="${rest#*"$reference"}"
-    [ -z "$before" ] || previous="${before:${#before}-1:1}"
-    next="${rest:0:1}"
-    if [ "${reference:1:1}" = '{' ] || [[ "$next" != [A-Za-z0-9_] ]]; then
-      _gaia_autonomy_clearance_is_boundary "$previous" quotes || return 1
-      _gaia_autonomy_clearance_is_boundary "$next" quotes || return 1
+    index=${#before}
+    while [ "$index" -gt 0 ] && [[ "${before:index-1:1}" == [\"\'] ]]; do index=$((index - 1)); done
+    [ "$index" -eq 0 ] || previous="${before:index-1:1}"
+    if [ "${reference:1:1}" = '{' ] || [[ "${rest:0:1}" != [A-Za-z0-9_] ]]; then
+      index=0
+      while [[ "${rest:index:1}" == [\"\'] ]]; do index=$((index + 1)); done
+      _gaia_autonomy_clearance_is_boundary "$previous" || return 1
+      _gaia_autonomy_clearance_is_boundary "${rest:index:1}" || return 1
     fi
     previous="${reference:${#reference}-1:1}"
   done
