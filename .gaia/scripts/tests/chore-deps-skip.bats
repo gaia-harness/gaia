@@ -465,6 +465,44 @@ predicate_without_temporary_files() {
   [ "$output" = "false" ]
 }
 
+@test "--base: an msw bump does not skip when a carriage return precedes the key" {
+  setup_sandbox_repo
+  commit_file package.json $'{\n\r"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  commit_file package.json $'{\n\r"msw": "3.0.2"\n}'
+  run bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
+  [ "$status" -eq 0 ]
+  [ "$output" = "false" ]
+}
+
+# bats test_tags=protected
+@test "--base: an msw bump does not skip when git config or attributes hide the diff text" {
+  setup_sandbox_repo
+  commit_file package.json $'{\n"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  commit_file package.json $'{\n"msw": "3.0.2"\n}'
+
+  # `true` as a driver prints nothing, so the diff it stands in for is empty.
+  for setting in binary textconv external; do
+    echo "case: $setting"
+    git -C "$SANDBOX" config --unset diff.hidden.textconv || [ "$?" -eq 5 ]
+    case "$setting" in
+      binary) printf 'package.json -diff\n' > "$SANDBOX/.git/info/attributes" ;;
+      textconv)
+        printf 'package.json diff=hidden\n' > "$SANDBOX/.git/info/attributes"
+        git -C "$SANDBOX" config diff.hidden.textconv true
+        ;;
+      external)
+        rm "$SANDBOX/.git/info/attributes"
+        git -C "$SANDBOX" config diff.external true
+        ;;
+    esac
+    run bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
+    [ "$status" -eq 0 ]
+    [ "$output" = "false" ]
+  done
+}
+
 @test "tests.yml 'Check chore-deps title': a manifest-only diff skips unless it changes the msw entry" {
   body="$(extract_step_body "$REPO_ROOT/.github/workflows/tests.yml" "Check chore-deps title")"
   [ -n "$body" ]
