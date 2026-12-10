@@ -231,6 +231,17 @@ setup_chromatic_sandbox() {
   [ "$(field "$result" skip)" = "false" ]
 }
 
+# bats test_tags=protected
+@test "chromatic.yml: a predicate that prints nothing does not skip" {
+  body="$(extract_step_body "$REPO_ROOT/.github/workflows/chromatic.yml" "Check chore-deps commit")"
+  [ -n "$body" ]
+  setup_chromatic_sandbox
+  : > "$SANDBOX/.gaia/scripts/chore-deps-skip.sh"
+  result="$(run_step_capture "$body" "DEFAULT_BRANCH=main" "REF_NAME=feature" "BEFORE=")"
+  [ "$(field "$result" exit_status)" -eq 0 ]
+  [ "$(field "$result" skip)" = "false" ]
+}
+
 @test "chromatic.yml: a manifest-only last commit on a branch whose earlier commit changed app/ does not skip" {
   body="$(extract_step_body "$REPO_ROOT/.github/workflows/chromatic.yml" "Check chore-deps commit")"
   [ -n "$body" ]
@@ -448,7 +459,8 @@ predicate_without_temporary_files() {
   commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.1"\n}'
   base="$(git -C "$SANDBOX" rev-parse HEAD)"
   commit_file package.json $'{\n"author": "\xff",\n"msw": "3.0.2"\n}'
-  run env LC_ALL=en_US.UTF-8 bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
+  # stderr apart: where the locale is not installed, bash warns there.
+  run --separate-stderr env LC_ALL=en_US.UTF-8 bash "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" --base "$base" 'chore(deps): bump msw'
   [ "$status" -eq 0 ]
   [ "$output" = "false" ]
 }

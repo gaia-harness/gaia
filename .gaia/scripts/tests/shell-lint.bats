@@ -198,6 +198,37 @@ gate_pass_headers() {
   grep -qF -- "shell-lint passed" <<<"$output"
 }
 
+# bats test_tags=protected
+@test "shell-lint.yml's install step refuses a pin or digest that tests.yml does not carry" {
+  local workflow="$REPO_ROOT/.github/workflows/shell-lint.yml"
+  local sandbox="$BATS_TEST_TMPDIR/sandbox" step="$BATS_TEST_TMPDIR/step.sh"
+  local version digest name
+  awk '
+    $0 == "        name: Install shellcheck (pinned + digest-verified)" { found = 1; next }
+    found && !inrun && $0 == "        run: |" { inrun = 1; next }
+    inrun && NF && !/^          / { exit }
+    inrun { sub(/^          /, ""); print }
+  ' "$workflow" >"$step"
+  [ -s "$step" ]
+  version="$(sed -n "s/^ *SHELLCHECK_VERSION: '\(.*\)'$/\1/p" "$workflow")"
+  digest="$(sed -n "s/^ *SHELLCHECK_SHA256: '\(.*\)'$/\1/p" "$workflow")"
+  [ -n "$version" ]
+  [ -n "$digest" ]
+  mkdir -p "$sandbox/.gaia/tests" "$sandbox/.github/workflows"
+  cp "$GATE" "$sandbox/.gaia/tests/shell-lint.sh"
+  # A guard that lets drift through reaches the download: keep it off the network.
+  printf '#!/usr/bin/env bash\nexit 99\n' >"$STUB_DIRECTORY/curl"
+  chmod +x "$STUB_DIRECTORY/curl"
+
+  for name in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
+    echo "case: $name drifts in tests.yml"
+    sed "s/^\( *${name}: '\)[^']*'/\10'/" "$REPO_ROOT/.github/workflows/tests.yml" >"$sandbox/.github/workflows/tests.yml"
+    run env PATH="$STUB_DIRECTORY:$PATH" SHELLCHECK_VERSION="$version" SHELLCHECK_SHA256="$digest" \
+      bash -c 'cd "$1" && bash -e "$2"' _ "$sandbox" "$step"
+    [ "$status" -eq 1 ]
+    grep -qF -- "shellcheck pin drift: $name is" <<<"$output"
+  done
+}
 
 @test "--paths-from narrows the shellcheck passes to the tracked files it lists" {
   local overrides=() line listed_script="$THIS_DIRECTORY/../bats-suites-for-change.sh"

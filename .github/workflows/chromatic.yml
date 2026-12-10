@@ -137,6 +137,7 @@ jobs:
           # gaia:maintainer-only:start
           [ "${RELEASE_FAST_PATH:-}" != true ] || skip=true
           # gaia:maintainer-only:end
+          [ "$skip" = true ] || skip=false # gates run only on `false`
           echo "skip=${skip}" >> "$GITHUB_OUTPUT"
       # Git-mode paths-filter diffs a pull request from the base branch tip, so
       # a branch behind `main` would see everything `main` changed since the
