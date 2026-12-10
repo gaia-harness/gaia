@@ -193,12 +193,9 @@ finding_text() {
   jq -r '[.. | strings] | join("\n")' "$1" 2>/dev/null
 }
 
-# class_is_well_formed <class>: the CLI owns the class vocabulary, widened by
-# the project's .gaia/finding-classes.json in the caller's checkout; for filing
-# it also accepts an unseeded closed-bucket slug, the out-of-scope fallback
-# included. A CLI that cannot run, or a malformed project vocabulary, answers
-# malformed for every class, so every finding is security-class
-# (`class-malformed`).
+# class_is_well_formed <class>: asks the CLI in its --filing mode, which reads
+# the project's .gaia/finding-classes.json from the caller's checkout. The
+# header's `screen` section says what passes and what a failed check answers.
 class_is_well_formed() {
   "$script_directory/../cli/gaia" finding-class --filing "$1" >/dev/null 2>&1
 }

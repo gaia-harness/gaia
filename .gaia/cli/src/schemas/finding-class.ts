@@ -16,9 +16,9 @@
  *   oracle: `isOracleFindingClass` stays false for it.
  * - Holistic / rule / workflow subagent buckets carry a CLOSED controlled
  *   vocabulary (the `as const` unions below). A holistic, rule, or workflow
- *   finding only becomes a countable class once it has a seeded member; an
- *   unseeded member is rejected, so free-text drift is never counted as its own
- *   class: the tally counts it under `holistic/unclassified`.
+ *   finding only becomes a countable class once it has a seeded member:
+ *   `isValidFindingClass` rejects an unseeded one, and the tally counts it
+ *   under `holistic/unclassified`.
  * - A project extends both through `.gaia/finding-classes.json`: extra closed
  *   classes and extra open oracle prefixes, read by
  *   `readProjectFindingClasses` and passed as an optional vocabulary.
