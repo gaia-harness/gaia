@@ -3,6 +3,7 @@ globs:
   - ".gaia/**/*.sh"
   - ".gaia/**/*.bats"
   - ".gaia/scripts/lib/*.awk"
+  - ".gaia/tests/helpers/*.jq"
   - ".claude/hooks/**/*.sh"
   - ".github/**/*.sh"
   - ".github/**/*.bats"
