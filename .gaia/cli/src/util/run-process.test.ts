@@ -105,9 +105,8 @@ describe('runGhAsync wrapper', () => {
       );
 
       // Under load the deadline can kill the shim before it writes its pid, or
-      // after `>` creates the file but before `echo` fills it. A shim that was
-      // never killed writes its pid within this wait, so a file still empty at
-      // its end means the kill came first.
+      // after `>` creates the file but before `echo` fills it; a missing or
+      // empty file then means there is no pid to probe.
       const readPid = (): number | undefined => {
         try {
           const pid = Number.parseInt(readFileSync(pidFile, 'utf8'), 10);

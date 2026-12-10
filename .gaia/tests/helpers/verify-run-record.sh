@@ -1,11 +1,10 @@
 # shellcheck shell=bash
-# File-wide: the runner's globals are assigned and read in the runner.
+# File-wide: it reads globals the runner assigns, and assigns globals the runner reads.
 # shellcheck disable=SC2154,SC2034
 #
 # Private to .gaia/tests/verify-harness.sh: collects the fields of the run
-# record the runner assembles (verify-run-record.jq shapes it) and appends to
-# <main-root>/.gaia/local/protected/verify-runs/runs.jsonl for each branch and
-# round run. Nothing here assembles or writes a record. Defines functions only.
+# record, which the runner assembles and appends (its "Run record" header
+# owns when and where). Defines functions only.
 # Every collector prints an empty reading rather than failing, so a host without
 # a tool records null for that field and the run itself is never affected.
 #
