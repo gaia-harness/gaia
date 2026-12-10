@@ -431,6 +431,23 @@ CASES
   done
 }
 
+# A branch that rewrites its own path classes so its app change reads as out of
+# scope must not clear itself: the gate classifies by the merge base's copy.
+# The branch's copy is proven to unlabel the app path, so the deny comes from
+# the base's classes alone.
+# bats test_tags=protected
+@test "a branch that widens its own outOfScope classes still needs an audit record" {
+  local widened
+  widened="$(jq -c '.outOfScope += ["apps/**"] | .maintainerAudited = ((.maintainerAudited // []) - [".gaia/audit/**"])' "$REPO/.gaia/audit/path-classes.json")"
+  mgf_commit ".gaia/audit/path-classes.json" "$widened" "apps/web/app/x.ts" "export const x = 1"
+  mgf_record 12 false "chore: x" ".gaia/audit/path-classes.json" "apps/web/app/x.ts"
+  [ -z "$(bash "$REPO/.gaia/scripts/resolve-audit-members.sh" --root "$REPO")" ] || { echo "the widened branch copy still labels the change; the case proves nothing" >&2; return 1; }
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for a self-widened change" >&2; return 1; }
+}
+
 # class_sample <glob>: one path the glob matches, derived from the glob itself
 # so no class is retyped here: `**/` drops, `**` and `*` become a name.
 class_sample() {

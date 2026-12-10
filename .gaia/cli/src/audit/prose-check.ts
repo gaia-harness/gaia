@@ -62,9 +62,15 @@ const unchecked = (context: FlowContext, why: string): Finding[] => {
   return [];
 };
 
+/** A park whose reason fits the record's one-line field. */
+export const park = (reason: string): AuditStop =>
+  new AuditStop('parked', reason.slice(0, 300));
+
 /**
  * Writes the neighbours of `range` (prose elsewhere naming its literals) for
- * the check; the file lists none when the merge base has no lister or it fails.
+ * the check; the file lists none when the merge base has no lister. A lister
+ * that fails parks: a check without the neighbours it should read would pass
+ * prose that contradicts them.
  */
 const writeNeighbours = (
   context: FlowContext,
@@ -72,15 +78,20 @@ const writeNeighbours = (
   step: string
 ): string => {
   const file = path.join(context.auditFolder, `${step}-neighbours.json`);
+  const lister = path.join(
+    context.machineryRoot,
+    '.gaia/scripts/prose-neighbours.mjs'
+  );
+
+  if (context.effects.readFile(lister) === undefined) {
+    context.effects.writeFile(file, '{"neighbours": []}\n');
+
+    return file;
+  }
+
   const listed = context.effects.run(
     'node',
-    [
-      path.join(context.machineryRoot, '.gaia/scripts/prose-neighbours.mjs'),
-      '--root',
-      context.root,
-      '--range',
-      range,
-    ],
+    [lister, '--root', context.root, '--range', range],
     {timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS}
   );
 
@@ -90,12 +101,13 @@ const writeNeighbours = (
       kind: 'prose-neighbours-failed',
       step,
     });
+
+    throw park(
+      `the prose neighbours lister failed (exit ${listed.exitCode}) on ${range}, so the prose check cannot read the prose its change could contradict`
+    );
   }
 
-  context.effects.writeFile(
-    file,
-    listed.exitCode === 0 ? listed.stdout : '{"neighbours": []}\n'
-  );
+  context.effects.writeFile(file, listed.stdout);
 
   return file;
 };
@@ -155,10 +167,6 @@ const check = async (
 
   return found;
 };
-
-/** A park whose reason fits the record's one-line field. */
-export const park = (reason: string): AuditStop =>
-  new AuditStop('parked', reason.slice(0, 300));
 
 /** Why a prose fix that committed nothing parks the run. */
 const uncommittedReason = ({abandoned}: FixOutcome): string => {

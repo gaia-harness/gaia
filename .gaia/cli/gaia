@@ -30236,6 +30236,7 @@ var changedPaths2 = (context, range) => {
 };
 
 // src/audit/comment-strip.ts
+var codeWeight = (code) => code.replaceAll(/\s/g, "").length;
 var REGEX_PRECEDER = /^$|[(,=:[!&|?{};+\-*%<>~^]$/;
 var REGEX_KEYWORD = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
 var keep = (state, end) => {
@@ -30300,12 +30301,13 @@ var readRegex = (state) => {
   return keepLiteral(state, cursor);
 };
 var readComment = (state, isBlock) => {
-  const { comments, index, text } = state;
+  const { anchors, code, comments, index, text } = state;
   const close = isBlock ? text.indexOf("*/", index + 2) : text.indexOf("\n", index);
   if (isBlock && close === -1) return false;
   const end = isBlock ? close + 2 : close === -1 ? text.length : close;
   const comment = text.slice(index, end);
   comments.push(comment);
+  anchors.push(codeWeight(code));
   if (isBlock) state.code += comment.includes("\n") ? "\n" : " ";
   state.index = end;
   return true;
@@ -30342,6 +30344,7 @@ var readScriptToken = (state) => {
 var collapseLines = (code) => code.split("\n").map((line) => line.replaceAll(/\s+/g, " ").trim()).filter((line) => line !== "").join("\n");
 var stripScript = (text) => {
   const state = {
+    anchors: [],
     braces: 0,
     code: "",
     comments: [],
@@ -30354,6 +30357,7 @@ var stripScript = (text) => {
     if (!readScriptToken(state)) return void 0;
   }
   return state.templates.length === 0 ? {
+    anchors: state.anchors,
     code: [collapseLines(state.code), ...state.literals].join("\0"),
     comments: state.comments
   } : void 0;
@@ -30402,7 +30406,10 @@ var readShellLine = (state, line) => {
   const wasContinued = state.isContinuation;
   const scan = scanShellLine(line, state.quote, state);
   state.quote = scan.quote;
-  if (scan.comment !== void 0) state.comments.push(scan.comment);
+  if (scan.comment !== void 0) {
+    state.comments.push(scan.comment);
+    state.anchors.push(codeWeight(state.kept.join("")) + codeWeight(scan.code));
+  }
   state.heredoc = heredocOpened(scan);
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
   state.isWordOpen = state.isContinuation && leavesWordOpen(scan.code, state.isWordOpen);
@@ -30412,6 +30419,7 @@ var stripShell = (text) => {
   const lines2 = text.split("\n");
   const bodyStart = text.startsWith("#!") ? 1 : 0;
   const state = {
+    anchors: [],
     comments: [],
     isContinuation: false,
     isWordOpen: false,
@@ -30425,7 +30433,11 @@ var stripShell = (text) => {
       if (line.replace(/^\t+/, "") === state.heredoc) state.heredoc = void 0;
     }
   }
-  return state.heredoc === void 0 && state.quote === void 0 ? { code: state.kept.join("\n"), comments: state.comments } : void 0;
+  return state.heredoc === void 0 && state.quote === void 0 ? {
+    anchors: state.anchors,
+    code: state.kept.join("\n"),
+    comments: state.comments
+  } : void 0;
 };
 var scanYamlLine = (line) => {
   let quote;
@@ -30443,12 +30455,20 @@ var scanYamlLine = (line) => {
 };
 var BLOCK_SCALAR_START = /(?::|^\s*-)\s*[|>][+-]?\d*\s*$/;
 var isBlockBody = (line, indent2, blockIndent) => blockIndent !== void 0 && (line.trim() === "" || indent2 > blockIndent);
-var keepYamlLine = (scan, { comments, kept }) => {
-  if (scan.comment !== void 0) comments.push(scan.comment);
+var keepYamlLine = (scan, {
+  anchors,
+  comments,
+  kept
+}) => {
+  if (scan.comment !== void 0) {
+    comments.push(scan.comment);
+    anchors.push(codeWeight(kept.join("")) + codeWeight(scan.code));
+  }
   const code = scan.code.trimEnd();
   if (code !== "" || scan.comment === void 0) kept.push(code);
 };
 var stripYaml = (text) => {
+  const anchors = [];
   const comments = [];
   const kept = [];
   let blockIndent;
@@ -30460,10 +30480,10 @@ var stripYaml = (text) => {
       const scan = scanYamlLine(line);
       if (scan === void 0) return void 0;
       blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent2 : void 0;
-      keepYamlLine(scan, { comments, kept });
+      keepYamlLine(scan, { anchors, comments, kept });
     }
   }
-  return { code: kept.join("\n"), comments };
+  return { anchors, code: kept.join("\n"), comments };
 };
 
 // src/audit/prose-only.ts
@@ -30481,22 +30501,10 @@ var stripperFor = (file2) => {
   if (YAML_FAMILY.test(file2)) return stripYaml;
   return void 0;
 };
-var changedComments = (before, after) => {
-  const counts = /* @__PURE__ */ new Map();
-  for (const comment of before) {
-    counts.set(comment, (counts.get(comment) ?? 0) + 1);
-  }
-  const added = after.filter((comment) => {
-    const count = counts.get(comment) ?? 0;
-    if (count > 0) counts.set(comment, count - 1);
-    return count === 0;
-  });
-  const removed = [...counts].flatMap(
-    ([comment, count]) => Array.from({ length: count }, () => comment)
-  );
-  return [...added, ...removed];
-};
 var isDirective = (file2, comment) => DIRECTIVE.test(comment) || JAVASCRIPT_FAMILY.test(file2) && JSDOC_TYPE.test(comment);
+var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
+  (comment, index) => isDirective(file2, comment) ? [`${stripped.anchors[index] ?? -1}\0${comment}`] : []
+).toSorted((left, right) => left.localeCompare(right));
 var whyNotProse = ({
   after,
   before,
@@ -30523,9 +30531,7 @@ var whyNotProse = ({
   if (old.code !== current.code) {
     return `${file2} changes code`;
   }
-  return changedComments(old.comments, current.comments).some(
-    (comment) => isDirective(file2, comment)
-  ) ? `${file2} changes a directive comment` : void 0;
+  return directiveKeys(file2, old).join("\n") === directiveKeys(file2, current).join("\n") ? void 0 : `${file2} changes a directive comment`;
 };
 
 // src/audit/tier.ts
@@ -31928,17 +31934,20 @@ var unchecked = (context, why) => {
   logEvent(context, { kind: "prose-check-failed", why });
   return [];
 };
+var park = (reason) => new AuditStop("parked", reason.slice(0, 300));
 var writeNeighbours = (context, range, step) => {
   const file2 = path25.join(context.auditFolder, `${step}-neighbours.json`);
+  const lister = path25.join(
+    context.machineryRoot,
+    ".gaia/scripts/prose-neighbours.mjs"
+  );
+  if (context.effects.readFile(lister) === void 0) {
+    context.effects.writeFile(file2, '{"neighbours": []}\n');
+    return file2;
+  }
   const listed = context.effects.run(
     "node",
-    [
-      path25.join(context.machineryRoot, ".gaia/scripts/prose-neighbours.mjs"),
-      "--root",
-      context.root,
-      "--range",
-      range
-    ],
+    [lister, "--root", context.root, "--range", range],
     { timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS }
   );
   if (listed.exitCode !== 0) {
@@ -31947,11 +31956,11 @@ var writeNeighbours = (context, range, step) => {
       kind: "prose-neighbours-failed",
       step
     });
+    throw park(
+      `the prose neighbours lister failed (exit ${listed.exitCode}) on ${range}, so the prose check cannot read the prose its change could contradict`
+    );
   }
-  context.effects.writeFile(
-    file2,
-    listed.exitCode === 0 ? listed.stdout : '{"neighbours": []}\n'
-  );
+  context.effects.writeFile(file2, listed.stdout);
   return file2;
 };
 var check2 = async (context, range, step) => {
@@ -31995,7 +32004,6 @@ var check2 = async (context, range, step) => {
   logEvent(context, { findings: found.length, kind: "prose-check", range, step });
   return found;
 };
-var park = (reason) => new AuditStop("parked", reason.slice(0, 300));
 var uncommittedReason = ({ abandoned }) => {
   if (abandoned?.guard?.kind === "needs-code") {
     return `the prose fix needs a code change, so it needs the full audit path: ${abandoned.guard.why}`;

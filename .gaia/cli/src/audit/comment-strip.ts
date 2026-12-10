@@ -6,9 +6,14 @@
 /**
  * A file's code with its comments taken out, and the comments. The code is
  * canonical: two texts differing only in comments and in whitespace that
- * carries no meaning in the language give the same string.
+ * carries no meaning in the language give the same string. `anchors[i]` places
+ * `comments[i]` in that code: the count of non-whitespace code characters
+ * before it, so a comment moved past code gets a new anchor and one moved only
+ * across whitespace keeps it.
  */
-export type Stripped = {code: string; comments: string[]};
+export type Stripped = {anchors: number[]; code: string; comments: string[]};
+
+const codeWeight = (code: string): number => code.replaceAll(/\s/g, '').length;
 
 // The last code character after which a `/` starts a regular expression, not
 // a division; an empty string is the start of the file.
@@ -17,6 +22,7 @@ const REGEX_KEYWORD =
   /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
 
 type ScriptState = {
+  anchors: number[];
   braces: number;
   code: string;
   comments: string[];
@@ -115,7 +121,7 @@ const readRegex = (state: ScriptState): boolean => {
 };
 
 const readComment = (state: ScriptState, isBlock: boolean): boolean => {
-  const {comments, index, text} = state;
+  const {anchors, code, comments, index, text} = state;
   const close =
     isBlock ? text.indexOf('*/', index + 2) : text.indexOf('\n', index);
 
@@ -129,6 +135,7 @@ const readComment = (state: ScriptState, isBlock: boolean): boolean => {
   const comment = text.slice(index, end);
 
   comments.push(comment);
+  anchors.push(codeWeight(code));
   // A block comment separates tokens, and one spanning lines is also the line
   // break automatic semicolon insertion reads; a line comment ends at its
   // newline.
@@ -195,6 +202,7 @@ const collapseLines = (code: string): string =>
 /** JavaScript and TypeScript: strings, templates and regexes kept, comments taken out. */
 export const stripScript = (text: string): Stripped | undefined => {
   const state: ScriptState = {
+    anchors: [],
     braces: 0,
     code: '',
     comments: [],
@@ -210,6 +218,7 @@ export const stripScript = (text: string): Stripped | undefined => {
 
   return state.templates.length === 0 ?
       {
+        anchors: state.anchors,
         code: [collapseLines(state.code), ...state.literals].join('\u0000'),
         comments: state.comments,
       }
@@ -287,6 +296,7 @@ const heredocOpened = (scan: LineScan): string | undefined =>
   : undefined;
 
 type ShellState = {
+  anchors: number[];
   comments: string[];
   heredoc?: string;
   isContinuation: boolean;
@@ -315,7 +325,11 @@ const readShellLine = (state: ShellState, line: string): void => {
   const scan = scanShellLine(line, state.quote, state);
 
   state.quote = scan.quote;
-  if (scan.comment !== undefined) state.comments.push(scan.comment);
+
+  if (scan.comment !== undefined) {
+    state.comments.push(scan.comment);
+    state.anchors.push(codeWeight(state.kept.join('')) + codeWeight(scan.code));
+  }
   state.heredoc = heredocOpened(scan);
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
   state.isWordOpen =
@@ -333,6 +347,7 @@ export const stripShell = (text: string): Stripped | undefined => {
   const lines = text.split('\n');
   const bodyStart = text.startsWith('#!') ? 1 : 0;
   const state: ShellState = {
+    anchors: [],
     comments: [],
     isContinuation: false,
     isWordOpen: false,
@@ -349,7 +364,11 @@ export const stripShell = (text: string): Stripped | undefined => {
   }
 
   return state.heredoc === undefined && state.quote === undefined ?
-      {code: state.kept.join('\n'), comments: state.comments}
+      {
+        anchors: state.anchors,
+        code: state.kept.join('\n'),
+        comments: state.comments,
+      }
     : undefined;
 };
 
@@ -388,9 +407,16 @@ const isBlockBody = (
 
 const keepYamlLine = (
   scan: LineScan,
-  {comments, kept}: {comments: string[]; kept: string[]}
+  {
+    anchors,
+    comments,
+    kept,
+  }: {anchors: number[]; comments: string[]; kept: string[]}
 ): void => {
-  if (scan.comment !== undefined) comments.push(scan.comment);
+  if (scan.comment !== undefined) {
+    comments.push(scan.comment);
+    anchors.push(codeWeight(kept.join('')) + codeWeight(scan.code));
+  }
 
   const code = scan.code.trimEnd();
 
@@ -404,6 +430,7 @@ const keepYamlLine = (
  * holding nothing but a comment are dropped.
  */
 export const stripYaml = (text: string): Stripped | undefined => {
+  const anchors: number[] = [];
   const comments: string[] = [];
   const kept: string[] = [];
   let blockIndent: number | undefined;
@@ -418,9 +445,9 @@ export const stripYaml = (text: string): Stripped | undefined => {
 
       if (scan === undefined) return undefined;
       blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent : undefined;
-      keepYamlLine(scan, {comments, kept});
+      keepYamlLine(scan, {anchors, comments, kept});
     }
   }
 
-  return {code: kept.join('\n'), comments};
+  return {anchors, code: kept.join('\n'), comments};
 };

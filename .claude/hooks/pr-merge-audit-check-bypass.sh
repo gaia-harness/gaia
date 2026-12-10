@@ -216,8 +216,9 @@ gate_resolve_base() {
 
 # Out-of-scope bypass: accept the merge when every file this PR changes lives
 # on a surface outside audit scope, so there is nothing to audit and no audit
-# record is required. The classes live in .gaia/audit/path-classes.json, read
-# by the shared classifier the resolver uses too.
+# record is required. The classes are the merge base's
+# .gaia/audit/path-classes.json, read by the shared classifier the resolver
+# uses too.
 #
 # Evaluated fail-closed: the diff base must resolve, the diff must be non-empty
 # OR its emptiness must be decisive under gate_empty_is_decisive above, and
@@ -232,6 +233,20 @@ gate_resolve_base() {
 # Sets $out_of_scope_unbound when every changed path is out of scope and only
 # the command binding fails, for the same reason $chore_deps_unbound exists.
 out_of_scope_unbound=0
+
+# gate_scope_init_from_base: recompile the classifier from $gate_base's copy of
+# the path classes. Returns 1 when that copy is absent or unreadable.
+gate_scope_init_from_base() {
+  local base_classes status=0
+  base_classes="$(mktemp)" || return 1
+  if ! git -C "$tree_root" show "${gate_base}:.gaia/audit/path-classes.json" > "$base_classes" 2>/dev/null \
+    || ! audit_scope_init "$tree_root" "$base_classes" 2>/dev/null; then
+    status=1
+  fi
+  rm -f "$base_classes"
+  return "$status"
+}
+
 check_out_of_scope_pr() {
   # The merge base scopes the diff to THIS PR's changes, not unrelated drift
   # already on the base branch.
@@ -244,6 +259,11 @@ check_out_of_scope_pr() {
   # never an empty change set, so it denies here rather than reaching the
   # emptiness arm below.
   changed="$(audit_provenance_changed_files "$tree_root" "$gate_base")" || return 1
+
+  # Classify by the merge base's path classes, never the branch's: a branch
+  # that rewrote its own copy could otherwise declare its own change out of
+  # scope. A base with no readable copy answers nothing, so the record decides.
+  gate_scope_init_from_base || return 1
 
   # Arm the classifier against the same base: a release-bookkeeping change
   # leaves its paths unlabeled only once the release context has seen it.

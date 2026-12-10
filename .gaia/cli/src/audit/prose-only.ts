@@ -36,30 +36,22 @@ const stripperFor = (
   return undefined;
 };
 
-/** Comments on one side and not the other, each counted. */
-const changedComments = (
-  before: readonly string[],
-  after: readonly string[]
-): string[] => {
-  const counts = new Map<string, number>();
+const isDirective = (file: string, comment: string): boolean =>
+  DIRECTIVE.test(comment) ||
+  (JAVASCRIPT_FAMILY.test(file) && JSDOC_TYPE.test(comment));
 
-  for (const comment of before) {
-    counts.set(comment, (counts.get(comment) ?? 0) + 1);
-  }
-
-  const added = after.filter((comment) => {
-    const count = counts.get(comment) ?? 0;
-
-    if (count > 0) counts.set(comment, count - 1);
-
-    return count === 0;
-  });
-  const removed = [...counts].flatMap(([comment, count]) =>
-    Array.from({length: count}, () => comment)
-  );
-
-  return [...added, ...removed];
-};
+/**
+ * A side's directive comments, each keyed by its anchor too: a directive
+ * applies to the code beside it, so the same text moved past code is a change.
+ */
+const directiveKeys = (file: string, stripped: Stripped): string[] =>
+  stripped.comments
+    .flatMap((comment, index) =>
+      isDirective(file, comment) ?
+        [`${stripped.anchors[index] ?? -1}\u0000${comment}`]
+      : []
+    )
+    .toSorted((left, right) => left.localeCompare(right));
 
 /** One changed file, as the proof reads it: undefined text is an absent side. */
 export type ProseCandidate = {
@@ -68,10 +60,6 @@ export type ProseCandidate = {
   file: string;
   isInstruction: boolean;
 };
-
-const isDirective = (file: string, comment: string): boolean =>
-  DIRECTIVE.test(comment) ||
-  (JAVASCRIPT_FAMILY.test(file) && JSDOC_TYPE.test(comment));
 
 /** Why one changed file is not prose only, or undefined when it is. */
 export const whyNotProse = ({
@@ -109,10 +97,9 @@ export const whyNotProse = ({
   }
 
   return (
-      changedComments(old.comments, current.comments).some((comment) =>
-        isDirective(file, comment)
-      )
+      directiveKeys(file, old).join('\n') ===
+        directiveKeys(file, current).join('\n')
     ) ?
-      `${file} changes a directive comment`
-    : undefined;
+      undefined
+    : `${file} changes a directive comment`;
 };

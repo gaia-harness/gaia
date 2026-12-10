@@ -1,8 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import type {ProcessResult} from '../../util/run-process.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
 
 const PROMPT = '/machinery/.gaia/audit/prompts/prose-check.md';
@@ -114,4 +115,61 @@ describe('runProseCheck', () => {
       ]);
     }
   );
+});
+
+describe('the prose check neighbours', () => {
+  const LISTER = '/machinery/.gaia/scripts/prose-neighbours.mjs';
+  const NEIGHBOURS = '{"neighbours": [{"file": "wiki/a.md"}]}\n';
+
+  // A tree at head-2 with the prompt and the lister present; `lister` answers
+  // the lister's run.
+  const withLister = (
+    lister: ProcessResult
+  ): {calls: string[]; context: FlowContext; files: Map<string, string>} => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.command === 'node') return lister;
+
+        return call.command === 'git' && call.args.includes('rev-parse') ?
+            ok('head-2\n')
+          : undefined;
+      },
+    });
+
+    effects.files.set(PROMPT, 'Read `git diff {{RANGE}}`.');
+    effects.files.set(LISTER, '');
+
+    const calls: string[] = [];
+    const context = flowContext(effects, async (spec) => {
+      calls.push(spec.step);
+
+      return {
+        isOk: true,
+        isRateLimited: false,
+        result: '',
+        structured: {findings: []},
+      } as CallResult;
+    });
+
+    return {calls, context, files: effects.files};
+  };
+
+  test('a lister that fails parks before the check runs', async () => {
+    const {calls, context} = withLister(fail('cannot read', 3));
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'the prose neighbours lister failed (exit 3) on head-1..head-2'
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test("the check reads the lister's answer", async () => {
+    const {calls, context, files} = withLister(ok(NEIGHBOURS));
+
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(calls).toEqual(['prose-check-head-1']);
+    expect(
+      [...files].filter(([file]) => file.endsWith('-neighbours.json'))
+    ).toEqual([[expect.any(String), NEIGHBOURS]]);
+  });
 });

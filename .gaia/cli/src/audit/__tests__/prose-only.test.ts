@@ -37,6 +37,12 @@ describe('whyNotProse: changes that are prose only', () => {
       'a:\n  # new\n  b: 1\n',
     ],
     [
+      'a directive moved only across a blank line',
+      'a.ts',
+      '// eslint-disable-next-line no-console -- x\n\nconst a = 1;\n',
+      '\n// eslint-disable-next-line no-console -- x\nconst a = 1;\n',
+    ],
+    [
       'shell re-indentation around a comment',
       'a.sh',
       'if x; then\n  run\nfi\n',
@@ -93,6 +99,27 @@ describe('whyNotProse: changes that are not', () => {
       'echo hi\n',
       '# shellcheck disable=SC2086\necho hi\n',
       'a.sh changes a directive comment',
+    ],
+    [
+      'a lint directive moved to another line',
+      'a.ts',
+      '// eslint-disable-next-line no-console -- x\nconst a = 1;\nconst b = 2;\n',
+      'const a = 1;\n// eslint-disable-next-line no-console -- x\nconst b = 2;\n',
+      'a.ts changes a directive comment',
+    ],
+    [
+      'a shellcheck directive moved to another command',
+      'a.sh',
+      '# shellcheck disable=SC2086\necho $a\necho $b\n',
+      'echo $a\n# shellcheck disable=SC2086\necho $b\n',
+      'a.sh changes a directive comment',
+    ],
+    [
+      'a YAML directive moved to another key',
+      'a.yml',
+      '# gaia-lint-ignore x: y\na: 1\nb: 2\n',
+      'a: 1\n# gaia-lint-ignore x: y\nb: 2\n',
+      'a.yml changes a directive comment',
     ],
     [
       'a heredoc body',
