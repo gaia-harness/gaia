@@ -24,7 +24,6 @@ setup() {
   source "$REPO_ROOT/.gaia/tests/distribution/lib/crossed-fixture.sh"
   CLI_DIR="$REPO_ROOT/.gaia/cli"
   CONFIG_INVALID=30
-  WEB_LENSES='react-patterns,translation,accessibility,project-specific-rules,security'
   if [ -n "${GAIA_CROSSING_CLI:-}" ]; then
     GAIA="$GAIA_CROSSING_CLI"
   else
@@ -232,81 +231,6 @@ classify_after() {
   [[ "$(reason_of 'feat: web panel')" == *'source-bearing path'* ]]
   [[ "$(reason_of 'feat: mobile panel')" == *'source-bearing path'* ]]
   [[ "$(reason_of 'feat: api panel')" == *'defer to human review'* ]]
-}
-
-# ========== web lenses ==========
-
-# build_review_branch <dir>: pushes the fixture to a bare origin, carrying the
-# resolver and its libraries, then branches with one change per member.
-build_review_branch() {
-  local dir="$1" origin="$BATS_TEST_TMPDIR/origin.git" web_path="$2"
-  mkdir -p "$dir/.claude/hooks" "$dir/.github"
-  cp -R "$REPO_ROOT/.claude/hooks/lib" "$dir/.claude/hooks/lib"
-  cp -R "$REPO_ROOT/.gaia/scripts" "$dir/.gaia/scripts"
-  cp -R "$REPO_ROOT/.github/audit" "$dir/.github/audit"
-  git -C "$dir" add -A
-  git -C "$dir" commit -q -m 'resolver machinery'
-  git init -q --bare -b main "$origin"
-  git -C "$dir" remote add origin "$origin"
-  git -C "$dir" push -q origin main
-  git -C "$dir" fetch -q origin
-  git -C "$dir" checkout -q -b feature
-  mkdir -p "$dir/$web_path/app" "$dir/apps/mobile/src" "$dir/packages/shared/src" "$dir/infra"
-  printf 'export const Panel = () => t("hello");\n' >"$dir/$web_path/app/panel.tsx"
-  printf 'export const Panel = () => t("hello");\n' >"$dir/apps/mobile/src/panel.tsx"
-  printf 'export const shared = 1;\n' >"$dir/packages/shared/src/index.ts"
-  printf 'resource "x" "y" {}\n' >"$dir/infra/main.tf"
-  printf 'echo hi\n' >"$dir/infra/run.sh"
-  git -C "$dir" add -A
-  git -C "$dir" commit -q -m change
-}
-
-resolve_scope() {
-  run --separate-stderr bash "$1/.gaia/scripts/audit-resolve-scope.sh" --member code-audit-frontend --root "$1" \
-    --skip-full-base --eligibility --review-path '*.ts' --review-path '*.tsx' --specialists </dev/null
-}
-
-has_line() {
-  printf '%s\n' "$output" | grep -qxF -- "$1"
-}
-
-# assert_lenses_follow_stack <dir> <web path>
-assert_lenses_follow_stack() {
-  local dir="$1" web_path="$2"
-  build_review_branch "$dir" "$web_path"
-  resolve_scope "$dir"
-  [ "$status" -eq 0 ]
-  has_line "LENSES=$web_path/app/panel.tsx"$'\t'"$WEB_LENSES"
-  has_line "LENSES=apps/mobile/src/panel.tsx"$'\t'security
-  has_line "LENSES=packages/shared/src/index.ts"$'\t'security
-  has_line "LENSES=infra/main.tf"$'\t'security
-  has_line "LENSES=infra/run.sh"$'\t'security
-  has_line "SPECIALIST=react-patterns tsx:$web_path/app/panel.tsx"
-  has_line "SPECIALIST=translation i18n-signal:$web_path/app/panel.tsx"
-  if printf '%s\n' "$output" | grep -F 'SPECIALIST=react-patterns' | grep -qF apps/mobile; then return 1; fi
-  if printf '%s\n' "$output" | grep -F 'SPECIALIST=translation' | grep -qF apps/mobile; then return 1; fi
-}
-
-@test "web lenses: only web-stack members take them, security everywhere (default, storefront, two-web)" {
-  echo "case: only the web member's paths take them, security stays on everywhere"
-  crossed_fixture_build "$FIXTURE"
-  cp -R "$FIXTURE" "$BATS_TEST_TMPDIR/two-web"
-  assert_lenses_follow_stack "$FIXTURE" apps/web
-
-  echo "case: the storefront variant follows the stack"
-  rm -rf "$BATS_TEST_TMPDIR/origin.git"
-  crossed_fixture_build "$BATS_TEST_TMPDIR/storefront" storefront
-  assert_lenses_follow_stack "$BATS_TEST_TMPDIR/storefront" apps/storefront
-
-  echo "case: a second web-stack member takes them too"
-  rm -rf "$BATS_TEST_TMPDIR/origin.git"
-  make_second_web "$BATS_TEST_TMPDIR/two-web"
-  git -C "$BATS_TEST_TMPDIR/two-web" commit -q -am 'second web member'
-  build_review_branch "$BATS_TEST_TMPDIR/two-web" apps/web
-  resolve_scope "$BATS_TEST_TMPDIR/two-web"
-  [ "$status" -eq 0 ]
-  has_line "LENSES=apps/mobile/src/panel.tsx"$'\t'"$WEB_LENSES"
-  has_line "LENSES=packages/shared/src/index.ts"$'\t'security
 }
 
 # ========== generated settings ==========

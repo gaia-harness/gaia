@@ -245,7 +245,7 @@ One fenced YAML block per finding:
 
 - `oos-{nnn}`
   ```yaml
-  finding_class: {seeded code-audit-frontend finding_class, or holistic/unclassified when it maps to none (the usual case for a knowledge/doc finding)}
+  finding_class: {a seeded finding_class (the built-in vocabulary or `.gaia/finding-classes.json`), or holistic/unclassified when it maps to none (the usual case for a knowledge/doc finding)}
   path: {repo-relative POSIX path of the offending file}
   line: {integer line the finding anchors to}
   severity: {critical | major | minor, using the code-audit tier meaning; most knowledge-hygiene findings are minor, a genuine cross-page contradiction is major}

@@ -26,7 +26,7 @@ Act only at a stopping point: no background task, sub-agent or monitor is runnin
 
 ## Recommending
 
-At red, recommend `Continue here` only when the remaining work is a few steps, runs mostly in sub-agents, or a handoff now would be riskier than finishing (mid-sequence, state hard to capture). Otherwise, and when unsure, recommend `Clear and resume`. A pending pre-merge audit counts toward `Clear and resume`: the audit loop hands off at the same line.
+At red, recommend `Continue here` only when the remaining work is a few steps, runs mostly in sub-agents, or a handoff now would be riskier than finishing (mid-sequence, state hard to capture). Otherwise, and when unsure, recommend `Clear and resume`.
 
 Never skip the save and ask because the work is nearly done; a nearly-done session gets `Continue here` as its recommendation.
 

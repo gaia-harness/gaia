@@ -142,7 +142,7 @@ The CLI snapshots the unanswered set once, validates the whole answer set agains
 
 The CLI is the sole writer of `.gaia/release-exclude`: never write, edit or redirect into it from this command. The CLI's answer machinery is the only place the literal-path rule is enforced and under test.
 
-Commit what the CLI wrote, `.gaia/manifest.json` plus any `.gaia/release-exclude` change, as the **manifest-answer commit**, with the subject `chore(manifest): answer distribution for <what ships>` (lowercase, so the `commit-msg` hook's commitlint accepts it) and one ship line per shipped path in its body in the format 3d gives. Land it before starting a PR's Code Audit Team pre-merge audit handshake, not after; see `wiki/concepts/PR Merge Workflow.md` for why the ordering matters.
+Commit what the CLI wrote, `.gaia/manifest.json` plus any `.gaia/release-exclude` change, as the **manifest-answer commit**, with the subject `chore(manifest): answer distribution for <what ships>` (lowercase, so the `commit-msg` hook's commitlint accepts it) and one ship line per shipped path in its body in the format 3d gives. Land it before running the PR's pre-merge audit (`gaia audit run`), not after; see `wiki/concepts/PR Merge Workflow.md` for why the ordering matters.
 
 ## What this command never does
 

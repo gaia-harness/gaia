@@ -159,7 +159,7 @@ write_trivial_bats() {
 @test "S5: hooks-1 and autonomy-gate are exactly their pinned sets" {
   run bash "$SCRIPT" files hooks-1
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' .gaia/tests/hooks/audit-loop-bound.bats .gaia/tests/hooks/local-janitor.bats)" ]
+  [ "$output" = .gaia/tests/hooks/local-janitor.bats ]
   run bash "$SCRIPT" files autonomy-gate
   [ "$status" -eq 0 ]
   [ "$output" = .gaia/tests/hooks/autonomy-gate.bats ]
@@ -614,44 +614,6 @@ seed_anchor_tree() {
     echo "first anchor is $first_outlier, largest suite is ${largest##*/}"
     return 1
   }
-}
-
-# S20. Both suites copy a fixture repository into most of their tests, and one
-# leg holding the pair passed its cap and was cancelled. Only one of them is
-# anchored, so a size change anywhere in the group can walk the other onto its leg.
-# bats test_tags=whole-tree
-@test "S20: the light-route and light-mark suites never share a shard" {
-  local route_shard mark_shard
-  route_shard="$(scripts_shard_of "$SCRIPT" audit-light-route.bats "")"
-  mark_shard="$(scripts_shard_of "$SCRIPT" audit-light-mark.bats "")"
-  [ -n "$route_shard" ] || { echo "audit-light-route.bats is on no shard"; return 1; }
-  [ -n "$mark_shard" ] || { echo "audit-light-mark.bats is on no shard"; return 1; }
-  [ "$route_shard" != "$mark_shard" ] || { echo "both are on $route_shard"; return 1; }
-}
-
-# S21. Two of the heaviest suites the anchor list leaves to the walk. A size change
-# anywhere in the group can walk both onto one leg, past its step cap, with S16
-# and S20 still green.
-# bats test_tags=whole-tree
-@test "S21: the light-route and loop-eval suites never share a shard" {
-  local route_shard eval_shard
-  route_shard="$(scripts_shard_of "$SCRIPT" audit-light-route.bats "")"
-  eval_shard="$(scripts_shard_of "$SCRIPT" audit-loop-eval.bats "")"
-  [ -n "$route_shard" ] || { echo "audit-light-route.bats is on no shard"; return 1; }
-  [ -n "$eval_shard" ] || { echo "audit-loop-eval.bats is on no shard"; return 1; }
-  [ "$route_shard" != "$eval_shard" ] || { echo "both are on $route_shard"; return 1; }
-}
-
-# S22. The third pair among the heavy suites: light-mark is anchored and loop-eval
-# is walked by bytes, so a size change can walk loop-eval onto light-mark's leg.
-# bats test_tags=whole-tree
-@test "S22: the light-mark and loop-eval suites never share a shard" {
-  local mark_shard eval_shard
-  mark_shard="$(scripts_shard_of "$SCRIPT" audit-light-mark.bats "")"
-  eval_shard="$(scripts_shard_of "$SCRIPT" audit-loop-eval.bats "")"
-  [ -n "$mark_shard" ] || { echo "audit-light-mark.bats is on no shard"; return 1; }
-  [ -n "$eval_shard" ] || { echo "audit-loop-eval.bats is on no shard"; return 1; }
-  [ "$mark_shard" != "$eval_shard" ] || { echo "both are on $mark_shard"; return 1; }
 }
 
 # A6. Proves S16's property comes from the anchoring and not from the byte

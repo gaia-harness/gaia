@@ -681,7 +681,7 @@ stage_rename() {
 }
 
 @test "C13: a staged set of only C6 renames skips the gate, even with the descriptor missing" {
-  commit_root_frontend_files app/x.tsx .dockerignore test/setup.ts public/favicon.ico .storybook/main.ts .playwright/a.spec.ts vite.config.ts .claude/skills/tailwind/SKILL.md .claude/rules/i18n.md .claude/agents/code-audit-frontend/cn.md
+  commit_root_frontend_files app/x.tsx .dockerignore test/setup.ts public/favicon.ico .storybook/main.ts .playwright/a.spec.ts vite.config.ts .claude/skills/tailwind/SKILL.md .claude/rules/i18n.md
   stage_rename app/x.tsx apps/web/app/x.tsx
   stage_rename .dockerignore apps/web/Dockerfile.dockerignore
   stage_rename test/setup.ts apps/web/test/setup.ts
@@ -691,10 +691,9 @@ stage_rename() {
   stage_rename vite.config.ts apps/web/vite.config.ts
   stage_rename .claude/skills/tailwind/SKILL.md apps/web/.claude/skills/tailwind/SKILL.md
   stage_rename .claude/rules/i18n.md apps/web/.claude/rules/i18n.md
-  stage_rename .claude/agents/code-audit-frontend/cn.md apps/web/.claude/agents/code-audit-frontend/cn.md
   # No registry and no descriptor anywhere: the exemption runs before the load.
   rm -rf "$REPO/.gaia/packages.json" "$REPO/gaia.package.json" "$REPO/apps/web/gaia.package.json"
-  git -C "$REPO" diff --cached --name-status -M100% | grep -c '^R100' | grep -qx 10
+  git -C "$REPO" diff --cached --name-status -M100% | grep -c '^R100' | grep -qx 9
   run_hook
   assert_gate_skipped
 }

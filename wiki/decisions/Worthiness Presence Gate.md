@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-12-03
+updated: 2026-12-10
 tags: [decision, testing, audit, merge, quality]
 ---
 
@@ -16,7 +16,7 @@ merge-time half of the [[Worthiness Audit]]: the evaluator judges each changed
 test and the shared worthiness step appends one ledger
 line per judged test; this gate
 enforces at merge that such a line exists for the content being merged. It sits
-alongside the [[PR Merge Workflow]]'s Code Audit Team gate, both deny
+alongside the [[PR Merge Workflow]]'s audit gate, both deny
 `gh pr merge` independently.
 
 Machine-enforced by `.claude/hooks/worthiness-presence-check.sh`, a PreToolUse
@@ -100,8 +100,8 @@ The `Fail-open vs fail-closed` block in `.claude/hooks/worthiness-presence-check
 
 ## Relationship to the other merge gates
 
-- The Code Audit Team gate ([[PR Merge Workflow]]) proves a clean code review
-  ran against HEAD. This gate proves the in-scope tests the PR changed carry
+- The audit gate ([[PR Merge Workflow]]) proves a clean `gaia audit run`
+  verdict covers HEAD. This gate proves the in-scope tests the PR changed carry
   worthiness verdicts for their current content. They are independent denials;
   both must clear.
 - This gate requires a current ledger line for each changed test the worthiness

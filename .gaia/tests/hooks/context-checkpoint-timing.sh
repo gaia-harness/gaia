@@ -40,10 +40,7 @@
 #                          context read)
 #   red_marked_below_fire  marker red, reading between red and fire (reads the
 #                          context, then exits as already marked)
-#   firing                 reading between red and fire, no marker, no audit
-#                          loop state (emits)
-#   in_audit_loop          as firing, but a state file for the fixture branch
-#                          records the session (runs the predicate, silent)
+#   firing                 reading between red and fire, no marker (emits)
 #   large_payload          as below_red_unmarked with a 200 KB tool_response
 #   baseline               /bin/sh -c true
 #
@@ -51,9 +48,7 @@
 # Run it from the repo root. Default N is 50.
 #
 # Reading the output: p50 and p90 are milliseconds per path. injected_bytes is
-# the decoded additionalContext length on the firing path. in_audit_loop is
-# also checked against a control: the same reading with the state file removed
-# must emit, so a silent run cannot be a state file the hook never found.
+# the decoded additionalContext length on the firing path.
 #
 # Budgets: p50 at most 50 ms per path. A baseline well above a few ms means the
 # machine was loaded; the output says so and the numbers should be repeated on
@@ -126,8 +121,6 @@ bash_used=$(PATH="$hook_path" bash --version | sed -n 1p)
 
 # shellcheck source=/dev/null
 . "$fixture/.gaia/scripts/context-checkpoint-lib.sh"
-# shellcheck source=/dev/null
-. "$fixture/.gaia/scripts/audit-loop-state-lib.sh"
 
 window=1000000
 checkpoint_line=$(gaia_context_effective_line "$fixture" "$window")
@@ -135,8 +128,6 @@ read -r yellow_tokens red_tokens fire_tokens skull_tokens <<<"$(gaia_context_ban
 yellow_reading=$yellow_tokens
 mid_red_to_fire_reading=$(((red_tokens + fire_tokens) / 2))
 past_skull_reading=$((skull_tokens + 1000))
-state_key=$(gaia_loop_key "$fixture") || { echo "no loop key for the fixture branch" >&2; exit 2; }
-state_file=$(gaia_loop_state_file "$fixture" "$state_key")
 marker_directory="$fixture/.gaia/local/cache/context-checkpoint"
 
 head -c 200000 /dev/zero | tr '\0' 'x' >"$work/large_response.txt"
@@ -151,14 +142,6 @@ next_session_id() {
 epoch_now() { date +%s; }
 write_reading() { gaia_context_write "$fixture" "$1" 0 "$2" "$window" "$(epoch_now)"; }
 write_marker() { mkdir -p "$marker_directory" && printf '%s\n' "$2" >"$marker_directory/$1"; }
-write_state() {
-  mkdir -p "${state_file%/*}"
-  jq -n --arg key "branch:$state_key" --arg branch "$state_key" --arg session_id "$1" \
-    '{schema:1,key:$key,branch:$branch,pr:null,created_at:"2026-01-01T00:00:00Z",
-      history:{rounds:[],units:[],checkpoints:[{index:1,at_round:1,reason:"timing",recorded_at:"2026-01-01T00:00:00Z",session_id:$session_id,audited_root:"/x"}]},
-      allowance:{answers:[{checkpoint:1}]}}' >"$state_file"
-}
-
 # build_payload <session id> <extra jq object> [large]: PostToolUse payload.
 build_payload() {
   if [ "${3:-}" = large ]; then
@@ -181,7 +164,6 @@ prepare() {
     band_marked) write_reading "$sid" "$past_skull_reading"; write_marker "$sid" skull; build_payload "$sid" '{}' >"$work/in.json" ;;
     red_marked_below_fire) write_reading "$sid" "$mid_red_to_fire_reading"; write_marker "$sid" red; build_payload "$sid" '{}' >"$work/in.json" ;;
     firing) write_reading "$sid" "$mid_red_to_fire_reading"; build_payload "$sid" '{}' >"$work/in.json"; expect=emit ;;
-    in_audit_loop) write_reading "$sid" "$mid_red_to_fire_reading"; write_state "$sid"; build_payload "$sid" '{}' >"$work/in.json" ;;
     large_payload) write_reading "$sid" "$yellow_reading"; build_payload "$sid" '{}' large >"$work/in.json" ;;
     baseline) build_payload "$sid" '{}' >"$work/in.json" ;;
   esac
@@ -202,7 +184,7 @@ time_one() {
 
 load_one_minute() { uptime | sed -e 's/.*load averages*: *//' -e 's/,/ /g' | awk '{print $1}'; }
 
-labels="subagent below_red_unmarked band_marked red_marked_below_fire firing in_audit_loop large_payload baseline"
+labels="subagent below_red_unmarked band_marked red_marked_below_fire firing large_payload baseline"
 failures=0
 failure_notes=""
 note_failure() { failures=$((failures + 1)); failure_notes="$failure_notes$1
@@ -213,19 +195,6 @@ load_start=$(load_one_minute)
   echo "bash used for the hook: $bash_used"
   echo "load average (1 min) at start: $load_start"
 }
-
-# One control before measuring: the in-loop state file must be found by the hook,
-# which shows as the same reading emitting once the state file is gone.
-next_session_id
-prepare in_audit_loop "$session_id"
-time_one "$registered_command" >/dev/null
-[ ! -s "$work/out.json" ] || note_failure "in_audit_loop emitted although the state file records the session"
-rm -f "$state_file"
-write_reading "$session_id" "$mid_red_to_fire_reading"
-rm -f "$marker_directory/$session_id"
-build_payload "$session_id" '{}' >"$work/in.json"
-time_one "$registered_command" >/dev/null
-[ -s "$work/out.json" ] || note_failure "in_audit_loop control: the same reading without the state file did not emit"
 
 processed=0
 cycle=0
@@ -254,7 +223,6 @@ while [ "$processed" -lt "$runs" ]; do
       elif [ "$expect" = silent ] && [ -s "$work/out.json" ]; then
         note_failure "$label emitted on a run that must stay silent"
       fi
-      [ "$label" != in_audit_loop ] || rm -f "$state_file"
     done
   done
   processed=$((processed + count))

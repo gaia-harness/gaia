@@ -2,9 +2,8 @@
 # Shared bats sandbox for the light-review routing suites: a scratch repository
 # carrying copies of this checkout's audit machinery (.gaia/scripts,
 # .claude/hooks, .claude/agents, .github/audit, the roster and the version
-# file) on `main`, an `origin` remote, and a feature branch, plus builders for
-# clearances, route and mark runs, reviewer replies, loop state and the merge
-# hook. Sourced from a suite's `setup()`:
+# file) on `main`, an `origin` remote, and a feature branch, plus commit and
+# catch-up builders. Sourced from a suite's `setup()`:
 #
 #   # shellcheck source=.gaia/scripts/tests/helpers/light-sandbox.sh
 #   . "$REPO_ROOT/.gaia/scripts/tests/helpers/light-sandbox.sh"
@@ -17,14 +16,12 @@
 # LSB_ORIGIN, LSB_BRANCH, LSB_SLUG (the branch slug), LSB_HEAD and LSB_TREE
 # (after any commit).
 #
-# `status` and `output` are bats' own, set by `run`, and the LSB_* and ALF_*
-# variables set here are read by the suites and the loop fixture, none of which
-# the linter can see from here. The jq programs are single-quoted so their `$`
+# `status` and `output` are bats' own, set by `run`, and the LSB_* variables
+# set here are read by the suites, which the linter cannot see from here. The jq programs are single-quoted so their `$`
 # names reach jq.
 # shellcheck disable=SC2154,SC2016,SC2034
 
 LSB_REPO_ROOT="$(cd "${BASH_SOURCE[0]%/*}/../../../.." && pwd)"
-LSB_MEMBER_DEFAULT="code-audit-frontend"
 
 # lsb_git <args...>: git in the sandbox with a fixed identity.
 lsb_git() {
@@ -125,17 +122,15 @@ _lsb_build() {
   # shellcheck source=/dev/null
   LSB_SLUG="$(. "$LSB_ROOT/.gaia/scripts/audit-key-lib.sh" && gaia_branch_slug "$LSB_ROOT")" || return 1
   mkdir -p "$LSB_ROOT/.gaia/local/audit"
-  # One commit on the branch, so a clearance written straight after lsb_init
-  # sits on a branch commit: the merge-base itself is outside every walk range
-  # and can never anchor.
+  # One commit on the branch, so a branch straight after lsb_init has a delta
+  # of its own; lsb_main_base_begin and lsb_main_base_end replace it.
   lsb_commit apps/web/app/branch-start.md "branch start" || return 1
   printf '%s' "$LSB_SLUG" >"$BATS_TEST_TMPDIR/slug"
 }
 
 # lsb_strip_maintainer_only: remove every maintainer-only region from the
-# sandbox's tracked files, the release-excluded telemetry and dispatch-cost
-# scripts and the maintainer rule directory, as a release would, and commit the result. Call it
-# before writing any clearance: it rewrites machinery files.
+# sandbox's tracked files and the maintainer rule directory, as a release
+# would, and commit the result.
 lsb_strip_maintainer_only() {
   # The marker name is assembled from two halves so this file never carries a
   # marker line of its own for a marker scanner to pair up.
@@ -151,8 +146,6 @@ lsb_strip_maintainer_only() {
       !inside { print }
     ' "$LSB_ROOT/$file" >"$LSB_ROOT/$file.lsb" && cat "$LSB_ROOT/$file.lsb" >"$LSB_ROOT/$file" && rm -f "$LSB_ROOT/$file.lsb" || return 1
   done < <(lsb_git ls-files -z)
-  rm -f "$LSB_ROOT/.gaia/scripts/audit-light-telemetry.sh" "$LSB_ROOT/.gaia/scripts/audit-dispatch-cost.sh" \
-    "$LSB_ROOT/.gaia/scripts/audit-dispatch-cost-lib.sh" "$LSB_ROOT/.gaia/scripts/audit-dispatch-cost-report.sh"
   rm -rf "$LSB_ROOT/.claude/rules/maintainers"
   lsb_git add -A && lsb_git commit -q -m "strip maintainer-only" || return 1
   _lsb_set_head
@@ -166,20 +159,6 @@ lsb_commit() {
   _lsb_set_head
 }
 
-# lsb_commit_lines <path> <count> <tag>: replace the file with <count> lines
-# `<tag> <i>` and commit it.
-lsb_commit_lines() {
-  local file_path="$LSB_ROOT/$1" line_number=1
-  mkdir -p "$(dirname "$file_path")" || return 1
-  : >"$file_path"
-  while [ "$line_number" -le "$2" ]; do
-    printf '%s %s\n' "$3" "$line_number" >>"$file_path"
-    line_number=$((line_number + 1))
-  done
-  lsb_git add -- "$1" && lsb_git commit -q -m "lines $1" || return 1
-  _lsb_set_head
-}
-
 # lsb_remove <path>: delete the tracked file and commit the deletion on the
 # checked-out branch.
 lsb_remove() {
@@ -188,9 +167,9 @@ lsb_remove() {
 }
 
 # lsb_main_base_begin: after lsb_init, check out `main`, so every later
-# lsb_commit, lsb_commit_lines, lsb_remove, lsb_strip_maintainer_only or roster
-# edit lands on the base and not in the branch's own delta. A merge-base first
-# dispatch measures the whole merge-base..HEAD range, so the `branch-start`
+# lsb_commit, lsb_remove, lsb_strip_maintainer_only or roster
+# edit lands on the base and not in the branch's own delta. The router
+# measures the whole merge-base..HEAD range, so the `branch-start`
 # commit lsb_init makes on the branch would count; this pair replaces it.
 lsb_main_base_begin() {
   lsb_git checkout -q main || return 1
@@ -238,138 +217,7 @@ lsb_catchup_branch_commit() {
 }
 
 # lsb_catch_up [--no-commit]: merge the base into the branch with a merge
-# commit, or leave the merge open for the caller to resolve and commit with
-# lsb_commit_merge.
+# commit, or leave the merge open for the caller to resolve.
 lsb_catch_up() {
   catchup_merge_base "$@" && _lsb_set_head
 }
-
-# lsb_commit_merge: commit an open merge with everything in the work tree staged.
-lsb_commit_merge() {
-  catchup_commit_merge && _lsb_set_head
-}
-
-# lsb_member_digest <member>: the member's digest at the sandbox HEAD.
-lsb_member_digest() {
-  bash "$LSB_ROOT/.gaia/scripts/audit-member-digest.sh" --root "$LSB_ROOT" --member "$1"
-}
-
-# lsb_full_clearance <member>: an earned `review: full` marker for HEAD,
-# written by the sandbox's real clearance writer.
-lsb_full_clearance() {
-  local digest
-  digest="$(lsb_member_digest "$1")" || return 1
-  bash "$LSB_ROOT/.gaia/scripts/audit-write-clearance.sh" --root "$LSB_ROOT" --member "$1" \
-    --provenance earned --scope-digest "$digest" >/dev/null
-}
-
-# lsb_finding <path> <line> <severity> <security>: one findings-sidecar entry.
-# <security> is true, false, or `omit` to leave the field out.
-lsb_finding() {
-  jq -n -c --arg path "$1" --argjson line "$2" --arg severity "$3" --arg security "$4" '
-    {finding_class: "holistic/unclassified", severity: $severity, path: $path, line: $line,
-     title: "defect at \($path)", failure_mode: "input and state produce the wrong outcome",
-     verified_by: "ran the fixture", suggested_fix: "repair the line"}
-    + (if $security == "omit" then {} else {security: ($security == "true")} end)'
-}
-
-# lsb_refuse_with_findings <member> <findings-json-array>: a refusal for HEAD
-# written by the sandbox's real writers: the findings sidecar, then the refusal
-# marker with its carry-forward ledger. Prints nothing.
-lsb_refuse_with_findings() {
-  local member="$1" digest base
-  digest="$(lsb_member_digest "$member")" || return 1
-  base="$(lsb_git merge-base origin/main HEAD)" || return 1
-  printf '%s' "$2" | bash "$LSB_ROOT/.gaia/scripts/audit-write-findings.sh" --root "$LSB_ROOT" --member "$member" \
-    --base "$base" --findings - >/dev/null || return 1
-  bash "$LSB_ROOT/.gaia/scripts/audit-write-clearance.sh" --root "$LSB_ROOT" --member "$member" \
-    --provenance refused --scope-digest "$digest" --base "$base" >/dev/null
-}
-
-# lsb_marker_json <member> <provenance> <review-or-empty> <tree> <version> [digest]:
-# hand-write a writer-shaped body into the marker store and print its path. For
-# the legacy (empty review), stale-version and refusal fixtures only. The
-# digest defaults to one derived from the other arguments, so two fixtures
-# never share a file name; pass the current digest for a refusal keyed to it.
-lsb_marker_json() {
-  local member="$1" provenance="$2" review="$3" tree="$4" version="$5" digest="${6:-}" extension infix path
-  if [ -z "$digest" ]; then
-    digest="$(printf 'lsb:%s:%s:%s:%s:%s' "$member" "$provenance" "$review" "$tree" "$version" | { shasum -a 256 2>/dev/null || sha256sum; } | awk '{ print $1 }')"
-  fi
-  case "$provenance" in earned) extension="ok" ;; *) extension="refused" ;; esac
-  infix=""
-  [ "$member" = "$LSB_MEMBER_DEFAULT" ] || infix=".$member"
-  path="$LSB_ROOT/.gaia/local/audit/$digest$infix.$extension"
-  mkdir -p "$LSB_ROOT/.gaia/local/audit" || return 1
-  jq -n -c --arg version "$version" --arg member "$member" --arg provenance "$provenance" \
-    --arg digest "$digest" --arg tree "$tree" --arg review "$review" '
-    {version: $version, schema: 4, member: $member, provenance: $provenance, digest: $digest,
-     tree: $tree, sha: "", audited_at: "2026-01-01T00:00:00Z", sidecar: true}
-    + (if $review == "" then {} else {review: $review} end)' >"$path" || return 1
-  printf '%s\n' "$path"
-}
-
-# lsb_route <member> [--check]: run the sandbox's router through bats' `run`.
-lsb_route() {
-  if [ "${2:-}" = "--check" ]; then
-    run bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --member "$1" --check
-  else
-    run bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --member "$1"
-  fi
-}
-
-# lsb_mark <member> <reply-file-or-empty>: run the sandbox's light-marker
-# script with the reply on stdin, or with empty stdin.
-lsb_mark() {
-  local reply_file="${2:-}"
-  [ -n "$reply_file" ] || reply_file=/dev/null
-  run bash -c 'bash "$1" --root "$2" --member "$3" --verdict - <"$4"' _ \
-    "$LSB_ROOT/.gaia/scripts/audit-light-mark.sh" "$LSB_ROOT" "$1" "$reply_file"
-}
-
-# lsb_mark_file <member> <path>: the file form, `--verdict <path>`, with empty
-# stdin so a script that read stdin instead of the file would see no reply.
-lsb_mark_file() {
-  run bash "$LSB_ROOT/.gaia/scripts/audit-light-mark.sh" --root "$LSB_ROOT" --member "$1" --verdict "$2" </dev/null
-}
-
-_lsb_reply() {
-  local member="$1" verdict="$2" digest record
-  digest="$(lsb_member_digest "$member")" || return 1
-  record="$LSB_ROOT/.gaia/local/audit/light/$digest.$member.route.json"
-  [ -f "$record" ] || { printf 'lsb reply: no route record at %s\n' "$record" >&2; return 1; }
-  jq -c --arg verdict "$verdict" '
-    {schema: 1, member: .member, digest: .digest, tree: .tree, verdict: $verdict,
-     reason: (if $verdict == "clear" then "delta reviewed, nothing found" else "needs the full member" end),
-     resolved: [(.checklist // [])[].key],
-     files: [.files[] | {path: .path, verdict: $verdict, note: "reviewed"}]}' "$record"
-}
-
-# lsb_clear_reply <member> / lsb_escalate_reply <member>: a well-formed verdict
-# built from the current route record.
-lsb_clear_reply() {
-  _lsb_reply "$1" clear
-}
-
-lsb_escalate_reply() {
-  _lsb_reply "$1" escalate
-}
-
-# lsb_seed_loop_state <member>: one recorded audit-loop round for <member> at
-# HEAD, standing in for the bound hook's record of the full round that earned
-# the anchor.
-lsb_seed_loop_state() {
-  # shellcheck source=.gaia/tests/helpers/audit-loop-fixture.sh
-  . "$LSB_REPO_ROOT/.gaia/tests/helpers/audit-loop-fixture.sh" || return 1
-  ALF_ROOT="$LSB_ROOT"
-  ALF_BRANCH="$LSB_BRANCH"
-  ALF_NORMALIZED_BRANCH="${LSB_BRANCH#worktree-}"
-  ALF_NORMALIZED_BRANCH="${ALF_NORMALIZED_BRANCH//+//}"
-  ALF_SLUG="$(gaia_key_slug "$LSB_BRANCH")" || return 1
-  ALF_STATE="$LSB_ROOT/.gaia/local/protected/audit-loop/$ALF_NORMALIZED_BRANCH.json"
-  ALF_COMMIT="$(lsb_git rev-parse HEAD)" || return 1
-  ALF_TREE="$(lsb_git rev-parse 'HEAD^{tree}')" || return 1
-  [ -f "$ALF_STATE" ] || alf_seed_state '{}' || return 1
-  alf_add_round "[\"$1\"]"
-}
-

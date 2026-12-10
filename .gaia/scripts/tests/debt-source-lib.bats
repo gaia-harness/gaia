@@ -271,13 +271,15 @@ hasher_fails() { return 1; }
 
 FX_SIBLINGS="file-tech-debt.sh main-root-lib.sh debt-dedup.sh check-debt-issue-metadata.sh branch-name-lib.sh debt-source-lib.sh debt-list-lib.sh branch-authorship-lib.sh"
 
-# fx_copy_scripts <directory>: copies of the script and its siblings, never links.
+# fx_copy_scripts <directory>: copies of the script, its siblings and the CLI
+# that answers its class check, never links.
 fx_copy_scripts() {
   local name
-  mkdir -p "$1/.gaia/scripts"
+  mkdir -p "$1/.gaia/scripts" "$1/.gaia/cli"
   for name in $FX_SIBLINGS; do
     cp "$REAL_ROOT/.gaia/scripts/$name" "$1/.gaia/scripts/$name"
   done
+  cp "$REAL_ROOT/.gaia/cli/gaia" "$1/.gaia/cli/gaia"
 }
 
 # fx_write_gh_stub: a gh answering from $FX_STUB; issue create keeps each body.

@@ -35,7 +35,6 @@ setup() {
   . "$REPO_ROOT/.claude/hooks/lib/audit-light-route-lib.sh"
   # shellcheck source=.claude/hooks/lib/audit-quick-classify-lib.sh
   . "$CLASSIFIER_LIB"
-  FRONTEND="code-audit-frontend"
   TAB="$(printf '\t')"
 }
 
@@ -151,10 +150,9 @@ apply_mutation() {
   printf '%s\n' "$edited" >"$CORPUS_ROOT/$2"
 }
 
-# route_line: the line the sandbox's router prints for the frontend member on
-# a first dispatch (no clearance exists, so the merge-base path runs).
+# route_line: the line the sandbox's router prints on a first dispatch.
 route_line() {
-  bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --member "$FRONTEND" --check </dev/null 2>/dev/null
+  bash "$LSB_ROOT/.gaia/scripts/audit-light-route.sh" --root "$LSB_ROOT" --first-dispatch </dev/null 2>/dev/null
 }
 
 # entry_line <entry-json>: build a fresh sandbox in its own directory and print

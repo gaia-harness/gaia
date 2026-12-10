@@ -25,6 +25,8 @@ export const defuseMarkup = (text: string): string =>
   text
     .replaceAll('<!--', '<!- -')
     .replaceAll('-->', '- ->')
+    // The HTML parser ends a comment at `--!>` too.
+    .replaceAll('--!>', '- -!>')
     // `pre`, `script`, `style` and `textarea` open a CommonMark HTML block
     // that runs to its closing tag, swallowing the rows after it.
     .replaceAll(/<(?=\/?(?:details|pre|script|style|textarea)\b)/gi, '< ');

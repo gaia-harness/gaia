@@ -112,14 +112,6 @@ edit_payload() {
 # with no way out from inside it.
 readonly INSTALL_COMMAND="brew install jq"
 
-# The Agent payload keeps the harness key order: ambient head first, then the
-# tool call. The bound hook's binding literal is the member-name prefix, which
-# no ambient path carries.
-agent_payload() {
-  jq -n --argjson a "$(ambient)" --arg s "$1" \
-    '$a + {tool_name: "Agent", tool_input: {subagent_type: $s}}'
-}
-
 write_payload() {
   jq -n --argjson a "$(ambient)" --arg p "$1" \
     '$a + {tool_name: "Write", tool_input: {file_path: $p, content: "x"}}'
@@ -136,7 +128,6 @@ row_payload() {
     bash) bash_payload "$2" ;;
     bash-description-first) bash_payload_description_first "$2" ;;
     read) read_payload "$2" ;;
-    agent) agent_payload "$2" ;;
     write) write_payload "$2" ;;
   esac
 }
@@ -149,7 +140,7 @@ row_payload() {
 # A row naming a refusal text also asserts its payload never spells audit-loop,
 # so the protected folder is armed by the `local/protected` literal alone and an
 # omitted literal would exit 0 there.
-@test "with jq absent these blocking hooks refuse: dotenv edit, eslint config edit, app/foo.ts edit, dotenv read, force push to main, --no-verify, manifest write, rm -rf /, key path read, description-first dotenv read, pkill, member dispatch, audit-loop state write, new protected-folder file, protected-folder redirect, statusline and context writer names, gh pr merge" {
+@test "with jq absent these blocking hooks refuse: dotenv edit, eslint config edit, app/foo.ts edit, dotenv read, force push to main, --no-verify, manifest write, rm -rf /, key path read, description-first dotenv read, pkill, audit-loop state write, new protected-folder file, protected-folder redirect, statusline and context writer names, gh pr merge" {
   local original_path="$PATH" row label hook kind argument needle json
   for row in \
     "secrets-write|block-secrets-write.sh|edit|.env.local|" \
@@ -163,7 +154,6 @@ row_payload() {
     "pattern-kill|block-pattern-kill.sh|bash|pkill -f x|" \
     "sensitive-read-key-path|block-sensitive-read.sh|read|certs/server.pem|" \
     "sensitive-read-description-first|block-sensitive-read.sh|bash-description-first|cat .env.local|" \
-    "audit-loop-bound|audit-loop-bound.sh|agent|code-audit-frontend|" \
     "audit-loop-write-state|block-audit-loop-write.sh|write|.gaia/local/protected/audit-loop/state.json|" \
     "audit-loop-write-new-file|block-audit-loop-write.sh|write|/Users/you/work/repo/.gaia/local/protected/new-state.json|cannot be checked" \
     "audit-loop-write-statusline|block-audit-loop-write.sh|bash|bash .gaia/statusline/gaia-statusline.sh|cannot be checked" \
@@ -187,7 +177,7 @@ row_payload() {
   done
 }
 
-@test "with jq absent the narrowed hooks still allow: the jq install, a manifest-free edit, a README read, a non-member dispatch, an unrelated write" {
+@test "with jq absent the narrowed hooks still allow: the jq install, a manifest-free edit, a README read, an unrelated write" {
   local original_path="$PATH" row label hook kind argument json
   for row in \
     "sensitive-read-install|block-sensitive-read.sh|bash|$INSTALL_COMMAND" \
@@ -198,7 +188,6 @@ row_payload() {
     "pattern-kill-install|block-pattern-kill.sh|bash|$INSTALL_COMMAND" \
     "sensitive-read-no-secret-class|block-sensitive-read.sh|read|README.md" \
     "sensitive-read-install-description-first|block-sensitive-read.sh|bash-description-first|$INSTALL_COMMAND" \
-    "audit-loop-bound-no-member|audit-loop-bound.sh|agent|general-purpose" \
     "audit-loop-write-install|block-audit-loop-write.sh|bash|$INSTALL_COMMAND" \
     "audit-loop-write-unrelated|block-audit-loop-write.sh|write|app/foo.ts" \
     "pr-merge-audit-check-install|pr-merge-audit-check.sh|bash|$INSTALL_COMMAND" \
@@ -212,7 +201,7 @@ row_payload() {
   done
 }
 
-# The grant hook runs on UserPromptSubmit, so its payload carries that head and
+# The accept hook runs on UserPromptSubmit, so its payload carries that head and
 # a prompt rather than a tool call. The ambient path noise stays in cwd and
 # transcript_path.
 grant_payload() {
@@ -221,24 +210,24 @@ grant_payload() {
 }
 
 state_listing() {
-  local audit_loop_directory
-  audit_loop_directory="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/local/protected/audit-loop"
-  if [ -d "$audit_loop_directory" ]; then
-    # gaia-lint-ignore whole-tree-mark-guard: the operand is the untracked local audit-loop state directory, not the tracked tree
-    find "$audit_loop_directory" -print | sort
+  local audit_record_directory
+  audit_record_directory="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/local/protected/audit"
+  if [ -d "$audit_record_directory" ]; then
+    # gaia-lint-ignore whole-tree-mark-guard: the operand is the untracked local audit record directory, not the tracked tree
+    find "$audit_record_directory" -print | sort
   fi
   true
 }
 
-@test "jq absent: audit-loop-grant says so and records nothing for a grant line, stays silent for a prompt without the keyword" {
+@test "jq absent: audit-loop-grant says so and records nothing for an accept line, stays silent for a prompt without the keyword" {
   local original_path="$PATH" json before after
-  json=$(grant_payload "audit-grant 2")
+  json=$(grant_payload "audit-accept 12 1: by design")
   before=$(state_listing)
   without_jq audit-loop-grant.sh "$json"
   after=$(state_listing)
-  [ "$status" -eq 0 ] || { echo "case grant-line: status=$status output=$output"; return 1; }
-  grep -qF -- 'jq is missing' <<<"$output" || { echo "case grant-line: no 'jq is missing' in $output"; return 1; }
-  [ "$before" = "$after" ] || { echo "case grant-line: state changed"; return 1; }
+  [ "$status" -eq 0 ] || { echo "case accept-line: status=$status output=$output"; return 1; }
+  grep -qF -- 'jq is missing' <<<"$output" || { echo "case accept-line: no 'jq is missing' in $output"; return 1; }
+  [ "$before" = "$after" ] || { echo "case accept-line: state changed"; return 1; }
 
   PATH="$original_path"
   json=$(grant_payload "please continue")

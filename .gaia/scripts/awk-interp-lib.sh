@@ -47,7 +47,7 @@
 # guard-awk-lib.sh closure, this library and its consumers. Nothing else in
 # the tree is claimed. `.gaia/scripts/**/*.sh` and `.gaia/tests/**/*.sh` hold
 # further command-position awk sites in files that do not source
-# guard-awk-lib.sh (verify-audit-roster.sh, check-audit-base-derivation.sh,
+# guard-awk-lib.sh (verify-audit-roster.sh,
 # lint-hook-array-guard.sh,
 # shell-lint.sh itself, among others). A substantial minority of them carry
 # no .gaia/release-exclude entry and ship, where this resolver must not

@@ -86,20 +86,20 @@ mutate_registry() {
 
 # bats test_tags=whole-tree,protected
 @test "a protected row must be keep or branch-spent with days 7" {
-  local expected="audit-loop-state: a protected/ row must be keep, or branch-spent with days 7"
+  local expected="harness-verify-pass: a protected/ row must be keep, or branch-spent with days 7"
 
-  mutate_registry '(.entries[] | select(.id == "audit-loop-state") | .retention) = {"class": "age", "days": 30}'
+  mutate_registry '(.entries[] | select(.id == "harness-verify-pass") | .retention) = {"class": "age", "days": 30}'
   run bash "$LINT_SCRIPT" "$SCRATCH_REGISTRY"
   [ "$status" -eq 1 ]
   [ "$output" = "$expected" ]
 
-  mutate_registry '(.entries[] | select(.id == "audit-loop-state") | .retention) = {"class": "branch-spent", "key": "audit-loop", "days": 1}'
+  mutate_registry '(.entries[] | select(.id == "harness-verify-pass") | .retention) = {"class": "branch-spent", "key": "normalized-file", "days": 1}'
   run bash "$LINT_SCRIPT" "$SCRATCH_REGISTRY"
   [ "$status" -eq 1 ]
   [ "$output" = "$expected" ]
 
   # The two allowed shapes pass: keep, and branch-spent with days 7.
-  mutate_registry '(.entries[] | select(.id == "audit-loop-state") | .retention) = {"class": "keep"}'
+  mutate_registry '(.entries[] | select(.id == "harness-verify-pass") | .retention) = {"class": "keep"}'
   run bash "$LINT_SCRIPT" "$SCRATCH_REGISTRY"
   [ "$status" -eq 0 ]
   [ -z "$output" ]

@@ -23,7 +23,6 @@ import {TIMED_OUT_EXIT} from './effects.js';
 export const trustedMachineryPaths = [
   '.gaia/audit/prompts',
   '.gaia/audit/checklists',
-  '.gaia/scripts/audit-code-review.sh',
   '.gaia/scripts/audit-code-review-child.sh',
   '.gaia/scripts/audit-code-review-guard.sh',
   '.gaia/scripts/audit-fix-verify.sh',

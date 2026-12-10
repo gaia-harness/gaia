@@ -24,10 +24,6 @@ GAIA_SUBAGENT_DENIED_GIT_SUBCOMMANDS=(
 # shares, the object store or a ref.
 GAIA_SUBAGENT_GIT_STASH_READ_VERBS=(list show)
 
-# The `agent_type` values the rule exempts. audit-loop-unit commits and pushes
-# its own fix rounds, the doctrine's one sanctioned exception.
-GAIA_SUBAGENT_GIT_EXEMPT_AGENTS=(audit-loop-unit)
-
 # The denied subcommands a sub-agent may still run from its own isolated
 # worktree, the ones an isolated /gaia-debt run uses. commit
 # writes that tree's index and its own branch. push writes the remote and the shared
@@ -113,15 +109,6 @@ subagent_git_catch_up_arguments_ok() {
     return
   fi
   [ "${#git_args[@]}" -eq 1 ] && [ "${git_args[0]}" = "origin/$default_branch" ]
-}
-
-# subagent_git_exempt <agent type>: 0 when that agent type may run state-changing git.
-subagent_git_exempt() {
-  local exempt_agent
-  for exempt_agent in ${GAIA_SUBAGENT_GIT_EXEMPT_AGENTS[@]+"${GAIA_SUBAGENT_GIT_EXEMPT_AGENTS[@]}"}; do
-    [ "$1" = "$exempt_agent" ] && return 0
-  done
-  return 1
 }
 
 # subagent_git_segment_denied: 0 when the segment parse_git_globals last read

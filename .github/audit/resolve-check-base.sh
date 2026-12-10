@@ -50,9 +50,6 @@
 # Conventions
 #   - Bash 3.2 compatible (macOS default). No associative arrays / mapfile.
 #   - Never `cd`s (per .claude/rules/shell-cwd.md). Uses git -C "$repo_root".
-#   - Sibling of resolve-audit-base.sh; mirrors its structure and fallback
-#     contract. Kept separate because the audit's base is version-aware
-#     (a .gaia/VERSION bump invalidates it) and a plain last-green check is not.
 
 set -euo pipefail
 

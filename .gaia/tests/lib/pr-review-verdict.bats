@@ -69,7 +69,7 @@ record() {
   local sandbox="$BATS_TEST_TMPDIR/no-heading-library" file
   mkdir -p "$sandbox/.claude/hooks/lib" "$sandbox/.gaia/scripts"
   cp "$REPO_ROOT/.claude/hooks/lib/pr-review-verdict.sh" "$sandbox/.claude/hooks/lib/"
-  for file in audit-loop-state-lib.sh branch-name-lib.sh main-root-lib.sh audit-key-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh; do
+  for file in audit-loop-state-lib.sh branch-name-lib.sh main-root-lib.sh audit-key-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$file" "$sandbox/.gaia/scripts/"
   done
   run bash -c '. "$1"; pr_review_verdict "" 7 "$2" 0 /tmp "$3" ""' _ "$sandbox/.claude/hooks/lib/pr-review-verdict.sh" "$body" "$HEAD_SHA"

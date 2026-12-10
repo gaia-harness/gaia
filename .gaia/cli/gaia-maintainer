@@ -963,10 +963,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path21) {
-  if (!path21)
+function getElementAtPath(obj, path20) {
+  if (!path20)
     return obj;
-  return path21.reduce((acc, key) => acc?.[key], obj);
+  return path20.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -1306,11 +1306,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path21, issues) {
+function prefixIssues(path20, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path21);
+    iss.path.unshift(path20);
     return iss;
   });
 }
@@ -1772,16 +1772,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path21 = []) => {
+  const processError = (error63, path20 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path21, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else {
-        const fullpath = [...path21, ...issue2.path];
+        const fullpath = [...path20, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -1820,17 +1820,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path21 = []) => {
+  const processError = (error63, path20 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path21, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path20, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path21, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path20, ...issue2.path]);
       } else {
-        const fullpath = [...path21, ...issue2.path];
+        const fullpath = [...path20, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -1869,8 +1869,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path21 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path21) {
+  const path20 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path20) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -19008,13 +19008,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path21 = ref.slice(1).split("/").filter(Boolean);
-  if (path21.length === 0) {
+  const path20 = ref.slice(1).split("/").filter(Boolean);
+  if (path20.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path21[0] === defsKey) {
-    const key = path21[1] === void 0 ? void 0 : decodeJSONPointerSegment(path21[1]);
+  if (path20[0] === defsKey) {
+    const key = path20[1] === void 0 ? void 0 : decodeJSONPointerSegment(path20[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -21121,13 +21121,13 @@ var run5 = (argv, options = {}) => {
 };
 
 // src/release/exclude-regex.ts
-import { readFileSync as readFileSync9 } from "node:fs";
-import path9 from "node:path";
+import { readFileSync as readFileSync8 } from "node:fs";
+import path8 from "node:path";
 
 // src/release/manifest.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { readFileSync as readFileSync8 } from "node:fs";
-import path8 from "node:path";
+import { readFileSync as readFileSync7 } from "node:fs";
+import path7 from "node:path";
 
 // src/util/escape-regexp.ts
 var METACHARACTERS = /[.*+?^${}()|[\]\\]/g;
@@ -21305,8 +21305,8 @@ var applyWithholds = (excludeText, withholds) => {
 };
 
 // src/release/region-scan.ts
-import { existsSync as existsSync6, readFileSync as readFileSync7 } from "node:fs";
-import path7 from "node:path";
+import { existsSync as existsSync5, readFileSync as readFileSync6 } from "node:fs";
+import path6 from "node:path";
 
 // src/update/region-markers.ts
 var scanRegion = (source, startMarker, endMarker) => {
@@ -21344,6 +21344,1797 @@ var scanRegion = (source, startMarker, endMarker) => {
   }
   return { endLine, kind: "region", startLine };
 };
+
+// src/release/region-registry.ts
+var REGION_REGISTRY = [];
+
+// src/release/region-scan.ts
+var unrewrittenMessage = (filePath, id) => `${filePath} carries the '${id}' region's marker pair, but that region's regeneration command does not rewrite it. Declaring a region nothing regenerates is worse than not declaring it. Fix by either: making the '${id}' regeneration command rewrite ${filePath}, or deleting the marker pair and its body from ${filePath}.`;
+var malformedMessage = (filePath, id, reason) => `${filePath} carries a malformed '${id}' region marker pair (${reason}). Fix the markers by hand and re-run.`;
+var scanEntry = (repoRoot, shippedFiles, entry) => {
+  const rewrites = entry.rewrites(repoRoot);
+  const sortedKeys = Object.keys(shippedFiles).toSorted(
+    (a, b) => a.localeCompare(b)
+  );
+  const paths = [];
+  for (const key of sortedKeys) {
+    const absPath = path6.join(repoRoot, key);
+    if (existsSync5(absPath)) {
+      const scan = scanRegion(
+        readFileSync6(absPath, "utf8"),
+        entry.startMarker,
+        entry.endMarker
+      );
+      if (scan.kind === "malformed") {
+        throw new Error(malformedMessage(key, entry.id, scan.reason));
+      }
+      if (scan.kind === "region") {
+        if (!rewrites.has(key)) {
+          throw new Error(unrewrittenMessage(key, entry.id));
+        }
+        paths.push(key);
+      }
+    }
+  }
+  return {
+    endMarker: entry.endMarker,
+    id: entry.id,
+    paths,
+    regenerate: {
+      args: [...entry.args],
+      interpreter: entry.interpreter,
+      operand: entry.operand
+    },
+    startMarker: entry.startMarker
+  };
+};
+var scanRegionDeclarations = (repoRoot, shippedFiles, registry2 = REGION_REGISTRY) => registry2.map((entry) => scanEntry(repoRoot, shippedFiles, entry));
+
+// src/release/manifest.ts
+var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
+  // The project finding-class vocabulary ships empty and is the adopter's to
+  // fill, so /update-gaia must never merge or overwrite it.
+  ".gaia/finding-classes.json",
+  ".gaia/manifest.json",
+  // The package registry is adopter-owned from first install: an adopter adds
+  // a package by editing it, so /update-gaia must never merge or overwrite it.
+  ".gaia/packages.json",
+  ".gaia/VERSION",
+  // The record of the local build a project was synced from: adopter-owned,
+  // and never present in GAIA's own tree.
+  ".gaia/VERSION-dev"
+]);
+var SHARED = /* @__PURE__ */ new Set([
+  ".claude/rules/typescript.md",
+  ".claude/settings.json",
+  ".gaia/audit-ci.yml",
+  ".gaia/audit/specialist-audit-signal.json",
+  ".github/FUNDING.yml",
+  "apps/web/.claude/settings.overlay.json",
+  "apps/web/app/styles/theme.css",
+  "apps/web/CLAUDE.md",
+  "apps/web/components.json",
+  "apps/web/gaia.package.json",
+  "apps/web/package.json",
+  "CLAUDE.md",
+  "package.json",
+  "pnpm-workspace.yaml",
+  "wiki/index.md"
+]);
+var SHARED_PREFIXES = [".github/workflows/"];
+var WIKI_OWNED_PREFIXES = [
+  "wiki/components/",
+  "wiki/concepts/",
+  "wiki/decisions/",
+  "wiki/dependencies/",
+  "wiki/flows/",
+  "wiki/modules/",
+  "wiki/sources/"
+];
+var WIKI_OWNED_EXACT = /* @__PURE__ */ new Set(["wiki/overview.md", "wiki/README.md"]);
+var MANIFEST_CLASSES = ["owned", "shared", "wiki-owned"];
+var parseExcludeLines = (text) => text.split("\n").flatMap((line) => {
+  const trimmed = line.trim();
+  if (trimmed.length === 0 || trimmed.startsWith("#")) return [];
+  return [trimmed];
+});
+var validateExcludeText = (text) => {
+  const offenders = text.split("\n").filter((line) => {
+    const normalized = line.replace(/\r$/, "");
+    const trimmed = normalized.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) return false;
+    return normalized !== trimmed || hasRejectedExcludeMetacharacter(trimmed);
+  });
+  if (offenders.length > 0) {
+    throw new Error(
+      `.gaia/release-exclude entries must be literal paths (no glob/regex metacharacters, no indentation); offending line(s): ${offenders.map((line) => JSON.stringify(line)).join(", ")}`
+    );
+  }
+};
+var compileExcludeRegexStrings = (text) => parseExcludeLines(text).map((line) => `^${escapeRegExp(line)}(/|$)`);
+var renderExcludeRegex = (text) => compileExcludeRegexStrings(text).map((pattern) => `${pattern}
+`).join("");
+var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
+var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
+var classifyPath = (relativePath) => {
+  if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
+  if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
+  if (SHARED.has(relativePath)) return "shared";
+  if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
+    return "shared";
+  if (WIKI_OWNED_EXACT.has(relativePath)) return "wiki-owned";
+  if (WIKI_OWNED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
+    return "wiki-owned";
+  return "owned";
+};
+var ManifestClassSchema = external_exports.literal(MANIFEST_CLASSES);
+var RegionRegenerateSchema = external_exports.object({
+  args: external_exports.array(external_exports.string()),
+  interpreter: external_exports.string().min(1),
+  operand: external_exports.string().min(1)
+});
+var RegionDeclarationSchema = external_exports.object({
+  endMarker: external_exports.string().min(1),
+  id: external_exports.string().min(1),
+  // `.min(1)` on the element, matching every sibling field: an empty declared
+  // path resolves to the repository root at every downstream use site, which
+  // turns the regeneration runner's snapshot scope into a recursive walk of
+  // the whole tree.
+  paths: external_exports.array(external_exports.string().min(1)),
+  regenerate: RegionRegenerateSchema,
+  startMarker: external_exports.string().min(1)
+});
+var ManifestSchema = external_exports.object({
+  files: external_exports.record(external_exports.string(), ManifestClassSchema),
+  generated: external_exports.string(),
+  regions: external_exports.array(RegionDeclarationSchema).optional(),
+  version: external_exports.string()
+});
+var resolveExcludePath = (repoRoot) => path7.resolve(repoRoot, ".gaia/release-exclude");
+var resolveManifestPath = (repoRoot) => path7.resolve(repoRoot, ".gaia/manifest.json");
+var listGitFiles = (cwd) => splitZStream(
+  execFileSync2("git", gitZArgs("ls-files"), {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  })
+);
+var assertNoLocalBuildRecordTracked = (tracked) => {
+  if (tracked.includes(".gaia/VERSION-dev")) {
+    throw new Error(
+      ".gaia/VERSION-dev is tracked: it records a local build in an adopter project, so the GAIA source must never track it (the release tarball is staged from tracked files)"
+    );
+  }
+};
+var buildManifest = (cwd, options = {}) => {
+  const repoRoot = options.repoRoot ?? resolveRepoRoot(cwd);
+  const versionPath = path7.resolve(repoRoot, ".gaia/VERSION");
+  const version2 = readFileSync7(versionPath, "utf8").trim();
+  const excludeText = options.excludeText ?? readFileSync7(resolveExcludePath(repoRoot), "utf8");
+  validateExcludeText(excludeText);
+  const excludePatterns = parseExcludePatterns(excludeText);
+  const isExcluded = (candidate) => excludePatterns.some((pattern) => pattern.test(candidate));
+  const tracked = listGitFiles(repoRoot);
+  assertNoLocalBuildRecordTracked(tracked);
+  const entries = [];
+  for (const relativePath of tracked) {
+    if (!isExcluded(relativePath)) {
+      const klass = classifyPath(relativePath);
+      if (klass !== null) {
+        entries.push([relativePath, klass]);
+      }
+    }
+  }
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  const files = Object.fromEntries(entries);
+  const regions = scanRegionDeclarations(repoRoot, files);
+  return {
+    files,
+    generated: options.generatedAt ?? (/* @__PURE__ */ new Date()).toISOString(),
+    regions,
+    version: version2
+  };
+};
+var serialize = (manifest) => `${JSON.stringify(manifest, null, 2)}
+`;
+var lookupClass = (files, file2) => files[file2];
+var computeMissingEntries = (expected, actual) => Object.entries(expected.files).filter(([file2]) => lookupClass(actual.files, file2) === void 0).map(([file2, expectedClass]) => ({ expected: expectedClass, file: file2 })).toSorted((a, b) => a.file.localeCompare(b.file));
+var computeMissing = (expected, actual) => computeMissingEntries(expected, actual).map((entry) => entry.file);
+var pathSymmetricDiff = (actualPaths, expectedPaths) => {
+  const actualSet = new Set(actualPaths);
+  const expectedSet = new Set(expectedPaths);
+  return {
+    extra: actualPaths.filter((entry) => !expectedSet.has(entry)).toSorted((a, b) => a.localeCompare(b)),
+    missing: expectedPaths.filter((entry) => !actualSet.has(entry)).toSorted((a, b) => a.localeCompare(b))
+  };
+};
+var argsEqual = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+var describeContractDrift = (actual, expected) => {
+  const diffs = [];
+  if (actual.startMarker !== expected.startMarker) {
+    diffs.push(
+      `startMarker: committed ${JSON.stringify(actual.startMarker)} vs expected ${JSON.stringify(expected.startMarker)}`
+    );
+  }
+  if (actual.endMarker !== expected.endMarker) {
+    diffs.push(
+      `endMarker: committed ${JSON.stringify(actual.endMarker)} vs expected ${JSON.stringify(expected.endMarker)}`
+    );
+  }
+  if (actual.regenerate.interpreter !== expected.regenerate.interpreter) {
+    diffs.push(
+      `regenerate.interpreter: committed ${JSON.stringify(actual.regenerate.interpreter)} vs expected ${JSON.stringify(expected.regenerate.interpreter)}`
+    );
+  }
+  if (actual.regenerate.operand !== expected.regenerate.operand) {
+    diffs.push(
+      `regenerate.operand: committed ${JSON.stringify(actual.regenerate.operand)} vs expected ${JSON.stringify(expected.regenerate.operand)}`
+    );
+  }
+  if (!argsEqual(actual.regenerate.args, expected.regenerate.args)) {
+    diffs.push(
+      `regenerate.args: committed ${JSON.stringify(actual.regenerate.args)} vs expected ${JSON.stringify(expected.regenerate.args)}`
+    );
+  }
+  return diffs.length === 0 ? void 0 : diffs.join("; ");
+};
+var computeRegionDrift = (expectedRegions, actualRegions) => {
+  const expectedById = new Map(expectedRegions.map((r) => [r.id, r]));
+  const actualById = new Map(actualRegions.map((r) => [r.id, r]));
+  const uniqueIds = [
+    .../* @__PURE__ */ new Set([...expectedById.keys(), ...actualById.keys()])
+  ];
+  const ids = uniqueIds.toSorted((a, b) => a.localeCompare(b));
+  const drift = [];
+  for (const id of ids) {
+    const expected = expectedById.get(id);
+    const actual = actualById.get(id);
+    if (expected === void 0 && actual !== void 0) {
+      drift.push({
+        extra: actual.paths.toSorted((a, b) => a.localeCompare(b)),
+        missing: [],
+        regionId: id
+      });
+    } else if (actual === void 0 && expected !== void 0) {
+      drift.push({
+        extra: [],
+        missing: expected.paths.toSorted((a, b) => a.localeCompare(b)),
+        regionId: id
+      });
+    } else if (expected !== void 0 && actual !== void 0) {
+      const { extra, missing } = pathSymmetricDiff(actual.paths, expected.paths);
+      const contractDrift = describeContractDrift(actual, expected);
+      if (extra.length > 0 || missing.length > 0 || contractDrift !== void 0) {
+        drift.push({
+          ...contractDrift === void 0 ? {} : { contractDrift },
+          extra,
+          missing,
+          regionId: id
+        });
+      }
+    }
+  }
+  return drift;
+};
+var computeDrift = (expected, actual) => {
+  const missing = computeMissingEntries(expected, actual);
+  const extra = [];
+  const drift = [];
+  for (const [file2, expectedClass] of Object.entries(expected.files)) {
+    const actualClass = lookupClass(actual.files, file2);
+    if (actualClass !== void 0 && actualClass !== expectedClass) {
+      drift.push({ actual: actualClass, expected: expectedClass, file: file2 });
+    }
+  }
+  for (const [file2, actualClass] of Object.entries(actual.files)) {
+    if (lookupClass(expected.files, file2) === void 0) {
+      extra.push({ actual: actualClass, file: file2 });
+    }
+  }
+  extra.sort((a, b) => a.file.localeCompare(b.file));
+  drift.sort((a, b) => a.file.localeCompare(b.file));
+  const regionDrift = computeRegionDrift(
+    expected.regions ?? [],
+    actual.regions ?? []
+  );
+  const versionDrift = expected.version === actual.version ? void 0 : { actual: actual.version, expected: expected.version };
+  return {
+    drift,
+    extra,
+    missing,
+    regionDrift,
+    versionDrift
+  };
+};
+
+// src/release/exclude-regex.ts
+var HELP_TEXT6 = `Usage: gaia-maintainer release exclude-regex [--exclude-file <path>]
+
+  Compile .gaia/release-exclude into the anchored-regex file the release
+  staging filter feeds to \`grep -vE -f\`. One \`^<escaped>(/|$)\` per
+  non-comment/non-blank line to stdout; empty exclude list yields zero bytes.
+
+  Flags:
+    --exclude-file <path>   Read from <path> instead of <repo>/.gaia/release-exclude.
+
+  Exit codes:
+    0  success
+    1  invalid arguments, or a non-literal-path offender (glob/regex
+       metacharacter or indentation) in the exclude source
+    2  unexpected (exclude source unreadable / IO error)
+`;
+var HELP_TOKENS6 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var UNEXPECTED_EXIT4 = 2;
+var parseArgs2 = (argv) => {
+  let excludeFile;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token !== "--exclude-file") {
+      return { message: `unknown flag: ${token}`, ok: false };
+    }
+    const value = argv.at(index + 1);
+    if (value === void 0) {
+      return { message: "--exclude-file requires a value", ok: false };
+    }
+    excludeFile = value;
+    index += 1;
+  }
+  return { excludeFile, ok: true };
+};
+var run6 = (argv, options = {}) => {
+  const [firstArgument] = argv;
+  if (firstArgument !== void 0 && HELP_TOKENS6.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT6);
+    return EXIT_CODES.OK;
+  }
+  const parsed = parseArgs2(argv);
+  if (!parsed.ok) {
+    structuredError({
+      code: "invalid_arguments",
+      message: parsed.message,
+      subcommand: "release exclude-regex"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const cwd = options.cwd ?? process.cwd();
+  const { excludeFile } = parsed;
+  let text;
+  try {
+    const source = excludeFile === void 0 ? resolveExcludePath(resolveRepoRoot(cwd)) : path8.isAbsolute(excludeFile) ? excludeFile : path8.join(cwd, excludeFile);
+    text = readFileSync8(source, "utf8");
+  } catch (error62) {
+    structuredError({
+      code: "exclude_read_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release exclude-regex"
+    });
+    return UNEXPECTED_EXIT4;
+  }
+  try {
+    validateExcludeText(text);
+  } catch (error62) {
+    structuredError({
+      code: "exclude_compile_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release exclude-regex"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  process.stdout.write(renderExcludeRegex(text));
+  return EXIT_CODES.OK;
+};
+
+// src/release/manifest-cli.ts
+import { existsSync as existsSync7, readFileSync as readFileSync10 } from "node:fs";
+import path9 from "node:path";
+
+// src/release/manifest-cli-args.ts
+var HELP_TEXT7 = `Usage: gaia-maintainer release manifest [--out <path>] [--stdout]
+                                       [--ship <path>]...
+                                       [--withhold <path> --category <N> --reason <text>]...
+                                       [--withdraw <path> --category <N> --reason <text>]...
+                                       [--allow-undecided]
+       gaia-maintainer release manifest --check [--json]
+
+  Regenerate .gaia/manifest.json. Walks git ls-files, subtracts
+  release-exclude patterns and adopter-owned sentinels, classifies the
+  remainder, and writes a sorted JSON manifest.
+
+  Refuses, in every output mode, to produce a manifest while any file that
+  would newly ship lacks an explicit answer. Answer each one with --ship or
+  --withhold, or waive the accounting with --allow-undecided.
+
+  Flags:
+    --ship <path>      Answer <path> as shipping. Repeatable.
+    --withhold <path>  Answer <path> as withheld: appends it to
+                       .gaia/release-exclude. Repeatable. Each --withhold
+                       must be closed by exactly one --category and exactly
+                       one --reason before the next one.
+    --withdraw <path>  Stop shipping <path>, which the committed manifest
+                       already lists: appends it to .gaia/release-exclude
+                       and drops it from the manifest. Repeatable, closed by
+                       --category and --reason exactly like --withhold.
+                       Never answers a newly-shipping file.
+    --category <N>     Numbered release-exclude category the open --withhold
+                       or --withdraw is filed under.
+    --reason <text>    One-line rationale, written as the comment directly
+                       above the withheld or withdrawn path.
+    --allow-undecided  Waive the answer requirement; every unanswered file
+                       ships. The escape hatch for bootstrapping a manifest
+                       and for unattended regeneration.
+    --out <path>       Override output path (default: .gaia/manifest.json).
+    --stdout           Print manifest JSON to stdout instead of writing the file.
+    --check            Verify the committed manifest matches what the
+                       classifier would produce against the current source.
+                       Exits non-zero on drift. Read-only: incompatible with
+                       every flag above.
+    --json             (with --check) Emit a structured JSON drift report.
+
+  Exit codes:
+    0  success / check clean
+    1  unanswered or invalid answers / user-correctable error / check found
+       drift
+    2  unexpected (filesystem / git failure)
+`;
+var HELP_TOKENS7 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var closeBoundaryAnswer = (state) => {
+  const { pending, withdraws, withholds } = state;
+  if (pending === void 0) return void 0;
+  if (pending.category === void 0)
+    return `${pending.flag} ${pending.path} requires a --category`;
+  if (pending.reason === void 0)
+    return `${pending.flag} ${pending.path} requires a --reason`;
+  const records = { "--withdraw": withdraws, "--withhold": withholds }[pending.flag];
+  records.push({
+    category: pending.category,
+    path: pending.path,
+    reason: pending.reason
+  });
+  return void 0;
+};
+var applyCategory = (state, value) => {
+  if (state.pending === void 0)
+    return "--category requires a preceding --withhold or --withdraw";
+  if (state.pending.category !== void 0)
+    return `${state.pending.flag} ${state.pending.path} carries more than one --category`;
+  if (!/^\d+$/.test(value) || Number(value) === 0)
+    return `--category must be a positive integer, got: ${value}`;
+  state.pending.category = Number(value);
+  return void 0;
+};
+var applyReason = (state, value) => {
+  if (state.pending === void 0)
+    return "--reason requires a preceding --withhold or --withdraw";
+  if (state.pending.reason !== void 0)
+    return `${state.pending.flag} ${state.pending.path} carries more than one --reason`;
+  state.pending.reason = value;
+  return void 0;
+};
+var openPending = (flag) => (state, value) => {
+  const closeError = closeBoundaryAnswer(state);
+  if (closeError !== void 0) return closeError;
+  state.pending = { category: void 0, flag, path: value, reason: void 0 };
+  return void 0;
+};
+var VALUE_FLAGS = {
+  "--category": applyCategory,
+  "--out": (state, value) => {
+    state.outPath = value;
+    return void 0;
+  },
+  "--reason": applyReason,
+  "--ship": (state, value) => {
+    state.ships.push(value);
+    return void 0;
+  },
+  "--withdraw": openPending("--withdraw"),
+  "--withhold": openPending("--withhold")
+};
+var BARE_FLAGS = {
+  "--allow-undecided": (state) => {
+    state.allowUndecided = true;
+  },
+  "--check": (state) => {
+    state.check = true;
+  },
+  "--json": (state) => {
+    state.json = true;
+  },
+  "--stdout": (state) => {
+    state.stdout = true;
+  }
+};
+var validateFlagCombination = (state) => {
+  const {
+    allowUndecided,
+    check: check2,
+    json: json2,
+    outPath,
+    ships,
+    stdout,
+    withdraws,
+    withholds
+  } = state;
+  const hasAnswers = allowUndecided || ships.length > 0 || withholds.length > 0 || withdraws.length > 0;
+  if (check2 && (outPath !== void 0 || stdout || hasAnswers)) {
+    return {
+      message: "--check is incompatible with --out / --stdout / --ship / --withhold / --withdraw / --allow-undecided",
+      ok: false
+    };
+  }
+  if (!check2 && json2) {
+    return { message: "--json requires --check", ok: false };
+  }
+  return {
+    flags: {
+      allowUndecided,
+      check: check2,
+      json: json2,
+      outPath,
+      ships,
+      stdout,
+      withdraws,
+      withholds
+    },
+    ok: true
+  };
+};
+var applyFlagToken = (args) => {
+  const { argv, index, state, token } = args;
+  const bare = lookupOwn(BARE_FLAGS, token);
+  const valued = lookupOwn(VALUE_FLAGS, token);
+  if (bare !== void 0) {
+    bare(state);
+    return { nextIndex: index + 1 };
+  }
+  if (valued === void 0) {
+    return { message: `unknown flag: ${token}`, ok: false };
+  }
+  const taken = takeValue(argv, index + 1, token);
+  if (!taken.ok) return taken;
+  const error62 = valued(state, taken.value);
+  if (error62 !== void 0) return { message: error62, ok: false };
+  return { nextIndex: index + 2 };
+};
+var parseFlags4 = (argv) => {
+  const state = {
+    allowUndecided: false,
+    check: false,
+    json: false,
+    outPath: void 0,
+    pending: void 0,
+    ships: [],
+    stdout: false,
+    withdraws: [],
+    withholds: []
+  };
+  let index = 0;
+  while (index < argv.length) {
+    const token = argv[index];
+    if (token === void 0) {
+      index += 1;
+    } else {
+      const outcome = applyFlagToken({ argv, index, state, token });
+      if (!("nextIndex" in outcome)) return outcome;
+      index = outcome.nextIndex;
+    }
+  }
+  const closeError = closeBoundaryAnswer(state);
+  if (closeError !== void 0) return { message: closeError, ok: false };
+  return validateFlagCombination(state);
+};
+
+// src/release/manifest-cli-check.ts
+import { existsSync as existsSync6, readFileSync as readFileSync9 } from "node:fs";
+var UNEXPECTED_EXIT5 = 2;
+var renderVersionDriftLines = (result) => result.versionDrift === void 0 ? [] : [
+  "",
+  "version drift:",
+  `  manifest version: ${result.versionDrift.actual}`,
+  `  .gaia/VERSION:    ${result.versionDrift.expected}`
+];
+var renderMissingLines = (result) => result.missing.length === 0 ? [] : [
+  "",
+  `will newly ship to adopters with no explicit answer (${result.missing.length}):`,
+  ...result.missing.map(
+    (entry) => `  + ${entry.file}  [${entry.expected}]`
+  ),
+  "",
+  "Regenerating the manifest does not withhold these files; each one needs an explicit decision:",
+  "  release manifest --ship <path>       accept that it ships",
+  "  release manifest --withhold <path> --category <N> --reason <text>   keep it maintainer-only"
+];
+var renderExtraLines = (result) => result.extra.length === 0 ? [] : [
+  "",
+  `extra in manifest (${result.extra.length}):`,
+  ...result.extra.map((entry) => `  - ${entry.file}  [${entry.actual}]`)
+];
+var renderDriftLines = (result) => result.drift.length === 0 ? [] : [
+  "",
+  `class drift (${result.drift.length}):`,
+  ...result.drift.map(
+    (entry) => `  ~ ${entry.file}  ${entry.actual} \u2192 ${entry.expected}`
+  )
+];
+var renderRegionDriftLines = (result) => result.regionDrift.length === 0 ? [] : [
+  "",
+  `region declaration drift (${result.regionDrift.length}):`,
+  ...result.regionDrift.flatMap((entry) => [
+    `  region: ${entry.regionId}`,
+    ...entry.missing.map((file2) => `    + ${file2}`),
+    ...entry.extra.map((file2) => `    - ${file2}`),
+    ...entry.contractDrift === void 0 ? [] : [`    ~ ${entry.contractDrift}`]
+  ])
+];
+var renderCheckReport = (result, jsonMode) => {
+  if (jsonMode) return `${JSON.stringify(result, null, 2)}
+`;
+  const total = result.missing.length + result.extra.length + result.drift.length + result.regionDrift.length + (result.versionDrift === void 0 ? 0 : 1);
+  if (total === 0) {
+    return "release manifest --check: clean (manifest matches classifier + .gaia/VERSION; this checks bookkeeping, not the distribution boundary)\n";
+  }
+  const out = [
+    `release manifest --check: ${total} issue(s)`,
+    ...renderVersionDriftLines(result),
+    ...renderMissingLines(result),
+    ...renderExtraLines(result),
+    ...renderDriftLines(result),
+    ...renderRegionDriftLines(result)
+  ];
+  return `${out.join("\n")}
+`;
+};
+var readCommittedManifest = (manifestPath) => {
+  if (!existsSync6(manifestPath)) return { kind: "absent" };
+  try {
+    const rawJson = JSON.parse(readFileSync9(manifestPath, "utf8"));
+    return { kind: "ok", manifest: ManifestSchema.parse(rawJson) };
+  } catch (error62) {
+    const message = error62 instanceof external_exports.ZodError ? `committed manifest is malformed: ${external_exports.prettifyError(error62)}` : error62 instanceof Error ? error62.message : String(error62);
+    return { kind: "invalid", message };
+  }
+};
+var runCheck = (cwd, generatedAt, jsonMode) => {
+  let repoRoot;
+  let expected;
+  try {
+    repoRoot = resolveRepoRoot(cwd);
+    expected = buildManifest(cwd, { generatedAt, repoRoot });
+  } catch (error62) {
+    structuredError({
+      code: "manifest_build_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release manifest"
+    });
+    return UNEXPECTED_EXIT5;
+  }
+  const manifestPath = resolveManifestPath(repoRoot);
+  const committed = readCommittedManifest(manifestPath);
+  if (committed.kind === "absent") {
+    structuredError({
+      code: "manifest_missing",
+      message: `committed manifest not found at ${manifestPath}; run \`gaia-maintainer release manifest --allow-undecided\` to bootstrap it`,
+      subcommand: "release manifest"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  if (committed.kind === "invalid") {
+    structuredError({
+      code: "manifest_parse_failed",
+      message: committed.message,
+      path: manifestPath,
+      subcommand: "release manifest"
+    });
+    return UNEXPECTED_EXIT5;
+  }
+  const actual = committed.manifest;
+  const result = computeDrift(expected, actual);
+  process.stdout.write(renderCheckReport(result, jsonMode));
+  const hasIssue = result.missing.length > 0 || result.extra.length > 0 || result.drift.length > 0 || result.regionDrift.length > 0 || result.versionDrift !== void 0;
+  return hasIssue ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
+};
+
+// src/release/manifest-cli.ts
+var tryBuildManifestOrReport = (cwd, options) => {
+  try {
+    return buildManifest(cwd, options);
+  } catch (error62) {
+    structuredError({
+      code: "manifest_build_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release manifest"
+    });
+    return null;
+  }
+};
+var trySnapshotOrReport = (cwd, generatedAt) => {
+  try {
+    const repoRoot = resolveRepoRoot(cwd);
+    const manifestPath = resolveManifestPath(repoRoot);
+    const excludeText = readFileSync10(resolveExcludePath(repoRoot), "utf8");
+    const expected = buildManifest(cwd, { excludeText, generatedAt, repoRoot });
+    const committed = readCommittedManifest(manifestPath);
+    if (committed.kind === "invalid") {
+      structuredError({
+        code: "manifest_parse_failed",
+        message: committed.message,
+        path: manifestPath,
+        subcommand: "release manifest"
+      });
+      return null;
+    }
+    const actual = committed.kind === "absent" ? { files: {}, generated: "", version: expected.version } : committed.manifest;
+    return {
+      excludeText,
+      expected,
+      missing: computeMissing(expected, actual),
+      repoRoot,
+      shipped: Object.keys(actual.files).filter(
+        (candidate) => Object.hasOwn(expected.files, candidate)
+      )
+    };
+  } catch (error62) {
+    structuredError({
+      code: "manifest_build_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release manifest"
+    });
+    return null;
+  }
+};
+var resolveOutputTarget = (cwd, repoRoot, outPath) => {
+  if (outPath === void 0) {
+    return path9.join(repoRoot, ".gaia", "manifest.json");
+  }
+  return path9.isAbsolute(outPath) ? outPath : path9.join(cwd, outPath);
+};
+var tryWriteManifestOrReport = (target, serialized) => {
+  try {
+    atomicWriteFileSync(target, serialized);
+    return true;
+  } catch (error62) {
+    structuredError({
+      code: "manifest_write_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release manifest"
+    });
+    return false;
+  }
+};
+var tryWriteExcludeOrReport = (target, excludeText) => {
+  try {
+    atomicWriteFileSync(target, excludeText);
+    return true;
+  } catch (error62) {
+    structuredError({
+      code: "exclude_write_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release manifest"
+    });
+    return false;
+  }
+};
+var reportSummary = (manifest, cwd, target) => {
+  const counts = {
+    owned: 0,
+    shared: 0,
+    "wiki-owned": 0
+  };
+  for (const manifestClass of Object.values(manifest.files)) {
+    counts[manifestClass] += 1;
+  }
+  const total = Object.keys(manifest.files).length;
+  process.stdout.write(
+    `release manifest: wrote ${total} files (owned=${counts.owned}, shared=${counts.shared}, wiki-owned=${counts["wiki-owned"]}) \u2192 ${path9.relative(cwd, target) || target}
+`
+  );
+};
+var reportAnswerErrors = (errors) => {
+  for (const error62 of errors) {
+    structuredError({
+      code: error62.code,
+      message: error62.message,
+      paths: error62.paths,
+      subcommand: "release manifest"
+    });
+  }
+};
+var applyAnswersAndEmit = (options) => {
+  const { cwd, generatedAt, snapshot, target, withholds } = options;
+  const { excludeText, expected, repoRoot } = snapshot;
+  const hasWithholds = withholds.length > 0;
+  const newExcludeText = hasWithholds ? applyWithholds(excludeText, withholds) : excludeText;
+  const manifest = hasWithholds ? tryBuildManifestOrReport(cwd, {
+    excludeText: newExcludeText,
+    generatedAt,
+    repoRoot
+  }) : expected;
+  if (manifest === null) return UNEXPECTED_EXIT5;
+  if (hasWithholds && !tryWriteExcludeOrReport(resolveExcludePath(repoRoot), newExcludeText)) {
+    return UNEXPECTED_EXIT5;
+  }
+  const serialized = serialize(manifest);
+  if (target === void 0) {
+    process.stdout.write(serialized);
+    return EXIT_CODES.OK;
+  }
+  if (!tryWriteManifestOrReport(target, serialized)) return UNEXPECTED_EXIT5;
+  reportSummary(manifest, cwd, target);
+  return EXIT_CODES.OK;
+};
+var run7 = (argv, options = {}) => {
+  const [firstArgument] = argv;
+  if (firstArgument !== void 0 && HELP_TOKENS7.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT7);
+    return EXIT_CODES.OK;
+  }
+  const parsed = parseFlags4(argv);
+  if (!parsed.ok) {
+    structuredError({
+      code: "invalid_arguments",
+      message: parsed.message,
+      subcommand: "release manifest"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const cwd = options.cwd ?? process.cwd();
+  const {
+    allowUndecided,
+    check: check2,
+    json: json2,
+    outPath,
+    ships,
+    stdout,
+    withdraws,
+    withholds
+  } = parsed.flags;
+  if (check2) return runCheck(cwd, options.generatedAt, json2);
+  const snapshot = trySnapshotOrReport(cwd, options.generatedAt);
+  if (snapshot === null) return UNEXPECTED_EXIT5;
+  const errors = validateAnswers(
+    { allowUndecided, ships, withdraws, withholds },
+    snapshot,
+    parseExcludeCategories(snapshot.excludeText)
+  );
+  if (errors.length > 0) {
+    reportAnswerErrors(errors);
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const target = stdout ? void 0 : resolveOutputTarget(cwd, snapshot.repoRoot, outPath);
+  if (target !== void 0 && !existsSync7(path9.dirname(target))) {
+    structuredError({
+      code: "output_dir_missing",
+      message: `output directory does not exist: ${path9.dirname(target)}`,
+      subcommand: "release manifest"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  return applyAnswersAndEmit({
+    cwd,
+    generatedAt: options.generatedAt,
+    snapshot,
+    target,
+    withholds: [...withholds, ...withdraws]
+  });
+};
+
+// src/wiki/state.ts
+import { existsSync as existsSync8, readdirSync, readFileSync as readFileSync11, statSync } from "node:fs";
+import path10 from "node:path";
+
+// src/wiki/util/wikilinks.ts
+var WIKILINK_PATTERN = /\[\[([^\][]+)\]\]/gu;
+var extractWikilinks = (body) => {
+  const targets = [];
+  for (const [, captured] of body.matchAll(WIKILINK_PATTERN)) {
+    if (captured !== void 0) {
+      const raw = captured.trim();
+      const aliasIndex = raw.indexOf("|");
+      const withoutAlias = aliasIndex === -1 ? raw : raw.slice(0, aliasIndex);
+      const anchorIndex = withoutAlias.indexOf("#");
+      const target = (anchorIndex === -1 ? withoutAlias : withoutAlias.slice(0, anchorIndex)).trim();
+      if (target.length > 0) targets.push(target);
+    }
+  }
+  return targets;
+};
+
+// src/wiki/page-index.ts
+var DOMAIN_DIRS = [
+  "components",
+  "concepts",
+  "decisions",
+  "dependencies",
+  "entities",
+  "flows",
+  "modules",
+  "meta"
+];
+
+// src/wiki/util/git.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
+var runGit = (args, options = {}) => {
+  const cwd = options.cwd ?? process.cwd();
+  const result = execFileSync3("git", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: MAX_GIT_BUFFER_BYTES,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  return result;
+};
+var tryRunGit = (args, options = {}) => {
+  try {
+    return runGit(args, options);
+  } catch {
+    return null;
+  }
+};
+var headSha = (cwd) => runGit(["rev-parse", "HEAD"], { cwd }).trim();
+var shortSha = (sha, cwd) => {
+  const result = tryRunGit(["rev-parse", "--short=7", sha], { cwd });
+  if (result === null) return sha.slice(0, 7);
+  return result.trim();
+};
+var isReachable = (sha, cwd) => {
+  try {
+    execFileSync3("git", ["merge-base", "--is-ancestor", sha, "HEAD"], {
+      cwd,
+      stdio: ["ignore", "ignore", "ignore"]
+    });
+    return true;
+  } catch {
+    return false;
+  }
+};
+var hasCommitObject = (sha, cwd) => tryRunGit(["cat-file", "-e", `${sha}^{commit}`], { cwd }) !== null;
+var ancestorBefore = (isoTimestamp, cwd) => {
+  const result = tryRunGit(
+    ["rev-list", "-1", "--first-parent", `--before=${isoTimestamp}`, "HEAD"],
+    { cwd }
+  );
+  if (result === null) return "";
+  return result.trim();
+};
+var WIKI_BOOKKEEPING_SUBJECT_PATTERN = "^wiki: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC( |$)";
+var countDriftCommits = (base, cwd) => {
+  const result = tryRunGit(
+    [
+      "rev-list",
+      "--count",
+      "--extended-regexp",
+      "--invert-grep",
+      `--grep=${WIKI_BOOKKEEPING_SUBJECT_PATTERN}`,
+      base === "" ? "HEAD" : `${base}..HEAD`
+    ],
+    { cwd }
+  );
+  if (result === null) return 0;
+  const parsed = Number.parseInt(result.trim(), 10);
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
+var recentCommits = (sinceSha, cwd, limit = 5) => {
+  const result = tryRunGit(
+    [
+      "log",
+      "--no-merges",
+      "--reverse",
+      "--format=%h%x09%s",
+      `${sinceSha}..HEAD`
+    ],
+    { cwd }
+  );
+  if (result === null) return [];
+  const lines = result.split("\n").flatMap((line) => {
+    const trimmed = line.trim();
+    return trimmed.length > 0 ? [trimmed] : [];
+  });
+  return lines.slice(-limit).map((line) => {
+    const tabIndex = line.indexOf("	");
+    const sha = tabIndex === -1 ? line : line.slice(0, tabIndex);
+    const subject = tabIndex === -1 ? "" : line.slice(tabIndex + 1);
+    return { sha, subject };
+  });
+};
+
+// src/wiki/state.ts
+var HELP_TEXT8 = `Usage: gaia wiki state [--json]
+`;
+var ALL_ZERO_SHA = "0".repeat(40);
+var HELP_TOKENS8 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var classifySeverity = (commitCount) => {
+  if (commitCount <= 0) return "none";
+  if (commitCount <= 5) return "low";
+  if (commitCount <= 20) return "medium";
+  return "high";
+};
+var DOMAIN_DIRS2 = DOMAIN_DIRS.toSorted(
+  (a, b) => a.localeCompare(b)
+);
+var countDomainPages = (wikiRoot) => {
+  const counts = {};
+  for (const domain2 of DOMAIN_DIRS2) {
+    const domainDir = path10.join(wikiRoot, domain2);
+    if (!existsSync8(domainDir) || !statSync(domainDir).isDirectory()) {
+      counts[domain2] = 0;
+    } else {
+      const entries = readdirSync(domainDir, { withFileTypes: true });
+      let count = 0;
+      for (const entry of entries) {
+        if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "_index.md") {
+          count += 1;
+        }
+      }
+      counts[domain2] = count;
+    }
+  }
+  return counts;
+};
+var readStateFile = (statePath) => {
+  if (!existsSync8(statePath)) return null;
+  const raw = readFileSync11(statePath, "utf8");
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+var printHuman = (state, write) => {
+  const lines = [
+    "Wiki state",
+    `  HEAD:           ${state.head_short}`,
+    `  Last evaluated: ${state.state_sha}`,
+    `  Reachable:      ${state.reachable ? "yes" : "no"}`,
+    `  Drift:          ${state.drift_count} commits (${classifySeverity(state.drift_count)})`
+  ];
+  if (state.suggested_base !== "") {
+    lines.push(`  Recovery base:  ${state.suggested_base}`);
+  }
+  if (state.recent_commits.length > 0) {
+    lines.push("  Recent unsynced:");
+    for (const commit of state.recent_commits) {
+      lines.push(`    - ${commit.sha} ${commit.subject}`);
+    }
+  }
+  lines.push("  Per-domain pages:");
+  for (const [domain2, count] of Object.entries(state.per_domain_page_counts)) {
+    lines.push(`    ${domain2}: ${count}`);
+  }
+  write(`${lines.join("\n")}
+`);
+};
+var computeWikiState = (repoRoot) => {
+  const wikiRoot = path10.join(repoRoot, "wiki");
+  const statePath = path10.join(wikiRoot, ".state.json");
+  const stateFile = readStateFile(statePath);
+  const stateSha = stateFile?.last_evaluated_sha ?? "";
+  const stateAt = stateFile?.last_evaluated_at ?? "";
+  const head = headSha(repoRoot);
+  const headShort = shortSha(head, repoRoot);
+  const stateShort = stateSha === "" ? "" : shortSha(stateSha, repoRoot);
+  const reachable = stateSha !== "" && stateSha !== ALL_ZERO_SHA && isReachable(stateSha, repoRoot);
+  const ahead = reachable ? countDriftCommits(stateSha, repoRoot) : 0;
+  const recent = stateSha === "" || !reachable ? [] : recentCommits(stateSha, repoRoot, 5);
+  const severity = classifySeverity(ahead);
+  const counts = countDomainPages(wikiRoot);
+  const suggestedFull = !reachable && stateAt !== "" ? ancestorBefore(stateAt, repoRoot) : "";
+  const suggestedBase = suggestedFull === "" ? "" : shortSha(suggestedFull, repoRoot);
+  const orphanPresent = !reachable && stateSha !== "" && stateSha !== ALL_ZERO_SHA && hasCommitObject(stateSha, repoRoot);
+  const driftCount = reachable ? ahead : countDriftCommits(orphanPresent ? stateSha : suggestedFull, repoRoot);
+  return {
+    commits_ahead: ahead,
+    drift_count: driftCount,
+    drift_severity: severity,
+    head_short: headShort,
+    per_domain_page_counts: counts,
+    reachable,
+    recent_commits: recent,
+    state_sha: stateShort,
+    suggested_base: suggestedBase
+  };
+};
+var parseStateArgs = (argv, write) => {
+  let json2 = false;
+  for (const token of argv) {
+    if (HELP_TOKENS8.has(token)) {
+      write(HELP_TEXT8);
+      return { exitCode: EXIT_CODES.OK, ok: false };
+    }
+    if (token === "--json") {
+      json2 = true;
+    } else {
+      structuredError({
+        code: "invalid_arguments",
+        message: `unknown flag: ${token}`,
+        subcommand: "wiki state"
+      });
+      return { exitCode: EXIT_CODES.UNKNOWN_SUBCOMMAND, ok: false };
+    }
+  }
+  return { json: json2, ok: true };
+};
+var run8 = (argv, options = {}) => {
+  const write = options.write ?? ((chunk) => {
+    process.stdout.write(chunk);
+  });
+  const parsed = parseStateArgs(argv, write);
+  if (!parsed.ok) {
+    return parsed.exitCode;
+  }
+  const { json: json2 } = parsed;
+  let repoRoot;
+  try {
+    repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
+  } catch {
+    structuredError({
+      code: "not_a_git_repo",
+      message: "gaia wiki state must run inside a git repository",
+      subcommand: "wiki state"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const state = computeWikiState(repoRoot);
+  if (json2) {
+    write(`${JSON.stringify(state)}
+`);
+  } else {
+    printHuman(state, write);
+  }
+  return EXIT_CODES.OK;
+};
+
+// src/release/preflight.ts
+var HELP_TEXT9 = `Usage: gaia-maintainer release preflight [--branch <name>]
+
+  Verify branch state, working tree, and wiki sync before cutting a release.
+
+  Flags:
+    --branch <name>  Allowed release branch (default: main).
+
+  Exit codes:
+    0  preflight passed
+    1  user-correctable refusal (wrong branch, dirty tree, wiki drift)
+    2  unexpected (git failure)
+`;
+var HELP_TOKENS9 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var UNEXPECTED_EXIT6 = 2;
+var DEFAULT_BRANCH = "main";
+var parseFlags5 = (argv) => {
+  let allowedBranch = DEFAULT_BRANCH;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === "--branch") {
+      const taken = takeValue(argv, index + 1, "--branch");
+      if (!taken.ok) return taken;
+      allowedBranch = taken.value;
+      index += 1;
+    } else {
+      return { message: `unknown flag: ${token}`, ok: false };
+    }
+  }
+  return { flags: { allowedBranch }, ok: true };
+};
+var expectSuccess2 = (result, command, args) => {
+  if (result.error !== void 0) {
+    throw new Error(
+      `${command} ${args.join(" ")} failed: ${result.error.message}`
+    );
+  }
+  if ((result.status ?? -1) !== 0) {
+    const stderr = result.stderr.trim();
+    throw new Error(
+      `${command} ${args.join(" ")} exited ${result.status ?? -1}: ${stderr}`
+    );
+  }
+  return result.stdout;
+};
+var refuse = (message) => {
+  process.stderr.write(`${message}
+`);
+  return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+};
+var runWikiStateJson = (cwd) => {
+  const chunks = [];
+  const exit = run8(["--json"], {
+    cwd,
+    write: (chunk) => {
+      chunks.push(chunk);
+    }
+  });
+  if (exit !== EXIT_CODES.OK) return null;
+  const raw = chunks.join("").trim();
+  try {
+    const parsed = JSON.parse(raw);
+    const {
+      commits_ahead: commitsAhead,
+      drift_count: driftCount,
+      reachable,
+      state_sha: stateSha,
+      suggested_base: suggestedBase
+    } = parsed;
+    if (typeof commitsAhead !== "number" || typeof driftCount !== "number")
+      return null;
+    return {
+      commits_ahead: commitsAhead,
+      drift_count: driftCount,
+      // Default reachable to true on a malformed payload so the orphaned-state
+      // recovery never fires off bad input; the gate falls back to today's
+      // `commits_ahead` reading.
+      reachable: typeof reachable === "boolean" ? reachable : true,
+      state_sha: typeof stateSha === "string" ? stateSha : "",
+      suggested_base: typeof suggestedBase === "string" ? suggestedBase : ""
+    };
+  } catch {
+    return null;
+  }
+};
+var resolveCommit = (runner, cwd, sha) => {
+  if (sha === "") return "";
+  const resolved = runner("git", ["rev-parse", "--verify", `${sha}^{commit}`], {
+    cwd
+  });
+  if (resolved.error !== void 0 || (resolved.status ?? -1) !== 0) return "";
+  return resolved.stdout.trim();
+};
+var readDriftSubjects = (runner, cwd, base) => {
+  const fullSha = resolveCommit(runner, cwd, base);
+  if (fullSha === "") return null;
+  const result = runner("git", ["log", "--format=%s", `${fullSha}..HEAD`], {
+    cwd
+  });
+  if (result.error !== void 0 || (result.status ?? -1) !== 0) return null;
+  return result.stdout.split("\n").flatMap((line) => {
+    const trimmed = line.trim();
+    return trimmed.length > 0 ? [trimmed] : [];
+  });
+};
+var tryReadBranchState = (runner, cwd) => {
+  try {
+    const branch = expectSuccess2(
+      runner("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd }),
+      "git",
+      ["rev-parse", "--abbrev-ref", "HEAD"]
+    ).trim();
+    const status = expectSuccess2(
+      runner("git", ["status", "--porcelain=v1", "-uall"], { cwd }),
+      "git",
+      ["status", "--porcelain=v1", "-uall"]
+    );
+    return { branch, status };
+  } catch (error62) {
+    process.stderr.write(
+      `preflight: ${error62 instanceof Error ? error62.message : String(error62)}
+`
+    );
+    return null;
+  }
+};
+var resolveDriftWindow = (runner, cwd, wikiState) => {
+  if (wikiState.reachable || wikiState.suggested_base === "") {
+    return { base: wikiState.state_sha, count: wikiState.commits_ahead };
+  }
+  if (resolveCommit(runner, cwd, wikiState.suggested_base) === "") return null;
+  return { base: wikiState.suggested_base, count: wikiState.drift_count };
+};
+var isDriftBenign = (runner, cwd, driftBase) => {
+  const driftSubjects = readDriftSubjects(runner, cwd, driftBase);
+  return driftSubjects !== null && // Guards the vacuous-truth case: zero subjects with a nonzero drift count
+  // means the range count disagrees with `git log`, a broken state, not a
+  // benign one.
+  driftSubjects.length > 0 && driftSubjects.every((subject) => subject.startsWith("wiki:"));
+};
+var run9 = (argv, options = {}) => {
+  const [firstArgument] = argv;
+  if (firstArgument !== void 0 && HELP_TOKENS9.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT9);
+    return EXIT_CODES.OK;
+  }
+  const parsed = parseFlags5(argv);
+  if (!parsed.ok) {
+    structuredError({
+      code: "invalid_arguments",
+      message: parsed.message,
+      subcommand: "release preflight"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const cwd = options.cwd ?? process.cwd();
+  const runner = options.runner ?? defaultRunner;
+  const wikiStateProbe = options.wikiStateProbe ?? runWikiStateJson;
+  const branchState = tryReadBranchState(runner, cwd);
+  if (branchState === null) return UNEXPECTED_EXIT6;
+  if (branchState.branch !== parsed.flags.allowedBranch) {
+    return refuse(
+      `preflight: must be on ${parsed.flags.allowedBranch} (current: ${branchState.branch})`
+    );
+  }
+  if (branchState.status.trim().length > 0) {
+    return refuse("preflight: working tree is dirty; commit or stash first");
+  }
+  const wikiState = wikiStateProbe(cwd);
+  if (wikiState === null) {
+    return refuse(
+      "preflight: failed to read wiki state via `gaia wiki state --json`"
+    );
+  }
+  const driftWindow = resolveDriftWindow(runner, cwd, wikiState);
+  if (driftWindow === null) {
+    return refuse(
+      `preflight: cannot determine wiki drift from recovery base ${wikiState.suggested_base}; run /gaia-wiki first`
+    );
+  }
+  if (driftWindow.count !== 0) {
+    if (!isDriftBenign(runner, cwd, driftWindow.base)) {
+      return refuse(
+        `preflight: wiki is ${driftWindow.count} commits behind HEAD; run /gaia-wiki first`
+      );
+    }
+    process.stderr.write(
+      `preflight: wiki drift is ${driftWindow.count} wiki-sync squash artifact(s); proceeding (content current)
+`
+    );
+  }
+  return EXIT_CODES.OK;
+};
+
+// src/release/runtime-deps.ts
+import { readFileSync as readFileSync12, statSync as statSync2 } from "node:fs";
+import path12 from "node:path";
+
+// src/util/tree-walk.ts
+import { readdirSync as readdirSync2 } from "node:fs";
+import path11 from "node:path";
+var EVERY_EXTENSION = "every-extension";
+var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
+var collectTreeFiles = (root, extensions) => {
+  const walk = (directory) => readdirSync2(directory, { withFileTypes: true }).flatMap((entry) => {
+    const absolute = path11.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return walk(absolute);
+    }
+    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path11.extname(entry.name).toLowerCase())) ? [normalizeEntry(path11.relative(root, absolute), path11.sep)] : [];
+  });
+  return walk(root).toSorted((a, b) => a.localeCompare(b));
+};
+
+// src/util/packages.ts
+var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
+var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
+var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
+var globList = external_exports.array(cleanString);
+var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
+var registryEntrySchema = external_exports.object({
+  name: external_exports.string().regex(NAME_PATTERN),
+  path: external_exports.string().regex(PATH_PATTERN)
+});
+var registrySchema = external_exports.array(registryEntrySchema);
+
+// src/wiki/dead-paths.ts
+var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
+  ".gaia/flow-runners.json",
+  ".gaia/project.json",
+  ".gaia/update-decisions.json",
+  ".gaia/value-sets.json"
+]);
+
+// src/release/marker-strip.ts
+var textBesideMarkers = (line, lineNumber, bounds) => {
+  const trimmed = line.trim();
+  const isBare = bounds.first === bounds.last ? trimmed === bounds.first : trimmed.startsWith(bounds.first) && trimmed.endsWith(bounds.last);
+  return isBare ? [] : [{ line: lineNumber, reason: "marker_line_has_text" }];
+};
+var stripMarkerBlocks = (source, startMarker, endMarker) => {
+  const lines = source.split("\n");
+  const out = [];
+  const unbalanced = [];
+  let inBlock = false;
+  let blockStartLine = 0;
+  let blocks = 0;
+  for (const [index, line] of lines.entries()) {
+    const lineNumber = index + 1;
+    const hasStart = line.includes(startMarker);
+    const hasEnd = line.includes(endMarker);
+    if (!inBlock && hasStart && hasEnd) {
+      unbalanced.push(
+        ...textBesideMarkers(line, lineNumber, {
+          first: startMarker,
+          last: endMarker
+        })
+      );
+      blocks += 1;
+    } else if (!inBlock && hasStart) {
+      unbalanced.push(
+        ...textBesideMarkers(line, lineNumber, {
+          first: startMarker,
+          last: startMarker
+        })
+      );
+      inBlock = true;
+      blockStartLine = lineNumber;
+    } else if (inBlock && hasEnd) {
+      unbalanced.push(
+        ...textBesideMarkers(line, lineNumber, {
+          first: endMarker,
+          last: endMarker
+        })
+      );
+      inBlock = false;
+      blocks += 1;
+    } else if (!inBlock && hasEnd) {
+      unbalanced.push({ line: lineNumber, reason: "end_without_start" });
+      out.push(line);
+    } else if (!inBlock) {
+      out.push(line);
+    }
+  }
+  if (inBlock) {
+    unbalanced.push({ line: blockStartLine, reason: "start_without_end" });
+  }
+  return { blocks, output: out.join("\n"), unbalanced };
+};
+
+// src/release/scan-globs.ts
+var SCAN_GLOBS = [
+  ".gaia/statusline",
+  ".gaia/cli/templates",
+  ".gaia/scripts",
+  ".claude/hooks",
+  ".github/actions",
+  ".github/audit"
+];
+
+// src/release/runtime-deps.ts
+var HELP_TEXT10 = `Usage: gaia-maintainer release runtime-deps [--staging <dir>] [--manifest <path>] [--json]
+
+  Scan shipped shell scripts for runtime path references that resolve to
+  release-excluded files.
+
+  Flags:
+    --staging <dir>   Scan inside <dir> instead of process.cwd(). Used
+                      from release.yml to scan the post-scrub staging tree.
+    --manifest <path> Manifest file to verify against (default:
+                      .gaia/manifest.json under the staging or repo root).
+    --json            Emit a structured JSON report on stdout.
+
+  Exit codes:
+    0  no leaks
+    1  leaks detected, missing inputs, bad flags
+    2  unexpected (manifest load failure, script walk failure)
+`;
+var HELP_TOKENS10 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var UNEXPECTED_EXIT7 = 2;
+var ADOPTER_OWNED_SENTINELS3 = /* @__PURE__ */ new Set([
+  ...ADOPTER_OWNED_SENTINELS,
+  ...ADOPTER_OWNED_SENTINELS2
+]);
+var RUNTIME_PREFIXES = [
+  ".gaia/local",
+  ".claude/worktrees",
+  ".claude/agent-memory",
+  ".claude/audit"
+];
+var PATH_PREFIXES = [".gaia/", ".claude/", ".github/"];
+var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
+  ".claude/instructions/add-locale.md",
+  ".claude/instructions/remove-i18n.md",
+  ".claude/projects",
+  ".claude/rules/accessibility.md",
+  ".claude/rules/api-service.md",
+  ".claude/rules/design-baseline.md",
+  ".claude/rules/i18n.md",
+  ".claude/rules/playwright.md",
+  ".claude/rules/react-router-docs.md",
+  ".claude/rules/routes.md",
+  ".claude/rules/state-pattern.md",
+  ".claude/rules/storybook.md",
+  ".claude/rules/tailwind.md",
+  ".claude/settings.local.json",
+  ".claude/skills/a11y-fixes",
+  ".claude/skills/eslint-fixes",
+  ".claude/skills/gaia-react-perf",
+  ".claude/skills/new-component",
+  ".claude/skills/new-hook",
+  ".claude/skills/new-route",
+  ".claude/skills/new-service",
+  ".claude/skills/playwright-cli",
+  ".claude/skills/react-code",
+  ".claude/skills/react-doctor",
+  ".claude/skills/skeleton-loaders",
+  ".claude/skills/tailwind",
+  ".claude/skills/typescript",
+  ".gaia/packages",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/pull_request_template.md",
+  ".github/workflows"
+]);
+var PATH_BODY_CHAR = /[\w./-]/;
+var PATH_TRUNCATING_METACHAR = /[$*?[{]/;
+var stripCommentSuffix = (line) => {
+  if (/^\s*#/.test(line)) return "";
+  return line;
+};
+var expandPath = (line, start) => {
+  let end = start;
+  while (end < line.length && PATH_BODY_CHAR.test(line.charAt(end))) {
+    end += 1;
+  }
+  const value = line.slice(start, end);
+  return {
+    truncated: end < line.length && PATH_TRUNCATING_METACHAR.test(line.charAt(end)) && !value.endsWith("/"),
+    value
+  };
+};
+var isVariableExpansionContext = (line, found) => {
+  let cursor = found - 1;
+  while (cursor >= 0) {
+    const character = line.charAt(cursor);
+    if (character === "$") return true;
+    if (!(character === "/" || character === "{" || character === "}" || PATH_BODY_CHAR.test(character))) {
+      return false;
+    }
+    cursor -= 1;
+  }
+  return false;
+};
+var trimTrailingDotsSlashes = (candidate) => {
+  let trimmed = candidate;
+  while (trimmed.length > 0 && (trimmed.endsWith(".") || trimmed.endsWith("/"))) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed;
+};
+var consumeStep = (args) => {
+  const { allowlist, filePath, found, lineNumber, prefix, stripped } = args;
+  const leading = found === 0 ? "" : stripped.charAt(found - 1);
+  const isSubstring = leading.length > 0 && PATH_BODY_CHAR.test(leading) && !isVariableExpansionContext(stripped, found);
+  if (isSubstring) return { nextCursor: found + 1, ref: null };
+  const { truncated, value } = expandPath(stripped, found);
+  const nextCursor = found + value.length;
+  const candidate = truncated ? value.slice(0, value.lastIndexOf("/") + 1) : value;
+  if (candidate.length <= prefix.length) return { nextCursor, ref: null };
+  const trimmed = trimTrailingDotsSlashes(candidate);
+  if (trimmed.length <= prefix.length || allowlist.has(trimmed)) {
+    return { nextCursor, ref: null };
+  }
+  return { nextCursor, ref: { filePath, line: lineNumber, path: trimmed } };
+};
+var collectPrefixRefs = (args) => {
+  const { prefix, stripped } = args;
+  const refs = [];
+  let cursor = 0;
+  while (cursor <= stripped.length - prefix.length) {
+    const found = stripped.indexOf(prefix, cursor);
+    if (found === -1) break;
+    const { nextCursor, ref } = consumeStep({ ...args, found });
+    if (ref !== null) refs.push(ref);
+    cursor = nextCursor;
+  }
+  return refs;
+};
+var extractPathRefs = (filePath, source, allowlist = PROSE_PATH_ALLOWLIST) => {
+  const refs = [];
+  for (const [index, line] of source.split("\n").entries()) {
+    const stripped = stripCommentSuffix(line);
+    if (stripped.length > 0) {
+      for (const prefix of PATH_PREFIXES) {
+        refs.push(
+          ...collectPrefixRefs({
+            allowlist,
+            filePath,
+            lineNumber: index + 1,
+            prefix,
+            stripped
+          })
+        );
+      }
+    }
+  }
+  return refs;
+};
+var computeShippedDirs = (manifest) => {
+  const dirs = /* @__PURE__ */ new Set();
+  for (const filePath of manifest) {
+    let dir = path12.dirname(filePath);
+    while (dir !== "." && !dirs.has(dir)) {
+      dirs.add(dir);
+      const parent = path12.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return dirs;
+};
+var isShippedPath = (candidate, manifest, shippedDirs) => {
+  if (manifest.has(candidate)) return true;
+  if (ADOPTER_OWNED_SENTINELS3.has(candidate)) return true;
+  if (RUNTIME_PREFIXES.some(
+    (prefix) => candidate === prefix || candidate.startsWith(`${prefix}/`)
+  )) {
+    return true;
+  }
+  if (shippedDirs.has(candidate)) return true;
+  return false;
+};
+var SHELL_EXTENSIONS = /* @__PURE__ */ new Set([".sh"]);
+var walkScripts = (root) => {
+  const out = [];
+  for (const sub of SCAN_GLOBS) {
+    const absolute = path12.join(root, sub);
+    let exists = true;
+    try {
+      statSync2(absolute);
+    } catch {
+      exists = false;
+    }
+    if (exists) {
+      out.push(
+        ...collectTreeFiles(absolute, SHELL_EXTENSIONS).map(
+          (relativePath) => path12.posix.join(sub, relativePath)
+        )
+      );
+    }
+  }
+  return out;
+};
+var loadManifest = (manifestPath) => {
+  const raw = readFileSync12(manifestPath, "utf8");
+  const parsed = JSON.parse(raw);
+  if (parsed.files === void 0) {
+    throw new Error(`manifest at ${manifestPath} has no "files" field`);
+  }
+  return new Set(Object.keys(parsed.files));
+};
+var parseFlags6 = (argv) => {
+  let json2 = false;
+  let manifestPath;
+  let stagingDir;
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === "--staging") {
+      const taken = takeValue(argv, index + 1, "--staging");
+      if (!taken.ok) return taken;
+      stagingDir = taken.value;
+      index += 1;
+    } else if (token === "--manifest") {
+      const taken = takeValue(argv, index + 1, "--manifest");
+      if (!taken.ok) return taken;
+      manifestPath = taken.value;
+      index += 1;
+    } else if (token === "--json") {
+      json2 = true;
+    } else {
+      return { message: `unknown flag: ${token}`, ok: false };
+    }
+  }
+  return { flags: { json: json2, manifestPath, stagingDir }, ok: true };
+};
+var renderReport = (report, jsonMode) => {
+  if (jsonMode) return `${JSON.stringify(report, null, 2)}
+`;
+  const scope = report.scan_scope === "manifest-backed" ? "manifest-backed script(s) (bare mode; --staging is the authoritative scan)" : "script(s)";
+  const out = [
+    `release runtime-deps: scanned ${report.scanned_files.length} ${scope}`
+  ];
+  if (report.leaks.length > 0) {
+    out.push("", `runtime-dependency leaks (${report.leaks.length}):`);
+    for (const leak of report.leaks) {
+      out.push(`  ${leak.file}:${leak.line}  ${leak.path}`);
+    }
+  } else {
+    out.push("runtime-dependency leaks: none");
+  }
+  return `${out.join("\n")}
+`;
+};
+var resolvePathFlag = (cwd, fallback, flag) => {
+  if (flag === void 0) return fallback;
+  return path12.isAbsolute(flag) ? flag : path12.join(cwd, flag);
+};
+var tryVerifyRootExists = (root) => {
+  try {
+    statSync2(root);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var tryLoadManifestOrReport = (manifestPath) => {
+  try {
+    return loadManifest(manifestPath);
+  } catch (error62) {
+    structuredError({
+      code: "manifest_load_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      path: manifestPath,
+      subcommand: "release runtime-deps"
+    });
+    return null;
+  }
+};
+var tryWalkScriptsOrReport = (root) => {
+  try {
+    return walkScripts(root);
+  } catch (error62) {
+    structuredError({
+      code: "walk_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: "release runtime-deps"
+    });
+    return null;
+  }
+};
+var MAINTAINER_ONLY_START = "# gaia:maintainer-only:start";
+var MAINTAINER_ONLY_END = "# gaia:maintainer-only:end";
+var collectLeaks = (root, scriptFiles, manifest) => {
+  const leaks = [];
+  const shippedDirs = computeShippedDirs(manifest);
+  for (const scriptPath of scriptFiles) {
+    const rawSource = readFileSync12(path12.join(root, scriptPath), "utf8");
+    const source = stripMarkerBlocks(
+      rawSource,
+      MAINTAINER_ONLY_START,
+      MAINTAINER_ONLY_END
+    ).output;
+    const refs = extractPathRefs(scriptPath, source);
+    for (const ref of refs) {
+      const isLeak = ref.path !== scriptPath && !isShippedPath(ref.path, manifest, shippedDirs);
+      if (isLeak) {
+        leaks.push({ file: ref.filePath, line: ref.line, path: ref.path });
+      }
+    }
+  }
+  return leaks;
+};
+var run10 = (argv, options = {}) => {
+  const [firstArgument] = argv;
+  if (firstArgument !== void 0 && HELP_TOKENS10.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT10);
+    return EXIT_CODES.OK;
+  }
+  const parsed = parseFlags6(argv);
+  if (!parsed.ok) {
+    structuredError({
+      code: "invalid_arguments",
+      message: parsed.message,
+      subcommand: "release runtime-deps"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const cwd = options.cwd ?? process.cwd();
+  const root = resolvePathFlag(cwd, cwd, parsed.flags.stagingDir);
+  if (!tryVerifyRootExists(root)) {
+    structuredError({
+      code: "root_missing",
+      message: `scan root not found: ${root}`,
+      subcommand: "release runtime-deps"
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const manifestPath = resolvePathFlag(
+    cwd,
+    path12.join(root, ".gaia", "manifest.json"),
+    parsed.flags.manifestPath
+  );
+  const manifest = tryLoadManifestOrReport(manifestPath);
+  if (manifest === null) return UNEXPECTED_EXIT7;
+  const scriptFiles = tryWalkScriptsOrReport(root);
+  if (scriptFiles === null) return UNEXPECTED_EXIT7;
+  const isBareMode = parsed.flags.stagingDir === void 0;
+  const scannedFiles = isBareMode ? scriptFiles.filter((scriptPath) => manifest.has(scriptPath)) : scriptFiles;
+  const leaks = collectLeaks(root, scannedFiles, manifest);
+  const report = {
+    leaks,
+    scan_scope: isBareMode ? "manifest-backed" : "tarball",
+    scanned_files: scannedFiles
+  };
+  process.stdout.write(renderReport(report, parsed.flags.json));
+  return leaks.length > 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
+};
+
+// src/release/scrub.ts
+import { statSync as statSync5 } from "node:fs";
+import path19 from "node:path";
 
 // ../../node_modules/.pnpm/js-yaml@5.5.0/node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
@@ -23841,1830 +25632,6 @@ var CHOMPING_CLIP = CHOMPING_MODE.CLIP;
 var CHOMPING_STRIP = CHOMPING_MODE.STRIP;
 var CHOMPING_KEEP = CHOMPING_MODE.KEEP;
 
-// src/release/region-registry.ts
-import { existsSync as existsSync5, readFileSync as readFileSync6 } from "node:fs";
-import path6 from "node:path";
-var rosterAgentPaths = (repoRoot) => {
-  const rosterPath = path6.join(repoRoot, ".gaia/audit-ci.yml");
-  if (!existsSync5(rosterPath)) return /* @__PURE__ */ new Set();
-  let parsed;
-  try {
-    parsed = load(readFileSync6(rosterPath, "utf8"));
-  } catch {
-    return /* @__PURE__ */ new Set();
-  }
-  const auditors = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed.auditors : void 0;
-  if (!Array.isArray(auditors)) return /* @__PURE__ */ new Set();
-  const names = auditors.map(
-    (entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry) ? entry.name : void 0
-  ).filter((name) => typeof name === "string");
-  return new Set(names.map((name) => `.claude/agents/${name}.md`));
-};
-var REGION_REGISTRY = [
-  {
-    args: [],
-    endMarker: "<!-- gaia:audit-remit:end -->",
-    id: "audit-remit",
-    interpreter: "bash",
-    operand: ".gaia/scripts/write-audit-remits.sh",
-    rewrites: rosterAgentPaths,
-    startMarker: "<!-- gaia:audit-remit:start -->"
-  }
-];
-
-// src/release/region-scan.ts
-var unrewrittenMessage = (filePath, id) => `${filePath} carries the '${id}' region's marker pair, but that region's regeneration command does not rewrite it. Declaring a region nothing regenerates is worse than not declaring it. Fix by either: re-adding the corresponding member to .gaia/audit-ci.yml, or deleting the marker pair and its body from ${filePath}.`;
-var malformedMessage = (filePath, id, reason) => `${filePath} carries a malformed '${id}' region marker pair (${reason}). Fix the markers by hand and re-run.`;
-var scanEntry = (repoRoot, shippedFiles, entry) => {
-  const rewrites = entry.rewrites(repoRoot);
-  const sortedKeys = Object.keys(shippedFiles).toSorted(
-    (a, b) => a.localeCompare(b)
-  );
-  const paths = [];
-  for (const key of sortedKeys) {
-    const absPath = path7.join(repoRoot, key);
-    if (existsSync6(absPath)) {
-      const scan = scanRegion(
-        readFileSync7(absPath, "utf8"),
-        entry.startMarker,
-        entry.endMarker
-      );
-      if (scan.kind === "malformed") {
-        throw new Error(malformedMessage(key, entry.id, scan.reason));
-      }
-      if (scan.kind === "region") {
-        if (!rewrites.has(key)) {
-          throw new Error(unrewrittenMessage(key, entry.id));
-        }
-        paths.push(key);
-      }
-    }
-  }
-  return {
-    endMarker: entry.endMarker,
-    id: entry.id,
-    paths,
-    regenerate: {
-      args: [...entry.args],
-      interpreter: entry.interpreter,
-      operand: entry.operand
-    },
-    startMarker: entry.startMarker
-  };
-};
-var scanRegionDeclarations = (repoRoot, shippedFiles, registry2 = REGION_REGISTRY) => registry2.map((entry) => scanEntry(repoRoot, shippedFiles, entry));
-
-// src/release/manifest.ts
-var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
-  // The project finding-class vocabulary ships empty and is the adopter's to
-  // fill, so /update-gaia must never merge or overwrite it.
-  ".gaia/finding-classes.json",
-  ".gaia/manifest.json",
-  // The package registry is adopter-owned from first install: an adopter adds
-  // a package by editing it, so /update-gaia must never merge or overwrite it.
-  ".gaia/packages.json",
-  ".gaia/VERSION",
-  // The record of the local build a project was synced from: adopter-owned,
-  // and never present in GAIA's own tree.
-  ".gaia/VERSION-dev"
-]);
-var SHARED = /* @__PURE__ */ new Set([
-  ".claude/rules/typescript.md",
-  ".claude/settings.json",
-  ".gaia/audit-ci.yml",
-  ".gaia/audit/specialist-audit-signal.json",
-  ".github/FUNDING.yml",
-  "apps/web/.claude/settings.overlay.json",
-  "apps/web/app/styles/theme.css",
-  "apps/web/CLAUDE.md",
-  "apps/web/components.json",
-  "apps/web/gaia.package.json",
-  "apps/web/package.json",
-  "CLAUDE.md",
-  "package.json",
-  "pnpm-workspace.yaml",
-  "wiki/index.md"
-]);
-var SHARED_PREFIXES = [".github/workflows/"];
-var WIKI_OWNED_PREFIXES = [
-  "wiki/components/",
-  "wiki/concepts/",
-  "wiki/decisions/",
-  "wiki/dependencies/",
-  "wiki/flows/",
-  "wiki/modules/",
-  "wiki/sources/"
-];
-var WIKI_OWNED_EXACT = /* @__PURE__ */ new Set(["wiki/overview.md", "wiki/README.md"]);
-var MANIFEST_CLASSES = ["owned", "shared", "wiki-owned"];
-var parseExcludeLines = (text) => text.split("\n").flatMap((line) => {
-  const trimmed = line.trim();
-  if (trimmed.length === 0 || trimmed.startsWith("#")) return [];
-  return [trimmed];
-});
-var validateExcludeText = (text) => {
-  const offenders = text.split("\n").filter((line) => {
-    const normalized = line.replace(/\r$/, "");
-    const trimmed = normalized.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#")) return false;
-    return normalized !== trimmed || hasRejectedExcludeMetacharacter(trimmed);
-  });
-  if (offenders.length > 0) {
-    throw new Error(
-      `.gaia/release-exclude entries must be literal paths (no glob/regex metacharacters, no indentation); offending line(s): ${offenders.map((line) => JSON.stringify(line)).join(", ")}`
-    );
-  }
-};
-var compileExcludeRegexStrings = (text) => parseExcludeLines(text).map((line) => `^${escapeRegExp(line)}(/|$)`);
-var renderExcludeRegex = (text) => compileExcludeRegexStrings(text).map((pattern) => `${pattern}
-`).join("");
-var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
-var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
-var classifyPath = (relativePath) => {
-  if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
-  if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
-  if (SHARED.has(relativePath)) return "shared";
-  if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
-    return "shared";
-  if (WIKI_OWNED_EXACT.has(relativePath)) return "wiki-owned";
-  if (WIKI_OWNED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
-    return "wiki-owned";
-  return "owned";
-};
-var ManifestClassSchema = external_exports.literal(MANIFEST_CLASSES);
-var RegionRegenerateSchema = external_exports.object({
-  args: external_exports.array(external_exports.string()),
-  interpreter: external_exports.string().min(1),
-  operand: external_exports.string().min(1)
-});
-var RegionDeclarationSchema = external_exports.object({
-  endMarker: external_exports.string().min(1),
-  id: external_exports.string().min(1),
-  // `.min(1)` on the element, matching every sibling field: an empty declared
-  // path resolves to the repository root at every downstream use site, which
-  // turns the regeneration runner's snapshot scope into a recursive walk of
-  // the whole tree.
-  paths: external_exports.array(external_exports.string().min(1)),
-  regenerate: RegionRegenerateSchema,
-  startMarker: external_exports.string().min(1)
-});
-var ManifestSchema = external_exports.object({
-  files: external_exports.record(external_exports.string(), ManifestClassSchema),
-  generated: external_exports.string(),
-  regions: external_exports.array(RegionDeclarationSchema).optional(),
-  version: external_exports.string()
-});
-var resolveExcludePath = (repoRoot) => path8.resolve(repoRoot, ".gaia/release-exclude");
-var resolveManifestPath = (repoRoot) => path8.resolve(repoRoot, ".gaia/manifest.json");
-var listGitFiles = (cwd) => splitZStream(
-  execFileSync2("git", gitZArgs("ls-files"), {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
-  })
-);
-var assertNoLocalBuildRecordTracked = (tracked) => {
-  if (tracked.includes(".gaia/VERSION-dev")) {
-    throw new Error(
-      ".gaia/VERSION-dev is tracked: it records a local build in an adopter project, so the GAIA source must never track it (the release tarball is staged from tracked files)"
-    );
-  }
-};
-var buildManifest = (cwd, options = {}) => {
-  const repoRoot = options.repoRoot ?? resolveRepoRoot(cwd);
-  const versionPath = path8.resolve(repoRoot, ".gaia/VERSION");
-  const version2 = readFileSync8(versionPath, "utf8").trim();
-  const excludeText = options.excludeText ?? readFileSync8(resolveExcludePath(repoRoot), "utf8");
-  validateExcludeText(excludeText);
-  const excludePatterns = parseExcludePatterns(excludeText);
-  const isExcluded = (candidate) => excludePatterns.some((pattern) => pattern.test(candidate));
-  const tracked = listGitFiles(repoRoot);
-  assertNoLocalBuildRecordTracked(tracked);
-  const entries = [];
-  for (const relativePath of tracked) {
-    if (!isExcluded(relativePath)) {
-      const klass = classifyPath(relativePath);
-      if (klass !== null) {
-        entries.push([relativePath, klass]);
-      }
-    }
-  }
-  entries.sort(([a], [b]) => a.localeCompare(b));
-  const files = Object.fromEntries(entries);
-  const regions = scanRegionDeclarations(repoRoot, files);
-  return {
-    files,
-    generated: options.generatedAt ?? (/* @__PURE__ */ new Date()).toISOString(),
-    regions,
-    version: version2
-  };
-};
-var serialize = (manifest) => `${JSON.stringify(manifest, null, 2)}
-`;
-var lookupClass = (files, file2) => files[file2];
-var computeMissingEntries = (expected, actual) => Object.entries(expected.files).filter(([file2]) => lookupClass(actual.files, file2) === void 0).map(([file2, expectedClass]) => ({ expected: expectedClass, file: file2 })).toSorted((a, b) => a.file.localeCompare(b.file));
-var computeMissing = (expected, actual) => computeMissingEntries(expected, actual).map((entry) => entry.file);
-var pathSymmetricDiff = (actualPaths, expectedPaths) => {
-  const actualSet = new Set(actualPaths);
-  const expectedSet = new Set(expectedPaths);
-  return {
-    extra: actualPaths.filter((entry) => !expectedSet.has(entry)).toSorted((a, b) => a.localeCompare(b)),
-    missing: expectedPaths.filter((entry) => !actualSet.has(entry)).toSorted((a, b) => a.localeCompare(b))
-  };
-};
-var argsEqual = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
-var describeContractDrift = (actual, expected) => {
-  const diffs = [];
-  if (actual.startMarker !== expected.startMarker) {
-    diffs.push(
-      `startMarker: committed ${JSON.stringify(actual.startMarker)} vs expected ${JSON.stringify(expected.startMarker)}`
-    );
-  }
-  if (actual.endMarker !== expected.endMarker) {
-    diffs.push(
-      `endMarker: committed ${JSON.stringify(actual.endMarker)} vs expected ${JSON.stringify(expected.endMarker)}`
-    );
-  }
-  if (actual.regenerate.interpreter !== expected.regenerate.interpreter) {
-    diffs.push(
-      `regenerate.interpreter: committed ${JSON.stringify(actual.regenerate.interpreter)} vs expected ${JSON.stringify(expected.regenerate.interpreter)}`
-    );
-  }
-  if (actual.regenerate.operand !== expected.regenerate.operand) {
-    diffs.push(
-      `regenerate.operand: committed ${JSON.stringify(actual.regenerate.operand)} vs expected ${JSON.stringify(expected.regenerate.operand)}`
-    );
-  }
-  if (!argsEqual(actual.regenerate.args, expected.regenerate.args)) {
-    diffs.push(
-      `regenerate.args: committed ${JSON.stringify(actual.regenerate.args)} vs expected ${JSON.stringify(expected.regenerate.args)}`
-    );
-  }
-  return diffs.length === 0 ? void 0 : diffs.join("; ");
-};
-var computeRegionDrift = (expectedRegions, actualRegions) => {
-  const expectedById = new Map(expectedRegions.map((r) => [r.id, r]));
-  const actualById = new Map(actualRegions.map((r) => [r.id, r]));
-  const uniqueIds = [
-    .../* @__PURE__ */ new Set([...expectedById.keys(), ...actualById.keys()])
-  ];
-  const ids = uniqueIds.toSorted((a, b) => a.localeCompare(b));
-  const drift = [];
-  for (const id of ids) {
-    const expected = expectedById.get(id);
-    const actual = actualById.get(id);
-    if (expected === void 0 && actual !== void 0) {
-      drift.push({
-        extra: actual.paths.toSorted((a, b) => a.localeCompare(b)),
-        missing: [],
-        regionId: id
-      });
-    } else if (actual === void 0 && expected !== void 0) {
-      drift.push({
-        extra: [],
-        missing: expected.paths.toSorted((a, b) => a.localeCompare(b)),
-        regionId: id
-      });
-    } else if (expected !== void 0 && actual !== void 0) {
-      const { extra, missing } = pathSymmetricDiff(actual.paths, expected.paths);
-      const contractDrift = describeContractDrift(actual, expected);
-      if (extra.length > 0 || missing.length > 0 || contractDrift !== void 0) {
-        drift.push({
-          ...contractDrift === void 0 ? {} : { contractDrift },
-          extra,
-          missing,
-          regionId: id
-        });
-      }
-    }
-  }
-  return drift;
-};
-var computeDrift = (expected, actual) => {
-  const missing = computeMissingEntries(expected, actual);
-  const extra = [];
-  const drift = [];
-  for (const [file2, expectedClass] of Object.entries(expected.files)) {
-    const actualClass = lookupClass(actual.files, file2);
-    if (actualClass !== void 0 && actualClass !== expectedClass) {
-      drift.push({ actual: actualClass, expected: expectedClass, file: file2 });
-    }
-  }
-  for (const [file2, actualClass] of Object.entries(actual.files)) {
-    if (lookupClass(expected.files, file2) === void 0) {
-      extra.push({ actual: actualClass, file: file2 });
-    }
-  }
-  extra.sort((a, b) => a.file.localeCompare(b.file));
-  drift.sort((a, b) => a.file.localeCompare(b.file));
-  const regionDrift = computeRegionDrift(
-    expected.regions ?? [],
-    actual.regions ?? []
-  );
-  const versionDrift = expected.version === actual.version ? void 0 : { actual: actual.version, expected: expected.version };
-  return {
-    drift,
-    extra,
-    missing,
-    regionDrift,
-    versionDrift
-  };
-};
-
-// src/release/exclude-regex.ts
-var HELP_TEXT6 = `Usage: gaia-maintainer release exclude-regex [--exclude-file <path>]
-
-  Compile .gaia/release-exclude into the anchored-regex file the release
-  staging filter feeds to \`grep -vE -f\`. One \`^<escaped>(/|$)\` per
-  non-comment/non-blank line to stdout; empty exclude list yields zero bytes.
-
-  Flags:
-    --exclude-file <path>   Read from <path> instead of <repo>/.gaia/release-exclude.
-
-  Exit codes:
-    0  success
-    1  invalid arguments, or a non-literal-path offender (glob/regex
-       metacharacter or indentation) in the exclude source
-    2  unexpected (exclude source unreadable / IO error)
-`;
-var HELP_TOKENS6 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT4 = 2;
-var parseArgs2 = (argv) => {
-  let excludeFile;
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (token !== "--exclude-file") {
-      return { message: `unknown flag: ${token}`, ok: false };
-    }
-    const value = argv.at(index + 1);
-    if (value === void 0) {
-      return { message: "--exclude-file requires a value", ok: false };
-    }
-    excludeFile = value;
-    index += 1;
-  }
-  return { excludeFile, ok: true };
-};
-var run6 = (argv, options = {}) => {
-  const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS6.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT6);
-    return EXIT_CODES.OK;
-  }
-  const parsed = parseArgs2(argv);
-  if (!parsed.ok) {
-    structuredError({
-      code: "invalid_arguments",
-      message: parsed.message,
-      subcommand: "release exclude-regex"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const cwd = options.cwd ?? process.cwd();
-  const { excludeFile } = parsed;
-  let text;
-  try {
-    const source = excludeFile === void 0 ? resolveExcludePath(resolveRepoRoot(cwd)) : path9.isAbsolute(excludeFile) ? excludeFile : path9.join(cwd, excludeFile);
-    text = readFileSync9(source, "utf8");
-  } catch (error62) {
-    structuredError({
-      code: "exclude_read_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release exclude-regex"
-    });
-    return UNEXPECTED_EXIT4;
-  }
-  try {
-    validateExcludeText(text);
-  } catch (error62) {
-    structuredError({
-      code: "exclude_compile_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release exclude-regex"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  process.stdout.write(renderExcludeRegex(text));
-  return EXIT_CODES.OK;
-};
-
-// src/release/manifest-cli.ts
-import { existsSync as existsSync8, readFileSync as readFileSync11 } from "node:fs";
-import path10 from "node:path";
-
-// src/release/manifest-cli-args.ts
-var HELP_TEXT7 = `Usage: gaia-maintainer release manifest [--out <path>] [--stdout]
-                                       [--ship <path>]...
-                                       [--withhold <path> --category <N> --reason <text>]...
-                                       [--withdraw <path> --category <N> --reason <text>]...
-                                       [--allow-undecided]
-       gaia-maintainer release manifest --check [--json]
-
-  Regenerate .gaia/manifest.json. Walks git ls-files, subtracts
-  release-exclude patterns and adopter-owned sentinels, classifies the
-  remainder, and writes a sorted JSON manifest.
-
-  Refuses, in every output mode, to produce a manifest while any file that
-  would newly ship lacks an explicit answer. Answer each one with --ship or
-  --withhold, or waive the accounting with --allow-undecided.
-
-  Flags:
-    --ship <path>      Answer <path> as shipping. Repeatable.
-    --withhold <path>  Answer <path> as withheld: appends it to
-                       .gaia/release-exclude. Repeatable. Each --withhold
-                       must be closed by exactly one --category and exactly
-                       one --reason before the next one.
-    --withdraw <path>  Stop shipping <path>, which the committed manifest
-                       already lists: appends it to .gaia/release-exclude
-                       and drops it from the manifest. Repeatable, closed by
-                       --category and --reason exactly like --withhold.
-                       Never answers a newly-shipping file.
-    --category <N>     Numbered release-exclude category the open --withhold
-                       or --withdraw is filed under.
-    --reason <text>    One-line rationale, written as the comment directly
-                       above the withheld or withdrawn path.
-    --allow-undecided  Waive the answer requirement; every unanswered file
-                       ships. The escape hatch for bootstrapping a manifest
-                       and for unattended regeneration.
-    --out <path>       Override output path (default: .gaia/manifest.json).
-    --stdout           Print manifest JSON to stdout instead of writing the file.
-    --check            Verify the committed manifest matches what the
-                       classifier would produce against the current source.
-                       Exits non-zero on drift. Read-only: incompatible with
-                       every flag above.
-    --json             (with --check) Emit a structured JSON drift report.
-
-  Exit codes:
-    0  success / check clean
-    1  unanswered or invalid answers / user-correctable error / check found
-       drift
-    2  unexpected (filesystem / git failure)
-`;
-var HELP_TOKENS7 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var closeBoundaryAnswer = (state) => {
-  const { pending, withdraws, withholds } = state;
-  if (pending === void 0) return void 0;
-  if (pending.category === void 0)
-    return `${pending.flag} ${pending.path} requires a --category`;
-  if (pending.reason === void 0)
-    return `${pending.flag} ${pending.path} requires a --reason`;
-  const records = { "--withdraw": withdraws, "--withhold": withholds }[pending.flag];
-  records.push({
-    category: pending.category,
-    path: pending.path,
-    reason: pending.reason
-  });
-  return void 0;
-};
-var applyCategory = (state, value) => {
-  if (state.pending === void 0)
-    return "--category requires a preceding --withhold or --withdraw";
-  if (state.pending.category !== void 0)
-    return `${state.pending.flag} ${state.pending.path} carries more than one --category`;
-  if (!/^\d+$/.test(value) || Number(value) === 0)
-    return `--category must be a positive integer, got: ${value}`;
-  state.pending.category = Number(value);
-  return void 0;
-};
-var applyReason = (state, value) => {
-  if (state.pending === void 0)
-    return "--reason requires a preceding --withhold or --withdraw";
-  if (state.pending.reason !== void 0)
-    return `${state.pending.flag} ${state.pending.path} carries more than one --reason`;
-  state.pending.reason = value;
-  return void 0;
-};
-var openPending = (flag) => (state, value) => {
-  const closeError = closeBoundaryAnswer(state);
-  if (closeError !== void 0) return closeError;
-  state.pending = { category: void 0, flag, path: value, reason: void 0 };
-  return void 0;
-};
-var VALUE_FLAGS = {
-  "--category": applyCategory,
-  "--out": (state, value) => {
-    state.outPath = value;
-    return void 0;
-  },
-  "--reason": applyReason,
-  "--ship": (state, value) => {
-    state.ships.push(value);
-    return void 0;
-  },
-  "--withdraw": openPending("--withdraw"),
-  "--withhold": openPending("--withhold")
-};
-var BARE_FLAGS = {
-  "--allow-undecided": (state) => {
-    state.allowUndecided = true;
-  },
-  "--check": (state) => {
-    state.check = true;
-  },
-  "--json": (state) => {
-    state.json = true;
-  },
-  "--stdout": (state) => {
-    state.stdout = true;
-  }
-};
-var validateFlagCombination = (state) => {
-  const {
-    allowUndecided,
-    check: check2,
-    json: json2,
-    outPath,
-    ships,
-    stdout,
-    withdraws,
-    withholds
-  } = state;
-  const hasAnswers = allowUndecided || ships.length > 0 || withholds.length > 0 || withdraws.length > 0;
-  if (check2 && (outPath !== void 0 || stdout || hasAnswers)) {
-    return {
-      message: "--check is incompatible with --out / --stdout / --ship / --withhold / --withdraw / --allow-undecided",
-      ok: false
-    };
-  }
-  if (!check2 && json2) {
-    return { message: "--json requires --check", ok: false };
-  }
-  return {
-    flags: {
-      allowUndecided,
-      check: check2,
-      json: json2,
-      outPath,
-      ships,
-      stdout,
-      withdraws,
-      withholds
-    },
-    ok: true
-  };
-};
-var applyFlagToken = (args) => {
-  const { argv, index, state, token } = args;
-  const bare = lookupOwn(BARE_FLAGS, token);
-  const valued = lookupOwn(VALUE_FLAGS, token);
-  if (bare !== void 0) {
-    bare(state);
-    return { nextIndex: index + 1 };
-  }
-  if (valued === void 0) {
-    return { message: `unknown flag: ${token}`, ok: false };
-  }
-  const taken = takeValue(argv, index + 1, token);
-  if (!taken.ok) return taken;
-  const error62 = valued(state, taken.value);
-  if (error62 !== void 0) return { message: error62, ok: false };
-  return { nextIndex: index + 2 };
-};
-var parseFlags4 = (argv) => {
-  const state = {
-    allowUndecided: false,
-    check: false,
-    json: false,
-    outPath: void 0,
-    pending: void 0,
-    ships: [],
-    stdout: false,
-    withdraws: [],
-    withholds: []
-  };
-  let index = 0;
-  while (index < argv.length) {
-    const token = argv[index];
-    if (token === void 0) {
-      index += 1;
-    } else {
-      const outcome = applyFlagToken({ argv, index, state, token });
-      if (!("nextIndex" in outcome)) return outcome;
-      index = outcome.nextIndex;
-    }
-  }
-  const closeError = closeBoundaryAnswer(state);
-  if (closeError !== void 0) return { message: closeError, ok: false };
-  return validateFlagCombination(state);
-};
-
-// src/release/manifest-cli-check.ts
-import { existsSync as existsSync7, readFileSync as readFileSync10 } from "node:fs";
-var UNEXPECTED_EXIT5 = 2;
-var renderVersionDriftLines = (result) => result.versionDrift === void 0 ? [] : [
-  "",
-  "version drift:",
-  `  manifest version: ${result.versionDrift.actual}`,
-  `  .gaia/VERSION:    ${result.versionDrift.expected}`
-];
-var renderMissingLines = (result) => result.missing.length === 0 ? [] : [
-  "",
-  `will newly ship to adopters with no explicit answer (${result.missing.length}):`,
-  ...result.missing.map(
-    (entry) => `  + ${entry.file}  [${entry.expected}]`
-  ),
-  "",
-  "Regenerating the manifest does not withhold these files; each one needs an explicit decision:",
-  "  release manifest --ship <path>       accept that it ships",
-  "  release manifest --withhold <path> --category <N> --reason <text>   keep it maintainer-only"
-];
-var renderExtraLines = (result) => result.extra.length === 0 ? [] : [
-  "",
-  `extra in manifest (${result.extra.length}):`,
-  ...result.extra.map((entry) => `  - ${entry.file}  [${entry.actual}]`)
-];
-var renderDriftLines = (result) => result.drift.length === 0 ? [] : [
-  "",
-  `class drift (${result.drift.length}):`,
-  ...result.drift.map(
-    (entry) => `  ~ ${entry.file}  ${entry.actual} \u2192 ${entry.expected}`
-  )
-];
-var renderRegionDriftLines = (result) => result.regionDrift.length === 0 ? [] : [
-  "",
-  `region declaration drift (${result.regionDrift.length}):`,
-  ...result.regionDrift.flatMap((entry) => [
-    `  region: ${entry.regionId}`,
-    ...entry.missing.map((file2) => `    + ${file2}`),
-    ...entry.extra.map((file2) => `    - ${file2}`),
-    ...entry.contractDrift === void 0 ? [] : [`    ~ ${entry.contractDrift}`]
-  ])
-];
-var renderCheckReport = (result, jsonMode) => {
-  if (jsonMode) return `${JSON.stringify(result, null, 2)}
-`;
-  const total = result.missing.length + result.extra.length + result.drift.length + result.regionDrift.length + (result.versionDrift === void 0 ? 0 : 1);
-  if (total === 0) {
-    return "release manifest --check: clean (manifest matches classifier + .gaia/VERSION; this checks bookkeeping, not the distribution boundary)\n";
-  }
-  const out = [
-    `release manifest --check: ${total} issue(s)`,
-    ...renderVersionDriftLines(result),
-    ...renderMissingLines(result),
-    ...renderExtraLines(result),
-    ...renderDriftLines(result),
-    ...renderRegionDriftLines(result)
-  ];
-  return `${out.join("\n")}
-`;
-};
-var readCommittedManifest = (manifestPath) => {
-  if (!existsSync7(manifestPath)) return { kind: "absent" };
-  try {
-    const rawJson = JSON.parse(readFileSync10(manifestPath, "utf8"));
-    return { kind: "ok", manifest: ManifestSchema.parse(rawJson) };
-  } catch (error62) {
-    const message = error62 instanceof external_exports.ZodError ? `committed manifest is malformed: ${external_exports.prettifyError(error62)}` : error62 instanceof Error ? error62.message : String(error62);
-    return { kind: "invalid", message };
-  }
-};
-var runCheck = (cwd, generatedAt, jsonMode) => {
-  let repoRoot;
-  let expected;
-  try {
-    repoRoot = resolveRepoRoot(cwd);
-    expected = buildManifest(cwd, { generatedAt, repoRoot });
-  } catch (error62) {
-    structuredError({
-      code: "manifest_build_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release manifest"
-    });
-    return UNEXPECTED_EXIT5;
-  }
-  const manifestPath = resolveManifestPath(repoRoot);
-  const committed = readCommittedManifest(manifestPath);
-  if (committed.kind === "absent") {
-    structuredError({
-      code: "manifest_missing",
-      message: `committed manifest not found at ${manifestPath}; run \`gaia-maintainer release manifest --allow-undecided\` to bootstrap it`,
-      subcommand: "release manifest"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  if (committed.kind === "invalid") {
-    structuredError({
-      code: "manifest_parse_failed",
-      message: committed.message,
-      path: manifestPath,
-      subcommand: "release manifest"
-    });
-    return UNEXPECTED_EXIT5;
-  }
-  const actual = committed.manifest;
-  const result = computeDrift(expected, actual);
-  process.stdout.write(renderCheckReport(result, jsonMode));
-  const hasIssue = result.missing.length > 0 || result.extra.length > 0 || result.drift.length > 0 || result.regionDrift.length > 0 || result.versionDrift !== void 0;
-  return hasIssue ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
-};
-
-// src/release/manifest-cli.ts
-var tryBuildManifestOrReport = (cwd, options) => {
-  try {
-    return buildManifest(cwd, options);
-  } catch (error62) {
-    structuredError({
-      code: "manifest_build_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release manifest"
-    });
-    return null;
-  }
-};
-var trySnapshotOrReport = (cwd, generatedAt) => {
-  try {
-    const repoRoot = resolveRepoRoot(cwd);
-    const manifestPath = resolveManifestPath(repoRoot);
-    const excludeText = readFileSync11(resolveExcludePath(repoRoot), "utf8");
-    const expected = buildManifest(cwd, { excludeText, generatedAt, repoRoot });
-    const committed = readCommittedManifest(manifestPath);
-    if (committed.kind === "invalid") {
-      structuredError({
-        code: "manifest_parse_failed",
-        message: committed.message,
-        path: manifestPath,
-        subcommand: "release manifest"
-      });
-      return null;
-    }
-    const actual = committed.kind === "absent" ? { files: {}, generated: "", version: expected.version } : committed.manifest;
-    return {
-      excludeText,
-      expected,
-      missing: computeMissing(expected, actual),
-      repoRoot,
-      shipped: Object.keys(actual.files).filter(
-        (candidate) => Object.hasOwn(expected.files, candidate)
-      )
-    };
-  } catch (error62) {
-    structuredError({
-      code: "manifest_build_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release manifest"
-    });
-    return null;
-  }
-};
-var resolveOutputTarget = (cwd, repoRoot, outPath) => {
-  if (outPath === void 0) {
-    return path10.join(repoRoot, ".gaia", "manifest.json");
-  }
-  return path10.isAbsolute(outPath) ? outPath : path10.join(cwd, outPath);
-};
-var tryWriteManifestOrReport = (target, serialized) => {
-  try {
-    atomicWriteFileSync(target, serialized);
-    return true;
-  } catch (error62) {
-    structuredError({
-      code: "manifest_write_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release manifest"
-    });
-    return false;
-  }
-};
-var tryWriteExcludeOrReport = (target, excludeText) => {
-  try {
-    atomicWriteFileSync(target, excludeText);
-    return true;
-  } catch (error62) {
-    structuredError({
-      code: "exclude_write_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release manifest"
-    });
-    return false;
-  }
-};
-var reportSummary = (manifest, cwd, target) => {
-  const counts = {
-    owned: 0,
-    shared: 0,
-    "wiki-owned": 0
-  };
-  for (const manifestClass of Object.values(manifest.files)) {
-    counts[manifestClass] += 1;
-  }
-  const total = Object.keys(manifest.files).length;
-  process.stdout.write(
-    `release manifest: wrote ${total} files (owned=${counts.owned}, shared=${counts.shared}, wiki-owned=${counts["wiki-owned"]}) \u2192 ${path10.relative(cwd, target) || target}
-`
-  );
-};
-var reportAnswerErrors = (errors) => {
-  for (const error62 of errors) {
-    structuredError({
-      code: error62.code,
-      message: error62.message,
-      paths: error62.paths,
-      subcommand: "release manifest"
-    });
-  }
-};
-var applyAnswersAndEmit = (options) => {
-  const { cwd, generatedAt, snapshot, target, withholds } = options;
-  const { excludeText, expected, repoRoot } = snapshot;
-  const hasWithholds = withholds.length > 0;
-  const newExcludeText = hasWithholds ? applyWithholds(excludeText, withholds) : excludeText;
-  const manifest = hasWithholds ? tryBuildManifestOrReport(cwd, {
-    excludeText: newExcludeText,
-    generatedAt,
-    repoRoot
-  }) : expected;
-  if (manifest === null) return UNEXPECTED_EXIT5;
-  if (hasWithholds && !tryWriteExcludeOrReport(resolveExcludePath(repoRoot), newExcludeText)) {
-    return UNEXPECTED_EXIT5;
-  }
-  const serialized = serialize(manifest);
-  if (target === void 0) {
-    process.stdout.write(serialized);
-    return EXIT_CODES.OK;
-  }
-  if (!tryWriteManifestOrReport(target, serialized)) return UNEXPECTED_EXIT5;
-  reportSummary(manifest, cwd, target);
-  return EXIT_CODES.OK;
-};
-var run7 = (argv, options = {}) => {
-  const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS7.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT7);
-    return EXIT_CODES.OK;
-  }
-  const parsed = parseFlags4(argv);
-  if (!parsed.ok) {
-    structuredError({
-      code: "invalid_arguments",
-      message: parsed.message,
-      subcommand: "release manifest"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const cwd = options.cwd ?? process.cwd();
-  const {
-    allowUndecided,
-    check: check2,
-    json: json2,
-    outPath,
-    ships,
-    stdout,
-    withdraws,
-    withholds
-  } = parsed.flags;
-  if (check2) return runCheck(cwd, options.generatedAt, json2);
-  const snapshot = trySnapshotOrReport(cwd, options.generatedAt);
-  if (snapshot === null) return UNEXPECTED_EXIT5;
-  const errors = validateAnswers(
-    { allowUndecided, ships, withdraws, withholds },
-    snapshot,
-    parseExcludeCategories(snapshot.excludeText)
-  );
-  if (errors.length > 0) {
-    reportAnswerErrors(errors);
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const target = stdout ? void 0 : resolveOutputTarget(cwd, snapshot.repoRoot, outPath);
-  if (target !== void 0 && !existsSync8(path10.dirname(target))) {
-    structuredError({
-      code: "output_dir_missing",
-      message: `output directory does not exist: ${path10.dirname(target)}`,
-      subcommand: "release manifest"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  return applyAnswersAndEmit({
-    cwd,
-    generatedAt: options.generatedAt,
-    snapshot,
-    target,
-    withholds: [...withholds, ...withdraws]
-  });
-};
-
-// src/wiki/state.ts
-import { existsSync as existsSync9, readdirSync, readFileSync as readFileSync12, statSync } from "node:fs";
-import path11 from "node:path";
-
-// src/wiki/util/wikilinks.ts
-var WIKILINK_PATTERN = /\[\[([^\][]+)\]\]/gu;
-var extractWikilinks = (body) => {
-  const targets = [];
-  for (const [, captured] of body.matchAll(WIKILINK_PATTERN)) {
-    if (captured !== void 0) {
-      const raw = captured.trim();
-      const aliasIndex = raw.indexOf("|");
-      const withoutAlias = aliasIndex === -1 ? raw : raw.slice(0, aliasIndex);
-      const anchorIndex = withoutAlias.indexOf("#");
-      const target = (anchorIndex === -1 ? withoutAlias : withoutAlias.slice(0, anchorIndex)).trim();
-      if (target.length > 0) targets.push(target);
-    }
-  }
-  return targets;
-};
-
-// src/wiki/page-index.ts
-var DOMAIN_DIRS = [
-  "components",
-  "concepts",
-  "decisions",
-  "dependencies",
-  "entities",
-  "flows",
-  "modules",
-  "meta"
-];
-
-// src/wiki/util/git.ts
-import { execFileSync as execFileSync3 } from "node:child_process";
-var runGit = (args, options = {}) => {
-  const cwd = options.cwd ?? process.cwd();
-  const result = execFileSync3("git", args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: MAX_GIT_BUFFER_BYTES,
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  return result;
-};
-var tryRunGit = (args, options = {}) => {
-  try {
-    return runGit(args, options);
-  } catch {
-    return null;
-  }
-};
-var headSha = (cwd) => runGit(["rev-parse", "HEAD"], { cwd }).trim();
-var shortSha = (sha, cwd) => {
-  const result = tryRunGit(["rev-parse", "--short=7", sha], { cwd });
-  if (result === null) return sha.slice(0, 7);
-  return result.trim();
-};
-var isReachable = (sha, cwd) => {
-  try {
-    execFileSync3("git", ["merge-base", "--is-ancestor", sha, "HEAD"], {
-      cwd,
-      stdio: ["ignore", "ignore", "ignore"]
-    });
-    return true;
-  } catch {
-    return false;
-  }
-};
-var hasCommitObject = (sha, cwd) => tryRunGit(["cat-file", "-e", `${sha}^{commit}`], { cwd }) !== null;
-var ancestorBefore = (isoTimestamp, cwd) => {
-  const result = tryRunGit(
-    ["rev-list", "-1", "--first-parent", `--before=${isoTimestamp}`, "HEAD"],
-    { cwd }
-  );
-  if (result === null) return "";
-  return result.trim();
-};
-var WIKI_BOOKKEEPING_SUBJECT_PATTERN = "^wiki: [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC( |$)";
-var countDriftCommits = (base, cwd) => {
-  const result = tryRunGit(
-    [
-      "rev-list",
-      "--count",
-      "--extended-regexp",
-      "--invert-grep",
-      `--grep=${WIKI_BOOKKEEPING_SUBJECT_PATTERN}`,
-      base === "" ? "HEAD" : `${base}..HEAD`
-    ],
-    { cwd }
-  );
-  if (result === null) return 0;
-  const parsed = Number.parseInt(result.trim(), 10);
-  return Number.isNaN(parsed) ? 0 : parsed;
-};
-var recentCommits = (sinceSha, cwd, limit = 5) => {
-  const result = tryRunGit(
-    [
-      "log",
-      "--no-merges",
-      "--reverse",
-      "--format=%h%x09%s",
-      `${sinceSha}..HEAD`
-    ],
-    { cwd }
-  );
-  if (result === null) return [];
-  const lines = result.split("\n").flatMap((line) => {
-    const trimmed = line.trim();
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
-  return lines.slice(-limit).map((line) => {
-    const tabIndex = line.indexOf("	");
-    const sha = tabIndex === -1 ? line : line.slice(0, tabIndex);
-    const subject = tabIndex === -1 ? "" : line.slice(tabIndex + 1);
-    return { sha, subject };
-  });
-};
-
-// src/wiki/state.ts
-var HELP_TEXT8 = `Usage: gaia wiki state [--json]
-`;
-var ALL_ZERO_SHA = "0".repeat(40);
-var HELP_TOKENS8 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var classifySeverity = (commitCount) => {
-  if (commitCount <= 0) return "none";
-  if (commitCount <= 5) return "low";
-  if (commitCount <= 20) return "medium";
-  return "high";
-};
-var DOMAIN_DIRS2 = DOMAIN_DIRS.toSorted(
-  (a, b) => a.localeCompare(b)
-);
-var countDomainPages = (wikiRoot) => {
-  const counts = {};
-  for (const domain2 of DOMAIN_DIRS2) {
-    const domainDir = path11.join(wikiRoot, domain2);
-    if (!existsSync9(domainDir) || !statSync(domainDir).isDirectory()) {
-      counts[domain2] = 0;
-    } else {
-      const entries = readdirSync(domainDir, { withFileTypes: true });
-      let count = 0;
-      for (const entry of entries) {
-        if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "_index.md") {
-          count += 1;
-        }
-      }
-      counts[domain2] = count;
-    }
-  }
-  return counts;
-};
-var readStateFile = (statePath) => {
-  if (!existsSync9(statePath)) return null;
-  const raw = readFileSync12(statePath, "utf8");
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-};
-var printHuman = (state, write) => {
-  const lines = [
-    "Wiki state",
-    `  HEAD:           ${state.head_short}`,
-    `  Last evaluated: ${state.state_sha}`,
-    `  Reachable:      ${state.reachable ? "yes" : "no"}`,
-    `  Drift:          ${state.drift_count} commits (${classifySeverity(state.drift_count)})`
-  ];
-  if (state.suggested_base !== "") {
-    lines.push(`  Recovery base:  ${state.suggested_base}`);
-  }
-  if (state.recent_commits.length > 0) {
-    lines.push("  Recent unsynced:");
-    for (const commit of state.recent_commits) {
-      lines.push(`    - ${commit.sha} ${commit.subject}`);
-    }
-  }
-  lines.push("  Per-domain pages:");
-  for (const [domain2, count] of Object.entries(state.per_domain_page_counts)) {
-    lines.push(`    ${domain2}: ${count}`);
-  }
-  write(`${lines.join("\n")}
-`);
-};
-var computeWikiState = (repoRoot) => {
-  const wikiRoot = path11.join(repoRoot, "wiki");
-  const statePath = path11.join(wikiRoot, ".state.json");
-  const stateFile = readStateFile(statePath);
-  const stateSha = stateFile?.last_evaluated_sha ?? "";
-  const stateAt = stateFile?.last_evaluated_at ?? "";
-  const head = headSha(repoRoot);
-  const headShort = shortSha(head, repoRoot);
-  const stateShort = stateSha === "" ? "" : shortSha(stateSha, repoRoot);
-  const reachable = stateSha !== "" && stateSha !== ALL_ZERO_SHA && isReachable(stateSha, repoRoot);
-  const ahead = reachable ? countDriftCommits(stateSha, repoRoot) : 0;
-  const recent = stateSha === "" || !reachable ? [] : recentCommits(stateSha, repoRoot, 5);
-  const severity = classifySeverity(ahead);
-  const counts = countDomainPages(wikiRoot);
-  const suggestedFull = !reachable && stateAt !== "" ? ancestorBefore(stateAt, repoRoot) : "";
-  const suggestedBase = suggestedFull === "" ? "" : shortSha(suggestedFull, repoRoot);
-  const orphanPresent = !reachable && stateSha !== "" && stateSha !== ALL_ZERO_SHA && hasCommitObject(stateSha, repoRoot);
-  const driftCount = reachable ? ahead : countDriftCommits(orphanPresent ? stateSha : suggestedFull, repoRoot);
-  return {
-    commits_ahead: ahead,
-    drift_count: driftCount,
-    drift_severity: severity,
-    head_short: headShort,
-    per_domain_page_counts: counts,
-    reachable,
-    recent_commits: recent,
-    state_sha: stateShort,
-    suggested_base: suggestedBase
-  };
-};
-var parseStateArgs = (argv, write) => {
-  let json2 = false;
-  for (const token of argv) {
-    if (HELP_TOKENS8.has(token)) {
-      write(HELP_TEXT8);
-      return { exitCode: EXIT_CODES.OK, ok: false };
-    }
-    if (token === "--json") {
-      json2 = true;
-    } else {
-      structuredError({
-        code: "invalid_arguments",
-        message: `unknown flag: ${token}`,
-        subcommand: "wiki state"
-      });
-      return { exitCode: EXIT_CODES.UNKNOWN_SUBCOMMAND, ok: false };
-    }
-  }
-  return { json: json2, ok: true };
-};
-var run8 = (argv, options = {}) => {
-  const write = options.write ?? ((chunk) => {
-    process.stdout.write(chunk);
-  });
-  const parsed = parseStateArgs(argv, write);
-  if (!parsed.ok) {
-    return parsed.exitCode;
-  }
-  const { json: json2 } = parsed;
-  let repoRoot;
-  try {
-    repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
-  } catch {
-    structuredError({
-      code: "not_a_git_repo",
-      message: "gaia wiki state must run inside a git repository",
-      subcommand: "wiki state"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const state = computeWikiState(repoRoot);
-  if (json2) {
-    write(`${JSON.stringify(state)}
-`);
-  } else {
-    printHuman(state, write);
-  }
-  return EXIT_CODES.OK;
-};
-
-// src/release/preflight.ts
-var HELP_TEXT9 = `Usage: gaia-maintainer release preflight [--branch <name>]
-
-  Verify branch state, working tree, and wiki sync before cutting a release.
-
-  Flags:
-    --branch <name>  Allowed release branch (default: main).
-
-  Exit codes:
-    0  preflight passed
-    1  user-correctable refusal (wrong branch, dirty tree, wiki drift)
-    2  unexpected (git failure)
-`;
-var HELP_TOKENS9 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT6 = 2;
-var DEFAULT_BRANCH = "main";
-var parseFlags5 = (argv) => {
-  let allowedBranch = DEFAULT_BRANCH;
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (token === "--branch") {
-      const taken = takeValue(argv, index + 1, "--branch");
-      if (!taken.ok) return taken;
-      allowedBranch = taken.value;
-      index += 1;
-    } else {
-      return { message: `unknown flag: ${token}`, ok: false };
-    }
-  }
-  return { flags: { allowedBranch }, ok: true };
-};
-var expectSuccess2 = (result, command, args) => {
-  if (result.error !== void 0) {
-    throw new Error(
-      `${command} ${args.join(" ")} failed: ${result.error.message}`
-    );
-  }
-  if ((result.status ?? -1) !== 0) {
-    const stderr = result.stderr.trim();
-    throw new Error(
-      `${command} ${args.join(" ")} exited ${result.status ?? -1}: ${stderr}`
-    );
-  }
-  return result.stdout;
-};
-var refuse = (message) => {
-  process.stderr.write(`${message}
-`);
-  return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-};
-var runWikiStateJson = (cwd) => {
-  const chunks = [];
-  const exit = run8(["--json"], {
-    cwd,
-    write: (chunk) => {
-      chunks.push(chunk);
-    }
-  });
-  if (exit !== EXIT_CODES.OK) return null;
-  const raw = chunks.join("").trim();
-  try {
-    const parsed = JSON.parse(raw);
-    const {
-      commits_ahead: commitsAhead,
-      drift_count: driftCount,
-      reachable,
-      state_sha: stateSha,
-      suggested_base: suggestedBase
-    } = parsed;
-    if (typeof commitsAhead !== "number" || typeof driftCount !== "number")
-      return null;
-    return {
-      commits_ahead: commitsAhead,
-      drift_count: driftCount,
-      // Default reachable to true on a malformed payload so the orphaned-state
-      // recovery never fires off bad input; the gate falls back to today's
-      // `commits_ahead` reading.
-      reachable: typeof reachable === "boolean" ? reachable : true,
-      state_sha: typeof stateSha === "string" ? stateSha : "",
-      suggested_base: typeof suggestedBase === "string" ? suggestedBase : ""
-    };
-  } catch {
-    return null;
-  }
-};
-var resolveCommit = (runner, cwd, sha) => {
-  if (sha === "") return "";
-  const resolved = runner("git", ["rev-parse", "--verify", `${sha}^{commit}`], {
-    cwd
-  });
-  if (resolved.error !== void 0 || (resolved.status ?? -1) !== 0) return "";
-  return resolved.stdout.trim();
-};
-var readDriftSubjects = (runner, cwd, base) => {
-  const fullSha = resolveCommit(runner, cwd, base);
-  if (fullSha === "") return null;
-  const result = runner("git", ["log", "--format=%s", `${fullSha}..HEAD`], {
-    cwd
-  });
-  if (result.error !== void 0 || (result.status ?? -1) !== 0) return null;
-  return result.stdout.split("\n").flatMap((line) => {
-    const trimmed = line.trim();
-    return trimmed.length > 0 ? [trimmed] : [];
-  });
-};
-var tryReadBranchState = (runner, cwd) => {
-  try {
-    const branch = expectSuccess2(
-      runner("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd }),
-      "git",
-      ["rev-parse", "--abbrev-ref", "HEAD"]
-    ).trim();
-    const status = expectSuccess2(
-      runner("git", ["status", "--porcelain=v1", "-uall"], { cwd }),
-      "git",
-      ["status", "--porcelain=v1", "-uall"]
-    );
-    return { branch, status };
-  } catch (error62) {
-    process.stderr.write(
-      `preflight: ${error62 instanceof Error ? error62.message : String(error62)}
-`
-    );
-    return null;
-  }
-};
-var resolveDriftWindow = (runner, cwd, wikiState) => {
-  if (wikiState.reachable || wikiState.suggested_base === "") {
-    return { base: wikiState.state_sha, count: wikiState.commits_ahead };
-  }
-  if (resolveCommit(runner, cwd, wikiState.suggested_base) === "") return null;
-  return { base: wikiState.suggested_base, count: wikiState.drift_count };
-};
-var isDriftBenign = (runner, cwd, driftBase) => {
-  const driftSubjects = readDriftSubjects(runner, cwd, driftBase);
-  return driftSubjects !== null && // Guards the vacuous-truth case: zero subjects with a nonzero drift count
-  // means the range count disagrees with `git log`, a broken state, not a
-  // benign one.
-  driftSubjects.length > 0 && driftSubjects.every((subject) => subject.startsWith("wiki:"));
-};
-var run9 = (argv, options = {}) => {
-  const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS9.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT9);
-    return EXIT_CODES.OK;
-  }
-  const parsed = parseFlags5(argv);
-  if (!parsed.ok) {
-    structuredError({
-      code: "invalid_arguments",
-      message: parsed.message,
-      subcommand: "release preflight"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const cwd = options.cwd ?? process.cwd();
-  const runner = options.runner ?? defaultRunner;
-  const wikiStateProbe = options.wikiStateProbe ?? runWikiStateJson;
-  const branchState = tryReadBranchState(runner, cwd);
-  if (branchState === null) return UNEXPECTED_EXIT6;
-  if (branchState.branch !== parsed.flags.allowedBranch) {
-    return refuse(
-      `preflight: must be on ${parsed.flags.allowedBranch} (current: ${branchState.branch})`
-    );
-  }
-  if (branchState.status.trim().length > 0) {
-    return refuse("preflight: working tree is dirty; commit or stash first");
-  }
-  const wikiState = wikiStateProbe(cwd);
-  if (wikiState === null) {
-    return refuse(
-      "preflight: failed to read wiki state via `gaia wiki state --json`"
-    );
-  }
-  const driftWindow = resolveDriftWindow(runner, cwd, wikiState);
-  if (driftWindow === null) {
-    return refuse(
-      `preflight: cannot determine wiki drift from recovery base ${wikiState.suggested_base}; run /gaia-wiki first`
-    );
-  }
-  if (driftWindow.count !== 0) {
-    if (!isDriftBenign(runner, cwd, driftWindow.base)) {
-      return refuse(
-        `preflight: wiki is ${driftWindow.count} commits behind HEAD; run /gaia-wiki first`
-      );
-    }
-    process.stderr.write(
-      `preflight: wiki drift is ${driftWindow.count} wiki-sync squash artifact(s); proceeding (content current)
-`
-    );
-  }
-  return EXIT_CODES.OK;
-};
-
-// src/release/runtime-deps.ts
-import { readFileSync as readFileSync13, statSync as statSync2 } from "node:fs";
-import path13 from "node:path";
-
-// src/util/tree-walk.ts
-import { readdirSync as readdirSync2 } from "node:fs";
-import path12 from "node:path";
-var EVERY_EXTENSION = "every-extension";
-var normalizeEntry = (entry, separator) => entry.split(separator).join("/");
-var collectTreeFiles = (root, extensions) => {
-  const walk = (directory) => readdirSync2(directory, { withFileTypes: true }).flatMap((entry) => {
-    const absolute = path12.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return walk(absolute);
-    }
-    return entry.isFile() && (extensions === EVERY_EXTENSION || extensions.has(path12.extname(entry.name).toLowerCase())) ? [normalizeEntry(path12.relative(root, absolute), path12.sep)] : [];
-  });
-  return walk(root).toSorted((a, b) => a.localeCompare(b));
-};
-
-// src/util/packages.ts
-var NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
-var PATH_PATTERN = /^(\.|[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*)$/;
-var CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/;
-var cleanString = external_exports.string().min(1).refine((value) => !CONTROL_CHARACTER.test(value));
-var globList = external_exports.array(cleanString);
-var wikiList = external_exports.array(external_exports.string().refine((v) => !CONTROL_CHARACTER.test(v)));
-var registryEntrySchema = external_exports.object({
-  name: external_exports.string().regex(NAME_PATTERN),
-  path: external_exports.string().regex(PATH_PATTERN)
-});
-var registrySchema = external_exports.array(registryEntrySchema);
-
-// src/wiki/dead-paths.ts
-var ADOPTER_OWNED_SENTINELS2 = /* @__PURE__ */ new Set([
-  ".gaia/flow-runners.json",
-  ".gaia/project.json",
-  ".gaia/update-decisions.json",
-  ".gaia/value-sets.json"
-]);
-
-// src/release/marker-strip.ts
-var textBesideMarkers = (line, lineNumber, bounds) => {
-  const trimmed = line.trim();
-  const isBare = bounds.first === bounds.last ? trimmed === bounds.first : trimmed.startsWith(bounds.first) && trimmed.endsWith(bounds.last);
-  return isBare ? [] : [{ line: lineNumber, reason: "marker_line_has_text" }];
-};
-var stripMarkerBlocks = (source, startMarker, endMarker) => {
-  const lines = source.split("\n");
-  const out = [];
-  const unbalanced = [];
-  let inBlock = false;
-  let blockStartLine = 0;
-  let blocks = 0;
-  for (const [index, line] of lines.entries()) {
-    const lineNumber = index + 1;
-    const hasStart = line.includes(startMarker);
-    const hasEnd = line.includes(endMarker);
-    if (!inBlock && hasStart && hasEnd) {
-      unbalanced.push(
-        ...textBesideMarkers(line, lineNumber, {
-          first: startMarker,
-          last: endMarker
-        })
-      );
-      blocks += 1;
-    } else if (!inBlock && hasStart) {
-      unbalanced.push(
-        ...textBesideMarkers(line, lineNumber, {
-          first: startMarker,
-          last: startMarker
-        })
-      );
-      inBlock = true;
-      blockStartLine = lineNumber;
-    } else if (inBlock && hasEnd) {
-      unbalanced.push(
-        ...textBesideMarkers(line, lineNumber, {
-          first: endMarker,
-          last: endMarker
-        })
-      );
-      inBlock = false;
-      blocks += 1;
-    } else if (!inBlock && hasEnd) {
-      unbalanced.push({ line: lineNumber, reason: "end_without_start" });
-      out.push(line);
-    } else if (!inBlock) {
-      out.push(line);
-    }
-  }
-  if (inBlock) {
-    unbalanced.push({ line: blockStartLine, reason: "start_without_end" });
-  }
-  return { blocks, output: out.join("\n"), unbalanced };
-};
-
-// src/release/scan-globs.ts
-var SCAN_GLOBS = [
-  ".gaia/statusline",
-  ".gaia/cli/templates",
-  ".gaia/scripts",
-  ".claude/hooks",
-  ".github/actions",
-  ".github/audit"
-];
-
-// src/release/runtime-deps.ts
-var HELP_TEXT10 = `Usage: gaia-maintainer release runtime-deps [--staging <dir>] [--manifest <path>] [--json]
-
-  Scan shipped shell scripts for runtime path references that resolve to
-  release-excluded files.
-
-  Flags:
-    --staging <dir>   Scan inside <dir> instead of process.cwd(). Used
-                      from release.yml to scan the post-scrub staging tree.
-    --manifest <path> Manifest file to verify against (default:
-                      .gaia/manifest.json under the staging or repo root).
-    --json            Emit a structured JSON report on stdout.
-
-  Exit codes:
-    0  no leaks
-    1  leaks detected, missing inputs, bad flags
-    2  unexpected (manifest load failure, script walk failure)
-`;
-var HELP_TOKENS10 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var UNEXPECTED_EXIT7 = 2;
-var ADOPTER_OWNED_SENTINELS3 = /* @__PURE__ */ new Set([
-  ...ADOPTER_OWNED_SENTINELS,
-  ...ADOPTER_OWNED_SENTINELS2
-]);
-var RUNTIME_PREFIXES = [
-  ".gaia/local",
-  ".claude/worktrees",
-  ".claude/agent-memory",
-  ".claude/audit"
-];
-var PATH_PREFIXES = [".gaia/", ".claude/", ".github/"];
-var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
-  ".claude/agents/code-audit-frontend/cn.md",
-  ".claude/agents/code-audit-frontend/conform.md",
-  ".claude/agents/code-audit-frontend/form-components.md",
-  ".claude/agents/code-audit-frontend/react-i18next.md",
-  ".claude/agents/code-audit-frontend/README.md",
-  ".claude/instructions/add-locale.md",
-  ".claude/instructions/remove-i18n.md",
-  ".claude/projects",
-  ".claude/rules/accessibility.md",
-  ".claude/rules/api-service.md",
-  ".claude/rules/design-baseline.md",
-  ".claude/rules/i18n.md",
-  ".claude/rules/playwright.md",
-  ".claude/rules/react-router-docs.md",
-  ".claude/rules/routes.md",
-  ".claude/rules/state-pattern.md",
-  ".claude/rules/storybook.md",
-  ".claude/rules/tailwind.md",
-  ".claude/settings.local.json",
-  ".claude/skills/a11y-fixes",
-  ".claude/skills/eslint-fixes",
-  ".claude/skills/gaia-react-perf",
-  ".claude/skills/new-component",
-  ".claude/skills/new-hook",
-  ".claude/skills/new-route",
-  ".claude/skills/new-service",
-  ".claude/skills/playwright-cli",
-  ".claude/skills/react-code",
-  ".claude/skills/react-doctor",
-  ".claude/skills/skeleton-loaders",
-  ".claude/skills/tailwind",
-  ".claude/skills/typescript",
-  ".gaia/packages",
-  ".github/PULL_REQUEST_TEMPLATE.md",
-  ".github/pull_request_template.md",
-  ".github/workflows"
-]);
-var PATH_BODY_CHAR = /[\w./-]/;
-var PATH_TRUNCATING_METACHAR = /[$*?[{]/;
-var stripCommentSuffix = (line) => {
-  if (/^\s*#/.test(line)) return "";
-  return line;
-};
-var expandPath = (line, start) => {
-  let end = start;
-  while (end < line.length && PATH_BODY_CHAR.test(line.charAt(end))) {
-    end += 1;
-  }
-  const value = line.slice(start, end);
-  return {
-    truncated: end < line.length && PATH_TRUNCATING_METACHAR.test(line.charAt(end)) && !value.endsWith("/"),
-    value
-  };
-};
-var isVariableExpansionContext = (line, found) => {
-  let cursor = found - 1;
-  while (cursor >= 0) {
-    const character = line.charAt(cursor);
-    if (character === "$") return true;
-    if (!(character === "/" || character === "{" || character === "}" || PATH_BODY_CHAR.test(character))) {
-      return false;
-    }
-    cursor -= 1;
-  }
-  return false;
-};
-var trimTrailingDotsSlashes = (candidate) => {
-  let trimmed = candidate;
-  while (trimmed.length > 0 && (trimmed.endsWith(".") || trimmed.endsWith("/"))) {
-    trimmed = trimmed.slice(0, -1);
-  }
-  return trimmed;
-};
-var consumeStep = (args) => {
-  const { allowlist, filePath, found, lineNumber, prefix, stripped } = args;
-  const leading = found === 0 ? "" : stripped.charAt(found - 1);
-  const isSubstring = leading.length > 0 && PATH_BODY_CHAR.test(leading) && !isVariableExpansionContext(stripped, found);
-  if (isSubstring) return { nextCursor: found + 1, ref: null };
-  const { truncated, value } = expandPath(stripped, found);
-  const nextCursor = found + value.length;
-  const candidate = truncated ? value.slice(0, value.lastIndexOf("/") + 1) : value;
-  if (candidate.length <= prefix.length) return { nextCursor, ref: null };
-  const trimmed = trimTrailingDotsSlashes(candidate);
-  if (trimmed.length <= prefix.length || allowlist.has(trimmed)) {
-    return { nextCursor, ref: null };
-  }
-  return { nextCursor, ref: { filePath, line: lineNumber, path: trimmed } };
-};
-var collectPrefixRefs = (args) => {
-  const { prefix, stripped } = args;
-  const refs = [];
-  let cursor = 0;
-  while (cursor <= stripped.length - prefix.length) {
-    const found = stripped.indexOf(prefix, cursor);
-    if (found === -1) break;
-    const { nextCursor, ref } = consumeStep({ ...args, found });
-    if (ref !== null) refs.push(ref);
-    cursor = nextCursor;
-  }
-  return refs;
-};
-var extractPathRefs = (filePath, source, allowlist = PROSE_PATH_ALLOWLIST) => {
-  const refs = [];
-  for (const [index, line] of source.split("\n").entries()) {
-    const stripped = stripCommentSuffix(line);
-    if (stripped.length > 0) {
-      for (const prefix of PATH_PREFIXES) {
-        refs.push(
-          ...collectPrefixRefs({
-            allowlist,
-            filePath,
-            lineNumber: index + 1,
-            prefix,
-            stripped
-          })
-        );
-      }
-    }
-  }
-  return refs;
-};
-var computeShippedDirs = (manifest) => {
-  const dirs = /* @__PURE__ */ new Set();
-  for (const filePath of manifest) {
-    let dir = path13.dirname(filePath);
-    while (dir !== "." && !dirs.has(dir)) {
-      dirs.add(dir);
-      const parent = path13.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-  }
-  return dirs;
-};
-var isShippedPath = (candidate, manifest, shippedDirs) => {
-  if (manifest.has(candidate)) return true;
-  if (ADOPTER_OWNED_SENTINELS3.has(candidate)) return true;
-  if (RUNTIME_PREFIXES.some(
-    (prefix) => candidate === prefix || candidate.startsWith(`${prefix}/`)
-  )) {
-    return true;
-  }
-  if (shippedDirs.has(candidate)) return true;
-  return false;
-};
-var SHELL_EXTENSIONS = /* @__PURE__ */ new Set([".sh"]);
-var walkScripts = (root) => {
-  const out = [];
-  for (const sub of SCAN_GLOBS) {
-    const absolute = path13.join(root, sub);
-    let exists = true;
-    try {
-      statSync2(absolute);
-    } catch {
-      exists = false;
-    }
-    if (exists) {
-      out.push(
-        ...collectTreeFiles(absolute, SHELL_EXTENSIONS).map(
-          (relativePath) => path13.posix.join(sub, relativePath)
-        )
-      );
-    }
-  }
-  return out;
-};
-var loadManifest = (manifestPath) => {
-  const raw = readFileSync13(manifestPath, "utf8");
-  const parsed = JSON.parse(raw);
-  if (parsed.files === void 0) {
-    throw new Error(`manifest at ${manifestPath} has no "files" field`);
-  }
-  return new Set(Object.keys(parsed.files));
-};
-var parseFlags6 = (argv) => {
-  let json2 = false;
-  let manifestPath;
-  let stagingDir;
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (token === "--staging") {
-      const taken = takeValue(argv, index + 1, "--staging");
-      if (!taken.ok) return taken;
-      stagingDir = taken.value;
-      index += 1;
-    } else if (token === "--manifest") {
-      const taken = takeValue(argv, index + 1, "--manifest");
-      if (!taken.ok) return taken;
-      manifestPath = taken.value;
-      index += 1;
-    } else if (token === "--json") {
-      json2 = true;
-    } else {
-      return { message: `unknown flag: ${token}`, ok: false };
-    }
-  }
-  return { flags: { json: json2, manifestPath, stagingDir }, ok: true };
-};
-var renderReport = (report, jsonMode) => {
-  if (jsonMode) return `${JSON.stringify(report, null, 2)}
-`;
-  const scope = report.scan_scope === "manifest-backed" ? "manifest-backed script(s) (bare mode; --staging is the authoritative scan)" : "script(s)";
-  const out = [
-    `release runtime-deps: scanned ${report.scanned_files.length} ${scope}`
-  ];
-  if (report.leaks.length > 0) {
-    out.push("", `runtime-dependency leaks (${report.leaks.length}):`);
-    for (const leak of report.leaks) {
-      out.push(`  ${leak.file}:${leak.line}  ${leak.path}`);
-    }
-  } else {
-    out.push("runtime-dependency leaks: none");
-  }
-  return `${out.join("\n")}
-`;
-};
-var resolvePathFlag = (cwd, fallback, flag) => {
-  if (flag === void 0) return fallback;
-  return path13.isAbsolute(flag) ? flag : path13.join(cwd, flag);
-};
-var tryVerifyRootExists = (root) => {
-  try {
-    statSync2(root);
-    return true;
-  } catch {
-    return false;
-  }
-};
-var tryLoadManifestOrReport = (manifestPath) => {
-  try {
-    return loadManifest(manifestPath);
-  } catch (error62) {
-    structuredError({
-      code: "manifest_load_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      path: manifestPath,
-      subcommand: "release runtime-deps"
-    });
-    return null;
-  }
-};
-var tryWalkScriptsOrReport = (root) => {
-  try {
-    return walkScripts(root);
-  } catch (error62) {
-    structuredError({
-      code: "walk_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: "release runtime-deps"
-    });
-    return null;
-  }
-};
-var MAINTAINER_ONLY_START = "# gaia:maintainer-only:start";
-var MAINTAINER_ONLY_END = "# gaia:maintainer-only:end";
-var collectLeaks = (root, scriptFiles, manifest) => {
-  const leaks = [];
-  const shippedDirs = computeShippedDirs(manifest);
-  for (const scriptPath of scriptFiles) {
-    const rawSource = readFileSync13(path13.join(root, scriptPath), "utf8");
-    const source = stripMarkerBlocks(
-      rawSource,
-      MAINTAINER_ONLY_START,
-      MAINTAINER_ONLY_END
-    ).output;
-    const refs = extractPathRefs(scriptPath, source);
-    for (const ref of refs) {
-      const isLeak = ref.path !== scriptPath && !isShippedPath(ref.path, manifest, shippedDirs);
-      if (isLeak) {
-        leaks.push({ file: ref.filePath, line: ref.line, path: ref.path });
-      }
-    }
-  }
-  return leaks;
-};
-var run10 = (argv, options = {}) => {
-  const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS10.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT10);
-    return EXIT_CODES.OK;
-  }
-  const parsed = parseFlags6(argv);
-  if (!parsed.ok) {
-    structuredError({
-      code: "invalid_arguments",
-      message: parsed.message,
-      subcommand: "release runtime-deps"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const cwd = options.cwd ?? process.cwd();
-  const root = resolvePathFlag(cwd, cwd, parsed.flags.stagingDir);
-  if (!tryVerifyRootExists(root)) {
-    structuredError({
-      code: "root_missing",
-      message: `scan root not found: ${root}`,
-      subcommand: "release runtime-deps"
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const manifestPath = resolvePathFlag(
-    cwd,
-    path13.join(root, ".gaia", "manifest.json"),
-    parsed.flags.manifestPath
-  );
-  const manifest = tryLoadManifestOrReport(manifestPath);
-  if (manifest === null) return UNEXPECTED_EXIT7;
-  const scriptFiles = tryWalkScriptsOrReport(root);
-  if (scriptFiles === null) return UNEXPECTED_EXIT7;
-  const isBareMode = parsed.flags.stagingDir === void 0;
-  const scannedFiles = isBareMode ? scriptFiles.filter((scriptPath) => manifest.has(scriptPath)) : scriptFiles;
-  const leaks = collectLeaks(root, scannedFiles, manifest);
-  const report = {
-    leaks,
-    scan_scope: isBareMode ? "manifest-backed" : "tarball",
-    scanned_files: scannedFiles
-  };
-  process.stdout.write(renderReport(report, parsed.flags.json));
-  return leaks.length > 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
-};
-
-// src/release/scrub.ts
-import { statSync as statSync5 } from "node:fs";
-import path20 from "node:path";
-
 // src/release/pnpm-member-strip.ts
 var SUPPORTED_LOCKFILE_VERSION = "9.0";
 var DOCUMENT_START = "---";
@@ -26209,7 +26176,7 @@ var stripPnpmMember = (input2) => {
 };
 
 // src/release/scrub-config.ts
-import { readFileSync as readFileSync14 } from "node:fs";
+import { readFileSync as readFileSync13 } from "node:fs";
 var MarkerStripSchema = external_exports.object({
   end: external_exports.string().min(1),
   paths: external_exports.array(external_exports.string().min(1)).min(1),
@@ -26292,21 +26259,21 @@ var ConfigSchema = external_exports.object({
   ).min(1)
 });
 var loadConfig = (configPath) => {
-  const raw = readFileSync14(configPath, "utf8");
+  const raw = readFileSync13(configPath, "utf8");
   const parsed = load(raw);
   return ConfigSchema.parse(parsed);
 };
 
 // src/release/scrub-transforms.ts
-import { existsSync as existsSync10, readFileSync as readFileSync19, statSync as statSync4 } from "node:fs";
-import path19 from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync18, statSync as statSync4 } from "node:fs";
+import path18 from "node:path";
 
 // src/release/scrub-derived-checks.ts
-import { readFileSync as readFileSync16, statSync as statSync3 } from "node:fs";
-import path16 from "node:path";
+import { readFileSync as readFileSync15, statSync as statSync3 } from "node:fs";
+import path15 from "node:path";
 
 // src/release/excluded-refs.ts
-import path14 from "node:path";
+import path13 from "node:path";
 var WORKFLOWS_PREFIX = ".github/workflows/";
 var COMMAND_PATTERN = /^\.claude\/(?:commands\/(?<command>[\w-]+)\.md|skills\/(?<skill>[\w-]+))$/;
 var AGENT_PATTERN = /^\.claude\/agents\/(?<agent>[\w-]+)\.md$/;
@@ -26317,7 +26284,7 @@ var NAME_LEFT_BOUNDARY = String.raw`(?<![\w/.-])`;
 var isUnder = (file2, entry) => file2 === entry || file2.startsWith(`${entry}/`);
 var isReferenceableEntry = (entry, tracked) => entry.includes("/") && !entry.startsWith(WORKFLOWS_PREFIX) && tracked.some((file2) => isUnder(file2, entry));
 var isCodeFile = (file2, isExecutable) => {
-  const extension = path14.extname(file2);
+  const extension = path13.extname(file2);
   return extension === "" ? isExecutable(file2) : CODE_EXTENSIONS.has(extension);
 };
 var sortTokens = (tokens) => {
@@ -26345,8 +26312,8 @@ var deriveExcludedRefTokens = ({
     if (command !== void 0) commands.add(command);
     if (agent !== void 0) agents.add(agent);
     for (const file2 of tracked) {
-      if (isUnder(file2, entry) && !shippedBasenames.has(path14.basename(file2)) && isCodeFile(file2, isExecutable)) {
-        basenames.add(path14.basename(file2));
+      if (isUnder(file2, entry) && !shippedBasenames.has(path13.basename(file2)) && isCodeFile(file2, isExecutable)) {
+        basenames.add(path13.basename(file2));
       }
     }
   }
@@ -26401,8 +26368,8 @@ var compileExcludedRefMatcher = (tokens) => {
 };
 
 // src/release/scrub-leak-scan.ts
-import { readFileSync as readFileSync15 } from "node:fs";
-import path15 from "node:path";
+import { readFileSync as readFileSync14 } from "node:fs";
+import path14 from "node:path";
 
 // src/release/scrub-glob.ts
 var REGEX_SPECIAL = /[.+^$()[\]{}|\\]/g;
@@ -26444,7 +26411,7 @@ var scanForLeaks = ({ allowlist, check: check2, files, scopeSkip, stagingRoot },
   const leaks = [];
   for (const relativePath of files) {
     if (isInCheckScope(relativePath, check2, scopeSkip)) {
-      const source = readFileSync15(path15.join(stagingRoot, relativePath), "utf8");
+      const source = readFileSync14(path14.join(stagingRoot, relativePath), "utf8");
       for (const [index, line] of source.split("\n").entries()) {
         if (!allowlist.isAllowed(line)) {
           leaks.push(...findLeaksInLine(line, index + 1, relativePath));
@@ -26474,7 +26441,7 @@ var runLeakCheck = (args) => {
 var RELEASE_EXCLUDE_PATH = ".gaia/release-exclude";
 var WORKFLOWS_DIR = ".github/workflows";
 var isDerivedCheck = (check2) => "derive" in check2;
-var slugFromPath = (filePath) => path16.basename(filePath, ".md");
+var slugFromPath = (filePath) => path15.basename(filePath, ".md");
 var isDirectory = (absolutePath) => {
   try {
     return statSync3(absolutePath).isDirectory();
@@ -26488,16 +26455,16 @@ var addSlugsForExcludeLine = (line, cwd, addSlug) => {
     addSlug(slugFromPath(line));
     return;
   }
-  const absolute = path16.join(cwd, line);
+  const absolute = path15.join(cwd, line);
   if (!isDirectory(absolute)) return;
-  addSlug(path16.basename(line));
+  addSlug(path15.basename(line));
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addSlug(slugFromPath(relative));
   }
 };
 var buildExcludedSlugSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync16(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync15(path15.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const slugs = /* @__PURE__ */ new Set();
   const addSlug = (value) => {
@@ -26529,7 +26496,7 @@ var runDerivedWikilinkCheck = ({
 };
 var buildNeverPresentWorkflowSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync16(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync15(path15.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const paths = /* @__PURE__ */ new Set();
   for (const line of lines) {
@@ -26561,7 +26528,7 @@ var runDerivedWorkflowCheck = ({
 };
 var isExecutableIn = (cwd) => (relativePath) => {
   try {
-    return (statSync3(path16.join(cwd, relativePath)).mode & 73) !== 0;
+    return (statSync3(path15.join(cwd, relativePath)).mode & 73) !== 0;
   } catch {
     return false;
   }
@@ -26576,11 +26543,11 @@ var runDerivedRefsCheck = ({
 }) => {
   const tokens = deriveExcludedRefTokens({
     excludeLines: parseExcludeLines(
-      readFileSync16(path16.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+      readFileSync15(path15.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
     ),
     isExecutable: isExecutableIn(cwd),
     optOut: check2["ref-opt-out"] ?? [],
-    shippedBasenames: new Set(files.map((file2) => path16.basename(file2))),
+    shippedBasenames: new Set(files.map((file2) => path15.basename(file2))),
     tracked: listGitFiles(cwd)
   });
   const matcher = compileExcludedRefMatcher(tokens);
@@ -26604,8 +26571,8 @@ var runDerivedRefsCheck = ({
 };
 
 // src/release/scrub-json-strip.ts
-import { readFileSync as readFileSync17 } from "node:fs";
-import path17 from "node:path";
+import { readFileSync as readFileSync16 } from "node:fs";
+import path16 from "node:path";
 var parseKeyPath = (key) => key.split(".");
 var deleteKeyPath = (obj, segments) => {
   if (segments.length === 0) return false;
@@ -26624,7 +26591,7 @@ var deleteKeyPath = (obj, segments) => {
 var stripJsonKeysFromFile = (absolutePath, relativePath, keySegments) => {
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync17(absolutePath, "utf8"));
+    parsed = JSON.parse(readFileSync16(absolutePath, "utf8"));
   } catch (error62) {
     throw new Error(
       `Failed to parse JSON at ${relativePath}: ${error62 instanceof Error ? error62.message : String(error62)}`
@@ -26649,7 +26616,7 @@ var applyJsonStrip = (stagingRoot, files, transform2) => {
   const keySegments = transform2.keys.map((k) => parseKeyPath(k));
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path17.join(stagingRoot, relativePath);
+      const absolutePath = path16.join(stagingRoot, relativePath);
       const removed = stripJsonKeysFromFile(
         absolutePath,
         relativePath,
@@ -26704,7 +26671,7 @@ var removeMatchingArrayElements = (node2, segments, match) => {
 var stripArrayElementsFromFile = (absolutePath, relativePath, selectors) => {
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync17(absolutePath, "utf8"));
+    parsed = JSON.parse(readFileSync16(absolutePath, "utf8"));
   } catch (error62) {
     throw new Error(
       `Failed to parse JSON at ${relativePath}: ${error62 instanceof Error ? error62.message : String(error62)}`
@@ -26735,7 +26702,7 @@ var applyJsonStripArrayElement = (stagingRoot, files, transform2) => {
   }));
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path17.join(stagingRoot, relativePath);
+      const absolutePath = path16.join(stagingRoot, relativePath);
       const removed = stripArrayElementsFromFile(
         absolutePath,
         relativePath,
@@ -26751,8 +26718,8 @@ var applyJsonStripArrayElement = (stagingRoot, files, transform2) => {
 };
 
 // src/release/scrub-title-check.ts
-import { readFileSync as readFileSync18 } from "node:fs";
-import path18 from "node:path";
+import { readFileSync as readFileSync17 } from "node:fs";
+import path17 from "node:path";
 var WIKILINK_SPAN = /\[\[[^[\]]*\]\]/g;
 var INLINE_CODE_SPAN = /`[^`]*`/g;
 var addTitlesForExcludeLine = (line, cwd, addTitle) => {
@@ -26761,7 +26728,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
     addTitle(slugFromPath(line));
     return;
   }
-  const absolute = path18.join(cwd, line);
+  const absolute = path17.join(cwd, line);
   if (!isDirectory(absolute)) return;
   for (const relative of collectTreeFiles(absolute, EVERY_EXTENSION)) {
     if (relative.endsWith(".md")) addTitle(slugFromPath(relative));
@@ -26769,7 +26736,7 @@ var addTitlesForExcludeLine = (line, cwd, addTitle) => {
 };
 var buildExcludedTitleSet = (cwd) => {
   const lines = parseExcludeLines(
-    readFileSync18(path18.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
+    readFileSync17(path17.join(cwd, RELEASE_EXCLUDE_PATH), "utf8")
   );
   const titles = /* @__PURE__ */ new Set();
   for (const line of lines) {
@@ -26819,8 +26786,8 @@ var runDerivedTitleCheck = ({
   const leaks = [];
   for (const relativePath of files) {
     if (isInCheckScope(relativePath, check2, scopeSkip)) {
-      const content = readFileSync18(
-        path18.join(stagingRoot, relativePath),
+      const content = readFileSync17(
+        path17.join(stagingRoot, relativePath),
         "utf8"
       );
       leaks.push(
@@ -26842,8 +26809,8 @@ var applyMarkerStrip = (stagingRoot, files, transform2) => {
   let blocksStripped = 0;
   for (const relativePath of files) {
     if (matchesAnyGlob(relativePath, transform2.paths)) {
-      const absolutePath = path19.join(stagingRoot, relativePath);
-      const source = readFileSync19(absolutePath, "utf8");
+      const absolutePath = path18.join(stagingRoot, relativePath);
+      const source = readFileSync18(absolutePath, "utf8");
       const hasAnyMarker = source.includes(transform2.start) || source.includes(transform2.end);
       if (hasAnyMarker) {
         const result = stripMarkerBlocks(
@@ -26879,12 +26846,12 @@ var NOTHING_STRIPPED = {
 };
 var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
   const paths = {
-    lockfile: path19.join(stagingRoot, transform2.lockfile),
-    workspace: path19.join(stagingRoot, transform2.workspace)
+    lockfile: path18.join(stagingRoot, transform2.lockfile),
+    workspace: path18.join(stagingRoot, transform2.workspace)
   };
   const present = {
-    lockfile: existsSync10(paths.lockfile),
-    workspace: existsSync10(paths.workspace)
+    lockfile: existsSync9(paths.lockfile),
+    workspace: existsSync9(paths.workspace)
   };
   if (!present.lockfile && !present.workspace) return NOTHING_STRIPPED;
   if (!present.lockfile || !present.workspace) {
@@ -26899,9 +26866,9 @@ var applyPnpmMemberStrip = (stagingRoot, transform2, strip) => {
     };
   }
   const input2 = {
-    lockfile: readFileSync19(paths.lockfile, "utf8"),
+    lockfile: readFileSync18(paths.lockfile, "utf8"),
     member: transform2.member,
-    workspace: readFileSync19(paths.workspace, "utf8")
+    workspace: readFileSync18(paths.workspace, "utf8")
   };
   const stripped = strip(input2);
   const outcome = stripped.kind === "stripped" ? checkStrippedPair(input2, stripped) ?? stripped : stripped;
@@ -27120,7 +27087,7 @@ var renderHumanReport = (report, jsonMode) => {
   return `${out.join("\n")}
 `;
 };
-var resolveAbsolute = (cwd, value) => path20.isAbsolute(value) ? value : path20.join(cwd, value);
+var resolveAbsolute = (cwd, value) => path19.isAbsolute(value) ? value : path19.join(cwd, value);
 var tryVerifyExists = (target) => {
   try {
     statSync5(target);
@@ -27179,7 +27146,7 @@ var run11 = (argv, options = {}) => {
   }
   const cwd = options.cwd ?? process.cwd();
   const stagingDir = resolveAbsolute(cwd, parsed.flags.stagingDir);
-  const configPath = parsed.flags.configPath === void 0 ? path20.join(cwd, DEFAULT_CONFIG_PATH) : resolveAbsolute(cwd, parsed.flags.configPath);
+  const configPath = parsed.flags.configPath === void 0 ? path19.join(cwd, DEFAULT_CONFIG_PATH) : resolveAbsolute(cwd, parsed.flags.configPath);
   if (!tryVerifyExists(stagingDir)) {
     structuredError({
       code: "staging_dir_missing",

@@ -2,13 +2,13 @@
 type: concept
 status: active
 created: 2026-07-22
-updated: 2026-08-03
+updated: 2026-12-10
 tags: [release, update, claude, drift]
 ---
 
 # Generated Regions
 
-A generated region is a marker-delimited span inside a shipped file whose body a shipped command regenerates deterministically, rather than a human editing it by hand. The [[Code Audit Team]] remit region inside each member's agent definition is the region this mechanism first ships to declare: the roster is the source of truth for what a member owns, and the region is a generated restatement of it inside the member's own prose, kept from drifting by a writer command rather than by discipline.
+A generated region is a marker-delimited span inside a shipped file whose body a shipped command regenerates deterministically, rather than a human editing it by hand. The shipped declarations live in the CLI's `REGION_REGISTRY`, which declares none today, so the mechanism is in place with no region to mask.
 
 Without region awareness, the [[Update Workflow]]'s merge walk compares an owned file whole-file: any divergence anywhere in the file, including inside a span a shipped command already keeps correct, reads as adopter drift and produces a full-file conflict patch. Region awareness masks the declared span on each side of the three-way comparison first, so a divergence confined to it never becomes a conflict the adopter has to resolve by hand.
 
@@ -56,4 +56,3 @@ The update flow already extracts and executes the release tarball's bundled CLI 
 ## Pairs with
 
 - [[Update Workflow]]: the merge walk this mechanism plugs into, and the decision table a region-aware path takes instead of the whole-file rows.
-- [[Code Audit Team]]: the roster mechanism whose remit region is the first shipped generated region.

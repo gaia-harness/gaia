@@ -413,7 +413,7 @@ use_real_registry() {
       protected-rows-removed)
         [ "$(jq '[.entries[] | select(.path | startswith("protected/"))] | length' "$REPO/.gaia/state-registry.json")" -gt 0 ] \
           || { echo "case $label: the shipped registry has no protected row"; return 1; }
-        jq '.entries |= map(select(.path | startswith("protected/") | not))' \
+        jq '(.entries, .residue) |= map(select(.path | startswith("protected/") | not))' \
           "$REPO/.gaia/state-registry.json" >"$REPO/.gaia/state-registry.json.new"
         mv "$REPO/.gaia/state-registry.json.new" "$REPO/.gaia/state-registry.json"
         run_hook_edit "Write" "$REPO/.gaia/local/protected/new-state.json"

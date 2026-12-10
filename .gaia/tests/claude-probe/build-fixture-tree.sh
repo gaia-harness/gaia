@@ -56,9 +56,6 @@ frontend_only_units() {
   for unit in add-locale remove-i18n; do
     printf '.claude/instructions/%s.md\n' "$unit"
   done
-  for unit in README cn conform form-components react-i18next; do
-    printf '.claude/agents/code-audit-frontend/%s.md\n' "$unit"
-  done
 }
 
 copy_tracked() {

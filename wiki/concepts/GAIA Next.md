@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-03
+updated: 2026-12-10
 tags: [concepts, autonomy, commands]
 ---
 
@@ -33,9 +33,7 @@ In an unattended run ([[Autonomy Switch]]; `autonomy_session_headless` in `.gaia
 
 A pull request or stopped debt fix whose branch's worktree `git worktree list --porcelain` reports as `locked claude session <branch> (pid N ...)` is skipped, interactive or not, with the pid in the skip line, so two sessions never drive one branch. It applies only while that pid is alive and is not this run's own process or one of its ancestors; a dead-pid lock is stale and does not skip the item, nor does a lock whose recorded `start` time differs from the live pid's own start time (the OS reused the pid).
 
-A pull request whose branch's latest checkpoint is an unanswered audit hand-off recorded by this session (only the audit loop the merge workflow no longer runs writes one) is skipped in that session alone whenever the red-band handoff does not answer first (the reading is below the line, as after a compaction, or there is no usable reading), interactive or not, autonomy-gated or not, with `gaia-next: skipped pr #<n>: a hand-off checkpoint from this session; it continues in a fresh session`. The session identity compared is `CLAUDE_CODE_SESSION_ID`; any other session takes the item, and `gaia_next_handoff_skip` in `.gaia/scripts/gaia-next-handoff-lib.sh` owns the test.
-
-A pull request whose job in this session ended with no progress, so that the command's step 3 ran the give-up writer, is skipped in that session alone, interactive or not, with `gaia-next: skipped pr #<n>: this session gave up on it; a new commit or new activity on the pull request offers it again`. The session identity compared is `CLAUDE_CODE_SESSION_ID`, as for the hand-off skip, so any other session takes the pull request. Two things release it: a new commit on the branch (the pull request's head on GitHub moves, wherever it was pushed from) and new activity on the pull request (a comment, review or label moves its last-updated time); a CI rerun alone moves neither. `.gaia/scripts/gaia-next-give-up-lib.sh` owns the test (`gaia_next_give_up_skip`) and the record (`gaia_next_give_up_write`). The skip governs only the picker, so a human in that session can still ask Claude to tend the pull request directly.
+A pull request whose job in this session ended with no progress, so that the command's step 3 ran the give-up writer, is skipped in that session alone, interactive or not, with `gaia-next: skipped pr #<n>: this session gave up on it; a new commit or new activity on the pull request offers it again`. The session identity compared is `CLAUDE_CODE_SESSION_ID`, so any other session takes the pull request. Two things release it: a new commit on the branch (the pull request's head on GitHub moves, wherever it was pushed from) and new activity on the pull request (a comment, review or label moves its last-updated time); a CI rerun alone moves neither. `.gaia/scripts/gaia-next-give-up-lib.sh` owns the test (`gaia_next_give_up_skip`) and the record (`gaia_next_give_up_write`). The skip governs only the picker, so a human in that session can still ask Claude to tend the pull request directly.
 
 ## Untrusted input
 
@@ -54,7 +52,7 @@ A pull request whose job in this session ended with no progress, so that the com
   - The check runs only at `pick`, so a job under way runs to its end.
   - A session with no reading of its own (headless) never pauses.
 - The loop ends when no work remains that the run may take: an empty queue, or one where every item is parked or skipped. The command's step 3 owns how each kind of `/loop` continues or stops.
-- A human may set a [/goal](https://code.claude.com/docs/en/goal.md) for one job in an interactive session, for example until a pull request is merged or an audit checkpoint is pinned. GAIA never runs `/gaia-next` under `/goal`: a goal ends on a model's reading of the transcript, not on the picker's stop outputs (`none`, `handoff`, `pause`).
+- A human may set a [/goal](https://code.claude.com/docs/en/goal.md) for one job in an interactive session, for example until a pull request is merged. GAIA never runs `/gaia-next` under `/goal`: a goal ends on a model's reading of the transcript, not on the picker's stop outputs (`none`, `handoff`, `pause`).
 
 ## Permission mode for an unattended run
 

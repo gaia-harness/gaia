@@ -96,12 +96,3 @@ check_rules_dir() {
   run check_rules_dir "$RULES_DIR"
   [ "$status" -eq 0 ] || { echo "$output" >&2; return 1; }
 }
-
-@test "react-buckets.md, when it carries paths, uses the same form" {
-  local file="$REPO_ROOT_REAL/apps/web/.claude/agents/code-audit-frontend/react-buckets.md" glob
-  [ -f "$file" ] || return 1
-  while IFS= read -r glob; do
-    glob_form_problem "$glob" && return 1
-  done < <(rule_globs "$file")
-  true
-}

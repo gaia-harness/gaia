@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 # A pull request that changes only .claude/settings.json is audited on an
-# adopter roster: the shipped shell member owns the file, dispatches on an
-# ordinary branch and on a GAIA update branch, and is routed to a full review
-# by the light router.
+# adopter roster: the shipped shell member owns the file and dispatches on an
+# ordinary branch and on a GAIA update branch.
 #
 # The sandbox strips every maintainer-only block, as a release does. In this
 # repository the maintainer-only shell member claims the file first, so an
@@ -50,21 +49,6 @@ build_base() {
   lsb_main_base_end
 }
 
-# rebuild_base: discards the sandbox and builds a fresh one, so one test can
-# walk several branch shapes from the same starting point.
-rebuild_base() {
-  rm -rf "$LSB_ROOT" "$LSB_ORIGIN"
-  build_base
-}
-
-# anchor_and_clear: a branch-own anchor commit at a path the shell member does
-# not own, then a full clearance on it. A clearance on the merge base never
-# anchors, so the router would answer no-full-clearance.
-anchor_and_clear() {
-  lsb_commit apps/web/app/anchor.md "anchor" || return 1
-  lsb_full_clearance "$SHELL_MEMBER"
-}
-
 # commit_settings_change <marker>: rewrite the settings file with jq, commit.
 commit_settings_change() {
   jq --arg marker "$1" '.permissions.deny += ["Bash(settings-probe-" + $marker + ":*)"]' \
@@ -101,11 +85,6 @@ owner_of() {
   awk -F'\t' -v wanted="$2" '$1 == wanted { print $2 }' <<<"$1"
 }
 
-expect_route() {
-  [ "$status" -eq 0 ] || { printf 'status %s, output: %s\n' "$status" "$output" >&2; return 1; }
-  [ "$output" = "$(printf '%s\t%s' "$1" "$2")" ] || { printf 'want %s/%s, got: %s\n' "$1" "$2" "$output" >&2; return 1; }
-}
-
 @test "a settings-only change dispatches the shell member on an ordinary branch and on a GAIA update branch" {
   build_base
   commit_settings_change one
@@ -133,28 +112,4 @@ expect_route() {
   [ -n "$(owner_of "$armed" "$owned_hook")" ]
   [ "$(owner_of "$armed" "$owned_hook")" != "$SHELL_MEMBER" ]
   [ "$(owner_of "$armed" "$SETTINGS")" = "$SHELL_MEMBER" ]
-}
-
-# The clearance records the framework version it was earned under, so the
-# version is raised before it is written; raised after, the router answers
-# no-full-clearance for the stale version instead.
-@test "the light router sends a settings delta to a full review on an ordinary and an update branch, and a small script change light" {
-  build_base
-  anchor_and_clear
-  commit_settings_change one
-  lsb_route "$SHELL_MEMBER"
-  expect_route full hard-full
-
-  rebuild_base
-  raise_version
-  anchor_and_clear
-  commit_settings_change one
-  lsb_route "$SHELL_MEMBER"
-  expect_route full hard-full
-
-  rebuild_base
-  anchor_and_clear
-  lsb_commit scripts/deploy.sh "$(printf '#!/usr/bin/env bash\necho one\necho two\necho changed')"
-  lsb_route "$SHELL_MEMBER"
-  expect_route light light-eligible
 }

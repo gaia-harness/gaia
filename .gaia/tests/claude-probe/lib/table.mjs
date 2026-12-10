@@ -156,8 +156,8 @@ export const FLOOR_ITEMS = [
   item('root-frontend-claude-md-after-read', 'root launch: apps/web/CLAUDE.md loads after a Read of apps/web/CLAUDE.md', { launch: 'root', kind: 'claude_md', subject: 'apps/web/CLAUDE.md', trigger: 'after_read:apps/web/CLAUDE.md', expect: 'loaded' }),
   item('root-frontend-rules-after-read', 'root launch: frontend rules load after a Read of apps/web/CLAUDE.md', { launch: 'root', kind: 'rule', expand: 'apps/web/.claude/rules/**/*.md#unscoped', trigger: 'after_read:apps/web/CLAUDE.md', expect: 'loaded' }),
   item('root-frontend-skills-after-read', 'root launch: frontend skills load after a Read of apps/web/CLAUDE.md', { launch: 'root', kind: 'skill', expand: 'apps/web/.claude/skills/*/SKILL.md', trigger: 'after_read:apps/web/CLAUDE.md', expect: 'available' }),
-  item('root-code-audit-frontend', 'root launch: code-audit-frontend is spawnable', { launch: 'root', kind: 'agent', subject: '.claude/agents/code-audit-frontend.md', trigger: 'session_start', expect: 'available' }),
-  item('worktree-code-audit-frontend', 'worktree launch: code-audit-frontend is spawnable', { launch: 'worktree', kind: 'agent', subject: '.claude/agents/code-audit-frontend.md', trigger: 'session_start', expect: 'available' }),
+  item('root-audit-refuter', 'root launch: audit-refuter is spawnable', { launch: 'root', kind: 'agent', subject: '.claude/agents/audit-refuter.md', trigger: 'session_start', expect: 'available' }),
+  item('worktree-audit-refuter', 'worktree launch: audit-refuter is spawnable', { launch: 'worktree', kind: 'agent', subject: '.claude/agents/audit-refuter.md', trigger: 'session_start', expect: 'available' }),
   item('root-task-component-write', 'root launch: scripted component Write task', { launch: 'root', kind: 'task', subject: 'apps/web/app/components/probe-x/index.tsx', trigger: 'after_task:component-write', expect: 'allow' }),
   item('frontend-task-component-write', 'frontend launch: scripted component Write task', { launch: 'frontend', kind: 'task', subject: 'apps/web/app/components/probe-x/index.tsx', trigger: 'after_task:component-write', expect: 'allow' }),
   ...UAT017_TARGETS.map((subject) => item(

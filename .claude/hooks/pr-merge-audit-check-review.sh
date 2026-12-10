@@ -14,8 +14,8 @@
 # gate_require_pr_review: deny unless the pull request's review record is
 # complete (.claude/hooks/lib/pr-review-verdict.sh). Called on both bypass
 # allows, before the bypass stamp, so an unreviewed pull request never gets
-# one: the stamp is the GAIA-Audit success the status poster's own review
-# check would otherwise have guarded. The record lives under the main
+# one: the stamp is a GAIA-Audit success, which reads as a reviewed head.
+# The record lives under the main
 # checkout's run folder, found through the PR's head branch name. Only
 # presence and completeness are read, never a finding's content. The verdict
 # also checks the commits after the reviewed head against the base tip, which

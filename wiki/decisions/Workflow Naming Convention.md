@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-09-30
 created: 2026-09-30
-updated: 2026-10-09
+updated: 2026-12-10
 tags: [decision, ci, github-actions]
 ---
 
@@ -45,5 +45,5 @@ The `main` ruleset's required contexts are mirrored by `REQUIRED_CONTEXTS` in `.
 
 ### Enforcement
 
-`.gaia/cli/src/release/workflow-prefix.test.ts` asserts that the set of workflows whose `name:` starts `GAIA: ` equals the set the release scrub derives from `.gaia/release-exclude`. Rules 3 through 5 are convention with no automated check: the `code-audit-github-workflows` auditor's holistic dangling-reference lens catches a pointer left stale by a rename, not a case, shape, or advisory-tag mismatch.
+`.gaia/cli/src/release/workflow-prefix.test.ts` asserts that the set of workflows whose `name:` starts `GAIA: ` equals the set the release scrub derives from `.gaia/release-exclude`. Rules 3 through 5 are convention with no automated check.
 <!-- gaia:maintainer-only:end -->

@@ -12,7 +12,7 @@ The caller's main thread runs the step once the draft PR is open, before the pre
 
 <!-- gaia:maintainer-only:start -->
 In this repo a fix commit lands first.
-The verification (`bash .gaia/tests/verify-harness.sh branch`) runs next, then the first dispatch. A commit after that verification passed takes no local verify: push it, then run the next audit by `wiki/concepts/PR Merge Workflow.md` (`#### Run it`).
+The verification (`bash .gaia/tests/verify-harness.sh branch`) runs next, then the first audit. A commit after that verification passed takes no local verify: push it, then run the next audit by `wiki/concepts/PR Merge Workflow.md` (`#### Run it`).
 <!-- gaia:maintainer-only:end -->
 
 `<RESOLVED_ROOT>` is the working root. `<RUN_FOLDER>` is the run folder `.claude/doctrine/execution.md` names, at its main-checkout absolute path. Scratch files live in the session's scratchpad directory.
@@ -38,7 +38,7 @@ For the tests whose route is `evaluate`: pre-clear a scratchpad verdict file wit
 bash .gaia/scripts/audit-noop-detect.sh --shape agent-report-file --path <verdict file> --expect-count <n>
 ```
 
-A second no-op is a HALT: stop and say why, because the caller wrote the code under judgment and an absent verdict is not a keep. This departs from the general inline ending (`wiki/concepts/Code Review Audit Agent.md`, `### The terminal action, stated once`) deliberately: the caller cannot legitimately do the work itself. Then record against the route file and route again:
+A second no-op is a HALT: stop and say why, because the caller wrote the code under judgment and an absent verdict is not a keep. This departs from the general inline ending (`wiki/concepts/Workflow Doctrine.md`, `### The terminal action`) deliberately: the caller cannot legitimately do the work itself. Then record against the route file and route again:
 
 ```bash
 bash .gaia/scripts/worthiness-step.sh record --root <RESOLVED_ROOT> --verdicts <verdict file> --expect <route file>

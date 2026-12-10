@@ -4,13 +4,13 @@
 # Proves the adopter shell member routes correctly on the release-scrubbed
 # ADOPTER shape, where the maintainer members are stripped. The staged bundle
 # becomes a git repository with a bare origin, so the staged
-# resolve-audit-members.sh and audit-resolve-scope.sh resolve a base; every
-# case runs on its own branch cut from main.
+# resolve-audit-members.sh and the staged ownership classifier resolve a base;
+# every case runs on its own branch cut from main.
 #
 # Assertions, in order:
 #   1. An adopter-authored shell script and bats suite changed on an ordinary
-#      branch dispatch the shell member, and the member's membership list
-#      holds both paths.
+#      branch dispatch the shell member, and the classifier gives it both
+#      paths.
 #   2. A release-applying branch (VERSION bumped) that edits an owned
 #      .gaia/scripts file, an owned hook and an owned .github/audit script,
 #      adds a script only the head manifest lists, and deletes a script only
@@ -23,8 +23,8 @@
 #      ordinary branch are owned by the shell member, the action script not
 #      by the frontend member.
 #   4. A release branch that changes an adopter script and an owned
-#      .gaia/scripts file dispatches the shell member, and its review lists
-#      (membership and review scope) hold only the adopter script.
+#      .gaia/scripts file dispatches the shell member, and the release-armed
+#      classifier gives it only the adopter script.
 #   5. Hand-editing an owned hook on an ordinary branch dispatches the shell
 #      member; the same edit on a branch that also bumps VERSION does not.
 #   2b. Guard can fail (run on the assertion 2 branch): with the release skip disabled in a scratch roster
@@ -83,7 +83,6 @@ git -C "$REPOSITORY" remote set-head origin main >/dev/null 2>&1 \
   || git -C "$REPOSITORY" fetch -q origin
 
 RESOLVE_MEMBERS="$REPOSITORY/.gaia/scripts/resolve-audit-members.sh"
-RESOLVE_SCOPE="$REPOSITORY/.gaia/scripts/audit-resolve-scope.sh"
 CLASSIFIER="$REPOSITORY/.claude/hooks/lib/audit-scope.sh"
 ROSTER="$REPOSITORY/.gaia/audit-ci.yml"
 
@@ -107,12 +106,6 @@ bump_version() {
 
 dispatched_members() {
   bash "$RESOLVE_MEMBERS" --root "$REPOSITORY"
-}
-
-# scope_lines MEMBER KEY: the values the staged scope resolver prints for KEY.
-scope_lines() {
-  bash "$RESOLVE_SCOPE" --member "$1" --root "$REPOSITORY" 2>/dev/null \
-    | awk -F= -v key="$2" '$1 == key { sub(/^[^=]*=/, ""); print }'
 }
 
 # owners ROSTER_FILE ARM_BASE: reads paths on stdin, prints "<path>\t<owner|->"
@@ -156,10 +149,10 @@ commit_all "edit adopter shell"
 members="$(dispatched_members)"
 grep -qxF code-audit-shell <<<"$members" \
   || { fail "adopter scripts/deploy.sh and tests/deploy.bats did not dispatch code-audit-shell (got: $members)"; exit 1; }
-membership="$(scope_lines code-audit-shell FULL_CHANGED)"
+adopter_owners="$(printf '%s\n' scripts/deploy.sh tests/deploy.bats | owners "$ROSTER" "$(git -C "$REPOSITORY" rev-parse origin/main)")"
 for expected in scripts/deploy.sh tests/deploy.bats; do
-  grep -qxF "$expected" <<<"$membership" \
-    || { fail "FULL_CHANGED for code-audit-shell lacks $expected (got: $membership)"; exit 1; }
+  [ "$(owner_of "$adopter_owners" "$expected")" = "code-audit-shell" ] \
+    || { fail "$expected owner is '$(owner_of "$adopter_owners" "$expected")', expected code-audit-shell"; exit 1; }
 done
 
 # --- Assertion 2: a release branch drops the owned paths ---------------------
@@ -238,11 +231,11 @@ commit_all "release plus adopter edit"
 members="$(dispatched_members)"
 grep -qxF code-audit-shell <<<"$members" \
   || { fail "mixed release branch did not dispatch code-audit-shell (got: $members)"; exit 1; }
-for list_key in FULL_CHANGED CHANGED; do
-  listed="$(scope_lines code-audit-shell "$list_key")"
-  [ "$listed" = "scripts/deploy.sh" ] \
-    || { fail "$list_key for code-audit-shell on the mixed release branch is '$listed', expected only scripts/deploy.sh"; exit 1; }
-done
+mixed_owners="$(printf '%s\n' scripts/deploy.sh "$OWNED_SCRIPT" | owners "$ROSTER" "$(git -C "$REPOSITORY" rev-parse origin/main)")"
+[ "$(owner_of "$mixed_owners" scripts/deploy.sh)" = "code-audit-shell" ] \
+  || { fail "scripts/deploy.sh on the mixed release branch is not owned by code-audit-shell"; exit 1; }
+[ "$(owner_of "$mixed_owners" "$OWNED_SCRIPT")" != "code-audit-shell" ] \
+  || { fail "$OWNED_SCRIPT on the mixed release branch is still owned by code-audit-shell"; exit 1; }
 
 # --- Assertion 5: hand-editing an owned hook ---------------------------------
 start_branch hand-edit-hook

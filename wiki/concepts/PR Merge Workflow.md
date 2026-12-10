@@ -2,13 +2,13 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-07
+updated: 2026-12-10
 tags: [concept, ci, review]
 ---
 
 # PR Merge Workflow
 
-The main thread reads this page: the merge runbook, from the fork-PR refusal through the pre-audit verification, the audit, the merge and the post-merge cleanup. What the audit does inside is [[Audit Driver]]; the bypass stamp and the accepted limits of a status-based gate are in [[Audit Gate Reference]].
+The main thread reads this page: the merge runbook, from the fork-PR refusal through the pre-audit verification, the audit, the merge and the post-merge cleanup. What the audit does inside is [[Audit Driver]]; the bypass stamp and the gate's accepted limits are [[#The bypass stamp]] and [[#Accepted limits of the gate]].
 
 Mandatory before any `gh pr merge`. Machine-enforced by `.claude/hooks/pr-merge-audit-check.sh`, which allows `gh pr merge <n>` only when the audit driver's verdict record for pull request n's current head, as `gh pr view <n>` reports it, exists, parses, says `clean` and names n. Every read error denies, and a push after the audit moves the head, so it needs a new audit. The hook's header owns the order of its checks: the unattended `may_merge` check, the fork refusal, then the two bypasses ([[#Run the audit]]) before the record check.
 
@@ -28,17 +28,14 @@ The order matters because every script step here (the verification, the checks) 
 
 ## Run the audit
 
-The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits for CI and publishes one verdict ([[Audit Driver]]). Two kinds of pull request run no audit, because the merge hook clears them with no record and posts their `GAIA-Audit` stamp itself ([[Audit Gate Reference#The bypass stamp]]):
+The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits for CI and publishes one verdict ([[Audit Driver]]). Two kinds of pull request run no audit, because the merge hook clears them with no record and posts their `GAIA-Audit` stamp itself ([[#The bypass stamp]]):
 
-- **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` names no Code Audit Team member and every changed path is outside audit scope. An in-scope path no member owns still owes the audit. The resolver lists changed files without rename detection, so a rename counts both its old and its new path.
-- **A `chore(deps)` manifest-only bump**: the resolver names no member but `code-audit-frontend`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
+- **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` names no roster member ([[Code Audit Team]]) and every changed path is outside audit scope. An in-scope path no member owns still owes the audit. The resolver lists changed files without rename detection, so a rename counts both its old and its new path.
+- **A `chore(deps)` manifest-only bump**: the resolver names no member but the roster's default, `code-audit-frontend`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
 
 Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`); the merge hook denies either bypass until the review record is complete. Every other pull request runs the steps below, in order.
 
-> [!warning]
-> Do not resume an old audit loop (`audit-loop-unit` and the `code-audit-*` member dispatches) in a session started on this version. No hook bounds its rounds, checks its dispatches or stops it at a checkpoint any more, so it spends without a stop, and its markers cannot clear the merge. Stop it and run `gaia audit run` on the pull request instead.
-
-#### Before the first dispatch: verify your own work
+#### Before the first audit: verify your own work
 
 The audit is the most expensive feedback in the workflow, and it is a **merge** gate. Its review, challengers and fix reviews each cost minutes whatever the diff size. Spending that to learn something a local check would have reported is a straight loss, because it consumes the review that should be finding what the author cannot see, and each fix it makes buys a fix review.
 
@@ -107,9 +104,23 @@ Run it in the background with its output redirected to a log, and wait for the n
 
 **The specialist-audit offer.** After the audit, the line before the verdict line reads `specialist audit offered: <reasons>` or `specialist audit not offered`. After every clean audit, an interactive session asks one `AskUserQuestion`, header `Specialist`, question "Run a specialist audit?", before the merge, with the Recommended option first: `Run specialist audit` and `Skip (merge on the audit result)`. On `specialist audit offered: <reasons>`, `Run specialist audit` is Recommended and its description names the reasons; on `specialist audit not offered`, `Skip` is Recommended and its description says nothing fired. No option names a price. `Run specialist audit` runs the same command again with `--specialist`, and its verdict replaces the first one; `Skip` goes on to the merge. No question follows an audit that parked or escalated. An unattended run never asks: the driver already runs the specialist flow when the signal fires, and nobody is there to answer.
 
-<!-- gaia:maintainer-only:start -->
-GAIA maintainers: light routing appends one event per route to `.gaia/local/telemetry/audit-light-routing.jsonl` in the main checkout, and `bash .gaia/scripts/audit-light-telemetry.sh tally` prints the engagement and escalation rates. The script is release-excluded and writes nothing outside this repo.
-<!-- gaia:maintainer-only:end -->
+### The bypass stamp
+
+Branch protection that requires `GAIA-Audit` waits on that context for every pull request, a bypassed one included, and no audit run posts one for a bypass, so whichever of these classified the pull request as a bypass posts the status itself:
+
+- **The merge hook.** `pr-merge-audit-check.sh` posts `GAIA-Audit` success on local HEAD immediately before it allows the merge, with description `skipped: out of scope` or `skipped: chore(deps) manifest-only`. It posts only on an allow it classified itself, never when the head already carries a cleared `GAIA-Audit` status for an out-of-scope pull request, and never when the pull request's recorded head differs from local HEAD: both bypasses require the two to match, and a mismatch falls to the record check. Before the stamp it denies until the PR review record is complete ([[PR Review Step]]).
+- **The CLI wiki flows.** `gaia wiki chain finish` merges its own wiki-only pull requests with `gh pr merge --auto`, outside the hook, so it posts the `skipped: out of scope` stamp itself before queuing the merge. It reads the subject from the pull request, never the local checkout, and posts nothing unless the pull request lists only `wiki/` paths, its recorded head equals local `HEAD`, and `bash .gaia/scripts/resolve-audit-members.sh --base origin/<base>`, run after fetching that base, names no member. A record, fetch or resolver that cannot answer refuses too, since "could not answer" is not "nobody is owed"; an incomplete review record stops it before the stamp and the merge.
+- **A pull request merged from the GitHub UI** without the local hook, a raw Dependabot PR for one, is never stamped and waits on `GAIA-Audit` indefinitely. Run one local merge of it through Claude Code: the hook classifies it, posts the stamp, and allows the merge.
+
+The stamp is best-effort: a failed POST prints one stderr line naming the manual `gh api` command and never turns the allow into a failure. The `chore(deps)` bypass mirrors the skip narrowing `tests.yml` and `chromatic.yml` apply in CI, so a manifest-only bump from `/update-deps` is turnkey and one carrying a migration edit or a rebuilt bundle is not; `tests.yml` still runs its suite on a bump that changes the `msw` version, since that changes the committed worker script.
+
+Both bypasses bind to the pull request the command names. The hook reads the reference through the shared command scanner (`.claude/hooks/lib/repo-scope.sh`), and every abstention denies: a merge that is not the first command in its tool call, a flag shape the scanner does not model, a branch name or URL in place of a number, or a second command beside the merge. A command naming no pull request means the current branch's, the one the record describes. Failing the binding on a bypass falls back to the record check.
+
+### Accepted limits of the gate
+
+A hand-posted `GAIA-Audit` status and an admin bypass of the repository ruleset each pass branch protection without the audit; they are limits of a gate that reads statuses, not defects this workflow closes. The PR review's record and the PR body's `## PR review` section are writable by any actor that can write the tree and the pull request: the record's findings digest catches an edit of its findings, not a replaced record.
+
+The merge hook takes a `clean` verdict record only when its `driver` names the main checkout's own bundle ([[Audit Driver#The verdict]]). `block-audit-loop-write.sh` stops only Claude's own file tools and the Bash write targets it models, so a process Claude launches, a script Claude wrote and ran included, can still write a record naming any driver. Nothing the driver attaches can prove otherwise, since the driver is itself a process Claude launches; running the main checkout's bundle ([[#Run it]]) is an instruction the agent follows, not a check.
 
 ### 4. Merge
 
@@ -136,7 +147,7 @@ Once `gaia audit run` has ended `audit clean` on the current head, or the PR is 
 
 Does this PR's change belong in `CHANGELOG.md` under `## [Unreleased]`? The gate runs at two moments, both on the main thread; the audit never edits `CHANGELOG.md`. GAIA's `CHANGELOG.md` is release-excluded, so this gate and every entry it produces are GAIA-team-only and reach no adopter clone.
 
-**Before `gaia audit run`: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step ([[#Before the first dispatch: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
+**Before `gaia audit run`: decide and land.** Judge worthiness by the lists below and, when worthy, write the entry and commit it before the verification, beside the worthiness step ([[#Before the first audit: verify your own work]]). The draft PR is already open, so its number is known for the `(#<PR>)` reference.
 
 **At merge: verify only.** Confirm the entry exists and is still true at the merge head. An entry promised in an earlier session may never have landed, and a fix that spanned sessions may have changed what's worth noting, so run this check on every merge, including a PR resumed days later. When the audit committed fixes (its own commits on the branch), re-read the entry against the final diff, since a fix may have changed what it describes. Commit a correction only when the entry is missing or false: that commit moves HEAD and costs one CI run and a new audit before merging.
 
@@ -234,7 +245,7 @@ See [[Audit Disposition and Debt Fix]] and [[Worktrees]].
 
 A queued `--auto` merge, and any wait on CI, can go dead while it runs: the default branch lands a change that conflicts with the PR, `mergeable` turns `CONFLICTING` within minutes, and GitHub never completes the merge. A file most branches edit makes this common, and running several worktree branches at once makes it more so. The merge wait, `bash .gaia/scripts/pr-wait-merge.sh`, exits 3 on `CONFLICTING` for that reason instead of running out its full bound. A `gh pr checks --watch` CI wait does not read `mergeable` and runs out its bound on a dead PR, which is why the hand-rolled poll guard covers `gh pr checks`; the check run in flight is spent either way, because the repair moves HEAD and starts a fresh one.
 
-The repair is the catch-up merge from [[#Before the first dispatch: verify your own work]]:
+The repair is the catch-up merge from [[#Before the first audit: verify your own work]]:
 
 1. `git fetch origin <default branch>` and `git merge --no-edit origin/<default branch>`, resolve the conflict, re-run the deterministic checks, and push.
 2. The verdict record is keyed to the head, which the merge commit moved, so run the audit again on the new head ([[#Run the audit]]); a PR the merge hook bypasses needs none.
@@ -273,4 +284,4 @@ See [[Worthiness Presence Gate]] for the full contract.
 - A PR the merge hook bypasses (wholly out of audit scope, or a `chore(deps)` manifest-only bump) needs no record; the hook posts its stamp.
 - Never audit or merge a fork PR locally; follow [[#First step: refuse a fork PR]].
 
-See [[Code Review Audit Agent]], [[Quality Gate]], [[Git Workflow]].
+See [[Audit Driver]], [[Code Audit Team]], [[Quality Gate]], [[Git Workflow]].

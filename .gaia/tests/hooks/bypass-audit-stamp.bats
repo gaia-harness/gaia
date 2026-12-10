@@ -66,19 +66,6 @@ assert_allowed_silently() {
   [ -z "$output" ] || { printf 'expected an allow (empty stdout), got: %s\n' "$output" >&2; return 1; }
 }
 
-# The marker-present fixture: a frontend marker that still validates, because a
-# wiki change rotates no digest.
-wiki_pr_with_stale_marker() {
-  mgf_commit "apps/web/app/x.ts" "export const x = 1"
-  git -C "$REPO" checkout --quiet main
-  git -C "$REPO" merge --quiet --ff-only feature
-  git -C "$REPO" push --quiet origin main
-  git -C "$REPO" checkout --quiet feature
-  mgf_marker code-audit-frontend >/dev/null
-  mgf_commit "wiki/page.md" "doc"
-  mgf_record 12 false "docs: page" "wiki/page.md"
-}
-
 out_of_scope_pull_request() {
   mgf_commit "wiki/page.md" "doc"
   mgf_record 12 false "docs: page" "wiki/page.md"
@@ -96,22 +83,16 @@ chore_deps_pull_request() {
 
 @test "UAT-011: an out-of-scope or chore(deps) pull request is allowed and stamped before the allow" {
   local label
-  for label in wiki-only wiki-only-with-valid-frontend-marker manifest-only-chore-deps; do
+  for label in wiki-only manifest-only-chore-deps; do
     row_fixture "$label" || { echo "case $label: fixture failed"; return 1; }
     case "$label" in
       wiki-only)
         out_of_scope_pull_request
         ;;
-      wiki-only-with-valid-frontend-marker)
-        wiki_pr_with_stale_marker
-        # The marker validates for the unchanged digest: a wiki change rotates none.
-        [ -f "$REPO/.gaia/local/audit/$(mgf_member_digest code-audit-frontend).ok" ] \
-          || { echo "case $label: the frontend marker does not validate"; return 1; }
-        ;;
       manifest-only-chore-deps)
         chore_deps_pull_request
         # Non-vacuity: package.json dispatches a member, so this is the
-        # member-aware gate's allow, cleared by the waiver rather than a marker.
+        # member-aware gate's allow, cleared by the waiver rather than an audit record.
         [ -n "$(cd "$REPO" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null)" ] \
           || { echo "case $label: package.json dispatches no member"; return 1; }
         ;;
@@ -139,8 +120,7 @@ chore_deps_pull_request() {
 
 # --- a bypass pull request makes no base lookup -----------------------------------
 #
-# Neither bypass reads a branch-own digest, so the gate decides them before it
-# asks GitHub for the base branch tip. Each state below would deny any pull
+# The gate decides both bypasses before it asks GitHub for the base branch tip. Each state below would deny any pull
 # request that did need the tip: the branches endpoint fails, or the tip it
 # reports is a commit this checkout does not hold.
 
@@ -344,7 +324,7 @@ moved_head_after_record() {
   done
 }
 
-# --- the marker path: the gate allows and post-audit-status.sh posts -----------
+# --- the audit record path: the gate allows and posts nothing ------------------
 #
 # A stale audit workflow and a legacy audit configuration on the base, the two
 # shapes an adopter's tree can carry after the CI lane is gone. Neither may pull
@@ -363,8 +343,8 @@ uat_004_fixture() {
   mgf_record 12 false "feat: x" "apps/web/app/x.ts"
 }
 
-@test "UAT-004: a stale audit workflow, with or without default_mode: ci: the audit record allows the merge and post-audit-status.sh posts" {
-  local row label default_mode marker
+@test "UAT-004: a stale audit workflow, with or without default_mode: ci: the audit record allows the merge and the gate posts nothing" {
+  local row label default_mode
   # A: stale workflow, no default_mode. B: stale workflow, default_mode: ci.
   for row in "A|" "B|ci"; do
     label=${row%%|*}; default_mode=${row#*|}
@@ -375,18 +355,11 @@ uat_004_fixture() {
     else
       grep -qx "default_mode: $default_mode" "$REPO/.gaia/audit-ci.yml" || { echo "case $label: default_mode missing"; return 1; }
     fi
-    marker="$(mgf_marker code-audit-frontend)"
     mgf_audit_record 12 clean >/dev/null
 
     mgf_run_merge "gh pr merge 12 --squash"
     assert_allowed_silently || { echo "case $label: not allowed silently"; return 1; }
     [ "$(mgf_post_count)" -eq 0 ] || { echo "case $label: the gate posted"; return 1; }
-
-    run bash -c 'cd "$1" && bash "$2" "$3"' _ "$REPO" "$MGF_REPO_ROOT/.claude/hooks/post-audit-status.sh" "$marker"
-    [ "$status" -eq 0 ] || { echo "case $label: post-audit-status.sh status=$status"; return 1; }
-    [ "$(mgf_post_count)" -eq 1 ] || { echo "case $label: post-audit-status.sh did not post once"; return 1; }
-    mgf_post_lines | grep -qF -- 'state=success' || { echo "case $label: no success state"; return 1; }
-    mgf_post_lines | grep -qF -- 'context=GAIA-Audit' || { echo "case $label: no GAIA-Audit context"; return 1; }
   done
 }
 

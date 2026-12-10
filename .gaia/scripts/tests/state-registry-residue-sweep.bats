@@ -272,15 +272,17 @@ shipped_classify() {
   [ "$count" -gt 0 ]
 }
 
-@test "shipped registry: a 1.6.1 commit-keyed marker is residue, a 2.0.0 digest-keyed one is live" {
+@test "shipped registry: every retired audit marker is residue, the live audit files never are" {
   local commit_key digest_key
   commit_key="$(printf 'c%.0s' $(seq 1 40))"
   digest_key="$(printf 'c%.0s' $(seq 1 64))"
   [ "$(shipped_classify "audit/$commit_key.ok")" = residue ]
-  [ "$(shipped_classify "audit/$digest_key.ok")" = shared ]
-  [ "$(shipped_classify "audit/$digest_key.code-audit-frontend.ok")" = shared ]
+  [ "$(shipped_classify "audit/$digest_key.ok")" = residue ]
+  [ "$(shipped_classify "audit/$digest_key.code-audit-frontend.ok")" = residue ]
+  [ "$(shipped_classify "audit/$commit_key.feat%2Fx.code-audit-frontend.findings.json")" = residue ]
   [ "$(shipped_classify "audit/c1")" = residue ]
-  [ "$(shipped_classify "audit/c1$digest_key.ok")" = shared ]
+  [ "$(shipped_classify "audit/security/$commit_key.md")" != residue ]
+  [ "$(shipped_classify "audit/issue-body-1.md")" != residue ]
 }
 
 @test "version-2 code ignores the legacy shared file and the residue sweep removes it once the per-session folder exists" {

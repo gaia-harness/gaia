@@ -68,11 +68,6 @@ is_retired_source() {
     .claude/rules/routes.md | .claude/rules/state-pattern.md) return 0 ;;
     .claude/rules/storybook.md | .claude/rules/tailwind.md) return 0 ;;
     .claude/instructions/add-locale.md | .claude/instructions/remove-i18n.md) return 0 ;;
-    .claude/agents/code-audit-frontend/README.md) return 0 ;;
-    .claude/agents/code-audit-frontend/cn.md) return 0 ;;
-    .claude/agents/code-audit-frontend/conform.md) return 0 ;;
-    .claude/agents/code-audit-frontend/form-components.md) return 0 ;;
-    .claude/agents/code-audit-frontend/react-i18next.md) return 0 ;;
   esac
   return 1
 }

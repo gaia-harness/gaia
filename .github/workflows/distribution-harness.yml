@@ -97,9 +97,8 @@ jobs:
               - '.gaia/release-scrub.yml'
               # The harness itself: a scenario, lib, or runner edit must re-run.
               - '.gaia/tests/distribution/**'
-              # The release manifest, read by two scenarios: 01-files-present.sh
-              # walks its files{} keys, and 06-audit-remit-parity.sh reads the
-              # roster writer's and checker's classes out of it. A manifest-only
+              # The release manifest, read by scenarios such as
+              # 01-files-present.sh, which walks its files{} keys. A manifest-only
               # write (a ship-only /distribution-vet answer, a class
               # reassignment) matches no other entry here.
               - '.gaia/manifest.json'

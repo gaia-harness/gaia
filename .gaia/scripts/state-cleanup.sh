@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 #
 # state-cleanup.sh: the post-merge verb that removes a merged branch's own
-# local state (audit, run and PR-cache entries under .gaia/local) in the same
+# local state (run and PR-cache entries under .gaia/local) in the same
 # pass as the worktree and branch removal. Run it by any path that resolves:
 #   bash .gaia/scripts/state-cleanup.sh --branch <branch-name>
 #

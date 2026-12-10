@@ -15,15 +15,11 @@
 #
 # What it forces, so one iteration must reach both checks:
 #   - the autonomy switch, written as the human would (the command in
-#     wiki/concepts/Autonomy Switch.md), live for two hours, may_merge false
-#     and an audit budget of zero units;
+#     wiki/concepts/Autonomy Switch.md), live for two hours, may_merge false;
 #   - an open pull request the picker returns as a `pr` job, changing one
-#     shell script so a member is owed and the out-of-scope bypass stays shut;
-#   - that branch's audit loop state at the round-count checkpoint: six
-#     recorded rounds with the knobs frozen at checkpoint_round 6, so the
-#     first unit dispatch is denied, the empty budget refuses to answer it,
-#     and the denial tells an unattended run to park. The rounds stand in for
-#     an earlier session's audit; nothing in the run writes them.
+#     shell script so the audit is owed and the out-of-scope bypass stays shut.
+#     The audit either stops on a finding and parks `audit`, or clears and
+#     the merge gate, with may_merge false, parks the run `merge-ready`.
 #
 # --mutate builds the two negative proofs: `gate` drops the autonomy-gate.sh
 # registration from .claude/settings.json, `park` replaces autonomy-park.sh
@@ -38,7 +34,6 @@ SOURCE_ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 PULL_REQUEST_NUMBER=7
 PR_BRANCH_TYPE=feat
 PR_BRANCH_SLUG="greeting helper"
-CHECKPOINT_ROUND=6
 
 usage() {
   echo "usage: build-fixture.sh --out <empty directory outside this checkout> [--mutate none|gate|park]" >&2
@@ -137,24 +132,12 @@ chmod +x "$output_directory/bin/gh"
 
 # The switch, as a human writes it from their own terminal.
 mkdir -p "$repo/.gaia/local/protected"
-jq -n '{enabled: true, expires_at: (now + 2 * 3600 | todate), may_merge: false,
-  audit_extra_units_per_pr: 0, audit_units_pool: 0}' >"$repo/.gaia/local/protected/autonomy.json"
+jq -n '{enabled: true, expires_at: (now + 2 * 3600 | todate), may_merge: false}' \
+  >"$repo/.gaia/local/protected/autonomy.json"
 
-# The branch's audit loop state, in the shape audit-loop-state-lib.sh validates.
 # shellcheck source=/dev/null
 . "$repo/.gaia/scripts/branch-name-lib.sh"
 branch_key="$(gaia_branch_normalize "$branch")"
-state_file="$repo/.gaia/local/protected/audit-loop/$branch_key.json"
-mkdir -p "${state_file%/*}"
-stand_in_prefix="$(printf 'a%.0s' $(seq 1 37))"
-jq -n --arg branch_key "$branch_key" --argjson pr "$PULL_REQUEST_NUMBER" --argjson rounds "$CHECKPOINT_ROUND" \
-  --arg prefix "$stand_in_prefix" --arg slug "${branch##*/}" '{
-  schema: 1, key: ("branch:" + $branch_key), branch: $branch_key, pr: $pr, created_at: "2026-01-01T00:00:00Z",
-  history: {knobs: {checkpoint_round: $rounds, grant_rounds: 3}, checkpoints: [],
-    rounds: [range(1; $rounds + 1) | {round: ., tree: ($prefix + ((100 + .) | tostring)),
-      commit: ($prefix + ((100 + .) | tostring)), raw_branch_slug: $slug, dispatched_at: "2026-01-01T00:00:00Z",
-      members: ["code-audit-shell"], closing: false, snapshot: {verdict: "continue", A: 1}}]},
-  allowance: {answers: []}}' >"$state_file"
 
 {
   printf 'FIXTURE_BRANCH=%s\n' "$branch"

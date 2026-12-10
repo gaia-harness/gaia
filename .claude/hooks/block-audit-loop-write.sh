@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # PreToolUse Edit/Write/MultiEdit + Bash/Monitor hook: deny Claude any write,
-# edit, move or delete of the audit loop gate inputs, and any execution of the
-# two audit loop recorders, of the local-state reaper scripts, or of the
+# edit, move or delete of the gate inputs, and any execution of the audit
+# accept recorder, of the local-state reaper scripts, or of the
 # statusline and the context writers. The gate
 # inputs are
 #   <main>/.gaia/local/protected/                       hook-only and human-only state
-#     protected/audit-loop/                             state: history + allowance
 #     protected/checkpoint-override.json                the per-machine override
 #     protected/audit/                                  the audit driver's verdict records
 #   <main>/.gaia/local/cache/shared/context/            per-session context readings
@@ -15,11 +14,10 @@
 # The protected folder is guarded as a whole, so a file added to it later is
 # protected by its placement, with no edit to this guard.
 #
-# WHY. The state directory holds each branch's audit history and its
-# human-granted allowance. Only audit-loop-bound.sh may write history, and only
-# audit-loop-grant.sh and audit-loop-ask-grant.sh may write allowance; if Claude
-# could write the files through its own tools it could forge an allowance or
-# reset the history. The bound hook also trusts the context readings (the
+# WHY. Only hooks, the audit driver and a human write the protected folder:
+# audit-loop-grant.sh records a human's park accept in the driver's record
+# folder, and if Claude could write there through its own tools it could forge
+# an accept. The context checkpoints trust the context readings (the
 # statusline writes one per render) and the override (written only by a
 # human), so Claude writing either would move the checkpoint line.
 # The merge gate allows a merge on the audit driver's clean record alone, so a
@@ -34,8 +32,8 @@
 # or a marker, running the CLI's write verb, or changing the tier would forge
 # the figure the checkpoint acts on. That arm lives in lib/rate-limits-guard.sh,
 # sourced below.
-# The recorders read a hook payload on stdin, so a forged payload piped to one
-# from Bash would mint an answer: this guard denies executing them. The writer
+# The recorder reads a hook payload on stdin, so a forged payload piped to it
+# from Bash would mint an accept: this guard denies executing it. The writer
 # hooks and the statusline run as their own processes, so they are not subject
 # to this guard.
 # The reaper prunes spent entries under the protected folder, which Claude never
@@ -89,8 +87,8 @@
 #     redirect (a redirect to /dev/null or a descriptor duplication such as
 #     2>&1 is not one) or verb anywhere. The deny message follows what the
 #     command writes: the audit loop state, the override, or the folder.
-#   Recorder execution: a command that EXECUTES audit-loop-grant.sh or
-#     audit-loop-ask-grant.sh is denied. The command is split on `;`, `&&`,
+#   Recorder execution: a command that EXECUTES audit-loop-grant.sh is
+#     denied. The command is split on `;`, `&&`,
 #     `||`, `|`, `&`, `(`, `)`, backticks, `$(` and newlines; each simple
 #     command is read with its quotes grouped (so a quoted recorder path under
 #     a checkout path with a space stays one word) and again as blank-separated
@@ -131,7 +129,7 @@
 #     context-reading.sh (matched by exact base name, so gaia-statusline-left.sh,
 #     gaia-statusline-right.sh and a bats suite path never match), or that
 #     SOURCES context-checkpoint-lib.sh (directly, or through
-#     context-any-age-lib.sh, gaia-next-handoff-lib.sh, audit-loop-eval.sh, rate-limits-lib.sh or usage.sh, which load it) or
+#     context-any-age-lib.sh, gaia-next-handoff-lib.sh, rate-limits-lib.sh or usage.sh, which load it) or
 #     context-reading.sh (`source` or `.` script argument) and names gaia_context_write or
 #     gaia_statusline_write_context as a whole word anywhere in the command, is
 #     denied: either mints the context reading the checkpoint trusts. Naming the
@@ -149,7 +147,7 @@
 # WHAT IS NOT COVERED (exotic spellings, outside the guarantee): a `cd` into a
 # guarded directory followed by relative names; `eval`, `bash -c`, `env`,
 # `timeout` and `xargs` wrappers, and a path held in a variable or built from a
-# command substitution, for any guarded path, for the recorders and for the
+# command substitution, for any guarded path, for the recorder and for the
 # reaper scripts; glob
 # spellings such as `.gaia/local/prot*`; a verb joined to the path by quoting
 # tricks, or itself quoted (`'rm'`); `bash < <recorder>` and
@@ -172,7 +170,7 @@
 # `mkdir`, which is not a write verb, so creating the folder or a directory
 # inside it stays allowed; a context reading minted through a spelling the
 # context writer execution match misses (the wrappers, variables, substitutions
-# and quoting tricks listed above for the recorders, a copy of the statusline
+# and quoting tricks listed above for the recorder, a copy of the statusline
 # or the library under another name, a script Claude writes that never names
 # them). A name match is bypassable, so the residual stays, bounded: a minted
 # low reading yields automatic units on the fallback and the enriching, stalled,
@@ -211,8 +209,8 @@ if [ ! -f "$_self_directory/lib/jq-availability.sh" ]; then
 fi
 
 # Raw pre-filter. Every call this guard can bind carries one of these literals
-# in its payload (JSON never escapes those characters; both recorder names
-# contain `audit-loop`, every reaper script name contains `state-reaper`, and the
+# in its payload (JSON never escapes those characters; the recorder name
+# contains `audit-loop`, every reaper script name contains `state-reaper`, and the
 # context writers are named by the three literals after it), so
 # a payload without any is outside the remit with no
 # jq read at all. This is the path every ordinary Bash call takes.
@@ -230,7 +228,7 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/jq-availability.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'audit-loop-eval.sh' 'usage.sh' 'local/protected' 'cache/shared/context' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits-lib.sh' 'rate-limits.sh write'
+gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'usage.sh' 'local/protected' 'cache/shared/context' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits-lib.sh' 'rate-limits.sh write'
 
 set +e
 # shellcheck source=lib/hook-payload.sh

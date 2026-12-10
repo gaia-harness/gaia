@@ -98,7 +98,7 @@ if [ -d "${real_scripts}/notebook" ]; then
 else
   echo "tmp-notebook-repo.sh: skipped copy of .gaia/scripts/notebook: directory not found" >&2
 fi
-for script_name in main-root-lib.sh branch-name-lib.sh audit-loop-state-lib.sh audit-key-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh filing-outcomes-lib.sh with-ledger-lock.sh; do
+for script_name in main-root-lib.sh branch-name-lib.sh audit-loop-state-lib.sh audit-key-lib.sh exclusive-lock-lib.sh branch-authorship-lib.sh with-ledger-lock.sh; do
   copy_one ".gaia/scripts/${script_name}"
 done
 

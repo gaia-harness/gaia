@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-05-21
 created: 2026-05-21
-updated: 2026-10-04
+updated: 2026-12-10
 tags: [decision, security, csp]
 ---
 
@@ -49,7 +49,7 @@ handles that diff:
 
 ## Code review
 
-The Code Audit Team (`code-audit-frontend`) reviews the branch diff, so a PR that touches
+The pre-merge audit (`gaia audit run`, [[Audit Driver]]) reviews the branch diff, so a PR that touches
 `apps/web/app/utils/http.server.ts` or `apps/web/app/entry.server.tsx` re-surfaces the
 `'unsafe-inline'` and missing-`report-uri` observations; they sit in the diff
 scope. Both are accepted trade-offs, recorded here and in code comments at the

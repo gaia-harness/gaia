@@ -20,7 +20,7 @@
 #                        or gh-artifact-lib.sh), so the joined root traces back
 #                        to one. A sourced lib under .claude/hooks/lib/ may
 #                        instead take its root from its caller, as
-#                        lib/audit-clearance.sh's `${root}/.gaia/local/audit`
+#                        lib/worthiness-ledger.sh's `$root/.gaia/local/...`
 #                        does, so it is held to assertion 1 only.
 #
 # Dual-mode, mirroring the repo's other check/lib scripts: source it for

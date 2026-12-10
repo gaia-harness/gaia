@@ -112,28 +112,18 @@ write_old_override() {
   [ "$status" -eq 0 ]
 }
 
-@test "write then read: the compaction setting round-trips and stands only for its window" {
+@test "write then read: the compaction setting round-trips" {
   gaia_context_write "$MAIN" "$SESSION_ID" 51.075 204300 1000000 1700000000 367000 400000
   run jq -e '.version == 1 and .compaction_tokens == 367000 and .compaction_setting_tokens == 400000' "$(context_file)"
   [ "$status" -eq 0 ]
   gaia_context_read "$MAIN" "$SESSION_ID" 1700000000 >/dev/null
   [ "$_gaia_context_reading_setting" = 400000 ]
-  run gaia_context_session_compaction_setting "$MAIN" "$SESSION_ID" 1000000
-  [ "$status" -eq 0 ]
-  [ "$output" = 400000 ]
-  echo "case: another window reads no setting"
-  run gaia_context_session_compaction_setting "$MAIN" "$SESSION_ID" 200000
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
   echo "case: a file without the field reads no setting"
   gaia_context_write "$MAIN" "$SESSION_ID" 25.5 255000 1000000 1700000000 367000
   run jq -e 'has("compaction_setting_tokens") | not' "$(context_file)"
   [ "$status" -eq 0 ]
   gaia_context_read "$MAIN" "$SESSION_ID" 1700000000 >/dev/null
   [ -z "$_gaia_context_reading_setting" ]
-  run gaia_context_session_compaction_setting "$MAIN" "$SESSION_ID" 1000000
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
 }
 
 @test "write: used_tokens_source is stored for transcript and percentage and left out for anything else" {

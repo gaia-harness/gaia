@@ -12,26 +12,15 @@
 #
 # Silent for: a sub-agent payload (an `agent_id` key), any event other than
 # PostToolUse, a reading that is not fresh, the checkpoint turned off by the
-# override (no bands), a band already marked, a missing or
-# oversize doctrine file, and a session the audit loop holds right now. That
-# is read from the non-closed state file for the payload cwd's branch key, in
-# two states: the latest history.units[] entry carrying this session id has no
-# unit-<u>.json in the branch's run folder (a unit is live, and an injection
-# mid-unit would spend the band where Claude cannot act on it), or the latest
-# history.checkpoints[] entry carries this session id, is answered, and no unit
-# was admitted after it (the human just answered and a dispatch is next). A
-# returned unit or an unanswered checkpoint does not silence. Only that one
-# file is read; a state file on another branch never silences. A unit that
-# dies without writing its file reads as live until the next dispatch; the
-# dead unit already stops the main thread for the human.
+# override (no bands), a band already marked, and a missing or oversize
+# doctrine file.
 #
 # Exit ladder, cheapest first, because every tool call pays it: raw pattern
 # checks on the payload (event, agent_id, session id, cwd) with bash only; the
 # main root from the on-disk git layout with no git process; the marker read;
 # then, only past that, one jq for the context reading; the band; the doctrine
 # file; the branch key and default branch from git's files; and one more jq that
-# both confirms the raw checks against a real parse and runs the audit-loop
-# predicate. The sub-agent and every-band-marked paths start no git and no jq.
+# confirms the raw checks against a real parse. The sub-agent and every-band-marked paths start no git and no jq.
 # git runs only on a layout the file reader does not recognize (reftable, a
 # submodule or other non-standard git dir, an unrecognized HEAD).
 #
@@ -270,44 +259,14 @@ elif [ -n "$raw_branch" ]; then
   fi
 fi
 
-# One jq: confirm the raw checks against a real parse of the payload, and run
-# the audit-loop predicate over the cwd branch's non-closed state file. Any
-# mismatch, parse failure, or in-loop answer emits nothing. `unit <u>` names
-# this session's latest unit, live until its unit-<u>.json exists; the file
-# test is a bash builtin, so the predicate costs no process beyond this jq.
-state_arguments=(--argjson state '[]')
+# One jq: confirm the raw checks against a real parse of the payload. Any
+# mismatch or parse failure emits nothing.
 run_directory=""
-if [ -n "$key" ]; then
-  key_paths=$(gaia_loop_state_file "$main_root" "$key" && gaia_loop_run_directory "$main_root" "$key") || exit 0
-  state_file="${key_paths%%$'\n'*}"
-  run_directory="${key_paths#*$'\n'}"
-  [ ! -f "$state_file" ] || state_arguments=(--slurpfile state "$state_file")
-fi
+[ -z "$key" ] || run_directory=$(gaia_loop_run_directory "$main_root" "$key") || exit 0
 # shellcheck disable=SC2016 # jq variables, not shell expansions
-verdict=$(jq -r --arg session_id "$session_id" --arg working_directory "$cwd" ${state_arguments[@]+"${state_arguments[@]}"} '
-  def loop_verdict:
-    ($state[0] // {}) as $loop
-    | [($loop.history.units? // [])[]? | select(type == "object")] as $units
-    | ([($loop.history.checkpoints? // [])[]? | select(type == "object")] | last) as $checkpoint
-    | if $checkpoint != null and $checkpoint.session_id == $session_id
-         and any(($loop.allowance.answers? // [])[]?; type == "object" and .checkpoint == $checkpoint.index)
-         and all($units[]; (.after_checkpoint | type) == "number" and .after_checkpoint < $checkpoint.index)
-      then "in-loop"
-      else ([$units[] | select(.session_id == $session_id)] | last) as $unit
-        | if $unit == null then "emit"
-          elif ($unit.unit | type) == "number" and $unit.unit >= 1 and $unit.unit == ($unit.unit | floor)
-          then "unit \($unit.unit)"
-          else "in-loop" end
-      end;
-  if type == "object" and .hook_event_name == "PostToolUse" and (has("agent_id") | not)
-     and .session_id == $session_id and .cwd == $working_directory
-  then loop_verdict
-  else "mismatch" end' <<<"$payload") || exit 0
-case "$verdict" in
-  "unit "?*) [ -n "$run_directory" ] && [ -f "$run_directory/unit-${verdict#unit }.json" ] || exit 0 ;;
-  emit) ;;
-  *) exit 0 ;;
-esac
+jq -e --arg session_id "$session_id" --arg working_directory "$cwd" '
+  type == "object" and .hook_event_name == "PostToolUse" and (has("agent_id") | not)
+    and .session_id == $session_id and .cwd == $working_directory' <<<"$payload" >/dev/null || exit 0
 
 if [ -n "$key" ] && [ -n "$run_directory" ] && [ "$key" != "$default_branch" ]; then
   save_path="$run_directory/STATE.md"

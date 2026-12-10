@@ -501,57 +501,6 @@ worktree_for() {
   [[ "$answers" != *'two numbered'* ]]
 }
 
-# handoff_state <branch> <checkpoints-json> [answers-json]: a valid state file whose checkpoints are given.
-handoff_state() {
-  local file="$WORK/.gaia/local/protected/audit-loop/$1.json"
-  mkdir -p "${file%/*}"
-  jq -n --arg branch "$1" --argjson checkpoints "$2" --argjson answers "${3:-[]}" \
-    '{schema: 1, key: $branch, branch: $branch, pr: null,
-      history: {rounds: [], checkpoints: $checkpoints}, allowance: {answers: $answers}}' > "$file"
-}
-
-@test "pick: a hand-off checkpoint from this session skips its pull request without parking it, and another session takes it" {
-  local reason='a hand-off checkpoint from this session; it continues in a fresh session'
-  local state_file="$WORK/.gaia/local/protected/audit-loop/feat/2-pr-work.json"
-  GH_PRS='12\tfeat/2-pr-work\n'
-  handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"handoff":true,"session_id":"session-a"}]'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  [ "$status" -eq 0 ]
-  jq -e --arg reason "$reason" '.job == "backlog" and .skipped == [{item: "pr #12", reason: $reason}]' <<<"$output"
-  [[ "$stderr" == *"gaia-next: skipped pr #12: $reason"* ]]
-  autonomy_on
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e --arg reason "$reason" '.job == "backlog" and .skipped == [{item: "pr #12", reason: $reason}]' <<<"$output"
-  CLAUDE_CODE_SESSION_ID=session-b pick
-  jq -e '.job == "pr" and .pr == 12 and .branch == "feat/2-pr-work" and (.skipped | length) == 0 and (has("parked") | not)' <<<"$output"
-  rm -f "$WORK/.gaia/local/protected/autonomy.json"
-
-  # No skip: no session id, a checkpoint without a session id or without the hand-off flag, an answered one.
-  CLAUDE_CODE_SESSION_ID="" pick
-  jq -e '.job == "pr"' <<<"$output"
-  handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"handoff":true}]'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "pr"' <<<"$output"
-  handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"session_id":"session-a"}]'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "pr"' <<<"$output"
-  handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"handoff":true,"session_id":"session-a"}]' \
-    '[{"checkpoint":1,"kind":"accept"}]'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "pr"' <<<"$output"
-  # An older hand-off behind a newer ordinary checkpoint is stale.
-  handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"handoff":true,"session_id":"session-a"},{"index":2,"at_round":4}]'
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "pr"' <<<"$output"
-  # A corrupt state and an absent state hide nothing.
-  printf 'not json\n' > "$state_file"
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "pr"' <<<"$output"
-  rm "$state_file"
-  CLAUDE_CODE_SESSION_ID=session-a pick
-  jq -e '.job == "pr"' <<<"$output"
-}
-
 # band_reading <session> <used> <window> <age-seconds> [root]: this session's
 # context file under the root, written <age> seconds ago (negative: in the future).
 band_reading() {
@@ -613,10 +562,6 @@ assert_band() {
   assert_band red || return 1
   [ ! -e "$BATS_TEST_TMPDIR/gh-calls" ] || return 1
   mv "$BIN/gh.real" "$BIN/gh"
-  # a hand-off checkpoint recorded by this session: the band check answers first, nothing skipped
-  handoff_state feat/2-pr-work '[{"index":1,"at_round":2,"handoff":true,"session_id":"'"$session"'"}]'
-  pick_as "$session"
-  jq -e '.job == "handoff" and .skipped == []' <<<"$output" >/dev/null || return 1
   # a linked worktree --root reads and saves under the main checkout
   git -C "$WORK" worktree add -q "$WORK/.claude/worktrees/side" -b feat/side
   pick_as "$session" "$WORK/.claude/worktrees/side"

@@ -3,7 +3,7 @@ type: concept
 title: Customizing GAIA
 status: active
 created: 2026-10-23
-updated: 2026-11-02
+updated: 2026-12-10
 tags: [concept, claude, configuration, customization]
 ---
 
@@ -32,13 +32,13 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 | Team preferences: isolation policy, sandbox recommendation, fitness nudge threshold | `.gaia/project.json` | adopter-owned | [[Project Config]] | `jq . .gaia/project.json` parses |
 | Add a rule, skill, agent or command | `.claude/rules/`, `.claude/skills/`, `.claude/agents/`, `.claude/commands/`, or the package's own `.claude/` | adopter-owned (new file) | [[Claude Integration Conventions]] (layer choice, `paths:` scoping) | `.gaia/cli/gaia fitness check --json` |
 | Change a shipped rule, skill, agent or command | the shipped file | `owned` | layer a new file on it where possible (above) | `.gaia/cli/gaia fitness check --json` |
-| Add, disable or override a hook | `.claude/hooks/`, registered in `.claude/settings.json` | `shared` settings, `owned` bundled hooks | [[Claude Hooks#Adding hooks]], [[Claude Hooks#Disabling or overriding a hook]]; the shell audit member reviews hooks you add or edit and every `.claude/settings.json` change; an edit-tool write of `.claude/settings.json` asks first in every permission mode, so an unattended run cannot make it through that route | `./.gaia/cli/gaia packages sync-settings --check` |
+| Add, disable or override a hook | `.claude/hooks/`, registered in `.claude/settings.json` | `shared` settings, `owned` bundled hooks | [[Claude Hooks#Adding hooks]], [[Claude Hooks#Disabling or overriding a hook]]; the audit's review applies the shell checklist (`.gaia/audit/checklists/shell.md`) to hooks you add or edit and to every `.claude/settings.json` change; an edit-tool write of `.claude/settings.json` asks first in every permission mode, so an unattended run cannot make it through that route | `./.gaia/cli/gaia packages sync-settings --check` |
 | Package-only settings (permissions, env) | `apps/web/.claude/settings.overlay.json` | `shared` | [[Package Descriptor]] | `./.gaia/cli/gaia packages sync-settings`, then `--check` |
 | Add an app or package (a backend, a shared library) | the member folder under `apps/` or `packages/`, `.gaia/packages.json`, its `gaia.package.json` | adopter-owned, sentinel | [[Package Descriptor#Adding an app or package]] | `./.gaia/cli/gaia packages sync-settings --check`, then `.gaia/cli/gaia fitness check --json` |
-| Add a Code Audit Team member | a new agent, its `.gaia/audit-ci.yml` roster entry, and any new finding classes in `.gaia/finding-classes.json` | adopter-owned (new agent), `shared` roster, sentinel classes file | [[Registering a Code Audit Team Member]] | `bash .gaia/scripts/verify-audit-roster.sh` ([[Registering a Code Audit Team Member#6. Verify the roster]]) |
+| Add an audit roster entry | its `.gaia/audit-ci.yml` roster entry | `shared` roster | [[Code Audit Team#Roster shape]] | `bash .gaia/scripts/verify-audit-roster.sh` ([[Code Audit Team#Deterministic roster check]]) |
 | Languages and translations | `apps/web/app/languages/` | per the manifest | [[i18n]] | the closing check that page names |
-| Swap the API layer or add an external service | new rules and agent extensions | adopter-owned (new files) | [[Claude Integration Conventions#9. API service layer swap]] | `.gaia/cli/gaia fitness check --json` |
-| Add a CI workflow | `.github/workflows/` | adopter-owned (new file); GAIA's shipped workflows are `shared` | [[Workflow Naming Convention]]; GAIA's `tests.yml` lints changed shell and runs bats by default; `"shellcheck": false` in `.gaia/project.json` turns the lint off ([[Shell Testing and CI]]) | the pushed branch's Actions run; the `code-audit-github-workflows` member audits the file at merge |
+| Swap the API layer or add an external service | new rules | adopter-owned (new files) | [[Claude Integration Conventions#8. API service layer swap]] | `.gaia/cli/gaia fitness check --json` |
+| Add a CI workflow | `.github/workflows/` | adopter-owned (new file); GAIA's shipped workflows are `shared` | [[Workflow Naming Convention]]; GAIA's `tests.yml` lints changed shell and runs bats by default; `"shellcheck": false` in `.gaia/project.json` turns the lint off ([[Shell Testing and CI]]) | the pushed branch's Actions run; the pre-merge audit's review applies `.gaia/audit/checklists/github-workflows.md` to the file |
 | Project labels | GitHub, documented in the appendix of [[GitHub Labels]] | `wiki-owned` page; `.gaia/labels.json` is `owned` | [[GitHub Labels#Project labels]] | `.gaia/cli/gaia labels sync --dry-run` reports the label as unrecognized, never removed |
 | Silence a fitness finding | `.claude/gaia-fitness.json` | adopter-owned | [[#Silencing a fitness finding]] | `.gaia/cli/gaia fitness check --json` lists it as suppressed |
 | Move the base dev and Storybook ports | `apps/web/dev-ports.ts` and two shell libraries | `owned` | [[#Changing the base ports]] | `bash .gaia/scripts/ports.sh` |
@@ -47,7 +47,7 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 
 Files with no adopter extension point, where the only change is an edit to an `owned` file: `.githooks/pre-commit` (a package changes what it runs through its own `package.json` scripts, which [[Pre-commit Hooks]] names), `.gaia/conventional-commits.json` ([[Naming Conventions]]), and the generator templates under `.gaia/cli/templates/` ([[CLI Scaffolding]]).
 
-Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges and the context readings the audit loop's checkpoint relies on; `statusline-left.md` (`## The routing warning`) says how to keep both.
+Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges and the context readings the context checkpoint relies on; `statusline-left.md` (`## The routing warning`) says how to keep both.
 
 ## Structure tolerance
 

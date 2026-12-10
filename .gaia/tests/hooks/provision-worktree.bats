@@ -663,46 +663,6 @@ begin_row() {
   true
 }
 
-# One audit-migration rule: the move case and the collision case.
-@test "worktree-local audit artifacts migrate to main and a collision is skipped and logged" {
-  begin_row "worktree-local audit artifacts migrate into main's audit/, byte for byte, reachable through the new symlink"
-  # A Code Audit Team member dispatched into a worktree made with plain
-  # `git worktree add` writes its marker, findings sidecar, and scope file into
-  # that worktree's REAL .gaia/local/audit/. Those are not tree-keyed, so the
-  # keyed-subtree migration never sees them; without this step they land in the
-  # unread backup and the merge gate declines "marker absent".
-  make_main
-  WORKTREE_PATH="$(add_worktree feat-migrate-audit)"
-  mkdir -p "$WORKTREE_PATH/.gaia/local/audit"
-  echo marker-body > "$WORKTREE_PATH/.gaia/local/audit/abc123.code-audit-maintainer-shell.ok"
-  echo '[]' > "$WORKTREE_PATH/.gaia/local/audit/def456.feat%2Fx.code-audit-maintainer-shell.findings.json"
-
-  run bash "$HOOK_ABSOLUTE_PATH" "$WORKTREE_PATH"
-  [ "$status" -eq 0 ]
-
-  [ "$(cat "$MAIN/.gaia/local/audit/abc123.code-audit-maintainer-shell.ok")" = "marker-body" ] || return 1
-  [ "$(cat "$MAIN/.gaia/local/audit/def456.feat%2Fx.code-audit-maintainer-shell.findings.json")" = "[]" ] || return 1
-  [ -L "$WORKTREE_PATH/.gaia/local" ] || return 1
-  [ "$(cat "$WORKTREE_PATH/.gaia/local/audit/abc123.code-audit-maintainer-shell.ok")" = "marker-body" ]
-
-  begin_row "an audit artifact already present in main is left alone and the collision is logged"
-  make_main
-  WORKTREE_PATH="$(add_worktree feat-migrate-audit-conflict)"
-  mkdir -p "$MAIN/.gaia/local/audit" "$WORKTREE_PATH/.gaia/local/audit"
-  echo main-marker > "$MAIN/.gaia/local/audit/abc123.code-audit-maintainer-shell.ok"
-  echo worktree-marker > "$WORKTREE_PATH/.gaia/local/audit/abc123.code-audit-maintainer-shell.ok"
-  echo only-in-worktree > "$WORKTREE_PATH/.gaia/local/audit/fff999.code-audit-frontend.ok"
-
-  run bash "$HOOK_ABSOLUTE_PATH" "$WORKTREE_PATH"
-  [ "$status" -eq 0 ]
-
-  grep -qF -- "AUDIT MIGRATION SKIPPED: audit/abc123.code-audit-maintainer-shell.ok exists in both" <<<"$output" || return 1
-  [ "$(cat "$MAIN/.gaia/local/audit/abc123.code-audit-maintainer-shell.ok")" = "main-marker" ] || return 1
-  # A collision on one file does not hold back the rest.
-  [ "$(cat "$MAIN/.gaia/local/audit/fff999.code-audit-frontend.ok")" = "only-in-worktree" ]
-  true
-}
-
 # The same non-fatal install-failure rule.
 @test "a failed or impossible install is logged, non-fatal, and typegen still runs" {
   begin_row "pnpm absent from PATH: install is skipped, logged, non-fatal, and typegen still runs"
@@ -1078,18 +1038,6 @@ fresh_context_payload() {
   invoke_hook "$(fresh_context_payload "$WORKTREE_PATH" clear)" "$HOOK_ABSOLUTE_PATH"
   [ "$status" -eq 0 ] || return 1
   [ -L "$WORKTREE_PATH/.gaia/local" ]
-}
-
-@test "a compact payload migrates audit artifacts stranded in a real .gaia/local" {
-  make_main
-  WORKTREE_PATH="$(add_worktree feat-compact)"
-  mkdir -p "$WORKTREE_PATH/.gaia/local/audit"
-  echo marker > "$WORKTREE_PATH/.gaia/local/audit/member.ok"
-
-  invoke_hook "$(fresh_context_payload "$WORKTREE_PATH" compact)" "$HOOK_ABSOLUTE_PATH"
-  [ "$status" -eq 0 ] || return 1
-  [ -L "$WORKTREE_PATH/.gaia/local" ] || return 1
-  [ "$(cat "$MAIN/.gaia/local/audit/member.ok")" = "marker" ]
 }
 
 @test "clear and compact payloads in a provisioned worktree install nothing and print nothing" {

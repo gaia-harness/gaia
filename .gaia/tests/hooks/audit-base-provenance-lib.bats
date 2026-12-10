@@ -4,9 +4,7 @@
 # provenance-keyed base resolver: audit_resolve_base_provenance,
 # audit_provenance_changed_files, audit_provenance_empty_is_decisive.
 #
-# Fixture technique lifted from
-# .gaia/scripts/tests/audit-base-agreement.bats' "the write side and the
-# verify side agree across three repository shapes": an origin-sim branch
+# Fixture technique: an origin-sim branch
 # sharing no ancestry with the local fork point beyond the root,
 # refs/remotes/origin/main written directly with update-ref (a remote-tracking
 # ref only ever needs to resolve, never to fetch), and refs/remotes/origin/HEAD
@@ -295,7 +293,7 @@ resolve() {
   done
 }
 
-# --- GitHub-sourced trusted base and the local base reference ------------------
+# --- gh reads and the local base reference -----------------------------------
 
 # use_gh_stub: installs the gh stub first on PATH and points its log at a fresh
 # file. Every case below drives gh through it, never a real gh.
@@ -306,7 +304,6 @@ use_gh_stub() {
   export PATH="$STUB_BIN:$PATH"
   export GH_STUB_LOG="$BATS_TEST_TMPDIR/gh.log"
   export GH_STUB_PID_LOG="$BATS_TEST_TMPDIR/gh.pids"
-  export GH_STUB_BASE_TIP="1111111111111111111111111111111111111111"
   : > "$GH_STUB_LOG"
 }
 
@@ -327,66 +324,13 @@ make_feature_repo() {
   printf '%s' "$repo"
 }
 
-@test "github_base_tip: prints the stubbed tip and makes exactly one branches call" {
-  use_gh_stub
-  local repo
-  repo="$(make_feature_repo tip-ok)"
-
-  call_function audit_github_base_tip "$repo" owner/repo main
-  [ "$status" -eq 0 ]
-  [ "$output" = "$GH_STUB_BASE_TIP" ]
-  [ "$(grep -c '^api repos/owner/repo/branches/main' "$GH_STUB_LOG")" -eq 1 ]
-}
-
-# bats test_tags=protected
-@test "github_base_tip: each failure kind returns 5 with empty stdout" {
-  use_gh_stub
-  local repo row kind answer
-  repo="$(make_feature_repo tip-failure)"
-  mkdir -p "$BATS_TEST_TMPDIR/bare-bin"
-  ln -s "$(command -v git)" "$BATS_TEST_TMPDIR/bare-bin/git"
-  ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/bare-bin/bash"
-  STDERR_FILE="$BATS_TEST_TMPDIR/stderr.txt"
-  local rows=(
-    'gh fails|'
-    'non-hex answer|not-a-sha'
-    'non-hex answer|ABCDEF1111111111111111111111111111111111'
-    'non-hex answer|11111111'
-    'gh absent from PATH|'
-  )
-  for row in "${rows[@]}"; do
-    IFS='|' read -r kind answer <<<"$row"
-    echo "case: $kind $answer"
-    case "$kind" in
-      'gh fails')
-        GH_STUB_FAIL=1 call_function audit_github_base_tip "$repo" owner/repo main
-        [ "$status" -eq 5 ]
-        [ -z "$output" ]
-        [ "$(wc -l < "$STDERR_FILE" | tr -d ' ')" -eq 1 ]
-        grep -qi 'gh' "$STDERR_FILE"
-        ;;
-      'non-hex answer')
-        GH_STUB_BASE_TIP="$answer" call_function audit_github_base_tip "$repo" owner/repo main
-        [ "$status" -eq 5 ]
-        [ -z "$output" ]
-        ;;
-      'gh absent from PATH')
-        PATH="$BATS_TEST_TMPDIR/bare-bin" run bash -c '. "$1"; audit_github_base_tip "$2" owner/repo main 2>"$3"' _ \
-          "$PROVENANCE_LIBRARY" "$repo" "$STDERR_FILE"
-        [ "$status" -eq 5 ]
-        [ -z "$output" ]
-        ;;
-    esac
-  done
-}
-
-@test "github_base_tip: a hung gh returns 5 within the deadline and leaves no process" {
+@test "github_pr_base_branch: a hung gh returns 5 within the deadline and leaves no process" {
   use_gh_stub
   local repo started elapsed pid
-  repo="$(make_feature_repo tip-hang)"
+  repo="$(make_feature_repo pr-base-hang)"
 
   started="$(date +%s)"
-  GH_STUB_HANG=1 GAIA_AUDIT_GH_DEADLINE_SECONDS=2 call_function audit_github_base_tip "$repo" owner/repo main
+  GH_STUB_HANG=1 GAIA_AUDIT_GH_DEADLINE_SECONDS=2 call_function audit_github_pr_base_branch "$repo"
   elapsed=$(( $(date +%s) - started ))
   [ "$status" -eq 5 ]
   [ -z "$output" ]
@@ -402,18 +346,6 @@ make_feature_repo() {
   true
 }
 
-@test "github_base_tip: a branches-only hang does not stall other gh calls" {
-  use_gh_stub
-  local repo
-  repo="$(make_feature_repo tip-branches-only)"
-
-  GH_STUB_HANG_BRANCHES=1 GAIA_AUDIT_GH_DEADLINE_SECONDS=2 call_function audit_github_base_tip "$repo" owner/repo main
-  [ "$status" -eq 5 ]
-  GH_STUB_HANG_BRANCHES=1 call_function audit_github_repository "$repo"
-  [ "$status" -eq 0 ]
-  [ "$output" = "owner/repo" ]
-}
-
 @test "github_pr_base_branch: prints the PR base branch the stub reports" {
   use_gh_stub
   local repo
@@ -423,23 +355,6 @@ make_feature_repo() {
   [ "$status" -eq 0 ]
   [ "$output" = "release/2" ]
   GH_STUB_FAIL=1 call_function audit_github_pr_base_branch "$repo"
-  [ "$status" -ne 0 ]
-  [ -z "$output" ]
-}
-
-@test "github_repository: equals the status poster's own derivation in the same sandbox" {
-  use_gh_stub
-  local repo poster_derivation
-  repo="$(make_feature_repo repository)"
-  export GH_STUB_REPOSITORY="acme/widgets"
-
-  poster_derivation="$(cd "$repo" && gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
-  call_function audit_github_repository "$repo"
-  [ "$status" -eq 0 ]
-  [ "$output" = "$poster_derivation" ]
-  [ "$output" = "acme/widgets" ]
-
-  GH_STUB_FAIL=1 call_function audit_github_repository "$repo"
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }
@@ -579,10 +494,8 @@ WRAPPER
   export PATH="$BATS_TEST_TMPDIR/git-wrapper:$PATH"
 
   call_function audit_local_base_reference "$repo"
-  call_function audit_github_repository "$repo"
   call_function audit_github_pr_base_branch "$repo"
-  GH_STUB_FAIL=1 call_function audit_github_base_tip "$repo" owner/repo main
-  call_function audit_github_base_tip "$repo" owner/repo main
+  GH_STUB_FAIL=1 call_function audit_github_pr_base_branch "$repo"
 
   [ -s "$BATS_TEST_TMPDIR/git.log" ]
   grep -qE '(^| )fetch( |$)' "$BATS_TEST_TMPDIR/git.log" && return 1

@@ -317,63 +317,12 @@ version_absent_at_base() {
   [ "$(owners_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" "$tree" "$merge_base" .gaia/scripts/gaia-tool.sh | cut -f2)" = fixture-scripts ]
 }
 
-# ---------- digest and resolver agree ------------------------------------------
-
-# digest_members <library-directory> <target>: members whose branch-own digest
-# differs from fixture-idle's, whose frame holds only machinery; sorted.
-digest_members() {
-  local merge_base lines idle
-  merge_base="$(git -C "$FIXTURE" merge-base main HEAD)"
-  lines="$(bash -c '. "$1/audit-digest.sh"; audit_branch_digests_all "$2" "$3" "$4"' _ "$1" "$FIXTURE" "$merge_base" "$2")" || return 1
-  idle="$(printf '%s\n' "$lines" | awk -F'\t' '$1 == "fixture-idle" { print $2 }')"
-  [ -n "$idle" ] || return 1
-  printf '%s\n' "$lines" | awk -F'\t' -v idle="$idle" '$2 != idle { print $1 }' | LC_ALL=C sort
-}
-
-# digest_matches_resolver <library-directory>: the digest's member set equals
-# the resolver's, for the HEAD target and for HEAD's bare tree id.
-digest_matches_resolver() {
-  local resolved by_head by_tree
-  resolved="$(resolve_members)"
-  by_head="$(digest_members "$1" HEAD)" || return 1
-  by_tree="$(digest_members "$1" "$(git -C "$FIXTURE" rev-parse 'HEAD^{tree}')")" || return 1
-  [ -n "$resolved" ] || return 1
-  [ "$by_head" = "$resolved" ] || { echo "head digest set: $by_head; resolver: $resolved" >&2; return 1; }
-  [ "$by_tree" = "$by_head" ] || { echo "tree digest set: $by_tree; head: $by_head" >&2; return 1; }
-}
-
-@test "digest and resolver agree on each branch kind, for HEAD and for its tree id" {
-  local kind
-  for kind in release ordinary; do
-    echo "case: $kind"
-    release_skip_branch "$FIXTURE" "$kind"
-    digest_matches_resolver "$LIBRARY_DIRECTORY"
-  done
-}
-
-
 # ---------- every branch-diff consumer arms the context ------------------------
 
-# Digest-only callers: their classification happens inside audit-digest.sh,
-# which arms itself. resolve-audit-base-context.sh's only classifier reference
-# is a presence probe.
-DIGEST_ONLY_CALLERS='.claude/hooks/lib/post-audit-status-gates.sh
-.gaia/scripts/audit-fix-verify-check-lib.sh
-.gaia/scripts/audit-member-digest.sh
-.gaia/scripts/audit-scope-digest.sh
-.gaia/scripts/audit-write-clearance-gates.sh
-.gaia/scripts/pr-review-guard.sh
-.github/audit/resolve-audit-base-context.sh'
-# By design: verify-audit-roster-coverage.sh classifies the whole tree with no diff, and
-# audit-triage-lib.sh asks ownership only for triage marks, which only the
-# maintainer members write. audit-code-review-handover.sh classifies only a review's
-# findings, and decide opens no new review on a branch already changing .gaia/VERSION. A
-# review first assigned after a later bump classifies unarmed, which can only over-review
-# a shipped file; that effect is read from the code, not run. The merge gate only
-# parses the roster; its bypass sibling arms the context before it classifies.
+# By design: verify-audit-roster-coverage.sh classifies the whole tree with no diff.
+# The merge gate only parses the roster; its bypass sibling arms the context
+# before it classifies.
 EXEMPT_CONSUMERS='.gaia/scripts/verify-audit-roster-coverage.sh
-.gaia/scripts/audit-triage-lib.sh
-.gaia/scripts/audit-code-review-handover.sh
 .claude/hooks/pr-merge-audit-check.sh'
 
 # _non_comment_mentions <file> <extended-regex>: exit 0 when a non-comment line
@@ -386,7 +335,7 @@ _non_comment_mentions() {
 # context nor is a named exemption, and each named exemption that no longer
 # exists or no longer calls the classifier. Non-empty output is a failure.
 release_context_violations() {
-  local root="$1" call_pattern='audit_scope_init|audit_owner_for_path|audit_owners_for_paths|audit_branch_digests_[A-Za-z_]+' file consumers="" listed
+  local root="$1" call_pattern='audit_scope_init|audit_owner_for_path|audit_owners_for_paths' file consumers="" listed
   while IFS= read -r -d '' file; do
     case "$file" in
       .gaia/tests/*|*/tests/*|.claude/hooks/lib/audit-scope.sh|.claude/hooks/lib/audit-scope-release.sh) continue ;;
@@ -395,13 +344,13 @@ release_context_violations() {
     _non_comment_mentions "$root/$file" "$call_pattern" || continue
     consumers="${consumers}${file}"$'\n'
     _non_comment_mentions "$root/$file" 'audit_scope_release_context' && continue
-    printf '%s\n%s\n' "$DIGEST_ONLY_CALLERS" "$EXEMPT_CONSUMERS" | grep -Fxq -- "$file" && continue
+    printf '%s\n' "$EXEMPT_CONSUMERS" | grep -Fxq -- "$file" && continue
     printf 'unarmed consumer: %s\n' "$file"
   done < <(git -C "$root" ls-files -z --cached --others --exclude-standard -- '*.sh')
   [ -n "$consumers" ] || printf 'no consumer found\n'
   while IFS= read -r listed; do
     printf '%s' "$consumers" | grep -Fxq -- "$listed" || printf 'stale exemption: %s\n' "$listed"
-  done < <(printf '%s\n%s\n' "$DIGEST_ONLY_CALLERS" "$EXEMPT_CONSUMERS")
+  done < <(printf '%s\n' "$EXEMPT_CONSUMERS")
 }
 
 # bats test_tags=whole-tree
@@ -411,8 +360,8 @@ release_context_violations() {
   [ -z "$output" ] || { printf '%s\n' "$output" >&2; return 1; }
   # The arming consumers are present in the enumeration.
   local file
-  for file in .gaia/scripts/resolve-audit-members.sh .claude/hooks/lib/audit-digest.sh .claude/hooks/pr-merge-audit-check-bypass.sh \
-    .gaia/scripts/audit-light-route.sh .gaia/scripts/audit-resolve-scope.sh; do
+  for file in .gaia/scripts/resolve-audit-members.sh .claude/hooks/pr-merge-audit-check-bypass.sh \
+    .gaia/scripts/audit-light-route.sh; do
     _non_comment_mentions "$REPO_ROOT/$file" 'audit_scope_release_context'
   done
 }
