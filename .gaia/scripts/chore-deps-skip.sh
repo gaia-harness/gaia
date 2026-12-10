@@ -103,13 +103,21 @@ case "$subject" in
       esac
     done <<<"$paths"
     if [ "$load_status" -eq 0 ] && [ "$saw_path" -eq 1 ] && [ "$manifest_only" -eq 1 ]; then
-      # A grep miss is the skip, so it must not abort under set -e; an
-      # unreadable msw diff is `false`.
-      if [ -n "$base" ] && { ! msw_diff="$(git -C "$repo_root" diff --no-renames "${base}...HEAD" -- '*package.json' 2>/dev/null)" \
-        || grep -qE '^[+-][[:space:]]*"msw":' <<<"$msw_diff"; }; then
-        printf 'false\n'
-      else
+      # Only a grep miss (status 1) skips; an unreadable msw diff or a grep
+      # error is `false`. Process substitution needs no temporary file; a
+      # here-string can, and its failed write would read as a miss.
+      msw_search_status=1
+      if [ -n "$base" ]; then
+        msw_search_status=2
+        if msw_diff="$(git -C "$repo_root" diff --no-renames "${base}...HEAD" -- '*package.json' 2>/dev/null)"; then
+          msw_search_status=0
+          grep -qE '^[+-][[:space:]]*"msw":' < <(printf '%s\n' "$msw_diff") || msw_search_status=$?
+        fi
+      fi
+      if [ "$msw_search_status" -eq 1 ]; then
         printf 'true\n'
+      else
+        printf 'false\n'
       fi
     else
       printf 'false\n'

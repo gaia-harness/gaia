@@ -384,6 +384,19 @@ expect_decision() {
   grep -qF -- "gaia-packages: " <<<"$STDERR_TEXT"
 }
 
+# bats test_tags=protected
+@test "--base: an msw bump does not skip when no temporary file can be written" {
+  setup_sandbox_repo
+  commit_file package.json $'{\n"msw": "3.0.1"\n}'
+  base="$(git -C "$SANDBOX" rev-parse HEAD)"
+  # The diff has to outgrow a pipe buffer: bash spools a here-string that large
+  # to a temporary file, and `ulimit -f 0` makes that write fail.
+  commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
+  run bash -c 'trap "" XFSZ; ulimit -f 0; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
+  [ "$status" -eq 0 ]
+  [ "${lines[${#lines[@]} - 1]}" = "false" ]
+}
+
 @test "tests.yml 'Check chore-deps title': a manifest-only diff skips unless it changes the msw entry" {
   body="$(extract_step_body "$REPO_ROOT/.github/workflows/tests.yml" "Check chore-deps title")"
   [ -n "$body" ]
