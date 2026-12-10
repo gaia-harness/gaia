@@ -162,7 +162,7 @@ Pick the variant by who owns the data:
 - Any identity change (logout, login, account switch) calls `queryClient.clear()` or does a full document navigation, so one user's cache never reaches the next.
 - `clientLoader` and Query variants suit unauthenticated or cookie-authenticated APIs; tokens and secrets never enter the root-loader `ENV`.
 - Parse where data enters (the `schema` option to `api()` in `requests.ts`, `parseWithZod` in an action), never during render: a render-time parse repeats on every render and fails as a render error.
-- In a module that runs on the server (route modules included), never hold a `QueryClient` at module scope, one from `getQueryClient()` included, or requests share it and one user's cached data reaches another user's HTML: get the client where you use it (`wiki/concepts/Data Loading.md`, `## QueryClient scope`). The browser-only singleton inside `query-client.ts` is the exception.
+- In a module that runs on the server (route modules included), never hold a `QueryClient` at module scope, one from `getQueryClient()` included, or its cache leaks between requests: get the client where you use it (`wiki/concepts/Data Loading.md`, `## QueryClient scope`). The browser-only singleton inside `query-client.ts` is the exception.
 - Call `invalidateQueries` only from a `clientAction` or a mutation callback, so each refetch traces to the mutation that changed the data.
 
 Worked example and rationale: `wiki/concepts/Data Loading.md`. Scaffolds: the `new-route` and `new-service` skills. Writing `useQuery`, `useMutation`, or a key factory: `references/query-patterns.md`.
