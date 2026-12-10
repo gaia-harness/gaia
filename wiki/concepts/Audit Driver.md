@@ -26,7 +26,7 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 
 ## Reruns
 
-Before the first review the driver plans the run's tier from the newest clean or parked record this pull request's main-checkout driver wrote on an ancestor of HEAD (`tier.ts`):
+Before the first review the driver plans the run's tier from the newest clean or parked record this pull request's main-checkout driver wrote on an ancestor of HEAD:
 
 - **Delta**: the review reads only the paths the branch changed since that record, each hunk widened to its enclosing function or section, and re-checks the record's standing findings. The summary comment says `changes since <sha>`. The specialist PR review covers only the delta when a record in the chain already ran one.
 - **Prose**: after a clean record, when every change since it is proven prose only and no catch-up merge came between, no code review runs. The prose check (below) runs over the changes with a fixer bound to prose, each fix proven prose only again before it commits and gated by lint and the fitness check, then the CI wait.

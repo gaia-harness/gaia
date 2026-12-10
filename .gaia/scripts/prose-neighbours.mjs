@@ -47,8 +47,9 @@ const EXCLUDED_PATHSPECS = [
   ':!CHANGELOG.md',
   ':!wiki/log.md',
   ':!wiki/meta/**',
-  ':!.gaia/cli/gaia',
-  ':!.gaia/cli/gaia-maintainer',
+  // Both CLI bundles; the glob avoids naming the maintainer one, which no
+  // adopter tree has.
+  ':(exclude,glob).gaia/cli/gaia*',
   ':!**/*.snap',
   ':!**/*.json',
   ':!**/*.jsonl',
