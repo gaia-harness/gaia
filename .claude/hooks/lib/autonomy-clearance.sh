@@ -186,7 +186,7 @@ _gaia_autonomy_clearance_is_boundary() {
 # the next, as the shell removes that pair before it reads an expansion. One
 # with no next line is not a clearance.
 _gaia_autonomy_clearance_whole_words() {
-  local line pending=''
+  local line word pending=''
   gaia_safe_read_lines "$1" || return 1
   for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     case "$line" in *\\)
@@ -195,7 +195,17 @@ _gaia_autonomy_clearance_whole_words() {
       continue
       ;;
     esac
-    _gaia_autonomy_clearance_line_words "$pending$line" || return 1
+    if [ -z "$pending" ]; then
+      _gaia_autonomy_clearance_line_words "$line" || return 1
+      continue
+    fi
+    # A joined line is read one word at a time: each cut costs time in
+    # proportion to the string, and a blank is a boundary, so a word's edge
+    # reads as the blank beside it does.
+    gaia_safe_read_all_words "$pending$line" || return 1
+    for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
+      _gaia_autonomy_clearance_line_words "$word" || return 1
+    done
     pending=''
   done
   [ -z "$pending" ]

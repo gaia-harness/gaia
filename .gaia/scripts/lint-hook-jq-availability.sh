@@ -54,8 +54,8 @@
 # function whose name begins `gaia_hook_payload_read` (the shared one-jq reader
 # and its variants), so moving a hook's only jq read into that library does not
 # drop it out of the subject set. A blocking hook's `gaia_require_jq` call must
-# also run before its first such reader call, following calls into the hook's
-# own functions. A direct `jq` call is not ordered against it.
+# also run, on every path, before its first such reader call, following calls
+# into the hook's own functions. A direct `jq` call is not ordered against it.
 #
 # Fail-closed by construction, at each stage guards-must-fail.md names:
 #   discovery -- settings.json missing, unparseable, or registering no PreToolUse
@@ -115,103 +115,18 @@ uses_jq() {
 #
 # Succeed when the script reads jq either directly (uses_jq) or through a
 # shared payload reader call anywhere in it, so a hook that moved its only jq
-# read into the library stays in the subject set.
+# read into the library stays in the subject set. Returns 1 when it does
+# neither, and 2 when a probe could not run, which is not a "no".
 reads_payload_with_jq() {
-  uses_jq "$1" || [ "$(payload_read_order "$1" 1)" = read ]
-}
-
-# payload_read_order <hook_script_path> [every_line]
-#
-# Walk the script in the order it runs, entering a function of its own where it
-# is called and skipping it where it is only defined. Print `armed` when a
-# gaia_require_jq line is reached first, `read` when a shared payload reader
-# call is, and nothing when the walk reaches neither. A function entered any
-# other way (a trap, a name held in a variable) is not followed; a function
-# body ends at a `}` indented as its first line is.
-#
-# With every_line set, read every line and ignore gaia_require_jq: print `read`
-# when the script calls a reader anywhere. A call is a command word, so
-# `type gaia_hook_payload_read` in a loader block is not one.
-payload_read_order() {
-  awk -v every="${2:-0}" '
-    function visit(number,    line, count, segments, i, segment, name, body) {
-      line = text[number]
-      if (number in header) sub(/^[^{]*\{[[:space:]]*/, "", line)
-      if (!every && line ~ /^gaia_require_jq[[:space:]]/) { verdict = "armed"; return }
-      count = split(line, segments, /[;&|({]/)
-      for (i = 1; i <= count && verdict == ""; i++) {
-        segment = segments[i]
-        sub(/^[[:space:]]+/, "", segment)
-        while (sub(/^(if|elif|while|until|then|else|do|!)[[:space:]]+/, "", segment)) {}
-        name = segment
-        sub(/[[:space:])}].*$/, "", name)
-        if (name ~ /^gaia_hook_payload_read(_[A-Za-z0-9_]*)?$/) { verdict = "read"; return }
-        if (every || !(name in first) || (name in active)) continue
-        active[name] = 1
-        for (body = first[name]; body <= last[name] && verdict == ""; body++) visit(body)
-        delete active[name]
-      }
-    }
-    {
-      raw[NR] = $0
-      line = $0
-      sub(/^[[:space:]]+/, "", line)
-      if (line ~ /^#/) line = ""
-      text[NR] = line
-    }
-    END {
-      for (number = 1; number <= NR; number++) {
-        if (!match(text[number], /^(function[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/)) continue
-        name = substr(text[number], 1, RLENGTH)
-        sub(/^function[[:space:]]+/, "", name)
-        sub(/[[:space:]]*\(\)$/, "", name)
-        indent = raw[number]
-        sub(/[^[:space:]].*$/, "", indent)
-        end_number = number
-        if (text[number] !~ /\}[[:space:]]*$/) {
-          for (end_number = number + 1; end_number < NR; end_number++) {
-            if (index(raw[end_number], indent "}") == 1) break
-          }
-        }
-        header[number] = 1
-        first[name] = number
-        last[name] = end_number
-        for (body = number; body <= end_number; body++) inside[body] = 1
-      }
-      for (number = 1; number <= NR && verdict == ""; number++) {
-        if (every || !(number in inside)) visit(number)
-      }
-      print verdict
-    }
-  ' "$1"
-}
-
-# command_position_line <needle> <hook_script_path>
-#
-# Print the number of the first non-comment line the fixed string opens as its
-# command word, i.e. the line begins with it and the next character is
-# whitespace, or nothing when there is none.
-#
-# COMMAND POSITION, not "anywhere on the line", and the difference is the whole
-# assertion. Every armed hook carries a loader block that mentions the shared
-# function several lines above the call, in `if ! type gaia_require_jq ...`, so
-# a search that matched anywhere would be satisfied by the loader alone: a newly
-# registered blocking hook that copies the loader and omits the call would grade
-# clean while its payload read still ends the hook at 127, which is the exact
-# fail-open this gate exists to catch. Anchoring on the command word admits every
-# hook that actually calls it, indented or not, and no hook that only names it.
-command_position_line() {
-  awk -v needle="$1" '
-    {
-      line = $0
-      sub(/^[[:space:]]+/, "", line)
-      if (line ~ /^#/) next
-      if (index(line, needle) == 1 && substr(line, length(needle) + 1, 1) ~ /[[:space:]]/) {
-        print NR
-        exit
-      }
-    }
-  ' "$2"
+  local status=0 scan
+  uses_jq "$1" || status=$?
+  case "$status" in
+    0) return 0 ;;
+    1) ;;
+    *) return 2 ;;
+  esac
+  scan="$(payload_read_order "$1" 1)" || return 2
+  [[ "$scan" == *read* ]]
 }
 
 # names_outside_comments <needle> <hook_script_path>
@@ -277,7 +192,7 @@ main() {
   fi
 
   local parsers=0 blocking=0 unguarded='' baselined=''
-  local arm_line reason
+  local scan order reason status
   while IFS= read -r hook; do
     [ -n "$hook" ] || continue
     path="$root/.claude/hooks/$hook"
@@ -285,18 +200,32 @@ main() {
     # with its own owner; skipping it keeps this check speaking only about the
     # availability arm.
     [ -f "$path" ] || continue
-    reads_payload_with_jq "$path" || continue
+    status=0
+    reads_payload_with_jq "$path" || status=$?
+    case "$status" in
+      0) ;;
+      1) continue ;;
+      *)
+        printf '%s: could not read .claude/hooks/%s\n' "$PROGRAM_NAME" "$hook" >&2
+        return 2
+        ;;
+    esac
     parsers=$((parsers + 1))
 
     if gaia_hook_blocks "$path"; then
       blocking=$((blocking + 1))
-      arm_line="$(command_position_line 'gaia_require_jq' "$path")"
-      if [ -z "$arm_line" ]; then
+      if ! scan="$(payload_read_order "$path" 1)" || ! order="$(payload_read_order "$path")"; then
+        printf '%s: could not read .claude/hooks/%s\n' "$PROGRAM_NAME" "$hook" >&2
+        return 2
+      fi
+      if [[ "$scan" != *arm* ]]; then
         reason='blocking, and no gaia_require_jq call reaches its payload read'
-      elif [ "$(payload_read_order "$path")" != armed ] && [ "$(payload_read_order "$path" 1)" = read ]; then
-        reason='blocking, and its gaia_require_jq call comes after its shared payload reader call'
-      else
+      elif [ "$order" = armed ] || [[ "$scan" != *read* ]]; then
         continue
+      elif [ "$order" = conditional ]; then
+        reason='blocking, and its gaia_require_jq call does not run on every path before its shared payload reader call'
+      else
+        reason='blocking, and its gaia_require_jq call comes after its shared payload reader call'
       fi
       if grep -qxF -- "$hook" <<<"$BASELINE"; then
         baselined="$baselined$hook
@@ -383,16 +312,20 @@ EOF
   return 0
 }
 
-# The PreToolUse registration read and the blocking oracle come from the
-# shared library rather than a private copy. Rooted at this script's own
-# on-disk location so it resolves however the gate is invoked.
+# The PreToolUse registration read, the blocking oracle and the read-order walk
+# come from libraries beside this script. Rooted at its own on-disk location so
+# they resolve however the gate is invoked.
 _gaia_library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || _gaia_library_directory=''
-if [ -z "$_gaia_library_directory" ] || [ ! -f "$_gaia_library_directory/hook-registration-lib.sh" ]; then
-  printf '%s: cannot load hook-registration-lib.sh beside this script\n' "$PROGRAM_NAME" >&2
-  exit 2
-fi
+for _gaia_library in hook-registration-lib.sh hook-read-order-lib.sh; do
+  if [ -z "$_gaia_library_directory" ] || [ ! -f "$_gaia_library_directory/$_gaia_library" ]; then
+    printf '%s: cannot load %s beside this script\n' "$PROGRAM_NAME" "$_gaia_library" >&2
+    exit 2
+  fi
+done
 # shellcheck source=hook-registration-lib.sh
 . "$_gaia_library_directory/hook-registration-lib.sh"
+# shellcheck source=hook-read-order-lib.sh
+. "$_gaia_library_directory/hook-read-order-lib.sh"
 
 trap 'exit 130' INT
 trap 'exit 143' TERM

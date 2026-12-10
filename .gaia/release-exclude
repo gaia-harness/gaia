@@ -128,6 +128,8 @@
 .gaia/scripts/lint-safe-read.sh
 # The PreToolUse registration read and blocking oracle the two hook-layer gates share. Both consumers are withheld above, so an adopter clone would carry a library nothing sources.
 .gaia/scripts/hook-registration-lib.sh
+# The walk lint-hook-jq-availability.sh orders a hook's arm and reads with. That lint is withheld above, so an adopter clone would carry a library nothing sources.
+.gaia/scripts/hook-read-order-lib.sh
 # The retired-path gate fails on a harness citation of a root path that moved under apps/web, or of the retired frontend package root, and its allowlist names the surviving ones. Both describe GAIA's own harness layout, and its runner (shell-lint.sh) and sibling suites (.gaia/scripts/tests/check-retired-paths.bats, .gaia/scripts/tests/retired-frontend-root.bats) are release-excluded, so an adopter clone would carry a check nothing invokes.
 .gaia/scripts/check-retired-paths.sh
 .gaia/retired-paths-allowlist.tsv

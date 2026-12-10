@@ -173,8 +173,8 @@ setup() {
   for ((index = 0; index < 60; index++)); do heredoc_body+='value = {"name": "item", "count": 1}'$'\n'; done
   local commands=(
     'OUT=$(mktemp); echo $OUT' 'git log --format=%h "$BASE"..HEAD' 'for f in a b; do n=1; echo "$f $n"; done'
-    'A=1; echo $A 2>/dev/null; ls *.ts' 'A=1; echo "$A"' 'A=1; echo x"$A"' 'A=1; echo $A >/dev/null'
-    'D=out; ls out' 'rc=0; make test; rc=$?; echo $rc' 'a=(x y); for i in "${a[@]}"; do echo "$i"; done'
+    'A=1; echo $A 2>/dev/null; ls *.ts' 'A=1; echo "$A"' 'A=1; echo "${A} done"' 'A=1; echo $A >/dev/null'
+    'D=out; ls out' 'rc=0; make test; rc=$?; echo $rc' 'a=x; for i in y z; do echo "$a" "$i"; done'
     "$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT' "$heredoc_body")"
   )
   for shell in "${SHELLS[@]}"; do
@@ -184,13 +184,49 @@ setup() {
       shift
       deny() { echo "DENY $*"; }
       for command in "$@"; do
-        gaia_autonomy_cleared "$command" || continue
+        gaia_autonomy_cleared "$command" || { echo "REFUSED $command"; continue; }
         echo "CLEARED"
         gaia_autonomy_bash_gate "$command" _gaia_autonomy_clearance_operand deny deny
       done' "${commands[@]}"
     [ "$status" -eq 0 ]
     [[ "$output" == *CLEARED* ]] || return 1
+    [[ "$output" != *REFUSED* ]] || { echo "$output"; return 1; }
     [[ "$output" != *DENY* ]] || { echo "$output"; return 1; }
+  done
+}
+
+# A ratio of two sizes, as in the line split's cost case below. Sixteen times the
+# continued lines costs about sixteen times as much when the joined line is read
+# a word at a time, and about 256 times when each reference cuts the whole of it.
+@test "the whole-word reading of a continued command costs in proportion to its length" {
+  local shell
+  for shell in "${SHELLS[@]}"; do
+    in_shell "$shell" '
+      TIMEFORMAT="%3U %3S"
+      _GAIA_AUTONOMY_CLEARANCE_NAMES=(A)
+      small=""
+      for ((i = 0; i < 100; i++)); do small+="echo \$A --flag value --other value --third value "$'"'"'\\\n'"'"'; done
+      large="$small$small$small$small"
+      large="$large$large$large$large"
+      best() {
+        local run seconds user system lowest=999999
+        for run in 1 2 3; do
+          seconds=$( { time _gaia_autonomy_clearance_whole_words "$1"end; } 2>&1 )
+          user=${seconds% *} system=${seconds#* }
+          seconds=$((10#${user/[.,]/} + 10#${system/[.,]/}))
+          [ "$seconds" -ge "$lowest" ] || lowest=$seconds
+        done
+        printf %s "$lowest"
+      }
+      _gaia_autonomy_clearance_whole_words "$large"end || exit 1
+      echo "$(best "$small") $(best "$large")"
+    '
+    [ "$status" -eq 0 ]
+    local timings="${lines[${#lines[@]} - 1]}"
+    local small_milliseconds=${timings% *} large_milliseconds=${timings#* }
+    echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
+    [ "$small_milliseconds" -ge 20 ] || small_milliseconds=20
+    [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
   done
 }
 
