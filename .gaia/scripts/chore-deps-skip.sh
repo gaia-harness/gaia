@@ -96,12 +96,12 @@ case "$subject" in
         .gaia/cli/package.json) ;;
       # gaia:maintainer-only:end
         *)
-          if [ -z "$manifest_ere" ] || ! grep -Eq -- "$manifest_ere" <<<"$changed_path"; then
+          if [ -z "$manifest_ere" ] || ! grep -Eq -- "$manifest_ere" < <(printf '%s\n' "$changed_path"); then
             manifest_only=0
           fi
           ;;
       esac
-    done <<<"$paths"
+    done < <(printf '%s\n' "$paths")
     if [ "$load_status" -eq 0 ] && [ "$saw_path" -eq 1 ] && [ "$manifest_only" -eq 1 ]; then
       # With a base, only a grep miss (status 1) skips; an unreadable msw diff
       # or a grep error is `false`. Process substitution needs no temporary
