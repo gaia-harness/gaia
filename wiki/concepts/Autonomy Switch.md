@@ -65,7 +65,7 @@ Expiry is read against the clock on every call, never cached at session start. E
 
 A checkout still running an older reader (a linked worktree branched before this reader, an adopter not yet updated, a revert) reads a file carrying a usage line field as malformed, so switch off. Write the line fields only once every checkout using the switch runs this reader; removing them restores an older reader's live switch.
 
-The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_pool`, so a file holding either reads as switch off and voids both lines. Each command under [[#Turning it on and off]] drops them.
+The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_pool`, so a file holding either reads as switch off and both usage lines read the default `90`. Each command under [[#Turning it on and off]] drops them.
 
 ## The SessionStart notice
 

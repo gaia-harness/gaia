@@ -8,8 +8,9 @@
 #   1. The staged tree carries no .bats file (an adopter starts with no shell
 #      suites), and the check exits 0 on the scrubbed, marker-stripped tree
 #      once it is indexed, with no invariant skipped. That exit 0 includes
-#      the zero-match invariant: every glob of the shell member matches
-#      something even with no adopter shell present.
+#      the zero-match invariant: every glob of the shell member matches a
+#      tracked file or, for `**/*.bats`, sits on the check's zero-match
+#      allowlist, even with no adopter shell present.
 #   2. Guard can fail: a scratch roster copy with a misspelled glob added to
 #      the frontend member makes the same check fail, naming that glob.
 #   3. The staged roster is the adopter shape: its members are exactly the
