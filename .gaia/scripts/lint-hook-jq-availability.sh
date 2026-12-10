@@ -50,10 +50,12 @@
 # that directory which no registration names is invoked directly by a caller who
 # sees its exit status, and owes nothing here.
 #
-# A jq use is the word `jq` outside a comment, or a command-position call of
-# `gaia_hook_payload_read` or `gaia_hook_payload_read_or_refuse` (the shared
-# one-jq reader), so moving a hook's only jq read into that library does not
-# drop it out of the subject set.
+# A jq use is the word `jq` outside a comment, or a command-position call of any
+# function whose name begins `gaia_hook_payload_read` (the shared one-jq reader
+# and its variants), so moving a hook's only jq read into that library does not
+# drop it out of the subject set. A blocking hook's `gaia_require_jq` call must
+# also sit on an earlier line than its first such reader call. A direct `jq`
+# call is not ordered against it.
 #
 # Fail-closed by construction, at each stage guards-must-fail.md names:
 #   discovery -- settings.json missing, unparseable, or registering no PreToolUse
@@ -115,15 +117,38 @@ uses_jq() {
 # shared one-jq payload reader, whose command-position call counts as a jq use
 # so a hook that moved its only jq read into the library stays in the subject set.
 reads_payload_with_jq() {
-  uses_jq "$1" ||
-    calls_in_command_position 'gaia_hook_payload_read' "$1" ||
-    calls_in_command_position 'gaia_hook_payload_read_or_refuse' "$1"
+  uses_jq "$1" || [ -n "$(payload_reader_call_line "$1")" ]
 }
 
-# calls_in_command_position <needle> <hook_script_path>
+# payload_reader_call_line <hook_script_path>
 #
-# Succeed when the fixed string opens a non-comment line as its command word,
-# i.e. the line begins with it and the next character is whitespace.
+# Print the line number of the first call of the shared payload reader family,
+# or nothing when there is none. A call is the command word of a line or of an
+# `&&` / `||` segment, after any `if`, `elif`, `while`, `until` or `!`, so
+# `type gaia_hook_payload_read` in a loader block is not one. A call opened any
+# other way (after `;`, inside `$( )` or braces) is not seen.
+payload_reader_call_line() {
+  awk '
+    {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      if (line ~ /^#/) next
+      count = split(line, segments, /&&|\|\|/)
+      for (i = 1; i <= count; i++) {
+        segment = segments[i]
+        sub(/^[[:space:]]+/, "", segment)
+        while (sub(/^(if|elif|while|until|!)[[:space:]]+/, "", segment)) {}
+        if (segment ~ /^gaia_hook_payload_read[[:space:]_]/) { print NR; exit }
+      }
+    }
+  ' "$1"
+}
+
+# command_position_line <needle> <hook_script_path>
+#
+# Print the number of the first non-comment line the fixed string opens as its
+# command word, i.e. the line begins with it and the next character is
+# whitespace, or nothing when there is none.
 #
 # COMMAND POSITION, not "anywhere on the line", and the difference is the whole
 # assertion. Every armed hook carries a loader block that mentions the shared
@@ -133,18 +158,17 @@ reads_payload_with_jq() {
 # clean while its payload read still ends the hook at 127, which is the exact
 # fail-open this gate exists to catch. Anchoring on the command word admits every
 # hook that actually calls it, indented or not, and no hook that only names it.
-calls_in_command_position() {
+command_position_line() {
   awk -v needle="$1" '
     {
       line = $0
       sub(/^[[:space:]]+/, "", line)
       if (line ~ /^#/) next
       if (index(line, needle) == 1 && substr(line, length(needle) + 1, 1) ~ /[[:space:]]/) {
-        found = 1
+        print NR
         exit
       }
     }
-    END { exit(found ? 0 : 1) }
   ' "$2"
 }
 
@@ -211,6 +235,7 @@ main() {
   fi
 
   local parsers=0 blocking=0 unguarded='' baselined=''
+  local arm_line reader_line reason
   while IFS= read -r hook; do
     [ -n "$hook" ] || continue
     path="$root/.claude/hooks/$hook"
@@ -223,13 +248,21 @@ main() {
 
     if gaia_hook_blocks "$path"; then
       blocking=$((blocking + 1))
-      calls_in_command_position 'gaia_require_jq' "$path" && continue
+      arm_line="$(command_position_line 'gaia_require_jq' "$path")"
+      reader_line="$(payload_reader_call_line "$path")"
+      if [ -z "$arm_line" ]; then
+        reason='blocking, and no gaia_require_jq call reaches its payload read'
+      elif [ -n "$reader_line" ] && [ "$arm_line" -gt "$reader_line" ]; then
+        reason='blocking, and its gaia_require_jq call comes after its shared payload reader call'
+      else
+        continue
+      fi
       if grep -qxF -- "$hook" <<<"$BASELINE"; then
         baselined="$baselined$hook
 "
         continue
       fi
-      unguarded="$unguarded$hook	blocking, and no gaia_require_jq call reaches its payload read
+      unguarded="$unguarded$hook	$reason
 "
       continue
     fi

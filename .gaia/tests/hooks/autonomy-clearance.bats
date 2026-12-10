@@ -348,7 +348,7 @@ setup() {
     # puts the bound past a large reading that contention inflated several
     # times over, and far under what a quadratic walk takes.
     [ "$small_milliseconds" -ge 40 ] || small_milliseconds=40
-    [ "$large_milliseconds" -lt $((small_milliseconds * 80)) ]
+    [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
   done
 }
 

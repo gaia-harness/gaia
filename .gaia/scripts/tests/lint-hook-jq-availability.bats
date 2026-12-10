@@ -74,6 +74,11 @@ write_settings() {
 #                   reader, and has no gaia_require_jq call
 # kind=librefuse    the same through the reader's refusing form
 # kind=libreadarmed blocking, calls gaia_require_jq ahead of the shared reader
+# kind=librefusearmed  the same ahead of the reader's refusing form
+# kind=libvariant   calls another reader of the family after `if !`, unarmed
+# kind=libchained   calls the shared reader after `&&`, unarmed
+# kind=liblatearm   calls gaia_require_jq after the shared reader's refusing form
+# kind=liblatearmread  the same after the plain shared reader
 # kind=approver     only ever allows, its reason on a line of its own, and
 #                   stands down without jq (the correct posture)
 # kind=denier       the same shape returning deny, so blocking and standing down
@@ -125,6 +130,24 @@ write_hook() {
       libreadarmed)
         printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
         printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\nexit 2\n'
+        ;;
+      librefusearmed)
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read_or_refuse "$payload" guard.sh\nexit 2\n'
+        ;;
+      libvariant)
+        printf '. lib/hook-payload.sh\nif ! gaia_hook_payload_read_strict "$payload"; then exit 2; fi\nexit 2\n'
+        ;;
+      libchained)
+        printf '. lib/hook-payload.sh\n[ -n "$payload" ] && gaia_hook_payload_read "$payload"\nexit 2\n'
+        ;;
+      liblatearm)
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read_or_refuse "$payload" guard.sh\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
+        ;;
+      liblatearmread)
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\n'
+        printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\nexit 2\n"
         ;;
       approver | denier)
         local decision=allow
@@ -196,6 +219,12 @@ expect_check() {
   write_hook "$fixture_directory" reader.sh libreadarmed
   write_settings "$fixture_directory" PreToolUse armed.sh reader.sh
   expect_check 'a gaia_require_jq call ahead of the shared payload reader passes' 0 -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture clean-librefuse)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" refuser.sh librefusearmed
+  write_settings "$fixture_directory" PreToolUse armed.sh refuser.sh
+  expect_check 'a gaia_require_jq call ahead of the refusing reader passes' 0 clean -- "$fixture_directory"
 
   # An allow cannot stop a call, so a hook that only ever approves stands down
   # like an advisory one; its reason line must not read as a decision.
@@ -287,6 +316,38 @@ expect_check() {
   write_settings "$fixture_directory" PreToolUse armed.sh refuser.sh
   expect_check 'the refusing form of the shared payload reader needs the arm too' 1 refuser.sh \
     'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+}
+
+@test "red: a reader variant, a reader call mid-line and an arm after the read are reported" {
+  local fixture_directory
+
+  fixture_directory="$(make_fixture red-libvariant)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" variant.sh libvariant
+  write_settings "$fixture_directory" PreToolUse armed.sh variant.sh
+  expect_check 'another reader of the family, called after if !, needs the arm' 1 variant.sh \
+    'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-libchained)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" chained.sh libchained
+  write_settings "$fixture_directory" PreToolUse armed.sh chained.sh
+  expect_check 'a reader called after && needs the arm' 1 chained.sh \
+    'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-liblatearm)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" late.sh liblatearm
+  write_settings "$fixture_directory" PreToolUse armed.sh late.sh
+  expect_check 'an arm after the reader call does not satisfy the check' 1 late.sh \
+    'comes after its shared payload reader call' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-liblatearmread)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" late-read.sh liblatearmread
+  write_settings "$fixture_directory" PreToolUse armed.sh late-read.sh
+  expect_check 'an arm after the plain reader call does not satisfy the check' 1 late-read.sh \
+    'comes after its shared payload reader call' -- "$fixture_directory"
 }
 
 # --- fail-closed discovery ---------------------------------------------------
