@@ -79,6 +79,7 @@
     ".claude/hooks/lib/audit-scope-release.sh": "owned",
     ".claude/hooks/lib/audit-scope.sh": "owned",
     ".claude/hooks/lib/autonomy-assignments.sh": "owned",
+    ".claude/hooks/lib/autonomy-clearance.sh": "owned",
     ".claude/hooks/lib/autonomy-guarded-spellings.sh": "owned",
     ".claude/hooks/lib/autonomy-statements.sh": "owned",
     ".claude/hooks/lib/bash-write-target.sh": "owned",
@@ -110,6 +111,7 @@
     ".claude/hooks/lib/repo-scope-scan.sh": "owned",
     ".claude/hooks/lib/repo-scope-segment.sh": "owned",
     ".claude/hooks/lib/repo-scope.sh": "owned",
+    ".claude/hooks/lib/safe-read.sh": "owned",
     ".claude/hooks/lib/subagent-git-policy.sh": "owned",
     ".claude/hooks/lib/test-signals.sh": "owned",
     ".claude/hooks/lib/verb-arming-live-helpers.sh": "owned",
@@ -119,6 +121,7 @@
     ".claude/hooks/lib/verb-arming.sh": "owned",
     ".claude/hooks/lib/worthiness-ledger.sh": "owned",
     ".claude/hooks/lib/worthiness-selection.sh": "owned",
+    ".claude/hooks/lib/write-programs.sh": "owned",
     ".claude/hooks/local-janitor.sh": "owned",
     ".claude/hooks/ports-session-start.sh": "owned",
     ".claude/hooks/post-audit-status.sh": "owned",
@@ -925,7 +928,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-08T11:43:01.902Z",
+  "generated": "2026-12-10T03:28:52.817Z",
   "regions": [
     {
       "endMarker": "<!-- gaia:audit-remit:end -->",
