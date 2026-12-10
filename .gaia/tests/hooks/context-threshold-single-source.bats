@@ -2,12 +2,11 @@
 #
 # The context checkpoint line has one tracked source,
 # .gaia/scripts/context-checkpoint-lib.sh, read by both the statusline's bar
-# (red from the line) and the audit-loop bound hook's context gate. Two
-# halves:
+# (red from the line) and the context checkpoint hook's red band. Two halves:
 #
 # - Behavioral: in a scratch copy of the scripts, the statusline and the hook,
 #   change GAIA_CONTEXT_ASK_TOKENS_DEFAULT once and assert that the statusline's
-#   red boundary and the hook's context decision both move with it.
+#   red boundary and the hook's firing point both move with it.
 # - Textual: no other tracked shell file spells the line as a whole word.
 #   Yellow has no token constant to spell: the lib derives it from the line
 #   and the window.
@@ -30,22 +29,17 @@ setup() {
   alf_branch feat/single-source
   SID=0a1b2c3d-1111-4222-8333-444455556666
   WINDOW=1000000
-  STUB_BIN="$BATS_TEST_TMPDIR/stubbin"
-  mkdir -p "$STUB_BIN"
-  # gh with no pull request for any branch: the hook's fork check and PR
-  # lookup both proceed.
-  printf '#!/bin/bash\necho "no pull requests found for branch \\"x\\"" >&2\nexit 1\n' >"$STUB_BIN/gh"
-  chmod +x "$STUB_BIN/gh"
   build_scratch
 }
 
 # build_scratch: a scratch install of the scripts, the statusline and the hook.
 build_scratch() {
   SCRATCH="$BATS_TEST_TMPDIR/scratch"
-  mkdir -p "$SCRATCH/.claude/hooks" "$SCRATCH/.gaia"
+  mkdir -p "$SCRATCH/.claude/hooks" "$SCRATCH/.claude/doctrine" "$SCRATCH/.gaia"
   cp -R "$REPO_ROOT/.gaia/scripts" "$SCRATCH/.gaia/scripts"
   cp -R "$REPO_ROOT/.gaia/statusline" "$SCRATCH/.gaia/statusline"
-  cp "$REPO_ROOT/.claude/hooks/audit-loop-bound.sh" "$SCRATCH/.claude/hooks/"
+  cp "$REPO_ROOT/.claude/hooks/context-checkpoint-inject.sh" "$SCRATCH/.claude/hooks/"
+  cp "$REPO_ROOT/.claude/doctrine/context-checkpoint.md" "$SCRATCH/.claude/doctrine/"
   ln -sfn "$REPO_ROOT/.claude/hooks/lib" "$SCRATCH/.claude/hooks/lib"
 }
 
@@ -70,34 +64,33 @@ bar_is_red() {
   return 1
 }
 
-# hook_denies <tokens>: exit_status 0 when the scratch hook denies a unit dispatch at
-# that reading with a context checkpoint, 1 when it allows, 2 on any other
-# deny; the branch state is reset first.
-hook_denies() {
+# hook_fires <tokens>: exit_status 0 when the scratch context checkpoint hook
+# injects the checkpoint at that reading, 1 when it stays silent, 2 when it
+# prints something else; the session's band marker is reset first.
+hook_fires() {
   local payload hook_output
-  rm -rf "$ALF_ROOT/.gaia/local/protected/audit-loop"
+  rm -rf "$ALF_ROOT/.gaia/local/cache/context-checkpoint"
   gaia_context_write "$ALF_ROOT" "$SID" "$(($1 * 100 / WINDOW))" "$1" "$WINDOW" "$(date +%s)"
-  payload="$(jq -n -c --arg s "$SID" --arg root "$ALF_ROOT" '{session_id: $s, tool_name: "Agent", cwd: $root,
-    tool_input: {subagent_type: "audit-loop-unit", prompt: ("Run one audit unit.\nWorking root: " + $root)}}')"
-  hook_output="$(printf '%s' "$payload" | env PATH="$STUB_BIN:$PATH" bash "$SCRATCH/.claude/hooks/audit-loop-bound.sh")"
+  payload="$(jq -n -c --arg s "$SID" --arg root "$ALF_ROOT" '{session_id: $s, hook_event_name: "PostToolUse", tool_name: "Bash", cwd: $root}')"
+  hook_output="$(printf '%s' "$payload" | bash "$SCRATCH/.claude/hooks/context-checkpoint-inject.sh")"
   if [ -z "$hook_output" ]; then return 1; fi
-  jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$hook_output" | grep -q '^BLOCKED: audit checkpoint .*(context)' ||
-    { printf 'denied for another reason: %s\n' "$hook_output" >&2; return 2; }
+  jq -e '.hookSpecificOutput.additionalContext | length > 0' <<<"$hook_output" >/dev/null ||
+    { printf 'unexpected output: %s\n' "$hook_output" >&2; return 2; }
 }
 
-@test "one change to the default line moves both the statusline red boundary and the hook's context decision" {
+@test "one change to the default line moves both the statusline red boundary and the checkpoint hook's firing point" {
   local probe=$((ORIGINAL_LINE * 3 / 4)) exit_status
   exit_status=0
   bar_is_red "$probe" || exit_status=$?
   [ "$exit_status" -eq 1 ]
   exit_status=0
-  hook_denies "$probe" || exit_status=$?
+  hook_fires "$probe" || exit_status=$?
   [ "$exit_status" -eq 1 ]
   bar_is_red "$ORIGINAL_LINE"
-  hook_denies "$ORIGINAL_LINE"
+  hook_fires "$ORIGINAL_LINE"
   set_line $((ORIGINAL_LINE / 2))
   bar_is_red "$probe"
-  hook_denies "$probe"
+  hook_fires "$probe"
 }
 
 @test "no tracked shell file other than the lib spells the line as a word" {

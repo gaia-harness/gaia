@@ -427,8 +427,8 @@ render_wrapped() {
     quick-language-shape quick-language-key quick-placeholder quick-nesting quick-html
     quick-empty-value quick-locale-missing quick-text-deleted quick-story-format quick-story-play quick-story-shape
     quick-unclassified)
-  local router_owned=(anchor-unresolved refusal-newer unclassifiable-path special-file machinery
-    ownerless hard-full no-delta over-cap fence-collision)
+  local router_owned=(anchor-unresolved unclassifiable-path special-file machinery
+    ownerless hard-full no-delta over-cap)
   local block unmarked marked expected token
   block="$(awk '/^# quick-signals:start$/ { inside = 1; next } /^# quick-signals:end$/ { inside = 0 } inside' "$LIBRARY")"
   [ -n "$block" ]

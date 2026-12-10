@@ -1,12 +1,10 @@
 #!/usr/bin/env bats
 #
-# Conformance suite for .gaia/scripts/audit-key-lib.sh (task 4.1,
-# analysis/task-4.1-audit-key-design.md §2a-2c): the one function computing
-# "<base-sha>.<branch-slug>", the key that partitions Code Audit Team
-# findings sidecars and the re-run ledger across worktrees. Two worktrees cut
-# from the same main tip compute an IDENTICAL base sha but never the same
-# branch (git forbids checking out one branch in two worktrees at once), so
-# the branch is the discriminator this key adds.
+# Conformance suite for .gaia/scripts/audit-key-lib.sh: gaia_key_slug and
+# gaia_branch_slug, the branch slug that tells two worktrees apart. Two
+# worktrees cut from the same main tip share a base but never a branch (git
+# forbids checking out one branch in two worktrees at once), so the branch is
+# the discriminator.
 #
 # Run under bash 5 (bash 3.2's `[[ ]]` skip-under-set-e gap is real; see
 # .claude/rules/bats-assertions.md): `source .gaia/scripts/bats5.sh && bats5
@@ -63,11 +61,7 @@ make_repo() {
   [ -z "$(ls -A "$scratch")" ]
 }
 
-# ========== gaia_branch_slug: the branch half, on its own ==========
-# post-findings-block.sh selects sidecars on the branch half alone, across
-# every base, so it needs that half without a base to pair it with. It calls
-# this rather than repeating the derivation, which is what keeps the two halves
-# of one key from being derived two different ways.
+# ========== gaia_branch_slug ==========
 
 # gaia_key_slug is also called directly by gh-artifact-lib.sh's
 # gaia_gh_artifact_path, so the rule is tested in isolation here. The read
@@ -107,64 +101,36 @@ expect_refusal() {
   [ -z "$printed" ] || { echo "case $label: printed: $printed"; return 1; }
 }
 
-# A failing slug must fail the key: a slug interpolated inside a command
-# substitution would still print "<base_sha>." at status 0, a plausible-looking
-# key with the branch discriminator silently gone. The stub reproduces that
+# A failing slug must fail the branch slug: a caller keying a file on it would
+# otherwise write under an empty discriminator. The stub reproduces that
 # failure without depending on what makes a real slug fail.
-@test "gaia_branch_slug and gaia_audit_key print the encoded half or key, else fail non-zero printing nothing: missing base, detached HEAD, a directory outside a repository, a failing slug" {
+@test "gaia_branch_slug prints the encoded slug, else fails non-zero printing nothing: a directory outside a repository, a failing slug, detached HEAD" {
   local nongit
   nongit=$(mktemp -d -t gaia-akl-nongit-XXXXXX)
   CLEANUP_DIRECTORIES+=("$nongit")
   make_repo "feat/x.y"
 
   [ "$(gaia_branch_slug "$REPO")" = "feat%2Fx%2Ey" ]
-  expect_refusal "audit key, missing base with a resolvable branch" gaia_audit_key "" "$REPO"
   expect_refusal "branch slug, dir outside a repository" gaia_branch_slug "$nongit"
-  expect_refusal "audit key, dir outside a repository" gaia_audit_key "deadbeef" "$nongit"
 
-  # shellcheck disable=SC2329 # reached through gaia_branch_slug and gaia_audit_key
+  # shellcheck disable=SC2329 # reached through gaia_branch_slug
   gaia_key_slug() { return 1; }
   expect_refusal "branch slug, failing slug" gaia_branch_slug "$REPO"
-  expect_refusal "audit key, failing slug (never a bare base)" gaia_audit_key "$BASE" "$REPO"
   unset -f gaia_key_slug
   # shellcheck disable=SC1090
   source "$LIBRARY"
 
   git -C "$REPO" checkout -q "$BASE"
   expect_refusal "branch slug, detached HEAD" gaia_branch_slug "$REPO"
-  expect_refusal "audit key, detached HEAD with a resolvable base" gaia_audit_key "$BASE" "$REPO"
 }
 
-@test "gaia_branch_slug: it is exactly the half gaia_audit_key appends" {
-  # The agreement that matters: a reader globbing on the branch half must
-  # produce the byte-identical string the writer's key carries, or it selects
-  # nothing. Derived independently here rather than asserted as a literal.
-  make_repo "feat/x.y"
-  local half key
-  half="$(gaia_branch_slug "$REPO")"
-  key="$(gaia_audit_key "$BASE" "$REPO")"
-  [ -n "$half" ]
-  [ "$key" = "${BASE}.${half}" ]
-}
-
-# ========== gaia_key_slug: the general slug rule, tested directly ==========
-# gaia_audit_key's own tests below exercise this rule indirectly (through the
-# key it builds); these test it in isolation, since gh-artifact-lib.sh's
-# gaia_gh_artifact_path (task 4.2) now calls it directly too.
-
-# ========== gaia_audit_key: the happy path ==========
-
-@test "dir defaults to '.': omitting the second argument uses the process cwd" {
+@test "dir defaults to '.': omitting the argument uses the process cwd" {
   make_repo "worktree-program"
-  audit_key="$(cd "$REPO" && gaia_audit_key "$BASE")"
-  [ "$audit_key" = "${BASE}.worktree-program" ]
+  branch_slug="$(cd "$REPO" && gaia_branch_slug)"
+  [ "$branch_slug" = "worktree-program" ]
 }
 
-# ========== fail-open: either half undeterminable ==========
-
-# ========== the defect, expressed as a unit ==========
-
-@test "two real linked worktrees off one base produce DIFFERENT keys from the SAME base sha" {
+@test "two real linked worktrees off one base produce DIFFERENT branch slugs" {
   make_repo "main"
   git -C "$REPO" branch tree-a "$BASE"
   git -C "$REPO" branch tree-b "$BASE"
@@ -174,14 +140,8 @@ expect_refusal() {
   git -C "$REPO" worktree add -q "$worktree_a" tree-a
   git -C "$REPO" worktree add -q "$worktree_b" tree-b
 
-  key_a="$(gaia_audit_key "$BASE" "$worktree_a")"
-  key_b="$(gaia_audit_key "$BASE" "$worktree_b")"
-
-  [ -n "$key_a" ]
-  [ -n "$key_b" ]
-  [ "$key_a" != "$key_b" ]
-  [ "$key_a" = "${BASE}.tree-a" ]
-  [ "$key_b" = "${BASE}.tree-b" ]
+  [ "$(gaia_branch_slug "$worktree_a")" = "tree-a" ]
+  [ "$(gaia_branch_slug "$worktree_b")" = "tree-b" ]
 }
 
 # ========== structural hygiene ==========

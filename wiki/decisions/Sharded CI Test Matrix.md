@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-08-13
 created: 2026-08-13
-updated: 2026-12-09
+updated: 2026-12-10
 tags: [decision, ci, performance, github-actions, bats]
 ---
 
@@ -77,7 +77,7 @@ Measured per leg on a clean CI run: the aggregator takes about 3 seconds, and fi
 
 A hand run is a different measurement, because it forks every shard onto one box. Timed one file at a time the whole suite is roughly 1280 seconds of work over 200 files against a heaviest shard near 160, but forked together on an eight-performance-core machine it finishes in about 200 seconds of wall clock, each shard reporting 20 to 30 percent longer than it costs alone. Splitting a group lowers the heaviest shard without lowering the total, so past roughly the core count it promises wall clock the box cannot deliver. The two axes part company there: CI gives every leg its own runner and realizes a rebalance in full, and a hand run realizes the part of it that fits in the cores it has.
 
-Suite cost is uneven, which is why the shard split is not a naive equal division: the hooks and scripts directories dominate, and `local-janitor.bats` and `audit-loop-bound.bats` are heavy enough to be pinned by name as `hooks-1`. `autonomy-gate.bats` has a pinned leg to itself, `autonomy-gate`: its runtime swings too widely between runs to share one.
+Suite cost is uneven, which is why the shard split is not a naive equal division: the hooks and scripts directories dominate, and `local-janitor.bats` is heavy enough to be pinned by name as `hooks-1`. `autonomy-gate.bats` has a pinned leg to itself, `autonomy-gate`: its runtime swings too widely between runs to share one.
 
 Within each of those two directories the split is by **file size in bytes**, not by file count. Per-file setup dominates per-test work here, so counting files balances the wrong quantity: one 22-second suite holds 185 `@test` and another holds 1. Size is the better of the two proxies a pure discovery pass can compute, and it is a proxy rather than an identity. Timed one file at a time across the scripts directory, size tracks runtime only loosely: right on average, and wrong for a suite whose cost lives in a command it runs per test rather than in its own text. The sharder walks each directory's files heaviest first and gives each to the lightest shard so far, which is a single deterministic pass over data it already has.
 
@@ -116,5 +116,5 @@ Total machine time rises with fan-out even as wall-clock falls. Fan-out optimize
 
 ## Related
 
-- [[Code Audit Team]] for the merge gate that runs alongside it.
+- [[PR Merge Workflow]] for the merge gate that runs alongside it.
 - [[Quality Gate]] for the local gate, which on a YAML/bash/bats change runs only its value-set step.

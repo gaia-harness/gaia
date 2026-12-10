@@ -154,11 +154,6 @@ const PATH_PREFIXES = ['.gaia/', '.claude/', '.github/'] as const;
  *     adopter-owned, so they have no manifest entry.
  */
 const PROSE_PATH_ALLOWLIST: ReadonlySet<string> = new Set([
-  '.claude/agents/code-audit-frontend/cn.md',
-  '.claude/agents/code-audit-frontend/conform.md',
-  '.claude/agents/code-audit-frontend/form-components.md',
-  '.claude/agents/code-audit-frontend/react-i18next.md',
-  '.claude/agents/code-audit-frontend/README.md',
   '.claude/instructions/add-locale.md',
   '.claude/instructions/remove-i18n.md',
   '.claude/projects',

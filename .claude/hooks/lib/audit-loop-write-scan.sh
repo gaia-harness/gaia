@@ -308,13 +308,13 @@ runs_guarded_script() {
     case "$matcher" in
       guarded_script_kind)
         case "$command_line" in
-          *audit-loop-grant.sh* | *audit-loop-ask-grant.sh* | *state-reaper*) ;;
+          *audit-loop-grant.sh* | *state-reaper*) ;;
           *) return 1 ;;
         esac
         ;;
       *)
         case "$command_line" in
-          *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *audit-loop-eval.sh* | *rate-limits-lib.sh* | *usage.sh*) ;;
+          *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *rate-limits-lib.sh* | *usage.sh*) ;;
           *) return 1 ;;
         esac
         ;;

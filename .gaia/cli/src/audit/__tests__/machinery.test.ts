@@ -142,8 +142,7 @@ describe('the trusted machinery set', () => {
         !trustedMachineryPaths.includes(`${SCRIPTS_FOLDER}/${name}` as never)
     );
 
-    // The walk reaches libraries beyond the trusted list, or it read nothing.
-    expect(libraries).toContain('audit-key-lib.sh');
+    // The walk reaches libraries beyond the trusted list, or it read nothing;
     // pr-review-bundle.sh sources this one through a loop variable.
     expect(libraries).toContain('pr-body-sections-lib.sh');
     expect(

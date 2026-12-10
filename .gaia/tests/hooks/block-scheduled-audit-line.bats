@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 #
 # Suite for .claude/hooks/block-scheduled-audit-line.sh, the PreToolUse guard
-# that keeps an audit checkpoint answer out of any prompt or message Claude
-# schedules or sends. Every case drives the hook by direct invocation with a
+# that keeps an audit accept line out of any prompt or message Claude schedules
+# or sends. Every case drives the hook by direct invocation with a
 # fixture payload.
 #
 # SCHEDULED_LINE_BASH selects the interpreter the hook runs under, so the same
@@ -46,11 +46,7 @@ assert_silent_allow() {
 @test "a scheduling or sending call whose prompt is a whole audit line is denied, for every line kind and every guarded tool" {
   local row tool_name tool_input
   local rows=(
-    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-grant 3"}'
-    'CronCreate|{"cron":"7 * * * *","prompt":"audit-accept","recurring":false}'
-    'CronCreate|{"cron":"7 * * * *","prompt":"  audit-accept-finding 2\n"}'
-    'RemoteTrigger|{"action":"create","body":{"name":"n","job_config":{"steps":[{"prompt":"audit-grant 10"}]}}}'
-    'SendMessage|{"to":"peer","message":"audit-accept"}'
+    'CronCreate|{"cron":"7 * * * *","prompt":"  audit-accept 12 1: padded\n"}'
     'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-accept 12 1: the id is checked upstream"}'
     'CronCreate|{"cron":"7 * * * *","prompt":"audit-accept 12 2: by design","recurring":false}'
     'RemoteTrigger|{"action":"create","body":{"name":"n","job_config":{"steps":[{"prompt":"audit-accept 4083 10: by design"}]}}}'
@@ -61,8 +57,8 @@ assert_silent_allow() {
     IFS='|' read -r tool_name tool_input <<<"$row"
     send "$tool_name" "$tool_input"
     assert_denied_by_json
-    grep -qF 'only a human types an audit checkpoint answer' <<<"$output"
-    grep -qF 'audit-grant <n>' <<<"$output"
+    grep -qF 'only a human types an audit accept line' <<<"$output"
+    grep -qF 'audit-accept <pr> <n>: <reason>' <<<"$output"
   done
 }
 
@@ -75,7 +71,7 @@ assert_silent_allow() {
     $'\f'
     $'\xe2\x80\x83\xc2\xa0\xef\xbb\xbf'
   )
-  local audit_lines=('audit-accept' 'audit-grant 3' 'audit-accept-finding 2')
+  local audit_lines=('audit-accept 12 1: by design' 'audit-accept 4083 10: x')
   local tools=(ScheduleWakeup CronCreate RemoteTrigger SendMessage)
   local pad audit_line tool padded tool_input checked=0
   for tool in "${tools[@]}"; do
@@ -98,11 +94,13 @@ assert_silent_allow() {
   [ "$checked" -eq $((${#tools[@]} * ${#pads[@]} * ${#audit_lines[@]})) ]
 }
 
-@test "a prompt that only mentions a line, a malformed spelling, or no keyword in the tool input is allowed silently" {
+@test "a prompt that only mentions a line, a malformed spelling, a retired checkpoint line, or no keyword in the tool input is allowed silently" {
   local row tool_name tool_input
   local rows=(
-    'CronCreate|{"cron":"7 * * * *","prompt":"when the checkpoint pins, the person types audit-grant 2"}'
-    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-grant 11"}'
+    'CronCreate|{"cron":"7 * * * *","prompt":"when the audit parks, the person types audit-accept 12 1: why"}'
+    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-accept 12 1:"}'
+    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-accept"}'
+    'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"audit-grant 3"}'
     'SendMessage|{"to":"peer","message":"CHECKPOINT S2 PR #1: waiting on the audit-accept answer"}'
     'ScheduleWakeup|{"delaySeconds":60,"reason":"r","prompt":"<<autonomous-loop-dynamic>>"}'
   )
@@ -128,7 +126,7 @@ assert_silent_allow() {
   mkdir -p "$BATS_TEST_TMPDIR/hooks/lib"
   cp "$HOOK" "$lone_hook"
   cp "$REPO_ROOT/.claude/hooks/lib/jq-availability.sh" "$BATS_TEST_TMPDIR/hooks/lib/"
-  run bash -c 'printf %s "$1" | "$3" "$2"' _ "$(payload CronCreate '{"cron":"7 * * * *","prompt":"audit-accept"}')" "$lone_hook" "$BASH_BIN"
+  run bash -c 'printf %s "$1" | "$3" "$2"' _ "$(payload CronCreate '{"cron":"7 * * * *","prompt":"audit-accept 12 1: x"}')" "$lone_hook" "$BASH_BIN"
   assert_blocked_by_exit
   grep -qF 'audit-loop-state-lib.sh' <<<"$output"
 
@@ -160,10 +158,10 @@ assert_silent_allow() {
     >"$BATS_TEST_TMPDIR/tree/.gaia/scripts/audit-loop-state-lib.sh"
   # The flood alone, then the flood hiding a whole audit line behind it. The
   # payload goes through a file: it is too long for one argument on Linux.
-  for last_prompt in 'the person types audit-grant 2' 'audit-accept'; do
+  for last_prompt in 'the person types audit-accept 12 1: why' 'audit-accept 12 1: by design'; do
     echo "case: 10000 mentions, then '$last_prompt'"
     jq -cn --arg last "$last_prompt" \
-      '{session_id: "s1", cwd: "/repo", hook_event_name: "PreToolUse", tool_name: "RemoteTrigger", tool_input: {action: "create", body: {name: "n", job_config: {steps: ([range(10000) | {prompt: "step \(.): the person types audit-grant 2"}] + [{prompt: $last}])}}}}' \
+      '{session_id: "s1", cwd: "/repo", hook_event_name: "PreToolUse", tool_name: "RemoteTrigger", tool_input: {action: "create", body: {name: "n", job_config: {steps: ([range(10000) | {prompt: "step \(.): the person types audit-accept 12 1: why"}] + [{prompt: $last}])}}}}' \
       >"$payload_file"
     rm -f "$PARSE_LOG"
     run bash -c 'cat "$1" | "$3" "$2"' _ "$payload_file" "$counting_hook" "$BASH_BIN"

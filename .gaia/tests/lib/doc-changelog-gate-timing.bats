@@ -17,7 +17,7 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   MERGE_WORKFLOW="$REPO_ROOT/wiki/concepts/PR Merge Workflow.md"
   PR_MERGE_RULE="$REPO_ROOT/.claude/rules/pr-merge.md"
-  H_PRE='#### Before the first dispatch'
+  H_PRE='#### Before the first audit'
   H_GATE='## CHANGELOG gate (maintainer-only)'
   H_MERGE='### 4. Merge'
   PRE_LITERAL='[[#CHANGELOG gate (maintainer-only)]]'

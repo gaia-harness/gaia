@@ -4,8 +4,7 @@
 #
 # Each test runs the script in an isolated `git init`'d temp dir whose HEAD
 # sits on a FEATURE branch off `main`, so the merge-base diff carries the
-# branch's own committed files (mirrors resolve-audit-base.bats and
-# pr-merge-audit-check.bats). The resolver reads the roster from the working
+# branch's own committed files (mirrors pr-merge-audit-check.bats). The resolver reads the roster from the working
 # tree's `.gaia/audit-ci.yml`, so a test's config need not be committed; only
 # the CHANGED files it asserts on are committed.
 #
@@ -186,7 +185,7 @@ dispatch_case() {
   dispatch_case "empty diff" write_full_roster "" || return 1
   dispatch_case "bats-only diff under .gaia" write_full_roster code-audit-maintainer-shell \
     .gaia/scripts/tests/resolve-audit-members.bats .gaia/tests/hooks/session-stop.bats || return 1
-  dispatch_case "bats-only diff under .github" write_full_roster code-audit-maintainer-shell .github/audit/tests/post-audit-status.bats || return 1
+  dispatch_case "bats-only diff under .github" write_full_roster code-audit-maintainer-shell .github/audit/tests/resolve-check-base.bats || return 1
   # The adopter roster gives no member a bats glob, so an adopter clone has
   # nobody to dispatch for a bats file.
   dispatch_case "adopter roster, bats-only diff" write_adopter_roster "" .gaia/scripts/tests/usage-flush.bats || return 1
@@ -549,27 +548,6 @@ code-audit-maintainer-shell" ]
   [ "$status" -eq 0 ]
   [ "$output" = "code-audit-frontend
 code-audit-maintainer-shell" ]
-}
-
-@test "committed roster: a apps/web/app change rotates the default member digest" {
-  # The digest measures the branch's own patch against the base reference, so
-  # the sandbox needs an origin carrying `main`. The fixture removes an existing
-  # origin first, and that removal fails under errexit when there is none.
-  . "$BATS_TEST_DIRNAME/../../tests/helpers/catchup-fixture.sh"
-  git -C "$SANDBOX" remote add origin "$BATS_TEST_TMPDIR/placeholder-origin.git"
-  catchup_add_origin "$SANDBOX" main
-  seed_committed_roster
-  stage apps/web/app/routes/x.tsx
-  commit "one"
-  local digest_one digest_two
-  digest_one="$(bash "$THIS_DIRECTORY/../audit-member-digest.sh" --root "$SANDBOX" --member code-audit-frontend)"
-  printf 'y\n' > "$SANDBOX/apps/web/app/routes/x.tsx"
-  git -C "$SANDBOX" add apps/web/app/routes/x.tsx
-  commit "two"
-  digest_two="$(bash "$THIS_DIRECTORY/../audit-member-digest.sh" --root "$SANDBOX" --member code-audit-frontend)"
-  [ -n "$digest_one" ]
-  [ -n "$digest_two" ]
-  [ "$digest_one" != "$digest_two" ]
 }
 
 # ---------- the release-change skip ------------------------------------------

@@ -1,8 +1,0 @@
-{
-  "schema": 1,
-  "id": "m-window",
-  "bundle": "after",
-  "run": 2,
-  "cost_usd": 0,
-  "findings_sidecar": true
-}

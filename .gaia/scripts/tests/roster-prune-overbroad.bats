@@ -37,7 +37,6 @@ make_fixture() {
   copy_from_head .gaia/scripts/verify-audit-roster-dialect.sh "$fixture"
   copy_from_head .gaia/scripts/verify-audit-roster-keys.sh "$fixture"
   copy_from_head .gaia/scripts/verify-audit-roster-coverage.sh "$fixture"
-  copy_from_head .gaia/scripts/write-audit-remits.sh "$fixture"
   copy_from_head .claude/hooks/lib/audit-scope.sh "$fixture"
   copy_from_head .claude/hooks/lib/audit-machinery.sh "$fixture"
   cat >"$fixture/.gaia/audit-ci.yml"
@@ -61,7 +60,6 @@ make_fixture() {
     printf -- '---\nname: %s\n---\n\n# %s\n\n## Remit and self-skip\n\nYou own things.\n' "$member" "$member" \
       >"$fixture/.claude/agents/$member.md"
   done
-  bash "$fixture/.gaia/scripts/write-audit-remits.sh" --root "$fixture" --config "$fixture/.gaia/audit-ci.yml" >/dev/null
   git init -q "$fixture"
   for tracked in "$@"; do
     mkdir -p "$fixture/$(dirname "$tracked")"

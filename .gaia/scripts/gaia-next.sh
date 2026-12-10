@@ -40,8 +40,7 @@
 #
 # Skips apply in an unattended run only (autonomy_active or
 # autonomy_session_headless in autonomy-lib.sh), except a branch another live
-# Claude session holds, a branch whose pending audit checkpoint is a hand-off
-# from this session whenever the band handoff does not answer first, and a pull
+# Claude session holds, and a pull
 # request whose branch holds a give-up record from this session with the PR's
 # head and last-updated time unchanged (gaia-next-give-up-lib.sh owns the rule),
 # which are skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
@@ -269,10 +268,6 @@ pick() {
     git -C "$tree_root" show-ref --verify --quiet "refs/heads/$branch" || continue
     if holder="$(foreign_session_pid "$branch")"; then
       skip "pr #$number" "its worktree is locked by a live Claude session (pid $holder)"
-      continue
-    fi
-    if gaia_next_handoff_skip "$main_root" "$branch"; then
-      skip "pr #$number" "a hand-off checkpoint from this session; it continues in a fresh session"
       continue
     fi
     if gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at"; then

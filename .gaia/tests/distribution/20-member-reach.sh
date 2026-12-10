@@ -13,9 +13,6 @@
 #      script plans no member at all.
 #   2. The dispatch resolver names the default and shell members for the infra
 #      diff.
-#   3. The scope command, taken literally from the frontend agent file, names
-#      web lenses for web paths, none for the library or infra, and security for
-#      every path including the Terraform and shell files.
 #
 # Layer 0: needs host pnpm and network access to install the scaffold that
 # supplies tsc and vitest.
@@ -114,34 +111,4 @@ commit_staged 'web: add a panel'
   || { fail "the web member's typecheck did not run exactly once for the web commit"; exit 1; }
 log "commit gate: library failure and fix, web check, infra plans nothing: OK"
 
-# --- 3. Scope lenses from the agent file's own command -----------------------
-
-SCOPE_COMMAND="$(grep -m1 '^<root>/\.gaia/scripts/audit-resolve-scope\.sh ' "$STAGING/.claude/agents/code-audit-frontend.md")"
-[ -n "$SCOPE_COMMAND" ] \
-  || { fail "the frontend agent file carries no literal scope command"; exit 1; }
-SCOPE_COMMAND="${SCOPE_COMMAND//<root>/$FIXTURE}"
-SCOPE_COMMAND="${SCOPE_COMMAND//<expected-tree>/$(git -C "$FIXTURE" rev-parse 'HEAD^{tree}')}"
-SCOPE_OUTPUT="$(cd "$FIXTURE" && bash -c "$SCOPE_COMMAND" </dev/null 2>"$WORK/scope.err")" \
-  || { cat "$WORK/scope.err" >&2; fail "the agent file's scope command failed on the fixture"; exit 1; }
-
-WEB_LENSES='react-patterns,translation,accessibility,project-specific-rules,security'
-has_scope_line() {
-  grep -qxF -- "$1" <<<"$SCOPE_OUTPUT" \
-    || { printf '%s\n' "$SCOPE_OUTPUT" >&2; fail "the scope output lacks: $1"; exit 1; }
-}
-has_scope_line "LENSES=apps/web/app/panel.tsx"$'\t'"$WEB_LENSES"
-has_scope_line "LENSES=packages/kit/src/index.ts"$'\t'security
-has_scope_line "LENSES=infra/main.tf"$'\t'security
-has_scope_line "LENSES=infra/run.sh"$'\t'security
-scope_line_has_web_lenses() {
-  awk -v path="$1" 'index($0, "LENSES=") && index($0, path) && index($0, "react-patterns") { found = 1 }
-    END { exit !found }' <<<"$SCOPE_OUTPUT"
-}
-if scope_line_has_web_lenses 'packages/kit'; then
-  fail "the library path took web lenses"; exit 1
-fi
-if scope_line_has_web_lenses 'infra/'; then
-  fail "an infra path took web lenses"; exit 1
-fi
-
-pass "member reach: hook checks per owner, resolver members and web-only lenses hold on the crossed fixture"
+pass "member reach: hook checks per owner and resolver members hold on the crossed fixture"

@@ -647,15 +647,3 @@ commit_many() {
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | tr -d ' ')" = "300" ]
 }
-
-# ---------------------------------------------------------------------------
-# Registration
-# ---------------------------------------------------------------------------
-
-@test "a change to this library resets every member's anchor as a global rule" {
-  # shellcheck source=.claude/hooks/lib/audit-rules-changed.sh
-  . "$REPO_ROOT/.claude/hooks/lib/audit-rules-changed.sh"
-  run audit_rules_reset_for code-audit-frontend <<<".claude/hooks/lib/audit-branch-patch.sh"
-  [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'global\t.claude/hooks/lib/audit-branch-patch.sh')" ]
-}

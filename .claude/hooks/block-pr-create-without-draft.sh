@@ -8,7 +8,7 @@
 # WHY DRAFT-FIRST. Reviewers should be notified when a pull request is actually
 # ready, and in a GAIA project that moment is the audit posting its GAIA-Audit
 # success status. So a PR starts as a draft and the status posters
-# (post-audit-status.sh, the bypass stamp, the wiki CLI's land step) flip it to
+# (`gaia audit run`, the bypass stamp, the wiki CLI's land step) flip it to
 # ready right after the status lands; a refusal posts `failure` and converts it
 # back to draft. A PR opened ready would notify reviewers before any audit ran.
 #

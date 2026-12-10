@@ -5,8 +5,8 @@
 #   audit_post_bypass_status <pr-number> <head-sha> <description>
 #
 # Branch protection that requires GAIA-Audit waits on that context for every
-# pull request, including the ones no Code Audit Team member is dispatched
-# for. post-audit-status.sh posts it only off a member marker, so a pull
+# pull request, including the ones a bypass clears without an audit. The
+# audit driver (`gaia audit run`) posts it only for an audit it ran, so a pull
 # request cleared by a bypass would wait forever without this. The caller
 # decides that a bypass applies; this file only posts, and it posts exactly
 # the description it is given.

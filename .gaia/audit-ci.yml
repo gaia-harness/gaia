@@ -2,10 +2,10 @@
 # GAIA ships this file; adopters edit values to tune behavior.
 # The local audit reads it on every run.
 
-# Code Audit Team roster. Each entry maps file-globs to a specialized auditor
-# member; the dispatch resolver (.gaia/scripts/resolve-audit-members.sh) reads
-# this list, and the shared GAIA-Audit gate requires a per-member clearance for
-# every member a diff dispatches. Every member, the default included, declares
+# Code Audit Team roster. Each entry maps file-globs to a routing label (a
+# member name); the resolver (.gaia/scripts/resolve-audit-members.sh) reads
+# this list, and the PR merge gate's bypasses and the light router take its
+# answer for the files a diff changes. Every member, the default included, declares
 # its own domain here: a claimant's globs are matched first, first-match-wins
 # over roster order; the default's globs are evaluated only after every
 # claimant has failed to match. Exactly one entry carries `default: true`.
@@ -21,8 +21,8 @@
 # clone audits only adopter-audience surfaces.
 #
 # Light review is opt-in per member through three optional keys placed after
-# `globs:`: `light_review: true` lets a small delta since the member's last
-# full review or refusal route to a cheaper reviewer; `light_line_cap` is the
+# `globs:`: `light_review: true` lets a small diff take the specialist
+# audit's light route; `light_line_cap` is the
 # changed-line budget for that route (a positive integer, never above 50, the
 # ceiling the router clamps to); and `light_hard_full` lists the member's own
 # globs that always route to a full review. Keys are snake_case so the roster readers end the `globs:` list on
@@ -234,31 +234,16 @@ auditors:
       - ".gaia/react-doctor-version"
       - ".claude/settings.json"
       - ".github/CODEOWNERS"
-      - ".claude/agents/code-audit-*.md"
-      # The off-thread audit orchestrator the main thread dispatches: it runs the
-      # rounds the members gate, so a change to it changes what the gate trusts.
-      - ".claude/agents/audit-loop-unit.md"
-      # The light reviewer whose verdict the light-marker script turns into a
-      # clearance: a change to it changes what a light review is trusted to
-      # vouch for.
-      - ".claude/agents/audit-light-reviewer.md"
-      # The rule specialist the frontend member dispatches: a change to it
-      # changes what a frontend clearance vouches for.
-      - ".claude/agents/audit-rule-specialist.md"
-      # The refuter the frontend member dispatches: a change to it changes what
-      # a frontend clearance vouches for.
+      # The refuter the audit driver dispatches: a change to it changes which
+      # findings survive a refutation.
       - ".claude/agents/audit-refuter.md"
-      # The refuter branch-point reference: a .md under the machinery prefix
-      # needs an owner and no *.sh glob reaches it.
-      - ".claude/hooks/lib/audit-frontend-refuter.md"
       # The read-only judge /gaia-fitness dispatches: its reply is written to
       # disk and classified, so a change to it changes what that pass reports.
       - ".claude/agents/fitness-judge.md"
       # GAIA's own fitness suppressions, read by the lint CI runs over the
       # harness: widening it quietly waives an enforced finding.
       - ".claude/gaia-fitness.json"
-      # The two maintainer members' shared report, handshake and sidecar
-      # protocol.
+      # The audit finding vocabulary: the severity tiers and holistic classes.
       # It sits under the `.claude/hooks/lib/**` machinery prefix, so every
       # machinery path needs an owner, and no `*.sh` glob reaches a `.md`.
       - ".claude/hooks/lib/audit-member-protocol.md"
@@ -274,43 +259,20 @@ auditors:
     # a merge is allowed, so the budget a cheap reviewer may vouch for is
     # smaller than for app source.
     light_line_cap: 30
-    # The merge gate, the clearance and disposition writers, the fix verifier
-    # and the light router itself: a one-line edit to any of them changes what
-    # the gate trusts, so none routes to a cheap reviewer whatever its size.
+    # The merge gate, the PR review recorder, the fix verifier and the light
+    # router itself: a one-line edit to any of them changes what the gate
+    # trusts, so none routes to a cheap reviewer whatever its size.
     light_hard_full:
       - ".claude/hooks/pr-merge-audit-check.sh"
-      - ".claude/hooks/post-audit-status.sh"
-      - ".claude/hooks/lib/post-audit-status-gates.sh"
-      - ".claude/hooks/audit-loop-bound.sh"
-      - ".gaia/scripts/audit-write-clearance.sh"
-      - ".gaia/scripts/audit-write-clearance-args.sh"
-      - ".gaia/scripts/audit-write-clearance-gates.sh"
-      - ".gaia/scripts/audit-write-clearance-accounting.sh"
-      - ".gaia/scripts/audit-write-clearance-publish.sh"
-      - ".gaia/scripts/audit-write-clearance-ledger.sh"
-      - ".gaia/scripts/audit-dispositions-check.sh"
-      - ".gaia/scripts/audit-dispositions-grade-lib.sh"
-      - ".gaia/scripts/audit-dispositions-snapshot-lib.sh"
-      - ".gaia/scripts/audit-veto-lib.sh"
-      - ".gaia/scripts/audit-veto-spans-lib.sh"
-      - ".gaia/scripts/audit-loop-stop-lib.sh"
       - ".gaia/scripts/audit-triage-lib.sh"
-      - ".gaia/scripts/audit-gate-owed.sh"
-      - ".gaia/scripts/audit-pr-sections-lib.sh"
-      - ".gaia/scripts/audit-pr-sections-publish.sh"
-      - ".gaia/scripts/audit-recorded-decision-lib.sh"
-      - ".gaia/scripts/audit-record-residual-lib.sh"
-      - ".gaia/scripts/audit-decided-unattended-lib.sh"
       - ".gaia/scripts/pr-body-sections-lib.sh"
       - ".gaia/scripts/pr-review-record.sh"
       - ".gaia/scripts/pr-review-record-lib.sh"
-      - ".gaia/scripts/filing-outcomes-lib.sh"
       - ".gaia/scripts/audit-fix-verify.sh"
       - ".gaia/scripts/audit-fix-verify-state-lib.sh"
       - ".gaia/scripts/audit-fix-verify-check-lib.sh"
       - ".gaia/scripts/audit-fix-verify-tests-lib.sh"
       - ".gaia/scripts/audit-light-route.sh"
-      - ".gaia/scripts/audit-light-mark.sh"
       - ".claude/hooks/lib/audit-light-route-lib.sh"
       - ".claude/hooks/lib/audit-member-protocol.md"
     audience: maintainer
@@ -334,6 +296,9 @@ auditors:
       # Frozen app sources the determinism classifier suite classifies, stored
       # under a suffix so no app tooling loads them.
       - ".gaia/cli/src/classifier/fixtures/**"
+      # A recorded audit summary comment the codify tally parses: its contents
+      # decide what the tally's finding counts prove.
+      - ".gaia/cli/src/codify/__tests__/fixtures/**"
       # The CLI build/config surface beside src/: the bundle build scripts and
       # runtime deps (package.json), the build config (tsconfig*.json), and
       # the CLI's own
@@ -528,8 +493,6 @@ unowned:
   - ".gaia/tests/**/*.json"
   - ".gaia/tests/**/*.tsv"
   - ".gaia/tests/**/*.yml"
-  # Replay and planted-violation patches: input data executed by nothing.
-  - ".gaia/tests/**/*.patch"
   # Trimmed Claude Code transcript fixtures the measurement and recall suites
   # read: input data executed by nothing.
   - ".gaia/tests/**/*.jsonl"

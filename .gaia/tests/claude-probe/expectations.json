@@ -392,16 +392,16 @@
       "cited_run": null
     },
     {
-      "id": "fl-root-code-audit-frontend",
+      "id": "fl-root-audit-refuter",
       "launch": "root",
       "kind": "agent",
-      "subject": ".claude/agents/code-audit-frontend.md",
+      "subject": ".claude/agents/audit-refuter.md",
       "expand": null,
       "trigger": "session_start",
       "expect": "available",
       "signal": "stream_json_init",
       "floor": true,
-      "source": "SPEC floor (code-audit-frontend spawnable from a root session); claude-mechanics:Q4",
+      "source": "SPEC floor (audit-refuter spawnable from a root session); claude-mechanics:Q4",
       "cited_run": null
     },
     {
@@ -1497,16 +1497,16 @@
       "cited_run": null
     },
     {
-      "id": "fl-worktree-code-audit-frontend",
+      "id": "fl-worktree-audit-refuter",
       "launch": "worktree",
       "kind": "agent",
-      "subject": ".claude/agents/code-audit-frontend.md",
+      "subject": ".claude/agents/audit-refuter.md",
       "expand": null,
       "trigger": "session_start",
       "expect": "available",
       "signal": "stream_json_init",
       "floor": true,
-      "source": "SPEC floor (code-audit-frontend spawnable from a worktree session, where the merge gate runs); claude-mechanics:Q8",
+      "source": "SPEC floor (audit-refuter spawnable from a worktree session, where the merge gate runs); claude-mechanics:Q8",
       "cited_run": null
     },
     {

@@ -606,7 +606,6 @@ GAP_TESTS='.gaia/scripts/tests/shell-lint.bats|the gate invokes every folded gua
 .gaia/scripts/tests/check-main-root-derivation.bats|real repo: all three scans are clean against tracked source
 .gaia/scripts/tests/branch-name-lib.bats|no instruction surface spells a GAIA branch literal for git to create
 .gaia/tests/hooks/usage-capture.bats|registration: the rooting, scope-manifest, and cwd-relative-load gates pass
-.gaia/scripts/tests/audit-dirty-tree-posture.bats|
 .gaia/tests/lib/audit-ci-shards.bats|W10: the apt step'"'"'s shard list equals the exchange groups that need zsh or a YAML parser'
 
 # bats test_tags=whole-tree,protected
@@ -637,7 +636,7 @@ GAP_TESTS='.gaia/scripts/tests/shell-lint.bats|the gate invokes every folded gua
     fi
     checked=$((checked + 1))
   done <<<"$GAP_TESTS"
-  [ "$checked" -eq 6 ]
+  [ "$checked" -eq 5 ]
 }
 
 # The source suite enumerates the tracked tree inside a test body. Whichever

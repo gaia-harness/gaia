@@ -1,6 +1,6 @@
 ---
 name: gaia-codify
-description: Drafts a guard (deterministic check, skill, or path-scoped rule) for a recurring code-audit finding class, with approval. Reviews recurring Code Audit Team findings and drafts the lowest-context-weight form into the working tree.
+description: Drafts a guard (deterministic check, skill, or path-scoped rule) for a recurring code-audit finding class, with approval. Reviews recurring audit findings and drafts the lowest-context-weight form into the working tree.
 disable-model-invocation: true
 ---
 

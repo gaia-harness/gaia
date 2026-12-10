@@ -6,35 +6,29 @@
 #
 # The shape of the defect this guards: the terminal action is restated on
 # several prose surfaces, and one of them states a DIFFERENT ending on purpose:
-# the pre-merge audit gate (stop and surface, never inline fallback, because a
-# Code Audit Team member's clearance marker is that member's own attestation).
-# The worthiness step departs too, halting rather than letting its caller grade
-# its own code inline.
-# An undeclared deliberate exception is worse than drift: the safe-looking
-# reading of an unexplained difference is that the agreeing sites are right and
-# the odd one is stale, and acting on that turns a fail-closed merge gate into
-# an orchestrator that reviews on a member's behalf and merges.
+# the worthiness step halts rather than letting its caller grade its own code
+# inline. An undeclared deliberate exception is worse than drift: the
+# safe-looking reading of an unexplained difference is that the agreeing sites
+# are right and the odd one is stale.
 #
 # The general ending lives in the always-loaded subagent dispatch rule and the
 # owner page, so a surface that agrees with it does not restate it (the single
 # source of truth rule). A surface states an ending only to depart from it, or
-# to add a consequence specific to that surface (what the inline work records,
-# what it reads); the roster below is those surfaces plus the two owners.
+# to add a consequence specific to that surface; the roster below is those
+# surfaces.
 #
 # So the assertions come in two halves. The roster half derives the set of
 # surfaces stating a terminal action FROM THE TREE rather than restating it, so
 # a further surface added with a third ending stops the suite instead of being
 # silently uncovered, and a surface that drops the statement stops it too. The
-# declaration half pins that the owner page states the general ending once, that
-# it admits the merge gate's exception rather than asserting uniformity, and
-# that the merge gate declares its own departure and names the reason.
+# declaration half pins that the owner page states the general ending once and
+# admits the worthiness step's exception rather than asserting uniformity, and
+# that the worthiness step declares its own departure and names the owner.
 #
 # Derivation, and why by phrase. No machine-readable artifact enumerates these
 # surfaces; the coupling is prose-to-prose. The marker is the terminal-statement
 # phrasing itself (`second consecutive no-op`, and the shorter `second no-op`),
-# which is what a surface has to write to state an ending at all. Every surface
-# spells it one of those two ways on purpose: a third spelling reads as prose
-# and derives as nothing, so the marker is part of the contract. A short read
+# which is what a surface has to write to state an ending at all. A short read
 # is the hazard the bats-assertion rule names, so the roster test reconciles in
 # BOTH directions and fails on an empty derivation rather than passing over one.
 #
@@ -45,38 +39,26 @@
 #     from the present-tense prose rules generally, and a past ending recorded
 #     there is not a claim about current behaviour.
 #
-# Honest limit: this pins what the surfaces SAY, never what an orchestrator
-# does when a member no-ops twice. There is no oracle for the second thing, and
-# the class this defect belongs to (a claim in prose about behaviour living in
-# another file) is why `wiki/concepts/Audit Round Procedure.md`'s fix loop carries a
-# sweep-by-the-claim procedure rather than a check.
+# Honest limit: this pins what the surfaces SAY, never what a caller does when
+# an agent no-ops twice. There is no oracle for the second thing.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
-#
-# `.gaia/tests/` is out of `wiki-style.md`'s scope entirely and release-
-# excluded, so a GitHub reference in this header would be correct here; there
-# is none because the tree, not an issue, is this suite's subject.
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
 
   # The owner of the general terminal action.
-  OWNER_RELATIVE_PATH='wiki/concepts/Code Review Audit Agent.md'
-  # The one surface that departs from it, deliberately.
-  GATE_RELATIVE_PATH='wiki/concepts/Audit Round Procedure.md'
+  OWNER_RELATIVE_PATH='wiki/concepts/Workflow Doctrine.md'
   OWNER="$ROOT/$OWNER_RELATIVE_PATH"
-  GATE="$ROOT/$GATE_RELATIVE_PATH"
+  # The one surface that departs from it, deliberately.
+  WORTHINESS_RELATIVE_PATH='.claude/skills/gaia/references/worthiness-step.md'
+  WORTHINESS="$ROOT/$WORTHINESS_RELATIVE_PATH"
 
   # Every surface expected to state a terminal action. The roster test
   # reconciles this against the tree in both directions.
   ROSTER=(
-    '.claude/agents/code-audit-frontend.md'
-    '.claude/hooks/lib/audit-frontend-refuter.md'
-    '.claude/skills/gaia/references/security-writer.md'
     '.claude/skills/gaia/references/worthiness-step.md'
     '.claude/rules/subagent-dispatch.md'
-    'wiki/concepts/Code Review Audit Agent.md'
-    'wiki/concepts/Audit Round Procedure.md'
   )
 
   TERMINAL_REGEX='second( consecutive)? no-op'
@@ -199,45 +181,31 @@ terminal_segments() {
   }
 }
 
-@test "the merge gate's terminal statement does not fall back inline" {
-  local lines
-  lines="$(terminal_segments "$GATE")"
-  [ -n "$lines" ] || { echo "no terminal statement read in ${GATE_RELATIVE_PATH}" >&2; return 1; }
-  grep -qi -- 'inline' < <(printf '%s\n' "$lines") && {
-    echo "${GATE_RELATIVE_PATH}'s terminal statement now names an inline ending, which is the substitution the marker gate refuses:" >&2
-    printf '%s\n' "$lines" | grep -i -- 'inline' >&2
-    return 1
-  }
-  grep -qF -- 'stop and surface to the operator' "$GATE"
-}
-
 # --- The declaration: one owner, admitted exceptions ------------------------
 
 @test "the owner page states the general terminal action and claims ownership of it" {
-  grep -qF -- 'The terminal action, stated once' "$OWNER"
-  grep -qF -- 'this page owns the general rule' "$OWNER"
+  grep -qF -- '### The terminal action' "$OWNER"
+  grep -qF -- 'this section owns the general rule' "$OWNER"
   grep -qFi -- 'inline fallback wherever the caller may legitimately do the work itself' "$OWNER"
 }
 
-@test "the owner page admits the merge gate's exception and states its reason" {
-  grep -qF -- 'Some surfaces depart from that ending, on purpose' "$OWNER"
-  grep -qF -- '[[Audit Round Procedure]]' "$OWNER"
+@test "the owner page admits the worthiness step's exception and states its reason" {
+  grep -qF -- "$WORTHINESS_RELATIVE_PATH" "$OWNER"
   # The reason, not merely the fact. Without it a reader cannot tell a
   # deliberate exception from an unmaintained one, which is the whole defect.
-  grep -qF -- "own attestation" "$OWNER"
+  grep -qF -- 'an absent verdict is not a keep' "$OWNER"
 }
 
 @test "the owner page no longer asserts a uniform ending across every surface" {
   grep -qF -- 'the same one-retry-then-inline-fallback shape' "$OWNER" && {
-    echo "${OWNER_RELATIVE_PATH} asserts uniformity it does not have; the merge gate does not take that ending" >&2
+    echo "${OWNER_RELATIVE_PATH} asserts uniformity it does not have; the worthiness step does not take that ending" >&2
     return 1
   }
   return 0
 }
 
-@test "the merge gate declares its departure as deliberate and names the owner" {
-  grep -qF -- 'departs from the general contract deliberately' "$GATE"
-  grep -qF -- '[[Code Review Audit Agent]]' "$GATE"
-  grep -qF -- "own attestation" "$GATE"
-  grep -qF -- 'fail-closed' "$GATE"
+@test "the worthiness step declares its departure as deliberate and names the owner" {
+  grep -qF -- 'This departs from the general inline ending' "$WORTHINESS"
+  grep -qF -- "\`${OWNER_RELATIVE_PATH}\`" "$WORTHINESS"
+  grep -qF -- 'an absent verdict is not a keep' "$WORTHINESS"
 }

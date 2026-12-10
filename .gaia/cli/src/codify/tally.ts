@@ -2,8 +2,9 @@
  * `gaia codify-tally` - the deterministic, TTL-bounded recurrence tally for the
  * policy-memory loop.
  *
- * Resolves the rolling 90-day merged-PR window via `gh`, extracts each PR's
- * machine-readable findings block, counts distinct PRs per `finding_class` at
+ * Resolves the rolling 90-day merged-PR window via `gh`, extracts the findings
+ * each PR's comments carry (the audit driver's summary comment, or a legacy
+ * block on a PR merged before it), counts distinct PRs per `finding_class` at
  * any severity, drops classes a promoted rule already covers or a decline
  * (committed store or legacy ledger) suppresses, and prints the candidate
  * list, the classes a decline suppresses (`team_declined`) and the classless
@@ -42,7 +43,7 @@ import {coveredClassesFromRules} from './covered-classes.js';
 import {loadDeclineSources} from './decline-suppression.js';
 import type {DeclineSources} from './decline-suppression.js';
 import {TALLY_SCHEMA_VERSION} from './material-rise.js';
-import {parseFindingsBlock} from './parse-findings-block.js';
+import {parsePrFindings} from './parse-findings-block.js';
 import {resolveCodifyRoot} from './state-dir.js';
 import {evaluateTriggers} from './triggers.js';
 import type {CodifyTrigger} from './triggers.js';
@@ -142,9 +143,10 @@ type GhPr = {
 
 // tally-semantics:start
 // Findings the audit chose not to fix are not recurrence evidence, so the
-// tally skips the two PR-body sections `audit-dispositions-check.sh
-// pr-sections` renders for them (its bats suite pins both line shapes). A
-// waive for another member's remit and a filed finding still count.
+// tally skips the two PR-body sections the old audit loop rendered for them,
+// on PRs merged before the audit driver replaced it. A waive for another
+// member's remit and a filed finding still count. The driver writes neither
+// section; its refuted findings are dropped by `parseAuditFindings` instead.
 //
 // Honest limit: the body is the PR author's text, not a trusted comment, so an
 // author can hand-write a section that hides findings on their own PR. It
@@ -153,8 +155,8 @@ const WAIVED_HEADING = '## Waived below triage threshold (not filed)';
 const ACCEPTED_HEADING = '## Accepted residuals (recorded, not fixed)';
 const WAIVED_LINE_PATTERN = /^- (?<path>.+?):\d+ (?<findingClass>[\w./-]+): /u;
 
-// The block's default area tag is the finding path's directory
-// (`audit-write-findings.sh`), so that is what a body entry is matched on.
+// A legacy block's default area tag was the finding path's directory, so that
+// is what a body entry is matched on.
 const directoryOf = (filePath: string): string => {
   const slash = filePath.lastIndexOf('/');
 
@@ -227,7 +229,7 @@ const parseGhPr = (value: unknown): GhPr | null => {
     if (typeof comment === 'object' && comment !== null) {
       const {authorAssociation, body} = comment as Record<string, unknown>;
 
-      // Findings blocks are posted under the merging maintainer's own gh
+      // Findings comments are posted under the auditing maintainer's own gh
       // login, so the write-access associations cover every real producer.
       // On a public repository anyone can comment, and the block's in-band
       // `auditor` field is self-declared, so any other association could
@@ -280,25 +282,25 @@ const withoutDisposed = (
 // block from the SAME auditor supersedes its own earlier one (a re-run audit
 // supersedes an earlier run), while blocks from DIFFERENT auditors on the
 // same PR both survive. The merged record flattens every auditor's surviving
-// findings in Map insertion order (gh's chronological comment order), less
-// the findings the PR body disposes of. A PR with at least one parseable block
-// (even one with an empty findings array, or one the body empties) is
+// findings in Map insertion order (gh's chronological comment order), less,
+// on a legacy PR only (`isLegacy`), the findings the PR body disposes of. A PR
+// with at least one parseable block (even one with an empty findings array, or
+// one a legacy PR's body empties) is
 // "audited": this is the predicate `audited_pr_count` counts. Returns null
 // when no comment carries a parseable block.
 const recordFromGhPr = (pr: GhPr): null | TallyPrRecord => {
   const byAuditor = new Map<string, TallyPrRecord['findings']>();
+  const {blocks, isLegacy} = parsePrFindings(
+    pr.comments.map((comment) => comment.body)
+  );
 
-  for (const comment of pr.comments) {
-    const block = parseFindingsBlock(comment.body);
-
-    if (block !== null) byAuditor.set(block.auditor, block.findings);
-  }
+  for (const block of blocks) byAuditor.set(block.auditor, block.findings);
 
   if (byAuditor.size === 0) return null;
 
   return {
     findings: [...byAuditor.values()].flatMap((findings) =>
-      withoutDisposed(findings, pr.disposed)
+      isLegacy ? withoutDisposed(findings, pr.disposed) : findings
     ),
     pr_number: pr.number,
   };

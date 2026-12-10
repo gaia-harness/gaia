@@ -1,12 +1,9 @@
 #!/usr/bin/env bats
-# Citation check for the three audit-gate pages: the merge runbook
-# (`wiki/concepts/PR Merge Workflow.md`), the round procedure
-# (`wiki/concepts/Audit Round Procedure.md`) and the gate reference
-# (`wiki/concepts/Audit Gate Reference.md`).
+# Citation check for the merge runbook (`wiki/concepts/PR Merge Workflow.md`).
 #
 # Why this suite exists. Rules, skills, commands, agents, hook deny text, script
-# error output and wiki pages cite a heading on one of these pages by wikilink
-# (`[[Audit Round Procedure#Light routing]]`) or by repo path plus a heading
+# error output and wiki pages cite a heading on this page by wikilink
+# (`[[PR Merge Workflow#Run the audit]]`) or by repo path plus a heading
 # (`wiki/concepts/PR Merge Workflow.md` followed by a backticked `#### ...`
 # heading, a quoted `"### ..."`, a parenthesized `("...")`, or a bare
 # `, #### ...`). Nothing else reads those citations, so a page split or a
@@ -32,7 +29,7 @@
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
-  PAGE_NAMES='PR Merge Workflow|Audit Round Procedure|Audit Gate Reference'
+  PAGE_NAMES='PR Merge Workflow'
   # The trees that carry citations. `.gaia/scripts/tests/` holds fixtures that
   # name the pages as data, not consumers that cite them.
   CITING_PATHSPEC=(.claude/rules .claude/skills .claude/commands .claude/agents .claude/hooks .gaia/scripts wiki
@@ -114,7 +111,7 @@ tracked_citing_files() {
 }
 
 # bats test_tags=whole-tree
-@test "every citation of a heading on the three pages resolves to a heading on the named page" {
+@test "every citation of a heading on the merge runbook resolves to a heading on it" {
   local citations unresolved
   citations="$(tracked_citing_files | extract_citations "$ROOT")"
   [ -n "$citations" ] || { printf 'the extractor read no citations\n' >&2; return 1; }

@@ -1,8 +1,7 @@
 /**
  * Strategy: hermetic fixture trees under `mkdtempSync`, a synthetic manifest,
  * and a synthetic regeneration program (a small `sh` script the test writes).
- * Never spawns the real `write-audit-remits.sh`; that script's own behavior
- * is covered by its bats suite.
+ * Never spawns a shipped regeneration program.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';

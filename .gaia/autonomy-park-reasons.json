@@ -7,23 +7,13 @@
       "headline": "A run on this pull request has a question only you can answer.",
       "resume": "Answer it in an interactive Claude Code session on this branch.",
       "requires_pr": false,
-      "grant_line": false,
       "requires_detail": true
-    },
-    "audit-checkpoint": {
-      "summary": "an audit checkpoint",
-      "headline": "The audit reached its round limit and needs your go-ahead.",
-      "resume": "Run the audit again from the checkout that holds this branch.",
-      "requires_pr": true,
-      "grant_line": false,
-      "requires_detail": false
     },
     "audit": {
       "summary": "an audit that did not clear this PR",
       "headline": "The audit stopped on this pull request and needs you.",
       "resume": "The rest of what needs you is in the audit summary comment.",
       "requires_pr": true,
-      "grant_line": false,
       "requires_detail": false
     },
     "merge-ready": {
@@ -31,7 +21,6 @@
       "headline": "The audit cleared this pull request.",
       "resume": "Review it and merge it when you are ready.",
       "requires_pr": true,
-      "grant_line": false,
       "requires_detail": false
     }
   }

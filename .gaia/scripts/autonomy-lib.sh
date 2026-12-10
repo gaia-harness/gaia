@@ -11,10 +11,8 @@
 # .gaia or .gaia/local above it), a file that is not exactly the documented
 # object, `enabled: false`, a past `expires_at`, a main
 # checkout that cannot be resolved, and a missing jq all read as not
-# autonomous, never as an error. The two audit budget fields are the exception
-# to "exactly": missing, non-integer or negative reads as 0 and the file stays
-# valid. The two usage line fields are known keys that never make the file
-# malformed: a missing or invalid one reads as 90, and they read whatever the
+# autonomous, never as an error. The two usage line fields are the exception
+# to "exactly": they are known keys that never make the file malformed: a missing or invalid one reads as 90, and they read whatever the
 # switch says. Expiry is read against the clock on every call; nothing is cached.
 #
 # autonomy_file [directory]
@@ -24,8 +22,7 @@
 #   Returns 0 when the switch is live, 1 otherwise. Prints nothing.
 # autonomy_field <name> [directory]
 #   Prints one validated field of a live switch: enabled, expires_at
-#   (YYYY-MM-DDTHH:MM:SSZ), may_merge (true|false), audit_extra_units_per_pr or
-#   audit_units_pool (a whole number). Returns 1, printing nothing, when the
+#   (YYYY-MM-DDTHH:MM:SSZ) or may_merge (true|false). Returns 1, printing nothing, when the
 #   switch is not live, and 2 for an unknown name.
 # autonomy_usage_line <five_hour|seven_day> [directory]
 #   Prints the usage line for that window: a whole number from 1 to 100, or 90
@@ -47,8 +44,7 @@
 #   the main checkout cannot be resolved.
 # autonomy_log_decision <session_id> <branch> <header> <option> [directory]
 #   Appends one line to the decision log: {time (ISO-8601 UTC), session_id,
-#   branch, header, option}. Its callers are hooks: the gate,
-#   audit-loop-bound.sh for an audit budget spend, and
+#   branch, header, option}. Its callers are hooks: the gate and
 #   pr-merge-audit-check-unattended.sh for an unattended merge; the
 #   protected-folder guard denies Claude's own writes. Returns 1, writing nothing, when the main checkout
 #   cannot be resolved, jq is missing, the log or its folder is a symlink, or
@@ -85,7 +81,7 @@ autonomy_file() {
 }
 
 # The keys the file may hold; any other key makes the whole file unreadable.
-_autonomy_allowed_keys='["enabled","expires_at","may_merge","audit_extra_units_per_pr","audit_units_pool","usage_line_five_hour","usage_line_seven_day"]'
+_autonomy_allowed_keys='["enabled","expires_at","may_merge","usage_line_five_hour","usage_line_seven_day"]'
 
 # _autonomy_placed_file [directory]: print the file's path when it sits where
 # the placement rule says, else return 1.
@@ -107,14 +103,13 @@ _autonomy_placed_file() {
 }
 
 # _autonomy_read [directory]: print the live switch as one tab-separated line,
-# "<enabled> <expires_at> <may_merge> <extra units> <units pool>", or return 1.
+# "<enabled> <expires_at> <may_merge>", or return 1.
 _autonomy_read() {
   local file record
   file=$(_autonomy_placed_file "${1:-$PWD}") || return 1
   command -v jq >/dev/null 2>&1 || return 1
   # The round trip through todate rejects a well-shaped but impossible date.
   record=$(jq -r --argjson allowed "$_autonomy_allowed_keys" '
-    def whole_or_zero: if type == "number" and . == floor and . >= 0 then . else 0 end;
     if type != "object" then empty
     elif (keys - $allowed) != [] then empty
     elif (.enabled | type) != "boolean" or (.may_merge | type) != "boolean" or (.expires_at | type) != "string" then empty
@@ -122,10 +117,10 @@ _autonomy_read() {
     else (.expires_at | try fromdateiso8601 catch null) as $expiry
       | if $expiry == null or ($expiry | todate) != .expires_at then empty
         elif .enabled != true or $expiry <= now then empty
-        else [.enabled, .expires_at, .may_merge, (.audit_extra_units_per_pr | whole_or_zero), (.audit_units_pool | whole_or_zero)] | map(tostring) | @tsv
+        else [.enabled, .expires_at, .may_merge] | map(tostring) | @tsv
         end
     end' "$file" 2>/dev/null) || return 1
-  [[ $record =~ ^true$'\t'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'\t'(true|false)$'\t'[0-9]+$'\t'[0-9]+$ ]] || return 1
+  [[ $record =~ ^true$'\t'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'\t'(true|false)$ ]] || return 1
   printf '%s\n' "$record"
 }
 
@@ -154,8 +149,6 @@ autonomy_field() {
     enabled) column=1 ;;
     expires_at) column=2 ;;
     may_merge) column=3 ;;
-    audit_extra_units_per_pr) column=4 ;;
-    audit_units_pool) column=5 ;;
     *) return 2 ;;
   esac
   record=$(_autonomy_read "${2:-$PWD}") || return 1

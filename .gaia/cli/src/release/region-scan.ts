@@ -23,15 +23,11 @@ export type RegionDeclaration = {
 };
 
 /**
- * This is the self-repairing message a loud failure here requires. The
- * reachable non-defect route into this branch is a maintainer removing a roster
- * member from `.gaia/audit-ci.yml` without stripping that member's region
- * from its agent definition, which would otherwise block every PR and
- * tag-time release with no way out. Names the path, the region id, and both
- * literal remedies.
+ * Names the path, the region id, and both literal remedies, so the loud
+ * failure tells the maintainer how to unblock the release.
  */
 const unrewrittenMessage = (filePath: string, id: string): string =>
-  `${filePath} carries the '${id}' region's marker pair, but that region's regeneration command does not rewrite it. Declaring a region nothing regenerates is worse than not declaring it. Fix by either: re-adding the corresponding member to .gaia/audit-ci.yml, or deleting the marker pair and its body from ${filePath}.`;
+  `${filePath} carries the '${id}' region's marker pair, but that region's regeneration command does not rewrite it. Declaring a region nothing regenerates is worse than not declaring it. Fix by either: making the '${id}' regeneration command rewrite ${filePath}, or deleting the marker pair and its body from ${filePath}.`;
 
 const malformedMessage = (
   filePath: string,

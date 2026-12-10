@@ -3,9 +3,7 @@
 #
 # Each test runs the real script, copied with its sibling libraries into a
 # throwaway repository whose origin is a bare remote. `gh` is a stub on PATH
-# that logs its argv and keeps the comment body; audit-loop-eval.sh is a stub
-# serving the brief's grant line, so an audit-checkpoint park needs no loop
-# state.
+# that logs its argv and keeps the comment body.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -18,7 +16,6 @@ setup() {
   export GH_LOG="$BATS_TEST_TMPDIR/gh.log"
   export GH_BODY="$BATS_TEST_TMPDIR/gh-body.md"
   export GH_STUB_FAIL=""
-  export EVAL_GRANT_LINE="audit-grant 2"
   mkdir -p "$WORK/.gaia/scripts" "$BIN"
   local library
   for library in autonomy-park.sh main-root-lib.sh branch-name-lib.sh usage-lib.sh machine-local-ref-lib.sh; do
@@ -26,9 +23,6 @@ setup() {
   done
   cp "$REPO_ROOT/.gaia/autonomy-park-reasons.json" "$WORK/.gaia/autonomy-park-reasons.json"
   REASONS="$WORK/.gaia/autonomy-park-reasons.json"
-  printf '%s\n' '#!/usr/bin/env bash' \
-    '[ -n "$EVAL_GRANT_LINE" ] || { echo "no recorded round" >&2; exit 2; }' \
-    'jq -n --arg line "$EVAL_GRANT_LINE" "{grant_line: \$line}"' > "$WORK/.gaia/scripts/audit-loop-eval.sh"
   export GH_EXISTING_COMMENT=""
   printf '%s\n' '#!/usr/bin/env bash' \
     'printf "%s\n" "$*" >> "$GH_LOG"' \
@@ -88,39 +82,6 @@ no_side_effects() {
   grep -qx -- '- PR: #34' "$RUN_DIRECTORY/STATE.md"
 }
 
-# ask_for_grant_line: turns on `grant_line` for audit-checkpoint in the
-# fixture's reason codes. No shipped reason asks for one.
-ask_for_grant_line() {
-  jq '.reasons["audit-checkpoint"].grant_line = true' "$REASONS" > "$REASONS.edited" &&
-    mv "$REASONS.edited" "$REASONS"
-}
-
-@test "audit-checkpoint offers no grant line to type, since nothing records one" {
-  park --reason audit-checkpoint --pr 34
-  [ "$status" -eq 0 ]
-  grep -q 'audit-grant' "$GH_BODY" && return 1
-  grep -q 'Grant line' "$RUN_DIRECTORY/STATE.md" && return 1
-  true
-}
-
-@test "audit-checkpoint: the comment and the state carry the brief's grant line, fenced alone" {
-  ask_for_grant_line
-  park --reason audit-checkpoint --pr 34
-  [ "$status" -eq 0 ]
-  [ "$(grep -n -x 'audit-grant 2' "$GH_BODY" | cut -d: -f1)" -gt 1 ]
-  [ "$(grep -B1 -x 'audit-grant 2' "$GH_BODY")" = $'```\naudit-grant 2' ]
-  [ "$(grep -A1 -x 'audit-grant 2' "$GH_BODY")" = $'audit-grant 2\n```' ]
-  grep -qx -- '- Grant line: `audit-grant 2`' "$RUN_DIRECTORY/STATE.md"
-}
-
-@test "audit-checkpoint with no audit loop state is refused before any side effect" {
-  ask_for_grant_line
-  EVAL_GRANT_LINE="" park --reason audit-checkpoint --pr 34
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"no grant line"* ]]
-  no_side_effects
-}
-
 # bats test_tags=protected
 @test "an audit child is refused before any input check or side effect; the same call without the marker parks" {
   GAIA_AUDIT_CHILD=1 park --reason merge-ready --pr 34
@@ -149,7 +110,6 @@ ask_for_grant_line() {
   grep -qxF "**$(jq -r '.reasons.audit.headline' "$REASONS")**" "$GH_BODY"
   grep -qx 'final gate: typecheck' "$GH_BODY"
   grep -qF "$(jq -r '.reasons.audit.resume' "$REASONS")" "$GH_BODY"
-  grep -q '^audit-grant ' "$GH_BODY" && return 1
   jq -e '.reason == "audit" and .pr == 34' "$MARKER"
   grep -qx -- '- Reason: audit (an audit that did not clear this PR)' "$RUN_DIRECTORY/STATE.md"
 }
@@ -380,10 +340,10 @@ ask_for_grant_line() {
 @test "a re-park that fails removes the earlier marker; a re-park that succeeds keeps one Parked section" {
   park --reason merge-ready --pr 34
   [ "$status" -eq 0 ]
-  park --reason audit-checkpoint --pr 34
+  park --reason audit --pr 34
   [ "$status" -eq 0 ]
   [ "$(grep -c '^## Parked$' "$RUN_DIRECTORY/STATE.md")" -eq 1 ]
-  grep -qx -- '- Reason: audit-checkpoint (an audit checkpoint)' "$RUN_DIRECTORY/STATE.md"
+  grep -qx -- '- Reason: audit (an audit that did not clear this PR)' "$RUN_DIRECTORY/STATE.md"
   GH_STUB_FAIL=1 park --reason merge-ready --pr 34
   [ "$status" -eq 1 ]
   [ ! -e "$MARKER" ]

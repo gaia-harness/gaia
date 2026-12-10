@@ -27,7 +27,6 @@ For the subjects GAIA already centralizes, call the owner instead of deriving it
 
 - The main checkout's root: `gaia_resolve_main_root` in `.gaia/scripts/main-root-lib.sh`.
 - A pull request's diff base, with its provenance: `.claude/hooks/lib/audit-base-provenance.sh`.
-- A Code Audit Team member's incremental review base: `.github/audit/resolve-audit-base.sh --member <name>`.
 
 <!-- gaia:maintainer-only:start -->
 GAIA maintainers: the CLI's TypeScript counterpart is `resolveMainWorktreeRoot` in `.gaia/cli/src/util/main-root.ts`; call it rather than deriving the main root inside CLI source. `.gaia/scripts/check-main-root-derivation.sh` catches the derivation spellings its own header names, and that header is the authority on what it reaches. Any other spelling, and any subject that check does not name, falls to this rule.

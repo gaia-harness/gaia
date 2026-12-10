@@ -145,8 +145,7 @@ S3_JSON="$(run_cli "$GAIA" update merge-region \
 # string literal and break the eval with a syntax error that names nothing a
 # maintainer can act on. The body is single-quoted for the same reason: with no
 # shell expansion into it at all, the property holds by construction rather than
-# by every future edit remembering it. Same shape as the sibling probe at
-# `.gaia/scripts/tests/region-marker-conformance.bats`.
+# by every future edit remembering it.
 printf '%s' "$S3_JSON" \
   | GAIA_S3_BASELINE="$FIXTURES/s3-baseline.txt" \
     GAIA_S3_LATEST="$FIXTURES/s3-latest.txt" \

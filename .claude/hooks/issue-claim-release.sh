@@ -129,7 +129,7 @@ repo_slug_is_foreign "$command_repo" && exit 0
 # an unrecognized shape exits rather than guessing.
 #
 # The comparison is the lib's, host half included, for the same reason the
-# `--repo` one above is: `post-findings-block-on-merge.sh` asks this of the
+# `--repo` one above is: `pr-merge-cost.sh` asks this of the
 # identical scanned value, and a boundary answering the same question two ways
 # depending on which hook asks it is what one definition rules out.
 case "$pr_reference" in

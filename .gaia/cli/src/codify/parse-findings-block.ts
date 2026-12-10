@@ -1,8 +1,15 @@
 /**
- * Deterministic parser for the machine-readable findings block CI (and a local
- * audit run) appends to a PR comment.
+ * Deterministic parsers for the findings a PR's comments carry, behind one
+ * entry point, `parsePrFindings`, which the tally calls per PR:
  *
- * Shape (frozen by the comment-block contract):
+ * - the audit driver's summary comment (`gaia audit run`): a keyed findings
+ *   span of one `gaia-audit-finding: v1` line per visible finding
+ *   (`renderFindingsBlock` in `audit/comment.ts`);
+ * - the legacy `gaia-codify:findings` block, read only from PRs merged before
+ *   the audit driver replaced the old audit loop, so only from a PR with no
+ *   driver summary comment.
+ *
+ * Legacy shape:
  *
  *   <!-- gaia-codify:findings:start -->
  *   <!--
@@ -18,6 +25,20 @@
  * caller treats the PR as carrying no countable findings rather than crashing
  * the refresher.
  */
+import {
+  EMPTY_FIELD_VALUE,
+  FINDING_LINE_PREFIX,
+  FINDINGS_END,
+  FINDINGS_START,
+  SUMMARY_MARKER,
+} from '../audit/comment.js';
+import {severities} from '../audit/state.js';
+import type {findingOutcomes} from '../audit/state.js';
+import {auditFindingClass} from '../schemas/finding-class.js';
+import {APPS_DIRECTORY, PACKAGES_DIRECTORY} from '../update/crossing-shared.js';
+
+const REFUTED_OUTCOME: (typeof findingOutcomes)[number] = 'refuted';
+
 const START_SENTINEL = '<!-- gaia-codify:findings:start -->';
 const END_SENTINEL = '<!-- gaia-codify:findings:end -->';
 
@@ -106,7 +127,8 @@ const parseFinding = (
 };
 
 /**
- * Returns `{auditor, findings}` for a parseable block, or `null` when no
+ * The legacy reader (pre-cutover PRs only). Returns `{auditor, findings}` for
+ * a parseable block, or `null` when no
  * parseable block is present. `findings` is `[]` for an explicit empty block.
  * `auditor` is the payload's `auditor` field verbatim when it is a non-empty
  * string; a missing, empty, or non-string `auditor` normalizes to `''` (see
@@ -169,5 +191,146 @@ export const parseFindingsBlock = (
   }
 
   return {auditor, findings: result};
+};
+
+/**
+ * The auditor key driver findings merge under, so a later summary comment on
+ * the same PR supersedes an earlier one and never doubles it.
+ */
+export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
+
+// One finding line of the driver's span, as `renderFindingsBlock` writes it.
+// Fields hold no spaces, so each is one `\S+` token. The prefix holds no
+// regular-expression metacharacter, so it needs no escaping.
+const AUDIT_FINDING_LINE_PATTERN = new RegExp(
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=\d+ -->$`,
+  'u'
+);
+
+/**
+ * The area tag of a driver finding: the finding path's top folder. A root
+ * that holds packages (`apps/`, `packages/`) or a dot-folder (`.gaia/`,
+ * `.claude/`, `.github/`) is a container, so it keeps its next segment
+ * (`apps/web`, `.gaia/cli`) unless the file sits directly inside it
+ * (`.gaia/VERSION` tags `.gaia`); any other path keeps its first segment,
+ * and a file at the repository root tags `.`.
+ */
+export const auditAreaTag = (filePath: string): string => {
+  const segments = filePath.split('/');
+  const [first = '', second] = segments;
+
+  if (second === undefined) return '.';
+
+  const isContainer =
+    first === APPS_DIRECTORY ||
+    first === PACKAGES_DIRECTORY ||
+    first.startsWith('.');
+
+  return isContainer && segments.length > 2 ? `${first}/${second}` : first;
+};
+
+// The class is not validated here: like a legacy block's, an unrecognized one
+// counts as unclassified in `computeTally`, which holds the project vocabulary.
+const parseAuditFindingLine = (
+  line: string,
+  onReject: OnReject
+): null | ParsedFinding => {
+  const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
+
+  if (
+    groups?.severity === undefined ||
+    groups.outcome === undefined ||
+    groups.category === undefined ||
+    groups.path === undefined
+  ) {
+    onReject('shape', line);
+
+    return null;
+  }
+
+  // A refuted finding was shown false, so it is no recurrence evidence.
+  if (groups.outcome === REFUTED_OUTCOME) return null;
+
+  const severity = severities.find((tier) => tier === groups.severity);
+
+  if (severity === undefined) {
+    onReject('severity', groups.severity);
+
+    return null;
+  }
+
+  return {
+    area_tags:
+      groups.path === EMPTY_FIELD_VALUE ? [] : [auditAreaTag(groups.path)],
+    finding_class: auditFindingClass(groups.category),
+    severity: severity.toLowerCase() as ParsedFinding['severity'],
+  };
+};
+
+/**
+ * The driver's findings from its summary comment, or `null` when `body` is
+ * not one (no leading summary marker, or no complete findings span).
+ * `onReject` fires once per finding line it drops.
+ */
+const parseAuditFindings = (
+  body: string,
+  onReject: OnReject = defaultOnReject
+): null | ParsedFindingsBlock => {
+  if (!body.startsWith(SUMMARY_MARKER)) return null;
+
+  const startIndex = body.indexOf(FINDINGS_START);
+
+  if (startIndex === -1) return null;
+
+  const endIndex = body.indexOf(FINDINGS_END, startIndex);
+
+  if (endIndex === -1) return null;
+
+  const findings: ParsedFinding[] = [];
+
+  for (const rawLine of body
+    .slice(startIndex + FINDINGS_START.length, endIndex)
+    .split('\n')) {
+    const line = rawLine.trim();
+
+    if (line.startsWith(FINDING_LINE_PREFIX)) {
+      const finding = parseAuditFindingLine(line, onReject);
+
+      if (finding !== null) findings.push(finding);
+    }
+  }
+
+  return {auditor: AUDIT_DRIVER_AUDITOR, findings};
+};
+
+const isParsedBlock = (
+  block: null | ParsedFindingsBlock
+): block is ParsedFindingsBlock => block !== null;
+
+/**
+ * The findings blocks a PR's comments carry, in comment order. A PR with a
+ * driver summary comment yields only those, even when its findings span is
+ * missing or cut short; the legacy reader, and the PR-body dispositions that
+ * went with it (`isLegacy`), apply only to a PR with no summary comment.
+ */
+export const parsePrFindings = (
+  commentBodies: readonly string[],
+  onReject: OnReject = defaultOnReject
+): {blocks: ParsedFindingsBlock[]; isLegacy: boolean} => {
+  if (commentBodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
+    return {
+      blocks: commentBodies
+        .map((body) => parseAuditFindings(body, onReject))
+        .filter(isParsedBlock),
+      isLegacy: false,
+    };
+  }
+
+  return {
+    blocks: commentBodies
+      .map((body) => parseFindingsBlock(body, onReject))
+      .filter(isParsedBlock),
+    isLegacy: true,
+  };
 };
 // tally-semantics:end

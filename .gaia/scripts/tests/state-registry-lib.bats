@@ -165,10 +165,10 @@ expect_recognizes() {
 @test "gaia_registry_linkable_paths: prints exactly the shared local paths, each by name, never a per-tree or notebook row" {
   run_in_registry_repo gaia_registry_linkable_paths
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 22 ]
+  [ "${#lines[@]}" -eq 21 ]
   local expected_path
   for expected_path in setup-state.json cache/shared/context cache/shared/rate-limits cache cache/shared protected \
-    settings.json audit audit/light telemetry telemetry/usage-sweep.lock.d debt codify captures runs \
+    settings.json audit telemetry telemetry/usage-sweep.lock.d debt codify captures runs \
     ports ports/tombstones ports/launches ports/sessions kept-worktrees.tsv worktree-occupancy fitness; do
     grep -qxF -- "$expected_path" <<<"$output" || { echo "missing: $expected_path"; return 1; }
   done
@@ -181,7 +181,6 @@ expect_recognizes() {
 
 @test "gaia_registry_classify maps each path to its scope or unknown" {
   local -a rows=(
-    "protected/audit-loop/feat/x.json|main-only"
     "protected/checkpoint-override.json|shared"
     "protected/new-state.json|unknown"
     "$OLD_OVERRIDE_RELATIVE|unknown"
@@ -194,14 +193,8 @@ expect_recognizes() {
     "ports/other.tsv|unknown"
     "worthiness-ledger|per-tree"
     "totally-made-up-thing.xyz|unknown"
-    "audit/light/route-record.json|shared"
-    "audit/light/branch-ledger.json|shared"
-    "telemetry/audit-light-routing.jsonl|shared"
-    "telemetry/audit-light-routing.jsonl.bak|unknown"
     "setup-state.json|shared"
     "cache/shared/update-check.json|shared"
-    "audit/abc123.ok|shared"
-    "audit/abc123.def456.findings.json|shared"
     "audit/security/deadbeef.md|shared"
     "telemetry/token-rates.override.json|shared"
     "debt/count.json|shared"
@@ -220,7 +213,6 @@ expect_recognizes() {
     "dep-audit-baseline.json|main-only"
     "sandbox.json|main-only"
     "setup-in-progress|main-only"
-    "cache/mutation-scratch/abc123.work.code-audit-frontend|ephemeral"
     "cache/some-run/renders.json|ephemeral"
     "cleanse/KNOWLEDGE-2026-07-23.md|ephemeral"
     "cleanse/filing-outcomes-abc.jsonl|ephemeral"
@@ -256,14 +248,11 @@ expect_recognizes() {
     "protected|d|0"
     "worthiness-ledger|d|0"
     "mentorship.json|f|0"
-    "audit/abc123.ok|f|0"
     "totally-made-up-thing.xyz|f|1"
     "audit|d|0"
     "audit/security|d|0"
     "cache/adopter-owned-thing|d|1"
     "audit|f|1"
-    "audit/light|d|0"
-    "audit/light-unregistered|d|1"
     "telemetry/cost"".jsonl|f|0"
     "telemetry/token-rates.json|f|0"
     "telemetry/token-rates.base.json|f|0"
@@ -460,19 +449,11 @@ state-reaper-state owned - - - - -
 checkpoint-override keep - - - - -
 autonomy-switch keep - - - - -
 autonomy-decision-log branch-spent 7 line-branch - - -
-audit-budget-spend keep - - - - -
 local-settings keep - - - - -
-audit-light-review-ledger branch-spent 7 slug-glob - - -
-audit-light-review-state age 30 - - - -
-audit-clearance-markers age 30 - - - -
-audit-findings-rerun-sidecars branch-spent 7 slug-dot-field - - -
-audit-scope-digests branch-spent 7 slug-dot-field - - -
-audit-review-diffs branch-spent 7 slug-dot-field - - -
 audit-security-notes age 30 - - - -
 telemetry-rate-override keep - - - - -
 telemetry-usage-ledger keep - - - - -
 telemetry-links-ledger keep - - - - -
-telemetry-audit-light-routing keep - - - - -
 telemetry-usage-cursor-cache keep - - - - -
 telemetry-usage-branch-memo keep - - - - -
 telemetry-usage-sweep-lock owned - - - - -
@@ -487,15 +468,12 @@ research-main owned - - - - -
 notebook-catalog keep - - - - -
 gh-artifact-pr-cache branch-spent 7 slug-glob - - -
 residual-triage-caches keep - - - - -
-audit-loop-state branch-spent 7 audit-loop - - -
 audit-records keep - - - - -
-pr-review-accepts branch-spent 7 normalized-file - - -
 harness-verify-pass branch-spent 7 normalized-file - - -
 install-id keep - - - - -
 declined-updates keep - - - - -
 statusline-wrappers keep - - - - -
 machine-markers keep - - - - -
-audit-mutation-scratch age 7 - - - -
 react-perf-run-scratch age 7 - - - -
 audit-scratch-files age 7 - - - -
 cleanse-reports owned - - - - -
@@ -556,11 +534,7 @@ first_match_row() {
 
 # bats test_tags=whole-tree
 @test "registry: the rows that overlap resolve in first-match order" {
-  local digest="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  [ "${#digest}" -eq 64 ]
   [ "$(first_match_row "$REGISTRY" cache/shared/.updates.AbC123 file)" = cache-shared-orphan-temps ]
   [ "$(first_match_row "$REGISTRY" cache/shared/update-check.json file)" = cache-shared ]
   [ "$(first_match_row "$REGISTRY" cache/shared/.update-check.lock file)" = cache-shared ]
-  [ "$(first_match_row "$REGISTRY" 'audit/light/fix%2Fy.reviews.jsonl' file)" = audit-light-review-ledger ]
-  [ "$(first_match_row "$REGISTRY" "audit/light/$digest.code-audit-maintainer-shell.route.json" file)" = audit-light-review-state ]
 }

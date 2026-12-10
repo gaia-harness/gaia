@@ -13,8 +13,8 @@
 #
 #   invoked  -- the text immediately before the call is a `git` invocation,
 #               optionally carrying -C/-c options. Without it,
-#               check-audit-base-derivation.sh's GAIA_AUDIT_DIFF_CALL is a hit:
-#               the call is that variable's VALUE, not a command.
+#               an assignment such as GAIA_AUDIT_DIFF_CALL='diff ...' is a
+#               hit: the call is that variable's VALUE, not a command.
 #   in-fence -- markdown only, and the whole of what makes a documentation page
 #               scannable without making it noisy: a line is a candidate when a
 #               fence delimiter has opened and none has closed it. Every other

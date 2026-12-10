@@ -45,5 +45,5 @@ GAIA maintainers: in this repo `.gaia/scripts/` is GAIA's own source tree, and a
 <!-- gaia:maintainer-only:start -->
 ## Maintainer: the rest of the obligations and the other trees
 
-**A new file under `.claude/hooks/lib/**` or `.claude/rules/**` needs a tier, and a registered hook owes a jq-availability arm.** `.claude/rules/maintainers/hook-registration.md` owns both and names the checks.
+**A registered hook owes a jq-availability arm and a rooted command.** `.claude/rules/maintainers/hook-registration.md` owns both and names the checks.
 <!-- gaia:maintainer-only:end -->

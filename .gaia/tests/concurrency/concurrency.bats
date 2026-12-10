@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 #
 # The INV-7 concurrency meter suite (see README.md). One @test per scenario
-# id, except that C4-02 runs as a labeled case inside C4-01 and C4-06 inside
-# C4-04, on the fixture each pair shares; each drives the real GAIA code for
+# id, except that C4-06 runs as a labeled case inside C4-04, on the fixture
+# the pair shares; each drives the real GAIA code for
 # its named defect and asserts the isolation property, not a stub of it.
 # `skip` is banned in this suite: it reports green without asserting anything.
 #
@@ -107,109 +107,6 @@ _notebook_library_files() {
 # ---------------------------------------------------------------------------
 # Tranche 4 -- KEYS
 # ---------------------------------------------------------------------------
-
-# Shared by C4-01 / C4-02: a main checkout plus two real linked worktrees with
-# link-worktree.sh's real symlinks live, each carrying its own new commit off
-# the same base, so both compute the identical BASE_SHA the real documented
-# recipe uses (`git merge-base "$BASE_REF" HEAD`, per
-# .claude/agents/code-audit-frontend.md). Sets MAIN, A, B, BASE_SHA_A,
-# BASE_SHA_B, KEY_A, KEY_B.
-#
-# KEY_A/KEY_B come from the SHIPPED writer, `gaia_audit_key`
-# (.gaia/scripts/audit-key-lib.sh), run inside each tree -- the same function
-# every Code Audit Team member's definition now derives its sidecar and ledger
-# paths through. Before task 4.1 these two scenarios hand-built today's
-# colliding `<base-sha>`-only path inside the test, because the fixed writer did
-# not exist yet; asking the real function where to write is what makes a green
-# here a measurement of GAIA rather than of the fixture. See the meter README's
-# "Published assertion changes".
-setup_c4_base_sha_pair() {
-  MAIN="$(gaia_new_main "$1")"
-  gaia_copy_real "$MAIN" \
-    .gaia/scripts/main-root-lib.sh \
-    .gaia/scripts/state-registry-lib.sh \
-    .gaia/scripts/link-worktree.sh \
-    .gaia/scripts/audit-key-lib.sh
-  gaia_copy_registry "$MAIN"
-  gaia_commit_all "$MAIN" "add link-worktree deps"
-
-  WORKTREE_A="$(gaia_add_worktree "$MAIN" treeA treeA)"
-  WORKTREE_B="$(gaia_add_worktree "$MAIN" treeB treeB)"
-  gaia_link_worktree "$WORKTREE_A"
-  gaia_link_worktree "$WORKTREE_B"
-
-  echo a > "$WORKTREE_A/a.txt"
-  git -C "$WORKTREE_A" add a.txt
-  git -C "$WORKTREE_A" commit -q -m "a work"
-  echo b > "$WORKTREE_B/b.txt"
-  git -C "$WORKTREE_B" add b.txt
-  git -C "$WORKTREE_B" commit -q -m "b work"
-
-  BASE_SHA_A="$(run_in "$WORKTREE_A" -- git merge-base main HEAD)"
-  BASE_SHA_B="$(run_in "$WORKTREE_B" -- git merge-base main HEAD)"
-
-  KEY_A="$(run_in "$WORKTREE_A" -- bash -c '. .gaia/scripts/audit-key-lib.sh; gaia_audit_key "$1"' _ "$BASE_SHA_A")"
-  KEY_B="$(run_in "$WORKTREE_B" -- bash -c '. .gaia/scripts/audit-key-lib.sh; gaia_audit_key "$1"' _ "$BASE_SHA_B")"
-}
-
-@test "C4-01: audit sidecar and rerun ledger isolated across worktrees via gaia_audit_key" {
-  setup_c4_base_sha_pair gaia-c401-main
-  # The collision precondition, measured rather than assumed: two trees cut
-  # from one main tip compute the SAME base sha.
-  [ "$BASE_SHA_A" = "$BASE_SHA_B" ]
-  # A key the writer could not determine would make both paths identical and
-  # produce a confusing red; assert the writer answered before relying on it.
-  [ -n "$KEY_A" ]
-  [ -n "$KEY_B" ]
-
-  echo "case: C4-01: findings sidecar isolated across worktrees"
-  sidecar_a="$WORKTREE_A/.gaia/local/audit/${KEY_A}.code-audit-frontend.findings.json"
-  sidecar_b="$WORKTREE_B/.gaia/local/audit/${KEY_B}.code-audit-frontend.findings.json"
-
-  # The fixture creates its own parent, the way the real writers do
-  # (audit-write-findings.sh:238, audit-write-clearance.sh:407). Before the
-  # single-symlink cutover it did not have to: the per-entry linker created
-  # main's audit/ as its symlink's target, and the fixture inherited that. The
-  # cutover removed that side effect deliberately -- a worktree now creates
-  # directories exactly when and how the main checkout does -- so a fixture that
-  # still leaned on it was testing the linker's housekeeping, not this scenario.
-  mkdir -p "$(dirname "$sidecar_a")" "$(dirname "$sidecar_b")"
-
-  jq -n '{schema: 1, member: "frontend", tree: "treeA", findings: ["A-only finding"]}' > "$sidecar_a"
-  jq -n '{schema: 1, member: "frontend", tree: "treeB", findings: ["B-only finding"]}' > "$sidecar_b"
-
-  # The frozen assertion, both halves: tree A's findings never overwrite, and
-  # never appear in, tree B's sidecar. audit/ is symlinked to main from every
-  # worktree, so the two writes land on one physical file unless the KEY
-  # partitions them.
-  run jq -r '.tree' "$sidecar_a"
-  [ "$status" -eq 0 ]
-  [ "$output" = "treeA" ]
-
-  run jq -r '.tree' "$sidecar_b"
-  [ "$status" -eq 0 ]
-  [ "$output" = "treeB" ]
-
-  echo "case: C4-02: rerun ledger isolated across worktrees"
-  ledger_a="$WORKTREE_A/.gaia/local/audit/${KEY_A}.rerun.json"
-  ledger_b="$WORKTREE_B/.gaia/local/audit/${KEY_B}.rerun.json"
-
-  # Its own parent, as the real writers do and as the sidecar case explains.
-  mkdir -p "$(dirname "$ledger_a")" "$(dirname "$ledger_b")"
-
-  jq -n --arg branch treeA --arg base "$BASE_SHA_A" '{schema: 1, branch: $branch, base_sha: $base, round: 1}' > "$ledger_a"
-  jq -n --arg branch treeB --arg base "$BASE_SHA_B" '{schema: 1, branch: $branch, base_sha: $base, round: 1}' > "$ledger_b"
-
-  # The frozen assertion: the ledger is partitioned by base-sha plus branch, so
-  # one tree's rerun record never overwrites the other's.
-  run jq -r '.branch' "$ledger_a"
-  [ "$status" -eq 0 ]
-  [ "$output" = "treeA" ]
-
-  run jq -r '.branch' "$ledger_b"
-  [ "$status" -eq 0 ]
-  [ "$output" = "treeB" ]
-}
 
 @test "C4-03: PR-artifact capture is per branch (simulated)" {
   # Simulated: the GitHub PR/merge round-trip is stood in by a fixture; only

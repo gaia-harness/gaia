@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-10
 promoted_at: 2026-11-18T05:37:50Z
 promoted_hash: sha256:d69e70cb2d52911b765cebd086bef36447a443c1c3c1b05f01b7ac38b50eb55e
 pr_number: 3654
@@ -24,4 +24,3 @@ tags: [promoted, decisions]
   On the GAIA source repo, a cross-file action on a GAIA-shipped file carries `owner: maintainer` and is applied through the Apply answer.
   <!-- gaia:maintainer-only:end -->
 - **Verification.** The classification-verification round adds a cross-file lens and recommends running whenever a cross-file action is present. A structural finding re-spawns the cross-file assembler.
-- **Shell audit members.** Both shell audit members carry a duplicate-definition bullet in their shared correctness core: a new array, pattern list, path list, `jq` filter or function is checked against the repo by value for an existing definition.

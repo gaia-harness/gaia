@@ -8,7 +8,7 @@
 #
 # The stub answers `pr view` from one record file whatever the arguments, and
 # applies the caller's own `--jq` expression to it with the real jq, so the
-# fork query, the merge gate's record read and post-audit-status.sh's head read
+# fork query and the merge gate's record read
 # all see one consistent pull request. `gh api` with `-X POST` succeeds and is
 # only logged; `gh api repos/.../branches/<base>` answers with the tip of the
 # sandbox's bare origin (the catch-up fixture) unless GH_STUB_BASE_TIP names one,
@@ -54,7 +54,7 @@ mgf_init() {
   cp "$MGF_REPO_ROOT/.gaia/scripts/resolve-audit-members.sh" "$REPO/.gaia/scripts/"
   chmod +x "$REPO/.gaia/scripts/resolve-audit-members.sh"
   local library_file
-  for library_file in audit-scope.sh audit-machinery.sh audit-clearance.sh audit-digest.sh audit-base-provenance.sh audit-branch-patch.sh; do
+  for library_file in audit-scope.sh audit-machinery.sh audit-base-provenance.sh audit-branch-patch.sh; do
     cp "$MGF_LIBRARY_DIRECTORY/$library_file" "$REPO/.claude/hooks/lib/$library_file"
   done
 
@@ -215,36 +215,10 @@ mgf_audit_record() {
   printf '%s\n' "$path"
 }
 
-# mgf_member_digest <member>: the member's branch-own digest for REPO's HEAD
-# against the tip GitHub reports for the base branch (the bare origin's), through the real
-# digest engine.
-mgf_member_digest() {
-  bash -c '. "$1"; merge_base="$(audit_branch_patch_merge_base "$2" "$3")" && audit_branch_member_digest "$2" "$4" "$merge_base"' \
-    _ "$MGF_LIBRARY_DIRECTORY/audit-digest.sh" "$REPO" "$(git -C "$CATCHUP_ORIGIN" rev-parse "refs/heads/$CATCHUP_BASE_BRANCH")" "$1"
-}
-
-# mgf_marker <member> [<digest>]: write an earned clearance for <member> at REPO's HEAD,
-# in the writer's schema-3 shape (keyed to <digest> when given), and print its path.
-mgf_marker() {
-  local member="$1" digest sha tree infix sidecar path
-  digest="${2:-$(mgf_member_digest "$member")}"
-  sha="$(git -C "$REPO" rev-parse HEAD)"
-  tree="$(git -C "$REPO" rev-parse 'HEAD^{tree}')"
-  if [ "$member" = code-audit-frontend ]; then infix=''; sidecar=true; else infix=".$member"; sidecar=false; fi
-  path="$REPO/.gaia/local/audit/${digest}${infix}.ok"
-  mkdir -p "$REPO/.gaia/local/audit"
-  printf '{"version":"1.4.0","schema":3,"member":"%s","provenance":"earned","digest":"%s","tree":"%s","sha":"%s","audited_at":"2026-01-01T00:00:00Z","sidecar":%s}\n' \
-    "$member" "$digest" "$tree" "$sha" "$sidecar" > "$path"
-  printf '%s\n' "$path"
-}
-
-# mgf_status_success: make HEAD carry a GAIA-Audit success whose description
-# the gate's commit-status signal accepts for the current frontend digest (or
-# for <digest> when given).
+# mgf_status_success [<description>]: make HEAD carry a GAIA-Audit success; the
+# gate reads only the state, so the description is free text.
 mgf_status_success() {
-  local description
-  description="1.4.0 ${1:-$(mgf_member_digest code-audit-frontend)} $(git -C "$REPO" rev-parse 'HEAD^{tree}')"
-  jq -n -c --arg description "$description" '[{context: "GAIA-Audit", state: "success", description: $description}]' \
+  jq -n -c --arg description "${1:-cleared}" '[{context: "GAIA-Audit", state: "success", description: $description}]' \
     > "$MGF_STUB_DIRECTORY/statuses.json"
 }
 
@@ -268,27 +242,4 @@ mgf_post_lines() {
 # mgf_post_count: how many status POSTs the stub saw.
 mgf_post_count() {
   mgf_post_lines | grep -c . || true
-}
-
-# mgf_scratch_hook <perl-substitution>: a copy of the gate with one source
-# mutation applied, beside links to the real libraries and scripts it loads by
-# its own location, so a mutant runs exactly as the real hook would. Prints the
-# copy's path; fails when the substitution changed nothing.
-mgf_scratch_hook() {
-  local scratch="$BATS_TEST_TMPDIR/scratch-$RANDOM" source changed=0
-  mkdir -p "$scratch/.claude/hooks"
-  ln -s "$MGF_LIBRARY_DIRECTORY" "$scratch/.claude/hooks/lib"
-  ln -s "$MGF_REPO_ROOT/.gaia" "$scratch/.gaia"
-  # The hook and its pr-merge-audit-check-*.sh siblings are one program: carry
-  # them all and apply the substitution wherever its text now lives.
-  for source in "$MGF_HOOK" "${MGF_HOOK%.sh}"-*.sh; do
-    [ -f "$source" ] || continue
-    perl -0pe "$1" "$source" > "$scratch/.claude/hooks/${source##*/}"
-    cmp -s "$scratch/.claude/hooks/${source##*/}" "$source" || changed=1
-  done
-  if [ "$changed" -eq 0 ]; then
-    printf 'mutation left the hook unchanged: %s\n' "$1" >&2
-    return 1
-  fi
-  printf '%s\n' "$scratch/.claude/hooks/pr-merge-audit-check.sh"
 }

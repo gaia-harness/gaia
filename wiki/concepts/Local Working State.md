@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-07-01
-updated: 2026-12-05
+updated: 2026-12-10
 tags: [concept, claude, hooks]
 ---
 
@@ -49,9 +49,9 @@ Both triggers also drop stash entries. The stack is shared by every worktree, so
 
 ## Machine-local settings
 
-`.gaia/local/protected/checkpoint-override.json` is a machine-local override of the context checkpoint line and of the audit loop's round cap, hand-edited by a human. It is not a `.gaia/project.json` key because teammates can run different models with different context windows, so the line is a per-machine choice (see [[Project Config]]). A value outside the accepted range is clamped and an invalid one reads as the shipped default, each with a warning at session start and on the statusline; `0` turns the checkpoint off. A capped or invalid round cap is reported by the session-start notice (the statusline warning covers the line only). The file's fields, the range and the default live in `.gaia/scripts/context-checkpoint-lib.sh`.
+`.gaia/local/protected/checkpoint-override.json` is a machine-local override of the context checkpoint line, hand-edited by a human. It is not a `.gaia/project.json` key because teammates can run different models with different context windows, so the line is a per-machine choice (see [[Project Config]]). A value outside the accepted range is clamped and an invalid one reads as the shipped default, each with a warning at session start and on the statusline; `0` turns the checkpoint off. The file's fields, the range and the default live in `.gaia/scripts/context-checkpoint-lib.sh`.
 
-The context readings under `cache/shared/context/` are guarded cache outside the protected folder: the statusline writes one per session, plus an effort reading per session that `usage.sh record` reads for the ledger's close rows, and the backstop reaper sweeps them by age, and the audit loop reads the context readings, so a session that could forge one would widen its own bound. The same guard denies Claude tool writes to that directory. It is a text guard over commands that name those paths; a separate arm denies running the statusline or `gaia_context_write` from Bash or Monitor, and the hook's header lists the spellings it does not cover.
+The context readings under `cache/shared/context/` are guarded cache outside the protected folder: the statusline writes one per session, plus an effort reading per session that `usage.sh record` reads for the ledger's close rows, and the backstop reaper sweeps them by age; the context checkpoint reads them, so a session that could forge one would silence its own checkpoint. The same guard denies Claude tool writes to that directory. It is a text guard over commands that name those paths; a separate arm denies running the statusline or `gaia_context_write` from Bash or Monitor, and the hook's header lists the spellings it does not cover.
 
 `.gaia/local/settings.json` is the other machine-local settings file, and the writable one: GAIA's per-machine opt-ins, `{"version":1,"statusline":{"left":"gaia"|"user"}}`. `/setup-gaia` writes it and the statusline reads it (see [[Claude Integration]]); no guard covers it, since nothing in it widens a bound.
 
@@ -69,4 +69,4 @@ The cleanup verb and the backstop reaper prune spent state, so routine reaping i
 
 Research lives in the notebook, and a write there binds the session's spend to it (see [[Usage Ledger]]). The notebook's catalog is a do-not-delete file (see [[Notebook]]). The old `.gaia/local/research` folder is report-only residue: the residue sweep lists it and `--apply` never deletes anything under it. The state registry stays the source of truth for how each path is classified.
 
-See [[Claude Hooks]] for the hook surface and [[Audit Disposition and Debt Fix]] for the marker lifecycle.
+See [[Claude Hooks]] for the hook surface and [[Audit Driver#The verdict]] for the verdict record in the protected folder.

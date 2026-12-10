@@ -92,7 +92,6 @@
       "Edit(../../.claude/skills/**)",
       "Edit(../../.gaia/**)",
       "Edit(../../CHANGELOG.md)",
-      "Edit(../../apps/web/.claude/agents/**)",
       "Edit(../../apps/web/.claude/instructions/**)",
       "Edit(../../apps/web/.claude/rules/**)",
       "Edit(../../apps/web/.claude/skills/**)",
@@ -355,12 +354,6 @@
       {
         "matcher": "Bash",
         "hooks": [
-          {
-            "type": "command",
-            "if": "Bash(gh *)",
-            "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/post-findings-block-on-merge.sh\"",
-            "statusMessage": "Posting local audit findings block…"
-          },
           {
             "type": "command",
             "command": "\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/classify-git-command.sh\""

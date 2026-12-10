@@ -1,14 +1,12 @@
 #!/usr/bin/env bats
 #
 # The Quality Gate page's value-set step runs on every commit, ahead of the
-# skip decision and inside the smaller gate, and blocks on exit 1 or 2. The test
-# reads the page and audit-gate-owed.sh as the other doc-quality-gate suites do,
-# and runs the committed gaia bundle in a tree it builds at run time.
+# skip decision, and blocks on exit 1 or 2. The test reads the page and runs
+# the committed gaia bundle in a tree it builds at run time.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   PAGE="$REPO_ROOT/wiki/decisions/Quality Gate.md"
-  SCRIPT="$REPO_ROOT/.gaia/scripts/audit-gate-owed.sh"
   BUNDLE="$REPO_ROOT/.gaia/cli/gaia"
   TREE="$BATS_TEST_TMPDIR/tree"
 }
@@ -54,9 +52,8 @@ run_page_command() {
 }
 
 # bats test_tags=whole-tree
-@test "the value-set step runs on every commit before the skip decision and in the smaller gate, blocks on a duplicate, and leaves the Quick check unchanged" {
-  local scratch="$BATS_TEST_TMPDIR/scratch" folder="$BATS_TEST_TMPDIR/run" repository="$BATS_TEST_TMPDIR/repo"
-  local paragraph quick_check smaller
+@test "the value-set step runs on every commit before the skip decision, blocks on a duplicate, and leaves the Quick check unchanged" {
+  local paragraph quick_check
 
   # The page states the step, the command and the blocking exit codes, before the skip logic.
   paragraph="$(page_value_sets_paragraph)"
@@ -90,21 +87,4 @@ run_page_command() {
   git -C "$TREE" add wiki/a.md
   run run_page_command
   [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
-
-  # The smaller gate keeps the step: it runs every step but the ones it defers.
-  smaller="$(awk '/^## The smaller gate/ { armed = 1; next } armed && /^## / { exit } armed { print }' "$PAGE")"
-  printf '%s\n' "$smaller" | grep -qF 'the value-set step included' || { echo "smaller gate drops the step"; return 1; }
-  printf '%s\n' "$smaller" | grep -qE 'steps 6, 7 and 8 \(Playwright, the dev smoke test, the production build\)' || { echo "deferred list changed"; return 1; }
-
-  # A round the script routes to the smaller gate gets the gate stated above.
-  mkdir -p "$scratch" "$folder" "$repository"
-  cp "$SCRIPT" "$scratch/audit-gate-owed.sh"
-  printf '#!/usr/bin/env bash\ncat "%s/findings.json"\n' "$BATS_TEST_TMPDIR" >"$scratch/audit-loop-eval.sh"
-  chmod +x "$scratch/audit-loop-eval.sh"
-  git -C "$repository" init -q
-  printf '{"round":1,"entries":[{"member":"m","finding_class":"c","path":"a.ts","line":1,"severity":"minor","security":false}],"missing_members":[]}\n' >"$BATS_TEST_TMPDIR/findings.json"
-  printf '{"version":1,"entries":[{"member":"m","finding_class":"c","path":"a.ts","line":1,"disposition":"fix"}]}\n' >"$folder/dispositions-1.json"
-  run bash "$scratch/audit-gate-owed.sh" choose --root "$repository" --run-folder "$folder" --round 1
-  [ "$status" -eq 0 ]
-  [ "$output" = smaller ]
 }
