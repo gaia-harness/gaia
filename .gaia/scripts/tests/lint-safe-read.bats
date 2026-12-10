@@ -56,6 +56,15 @@ plant() {
   [[ "$output" == *"autonomy-clearance.sh:3:"* ]]
 }
 
+@test "the quoted here-string literal passes and a here-string beside it is still flagged" {
+  plant "view_text+='<<<'"
+  plant "view_text+='<<<'; read -r name <<<\"\$text\""
+  run_linter
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autonomy-clearance.sh:4:"* ]] || return 1
+  [[ "$output" != *"autonomy-clearance.sh:3:"* ]]
+}
+
 @test "fails on a pipe into tr, with or without a locale prefix" {
   plant 'parts=$(printf "%s" "$text" | tr ";" "\n")'
   run_linter

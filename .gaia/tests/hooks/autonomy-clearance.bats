@@ -5,10 +5,15 @@
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
 # autonomy-assignments.sh, the heredoc view in verb-arming-walk.sh and the
 # program sets in write-programs.sh, named so a change to one of them selects
-# this suite.
+# this suite. The cases about what the hook itself then allows or denies drive
+# .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names.
 #
-# Each case runs under /bin/bash and `bash`: on a Mac /bin/bash is bash 3.2,
-# whose splitting and here-strings differ; Linux CI runs bash 5 twice.
+# Each clearance case runs under /bin/bash and `bash`: on a Mac /bin/bash is
+# bash 3.2, whose splitting and here-strings differ; Linux CI runs bash 5 twice.
+
+# The jq programs and `bash -c` bodies are single-quoted so their `$` reaches
+# the inner interpreter.
+# shellcheck disable=SC2016
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -132,6 +137,100 @@ verdicts() {
   done
 }
 
+# gate_fixture: a main checkout with the autonomy switch on, for the cases that
+# run the hook.
+gate_fixture() {
+  HOOK="${AUTONOMY_GATE_HOOK:-$REPO_ROOT/.claude/hooks/autonomy-gate.sh}"
+  # shellcheck source=/dev/null
+  . "$REPO_ROOT/.gaia/tests/helpers/audit-loop-fixture.sh"
+  alf_init
+  alf_branch feat/gate
+  MAIN="$ALF_ROOT"
+  mkdir -p "$MAIN/.gaia/local/protected"
+  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$MAIN/.gaia/local/protected/autonomy.json"
+}
+
+# run_hook <shell> <hook> <command>: run the hook on a Bash call, stderr
+# dropped since bash 3.2 reports the killed watchdog there.
+run_hook() {
+  local payload
+  payload=$(jq -nc --arg cwd "$MAIN" --arg command "$3" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  run "$1" -c 'printf "%s" "$1" | "$2" "$3" 2>/dev/null' _ "$payload" "$1" "$2"
+}
+
+denied() {
+  [ "$status" -eq 0 ] || return 1
+  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ]
+}
+
+# The shapes only a form of the text other than the raw one shows as a write: a
+# quote in a comment or in a heredoc body written to /dev/null that joins the
+# lines after it, and a verb that ends at a separator.
+# bats test_tags=protected
+@test "under autonomy, a protected write is denied after a quoted comment or heredoc body, and before a separator" {
+  local command
+  gate_fixture
+  for command in \
+    $'echo start # \'note\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end' \
+    $'echo start # \'note\necho hi | sponge .claude/settings.json # end\'' \
+    $'cat >/dev/null <<\'EOF\'\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end' \
+    $'cat >/dev/null <<EOF\n"\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end"' \
+    $'cat >/dev/null <<-\'EOF\'\n\t\'\n\tEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
+    $'cat >/dev/null <<\'EOF\'\n\'\nEOF\necho hi | sponge .claude/settings.json # end\'' \
+    'ls .claude/hooks/h.sh | xargs rm; true' \
+    'ls .claude/hooks/h.sh | xargs rm&& true'; do
+    echo "case: $command"
+    run_hook bash "$HOOK" "$command"
+    denied
+  done
+}
+
+# Apart from the value's own shape, nothing in these commands reads as a write
+# before the value is expanded into them. The last one's `=` opens a quoted run
+# that regroups the words after it.
+# bats test_tags=protected
+@test "under autonomy, a protected write is denied when an expanded value is empty, starts with - or ends with =" {
+  local command
+  gate_fixture
+  for command in \
+    'V=; perl $V -e 1 .claude/hooks/h.sh' \
+    'V=; python3 $V -c pass .claude/hooks/h.sh' \
+    'V=-i; sed $V s/x/y/ .claude/hooks/h.sh' \
+    "V=out=; echo \$V' ' | sponge .claude/settings.json ''"; do
+    echo "case: $command"
+    run_hook bash "$HOOK" "$command"
+    denied
+  done
+}
+
+# The deadline is raised in a copy so the verdict does not depend on the host's
+# load, and clearance itself is asked first: an allow alone could come from the
+# full arm.
+@test "under autonomy, a long read-only heredoc with blank lines is allowed" {
+  local body='' command index shell patient="$BATS_TEST_TMPDIR/patient"
+  gate_fixture
+  mkdir -p "$patient/.claude" "$patient/.gaia"
+  cp -R "$REPO_ROOT/.claude/hooks" "$patient/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$patient/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$patient/.gaia/"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$patient/.claude/hooks/autonomy-gate.sh"
+  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$patient/.claude/hooks/autonomy-gate.sh"
+  for ((index = 0; index < 600; index++)); do
+    [ $((index % 4)) -ne 0 ] || body+=$'\n'
+    body+='value = {"name": "item", "count": 1}'$'\n'
+  done
+  command=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$body")
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "$command"
+    [ "$status" -eq 0 ]
+    [[ "$output" == "CLEAR "* ]] || { echo "$shell refused clearance"; return 1; }
+  done
+  run_hook /bin/bash "$patient/.claude/hooks/autonomy-gate.sh" "$command"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 # bats test_tags=protected
 @test "no CLEAR token means no clearance: a crash, a missing detector, a garbled token" {
   local shell
@@ -196,10 +295,11 @@ verdicts() {
 }
 
 # A ratio of two sizes, best of three each, so a loaded host slows both alike.
-# Eight times the lines costs about eight times as much when the walk is linear
-# and about sixty-four when each line copies the rest of the text; the bound
-# sits between them, far enough above eight that a burst of load does not reach
-# it. The multibyte locale is what makes a copying walk slow on bash 3.2.
+# Sixteen times the lines costs about sixteen times as much when the walk is
+# linear and about 256 times when each line copies the rest of the text. The
+# step is wide so the bound can sit well above the linear mark, out of reach of
+# a burst of load, and still fail a walk whose cost is only partly quadratic.
+# The multibyte locale is what makes a copying walk slow on bash 3.2.
 @test "the line split of a text with blank lines costs in proportion to its length" {
   local shell utf8_locale
   utf8_locale=$(locale -a 2>/dev/null | grep -iE -m 1 '^(en_US|C)\.utf-?8$') || skip 'no en_US or C UTF-8 locale on this host'
@@ -212,7 +312,8 @@ verdicts() {
         block+=$'"'"'\nvalue = {"name": "item", "count": 1}\n'"'"'
       done
       small="$block$block$block$block"
-      large="$small$small$small$small$small$small$small$small"
+      large="$small$small$small$small"
+      large="$large$large$large$large"
       best() {
         local run seconds lowest=999999
         for run in 1 2 3; do
@@ -231,7 +332,7 @@ verdicts() {
     echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
     # The floor keeps a near-zero small reading from failing a linear split.
     [ "$small_milliseconds" -ge 10 ] || small_milliseconds=10
-    [ "$large_milliseconds" -lt $((small_milliseconds * 40)) ]
+    [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
   done
 }
 

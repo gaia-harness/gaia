@@ -30,6 +30,9 @@
 # unmerged-path list (an unread list allows no repair) and load's lookup that
 # only words a refusal.
 #
+# The single-quoted literal '<<<' is text, not a read, and is dropped from a
+# line before the match: the heredoc view matches and re-emits that operator.
+#
 # Honest limit: it reads lines, not shell. A banned shape split across a line
 # continuation, or spelled through a variable command word, passes; a trailing
 # comment that mentions one is a hit, which costs a rewording, never an allow.
@@ -45,6 +48,10 @@ files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATH
   .claude/hooks/lib/autonomy-assignments.sh
   .claude/hooks/lib/audit-loop-write-scan.sh
   .claude/hooks/lib/bash-write-target.sh
+  .claude/hooks/lib/verb-arming-walk.sh
+  .claude/hooks/lib/verb-arming-view.sh
+  .claude/hooks/lib/verb-arming-live-helpers.sh
+  .claude/hooks/lib/verb-arming-live-view.sh
   .claude/hooks/lib/write-programs.sh
   .claude/hooks/lib/safe-read.sh
   .claude/hooks/lib/rate-limits-guard.sh
@@ -54,6 +61,7 @@ files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATH
 )
 
 here_string='<<<'
+quoted_here_string="'<<<'"
 tr_pipe='\|[[:space:]]*(LC_ALL=[^[:space:]]+[[:space:]]+)?tr([[:space:]]|$)'
 process_substitution_loop='done[[:space:]]*<[[:space:]]*<\('
 jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=(''|\"\"|null)?|true|:|echo([[:space:]]+(''|\"\"))?)([[:space:]]*([;)#&|}]|$))"
@@ -88,7 +96,7 @@ for file in ${files[@]+"${files[@]}"}; do
       fi
       case "$line" in *"$repair_list_read"* | *"$refusal_lookup"*) continue ;; esac
     fi
-    if [[ "$line" =~ $banned ]]; then
+    if [[ "${line//$quoted_here_string/}" =~ $banned ]]; then
       printf '%s:%s: %s\n' "$file" "$line_number" "$line"
       status=1
     fi

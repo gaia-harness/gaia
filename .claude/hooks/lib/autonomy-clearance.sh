@@ -237,8 +237,9 @@ _gaia_autonomy_clearance_assignments() {
 
 # _gaia_autonomy_clearance <command>: print CLEAR when the command meets C1
 # and C2, as the last thing it does; print nothing otherwise. The cheap
-# refusals run first and C1's detectors last: a command this declines pays the
-# full arm too, inside the same deadline.
+# refusals run first, then C1's detectors, and the arm's other forms of the
+# text, whose view and statement walks cost the most, last: a command this
+# declines pays the full arm too, inside the same deadline.
 _gaia_autonomy_clearance() {
   local text="$1" value
   _gaia_autonomy_clearance_assignments "$text" || return 0
@@ -247,10 +248,10 @@ _gaia_autonomy_clearance() {
     _gaia_autonomy_clearance_value_shaped "$value" || return 0
   done
   _gaia_autonomy_clearance_reads_only "$text" || return 0
-  _gaia_autonomy_clearance_arm_forms "$text" || return 0
   for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
     _gaia_autonomy_clearance_reads_only "$value" || return 0
   done
+  _gaia_autonomy_clearance_arm_forms "$text" || return 0
   printf 'CLEAR'
 }
 
