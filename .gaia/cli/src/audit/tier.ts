@@ -6,6 +6,7 @@
  * cannot establish is `full`: a wrong narrow tier skips the review of a change.
  */
 import path from 'node:path';
+import {AuditStop} from './model.js';
 import {
   changedPaths,
   fullAuditReasons,
@@ -18,6 +19,10 @@ import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
 import {isAncestor, recordedHeads, whySecurityParked} from './security-park.js';
 import type {RecordLocation} from './security-park.js';
+import {
+  readSecurityRecordFiles,
+  securityRecordName,
+} from './security-record.js';
 import type {FlowContext, RecordFinding} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 
@@ -29,7 +34,7 @@ export type TierPlan = (
     })
   | {prReviewSince?: PrReviewScope; reason: string; tier: 'full'}
 ) & {
-  /** Files the seeding record kept a finding in unpublished, whatever the tier. */
+  /** Files earlier runs kept a finding in unpublished, whatever the tier. */
   unpublishedFiles?: string[];
 };
 
@@ -421,14 +426,44 @@ const seedingUnpublishedFiles = (
   return [...new Set(unpublishedFilesOf(record?.findings ?? []))];
 };
 
+// HEAD's own record and its security record need no ancestry: a rerun on the
+// same head, or after an amend or rebase, still reads them. The security record
+// is the only one that names a file the reviewer itself flagged.
+const earlierUnpublishedFiles = (
+  context: FlowContext,
+  driver: string
+): string[] => {
+  const securityFiles = readSecurityRecordFiles(context);
+
+  if (securityFiles === undefined) {
+    throw new AuditStop(
+      'parked',
+      `the security record ${securityRecordName(context.pr)} could not be read`
+    );
+  }
+
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+  const headRecord = recordFor(context, head);
+
+  return [
+    ...new Set([
+      ...seedingUnpublishedFiles(context, driver),
+      ...securityFiles,
+      ...(headRecord?.verdict === 'interrupted' ?
+        []
+      : unpublishedFilesOf(headRecord?.findings ?? [])),
+    ]),
+  ];
+};
+
 /** Decides the run's tier; `driver` is the bundle the records must name. */
 export const planTier = (
   context: FlowContext,
   driver: string,
   options: {isSpecialist?: boolean} = {}
 ): TierPlan => {
+  const unpublishedFiles = earlierUnpublishedFiles(context, driver);
   const plan = planScope(context, driver, options);
-  const unpublishedFiles = seedingUnpublishedFiles(context, driver);
 
   return unpublishedFiles.length === 0 ? plan : {...plan, unpublishedFiles};
 };

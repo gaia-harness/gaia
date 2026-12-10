@@ -164,6 +164,18 @@ describe('what an earlier park left behind', () => {
     expect(effects.files.get(`${RECORDS}/stopping-12.json`)).toBe('the park');
   });
 
+  test('a run that parked before any review keeps the security record', () => {
+    const effects = fakeEffects({onRun: github()});
+
+    effects.files.set(`${RECORDS}/security-12.json`, 'the detail');
+    publishVerdict(
+      contextFor(effects),
+      summary({isReviewed: false, reason: 'driver error', verdict: 'parked'})
+    );
+
+    expect(effects.files.get(`${RECORDS}/security-12.json`)).toBe('the detail');
+  });
+
   test('a run cleared by accepts keeps the security record and says what it judged against', () => {
     const effects = fakeEffects({onRun: github()});
 

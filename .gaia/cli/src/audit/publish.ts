@@ -304,12 +304,15 @@ export const publishVerdict = (
     writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  // A run on accepts that raised no unfixed security finding of its own would
-  // otherwise erase the park's record of the accepted ones.
+  // A run with no unfixed security finding of its own erases the earlier record
+  // only when it reviewed the head and ran on no accepts: otherwise it would
+  // drop the park's record of the accepted ones, or the files the next run must
+  // keep unpublished, an unreadable record's included.
   if (
     published.verdict !== 'interrupted' &&
-    (published.accepted.length === 0 ||
-      published.findings.some(isUnfixedSecurity))
+    (published.findings.some(isUnfixedSecurity) ||
+      (published.accepted.length === 0 &&
+        tierFields(published, published.verdict).reviewed === true))
   ) {
     writeSecurityRecord(
       {effects, mainRoot, pr},
