@@ -32132,6 +32132,27 @@ import path29 from "node:path";
 // src/audit/review-scope.ts
 import path28 from "node:path";
 var ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
+var EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+var generatedPaths = (context, revision, paths) => {
+  if (paths.length === 0) return /* @__PURE__ */ new Set();
+  const checked = git(
+    context,
+    "check-attr",
+    "-z",
+    "--source",
+    revision,
+    "linguist-generated",
+    "--",
+    ...paths
+  );
+  if (checked.exitCode !== 0) return void 0;
+  const fields = checked.stdout.split("\0");
+  return new Set(
+    fields.filter(
+      (_, index) => index % 3 === 0 && ["set", "true"].includes(fields[index + 2] ?? "")
+    )
+  );
+};
 var writeReviewScope = (context, {
   from,
   label,
@@ -32141,15 +32162,19 @@ var writeReviewScope = (context, {
 }) => {
   const attributesFile = path28.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, ATTRIBUTES);
-  const diff = git(
+  const generated = generatedPaths(context, to, paths);
+  if (generated === void 0) return void 0;
+  const shown = paths.filter((file2) => !generated.has(file2));
+  const diff = shown.length === 0 ? void 0 : git(
     context,
+    // The repository's own `-diff`, `binary` and `diff=<driver>`
+    // attributes would otherwise hide text files; git's content check
+    // still keeps a real binary out.
+    `--attr-source=${EMPTY_TREE}`,
     "-c",
     `core.attributesFile=${attributesFile}`,
     "diff",
     "--no-ext-diff",
-    // The repository's own `-diff`, `binary` and textconv attributes would
-    // otherwise show the reviewer no code.
-    "--text",
     "--no-textconv",
     "--no-color",
     "--no-renames",
@@ -32157,15 +32182,20 @@ var writeReviewScope = (context, {
     from,
     to,
     "--",
-    ...paths.map((file2) => `:(literal)${file2}`)
+    ...shown.map((file2) => `:(literal)${file2}`)
   );
-  if (diff.exitCode !== 0) return void 0;
+  if (diff !== void 0 && diff.exitCode !== 0) return void 0;
+  const generatedList = [...generated].map((file2) => `# Generated files changed (content not shown): ${file2}
+`).join("");
   const contextFile = path28.join(context.auditFolder, `${label}-context.diff`);
   const priorFindingsFile = path28.join(
     context.auditFolder,
     `${label}-prior-findings.json`
   );
-  context.effects.writeFile(contextFile, diff.stdout);
+  context.effects.writeFile(
+    contextFile,
+    `${diff?.stdout ?? ""}${generatedList}`
+  );
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(priorFindings, null, 2)}

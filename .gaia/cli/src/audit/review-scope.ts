@@ -10,10 +10,51 @@ export type ReviewScope = {contextFile: string; priorFindingsFile: string};
 // whole section or function rather than to a blank-line-bounded guess.
 const ATTRIBUTES = '*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n';
 
+// git's well-known empty tree: as the attribute source it holds no
+// `.gitattributes`.
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/**
+ * The paths the repository marks `linguist-generated` at `revision`; undefined
+ * when git cannot answer.
+ */
+const generatedPaths = (
+  context: FlowContext,
+  revision: string,
+  paths: readonly string[]
+): Set<string> | undefined => {
+  // check-attr refuses an empty path list.
+  if (paths.length === 0) return new Set();
+
+  const checked = git(
+    context,
+    'check-attr',
+    '-z',
+    '--source',
+    revision,
+    'linguist-generated',
+    '--',
+    ...paths
+  );
+
+  if (checked.exitCode !== 0) return undefined;
+
+  // `-z` prints a path, attribute, value triple per path.
+  const fields = checked.stdout.split('\0');
+
+  return new Set(
+    fields.filter(
+      (_, index) =>
+        index % 3 === 0 && ['set', 'true'].includes(fields[index + 2] ?? '')
+    )
+  );
+};
+
 /**
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
- * review; undefined when the diff cannot be read.
+ * review; generated files are listed by name only. Undefined when the diff
+ * cannot be read.
  */
 export const writeReviewScope = (
   context: FlowContext,
@@ -35,26 +76,40 @@ export const writeReviewScope = (
 
   context.effects.writeFile(attributesFile, ATTRIBUTES);
 
-  const diff = git(
-    context,
-    '-c',
-    `core.attributesFile=${attributesFile}`,
-    'diff',
-    '--no-ext-diff',
-    // The repository's own `-diff`, `binary` and textconv attributes would
-    // otherwise show the reviewer no code.
-    '--text',
-    '--no-textconv',
-    '--no-color',
-    '--no-renames',
-    '-W',
-    from,
-    to,
-    '--',
-    ...paths.map((file) => `:(literal)${file}`)
-  );
+  const generated = generatedPaths(context, to, paths);
 
-  if (diff.exitCode !== 0) return undefined;
+  if (generated === undefined) return undefined;
+
+  const shown = paths.filter((file) => !generated.has(file));
+  // With no path, git would diff the whole range.
+  const diff =
+    shown.length === 0 ?
+      undefined
+    : git(
+        context,
+        // The repository's own `-diff`, `binary` and `diff=<driver>`
+        // attributes would otherwise hide text files; git's content check
+        // still keeps a real binary out.
+        `--attr-source=${EMPTY_TREE}`,
+        '-c',
+        `core.attributesFile=${attributesFile}`,
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--no-color',
+        '--no-renames',
+        '-W',
+        from,
+        to,
+        '--',
+        ...shown.map((file) => `:(literal)${file}`)
+      );
+
+  if (diff !== undefined && diff.exitCode !== 0) return undefined;
+
+  const generatedList = [...generated]
+    .map((file) => `# Generated files changed (content not shown): ${file}\n`)
+    .join('');
 
   const contextFile = path.join(context.auditFolder, `${label}-context.diff`);
   const priorFindingsFile = path.join(
@@ -62,7 +117,10 @@ export const writeReviewScope = (
     `${label}-prior-findings.json`
   );
 
-  context.effects.writeFile(contextFile, diff.stdout);
+  context.effects.writeFile(
+    contextFile,
+    `${diff?.stdout ?? ''}${generatedList}`
+  );
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(priorFindings, null, 2)}\n`
