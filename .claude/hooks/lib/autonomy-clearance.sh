@@ -291,7 +291,8 @@ _gaia_autonomy_clearance_assignments() {
 # _gaia_autonomy_clearance_mask_scan <line>: carry the shell state across one
 # line the mask keeps: `quote` (the open quote, or empty), `starts` (one entry
 # per open `$(`, the at_start it was opened under), `at_start` (the next word
-# is a command word) and `continued` (the line ends in a backslash outside
+# is a command word; not read from a line _gaia_autonomy_clearance_mask keeps
+# unscanned) and `continued` (the line ends in a backslash outside
 # quotes). rc 1 on a shape it does not follow (a backtick, `$'`, a `$(` inside
 # double quotes, a `<<` outside quotes, a parenthesis that opens no `$(` or
 # closes nothing, an if, loop, case or select keyword, `function`, a brace, a
@@ -373,9 +374,11 @@ _gaia_autonomy_clearance_mask_scan() {
 
 # _gaia_autonomy_clearance_mask_flush: end the word mask_scan holds in its
 # locals. A command word is refused when it could rebind what a later `cat`
-# runs: a PATH assignment, a binding word (autonomy-statements.sh), `printf` or
-# `print` (their -v assigns), or a word whose spelling is not the literal one
-# (quoted, escaped, expanded, globbed or behind a redirect).
+# runs: a PATH assignment, a binding word (autonomy-statements.sh; `cd` apart,
+# which assigns nothing a later command word resolves through), `printf` or
+# `print` (their -v assigns), `shift` (zsh reads its argument as arithmetic,
+# which can assign), or a word whose spelling is not the literal one (quoted,
+# escaped, expanded, globbed or behind a redirect).
 _gaia_autonomy_clearance_mask_flush() {
   local leading="$word"
   _gaia_autonomy_clearance_mask_word "$word" || return 1
@@ -386,10 +389,10 @@ _gaia_autonomy_clearance_mask_flush() {
     else
       [ "$dirty" -eq 0 ] || return 1
       case "$word" in
-        '[') ;;
-        - | printf | print | *[\<\>\*\?\[\{\}]*) return 1 ;;
+        '[' | cd) ;;
+        - | printf | print | shift | *[\<\>\*\?\[\{\}]*) return 1 ;;
+        *) _gaia_autonomy_clearance_finds_none _gaia_autonomy_first_word_binds "$word" || return 1 ;;
       esac
-      _gaia_autonomy_clearance_finds_none _gaia_autonomy_first_word_binds "$word" || return 1
       at_start=0
     fi
   fi
@@ -416,13 +419,21 @@ _gaia_autonomy_clearance_mask_word() {
 # compound command and after no continuation backslash; when, under an
 # unquoted delimiter, its body holds no `$`, backtick or backslash; and when a
 # delimiter line closes it. Nothing is dropped when a line outside the bodies
-# could rebind `cat` (mask_scan, or a BASH_CMDS, BASH_ALIASES or assigning
-# `${...=...}` spelling), since the body would then run. rc 1 when the text
-# cannot be read.
+# could rebind `cat`, since the body would then run: one mask_scan refuses, or,
+# with continued lines joined, a BASH_CMDS or BASH_ALIASES spelling, an `=`
+# after a `${` that is more than a plain `${NAME}`, a `$[` or `$NAME[`
+# subscript (arithmetic, which can assign PATH), or a `{NAME}>` redirect (which
+# assigns NAME). A line that only sets shell options is kept unscanned: `set`
+# is otherwise a binding word, and those options rebind nothing. rc 1 when the
+# text cannot be read.
 _gaia_autonomy_clearance_mask() {
   local opener='^[[:blank:]]*cat[[:blank:]]+<<(-?)[[:blank:]]*('\''([A-Za-z0-9_.-]+)'\''|"([A-Za-z0-9_.-]+)"|\\([A-Za-z0-9_.-]+)|([A-Za-z0-9_.-]+))[[:blank:]]*$'
+  local options_only='^[[:blank:]]*set([[:blank:]]+(-[euxEo]+|errexit|nounset|pipefail|xtrace))+[[:blank:]]*$'
+  local braced='\$\{[_[:alnum:]]*(=|[^}_[:alnum:]].*=)'
+  local subscripted='\$[]_#+=~^@*?!$[:alnum:]-]*\['
+  local descriptor='(^|[^$])\{[_[:alnum:]]+(\[[^]]*\])?\}[<>]'
   local -a lines
-  local count index=0 end line body delimiter strip_tabs literal masked=''
+  local count index=0 end line body delimiter strip_tabs literal masked='' joined=''
   local quote='' starts='' continued=0 at_start=1
   _GAIA_AUTONOMY_CLEARANCE_MASKED="$1"
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
@@ -447,11 +458,15 @@ _gaia_autonomy_clearance_mask() {
       index=$((end + 1))
       continue
     fi
-    _gaia_autonomy_clearance_mask_scan "$line" || return 0
+    if [ -n "$quote" ] || [ "$continued" -eq 1 ] || ! [[ "$line" =~ $options_only ]]; then
+      _gaia_autonomy_clearance_mask_scan "$line" || return 0
+    fi
     masked+="$line"$'\n'
+    case "$line" in *\\) joined+="${line%\\}" ;; *) joined+="$line"$'\n' ;; esac
     index=$((index + 1))
   done
-  case "$masked" in *BASH_CMDS* | *BASH_ALIASES* | *\$\{*=*) return 0 ;; esac
+  case "$joined" in *BASH_CMDS* | *BASH_ALIASES*) return 0 ;; esac
+  ! [[ "$joined" =~ $braced || "$joined" =~ $subscripted || "$joined" =~ $descriptor ]] || return 0
   _GAIA_AUTONOMY_CLEARANCE_MASKED="${masked%$'\n'}"
 }
 

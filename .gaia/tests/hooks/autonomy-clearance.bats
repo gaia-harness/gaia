@@ -188,6 +188,9 @@ setup() {
     $'cat <<\\EOF\n> x $HOME\nEOF'
     $'cat <<-EOF\n\t> tabbed\n\tEOF\nls'
     $'echo "a b"; ls\ncat <<EOF\n> x\nEOF'
+    $'set -euo pipefail\ncat <<EOF\n> x\nEOF'
+    $'cd out\ncat <<EOF\n> x\nEOF'
+    $'echo ${HOME}\ngit log --format=%h\ncat <<EOF\n> x\nEOF'
   )
   for shell in "${SHELLS[@]}"; do
     verdicts "$shell" "${commands[@]}"
@@ -288,7 +291,61 @@ setup() {
     '. /tmp/rebind.sh' \
     'PATH=/tmp/bin' \
     'PATH+=:/tmp/bin' \
-    'export PATH=/tmp/bin:$PATH'; do
+    'export PATH=/tmp/bin' \
+    'BASH_CMDS=/bin/sh' \
+    'BASH_ALIASES=sh' \
+    ': ${PATH:=/tmp/bin}' \
+    ': ${PATH=/tmp/bin}' \
+    ': ${x:PATH=1}' \
+    ': ${x:i=1}' \
+    ': ${HOME:0:PATH=1}' \
+    ': ${x:(PATH=1)}' \
+    ': "${HOME:PATH=1}"' \
+    ': ${a[PATH=1]}' \
+    ': ${a[i=1]}' \
+    ': ${a[PATH+=1]}' \
+    ': "${a[PATH=1]}"' \
+    ': ${#a[PATH=1]}' \
+    ': ${a[${i}]=1}' \
+    $': $\\\n{a[PATH=1]}' \
+    'printf -v PATH /tmp/bin' \
+    'print -v PATH /tmp/bin' \
+    '- hash -p /bin/sh cat' \
+    '\hash -p /bin/sh cat' \
+    '"hash" -p /bin/sh cat' \
+    'ha${u}sh -p /bin/sh cat' \
+    '>/dev/null hash -p /bin/sh cat' \
+    $'ha\\\nsh -p /bin/sh cat' \
+    $'X=1 \\\nhash -p /bin/sh cat' \
+    'X=$(true) hash -p /bin/sh cat' \
+    ': $[1+1]' \
+    ': "$[1+1]"' \
+    $': $\\\n[1+1]' \
+    $': "$\\\n[1+1]"' \
+    ': $path[1]' \
+    ': "$path[1]"' \
+    $': $pa\\\nth[1]' \
+    $': $path\\\n[1]' \
+    $': "$path\\\n[1]"' \
+    ': {PATH}>/dev/null' \
+    ': {PATH}</dev/null' \
+    ': {BASH_CMDS}>>/dev/null' \
+    'exec {fd}>&1' \
+    'exec {fd}<&0' \
+    '{fd}>/dev/null :' \
+    'shift PATH=1' \
+    "shift 'PATH = 1'" \
+    'shift 1+1' \
+    'shift $((PATH=1))' \
+    'set -A path /tmp/bin' \
+    'set +A path /tmp/bin' \
+    'set -euo pipefail -A path /tmp/bin' \
+    'set -k' \
+    'set -ek' \
+    'set -euo pipefail -k' \
+    'set -o keyword' \
+    'set -a' \
+    'set -o allexport'; do
     echo "case: $rebinder"
     run_hook bash "$HOOK" "$rebinder"$'\ncat <<\'EOF\'\nrm .claude/hooks/h.sh\nEOF'
     denied || return 1
@@ -415,10 +472,8 @@ setup() {
     local timings="${lines[${#lines[@]} - 1]}"
     local small_milliseconds=${timings% *} large_milliseconds=${timings#* }
     echo "$shell: small=${small_milliseconds}ms large=${large_milliseconds}ms"
-    # The floor keeps a near-zero small reading from failing a linear split: it
-    # puts the bound past a large reading that contention inflated several
-    # times over, and far under what a quadratic walk takes.
-    [ "$small_milliseconds" -ge 40 ] || small_milliseconds=40
+    # The floor keeps a near-zero small reading from failing a linear split.
+    [ "$small_milliseconds" -ge 10 ] || small_milliseconds=10
     [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
   done
 }

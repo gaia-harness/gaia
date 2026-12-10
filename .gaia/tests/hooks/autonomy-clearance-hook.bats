@@ -72,7 +72,7 @@ patient_hook() {
 # of three, is held to two thirds of the deadline the hook under test sets.
 # The UTF-8 locale is where bash 3.2 handles a long text slowest.
 @test "under autonomy, long read-only heredocs are allowed inside the gate's own deadline" {
-  local cleared='' declined='' expanding command index line attempt user system spent lowest utf8_locale deadline budget
+  local cleared='' declined='' prefaced expanding command index line attempt user system spent lowest utf8_locale deadline budget
   gate_fixture
   patient_hook "$HOOK"
   deadline=$(sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0-9]*\)$/\1/p' "$HOOK")
@@ -91,14 +91,16 @@ patient_hook() {
   cleared=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$cleared")
   expanding=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%s> $HOME\nEOF\necho $OUT # .claude/hooks' "$declined")
   declined=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$declined")
-  verdicts /bin/bash "$cleared" "$declined" "$expanding"
+  prefaced=$'set -euo pipefail\n'"$declined"
+  verdicts /bin/bash "$cleared" "$declined" "$expanding" "$prefaced"
   [ "$status" -eq 0 ]
+  [[ "${lines[3]}" == "CLEAR "* ]] || { echo 'a set preface kept the inert body'; return 1; }
   [[ "${lines[0]}" == "CLEAR "* ]] || { echo 'the first heredoc was refused clearance'; return 1; }
   [[ "${lines[1]}" == "CLEAR "* ]] || { echo 'the inert body was not dropped'; return 1; }
   [[ "${lines[2]}" == "ARM "* ]] || { echo 'a body that may expand was cleared'; return 1; }
   local -x LC_ALL="$utf8_locale"
   local TIMEFORMAT='%3U %3S'
-  for command in "$cleared" "$declined"; do
+  for command in "$cleared" "$declined" "$prefaced"; do
     lowest=999999
     for attempt in 1 2 3; do
       { time run_hook /bin/bash "$PATIENT_HOOK" "$command"; } 2>"$BATS_TEST_TMPDIR/cpu-time"
