@@ -45,7 +45,6 @@ const MINIMUM_LITERAL_LENGTH = 4;
 // History ledgers and generated files, never prose a change makes stale.
 const EXCLUDED_PATHSPECS = [
   ':!CHANGELOG.md',
-  ':!wiki/log.md',
   ':!wiki/meta/**',
   // Both CLI bundles; the glob avoids naming the maintainer one, which no
   // adopter tree has.
