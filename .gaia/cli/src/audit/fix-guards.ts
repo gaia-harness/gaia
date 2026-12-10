@@ -35,7 +35,7 @@ const withoutMarkers = (line: string): string =>
 const lineHash = (line: string): string =>
   createHash('sha256').update(line).digest('hex').slice(0, 12);
 
-/** The approved lines worth checking, quote and list markers stripped. */
+/** The approved lines worth checking, quote, comment, heading and list markers stripped. */
 export const approvedLines = (text: string): string[] =>
   text
     .split('\n')

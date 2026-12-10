@@ -161,19 +161,18 @@ last_definition() {
   [ "$probed_prov" = "$last_prov" ]
 }
 
-@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init once" {
+@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init twice: the acting tree's classes, then the merge base's for the out-of-scope bypass" {
   grep -qF -- "audit-scope.sh" "$HOOK_TEXT" || return 1
   count="$(count_invocations "$HOOK_TEXT" audit_scope_init)"
-  [ "$count" -eq 1 ]
+  [ "$count" -eq 2 ]
 }
 
 @test "no consumer calls the classifier once per path (no per-path source or init inside a changed-path loop)" {
   # A per-path fork would show the source/init call INSIDE the "while IFS= read"
   # dispatch loop bodies; those loops call only the batch predicate
   # (audit_labels_for_paths) or the single-path predicate directly, never
-  # re-source or re-init. Grep each consumer's post-init body for a second
-  # audit_scope_init call is already covered above (count -eq 1); this test
-  # additionally proves the dispatch loop itself never calls it.
+  # re-source or re-init. The call counts above bound each consumer's inits;
+  # this test proves the dispatch loop itself never calls it.
   for consumer_file in "$RESOLVER" "$HOOK_TEXT"; do
     dispatch_loop="$(awk '/while IFS= read -r path; do/,/^done/' "$consumer_file")"
     [ -z "$dispatch_loop" ] && continue

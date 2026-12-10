@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # audit-scope.sh: the shell reader of the audit's one path-class definition,
 # .gaia/audit/path-classes.json. Sourced, never executed; does no work at source
-# time. audit_scope_init reads and compiles the definition ONCE per run; the
-# predicates below then classify a path list in process, never a process per
-# path.
+# time. audit_scope_init reads and compiles a definition once per copy a run
+# classifies by; the predicates below then classify a path list in process,
+# never a process per path.
 #
 # Each changed path gets one label, or none:
 #   (none)    out of audit scope: the path matches `outOfScope` and no
@@ -17,8 +17,10 @@
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
 # `app` (a chore(deps) bump), the light router sends any `audited` label to the
 # full audit, and the PR review's fix routing names the label. They read one
-# definition, so a widening moves them all at once; a bypass and a resolver
-# that disagreed would deadlock a merge or clear one nobody read.
+# definition, so a widening moves them all at once. The merge gate's
+# out-of-scope bypass alone reads it from the merge base, so a branch that
+# edits its own copy cannot clear itself; where that disagrees with the
+# resolver, the audit record decides.
 #
 # `maintainerAudited` and `maintainerSpecialist` exist only in GAIA's own
 # repository: the release scrub strips them, so an adopter's copy classifies
