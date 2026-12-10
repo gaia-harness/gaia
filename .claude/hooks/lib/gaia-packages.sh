@@ -55,8 +55,13 @@ GAIA_PACKAGES_SH=1
 # an empty registry, which the autonomy gate's protected set reads as no
 # package globs. Inherited gaia_safe_read_* functions are dropped first, so a
 # failed load leaves none and each split refuses instead of reading short.
-# shellcheck disable=SC2046 # the names are identifiers, split on purpose
-unset -f $(compgen -A function gaia_safe_read_)
+# declare -F, not compgen, which bash builds without programmable completion lack.
+for _gaia_packages_function_name in $(declare -F); do
+  case "$_gaia_packages_function_name" in
+    gaia_safe_read_*) unset -f "$_gaia_packages_function_name" ;;
+  esac
+done
+unset _gaia_packages_function_name
 # shellcheck source=safe-read.sh
 . "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
 
