@@ -1,9 +1,9 @@
 name: 'GAIA: Harness Split Issues'
 
 # Files or updates one tech-debt split issue per harness code file over the
-# line limit that a change on main added or grew. The pull request's own lint only warns
-# on such a file; this run, after the merge, is where the warning becomes a
-# tracked issue. It runs on main because file-tech-debt.sh refuses a site in
+# line limit that a change on main added or grew. The pull request's own lint
+# warns on such a file, or fails one grown by more than the growth fraction;
+# this run, after the merge, is where the finding becomes a tracked issue. It runs on main because file-tech-debt.sh refuses a site in
 # the diff of the tree it runs from, and main's checkout has no such diff.
 #
 # workflow_dispatch re-runs it by hand, measuring growth from the `base` input,

@@ -69,7 +69,7 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
     name: 'verify-harness',
-    timeoutSeconds: 3600,
+    timeoutSeconds: 900,
   },
 ];
 
@@ -250,8 +250,8 @@ const tierSteps = (
     ];
   }
 
-  // The harness round runs first: it is cheaper than typecheck, lint and
-  // unit, and its header in .gaia/tests/verify-harness.sh lists what it runs.
+  // The harness round runs ahead of typecheck, lint and unit: it is cheaper;
+  // its header in .gaia/tests/verify-harness.sh lists what it runs.
   return [
     valueSetsStep,
     ...(context.isMaintainerRepo ? maintainerFixTierSteps : []),

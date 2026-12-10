@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 #
 # harness-split-issues.sh: keep one open tech-debt split issue for each harness
-# code file over the line limit that a change added or grew. It files every
-# finding of the authoring.harness rules in
-# .gaia/cli/src/fitness/rules/line-limit.ts once the change is on the default
-# branch.
+# code file over the line limit that a change added or grew.
 #
-# It runs the fitness line-limit rules against --base, then passes every file
-# they name to file-tech-debt.sh, whose dedup key (member line-limit, class
+# It runs the authoring.harness rules in
+# .gaia/cli/src/fitness/rules/line-limit.ts against --base, then passes every
+# file they name to file-tech-debt.sh, whose dedup key (member line-limit, class
 # holistic/unclassified, the file's path, line 1) makes the issue one per file.
 # A new issue gets the highest open x.y.z milestone. A new or matched issue
 # gets its `**Line count:**` body line set to the file's current length at this
@@ -111,7 +109,7 @@ while IFS= read -r path; do
     security: false,
     title: "Split \($path) under the harness line limit",
     failure_mode: "\($path) is over the line limit for harness code, so each change to it is harder to review and audit.",
-    suggested_fix: "Split it along its seams into files under the limit.",
+    suggested_fix: "Split it along its seams into files at or under the limit.",
     grade: "medium",
     footprint: "narrow",
     audience: "maintainer"

@@ -28811,7 +28811,7 @@ var maintainerFixTierSteps = [
     args: [".gaia/tests/verify-harness.sh", "round"],
     command: "bash",
     name: "verify-harness",
-    timeoutSeconds: 3600
+    timeoutSeconds: 900
   }
 ];
 var finalTierSteps = [
