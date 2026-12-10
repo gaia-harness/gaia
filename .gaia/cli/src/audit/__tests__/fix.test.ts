@@ -187,6 +187,10 @@ describe('runFix', () => {
     expect(specs[0]?.prompt).toContain(
       `read the copy at ${MACHINERY}/.gaia/scripts/audit-fix-verify-state-lib.sh`
     );
+    // The copy that failed to load may be unreadable for the fixer too.
+    expect(specs[0]?.prompt).toContain(
+      'if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/'
+    );
   });
 
   test('unattended, a finding on a protected path costs no fixer call and a Critical is marked protected', async () => {

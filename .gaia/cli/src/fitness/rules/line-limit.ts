@@ -35,6 +35,14 @@ const isInScope = (relative: string): boolean =>
   !TEST_DIRECTORY.test(relative) &&
   !TEST_FILE.test(relative);
 
+// Wider than `isInScope`: measuring only in-scope old paths would let a file
+// moved to a test directory or outside the harness come back larger as new. A
+// test or fixture file name stays excluded, so such a file taken into the
+// harness starts as new.
+const isRenameSource = (oldPath: string): boolean =>
+  (CODE_FILE.test(oldPath) || WORKFLOW_FILE.test(oldPath)) &&
+  !TEST_FILE.test(oldPath);
+
 const lineCountOf = (context: RuleContext, relative: string): number =>
   newlineCount(
     readFileSync(path.join(context.rootDirectory, relative), 'utf8')
@@ -59,9 +67,7 @@ const findGrownOffenders = (context: RuleContext): Growth[] => {
     const lines = lineCountOf(context, file);
 
     if (lines > HARNESS_CODE_LINE_BUDGET) {
-      // A rename from outside the scope was never held to the limit, so its
-      // size is no starting point.
-      const baseText = textAtBase(file, isInScope);
+      const baseText = textAtBase(file, isRenameSource);
       const baseLines =
         baseText === undefined ? undefined : newlineCount(baseText);
 

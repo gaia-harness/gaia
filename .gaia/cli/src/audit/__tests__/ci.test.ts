@@ -385,7 +385,7 @@ describe('requiredChecksProblem', () => {
     expect(
       requiredChecksProblem(context, OLD_HEAD, {isEveryRowRequired: true})
     ).toBe(
-      'required check path-filtered has no run on the head; dispatch it (workflow_dispatch) before an accepted park can end'
+      'required check path-filtered has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it on this head, push a new commit and run the audit again'
     );
   });
 });

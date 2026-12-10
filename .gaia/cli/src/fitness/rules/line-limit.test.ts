@@ -121,19 +121,31 @@ describe('line-limit rules', () => {
 
   test('a renamed file is measured against its size under the old path', () => {
     const moved = '.gaia/scripts/example-core.sh';
-    // The kept lines are the longer ones, so they stay most of the new file.
-    const kept = filler(450, 'kept line');
+    // The new lines are over half the bytes, so git scores the pair under its
+    // default.
     const [finding, ...rest] = findingsOfMove(
       SCRIPT_PATH,
-      maintainerChange(
-        {[SCRIPT_PATH]: kept},
-        {[moved]: `${kept}${filler(450, 'new')}`}
-      )
+      maintainerChange({[SCRIPT_PATH]: filler(450)}, {[moved]: filler(900)})
     );
 
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({file: moved, rule_id: GROWTH});
     expect(finding?.message).toContain('from 450 to 900 lines');
+  });
+
+  test.each([
+    {from: '.gaia/scripts/tests/example.sh', name: 'a test directory'},
+    {from: 'scripts/example.sh', name: 'outside the harness'},
+  ])('a file renamed from $name is measured against its size', ({from}) => {
+    const findings = findingsOfMove(
+      from,
+      maintainerChange(
+        {[from]: filler(450)},
+        {'.gaia/scripts/example-core.sh': filler(900)}
+      )
+    );
+
+    expect(findings).toMatchObject([{rule_id: GROWTH}]);
   });
 
   test.each([
@@ -148,7 +160,7 @@ describe('line-limit rules', () => {
       baseLines: 400,
       from: SCRIPT_PATH,
       name: 'sharing under half its content with a deleted file',
-      // About 40% of the new file's bytes: a lower floor would pair them.
+      // About 40% of the new file's bytes, and under nine tenths of the old.
       shared: 350,
       to: '.gaia/scripts/example-sync.sh',
     },

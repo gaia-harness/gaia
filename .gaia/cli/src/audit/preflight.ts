@@ -278,10 +278,11 @@ const checkPreflight = (
   // An accepted park that ran every stage ends this run with no CI wait, and
   // it parked without one, so every required check must already have passed.
   const accept = {base, effects, mainRoot, pr};
+  // The recorder diff comes last: git runs only when an accept could end the run.
   const isEndedByAccept =
-    !isRecorderChanged({base, effects, root}, head) &&
     didParkRunEveryStage(accept) &&
-    acceptedPark(accept, head) !== undefined;
+    acceptedPark(accept, head) !== undefined &&
+    !isRecorderChanged({base, effects, root}, head);
 
   // The specialist audit never reads the signal file, so only the default
   // one refuses.

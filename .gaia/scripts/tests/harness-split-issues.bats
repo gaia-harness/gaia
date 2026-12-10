@@ -252,6 +252,12 @@ GIT
     [ ! -e "$home/.git-credentials" ]
   done
 
+  # A full commit id is taken in either case.
+  run env GITHUB_EVENT_NAME=workflow_dispatch TOKEN_SENTINEL="$token" GH_TOKEN="$token" \
+    DISPATCH_BASE="$(printf '%s' "$present_base" | tr 'a-f' 'A-F')" \
+    GITHUB_REPOSITORY=owner/name bash -e "$step_body"
+  [ "$status" -eq 0 ] || { printf 'uppercase base: exit %s: %s\n' "$status" "$output" >&2; return 1; }
+
   # A dispatched base git would read as an option is refused before git sees it.
   rm -f "$STUB/git-log"
   run env GITHUB_EVENT_NAME=workflow_dispatch DISPATCH_BASE='--upload-pack=true' \

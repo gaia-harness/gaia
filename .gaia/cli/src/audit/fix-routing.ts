@@ -41,14 +41,16 @@ export const readEnforcementPaths = (
 /**
  * The fixer prompt's never-edit list. An unread list names where to read it,
  * so the fixer never sees an empty one and edits a file the verifier refuses.
- * It names the merge base's copy: the audited tree's own can be shorter.
+ * It names the merge base's copy: the audited tree's own can be shorter. That
+ * copy may be the very thing that could not be read, so the fallback also
+ * bars the folders the list's files live in.
  */
 export const enforcementPromptList = (
   enforcementPaths: readonly string[],
   machineryRoot: string
 ): string =>
   enforcementPaths.join(', ') ||
-  `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing)`;
+  `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
 
 /**
  * Takes out of `targets` each finding whose own file the fixer may not edit:
