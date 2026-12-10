@@ -35,6 +35,7 @@ _fixture_repository() {
   cp "$REAL_ROOT/.gaia/scripts/link-worktree.sh" "$REPO/.gaia/scripts/link-worktree.sh"
   mkdir -p "$REPO/.claude/hooks/lib"
   cp "$REAL_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/gaia-packages.sh"
+  cp "$REAL_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/safe-read.sh"
 }
 
 # Runs the library CLI from inside the worktree.

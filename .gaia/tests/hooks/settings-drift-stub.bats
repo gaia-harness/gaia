@@ -20,6 +20,7 @@ setup() {
   mkdir -p "$TREE/.claude/hooks/lib" "$TREE/.gaia/scripts" "$TREE/.gaia/cli"
   cp "$REPO_ROOT/.claude/settings.json" "$TREE/.claude/settings.json"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$TREE/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$TREE/.claude/hooks/lib/"
   cp "$REPO_ROOT/.gaia/scripts/check-settings-drift.sh" "$TREE/.gaia/scripts/"
   printf '#!/bin/sh\nexec "%s" -C "%s/.gaia/cli" exec tsx src/index.ts "$@"\n' "$pnpm_path" "$REPO_ROOT" >"$TREE/.gaia/cli/gaia"
   chmod +x "$TREE/.gaia/cli/gaia"

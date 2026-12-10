@@ -8,8 +8,9 @@
 # the errexit status-read guard (.gaia/scripts/lint-errexit-status-read.sh),
 # the SIGPIPE-reader guard (.gaia/scripts/lint-sigpipe-readers.sh), the hook
 # cwd-relative-load guard (.gaia/scripts/lint-hook-cwd-relative-loads.sh), the
-# hook jq-availability guard (.gaia/scripts/lint-hook-jq-availability.sh), and
-# the jq `as`-binding guard (.gaia/scripts/lint-jq-as-binding.sh).
+# hook jq-availability guard (.gaia/scripts/lint-hook-jq-availability.sh), the
+# jq `as`-binding guard (.gaia/scripts/lint-jq-as-binding.sh), and the
+# safe-read guard (.gaia/scripts/lint-safe-read.sh).
 # Exit 0 when clean, 1 on any finding at or above the severity floor, and 1 on
 # a pass that cannot run at all (no shellcheck binary, an empty *.sh discovery
 # set, an unusable bash-3.2 interpreter). A red gate is therefore not always a
@@ -662,6 +663,15 @@ fi
 # prints is repo-relative.
 echo "--> lint-jq-as-binding (an operator left of an unparenthesized jq \`as\` binding)"
 if ! run_guard lint-jq-as-binding; then
+  status=1
+fi
+
+# Fold in the safe-read guard: shellcheck reads a here-string, a `tr` split or
+# a jq read with a fallback as well-formed, and each is, until the read fails
+# and comes back empty, which the autonomy gate's clearance and the write
+# readings it relies on take for "no write" and allow.
+echo "--> lint-safe-read (a read on the clearance path whose failure looks empty)"
+if ! run_guard lint-safe-read; then
   status=1
 fi
 

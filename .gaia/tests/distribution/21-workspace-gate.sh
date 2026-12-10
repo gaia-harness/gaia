@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 21-workspace-gate.sh
 # distribution-runner: exclusive
-# distribution-runner: paths package.json pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json .claude/hooks/lib/gaia-packages.sh .gaia/scripts/gate-member-warnings.sh wiki/decisions/Quality* .gaia/tests/distribution/lib/** .gaia/cli/gaia .gaia/cli/src/audit/gate.ts .gaia/cli/src/audit/gate-paths.ts .gaia/cli/src/audit/gate-path-pattern.ts
+# distribution-runner: paths package.json pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json .claude/hooks/lib/gaia-packages.sh .claude/hooks/lib/safe-read.sh .gaia/scripts/gate-member-warnings.sh wiki/decisions/Quality* .gaia/tests/distribution/lib/** .gaia/cli/gaia .gaia/cli/src/audit/gate.ts .gaia/cli/src/audit/gate-paths.ts .gaia/cli/src/audit/gate-path-pattern.ts
 #
 # The root gate across members that are not the web app, run with the staged
 # bundle's own root scripts and gate tooling. Two members run Vitest, a third
@@ -52,6 +52,7 @@ jq '. + {scripts: {typecheck: "echo web typecheck ok"}}' "$FIXTURE/apps/web/pack
 cp "$WORK/web-package.json" "$FIXTURE/apps/web/package.json"
 mkdir -p "$FIXTURE/.claude/hooks/lib" "$FIXTURE/.gaia/scripts"
 cp "$STAGING/.claude/hooks/lib/gaia-packages.sh" "$FIXTURE/.claude/hooks/lib/"
+cp "$STAGING/.claude/hooks/lib/safe-read.sh" "$FIXTURE/.claude/hooks/lib/"
 cp "$STAGING/.gaia/scripts/gate-member-warnings.sh" "$FIXTURE/.gaia/scripts/"
 
 # The root scripts are the staged bundle's own.

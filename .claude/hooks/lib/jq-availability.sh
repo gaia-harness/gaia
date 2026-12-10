@@ -172,9 +172,12 @@ gaia_require_jq() {
           ;;
       esac
     fi
-    haystack=$(printf '%s' "$haystack" | tr '[:upper:]' '[:lower:]')
+    # Matched without case in the shell: a case-fold through a filter that
+    # fails leaves an empty haystack, which matches nothing and so allows.
+    local nocasematch_was_on=0
+    shopt -q nocasematch && nocasematch_was_on=1
+    shopt -s nocasematch
     for needle in "$@"; do
-      needle=$(printf '%s' "$needle" | tr '[:upper:]' '[:lower:]')
       case "$haystack" in
         *"$needle"*)
           matched=1
@@ -182,6 +185,7 @@ gaia_require_jq() {
           ;;
       esac
     done
+    [ "$nocasematch_was_on" -eq 1 ] || shopt -u nocasematch
     if [ "$matched" -eq 0 ]; then
       exit 0
     fi

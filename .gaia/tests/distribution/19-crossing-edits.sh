@@ -118,6 +118,7 @@ git -C "$FIXTURE" show "$SEED_COMMIT:.gaia/packages.json" >"$WORK/monorepo-regis
 mkdir -p "$FIXTURE/.claude/hooks/lib" "$FIXTURE/.gaia/scripts" "$FIXTURE/.gaia/cli"
 cp "$STAGING/.claude/settings.json" "$FIXTURE/.claude/settings.json"
 cp "$STAGING/.claude/hooks/lib/gaia-packages.sh" "$FIXTURE/.claude/hooks/lib/gaia-packages.sh"
+cp "$STAGING/.claude/hooks/lib/safe-read.sh" "$FIXTURE/.claude/hooks/lib/safe-read.sh"
 cp "$STAGING/.gaia/scripts/check-settings-drift.sh" "$FIXTURE/.gaia/scripts/check-settings-drift.sh"
 cp "$GAIA" "$FIXTURE/.gaia/cli/gaia"
 (cd "$FIXTURE" && run_cli ./.gaia/cli/gaia packages sync-settings) >/dev/null \

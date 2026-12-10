@@ -18,6 +18,7 @@ setup() {
   mkdir -p "$REPO/.gaia/scripts" "$REPO/.claude/hooks/lib"
   cp "$REPO_ROOT/.gaia/scripts/precommit-packages.sh" "$REPO/.gaia/scripts/"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
 }
 
 # write_member <name> <path> <preCommitSource-json>

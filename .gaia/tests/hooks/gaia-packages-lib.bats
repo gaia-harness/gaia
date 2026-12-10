@@ -251,6 +251,20 @@ check_case() {
   done
 }
 
+@test "safe reader not loaded: load returns 2 naming safe-read.sh, with no globs" {
+  local label root
+  materialize "$CORPUS/path-frontend" "$BATS_TEST_TMPDIR/registry-present"
+  mkdir -p "$BATS_TEST_TMPDIR/registry-absent"
+  for label in registry-present registry-absent; do
+    root="$BATS_TEST_TMPDIR/$label"
+    run bash -c '. "$1"; unset -f gaia_safe_read_lines; status=0; gaia_packages_load "$2" 2>/dev/null || status=$?
+      printf "%s\n" "$status" "globs=$(gaia_package_globs_ere unitTests)" "$GAIA_PACKAGES_ERROR"' _ "$LIBRARY" "$root"
+    [ "${lines[0]}" = 2 ] || { echo "case $label: load=${lines[0]}"; return 1; }
+    [ "${lines[1]}" = "globs=" ] || { echo "case $label: read ${lines[1]}"; return 1; }
+    [[ "${lines[2]}" == *safe-read.sh*"Next step: "* ]] || { echo "case $label: error does not name safe-read.sh and a next step: ${lines[2]}"; return 1; }
+  done
+}
+
 @test "registry absent: the committed descriptor drives the built-in default, apps/web/app matches and root app does not" {
   # shellcheck source=/dev/null
   . "$LIBRARY"
