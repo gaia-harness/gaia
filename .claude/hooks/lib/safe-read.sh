@@ -78,7 +78,7 @@ gaia_safe_read_lines() {
   GAIA_SAFE_LINES=()
   # A split at IFS newlines drops empty lines, so it serves only a text with
   # none but a final one: no blank line and no leading newline. It is linear
-  # on bash 3.2, where the walk below copies the rest of the text per line.
+  # on bash 3.2; any other text takes the chunked walk below.
   case "$rest" in
     $'\n'* | *$'\n\n'*) ;;
     *)
@@ -92,18 +92,20 @@ gaia_safe_read_lines() {
       return 0
       ;;
   esac
-  while :; do
-    case "$rest" in
-      *$'\n'*)
-        GAIA_SAFE_LINES[${#GAIA_SAFE_LINES[@]}]="${rest%%$'\n'*}"
-        rest="${rest#*$'\n'}"
-        ;;
-      *)
-        GAIA_SAFE_LINES[${#GAIA_SAFE_LINES[@]}]="$rest"
-        return 0
-        ;;
-    esac
+  # Each cut copies the string it cuts, and in a multibyte locale bash 3.2
+  # converts that whole string first, so the walk cuts bytes (a newline byte is
+  # part of no multibyte character) of one chunk at a time, never of the rest
+  # of the text.
+  local LC_ALL=C pending='' offset=0
+  while [ "$offset" -lt "${#rest}" ]; do
+    pending="$pending${rest:offset:4096}"
+    offset=$((offset + 4096))
+    while [[ "$pending" == *$'\n'* ]]; do
+      GAIA_SAFE_LINES[${#GAIA_SAFE_LINES[@]}]="${pending%%$'\n'*}"
+      pending="${pending#*$'\n'}"
+    done
   done
+  GAIA_SAFE_LINES[${#GAIA_SAFE_LINES[@]}]="$pending"
 }
 
 gaia_safe_read_pipe() {

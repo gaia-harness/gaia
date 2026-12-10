@@ -56,6 +56,15 @@ if ! type gaia_bash_command_writes_target >/dev/null 2>&1; then
   printf 'BLOCKED: block-manifest-write.sh cannot load lib/bash-write-target.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
+# The detector reports a write when one of its own libraries did not load, which
+# would deny with the wrong reason. Each test names what that file defines last.
+unloaded_library=''
+type gaia_safe_read_pipe >/dev/null 2>&1 || unloaded_library=safe-read.sh
+[ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || unloaded_library=write-programs.sh
+if [ -n "$unloaded_library" ]; then
+  printf 'BLOCKED: block-manifest-write.sh cannot load lib/%s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "$unloaded_library" >&2
+  exit 2
+fi
 # An empty payload names nothing to guard; one the reader cannot read is
 # refused, since it may name a protected write.
 gaia_hook_payload_read_or_refuse "$payload" block-manifest-write.sh

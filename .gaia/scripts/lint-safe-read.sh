@@ -22,8 +22,13 @@
 #   - a here-string, `<<<`
 #   - a pipe into `tr`
 #   - a loop fed by process substitution, `done < <(`
-#   - a jq read whose failure assigns a fallback: `jq ... || name=`, the value
-#     empty, '', "" or null
+#   - a jq read whose failure is swallowed: `jq ... || name=` (the value empty,
+#     '', "" or null), `|| true`, `|| :` or `|| echo` (empty or no argument)
+#
+# Reviewed exceptions, all in autonomy-gate.sh, where no write verdict rests on
+# the read: the ask_gate function (the AskUserQuestion path), the repair arm's
+# unmerged-path list (an unread list allows no repair) and load's lookup that
+# only words a refusal.
 #
 # Honest limit: it reads lines, not shell. A banned shape split across a line
 # continuation, or spelled through a variable command word, passes; a trailing
@@ -33,6 +38,8 @@ set -euo pipefail
 
 # The files to scan, repo-relative.
 files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATHS
+  .claude/hooks/autonomy-gate.sh
+  .claude/hooks/lib/autonomy-guarded-spellings.sh
   .claude/hooks/lib/autonomy-clearance.sh
   .claude/hooks/lib/autonomy-statements.sh
   .claude/hooks/lib/autonomy-assignments.sh
@@ -49,8 +56,14 @@ files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATH
 here_string='<<<'
 tr_pipe='\|[[:space:]]*(LC_ALL=[^[:space:]]+[[:space:]]+)?tr([[:space:]]|$)'
 process_substitution_loop='done[[:space:]]*<[[:space:]]*<\('
-jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=(''|\"\"|null)?([[:space:];)]|$)"
+jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=(''|\"\"|null)?|true|:|echo([[:space:]]+(''|\"\"))?)([[:space:]]*([;)#]|$))"
 banned="$here_string|$tr_pipe|$process_substitution_loop|$jq_fallback"
+
+gate=.claude/hooks/autonomy-gate.sh
+# shellcheck disable=SC2016 # literal source text, matched as written
+repair_list_read='done < <(git -C "$target" ls-files -u -z 2>/dev/null)'
+# shellcheck disable=SC2016 # literal source text, matched as written
+refusal_lookup='library=$(grep -F "/${1##*/}" <<<"$_gate_conflict_libraries")'
 
 status=0
 for file in ${files[@]+"${files[@]}"}; do
@@ -60,9 +73,20 @@ for file in ${files[@]+"${files[@]}"}; do
     continue
   fi
   line_number=0
+  in_ask_gate=0
+  is_gate=0
+  [ "$file" != "$gate" ] || is_gate=1
   while IFS= read -r line || [ -n "$line" ]; do
     line_number=$((line_number + 1))
     [[ ! "$line" =~ ^[[:space:]]*# ]] || continue
+    if [ "$is_gate" -eq 1 ]; then
+      case "$line" in
+        'ask_gate() {') in_ask_gate=1 ;;
+        '}') in_ask_gate=0 ;;
+      esac
+      [ "$in_ask_gate" -eq 0 ] || continue
+      case "$line" in *"$repair_list_read"* | *"$refusal_lookup"*) continue ;; esac
+    fi
     if [[ "$line" =~ $banned ]]; then
       printf '%s:%s: %s\n' "$file" "$line_number" "$line"
       status=1

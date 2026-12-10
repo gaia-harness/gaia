@@ -149,7 +149,7 @@ TR_STUBS=('tr() { echo ls; return 1; }' 'tr() { cat >/dev/null; }')
   payload=$(jq -nc --arg cwd "$repository" --arg command "echo x; bash $name" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}')
   run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/block-audit-loop-write.sh"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"permissionDecision": "deny"'* ]]
+  [[ "$output" == *'"permissionDecision": "deny"'* ]] || return 1
   payload=$(jq -nc --arg cwd "$repository" --arg command "echo $name" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: $command}}')
   run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/block-audit-loop-write.sh"
   [ "$status" -eq 0 ]
@@ -160,13 +160,13 @@ TR_STUBS=('tr() { echo ls; return 1; }' 'tr() { cat >/dev/null; }')
 @test "a write check refuses a payload it cannot read, and the tier read counts a jq failure as a write" {
   run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse "$2" test-hook; echo read' _ "$LIBRARIES" 'not json'
   [ "$status" -eq 2 ]
-  [[ "$output" == 'BLOCKED: test-hook cannot read'* ]]
+  [[ "$output" == 'BLOCKED: test-hook cannot read'* ]] || return 1
   run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse ""; echo read' _ "$LIBRARIES"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   run bash "$HOOKS/block-settings-write.sh" <<<'not json'
   [ "$status" -eq 2 ]
-  [[ "$output" == *'BLOCKED: block-settings-write.sh cannot read'* ]]
+  [[ "$output" == *'BLOCKED: block-settings-write.sh cannot read'* ]] || return 1
   run bash -c '. "$1/audit-loop-write-scan.sh"; . "$1/rate-limits-guard.sh"
     gaia_rate_limits_guard_edits_tier .claude.json .claude.json "not json" && echo write
     gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"x\"}}" && echo write

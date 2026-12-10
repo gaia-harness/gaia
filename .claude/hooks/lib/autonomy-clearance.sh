@@ -101,17 +101,22 @@ _gaia_autonomy_clearance_is_boundary() {
   return 1
 }
 
-# _gaia_autonomy_clearance_whole_words <text> <reference>: rc 0 when every
-# occurrence of the reference (`$NAME` not followed by a name character, or
-# `${NAME}`) stands as a whole word. It walks one line at a time: on bash 3.2
-# each pattern cut below costs time in proportion to the string, and a newline
-# is a boundary, so a line's edge reads as the text's edge does.
+# _gaia_autonomy_clearance_whole_words <text>: rc 0 when every occurrence of
+# `$NAME` (not followed by a name character) and `${NAME}`, for each name in
+# _GAIA_AUTONOMY_CLEARANCE_NAMES, stands as a whole word. It splits the text
+# once and walks one line at a time: on bash 3.2 each pattern cut costs time in
+# proportion to the string, and a newline is a boundary, so a line's edge reads
+# as the text's edge does.
 _gaia_autonomy_clearance_whole_words() {
-  local line reference="$2"
-  case "$1" in *"$reference"*) ;; *) return 0 ;; esac
+  local line name reference
   gaia_safe_read_lines "$1" || return 1
   for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
-    case "$line" in *"$reference"*) _gaia_autonomy_clearance_whole_words_in_line "$line" "$reference" || return 1 ;; esac
+    case "$line" in *'$'*) ;; *) continue ;; esac
+    for name in ${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}; do
+      for reference in "\$$name" "\${$name}"; do
+        case "$line" in *"$reference"*) _gaia_autonomy_clearance_whole_words_in_line "$line" "$reference" || return 1 ;; esac
+      done
+    done
   done
 }
 
@@ -130,10 +135,10 @@ _gaia_autonomy_clearance_whole_words_in_line() {
   done
 }
 
-# _gaia_autonomy_clearance_value_admitted <value>: rc 0 when one bound value
-# meets C2's value conditions, the assigned names read from
+# _gaia_autonomy_clearance_value_shaped <value>: rc 0 when one bound value
+# meets C2's value conditions other than C1, the assigned names read from
 # _GAIA_AUTONOMY_CLEARANCE_NAMES.
-_gaia_autonomy_clearance_value_admitted() {
+_gaia_autonomy_clearance_value_shaped() {
   local value="$1" name programs
   [ -n "$value" ] || return 1
   case "$value" in -* | *= | *\"* | *\'* | *\\*) return 1 ;; esac
@@ -143,8 +148,7 @@ _gaia_autonomy_clearance_value_admitted() {
   [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_INTERPRETER_PROGRAMS:-}" ] &&
     [ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || return 1
   programs="^($GAIA_WRITE_IN_PLACE_PROGRAMS|$GAIA_WRITE_INTERPRETER_PROGRAMS|$GAIA_WRITE_OPERAND_PROGRAMS)\$"
-  ! [[ "${value##*/}" =~ $programs ]] || return 1
-  _gaia_autonomy_clearance_reads_only "$value"
+  ! [[ "${value##*/}" =~ $programs ]]
 }
 
 # _gaia_autonomy_clearance_bind <name> <value> <append>: record one more value
@@ -203,17 +207,19 @@ _gaia_autonomy_clearance_assignments() {
 }
 
 # _gaia_autonomy_clearance <command>: print CLEAR when the command meets C1
-# and C2, as the last thing it does; print nothing otherwise.
+# and C2, as the last thing it does; print nothing otherwise. The cheap
+# refusals run first and C1's detectors last: a command this declines pays the
+# full arm too, inside the same deadline.
 _gaia_autonomy_clearance() {
-  local text="$1" name value
-  _gaia_autonomy_clearance_reads_only "$text" || return 0
+  local text="$1" value
   _gaia_autonomy_clearance_assignments "$text" || return 0
-  for name in "${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}"; do
-    _gaia_autonomy_clearance_whole_words "$text" "\$$name" || return 0
-    _gaia_autonomy_clearance_whole_words "$text" "\${$name}" || return 0
-  done
+  [ "${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}" -eq 0 ] || _gaia_autonomy_clearance_whole_words "$text" || return 0
   for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
-    _gaia_autonomy_clearance_value_admitted "$value" || return 0
+    _gaia_autonomy_clearance_value_shaped "$value" || return 0
+  done
+  _gaia_autonomy_clearance_reads_only "$text" || return 0
+  for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
+    _gaia_autonomy_clearance_reads_only "$value" || return 0
   done
   printf 'CLEAR'
 }

@@ -170,20 +170,26 @@ assert_settings_ask() {
 
 # --- fail loud: a missing library refuses rather than failing open ---
 
-@test "a missing library makes the hook exit 2, one per library" {
-  local library scratch json
-  json=$(jq -n --arg command 'echo x > .claude/settings.json' '{tool_name: "Bash", tool_input: {command: $command}}')
-  for library in jq-availability.sh hook-payload.sh bash-write-target.sh; do
-    scratch="$BATS_TEST_TMPDIR/missing-${library%.sh}"
-    mkdir -p "$scratch"
-    cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch/lib"
-    cp "$HOOK_ABSOLUTE_PATH" "$scratch/block-settings-write.sh"
-    rm "$scratch/lib/$library"
-    invoke_hook "$json" "$scratch/block-settings-write.sh"
-    if [ "$status" -ne 2 ] || ! grep -qF -- "cannot load lib/$library" <<<"$output"; then
-      printf 'did not refuse loudly without %s (status %s)\n' "$library" "$status" >&2
-      return 1
-    fi
+# bats test_tags=protected
+@test "a missing library makes each write guard exit 2, naming it" {
+  local row hook_name guarded_path library scratch json
+  for row in \
+    "block-settings-write.sh|.claude/settings.json" \
+    "block-manifest-write.sh|.gaia/manifest.json"; do
+    hook_name=${row%%|*}; guarded_path=${row#*|}
+    json=$(jq -n --arg command "echo x > $guarded_path" '{tool_name: "Bash", tool_input: {command: $command}}')
+    for library in jq-availability.sh hook-payload.sh bash-write-target.sh safe-read.sh write-programs.sh; do
+      scratch="$BATS_TEST_TMPDIR/${hook_name%.sh}-missing-${library%.sh}"
+      mkdir -p "$scratch"
+      cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch/lib"
+      cp "$HOOKS_SOURCE_DIRECTORY/$hook_name" "$scratch/$hook_name"
+      rm "$scratch/lib/$library"
+      invoke_hook "$json" "$scratch/$hook_name"
+      if [ "$status" -ne 2 ] || ! grep -qF -- "cannot load lib/$library" <<<"$output"; then
+        printf '%s did not refuse loudly without %s (status %s): %s\n' "$hook_name" "$library" "$status" "$output" >&2
+        return 1
+      fi
+    done
   done
 }
 

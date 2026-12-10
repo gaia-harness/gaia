@@ -126,7 +126,7 @@ verdicts() {
         gaia_autonomy_bash_gate "$command" _gaia_autonomy_clearance_operand deny deny
       done' "${commands[@]}"
     [ "$status" -eq 0 ]
-    [[ "$output" == *CLEARED* ]]
+    [[ "$output" == *CLEARED* ]] || return 1
     [[ "$output" != *DENY* ]] || { echo "$output"; return 1; }
   done
 }
@@ -146,7 +146,7 @@ verdicts() {
       gaia_autonomy_cleared "echo ok" && echo "missing CLEAR"
       true'
     [ "$status" -eq 0 ]
-    [[ "$output" == *"baseline CLEAR"* ]]
+    [[ "$output" == *"baseline CLEAR"* ]] || return 1
     [[ "$output" != *"garbled CLEAR"* ]] || return 1
     [[ "$output" != *"crash CLEAR"* ]] || return 1
     [[ "$output" != *"missing CLEAR"* ]] || return 1
@@ -172,6 +172,14 @@ verdicts() {
       set -f
       gaia_safe_read_words "a b"
       case $- in *f*) echo "noglob still on" ;; esac
+      # No blank line: the one split of the lines that changes IFS and noglob.
+      for mode in -f +f; do
+        set $mode
+        gaia_safe_read_lines $'"'"'a\nb'"'"'
+        printf "[%s]" "${GAIA_SAFE_LINES[@]}"
+        [ "$IFS" = : ] && printf " IFS kept"
+        case $- in *f*) echo " noglob on" ;; *) echo " noglob off" ;; esac
+      done
     ' _ "$LIBRARY"
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = '[a][][b\c][]' ]
@@ -181,6 +189,8 @@ verdicts() {
     [ "${lines[4]}" = 'IFS kept' ]
     [ "${lines[5]}" = 'noglob off' ]
     [ "${lines[6]}" = 'noglob still on' ]
+    [ "${lines[7]}" = '[a][b] IFS kept noglob on' ]
+    [ "${lines[8]}" = '[a][b] IFS kept noglob off' ]
   done
 }
 

@@ -264,6 +264,23 @@ DENIED_BESIDE_READ_COMMANDS=(
   denied
 }
 
+# /bin/bash is bash 3.2 on a Mac, where a split of a long text with blank lines
+# once outran the scan deadline.
+@test "under autonomy, a long read-only heredoc with blank lines is allowed inside the scan deadline" {
+  local body='' line command index
+  for ((index = 0; index < 600; index++)); do
+    [ $((index % 4)) -ne 0 ] || body+=$'\n'
+    body+='value = {"name": "item", "count": 1}'$'\n'
+  done
+  command=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$body")
+  switch_on
+  line=$(jq -nc --arg cwd "$MAIN" --arg command "$command" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  # stderr dropped: bash 3.2 reports the killed watchdog there.
+  run /bin/bash -c 'printf "%s" "$1" | /bin/bash "$2" 2>/dev/null' _ "$line" "$HOOK"
+  silent
+}
+
 # bats test_tags=protected
 @test "under autonomy, a NotebookEdit whose notebook_path jq cannot read is denied, not let through" {
   local stub_directory="$BATS_TEST_TMPDIR/jq-stub" payload

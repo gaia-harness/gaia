@@ -27,10 +27,10 @@
 # asks, because that marker is the manifest guard's and means nothing here.
 #
 # Detection is the shared lib/bash-write-target.sh, which the manifest guard
-# also sources: redirects, tee, sponge, sed -i and a cp/mv destination. It is
-# best-effort and biased toward allowing on ambiguity. Shapes it does not
-# recognise pass, for example perl -i, python -c writing the file, and
-# git-mediated restores.
+# also sources: redirects, tee, sponge, sed -i, perl -i and a cp/mv destination.
+# It is best-effort and biased toward allowing on ambiguity. Shapes it does not
+# recognise pass, for example python -c writing the file, and git-mediated
+# restores.
 #
 # The decision is JSON on stdout and the hook exits 0 with it.
 set -euo pipefail
@@ -65,6 +65,15 @@ set +e
 set -e
 if ! type gaia_bash_command_writes_target >/dev/null 2>&1; then
   printf 'BLOCKED: block-settings-write.sh cannot load lib/bash-write-target.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+# The detector reports a write when one of its own libraries did not load, which
+# would ask with the wrong reason. Each test names what that file defines last.
+unloaded_library=''
+type gaia_safe_read_pipe >/dev/null 2>&1 || unloaded_library=safe-read.sh
+[ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || unloaded_library=write-programs.sh
+if [ -n "$unloaded_library" ]; then
+  printf 'BLOCKED: block-settings-write.sh cannot load lib/%s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "$unloaded_library" >&2
   exit 2
 fi
 

@@ -60,7 +60,7 @@ plant() {
   plant 'parts=$(printf "%s" "$text" | tr ";" "\n")'
   run_linter
   [ "$status" -eq 1 ]
-  [[ "$output" == *"autonomy-clearance.sh:3:"* ]]
+  [[ "$output" == *"autonomy-clearance.sh:3:"* ]] || return 1
 
   printf '#!/usr/bin/env bash\n' >"$FIXTURE/.claude/hooks/lib/autonomy-clearance.sh"
   plant 'parts=$(printf "%s" "$text" | LC_ALL=C tr ";" "\n")'
@@ -78,13 +78,22 @@ plant() {
 
 @test "fails on a jq read that assigns a fallback" {
   local spelling
-  for spelling in "value=''" 'value=""' 'value=null' 'value='; do
+  for spelling in "value=''" 'value=""' 'value=null' 'value=' 'true' ':' "echo ''" 'echo ""' 'echo'; do
     printf '#!/usr/bin/env bash\n' >"$FIXTURE/.claude/hooks/lib/autonomy-clearance.sh"
     plant "value=\$(jq -r .field <<EOF) || $spelling"
     run_linter
     [ "$status" -eq 1 ]
-    [[ "$output" == *"autonomy-clearance.sh:2:"* ]]
+    [[ "$output" == *"autonomy-clearance.sh:2:"* ]] || return 1
   done
+}
+
+@test "the gate's AskUserQuestion function is excepted and the rest of the gate is scanned" {
+  printf '%s\n' 'ask_gate() {' '  done <<<"$labels"' '}' "target=\$(jq -r .path file) || target=''" \
+    >"$FIXTURE/.claude/hooks/autonomy-gate.sh"
+  run_linter
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"autonomy-gate.sh:4:"* ]] || return 1
+  [[ "$output" != *"autonomy-gate.sh:2:"* ]]
 }
 
 @test "a jq status capture is not a fallback" {
