@@ -68,7 +68,7 @@ const unchecked = (context: FlowContext, why: string): void => {
 };
 
 /** A park whose reason fits the record's one-line field. */
-export const park = (reason: string): AuditStop =>
+const park = (reason: string): AuditStop =>
   new AuditStop('parked', reason.slice(0, 300));
 
 // A neighbours list that misses lines is shown, once per run, so a check over
@@ -241,7 +241,7 @@ const uncommittedReason = ({abandoned}: FixOutcome): string => {
     : `the prose fix committed nothing: ${abandoned.message}`;
 };
 
-export type ProseLoop = {
+type ProseLoop = {
   /** Runs after each committed fix; throws to park. */
   gate: (fix: FixOutcome, step: string) => Promise<void>;
   /** What the first check reads, as `git diff` takes it. */
@@ -255,7 +255,7 @@ export type ProseLoop = {
  * committed; parks on a fix that commits nothing, a fix that leaves one of its
  * findings neither fixed nor refuted, or a finding left after the last round.
  */
-export const proseLoop = async (
+const proseLoop = async (
   context: FlowContext,
   {gate, range: firstRange, stem}: ProseLoop,
   steps: Pick<ProseCheckSteps, 'runFix'> = proseCheckSteps
