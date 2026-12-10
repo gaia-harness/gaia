@@ -28,6 +28,60 @@ const YAML_FAMILY = /\.(?:yml|yaml)$/;
 const JSX_FAMILY = /\.(?:tsx|jsx|js)$/;
 const JSX_TAG = /<\/(?:[a-z_][\w.:-]*)?\s*>|\/>/i;
 
+// Directives that cover a whole file or their own line, so the number of lines
+// down to the next code changes nothing. A directive not named here keeps its
+// gap, which refuses rather than passes one that binds to the next line.
+const GAP_FREE_DIRECTIVE =
+  /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@vitest-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
+// A value-set marker trailing its declaration covers that line only.
+const VALUE_SET_MARKER = /sanctioned copy of|subset of/g;
+
+// A whole-line `{/* … */}` is a comment even inside JSX. Any other comment line
+// counts as one only above a statement, since JSX text may start the same way.
+const JSX_COMMENT_LINE = /^\{\/\*(?:(?!\*\/).)*\*\/\}$/;
+const COMMENT_LINE = /^(?:\/\/|\/\*|\*)/;
+// Each is code-shaped past its keyword, so a line of prose does not match.
+const STATEMENT_STARTS = [
+  /^(?:async )?function \w+ ?[(<]/,
+  /^(?:const|let|var) (?:[$\w]+ ?[:=]|[[{])/,
+  /^(?:type|interface) \w+ ?[<={]/,
+  /^export (?:default |\{)/,
+  /^import ["'*{\w]/,
+  /^if ?\(/,
+  /^return(?: ?[(;<]|$)/,
+];
+
+const isStatementStart = (line: string): boolean => {
+  const code = line.replace(/^export (?!default |\{)/, '');
+
+  return STATEMENT_STARTS.some((pattern) => pattern.test(code));
+};
+
+/**
+ * A JSX file's lines with the provable comment lines and blank lines taken out:
+ * what is left holds all code and all text the scanner may mistake for a comment.
+ */
+const jsxResidue = (text: string): string => {
+  const kept: string[] = [];
+  let nextCode = '';
+
+  for (const line of text.split('\n').toReversed()) {
+    const trimmed = line.trim();
+
+    const isProvenComment =
+      trimmed === '' ||
+      JSX_COMMENT_LINE.test(trimmed) ||
+      (COMMENT_LINE.test(trimmed) && isStatementStart(nextCode));
+
+    if (!isProvenComment) {
+      if (!COMMENT_LINE.test(trimmed)) nextCode = trimmed;
+      kept.push(line);
+    }
+  }
+
+  return kept.join('\n');
+};
+
 const stripperFor = (
   file: string
 ): ((text: string) => Stripped | undefined) | undefined => {
@@ -42,11 +96,21 @@ const isDirective = (file: string, comment: string): boolean =>
   DIRECTIVE.test(comment) ||
   (JAVASCRIPT_FAMILY.test(file) && JSDOC_TYPE.test(comment));
 
+const isBoundToNextLine = (comment: string, placement: string): boolean => {
+  const rest = comment.replaceAll(GAP_FREE_DIRECTIVE, ' ');
+
+  return DIRECTIVE.test(
+    placement.startsWith('true:') ?
+      rest.replaceAll(VALUE_SET_MARKER, ' ')
+    : rest
+  );
+};
+
 /**
- * A side's directive comments, each keyed by its anchor, placement and gap
- * too: a directive applies to the code beside it or on the next line, so the
- * same text moved past code, onto or off a code line, or nearer to or farther
- * from the code below it, is a change.
+ * A side's directive comments, each keyed by its anchor and placement, since a
+ * directive applies to the code beside it: the same text moved past code or
+ * onto or off a code line is a change. One that binds to the next line is keyed
+ * by its gap too, so moving it nearer to or farther from the code below it is.
  */
 const directiveKeys = (file: string, stripped: Stripped): string[] =>
   stripped.comments
@@ -56,7 +120,9 @@ const directiveKeys = (file: string, stripped: Stripped): string[] =>
           [
             stripped.anchors[index],
             stripped.placements[index],
-            stripped.gaps[index],
+            isBoundToNextLine(comment, stripped.placements[index] ?? '') ?
+              stripped.gaps[index]
+            : '',
             comment,
           ].join('\u0000'),
         ]
@@ -68,8 +134,8 @@ const directiveKeys = (file: string, stripped: Stripped): string[] =>
 export type ProseCandidate = {
   after: string | undefined;
   before: string | undefined;
-  /** Passes a file the proof cannot read, refusing only what it can see. */
-  canSkipUnreadable?: boolean;
+  /** Passes a JSX file whose changed lines are provably all comments. */
+  canProveJsxComments?: boolean;
   file: string;
   isInstruction: boolean;
 };
@@ -78,39 +144,37 @@ export type ProseCandidate = {
 export const whyNotProse = ({
   after,
   before,
-  canSkipUnreadable = false,
+  canProveJsxComments = false,
   file,
   isInstruction,
 }: ProseCandidate): string | undefined => {
   if (isInstruction) return `${file} is instruction prose`;
   if (file.endsWith('.md')) return undefined;
 
-  const unreadable = (why: string): string | undefined =>
-    canSkipUnreadable ? undefined : `${file} ${why}`;
-  const strip = stripperFor(file);
-
   // An added or deleted code file is a code change, readable or not.
   if (before === undefined || after === undefined) {
-    return strip === undefined ?
-        unreadable('is added or deleted')
-      : `${file} is added or deleted`;
+    return `${file} is added or deleted`;
   }
+
+  const strip = stripperFor(file);
 
   if (strip === undefined) {
-    return unreadable('is not a file whose comments the proof reads');
+    return `${file} is not a file whose comments the proof reads`;
   }
 
-  if (JSX_FAMILY.test(file) && (JSX_TAG.test(before) || JSX_TAG.test(after))) {
-    return unreadable(
-      'holds JSX, whose comments the proof cannot tell from text'
-    );
+  if (
+    JSX_FAMILY.test(file) &&
+    (JSX_TAG.test(before) || JSX_TAG.test(after)) &&
+    !(canProveJsxComments && jsxResidue(before) === jsxResidue(after))
+  ) {
+    return `${file} holds JSX, whose comments the proof cannot tell from text`;
   }
 
   const old = strip(before);
   const current = strip(after);
 
   if (old === undefined || current === undefined) {
-    return unreadable('could not be scanned');
+    return `${file} could not be scanned`;
   }
 
   if (old.code !== current.code) {

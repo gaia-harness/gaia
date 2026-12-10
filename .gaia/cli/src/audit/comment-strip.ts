@@ -29,12 +29,22 @@ export type Stripped = {
 export const gapsToCode = (
   codeLines: readonly boolean[],
   commentLines: readonly number[]
-): number[] =>
-  commentLines.map((commentLine) => {
-    const next = codeLines.indexOf(true, commentLine + 1);
+): number[] => {
+  // One reverse pass, so a large file with many comments stays linear.
+  const nextCodeLines = Array.from<number>({length: codeLines.length});
+  let next = -1;
 
-    return next === -1 ? -1 : next - commentLine;
+  for (let line = codeLines.length - 1; line >= 0; line -= 1) {
+    nextCodeLines[line] = next;
+    if (codeLines[line]) next = line;
+  }
+
+  return commentLines.map((commentLine) => {
+    const found = nextCodeLines[commentLine] ?? -1;
+
+    return found === -1 ? -1 : found - commentLine;
   });
+};
 
 export const placementOf = (before: string, after: string): string =>
   `${before.trim() !== ''}:${after.trim() !== ''}`;
@@ -63,11 +73,16 @@ type ScriptState = {
   /** The brace depth each open template substitution closes at, innermost last. */
   templates: number[];
   text: string;
+  /** `codeWeight(code)`, kept as the code grows so no comment rescans it. */
+  weight: number;
 };
 
 /** Takes the text from the cursor up to `end` as code. */
 const keep = (state: ScriptState, end: number): true => {
-  state.code += state.text.slice(state.index, end);
+  const piece = state.text.slice(state.index, end);
+
+  state.code += piece;
+  state.weight += codeWeight(piece);
   state.index = end;
 
   return true;
@@ -80,6 +95,7 @@ const LITERAL_MARK = '\u0001';
 const keepLiteral = (state: ScriptState, end: number): true => {
   state.literals.push(state.text.slice(state.index, end));
   state.code += LITERAL_MARK;
+  state.weight += 1;
   state.index = end;
 
   return true;
@@ -152,7 +168,7 @@ const readRegex = (state: ScriptState): boolean => {
 };
 
 const readComment = (state: ScriptState, isBlock: boolean): boolean => {
-  const {anchors, code, comments, index, placements, spans, text} = state;
+  const {anchors, comments, index, placements, spans, text, weight} = state;
   const close =
     isBlock ? text.indexOf('*/', index + 2) : text.indexOf('\n', index);
 
@@ -169,7 +185,7 @@ const readComment = (state: ScriptState, isBlock: boolean): boolean => {
 
   comments.push(comment);
   spans.push([index, end]);
-  anchors.push(codeWeight(code));
+  anchors.push(weight);
   placements.push(
     placementOf(
       text.slice(text.lastIndexOf('\n', index - 1) + 1, index),
@@ -252,9 +268,19 @@ const scriptGaps = (text: string, spans: [number, number][]): number[] => {
 
   withoutComments += text.slice(from);
 
+  // The spans are in order, so each comment's line counts on from the last.
+  let line = 0;
+  let counted = 0;
+  const commentLines = spans.map(([, end]) => {
+    line += text.slice(counted, end).split('\n').length - 1;
+    counted = end;
+
+    return line;
+  });
+
   return gapsToCode(
-    withoutComments.split('\n').map((line) => line.trim() !== ''),
-    spans.map(([, end]) => text.slice(0, end).split('\n').length - 1)
+    withoutComments.split('\n').map((codeLine) => codeLine.trim() !== ''),
+    commentLines
   );
 };
 
@@ -271,6 +297,7 @@ export const stripScript = (text: string): Stripped | undefined => {
     spans: [],
     templates: [],
     text,
+    weight: 0,
   };
 
   while (state.index < text.length) {

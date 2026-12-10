@@ -18,9 +18,18 @@ import {
   fixTreeChecks,
   proseOnlyCheck,
 } from '../fix-guards.js';
+import {runFix} from '../fix.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {finding} from './fix-world.js';
+import {ok} from './fake-effects.js';
+import {
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 
 const APPROVED_SENTENCE =
   'The audit reviews only what changed since its last record.';
@@ -276,6 +285,148 @@ describe('proseOnlyCheck', () => {
       'src/view.tsx holds JSX'
     );
   });
+
+  test.each([
+    [
+      'JSX code',
+      'src/view.tsx',
+      '// one\nexport const view = <p />;\n',
+      '// one\nexport const view = <b />;\n',
+      'src/view.tsx holds JSX',
+    ],
+    [
+      'JSX text that looks like a comment',
+      'src/view.tsx',
+      'export const view = (\n  <p>\n    // one\n  </p>\n);\n',
+      'export const view = (\n  <p>\n    // two\n  </p>\n);\n',
+      'src/view.tsx holds JSX',
+    ],
+    [
+      'a settings file',
+      '.claude/settings.json',
+      '{"allow": []}\n',
+      '{"allow": ["Bash"]}\n',
+      '.claude/settings.json is not a file whose comments the proof reads',
+    ],
+  ])(
+    "a full run's prose fix is refused for %s",
+    (_kind, file, before, after, why) => {
+      write(file, before);
+      git('add', '-A');
+      git('commit', '-q', '-m', 'before');
+      write(file, after);
+
+      expect(checkAll('prose').filter(Boolean)).toEqual([
+        expect.stringContaining(why),
+      ]);
+    }
+  );
+
+  // `refusal` is empty where the fix commits.
+  test.each([
+    [
+      'delta',
+      '.claude/settings.json',
+      '{"allow": []}\n',
+      '{"allow": ["Bash"]}\n',
+      '.claude/settings.json is not a file whose comments the proof reads',
+    ],
+    [
+      'full',
+      '.claude/settings.json',
+      '{"allow": []}\n',
+      '{"allow": ["Bash"]}\n',
+      '.claude/settings.json is not a file whose comments the proof reads',
+    ],
+    [
+      'delta',
+      'src/view.tsx',
+      '// one\nexport const view = <p />;\n',
+      '// one\nexport const view = <b />;\n',
+      'src/view.tsx holds JSX',
+    ],
+    [
+      'full',
+      'src/view.tsx',
+      '// one\nexport const view = <p />;\n',
+      '// one\nexport const view = <b />;\n',
+      'src/view.tsx holds JSX',
+    ],
+    [
+      'delta',
+      'src/view.tsx',
+      'export const view = (\n  <p>\n    // one\n  </p>\n);\n',
+      'export const view = (\n  <p>\n    // two\n  </p>\n);\n',
+      'src/view.tsx holds JSX',
+    ],
+    [
+      'full',
+      'src/view.tsx',
+      'export const view = (\n  <p>\n    // one\n  </p>\n);\n',
+      'export const view = (\n  <p>\n    // two\n  </p>\n);\n',
+      'src/view.tsx holds JSX',
+    ],
+    [
+      'delta',
+      'src/view.tsx',
+      '// one\nexport const view = <p />;\n',
+      '// the view\nexport const view = <p />;\n',
+      '',
+    ],
+    [
+      'full',
+      'src/view.tsx',
+      '// one\nexport const view = <p />;\n',
+      '// the view\nexport const view = <p />;\n',
+      '',
+    ],
+  ] as const)(
+    "a %s run's prose fix of %s from %j to %j commits only when provably comment only",
+    async (tier, file, before, after, refusal) => {
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const {call} = scriptedCalls([fixer(world, effects, {changes: [file]})]);
+      const flow = flowContext(effects, call);
+      const {files, run, runs} = effects;
+
+      files.set(`/tree/${file}`, after);
+
+      effects.run = (command, args, options) => {
+        if (command === 'git' && args.includes('status')) {
+          return ok(world.changed.map((changed) => ` M ${changed}\0`).join(''));
+        }
+
+        return command === 'git' && args.includes(`HEAD:${file}`) ?
+            ok(before)
+          : run(command, args, options);
+      };
+      flow.state.tier = {
+        ancestor: 'a'.repeat(40),
+        isPrReviewed: true,
+        isSpecialistSeed: false,
+        paths: [file],
+        priorFindings: [],
+        reason: `a ${tier} run`,
+        tier,
+      };
+
+      const isRefused = refusal !== '';
+      const outcome = await runFix(flow, 'prose', [finding({file})]);
+
+      expect(outcome.abandoned?.message ?? '').toContain(refusal);
+      expect(outcome.abandoned === undefined).toBe(!isRefused);
+      expect(outcome.isCommitted).toBe(!isRefused);
+      expect(world.runs.filter((argv) => argv.includes('commit'))).toHaveLength(
+        isRefused ? 0 : 1
+      );
+      expect(world.runs.filter((argv) => argv.includes('push'))).toHaveLength(
+        isRefused ? 0 : 1
+      );
+      expect(
+        runs.filter((spawned) => spawned.args.includes('reset'))
+      ).toHaveLength(isRefused ? 1 : 0);
+    }
+  );
 
   test('refuses a new file, which the uncommitted listing includes', () => {
     write('src/b.ts', '// new\n');

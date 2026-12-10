@@ -267,9 +267,10 @@ const needsCode = (why: string): FixAbandoned =>
 
 /**
  * A check that the fix changed only prose. A prose-tier run also refuses a
- * protected or enforcement path, which only a full audit may carry, and any
- * file the proof cannot read. `isAudited` says this run audits the branch
- * itself, so only a change the proof can see is not prose is refused.
+ * protected or enforcement path, which only a full audit may carry, and every
+ * JSX file. `isAudited` says this run audits the branch itself, so a JSX edit
+ * that is provably comment only passes too. Any other change the proof cannot
+ * read is refused on both.
  */
 export const proseOnlyCheck =
   (
@@ -303,7 +304,7 @@ export const proseOnlyCheck =
       const why = whyNotProse({
         after: context.effects.readFile(path.join(context.root, file)),
         before: showAt(context, 'HEAD', file),
-        canSkipUnreadable: isAudited,
+        canProveJsxComments: isAudited,
         file,
         isInstruction: isInstruction(file),
       });
@@ -317,9 +318,9 @@ export const proseOnlyCheck =
 /**
  * The checks every fix's tree must pass: approved wording always, and for a
  * prose-only run or the prose loop's fix (label `prose`), that the fix is
- * prose only. The loop's fix in a delta or full run may edit instruction prose,
- * protected paths and files the proof cannot read; on the default route only
- * the loop's recheck and the final gate read that commit.
+ * prose only. The loop's fix in a delta or full run may edit instruction prose
+ * and protected paths; on the default route only the loop's recheck and the
+ * final gate read that commit.
  */
 export const fixTreeChecks = (
   context: FlowContext,

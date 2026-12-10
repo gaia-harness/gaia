@@ -43,6 +43,12 @@ describe('whyNotProse: changes that are prose only', () => {
       '\n// eslint-disable-next-line no-console -- x\nconst a = 1;\n',
     ],
     [
+      'a comment reworded below a whole-file directive',
+      'a.ts',
+      '/* eslint-disable no-console */\n/** Module doc. */\nexport const a = 1;\n',
+      '/* eslint-disable no-console */\n/**\n * Module doc.\n */\nexport const a = 1;\n',
+    ],
+    [
       'shell re-indentation around a comment',
       'a.sh',
       'if x; then\n  run\nfi\n',

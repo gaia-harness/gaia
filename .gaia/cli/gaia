@@ -30409,16 +30409,26 @@ var changedPaths2 = (context, range) => {
 };
 
 // src/audit/comment-strip.ts
-var gapsToCode = (codeLines, commentLines) => commentLines.map((commentLine) => {
-  const next = codeLines.indexOf(true, commentLine + 1);
-  return next === -1 ? -1 : next - commentLine;
-});
+var gapsToCode = (codeLines, commentLines) => {
+  const nextCodeLines = Array.from({ length: codeLines.length });
+  let next = -1;
+  for (let line = codeLines.length - 1; line >= 0; line -= 1) {
+    nextCodeLines[line] = next;
+    if (codeLines[line]) next = line;
+  }
+  return commentLines.map((commentLine) => {
+    const found = nextCodeLines[commentLine] ?? -1;
+    return found === -1 ? -1 : found - commentLine;
+  });
+};
 var placementOf = (before, after) => `${before.trim() !== ""}:${after.trim() !== ""}`;
 var codeWeight = (code) => code.replaceAll(/\s/g, "").length;
 var REGEX_PRECEDER = /^$|[(,=:[!&|?{};+\-*%<>~^]$/;
 var REGEX_KEYWORD = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
 var keep = (state, end) => {
-  state.code += state.text.slice(state.index, end);
+  const piece = state.text.slice(state.index, end);
+  state.code += piece;
+  state.weight += codeWeight(piece);
   state.index = end;
   return true;
 };
@@ -30426,6 +30436,7 @@ var LITERAL_MARK = "";
 var keepLiteral = (state, end) => {
   state.literals.push(state.text.slice(state.index, end));
   state.code += LITERAL_MARK;
+  state.weight += 1;
   state.index = end;
   return true;
 };
@@ -30479,7 +30490,7 @@ var readRegex = (state) => {
   return keepLiteral(state, cursor);
 };
 var readComment = (state, isBlock) => {
-  const { anchors, code, comments, index, placements, spans, text } = state;
+  const { anchors, comments, index, placements, spans, text, weight } = state;
   const close = isBlock ? text.indexOf("*/", index + 2) : text.indexOf("\n", index);
   if (isBlock && close === -1) return false;
   const end = isBlock ? close + 2 : close === -1 ? text.length : close;
@@ -30487,7 +30498,7 @@ var readComment = (state, isBlock) => {
   const lineEnd = text.indexOf("\n", end);
   comments.push(comment);
   spans.push([index, end]);
-  anchors.push(codeWeight(code));
+  anchors.push(weight);
   placements.push(
     placementOf(
       text.slice(text.lastIndexOf("\n", index - 1) + 1, index),
@@ -30536,9 +30547,16 @@ var scriptGaps = (text, spans) => {
     from = end;
   }
   withoutComments += text.slice(from);
+  let line = 0;
+  let counted = 0;
+  const commentLines = spans.map(([, end]) => {
+    line += text.slice(counted, end).split("\n").length - 1;
+    counted = end;
+    return line;
+  });
   return gapsToCode(
-    withoutComments.split("\n").map((line) => line.trim() !== ""),
-    spans.map(([, end]) => text.slice(0, end).split("\n").length - 1)
+    withoutComments.split("\n").map((codeLine) => codeLine.trim() !== ""),
+    commentLines
   );
 };
 var stripScript = (text) => {
@@ -30552,7 +30570,8 @@ var stripScript = (text) => {
     placements: [],
     spans: [],
     templates: [],
-    text
+    text,
+    weight: 0
   };
   while (state.index < text.length) {
     if (!readScriptToken(state)) return void 0;
@@ -30799,6 +30818,36 @@ var SHELL_FAMILY = /\.(?:sh|bash|bats)$/;
 var YAML_FAMILY = /\.(?:yml|yaml)$/;
 var JSX_FAMILY = /\.(?:tsx|jsx|js)$/;
 var JSX_TAG = /<\/(?:[a-z_][\w.:-]*)?\s*>|\/>/i;
+var GAP_FREE_DIRECTIVE = /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@vitest-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
+var VALUE_SET_MARKER = /sanctioned copy of|subset of/g;
+var JSX_COMMENT_LINE = /^\{\/\*(?:(?!\*\/).)*\*\/\}$/;
+var COMMENT_LINE = /^(?:\/\/|\/\*|\*)/;
+var STATEMENT_STARTS = [
+  /^(?:async )?function \w+ ?[(<]/,
+  /^(?:const|let|var) (?:[$\w]+ ?[:=]|[[{])/,
+  /^(?:type|interface) \w+ ?[<={]/,
+  /^export (?:default |\{)/,
+  /^import ["'*{\w]/,
+  /^if ?\(/,
+  /^return(?: ?[(;<]|$)/
+];
+var isStatementStart = (line) => {
+  const code = line.replace(/^export (?!default |\{)/, "");
+  return STATEMENT_STARTS.some((pattern2) => pattern2.test(code));
+};
+var jsxResidue = (text) => {
+  const kept = [];
+  let nextCode = "";
+  for (const line of text.split("\n").toReversed()) {
+    const trimmed = line.trim();
+    const isProvenComment = trimmed === "" || JSX_COMMENT_LINE.test(trimmed) || COMMENT_LINE.test(trimmed) && isStatementStart(nextCode);
+    if (!isProvenComment) {
+      if (!COMMENT_LINE.test(trimmed)) nextCode = trimmed;
+      kept.push(line);
+    }
+  }
+  return kept.join("\n");
+};
 var stripperFor = (file2) => {
   if (SCRIPT_FAMILY.test(file2)) return stripScript;
   if (SHELL_FAMILY.test(file2)) return stripShell;
@@ -30806,12 +30855,18 @@ var stripperFor = (file2) => {
   return void 0;
 };
 var isDirective = (file2, comment) => DIRECTIVE.test(comment) || JAVASCRIPT_FAMILY.test(file2) && JSDOC_TYPE.test(comment);
+var isBoundToNextLine = (comment, placement) => {
+  const rest = comment.replaceAll(GAP_FREE_DIRECTIVE, " ");
+  return DIRECTIVE.test(
+    placement.startsWith("true:") ? rest.replaceAll(VALUE_SET_MARKER, " ") : rest
+  );
+};
 var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
   (comment, index) => isDirective(file2, comment) ? [
     [
       stripped.anchors[index],
       stripped.placements[index],
-      stripped.gaps[index],
+      isBoundToNextLine(comment, stripped.placements[index] ?? "") ? stripped.gaps[index] : "",
       comment
     ].join("\0")
   ] : []
@@ -30819,29 +30874,26 @@ var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
 var whyNotProse = ({
   after,
   before,
-  canSkipUnreadable = false,
+  canProveJsxComments = false,
   file: file2,
   isInstruction
 }) => {
   if (isInstruction) return `${file2} is instruction prose`;
   if (file2.endsWith(".md")) return void 0;
-  const unreadable2 = (why) => canSkipUnreadable ? void 0 : `${file2} ${why}`;
-  const strip = stripperFor(file2);
   if (before === void 0 || after === void 0) {
-    return strip === void 0 ? unreadable2("is added or deleted") : `${file2} is added or deleted`;
+    return `${file2} is added or deleted`;
   }
+  const strip = stripperFor(file2);
   if (strip === void 0) {
-    return unreadable2("is not a file whose comments the proof reads");
+    return `${file2} is not a file whose comments the proof reads`;
   }
-  if (JSX_FAMILY.test(file2) && (JSX_TAG.test(before) || JSX_TAG.test(after))) {
-    return unreadable2(
-      "holds JSX, whose comments the proof cannot tell from text"
-    );
+  if (JSX_FAMILY.test(file2) && (JSX_TAG.test(before) || JSX_TAG.test(after)) && !(canProveJsxComments && jsxResidue(before) === jsxResidue(after))) {
+    return `${file2} holds JSX, whose comments the proof cannot tell from text`;
   }
   const old = strip(before);
   const current = strip(after);
   if (old === void 0 || current === void 0) {
-    return unreadable2("could not be scanned");
+    return `${file2} could not be scanned`;
   }
   if (old.code !== current.code) {
     return `${file2} changes code`;
@@ -31719,7 +31771,7 @@ var proseOnlyCheck = (isInstruction, { isAudited = false } = {}) => (context) =>
     const why = whyNotProse({
       after: context.effects.readFile(path26.join(context.root, file2)),
       before: showAt(context, "HEAD", file2),
-      canSkipUnreadable: isAudited,
+      canProveJsxComments: isAudited,
       file: file2,
       isInstruction: isInstruction(file2)
     });
