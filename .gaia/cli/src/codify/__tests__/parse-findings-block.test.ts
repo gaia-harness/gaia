@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
-import {parseFindingsBlock} from '../parse-findings-block.js';
+import {SUMMARY_MARKER} from '../../audit/comment.js';
+import {parseFindingsBlock, parsePrFindings} from '../parse-findings-block.js';
 import type {RejectReason} from '../parse-findings-block.js';
 
 const block = (payload: string): string =>
@@ -16,6 +17,16 @@ const severityEntry = (severity: string): unknown => ({
   area_tags: ['app'],
   finding_class: 'holistic/missing-auth-check',
   severity,
+});
+
+test('a summary comment with a cut-short findings span still shuts out the legacy block', () => {
+  const legacy = block(
+    JSON.stringify({auditor: 'ci', findings: [severityEntry('major')]})
+  );
+
+  expect(
+    parsePrFindings([legacy, `${SUMMARY_MARKER}\n## GAIA audit: clean`])
+  ).toEqual({blocks: [], isLegacy: false});
 });
 
 describe('parseFindingsBlock', () => {

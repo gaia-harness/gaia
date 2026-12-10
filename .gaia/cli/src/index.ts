@@ -46,7 +46,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
   packages sync-settings [--check]
   codify-ledger list|record|lapsed|snapshot
   codify-tally
-  finding-class <class>
+  finding-class [--filing] <class>
   update merge-package|merge-workspace|merge-audit-ci|lockfile-command|merge-region|regen-regions|crossing
   update-deps run|decline|global-tools|advisories|advisory-landed|dismiss-alert|write-security-cache|check-security-override
   init strip-branding|configure-i18n|configure-data-layer|rename|wire-statusline|write-project-config|finalize|resume

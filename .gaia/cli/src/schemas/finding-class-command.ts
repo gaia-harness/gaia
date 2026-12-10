@@ -1,34 +1,56 @@
 /**
- * `gaia finding-class <class>`: exit 0 when the class is valid under the
- * vocabulary (the built-in buckets widened by the project's
- * `.gaia/finding-classes.json`), 1 when it is not. The shell filer asks this
- * instead of restating the buckets. An unreadable project vocabulary answers
- * 1, so a caller that diverts on an invalid class fails closed.
+ * `gaia finding-class [--filing] <class>`: exit 0 when the class is valid under
+ * the vocabulary (the built-in buckets widened by the project's
+ * `.gaia/finding-classes.json`), 1 when it is not. `--filing` also accepts an
+ * unseeded, well-shaped closed-bucket class. The shell filer asks this instead
+ * of restating the buckets. An unreadable project vocabulary answers 1, so a
+ * caller that diverts on an invalid class fails closed. Outside a git tree
+ * there is no project vocabulary, and the built-in one answers.
  */
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
 import {
+  EMPTY_FINDING_CLASS_VOCABULARY,
+  isFileableFindingClass,
   isValidFindingClass,
   readProjectFindingClassesChecked,
 } from './finding-class.js';
+import type {ProjectFindingClassesRead} from './finding-class.js';
 
-const HELP_TEXT = `Usage: gaia finding-class <class>
+const HELP_TEXT = `Usage: gaia finding-class [--filing] <class>
 
   Exit 0 when <class> is a valid finding class, 1 when it is not.
+  --filing  also accept an unseeded, well-shaped closed-bucket class.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
+
+const FILING_FLAG = '--filing';
 
 const INVALID_CLASS_EXIT_CODE = 1;
 
 type RunOptions = {cwd?: string};
 
+const readVocabulary = (cwd: string): ProjectFindingClassesRead => {
+  let repoRoot: string;
+
+  try {
+    repoRoot = resolveRepoRoot(cwd);
+  } catch {
+    return {malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY};
+  }
+
+  return readProjectFindingClassesChecked(repoRoot);
+};
+
 export const run = (
   argv: readonly string[],
   options: RunOptions = {}
 ): number => {
-  const findingClass = argv[0];
+  const isFiling = argv[0] === FILING_FLAG;
+  const classArguments = isFiling ? argv.slice(1) : argv;
+  const findingClass = classArguments[0];
 
   if (findingClass !== undefined && HELP_TOKENS.has(findingClass)) {
     process.stdout.write(HELP_TEXT);
@@ -36,7 +58,7 @@ export const run = (
     return EXIT_CODES.OK;
   }
 
-  if (findingClass === undefined || argv.length !== 1) {
+  if (findingClass === undefined || classArguments.length !== 1) {
     structuredError({
       code: 'invalid_arguments',
       message: 'finding-class takes exactly one class',
@@ -46,12 +68,13 @@ export const run = (
     return EXIT_CODES.INVALID_ARGUMENTS;
   }
 
-  const repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
-  const {malformed, vocabulary} = readProjectFindingClassesChecked(repoRoot);
+  const {malformed, vocabulary} = readVocabulary(options.cwd ?? process.cwd());
 
   if (malformed) return INVALID_CLASS_EXIT_CODE;
 
-  return isValidFindingClass(findingClass, vocabulary) ?
+  const isAccepted = isFiling ? isFileableFindingClass : isValidFindingClass;
+
+  return isAccepted(findingClass, vocabulary) ?
       EXIT_CODES.OK
     : INVALID_CLASS_EXIT_CODE;
 };

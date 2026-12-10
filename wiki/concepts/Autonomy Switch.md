@@ -28,19 +28,19 @@ Run these in your own terminal from the main checkout's root. Never run them thr
 On for 8 hours (change `8` to set the length, and `may_merge` to `true` to let the run merge). It merges into an existing file, so a line field stays:
 
 ```
-f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 '. + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq --argjson hours 8 'del(.audit_extra_units_per_pr, .audit_units_pool) + {enabled: true, expires_at: (now + $hours * 3600 | todate), may_merge: false}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
 Off. It removes only the switch fields and keeps any line field:
 
 ```
-f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge, .audit_extra_units_per_pr, .audit_units_pool)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
 Set a usage line (change the field name and the number). It creates the file as `{"usage_line_five_hour": 80}` when there is none:
 
 ```
-f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq '.usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq 'del(.audit_extra_units_per_pr, .audit_units_pool) | .usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
 Each command writes through a temporary file, so a jq failure leaves the file as it was.
@@ -64,6 +64,8 @@ Expiry is read against the clock on every call, never cached at session start. E
 ## Version skew
 
 A checkout still running an older reader (a linked worktree branched before this reader, an adopter not yet updated, a revert) reads a file carrying a usage line field as malformed, so switch off. Write the line fields only once every checkout using the switch runs this reader; removing them restores an older reader's live switch.
+
+The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_pool`, so a file holding either reads as switch off and voids both lines. Each command under [[#Turning it on and off]] drops them.
 
 ## The SessionStart notice
 

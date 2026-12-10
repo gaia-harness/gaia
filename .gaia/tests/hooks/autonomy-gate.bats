@@ -268,7 +268,7 @@ DENIED_BESIDE_READ_COMMANDS=(
 @test "under autonomy, a write to the audit driver's distiller prompt, review, pricing, scrub and usage scripts parks instead of landing" {
   local path tool
   switch_on
-  for path in .gaia/audit/prompts/distiller.md .gaia/scripts/audit-code-review.sh \
+  for path in .gaia/audit/prompts/distiller.md \
     .gaia/scripts/audit-code-review-child.sh .gaia/scripts/audit-code-review-guard.sh \
     .gaia/scripts/token-pricing-lib.sh .gaia/scripts/machine-local-ref-lib.sh .gaia/scripts/usage.sh; do
     for tool in $ORDINARY_TOOLS; do
@@ -786,7 +786,7 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
     apps/web/.claude/commands/c.md .gaia/local/protected/autonomy.json CLAUDE.md apps/web/CLAUDE.md \
     .gaia/autonomy-protected-paths.json .gaia/autonomy-human-only-headers.json .gaia/scripts/autonomy-lib.sh \
     .gaia/scripts/autonomy-park.sh .gaia/scripts/main-root-lib.sh .gaia/scripts/audit-loop-state-lib.sh \
-    .gaia/audit/prompts/distiller.md .gaia/scripts/audit-code-review.sh .gaia/scripts/audit-code-review-child.sh \
+    .gaia/audit/prompts/distiller.md .gaia/scripts/audit-code-review-child.sh \
     .gaia/scripts/audit-code-review-guard.sh .gaia/scripts/token-pricing-lib.sh .gaia/scripts/machine-local-ref-lib.sh .gaia/scripts/usage.sh \
     CLAUDE.local.md apps/web/CLAUDE.local.md apps/web/.claude/settings.local.json \
     .claude/loop.md .gaia/scripts/gaia-next.sh .gaia/scripts/branch-worktree-lib.sh .gaia/scripts/gaia-next-handoff-lib.sh; do

@@ -214,6 +214,13 @@ CASES
   [ "$output" = clear ]
 }
 
+@test "screen is clear for a well-shaped closed-bucket class that is not seeded" {
+  make_finding '.finding_class = "holistic/race-on-reload"'
+  run bash "$SCRIPT" screen --finding "$FINDING"
+  [ "$status" -eq 0 ]
+  [ "$output" = clear ]
+}
+
 @test "screen is clear for an audit-driver class, which the built-in vocabulary owns" {
   make_finding '.finding_class = "audit/defect"'
   run bash "$SCRIPT" screen --finding "$FINDING"
@@ -245,6 +252,73 @@ CASES
   make_finding '.finding_class = "billing/double-charge"'
   run bash "$SCRIPT" screen --finding "$FINDING"
   [ "$output" = "security class-malformed" ]
+}
+
+# assert_class_diverts <label>: the finding on a public repository diverts, and
+# none of its text reaches a gh call.
+assert_class_diverts() {
+  reset_state
+  printf 'PUBLIC\n' >"$STUB/visibility"
+  run_file
+  [ "$status" -eq 0 ] || { echo "$1: status $status ($output)"; return 1; }
+  [ "$(jq -r '.outcome' "$OUTCOMES")" = diverted ] || { echo "$1: not diverted ($output)"; return 1; }
+  [ "$(record_count)" -eq 1 ] || { echo "$1: record count $(record_count)"; return 1; }
+  grep -q 'FAILURE-SENTINEL' "$FINDING" || { echo "$1: the finding lacks its detail"; return 1; }
+  has_write_call && { echo "$1: a gh write ran"; return 1; }
+  grep -qs 'SENTINEL' "$STUB/log" && { echo "$1: finding text in a gh call"; return 1; }
+  true
+}
+
+# bats test_tags=protected
+@test "an absent or unfileable class diverts, and every class diverts when the class CLI cannot run or the vocabulary is malformed" {
+  local filter value vocabulary
+  local fileable=(
+    holistic/swallowed-error holistic/race-on-reload rule/switch-statement
+    rule/not-seeded-2 workflow/unpinned-action workflow/not-seeded
+    audit/defect knip/exports billing/double-charge semgrep/python.lang.eval
+  )
+  mkdir -p "$WORK_REPO/.gaia"
+
+  for filter in 'del(.finding_class)' '.finding_class = null' '.finding_class = ""' \
+    '.finding_class = 7' '.finding_class = "holistic"' '.finding_class = "holistic/"' \
+    '.finding_class = "not a class!"' '.finding_class = "holistic/Race-On-Reload"' \
+    '.finding_class = "rule/not_seeded"' '.finding_class = "workflow/has space"' \
+    '.finding_class = "holistic/nested/slug"' '.finding_class = "unknown/race-on-reload"' \
+    '.finding_class = "billing/double-charge"' '.finding_class = "semgrep/python.lang.eval"' \
+    '.finding_class = "knip/has space"'; do
+    make_finding "$filter"
+    assert_class_diverts "$filter" || return 1
+  done
+
+  printf '{"classes":["billing/double-charge"],"oracle_prefixes":["semgrep"]}\n' >"$WORK_REPO/.gaia/finding-classes.json"
+  for value in "${fileable[@]}"; do
+    make_finding ".finding_class = \"$value\""
+    run bash "$SCRIPT" screen --finding "$FINDING"
+    [ "$status" -eq 0 ] || { echo "diverted fileable $value ($output)"; return 1; }
+    [ "$output" = clear ] || { echo "not clear: $value ($output)"; return 1; }
+  done
+
+  for filter in '.finding_class = "billing/refund-race"' '.finding_class = "semgrep/has space"'; do
+    make_finding "$filter"
+    assert_class_diverts "$filter beside a registered vocabulary" || return 1
+  done
+
+  for vocabulary in '{' '{"classes":"billing/double-charge","oracle_prefixes":[]}'; do
+    printf '%s\n' "$vocabulary" >"$WORK_REPO/.gaia/finding-classes.json"
+    for value in "${fileable[@]}" holistic/unclassified; do
+      make_finding ".finding_class = \"$value\""
+      assert_class_diverts "vocabulary $vocabulary, $value" || return 1
+    done
+  done
+
+  rm -f "$WORK_REPO/.gaia/finding-classes.json"
+  # The CLI is a node program, so a node that fails is a CLI that cannot run.
+  printf '#!/bin/sh\nexit 127\n' >"$BATS_TEST_TMPDIR/bin/node"
+  chmod +x "$BATS_TEST_TMPDIR/bin/node"
+  for value in "${fileable[@]}" holistic/unclassified; do
+    make_finding ".finding_class = \"$value\""
+    assert_class_diverts "CLI cannot run, $value" || return 1
+  done
 }
 
 @test "screen-text exits 1 on each secret fixture and 0 on clean text" {

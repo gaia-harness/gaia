@@ -348,6 +348,19 @@ describe('renderComment', () => {
   });
 });
 
+test('a category or path holding a comment delimiter cannot close its finding line', () => {
+  const line = renderFindingsBlock(
+    summary({
+      findings: [finding({category: 'x --> <!-- y', file: 'docs/a-->b.md'})],
+    })
+  )
+    .split('\n')
+    .find((entry) => entry.startsWith('<!-- gaia-audit-finding:'));
+
+  expect(line?.indexOf('-->')).toBe((line?.length ?? 0) - '-->'.length);
+  expect(line?.lastIndexOf('<!--')).toBe(0);
+});
+
 test('renderFindingsBlock keys the run and each visible finding on one line', () => {
   expect(
     renderFindingsBlock(

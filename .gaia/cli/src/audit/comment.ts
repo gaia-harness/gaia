@@ -167,9 +167,12 @@ export const FINDING_LINE_PREFIX = '<!-- gaia-audit-finding:';
 /** What a finding-line field holds when its text is empty. */
 export const EMPTY_FIELD_VALUE = 'none';
 
-// A field value carries no space, so the key's fields split on spaces.
+// A field value carries no space, so the key's fields split on spaces. The
+// markup is defused after the collapse, and the spaces defusing adds become `_`:
+// collapsing them to `-` would rebuild the comment delimiter it just broke.
 const keyValue = (text: string): string =>
-  defuseMarkup(text).trim().replaceAll(/\s+/g, '-') || EMPTY_FIELD_VALUE;
+  defuseMarkup(text.trim().replaceAll(/\s+/g, '-')).replaceAll(' ', '_') ||
+  EMPTY_FIELD_VALUE;
 
 const runLine = (summary: AuditSummary): string => {
   const audit = isSpecialistAudit(summary) ? 'specialist' : 'default';

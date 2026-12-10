@@ -193,14 +193,12 @@ finding_text() {
 }
 
 # class_is_well_formed <class>: the CLI owns the class vocabulary, widened by
-# the project's .gaia/finding-classes.json in the caller's checkout. The
-# out-of-scope fallback is no vocabulary member, but the filer keys on it. A
-# CLI that cannot run answers malformed, so the finding diverts.
+# the project's .gaia/finding-classes.json in the caller's checkout; for filing
+# it also accepts an unseeded closed-bucket slug, the out-of-scope fallback
+# included. A CLI that cannot run, like a malformed project vocabulary, answers
+# malformed for every class, so the finding diverts.
 class_is_well_formed() {
-  case "$1" in
-    holistic/unclassified) return 0 ;;
-  esac
-  "$script_directory/../cli/gaia" finding-class "$1" >/dev/null 2>&1
+  "$script_directory/../cli/gaia" finding-class --filing "$1" >/dev/null 2>&1
 }
 
 # screen_trigger <json-file>: prints the trigger, or nothing when clear.

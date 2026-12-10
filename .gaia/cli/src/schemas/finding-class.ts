@@ -254,6 +254,29 @@ export const isValidFindingClass = (
   return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
 };
 
+const CLOSED_SLUG_PATTERN = /^[a-z0-9-]+$/;
+
+/**
+ * True when the debt filer may file under `value`: a valid class, or a
+ * well-shaped slug in a closed bucket. An unseeded closed member never counts
+ * in the tally, but its shape carries no free text, so it is not malformed.
+ */
+export const isFileableFindingClass = (
+  value: string,
+  vocabulary: FindingClassVocabulary = EMPTY_FINDING_CLASS_VOCABULARY
+): boolean => {
+  if (isValidFindingClass(value, vocabulary)) return true;
+
+  const parts = splitPrefix(value);
+
+  return (
+    parts !== undefined &&
+    (FINDING_CLASS_PREFIXES as readonly string[]).includes(parts.prefix) &&
+    !isOpenPrefix(parts.prefix, vocabulary) &&
+    CLOSED_SLUG_PATTERN.test(parts.slug)
+  );
+};
+
 export const FindingClassSchema = z.string().refine(isValidFindingClass, {
   error:
     'finding_class must match the per-bucket convention (oracle id or controlled vocabulary)',

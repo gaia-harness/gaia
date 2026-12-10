@@ -309,18 +309,22 @@ const isParsedBlock = (
 
 /**
  * The findings blocks a PR's comments carry, in comment order. A PR with a
- * driver summary comment yields only those; the legacy reader, and the PR-body
- * dispositions that went with it (`isLegacy`), apply only to a PR with none.
+ * driver summary comment yields only those, even when its findings span is
+ * missing or cut short; the legacy reader, and the PR-body dispositions that
+ * went with it (`isLegacy`), apply only to a PR with no summary comment.
  */
 export const parsePrFindings = (
   commentBodies: readonly string[],
   onReject: OnReject = defaultOnReject
 ): {blocks: ParsedFindingsBlock[]; isLegacy: boolean} => {
-  const driverBlocks = commentBodies
-    .map((body) => parseAuditFindings(body, onReject))
-    .filter(isParsedBlock);
-
-  if (driverBlocks.length > 0) return {blocks: driverBlocks, isLegacy: false};
+  if (commentBodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
+    return {
+      blocks: commentBodies
+        .map((body) => parseAuditFindings(body, onReject))
+        .filter(isParsedBlock),
+      isLegacy: false,
+    };
+  }
 
   return {
     blocks: commentBodies

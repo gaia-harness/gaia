@@ -33046,7 +33046,7 @@ var openingLines = (summary) => {
 var bulletSection = (heading, items) => items.length === 0 ? [] : [heading, "", ...items.map((item) => `- ${item}`), ""];
 var FINDING_LINE_PREFIX = "<!-- gaia-audit-finding:";
 var EMPTY_FIELD_VALUE = "none";
-var keyValue = (text) => defuseMarkup(text).trim().replaceAll(/\s+/g, "-") || EMPTY_FIELD_VALUE;
+var keyValue = (text) => defuseMarkup(text.trim().replaceAll(/\s+/g, "-")).replaceAll(" ", "_") || EMPTY_FIELD_VALUE;
 var runLine = (summary) => {
   const audit = isSpecialistAudit(summary) ? "specialist" : "default";
   return `<!-- gaia-audit-run: v1 audit=${audit} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
@@ -34741,6 +34741,12 @@ var isValidFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) =
   }
   return CLOSED_VOCABULARY.has(value) || vocabulary.classes.includes(value);
 };
+var CLOSED_SLUG_PATTERN = /^[a-z0-9-]+$/;
+var isFileableFindingClass = (value, vocabulary = EMPTY_FINDING_CLASS_VOCABULARY) => {
+  if (isValidFindingClass(value, vocabulary)) return true;
+  const parts = splitPrefix(value);
+  return parts !== void 0 && FINDING_CLASS_PREFIXES.includes(parts.prefix) && !isOpenPrefix(parts.prefix, vocabulary) && CLOSED_SLUG_PATTERN.test(parts.slug);
+};
 var FindingClassSchema = external_exports.string().refine(isValidFindingClass, {
   error: "finding_class must match the per-bucket convention (oracle id or controlled vocabulary)"
 });
@@ -35372,8 +35378,12 @@ var parseAuditFindings = (body, onReject = defaultOnReject) => {
 };
 var isParsedBlock = (block3) => block3 !== null;
 var parsePrFindings = (commentBodies, onReject = defaultOnReject) => {
-  const driverBlocks = commentBodies.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock);
-  if (driverBlocks.length > 0) return { blocks: driverBlocks, isLegacy: false };
+  if (commentBodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
+    return {
+      blocks: commentBodies.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock),
+      isLegacy: false
+    };
+  }
   return {
     blocks: commentBodies.map((body) => parseFindingsBlock(body, onReject)).filter(isParsedBlock),
     isLegacy: true
@@ -50182,19 +50192,32 @@ var run40 = (argv) => {
 };
 
 // src/schemas/finding-class-command.ts
-var HELP_TEXT34 = `Usage: gaia finding-class <class>
+var HELP_TEXT34 = `Usage: gaia finding-class [--filing] <class>
 
   Exit 0 when <class> is a valid finding class, 1 when it is not.
+  --filing  also accept an unseeded, well-shaped closed-bucket class.
 `;
 var HELP_TOKENS32 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var FILING_FLAG = "--filing";
 var INVALID_CLASS_EXIT_CODE = 1;
+var readVocabulary = (cwd) => {
+  let repoRoot;
+  try {
+    repoRoot = resolveRepoRoot(cwd);
+  } catch {
+    return { malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
+  }
+  return readProjectFindingClassesChecked(repoRoot);
+};
 var run41 = (argv, options = {}) => {
-  const findingClass2 = argv[0];
+  const isFiling = argv[0] === FILING_FLAG;
+  const classArguments = isFiling ? argv.slice(1) : argv;
+  const findingClass2 = classArguments[0];
   if (findingClass2 !== void 0 && HELP_TOKENS32.has(findingClass2)) {
     process.stdout.write(HELP_TEXT34);
     return EXIT_CODES.OK;
   }
-  if (findingClass2 === void 0 || argv.length !== 1) {
+  if (findingClass2 === void 0 || classArguments.length !== 1) {
     structuredError({
       code: "invalid_arguments",
       message: "finding-class takes exactly one class",
@@ -50202,10 +50225,10 @@ var run41 = (argv, options = {}) => {
     });
     return EXIT_CODES.INVALID_ARGUMENTS;
   }
-  const repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
-  const { malformed, vocabulary } = readProjectFindingClassesChecked(repoRoot);
+  const { malformed, vocabulary } = readVocabulary(options.cwd ?? process.cwd());
   if (malformed) return INVALID_CLASS_EXIT_CODE;
-  return isValidFindingClass(findingClass2, vocabulary) ? EXIT_CODES.OK : INVALID_CLASS_EXIT_CODE;
+  const isAccepted = isFiling ? isFileableFindingClass : isValidFindingClass;
+  return isAccepted(findingClass2, vocabulary) ? EXIT_CODES.OK : INVALID_CLASS_EXIT_CODE;
 };
 
 // src/util/seed-environment-file.ts
@@ -60929,7 +60952,7 @@ var HELP_TEXT77 = `Usage: gaia <subcommand> [args]
   packages sync-settings [--check]
   codify-ledger list|record|lapsed|snapshot
   codify-tally
-  finding-class <class>
+  finding-class [--filing] <class>
   update merge-package|merge-workspace|merge-audit-ci|lockfile-command|merge-region|regen-regions|crossing
   update-deps run|decline|global-tools|advisories|advisory-landed|dismiss-alert|write-security-cache|check-security-override
   init strip-branding|configure-i18n|configure-data-layer|rename|wire-statusline|write-project-config|finalize|resume
