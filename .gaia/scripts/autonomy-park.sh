@@ -33,8 +33,9 @@
 # no pull request to comment on, so it skips steps 2 and 3 and refuses --pr:
 # the state and the marker land in the default branch's run folder, or for a
 # detached HEAD in .gaia/local/runs/session-<CLAUDE_CODE_SESSION_ID>/ with the
-# tree's path in the state, and an interactive /gaia-next offers them first
-# and removes the marker when it takes the park up. A detached HEAD with no
+# tree's path in the state, and an interactive /gaia-next offers them before
+# its queue, the default branch's first, and removes the marker when it takes
+# the park up. A detached HEAD with no
 # session id to name that folder is refused. A second park in either folder
 # while the first's marker stands is refused, since it would overwrite the
 # first job's saved question.
