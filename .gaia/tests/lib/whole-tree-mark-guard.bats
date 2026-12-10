@@ -612,7 +612,7 @@ GAP_TESTS='.gaia/scripts/tests/shell-lint.bats|the gate invokes every folded gua
 @test "each historical gap test, its suite copied with every whole-tree mark stripped, is flagged by name" {
   local record suite_path test_name copy checked=0
   # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
+  . "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
   mkdir -p "$BATS_TEST_TMPDIR/gap-copies"
   while IFS= read -r record; do
     suite_path="${record%%|*}"
@@ -647,7 +647,7 @@ GAP_TESTS='.gaia/scripts/tests/shell-lint.bats|the gate invokes every folded gua
   local source_suite="$REPO_ROOT/.gaia/scripts/tests/check-hook-scope-manifest.bats"
   local copy="$FIXTURE_DIRECTORY/check-hook-scope-manifest.bats"
   # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
+  . "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
   # shellcheck disable=SC2154 # assigned by the sourced bats lib
   grep -qE "$verify_whole_tree_mark_pattern" "$source_suite"
   grep -vE "$verify_whole_tree_mark_pattern" "$source_suite" >"$copy"

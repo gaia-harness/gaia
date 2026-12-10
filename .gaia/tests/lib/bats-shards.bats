@@ -1145,8 +1145,8 @@ clear_plan_stubs() {
 # bats test_tags=whole-tree
 @test "P9: a lockfile-only change owes every real shard its installed-dependencies and whole-tree suites" {
   local shard_id shard_file expected actual union='' marked_count=0
-  # shellcheck source=.gaia/tests/helpers/verify-harness-bats-lib.sh
-  . "$REPO_ROOT/.gaia/tests/helpers/verify-harness-bats-lib.sh"
+  # shellcheck source=.gaia/tests/helpers/bats-mark-patterns.sh
+  . "$REPO_ROOT/.gaia/tests/helpers/bats-mark-patterns.sh"
   STUB_CLASSIFIER_OUTPUT=$(printf 'dependency\tpnpm-lock.yaml')
   export STUB_CLASSIFIER_OUTPUT
   export SUITES_FOR_CHANGE_SCRIPT="$BATS_TEST_TMPDIR/silent-selector.sh"

@@ -1,10 +1,12 @@
 import {describe, expect, test} from 'vitest';
-import {
-  expectFixtureParity,
-  FIXTURE_PARITY_TIMEOUT_MS,
-} from '../test-support.js';
+import {expectFixtureParity} from '../test-support.js';
 import {ALL_FIXTURES} from './fixtures.js';
 import {INVENTORY_ONLY_RULES, RULE_CATALOG} from './index.js';
+
+// Parity over the whole catalog takes about 11 s alone and passed 60 s at a
+// 1-minute machine load of 12-33, so 180 s holds a loaded run while a hang
+// still fails.
+const CATALOG_PARITY_TIMEOUT_MS = 180_000;
 
 describe('rule catalog', () => {
   test(
@@ -12,7 +14,7 @@ describe('rule catalog', () => {
     () => {
       expectFixtureParity(RULE_CATALOG, ALL_FIXTURES);
     },
-    FIXTURE_PARITY_TIMEOUT_MS
+    CATALOG_PARITY_TIMEOUT_MS
   );
 
   test('rule ids are unique and each starts with its category', () => {

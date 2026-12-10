@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# File-wide: the verify_* globals come from the sourced private library, the
-# probe flags set here are read there, and the single-quoted jq program and
-# reproduce text are jq or shell text printed for a person, not expansions.
+# File-wide: the verify_* globals come from the sourced private libraries, the
+# probe flags set here are read there, and the single-quoted reproduce text is
+# shell text printed for a person, not an expansion.
 # shellcheck disable=SC2154,SC2016,SC2034
 # verify-harness.sh: run the checks that turn a maintainer pull request red on
 # CI before the push or the audit dispatch, not after.
 #
 # Usage:
-#   bash .gaia/tests/verify-harness.sh branch          # full verification; writes the pass record on success
-#   bash .gaia/tests/verify-harness.sh delta           # extends this branch's last pass to HEAD; writes the pass record on success
-#   bash .gaia/tests/verify-harness.sh round           # the audit driver's gate on one fix's delta; no pass record
+#   bash .gaia/tests/verify-harness.sh branch          # the committed branch, before its first audit
+#   bash .gaia/tests/verify-harness.sh round           # the audit driver's gate on one fix's delta
 #   bash .gaia/tests/verify-harness.sh push <sha>...   # the pre-push hook's entry: distribution checks only
 #
 # Checks, in order, each run with the tree under check as its working
@@ -20,75 +19,47 @@
 # line-limit (the fitness lint's harness line-limit rules, against the merge
 # base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
 # names a commit, as the audit driver sets it to the pull request's own base),
-# the release-scrub leak check
-# (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
-# then, outside round mode, the bats tests carrying the whole-tree mark and the suites the
-# change selector picks. A mark is per file (every test in the
-# suite) or per test (the one test below it). Branch mode selects over
-# <merge-base> HEAD and always runs the marked tests: the whole-tree step runs
-# the marked suites the selector did not pick, filtered to the whole-tree tag,
-# so an unmarked test in a per-test-marked suite does not run there. A suite the
-# selector picks runs once, in full, under bats selected. Round mode, the audit
-# driver's gate after each fix, runs no bats: pre-merge CI runs the selected
-# and marked suites on the pushed fix, and the driver's CI wait sends a
-# failure there to its repair, so bats in the round would add minutes per fix
-# and catch nothing that wait misses. Its round delta (the uncommitted tracked
-# changes when there are any, else the HEAD commit) narrows shell-lint only.
-#
-# Delta mode verifies only what changed since the branch's last pass record:
-# shell-lint and the change selector over <recorded head>..HEAD, plus
-# line-limit, the distribution checks and every whole-tree-marked test, the
-# set pre-merge CI runs for a change-scoped leg. It runs branch mode instead,
-# printing FALLBACK and the reason, when the delta cannot stand on the earlier
-# pass: each non-empty delta_fallback_reason assignment in the delta-mode
-# decision block below is one such case. A record a delta writes carries
-# `extends`, the earlier head, after the earlier record is copied into the
-# chain the checker validates.
+# the release-scrub leak check (a bare build-staging into an empty directory),
+# 01-files-present, 02-marker-strip. Push mode runs the last three only, per
+# pushed commit. No mode runs bats: required Linux CI runs the bats suites on
+# every push, and the first audit and the audit driver's fix loop both wait for
+# that CI, so a local bats run would add minutes and catch only a macOS-only
+# regression (stock bash 3.2, BSD tools), which no required check runs. Round
+# mode's delta (the uncommitted tracked changes when there are
+# any, else the HEAD commit) narrows shell-lint only.
 #
 # Branch mode on a branch whose whole change since the merge base is GAIA
 # release bookkeeping (.gaia/scripts/release-bookkeeping-check.sh decides) runs
-# `release manifest --check` alone and records every other step as skipped.
+# `release manifest --check` alone and reports every other step as skipped.
 #
 # A failing check is re-run on the merge base with refs/remotes/origin/main, in
 # a temporary worktree. A failure that reproduces there prints PRE-EXISTING
 # ("main is red") and does not fail the run. The ref is never fetched; a
 # missing one is a WARN naming `git fetch origin main`, and then every failure
-# counts as new. A bats test reproduces only when the base fails it with the
-# same statement text. A statement repeated verbatim within one test is not
-# told apart, so a failure at another copy of it reads as reproduced. A
-# reproduced failure in an installed-dependencies suite, on a branch that
-# changes a dependency manifest, prints UNVERIFIED-BASE and fails the run: the
-# base runs on the branch's linked dependencies.
-#
-# A failing bats test is first re-run alone at HEAD, in the same tree, filtered
-# to the failing names the way the base re-run is. A wall-clock budget suite
-# can fail under the step's parallel load and pass alone, while the base
-# re-run always runs alone, so without this a load flake would read as new.
-# A test the isolated report shows passing prints
-#   FLAKY  <label>: <suite path>: <test name> failed under parallel load and passed when re-run alone
-# goes into the pass record's `flaky` array, and does not fail the run. A step
-# whose only failures were flaky prints its PASS line followed by its FLAKY
-# lines. A test that fails again alone, or whose isolated re-run produced no
-# report or did not run it, goes on to the merge-base comparison unchanged:
-# a missing signal never downgrades a failure.
+# counts as new.
 #
 # A missing tool skips only the steps that need it, with a WARN naming the
 # install command; a skipped step never prints PASS.
 #
 # Exit: 0 no failure absent on the merge base; 1 at least one; 2 usage error;
-# 3 branch or delta mode refused to start (a detached HEAD or uncommitted tracked
+# 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
-# Branch mode removes the branch's pass record and its chain before it runs.
-# A delta that falls back to branch mode keeps them until its own record
-# replaces them, so after a failed fallback a later delta extends the last pass
-# when no fallback condition holds from it to HEAD (a fix that reverts the
-# path that forced the fallback, say). Branch and delta mode write a new record
-# only on exit 0 with jq installed:
-#   <main-root>/.gaia/local/protected/verify-pass/<branch-key>.json
-# Delta mode reads it back through the read-only
-# .gaia/tests/helpers/verify-pass-record.sh. The writer lives inline below and
-# nowhere else, so no sourceable function can stamp a record.
+# Run record: every branch and round run that gets past the argument, library
+# and checkout checks, whatever its exit after that (a refusal, a failure, HUP, INT or
+# TERM included), appends one JSON line to
+#   <main-root>/.gaia/local/protected/verify-runs/runs.jsonl
+# from the EXIT trap, so every worktree's runs land in one file: the mode,
+# head, merge base, timing, CPU and failing items per step, tool versions,
+# host load and swap across the run, and the other heavy runs it overlapped
+# (verify-run-record.sh collects the fields, verify-run-record.jq shapes them).
+# The record's verdict is pass; fail (the run reached a failing verdict);
+# refused (this runner printed REFUSED, so no check ran); or killed (any other
+# ending: a signal, or an internal error that stopped the run before its
+# verdict, told apart by exit_status). Push mode records nothing. A record that
+# cannot be written is a WARN and never changes the exit status. The record is
+# assembled and appended here and nowhere else, so no sourced function can
+# stamp one.
 #
 # Bash 3.2 compatible; BSD and GNU tools. Maintainer-only: .gaia/tests is
 # release-excluded wholesale.
@@ -100,32 +71,137 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 
 SECONDS=0
+verify_start_time="${EPOCHREALTIME:-}"
+verify_start_time="${verify_start_time/,/.}"
+[ -n "$verify_start_time" ] || verify_start_time="$(date +%s)"
+verify_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+verify_run_record_enabled=0
+verify_refused=0
+run_temporary_directory=""
 
 # The EXIT trap, installed before the first exit so every path writes the
 # `verify-harness exit <status>` line last: a backgrounded run's waiter keys on
 # it, and the status it carries is the runner's own, re-exited unchanged.
 # shellcheck disable=SC2329
 verify_finish() {
-  local exit_status_at_trap=$?
+  local exit_status_at_trap=$? trap_started_seconds=$SECONDS
+  # A second signal would end the trap before the cleanup and the exit line.
+  trap '' HUP INT TERM
+  if declare -F verify_stop_sampler >/dev/null; then
+    verify_stop_sampler
+  fi
+  # Before the record, whose lock wait could outlast the grace a bounding
+  # caller leaves between TERM and KILL.
   if declare -F verify_cleanup >/dev/null; then
     verify_cleanup
   fi
+  if [ "$verify_run_record_enabled" -eq 1 ]; then
+    # A subshell, so nothing the record does (an unset variable under set -u
+    # among them) can end the trap before the exit line.
+    (
+      command -v jq >/dev/null 2>&1 || {
+        printf 'WARN  run record not written: jq not found\n'
+        exit 0
+      }
+      record_main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)" || {
+        printf 'WARN  run record not written: the main checkout could not be resolved\n'
+        exit 0
+      }
+      [ -n "$merge_base" ] || merge_base="$(verify_merge_base HEAD 2>/dev/null)" || merge_base=""
+      verdict=killed
+      if [ "$exit_status_at_trap" -eq 0 ]; then
+        verdict=pass
+      elif [ "$verify_refused" -eq 1 ]; then
+        verdict=refused
+      elif [ "$exit_status_at_trap" -eq 1 ] && [ "${new_failure_count:-0}" -gt 0 ]; then
+        verdict=fail
+      fi
+      swapouts_delta=""
+      swapouts_end="$(verify_swapouts)"
+      if [ -n "${verify_swapouts_at_start:-}" ] && [ -n "$swapouts_end" ]; then
+        swapouts_delta=$((swapouts_end - verify_swapouts_at_start))
+      fi
+      steps_file="${verify_steps_file:-}"
+      [ -n "$steps_file" ] && [ -f "$steps_file" ] || steps_file=/dev/null
+      samples_file="${verify_samples_file:-}"
+      [ -n "$samples_file" ] && [ -f "$samples_file" ] || samples_file=/dev/null
+      failures_file="${verify_failures_file:-}"
+      [ -n "$failures_file" ] && [ -f "$failures_file" ] || failures_file=/dev/null
+      startup=""
+      [ -z "${verify_first_step_start:-}" ] || startup="$(awk -v start="$verify_start_time" \
+        -v first="$verify_first_step_start" 'BEGIN { printf "%.3f", first - start }')"
+      record_line="$(jq -n -c \
+        --arg mode "$mode" \
+        --arg branch "${verify_branch_name:-}" \
+        --arg head "${head_sha:-}" \
+        --arg merge_base "${merge_base:-}" \
+        --arg started_at "${verify_started_at:-}" \
+        --arg duration "$(verify_seconds_since "$verify_start_time")" \
+        --arg startup "$startup" \
+        --arg exit_status "$exit_status_at_trap" \
+        --arg verdict "$verdict" \
+        --arg cores "$(getconf _NPROCESSORS_ONLN 2>/dev/null)" \
+        --arg os "$(uname -s 2>/dev/null)" \
+        --arg bash_version "${BASH_VERSION:-}" \
+        --arg shellcheck_version "${verify_shellcheck_version:-}" \
+        --arg node_version "${verify_node_version:-}" \
+        --arg jq_version "${verify_jq_version:-}" \
+        --arg git_version "${verify_git_version:-}" \
+        --arg rsync_version "${verify_rsync_version:-}" \
+        --arg load_start "${verify_load_at_start:-}" \
+        --arg heavy_start "${verify_heavy_runs_at_start:-}" \
+        --arg changed_paths "${verify_changed_path_count:-}" \
+        --arg swapouts_delta "$swapouts_delta" \
+        --rawfile failures "$failures_file" \
+        --rawfile steps "$steps_file" \
+        --rawfile samples "$samples_file" \
+        -f "$runner_directory/helpers/verify-run-record.jq" 2>/dev/null)" || record_line=""
+      [ -n "$record_line" ] || {
+        printf 'WARN  run record not written: its fields could not be assembled\n'
+        exit 0
+      }
+      record_directory="$record_main_root/.gaia/local/protected/verify-runs"
+      if ! mkdir -p "$record_directory" 2>/dev/null || [ ! -w "$record_directory" ]; then
+        printf 'WARN  run record not written: %s/runs.jsonl is not writable\n' "$record_directory"
+        exit 0
+      fi
+      # Every worktree appends to this one file, and bash writes a long line in
+      # several write() calls, so appends are serialized. The wait ends 4 s
+      # after the trap began, cleanup included, to stay under the 5 s a
+      # bounding caller leaves between TERM and KILL.
+      record_lock="$record_directory/runs.lock.d"
+      until gaia_exclusive_lock_take "$record_lock"; do
+        verify_reclaim_record_lock "$record_lock"
+        [ "$((SECONDS - trap_started_seconds))" -lt 4 ] || {
+          printf 'WARN  run record not written: %s is held\n' "$record_lock"
+          exit 0
+        }
+        sleep 0.1
+      done
+      { printf '%s\n' "$record_line" >>"$record_directory/runs.jsonl"; } 2>/dev/null \
+        || printf 'WARN  run record not written: %s/runs.jsonl is not writable\n' "$record_directory"
+      gaia_exclusive_lock_release "$record_lock"
+    ) || printf 'WARN  the run record could not be written\n'
+  fi
+  # Last, because the record reads its step, sample and failure files from here.
+  [ -z "$run_temporary_directory" ] || rm -rf "$run_temporary_directory"
   printf 'verify-harness exit %s\n' "$exit_status_at_trap"
   exit "$exit_status_at_trap"
 }
 trap verify_finish EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 verify_usage() {
-  printf 'usage: bash .gaia/tests/verify-harness.sh branch | delta | round | push <sha>...\n' >&2
+  printf 'usage: bash .gaia/tests/verify-harness.sh branch | round | push <sha>...\n' >&2
   exit 2
 }
 
 mode="${1:-}"
 pushed_shas=()
 case "$mode" in
-  branch | delta | round)
+  branch | round)
     [ "$#" -eq 1 ] || verify_usage
     ;;
   push)
@@ -148,10 +224,12 @@ runner_directory="$(cd "$(dirname "$0")" && pwd -P)" || {
   printf 'verify-harness: cannot resolve the runner directory\n' >&2
   exit 2
 }
-for library_path in "$runner_directory/../scripts/audit-loop-state-lib.sh" \
-  "$runner_directory/helpers/verify-pass-record.sh" \
+for library_path in "$runner_directory/../scripts/main-root-lib.sh" \
+  "$runner_directory/../scripts/exclusive-lock-lib.sh" \
   "$runner_directory/helpers/verify-harness-lib.sh" \
-  "$runner_directory/helpers/verify-harness-bats-lib.sh"; do
+  "$runner_directory/helpers/verify-harness-base-lib.sh" \
+  "$runner_directory/helpers/verify-harness-modes-lib.sh" \
+  "$runner_directory/helpers/verify-run-record.sh"; do
   if [ ! -f "$library_path" ]; then
     printf 'verify-harness: missing library %s\n' "$library_path" >&2
     exit 2
@@ -171,13 +249,27 @@ for pushed_sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
   }
 done
 
-if [ "$mode" = branch ] || [ "$mode" = delta ]; then
-  if ! verify_git symbolic-ref -q HEAD >/dev/null 2>&1; then
-    printf 'REFUSED  %s mode verifies a branch, and HEAD is detached: check out the branch first\n' "$mode"
+head_sha="$(verify_git rev-parse HEAD 2>/dev/null)"
+merge_base=""
+
+if [ "$mode" != push ]; then
+  verify_run_record_enabled=1
+  verify_branch_name="$(verify_git symbolic-ref -q --short HEAD 2>/dev/null)" || verify_branch_name=""
+  verify_load_at_start="$(verify_load_average)"
+  verify_heavy_runs_at_start="$(verify_count_heavy_runs "$$")"
+  verify_swapouts_at_start="$(verify_swapouts)"
+  verify_collect_tool_versions
+fi
+
+if [ "$mode" = branch ]; then
+  if [ -z "$verify_branch_name" ]; then
+    printf 'REFUSED  branch mode verifies a branch, and HEAD is detached: check out the branch first\n'
+    verify_refused=1
     exit 3
   fi
   if ! verify_git diff --quiet HEAD -- 2>/dev/null; then
-    printf 'REFUSED  uncommitted tracked changes (see git status): commit first, %s mode verifies the committed HEAD\n' "$mode"
+    printf 'REFUSED  uncommitted tracked changes (see git status): commit first, branch mode verifies the committed HEAD\n'
+    verify_refused=1
     exit 3
   fi
 fi
@@ -189,22 +281,21 @@ run_temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/verify-harness.XXXXXX")" |
 worktree_list_file="$run_temporary_directory/worktrees"
 symlink_list_file="$run_temporary_directory/symlinks"
 base_worktree_map_file="$run_temporary_directory/base-worktrees"
-skipped_list_file="$run_temporary_directory/skipped"
-preexisting_list_file="$run_temporary_directory/preexisting"
-flaky_list_file="$run_temporary_directory/flaky"
+verify_steps_file="$run_temporary_directory/steps"
+verify_samples_file="$run_temporary_directory/samples"
+verify_failures_file="$run_temporary_directory/failures"
+: >"$verify_failures_file"
 : >"$worktree_list_file"
 : >"$symlink_list_file"
 : >"$base_worktree_map_file"
-: >"$skipped_list_file"
-: >"$preexisting_list_file"
-: >"$flaky_list_file"
+: >"$verify_steps_file"
+: >"$verify_samples_file"
 new_failure_count=0
 
 # Called from verify_finish, the EXIT trap, once this point is reached.
 # shellcheck disable=SC2329
 verify_cleanup() {
   local cleanup_path
-  [ -n "${record_lock_held:-}" ] && gaia_exclusive_lock_release "$record_lock_held"
   while IFS= read -r cleanup_path; do
     rm -f "$cleanup_path"
   done <"$symlink_list_file"
@@ -212,135 +303,19 @@ verify_cleanup() {
     git -C "$verified_root" worktree remove --force "$cleanup_path" >/dev/null 2>&1 || rm -rf "$cleanup_path"
   done <"$worktree_list_file"
   [ -s "$worktree_list_file" ] && git -C "$verified_root" worktree prune >/dev/null 2>&1
-  rm -rf "$run_temporary_directory"
 }
 
-head_sha="$(verify_git rev-parse HEAD 2>/dev/null)"
+[ "$mode" != push ] && verify_start_sampler "$verify_samples_file" "$$"
+
 tracked_tree_clean=0
 verify_git diff --quiet HEAD -- 2>/dev/null && tracked_tree_clean=1
 
-record_path=""
-branch_key=""
-if [ "$mode" = branch ] || [ "$mode" = delta ]; then
-  untracked_harness_paths=""
-  untracked_harness_count=0
-  while IFS= read -r -d '' untracked_path; do
-    if verify_is_harness_path "$untracked_path"; then
-      untracked_harness_count=$((untracked_harness_count + 1))
-      [ "$untracked_harness_count" -le 5 ] && untracked_harness_paths="$untracked_harness_paths $untracked_path"
-    fi
-  done < <(verify_git -c core.quotepath=false ls-files --others --exclude-standard -z 2>/dev/null)
-  if [ "$untracked_harness_count" -gt 0 ]; then
-    printf 'WARN  %s untracked file(s) under harness paths are not covered by this run:%s\n' \
-      "$untracked_harness_count" "$untracked_harness_paths"
-  fi
-  if branch_key="$(gaia_loop_key "$verified_root")" \
-    && main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)"; then
-    record_path="$(gaia_verify_pass_record_path "$main_root" "$branch_key")"
-    if [ "$mode" = branch ]; then
-      rm -f "$record_path"
-      rm -rf "${record_path%.json}.chain"
-    fi
-  else
-    printf 'WARN  cannot resolve the branch key or the main checkout: no pass record can be written\n'
-  fi
-fi
-
+[ "$mode" = branch ] && verify_warn_untracked_harness_paths
 # Tool probes, before any check runs.
-shellcheck_missing=0
-node_missing=0
-jq_missing=0
-rsync_missing=0
-bats_missing=0
-if [ "$mode" != push ] && tool_missing shellcheck; then
-  shellcheck_missing=1
-  warn_missing_tool shellcheck 'brew install shellcheck' 'the shellcheck and bash-3.2 parse passes of shell-lint'
-fi
-if [ "$mode" != push ] && tool_missing node; then
-  node_missing=1
-  warn_missing_tool node 'brew install node' 'line-limit'
-fi
-if tool_missing jq; then
-  jq_missing=1
-  if [ "$mode" = branch ]; then
-    warn_missing_tool jq 'brew install jq' '01-files-present, and no pass record can be written'
-  else
-    warn_missing_tool jq 'brew install jq' '01-files-present'
-  fi
-fi
-if tool_missing rsync; then
-  rsync_missing=1
-  warn_missing_tool rsync 'brew install rsync' 'release-scrub leak check, 01-files-present, 02-marker-strip'
-fi
-if [ "$mode" != push ] && [ "$mode" != round ] && tool_missing bats; then
-  bats_missing=1
-  warn_missing_tool bats 'brew install bats-core' 'bats whole-tree, bats selected'
-fi
+verify_probe_tools
 
-# Delta mode: decide whether the delta can stand on the earlier pass, or
-# fall back to branch mode. Every reason to fall back is a reason the earlier
-# pass no longer speaks for the part of HEAD the delta did not change.
-delta_base=""
-if [ "$mode" = delta ]; then
-  delta_fallback_reason=""
-  delta_merge_base=""
-  if [ -z "$record_path" ]; then
-    delta_fallback_reason="the branch key or the main checkout could not be resolved"
-  else
-    delta_check_status=0
-    delta_recorded="$(gaia_verify_pass_record_check "$main_root" "$branch_key" "$head_sha" "$verified_root" 2>/dev/null)" \
-      || delta_check_status=$?
-    case "$delta_check_status" in
-      0)
-        printf 'VERIFIED  %s already has a pass record for HEAD %s; nothing to run\n' "$branch_key" "$(verify_short_sha "$head_sha")"
-        exit 0
-        ;;
-      2) delta_base="$delta_recorded" ;;
-      1) delta_fallback_reason="the branch has no pass record" ;;
-      7) delta_fallback_reason="the pass record is refused: $delta_recorded" ;;
-      *) delta_fallback_reason="the pass record cannot be read (check exit $delta_check_status)" ;;
-    esac
-  fi
-  if [ -z "$delta_fallback_reason" ]; then
-    delta_recorded_merge_base="$(gaia_verify_pass_record_fields "$record_path" | cut -f5)"
-    delta_merge_base="$(verify_merge_base HEAD 2>/dev/null)" || delta_merge_base=""
-    if ! verify_git merge-base --is-ancestor "$delta_base" HEAD 2>/dev/null; then
-      delta_fallback_reason="the recorded head $(verify_short_sha "$delta_base") is not an ancestor of HEAD (a rebase or force-push)"
-    elif [ -z "$delta_merge_base" ]; then
-      delta_fallback_reason="no merge base with refs/remotes/origin/main (run git fetch origin main)"
-    elif [ "$delta_recorded_merge_base" = - ]; then
-      delta_fallback_reason="the pass record carries no merge base (written before delta mode)"
-    elif [ "$delta_recorded_merge_base" != "$delta_merge_base" ]; then
-      delta_fallback_reason="the merge base moved since the pass (main merged in or a rebase)"
-    elif jq -e '(.skipped // []) | any(endswith(": release bookkeeping only"))' "$record_path" >/dev/null 2>&1; then
-      delta_fallback_reason="the recorded pass ran only the release consistency check"
-    fi
-  fi
-  if [ -z "$delta_fallback_reason" ]; then
-    delta_scope_output="$run_temporary_directory/delta-scope"
-    if ! bash "$verified_root/.gaia/tests/bats-change-scope.sh" --dir "$verified_root" "$delta_base" HEAD \
-      >"$delta_scope_output" 2>/dev/null; then
-      delta_fallback_reason="the CI change classifier could not read the delta"
-    elif [ -s "$delta_scope_output" ]; then
-      delta_fallback_reason="the delta touches $(awk -F '\t' 'NR == 1 { print $1 " scope, " $2 }' "$delta_scope_output")"
-    else
-      while IFS= read -r -d '' delta_path; do
-        case "$delta_path" in
-          .gaia/tests/verify-harness.sh | .gaia/scripts/bats5.sh)
-            delta_fallback_reason="the delta touches $delta_path, which runs this verification"
-            break
-            ;;
-        esac
-      done < <(verify_git -c core.quotepath=false diff --name-only --no-renames -z "$delta_base" HEAD -- 2>/dev/null)
-    fi
-  fi
-  if [ -n "$delta_fallback_reason" ]; then
-    printf 'FALLBACK  %s: running branch mode\n' "$delta_fallback_reason"
-    mode=branch
-    delta_base=""
-  else
-    printf 'EXTENDS  the pass recorded for %s\n' "$(verify_short_sha "$delta_base")"
-  fi
+if [ "$mode" = branch ] && changed_base="$(verify_merge_base HEAD 2>/dev/null)" && [ -n "$changed_base" ]; then
+  verify_changed_path_count="$(verify_git diff --name-only --no-renames "$changed_base" HEAD -- 2>/dev/null | wc -l | tr -d ' ')"
 fi
 
 # Branch mode on a GAIA release-bookkeeping branch: the change is version
@@ -356,93 +331,18 @@ if [ "$mode" = branch ] && command -v node >/dev/null 2>&1 \
 fi
 
 if [ -n "$release_bookkeeping" ]; then
-  verify_report_merge_base HEAD ""
-  printf 'RELEASE  %s: the release consistency check replaces the full verification\n' "$release_bookkeeping"
-  release_output="$run_temporary_directory/release-manifest-check"
-  release_start_seconds="$SECONDS"
-  if (cd "$verified_root" && node .gaia/cli/gaia-maintainer release manifest --check) >"$release_output" 2>&1; then
-    printf 'PASS  release manifest --check (%ss)\n' "$((SECONDS - release_start_seconds))"
-  else
-    printf 'FAIL  release manifest --check (%ss)\n' "$((SECONDS - release_start_seconds))"
-    verify_print_raw_detail "$release_output"
-    printf '  reproduce: node .gaia/cli/gaia-maintainer release manifest --check\n'
-    new_failure_count=$((new_failure_count + 1))
-  fi
-  for release_skipped_step in shell-lint line-limit 'distribution checks' 'bats whole-tree' 'bats selected'; do
-    verify_skip "$release_skipped_step" "release bookkeeping only"
-  done
+  verify_report_merge_base HEAD "" && merge_base="$release_merge_base"
+  verify_run_release_check "$release_bookkeeping"
 elif [ "$mode" = push ]; then
-  pushed_count="${#pushed_shas[@]}"
-  for pushed_sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
-    short_sha="$(verify_short_sha "$pushed_sha")"
-    label_suffix=""
-    base_prefix=""
-    if [ "$pushed_count" -gt 1 ]; then
-      label_suffix=" @$short_sha"
-      base_prefix="$short_sha: "
-    fi
-    merge_base=""
-    verify_report_merge_base "$pushed_sha" "$base_prefix" && merge_base="$(verify_merge_base "$pushed_sha")"
-    if [ "$pushed_sha" = "$head_sha" ] && [ "$tracked_tree_clean" -eq 1 ]; then
-      check_tree="$verified_root"
-      reproduce_prefix=""
-    else
-      check_tree="$run_temporary_directory/push-$short_sha"
-      reproduce_prefix="git checkout --detach $pushed_sha && "
-      if ! verify_add_worktree "$check_tree" "$pushed_sha"; then
-        printf 'FAIL  distribution checks%s (0s)\n' "$label_suffix"
-        printf '  cannot check out %s into a temporary worktree:\n' "$pushed_sha"
-        verify_print_raw_detail "$check_tree.log"
-        printf '  reproduce: git worktree add --detach "$(mktemp -d)" %s\n' "$pushed_sha"
-        new_failure_count=$((new_failure_count + 1))
-        continue
-      fi
-    fi
-    binary_missing=0
-    verify_maintainer_binary_missing "$check_tree" && binary_missing=1
-    verify_run_distribution "$check_tree" "$merge_base" "$label_suffix" "$reproduce_prefix" "$binary_missing"
-  done
+  verify_run_pushed_commits
 else
-  merge_base=""
   verify_report_merge_base HEAD "" && merge_base="$(verify_merge_base HEAD)"
   binary_missing=0
   verify_maintainer_binary_missing "$verified_root" && binary_missing=1
 
-  # The round's or the delta's change: shell-lint lints only its files, and
-  # in delta mode the change selector picks suites over it.
-  round_delta_arguments=()
+  # The round's change: shell-lint lints only its files.
   verify_round_delta_file=""
-  if [ "$mode" = round ] || [ "$mode" = delta ]; then
-    if [ "$mode" = delta ]; then
-      round_delta_arguments=("$delta_base" HEAD)
-      delta_description="the commits since the pass at $(verify_short_sha "$delta_base")"
-    elif [ -n "$(verify_git diff --name-only HEAD -- 2>/dev/null)" ]; then
-      round_delta_arguments=(HEAD)
-      delta_description="uncommitted tracked changes against HEAD"
-    elif verify_git rev-parse -q --verify 'HEAD~1^{commit}' >/dev/null 2>&1; then
-      round_delta_arguments=(HEAD~1 HEAD)
-      delta_description="the HEAD commit"
-    else
-      round_delta_arguments=("$verify_empty_tree_object" HEAD)
-      delta_description="the root commit"
-    fi
-    verify_round_delta_file="$run_temporary_directory/round-delta"
-    if ! verify_git -c core.quotepath=false diff --name-only --no-renames -z \
-      ${round_delta_arguments[@]+"${round_delta_arguments[@]}"} -- >"$verify_round_delta_file" 2>/dev/null; then
-      # Fail wide: an unread delta lints the whole tree rather than nothing.
-      printf 'WARN  the %s delta could not be read; shell-lint covers the whole tree\n' "$mode"
-      verify_round_delta_file=""
-      : >"$run_temporary_directory/round-delta"
-    elif verify_delta_names_shell_lint_input "$verify_round_delta_file"; then
-      printf 'NOTE  the %s delta changes an input of shell-lint'\''s own verdict; shell-lint covers the whole tree\n' "$mode"
-      verify_round_delta_file=""
-    fi
-    delta_path_count=0
-    while IFS= read -r -d '' delta_path; do
-      delta_path_count=$((delta_path_count + 1))
-    done <"$run_temporary_directory/round-delta"
-    printf 'DELTA  %s: %s path(s)\n' "$delta_description" "$delta_path_count"
-  fi
+  [ "$mode" = round ] && verify_prepare_round_delta
 
   # Without shellcheck the linter passes cannot run, but the folded guards
   # (the protected-test gate among them) need no linter and still run.
@@ -451,186 +351,18 @@ else
   if [ "$shellcheck_missing" -eq 1 ]; then
     verify_skip "shell-lint shellcheck and bash-3.2 parse passes" "shellcheck not found"
   fi
-  # The audit driver names its pull request's base, which for a PR into a branch
-  # other than main differs from the merge base with main.
-  line_limit_base="$merge_base"
-  if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
-    if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
-      line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
-    else
-      printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
-    fi
-  fi
-  if [ "$node_missing" -eq 1 ]; then
-    verify_skip line-limit "node not found"
-  elif [ ! -x "$verified_root/.gaia/cli/gaia" ]; then
-    printf 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit\n'
-    verify_skip line-limit ".gaia/cli/gaia not found or not executable"
-  elif [ -z "$line_limit_base" ]; then
-    # The rules report nothing without a base, which would print as a PASS.
-    verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
-  else
-    verify_line_limit_base="$line_limit_base"
-    verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
-  fi
+  verify_run_line_limit
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
-
-  # Bats selection.
-  marked_suites="$run_temporary_directory/marked-suites"
-  selected_suites="$run_temporary_directory/selected-suites"
-  selector_error="$run_temporary_directory/selector-error"
-  : >"$marked_suites"
-  : >"$selected_suites"
-  selected_skip_reason=""
-  selector_status=0
-  selector_arguments=()
-  if [ "$mode" = branch ]; then
-    if [ -n "$merge_base" ]; then
-      selector_arguments=("$merge_base" HEAD)
-    else
-      selected_skip_reason="no merge base with refs/remotes/origin/main (run git fetch origin main)"
-    fi
-  else
-    selector_arguments=(${round_delta_arguments[@]+"${round_delta_arguments[@]}"})
-  fi
-
   if [ "$mode" = round ]; then
-    verify_skip "bats whole-tree" "round mode leaves bats to CI"
-    verify_skip "bats selected" "round mode leaves bats to CI"
-  elif [ "$bats_missing" -eq 1 ]; then
-    verify_skip "bats whole-tree" "bats not found"
-    verify_skip "bats selected" "bats not found"
-  else
-    marked_discovery_failed=0
-    verify_marked_suites "$verified_root" >"$marked_suites" 2>"$selector_error" || marked_discovery_failed=1
-    if [ "${#selector_arguments[@]}" -gt 0 ]; then
-      bash "$verified_root/.gaia/scripts/bats-suites-for-change.sh" --dir "$verified_root" \
-        ${selector_arguments[@]+"${selector_arguments[@]}"} >"$selected_suites" 2>>"$selector_error"
-      selector_status=$?
-    fi
-    if [ "$selector_status" -eq 0 ]; then
-      # A suite in both sets runs once, in full, under bats selected: the
-      # whole-tree step keeps only the marked suites the selector did not pick,
-      # because it runs just the tagged tests and would drop the rest.
-      LC_ALL=C sort -u "$marked_suites" -o "$marked_suites"
-      LC_ALL=C sort -u "$selected_suites" -o "$selected_suites"
-      marked_discovered_count=$(wc -l <"$marked_suites")
-      LC_ALL=C comm -23 "$marked_suites" "$selected_suites" >"$marked_suites.only"
-      mv "$marked_suites.only" "$marked_suites"
-    fi
-
-    if [ "$marked_discovery_failed" -eq 1 ]; then
-      printf 'FAIL  bats whole-tree (0s)\n'
-      printf '  the whole-tree mark discovery failed:\n'
-      verify_print_raw_detail "$selector_error"
-      printf "  reproduce: git grep -l -E '%s' -- '*.bats'\n" "$verify_whole_tree_mark_pattern"
-      new_failure_count=$((new_failure_count + 1))
-    elif [ ! -s "$marked_suites" ]; then
-      if [ "${marked_discovered_count:-0}" -gt 0 ]; then
-        verify_skip "bats whole-tree" "every marked suite runs in full under bats selected"
-      else
-        verify_skip "bats whole-tree" "no tracked suite carries the whole-tree mark"
-      fi
-    else
-      verify_run_bats_step "bats whole-tree" "$verified_root" "$marked_suites" "$merge_base" whole-tree
-    fi
-
-    if [ -n "$selected_skip_reason" ]; then
-      verify_skip "bats selected" "$selected_skip_reason"
-    elif [ "$selector_status" -ne 0 ]; then
-      printf 'FAIL  bats selected (0s)\n'
-      printf '  the change selector exited %s; this is not an empty selection:\n' "$selector_status"
-      verify_print_raw_detail "$selector_error"
-      printf '  reproduce: bash .gaia/scripts/bats-suites-for-change.sh --dir .'
-      printf ' %s' ${selector_arguments[@]+"${selector_arguments[@]}"}
-      printf '\n'
-      new_failure_count=$((new_failure_count + 1))
-    elif [ ! -s "$selected_suites" ]; then
-      if [ "$mode" = delta ]; then
-        verify_skip "bats selected" "no suite references the delta"
-      else
-        verify_skip "bats selected" "no suite references the change"
-      fi
-    else
-      verify_run_bats_step "bats selected" "$verified_root" "$selected_suites" "$merge_base"
-    fi
+    # Printed, never recorded: the run record holds the checks that run.
+    printf 'SKIP  %s: round mode leaves bats to CI\n' 'bats whole-tree' 'bats selected'
   fi
 fi
 
 printf 'TOTAL %ss\n' "$SECONDS"
 if [ "$new_failure_count" -gt 0 ]; then
   printf 'VERDICT  fail: %s check(s) with a failure absent on the merge base\n' "$new_failure_count"
-  exit_status=1
-else
-  printf 'VERDICT  verified: no failure absent on the merge base\n'
-  exit_status=0
+  exit 1
 fi
-
-if [ "$mode" = branch ] || [ "$mode" = delta ]; then
-  if [ "$exit_status" -ne 0 ]; then
-    printf 'No pass record written: the run has a failure absent on the merge base.\n'
-  elif [ "$jq_missing" -eq 1 ]; then
-    printf 'WARN  no pass record written: jq not found; the audit dispatch gate will deny until jq is installed (brew install jq) and branch mode is re-run\n'
-  elif [ -z "$record_path" ]; then
-    printf 'WARN  no pass record written: the branch key or the main checkout could not be resolved\n'
-  elif ! verify_take_record_lock "${record_path%.json}.lock"; then
-    # One writer at a time: a branch record's chain removal would otherwise
-    # take the link a concurrent delta copied before that delta's record lands.
-    printf 'WARN  no pass record written: another run holds %s; re-run %s mode\n' "${record_path%.json}.lock" "$mode"
-  else
-    record_lock_held="${record_path%.json}.lock"
-    # The private writer: atomic (temporary file in the same directory, then
-    # mv). It is inline rather than a function so nothing can source it. A
-    # delta run first copies the record it extends into the chain, and only
-    # while that record still names the head it extended: a branch run that
-    # replaced it meanwhile leaves the delta unrecorded.
-    record_directory="${record_path%/*}"
-    record_temporary=""
-    record_chain_ready=1
-    if [ "$mode" = delta ]; then
-      record_chain_directory="${record_path%.json}.chain"
-      record_chain_ready=0
-      if [ "$(gaia_verify_pass_record_fields "$record_path" 2>/dev/null | cut -f1)" = "$delta_base" ] \
-        && mkdir -p "$record_chain_directory" \
-        && cp "$record_path" "$record_chain_directory/$delta_base.json"; then
-        record_chain_ready=1
-      fi
-    fi
-    record_merge_base="${merge_base:-}"
-    if [ "$record_chain_ready" -eq 1 ] && mkdir -p "$record_directory" \
-      && record_temporary="$(mktemp "$record_directory/.verify-pass.XXXXXX")" \
-      && jq -n \
-        --arg branch "$branch_key" \
-        --arg head "$head_sha" \
-        --arg mode "$mode" \
-        --arg extends "$delta_base" \
-        --arg merge_base "$record_merge_base" \
-        --arg written_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        --rawfile skipped "$skipped_list_file" \
-        --rawfile preexisting "$preexisting_list_file" \
-        --rawfile flaky "$flaky_list_file" \
-        '{schema: 2, branch: $branch, head: $head, mode: $mode,
-          extends: (if $extends == "" then null else $extends end),
-          merge_base: $merge_base, written_at: $written_at,
-          skipped: ($skipped | split("\n") | map(select(length > 0))),
-          preexisting: ($preexisting | split("\n") | map(select(length > 0))),
-          flaky: ($flaky | split("\n") | map(select(length > 0)))}' >"$record_temporary" \
-      && mv -f "$record_temporary" "$record_path"; then
-      # A branch record starts a new chain; only a delta's fallback reaches
-      # here with the earlier one still on disk.
-      [ "$mode" = branch ] && rm -rf "${record_path%.json}.chain"
-      printf 'Pass record written: %s\n' "$record_path"
-    else
-      [ -n "$record_temporary" ] && rm -f "$record_temporary"
-      if [ "$record_chain_ready" -eq 0 ]; then
-        printf 'WARN  no pass record written: the record this delta extends changed or could not be copied into the chain; re-run delta mode\n'
-      else
-        printf 'WARN  no pass record written: writing %s failed; the audit dispatch gate will deny until branch or delta mode is re-run\n' "$record_path"
-      fi
-    fi
-    gaia_exclusive_lock_release "$record_lock_held"
-    record_lock_held=""
-  fi
-fi
-
-exit "$exit_status"
+printf 'VERDICT  verified: no failure absent on the merge base\n'
+exit 0

@@ -7,10 +7,10 @@
 # their shas to the verification runner's `push` mode, which runs the three
 # distribution checks (the release-scrub leak check, 01-files-present and
 # 02-marker-strip) and nothing else. No bats suite and no shell-lint run here;
-# shell-lint belongs to the runner's branch, delta and round modes, bats to
-# branch and delta. The runner owns every
-# check and every decision about what counts as a failure, so this file holds
-# no check logic and its exit status is the runner's.
+# shell-lint belongs to the runner's branch and round modes, and no runner mode
+# runs bats, which required CI does. The runner owns every check and every
+# decision about what counts as a failure, so this file holds no check logic
+# and its exit status is the runner's.
 #
 # Tag pushes and ref deletions pass untouched: the SPEC allocator reserves a
 # number by pushing a tag under a short timeout, and a deletion carries no
