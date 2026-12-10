@@ -208,6 +208,8 @@ export type AuditState = {
   testValue: TestValueRecord | undefined;
   /** The tier the run planned before its first review; undefined is full. */
   tier: TierPlan | undefined;
+  /** Ids a committed fix claims to have fixed since the last finished review. */
+  unreadFixIds: string[];
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
@@ -262,6 +264,7 @@ export const emptyAuditState = (): AuditState => ({
   tests: [],
   testValue: undefined,
   tier: undefined,
+  unreadFixIds: [],
 });
 
 /** Everything a flow step reads: one audit's facts, its calls and its state. */

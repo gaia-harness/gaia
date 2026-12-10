@@ -288,6 +288,7 @@ export const runReview = async (
 
       context.state.isReviewed = true;
       context.state.isFixUnreviewed = false;
+      context.state.unreadFixIds = [];
 
       const head = git(context, 'rev-parse', 'HEAD');
       const sha = head.stdout.trim();

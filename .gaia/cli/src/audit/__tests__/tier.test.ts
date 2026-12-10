@@ -83,6 +83,11 @@ describe('planTier', () => {
       'Changed.\n',
     ],
     [
+      'a named wiki page under a folder with spaces and parentheses',
+      'wiki/Team Docs (internal)/Deploy.md',
+      'Changed.\n',
+    ],
+    [
       'a wiki page named after a folder mention on its line',
       'wiki/concepts/Followed Page.md',
       'Changed.\n',

@@ -23,7 +23,7 @@ const prReviewedHeadOf = ({
 
 /**
  * What the next run plans its tier from: this run's tier and ancestor, the
- * findings left standing, whether it parked on a security finding, whether
+ * findings left standing, whether a security finding forces a full audit, whether
  * this head was reviewed, and whether a PR review covers the pull request up
  * to it.
  */
@@ -81,13 +81,14 @@ export const tierFields = (
       {fix_unreviewed: true}
     : {}),
     // No security finding is carried forward, so one whose fix no review read
-    // counts as unfixed: only a full audit sees it again.
-    security_park:
-      verdict === 'parked' &&
-      published.findings.some(
-        (finding) =>
-          isUnfixedSecurity(finding) || (isFixUnread && finding.isSecurity)
-      ),
+    // counts as unfixed whatever the verdict: only a full audit sees it again.
+    // A fix an earlier review confirmed is not in `unreadFixIds`.
+    security_park: published.findings.some(
+      (finding) =>
+        (verdict === 'parked' && isUnfixedSecurity(finding)) ||
+        (finding.isSecurity &&
+          published.unreadFixIds?.includes(finding.id) === true)
+    ),
     tier: plan?.tier ?? 'full',
   };
 };

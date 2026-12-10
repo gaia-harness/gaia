@@ -154,23 +154,18 @@ export const globMatcher = (
 ): ((file: string) => boolean) =>
   patterns.length === 0 ? () => false : picomatch([...patterns], {dot: true});
 
-// A wiki page path as instruction prose names it: folders, then a file name
-// that may hold spaces and parenthesized words, ending in `.md`. The file name
-// holds no `/`, so a match cannot run on into a second path. Matched here
-// and not by `git grep`, since a git built without PCRE refuses `-P`.
-const WIKI_PAGE_REFERENCE =
-  /wiki\/(?:[\w.-]+\/)*[\w.-](?:[^\n`"'()[\]<>|*/]|\([^\n`"'()/]*\))*?\.md/g;
-
 /**
- * Every wiki page an instruction file names by path, at HEAD: instruction
- * prose is the instruction globs plus these. A pointer a branch adds only
- * widens the class. Undefined when git cannot read the instruction files.
+ * The instruction files' lines that mention `wiki/`, at HEAD. A wiki page is
+ * named by them when its whole path occurs there: matching a known path rather
+ * than parsing one out keeps a folder or file name with spaces or parentheses.
+ * A pointer a branch adds only widens the class. Undefined when git cannot read
+ * the instruction files.
  */
-const instructionWikiPages = (
+const instructionWikiMentions = (
   context: FlowContext,
   instructionGlobs: readonly string[]
-): ReadonlySet<string> | undefined => {
-  if (instructionGlobs.length === 0) return new Set<string>();
+): string | undefined => {
+  if (instructionGlobs.length === 0) return '';
 
   const result = git(
     context,
@@ -185,9 +180,7 @@ const instructionWikiPages = (
   );
 
   // Exit 1 is "no match".
-  if (result.exitCode > 1) return undefined;
-
-  return new Set(result.stdout.match(WIKI_PAGE_REFERENCE));
+  return result.exitCode > 1 ? undefined : result.stdout;
 };
 
 /**
@@ -203,11 +196,15 @@ export const instructionProseFor = (
 
   const {instruction} = classes.classes;
   const matches = globMatcher(instruction);
-  const wikiPages = instructionWikiPages(context, instruction);
+  const mentions = instructionWikiMentions(context, instruction);
 
-  if (wikiPages === undefined) return () => true;
+  if (mentions === undefined) return () => true;
 
-  return (file) => matches(file) || wikiPages.has(file);
+  return (file) =>
+    matches(file) ||
+    (file.startsWith('wiki/') &&
+      file.endsWith('.md') &&
+      mentions.includes(file));
 };
 
 /**

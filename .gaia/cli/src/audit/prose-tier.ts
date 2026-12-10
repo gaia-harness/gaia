@@ -55,5 +55,6 @@ export const runProseTier = async (
   context.state.isReviewed = true;
   // The prose fixes were proven prose only and checked, so none is left unread.
   context.state.isFixUnreviewed = false;
+  context.state.unreadFixIds = [];
   settleLeftovers(context);
 };

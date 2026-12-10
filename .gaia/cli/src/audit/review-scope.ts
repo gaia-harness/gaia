@@ -83,7 +83,7 @@ const toRecordFinding = ({
   summary,
 });
 
-/** The findings a record carries forward: non-security, not fixed or refuted. */
+/** The findings still standing: non-security, not fixed or refuted. */
 export const standingFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>

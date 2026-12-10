@@ -5,7 +5,6 @@
  * after a clean record, runs the prose loop alone (`prose`). Anything the plan
  * cannot establish is `full`: a wrong narrow tier skips the review of a change.
  */
-import {z} from 'zod';
 import path from 'node:path';
 import {
   changedPaths,
@@ -15,8 +14,10 @@ import {
   readPathClasses,
 } from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
-import {auditParkSchema, auditRecordSchema, recordDirectory} from './record.js';
+import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
+import {isAncestor, recordedHeads, whySecurityParked} from './security-park.js';
+import type {RecordLocation} from './security-park.js';
 import type {FlowContext, RecordFinding} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 
@@ -78,8 +79,6 @@ const readRecord = (
 const reviewedUpTo = (record: AuditRecord): string =>
   record.reviewed_head ?? record.head;
 
-type RecordLocation = Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>;
-
 /** This pull request's record for `head`, if one reads. */
 export const recordFor = (
   context: RecordLocation,
@@ -93,64 +92,6 @@ export const recordFor = (
   return record?.pr === context.pr ? record : undefined;
 };
 
-const isAncestor = (context: FlowContext, head: string): boolean =>
-  git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
-
-/** The heads that have a record file, whichever pull request wrote it. */
-const recordedHeads = (context: FlowContext): string[] => {
-  const listed = context.effects.run('ls', [
-    '-1',
-    recordDirectory(context.mainRoot),
-  ]);
-
-  if (listed.exitCode !== 0) return [];
-
-  return listed.stdout
-    .split('\n')
-    .flatMap((name) => /^record-([0-9a-f]{40})\.json$/.exec(name)?.[1] ?? []);
-};
-
-type ParkReading = {isUnreadable: boolean; record?: ParkRecord};
-
-type ParkRecord = z.infer<typeof auditParkSchema>;
-
-/**
- * What the record file for `head` says to park detection. It is unreadable when
- * it is this pull request's, or names no pull request, and its park fields do
- * not parse.
- */
-const readPark = (context: RecordLocation, head: string): ParkReading => {
-  const text = context.effects.readFile(
-    path.join(recordDirectory(context.mainRoot), `record-${head}.json`)
-  );
-
-  if (text === undefined) return {isUnreadable: false};
-
-  const json = parseJson(text);
-  const parsed = auditParkSchema.safeParse(json);
-
-  if (parsed.success) {
-    return {
-      isUnreadable: false,
-      ...(parsed.data.pr === context.pr ? {record: parsed.data} : {}),
-    };
-  }
-
-  const owner = z.object({pr: z.number()}).safeParse(json);
-
-  return {isUnreadable: !owner.success || owner.data.pr === context.pr};
-};
-
-/** Whether the record for `head` holds a security park, or cannot say. */
-export const mayHoldSecurityPark = (
-  context: RecordLocation,
-  head: string
-): boolean => {
-  const {isUnreadable, record} = readPark(context, head);
-
-  return isUnreadable || record?.security_park === true;
-};
-
 /** Every record of this pull request, newest first. */
 const pullRequestRecords = (context: FlowContext): AuditRecord[] => {
   const directory = recordDirectory(context.mainRoot);
@@ -162,45 +103,6 @@ const pullRequestRecords = (context: FlowContext): AuditRecord[] => {
     .filter((record): record is AuditRecord => record?.pr === context.pr)
     .toSorted((first, second) =>
       second.written_at.localeCompare(first.written_at)
-    );
-};
-
-/**
- * Why a recorded security park forces a full audit: HEAD's record or the pull
- * request's newest reviewed one holds one, or a record cannot be read. Neither
- * needs to be an ancestor or this driver's: no security finding is carried to a
- * later run, so an older seed would not re-check it, and an amend or rebase
- * drops the parked head from the history.
- */
-const whySecurityParked = (context: FlowContext): string | undefined => {
-  const records: ParkRecord[] = [];
-
-  for (const recorded of recordedHeads(context)) {
-    const {isUnreadable, record} = readPark(context, recorded);
-
-    if (isUnreadable) {
-      return `the record for ${recorded.slice(0, 9)} could not be read`;
-    }
-
-    if (record !== undefined) records.push(record);
-  }
-
-  records.sort((first, second) =>
-    second.written_at.localeCompare(first.written_at)
-  );
-
-  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
-  const parked = [
-    records.find((record) => record.head === head),
-    records.find(
-      (record) =>
-        (record.verdict !== 'interrupted' && record.reviewed === true) ||
-        record.security_park === true
-    ),
-  ].find((record) => record?.security_park === true);
-
-  return parked === undefined ? undefined : (
-      `the run on ${parked.head.slice(0, 9)} parked on a security finding`
     );
 };
 

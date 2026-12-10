@@ -815,6 +815,7 @@ describe('publishVerdict', () => {
         isFixUnreviewed: true,
         isReviewed: true,
         reviewedHead: 'c'.repeat(40),
+        unreadFixIds: ['review#2'],
         verdict: 'parked',
       })
     );
@@ -828,6 +829,41 @@ describe('publishVerdict', () => {
       findings: [{summary: 'claimed fixed'}],
       security_park: true,
     });
+  });
+
+  test.each([
+    ['a clean run with the security fix unread', 'clean', ['review#2'], true],
+    [
+      'a park whose security fix a review read, before another unread fix',
+      'parked',
+      ['review#1'],
+      false,
+    ],
+  ] as const)('%s records security_park %s', (_title, verdict, ids, parks) => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        findings: [
+          finding({outcome: 'fixed'}),
+          finding({id: 'review#2', isSecurity: true, outcome: 'fixed'}),
+        ],
+        isEveryStageRun: true,
+        isFixUnreviewed: true,
+        isReviewed: true,
+        reviewedHead: 'c'.repeat(40),
+        unreadFixIds: ids,
+        verdict,
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({security_park: parks, verdict});
   });
 
   test('the record carries the run cost the comment prices', () => {

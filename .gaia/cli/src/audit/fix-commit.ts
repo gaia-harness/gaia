@@ -236,6 +236,10 @@ export const applyDispositions = async (
     if (finding !== undefined) {
       // eslint-disable-next-line no-await-in-loop -- disputes are settled one at a time, each its own refuter call
       await applyEntry(session, finding, {committedPaths, entry});
+
+      if (finding.outcome === 'fixed') {
+        session.context.state.unreadFixIds.push(finding.id);
+      }
     }
   }
 };

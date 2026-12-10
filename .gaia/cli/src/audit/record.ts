@@ -26,7 +26,10 @@ export const auditRecordSchema = z.strictObject({
   cost_usd: z.number().nonnegative().optional(),
   /** The bundle that wrote the record; the merge gate requires the main checkout's. */
   driver: z.string(),
-  /** The non-security findings still standing, for the next run to re-check. */
+  /**
+   * The non-security findings for the next run to re-check: those still
+   * standing, plus the claimed-fixed ones when a fix commit went unread.
+   */
   findings: z.array(recordFindingSchema).optional(),
   /** `reviewed` is false because a fix commit after the last review went unread. */
   fix_unreviewed: z.boolean().optional(),
@@ -62,8 +65,8 @@ export const auditRecordSchema = z.strictObject({
   route_reason: z.string(),
   schema: z.literal(1),
   /**
-   * The run left a security finding unfixed, or parked with its fix unread:
-   * the next run audits in full.
+   * The run parked on an unfixed security finding, or ended with a security
+   * fix no review read: the next run audits in full.
    */
   security_park: z.boolean().optional(),
   tier: z.literal(auditTiers).optional(),

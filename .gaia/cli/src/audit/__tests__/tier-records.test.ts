@@ -96,6 +96,23 @@ describe('planTier: the seeding record', () => {
     );
   });
 
+  test('a broken record naming no pull request counts only on HEAD or its ancestors', () => {
+    const head = world.git('rev-parse', 'HEAD');
+    const elsewhere = 'e'.repeat(40);
+
+    world.writeRecord({head});
+    commitFix();
+    world.writeRecord({head: elsewhere, pr: 'x' as never});
+
+    expect(planTier(world.context(), DRIVER).tier).toBe('delta');
+
+    world.writeRecord({head, pr: 'x' as never});
+
+    expect(planTier(world.context(), DRIVER).reason).toBe(
+      `the record for ${head.slice(0, 9)} could not be read`
+    );
+  });
+
   test.each([
     ['another pull request', {pr: 8}],
     ['another driver', {driver: '/branch/.gaia/cli/gaia'}],

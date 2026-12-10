@@ -25,11 +25,11 @@ import {
 import {tierFields} from './record-tier-fields.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
+import {mayHoldSecurityPark} from './security-park.js';
 import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
-import {mayHoldSecurityPark} from './tier.js';
 
 export type PublishContext = {
   auditFolder: string;

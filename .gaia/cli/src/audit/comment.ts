@@ -101,6 +101,8 @@ export type AuditSummary = {
   testValue: TestValueRecord | undefined;
   /** The tier the run planned; undefined is full. */
   tier?: TierPlan;
+  /** Fixed ids no review has read; see `AuditState`. */
+  unreadFixIds?: readonly string[];
   verdict: RecordVerdict;
   wallSeconds: number;
 };
