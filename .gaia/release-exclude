@@ -131,7 +131,7 @@
 .gaia/retired-paths-allowlist.tsv
 # The protected-test gate guards GAIA's own bats suites, which are release-excluded, and its runner (shell-lint.sh) is too, so an adopter clone would carry a check nothing invokes.
 .gaia/scripts/check-protected-tests.sh
-# Derives the bats suites a change must re-run on CI's change-scoped bats legs (through bats-shards.sh). Its callers (CI's sharder and change classifier, the mark guard, the selection replay, and the bats CI workflow) are release-excluded, as are the suites it selects, so an adopter clone would carry a helper nothing invokes.
+# Derives the bats suites a change must re-run on CI's change-scoped bats legs (through bats-shards.sh). Its callers (CI's sharder and the selection replay) are release-excluded, as are the suites it selects, so an adopter clone would carry a helper nothing invokes.
 .gaia/scripts/bats-suites-for-change.sh
 # Deterministic lint over GAIA's own framework shell; every runner (shell-lint.sh and its sibling bats suite) is release-excluded, so an adopter clone would carry a check nothing invokes.
 .gaia/scripts/lint-hook-array-guard.sh

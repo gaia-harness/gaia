@@ -45,8 +45,8 @@
 # 3 branch mode refused to start (a detached HEAD or uncommitted tracked
 # changes), nothing run. No flag and no environment variable skips a check.
 #
-# Run record: every branch and round run that gets past the argument and
-# checkout checks, whatever its exit after that (a refusal, a failure, INT or
+# Run record: every branch and round run that gets past the argument, library
+# and checkout checks, whatever its exit after that (a refusal, a failure, INT or
 # TERM included), appends one JSON line to
 #   <main-root>/.gaia/local/protected/verify-runs/runs.jsonl
 # from the EXIT trap, so every worktree's runs land in one file: the mode,
