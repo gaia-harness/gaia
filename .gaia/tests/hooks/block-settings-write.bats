@@ -32,6 +32,7 @@ setup() {
   WRITE_SHAPES=(
     "sed -i 's/a/b/' PATH"
     "sed -i '' 's/a/b/' PATH"
+    "perl -i -pe 's/a/b/' PATH"
     "echo '{}' > PATH"
     "echo '{}' >> PATH"
     "echo x | tee PATH"
@@ -114,6 +115,15 @@ assert_settings_ask() {
         fi
       done
     done
+  done
+}
+
+@test "write-program sets preset in the environment do not narrow the guard" {
+  local shape
+  export GAIA_WRITE_IN_PLACE_PROGRAMS=zz GAIA_WRITE_INTERPRETER_PROGRAMS=zz GAIA_WRITE_OPERAND_PROGRAMS=zz
+  for shape in "sed -i 's/a/b/' .claude/settings.json" "echo x | tee .claude/settings.json" "perl -i -pe 's/a/b/' .claude/settings.json"; do
+    run_hook_command Bash "$shape"
+    assert_settings_ask || { printf 'did not ask: %s\n' "$shape" >&2; return 1; }
   done
 }
 

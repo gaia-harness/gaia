@@ -95,6 +95,7 @@ run_hook_bash() {
     'cat frag >> .gaia/manifest.json'
     "sed -i '' 's/a/b/' .gaia/manifest.json"
     "sed -i 's/a/b/' .gaia/manifest.json"
+    "perl -i -pe 's/a/b/' .gaia/manifest.json"
     'cp /tmp/x.json .gaia/manifest.json'
     'mv /tmp/x.json .gaia/manifest.json'
     'tee .gaia/manifest.json'

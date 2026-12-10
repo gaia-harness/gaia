@@ -58,7 +58,8 @@
 #   glob of .gaia/autonomy-protected-paths.json as written, then each `package`
 #   glob joined to every package path the registry
 #   (.claude/hooks/lib/gaia-packages.sh) lists under that root. Returns 1,
-#   printing nothing, when the file or the registry cannot be read.
+#   printing nothing, when the file or the registry cannot be read or
+#   safe-read.sh did not load.
 # autonomy_relative_path <physical path> <main root> [tree root]
 #   Prints the path relative to the checkout holding it: the linked worktree
 #   <tree root> first, then any linked worktree under
@@ -67,6 +68,7 @@
 # autonomy_protected_match <repo-relative path> <globs>
 #   Returns 0 when the path matches one of the newline-separated globs, read
 #   as `case` patterns: `*` and `**` both match any run, `/` included.
+#   Returns 1 when none matches, and 2 when safe-read.sh did not load.
 
 _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_autonomy_library_directory" != "${BASH_SOURCE[0]}" ] || _autonomy_library_directory=.
@@ -215,6 +217,7 @@ autonomy_protected_globs() {
   local status=0 root_globs package_globs name package_path glob packages line output
   local -a globs
   command -v jq >/dev/null 2>&1 || return 1
+  type gaia_safe_read_lines >/dev/null 2>&1 || return 1
   local valid='def strings_only: type == "array" and length > 0 and all(.[]; type == "string" and length > 0);
     (.root | strings_only) and (.package | strings_only)'
   root_globs=$(jq -r "if $valid then .root[] else empty end" "$file" 2>/dev/null) || return 1
@@ -274,6 +277,7 @@ autonomy_relative_path() {
 
 autonomy_protected_match() {
   local path="${1-}" glob
+  type gaia_safe_read_lines >/dev/null 2>&1 || return 2
   gaia_safe_read_lines "${2-}"
   for glob in "${GAIA_SAFE_LINES[@]}"; do
     [ -n "$glob" ] || continue

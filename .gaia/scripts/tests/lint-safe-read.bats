@@ -76,7 +76,7 @@ plant() {
   [[ "$output" == *"autonomy-clearance.sh:3:"* ]]
 }
 
-@test "fails on a jq read that assigns a fallback" {
+@test "fails on a jq read whose failure is swallowed" {
   local spelling
   for spelling in "value=''" 'value=""' 'value=null' 'value=' 'true' ':' "echo ''" 'echo ""' 'echo' \
     "value='' && next" 'true&& next' "value='' }" "value='' | cat" "value='' &"; do

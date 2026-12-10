@@ -17,7 +17,10 @@
 # shellcheck source=safe-read.sh
 type gaia_safe_read_pipe >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
 # shellcheck source=write-programs.sh
-[ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] || . "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
+# Never trust sets inherited from the environment: a preset value would
+# narrow every detector. Unset first, so a failed load leaves them empty.
+unset GAIA_WRITE_IN_PLACE_PROGRAMS GAIA_WRITE_INTERPRETER_PROGRAMS GAIA_WRITE_OPERAND_PROGRAMS
+. "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
 
 # physical_path <path> <base-dir>: print the physically resolved absolute path.
 # Walks the segments; while each prefix exists as a directory it is entered with

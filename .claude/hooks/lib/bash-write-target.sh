@@ -32,7 +32,10 @@ GAIA_BASH_WRITE_TARGET_SH=1
 # shellcheck source=safe-read.sh
 type gaia_safe_read_lines >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
 # shellcheck source=write-programs.sh
-[ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || . "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
+# Never trust sets inherited from the environment: a preset value would
+# narrow every detector. Unset first, so a failed load leaves them empty.
+unset GAIA_WRITE_IN_PLACE_PROGRAMS GAIA_WRITE_INTERPRETER_PROGRAMS GAIA_WRITE_OPERAND_PROGRAMS
+. "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
 
 # Print the token with one matching pair of surrounding quotes removed.
 gaia_write_target_strip_quotes() {
