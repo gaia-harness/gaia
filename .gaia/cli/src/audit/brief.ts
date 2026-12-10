@@ -291,7 +291,7 @@ const distill = async (
 };
 
 /** The heading of the PR body section a maintainer approved word for word. */
-export const APPROVED_WORDING_HEADING = '## Approved wording';
+const APPROVED_WORDING_HEADING = '## Approved wording';
 
 /**
  * The PR body's approved-wording section, verbatim, up to the next level-two

@@ -83,7 +83,7 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
  * A prose-only run's gate: what a wording change can break, the lint
  * (Markdown included) and the fitness lint's line limits and dead paths.
  */
-export const proseTierSteps = (base: string): readonly GateStep[] => [
+const proseTierSteps = (base: string): readonly GateStep[] => [
   {args: ['lint'], command: 'pnpm', name: 'lint', timeoutSeconds: 900},
   {
     args: [

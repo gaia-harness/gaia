@@ -47,12 +47,10 @@ const auditRoutes = ['default', 'light', 'specialist'] as const;
  * How much of the branch a run reviews: all of it, only the changes since an
  * earlier record's head, or those changes proven prose only.
  */
-export const auditTiers = ['full', 'delta', 'prose'] as const;
-
-export type AuditTier = (typeof auditTiers)[number];
+const auditTiers = ['full', 'delta', 'prose'] as const;
 
 /** A finding a record carries forward for the next run to re-check. */
-export const recordFindingSchema = z.strictObject({
+const recordFindingSchema = z.strictObject({
   file: z.string(),
   line: z.number().int().optional(),
   severity: z.literal(severities),

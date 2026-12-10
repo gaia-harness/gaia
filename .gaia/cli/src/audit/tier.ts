@@ -27,7 +27,7 @@ export type TierPlan =
   | {reason: string; tier: 'full'};
 
 /** The narrow tiers' scope: what changed since which record, and what it left. */
-export type TierScope = {
+type TierScope = {
   ancestor: string;
   /** The ancestor's chain ran a PR review, so this run's covers only the delta. */
   isPrReviewed: boolean;
@@ -71,7 +71,7 @@ const isAncestor = (context: FlowContext, head: string): boolean =>
  * The newest clean or parked record this pull request's main-checkout driver
  * wrote for a strict ancestor of HEAD, or undefined.
  */
-export const findAncestorRecord = (
+const findAncestorRecord = (
   context: FlowContext,
   driver: string
 ): AuditRecord | undefined => {

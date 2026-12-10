@@ -85,6 +85,7 @@ _AUDIT_SCOPE_GLOB_AWK='
 # A schema other than 1, or a class that is not an array of strings, fails the
 # read: a definition this reader does not understand is unanswerable, never
 # empty. `skip` marks an `audited` glob the release skip may drop.
+# shellcheck disable=SC2016 # jq variables, not shell expansions
 _AUDIT_SCOPE_CLASSES_JQ='
   if .schema != 1 then error("schema") else . end
   | . as $root

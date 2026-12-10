@@ -40,16 +40,16 @@ const legacySignalSchema = z.object({
   schema: z.literal(1),
 });
 
-export type PathClasses = {
+export type PathClassesResult =
+  {classes: PathClasses; ok: true} | {message: string; ok: false};
+
+type PathClasses = {
   /** Globs of instruction prose, before the wiki pages it names. */
   instruction: readonly string[];
   /** Read from a legacy signal file: only the specialist globs are known. */
   isLegacy: boolean;
   specialist: readonly string[];
 };
-
-export type PathClassesResult =
-  {classes: PathClasses; ok: true} | {message: string; ok: false};
 
 const invalid = (file: string, detail: string): PathClassesResult => ({
   message: `${file} at the merge base is not valid (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
