@@ -5,8 +5,9 @@ import type {DefaultOptions} from '@tanstack/react-query';
 // renders many users' requests: a shared client would serve one user's cached
 // data into another user's HTML. The browser holds one user, so it keeps a
 // single client for the page's lifetime, which the provider and every
-// clientLoader share. Nothing exports a client instance, so no module can
-// capture one at import time on the server.
+// clientLoader share. Call getQueryClient() where the client is used: a module
+// that holds its result at import time shares one client across every server
+// request.
 
 /** App-wide query defaults; stories and tests spread these and override. */
 export const QUERY_DEFAULT_OPTIONS: DefaultOptions = {

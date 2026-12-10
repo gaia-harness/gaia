@@ -1,6 +1,6 @@
 ---
 name: react-code
-description: Applies GAIA's patterns and conventions for writing and editing React components and hooks. Use this skill whenever writing or reviewing React components, hooks, or event handlers, or deciding on component extraction. Also trigger when deciding whether a manual memo or "use no memo" is justified under React Compiler, debugging stale closures or infinite re-renders, weighing a new dependency against a web-platform API or a hand-rolled primitive, choosing a React 19 idiom, or reaching for React's form Actions instead of React Router's form handling.
+description: Applies GAIA's patterns and conventions for writing and editing React components and hooks. Use this skill whenever writing or reviewing React components, hooks, or event handlers, or deciding on component extraction. Also trigger when loading, parsing or caching data, or using a TanStack QueryClient, in any file (services, utils and middleware included), when deciding whether a manual memo or "use no memo" is justified under React Compiler, debugging stale closures or infinite re-renders, weighing a new dependency against a web-platform API or a hand-rolled primitive, choosing a React 19 idiom, or reaching for React's form Actions instead of React Router's form handling.
 ---
 
 # React Code
@@ -161,6 +161,9 @@ Pick the variant by who owns the data:
 - Server-rendered data comes from a server loader; Query is for client-owned data. Never `ensureQueryData`, `fetchQuery`, or `prefetchQuery` (lint enforces it).
 - Any identity change (logout, login, account switch) calls `queryClient.clear()` or does a full document navigation, so one user's cache never reaches the next.
 - `clientLoader` and Query variants suit unauthenticated or cookie-authenticated APIs; tokens and secrets never enter the root-loader `ENV`.
+- Parse where data enters (the `schema` option to `api()` in `requests.ts`, `parseWithZod` in an action), never during render: a render-time parse repeats on every render and fails as a render error (Query `select`: `references/query-patterns.md`, `## Derived State`).
+- Never hold a `QueryClient` at module scope in any module (the singleton inside `query-client.ts` excepted), one from `getQueryClient()` included: a held client leaks cache between server requests and goes stale once a story or browser test replaces it (`wiki/concepts/Data Loading.md`, `## QueryClient scope`). Get the client where you use it: `useQueryClient()` in a component or hook below the provider, an inline `getQueryClient()` in a `clientLoader` or `clientAction`. `query-provider.tsx` and the Storybook decorator, which supply the client, obtain it from `getQueryClient` or `createQueryClient` themselves.
+- Call `invalidateQueries` only from a `clientAction`, a mutation callback, or the handler of a server push (such as a server-sent event) that reports a change, so each refetch traces to the change behind it.
 
 Worked example and rationale: `wiki/concepts/Data Loading.md`. Scaffolds: the `new-route` and `new-service` skills. Writing `useQuery`, `useMutation`, or a key factory: `references/query-patterns.md`.
 
