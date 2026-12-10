@@ -185,7 +185,7 @@ Bash-path hooks read their common payload fields through `.claude/hooks/lib/hook
 `.claude/hooks/lib/jq-availability.sh` owns the arm and the literal contract; each hook states beside its own call which spellings its literals cannot reach.
 
 <!-- gaia:maintainer-only:start -->
-GAIA maintainers: `.gaia/scripts/lint-hook-jq-availability.sh` holds the layer to it, deriving its subject set from the PreToolUse registrations so a newly registered hook carries the obligation the moment it is registered, and carrying the blocking-versus-advisory question in the same shared oracle the advisory-classification gate reads. It counts a `gaia_hook_payload_read` call that starts a line as a `jq` read.
+GAIA maintainers: `.gaia/scripts/lint-hook-jq-availability.sh` holds the layer to it, deriving its subject set from the PreToolUse registrations so a newly registered hook carries the obligation the moment it is registered, and carrying the blocking-versus-advisory question in the same shared oracle the advisory-classification gate reads. It counts a `gaia_hook_payload_read` or `gaia_hook_payload_read_or_refuse` call that starts a line as a `jq` read.
 <!-- gaia:maintainer-only:end -->
 
 ### Which tools a command-reading hook binds

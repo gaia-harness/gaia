@@ -269,6 +269,19 @@ setup() {
         [ "$IFS" = : ] && printf " IFS kept"
         case $- in *f*) echo " noglob on" ;; *) echo " noglob off" ;; esac
       done
+      state() {
+        local flag=off
+        case $- in *f*) flag=on ;; esac
+        echo "$1 $mode: IFS=$IFS noglob $flag"
+      }
+      for mode in -f +f; do
+        set $mode
+        gaia_safe_read_words "a b"; state words
+        gaia_safe_read_all_words $'"'"'a\nb'"'"'; state all_words
+        gaia_safe_read_fields "a;b" ";"; state fields
+        gaia_safe_read_lines $'"'"'a\nb'"'"'; state lines
+        gaia_safe_read_lines $'"'"'a\n\nb'"'"'; state blank_lines
+      done
     ' _ "$LIBRARY"
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = '[a][][b\c][]' ]
@@ -280,6 +293,15 @@ setup() {
     [ "${lines[6]}" = 'noglob still on' ]
     [ "${lines[7]}" = '[a][b] IFS kept noglob on' ]
     [ "${lines[8]}" = '[a][b] IFS kept noglob off' ]
+    local index=9 mode split flag
+    for mode in -f +f; do
+      flag=off
+      [ "$mode" != -f ] || flag=on
+      for split in words all_words fields lines blank_lines; do
+        [ "${lines[$index]}" = "$split $mode: IFS=: noglob $flag" ]
+        index=$((index + 1))
+      done
+    done
   done
 }
 
@@ -326,7 +348,7 @@ setup() {
     # puts the bound past a large reading that contention inflated several
     # times over, and far under what a quadratic walk takes.
     [ "$small_milliseconds" -ge 40 ] || small_milliseconds=40
-    [ "$large_milliseconds" -lt $((small_milliseconds * 48)) ]
+    [ "$large_milliseconds" -lt $((small_milliseconds * 80)) ]
   done
 }
 

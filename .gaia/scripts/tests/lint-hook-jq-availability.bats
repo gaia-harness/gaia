@@ -72,6 +72,7 @@ write_settings() {
 #                   shared arm without ever calling it
 # kind=libread      blocking, reads its payload only through the shared one-jq
 #                   reader, and has no gaia_require_jq call
+# kind=librefuse    the same through the reader's refusing form
 # kind=libreadarmed blocking, calls gaia_require_jq ahead of the shared reader
 # kind=approver     only ever allows, its reason on a line of its own, and
 #                   stands down without jq (the correct posture)
@@ -117,6 +118,9 @@ write_hook() {
         ;;
       libread)
         printf '. lib/hook-payload.sh\ngaia_hook_payload_read "$payload" || exit 0\nexit 2\n'
+        ;;
+      librefuse)
+        printf '. lib/hook-payload.sh\ngaia_hook_payload_read_or_refuse "$payload" guard.sh\nexit 2\n'
         ;;
       libreadarmed)
         printf ". lib/jq-availability.sh\ngaia_require_jq 'the fixture guard' \"\$payload\" tool_input 'needle'\n"
@@ -275,6 +279,13 @@ expect_check() {
   write_hook "$fixture_directory" reader.sh libread
   write_settings "$fixture_directory" PreToolUse armed.sh reader.sh
   expect_check 'a blocking hook reading only through the shared payload reader needs the arm' 1 reader.sh \
+    'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
+
+  fixture_directory="$(make_fixture red-librefuse)"
+  write_hook "$fixture_directory" armed.sh armed
+  write_hook "$fixture_directory" refuser.sh librefuse
+  write_settings "$fixture_directory" PreToolUse armed.sh refuser.sh
+  expect_check 'the refusing form of the shared payload reader needs the arm too' 1 refuser.sh \
     'no gaia_require_jq call reaches its payload read' -- "$fixture_directory"
 }
 

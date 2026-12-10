@@ -51,8 +51,9 @@
 # sees its exit status, and owes nothing here.
 #
 # A jq use is the word `jq` outside a comment, or a command-position call of
-# `gaia_hook_payload_read` (the shared one-jq reader), so moving a hook's only
-# jq read into that library does not drop it out of the subject set.
+# `gaia_hook_payload_read` or `gaia_hook_payload_read_or_refuse` (the shared
+# one-jq reader), so moving a hook's only jq read into that library does not
+# drop it out of the subject set.
 #
 # Fail-closed by construction, at each stage guards-must-fail.md names:
 #   discovery -- settings.json missing, unparseable, or registering no PreToolUse
@@ -114,7 +115,9 @@ uses_jq() {
 # shared one-jq payload reader, whose command-position call counts as a jq use
 # so a hook that moved its only jq read into the library stays in the subject set.
 reads_payload_with_jq() {
-  uses_jq "$1" || calls_in_command_position 'gaia_hook_payload_read' "$1"
+  uses_jq "$1" ||
+    calls_in_command_position 'gaia_hook_payload_read' "$1" ||
+    calls_in_command_position 'gaia_hook_payload_read_or_refuse' "$1"
 }
 
 # calls_in_command_position <needle> <hook_script_path>
