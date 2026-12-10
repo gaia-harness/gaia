@@ -4,9 +4,11 @@
 # (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
 # autonomy-assignments.sh, the heredoc view in verb-arming-walk.sh and the
-# program sets in write-programs.sh, named so a change to one of them selects
-# this suite. The cases about what the hook itself then allows or denies drive
-# .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names.
+# verb-arming-view.sh, verb-arming-live-helpers.sh and verb-arming-live-view.sh
+# it sources, and the program sets in write-programs.sh, named so a change to
+# one of them selects this suite. The cases about what the hook itself then
+# allows or denies drive .claude/hooks/autonomy-gate.sh, or the copy
+# AUTONOMY_GATE_HOOK names.
 #
 # Each clearance case runs under /bin/bash and `bash`: on a Mac /bin/bash is
 # bash 3.2, whose splitting and here-strings differ; Linux CI runs bash 5 twice.
