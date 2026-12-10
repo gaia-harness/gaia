@@ -6,6 +6,8 @@ import {logEvent} from './state.js';
 
 const ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
 
+const ENFORCEMENT_LIST_PATH = '.gaia/scripts/audit-fix-verify-state-lib.sh';
+
 /**
  * The fix verifier's ENFORCEMENT_PATHS, read from its own definition in the
  * merge base's copy, so the audited branch cannot shorten it. Unreadable
@@ -22,10 +24,7 @@ export const readEnforcementPaths = (
       // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       'enforcement-paths',
-      path.join(
-        context.machineryRoot,
-        '.gaia/scripts/audit-fix-verify-state-lib.sh'
-      ),
+      path.join(context.machineryRoot, ENFORCEMENT_LIST_PATH),
     ],
     {timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS}
   );
@@ -42,12 +41,14 @@ export const readEnforcementPaths = (
 /**
  * The fixer prompt's never-edit list. An unread list names where to read it,
  * so the fixer never sees an empty one and edits a file the verifier refuses.
+ * It names the merge base's copy: the audited tree's own can be shorter.
  */
 export const enforcementPromptList = (
-  enforcementPaths: readonly string[]
+  enforcementPaths: readonly string[],
+  machineryRoot: string
 ): string =>
   enforcementPaths.join(', ') ||
-  'every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh (read it before your first edit)';
+  `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing)`;
 
 /**
  * Takes out of `targets` each finding whose own file the fixer may not edit:

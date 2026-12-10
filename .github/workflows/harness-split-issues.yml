@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: 'Commit to measure growth from (default: the head commit''s parent)'
+        description: 'Full commit SHA to measure growth from (default: the head commit''s parent)'
         required: false
         default: ''
 
@@ -64,6 +64,12 @@ jobs:
           # A push that names no previous head sends all zeros.
           if [ "$base" = 0000000000000000000000000000000000000000 ]; then
             base="$(git rev-parse HEAD^)"
+          fi
+          # git reads an option wherever it sits, and the fetch below carries
+          # the token, so only a full commit id reaches git.
+          if ! [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'base must be a full 40-character commit SHA' >&2
+            exit 1
           fi
           # The checkout persists no credential, so a fetch a private
           # repository needs borrows the token for this one command.

@@ -201,7 +201,10 @@ const fixAndCommit = async (
     readPrompt(session.context, 'fixer', {
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
-      ENFORCEMENT_PATHS: enforcementPromptList(enforcementPaths),
+      ENFORCEMENT_PATHS: enforcementPromptList(
+        enforcementPaths,
+        session.context.machineryRoot
+      ),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),

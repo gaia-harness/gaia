@@ -131,6 +131,11 @@ write_report() {
     run env "$milestone_case" bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
     [ "$status" -eq 0 ] || { printf '%s: exit %s\n' "$milestone_case" "$status" >&2; return 1; }
     [ -e "$STUB/edited-41" ] && [ -e "$STUB/edited-42" ] || { printf '%s: a line count is missing\n' "$milestone_case" >&2; return 1; }
+    # Only a failed read is reported, once per file it leaves bare.
+    local reported=0
+    [ "$milestone_case" = 'STUB_MILESTONE_READ_FAILS=1' ] && reported=2
+    [ "$(grep -c 'could not read milestones; .gaia/hooks/[a-z]*\.sh filed without one$' <<<"$output")" -eq "$reported" ] ||
+      { printf '%s: %s\n' "$milestone_case" "$output" >&2; return 1; }
   done
   grep -q -- '--milestone' "$STUB/gh-log" && return 1
   true
@@ -245,5 +250,46 @@ GIT
         <(HOME="$home" "$REAL_GIT" -C "$WORK_REPO" config "$scope" --list 2>/dev/null) && return 1
     done
     [ ! -e "$home/.git-credentials" ]
+  done
+
+  # A dispatched base git would read as an option is refused before git sees it.
+  rm -f "$STUB/git-log"
+  run env GITHUB_EVENT_NAME=workflow_dispatch DISPATCH_BASE='--upload-pack=true' \
+    GITHUB_REPOSITORY=owner/name bash -e "$step_body"
+  [ "$status" -eq 1 ]
+  grep -qF -- 'base must be a full 40-character commit SHA' <<<"$output" || return 1
+  [ ! -e "$STUB/git-log" ]
+
+  # A base that is not a full commit id is refused before git sees it, whichever
+  # event names it: an option, a revision name, a short, short-by-one or
+  # long-by-one id, a non-hex character, and a full id with more after it.
+  local sha39=111111111111111111111111111111111111111
+  local refused event push_before dispatch_base
+  for refused in \
+    '--upload-pack=true' \
+    'HEAD^' \
+    'main' \
+    '1111111' \
+    "$sha39" \
+    "${sha39}11" \
+    "${sha39}g" \
+    "$present_base^{commit}" \
+    "$present_base --upload-pack=true" \
+    "$present_base"$'\n''--upload-pack=true'; do
+    for event in push workflow_dispatch; do
+      push_before="" dispatch_base=""
+      if [ "$event" = push ]; then
+        push_before="$refused"
+      else
+        dispatch_base="$refused"
+      fi
+      rm -f "$STUB/git-log"
+      run env GITHUB_EVENT_NAME="$event" PUSH_BEFORE="$push_before" DISPATCH_BASE="$dispatch_base" \
+        TOKEN_SENTINEL="$token" GH_TOKEN="$token" GITHUB_REPOSITORY=owner/name bash -e "$step_body"
+      [ "$status" -eq 1 ] || { printf '%s base %q: exit %s\n' "$event" "$refused" "$status" >&2; return 1; }
+      grep -qF -- 'base must be a full 40-character commit SHA' <<<"$output" ||
+        { printf '%s base %q: %s\n' "$event" "$refused" "$output" >&2; return 1; }
+      [ ! -e "$STUB/git-log" ] || { printf '%s base %q reached git:\n' "$event" "$refused" >&2; cat "$STUB/git-log" >&2; return 1; }
+    done
   done
 }

@@ -374,6 +374,20 @@ describe('requiredChecksProblem', () => {
         .map(({options}) => options?.timeoutSeconds === undefined)
     ).toEqual([false, false, false]);
   });
+
+  test('asks for a dispatch of a required check with no run when every check must exist', () => {
+    const {context} = setup({
+      heads: {[OLD_HEAD]: {runs: [build('success')]}},
+      required: ['build', 'path-filtered'],
+      wait: {exitCode: 0},
+    });
+
+    expect(
+      requiredChecksProblem(context, OLD_HEAD, {isEveryRowRequired: true})
+    ).toBe(
+      'required check path-filtered has no run on the head; dispatch it (workflow_dispatch) before an accepted park can end'
+    );
+  });
 });
 
 describe('settlePreAuditCi', () => {

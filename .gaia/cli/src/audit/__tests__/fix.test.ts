@@ -14,6 +14,7 @@ import {
   fixer,
   flowContext,
   idle,
+  MACHINERY,
   newWorld,
   ranGateSteps,
   scriptedCalls,
@@ -181,6 +182,10 @@ describe('runFix', () => {
 
     expect(specs[0]?.prompt).toContain(
       'returns cannot_fix): every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh'
+    );
+    // The merge base's copy, which the audited tree cannot shorten.
+    expect(specs[0]?.prompt).toContain(
+      `read the copy at ${MACHINERY}/.gaia/scripts/audit-fix-verify-state-lib.sh`
     );
   });
 

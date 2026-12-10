@@ -4045,7 +4045,10 @@ import { execFileSync } from "node:child_process";
 var MAX_GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 
 // src/util/git-env.ts
-var execGaiaGitRaw = (args, cwd, input2) => {
+var execGaiaGitRaw = (args, cwd, {
+  input: input2,
+  timeoutInMilliseconds
+} = {}) => {
   const env = { ...process.env };
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
@@ -4061,7 +4064,8 @@ var execGaiaGitRaw = (args, cwd, input2) => {
     // resolver routes through, so the ceiling belongs here rather than at the
     // next caller to need it.
     maxBuffer: MAX_GIT_BUFFER_BYTES,
-    stdio: [input2 === void 0 ? "ignore" : "pipe", "pipe", "pipe"]
+    stdio: [input2 === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
+    timeout: timeoutInMilliseconds
   });
 };
 var execGaiaGit = (args, cwd) => execGaiaGitRaw(args, cwd).trim();
@@ -6816,6 +6820,65 @@ import path3 from "node:path";
 var gitZArgs = (verb, args = []) => ["-c", "core.quotepath=false", verb, "-z", ...args];
 var splitZStream = (raw) => raw.split("\0").filter((record2) => record2.length > 0);
 
+// src/fitness/base-text.ts
+var resolveCommit = (root, revision) => {
+  try {
+    return execGaiaGitRaw(
+      ["-C", root, "rev-parse", "--verify", "--quiet", `${revision}^{commit}`],
+      root
+    ).trim();
+  } catch {
+    throw new Error(`--base ${revision} names no commit in this repository`);
+  }
+};
+var textAtCommit = (root, commit2, relative) => {
+  try {
+    execGaiaGitRaw(
+      ["-C", root, "cat-file", "-e", `${commit2}:${relative}`],
+      root
+    );
+  } catch {
+    return void 0;
+  }
+  return execGaiaGitRaw(["-C", root, "show", `${commit2}:${relative}`], root);
+};
+var RENAME_LIMIT = 1e3;
+var RENAME_TIMEOUT_IN_MILLISECONDS = 6e4;
+var renamesSince = (root, commit2) => {
+  const records = splitZStream(
+    execGaiaGitRaw(
+      [
+        "-C",
+        root,
+        "diff",
+        "--name-status",
+        "-z",
+        "--find-renames",
+        `-l${RENAME_LIMIT}`,
+        "--diff-filter=R",
+        commit2
+      ],
+      root,
+      { timeoutInMilliseconds: RENAME_TIMEOUT_IN_MILLISECONDS }
+    )
+  );
+  const renames = /* @__PURE__ */ new Map();
+  for (let index = 0; index + 2 < records.length; index += 3) {
+    renames.set(records[index + 2] ?? "", records[index + 1] ?? "");
+  }
+  return renames;
+};
+var createTextAtBase = (root, commit2) => {
+  let renames;
+  return (relative, isRenameSource) => {
+    const text = textAtCommit(root, commit2, relative);
+    if (text !== void 0) return text;
+    renames ??= renamesSince(root, commit2);
+    const oldPath = renames.get(relative);
+    return oldPath !== void 0 && isRenameSource(oldPath) ? textAtCommit(root, commit2, oldPath) : void 0;
+  };
+};
+
 // src/fitness/context.ts
 var parseJsonFile = (relative, text) => {
   try {
@@ -6856,49 +6919,6 @@ var filesOfKinds = (context, kinds) => context.files.filter(
   (file2) => file2.kinds.some((kind) => kinds.includes(kind))
 );
 var toPosix = (value) => value.split(path3.sep).join("/");
-var resolveCommit = (root, revision) => {
-  try {
-    return execGaiaGitRaw(
-      ["-C", root, "rev-parse", "--verify", "--quiet", `${revision}^{commit}`],
-      root
-    ).trim();
-  } catch {
-    throw new Error(`--base ${revision} names no commit in this repository`);
-  }
-};
-var textAtCommit = (root, commit2, relative) => {
-  try {
-    execGaiaGitRaw(
-      ["-C", root, "cat-file", "-e", `${commit2}:${relative}`],
-      root
-    );
-  } catch {
-    return void 0;
-  }
-  return execGaiaGitRaw(["-C", root, "show", `${commit2}:${relative}`], root);
-};
-var renamesSince = (root, commit2) => {
-  const records = splitZStream(
-    execGaiaGitRaw(
-      [
-        "-C",
-        root,
-        "diff",
-        "--name-status",
-        "-z",
-        "--find-renames=30%",
-        "--diff-filter=R",
-        commit2
-      ],
-      root
-    )
-  );
-  const renames = /* @__PURE__ */ new Map();
-  for (let index = 0; index + 2 < records.length; index += 3) {
-    renames.set(records[index + 2] ?? "", records[index + 1] ?? "");
-  }
-  return renames;
-};
 var checkIgnoreOne = (root, relative) => {
   try {
     execGaiaGitRaw(["-C", root, "check-ignore", "-q", "--", relative], root);
@@ -6912,7 +6932,7 @@ var checkIgnoreBatch = (root, paths) => {
     const output2 = execGaiaGitRaw(
       ["-C", root, "check-ignore", "--stdin", "-z"],
       root,
-      paths.map((relative) => `${relative}\0`).join("")
+      { input: paths.map((relative) => `${relative}\0`).join("") }
     );
     return new Set(splitZStream(output2));
   } catch (error62) {
@@ -6964,14 +6984,6 @@ var createRuleContext = (input2) => {
     } catch {
       return false;
     }
-  };
-  let renames;
-  const textAtBaseCommit = (commit2, relative) => {
-    const text = textAtCommit(root, commit2, relative);
-    if (text !== void 0) return text;
-    renames ??= renamesSince(root, commit2);
-    const oldPath = renames.get(relative);
-    return oldPath === void 0 ? void 0 : textAtCommit(root, commit2, oldPath);
   };
   const ignoredCache = /* @__PURE__ */ new Map();
   let unanswered;
@@ -7027,7 +7039,7 @@ var createRuleContext = (input2) => {
     resolve,
     rootDirectory: root,
     settingsFiles,
-    textAtBase: baseRevision === void 0 ? void 0 : ((relative) => textAtBaseCommit(baseRevision, relative))
+    textAtBase: baseRevision === void 0 ? void 0 : createTextAtBase(root, baseRevision)
   };
   return { context, runWithBatchedIgnores };
 };
@@ -7692,7 +7704,7 @@ var findGrownOffenders = (context) => {
   for (const file2 of inScope.toSorted(compareBytes)) {
     const lines2 = lineCountOf(context, file2);
     if (lines2 > HARNESS_CODE_LINE_BUDGET) {
-      const baseText = textAtBase(file2);
+      const baseText = textAtBase(file2, isInScope);
       const baseLines = baseText === void 0 ? void 0 : newlineCount(baseText);
       if (baseLines === void 0 || lines2 > baseLines) {
         grown.push({ baseLines, file: file2, lines: lines2 });
@@ -29621,7 +29633,8 @@ var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {})
   const pending = required2.find(
     (name) => stateOf(rows, name) === "pending" && (isEveryRowRequired || rows.some((row) => row.name === name))
   );
-  return pending === void 0 ? void 0 : `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`;
+  if (pending === void 0) return void 0;
+  return rows.some((row) => row.name === pending) ? `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${pending} has no run on the head; dispatch it (workflow_dispatch) before an accepted park can end`;
 };
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var settledRows = async (context, head, baseline) => {
@@ -30234,6 +30247,7 @@ var writeDispositions = (context, file2, {
 // src/audit/fix-routing.ts
 import path18 from "node:path";
 var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
+var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
 var readEnforcementPaths = (context) => {
   const { exitCode, stdout } = context.effects.run(
     "bash",
@@ -30242,10 +30256,7 @@ var readEnforcementPaths = (context) => {
       // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
       '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
       "enforcement-paths",
-      path18.join(
-        context.machineryRoot,
-        ".gaia/scripts/audit-fix-verify-state-lib.sh"
-      )
+      path18.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
     ],
     { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
   );
@@ -30255,7 +30266,7 @@ var readEnforcementPaths = (context) => {
   }
   return stdout.split("\n").filter((line) => line !== "");
 };
-var enforcementPromptList = (enforcementPaths) => enforcementPaths.join(", ") || "every path in the ENFORCEMENT_PATHS array in .gaia/scripts/audit-fix-verify-state-lib.sh (read it before your first edit)";
+var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path18.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing)`;
 var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
   if (path18.isAbsolute(finding.file)) {
     applyCannotFix(context, finding, {
@@ -30628,7 +30639,10 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     readPrompt(session.context, "fixer", {
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
-      ENFORCEMENT_PATHS: enforcementPromptList(enforcementPaths),
+      ENFORCEMENT_PATHS: enforcementPromptList(
+        enforcementPaths,
+        session.context.machineryRoot
+      ),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),
@@ -32264,7 +32278,7 @@ var checkPreflight = (effects, options) => {
     );
   }
   const accept2 = { base, effects, mainRoot, pr };
-  const isEndedByAccept = didParkRunEveryStage(accept2) && acceptedPark(accept2, head) !== void 0;
+  const isEndedByAccept = !isRecorderChanged({ base, effects, root }, head) && didParkRunEveryStage(accept2) && acceptedPark(accept2, head) !== void 0;
   const problem = driverContentProblem(effects, options) ?? checkClaudeVersion(effects) ?? (isSpecialist ? void 0 : signalFileProblem(effects, machineryRoot)) ?? requiredChecksProblem({ effects, machineryRoot, pr, root }, head, {
     isEveryRowRequired: isEndedByAccept
   });

@@ -152,9 +152,12 @@ export const requiredChecksProblem = (
       (isEveryRowRequired || rows.some((row) => row.name === name))
   );
 
-  return pending === undefined ? undefined : (
+  if (pending === undefined) return undefined;
+
+  // Waiting never ends a check that has not started.
+  return rows.some((row) => row.name === pending) ?
       `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-    );
+    : `required check ${pending} has no run on the head; dispatch it (workflow_dispatch) before an accepted park can end`;
 };
 
 const unreadable = (): AuditStop =>

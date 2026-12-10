@@ -47,7 +47,7 @@ export type World = {
 
 const ROOT = '/tree';
 
-const MACHINERY = '/machinery';
+export const MACHINERY = '/machinery';
 
 export const AUDIT = '/audit';
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
 import {takeNonFlagValue} from '../util/argv.js';
+import {resolveCommit} from './base-text.js';
 import {defaultRoot} from './cli-args.js';
 import {
   applySuppressions,
@@ -12,7 +13,7 @@ import {
   loadSuppressionSource,
 } from './config.js';
 import type {RuleContext} from './context.js';
-import {createRuleContext, resolveCommit} from './context.js';
+import {createRuleContext} from './context.js';
 import {discoverFiles, hasPathScopeIn} from './discover.js';
 import {gradeFromCounts, overallGrade} from './grade.js';
 import {compareBytes, splitFrontmatter} from './markdown.js';

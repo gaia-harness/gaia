@@ -75,10 +75,16 @@ if ! jq -e '.findings | type == "array"' "$report" >/dev/null 2>&1; then
   exit 1
 fi
 
-# Empty when there is no x.y.z milestone or the read fails: the issue then gets
-# none, and the run goes on to its line count and the next file.
+# highest_open_milestone <path>: empty when there is no x.y.z milestone or the
+# read fails, which it reports: the issue then gets none, and the run goes on to
+# its line count and the next file.
 highest_open_milestone() {
-  gh api "repos/$repo/milestones?state=open&per_page=100" --jq '.[].title' |
+  local titles
+  if ! titles="$(gh api "repos/$repo/milestones?state=open&per_page=100" --jq '.[].title')"; then
+    printf 'harness-split-issues.sh: could not read milestones; %s filed without one\n' "$1" >&2
+    return 0
+  fi
+  printf '%s\n' "$titles" |
     grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true
 }
 
@@ -120,7 +126,7 @@ while IFS= read -r path; do
   case "$outcome" in
     "filed "*)
       issue="${outcome#filed }"
-      [ -n "$milestone" ] || milestone="$(highest_open_milestone)"
+      [ -n "$milestone" ] || milestone="$(highest_open_milestone "$path")"
       if [ -n "$milestone" ]; then
         gh issue edit "$issue" --repo "$repo" --milestone "$milestone" >/dev/null
       fi

@@ -2,6 +2,8 @@ import {existsSync, realpathSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {execGaiaGitRaw} from '../util/git-env.js';
 import {splitZStream} from '../util/git-z.js';
+import {createTextAtBase} from './base-text.js';
+import type {TextAtBase} from './base-text.js';
 import {compareBytes} from './markdown.js';
 import type {FileKind, ModelFamily, ProjectFile} from './types.js';
 
@@ -45,12 +47,8 @@ export type RuleContext = {
   rootDirectory: string;
   /** Every linted `**\/.claude/settings.json` and `settings.local.json`. */
   settingsFiles: readonly SettingsFile[];
-  /**
-   * A path's text at the `--base` commit, read under its old path when the
-   * change renamed it, undefined when it is absent there. Undefined itself
-   * when the run was given no base.
-   */
-  textAtBase: ((relative: string) => string | undefined) | undefined;
+  /** Reads the `--base` commit; undefined when the run was given no base. */
+  textAtBase: TextAtBase | undefined;
 };
 
 export type SettingsFile = {
@@ -116,71 +114,6 @@ export const filesOfKinds = (
 
 const toPosix = (value: string): string => value.split(path.sep).join('/');
 
-/**
- * The full 40-character commit `revision` names in `root`'s repository;
- * throws when it names none, so a mistyped base cannot read as a base where
- * every file is new.
- */
-export const resolveCommit = (root: string, revision: string): string => {
-  try {
-    return execGaiaGitRaw(
-      ['-C', root, 'rev-parse', '--verify', '--quiet', `${revision}^{commit}`],
-      root
-    ).trim();
-  } catch {
-    throw new Error(`--base ${revision} names no commit in this repository`);
-  }
-};
-
-// Only the existence probe's failure means "absent at the base"; a show that
-// fails after it throws, so an unreadable base never passes for a new file.
-const textAtCommit = (
-  root: string,
-  commit: string,
-  relative: string
-): string | undefined => {
-  try {
-    execGaiaGitRaw(
-      ['-C', root, 'cat-file', '-e', `${commit}:${relative}`],
-      root
-    );
-  } catch {
-    return undefined;
-  }
-
-  return execGaiaGitRaw(['-C', root, 'show', `${commit}:${relative}`], root);
-};
-
-// New path to old, since `commit`. The floor is under git's 50% default, which
-// is measured against the larger file: a moved file that doubled reads as new.
-const renamesSince = (
-  root: string,
-  commit: string
-): ReadonlyMap<string, string> => {
-  const records = splitZStream(
-    execGaiaGitRaw(
-      [
-        '-C',
-        root,
-        'diff',
-        '--name-status',
-        '-z',
-        '--find-renames=30%',
-        '--diff-filter=R',
-        commit,
-      ],
-      root
-    )
-  );
-  const renames = new Map<string, string>();
-
-  for (let index = 0; index + 2 < records.length; index += 3) {
-    renames.set(records[index + 2] ?? '', records[index + 1] ?? '');
-  }
-
-  return renames;
-};
-
 /** `git check-ignore -q` exits 0 ignored, 1 not ignored, and 128 when git cannot answer. */
 const checkIgnoreOne = (
   root: string,
@@ -210,7 +143,7 @@ const checkIgnoreBatch = (
     const output = execGaiaGitRaw(
       ['-C', root, 'check-ignore', '--stdin', '-z'],
       root,
-      paths.map((relative) => `${relative}\0`).join('')
+      {input: paths.map((relative) => `${relative}\0`).join('')}
     );
 
     return new Set(splitZStream(output));
@@ -296,24 +229,6 @@ export const createRuleContext = (
     }
   };
 
-  let renames: ReadonlyMap<string, string> | undefined;
-
-  const textAtBaseCommit = (
-    commit: string,
-    relative: string
-  ): string | undefined => {
-    const text = textAtCommit(root, commit, relative);
-
-    if (text !== undefined) return text;
-
-    renames ??= renamesSince(root, commit);
-    const oldPath = renames.get(relative);
-
-    return oldPath === undefined ? undefined : (
-        textAtCommit(root, commit, oldPath)
-      );
-  };
-
   const ignoredCache = new Map<string, boolean | undefined>();
   let unanswered: Set<string> | undefined;
 
@@ -392,7 +307,7 @@ export const createRuleContext = (
     settingsFiles,
     textAtBase:
       baseRevision === undefined ? undefined : (
-        (relative) => textAtBaseCommit(baseRevision, relative)
+        createTextAtBase(root, baseRevision)
       ),
   };
 

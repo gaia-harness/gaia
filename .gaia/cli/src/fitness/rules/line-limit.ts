@@ -59,7 +59,9 @@ const findGrownOffenders = (context: RuleContext): Growth[] => {
     const lines = lineCountOf(context, file);
 
     if (lines > HARNESS_CODE_LINE_BUDGET) {
-      const baseText = textAtBase(file);
+      // A rename from outside the scope was never held to the limit, so its
+      // size is no starting point.
+      const baseText = textAtBase(file, isInScope);
       const baseLines =
         baseText === undefined ? undefined : newlineCount(baseText);
 

@@ -55,6 +55,25 @@ const growing = (before: number, after: number): string[] =>
 const MAX = 'authoring.harness.max-lines';
 const GROWTH = 'authoring.harness.growth';
 
+/** The findings of a change that also deletes `removed`. */
+const findingsOfMove = (
+  removed: string,
+  project: FixtureProject
+): readonly Finding[] => {
+  const scratch = createScratchProject(project);
+
+  cleanups.push(scratch.cleanup);
+  execGaiaGitRaw(['-C', scratch.root, 'rm', '-q', removed], scratch.root);
+
+  return runCheck({
+    base: scratch.base,
+    catalog: LINE_LIMIT_RULES,
+    env: scratch.env,
+    root: scratch.root,
+    scope: 'all',
+  }).findings;
+};
+
 describe('line-limit rules', () => {
   test(
     'every rule has a red and a green fixture',
@@ -102,24 +121,50 @@ describe('line-limit rules', () => {
 
   test('a renamed file is measured against its size under the old path', () => {
     const moved = '.gaia/scripts/example-core.sh';
-    const scratch = createScratchProject(
-      maintainerChange({[SCRIPT_PATH]: filler(450)}, {[moved]: filler(900)})
+    // The kept lines are the longer ones, so they stay most of the new file.
+    const kept = filler(450, 'kept line');
+    const [finding, ...rest] = findingsOfMove(
+      SCRIPT_PATH,
+      maintainerChange(
+        {[SCRIPT_PATH]: kept},
+        {[moved]: `${kept}${filler(450, 'new')}`}
+      )
     );
-
-    cleanups.push(scratch.cleanup);
-    execGaiaGitRaw(['-C', scratch.root, 'rm', '-q', SCRIPT_PATH], scratch.root);
-
-    const [finding, ...rest] = runCheck({
-      base: scratch.base,
-      catalog: LINE_LIMIT_RULES,
-      env: scratch.env,
-      root: scratch.root,
-      scope: 'all',
-    }).findings;
 
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({file: moved, rule_id: GROWTH});
     expect(finding?.message).toContain('from 450 to 900 lines');
+  });
+
+  test.each([
+    {
+      baseLines: 1069,
+      from: '.gaia/cli/src/example/__tests__/index.test.ts',
+      name: 'moved in from outside the scope',
+      shared: 900,
+      to: '.gaia/cli/src/example/index-harness.ts',
+    },
+    {
+      baseLines: 400,
+      from: SCRIPT_PATH,
+      name: 'sharing under half its content with a deleted file',
+      // About 40% of the new file's bytes: a lower floor would pair them.
+      shared: 350,
+      to: '.gaia/scripts/example-sync.sh',
+    },
+  ])('a file $name only warns as new', ({baseLines, from, shared, to}) => {
+    const findings = findingsOfMove(
+      from,
+      maintainerChange(
+        {[from]: filler(baseLines)},
+        {[to]: `${filler(shared)}${filler(900 - shared, 'new')}`}
+      )
+    );
+
+    expect(findings).toMatchObject([
+      {file: to, rule_id: MAX, severity: 'warning'},
+    ]);
+    expect(findings[0]?.message).toContain('900 lines (new)');
   });
 
   test('growth past a quarter that carries a file across the limit fails', () => {

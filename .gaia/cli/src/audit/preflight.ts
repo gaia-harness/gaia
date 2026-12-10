@@ -9,7 +9,11 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {acceptedPark, didParkRunEveryStage} from './accept.js';
+import {
+  acceptedPark,
+  didParkRunEveryStage,
+  isRecorderChanged,
+} from './accept.js';
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
@@ -275,7 +279,9 @@ const checkPreflight = (
   // it parked without one, so every required check must already have passed.
   const accept = {base, effects, mainRoot, pr};
   const isEndedByAccept =
-    didParkRunEveryStage(accept) && acceptedPark(accept, head) !== undefined;
+    !isRecorderChanged({base, effects, root}, head) &&
+    didParkRunEveryStage(accept) &&
+    acceptedPark(accept, head) !== undefined;
 
   // The specialist audit never reads the signal file, so only the default
   // one refuses.

@@ -524,6 +524,61 @@ describe('runAudit', () => {
     }
   );
 
+  // The flow ignores such an accept and waits for CI itself.
+  test('starts on an accepted park with an unstarted required check when the branch changes the accept recorder', async () => {
+    const effects = passingEffects((call) => {
+      if (call.command === 'git' && call.args.includes('merge-base')) {
+        return ok(`${'b'.repeat(40)}\n`);
+      }
+
+      if (call.command === 'git' && call.args.includes('--quiet')) {
+        return call.args.includes('diff') ? fail('', 1) : undefined;
+      }
+
+      return bashScript(call).includes('resolve_declared_required') ?
+          ok(JSON.stringify(['test', 'lint']))
+        : undefined;
+    });
+    const stopping = {
+      file: 'src/a.ts',
+      id: 'review#1',
+      isSecurity: false,
+      number: 1,
+      severity: 'Major',
+      summary: 'a null id crashes the reader',
+    };
+    const records = '/main/.gaia/local/protected/audit';
+
+    effects.files.set(
+      `${records}/stopping-12.json`,
+      JSON.stringify({
+        base: 'b'.repeat(40),
+        findings: [stopping],
+        head: HEAD,
+        isEveryStageRun: true,
+        pr: 12,
+        schema: 1,
+      })
+    );
+    effects.files.set(
+      `${records}/accept-${HEAD}.json`,
+      JSON.stringify({
+        accepted: [
+          {at: '2026-12-08T00:00:00Z', finding: stopping, reason: 'by design'},
+        ],
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+      })
+    );
+
+    const flow = vi.fn<AuditFlow>(async () => {});
+
+    await runAudit(effects, OPTIONS, flow);
+
+    expect(flow.mock.calls).toHaveLength(1);
+  });
+
   test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
     'refuses a malformed signal file before any model call and names --specialist: %s',
     async (signalFile) => {
