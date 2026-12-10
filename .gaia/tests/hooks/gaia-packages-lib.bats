@@ -261,7 +261,7 @@ check_case() {
       printf "%s\n" "$status" "globs=$(gaia_package_globs_ere unitTests)" "$GAIA_PACKAGES_ERROR"' _ "$LIBRARY" "$root"
     [ "${lines[0]}" = 2 ] || { echo "case $label: load=${lines[0]}"; return 1; }
     [ "${lines[1]}" = "globs=" ] || { echo "case $label: read ${lines[1]}"; return 1; }
-    [[ "${lines[2]}" == *safe-read.sh*"Next step: "* ]] || { echo "case $label: error does not name safe-read.sh: ${lines[2]}"; return 1; }
+    [[ "${lines[2]}" == *safe-read.sh*"Next step: "* ]] || { echo "case $label: error does not name safe-read.sh and a next step: ${lines[2]}"; return 1; }
   done
 }
 
