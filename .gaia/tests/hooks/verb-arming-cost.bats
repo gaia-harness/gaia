@@ -143,8 +143,8 @@ bats_require_minimum_version 1.5.0
 setup() {
   # HOOKS_DIRECTORY is the real hooks dir, so the real usage-merge.sh would run in
   # every armed row below and, with the shared gh stub answering MERGED, drive
-  # ledger writes during timing. The seam keeps every existing row timing what
-  # it timed before; the usage-merge row unsets it.
+  # ledger writes into every count. The seam keeps every other row counting the
+  # hook alone; the usage-merge row unsets it.
   export GAIA_USAGE_HOOKS_DISABLE=1
   HOOKS_DIRECTORY=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)
   # shellcheck source=/dev/null
@@ -177,7 +177,7 @@ GHEOF
 
   # A documented test seam (usage-lib.sh): points the transcript scan at an
   # empty tree instead of this machine's real ~/.claude/projects, which would
-  # make timing depend on however much real session history happens to be on
+  # make the counts depend on however much real session history happens to be on
   # disk.
   TALLY_ROOT="$REPO/.tally-empty"
   mkdir -p "$TALLY_ROOT"
@@ -263,7 +263,7 @@ CEILING_ONE_HOOK_RAWMATCH_LAUNCHES=10
 CEILING_ONE_HOOK_RAWMATCH_TRACED=900
 
 # One hook, non-matching payload, any size: the raw match never hits. Measured
-# 6 launches, 181 traced commands; the armed path adds about 250.
+# 6 launches, 181 traced commands; the walk adds about 270.
 CEILING_ONE_HOOK_NONMATCH_LAUNCHES=9
 CEILING_ONE_HOOK_NONMATCH_TRACED=300
 

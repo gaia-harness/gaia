@@ -12,7 +12,7 @@ The caller's main thread runs the step once the draft PR is open, before the pre
 
 <!-- gaia:maintainer-only:start -->
 In this repo a fix commit lands first.
-The verification (`bash .gaia/tests/verify-harness.sh branch`) runs next. Then push, wait for every required check (`gh pr checks <n> --required --watch`), and run the first audit by `wiki/concepts/PR Merge Workflow.md` (`#### Run it`). A commit after that verification passed takes no local verify: push it, then run the next audit by the same section.
+The verification (`bash .gaia/tests/verify-harness.sh branch`) runs next, then the first audit by `wiki/concepts/PR Merge Workflow.md` (`#### Run it`, which pushes and waits for the required checks first). A commit after that verification passed takes no local verify: push it, then run the next audit by the same section.
 <!-- gaia:maintainer-only:end -->
 
 `<RESOLVED_ROOT>` is the working root. `<RUN_FOLDER>` is the run folder `.claude/doctrine/execution.md` names, at its main-checkout absolute path. Scratch files live in the session's scratchpad directory.

@@ -50,9 +50,9 @@
 # TERM included), appends one JSON line to
 #   <main-root>/.gaia/local/protected/verify-runs/runs.jsonl
 # from the EXIT trap, so every worktree's runs land in one file: the mode,
-# head, merge base, timing and CPU per step, host load and swap across the
-# run, and the other heavy runs it overlapped (verify-run-record.sh collects
-# the fields). Push mode records nothing. A record that cannot be written is a
+# head, merge base, timing, CPU and failing items per step, tool versions,
+# host load and swap across the run, and the other heavy runs it overlapped
+# (verify-run-record.sh collects the fields). Push mode records nothing. A record that cannot be written is a
 # WARN and never changes the exit status.
 #
 # Bash 3.2 compatible; BSD and GNU tools. Maintainer-only: .gaia/tests is

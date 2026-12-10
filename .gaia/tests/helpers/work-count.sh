@@ -81,8 +81,9 @@ count_hook_work() {
     export GAIA_TALLY_PROJECTS_ROOT="$TALLY_ROOT"
     # Pins the radix character bash writes %R with: a comma locale prints
     # `0,904`, which a C-locale awk reads as 0. LC_ALL, not LC_NUMERIC, since an
-    # ambient LC_ALL overrides every category. Not exported, so the hook still
-    # runs under the ambient locale.
+    # ambient LC_ALL overrides every category. Not exported here, so the hook
+    # runs under the ambient locale unless LC_ALL is already exported: an
+    # assignment keeps the export attribute, and C then reaches the hook too.
     LC_ALL=C
     TIMEFORMAT='%R'
     # SHELLOPTS in the environment turns xtrace on in every bash the hook

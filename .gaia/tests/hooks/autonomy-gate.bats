@@ -462,8 +462,9 @@ padded_past_cap() {
       command="$command;"
       ;;
     work-budget)
-      # Two empty values bound many times: no expanded text grows, so only the
-      # work cap stops every combination being expanded over every reference.
+      # Two names bound empty eight times each: 64 combinations, at the
+      # combinations cap but not past it, and no expanded text grows, so only
+      # the work cap stops every combination being expanded over every reference.
       for ((index = 0; index < 8; index++)); do command="${command}u=;v=;"; done
       command="${command}cat "
       for ((index = 0; index < 950; index++)); do command="${command}\$u\$v"; done
