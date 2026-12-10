@@ -19,12 +19,13 @@ on:
         required: false
         default: ''
 
-# One group per commit, so no run is ever cancelled: each merge's crossings are
-# its own. Runs for different commits overlap and can file one file twice; the
-# script reconciles such duplicates after filing.
+# One run at a time, so two never file one file twice. `queue: max` keeps every
+# waiting run (up to GitHub's limit of 100) where the default keeps only the
+# newest: each merge's crossings are its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}
   cancel-in-progress: false
+  queue: max
 
 permissions: {}
 

@@ -11,11 +11,11 @@
 # gets its `**Line count:**` body line set to the file's current length at this
 # commit, appended when the body has none.
 #
-# Concurrent runs can file one file twice, so after each filing the open issues
-# carrying its dedup key are listed: the lowest-numbered one is kept and gets the
-# line count, and every other is closed as a duplicate, its key line removed so
-# the dedup check never reads it as a declined finding. A list that lags both
-# runs' creates leaves the pair for the file's next crossing.
+# One file can end with two split issues (one filed by hand beside this run's),
+# so after each filing the open issues debt-dedup.sh matches to the file by key
+# are listed: the lowest-numbered one is kept and gets the line count, and every
+# other has its key lines removed and is closed as a duplicate, so the dedup
+# check never reads it as a declined finding.
 #
 # Run it from a checkout of the default branch: file-tech-debt.sh refuses a
 # site in the diff of the tree holding it, and on the default branch that diff
@@ -39,6 +39,7 @@ set -euo pipefail
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 filer="$script_directory/file-tech-debt.sh"
+dedup="$script_directory/debt-dedup.sh"
 gaia_cli="${GAIA_CLI:-.gaia/cli/gaia}"
 # shellcheck source=/dev/null
 . "$script_directory/debt-list-lib.sh"
@@ -111,30 +112,54 @@ set_line_count() {
   gh issue edit "$issue" --repo "$repo" --body-file "$body_file.new" >/dev/null
 }
 
+# keyed_issues <path>: prints each open issue in open.json that debt-dedup.sh
+# matches to <path>:1 by key. The check names one match per call, so each is
+# taken out of the list before the next call.
+keyed_issues() {
+  local path="$1" unmatched="$work_directory/unmatched.json" verdict code number
+  cp "$work_directory/open.json" "$unmatched" || return 1
+  printf '[]\n' >"$work_directory/closed.json"
+  while :; do
+    code=0
+    verdict="$(bash "$dedup" --path "$path" --line 1 --open-json "$unmatched" \
+      --closed-json "$work_directory/closed.json")" || code=$?
+    [ "$code" -le 1 ] || return 1
+    [ "$(jq -r .source <<<"$verdict")" = key ] || return 0
+    number="$(jq -r .number <<<"$verdict")"
+    printf '%s\n' "$number"
+    jq --argjson number "$number" 'map(select(.number != $number))' "$unmatched" >"$unmatched.next" || return 1
+    mv "$unmatched.next" "$unmatched" || return 1
+  done
+}
+
 # close_duplicates <path> <filed>: sets `survivor` to the lowest-numbered open
-# issue carrying the path's dedup key (empty when none does) and closes the rest.
-# <filed> is the issue this run created, which the list may not show yet.
+# issue keyed to the path (empty when none is) and closes the rest. <filed> is
+# the issue this run created, which the list may not show yet.
 survivor=""
 close_duplicates() {
-  local path="$1" filed="$2" key numbers duplicate body_file
-  key="<!-- gaia-debt-key: v1 class=holistic/unclassified path=$path line=1 -->"
+  local path="$1" filed="$2" numbers duplicate body_file
   survivor=""
   gaia_debt_list_read "$repo" open "$work_directory/open.json" || return 1
-  numbers="$(jq -r --arg key "$key" --arg filed "$filed" '
-    [.[] | select(.body | split("\n") | map(rtrimstr("\r")) | index($key)) | .number]
-    + (if $filed == "" then [] else [$filed | tonumber] end) | unique | .[]
-  ' "$work_directory/open.json")" || return 1
+  numbers="$(keyed_issues "$path")" || return 1
+  numbers="$(printf '%s\n' "$numbers" "$filed" | sed '/^$/d' | sort -nu)"
   for duplicate in $numbers; do
     if [ -z "$survivor" ]; then
       survivor="$duplicate"
       continue
     fi
-    gh issue close "$duplicate" --repo "$repo" --reason "not planned" \
-      --comment "duplicate of #$survivor" >/dev/null || return 1
+    # The keys go before the close: a closed not-planned issue still carrying
+    # one reads as a declined finding. All of them, since dedup reads whichever
+    # comes first.
     body_file="$work_directory/duplicate-$duplicate.md"
     gh issue view "$duplicate" --repo "$repo" --json body --jq .body >"$body_file" || return 1
-    grep -vF -- "$key" "$body_file" >"$body_file.new" || true
+    grep -vF -- '<!-- gaia-debt-key:' "$body_file" >"$body_file.new" || [ "$?" -eq 1 ] || return 1
     gh issue edit "$duplicate" --repo "$repo" --body-file "$body_file.new" >/dev/null || return 1
+    if ! gh issue close "$duplicate" --repo "$repo" --reason "not planned" \
+      --comment "duplicate of #$survivor" >/dev/null; then
+      # An open issue with no key is never reconciled again, so put them back.
+      gh issue edit "$duplicate" --repo "$repo" --body-file "$body_file" >/dev/null || true
+      return 1
+    fi
   done
 }
 

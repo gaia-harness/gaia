@@ -20,7 +20,8 @@ setup() {
   SCRIPTS="$BATS_TEST_TMPDIR/scripts"
   WORK_REPO="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$STUB" "$SCRIPTS" "$WORK_REPO/.gaia/hooks" "$BATS_TEST_TMPDIR/bin"
-  cp "$REAL_ROOT/.gaia/scripts/harness-split-issues.sh" "$REAL_ROOT/.gaia/scripts/debt-list-lib.sh" "$SCRIPTS/"
+  cp "$REAL_ROOT/.gaia/scripts/harness-split-issues.sh" "$REAL_ROOT/.gaia/scripts/debt-list-lib.sh" \
+    "$REAL_ROOT/.gaia/scripts/debt-dedup.sh" "$SCRIPTS/"
   export STUB_DIR="$STUB"
   export GAIA_CLI="$BATS_TEST_TMPDIR/bin/gaia"
 
@@ -45,6 +46,7 @@ CLI
 printf '%s\n' "$*" >>"$STUB_DIR/gh-log"
 case "$*" in
   "api --paginate repos/owner/name/issues?labels=tech-debt&state=open"*)
+    [ -z "${STUB_LIST_READ_FAILS:-}" ] || exit 1
     [ ! -e "$STUB_DIR/open.json" ] || cat "$STUB_DIR/open.json"
     ;;
   "api repos/owner/name/milestones"*)
@@ -52,7 +54,9 @@ case "$*" in
     printf '%b' "${STUB_MILESTONES-2.4.0\n2.10.0\n2.9.1\nBacklog\n}"
     ;;
   "issue view "*) cat "$STUB_DIR/body-$3" ;;
+  "issue close "*) [ -z "${STUB_CLOSE_FAILS:-}" ] || exit 1 ;;
   "issue edit "*"--body-file "*)
+    [ "$3" != "${STUB_EDIT_FAILS:-}" ] || exit 1
     previous=""
     for argument in "$@"; do
       [ "$previous" = --body-file ] && cp "$argument" "$STUB_DIR/edited-$3"
@@ -125,6 +129,61 @@ write_report() {
   grep -qF -- '**Line count:** `.gaia/hooks/grown.sh` is 420 lines' "$STUB/edited-41"
   # The closed duplicate drops its key, so the dedup check cannot match it later.
   [ "$(cat "$STUB/edited-52")" = 'Second.' ]
+}
+
+@test "duplicates are picked by the dedup identity, including a filed issue the list does not show yet" {
+  jq -n '{findings: [{rule_id: "authoring.harness.max-lines", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning"}]}' >"$STUB/report.json"
+  printf 'filed 55\n' >"$STUB/answer-grown.sh"
+  local other_class='<!-- gaia-debt-key: v1 class=maintainability/size path=.gaia/hooks/grown.sh line=1 -->'
+  local first_key='<!-- gaia-debt-key: v1 class=holistic/unclassified path=.gaia/hooks/doubled.sh line=1 -->'
+  local second_key='<!-- gaia-debt-key: v1 class=holistic/unclassified path=.gaia/hooks/grown.sh line=1 -->'
+  # 30 names the file only in a second key, so it is another file's split issue.
+  jq -n --arg other "$other_class" --arg first "$first_key" --arg second "$second_key" \
+    '[{number: 41, body: $other}, {number: 30, body: ($first + "\n" + $second)}]' >"$STUB/open.json"
+  printf 'First.\n' >"$STUB/body-41"
+  printf '%s\nNew.\n%s\n' "$second_key" "$first_key" >"$STUB/body-55"
+
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$output" = 'matched 41 .gaia/hooks/grown.sh' ]
+  grep -qx 'issue close 55 --repo owner/name --reason not planned --comment duplicate of #41' "$STUB/gh-log"
+  [ "$(grep -c '^issue close ' "$STUB/gh-log")" -eq 1 ]
+  # No key is left behind: the next one down would become the one dedup reads.
+  [ "$(cat "$STUB/edited-55")" = 'New.' ]
+}
+
+@test "a failed reconcile fails the run and never leaves a duplicate closed with its key, or open without it" {
+  jq -n '{findings: [{rule_id: "authoring.harness.max-lines", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning"}]}' >"$STUB/report.json"
+  printf 'filed 52\n' >"$STUB/answer-grown.sh"
+  local key='<!-- gaia-debt-key: v1 class=holistic/unclassified path=.gaia/hooks/grown.sh line=1 -->'
+  jq -n --arg key "$key" '[{number: 41, body: $key}]' >"$STUB/open.json"
+  printf 'First.\n' >"$STUB/body-41"
+  printf '%s\nSecond.\n' "$key" >"$STUB/body-52"
+
+  # A grep that errors on the key strip, as on a full disk.
+  local real_grep
+  real_grep="$(command -v grep)"
+  mkdir -p "$BATS_TEST_TMPDIR/broken-grep"
+  printf '#!/usr/bin/env bash\n[ "$1" != -vF ] || exit 2\nexec %q "$@"\n' "$real_grep" >"$BATS_TEST_TMPDIR/broken-grep/grep"
+  chmod +x "$BATS_TEST_TMPDIR/broken-grep/grep"
+
+  local failure
+  for failure in STUB_LIST_READ_FAILS=1 STUB_EDIT_FAILS=52 STUB_CLOSE_FAILS=1 "PATH=$BATS_TEST_TMPDIR/broken-grep:$PATH"; do
+    rm -f "$STUB/gh-log" "$STUB/edited-52"
+    run env "$failure" bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+    [ "$status" -eq 1 ] || { printf '%s: exit %s\n' "$failure" "$status" >&2; return 1; }
+    grep -qF -- 'could not reconcile duplicate split issues' <<<"$output" ||
+      { printf '%s: %s\n' "$failure" "$output" >&2; return 1; }
+    if [ "$failure" = STUB_CLOSE_FAILS=1 ]; then
+      [ "$(cat "$STUB/edited-52")" = "$(cat "$STUB/body-52")" ] || { printf '%s: key not restored\n' "$failure" >&2; return 1; }
+    else
+      # The line count may still be written to it; its key stays either way.
+      [ ! -e "$STUB/edited-52" ] || grep -qF -- "$key" "$STUB/edited-52" ||
+        { printf '%s: key stripped\n' "$failure" >&2; return 1; }
+      grep -q '^issue close ' "$STUB/gh-log" && { printf '%s: closed with its key\n' "$failure" >&2; return 1; }
+    fi
+  done
+  true
 }
 
 @test "any outcome other than filed or matched fails the run and edits nothing for that file" {
@@ -229,7 +288,8 @@ GIT
   chmod +x "$BATS_TEST_TMPDIR/bin/git"
 
   mkdir -p "$WORK_REPO/.gaia/scripts"
-  cp "$SCRIPTS/harness-split-issues.sh" "$SCRIPTS/file-tech-debt.sh" "$SCRIPTS/debt-list-lib.sh" "$WORK_REPO/.gaia/scripts/"
+  cp "$SCRIPTS/harness-split-issues.sh" "$SCRIPTS/file-tech-debt.sh" "$SCRIPTS/debt-list-lib.sh" \
+    "$SCRIPTS/debt-dedup.sh" "$WORK_REPO/.gaia/scripts/"
   write_report
   printf 'filed 41\n' >"$STUB/answer-grown.sh"
   printf 'matched 7\n' >"$STUB/answer-doubled.sh"
