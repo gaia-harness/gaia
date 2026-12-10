@@ -138,8 +138,8 @@ setup() {
 # becomes a command substitution's value; an opener continued from the line
 # above; a heredoc no delimiter closes; a later heredoc to a shell; a quote
 # in another heredoc's body, which the shell ignores, ahead of a real quoted
-# span; and a case arm whose `)`, or a subshell or brace group whose `fi`
-# argument, would balance a count of open compound commands.
+# span; and a case arm whose closing parenthesis, or a subshell or brace
+# group whose `fi` argument, would balance a count of open compound commands.
 # bats test_tags=protected
 @test "a cat heredoc body is dropped only when it is inert" {
   local shell line write='rm -f .gaia/scripts/autonomy-lib.sh'
