@@ -236,10 +236,6 @@ export const applyDispositions = async (
     if (finding !== undefined) {
       // eslint-disable-next-line no-await-in-loop -- disputes are settled one at a time, each its own refuter call
       await applyEntry(session, finding, {committedPaths, entry});
-
-      if (finding.outcome === 'fixed') {
-        session.context.state.unreadFixIds.push(finding.id);
-      }
     }
   }
 };
@@ -303,7 +299,6 @@ export const commitAndPush = async (
   record.after = gitText(session.context, 'rev-parse', 'HEAD');
   record.isCommitted = true;
   record.outcome = 'committed';
-  session.context.state.isFixUnreviewed = true;
 
   excludeUntracked(session.context);
 

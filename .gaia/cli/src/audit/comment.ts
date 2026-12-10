@@ -47,7 +47,6 @@ import type {
   TestValueRecord,
 } from './state.js';
 import {appendEvent, findingOutcomes} from './state.js';
-import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
 
@@ -68,12 +67,6 @@ export type AuditSummary = {
   isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
-  /** A fix commit no review read; see `AuditState`. */
-  isFixUnreviewed?: boolean;
-  /** A PR review ran in this run; see `AuditState`. */
-  isPrReviewed?: boolean;
-  /** This head's changes have been reviewed; see `AuditState`. */
-  isReviewed?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;
@@ -81,12 +74,8 @@ export type AuditSummary = {
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
-  /** The head this run's PR review read; see `AuditState`. */
-  prReviewedHead?: string;
   reason: string;
   requirements: readonly Requirement[];
-  /** The head the last finished review read; see `AuditState`. */
-  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: readonly string[];
@@ -99,10 +88,6 @@ export type AuditSummary = {
   stoppingFindings: readonly Finding[];
   tests: readonly string[];
   testValue: TestValueRecord | undefined;
-  /** The tier the run planned; undefined is full. */
-  tier?: TierPlan;
-  /** Fixed ids no review has read; see `AuditState`. */
-  unreadFixIds?: readonly string[];
   verdict: RecordVerdict;
   wallSeconds: number;
 };

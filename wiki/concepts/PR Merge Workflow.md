@@ -98,7 +98,7 @@ Run the main checkout's bundle, never the audited branch's: the bundle is the dr
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
 
-Put text a maintainer approved word for word in a `## Approved wording` section of the PR body before the run: the fixer receives it verbatim, and a fix that would remove it is reset and parks the run. A rerun on a later head reviews only what changed since the newest record on an ancestor head when it can ([[Audit Driver#Reruns]]).
+Put text a maintainer approved word for word in a `## Approved wording` section of the PR body before the run: the fixer receives it verbatim, and a fix that would remove it is reset and parks the run.
 
 Run it in the background with its output redirected to a log, and wait for the notification that it exited: it takes a while, CI wait included, so never poll it by hand. Then read the log's last line, `audit <verdict> head <sha>`:
 

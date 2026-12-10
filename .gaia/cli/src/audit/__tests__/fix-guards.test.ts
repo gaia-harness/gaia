@@ -18,18 +18,9 @@ import {
   fixTreeChecks,
   proseOnlyCheck,
 } from '../fix-guards.js';
-import {runFix} from '../fix.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {ok} from './fake-effects.js';
-import {
-  finding,
-  fixer,
-  flowContext,
-  newWorld,
-  scriptedCalls,
-  worldEffects,
-} from './fix-world.js';
+import {finding} from './fix-world.js';
 
 const APPROVED_SENTENCE =
   'The audit reviews only what changed since its last record.';
@@ -236,22 +227,20 @@ describe('approvedWordingCheck', () => {
   });
 });
 
-const notInstruction = (): boolean => false;
-
 const checkAll = (label: string): (string | undefined)[] =>
-  fixTreeChecks(context(''), label).map((check) => check(context(''))?.message);
+  fixTreeChecks(label).map((check) => check(context(''))?.message);
 
 describe('proseOnlyCheck', () => {
   test('passes a comment-only edit', () => {
     write('src/a.ts', 'export const a = 1; // the first\n');
 
-    expect(proseOnlyCheck(notInstruction)(context(''))).toBeUndefined();
+    expect(proseOnlyCheck(context(''))).toBeUndefined();
   });
 
   test('refuses a code edit', () => {
     write('src/a.ts', 'export const a = 2; // one\n');
 
-    expect(proseOnlyCheck(notInstruction)(context(''))?.guard).toEqual({
+    expect(proseOnlyCheck(context(''))?.guard).toEqual({
       kind: 'needs-code',
       why: 'src/a.ts changes code',
     });
@@ -260,12 +249,12 @@ describe('proseOnlyCheck', () => {
   test('refuses a file mode change with no content change', () => {
     chmodSync(path.join(root, 'src/a.ts'), 0o755);
 
-    expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
+    expect(proseOnlyCheck(context(''))?.message).toContain(
       'src/a.ts changes its file mode'
     );
   });
 
-  test("the prose loop's fix is held to prose in any tier, other fixes are not", () => {
+  test("the prose loop's fix is held to prose, other fixes are not", () => {
     write('src/a.ts', 'export const a = 2; // one\n');
 
     expect(checkAll('prose')).toContain(
@@ -274,16 +263,13 @@ describe('proseOnlyCheck', () => {
     expect(checkAll('review').filter(Boolean)).toEqual([]);
   });
 
-  test("a full run's prose fix passes a comment in a file the proof cannot read", () => {
+  test("the prose loop's fix passes a provably comment-only JSX edit", () => {
     write('src/view.tsx', '// one\nexport const view = <p />;\n');
     git('add', '-A');
     git('commit', '-q', '-m', 'view');
     write('src/view.tsx', '// the view\nexport const view = <p />;\n');
 
     expect(checkAll('prose').filter(Boolean)).toEqual([]);
-    expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
-      'src/view.tsx holds JSX'
-    );
   });
 
   test.each([
@@ -309,7 +295,7 @@ describe('proseOnlyCheck', () => {
       '.claude/settings.json is not a file whose comments the proof reads',
     ],
   ])(
-    "a full run's prose fix is refused for %s",
+    "the prose loop's fix is refused for %s",
     (_kind, file, before, after, why) => {
       write(file, before);
       git('add', '-A');
@@ -322,116 +308,10 @@ describe('proseOnlyCheck', () => {
     }
   );
 
-  // `refusal` is empty where the fix commits.
-  test.each([
-    [
-      'delta',
-      '.claude/settings.json',
-      '{"allow": []}\n',
-      '{"allow": ["Bash"]}\n',
-      '.claude/settings.json is not a file whose comments the proof reads',
-    ],
-    [
-      'full',
-      '.claude/settings.json',
-      '{"allow": []}\n',
-      '{"allow": ["Bash"]}\n',
-      '.claude/settings.json is not a file whose comments the proof reads',
-    ],
-    [
-      'delta',
-      'src/view.tsx',
-      '// one\nexport const view = <p />;\n',
-      '// one\nexport const view = <b />;\n',
-      'src/view.tsx holds JSX',
-    ],
-    [
-      'full',
-      'src/view.tsx',
-      '// one\nexport const view = <p />;\n',
-      '// one\nexport const view = <b />;\n',
-      'src/view.tsx holds JSX',
-    ],
-    [
-      'delta',
-      'src/view.tsx',
-      'export const view = (\n  <p>\n    // one\n  </p>\n);\n',
-      'export const view = (\n  <p>\n    // two\n  </p>\n);\n',
-      'src/view.tsx holds JSX',
-    ],
-    [
-      'full',
-      'src/view.tsx',
-      'export const view = (\n  <p>\n    // one\n  </p>\n);\n',
-      'export const view = (\n  <p>\n    // two\n  </p>\n);\n',
-      'src/view.tsx holds JSX',
-    ],
-    [
-      'delta',
-      'src/view.tsx',
-      '// one\nexport const view = <p />;\n',
-      '// the view\nexport const view = <p />;\n',
-      '',
-    ],
-    [
-      'full',
-      'src/view.tsx',
-      '// one\nexport const view = <p />;\n',
-      '// the view\nexport const view = <p />;\n',
-      '',
-    ],
-  ] as const)(
-    "a %s run's prose fix of %s from %j to %j commits only when provably comment only",
-    async (tier, file, before, after, refusal) => {
-      const world = newWorld();
-      const effects = worldEffects(world);
-      const {call} = scriptedCalls([fixer(world, effects, {changes: [file]})]);
-      const flow = flowContext(effects, call);
-      const {files, run, runs} = effects;
-
-      files.set(`/tree/${file}`, after);
-
-      effects.run = (command, args, options) => {
-        if (command === 'git' && args.includes('status')) {
-          return ok(world.changed.map((changed) => ` M ${changed}\0`).join(''));
-        }
-
-        return command === 'git' && args.includes(`HEAD:${file}`) ?
-            ok(before)
-          : run(command, args, options);
-      };
-      flow.state.tier = {
-        ancestor: 'a'.repeat(40),
-        isPrReviewed: true,
-        isSpecialistSeed: false,
-        paths: [file],
-        priorFindings: [],
-        reason: `a ${tier} run`,
-        tier,
-      };
-
-      const isRefused = refusal !== '';
-      const outcome = await runFix(flow, 'prose', [finding({file})]);
-
-      expect(outcome.abandoned?.message ?? '').toContain(refusal);
-      expect(outcome.abandoned === undefined).toBe(!isRefused);
-      expect(outcome.isCommitted).toBe(!isRefused);
-      expect(world.runs.filter((argv) => argv.includes('commit'))).toHaveLength(
-        isRefused ? 0 : 1
-      );
-      expect(world.runs.filter((argv) => argv.includes('push'))).toHaveLength(
-        isRefused ? 0 : 1
-      );
-      expect(
-        runs.filter((spawned) => spawned.args.includes('reset'))
-      ).toHaveLength(isRefused ? 1 : 0);
-    }
-  );
-
   test('refuses a new file, which the uncommitted listing includes', () => {
     write('src/b.ts', '// new\n');
 
-    expect(proseOnlyCheck(notInstruction)(context(''))?.message).toContain(
+    expect(proseOnlyCheck(context(''))?.message).toContain(
       'src/b.ts is added or deleted'
     );
   });

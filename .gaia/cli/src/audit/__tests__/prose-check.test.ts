@@ -146,24 +146,6 @@ describe('runProseCheck', () => {
       ]);
     }
   );
-
-  test('a merge base with no prompt parks the prose tier', async () => {
-    const {context} = contextAt('head-2', {findings: []}, false);
-
-    context.state.tier = {
-      ancestor: 'a'.repeat(40),
-      isPrReviewed: false,
-      isSpecialistSeed: false,
-      paths: ['src/a.ts'],
-      priorFindings: [],
-      reason: 'prose only since aaaaaaaaa',
-      tier: 'prose',
-    };
-
-    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
-      'has no prompt at the merge base'
-    );
-  });
 });
 
 // A tree at head-2 with the prompt and the lister present; `lister` answers the

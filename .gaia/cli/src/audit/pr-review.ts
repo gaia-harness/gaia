@@ -1,77 +1,20 @@
 /**
- * The PR review: one read-only reviewer over a bundle of the pull request,
- * with the brief standing in as its spec. Its findings take the same
+ * The PR review: one read-only reviewer over a bundle of the whole pull
+ * request, with the brief standing in as its spec. Its findings take the same
  * path as the code review's. A finding about the PR body stays in the list;
  * the fix step records it.
  */
 import path from 'node:path';
 import {AuditStop, readPrompt} from './model.js';
-import {markSecurityByFile, writeReviewScope} from './review-scope.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {callStep, git, makeTempDirectory, parseArray} from './step-helpers.js';
-import {branchChangesSince, carriedUnpublishedFiles} from './tier.js';
+import {callStep, makeTempDirectory, parseArray} from './step-helpers.js';
 
 const ATTEMPTS = 2;
 
 const script = (context: FlowContext, name: string): string =>
   path.join(context.machineryRoot, '.gaia/scripts', name);
-
-/**
- * A run whose ancestor chain already ran a PR review narrows the bundle to the
- * changes since the head that review read (the record's ancestor when no head
- * was kept); any other run reviews the whole pull
- * request. A delta that cannot be written leaves the whole bundle.
- */
-const narrowToDelta = (context: FlowContext, bundle: string): void => {
-  const plan = context.state.tier;
-  // A delta seeded by a record whose chain ran a PR review, else the older
-  // specialist record the plan found.
-  const since =
-    plan?.tier === 'delta' && plan.isPrReviewed ?
-      {...plan, ancestor: plan.prReviewedHead ?? plan.ancestor}
-    : plan?.prReviewSince;
-
-  if (since === undefined) return;
-
-  // Read now, not at planning: the run's own fixes have committed since, and
-  // may have touched paths the plan did not list.
-  const paths = branchChangesSince(context, since.ancestor);
-
-  // With no path, the diff below would cover the whole range, base and all.
-  if (paths === undefined || paths.length === 0) return;
-
-  const scope = writeReviewScope(context, {
-    from: since.ancestor,
-    label: 'pr-review',
-    paths,
-    // The reviewer is never handed one that must stay unpublished.
-    priorFindings: since.priorFindings.filter(
-      (finding) => finding.unpublished !== true
-    ),
-    to: 'HEAD',
-  });
-  const delta =
-    scope === undefined ? undefined : (
-      context.effects.readFile(scope.contextFile)
-    );
-
-  if (delta === undefined) return;
-
-  const head = since.ancestor.slice(0, 9);
-
-  context.effects.writeFile(path.join(bundle, 'diff.patch'), delta);
-  context.effects.writeFile(
-    path.join(bundle, 'changed-files.txt'),
-    `${paths.join('\n')}\n`
-  );
-  context.effects.appendFile(
-    path.join(bundle, 'spec.md'),
-    `\n\nThis review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.\n`
-  );
-  logEvent(context, {kind: 'pr-review-narrowed', since: head});
-};
 
 const buildBundle = (context: FlowContext, directory: string): string => {
   const bundle = path.join(directory, 'bundle');
@@ -98,7 +41,6 @@ const buildBundle = (context: FlowContext, directory: string): string => {
   const brief = context.effects.readFile(context.briefFile) ?? '';
 
   context.effects.writeFile(path.join(bundle, 'spec.md'), brief);
-  narrowToDelta(context, bundle);
 
   return bundle;
 };
@@ -201,9 +143,6 @@ const attemptReview = async (
 /** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   const directory = makeTempDirectory(context, 'the PR review');
-  // The head the bundle holds, which the record keeps for the next PR review.
-  const head = git(context, 'rev-parse', 'HEAD');
-  const reviewedHead = head.exitCode === 0 ? head.stdout.trim() : '';
   const bundle = await timeStage(context, 'PR review bundle', () =>
     buildBundle(context, directory)
   );
@@ -215,19 +154,7 @@ export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
     const raw = await attemptReview(context, {bundle, directory}, attempt);
 
     if (raw !== undefined) {
-      // It reads the same files on its own, so it can report a carried
-      // unpublished one again.
-      const findings = markSecurityByFile(
-        addFindings(context, 'pr-review', raw),
-        new Set(carriedUnpublishedFiles(context.state.tier))
-      );
-
-      // A review whose head `git rev-parse` could not read claims no coverage:
-      // the next one would start at this run's record and skip what led up to it.
-      if (reviewedHead !== '') {
-        context.state.isPrReviewed = true;
-        context.state.prReviewedHead = reviewedHead;
-      }
+      const findings = addFindings(context, 'pr-review', raw);
 
       logEvent(context, {findings: findings.length, kind: 'pr-review'});
 

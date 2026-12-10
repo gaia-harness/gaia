@@ -16,12 +16,10 @@ import {
 import {buildBrief, DistillationStop} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
-import {runProseTier} from './prose-tier.js';
 import {runFlow, runStagesAfterAcceptedPark} from './run.js';
 import type {FlowContext} from './state.js';
 import {appendEvent} from './state.js';
 import {git} from './step-helpers.js';
-import {planTier, recordFor} from './tier.js';
 import type {AuditFlow} from './index.js';
 
 // Read at the merge base, like the rest of the machinery: a branch that
@@ -100,21 +98,6 @@ export const auditFlow: AuditFlow = async (session) => {
     // Every accept on this head, so one an earlier park of it collected still
     // reaches the record and the comment.
     state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
-    // A park offers accepts only for what a review of this head led to.
-    state.isReviewed = true;
-
-    // This run republishes the head's record, so fix commits the parked run
-    // left unread must stay marked.
-    const unreadSince = recordFor(
-      acceptContext,
-      preflight.preAuditHead
-    )?.reviewed_head;
-
-    if (unreadSince !== undefined) {
-      state.isFixUnreviewed = true;
-      state.reviewedHead = unreadSince;
-    }
-
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
       kind: 'accepted-park',
@@ -184,22 +167,9 @@ export const auditFlow: AuditFlow = async (session) => {
 
   const flow = options.isSpecialist ? runFlow : runDefaultFlow;
 
-  if (accepted === undefined) {
-    state.tier = planTier(context, options.recordedDriver ?? options.driver, {
-      isSpecialist: options.isSpecialist,
-    });
-    appendEvent(effects, preflight.auditFolder, {
-      kind: 'tier',
-      reason: state.tier.reason,
-      tier: state.tier.tier,
-    });
-  }
-
   try {
     await (accepted === undefined ?
-      state.tier?.tier === 'prose' ?
-        runProseTier(context)
-      : flow(context)
+      flow(context)
     : runStagesAfterAcceptedPark(context));
   } finally {
     releaseExcluded(context);

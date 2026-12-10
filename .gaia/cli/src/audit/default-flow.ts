@@ -20,11 +20,9 @@ import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
 import {runFlow} from './run.js';
-import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {widenedPlan} from './tier.js';
 import {runWorthiness} from './worthiness.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
@@ -66,28 +64,6 @@ const escalate = async (
   const reason = `audit, then specialist: ${reasons.join('; ')}`;
 
   logEvent(context, {kind: 'escalated', reasons});
-
-  // The default run planned its delta before anyone knew a specialist would
-  // run, and a specialist has read nothing a default run reviewed.
-  const {state} = context;
-  const {tier} = state;
-
-  if (tier !== undefined && tier.tier !== 'full' && !tier.isSpecialistSeed) {
-    const widened = widenedPlan(
-      tier,
-      'escalated from a record no specialist audit wrote'
-    );
-
-    state.tier = widened;
-    // Not the whole scope: its paths and findings would bloat the event log.
-    logEvent(context, {
-      ancestor: widened.prReviewSince?.ancestor,
-      kind: 'tier',
-      reason: widened.reason,
-      tier: widened.tier,
-    });
-  }
-
   await steps.runSpecialistFlow(context, {
     ...flowSteps,
     routeAudit: () => ({reason, route: 'specialist'}),
@@ -160,11 +136,10 @@ export const runDefaultFlow = async (
 
   // Its own step name: an escalated specialist flow runs its own `review`
   // step, whose call files would otherwise overwrite these.
-  const {range, scope} = firstReviewRange(context);
   const findings = await steps.runReview(
     context,
-    {label: 'Review', scope, step: 'first-review'},
-    range
+    {label: 'Review', step: 'first-review'},
+    `${context.base}...HEAD`
   );
   const open = findings.filter((finding) => finding.outcome === 'open');
 

@@ -8,12 +8,9 @@ import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
-import {markSecurityByFile} from './review-scope.js';
-import type {ReviewScope} from './review-scope.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
 import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
-import {carriedUnpublishedFiles, DELTA_PROMPT} from './tier.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -115,7 +112,8 @@ const changedPathsOf = (
 
 const reviewPrompt = (
   context: FlowContext,
-  {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
+  step: string,
+  range: string
 ): string => {
   const {briefFile, hasRequirements} = context;
   const checklists = matchedChecklists(
@@ -133,14 +131,6 @@ const reviewPrompt = (
       ]
     : []),
     readPrompt(context, 'review', {}).trim(),
-    ...(scope === undefined ?
-      []
-    : [
-        readPrompt(context, DELTA_PROMPT, {
-          CONTEXT_FILE: scope.contextFile,
-          PRIOR_FINDINGS_FILE: scope.priorFindingsFile,
-        }).trim(),
-      ]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -256,34 +246,13 @@ export const addFindings = (
   return added;
 };
 
-// The files of the run's security findings, every one but the refuted, as
-// `fixReviewFindings` hands them to a scoped review, and of the unpublished
-// ones an earlier record carried. A review, scoped or whole, can report one of
-// those again, and the model's own `security` echo is not trusted to keep it
-// unpublished, so any finding in such a file is marked security: over-marking
-// keeps a finding local, which is the safe direction.
-const handedSecurityFiles = (context: FlowContext): Set<string> => {
-  const {findings, tier} = context.state;
-
-  return new Set([
-    ...findings
-      .filter((finding) => finding.isSecurity && finding.outcome !== 'refuted')
-      .map((finding) => finding.file),
-    ...carriedUnpublishedFiles(tier),
-  ]);
-};
-
-/**
- * Reviews `range` once, retrying an unreadable answer once before parking;
- * with a scope, only its hunks and the findings it re-checks.
- */
+/** Reviews `range` once, retrying an unreadable answer once before parking. */
 export const runReview = async (
   context: FlowContext,
-  {label, scope, step}: {label: string; scope?: ReviewScope; step: string},
+  {label, step}: {label: string; step: string},
   range: string
 ): Promise<Finding[]> => {
-  const prompt = reviewPrompt(context, {range, scope, step});
-  const securityFiles = handedSecurityFiles(context);
+  const prompt = reviewPrompt(context, step, range);
   const attempts = [
     {label, step},
     {label: `${label} (retry)`, step: `${step}-retry`},
@@ -303,21 +272,7 @@ export const runReview = async (
     const raw = result.isOk ? lastJsonArray(result.result) : undefined;
 
     if (raw !== undefined) {
-      const findings = markSecurityByFile(
-        addFindings(context, step, raw),
-        securityFiles
-      );
-
-      context.state.isReviewed = true;
-      context.state.isFixUnreviewed = false;
-      context.state.unreadFixIds = [];
-
-      const head = git(context, 'rev-parse', 'HEAD');
-      const sha = head.stdout.trim();
-
-      if (head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha)) {
-        context.state.reviewedHead = sha;
-      }
+      const findings = addFindings(context, step, raw);
 
       logEvent(context, {
         bySeverity: Object.fromEntries(
@@ -327,7 +282,6 @@ export const runReview = async (
           ])
         ),
         findings: findings.length,
-        isScoped: scope !== undefined,
         kind: 'review',
         range,
         step,

@@ -23,7 +23,6 @@ import {
   settleLeftovers,
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
-import {firstReviewRange, fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 
@@ -56,11 +55,10 @@ const reviewFix = async (
   step: string,
   fix: FixOutcome
 ): Promise<Finding[]> => {
-  const {range, scope} = fixReviewRange(flow.context, step, fix);
   const found = await flow.steps.runReview(
     flow.context,
-    {label: 'Fix review', scope, step},
-    range
+    {label: 'Fix review', step},
+    `${fix.before}...${fix.after}`
   );
 
   await flow.steps.challengeFindings(flow.context, found);
@@ -346,11 +344,10 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
-  const {range, scope} = firstReviewRange(context);
   const findings = await steps.runReview(
     context,
-    {label: 'Review', scope, step: 'review'},
-    range
+    {label: 'Review', step: 'review'},
+    `${context.base}...HEAD`
   );
   const isLightDone =
     routed.route === 'light' && (await lightRoute(flow, findings));

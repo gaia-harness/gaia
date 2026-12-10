@@ -22,10 +22,8 @@ import {
   repositoryName,
   upsertSummaryComment,
 } from './publish-comments.js';
-import {tierFields} from './record-tier-fields.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
-import {mayHoldSecurityPark} from './security-park.js';
 import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
@@ -236,15 +234,7 @@ export const publishVerdict = (
       numberStopping(published.stoppingFindings)
     : [];
 
-  // Read before this run's first write replaces the head's record.
-  const hadSecurityPark = mayHoldSecurityPark(
-    {effects, mainRoot, pr},
-    published.head
-  );
-
   const record = (verdict: RecordVerdict, reason: string): void => {
-    const fields = tierFields(published, verdict);
-
     writeRecord(effects, mainRoot, {
       ...(published.accepted.length === 0 ?
         {}
@@ -254,17 +244,6 @@ export const publishVerdict = (
             reason: why,
           })),
         }),
-      ...fields,
-      // A run that was interrupted, reviewed nothing or left a fix unread may
-      // not clear a security park an earlier run recorded on this head.
-      ...((
-        hadSecurityPark &&
-        (verdict === 'interrupted' ||
-          fields.reviewed !== true ||
-          published.isFixUnreviewed === true)
-      ) ?
-        {security_park: true}
-      : {}),
       audit_folder: auditFolder,
       base,
       cost_usd: Number(totalCost(published).toFixed(2)),
@@ -304,15 +283,12 @@ export const publishVerdict = (
     writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);
   }
 
-  // A run with no unfixed security finding of its own erases the earlier record
-  // only when it reviewed the head and ran on no accepts: otherwise it would
-  // drop the park's record of the accepted ones, or the files the next run must
-  // keep unpublished, an unreadable record's included.
+  // A run on accepts that raised no unfixed security finding of its own would
+  // otherwise erase the park's record of the accepted ones.
   if (
     published.verdict !== 'interrupted' &&
-    (published.findings.some(isUnfixedSecurity) ||
-      (published.accepted.length === 0 &&
-        tierFields(published, published.verdict).reviewed === true))
+    (published.accepted.length === 0 ||
+      published.findings.some(isUnfixedSecurity))
   ) {
     writeSecurityRecord(
       {effects, mainRoot, pr},

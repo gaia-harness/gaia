@@ -230,7 +230,6 @@
     ".gaia/audit/prompts/pr-review.md": "owned",
     ".gaia/audit/prompts/prose-check.md": "owned",
     ".gaia/audit/prompts/review-brief.md": "owned",
-    ".gaia/audit/prompts/review-delta.md": "owned",
     ".gaia/audit/prompts/review.md": "owned",
     ".gaia/audit/prompts/security-writer-gate.md": "owned",
     ".gaia/audit/prompts/security-writer-refused.md": "owned",

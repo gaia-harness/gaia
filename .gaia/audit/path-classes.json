@@ -74,16 +74,6 @@
     ".node-version"
   ],
   "lightHardFull": ["apps/web/.storybook/**", "apps/web/dev-ports*.ts"],
-  "instruction": [
-    ".claude/**",
-    "**/.claude/**",
-    "**/CLAUDE.md",
-    "**/CLAUDE.local.md",
-    ".gaia/audit/prompts/**",
-    ".gaia/migrations/**",
-    ".gaia/templates/**/SKILL.md",
-    ".gaia/templates/**/references/**"
-  ],
   "specialist": [
     ".github/workflows/**",
     "**/package.json",

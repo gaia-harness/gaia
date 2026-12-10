@@ -1,7 +1,6 @@
 /**
- * The audit's quality gate tiers: the fix tier after every fix (the prose
- * tier instead in a prose-only run) and the final tier once before
- * worthiness, plus the advisory oracles. The steps and the
+ * The audit's quality gate tiers: the fix tier after every fix and the final
+ * tier once before worthiness, plus the advisory oracles. The steps and the
  * skip logic follow `wiki/decisions/Quality Gate.md`; this module owns which
  * steps each audit tier runs.
  */
@@ -18,8 +17,6 @@ export type GateResult = {
   logFile: string;
 };
 
-export type GateTier = 'final' | 'fix' | 'prose';
-
 type GateStep = {
   args: readonly string[];
   command: string;
@@ -28,6 +25,8 @@ type GateStep = {
   name: string;
   timeoutSeconds: number;
 };
+
+type GateTier = 'final' | 'fix';
 
 /**
  * The page's maintainer frontend filter: a path under these folders is not
@@ -65,29 +64,6 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     // shell-lint input), line-limit, the distribution checks, and a merge-base
     // re-run of each that fails.
     timeoutSeconds: 1800,
-  },
-];
-
-/**
- * A prose-only run's gate: what a wording change can break, the lint
- * (Markdown included) and the fitness lint's line limits and dead paths.
- */
-const proseTierSteps = (base: string): readonly GateStep[] => [
-  {args: ['lint'], command: 'pnpm', name: 'lint', timeoutSeconds: 900},
-  {
-    args: [
-      'fitness',
-      'check',
-      '--scope',
-      'all',
-      '--fail-on',
-      'error',
-      '--base',
-      base,
-    ],
-    command: '.gaia/cli/gaia',
-    name: 'fitness',
-    timeoutSeconds: 300,
   },
 ];
 
@@ -253,8 +229,6 @@ const tierSteps = (
   tier: GateTier,
   paths: readonly string[] | undefined
 ): readonly GateStep[] => {
-  if (tier === 'prose') return proseTierSteps(context.base);
-
   const isAffecting = isGateAffecting(context, tier, paths);
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];

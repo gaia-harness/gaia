@@ -10,7 +10,7 @@ tags: [decision, claude, audit]
 
 # Code Audit Team
 
-`.gaia/audit/path-classes.json` is the audit's one path-class definition: named glob classes that decide which changed paths are in audit scope, how a first audit routes, and when a re-audit must be full. It routes; it dispatches nothing. The review itself is `gaia audit run` ([[Audit Driver]]).
+`.gaia/audit/path-classes.json` is the audit's one path-class definition: named glob classes that decide which changed paths are in audit scope and how a first audit routes. It routes; it dispatches nothing. The review itself is `gaia audit run` ([[Audit Driver]]).
 
 ## Path classes
 
@@ -21,12 +21,11 @@ Each top-level key is one class, a list of globs:
 - `releaseSkip`: `audited` globs that stop claiming a file GAIA ships (manifest class `owned`) on a branch that changes `.gaia/VERSION`, so applying a GAIA release does not audit GAIA's own files.
 - `app`: application paths.
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
-- `instruction`: instruction prose; a wiki page an instruction file names by path counts too, derived when the audit runs.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 
-Two classes are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). Readers take both from their owners. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]), and a change to a protected or enforcement path makes a re-audit full.
+Two classes are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). Readers take both from their owners. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]).
 
 ## Labels
 

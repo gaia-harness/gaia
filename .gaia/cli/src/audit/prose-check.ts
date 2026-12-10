@@ -231,18 +231,9 @@ const check = async (
 };
 
 /** Why a prose fix that committed nothing parks the run. */
-const uncommittedReason = (
-  context: FlowContext,
-  {abandoned}: FixOutcome
-): string => {
+const uncommittedReason = ({abandoned}: FixOutcome): string => {
   if (abandoned?.guard?.kind === 'needs-code') {
-    // A full or delta run is already on the full audit path.
-    const fullPath =
-      context.state.tier?.tier === 'prose' ?
-        ', so it needs the full audit path'
-      : '';
-
-    return `the prose fix needs a code change${fullPath}: ${abandoned.guard.why}`;
+    return `the prose fix needs a code change: ${abandoned.guard.why}`;
   }
 
   return abandoned === undefined ?
@@ -292,7 +283,7 @@ export const proseLoop = async (
       found
     );
 
-    if (!fix.isCommitted) throw park(uncommittedReason(context, fix));
+    if (!fix.isCommitted) throw park(uncommittedReason(fix));
 
     // eslint-disable-next-line no-await-in-loop -- the gate reads the fix just committed
     await gate(fix, `final-${step}`);

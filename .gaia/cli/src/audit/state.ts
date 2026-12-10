@@ -10,7 +10,6 @@ import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import type {SpecialistAuditSignal} from './signal.js';
-import type {TierPlan} from './tier.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -43,27 +42,6 @@ export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
 const auditRoutes = ['default', 'light', 'specialist'] as const;
 
-/**
- * How much of the branch a run reviews: all of it, only the changes since an
- * earlier record's head, or those changes proven prose only.
- */
-export const auditTiers = ['full', 'delta', 'prose'] as const;
-
-/** A finding a record carries forward for the next run to re-check. */
-export const recordFindingSchema = z.strictObject({
-  file: z.string(),
-  line: z.number().int().optional(),
-  severity: z.literal(severities),
-  summary: z.string(),
-  /**
-   * Marked security only because its file held a security finding: re-checked
-   * by the next run, and still never published.
-   */
-  unpublished: z.literal(true).optional(),
-});
-
-export type RecordFinding = z.infer<typeof recordFindingSchema>;
-
 /** The routes a record carries: `none` when the audit stopped before routing. */
 export const recordRoutes = [...auditRoutes, 'none'] as const;
 
@@ -86,8 +64,6 @@ export type Finding = {
   id: string;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
-  /** `isSecurity` came from its file alone, not from the reviewer. */
-  isSecurityByFile?: boolean;
   line?: number;
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
@@ -180,14 +156,8 @@ export type AuditState = {
    * person's accepts may clear the head with nothing run again.
    */
   isEveryStageRun: boolean;
-  /** A fix committed after the last finished review, so none read that commit. */
-  isFixUnreviewed?: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
-  /** A PR review ran in this run. */
-  isPrReviewed?: boolean;
-  /** This head's changes have been reviewed; see the record's `reviewed`. */
-  isReviewed?: boolean;
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.
@@ -195,11 +165,7 @@ export type AuditState = {
   isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
-  /** The head this run's PR review read. */
-  prReviewedHead?: string;
   requirements: Requirement[];
-  /** The head the last finished review read. */
-  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: string[];
@@ -213,10 +179,6 @@ export type AuditState = {
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
   testValue: TestValueRecord | undefined;
-  /** The tier the run planned before its first review; undefined is full. */
-  tier: TierPlan | undefined;
-  /** Ids a committed fix claims to have fixed since the last finished review. */
-  unreadFixIds: string[];
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
@@ -270,8 +232,6 @@ export const emptyAuditState = (): AuditState => ({
   stageTimings: [],
   tests: [],
   testValue: undefined,
-  tier: undefined,
-  unreadFixIds: [],
 });
 
 /** Everything a flow step reads: one audit's facts, its calls and its state. */

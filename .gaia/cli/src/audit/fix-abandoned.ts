@@ -1,6 +1,6 @@
 /**
  * What a check on the fixed tree refused: approved wording the fix changed,
- * or, in a prose-only run, an edit that is not prose only.
+ * or, in the prose loop's fix, an edit that is not prose only.
  */
 export type FixGuardFailure =
   | {kind: 'approved-wording'; lines: readonly string[]}
