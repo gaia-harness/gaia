@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
-# Tests for has_write_spelling in .claude/hooks/lib/audit-loop-write-scan.sh,
-# the fallback write reading the audit-loop write guard and the autonomy gate's
-# Bash arm share: a scrub that cannot run must read as a write, never as clean.
+# Tests for the write readings the audit-loop, settings and manifest write
+# guards and the autonomy gate's Bash arm share: a scan, split or read that
+# cannot run must read as a write or refuse the call, never read as clean.
 #
 # A sed that fails after printing part of its output, and one that prints
 # nothing, stand in for a scrub that could not run (no sed on PATH, a
@@ -11,6 +11,7 @@
 
 setup() {
   LIBRARIES=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks/lib" && pwd)
+  HOOKS="${LIBRARIES%/lib}"
   STUBS=('sed() { echo ls; return 1; }' 'sed() { cat >/dev/null; }')
 }
 
@@ -105,4 +106,95 @@ setup() {
     gaia_bash_command_writes_target "ls src" never && echo write
     echo done' _ "$LIBRARIES"
   [ "$output" = 'done' ]
+}
+
+# A tr function that fails after printing, and one that prints nothing, stand
+# in for a segment split that could not run.
+TR_STUBS=('tr() { echo ls; return 1; }' 'tr() { cat >/dev/null; }')
+
+# bats test_tags=protected
+@test "a segment split that cannot run reads as a guarded script and as setting CLAUDE_CONFIG_DIR" {
+  local shell stub
+  for shell in /bin/bash "$(command -v bash)"; do
+    for stub in "${TR_STUBS[@]}"; do
+      echo "case: $shell, $stub"
+      run "$shell" -c '. "$1/audit-loop-write-scan.sh"; . "$1/hook-only-scripts-guard.sh"; eval "$2"
+        runs_guarded_script "echo audit-loop-grant.sh" && echo "kind=$SCRIPT_KIND"' _ "$LIBRARIES" "$stub"
+      [ "$output" = kind=unread ] || return 1
+      run "$shell" -c '. "$1/audit-loop-write-scan.sh"; . "$1/rate-limits-guard.sh"; eval "$2"
+        gaia_rate_limits_guard_sets_config_dir "grep CLAUDE_CONFIG_DIR= .gaia/scripts/rate-limits.sh"' _ "$LIBRARIES" "$stub"
+      [ "$status" -eq 0 ] || return 1
+    done
+    # With tr intact neither command runs a guarded script or sets the variable.
+    run "$shell" -c '. "$1/audit-loop-write-scan.sh"; . "$1/hook-only-scripts-guard.sh"; . "$1/rate-limits-guard.sh"
+      runs_guarded_script "echo audit-loop-grant.sh" && echo guarded
+      gaia_rate_limits_guard_sets_config_dir "grep CLAUDE_CONFIG_DIR= .gaia/scripts/rate-limits.sh" && echo sets
+      echo done' _ "$LIBRARIES"
+    [ "$output" = 'done' ] || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "the audit-loop guard denies a command whose segment split cannot run, with the unread reason" {
+  local stub_directory="$BATS_TEST_TMPDIR/stubs" repository="$BATS_TEST_TMPDIR/repository" payload
+  mkdir -p "$stub_directory" "$repository"
+  printf '#!/bin/sh\nexit 1\n' >"$stub_directory/tr"
+  chmod +x "$stub_directory/tr"
+  git -C "$repository" init -q
+  payload=$(jq -nc --arg cwd "$repository" '{tool_name: "Bash", cwd: $cwd, tool_input: {command: "echo audit-loop-grant.sh"}}')
+  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/block-audit-loop-write.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision": "deny"'* ]]
+  [[ "$output" == *'could not read this command in full'* ]]
+}
+
+# bats test_tags=protected
+@test "a write check refuses a payload it cannot read, and the tier read counts a jq failure as a write" {
+  run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse "$2" test-hook; echo read' _ "$LIBRARIES" 'not json'
+  [ "$status" -eq 2 ]
+  [[ "$output" == 'BLOCKED: test-hook cannot read'* ]]
+  run bash -c '. "$1/hook-payload.sh"; gaia_hook_payload_read_or_refuse ""; echo read' _ "$LIBRARIES"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run bash "$HOOKS/block-settings-write.sh" <<<'not json'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *'BLOCKED: block-settings-write.sh cannot read'* ]]
+  run bash -c '. "$1/audit-loop-write-scan.sh"; . "$1/rate-limits-guard.sh"
+    gaia_rate_limits_guard_edits_tier .claude.json .claude.json "not json" && echo write
+    gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"x\"}}" && echo write
+    echo done' _ "$LIBRARIES"
+  [ "$output" = $'write\ndone' ]
+}
+
+# In gaia_autonomy_bash_gate, gaia_bash_command_writes_target's fail-closed
+# deny lands before the unread refusal and masks it, so the autonomy readings
+# are driven on their own and the gate runs with that check stubbed out.
+# bats test_tags=protected
+@test "on /bin/bash 3.2, the payload reader, the tier read and each autonomy reading still read, or mark the text unread" {
+  /bin/bash -c '(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 501 ))' || skip "/bin/bash 5.1+ passes small here-strings through a pipe"
+  local check expected limit
+  local -a checks=(
+    'gaia_hook_payload_read "{\"tool_name\":\"Bash\"}"; echo "tool=$GAIA_HOOK_TOOL_NAME"'
+    'gaia_rate_limits_guard_edits_tier .claude.json .claude.json "{\"tool_input\":{\"content\":\"organizationRateLimitTier\"}}" && echo tier'
+    '_GAIA_AUTONOMY_UNREAD=0; _gaia_autonomy_statement_gate "echo hi > out" never deny; echo "unread=$_GAIA_AUTONOMY_UNREAD"'
+    '_GAIA_AUTONOMY_UNREAD=0; _gaia_autonomy_plain_assignments "P=x"; echo "rc=$? unread=$_GAIA_AUTONOMY_UNREAD"'
+    '_gaia_autonomy_assigned_values_gate "P=x; echo hi > \$P" never deny; echo "rc=$?"'
+    'gaia_bash_command_writes_target() { return 1; }; gaia_autonomy_bash_gate "echo hi > out" never deny unverified; echo end'
+  )
+  local -a limited=('tool=Bash' 'tier' 'unread=1' 'rc=1 unread=1' 'rc=1' $'unverified\nend')
+  local -a unlimited=('tool=Bash' 'tier' 'unread=0' 'rc=0 unread=0' 'rc=0' 'end')
+  local index=0
+  for check in "${checks[@]}"; do
+    for limit in limited unlimited; do
+      if [ "$limit" = limited ]; then expected="${limited[$index]}"; else expected="${unlimited[$index]}"; fi
+      echo "case: $limit: $check"
+      run /bin/bash -c 'for library in hook-payload audit-loop-write-scan rate-limits-guard bash-write-target autonomy-statements autonomy-assignments; do
+          . "$1/$library.sh"; done
+        never() { return 1; }; deny() { echo denied; }; unverified() { echo unverified; }
+        if [ "$3" = limited ]; then ( trap "" XFSZ; ulimit -f 0; eval "$2" ) 2>/dev/null | cat; else eval "$2" 2>/dev/null; fi' _ "$LIBRARIES" "$check" "$limit"
+      [ "$output" = "$expected" ] || return 1
+    done
+    index=$((index + 1))
+  done
+  [ "$index" -eq "${#limited[@]}" ]
 }

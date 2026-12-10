@@ -56,9 +56,9 @@ if ! type gaia_bash_command_writes_target >/dev/null 2>&1; then
   printf 'BLOCKED: block-manifest-write.sh cannot load lib/bash-write-target.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# An empty or unreadable payload names nothing to guard, and the hook stands
-# down with status 0, as the per-field reads did for an empty payload.
-gaia_hook_payload_read "$payload" || exit 0
+# An empty payload names nothing to guard; one the reader cannot read is
+# refused, since it may name a protected write.
+gaia_hook_payload_read_or_refuse "$payload" block-manifest-write.sh
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
 DENY_MESSAGE="BLOCKED: .gaia/manifest.json is release-generated and lists only files GAIA ships; feature work never adds to it. /gaia-fitness reads it to tell GAIA's files from yours, so an added entry can mark your own file GAIA-shipped and put it beyond the heal, and /update-gaia replaces the file wholesale from the release, discarding the edit."

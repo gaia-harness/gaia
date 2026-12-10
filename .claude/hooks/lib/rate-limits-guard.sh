@@ -99,10 +99,13 @@ gaia_rate_limits_guard_runs_write() {
 # spelling after a blank or separator counts wherever it stands.
 gaia_rate_limits_guard_sets_config_dir() {
   local sets_re='(^|[[:space:];&|(])CLAUDE_CONFIG_DIR=' script_re='rate-limits\.sh([[:space:]"'\'';|&)<>]|$)'
-  local segment word command_seen
+  local segments segment word command_seen
   [[ "$1" =~ $sets_re ]] && [[ "$1" =~ $script_re ]] || return 1
   shell_scan "$1"
   [ "$SCAN_SOUND" -eq 1 ] || return 0
+  # A split without the `.` line tr leaves alone did not run, and counts.
+  segments=$(printf '%s\n.' "$SCAN_BARE" | LC_ALL=C tr ';&|()`' '\n') || return 0
+  [[ "$segments" == *$'\n.' ]] || return 0
   while IFS= read -r segment; do
     command_seen=''
     for word in $segment; do
@@ -118,7 +121,7 @@ gaia_rate_limits_guard_sets_config_dir() {
         sets) [[ $word == CLAUDE_CONFIG_DIR=* ]] && return 0 ;;
       esac
     done
-  done < <(printf '%s\n' "$SCAN_BARE" | tr ';&|()`' '\n')
+  done < <(printf '%s\n' "${segments%$'\n.'}")
   return 1
 }
 
@@ -129,7 +132,10 @@ gaia_rate_limits_guard_sets_config_dir() {
 # the path ends in `.claude.json`.
 gaia_rate_limits_guard_edits_tier() {
   [[ $1 == *.claude.json || $2 == *.claude.json ]] || return 1
-  jq -e --arg field "$GAIA_RATE_LIMITS_GUARD_TIER_FIELD" '[.tool_input | (.content, .new_string, (.edits[]?.new_string))] | map(select(type == "string")) | any(contains($field))' <<<"$3" >/dev/null 2>&1
+  local status=0
+  printf '%s' "$3" | jq -e --arg field "$GAIA_RATE_LIMITS_GUARD_TIER_FIELD" '[.tool_input | (.content, .new_string, (.edits[]?.new_string))] | map(select(type == "string")) | any(contains($field))' >/dev/null 2>&1 || status=$?
+  # jq -e exits 1 for false; any other status is a read that did not happen.
+  [ "$status" -ne 1 ]
 }
 
 # gaia_rate_limits_guard_writes_tier <command>: rc 0 when the command writes a
