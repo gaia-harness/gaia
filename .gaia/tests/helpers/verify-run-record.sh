@@ -135,7 +135,8 @@ verify_count_heavy_runs() {
         if ((parent[pid] in kinds) && kinds[parent[pid]] == kinds[pid]) continue
         totals[kinds[pid]]++
       }
-      printf "%d\t%d\t%d\n", totals[1], totals[2], totals[3]
+      # No rows means ps could not be read, which is not "no other run".
+      if (count > 0) printf "%d\t%d\t%d\n", totals[1], totals[2], totals[3]
     }'
 }
 
@@ -168,18 +169,29 @@ verify_stop_sampler() {
   verify_sampler_pid=""
 }
 
+# verify_collect_tool_versions: set verify_<tool>_version for each tool whose
+# version decides how long the steps take; empty when it cannot be read.
+verify_collect_tool_versions() {
+  verify_shellcheck_version="$(shellcheck --version 2>/dev/null | awk '$1 == "version:" { print $2 }')"
+  verify_node_version="$(node --version 2>/dev/null | head -n 1)"
+  verify_jq_version="$(jq --version 2>/dev/null | head -n 1)"
+  verify_git_version="$(git --version 2>/dev/null | head -n 1)"
+  verify_rsync_version="$(rsync --version 2>/dev/null | head -n 1)"
+}
+
 # verify_run_record_line <exit status>: the run record as one JSON line, from
-# the runner's globals and its step and sample files. A field that could not
-# be read is null.
+# the runner's globals and its step, failure and sample files. A field that
+# could not be read is null. The verdict is pass; fail (the run reached a
+# failing verdict); refused (exit 2 or 3, no check run); or killed (any other
+# ending: a signal, or an internal error that stopped the run before its
+# verdict, told apart by exit_status).
 verify_run_record_line() {
-  local exit_status="$1" verdict swapouts_end swapouts_delta="" steps_file samples_file
+  local exit_status="$1" verdict swapouts_end swapouts_delta="" steps_file samples_file failures_file
   case "$exit_status" in
     0) verdict=pass ;;
-    1) verdict=fail ;;
-    2) verdict=usage ;;
-    3) verdict=refused ;;
-    130 | 143) verdict=killed ;;
-    *) verdict="" ;;
+    2 | 3) verdict=refused ;;
+    1) if [ "${new_failure_count:-0}" -gt 0 ]; then verdict=fail; else verdict=killed; fi ;;
+    *) verdict=killed ;;
   esac
   swapouts_end="$(verify_swapouts)"
   if [ -n "${verify_swapouts_at_start:-}" ] && [ -n "$swapouts_end" ]; then
@@ -189,6 +201,8 @@ verify_run_record_line() {
   [ -n "$steps_file" ] && [ -f "$steps_file" ] || steps_file=/dev/null
   samples_file="${verify_samples_file:-}"
   [ -n "$samples_file" ] && [ -f "$samples_file" ] || samples_file=/dev/null
+  failures_file="${verify_failures_file:-}"
+  [ -n "$failures_file" ] && [ -f "$failures_file" ] || failures_file=/dev/null
   jq -n -c \
     --arg mode "$mode" \
     --arg branch "${verify_branch_name:-}" \
@@ -202,6 +216,12 @@ verify_run_record_line() {
     --arg cores "$(getconf _NPROCESSORS_ONLN 2>/dev/null)" \
     --arg os "$(uname -s 2>/dev/null)" \
     --arg bash_version "${BASH_VERSION:-}" \
+    --arg shellcheck_version "${verify_shellcheck_version:-}" \
+    --arg node_version "${verify_node_version:-}" \
+    --arg jq_version "${verify_jq_version:-}" \
+    --arg git_version "${verify_git_version:-}" \
+    --arg rsync_version "${verify_rsync_version:-}" \
+    --rawfile failures "$failures_file" \
     --arg load_start "${verify_load_at_start:-}" \
     --arg heavy_start "${verify_heavy_runs_at_start:-}" \
     --arg changed_paths "${verify_changed_path_count:-}" \
@@ -216,7 +236,8 @@ verify_run_record_line() {
     | ($load_start | number) as $load_at_start
     | ($sample_rows | map(.[0] | number)) as $load_samples
     | ($heavy_start | if . == "" then null else split("\t") | heavy end) as $heavy_at_start
-    | ([$heavy_at_start] + ($sample_rows | map(.[1:4] | heavy)) | map(select(. != null))) as $heavy_seen
+    | ([$heavy_at_start] + ($sample_rows | map(.[1:4] | if (.[0] // "") == "" then null else heavy end)) | map(select(. != null))) as $heavy_seen
+    | ($failures | lines | map({step: .[0], class: .[1], item: (.[2:] | join("\t"))})) as $failure_rows
     | {
         schema: 1,
         mode: $mode,
@@ -228,9 +249,10 @@ verify_run_record_line() {
         startup_seconds: ($startup | number),
         exit_status: ($exit_status | number),
         verdict: ($verdict | text),
-        steps: ($steps | lines | map({
-          name: .[0],
+        steps: ($steps | lines | map(.[0] as $step_name | {
+          name: $step_name,
           result: .[1],
+          failures: ($failure_rows | map(select(.step == $step_name) | {item, class})),
           seconds: (.[2] | number),
           cpu_user_seconds: (.[3] | number),
           cpu_system_seconds: (.[4] | number),
@@ -238,7 +260,14 @@ verify_run_record_line() {
             else {worktree_seconds: (.[5] | number), run_seconds: (.[6] | number), reproduced: (.[7] == "true")} end)
         })),
         host: {cores: ($cores | number), os: ($os | text)},
-        runner: {bash: ($bash_version | text)},
+        runner: {
+          bash: ($bash_version | text),
+          shellcheck: ($shellcheck_version | text),
+          node: ($node_version | text),
+          jq: ($jq_version | text),
+          git: ($git_version | text),
+          rsync: ($rsync_version | text)
+        },
         load_average_at_start: $load_at_start,
         load_average_peak: ([$load_at_start] + $load_samples | map(select(. != null)) | max),
         load_samples: $load_samples,

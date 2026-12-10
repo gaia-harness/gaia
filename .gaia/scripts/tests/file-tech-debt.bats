@@ -159,6 +159,11 @@ run_file() {
   run bash "$SCRIPT" file --finding "$FINDING" --outcome-file "$OUTCOMES" --repo owner/name "$@"
 }
 
+# run_file_split: run_file with stderr in $stderr, for a transient's diagnostic.
+run_file_split() {
+  run --separate-stderr bash "$SCRIPT" file --finding "$FINDING" --outcome-file "$OUTCOMES" --repo owner/name
+}
+
 # has_write_call: true when the stub log shows any gh write verb.
 has_write_call() {
   [ -f "$STUB/log" ] || return 1
@@ -472,7 +477,7 @@ assert_class_diverts() {
     'something nobody classified|transient|11'; do
     IFS='|' read -r message expected_word expected_status <<<"$entry"
     printf '%s\n' "$message" >"$STUB/probe-fail"
-    run bash "$SCRIPT" probe --repo owner/name
+    run --separate-stderr bash "$SCRIPT" probe --repo owner/name
     [ "$status" -eq "$expected_status" ] || { echo "$message: status $status"; return 1; }
     [ "$output" = "$expected_word" ] || { echo "$message: $output"; return 1; }
   done
@@ -500,7 +505,7 @@ assert_class_diverts() {
   run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
   [ "$status" -eq 10 ]
   rm -f "$STUB/list-probe-fail"
-  run env -u GITHUB_ACTIONS bash "$SCRIPT" probe --repo owner/name
+  run --separate-stderr env -u GITHUB_ACTIONS bash "$SCRIPT" probe --repo owner/name
   [ "$status" -eq 11 ]
   [ "$output" = transient ]
   printf '{"hasIssuesEnabled":true,"viewerPermission":"READ"}\n' >"$STUB/probe-view"
@@ -510,23 +515,41 @@ assert_class_diverts() {
   # A missing field is not a null one: it stays unclassified under Actions too,
   # and the filer writes nothing.
   printf '{"hasIssuesEnabled":true}\n' >"$STUB/probe-view"
-  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  run --separate-stderr env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
   [ "$status" -eq 11 ]
   [ "$output" = transient ]
   local actions
   for actions in true unset; do
     if [ "$actions" = true ]; then export GITHUB_ACTIONS=true; else unset GITHUB_ACTIONS; fi
-    run bash "$SCRIPT" probe --repo owner/name
+    run --separate-stderr bash "$SCRIPT" probe --repo owner/name
     [ "$status" -eq 11 ] || { echo "$actions: probe status $status"; return 1; }
     [ "$output" = transient ] || { echo "$actions: probe $output"; return 1; }
     reset_state
-    run_file
+    run_file_split
     [ "$status" -eq 0 ] || { echo "$actions: file status $status ($output)"; return 1; }
     [ "$output" = transient ] || { echo "$actions: file $output"; return 1; }
     [ "$(jq -r '.outcome' "$OUTCOMES")" = transient ] || { echo "$actions: outcome line"; return 1; }
     has_write_call && { echo "$actions: a gh write ran"; return 1; }
   done
   true
+}
+
+@test "a transient answer names the gh call and the error behind it on stderr" {
+  printf 'something nobody classified\n' >"$STUB/probe-fail"
+  run_file_split
+  [ "$output" = transient ]
+  grep -qF -- 'gh repo view: something nobody classified' <<<"$stderr" || { echo "$stderr"; return 1; }
+  rm -f "$STUB/probe-fail"
+  printf '{"hasIssuesEnabled":true,"viewerPermission":7}\n' >"$STUB/probe-view"
+  run --separate-stderr bash "$SCRIPT" probe --repo owner/name
+  [ "$output" = transient ]
+  grep -qF -- 'gh repo view: unclassified viewerPermission' <<<"$stderr" || { echo "$stderr"; return 1; }
+  rm -f "$STUB/probe-view"
+  : >"$STUB/list-fail"
+  reset_state
+  run_file_split
+  [ "$output" = transient ]
+  grep -qF -- 'gh api (tech-debt issues, open): ' <<<"$stderr" || { echo "$stderr"; return 1; }
 }
 
 @test "probe without --repo is a usage error" {
@@ -560,7 +583,7 @@ assert_class_diverts() {
 
 @test "a transient backend writes outcome transient, exits 0 and retains the finding" {
   printf 'HTTP 502\n' >"$STUB/probe-fail"
-  run_file
+  run_file_split
   [ "$status" -eq 0 ]
   [ "$output" = transient ]
   [ "$(jq -r '.outcome' "$OUTCOMES")" = transient ]

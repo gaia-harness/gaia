@@ -76,7 +76,8 @@ process_snapshot() {
   record_count_is 2
   last_record_has '.verdict == "fail" and .exit_status == 1'
   last_record_has '.steps[] | select(.name == "02-marker-strip") | .result == "fail" and .base_rerun.reproduced == false and (.base_rerun.run_seconds | type) == "number"'
-  last_record_has '.steps[] | select(.name == "shell-lint") | .result == "pass"'
+  last_record_has '.steps[] | select(.name == "shell-lint") | .result == "pass" and .failures == []'
+  last_record_has '.steps[] | select(.name == "02-marker-strip") | (.failures | length) > 0 and all(.failures[]; .class == "new" and (.item | length) > 0)'
 
   printf 'case: %s\n' "a refused branch run"
   printf 'dirty\n' >src/x-input.txt
@@ -103,9 +104,9 @@ process_snapshot() {
   check_pid="$(cat "$ready_file")"
   # The sampler is the runner's child whose own child is its interval sleep.
   snapshot="$(process_snapshot)"
-  sampler_sleep_pid="$(awk -v runner="$runner_pid" '
+  sampler_sleep_pid="$(awk -v runner="$runner_pid" -v check="$check_pid" '
     { parent[$1] = $2; command[$1] = $0 }
-    END { for (pid in parent) if (command[pid] ~ / sleep 30$/ && parent[parent[pid]] == runner) print pid }
+    END { for (pid in parent) if (pid != check && command[pid] ~ / sleep 30$/ && parent[parent[pid]] == runner) print pid }
   ' <<<"$snapshot")"
   sampler_pid="$(awk -v sleeper="$sampler_sleep_pid" '$1 == sleeper { print $2 }' <<<"$snapshot")"
   [ -n "$sampler_sleep_pid" ] && [ -n "$sampler_pid" ] || { printf 'no sampler found under %s\n%s\n' "$runner_pid" "$snapshot" >&2; kill -KILL "$runner_pid"; return 1; }
@@ -121,6 +122,29 @@ process_snapshot() {
   kill -0 "$sampler_pid" 2>/dev/null && { printf 'the sampler %s outlived the run\n' "$sampler_pid" >&2; return 1; }
   kill -0 "$sampler_sleep_pid" 2>/dev/null && { printf 'the sampler sleep %s outlived the run\n' "$sampler_sleep_pid" >&2; return 1; }
   true
+}
+
+@test "the record classes a failure main also has as pre-existing, and nulls what it could not read" {
+  fixture --no-branch
+  vhf_control 02-marker-strip "  - broken on main"
+  vhf_commit "main is broken"
+  vhf_branch
+  printf 'x two\n' >src/x-input.txt
+  vhf_commit "a change"
+  printf '#!/bin/sh\nexit 1\n' >"$VHF_SHIM/ps"
+  chmod +x "$VHF_SHIM/ps"
+
+  printf 'case: %s\n' "a pre-existing failure, with ps refused"
+  run_runner branch
+  [ "$status" -eq 0 ]
+  last_record_has '.steps[] | select(.name == "02-marker-strip") | .result == "pre-existing" and all(.failures[]; .class == "pre-existing") and (.failures | length) > 0'
+  last_record_has '.overlapping_heavy_runs == null'
+  last_record_has '(.runner.git | type) == "string" and (.runner.jq | type) == "string" and .runner.shellcheck == null'
+
+  printf 'case: %s\n' "no temporary directory"
+  run env TMPDIR="$BATS_TEST_TMPDIR/absent" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
+  [ "$status" -eq 2 ]
+  last_record_has '.verdict == "refused" and .exit_status == 2'
 }
 
 @test "an unwritable run record warns and leaves the exit status and the exit line unchanged" {

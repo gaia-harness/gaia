@@ -46,7 +46,7 @@
 # changes), nothing run. No flag and no environment variable skips a check.
 #
 # Run record: every branch and round run that gets past the argument, library
-# and checkout checks, whatever its exit after that (a refusal, a failure, INT or
+# and checkout checks, whatever its exit after that (a refusal, a failure, HUP, INT or
 # TERM included), appends one JSON line to
 #   <main-root>/.gaia/local/protected/verify-runs/runs.jsonl
 # from the EXIT trap, so every worktree's runs land in one file: the mode,
@@ -92,6 +92,7 @@ verify_finish() {
   exit "$exit_status_at_trap"
 }
 trap verify_finish EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -129,6 +130,7 @@ runner_directory="$(cd "$(dirname "$0")" && pwd -P)" || {
 for library_path in "$runner_directory/../scripts/main-root-lib.sh" \
   "$runner_directory/helpers/verify-harness-lib.sh" \
   "$runner_directory/helpers/verify-harness-base-lib.sh" \
+  "$runner_directory/helpers/verify-harness-modes-lib.sh" \
   "$runner_directory/helpers/verify-run-record.sh"; do
   if [ ! -f "$library_path" ]; then
     printf 'verify-harness: missing library %s\n' "$library_path" >&2
@@ -182,6 +184,7 @@ if [ "$mode" != push ]; then
   verify_load_at_start="$(verify_load_average)"
   verify_heavy_runs_at_start="$(verify_count_heavy_runs "$$")"
   verify_swapouts_at_start="$(verify_swapouts)"
+  verify_collect_tool_versions
 fi
 
 if [ "$mode" = branch ]; then
@@ -204,6 +207,8 @@ symlink_list_file="$run_temporary_directory/symlinks"
 base_worktree_map_file="$run_temporary_directory/base-worktrees"
 verify_steps_file="$run_temporary_directory/steps"
 verify_samples_file="$run_temporary_directory/samples"
+verify_failures_file="$run_temporary_directory/failures"
+: >"$verify_failures_file"
 : >"$worktree_list_file"
 : >"$symlink_list_file"
 : >"$base_worktree_map_file"
@@ -281,23 +286,7 @@ fi
 
 if [ -n "$release_bookkeeping" ]; then
   verify_report_merge_base HEAD "" && merge_base="$release_merge_base"
-  printf 'RELEASE  %s: the release consistency check replaces the full verification\n' "$release_bookkeeping"
-  release_output="$run_temporary_directory/release-manifest-check"
-  release_start_seconds="$SECONDS"
-  verify_step_begin
-  if (cd "$verified_root" && node .gaia/cli/gaia-maintainer release manifest --check) >"$release_output" 2>&1; then
-    printf 'PASS  release manifest --check (%ss)\n' "$((SECONDS - release_start_seconds))"
-    verify_step_end 'release manifest --check' pass
-  else
-    printf 'FAIL  release manifest --check (%ss)\n' "$((SECONDS - release_start_seconds))"
-    verify_print_raw_detail "$release_output"
-    printf '  reproduce: node .gaia/cli/gaia-maintainer release manifest --check\n'
-    new_failure_count=$((new_failure_count + 1))
-    verify_step_end 'release manifest --check' fail
-  fi
-  for release_skipped_step in shell-lint line-limit 'distribution checks'; do
-    verify_skip "$release_skipped_step" "release bookkeeping only"
-  done
+  verify_run_release_check "$release_bookkeeping"
 elif [ "$mode" = push ]; then
   pushed_count="${#pushed_shas[@]}"
   for pushed_sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
@@ -342,35 +331,7 @@ else
 
   # The round's change: shell-lint lints only its files.
   verify_round_delta_file=""
-  if [ "$mode" = round ]; then
-    if [ -n "$(verify_git diff --name-only HEAD -- 2>/dev/null)" ]; then
-      round_delta_arguments=(HEAD)
-      delta_description="uncommitted tracked changes against HEAD"
-    elif verify_git rev-parse -q --verify 'HEAD~1^{commit}' >/dev/null 2>&1; then
-      round_delta_arguments=(HEAD~1 HEAD)
-      delta_description="the HEAD commit"
-    else
-      round_delta_arguments=("$verify_empty_tree_object" HEAD)
-      delta_description="the root commit"
-    fi
-    verify_round_delta_file="$run_temporary_directory/round-delta"
-    if ! verify_git -c core.quotepath=false diff --name-only --no-renames -z \
-      ${round_delta_arguments[@]+"${round_delta_arguments[@]}"} -- >"$verify_round_delta_file" 2>/dev/null; then
-      # Fail wide: an unread delta lints the whole tree rather than nothing.
-      printf 'WARN  the round delta could not be read; shell-lint covers the whole tree\n'
-      verify_round_delta_file=""
-      : >"$run_temporary_directory/round-delta"
-    elif verify_delta_names_shell_lint_input "$verify_round_delta_file"; then
-      printf 'NOTE  the round delta changes an input of shell-lint'\''s own verdict; shell-lint covers the whole tree\n'
-      verify_round_delta_file=""
-    fi
-    delta_path_count=0
-    while IFS= read -r -d '' delta_path; do
-      delta_path_count=$((delta_path_count + 1))
-    done <"$run_temporary_directory/round-delta"
-    verify_changed_path_count="$delta_path_count"
-    printf 'DELTA  %s: %s path(s)\n' "$delta_description" "$delta_path_count"
-  fi
+  [ "$mode" = round ] && verify_prepare_round_delta
 
   # Without shellcheck the linter passes cannot run, but the folded guards
   # (the protected-test gate among them) need no linter and still run.

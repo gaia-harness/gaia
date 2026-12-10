@@ -166,7 +166,7 @@ vhf_init() {
   mkdir -p "$VHF_ROOT/.gaia/scripts" "$VHF_ROOT/.gaia/tests/helpers" "$VHF_ROOT/.gaia/cli" "$VHF_ROOT/.claude" || return 1
   cp "$source_root/.gaia/scripts/main-root-lib.sh" "$VHF_ROOT/.gaia/scripts/main-root-lib.sh" || return 1
   cp "$source_tests/verify-harness.sh" "$VHF_ROOT/.gaia/tests/verify-harness.sh" || return 1
-  for script_name in verify-harness-lib.sh verify-harness-base-lib.sh verify-run-record.sh; do
+  for script_name in verify-harness-lib.sh verify-harness-base-lib.sh verify-harness-modes-lib.sh verify-run-record.sh; do
     cp "$source_tests/helpers/$script_name" "$VHF_ROOT/.gaia/tests/helpers/$script_name" || return 1
   done
 

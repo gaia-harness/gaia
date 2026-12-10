@@ -462,8 +462,11 @@ padded_past_cap() {
       command="$command;"
       ;;
     work-budget)
-      command="${command}u=1;u=2;cat "
-      for ((index = 0; index < 1100; index++)); do command="${command}\$u"; done
+      # Two empty values bound many times: no expanded text grows, so only the
+      # work cap stops every combination being expanded over every reference.
+      for ((index = 0; index < 8; index++)); do command="${command}u=;v=;"; done
+      command="${command}cat "
+      for ((index = 0; index < 950; index++)); do command="${command}\$u\$v"; done
       command="$command;"
       ;;
     expanded-command)
@@ -474,73 +477,10 @@ padded_past_cap() {
   printf '%s rm $P' "$command"
 }
 
-# The long-command tests below bound the gate's work, not its time: a
-# wall-clock bound failed under parallel machine load with nothing wrong. The
-# expansion and the whole-text reading are pure shell, so the count is the
-# shell commands gaia_autonomy_bash_gate executes, which no load changes. The
-# gate runs in a bash of its own rather than through the hook, because the hook
-# kills its scan at a deadline: a runaway scan cut short there would count no
-# more than a sound one. The predicate never matches, so no deny ends the scan
-# early and the count covers the gate's whole reading.
-# GATE_BACKSTOP_SECONDS kills a counted run that hangs; it sits far above a
-# loaded run because the count, not this, is the bound.
-#
-# Each ceiling sits at about twice the count the test prints on bash 5.3
-# (macOS): room for ordinary gate edits and another bash's tracing, while a
-# cap the gate stops checking multiplies the count several times over or runs
-# into the backstop.
-GATE_BACKSTOP_SECONDS=60
-
-# cap_work_ceiling <cap>: the work ceiling for padded_past_cap's <cap> case.
-# The work-budget case sits at about 1.45x: without the work check its count
-# grows by only about 1.66x, so twice would let it through.
-cap_work_ceiling() {
-  case "$1" in
-    bound-values) echo 64000 ;;
-    combinations) echo 18000 ;;
-    characters) echo 109000 ;;
-    work-budget) echo 100000 ;;
-    expanded-command) echo 202000 ;;
-    *) return 1 ;;
-  esac
-}
-
-# gate_work_within <command> <ceiling>: run the gate of the hook under test
-# (its libraries beside it) on <command> from the main checkout, tracing each
-# command it executes to a file, and pass when it finished inside the backstop
-# having traced at least one command and at most <ceiling>. BASH_XTRACEFD keeps
-# the trace off stderr and needs bash 4.1; an older bash counts zero and fails.
-gate_work_within() {
-  local library="${HOOK%/*}/lib" trace_file="$BATS_TEST_TMPDIR/gate-trace" gate_process watchdog_process gate_status=0 traced
-  (
-    cd "$MAIN" || exit 1
-    exec bash -c '
-      library="$1"
-      . "$library/audit-loop-write-scan.sh"
-      . "$library/bash-write-target.sh"
-      . "$library/autonomy-statements.sh"
-      . "$library/autonomy-assignments.sh"
-      never_protected() { return 1; }
-      BASH_XTRACEFD=7
-      PS4="+ "
-      set -x
-      gaia_autonomy_bash_gate "$2" never_protected true true
-    ' count-gate "$library" "$1" >/dev/null 2>&1 7>"$trace_file"
-  ) &
-  gate_process=$!
-  (sleep "$GATE_BACKSTOP_SECONDS"; kill "$gate_process" 2>/dev/null) >/dev/null 2>&1 </dev/null &
-  watchdog_process=$!
-  wait "$gate_process" || gate_status=$?
-  kill "$watchdog_process" 2>/dev/null || true
-  # Only lines that open a command: a traced value holding a newline continues
-  # on lines of its own.
-  traced=$(grep -c '^+' "$trace_file" || true)
-  echo "gate traced ${traced} commands (ceiling $2), exit ${gate_status}" >&2
-  # A status of 128 or more is the watchdog's kill past the backstop.
-  [ "$gate_status" -lt 128 ] || return 1
-  [ "$traced" -gt 0 ] || return 1
-  [ "$traced" -le "$2" ]
-}
+# The long-command tests below bound the gate's work, with
+# .gaia/tests/helpers/autonomy-gate-work.sh, whose header says why.
+# shellcheck source=/dev/null
+. "$BATS_TEST_DIRNAME/../helpers/autonomy-gate-work.sh"
 
 # bats test_tags=protected
 @test "a protected path bound before padding past each expansion cap still reaches the writer when the gate reads the command whole" {

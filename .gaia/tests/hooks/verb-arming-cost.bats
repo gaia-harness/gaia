@@ -92,14 +92,9 @@
 #   the base before the parse checks landed, so most of that gap is prior drift
 #   rather than this change.
 #
-# The audit's own two reference points (plan-time directive, PERF-007): about
-# 0.06s span-skipping against about 1.01s byte-walking, PER HOOK, at 16KB on
-# stock bash 3.2. Every ceiling below is set against those two figures, not
-# against this machine's numbers, so a shared runner being slow cannot red a
-# ceiling and only losing the span-skip bound can. Each ceiling states its own
-# headroom (over the measured figures above) and margin (below the 1.01s/hook
-# byte-walk figure, scaled to how many hooks or how much size a given ceiling
-# covers) in its own comment, per acceptance criterion 3.
+# The figures above are measurements, not what the tests assert. Every row
+# bounds counted work (see Ceilings below), with one wall-time backstop far
+# above a loaded run so a hang still fails.
 #
 # WHY "ONE HOOK PROCESS" MEANS pr-merge-audit-check.sh FOR THE SIZE SWEEP, and
 # pr-merge-cost.sh FOR THE PAST-BOUND CASE. A payload that raw-matches
@@ -152,6 +147,8 @@ setup() {
   # it timed before; the usage-merge row unsets it.
   export GAIA_USAGE_HOOKS_DISABLE=1
   HOOKS_DIRECTORY=$(cd "$BATS_TEST_DIRNAME/../../../.claude/hooks" && pwd)
+  # shellcheck source=/dev/null
+  . "$BATS_TEST_DIRNAME/../helpers/work-count.sh"
 
   REPO=$(mktemp -d -t verb-arming-cost-XXXXXX)
   git -C "$REPO" init --quiet --initial-branch=main
@@ -238,196 +235,6 @@ build_plain_armed_payload() {
   printf '%s %s' "$verb" "$(head -c "$filler_length" < /dev/zero | tr '\0' 'y')"
 }
 
-# ---------------------------------------------------------------------------
-# Timing helpers
-# ---------------------------------------------------------------------------
-
-# Writes a PreToolUse Bash JSON envelope for CMD to a tmp file and prints its
-# path. --rawfile keeps this argv-free for a 16-32KB payload, unlike --arg.
-json_envelope_for() {
-  local command_text="$1" command_file jsonfile
-  command_file=$(mktemp)
-  jsonfile=$(mktemp)
-  printf '%s' "$command_text" > "$command_file"
-  jq -n --rawfile command_text "$command_file" \
-    '{tool_name:"Bash", tool_input:{command:$command_text}, tool_response:{stdout:"",stderr:"",interrupted:false}, hook_event_name:"PreToolUse", session_id:"cost-budget", stop_hook_active:false}' \
-    > "$jsonfile"
-  rm -f "$command_file"
-  printf '%s' "$jsonfile"
-}
-
-# Runs HOOK against CMD's JSON envelope from $REPO, with the gh stub on PATH,
-# and sets REPLY_MS to the elapsed wall time in milliseconds. Uses bash's own
-# `time` reserved word plus TIMEFORMAT, a builtin with millisecond-plus
-# resolution on every bash version: nothing here depends on a GNU-only or
-# BSD-only `date` flag (acceptance criterion 5), unlike `date +%s%N` (GNU
-# only) or `date -v`/`date -d` (BSD/GNU split).
-time_hook_ms() {
-  local hook="$1" command_text="$2" jsonfile elapsed_seconds
-  jsonfile=$(json_envelope_for "$command_text")
-  elapsed_seconds=$(
-    cd "$REPO" || exit 1
-    PATH="$GH_BIN:$PATH"
-    export GAIA_TALLY_PROJECTS_ROOT="$TALLY_ROOT"
-    # Pins the radix character bash writes %R with. Without it a comma locale
-    # prints `0,904`, and a C-locale awk converts that -v assignment up to the
-    # comma and stops, so the timing floors to whole seconds: a sub-second cost
-    # reads 0 and every ceiling here greens for any cost at all.
-    #
-    # LC_ALL, not LC_NUMERIC, and the difference is not stylistic: LC_ALL
-    # OVERRIDES every individual category, so setting LC_NUMERIC while an
-    # ambient LC_ALL is exported does exactly nothing. That is the shape a
-    # hostile runner actually arrives in, and it is the shape the weaker pin
-    # silently fails to cover.
-    #
-    # The assignment is deliberately NOT exported, so its reach is this
-    # subshell's own %R rendering and nothing else: the timed hook child below
-    # still runs under the ambient locale, which is what keeps this timer
-    # measuring the hook a real tool call would get rather than one run in a
-    # locale no user has. What keeps that hook's own cost independent of the
-    # locale is the libraries self-pinning LC_ALL=C around their hot scans and
-    # restoring it, not this line, so do not read this pin as covering them.
-    LC_ALL=C
-    TIMEFORMAT='%R'
-    { time bash "$hook" < "$jsonfile" >/dev/null 2>&1; } 2>&1
-  )
-  rm -f "$jsonfile"
-  REPLY_MS=$(LC_ALL=C awk -v seconds="$elapsed_seconds" 'BEGIN{printf "%d", (seconds*1000)+0.5}')
-  # Fail closed rather than let an unparseable timing read as a fast one.
-  [ "$REPLY_MS" -gt 0 ] || return 1
-}
-
-# Same as gaia_verb_arm_view (loaded fresh each call), timed directly with no
-# hook process around it. Isolates the walker's own cost from a hook's fixed
-# per-process overhead (bash startup, jq parse, git calls).
-#
-# The payload reaches the child shell on a FILE, never in argv, for the same
-# reason json_envelope_for feeds jq with --rawfile. Linux caps a SINGLE exec
-# argument at MAX_ARG_STRLEN (32 pages, 128KB) independently of the much larger
-# total ARG_MAX, so the 256KB past-bound payload makes the exec itself fail with
-# "Argument list too long" (status 126) before the walker is ever called; macOS
-# has no such per-argument cap, so an argv-passing version greens locally and
-# reds only on CI. The read happens outside the timed region, so the file
-# round-trip does not enter the measurement.
-time_view_ms() {
-  local text="$1" library_file walk elapsed_seconds textfile
-  library_file=$(cd "$HOOKS_DIRECTORY/lib" && pwd)/verb-arming.sh
-  walk=$(cd "$HOOKS_DIRECTORY/lib" && pwd)/verb-arming-walk.sh
-  textfile=$(mktemp)
-  printf '%s' "$text" > "$textfile"
-  elapsed_seconds=$(bash -c '
-    # Radix pin, for the reason time_hook_ms above gives.
-    LC_ALL=C
-    TIMEFORMAT="%R"
-    . "$1"
-    . "$2"
-    # -d "" reads to NUL, i.e. the whole file, keeping the trailing newline a
-    # $(<file) substitution would strip and with it the payload length the
-    # bound is being measured against. Non-zero at EOF is expected.
-    IFS= read -r -d "" _text < "$3" || :
-    { time gaia_verb_arm_view "$_text" >/dev/null; } 2>&1
-  ' _ "$library_file" "$walk" "$textfile")
-  rm -f "$textfile"
-  REPLY_MS=$(LC_ALL=C awk -v seconds="$elapsed_seconds" 'BEGIN{printf "%d", (seconds*1000)+0.5}')
-  [ "$REPLY_MS" -gt 0 ] || return 1
-}
-
-# Puts a counting shim for every executable on PATH into COUNT_SHIMS: each
-# launch appends one byte to COUNT_CALLS/<tool>, then execs the real tool.
-# The shims run under the bash bats resolves, not /bin/sh, because
-# count_hook_work exports SHELLOPTS=xtrace: macOS /bin/sh is bash 3.2, which
-# imports that option but ignores BASH_XTRACEFD, so a /bin/sh shim would write
-# its trace into the hook's stderr and change what a `2>&1` capture reads.
-# BASH_XTRACEFD needs bash 4.1, so an older bash fails here rather than
-# counting nothing.
-build_counting_shims() {
-  local shim_bash
-  shim_bash=$(command -v bash)
-  "$shim_bash" -c '[ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 1 ]; }' \
-    || { echo "counting needs bash 4.1 or later on PATH (BASH_XTRACEFD); $shim_bash is older" >&2; return 1; }
-  COUNT_SHIMS="$BATS_TEST_TMPDIR/count-shims"
-  COUNT_CALLS="$BATS_TEST_TMPDIR/count-calls"
-  mkdir -p "$COUNT_SHIMS" "$COUNT_CALLS"
-  # In its own bash: bats traps every command, which makes this loop crawl.
-  bash -c '
-    IFS=:
-    for directory in $PATH; do
-      for real_tool in "$directory"/*; do
-        tool="${real_tool##*/}"
-        [ -f "$real_tool" ] && [ -x "$real_tool" ] && [ ! -e "$1/$tool" ] || continue
-        printf "#!%s\nprintf x >>\"%s\"\nexec \"%s\" \"\$@\"\n" "$3" "$2/$tool" "$real_tool" >"$1/$tool"
-      done
-    done
-    cd "$1" && printf "%s\0" * | xargs -0 chmod +x
-  ' shim-every-tool "$COUNT_SHIMS" "$COUNT_CALLS" "$shim_bash"
-}
-
-# Runs HOOK against CMD's JSON envelope the way time_hook_ms does, with the
-# counting shims on PATH and every bash in the run tracing to its own file
-# descriptor, and sets three figures: REPLY_LAUNCHES, the executables the run
-# launched, counted per tool in COUNT_CALLS; REPLY_TRACED, the shell commands
-# every bash in the run executed, which is where the verb-arming walk spends
-# its time, since it is pure shell and launches nothing; and REPLY_MS, the
-# wall time, for a backstop only. Both counts are the same on a loaded machine
-# as on an idle one, which a timing is not. Call build_counting_shims first.
-count_hook_work() {
-  local hook="$1" command_text="$2" jsonfile trace_file elapsed_seconds call_file
-  jsonfile=$(json_envelope_for "$command_text")
-  trace_file=$(mktemp)
-  rm -f "${COUNT_CALLS:?}"/*
-  elapsed_seconds=$(
-    cd "$REPO" || exit 1
-    PATH="$GH_BIN:$COUNT_SHIMS:$PATH"
-    export GAIA_TALLY_PROJECTS_ROOT="$TALLY_ROOT"
-    # Radix pin, for the reason time_hook_ms gives.
-    LC_ALL=C
-    TIMEFORMAT='%R'
-    # SHELLOPTS in the environment turns xtrace on in every bash the hook
-    # starts, and BASH_XTRACEFD keeps the trace off stderr, which the hooks
-    # capture and read.
-    { time env SHELLOPTS=xtrace BASH_XTRACEFD=7 PS4='+ ' bash "$hook" <"$jsonfile" >/dev/null 2>&1 7>"$trace_file"; } 2>&1
-  )
-  rm -f "$jsonfile"
-  REPLY_MS=$(LC_ALL=C awk -v seconds="$elapsed_seconds" 'BEGIN{printf "%d", (seconds*1000)+0.5}')
-  # Only lines that open a command: a traced value holding a newline continues
-  # on lines of its own.
-  REPLY_TRACED=$(grep -c '^+' "$trace_file" || true)
-  rm -f "$trace_file"
-  REPLY_LAUNCHES=0
-  for call_file in "$COUNT_CALLS"/*; do
-    [ -f "$call_file" ] || continue
-    REPLY_LAUNCHES=$(( REPLY_LAUNCHES + $(wc -c <"$call_file") ))
-  done
-  [ "$REPLY_MS" -gt 0 ] || return 1
-}
-
-# all_hooks_work_within <command text> <label> <launch ceiling> <traced ceiling>:
-# runs every adopting hook once on the command and holds the summed counts to
-# the ceilings and the summed wall time to the backstop.
-all_hooks_work_within() {
-  local command_text="$1" label="$2" launch_ceiling="$3" traced_ceiling="$4"
-  local launches=0 traced=0 total_ms=0 hook_name armed=0
-  build_counting_shims || return 1
-  while IFS= read -r hook_name; do
-    count_hook_work "$HOOKS_DIRECTORY/$hook_name" "$command_text" || return 1
-    echo "  $hook_name: ${REPLY_LAUNCHES} launches, ${REPLY_TRACED} traced commands, ${REPLY_MS}ms" >&2
-    # Every hook launches at least its jq parse and traces its own lines, so a
-    # zero means the shims or the trace did not apply, not a cheap hook.
-    [ "$REPLY_LAUNCHES" -gt 0 ] && [ "$REPLY_TRACED" -gt 0 ] || { echo "$hook_name counted nothing" >&2; return 1; }
-    launches=$(( launches + REPLY_LAUNCHES ))
-    traced=$(( traced + REPLY_TRACED ))
-    total_ms=$(( total_ms + REPLY_MS ))
-    armed=$(( armed + 1 ))
-  done < <(adopting_hooks)
-  # A derivation that fails yields no hooks, and a loop over none of them sums
-  # to zero, which sits under every ceiling.
-  [ "$armed" -gt 0 ] || return 1
-  echo "all-hooks total over ${armed} hooks, ${label}: ${launches} launches (ceiling ${launch_ceiling}), ${traced} traced commands (ceiling ${traced_ceiling}), ${total_ms}ms (backstop ${BACKSTOP_COUNTED_ROW_MS}ms)" >&2
-  [ "$launches" -le "$launch_ceiling" ] || return 1
-  [ "$traced" -le "$traced_ceiling" ] || return 1
-  [ "$total_ms" -le "$BACKSTOP_COUNTED_ROW_MS" ]
-}
-
 # The adopting hooks: the root .claude/hooks/*.sh files that load
 # lib/verb-arming.sh (grep -l 'lib/verb-arming.sh' .claude/hooks/*.sh).
 adopting_hooks() {
@@ -442,30 +249,25 @@ adopting_hooks() {
 }
 
 # ---------------------------------------------------------------------------
-# Ceilings. Each states its measured baseline, its headroom over that
-# baseline, and its margin below the audit's ~1.01s-per-hook byte-walking
-# figure (scaled per ceiling), per acceptance criterion 3.
+# Ceilings. Every row bounds work, not time: a hook process's wall time
+# measures the machine's load as much as the hook, and fails under parallel
+# runs with nothing wrong. A row counts what that time is spent on, which no
+# load changes: the executables launched, a hook's fixed cost, and the shell
+# commands run, where the walk spends its time.
 # ---------------------------------------------------------------------------
 
-# One hook, raw-matching heredoc payload, up to 16KB. Measured max ~38ms.
-# Headroom: 300/38 ~= 7.9x. Margin below the 1010ms byte-walk failure mode:
-# 1010/300 ~= 3.4x.
-CEILING_ONE_HOOK_RAWMATCH_MS=300
+# One hook (pr-merge-audit-check.sh), raw-matching heredoc payload, up to 16KB.
+# Measured on bash 5.3 (macOS): 7 launches, 449 traced commands. A walk that
+# steps the body a character at a time adds over 16,000.
+CEILING_ONE_HOOK_RAWMATCH_LAUNCHES=10
+CEILING_ONE_HOOK_RAWMATCH_TRACED=900
 
-# One hook, non-matching payload, any size: the raw match never hits, so
-# this should stay near baseline (~16-21ms measured) regardless of size.
-# Headroom: 150/21 ~= 7.1x. Margin below the failure this catches (the
-# raw-match gate breaking so a non-matching payload takes the armed path
-# instead, which for several hooks is a >1s cost class, not just the 1010ms
-# byte-walk figure): 1010/150 ~= 6.7x, conservatively.
-CEILING_ONE_HOOK_NONMATCH_MS=150
+# One hook, non-matching payload, any size: the raw match never hits. Measured
+# 6 launches, 181 traced commands; the armed path adds about 250.
+CEILING_ONE_HOOK_NONMATCH_LAUNCHES=9
+CEILING_ONE_HOOK_NONMATCH_TRACED=300
 
-# Every adopting hook, one tool call: these rows bound the work, not the
-# time. The sum of a hook process's wall time measured the machine's load as
-# much as the hooks, and failed under parallel runs with nothing wrong. They
-# count instead what that time is spent on, which no load changes: the
-# executables the hooks launch, a hook's fixed cost, and the shell commands
-# they run, where the walk spends its time.
+# Every adopting hook, one tool call.
 #
 # Measured on bash 5.3 (macOS): a 200-character `git commit` makes 35
 # launches and 1113 traced commands over the hooks; a 16KB raw-matching
@@ -484,34 +286,20 @@ CEILING_ALL_HOOKS_RAWMATCH_TRACED=4900
 # a loaded run, because the counts, not this, are the bound.
 BACKSTOP_COUNTED_ROW_MS=30000
 
-# Past-bound (32KB), one hook (pr-merge-cost.sh), armed for real: the walker's
-# length check must short-circuit before it does any real work. What is left
-# is hook-body cost, not walk cost: measured ~39-43ms across six runs against
-# ~28-32ms for an unmatched payload, the gap being the armed path's own work
-# (it launches usage-merge.sh, which exits at once under the disable seam).
-# Headroom: 300/43 ~= 7.0x. Margin below a conservative doubling of the 16KB
-# byte-walk figure for a 32KB unbounded walk (2020ms): 2020/300 ~= 6.7x.
-CEILING_PAST_BOUND_MS=300
+# Past-bound (32KB), one hook (pr-merge-cost.sh), armed for real and not.
+# Measured 6 launches and 242 traced commands armed, 4 and 185 not.
+CEILING_PAST_BOUND_LAUNCHES=9
+CEILING_PAST_BOUND_TRACED=480
 
 # gaia_verb_arm_view alone, 256KB, well past the bound: the length check must
-# short-circuit before any real work, so this should cost about what the
-# 16KB view call costs (measured ~6-21ms), not what actually walking 256KB
-# costs. A 256KB single-heredoc payload is chosen (rather than the smaller
-# 32KB above) because the separation is what makes this ceiling ROBUST rather
-# than borderline: measured identity cost at this size is ~6-21ms, while
-# measured real-walk cost at this size (GAIA_VERB_ARM_MAXIMUM_CHARACTERS raised past
-# it) is ~760ms on bash 3.2 -- a ~36x gap, wide enough that ordinary run-to-
-# run jitter cannot cross it by accident. Headroom: 150/21 ~= 7.1x. Margin
-# below the measured real-walk failure mode (760ms): 760/150 ~= 5.1x. This is
-# the ceiling that demonstrably reds when GAIA_VERB_ARM_MAXIMUM_CHARACTERS is removed
-# or raised past this payload's size (see the plan's red-first discipline;
-# proven by hand, not committed as a self-mutating test).
-CEILING_VIEW_PAST_BOUND_MS=150
+# return before any walk. Measured 8 traced commands; the same payload walked,
+# with GAIA_VERB_ARM_MAXIMUM_CHARACTERS raised past it, traces 210.
+CEILING_VIEW_PAST_BOUND_TRACED=50
 
-# gaia_verb_arm_view alone, 16KB, no hook process around it. Measured
-# ~8-12ms on bash 3.2. Headroom: 100/12 ~= 8.3x. Margin below 1010ms:
-# 1010/100 = 10.1x.
-CEILING_VIEW_16K_MS=100
+# gaia_verb_arm_view alone, 16KB, no hook process around it. Measured 205; the
+# floor fails a call that never walked.
+FLOOR_VIEW_16K_TRACED=100
+CEILING_VIEW_16K_TRACED=600
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -520,28 +308,27 @@ CEILING_VIEW_16K_MS=100
 @test "cost: gaia_verb_arm_view alone stays inside the span-skipping ceiling at 16KB" {
   local payload
   payload=$(build_armed_payload "gh pr merge 1" 16384)
-  time_view_ms "$payload"
-  echo "gaia_verb_arm_view at 16KB: ${REPLY_MS}ms (ceiling ${CEILING_VIEW_16K_MS}ms)" >&2
-  [ "$REPLY_MS" -le "$CEILING_VIEW_16K_MS" ]
+  view_work_within "$payload" "gaia_verb_arm_view at 16KB" \
+    "$FLOOR_VIEW_16K_TRACED" "$CEILING_VIEW_16K_TRACED"
 }
 
 @test "cost: a raw-matching payload's per-hook cost stays inside the span-skipping envelope, 200B through 16KB" {
   local payload_size payload
+  build_counting_shims
   for payload_size in 200 2048 8192 16384; do
     payload=$(build_armed_payload "gh pr merge 1" "$payload_size")
-    time_hook_ms "$HOOKS_DIRECTORY/pr-merge-audit-check.sh" "$payload"
-    echo "raw-matching size=$payload_size: ${REPLY_MS}ms (ceiling ${CEILING_ONE_HOOK_RAWMATCH_MS}ms)" >&2
-    [ "$REPLY_MS" -le "$CEILING_ONE_HOOK_RAWMATCH_MS" ]
+    hook_work_within "$HOOKS_DIRECTORY/pr-merge-audit-check.sh" "$payload" "raw-matching size=$payload_size" \
+      "$CEILING_ONE_HOOK_RAWMATCH_LAUNCHES" "$CEILING_ONE_HOOK_RAWMATCH_TRACED"
   done
 }
 
 @test "cost: a non-matching payload never pays the walk, 200B through 16KB" {
   local payload_size payload
+  build_counting_shims
   for payload_size in 200 2048 8192 16384; do
     payload=$(build_nonmatch_payload "$payload_size")
-    time_hook_ms "$HOOKS_DIRECTORY/pr-merge-audit-check.sh" "$payload"
-    echo "non-matching size=$payload_size: ${REPLY_MS}ms (ceiling ${CEILING_ONE_HOOK_NONMATCH_MS}ms)" >&2
-    [ "$REPLY_MS" -le "$CEILING_ONE_HOOK_NONMATCH_MS" ]
+    hook_work_within "$HOOKS_DIRECTORY/pr-merge-audit-check.sh" "$payload" "non-matching size=$payload_size" \
+      "$CEILING_ONE_HOOK_NONMATCH_LAUNCHES" "$CEILING_ONE_HOOK_NONMATCH_TRACED"
   done
 }
 
@@ -552,26 +339,19 @@ CEILING_VIEW_16K_MS=100
   local armed nonmatch
   armed=$(build_plain_armed_payload "gh pr merge 30 --squash" 32768)
   nonmatch=$(build_nonmatch_payload 32768)
+  build_counting_shims
 
-  time_hook_ms "$hook" "$armed"
-  local armed_ms="$REPLY_MS"
-  time_hook_ms "$hook" "$nonmatch"
-  local nonmatch_ms="$REPLY_MS"
-
-  echo "past-bound armed (32KB): ${armed_ms}ms; non-matching (32KB): ${nonmatch_ms}ms (ceiling ${CEILING_PAST_BOUND_MS}ms)" >&2
-  [ "$armed_ms" -le "$CEILING_PAST_BOUND_MS" ]
-  [ "$nonmatch_ms" -le "$CEILING_PAST_BOUND_MS" ]
+  hook_work_within "$hook" "$armed" "past-bound armed (32KB)" \
+    "$CEILING_PAST_BOUND_LAUNCHES" "$CEILING_PAST_BOUND_TRACED"
+  hook_work_within "$hook" "$nonmatch" "past-bound non-matching (32KB)" \
+    "$CEILING_PAST_BOUND_LAUNCHES" "$CEILING_PAST_BOUND_TRACED"
 }
 
 @test "cost: gaia_verb_arm_view past the bound costs about what identity costs, not what a real walk costs" {
-  # 256KB, not 32KB: see CEILING_VIEW_PAST_BOUND_MS's comment for why the
-  # larger size is what makes this assertion able to actually red rather
-  # than merely pass.
   local payload
   payload=$(build_armed_payload "gh pr merge 1" 262144)
-  time_view_ms "$payload"
-  echo "gaia_verb_arm_view past bound (256KB): ${REPLY_MS}ms (ceiling ${CEILING_VIEW_PAST_BOUND_MS}ms)" >&2
-  [ "$REPLY_MS" -le "$CEILING_VIEW_PAST_BOUND_MS" ]
+  view_work_within "$payload" "gaia_verb_arm_view past bound (256KB)" \
+    1 "$CEILING_VIEW_PAST_BOUND_TRACED"
 }
 
 # bats test_tags=whole-tree

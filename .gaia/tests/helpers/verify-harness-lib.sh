@@ -226,6 +226,12 @@ verify_normalize_distribution_output() {
     -e 's#^(FAIL  [^:]+): [0-9]+ #\1: <n> #' | LC_ALL=C sort -u
 }
 
+# verify_record_failures <step> <new|pre-existing> <items file>: one
+# tab-separated row per failing item, for the run record.
+verify_record_failures() {
+  awk -v step="$1" -v class="$2" '{ print step "\t" class "\t" $0 }' "$3" >>"$verify_failures_file" 2>/dev/null
+}
+
 # verify_report_outcome <label> <elapsed> <head-items> <base-items> <base-status|"">
 #   <base-elapsed> <short-base> <raw-output> <reproduce>
 # Prints the PRE-EXISTING and FAIL lines, counts a new failure, and sets
@@ -252,6 +258,8 @@ verify_report_outcome() {
       : >"$new_items"
     fi
   fi
+  verify_record_failures "$label" pre-existing "$reproduced_items"
+  verify_record_failures "$label" new "$new_items"
   verify_last_reproduced=0
   if [ -s "$reproduced_items" ]; then
     verify_last_reproduced=1
