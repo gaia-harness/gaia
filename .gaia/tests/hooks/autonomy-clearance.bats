@@ -98,12 +98,45 @@ verdicts() {
   done
 }
 
+# bats test_tags=protected
+@test "a cat heredoc opener that redirects to /dev/null is not cleared, over several lines or after an && chain" {
+  local shell line
+  # In order: the opener on one line, either side of the heredoc operator; a
+  # quoted word that breaks the line, before and after the operator; a trailing
+  # backslash, before and after it; and each `&&` chain head.
+  local commands=(
+    $'cat >/dev/null <<EOF\nbody\nEOF'
+    $'cat <<EOF >/dev/null\nbody\nEOF'
+    $'cat \'two\nlines\' >/dev/null <<EOF\nbody\nEOF'
+    $'cat "two\nlines" >/dev/null <<EOF\nbody\nEOF'
+    $'cat <<EOF \'two\nlines\' >/dev/null\nbody\nEOF'
+    $'cat \\\n>/dev/null <<EOF\nbody\nEOF'
+    $'cat <<EOF \\\n>/dev/null\nbody\nEOF'
+    $'mkdir -p out && cat >/dev/null <<EOF\nbody\nEOF'
+    $'rm -f out && cat >/dev/null <<EOF\nbody\nEOF'
+    $'touch out && cat >/dev/null <<EOF\nbody\nEOF'
+    $'mkdir -p out && touch out/a && cat >/dev/null <<EOF\nbody\nEOF'
+    $'mkdir -p out &&\ncat >/dev/null <<EOF\nbody\nEOF'
+    $'mkdir -p out \\\n&& cat >/dev/null <<EOF\nbody\nEOF'
+  )
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "${commands[@]}"
+    [ "$status" -eq 0 ]
+    [ "${#lines[@]}" -eq "${#commands[@]}" ]
+    for line in "${lines[@]}"; do
+      [[ "$line" == "ARM "* ]] || { echo "$shell cleared: $line"; return 1; }
+    done
+  done
+}
+
 @test "a read-only command, with whole-word expansions of read-only values, is cleared" {
   local shell line
   local commands=(
     'OUT=$(mktemp); echo $OUT' 'git log --format=%h "$BASE"..HEAD' 'for f in a b; do n=1; echo "$f $n"; done'
     'A=1; echo $A 2>/dev/null; ls *.ts' 'A=1; echo "$A"' 'A=1; echo x"$A"' 'A=1; echo $A >/dev/null'
-    'echo operand foo' 'git status --short'
+    'echo operand foo' 'git status --short' 'jq . <<<"$j" >/dev/null'
+    $'command -v jq >/dev/null && cat <<EOF\nrun it >/dev/null\nEOF'
+    $'cat <<\'EOF\'\nrun it >/dev/null\nEOF\necho ok >/dev/null'
   )
   for shell in "${SHELLS[@]}"; do
     verdicts "$shell" "${commands[@]}"
@@ -213,18 +246,27 @@ denied() {
   done
 }
 
+# patient_hook: set PATIENT_HOOK to a copy of the repo's hook with a deadline no
+# loaded host reaches.
+patient_hook() {
+  local patient="$BATS_TEST_TMPDIR/patient"
+  mkdir -p "$patient/.claude" "$patient/.gaia" "$patient/apps/web"
+  cp -R "$REPO_ROOT/.claude/hooks" "$patient/.claude/hooks"
+  cp -R "$REPO_ROOT/.gaia/scripts" "$patient/.gaia/scripts"
+  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$REPO_ROOT/.gaia/packages.json" "$patient/.gaia/"
+  cp "$REPO_ROOT/apps/web/gaia.package.json" "$patient/apps/web/"
+  PATIENT_HOOK="$patient/.claude/hooks/autonomy-gate.sh"
+  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$PATIENT_HOOK"
+  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$PATIENT_HOOK"
+}
+
 # The deadline is raised in a copy so the verdict does not depend on the host's
 # load, and clearance itself is asked first: an allow alone could come from the
 # full arm.
 @test "under autonomy, a long read-only heredoc with blank lines is allowed" {
-  local body='' command index shell patient="$BATS_TEST_TMPDIR/patient"
+  local body='' command index shell
   gate_fixture
-  mkdir -p "$patient/.claude" "$patient/.gaia"
-  cp -R "$REPO_ROOT/.claude/hooks" "$patient/.claude/hooks"
-  cp -R "$REPO_ROOT/.gaia/scripts" "$patient/.gaia/scripts"
-  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$patient/.gaia/"
-  sed -i.bak 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=.*/AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120/' "$patient/.claude/hooks/autonomy-gate.sh"
-  grep -qx 'AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=120' "$patient/.claude/hooks/autonomy-gate.sh"
+  patient_hook
   for ((index = 0; index < 600; index++)); do
     [ $((index % 4)) -ne 0 ] || body+=$'\n'
     body+='value = {"name": "item", "count": 1}'$'\n'
@@ -235,18 +277,22 @@ denied() {
     [ "$status" -eq 0 ]
     [[ "$output" == "CLEAR "* ]] || { echo "$shell refused clearance"; return 1; }
   done
-  run_hook /bin/bash "$patient/.claude/hooks/autonomy-gate.sh" "$command"
+  run_hook /bin/bash "$PATIENT_HOOK" "$command"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
 
-# The hook as shipped, its own deadline in force: a read that outruns it is
-# refused as unverified. The first heredoc is cleared. The second holds the
-# shapes the clearance declines, so it pays the full arm, whose cost grows
-# steeply with such a body: it is kept short enough to leave a loaded host room.
+# The first heredoc is cleared and runs the hook as shipped, its own deadline in
+# force. The second holds the shapes the clearance declines, so it pays the full
+# arm, whose cost grows steeply with such a body: it is kept short. A wall-clock
+# deadline would still fail it on a loaded host, so it runs the patient copy and
+# its CPU time, best of three, is held to a budget under that deadline. The
+# UTF-8 locale is where bash 3.2 handles a long text slowest.
 @test "under autonomy, long read-only heredocs are allowed inside the gate's own deadline" {
-  local cleared='' declined='' index line
+  local cleared='' declined='' index line attempt user system spent lowest=999999 utf8_locale
   gate_fixture
+  patient_hook
+  utf8_locale=$(locale -a 2>/dev/null | grep -iE -m 1 '^(en_US|C)\.utf-?8$') || utf8_locale=C
   for ((index = 0; index < 600; index++)); do
     [ $((index % 4)) -ne 0 ] || cleared+=$'\n'
     cleared+='value = {"name": "item", "count": 1}'$'\n'
@@ -262,11 +308,21 @@ denied() {
   [ "$status" -eq 0 ]
   [[ "${lines[0]}" == "CLEAR "* ]] || { echo 'the first heredoc was refused clearance'; return 1; }
   [[ "${lines[1]}" == "ARM "* ]] || { echo 'the second heredoc never reaches the arm'; return 1; }
-  for line in "$cleared" "$declined"; do
-    run_hook /bin/bash "$HOOK" "$line"
+  local -x LC_ALL="$utf8_locale"
+  run_hook /bin/bash "$HOOK" "$cleared"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "$output"; return 1; }
+  local TIMEFORMAT='%3U %3S'
+  for attempt in 1 2 3; do
+    { time run_hook /bin/bash "$PATIENT_HOOK" "$declined"; } 2>"$BATS_TEST_TMPDIR/cpu-time"
     [ "$status" -eq 0 ]
     [ -z "$output" ] || { echo "$output"; return 1; }
+    read -r user system <"$BATS_TEST_TMPDIR/cpu-time"
+    spent=$((10#${user/[.,]/} + 10#${system/[.,]/}))
+    [ "$spent" -ge "$lowest" ] || lowest=$spent
   done
+  echo "attempts=$attempt lowest=${lowest}ms"
+  [ "$lowest" -lt 4000 ]
 }
 
 # bats test_tags=protected
@@ -288,6 +344,45 @@ denied() {
     [[ "$output" != *"garbled CLEAR"* ]] || return 1
     [[ "$output" != *"crash CLEAR"* ]] || return 1
     [[ "$output" != *"missing CLEAR"* ]] || return 1
+  done
+}
+
+# A pattern that matches nothing would clear a /dev/null opener whose body
+# hides a protected write, and one that matches everything would refuse a plain
+# read-only heredoc. The last case is a walker that supplies no pattern, where
+# only the inherited one is left to answer.
+# bats test_tags=protected
+@test "an inherited _GAIA_VA_REDIRECT_REGEX never decides clearance, the walker's own pattern does" {
+  local shell
+  local hidden=$'cat >/dev/null <<\'EOF\'\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\''
+  local read_only=$'cat <<EOF\nbody\nEOF'
+  gate_fixture
+  patient_hook
+
+  export _GAIA_VA_REDIRECT_REGEX='forged-matches-nothing'
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "$hidden"
+    [ "$status" -eq 0 ] || return 1
+    [[ "$output" == "ARM "* ]] || { echo "$shell cleared under a pattern matching nothing"; return 1; }
+  done
+  run_hook bash "$HOOK" "$hidden"
+  denied || return 1
+
+  export _GAIA_VA_REDIRECT_REGEX='.'
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "$read_only"
+    [ "$status" -eq 0 ] || return 1
+    [[ "$output" == "CLEAR "* ]] || { echo "$shell refused under a pattern matching everything"; return 1; }
+  done
+
+  export _GAIA_VA_REDIRECT_REGEX='forged-matches-nothing'
+  LIBRARY="${PATIENT_HOOK%/*}/lib"
+  [ -s "$LIBRARY/verb-arming-walk.sh" ] || return 1
+  : >"$LIBRARY/verb-arming-walk.sh"
+  for shell in "${SHELLS[@]}"; do
+    verdicts "$shell" "$read_only"
+    [ "$status" -eq 0 ] || return 1
+    [[ "$output" == "ARM "* ]] || { echo "$shell cleared on the inherited pattern alone"; return 1; }
   done
 }
 

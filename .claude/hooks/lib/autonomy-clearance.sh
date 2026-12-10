@@ -97,15 +97,38 @@ _gaia_autonomy_clearance_reads_only() {
 }
 
 # _gaia_autonomy_clearance_unmasked <text>: rc 0 when the arm's heredoc view
-# cannot mask a `cat` body in the text: it holds no heredoc operator, or no
+# cannot mask a `cat` body in the text: no line that could open one holds a
 # redirect the walker (verb-arming-walk.sh, sourced for its pattern alone, no
-# walk) would take for a file. A pattern that did not load is not a clearance.
+# walk) would take for a file. A pattern that did not load is not a clearance;
+# it is unset first, so an inherited value cannot stand in for the walker's.
+#
+# The walker reads one opener line: it starts at a newline with `cat`, `tee`, or
+# the mkdir, rm or touch that heads their `&&` chain, and runs past a newline
+# only through a quote or a trailing backslash. So a line starting that way is
+# tested alone, with its `<<`; once it holds a quote (a quoted delimiter apart),
+# a backtick or a trailing backslash, every later line is tested too.
 _gaia_autonomy_clearance_unmasked() {
+  local line stripped spanning=0
+  local opener='^[[:blank:]]*((cat|tee)[[:blank:]]|(mkdir|rm|touch)([[:blank:]&\\]|$))'
+  local delimiter='<<-?[[:blank:]]*('\''[A-Za-z0-9_.-]+'\''|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)'
   case "$1" in *'<<'*) ;; *) return 0 ;; esac
+  unset _GAIA_VA_REDIRECT_REGEX
   # shellcheck source=/dev/null
-  [ -n "${_GAIA_VA_REDIRECT_REGEX:-}" ] || . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || return 1
+  . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || return 1
   [ -n "${_GAIA_VA_REDIRECT_REGEX:-}" ] || return 1
-  ! [[ "$1" =~ $_GAIA_VA_REDIRECT_REGEX ]]
+  gaia_safe_read_lines "$1" || return 1
+  for line in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
+    if [ "$spanning" -eq 0 ]; then
+      [[ "$line" =~ $opener ]] || continue
+      stripped="$line"
+      while [[ "$stripped" =~ $delimiter ]]; do stripped="${stripped/"${BASH_REMATCH[0]}"/}"; done
+      case "$stripped" in
+        *[\'\"\`]* | *\\) spanning=1 ;;
+        *) case "$line" in *'<<'*) ;; *) continue ;; esac ;;
+      esac
+    fi
+    ! [[ "$line" =~ $_GAIA_VA_REDIRECT_REGEX ]] || return 1
+  done
 }
 
 # _gaia_autonomy_clearance_arm_forms <text>: rc 0 when C1 holds for the
