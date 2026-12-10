@@ -152,7 +152,7 @@ make_finding() {
 # reset_state: a clean stub log and record directory between loop iterations.
 reset_state() {
   rm -f "$STUB/log" "$OUTCOMES" "$STUB/open.json" "$STUB/closed.json" "$STUB/closed-page2.json" "$STUB/created.json"
-  rm -rf "$WORK_REPO/.gaia/local" "$BATS_TEST_TMPDIR/run"
+  rm -rf "$WORK_REPO/.gaia/local" "${BATS_TEST_TMPDIR:?}/run"
 }
 
 run_file() {
