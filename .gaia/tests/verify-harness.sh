@@ -18,7 +18,9 @@
 # an input of the gate's own verdict; the folded guards its header names over
 # the same delta, the rest over the whole tree),
 # line-limit (the fitness lint's harness line-limit rules, against the merge
-# base), the release-scrub leak check
+# base; round mode measures from GAIA_VERIFY_LINE_LIMIT_BASE instead when it
+# names a commit, as the audit driver sets it to the pull request's own base),
+# the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then, outside round mode, the bats tests carrying the whole-tree mark and the suites the
 # change selector picks. A mark is per file (every test in the
@@ -449,17 +451,27 @@ else
   if [ "$shellcheck_missing" -eq 1 ]; then
     verify_skip "shell-lint shellcheck and bash-3.2 parse passes" "shellcheck not found"
   fi
+  # The audit driver names its pull request's base, which for a PR into a branch
+  # other than main differs from the merge base with main.
+  line_limit_base="$merge_base"
+  if [ "$mode" = round ] && [ -n "${GAIA_VERIFY_LINE_LIMIT_BASE:-}" ]; then
+    if verify_git rev-parse -q --verify "${GAIA_VERIFY_LINE_LIMIT_BASE}^{commit}" >/dev/null 2>&1; then
+      line_limit_base="$GAIA_VERIFY_LINE_LIMIT_BASE"
+    else
+      printf 'WARN  GAIA_VERIFY_LINE_LIMIT_BASE names no commit here; line-limit measures from the merge base with main\n'
+    fi
+  fi
   if [ "$node_missing" -eq 1 ]; then
     verify_skip line-limit "node not found"
   elif [ ! -x "$verified_root/.gaia/cli/gaia" ]; then
     printf 'WARN  .gaia/cli/gaia not found or not executable: build with pnpm -C .gaia/cli bundle; CI remains the only check for line-limit\n'
     verify_skip line-limit ".gaia/cli/gaia not found or not executable"
-  elif [ -z "$merge_base" ]; then
+  elif [ -z "$line_limit_base" ]; then
     # The rules report nothing without a base, which would print as a PASS.
     verify_skip line-limit "no merge base with refs/remotes/origin/main to measure growth from (run git fetch origin main)"
   else
-    verify_line_limit_base="$merge_base"
-    verify_run_check line-limit "$verified_root" "$merge_base" "" ""
+    verify_line_limit_base="$line_limit_base"
+    verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
   fi
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
 

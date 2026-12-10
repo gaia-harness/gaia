@@ -4,6 +4,7 @@ import picomatch from 'picomatch';
  * brief, the severity request and every checklist whose globs the range
  * touches appended, and its findings added to the audit's state.
  */
+import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
@@ -170,12 +171,34 @@ const readSeverity = (value: unknown): Severity =>
 // worktree or under the main checkout, and the fix verifier refuses an
 // absolute path. The worktree root is tried first: it sits inside the main
 // checkout, so the other order would leave `.claude/worktrees/<name>/` on.
-const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
-  const prefix = [root, mainRoot].find((candidate) =>
-    file.startsWith(`${candidate}/`)
-  );
+// Both spellings of a path: a root with a trailing slash, or a checkout
+// reached through a symlink, is otherwise missed and the next root matches.
+const spellings = (file: string): string[] => {
+  const normal = path.resolve(file);
 
-  return prefix === undefined ? file : file.slice(prefix.length + 1);
+  try {
+    return [normal, realpathSync(file)];
+  } catch {
+    return [normal];
+  }
+};
+
+const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
+  if (!path.isAbsolute(file)) return file;
+
+  const candidates = spellings(file);
+
+  for (const checkout of [root, mainRoot]) {
+    for (const prefix of spellings(checkout)) {
+      const inside = candidates.find((candidate) =>
+        candidate.startsWith(`${prefix}/`)
+      );
+
+      if (inside !== undefined) return inside.slice(prefix.length + 1);
+    }
+  }
+
+  return file;
 };
 
 /**

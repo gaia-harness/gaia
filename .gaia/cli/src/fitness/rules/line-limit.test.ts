@@ -1,4 +1,6 @@
 import {afterEach, describe, expect, test} from 'vitest';
+import {rmSync} from 'node:fs';
+import path from 'node:path';
 import {execGaiaGitRaw} from '../../util/git-env.js';
 import {runCheck} from '../check.js';
 import {
@@ -210,6 +212,37 @@ describe('line-limit rules', () => {
         scope: 'all',
       }).findings
     ).toEqual([]);
+  });
+
+  test('a base blob that cannot be read stops the run rather than reading as a new file', () => {
+    const scratch = createScratchProject({
+      ...maintainerChange(
+        {[SCRIPT_PATH]: filler(450)},
+        {[SCRIPT_PATH]: filler(900)}
+      ),
+      git: true,
+    });
+
+    cleanups.push(scratch.cleanup);
+    const blob = execGaiaGitRaw(
+      ['-C', scratch.root, 'rev-parse', `${scratch.base}:${SCRIPT_PATH}`],
+      scratch.root
+    ).trim();
+
+    // As in a partial or shallow clone: the tree lists the file, its blob is gone.
+    rmSync(
+      path.join(scratch.root, '.git/objects', blob.slice(0, 2), blob.slice(2))
+    );
+
+    expect(() =>
+      runCheck({
+        base: scratch.base,
+        catalog: LINE_LIMIT_RULES,
+        env: scratch.env,
+        root: scratch.root,
+        scope: 'all',
+      })
+    ).toThrow(/Command failed/);
   });
 
   test('a base that names no commit stops the run', () => {

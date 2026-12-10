@@ -7,7 +7,8 @@
 # .gaia/cli/src/fitness/rules/line-limit.ts against --base, then passes every
 # file they name to file-tech-debt.sh, whose dedup key (member line-limit, class
 # holistic/unclassified, the file's path, line 1) makes the issue one per file.
-# A new issue gets the highest open x.y.z milestone. A new or matched issue
+# It files with --key-only, so a keyless issue citing the file (one covering
+# several files, say) is never taken as the file's own. A new issue gets the highest open x.y.z milestone. A new or matched issue
 # gets its `**Line count:**` body line set to the file's current length at this
 # commit, appended when the body has none.
 #
@@ -32,7 +33,8 @@
 #
 # Prints one line per file: `filed <n> <path>` or `matched <n> <path>`.
 # Exit 0 when every file ended filed or matched, 1 when any did not (the
-# filer's own outcome is printed), a duplicate reconcile failed, or the fitness
+# filer's own outcome is printed), a milestone, line-count or duplicate
+# reconcile write failed (each file is still reached), or the fitness
 # check produced no report, 2 on a usage error.
 
 set -euo pipefail
@@ -100,16 +102,17 @@ highest_open_milestone() {
 # set_line_count <issue> <path>: replaces or appends the issue body's line-count line.
 set_line_count() {
   local issue="$1" path="$2" line_count commit body_file
-  line_count="$(awk 'END { print NR }' "$path")"
-  commit="$(git rev-parse --short HEAD)"
+  # Newline characters, as the fitness rule counts lines.
+  line_count="$(tr -cd '\n' <"$path" | wc -c | tr -d ' ')" || return 1
+  commit="$(git rev-parse --short HEAD)" || return 1
   body_file="$work_directory/body-$issue.md"
-  gh issue view "$issue" --repo "$repo" --json body --jq .body >"$body_file"
+  gh issue view "$issue" --repo "$repo" --json body --jq .body >"$body_file" || return 1
   LINE_COUNT_LINE="**Line count:** \`$path\` is $line_count lines at $commit." \
     awk 'BEGIN { replacement = ENVIRON["LINE_COUNT_LINE"] }
       /^\*\*Line count:\*\*/ { print replacement; replaced = 1; next }
       { print }
-      END { if (!replaced) { print ""; print replacement } }' "$body_file" >"$body_file.new"
-  gh issue edit "$issue" --repo "$repo" --body-file "$body_file.new" >/dev/null
+      END { if (!replaced) { print ""; print replacement } }' "$body_file" >"$body_file.new" || return 1
+  gh issue edit "$issue" --repo "$repo" --body-file "$body_file.new" >/dev/null || return 1
 }
 
 # keyed_issues <path>: prints each open issue in open.json that debt-dedup.sh
@@ -182,15 +185,16 @@ while IFS= read -r path; do
     footprint: "narrow",
     audience: "maintainer"
   }' >"$finding"
-  outcome="$(bash "$filer" file --finding "$finding" --outcome-file "$work_directory/outcomes.jsonl" --repo "$repo")" || true
+  outcome="$(bash "$filer" file --finding "$finding" --outcome-file "$work_directory/outcomes.jsonl" --repo "$repo" --key-only)" || true
   filed=""
   case "$outcome" in
     "filed "*)
       issue="${outcome#filed }"
       filed="$issue"
       [ -n "$milestone" ] || milestone="$(highest_open_milestone "$path")"
-      if [ -n "$milestone" ]; then
-        gh issue edit "$issue" --repo "$repo" --milestone "$milestone" >/dev/null
+      if [ -n "$milestone" ] && ! gh issue edit "$issue" --repo "$repo" --milestone "$milestone" >/dev/null; then
+        printf 'harness-split-issues.sh: %s: could not set the milestone on #%s\n' "$path" "$issue" >&2
+        status=1
       fi
       ;;
     "matched "*) issue="${outcome#matched }" ;;
@@ -208,7 +212,10 @@ while IFS= read -r path; do
     issue="$survivor"
     outcome="matched $survivor"
   fi
-  set_line_count "$issue" "$path"
+  if ! set_line_count "$issue" "$path"; then
+    printf 'harness-split-issues.sh: %s: could not set the line count on #%s\n' "$path" "$issue" >&2
+    status=1
+  fi
   printf '%s %s\n' "$outcome" "$path"
 done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.")) | .file' "$report" | sort -u)
 

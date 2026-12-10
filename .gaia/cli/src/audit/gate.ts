@@ -19,6 +19,8 @@ export type GateResult = {
 type GateStep = {
   args: readonly string[];
   command: string;
+  /** Added to the driver's environment for this step. */
+  env?: Readonly<Record<string, string>>;
   name: string;
   timeoutSeconds: number;
 };
@@ -69,7 +71,8 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
     name: 'verify-harness',
-    // A whole-tree shell-lint, the distribution checks, and a merge-base
+    // Shell-lint over the round's delta (whole tree when the delta touches a
+    // shell-lint input), line-limit, the distribution checks, and a merge-base
     // re-run of each that fails.
     timeoutSeconds: 1800,
   },
@@ -241,14 +244,22 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The harness round covers shell, bats and hook files no frontend pattern
+  // The round measures line growth from the PR's own base, which a PR into a
+  // branch other than main needs: its merge base with main would count the
+  // parent branch's growth.
+  const harnessSteps = maintainerFixTierSteps.map((step) => ({
+    ...step,
+    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.base},
+  }));
+
+  // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
   if (!isAffecting) {
     const hasDelta = paths === undefined || paths.length > 0;
 
     return [
       valueSetsStep,
-      ...(context.isMaintainerRepo && hasDelta ? maintainerFixTierSteps : []),
+      ...(context.isMaintainerRepo && hasDelta ? harnessSteps : []),
     ];
   }
 
@@ -256,7 +267,7 @@ const tierSteps = (
   // its header in .gaia/tests/verify-harness.sh lists what it runs.
   return [
     valueSetsStep,
-    ...(context.isMaintainerRepo ? maintainerFixTierSteps : []),
+    ...(context.isMaintainerRepo ? harnessSteps : []),
     ...fixTierSteps,
   ];
 };
@@ -283,10 +294,10 @@ export const runGate = async (
     );
 
     // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
-    const result = await runBoundedAsync(context, step.timeoutSeconds, [
-      step.command,
-      ...step.args,
-    ]);
+    const result = await runBoundedAsync(context, step.timeoutSeconds, {
+      argv: [step.command, ...step.args],
+      env: step.env && {...process.env, ...step.env},
+    });
 
     context.effects.appendFile(
       logFile,

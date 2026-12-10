@@ -33,25 +33,21 @@ export const resolveCommit = (root: string, revision: string): string => {
 // A hung git (a lazy fetch from a stuck promisor remote) must not hang the check.
 const GIT_TIMEOUT_IN_MILLISECONDS = 60_000;
 
-// Only the existence probe's failure means "absent at the base"; a probe that
-// times out and a show that fails after it throw, so an unreadable base never
-// passes for a new file.
+// Only an empty tree listing means "absent at the base". It reads trees, not
+// blobs, so a blob a partial or shallow clone cannot fetch is listed and then
+// fails the show: an unreadable base throws, never passing for a new file.
 const textAtCommit = (
   root: string,
   commit: string,
   relative: string
 ): string | undefined => {
-  try {
-    execGaiaGitRaw(
-      ['-C', root, 'cat-file', '-e', `${commit}:${relative}`],
-      root,
-      {timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS}
-    );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ETIMEDOUT') throw error;
+  const listed = execGaiaGitRaw(
+    ['-C', root, 'ls-tree', '--name-only', commit, '--', relative],
+    root,
+    {timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS}
+  );
 
-    return undefined;
-  }
+  if (listed === '') return undefined;
 
   return execGaiaGitRaw(['-C', root, 'show', `${commit}:${relative}`], root, {
     timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS,

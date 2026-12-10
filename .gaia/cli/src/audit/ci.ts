@@ -157,7 +157,7 @@ export const requiredChecksProblem = (
   // Waiting never ends a check that has not started.
   return rows.some((row) => row.name === pending) ?
       `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-    : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it on this head, push a new commit and run the audit again`;
+    : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`;
 };
 
 const unreadable = (): AuditStop =>

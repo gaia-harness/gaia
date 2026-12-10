@@ -404,6 +404,20 @@ EOF
   every_label_is PASS 'bats selected'
 }
 
+@test "round mode measures line growth from the pull request's base the audit names, not the merge base with main" {
+  fixture
+  mkdir -p content
+  printf 'stacked\n' >content/parent.txt
+  vhf_commit "a parent branch's commit"
+  parent_head="$(vhf_git rev-parse HEAD)"
+  printf 'child\n' >content/child.txt
+  vhf_commit "the pull request's commit"
+  run env GAIA_VERIFY_LINE_LIMIT_BASE="$parent_head" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  [ "$status" -eq 0 ]
+  [ "$(sed -n '$p' "$VERIFY_FIXTURE_LOG.line-limit-arguments")" \
+    = "fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json --base $parent_head" ]
+}
+
 # One fixture for both cases: the uncommitted line-limit breach is restored
 # before the shell-lint finding is committed for the branch run.
 # bats test_tags=protected

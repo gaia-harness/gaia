@@ -343,6 +343,15 @@ test('addFindings makes a path under the worktree or the main checkout repo-rela
     'src/c.ts',
   ]);
   expect(verifierRefusals(files)).toBe('');
+
+  // A root given with a trailing slash still strips ahead of the main checkout.
+  context.root = `${worktree}/`;
+
+  expect(
+    addFindings(context, 'review-2', [{file: `${worktree}/src/d.ts`}]).map(
+      ({file}) => file
+    )
+  ).toEqual(['src/d.ts']);
   expect(verifierRefusals(['/main/.claude/hooks/b.sh'])).toContain('bad-input');
 });
 

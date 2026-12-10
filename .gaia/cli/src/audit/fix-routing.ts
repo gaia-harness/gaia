@@ -76,15 +76,8 @@ export const routeUnfixable = (
       return false;
     }
 
-    if (enforcementPaths.includes(finding.file)) {
-      applyCannotFix(context, finding, {
-        protectedPath: '',
-        reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`,
-      });
-
-      return false;
-    }
-
+    // Ahead of the enforcement list, so a file on both keeps its protected
+    // handling.
     if (
       context.isUnattendedAutonomy &&
       finding.file !== '' &&
@@ -94,6 +87,15 @@ export const routeUnfixable = (
         protectedPath: finding.file,
         reason:
           'its file is a protected path, which an unattended fixer may not edit',
+      });
+
+      return false;
+    }
+
+    if (enforcementPaths.includes(finding.file)) {
+      applyCannotFix(context, finding, {
+        protectedPath: '',
+        reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`,
       });
 
       return false;

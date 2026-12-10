@@ -29,6 +29,7 @@ setup() {
   cat >"$SCRIPTS/file-tech-debt.sh" <<'FILER'
 #!/usr/bin/env bash
 finding="$3"
+printf '%s\n' "$*" >>"$STUB_DIR/filer-arguments"
 path="$(jq -r .path "$finding")"
 jq -c '{member, finding_class, path, line, severity, security, grade, footprint, audience}' "$finding" >>"$STUB_DIR/filer-log"
 cat "$STUB_DIR/answer-$(basename "$path")"
@@ -55,6 +56,7 @@ case "$*" in
     ;;
   "issue view "*) cat "$STUB_DIR/body-$3" ;;
   "issue close "*) [ -z "${STUB_CLOSE_FAILS:-}" ] || exit 1 ;;
+  "issue edit "*"--milestone "*) [ "$3" != "${STUB_MILESTONE_EDIT_FAILS:-}" ] || exit 1 ;;
   "issue edit "*"--body-file "*)
     [ "$3" != "${STUB_EDIT_FAILS:-}" ] || exit 1
     previous=""
@@ -222,6 +224,145 @@ write_report() {
   done
   grep -q -- '--milestone' "$STUB/gh-log" && return 1
   true
+}
+
+@test "a failed milestone or line-count write fails the run and still reaches every file" {
+  write_report
+  printf 'filed 41\n' >"$STUB/answer-grown.sh"
+  printf 'filed 42\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-41"
+  printf 'Body.\n' >"$STUB/body-42"
+
+  # doubled.sh is processed first, so its failure comes before grown.sh's turn.
+  local failure
+  for failure in STUB_MILESTONE_EDIT_FAILS=42 STUB_EDIT_FAILS=42; do
+    rm -f "$STUB/edited-41"
+    run env "$failure" bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+    [ "$status" -eq 1 ] || { printf '%s: exit %s\n' "$failure" "$status" >&2; return 1; }
+    grep -qF -- 'filed 41 .gaia/hooks/grown.sh' <<<"$output" && [ -e "$STUB/edited-41" ] ||
+      { printf '%s: %s\n' "$failure" "$output" >&2; return 1; }
+    grep -qF -- 'on #42' <<<"$output" || { printf '%s: %s\n' "$failure" "$output" >&2; return 1; }
+  done
+  true
+}
+
+@test "the line count counts newline characters, as the lint does" {
+  jq -n '{findings: [{rule_id: "authoring.harness.max-lines", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning"}]}' >"$STUB/report.json"
+  printf 'echo 1\necho 2' >"$WORK_REPO/.gaia/hooks/grown.sh"
+  printf 'matched 7\n' >"$STUB/answer-grown.sh"
+  printf 'Body.\n' >"$STUB/body-7"
+
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  grep -qF -- '`.gaia/hooks/grown.sh` is 1 lines at' "$STUB/edited-7"
+}
+
+@test "a keyless issue citing the file is not taken as its split issue" {
+  write_report
+  printf 'matched 7\n' >"$STUB/answer-grown.sh"
+  printf 'matched 7\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-7"
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$(grep -c -- ' --key-only$' "$STUB/filer-arguments")" -eq 2 ]
+
+  jq -n '[{number: 9, body: "Split .gaia/hooks/grown.sh:1 and .gaia/hooks/doubled.sh:1"}]' >"$STUB/open.json"
+  printf '[]\n' >"$STUB/closed.json"
+  run bash "$SCRIPTS/debt-dedup.sh" --path .gaia/hooks/grown.sh --line 1 \
+    --open-json "$STUB/open.json" --closed-json "$STUB/closed.json" --key-only
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"match":false}' ]
+}
+
+# bats test_tags=protected
+@test "the split-issue job runs only on the default branch" {
+  grep -qF -- "    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" \
+    "$REAL_ROOT/.github/workflows/harness-split-issues.yml"
+
+  python3 -c 'import yaml' >/dev/null 2>&1 || { echo "this test needs python3 + PyYAML" >&2; return 1; }
+
+  # Each job that can write issues has its own `if` evaluated against the refs a
+  # run can start from. The evaluator reads one `==` of context names, string
+  # literals and format() calls; any other condition fails here unread.
+  run python3 -I - "$REAL_ROOT/.github/workflows/harness-split-issues.yml" <<'PY'
+import re, sys, yaml
+
+with open(sys.argv[1]) as handle:
+    document = yaml.safe_load(handle)
+
+def writes_issues(permissions):
+    # An absent block leaves the token at the repository default, which may write.
+    if permissions is None or permissions == "write-all":
+        return True
+    return isinstance(permissions, dict) and permissions.get("issues") == "write"
+
+holders = {
+    name: job
+    for name, job in document["jobs"].items()
+    if writes_issues(job.get("permissions", document.get("permissions")))
+}
+if "split-issues" not in holders:
+    sys.exit("split-issues is not among the jobs holding issues: write: %s" % sorted(holders))
+
+literal = r"'[^']*'"
+name_ = r"github(?:\.\w+)+"
+operand = r"(?:format\(\s*%s(?:\s*,\s*%s)*\s*\)|%s|%s)" % (literal, name_, literal, name_)
+
+def value(text, context):
+    if text.startswith("'"):
+        return text[1:-1]
+    if text.startswith("format("):
+        parts = re.findall(r"%s|%s" % (literal, name_), text[len("format("):])
+        template, arguments = parts[0][1:-1], [value(part, context) for part in parts[1:]]
+        return template.format(*arguments)
+    if text not in context:
+        sys.exit("unmodeled context name: %s" % text)
+    return context[text]
+
+def runs(condition, context):
+    if condition is None:
+        return True
+    text = str(condition).strip()
+    wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", text, re.S)
+    if wrapped:
+        text = wrapped.group(1).strip()
+    match = re.fullmatch(r"(%s)\s*==\s*(%s)" % (operand, operand), text)
+    if not match:
+        sys.exit("unreadable job condition: %r" % condition)
+    # GitHub compares strings ignoring case.
+    return value(match.group(1), context).lower() == value(match.group(2), context).lower()
+
+# (default branch, ref the run starts from, whether the job may run)
+cases = [
+    ("main", "refs/heads/main", True),
+    ("trunk", "refs/heads/trunk", True),
+    ("main", "refs/heads/feature", False),
+    ("main", "refs/heads/main-next", False),
+    ("main", "refs/heads/release/main", False),
+    ("trunk", "refs/heads/main", False),
+    ("main", "refs/tags/main", False),
+    ("main", "refs/pull/1/merge", False),
+]
+
+failures = []
+for job_name, job in sorted(holders.items()):
+    for default_branch, ref, allowed in cases:
+        kind = "tag" if ref.startswith("refs/tags/") else "branch"
+        context = {
+            "github.ref": ref,
+            "github.ref_name": re.sub(r"^refs/(heads|tags|pull)/", "", ref),
+            "github.ref_type": kind,
+            "github.event.repository.default_branch": default_branch,
+        }
+        if runs(job.get("if"), context) != allowed:
+            failures.append(
+                "%s: default %s, ref %s: expected %s"
+                % (job_name, default_branch, ref, "to run" if allowed else "to be skipped")
+            )
+if failures:
+    sys.exit("\n".join(failures))
+PY
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output" >&2; return 1; }
 }
 
 @test "a fitness run that yields no report fails before any filing" {

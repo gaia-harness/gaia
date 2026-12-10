@@ -49,6 +49,12 @@ export type Preflight = {
   /** The merge base the audit reviews from. */
   base: string;
   branch: string;
+  /**
+   * An accepted park ends this run, so every required check was held to have
+   * a run. The flow ends on an accept only then: one recorded after this read
+   * has had no such check.
+   */
+  isEndedByAccept: boolean;
   /** The trusted machinery copy taken from the merge base (machinery.ts). */
   machineryRoot: string;
   /** The head when the audit started, for telling new CI failures apart. */
@@ -302,6 +308,7 @@ const checkPreflight = (
       auditFolder,
       base,
       branch,
+      isEndedByAccept,
       machineryRoot,
       preAuditHead: head,
       runFolder,

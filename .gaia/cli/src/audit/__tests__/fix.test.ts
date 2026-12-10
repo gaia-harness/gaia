@@ -210,6 +210,53 @@ describe('runFix', () => {
     expect(critical.outcome).toBe('protected');
   });
 
+  test('unattended, a protected path on the enforcement list too is marked protected', async () => {
+    const world = newWorld({
+      enforcementPaths: ['.claude/hooks/z.sh'],
+      protectedPaths: ['.claude/hooks/z.sh'],
+    });
+    const {call} = scriptedCalls([]);
+    const context = flowContext(worldEffects(world), call, {
+      isUnattendedAutonomy: true,
+    });
+    const critical = finding({
+      file: '.claude/hooks/z.sh',
+      severity: 'Critical',
+    });
+
+    await runFix(context, 'round-1', [critical]);
+
+    expect(critical.outcome).toBe('protected');
+  });
+
+  test.each([
+    {outcome: 'protected', severity: 'Critical'},
+    {outcome: 'open', severity: 'Major'},
+    {outcome: 'protected', severity: 'Minor'},
+  ] as const)(
+    'unattended, a $severity on a protected path also on the enforcement list gets protected-path handling and no fixer call',
+    async ({outcome, severity}) => {
+      const world = newWorld({
+        enforcementPaths: ['.claude/hooks/z.sh'],
+        protectedPaths: ['.claude/hooks/z.sh'],
+      });
+      const {call, specs} = scriptedCalls([]);
+      const context = flowContext(worldEffects(world), call, {
+        isUnattendedAutonomy: true,
+      });
+      const target = finding({file: '.claude/hooks/z.sh', severity});
+
+      const result = await runFix(context, 'round-1', [target]);
+
+      expect(specs).toHaveLength(0);
+      expect(result.isCommitted).toBe(false);
+      expect(target.outcome).toBe(outcome);
+      expect(target.notes[0]).toMatch(
+        /^protected path: \.claude\/hooks\/z\.sh/
+      );
+    }
+  );
+
   test('attended, a protected path still goes to the fixer', async () => {
     const world = newWorld({protectedPaths: ['src/a.ts']});
     const effects = worldEffects(world);

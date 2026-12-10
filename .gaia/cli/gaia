@@ -4024,7 +4024,7 @@ var require_semver2 = __commonJS({
 });
 
 // src/audit/index.ts
-import { realpathSync as realpathSync3 } from "node:fs";
+import { realpathSync as realpathSync4 } from "node:fs";
 import path38 from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6835,16 +6835,12 @@ var resolveCommit = (root, revision) => {
 };
 var GIT_TIMEOUT_IN_MILLISECONDS = 6e4;
 var textAtCommit = (root, commit2, relative) => {
-  try {
-    execGaiaGitRaw(
-      ["-C", root, "cat-file", "-e", `${commit2}:${relative}`],
-      root,
-      { timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS }
-    );
-  } catch (error62) {
-    if (error62.code === "ETIMEDOUT") throw error62;
-    return void 0;
-  }
+  const listed = execGaiaGitRaw(
+    ["-C", root, "ls-tree", "--name-only", commit2, "--", relative],
+    root,
+    { timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS }
+  );
+  if (listed === "") return void 0;
   return execGaiaGitRaw(["-C", root, "show", `${commit2}:${relative}`], root, {
     timeoutInMilliseconds: GIT_TIMEOUT_IN_MILLISECONDS
   });
@@ -29288,7 +29284,8 @@ var maintainerFixTierSteps = [
     args: [".gaia/tests/verify-harness.sh", "round"],
     command: "bash",
     name: "verify-harness",
-    // A whole-tree shell-lint, the distribution checks, and a merge-base
+    // Shell-lint over the round's delta (whole tree when the delta touches a
+    // shell-lint input), line-limit, the distribution checks, and a merge-base
     // re-run of each that fails.
     timeoutSeconds: 1800
   }
@@ -29383,16 +29380,20 @@ var isGateAffecting = (context, tier, paths) => {
 var tierSteps = (context, tier, paths) => {
   const isAffecting = isGateAffecting(context, tier, paths);
   if (tier === "final") return isAffecting ? finalTierSteps : [];
+  const harnessSteps = maintainerFixTierSteps.map((step) => ({
+    ...step,
+    env: { GAIA_VERIFY_LINE_LIMIT_BASE: context.base }
+  }));
   if (!isAffecting) {
     const hasDelta = paths === void 0 || paths.length > 0;
     return [
       valueSetsStep,
-      ...context.isMaintainerRepo && hasDelta ? maintainerFixTierSteps : []
+      ...context.isMaintainerRepo && hasDelta ? harnessSteps : []
     ];
   }
   return [
     valueSetsStep,
-    ...context.isMaintainerRepo ? maintainerFixTierSteps : [],
+    ...context.isMaintainerRepo ? harnessSteps : [],
     ...fixTierSteps
   ];
 };
@@ -29406,10 +29407,10 @@ var runGate = async (context, tier, label) => {
       `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
 `
     );
-    const result = await runBoundedAsync(context, step.timeoutSeconds, [
-      step.command,
-      ...step.args
-    ]);
+    const result = await runBoundedAsync(context, step.timeoutSeconds, {
+      argv: [step.command, ...step.args],
+      env: step.env && { ...process.env, ...step.env }
+    });
     context.effects.appendFile(
       logFile,
       `${result.stdout.slice(-LOG_TAIL_CHARACTERS)}
@@ -29456,6 +29457,7 @@ var runOracles = async (context) => {
 
 // src/audit/review.ts
 var import_picomatch = __toESM(require_picomatch2(), 1);
+import { realpathSync as realpathSync3 } from "node:fs";
 import path15 from "node:path";
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
 var readChecklist = (context, fileName) => {
@@ -29537,11 +29539,26 @@ var lastJsonArray = (text) => {
 var readSeverity = (value) => severities.find(
   (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
 ) ?? "Major";
+var spellings = (file2) => {
+  const normal = path15.resolve(file2);
+  try {
+    return [normal, realpathSync3(file2)];
+  } catch {
+    return [normal];
+  }
+};
 var repoRelative = ({ mainRoot, root }, file2) => {
-  const prefix = [root, mainRoot].find(
-    (candidate2) => file2.startsWith(`${candidate2}/`)
-  );
-  return prefix === void 0 ? file2 : file2.slice(prefix.length + 1);
+  if (!path15.isAbsolute(file2)) return file2;
+  const candidates = spellings(file2);
+  for (const checkout of [root, mainRoot]) {
+    for (const prefix of spellings(checkout)) {
+      const inside = candidates.find(
+        (candidate2) => candidate2.startsWith(`${prefix}/`)
+      );
+      if (inside !== void 0) return inside.slice(prefix.length + 1);
+    }
+  }
+  return file2;
 };
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
@@ -29678,7 +29695,7 @@ var requiredChecksProblem = (context, head, { isEveryRowRequired = false } = {})
     (name) => stateOf(rows, name) === "pending" && (isEveryRowRequired || rows.some((row) => row.name === name))
   );
   if (pending === void 0) return void 0;
-  return rows.some((row) => row.name === pending) ? `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it on this head, push a new commit and run the audit again`;
+  return rows.some((row) => row.name === pending) ? `required check ${pending} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${pending} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`;
 };
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var settledRows = async (context, head, baseline) => {
@@ -30319,17 +30336,17 @@ var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((fin
     });
     return false;
   }
-  if (enforcementPaths.includes(finding.file)) {
-    applyCannotFix(context, finding, {
-      protectedPath: "",
-      reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
-    });
-    return false;
-  }
   if (context.isUnattendedAutonomy && finding.file !== "" && protectedPathStatus(context, finding.file) === "protected") {
     applyCannotFix(context, finding, {
       protectedPath: finding.file,
       reason: "its file is a protected path, which an unattended fixer may not edit"
+    });
+    return false;
+  }
+  if (enforcementPaths.includes(finding.file)) {
+    applyCannotFix(context, finding, {
+      protectedPath: "",
+      reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
     });
     return false;
   }
@@ -31789,7 +31806,7 @@ var auditFlow = async (session) => {
   const autonomy = autonomyFacts(roots);
   state.isUnattended = autonomy.isActive || autonomy.isHeadless;
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
-  const accepted = state.isAcceptUnavailable ? void 0 : acceptedPark(
+  const accepted = state.isAcceptUnavailable || !preflight.isEndedByAccept && didParkRunEveryStage(acceptContext) ? void 0 : acceptedPark(
     { ...acceptContext, base: preflight.base },
     preflight.preAuditHead
   );
@@ -32333,6 +32350,7 @@ var checkPreflight = (effects, options) => {
       auditFolder,
       base,
       branch,
+      isEndedByAccept,
       machineryRoot,
       preAuditHead: head,
       runFolder
@@ -34016,7 +34034,7 @@ var runAudit = async (effects, options, flow) => {
 };
 var realPathOrEmpty = (file2) => {
   try {
-    return realpathSync3(file2);
+    return realpathSync4(file2);
   } catch {
     return "";
   }
@@ -35296,7 +35314,7 @@ var loadDeclineSources = ({
 };
 
 // src/update/crossing-shared.ts
-import { existsSync as existsSync7, lstatSync, readFileSync as readFileSync13, realpathSync as realpathSync4 } from "node:fs";
+import { existsSync as existsSync7, lstatSync, readFileSync as readFileSync13, realpathSync as realpathSync5 } from "node:fs";
 import path46 from "node:path";
 var LEGACY_PACKAGE_ROOT = "frontend";
 var LEGACY_PACKAGE_NAME = "frontend";
@@ -35328,7 +35346,7 @@ var stop = (reason, nextStep) => ({
 var reportLine = (kind, detail) => `REPORT	${kind}	${detail}`;
 var topLevelOf = (directory) => {
   try {
-    return realpathSync4(
+    return realpathSync5(
       execGaiaGit(["rev-parse", "--show-toplevel"], directory)
     );
   } catch {
@@ -35800,7 +35818,7 @@ import {
   mkdirSync as mkdirSync6,
   readdirSync as readdirSync7,
   readFileSync as readFileSync21,
-  realpathSync as realpathSync7,
+  realpathSync as realpathSync8,
   statSync as statSync8
 } from "node:fs";
 import path60 from "node:path";
@@ -35836,7 +35854,7 @@ var parseRootArguments = (args) => {
 };
 
 // src/fitness/config.ts
-import { readFileSync as readFileSync14, realpathSync as realpathSync5 } from "node:fs";
+import { readFileSync as readFileSync14, realpathSync as realpathSync6 } from "node:fs";
 import path48 from "node:path";
 var FITNESS_CONFIG_PATH = ".claude/gaia-fitness.json";
 var CONFIG_PLACEHOLDER = "<config>";
@@ -35886,12 +35904,12 @@ var loadSuppressionSource = (input2) => {
   const supplied = path48.resolve(input2.configPath);
   let suppliedReal;
   try {
-    suppliedReal = realpathSync5(supplied);
+    suppliedReal = realpathSync6(supplied);
   } catch {
     return NO_ENTRIES;
   }
   try {
-    const discoveredReal = realpathSync5(
+    const discoveredReal = realpathSync6(
       path48.join(input2.root, FITNESS_CONFIG_PATH)
     );
     if (discoveredReal === suppliedReal) return fromDiscovered();
@@ -35934,7 +35952,7 @@ var applySuppressions = (findings, entries, canonical2) => {
 };
 
 // src/fitness/discover.ts
-import { readdirSync as readdirSync4, readFileSync as readFileSync15, realpathSync as realpathSync6, statSync as statSync2 } from "node:fs";
+import { readdirSync as readdirSync4, readFileSync as readFileSync15, realpathSync as realpathSync7, statSync as statSync2 } from "node:fs";
 import path49 from "node:path";
 var MAX_CLAUDE_MD_SEGMENTS = 3;
 var SETTINGS_LOCAL_PATH = ".claude/settings.local.json";
@@ -36005,7 +36023,7 @@ var walkTree = (root) => {
 };
 var realpathOrSelf = (target) => {
   try {
-    return realpathSync6(target);
+    return realpathSync7(target);
   } catch {
     return target;
   }
@@ -36013,7 +36031,7 @@ var realpathOrSelf = (target) => {
 var isRegularFileInside = (root, realRoot, relative) => {
   const absolute = path49.join(root, relative);
   try {
-    const real = realpathSync6(absolute);
+    const real = realpathSync7(absolute);
     if (!statSync2(real).isFile()) return false;
     return isInsideRoot(realRoot, real);
   } catch {
@@ -39428,7 +39446,7 @@ var vendorTargets = (root) => {
   return targets;
 };
 var findSymlinkProblem = (root, target) => {
-  const realRoot = realpathSync7(root);
+  const realRoot = realpathSync8(root);
   const vendored = vendorTargets(root);
   const problemWith2 = (resolved) => {
     if (!isInsideRoot(realRoot, resolved)) {
@@ -39453,7 +39471,7 @@ var findSymlinkProblem = (root, target) => {
     if (isLink) {
       let resolved;
       try {
-        resolved = realpathSync7(current);
+        resolved = realpathSync8(current);
       } catch {
         return "target passes through a symlink that does not resolve";
       }
@@ -39462,7 +39480,7 @@ var findSymlinkProblem = (root, target) => {
       finalLink = resolved;
     }
   }
-  const finalProblem = problemWith2(realpathSync7(current));
+  const finalProblem = problemWith2(realpathSync8(current));
   if (finalProblem !== void 0 || finalLink === void 0) {
     return finalProblem;
   }
@@ -39657,7 +39675,7 @@ var run9 = (args) => {
 
 // src/fitness/builtins.ts
 import { spawn as spawn3 } from "node:child_process";
-import { accessSync, constants, realpathSync as realpathSync8, statSync as statSync9 } from "node:fs";
+import { accessSync, constants, realpathSync as realpathSync9, statSync as statSync9 } from "node:fs";
 import path61 from "node:path";
 var MAX_CAPTURE_BYTES = 256 * 1024;
 var DEFAULT_TIMEOUT_MS = 6e4;
@@ -39887,7 +39905,7 @@ var runValidate = async (context) => {
   const name = "claude plugin validate";
   const targets = findTargetDirectories(context.root);
   if (targets.length === 0) return skipped(name, NO_DIRECTORY_REASON);
-  const roots = [.../* @__PURE__ */ new Set([context.root, realpathSync8(context.root)])];
+  const roots = [.../* @__PURE__ */ new Set([context.root, realpathSync9(context.root)])];
   const outcomes = await Promise.all(
     targets.map(async (target) => validateTarget(context, target, roots))
   );
@@ -45750,7 +45768,7 @@ import {
   existsSync as existsSync30,
   mkdtempSync as mkdtempSync2,
   readFileSync as readFileSync42,
-  realpathSync as realpathSync9,
+  realpathSync as realpathSync10,
   rmSync as rmSync4
 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
@@ -45759,7 +45777,7 @@ var TSC_PARENTHESIZED = /^(.+?)\(\d+,\d+\): error TS\d+/u;
 var TSC_PRETTY = /^(.+?):\d+:\d+ - error TS\d+/u;
 var canonical = (filePath) => {
   try {
-    return realpathSync9(filePath);
+    return realpathSync10(filePath);
   } catch {
     return path87.resolve(filePath);
   }
@@ -55105,7 +55123,7 @@ var runMove = (workingDirectory) => {
 };
 
 // src/update/crossing-preflight.ts
-import { existsSync as existsSync47, realpathSync as realpathSync10 } from "node:fs";
+import { existsSync as existsSync47, realpathSync as realpathSync11 } from "node:fs";
 import path122 from "node:path";
 var NEXT_STEPS = {
   "both-trees-present": "move or remove one of the two app directories so only one holds the app, then re-run the note",
@@ -55181,7 +55199,7 @@ var failing = (root, workingDirectory) => {
     return "dirty-tree";
   }
   if (isLinkedWorktree(root)) return "linked-worktree";
-  if (realpathSync10(workingDirectory) !== root) return "not-root-launch";
+  if (realpathSync11(workingDirectory) !== root) return "not-root-launch";
   if (!resume && isBehindDefault(root)) return "default-branch-behind";
   return registryReason(root, resume);
 };
@@ -56749,7 +56767,7 @@ var run70 = (argv, options = {}) => {
 };
 
 // src/update/regen-regions.ts
-import { existsSync as existsSync54, readFileSync as readFileSync77, realpathSync as realpathSync12 } from "node:fs";
+import { existsSync as existsSync54, readFileSync as readFileSync77, realpathSync as realpathSync13 } from "node:fs";
 import path134 from "node:path";
 
 // src/update/regen-regions-declaration.ts
@@ -56944,7 +56962,7 @@ var parseFlags15 = (argv) => {
 };
 
 // src/update/regen-regions-region.ts
-import { realpathSync as realpathSync11 } from "node:fs";
+import { realpathSync as realpathSync12 } from "node:fs";
 import path133 from "node:path";
 
 // src/update/regen-regions-scope.ts
@@ -57216,7 +57234,7 @@ var checkOperand = (decl, context) => {
     return "operand is not a path this manifest ships";
   let resolvedReal;
   try {
-    resolvedReal = realpathSync11(path133.resolve(root, operand));
+    resolvedReal = realpathSync12(path133.resolve(root, operand));
   } catch {
     resolvedReal = void 0;
   }
@@ -57401,7 +57419,7 @@ var loadRunInputs = (cwd, flags) => {
   }
   let realRoot;
   try {
-    realRoot = realpathSync12(root);
+    realRoot = realpathSync13(root);
   } catch (error62) {
     structuredError({
       code: "root_unreadable",
@@ -57564,7 +57582,7 @@ var run72 = async (argv) => {
 };
 
 // src/util/router.ts
-import { realpathSync as realpathSync13 } from "node:fs";
+import { realpathSync as realpathSync14 } from "node:fs";
 import { pathToFileURL } from "node:url";
 var HELP_TOKENS64 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var createSubcommandRouter = (options) => async (argv) => {
@@ -57584,7 +57602,7 @@ var createSubcommandRouter = (options) => async (argv) => {
 };
 var runWhenInvokedDirectly = async (importMetaUrl, run85) => {
   const invokedPath = process.argv[1];
-  const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync13(invokedPath)).href;
+  const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync14(invokedPath)).href;
   if (!isDirectRun) {
     return;
   }

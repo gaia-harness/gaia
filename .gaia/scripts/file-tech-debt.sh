@@ -15,6 +15,7 @@
 #   file-tech-debt.sh screen-text --text-file <path>
 #   file-tech-debt.sh file   --finding <json-file> --outcome-file <path>
 #                            [--repo <owner/name>] [--disposition file|divert]
+#                            [--key-only]   (dedup matches keys only; debt-dedup.sh)
 #
 # probe: stdout `present` (exit 0), `absent` (10) or `transient` (11), usage 2.
 #   absent is a definitive answer (repo unresolvable, gh unauthenticated,
@@ -274,7 +275,7 @@ probe_backend() {
     return 0
   fi
   issues_enabled="$(printf '%s' "$gh_output" | jq -r '.hasIssuesEnabled | if type == "boolean" then tostring else "unknown" end' 2>/dev/null)"
-  permission="$(printf '%s' "$gh_output" | jq -r '.viewerPermission | if type == "string" then . elif . == null then "null" else "unknown" end' 2>/dev/null)"
+  permission="$(printf '%s' "$gh_output" | jq -r 'if has("viewerPermission") | not then "unknown" else .viewerPermission | if type == "string" then . elif . == null then "null" else "unknown" end end' 2>/dev/null)"
   case "$issues_enabled" in
     false)
       printf 'absent\n'
@@ -399,6 +400,7 @@ finding_file=""
 outcome_file=""
 repo=""
 disposition="file"
+key_only_arguments=()
 root=""
 member=""
 finding_class_text=""
@@ -549,6 +551,10 @@ cmd_file() {
         esac
         shift 2
         ;;
+      --key-only)
+        key_only_arguments=(--key-only)
+        shift
+        ;;
       # gaia:maintainer-only:start
       --source-branch)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "$1 needs a value"
@@ -663,7 +669,8 @@ cmd_file() {
   fi
   local dedup_json dedup_status matched_number
   dedup_json="$(bash "$script_directory/debt-dedup.sh" --path "$finding_path" --line "$finding_line" \
-    --open-json "$work_directory/open.json" --closed-json "$work_directory/closed.json" 2>"$work_directory/dedup-error")"
+    --open-json "$work_directory/open.json" --closed-json "$work_directory/closed.json" \
+    ${key_only_arguments[@]+"${key_only_arguments[@]}"} 2>"$work_directory/dedup-error")"
   dedup_status=$?
   case "$dedup_status" in
     0) ;;
