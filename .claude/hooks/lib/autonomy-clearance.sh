@@ -37,7 +37,8 @@
 #       up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES) is non-empty, starts with no
 #       `-`, ends with no `=`, holds no quote or backslash, names no assigned
 #       name, has a last path segment outside write-programs.sh's sets, and
-#       passes C1, read apart from the command text.
+#       passes C1, the values read together, one per line, apart from the
+#       command text.
 #
 # WHY THIS IS NEVER WEAKER THAN THE ARM. The arm denies only through a write
 # a detector finds: in the text, in a statement after the binder expands it,
@@ -297,8 +298,9 @@ _gaia_autonomy_clearance() {
   _gaia_autonomy_clearance_reads_only "$text" || return 0
   # The values are read together, one a line: each reading forks, and up to the
   # bound-value cap of them would spend the deadline. No shaped value holds a
-  # quote or backslash, so none can reach past its line, and a line that matches
-  # only beside its neighbor refuses, the safe side.
+  # quote or backslash, so none can open a quote or join lines. One ending in `>`
+  # leaves shell_scan's redirect pending, so the next line's first word becomes
+  # its target; that, like any match made only across two lines, can only refuse.
   [ -z "$values" ] || _gaia_autonomy_clearance_reads_only "${values%$'\n'}" || return 0
   _gaia_autonomy_clearance_arm_forms "$text" || return 0
   printf 'CLEAR'

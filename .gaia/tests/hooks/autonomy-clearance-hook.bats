@@ -64,10 +64,10 @@ patient_hook() {
 }
 
 # The first heredoc is cleared. The second holds the shapes the clearance
-# declines, so it pays the full arm. The long-heredoc cost is the full check's
-# quadratic heredoc view, tracked in #4142 and owned by the 2.4.0
-# gate-performance work, so this body is kept short: a long one can outrun the
-# deadline. A wall-clock deadline would fail either on a loaded host, so both run
+# declines, so it pays the full arm. The long-heredoc cost is the arm's
+# quadratic heredoc view (gaia_verb_arm_view), tracked in #4142 and owned by the
+# 2.4.0 gate-performance work, so this body is kept short: a long one can outrun
+# the deadline. A wall-clock deadline would fail either on a loaded host, so both run
 # the patient copy and each one's CPU time, best of three, is held to two thirds
 # of the deadline the hook under test sets. The UTF-8 locale is where bash 3.2
 # handles a long text slowest.

@@ -5,7 +5,9 @@
 # ships; adopter feature work never adds to it.
 # This is a best-effort, defense-in-depth guard, not an airtight one: Bash
 # vectors are unbounded, so it covers the well-known write shapes and stays
-# biased toward allowing on ambiguity.
+# biased toward allowing on ambiguity. A call it cannot check is not ambiguity:
+# it exits 2 when a library it needs does not load, the payload cannot be read,
+# or jq is missing and the payload names manifest.json.
 #
 # Edit / Write / MultiEdit: inspect .tool_input.file_path. No exemption; no
 # legitimate writer uses an edit tool on the manifest.

@@ -352,6 +352,36 @@ setup() {
   done
 }
 
+# Launches are counted, not timed: a count is the same on a loaded host. A
+# reading of each value on its own launches a filter per assignment.
+@test "clearing a command with many assignments launches no more filters than clearing one with a single assignment" {
+  local shell
+  for shell in "${SHELLS[@]}"; do
+    in_shell "$shell" '
+      calls="$2/filter-calls"
+      sed() { echo x >>"$calls"; command sed "$@"; }
+      tr() { echo x >>"$calls"; command tr "$@"; }
+      awk() { echo x >>"$calls"; command awk "$@"; }
+      grep() { echo x >>"$calls"; command grep "$@"; }
+      launches() {
+        local command_text="" index
+        for ((index = 0; index < $1; index++)); do command_text+="name$index=value$index "; done
+        : >"$calls"
+        gaia_autonomy_cleared "${command_text}true" || return 1
+        echo $(($(wc -l <"$calls")))
+      }
+      one=$(launches 1) || exit 1
+      many=$(launches 40) || exit 1
+      echo "$one $many"
+    ' "$BATS_TEST_TMPDIR"
+    [ "$status" -eq 0 ] || { echo "$shell refused clearance: $output"; return 1; }
+    local counts="${lines[${#lines[@]} - 1]}"
+    echo "$shell: one and forty assignments launched $counts filters"
+    [ "${counts% *}" -gt 0 ]
+    [ "${counts#* }" -eq "${counts% *}" ]
+  done
+}
+
 # bats test_tags=protected
 @test "the pipe read reports a failed filter, a short read and a forged sentinel as unread, never as empty" {
   local shell
