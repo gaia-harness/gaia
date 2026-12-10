@@ -474,18 +474,85 @@ padded_past_cap() {
   printf '%s rm $P' "$command"
 }
 
+# The long-command tests below bound the gate's work, not its time: a
+# wall-clock bound failed under parallel machine load with nothing wrong. The
+# expansion and the whole-text reading are pure shell, so the count is the
+# shell commands gaia_autonomy_bash_gate executes, which no load changes. The
+# gate runs in a bash of its own rather than through the hook, because the hook
+# kills its scan at a deadline: a runaway scan cut short there would count no
+# more than a sound one. The predicate never matches, so no deny ends the scan
+# early and the count covers the gate's whole reading.
+# GATE_BACKSTOP_SECONDS kills a counted run that hangs; it sits far above a
+# loaded run because the count, not this, is the bound.
+#
+# Each ceiling sits at about twice the count the test prints on bash 5.3
+# (macOS): room for ordinary gate edits and another bash's tracing, while a
+# cap the gate stops checking multiplies the count several times over or runs
+# into the backstop.
+GATE_BACKSTOP_SECONDS=60
+
+# cap_work_ceiling <cap>: the work ceiling for padded_past_cap's <cap> case.
+# The work-budget case sits at about 1.45x: without the work check its count
+# grows by only about 1.66x, so twice would let it through.
+cap_work_ceiling() {
+  case "$1" in
+    bound-values) echo 64000 ;;
+    combinations) echo 18000 ;;
+    characters) echo 109000 ;;
+    work-budget) echo 100000 ;;
+    expanded-command) echo 202000 ;;
+    *) return 1 ;;
+  esac
+}
+
+# gate_work_within <command> <ceiling>: run the gate of the hook under test
+# (its libraries beside it) on <command> from the main checkout, tracing each
+# command it executes to a file, and pass when it finished inside the backstop
+# having traced at least one command and at most <ceiling>. BASH_XTRACEFD keeps
+# the trace off stderr and needs bash 4.1; an older bash counts zero and fails.
+gate_work_within() {
+  local library="${HOOK%/*}/lib" trace_file="$BATS_TEST_TMPDIR/gate-trace" gate_process watchdog_process gate_status=0 traced
+  (
+    cd "$MAIN" || exit 1
+    exec bash -c '
+      library="$1"
+      . "$library/audit-loop-write-scan.sh"
+      . "$library/bash-write-target.sh"
+      . "$library/autonomy-statements.sh"
+      . "$library/autonomy-assignments.sh"
+      never_protected() { return 1; }
+      BASH_XTRACEFD=7
+      PS4="+ "
+      set -x
+      gaia_autonomy_bash_gate "$2" never_protected true true
+    ' count-gate "$library" "$1" >/dev/null 2>&1 7>"$trace_file"
+  ) &
+  gate_process=$!
+  (sleep "$GATE_BACKSTOP_SECONDS"; kill "$gate_process" 2>/dev/null) >/dev/null 2>&1 </dev/null &
+  watchdog_process=$!
+  wait "$gate_process" || gate_status=$?
+  kill "$watchdog_process" 2>/dev/null || true
+  # Only lines that open a command: a traced value holding a newline continues
+  # on lines of its own.
+  traced=$(grep -c '^+' "$trace_file" || true)
+  echo "gate traced ${traced} commands (ceiling $2), exit ${gate_status}" >&2
+  # A status of 128 or more is the watchdog's kill past the backstop.
+  [ "$gate_status" -lt 128 ] || return 1
+  [ "$traced" -gt 0 ] || return 1
+  [ "$traced" -le "$2" ]
+}
+
 # bats test_tags=protected
 @test "a protected path bound before padding past each expansion cap still reaches the writer when the gate reads the command whole" {
-  local cap command start
+  local cap command
   switch_on
   for cap in bound-values combinations characters work-budget expanded-command; do
     echo "case: $cap"
     command=$(padded_past_cap "$cap")
     [ "${#command}" -le 4096 ]
-    start=$SECONDS
     bash_call "$command"
     denied
-    [ "$((SECONDS - start))" -lt 9 ]
+    gate_work_within "$command" "$(cap_work_ceiling "$cap")"
     gate_reads_whole "$command"
   done
 }
@@ -500,30 +567,28 @@ padded_past_cap() {
   gate_reads_whole "$command"
 }
 
-@test "a command of several hundred plain assignments before a protected rm is still denied, well inside the 10 s hook timeout" {
-  local command='' index start
+@test "a command of several hundred plain assignments before a protected rm is still denied, with its work held to a ceiling" {
+  local command='' index
   switch_on
   for ((index = 0; index < 580; index++)); do command="${command}a$index=1;"; done
   command="$command rm .claude/hooks/h.sh"
   [ "${#command}" -le 4096 ]
-  start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 9 ]
+  gate_work_within "$command" 308000
   gate_reads_whole "$command"
 }
 
-@test "a command whose statements each stay under the expansion cap but sum past it is still denied, well inside the 10 s hook timeout" {
-  local command='' name index start
+@test "a command whose statements each stay under the expansion cap but sum past it is still denied, with its work held to a ceiling" {
+  local command='' name index
   switch_on
   for name in a b c d e f; do command="${command}${name}=1;${name}=2;"; done
   for ((index = 0; index < 200; index++)); do command="${command}cat \$a\$b\$c\$d\$e\$f;"; done
   command="$command rm .claude/hooks/h.sh"
   [ "${#command}" -le 4096 ]
-  start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 9 ]
+  gate_work_within "$command" 390000
   gate_reads_whole "$command"
   # Three statements sum past the expansion cap while their expanded text stays
   # under the character cap, so only the summed cap can make this one fall back.
@@ -534,46 +599,43 @@ padded_past_cap() {
   gate_reads_whole "$command"
 }
 
-@test "one long value named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
-  local command='a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat' index start
+@test "one long value named many times before a protected rm is still denied, with its work held to a ceiling" {
+  local command='a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;cat' index
   switch_on
   for ((index = 0; index < 400; index++)); do command="$command \$a"; done
   command="$command; rm .claude/hooks/h.sh"
   [ "${#command}" -le 4096 ]
-  start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 9 ]
+  gate_work_within "$command" 107000
   gate_reads_whole "$command"
 }
 
-@test "one name bound many times and named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
-  local command='' index start
+@test "one name bound many times and named many times before a protected rm is still denied, with its work held to a ceiling" {
+  local command='' index
   switch_on
   for ((index = 0; index < 47; index++)); do command="${command}a=$index;"; done
   command="${command}cat"
   for ((index = 0; index < 1200; index++)); do command="$command \$a"; done
   command="$command; rm .claude/hooks/h.sh"
   [ "${#command}" -le 4096 ]
-  start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 9 ]
+  gate_work_within "$command" 374000
   gate_reads_whole "$command"
 }
 
-@test "an empty value bound many times and named many times before a protected rm is still denied, well inside the 10 s hook timeout" {
-  local command='' index start
+@test "an empty value bound many times and named many times before a protected rm is still denied, with its work held to a ceiling" {
+  local command='' index
   switch_on
   for ((index = 0; index < 47; index++)); do command="${command}a=;"; done
   command="${command}cat "
   for ((index = 0; index < 1950; index++)); do command="${command}\$a"; done
   command="$command; rm .claude/hooks/h.sh"
   [ "${#command}" -le 4096 ]
-  start=$SECONDS
   bash_call "$command"
   denied
-  [ "$((SECONDS - start))" -lt 9 ]
+  gate_work_within "$command" 291000
   gate_reads_whole "$command"
 }
 
