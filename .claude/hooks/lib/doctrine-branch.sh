@@ -66,7 +66,7 @@ doctrine_read_branch() {
         # shellcheck source=/dev/null
         . "$scripts/branch-name-lib.sh" 2>/dev/null || return 1
         type gaia_branch_normalize >/dev/null 2>&1 || return 1
-        normalized_branch_name=$(gaia_branch_normalize "$raw")
+        normalized_branch_name=$(gaia_branch_normalize "$raw") || return 1
         ;;
       *) normalized_branch_name="$raw" ;;
     esac
@@ -98,7 +98,7 @@ doctrine_read_branch() {
       # shellcheck source=/dev/null
       . "$scripts/usage-lib.sh" 2>/dev/null || return 1
       type gaia_usage_default_branch >/dev/null 2>&1 || return 1
-      default=$(gaia_usage_default_branch "$tree")
+      default=$(gaia_usage_default_branch "$tree") || return 1
     fi
   fi
 

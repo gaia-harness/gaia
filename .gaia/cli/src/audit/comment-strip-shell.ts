@@ -2,15 +2,25 @@
 import {codeWeight} from './comment-strip.js';
 import type {Stripped} from './comment-strip.js';
 
+const BOUNDARY = /[ \t;|&(]/;
+
 // A blank or separator no backslash escapes: an escaped one stays in its word.
-const ENDS_ON_BOUNDARY = /(?:^|[^\\])(?:\\\\)*[ \t;|&(]$/;
+// Walks back over the backslashes only, as every unquoted `#` asks this.
+const endsOnBoundary = (line: string, cursor: number): boolean => {
+  if (!BOUNDARY.test(line.charAt(cursor - 1))) return false;
+
+  let start = cursor - 1;
+
+  while (line[start - 1] === '\\') start -= 1;
+
+  return (cursor - 1 - start) % 2 === 0;
+};
 
 const startsWord = (
   line: string,
   cursor: number,
   isWordOpen: boolean
-): boolean =>
-  cursor === 0 ? !isWordOpen : ENDS_ON_BOUNDARY.test(line.slice(0, cursor));
+): boolean => (cursor === 0 ? !isWordOpen : endsOnBoundary(line, cursor));
 
 // The open quotes and expansions of a shell text, innermost last: `"`, `'`,
 // `$'`, a backtick, `(` for `$(` and its inner parentheses, `{` for `${`.

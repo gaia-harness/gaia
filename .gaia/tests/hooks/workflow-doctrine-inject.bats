@@ -107,6 +107,16 @@ assert_silent() {
   assert_injects_keyed SessionStart "Branch key: branch:feat/123-example. "
 }
 
+@test "a default-branch read that fails injects nothing" {
+  git -C "$REPO" branch -q -m trunk
+  run_hook "$(session_start_payload s-control startup "$REPO")"
+  assert_injects_keyed SessionStart "Branch key: branch:trunk. "
+
+  printf 'gaia_usage_default_branch() { return 1; }\n' >>"$REPO/.gaia/scripts/usage-lib.sh"
+  run_hook "$(session_start_payload s-broken startup "$REPO")"
+  assert_silent
+}
+
 @test "UAT-004: a feature branch in the main checkout gets the exact branch key line, then the doctrine" {
   git -C "$REPO" checkout -q -b feat/123-example
   run_hook "$(session_start_payload s4 startup "$REPO")"

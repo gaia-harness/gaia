@@ -24,6 +24,10 @@ export type FixTreeCheck = (context: FlowContext) => FixAbandoned | undefined;
 // so a file holds one only as a whole line.
 const MINIMUM_APPROVED_LINE_LENGTH = 12;
 
+// A short line more files than this hold (a `fi`, a `Done.`) is common text:
+// removing one says nothing about approved wording.
+const MAXIMUM_SHORT_LINE_HOLDERS = 5;
+
 // Quote, comment, heading and list markers: a wrapped line carries them
 // mid-sentence once its lines are joined.
 const withoutMarkers = (line: string): string =>
@@ -74,26 +78,37 @@ const holdsWholeLine: Holds = (text, line) =>
 // wraps the line.
 const SEARCH_WORDS = 3;
 
-/** The files at HEAD that hold `line`. */
+const wordPatterns = (line: string): string[] => [
+  '-F',
+  '--all-match',
+  ...line
+    .split(/\s+/)
+    .toSorted((first, second) => second.length - first.length)
+    .slice(0, SEARCH_WORDS)
+    .flatMap((word) => ['-e', word]),
+];
+
+// A short line's words sit in nearly every file, so git matches the whole line.
+// The marker prefix is wider than `withoutMarkers`; `holds` settles each hit.
+const wholeLinePattern = (line: string): string[] => {
+  const literal = line.replaceAll(/[$()*+.?[\\^{|]/g, String.raw`\$&`);
+
+  return [
+    '-E',
+    '-e',
+    String.raw`^[[:space:]]*((>|//|#+|\*)[[:space:]]*)*(([-*+]|[0-9]+[.)])[[:space:]]+)?${literal}[[:space:]]*$`,
+  ];
+};
+
+/** The files at HEAD that match `patterns` and hold `line`. */
 const filesHolding = (
   context: FlowContext,
   line: string,
-  holds: Holds
+  {holds, patterns}: {holds: Holds; patterns: string[]}
 ): string[] => {
-  const words = line
-    .split(/\s+/)
-    .toSorted((first, second) => second.length - first.length)
-    .slice(0, SEARCH_WORDS);
   const found = git(
     context,
-    ...gitZArgs('grep', [
-      '-l',
-      '-I',
-      '-F',
-      '--all-match',
-      ...words.flatMap((word) => ['-e', word]),
-      'HEAD',
-    ])
+    ...gitZArgs('grep', ['-l', '-I', ...patterns, 'HEAD'])
   );
 
   // Exit 1 is "no match".
@@ -109,8 +124,12 @@ const filesHolding = (
 };
 
 // Once per line: every fix of a run checks the same approved text.
-const recordUnchecked = (context: FlowContext, line: string): void => {
-  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
+const recordUnchecked = (
+  context: FlowContext,
+  line: string,
+  where: string
+): void => {
+  const summary = `approved wording found in ${where}, so no fix is checked against it: "${line}"`;
   const {leftovers} = context.state;
 
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
@@ -127,7 +146,8 @@ const recordUnchecked = (context: FlowContext, line: string): void => {
 
 /**
  * Each file that holds an approved line in HEAD must still hold it after the
- * fix. A line no file holds cannot be checked, so it is recorded for a person.
+ * fix. A line no file holds, or a short one many files hold, cannot be checked,
+ * so it is recorded for a person.
  */
 export const approvedWordingCheck: FixTreeCheck = (context) => {
   const text =
@@ -139,10 +159,12 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
 
   const lostFrom = new Set<string>();
 
-  const isLost = (line: string, holds: Holds): boolean => {
-    const holders = filesHolding(context, line, holds);
-
-    if (holders.length === 0) recordUnchecked(context, line);
+  const isLost = (
+    line: string,
+    holds: Holds,
+    holders: readonly string[]
+  ): boolean => {
+    if (holders.length === 0) recordUnchecked(context, line, 'no file');
 
     const lost = holders.filter(
       (file) =>
@@ -157,9 +179,37 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
     return lost.length > 0;
   };
 
+  const isShortLineLost = (line: string): boolean => {
+    const holders = filesHolding(context, line, {
+      holds: holdsWholeLine,
+      patterns: wholeLinePattern(line),
+    });
+
+    if (holders.length <= MAXIMUM_SHORT_LINE_HOLDERS) {
+      return isLost(line, holdsWholeLine, holders);
+    }
+
+    recordUnchecked(
+      context,
+      line,
+      `more than ${MAXIMUM_SHORT_LINE_HOLDERS} files`
+    );
+
+    return false;
+  };
+
   const missing = [
-    ...approvedLines(text).filter((line) => isLost(line, holdsSentence)),
-    ...shortLines(text).filter((line) => isLost(line, holdsWholeLine)),
+    ...approvedLines(text).filter((line) =>
+      isLost(
+        line,
+        holdsSentence,
+        filesHolding(context, line, {
+          holds: holdsSentence,
+          patterns: wordPatterns(line),
+        })
+      )
+    ),
+    ...shortLines(text).filter((line) => isShortLineLost(line)),
   ];
 
   if (missing.length === 0) return undefined;

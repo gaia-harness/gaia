@@ -30397,8 +30397,14 @@ var stripScript = (text) => {
 };
 
 // src/audit/comment-strip-shell.ts
-var ENDS_ON_BOUNDARY = /(?:^|[^\\])(?:\\\\)*[ \t;|&(]$/;
-var startsWord = (line, cursor, isWordOpen) => cursor === 0 ? !isWordOpen : ENDS_ON_BOUNDARY.test(line.slice(0, cursor));
+var BOUNDARY = /[ \t;|&(]/;
+var endsOnBoundary = (line, cursor) => {
+  if (!BOUNDARY.test(line.charAt(cursor - 1))) return false;
+  let start = cursor - 1;
+  while (line[start - 1] === "\\") start -= 1;
+  return (cursor - 1 - start) % 2 === 0;
+};
+var startsWord = (line, cursor, isWordOpen) => cursor === 0 ? !isWordOpen : endsOnBoundary(line, cursor);
 var CLOSERS = {
   '"': '"',
   "$'": "'",
@@ -31256,6 +31262,7 @@ var porcelainZPaths = (out) => {
 
 // src/audit/fix-guards.ts
 var MINIMUM_APPROVED_LINE_LENGTH = 12;
+var MAXIMUM_SHORT_LINE_HOLDERS = 5;
 var withoutMarkers = (line) => line.replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
 var lineHash = (line) => createHash3("sha256").update(line).digest("hex").slice(0, 12);
 var approvedLines = (text) => text.split("\n").map((line) => withoutMarkers(line)).filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
@@ -31266,18 +31273,23 @@ var unwrapped = (text) => text.split("\n").map((line) => withoutMarkers(line)).j
 var holdsSentence = (text, line) => unwrapped(text).includes(unwrapped(line));
 var holdsWholeLine = (text, line) => text.split("\n").some((candidate2) => withoutMarkers(candidate2) === line);
 var SEARCH_WORDS = 3;
-var filesHolding = (context, line, holds) => {
-  const words = line.split(/\s+/).toSorted((first, second) => second.length - first.length).slice(0, SEARCH_WORDS);
+var wordPatterns = (line) => [
+  "-F",
+  "--all-match",
+  ...line.split(/\s+/).toSorted((first, second) => second.length - first.length).slice(0, SEARCH_WORDS).flatMap((word) => ["-e", word])
+];
+var wholeLinePattern = (line) => {
+  const literal2 = line.replaceAll(/[$()*+.?[\\^{|]/g, String.raw`\$&`);
+  return [
+    "-E",
+    "-e",
+    String.raw`^[[:space:]]*((>|//|#+|\*)[[:space:]]*)*(([-*+]|[0-9]+[.)])[[:space:]]+)?${literal2}[[:space:]]*$`
+  ];
+};
+var filesHolding = (context, line, { holds, patterns }) => {
   const found = git(
     context,
-    ...gitZArgs("grep", [
-      "-l",
-      "-I",
-      "-F",
-      "--all-match",
-      ...words.flatMap((word) => ["-e", word]),
-      "HEAD"
-    ])
+    ...gitZArgs("grep", ["-l", "-I", ...patterns, "HEAD"])
   );
   if (found.exitCode === 1) return [];
   if (found.exitCode !== 0) {
@@ -31285,8 +31297,8 @@ var filesHolding = (context, line, holds) => {
   }
   return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds(showAt(context, "HEAD", file2) ?? "", line));
 };
-var recordUnchecked = (context, line) => {
-  const summary = `approved wording found in no file, so no fix is checked against it: "${line}"`;
+var recordUnchecked = (context, line, where) => {
+  const summary = `approved wording found in ${where}, so no fix is checked against it: "${line}"`;
   const { leftovers } = context.state;
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
   leftovers.push({
@@ -31301,9 +31313,8 @@ var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
   const lostFrom = /* @__PURE__ */ new Set();
-  const isLost = (line, holds) => {
-    const holders = filesHolding(context, line, holds);
-    if (holders.length === 0) recordUnchecked(context, line);
+  const isLost = (line, holds, holders) => {
+    if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
       (file2) => !holds(
         context.effects.readFile(path24.join(context.root, file2)) ?? "",
@@ -31313,9 +31324,33 @@ var approvedWordingCheck = (context) => {
     for (const file2 of lost) lostFrom.add(file2);
     return lost.length > 0;
   };
+  const isShortLineLost = (line) => {
+    const holders = filesHolding(context, line, {
+      holds: holdsWholeLine,
+      patterns: wholeLinePattern(line)
+    });
+    if (holders.length <= MAXIMUM_SHORT_LINE_HOLDERS) {
+      return isLost(line, holdsWholeLine, holders);
+    }
+    recordUnchecked(
+      context,
+      line,
+      `more than ${MAXIMUM_SHORT_LINE_HOLDERS} files`
+    );
+    return false;
+  };
   const missing = [
-    ...approvedLines(text).filter((line) => isLost(line, holdsSentence)),
-    ...shortLines(text).filter((line) => isLost(line, holdsWholeLine))
+    ...approvedLines(text).filter(
+      (line) => isLost(
+        line,
+        holdsSentence,
+        filesHolding(context, line, {
+          holds: holdsSentence,
+          patterns: wordPatterns(line)
+        })
+      )
+    ),
+    ...shortLines(text).filter((line) => isShortLineLost(line))
   ];
   if (missing.length === 0) return void 0;
   const abandoned = new FixAbandoned(

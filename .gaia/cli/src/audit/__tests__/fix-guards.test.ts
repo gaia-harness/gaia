@@ -161,6 +161,22 @@ describe('approvedWordingCheck', () => {
     });
   });
 
+  test('a short line many files hold is not the fix to answer for', () => {
+    for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      write(`scripts/${name}.sh`, 'if true; then\n  :\nfi\n');
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', 'scripts');
+    write('scripts/a.sh', ':\n');
+
+    const flow = context('```bash\nfi\n```\n');
+
+    expect(approvedWordingCheck(flow)).toBeUndefined();
+    expect(flow.state.leftovers.map(({summary}) => summary)).toEqual([
+      'approved wording found in more than 5 files, so no fix is checked against it: "fi"',
+    ]);
+  });
+
   test('a line the file wraps is still checked, and surviving elsewhere does not excuse it', () => {
     const wrapped =
       'The audit reviews only what changed\nsince its last record.';

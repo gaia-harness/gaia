@@ -186,6 +186,21 @@ describe('runPrReview', () => {
     expect(diffed.flat()).toContain(`${'a'.repeat(40)}..HEAD`);
   });
 
+  test('an unreadable head keeps the findings and claims no PR review coverage', async () => {
+    const {context, effects} = setup({outputs: ['[{"file":"a.ts"}]']});
+    context.effects = {
+      ...effects,
+      run: (command, args, options) =>
+        args.includes('rev-parse') ?
+          fail('bad head')
+        : effects.run(command, args, options),
+    };
+
+    await expect(runPrReview(context)).resolves.toHaveLength(1);
+    expect(context.state.isPrReviewed).toBeUndefined();
+    expect(context.state.prReviewedHead).toBeUndefined();
+  });
+
   test('retries once when no array was written, then reads it', async () => {
     const {calls, context} = setup({outputs: [undefined, '[]']});
 
