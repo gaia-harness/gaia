@@ -78,7 +78,7 @@ jobs:
           # gaia:maintainer-only:start
           [ "${RELEASE_FAST_PATH:-}" != true ] || skip=true
           # gaia:maintainer-only:end
-          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
+          [ "$skip" = true ] || skip=false; echo "skip=${skip}" >> "$GITHUB_OUTPUT" # gates run only on `false`
       # Incremental scope: resolve the most recent ancestor of HEAD on which
       # "Vitest and Playwright" already passed, then gate the suite on whether
       # the delta SINCE that green run touches a test-relevant file. A code

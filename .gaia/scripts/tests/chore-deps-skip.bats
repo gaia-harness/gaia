@@ -11,6 +11,8 @@
 #
 # Assertion style per .claude/rules/bats-assertions.md.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   REPO_ROOT="$( cd "$THIS_DIRECTORY/../../.." && pwd )"
@@ -192,6 +194,17 @@ commit_file() {
   base="$(git -C "$SANDBOX" rev-parse HEAD)"
   commit_file package.json '{}'
   result="$(run_step_capture "$body" PR_TITLE="chore(deps): bump x" "PR_BASE_SHA=$base" "EVENT_NAME=workflow_dispatch")"
+  [ "$(field "$result" skip)" = "false" ]
+}
+
+# bats test_tags=protected
+@test "tests.yml 'Check chore-deps title': a predicate that prints nothing does not skip" {
+  body="$(extract_step_body "$REPO_ROOT/.github/workflows/tests.yml" "Check chore-deps title")"
+  [ -n "$body" ]
+  setup_sandbox_repo
+  : > "$SANDBOX/.gaia/scripts/chore-deps-skip.sh"
+  result="$(run_step_capture "$body" PR_TITLE="chore(deps): bump x" "PR_BASE_SHA=HEAD" "EVENT_NAME=pull_request")"
+  [ "$(field "$result" exit_status)" -eq 0 ]
   [ "$(field "$result" skip)" = "false" ]
 }
 
@@ -425,9 +438,11 @@ predicate_without_temporary_files() {
   # above zero because older bash spools every here-string, and the registry
   # load's small ones have to succeed.
   commit_file package.json "$(printf '{\n"msw": "3.0.2",\n'; seq -f '"filler-%g": "1",' 1 20000; printf '"end": "1"}')"
-  run bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
+  # stderr is split off: where SIGPIPE is ignored, the printf feeding a grep
+  # that exits on its match reports a broken pipe there.
+  run --separate-stderr bash -c 'trap "" XFSZ; ulimit -f 64; bash "$1" --base "$2" "chore(deps): bump msw"' _ "$SANDBOX/.gaia/scripts/chore-deps-skip.sh" "$base"
   [ "$status" -eq 0 ]
-  [ "${lines[${#lines[@]} - 1]}" = "false" ]
+  [ "$output" = "false" ]
 }
 
 @test "tests.yml 'Check chore-deps title': a manifest-only diff skips unless it changes the msw entry" {
