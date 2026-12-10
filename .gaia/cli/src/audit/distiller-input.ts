@@ -1,12 +1,25 @@
 /**
  * The one file the requirement distiller reads: captures, closing issues and
- * the PR description, capped to fit its window and closed by an end marker
- * only a full read can echo.
+ * the PR description, capped to fit its window. A read check closes each
+ * section and recurs at least every READ_CHECK_INTERVAL characters, and an end
+ * marker closes the file: a distiller that skips a stretch of the input misses
+ * a check it must echo. The checks are plain lines, so a search can collect
+ * them without the text between: they catch a skipped middle, never force a
+ * read.
  */
 import {createHash} from 'node:crypto';
 import type {CaptureKind} from './state.js';
 
 export type CaptureRow = {kind: CaptureKind; text: string; ts: string};
+
+/** The rendered input and what a distiller that read all of it echoes. */
+export type DistillerInput = {
+  /** The input's last line. */
+  marker: string;
+  /** Every read check, in input order. */
+  readChecks: string[];
+  text: string;
+};
 
 export type PullRequestContext = {
   description: string;
@@ -18,12 +31,25 @@ export type PullRequestContext = {
 const INPUT_TOKEN_CAP = 150_000;
 const CHARACTERS_PER_TOKEN = 4;
 
+// At most this many characters run between two read checks, well under one
+// Read page (2,000 lines or about 25,000 tokens), so a skipped page skips a
+// check. Only a single line longer than this runs past it.
+const READ_CHECK_INTERVAL = 20_000;
+
+// One read check line and the blank line after it: `READ-CHECK-<n>-` and 12
+// hex digits, the index counted at four digits.
+const READ_CHECK_CHARACTERS = 30;
+
 // What renderDistillerInput adds around a row's text: the `## n. kind at ts`
 // header and the four newlines around the row. The index is counted at
 // seven digits, far past any real row count.
 const ROW_FRAMING_CHARACTERS = 20;
 
-/** Drops the oldest rows until the whole input fits under the cap. */
+/**
+ * Drops the oldest rows until the whole input fits under the cap. Each row is
+ * charged the read checks its own length can add; `fixedCharacters`, the
+ * input rendered with no rows, carries the section checks and the end marker.
+ */
 export const capRows = (
   rows: readonly CaptureRow[],
   fixedCharacters: number
@@ -33,11 +59,15 @@ export const capRows = (
   let used = 0;
 
   for (const row of rows.toReversed()) {
-    used +=
+    const characters =
       row.text.length +
       row.kind.length +
       row.ts.length +
       ROW_FRAMING_CHARACTERS;
+
+    used +=
+      characters +
+      Math.ceil(characters / READ_CHECK_INTERVAL) * READ_CHECK_CHARACTERS;
     if (used > budget) break;
     kept.unshift(row);
   }
@@ -45,23 +75,23 @@ export const capRows = (
   return {dropped: rows.length - kept.length, kept};
 };
 
-/** The one input file the distiller reads, sources labelled. */
-export const renderDistillerInput = (
+/** The input's top-level sections, each a list of lines, sources labelled. */
+const renderSections = (
   rows: readonly CaptureRow[],
   context: PullRequestContext,
   droppedRows: number
-): string => {
-  const sections: string[] = ['# Captures, oldest first', ''];
+): string[][] => {
+  const captures: string[] = ['# Captures, oldest first', ''];
 
   if (droppedRows > 0) {
-    sections.push(
+    captures.push(
       `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
       ''
     );
   }
 
   rows.forEach((row, index) => {
-    sections.push(
+    captures.push(
       `## ${index + 1}. ${row.kind} at ${row.ts}`,
       '',
       row.text,
@@ -69,28 +99,68 @@ export const renderDistillerInput = (
     );
   });
 
-  if (rows.length === 0) sections.push('(no captures)', '');
+  if (rows.length === 0) captures.push('(no captures)', '');
 
-  for (const issue of context.issues) {
-    sections.push(
+  return [
+    captures,
+    ...context.issues.map((issue) => [
       `# issue #${issue.number}: ${issue.title}`,
       '',
       issue.body,
-      ''
-    );
-  }
-
-  sections.push('# PR description', '', context.description || '(empty)', '');
-
-  return sections.join('\n');
+      '',
+    ]),
+    ['# PR description', '', context.description || '(empty)', ''],
+  ];
 };
 
-// The marker is a digest of the input, so only a distiller that read to the
-// last line can echo it; the same input always gives the same marker.
-export const withEndMarker = (
-  input: string
-): {marker: string; text: string} => {
-  const marker = `END-${createHash('sha256').update(input).digest('hex').slice(0, 16)}`;
+const digest = (text: string): string =>
+  createHash('sha256').update(text).digest('hex');
 
-  return {marker, text: `${input}\n# End of input\n\n${marker}\n`};
+/**
+ * The one input file the distiller reads. Each read check is a digest of the
+ * input and its index, so it cannot be guessed, and the end marker a digest of
+ * everything above it; the same input always gives the same file.
+ */
+export const renderDistillerInput = (
+  rows: readonly CaptureRow[],
+  context: PullRequestContext,
+  droppedRows: number
+): DistillerInput => {
+  const sections = renderSections(rows, context, droppedRows);
+  const seed = digest(sections.flat().join('\n'));
+  const readChecks: string[] = [];
+  const lines: string[] = [];
+
+  const addCheck = (): void => {
+    const index = readChecks.length + 1;
+    const check = digest(`${seed}:${index}`).slice(0, 12);
+    const value = `READ-CHECK-${index}-${check}`;
+
+    readChecks.push(value);
+    lines.push(value, '');
+  };
+
+  for (const section of sections) {
+    let sinceCheck = 0;
+
+    for (const line of section.flatMap((entry) => entry.split('\n'))) {
+      lines.push(line);
+      sinceCheck += line.length + 1;
+
+      if (sinceCheck >= READ_CHECK_INTERVAL) {
+        addCheck();
+        sinceCheck = 0;
+      }
+    }
+    if (sinceCheck > 0) addCheck();
+  }
+
+  const body = lines.join('\n');
+  const marker = `END-${digest(body).slice(0, 16)}`;
+
+  return {
+    marker,
+    readChecks,
+    text: `${body}\n# End of input\n\n${marker}\n`,
+  };
 };

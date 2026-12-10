@@ -10,7 +10,7 @@ This page owns the PR review's procedure for a pull request `gaia audit run` doe
 
 ## 1. Skip a review that already ran
 
-The review runs once per pull request and never re-runs on its own fixes or on a later HEAD. Read the record first:
+The review runs once per pull request and never re-runs on its own fixes or on a later HEAD. A later commit that is not a recorded fix is cleared by an audit of that head instead (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`): the merge hook accepts its clean record in place of the review. Read the record first:
 
 ```bash
 bash .gaia/scripts/pr-review-record.sh read --run-folder <RUN_FOLDER>
@@ -124,7 +124,7 @@ It prints the route:
 <!-- gaia:maintainer-only:start -->
 - `changelog`: fix the entry with the CHANGELOG gate's correction commit (`wiki/concepts/PR Merge Workflow.md` `## CHANGELOG gate (maintainer-only)`), then record `fixed --commit <sha>`, which lists the commit as a review fix so the out-of-scope commit check never counts it.
 <!-- gaia:maintainer-only:end -->
-- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no roster member owns the path. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit; a further repair commit with no finding of its own is recorded with `fix-commit --run-folder <RUN_FOLDER> --sha <sha>`. Either keeps the commit out of the out-of-scope commit check.
+- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no roster member owns the path. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit, which keeps it out of the out-of-scope commit check. A further repair commit is cleared by an audit (step 1).
 
 ## 7. Publish and confirm
 

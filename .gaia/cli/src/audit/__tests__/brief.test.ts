@@ -45,6 +45,22 @@ const withCaptures = (effects: FakeEffects): FakeEffects => {
   return effects;
 };
 
+// Forty capture rows of about 20,000 characters each: more than the input cap
+// holds, so the input is trimmed and still spans many read checks.
+const withLongCaptures = (effects: FakeEffects): FakeEffects => {
+  effects.files.set(`${RUN}/captures.list`, 's-1\n');
+  effects.files.set(
+    '/main/.gaia/local/captures/s-1.jsonl',
+    Array.from({length: 40}, (_, index) =>
+      row('prompt', `2026-12-01T00:00:${String(index).padStart(2, '0')}Z`, {
+        text: `${index} ${'word '.repeat(4000)}`,
+      })
+    ).join('\n')
+  );
+
+  return effects;
+};
+
 const input = (effects: FakeEffects): BriefInput => ({
   auditFolder: FOLDER,
   effects,
@@ -97,14 +113,27 @@ const callResult = (overrides: Partial<CallResult>): CallResult => ({
 
 // The marker a distiller that read its whole input echoes: the input's last line.
 const READ = 'read the whole input';
+// The read checks of a distiller that skipped the middle of its input.
+const SKIPPED_MIDDLE = 'skipped the middle';
+
+const inputOf = (effects: FakeEffects): string =>
+  effects.files.get(`${FOLDER}/distiller-input.md`) ?? '';
 
 const lastLineOf = (effects: FakeEffects): string =>
-  (effects.files.get(`${FOLDER}/distiller-input.md`) ?? '')
-    .trim()
-    .split('\n')
-    .at(-1) ?? '';
+  inputOf(effects).trim().split('\n').at(-1) ?? '';
 
-/** A reply whose `endMarker` is READ gets the real marker at call time. */
+const readChecksOf = (effects: FakeEffects): string[] =>
+  inputOf(effects)
+    .split('\n')
+    .filter((line) => line.startsWith('READ-CHECK-'));
+
+const withoutMiddle = (checks: string[]): string[] =>
+  checks.filter((_, index) => index !== Math.floor(checks.length / 2));
+
+/**
+ * A reply whose `endMarker` or `readChecks` is READ gets the real values at
+ * call time; `readChecks` of SKIPPED_MIDDLE gets all but the middle check.
+ */
 const fakeCall = (results: CallResult[], effects?: FakeEffects) => {
   const specs: Omit<CallSpec, 'deadlineSeconds'>[] = [];
 
@@ -116,11 +145,24 @@ const fakeCall = (results: CallResult[], effects?: FakeEffects) => {
 
     if (next === undefined) throw new Error('unexpected call');
 
-    const structured = next.structured as undefined | {endMarker?: string};
+    const structured = next.structured as
+      undefined | {endMarker?: string; readChecks?: unknown};
 
-    return effects !== undefined && structured?.endMarker === READ ?
-        {...next, structured: {...structured, endMarker: lastLineOf(effects)}}
-      : next;
+    if (effects === undefined || structured === undefined) return next;
+
+    const checks = readChecksOf(effects);
+
+    return {
+      ...next,
+      structured: {
+        ...structured,
+        ...(structured.endMarker === READ && {endMarker: lastLineOf(effects)}),
+        ...(structured.readChecks === READ && {readChecks: checks}),
+        ...(structured.readChecks === SKIPPED_MIDDLE && {
+          readChecks: withoutMiddle(checks),
+        }),
+      },
+    };
   };
 
   return {call, specs};
@@ -343,6 +385,73 @@ describe('buildBrief', () => {
         'the requirement distiller did not read its whole input'
       )
     );
+  });
+
+  describe('read checks', () => {
+    const PROMPT =
+      'Read {{INPUT_FILE}} whole, then return endMarker and readChecks.';
+
+    test('a reply that echoes the end marker but skips a middle check is retried; twice parks the audit', async () => {
+      const effects = template(
+        withLongCaptures(fakeEffects({onRun: githubWith('Body.')})),
+        PROMPT
+      );
+      const skipped = callResult({
+        structured: {
+          endMarker: READ,
+          readChecks: SKIPPED_MIDDLE,
+          requirements: [],
+        },
+      });
+      const recovered = fakeCall(
+        [
+          skipped,
+          callResult({
+            structured: {
+              endMarker: READ,
+              readChecks: READ,
+              requirements: [{id: 'Q1', source: 'prompt', text: 'x'}],
+            },
+          }),
+        ],
+        effects
+      );
+
+      const brief = await buildBrief(input(effects), recovered.call);
+
+      expect(brief.sources.droppedRows).toBeGreaterThan(0);
+      expect(readChecksOf(effects).length).toBeGreaterThan(5);
+      expect(inputOf(effects).length).toBeLessThanOrEqual(600_000);
+      expect(brief.requirements).toHaveLength(1);
+      expect(recovered.specs).toHaveLength(2);
+
+      const twice = fakeCall([skipped, skipped], effects);
+
+      await expect(buildBrief(input(effects), twice.call)).rejects.toEqual(
+        new AuditStop(
+          'parked',
+          'the requirement distiller did not read its whole input'
+        )
+      );
+    });
+
+    test('a reply with no read checks parks the audit', async () => {
+      const effects = template(
+        fakeEffects({onRun: githubWith('Body.')}),
+        PROMPT
+      );
+      const missing = callResult({
+        structured: {endMarker: READ, requirements: []},
+      });
+      const {call} = fakeCall([missing, missing], effects);
+
+      await expect(buildBrief(input(effects), call)).rejects.toEqual(
+        new AuditStop(
+          'parked',
+          'the requirement distiller did not read its whole input'
+        )
+      );
+    });
   });
 
   test('a rate-limited distiller interrupts the audit', async () => {

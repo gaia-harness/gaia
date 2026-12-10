@@ -8,11 +8,7 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
-import {
-  capRows,
-  renderDistillerInput,
-  withEndMarker,
-} from './distiller-input.js';
+import {capRows, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
@@ -73,6 +69,8 @@ const captureRowSchema = z.looseObject({
 const distilledSchema = z.object({
   /** The input's last line, echoed back: proof the distiller read to its end. */
   endMarker: z.string(),
+  /** Every read check in the input, echoed back: proof it skipped no stretch. */
+  readChecks: z.array(z.string()).optional(),
   requirements: z.array(requirementSchema),
 });
 
@@ -244,10 +242,27 @@ type DistillAttempt =
   | {kind: 'ok'; requirements: Requirement[]}
   | {kind: 'unread'};
 
+/** What a reply must echo; an absent part is one the prompt never asks for. */
+type ReadProof = {marker?: string; readChecks?: readonly string[]};
+
+const provesRead = (
+  proof: ReadProof,
+  reply: z.infer<typeof distilledSchema>
+): boolean => {
+  if (proof.marker !== undefined && reply.endMarker.trim() !== proof.marker) {
+    return false;
+  }
+  if (proof.readChecks === undefined) return true;
+
+  const echoed = new Set((reply.readChecks ?? []).map((check) => check.trim()));
+
+  return proof.readChecks.every((check) => echoed.has(check));
+};
+
 const distill = async (
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>,
   prompt: string,
-  marker: string | undefined
+  proof: ReadProof
 ): Promise<Requirement[]> => {
   const attempt = async (
     step: string,
@@ -271,7 +286,7 @@ const distill = async (
 
     if (!result.isOk || !parsed.success) return {kind: 'invalid'};
 
-    return marker === undefined || parsed.data.endMarker.trim() === marker ?
+    return provesRead(proof, parsed.data) ?
         {kind: 'ok', requirements: parsed.data.requirements}
       : {kind: 'unread'};
   };
@@ -305,7 +320,7 @@ export const buildBrief = async (
   } = input;
   const {rows, sessions} = readCaptureRows(effects, mainRoot, runFolder);
   const context = readPullRequest(effects, root, pr);
-  const fixed = renderDistillerInput([], context, 0).length;
+  const fixed = renderDistillerInput([], context, 0).text.length;
   const {dropped, kept} = capRows(rows, fixed);
   const sources: BriefSources = {
     captureRows: kept.length,
@@ -329,9 +344,7 @@ export const buildBrief = async (
       throw new Error('cannot read .gaia/audit/prompts/distiller.md');
     }
 
-    const distillerInput = withEndMarker(
-      renderDistillerInput(kept, context, dropped)
-    );
+    const distillerInput = renderDistillerInput(kept, context, dropped);
 
     effects.writeFile(inputFile, distillerInput.text);
     requirements = redactSecrets(
@@ -341,8 +354,15 @@ export const buildBrief = async (
         call,
         template.replaceAll('{{INPUT_FILE}}', inputFile),
         // The prompt comes from the merge base, and one that never asks for
-        // the marker would have the distiller guess it.
-        template.includes('endMarker') ? distillerInput.marker : undefined
+        // the marker or the read checks would have the distiller guess them.
+        {
+          marker:
+            template.includes('endMarker') ? distillerInput.marker : undefined,
+          readChecks:
+            template.includes('readChecks') ?
+              distillerInput.readChecks
+            : undefined,
+        }
       )
     );
   }

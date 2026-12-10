@@ -191,6 +191,69 @@ $(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIREC
   assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}" || { echo "row commit after review: wrong decision"; return 1; }
 }
 
+# commit_after_review <path> <content> <title>: a commit after the reviewed
+# head, the pull request record moved to it, and the body keeping the review's
+# own section for the earlier head. Prints the new head's short label.
+commit_after_review() {
+  mgf_commit "$1" "$2"
+  mgf_record 12 false "$3" "$1"
+  jq -c --arg body "Summary.
+
+$(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$(bash -c '. "$1"; pr_review_record_path "$2" feature' _ "$MGF_LIBRARY_DIRECTORY/pr-review-verdict.sh" "$REPO")")" '.body = $body' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
+  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
+  git -C "$REPO" rev-parse --short=7 HEAD
+}
+
+# bats test_tags=protected
+@test "a commit after the PR review on a bypassed pull request is cleared by the driver's clean record for the new head, and by nothing Claude can write" {
+  local label record_file
+  local audit_hint='Run the audit on this head, `<main checkout>/.gaia/cli/gaia audit run --pr 12`'
+
+  # Row: out of scope, an ordinary commit after the review. With no audit it is
+  # denied and the refusal names the audit; with the driver's clean record for
+  # the new head it is allowed, and the gate posts no stamp of its own.
+  row_fixture out-of-scope-audited-fold || return 1
+  out_of_scope_pull_request
+  plant_review ran '[]'
+  label="$(commit_after_review "wiki/page.md" "doc, folded" "docs: page")"
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "commits after the review on PR #12: ${label}" || { echo "row out-of-scope fold: wrong decision"; return 1; }
+  assert_review_denied "$audit_hint" || { echo "row out-of-scope fold: refusal names no audit"; return 1; }
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge "gh pr merge 12 --squash"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row out-of-scope audited: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "row out-of-scope audited: the gate stamped over the driver's status"; return 1; }
+
+  # Row: a clean record for the new head that the main checkout's driver did
+  # not write is refused, as on any audited merge.
+  row_fixture out-of-scope-forged-record || return 1
+  out_of_scope_pull_request
+  plant_review ran '[]'
+  commit_after_review "wiki/page.md" "doc, folded" "docs: page" >/dev/null
+  record_file="$(mgf_audit_record 12 clean)"
+  jq -c '.driver = "/elsewhere/.gaia/cli/gaia"' "$record_file" > "$record_file.next" && mv "$record_file.next" "$record_file"
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "was written by '/elsewhere/.gaia/cli/gaia', not the main checkout's own driver" || { echo "row forged record: wrong decision"; return 1; }
+
+  # Row: chore(deps), a commit after the review, cleared the same way.
+  row_fixture chore-deps-audited-fold || return 1
+  chore_deps_pull_request
+  plant_review ran '[]'
+  commit_after_review "package.json" '{"name":"x","version":"1.0.2"}' "chore(deps): bump x from 1.0.0 to 1.0.2" >/dev/null
+  mgf_audit_record 12 clean >/dev/null
+  mgf_run_merge "gh pr merge 12 --squash"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row chore(deps) audited: not allowed: $output"; return 1; }
+
+  # Row: chore(deps) in its usual flow, a complete review and no audit, is
+  # still allowed and stamped.
+  row_fixture chore-deps-usual || return 1
+  chore_deps_pull_request
+  plant_review ran '[]'
+  mgf_run_merge "gh pr merge 12 --squash"
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row chore(deps) usual: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 1 ] || { echo "row chore(deps) usual: no stamp"; return 1; }
+}
+
 # review_record_json <pr> <reviewed-head> <outcome> <findings-json-array> [<review-fix-commits-json>]:
 # a record in the record script's layout, its digest from the verdict library.
 review_record_json() {

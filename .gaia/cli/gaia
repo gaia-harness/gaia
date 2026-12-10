@@ -28924,53 +28924,85 @@ import path13 from "node:path";
 import { createHash } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
 var CHARACTERS_PER_TOKEN = 4;
+var READ_CHECK_INTERVAL = 2e4;
+var READ_CHECK_CHARACTERS = 30;
 var ROW_FRAMING_CHARACTERS = 20;
 var capRows = (rows, fixedCharacters) => {
   const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
   const kept = [];
   let used = 0;
   for (const row of rows.toReversed()) {
-    used += row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    const characters = row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    used += characters + Math.ceil(characters / READ_CHECK_INTERVAL) * READ_CHECK_CHARACTERS;
     if (used > budget) break;
     kept.unshift(row);
   }
   return { dropped: rows.length - kept.length, kept };
 };
-var renderDistillerInput = (rows, context, droppedRows) => {
-  const sections = ["# Captures, oldest first", ""];
+var renderSections = (rows, context, droppedRows) => {
+  const captures = ["# Captures, oldest first", ""];
   if (droppedRows > 0) {
-    sections.push(
+    captures.push(
       `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
       ""
     );
   }
   rows.forEach((row, index) => {
-    sections.push(
+    captures.push(
       `## ${index + 1}. ${row.kind} at ${row.ts}`,
       "",
       row.text,
       ""
     );
   });
-  if (rows.length === 0) sections.push("(no captures)", "");
-  for (const issue2 of context.issues) {
-    sections.push(
+  if (rows.length === 0) captures.push("(no captures)", "");
+  return [
+    captures,
+    ...context.issues.map((issue2) => [
       `# issue #${issue2.number}: ${issue2.title}`,
       "",
       issue2.body,
       ""
-    );
-  }
-  sections.push("# PR description", "", context.description || "(empty)", "");
-  return sections.join("\n");
+    ]),
+    ["# PR description", "", context.description || "(empty)", ""]
+  ];
 };
-var withEndMarker = (input2) => {
-  const marker = `END-${createHash("sha256").update(input2).digest("hex").slice(0, 16)}`;
-  return { marker, text: `${input2}
+var digest = (text) => createHash("sha256").update(text).digest("hex");
+var renderDistillerInput = (rows, context, droppedRows) => {
+  const sections = renderSections(rows, context, droppedRows);
+  const seed = digest(sections.flat().join("\n"));
+  const readChecks = [];
+  const lines2 = [];
+  const addCheck = () => {
+    const index = readChecks.length + 1;
+    const check3 = digest(`${seed}:${index}`).slice(0, 12);
+    const value = `READ-CHECK-${index}-${check3}`;
+    readChecks.push(value);
+    lines2.push(value, "");
+  };
+  for (const section of sections) {
+    let sinceCheck = 0;
+    for (const line of section.flatMap((entry) => entry.split("\n"))) {
+      lines2.push(line);
+      sinceCheck += line.length + 1;
+      if (sinceCheck >= READ_CHECK_INTERVAL) {
+        addCheck();
+        sinceCheck = 0;
+      }
+    }
+    if (sinceCheck > 0) addCheck();
+  }
+  const body = lines2.join("\n");
+  const marker = `END-${digest(body).slice(0, 16)}`;
+  return {
+    marker,
+    readChecks,
+    text: `${body}
 # End of input
 
 ${marker}
-` };
+`
+  };
 };
 
 // src/audit/brief.ts
@@ -28991,6 +29023,8 @@ var captureRowSchema = external_exports.looseObject({
 var distilledSchema = external_exports.object({
   /** The input's last line, echoed back: proof the distiller read to its end. */
   endMarker: external_exports.string(),
+  /** Every read check in the input, echoed back: proof it skipped no stretch. */
+  readChecks: external_exports.array(external_exports.string()).optional(),
   requirements: external_exports.array(requirementSchema)
 });
 var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
@@ -29089,7 +29123,15 @@ ${requirements.map(requirementLine).join("\n")}
 ${rulings.join("\n")}
 `;
 };
-var distill = async (call, prompt, marker) => {
+var provesRead = (proof, reply) => {
+  if (proof.marker !== void 0 && reply.endMarker.trim() !== proof.marker) {
+    return false;
+  }
+  if (proof.readChecks === void 0) return true;
+  const echoed = new Set((reply.readChecks ?? []).map((check3) => check3.trim()));
+  return proof.readChecks.every((check3) => echoed.has(check3));
+};
+var distill = async (call, prompt, proof) => {
   const attempt = async (step, label) => {
     const result = await call({
       jsonSchema: DISTILLER_OUTPUT_SCHEMA,
@@ -29105,7 +29147,7 @@ var distill = async (call, prompt, marker) => {
     }
     const parsed = distilledSchema.safeParse(result.structured);
     if (!result.isOk || !parsed.success) return { kind: "invalid" };
-    return marker === void 0 || parsed.data.endMarker.trim() === marker ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
+    return provesRead(proof, parsed.data) ? { kind: "ok", requirements: parsed.data.requirements } : { kind: "unread" };
   };
   const first = await attempt("distiller-1", "Brief");
   const final = first.kind === "ok" ? first : await attempt("distiller-2", "Brief (retry)");
@@ -29127,7 +29169,7 @@ var buildBrief = async (input2, call) => {
   } = input2;
   const { rows, sessions } = readCaptureRows(effects, mainRoot, runFolder);
   const context = readPullRequest(effects, root, pr);
-  const fixed = renderDistillerInput([], context, 0).length;
+  const fixed = renderDistillerInput([], context, 0).text.length;
   const { dropped, kept } = capRows(rows, fixed);
   const sources = {
     captureRows: kept.length,
@@ -29147,9 +29189,7 @@ var buildBrief = async (input2, call) => {
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
     }
-    const distillerInput = withEndMarker(
-      renderDistillerInput(kept, context, dropped)
-    );
+    const distillerInput = renderDistillerInput(kept, context, dropped);
     effects.writeFile(inputFile, distillerInput.text);
     requirements = redactSecrets(
       effects,
@@ -29158,8 +29198,11 @@ var buildBrief = async (input2, call) => {
         call,
         template.replaceAll("{{INPUT_FILE}}", inputFile),
         // The prompt comes from the merge base, and one that never asks for
-        // the marker would have the distiller guess it.
-        template.includes("endMarker") ? distillerInput.marker : void 0
+        // the marker or the read checks would have the distiller guess them.
+        {
+          marker: template.includes("endMarker") ? distillerInput.marker : void 0,
+          readChecks: template.includes("readChecks") ? distillerInput.readChecks : void 0
+        }
       )
     );
   }
@@ -47963,11 +48006,11 @@ var mergeAttributionCache = (cache, mergedPrsResult) => {
   }
   for (const pr of mergedPrsResult.prs) {
     const existing = updatedCache.prs[prCacheKey(pr.number)];
-    const digest = attributionBodyDigest(pr.body);
-    const attribution = existing?.headRefOid === pr.headRefOid && existing.bodyDigest === digest ? existing.attribution : attributeBody(pr.body);
+    const digest2 = attributionBodyDigest(pr.body);
+    const attribution = existing?.headRefOid === pr.headRefOid && existing.bodyDigest === digest2 ? existing.attribution : attributeBody(pr.body);
     updatedCache.prs[prCacheKey(pr.number)] = {
       attribution,
-      bodyDigest: digest,
+      bodyDigest: digest2,
       headRefOid: pr.headRefOid,
       mergedAt: pr.mergedAt
     };

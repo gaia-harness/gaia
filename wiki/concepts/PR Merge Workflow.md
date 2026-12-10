@@ -33,7 +33,7 @@ The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits f
 - **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` names no roster member ([[Code Audit Team]]) and every changed path is outside audit scope. An in-scope path no member owns still owes the audit. The resolver lists changed files without rename detection, so a rename counts both its old and its new path.
 - **A `chore(deps)` manifest-only bump**: the resolver names no member but the roster's default, `code-audit-frontend`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
 
-Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`); the merge hook denies either bypass until the review record is complete. Every other pull request runs the steps below, in order.
+Either kind takes the PR review before its merge instead (`.claude/skills/gaia/references/pr-review.md`); the merge hook denies either bypass until the review record is complete. A commit after the reviewed head that is not a recorded review fix needs this audit after all: the hook accepts the driver's clean record for the new head in place of the review. Every other pull request runs the steps below, in order.
 
 #### Before the first audit: verify your own work
 

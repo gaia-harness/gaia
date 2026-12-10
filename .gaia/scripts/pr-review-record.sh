@@ -283,9 +283,16 @@ cmd_read() {
   cat "$RECORD_FILE"
 }
 
+# fix-commit: lists a commit as a review fix only when a finding's `fixed`
+# record already names it, so a commit that fixed no finding never slips past
+# the out-of-scope commit check. Such a commit is cleared by an audit of the
+# new head, whose record the driver writes where Claude's tools cannot.
 cmd_fix_commit() {
   [[ "$SHA" =~ ^[0-9a-f]{40}$ || "$SHA" =~ ^[0-9a-f]{64}$ ]] || die_usage "--sha must be a full commit sha"
   require_record
+  if ! jq -e --arg sha "$SHA" 'any(.findings[]; (.fix_commits // []) | index($sha) != null)' "$RECORD_FILE" >/dev/null; then
+    refuse "no finding's fixed record names ${SHA:0:12}, so it is not a review fix. Record a finding's repair with \`fixed --id <finding> --commit <sha>\`; for any other commit, run the audit on the new head, \`<main checkout>/.gaia/cli/gaia audit run --pr $(jq -r '.pr' "$RECORD_FILE")\`, whose clean record clears the merge."
+  fi
   jq --arg sha "$SHA" '.review_fix_commits |= (. + [$sha] | unique)' "$RECORD_FILE" | install_record
 }
 

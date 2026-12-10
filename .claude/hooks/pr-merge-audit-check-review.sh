@@ -57,7 +57,7 @@ gate_require_pr_review() {
         gate_emit_deny "BLOCKED: PR review: no review record for PR #${pr_record_number}. A pull request that bypasses the audit still owes one independent review: run it (.claude/skills/gaia/references/pr-review.md), dispose every finding, then retry gh pr merge."
         ;;
       "commits after the review on PR #"*)
-        gate_emit_deny "BLOCKED: PR review: ${review_reason}"
+        gate_emit_deny "BLOCKED: PR review: ${review_reason}. The review covers only the head it ran on. Run the audit on this head, \`<main checkout>/.gaia/cli/gaia audit run --pr ${pr_record_number}\` (wiki/concepts/PR Merge Workflow.md, ## Run the audit): its clean record clears the merge in place of the review."
         ;;
       *)
         gate_emit_deny "BLOCKED: PR review: ${review_reason}."
