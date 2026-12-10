@@ -113,8 +113,8 @@ export const HOLISTIC_FINDING_CLASSES = [
 export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
 
 /**
- * Dedup-key fallback for an out-of-scope finding that maps to no seeded
- * finding_class.
+ * The class for an out-of-scope finding that fits no seeded finding_class, and
+ * the dedup-key fallback for a class the filing check rejects.
  *
  * This sits outside the closed finding_class vocabulary on purpose, so
  * `isValidFindingClass` rejects it and it is never a draftable candidate. The
@@ -124,8 +124,8 @@ export type HolisticFindingClass = (typeof HOLISTIC_FINDING_CLASSES)[number];
  * severity, never on this constant, and treating it as a "classless,
  * therefore assume the worst" trigger would divert every out-of-scope
  * finding on a public repo and file none of them. The fail-safe trigger is
- * an absent or malformed `finding_class`, never `holistic/unclassified`. See
- * the file-tech-debt skill (`.claude/skills/file-tech-debt/SKILL.md`).
+ * an absent or malformed `finding_class`, never `holistic/unclassified` by
+ * itself. See the file-tech-debt skill (`.claude/skills/file-tech-debt/SKILL.md`).
  */
 export const OUT_OF_SCOPE_FALLBACK_FINDING_CLASS = 'holistic/unclassified';
 
