@@ -164,12 +164,16 @@ field() {
   [ "$status" -eq 1 ] && [ -z "$output" ] || return 1
 }
 
+# bats test_tags=whole-tree
 @test "without safe-read.sh the protected set reads as unreadable, never as not protected" {
   run bash -c '. "$1" && unset -f gaia_safe_read_lines && autonomy_protected_match .claude/settings.json ".claude/settings.json"' _ "$LIBRARY"
   [ "$status" -eq 2 ]
   run bash -c '. "$1" && unset -f gaia_safe_read_lines && autonomy_protected_globs "$2"' _ "$LIBRARY" "$REPO_ROOT"
   [ "$status" -eq 1 ]
   [ -z "$output" ]
+  run bash -c '. "$1" && autonomy_protected_globs "$2"' _ "$LIBRARY" "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
   run bash -c '. "$1" && autonomy_protected_match .claude/settings.json ".claude/settings.json"' _ "$LIBRARY"
   [ "$status" -eq 0 ]
 }
