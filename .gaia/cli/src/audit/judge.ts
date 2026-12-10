@@ -13,10 +13,9 @@ import {
 import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {readPrompt} from './model.js';
-import {parseJson} from './preflight.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {callStep} from './step-helpers.js';
+import {callStep, parseJson} from './step-helpers.js';
 
 const judgeDecisions = ['park', 'redirect', 'refute'] as const;
 

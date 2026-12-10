@@ -21,6 +21,8 @@ export type World = {
   auditChanged: string[];
   changed: string[];
   commitExit: number;
+  /** The fix verifier's ENFORCEMENT_PATHS. */
+  enforcementPaths: string[];
   /** Per gate step name, exit codes in order; a missing entry passes. */
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
@@ -45,7 +47,7 @@ export type World = {
 
 const ROOT = '/tree';
 
-const MACHINERY = '/machinery';
+export const MACHINERY = '/machinery';
 
 export const AUDIT = '/audit';
 
@@ -67,6 +69,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   auditChanged: ['src/a.ts'],
   changed: [],
   commitExit: 0,
+  enforcementPaths: [],
   gate: {},
   gateOutput: {},
   head: 'head-1',
@@ -257,6 +260,10 @@ export const worldEffects = (world: World): FakeEffects => {
 
       if (command === 'bash' && args[2] === 'bounded-run') {
         return answerBounded(world, effects, args.slice(4));
+      }
+
+      if (command === 'bash' && args[2] === 'enforcement-paths') {
+        return ok(world.enforcementPaths.map((file) => `${file}\n`).join(''));
       }
 
       if (command === 'bash' && args[2] === 'confirm-protected-path') {

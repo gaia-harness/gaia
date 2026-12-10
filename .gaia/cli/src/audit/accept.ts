@@ -12,9 +12,9 @@ import {z} from 'zod';
 import path from 'node:path';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
-import {parseJson} from './preflight.js';
 import type {Finding} from './state.js';
 import {recordDirectory, severities} from './state.js';
+import {parseJson} from './step-helpers.js';
 
 const stoppingFindingSchema = z.object({
   file: z.string(),
@@ -87,6 +87,9 @@ const RECORDER_PATHS = [
   'apps/web/.claude/settings.json',
 ];
 
+// A stuck git (a held lock, a hung fsmonitor) must not hang the audit.
+const RECORDER_DIFF_TIMEOUT_SECONDS = 120;
+
 /**
  * Whether `head` changes what records an accept since the merge base. A
  * branch's own recorder is code under review, so none of the pull request's
@@ -101,17 +104,21 @@ export const isRecorderChanged = (
   }: {base: string; effects: Pick<Effects, 'run'>; root: string},
   head: string
 ): boolean =>
-  effects.run('git', [
-    '-C',
-    root,
-    'diff',
-    '--quiet',
-    '--no-renames',
-    base,
-    head,
-    '--',
-    ...RECORDER_PATHS,
-  ]).exitCode !== 0;
+  effects.run(
+    'git',
+    [
+      '-C',
+      root,
+      'diff',
+      '--quiet',
+      '--no-renames',
+      base,
+      head,
+      '--',
+      ...RECORDER_PATHS,
+    ],
+    {timeoutSeconds: RECORDER_DIFF_TIMEOUT_SECONDS}
+  ).exitCode !== 0;
 
 const stoppingFile = (mainRoot: string, pr: number): string =>
   path.join(recordDirectory(mainRoot), `stopping-${pr}.json`);

@@ -18,8 +18,10 @@ import {run as runRules} from './rules-command.js';
 const HELP_TEXT = `Usage: gaia fitness <subcommand> [args]
 
   check [--json] [--root DIR] [--scope adopter|all] [--fail-on LEVEL]
-        [--enforce ID]... [--only ID]... [--config PATH]
+        [--enforce ID]... [--only ID]... [--config PATH] [--base REV]
                             Lint the Claude integration and print one report.
+                            --base REV: the commit the harness line-limit
+                            rules compare file sizes against.
   rules [--json]            List every rule with its detection.
   inventory [--json] [--root DIR]
                             List memory, rules, wiki and CLAUDE.md stores.

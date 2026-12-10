@@ -76,13 +76,19 @@ export const auditFlow: AuditFlow = async (session) => {
 
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
+  // After a park that ran every stage, preflight decides whether an accept ends
+  // the run: one recorded since its read had no required check held to exist,
+  // so it settles nothing here and the run audits again.
   const accepted =
-    state.isAcceptUnavailable ? undefined : (
-      acceptedPark(
+    (
+      state.isAcceptUnavailable ||
+      (!preflight.isEndedByAccept && didParkRunEveryStage(acceptContext))
+    ) ?
+      undefined
+    : acceptedPark(
         {...acceptContext, base: preflight.base},
         preflight.preAuditHead
-      )
-    );
+      );
 
   // The same head and merge base the last run parked on, every stopping
   // finding accepted by a person. After a park that ran every stage there is

@@ -2,11 +2,15 @@ import {existsSync, realpathSync, statSync} from 'node:fs';
 import path from 'node:path';
 import {execGaiaGitRaw} from '../util/git-env.js';
 import {splitZStream} from '../util/git-z.js';
+import {createTextAtBase} from './base-text.js';
+import type {TextAtBase} from './base-text.js';
 import {compareBytes} from './markdown.js';
 import type {FileKind, ModelFamily, ProjectFile} from './types.js';
 
 export type ContextInput = {
   allTrackedPaths: ReadonlySet<string>;
+  /** The commit `textAtBase` reads, from `--base`. */
+  base?: string;
   files: readonly ProjectFile[];
   inGit: boolean;
   knownRuleIds: ReadonlySet<string>;
@@ -43,6 +47,8 @@ export type RuleContext = {
   rootDirectory: string;
   /** Every linted `**\/.claude/settings.json` and `settings.local.json`. */
   settingsFiles: readonly SettingsFile[];
+  /** Reads the `--base` commit; undefined when the run was given no base. */
+  textAtBase: TextAtBase | undefined;
 };
 
 export type SettingsFile = {
@@ -52,7 +58,7 @@ export type SettingsFile = {
   text: string;
 };
 
-export const parseJsonFile = (relative: string, text: string): SettingsFile => {
+const parseJsonFile = (relative: string, text: string): SettingsFile => {
   try {
     return {
       parsed: JSON.parse(text) as unknown,
@@ -137,7 +143,7 @@ const checkIgnoreBatch = (
     const output = execGaiaGitRaw(
       ['-C', root, 'check-ignore', '--stdin', '-z'],
       root,
-      paths.map((relative) => `${relative}\0`).join('')
+      {input: paths.map((relative) => `${relative}\0`).join('')}
     );
 
     return new Set(splitZStream(output));
@@ -161,8 +167,15 @@ export type BatchedRunner = <T>(run: () => Iterable<T>) => T[];
 export const createRuleContext = (
   input: ContextInput
 ): {context: RuleContext; runWithBatchedIgnores: BatchedRunner} => {
-  const {allTrackedPaths, files, inGit, knownRuleIds, projectModel, root} =
-    input;
+  const {
+    allTrackedPaths,
+    base: baseRevision,
+    files,
+    inGit,
+    knownRuleIds,
+    projectModel,
+    root,
+  } = input;
   const byKind = new Map<FileKind, ProjectFile[]>();
 
   for (const file of files) {
@@ -292,6 +305,10 @@ export const createRuleContext = (
     resolve,
     rootDirectory: root,
     settingsFiles,
+    textAtBase:
+      baseRevision === undefined ? undefined : (
+        createTextAtBase(root, baseRevision)
+      ),
   };
 
   return {context, runWithBatchedIgnores};

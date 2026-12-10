@@ -1,0 +1,81 @@
+name: 'GAIA: Harness Split Issues'
+
+# Files or updates one tech-debt split issue per harness code file over the
+# line limit that a change on main added or grew. The pull request's own lint
+# warns on such a file, or fails one grown by more than the growth fraction;
+# this run, after the merge, is where the finding becomes a tracked issue. It runs on main because file-tech-debt.sh refuses a site in
+# the diff of the tree it runs from, and main's checkout has no such diff.
+#
+# workflow_dispatch re-runs it by hand, measuring growth from the `base` input,
+# or from the head's parent when that is empty.
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Full commit SHA to measure growth from (default: the head commit''s parent)'
+        required: false
+        default: ''
+
+# One run at a time, so two never file one file twice. `queue: max` keeps every
+# waiting run (up to GitHub's limit of 100) where the default keeps only the
+# newest: each merge's crossings are its own.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+  queue: max
+
+permissions: {}
+
+jobs:
+  split-issues:
+    name: File harness split issues
+    # A dispatch from another branch would file issues for unmerged content.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The committed CLI bundle needs only the Node runtime; no install, so no
+      # pnpm cache to save (see the gaia-setup-node action's description).
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.node-version'
+
+      - name: File or update split issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DISPATCH_BASE: ${{ inputs.base }}
+        run: |
+          set -eu
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            base="$PUSH_BEFORE"
+          else
+            base="${DISPATCH_BASE:-$(git rev-parse HEAD^)}"
+          fi
+          # A push that names no previous head sends all zeros.
+          if [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            base="$(git rev-parse HEAD^)"
+          fi
+          # git reads an option wherever it sits, and the fetch below carries
+          # the token, so only a full commit id reaches git.
+          if ! [[ "$base" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo 'base must be a full 40-character commit SHA' >&2
+            exit 1
+          fi
+          # The checkout persists no credential, so a fetch a private
+          # repository needs borrows the token for this one command.
+          git cat-file -e "$base^{commit}" 2>/dev/null ||
+            git -c credential.helper= -c credential.helper='!gh auth git-credential' \
+              fetch --no-tags --depth=1 origin "$base"
+          bash .gaia/scripts/harness-split-issues.sh --base "$base" --repo "$GITHUB_REPOSITORY"

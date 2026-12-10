@@ -16,9 +16,9 @@ import {
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import {AuditStop} from './model.js';
-import {parseJson} from './preflight.js';
 import type {Requirement} from './state.js';
 import {captureKinds, requirementSchema} from './state.js';
+import {parseJson} from './step-helpers.js';
 
 export type Brief = {
   briefFile: string;

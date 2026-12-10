@@ -19,6 +19,8 @@ export type GateResult = {
 type GateStep = {
   args: readonly string[];
   command: string;
+  /** Added to the driver's environment for this step. */
+  env?: Readonly<Record<string, string>>;
   name: string;
   timeoutSeconds: number;
 };
@@ -44,7 +46,7 @@ export const selectGatePaths = (paths: readonly string[]): string[] =>
 const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 
 // Each step's bound is generous against its slowest healthy run seen on this
-// repo (the unit suite and the harness round run many minutes); a step past
+// repo (the unit suite runs many minutes); a step past
 // it is wedged, and the gate reads it as a failure rather than waiting on.
 export const valueSetsStep: GateStep = {
   args: ['value-sets'],
@@ -69,7 +71,10 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
     args: ['.gaia/tests/verify-harness.sh', 'round'],
     command: 'bash',
     name: 'verify-harness',
-    timeoutSeconds: 3600,
+    // Shell-lint over the round's delta (whole tree when the delta touches a
+    // shell-lint input), line-limit, the distribution checks, and a merge-base
+    // re-run of each that fails.
+    timeoutSeconds: 1800,
   },
 ];
 
@@ -239,21 +244,31 @@ const tierSteps = (
 
   if (tier === 'final') return isAffecting ? finalTierSteps : [];
 
-  // The harness round covers shell, bats and hook files no frontend pattern
+  // The round measures line growth from the PR's own base, which a PR into a
+  // branch other than main needs: its merge base with main would count the
+  // parent branch's growth.
+  const harnessSteps = maintainerFixTierSteps.map((step) => ({
+    ...step,
+    env: {GAIA_VERIFY_LINE_LIMIT_BASE: context.base},
+  }));
+
+  // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
   if (!isAffecting) {
     const hasDelta = paths === undefined || paths.length > 0;
 
     return [
       valueSetsStep,
-      ...(context.isMaintainerRepo && hasDelta ? maintainerFixTierSteps : []),
+      ...(context.isMaintainerRepo && hasDelta ? harnessSteps : []),
     ];
   }
 
+  // The harness round runs ahead of typecheck, lint and unit: it is cheaper;
+  // its header in .gaia/tests/verify-harness.sh lists what it runs.
   return [
     valueSetsStep,
+    ...(context.isMaintainerRepo ? harnessSteps : []),
     ...fixTierSteps,
-    ...(context.isMaintainerRepo ? maintainerFixTierSteps : []),
   ];
 };
 
@@ -279,10 +294,10 @@ export const runGate = async (
     );
 
     // eslint-disable-next-line no-await-in-loop -- the tier stops at its first failing step
-    const result = await runBoundedAsync(context, step.timeoutSeconds, [
-      step.command,
-      ...step.args,
-    ]);
+    const result = await runBoundedAsync(context, step.timeoutSeconds, {
+      argv: [step.command, ...step.args],
+      env: step.env && {...process.env, ...step.env},
+    });
 
     context.effects.appendFile(
       logFile,

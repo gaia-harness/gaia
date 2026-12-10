@@ -9,13 +9,18 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
+import {
+  acceptedPark,
+  didParkRunEveryStage,
+  isRecorderChanged,
+} from './accept.js';
 import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {materializeMachinery} from './machinery.js';
 import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
-import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
 
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
@@ -44,6 +49,12 @@ export type Preflight = {
   /** The merge base the audit reviews from. */
   base: string;
   branch: string;
+  /**
+   * An accepted park ends this run, so every required check was held to have
+   * a run. The flow ends on an accept only then: one recorded after this read
+   * has had no such check.
+   */
+  isEndedByAccept: boolean;
   /** The trusted machinery copy taken from the merge base (machinery.ts). */
   machineryRoot: string;
   /** The head when the audit started, for telling new CI failures apart. */
@@ -61,15 +72,6 @@ const pullRequestSchema = z.object({
 });
 
 const refuse = (message: string): PreflightResult => ({message, ok: false});
-
-/** `JSON.parse`, or undefined for text that is not JSON. */
-export const parseJson = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
 
 const git = (effects: Effects, root: string, args: readonly string[]): string =>
   effects.run('git', ['-C', root, ...args]).stdout.trim();
@@ -279,13 +281,24 @@ const checkPreflight = (
     );
   }
 
+  // An accepted park that ran every stage ends this run with no CI wait, and
+  // it parked without one, so every required check must already have passed.
+  const accept = {base, effects, mainRoot, pr};
+  // The recorder diff comes last: git runs only when an accept could end the run.
+  const isEndedByAccept =
+    didParkRunEveryStage(accept) &&
+    acceptedPark(accept, head) !== undefined &&
+    !isRecorderChanged({base, effects, root}, head);
+
   // The specialist audit never reads the signal file, so only the default
   // one refuses.
   const problem =
     driverContentProblem(effects, options) ??
     checkClaudeVersion(effects) ??
     (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot)) ??
-    requiredChecksProblem({effects, machineryRoot, pr, root}, head);
+    requiredChecksProblem({effects, machineryRoot, pr, root}, head, {
+      isEveryRowRequired: isEndedByAccept,
+    });
 
   if (problem !== undefined) return refuse(problem);
 
@@ -295,6 +308,7 @@ const checkPreflight = (
       auditFolder,
       base,
       branch,
+      isEndedByAccept,
       machineryRoot,
       preAuditHead: head,
       runFolder,

@@ -1,0 +1,105 @@
+/** Findings no fixer call can land, settled before the fixer runs. */
+import path from 'node:path';
+import {applyCannotFix, protectedPathStatus} from './fix-commit.js';
+import type {Finding, FlowContext} from './state.js';
+import {logEvent} from './state.js';
+
+const ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
+
+const ENFORCEMENT_LIST_PATH = '.gaia/scripts/audit-fix-verify-state-lib.sh';
+
+/**
+ * The fix verifier's ENFORCEMENT_PATHS, read from its own definition in the
+ * merge base's copy, so the audited branch cannot shorten it. Unreadable
+ * returns none: the verifier still refuses an edit to a listed file, so the
+ * cost is only the fixer call this saves.
+ */
+export const readEnforcementPaths = (
+  context: FlowContext
+): readonly string[] => {
+  const {exitCode, stdout} = context.effects.run(
+    'bash',
+    [
+      '-c',
+      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
+      '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
+      'enforcement-paths',
+      path.join(context.machineryRoot, ENFORCEMENT_LIST_PATH),
+    ],
+    {timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS}
+  );
+
+  if (exitCode !== 0) {
+    logEvent(context, {exitCode, kind: 'enforcement-paths-unread'});
+
+    return [];
+  }
+
+  return stdout.split('\n').filter((line) => line !== '');
+};
+
+/**
+ * The fixer prompt's never-edit list. An unread list names where to read it,
+ * so the fixer never sees an empty one and edits a file the verifier refuses.
+ * It names the merge base's copy: the audited tree's own can be shorter. That
+ * copy may be the very thing that could not be read, so the fallback also
+ * bars the folders the list's files live in.
+ */
+export const enforcementPromptList = (
+  enforcementPaths: readonly string[],
+  machineryRoot: string
+): string =>
+  enforcementPaths.join(', ') ||
+  `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
+
+/**
+ * Takes out of `targets` each finding whose own file the fixer may not edit:
+ * one still absolute (outside the repository, which the verifier refuses), one
+ * on the verifier's enforcement list in every run, and, in an unattended
+ * run, a confirmed protected path. Each gets the fixer's cannot_fix handling;
+ * the rest are returned for the fixer. An unreadable protected set routes
+ * nothing here: the fixer's own cannot_fix report fails closed on it.
+ */
+export const routeUnfixable = (
+  context: FlowContext,
+  targets: readonly Finding[],
+  enforcementPaths: readonly string[]
+): Finding[] =>
+  targets.filter((finding) => {
+    // An empty file is not routed: a final-gate repair names none.
+    if (path.isAbsolute(finding.file)) {
+      applyCannotFix(context, finding, {
+        protectedPath: '',
+        reason: 'its file is outside the repository, which no fixer may edit',
+      });
+
+      return false;
+    }
+
+    // Ahead of the enforcement list, so a file on both keeps its protected
+    // handling.
+    if (
+      context.isUnattendedAutonomy &&
+      finding.file !== '' &&
+      protectedPathStatus(context, finding.file) === 'protected'
+    ) {
+      applyCannotFix(context, finding, {
+        protectedPath: finding.file,
+        reason:
+          'its file is a protected path, which an unattended fixer may not edit',
+      });
+
+      return false;
+    }
+
+    if (enforcementPaths.includes(finding.file)) {
+      applyCannotFix(context, finding, {
+        protectedPath: '',
+        reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`,
+      });
+
+      return false;
+    }
+
+    return true;
+  });

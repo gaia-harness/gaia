@@ -443,6 +443,22 @@ describe('after the bound', () => {
     ]);
   });
 
+  test('a park on the CI fix records that its stages were cut short', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical'}],
+          kind: 'new-failures',
+        },
+      ],
+      judge: {'ci-fix-review#1': {decision: 'park', reasoning: 'open hole'}},
+      reviews: {'ci-fix-review': [{severity: 'Major'}]},
+    });
+
+    await parksWith(run, /the judge parked/);
+    expect(run.context.state.isEveryStageRun).toBe(false);
+  });
+
   test('CI still red after its fix parks', async () => {
     const red: ScriptedCi = {
       findings: [{file: 'Lint', severity: 'Critical'}],
@@ -470,7 +486,7 @@ describe('after the bound', () => {
     ]);
   });
 
-  test('a Critical or Major still open at the end parks', async () => {
+  test('a Critical or Major still open at the end parks without waiting for CI', async () => {
     const run = harness({});
     const original = run.steps.runWorthiness;
 
@@ -481,5 +497,6 @@ describe('after the bound', () => {
 
     await parksWith(run, /left open: late#1/);
     expect(run.context.state.findings.some(isCriticalOrMajor)).toBe(true);
+    expect(run.log).not.toContain('ci');
   });
 });

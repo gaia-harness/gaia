@@ -10,6 +10,15 @@ import type {FlowContext} from './state.js';
 /** One GitHub round trip; a minute covers a slow API without hanging the audit. */
 export const GH_TIMEOUT_SECONDS = 60;
 
+/** `JSON.parse`, or undefined for text that is not JSON. */
+export const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
 export const git = (
   context: Pick<FlowContext, 'effects' | 'root'>,
   ...args: string[]

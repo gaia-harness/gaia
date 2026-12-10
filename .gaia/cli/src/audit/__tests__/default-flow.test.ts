@@ -213,8 +213,8 @@ describe('runDefaultFlow', () => {
     expect(log.at(-1)).toBe('ci');
   });
 
-  test('a Critical or Major the fix left open parks', async () => {
-    const {context, steps} = harness({
+  test('a Critical or Major the fix left open parks without waiting for CI', async () => {
+    const {context, log, steps} = harness({
       leavesOpen: true,
       review: [{severity: 'Critical'}],
     });
@@ -222,6 +222,7 @@ describe('runDefaultFlow', () => {
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(
       /a confirmed Critical was left open: first-review#1/
     );
+    expect(log).not.toContain('ci');
   });
 
   test('a new CI failure gets one fix and one more wait; still red parks', async () => {

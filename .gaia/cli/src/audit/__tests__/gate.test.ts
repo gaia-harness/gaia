@@ -69,12 +69,18 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toContain('unit');
   });
 
-  test('the maintainer repo adds the harness round', async () => {
+  test('the maintainer repo runs the harness round ahead of typecheck, lint and unit', async () => {
     const {context, world} = gateIn(['src/a.ts'], {isMaintainerRepo: true});
 
     await runGate(context, 'fix', 'fix-1-1');
 
-    expect(ranGateSteps(world).at(-1)).toBe('verify-harness');
+    expect(ranGateSteps(world)).toEqual([
+      'value-sets',
+      'verify-harness',
+      'typecheck',
+      'lint',
+      'unit',
+    ]);
   });
 
   test('the maintainer repo runs the harness round on a shell-only fix', async () => {
