@@ -87,6 +87,8 @@ export type Finding = {
   outcome: FindingOutcome;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
+  /** HEAD when it was raised: the commit `line` counts in. */
+  raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
   severity: Severity;
@@ -167,8 +169,9 @@ export const auditRecordSchema = z.strictObject({
   pr_reviewed: z.boolean().optional(),
   reason: z.string(),
   /**
-   * A review of this head finished, or a prose run that built on one passed.
-   * The next run audits in full from a record without it.
+   * A review of this head finished, a prose run that built on one passed, or
+   * the flow ran every stage over the fix commits since its last review. The
+   * next run audits in full from a record without it.
    */
   reviewed: z.boolean().optional(),
   route: z.literal(recordRoutes),
@@ -217,6 +220,8 @@ export type AuditState = {
    * person's accepts may clear the head with nothing run again.
    */
   isEveryStageRun: boolean;
+  /** A fix committed after the last finished review, so none read that commit. */
+  isFixUnreviewed?: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
   /** A PR review ran in this run. */

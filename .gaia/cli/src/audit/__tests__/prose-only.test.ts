@@ -164,6 +164,41 @@ describe('whyNotProse: changes that are not', () => {
       '{"a": 2}\n',
       'a.json is not a file whose comments the proof reads',
     ],
+    [
+      'a comment added inside a shell continuation',
+      'a.sh',
+      'rm -rf "$d" \\\n--one-file-system\n',
+      'rm -rf "$d" \\\n# why\n--one-file-system\n',
+      'a.sh changes code',
+    ],
+    [
+      'a shell file converted from CRLF line endings',
+      'a.sh',
+      'echo hi\r\n',
+      'echo hi\n',
+      'a.sh changes code',
+    ],
+    [
+      'a no-break space replaced by a space in shell',
+      'a.sh',
+      'run a b\n',
+      'run a b\n',
+      'a.sh changes code',
+    ],
+    [
+      'a block comment losing the line break inside it',
+      'a.ts',
+      'return /*\n*/ x;\n',
+      'return /* */ x;\n',
+      'a.ts changes code',
+    ],
+    [
+      'an ESLint inline config comment',
+      'a.ts',
+      'const a = 1;\n',
+      '/* eslint no-restricted-imports: off */\nconst a = 1;\n',
+      'a.ts changes a directive comment',
+    ],
   ])('%s', (_kind, file, before, after, why) => {
     expect(proven(file, before, after)).toBe(why);
   });

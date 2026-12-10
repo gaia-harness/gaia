@@ -2,6 +2,7 @@
  * Checks a fix's uncommitted tree must pass before it commits. A failing
  * check abandons the fix, so its edits are reset and never pushed.
  */
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
@@ -30,6 +31,9 @@ const withoutMarkers = (line: string): string =>
     .replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
     .trim();
+
+const lineHash = (line: string): string =>
+  createHash('sha256').update(line).digest('hex').slice(0, 12);
 
 /** The approved lines worth checking, quote and list markers stripped. */
 export const approvedLines = (text: string): string[] =>
@@ -91,8 +95,9 @@ const recordUnchecked = (context: FlowContext, line: string): void => {
 
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
 
+  // The hash keeps one line's debt key apart from another's.
   leftovers.push({
-    class: 'audit-approved-wording-unchecked',
+    class: `audit-approved-wording-unchecked-${lineHash(line)}`,
     line: 0,
     path: '-',
     summary,
@@ -112,40 +117,52 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
 
   if (text === undefined) return undefined;
 
+  const lostFrom = new Set<string>();
   const missing = approvedLines(text).filter((line) => {
     const holders = filesHolding(context, line);
 
     if (holders.length === 0) recordUnchecked(context, line);
 
     const wanted = unwrapped(line);
-
-    return holders.some(
+    const lost = holders.filter(
       (file) =>
         !unwrapped(
           context.effects.readFile(path.join(context.root, file)) ?? ''
         ).includes(wanted)
     );
+
+    for (const file of lost) lostFrom.add(file);
+
+    return lost.length > 0;
   });
 
-  return missing.length === 0 ?
-      undefined
-    : new FixAbandoned(
-        `the fix changed approved wording: "${missing[0] ?? ''}"`,
-        'it changed maintainer-approved wording',
-        {kind: 'approved-wording', lines: missing}
-      );
+  if (missing.length === 0) return undefined;
+
+  const abandoned = new FixAbandoned(
+    `the fix changed approved wording: "${missing[0] ?? ''}"`,
+    'it changed maintainer-approved wording',
+    {kind: 'approved-wording', lines: missing}
+  );
+
+  abandoned.lostFrom = [...lostFrom];
+
+  return abandoned;
 };
 
 /**
- * Turns the findings of a fix that changed approved wording into questions
- * for a person, and returns them: each stays open, whatever its severity,
- * since the run parks on them.
+ * Turns the findings whose repair changed approved wording into questions for
+ * a person, and returns them: each stays open, whatever its severity, since
+ * the run parks on them. `touches` says which findings those are; when it
+ * names none of the open ones, no repair can be told apart, so all are asked.
  */
 export const askAboutApprovedWording = (
   findings: readonly Finding[],
-  lines: readonly string[]
+  lines: readonly string[],
+  touches: (finding: Finding) => boolean = () => true
 ): Finding[] => {
-  const asked = findings.filter((candidate) => candidate.outcome === 'open');
+  const open = findings.filter((candidate) => candidate.outcome === 'open');
+  const responsible = open.filter((candidate) => touches(candidate));
+  const asked = responsible.length === 0 ? open : responsible;
 
   for (const finding of asked) {
     finding.question = `Its repair changes maintainer-approved wording ("${lines[0] ?? ''}"): may that wording change?`;

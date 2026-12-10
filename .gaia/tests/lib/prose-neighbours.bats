@@ -139,6 +139,33 @@ listed() {
   true
 }
 
+@test "ordinary code after a help-named value or a usage annotation is not help text" {
+  write_file src/run.sh 'case "$1" in --first-dispatch) ;; esac'
+  write_file src/help.sh 'local show_help=false' 'echo --first-dispatch'
+  write_file src/help.ts 'const usage = () => {' '  return 1;' '};' 'run("--first-dispatch");' \
+    'function helpFor(x) {' '  run("--first-dispatch");' '}' 'type A = {' '  usage: number;' '  x: "--first-dispatch";' '};'
+  commit base
+  write_file src/run.sh 'case "$1" in --route) ;; esac'
+  commit rename
+
+  neighbours
+  [ "$(jq '.neighbours | length' <<<"$output")" -eq 0 ]
+}
+
+@test "a changed page whose name git quotes yields its literals and hides its own lines" {
+  write_file 'docs/say "hi".md' 'Run `old-gate-name` first.' 'Keep `old-gate-name`.'
+  write_file wiki/Other.md 'Uses `old-gate-name`.'
+  commit base
+  write_file 'docs/say "hi".md' 'Run `new-gate-name` first.' 'Keep `old-gate-name`.'
+  commit rename
+
+  neighbours
+  listed wiki/Other.md 1
+  listed 'docs/say "hi".md' 2
+  listed 'docs/say "hi".md' 1 && return 1
+  true
+}
+
 @test "a range git cannot read exits 3 with nothing on stdout" {
   write_file a.md 'x'
   commit base

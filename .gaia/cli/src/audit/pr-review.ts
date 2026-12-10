@@ -18,20 +18,24 @@ const script = (context: FlowContext, name: string): string =>
   path.join(context.machineryRoot, '.gaia/scripts', name);
 
 /**
- * A delta run whose ancestor chain already ran a PR review narrows the bundle
- * to the changes since that ancestor; any other run reviews the whole pull
+ * A run whose ancestor chain already ran a PR review narrows the bundle to the
+ * changes since that review's record; any other run reviews the whole pull
  * request. A delta that cannot be written leaves the whole bundle.
  */
 const narrowToDelta = (context: FlowContext, bundle: string): void => {
   const plan = context.state.tier;
+  // A delta seeded by a record whose chain ran a PR review, else the older
+  // specialist record the plan found.
+  const since =
+    plan?.tier === 'delta' && plan.isPrReviewed ? plan : plan?.prReviewSince;
 
-  if (plan?.tier !== 'delta' || !plan.isPrReviewed) return;
+  if (since === undefined) return;
 
   const scope = writeReviewScope(context, {
-    from: plan.ancestor,
+    from: since.ancestor,
     label: 'pr-review',
-    paths: plan.paths,
-    priorFindings: plan.priorFindings,
+    paths: since.paths,
+    priorFindings: since.priorFindings,
     to: 'HEAD',
   });
   const delta =
@@ -41,18 +45,18 @@ const narrowToDelta = (context: FlowContext, bundle: string): void => {
 
   if (delta === undefined) return;
 
-  const since = plan.ancestor.slice(0, 9);
+  const head = since.ancestor.slice(0, 9);
 
   context.effects.writeFile(path.join(bundle, 'diff.patch'), delta);
   context.effects.writeFile(
     path.join(bundle, 'changed-files.txt'),
-    `${plan.paths.join('\n')}\n`
+    `${since.paths.join('\n')}\n`
   );
   context.effects.appendFile(
     path.join(bundle, 'spec.md'),
-    `\n\nThis review covers only the changes since ${since}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.\n`
+    `\n\nThis review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.\n`
   );
-  logEvent(context, {kind: 'pr-review-narrowed', since});
+  logEvent(context, {kind: 'pr-review-narrowed', since: head});
 };
 
 const buildBundle = (context: FlowContext, directory: string): string => {

@@ -28287,8 +28287,9 @@ var auditRecordSchema = external_exports.strictObject({
   pr_reviewed: external_exports.boolean().optional(),
   reason: external_exports.string(),
   /**
-   * A review of this head finished, or a prose run that built on one passed.
-   * The next run audits in full from a record without it.
+   * A review of this head finished, a prose run that built on one passed, or
+   * the flow ran every stage over the fix commits since its last review. The
+   * next run audits in full from a record without it.
    */
   reviewed: external_exports.boolean().optional(),
   route: external_exports.literal(recordRoutes),
@@ -29571,6 +29572,8 @@ var FixAbandoned = class extends Error {
   }
   shownReason;
   guard;
+  /** The files an approved line is gone from; set by the check that found it. */
+  lostFrom = [];
 };
 
 // src/audit/fix-session.ts
@@ -29896,25 +29899,40 @@ var applyCannotFix = (context, finding, entry) => {
   finding.notes.push(`cannot_fix: ${entry.reason.slice(0, 400)}`);
   if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
 };
-var isCitedLineCommitted = (session, { file: file2, line }) => {
-  if (line === void 0) return false;
+var hunksBetween = (session, { file: file2, from, to }) => {
   const diff = git(
     session.context,
     "diff",
     "-U0",
     "--no-color",
     "--no-ext-diff",
-    "HEAD^",
-    "HEAD",
+    from,
+    to,
     "--",
     `:(literal)${file2}`
   );
-  if (diff.exitCode !== 0) return false;
-  return [...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].some((hunk) => {
-    const start = Number(hunk[1]);
-    const count = hunk[2] === void 0 ? 1 : Number(hunk[2]);
-    return line >= start && line <= start + (count === 0 ? 1 : count - 1);
-  });
+  if (diff.exitCode !== 0) return void 0;
+  return [
+    ...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)
+  ].map((hunk) => ({
+    added: hunk[3] === void 0 ? 1 : Number(hunk[3]),
+    removed: hunk[2] === void 0 ? 1 : Number(hunk[2]),
+    start: Number(hunk[1])
+  }));
+};
+var shiftedLine = (line, hunks) => hunks.reduce((shifted, { added, removed, start }) => {
+  const lastTouched = removed === 0 ? start : start + removed - 1;
+  return line > lastTouched ? shifted + added - removed : shifted;
+}, line);
+var isCitedLineCommitted = (session, { file: file2, line, raisedAt }) => {
+  if (line === void 0) return false;
+  const earlier = raisedAt === void 0 ? [] : hunksBetween(session, { file: file2, from: raisedAt, to: "HEAD^" });
+  const committed = hunksBetween(session, { file: file2, from: "HEAD^", to: "HEAD" });
+  if (earlier === void 0 || committed === void 0) return false;
+  const cited = shiftedLine(line, earlier);
+  return committed.some(
+    ({ removed, start }) => cited >= start && cited <= start + (removed === 0 ? 1 : removed - 1)
+  );
 };
 var applyEntry = async (session, finding, {
   committedPaths,
@@ -29989,6 +30007,7 @@ var commitAndPush = async (session, label, record2) => {
   record2.after = gitText(session.context, "rev-parse", "HEAD");
   record2.isCommitted = true;
   record2.outcome = "committed";
+  session.context.state.isFixUnreviewed = true;
   excludeUntracked(session.context);
   const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
     "git",
@@ -30277,8 +30296,9 @@ var readComment = (state, isBlock) => {
   const close = isBlock ? text.indexOf("*/", index + 2) : text.indexOf("\n", index);
   if (isBlock && close === -1) return false;
   const end = isBlock ? close + 2 : close === -1 ? text.length : close;
-  comments.push(text.slice(index, end));
-  if (isBlock) state.code += " ";
+  const comment = text.slice(index, end);
+  comments.push(comment);
+  if (isBlock) state.code += comment.includes("\n") ? "\n" : " ";
   state.index = end;
   return true;
 };
@@ -30346,9 +30366,9 @@ var scanShellLine = (line, openQuote, isContinuation) => {
     if (isEscape) {
       append2(line.slice(cursor, cursor + 2));
       cursor += 2;
-    } else if (quote === void 0 && character === "#" && (cursor === 0 || /[\s;|&()]/.test(line[cursor - 1] ?? ""))) {
+    } else if (quote === void 0 && character === "#" && (cursor === 0 || /[ \t;|&()]/.test(line[cursor - 1] ?? ""))) {
       return { code, comment: line.slice(cursor) };
-    } else if (quote === void 0 && /\s/.test(character)) {
+    } else if (quote === void 0 && /[ \t]/.test(character)) {
       isSpacePending = true;
       cursor += 1;
     } else {
@@ -30366,12 +30386,13 @@ var scanShellLine = (line, openQuote, isContinuation) => {
 var heredocOpened = (scan) => scan.quote === void 0 ? /<<-?\s*(['"]?)([\w-]+)\1/.exec(scan.code)?.[2] : void 0;
 var readShellLine = (state, line) => {
   const wasQuoted = state.quote !== void 0;
+  const wasContinued = state.isContinuation;
   const scan = scanShellLine(line, state.quote, state.isContinuation);
   state.quote = scan.quote;
   if (scan.comment !== void 0) state.comments.push(scan.comment);
   state.heredoc = heredocOpened(scan);
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
-  if (scan.code !== "" || wasQuoted) state.kept.push(scan.code);
+  if (scan.code !== "" || wasQuoted || wasContinued) state.kept.push(scan.code);
 };
 var stripShell = (text) => {
   const lines2 = text.split("\n");
@@ -30431,7 +30452,7 @@ var stripYaml = (text) => {
 };
 
 // src/audit/prose-only.ts
-var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__/;
+var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
 var JSDOC_TYPE = /@(?:type|typedef|template|satisfies|import|callback)\b|@(?:param|returns?|property|prop|this|enum)\s*\{/;
 var JAVASCRIPT_FAMILY = /\.(?:js|jsx|mjs|cjs)$/;
 var SCRIPT_FAMILY = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -30509,13 +30530,13 @@ var readRecord = (context, file2) => {
   return parsed.success ? parsed.data : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
-var findAncestorRecord = (context, driver) => {
+var findAncestorRecord = (context, driver, accepts = () => true) => {
   const directory = recordDirectory(context.mainRoot);
   const listed = context.effects.run("ls", ["-1", directory]);
   if (listed.exitCode !== 0) return void 0;
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
   return listed.stdout.split("\n").filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name)).map((name) => readRecord(context, path19.join(directory, name))).filter(
-    (record2) => record2?.pr === context.pr && record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head
+    (record2) => record2?.pr === context.pr && record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && accepts(record2)
   ).toSorted(
     (first, second) => second.written_at.localeCompare(first.written_at)
   ).find((record2) => isAncestor(context, record2.head));
@@ -30539,10 +30560,33 @@ var whyDeltaNotProse = (context, {
   }
   return void 0;
 };
+var NOT_SPECIALIST = "was not a specialist audit";
 var whyRecordUnusable = (record2, isSpecialist) => {
   if (record2.security_park === true) return "parked on a security finding";
   if (record2.reviewed !== true) return "stopped before its review finished";
-  return isSpecialist && record2.route !== "specialist" ? "was not a specialist audit" : void 0;
+  return isSpecialist && record2.route !== "specialist" ? NOT_SPECIALIST : void 0;
+};
+var branchChangesSince = (context, head) => {
+  const sinceHead = changedPaths2(context, `${head}..HEAD`);
+  const onBranch = changedPaths2(context, `${context.base}...HEAD`);
+  if (sinceHead === void 0 || onBranch === void 0) return void 0;
+  const branchPaths = new Set(onBranch);
+  return sinceHead.filter((file2) => branchPaths.has(file2));
+};
+var specialistPrReview = (context, driver) => {
+  const record2 = findAncestorRecord(
+    context,
+    driver,
+    (candidate2) => candidate2.route === "specialist" && candidate2.pr_reviewed === true && candidate2.reviewed === true && candidate2.security_park === false
+  );
+  if (record2?.findings === void 0) return void 0;
+  const paths = branchChangesSince(context, record2.head);
+  return paths === void 0 || paths.length === 0 || fullAuditReasons(context, paths).length > 0 ? void 0 : { ancestor: record2.head, paths, priorFindings: record2.findings };
+};
+var withPrReview = (plan, prReviewSince) => prReviewSince === void 0 ? plan : { ...plan, prReviewSince };
+var unusableRecordPlan = (context, driver, { since, unusable }) => {
+  const plan = full(`the run on ${since} ${unusable}`);
+  return unusable === NOT_SPECIALIST ? withPrReview(plan, specialistPrReview(context, driver)) : plan;
 };
 var planTier = (context, driver, { isSpecialist = false } = {}) => {
   const classes = readPathClasses(context.effects, context.machineryRoot);
@@ -30559,14 +30603,11 @@ var planTier = (context, driver, { isSpecialist = false } = {}) => {
     return full(`the record for ${since} predates scoped reruns`);
   }
   const unusable = whyRecordUnusable(record2, isSpecialist);
-  if (unusable !== void 0) return full(`the run on ${since} ${unusable}`);
-  const sinceAncestor = changedPaths2(context, `${record2.head}..HEAD`);
-  const onBranch = changedPaths2(context, `${context.base}...HEAD`);
-  if (sinceAncestor === void 0 || onBranch === void 0) {
-    return full("the changed paths could not be read");
+  if (unusable !== void 0) {
+    return unusableRecordPlan(context, driver, { since, unusable });
   }
-  const branchPaths = new Set(onBranch);
-  const paths = sinceAncestor.filter((file2) => branchPaths.has(file2));
+  const paths = branchChangesSince(context, record2.head);
+  if (paths === void 0) return full("the changed paths could not be read");
   if (paths.length === 0) {
     return full(`the branch changed nothing of its own since ${since}`);
   }
@@ -30591,7 +30632,12 @@ var planTier = (context, driver, { isSpecialist = false } = {}) => {
       return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
     }
   }
-  return { ...scope, reason: `changes since ${since}`, tier: "delta" };
+  const plan = {
+    ...scope,
+    reason: `changes since ${since}`,
+    tier: "delta"
+  };
+  return scope.isSpecialistSeed ? plan : withPrReview(plan, specialistPrReview(context, driver));
 };
 var ATTRIBUTES = "*.md diff=markdown\n*.sh diff=bash\n*.bats diff=bash\n";
 var writeReviewScope = (context, {
@@ -30748,6 +30794,9 @@ var repoRelative = ({ mainRoot, root }, file2) => {
 };
 var addFindings = (context, source, raw) => {
   const { findings } = context.state;
+  const head = git(context, "rev-parse", "HEAD");
+  const sha = head.stdout.trim();
+  const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : "";
   let count = findings.filter((finding) => finding.source === source).length;
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
@@ -30762,6 +30811,7 @@ var addFindings = (context, source, raw) => {
       line: Number.isInteger(entry.line) ? entry.line : void 0,
       notes: [],
       outcome: "open",
+      ...raisedAt === "" ? {} : { raisedAt },
       severity: readSeverity(entry.severity),
       source,
       summary: stringOrEmpty(entry.summary)
@@ -30789,6 +30839,7 @@ var runReview = async (context, { label, scope, step }, range) => {
     if (raw !== void 0) {
       const findings = addFindings(context, step, raw);
       context.state.isReviewed = true;
+      context.state.isFixUnreviewed = false;
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [
@@ -31082,6 +31133,7 @@ var writeDispositions = (context, file2, {
 };
 
 // src/audit/fix-guards.ts
+import { createHash as createHash3 } from "node:crypto";
 import path22 from "node:path";
 
 // src/util/git-status.ts
@@ -31103,6 +31155,7 @@ var porcelainZPaths = (out) => {
 // src/audit/fix-guards.ts
 var MINIMUM_APPROVED_LINE_LENGTH = 12;
 var withoutMarkers = (line) => line.replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+var lineHash = (line) => createHash3("sha256").update(line).digest("hex").slice(0, 12);
 var approvedLines = (text) => text.split("\n").map((line) => withoutMarkers(line)).filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
 var unwrapped = (text) => text.split("\n").map((line) => withoutMarkers(line)).join(" ").replaceAll(/\s+/g, " ");
 var SEARCH_WORDS = 3;
@@ -31133,7 +31186,7 @@ var recordUnchecked = (context, line) => {
   const { leftovers } = context.state;
   if (leftovers.some((leftover) => leftover.summary === summary)) return;
   leftovers.push({
-    class: "audit-approved-wording-unchecked",
+    class: `audit-approved-wording-unchecked-${lineHash(line)}`,
     line: 0,
     path: "-",
     summary
@@ -31143,24 +31196,32 @@ var recordUnchecked = (context, line) => {
 var approvedWordingCheck = (context) => {
   const text = context.approvedFile === void 0 || context.approvedFile === "" ? void 0 : context.effects.readFile(context.approvedFile);
   if (text === void 0) return void 0;
+  const lostFrom = /* @__PURE__ */ new Set();
   const missing = approvedLines(text).filter((line) => {
     const holders = filesHolding(context, line);
     if (holders.length === 0) recordUnchecked(context, line);
     const wanted = unwrapped(line);
-    return holders.some(
+    const lost = holders.filter(
       (file2) => !unwrapped(
         context.effects.readFile(path22.join(context.root, file2)) ?? ""
       ).includes(wanted)
     );
+    for (const file2 of lost) lostFrom.add(file2);
+    return lost.length > 0;
   });
-  return missing.length === 0 ? void 0 : new FixAbandoned(
+  if (missing.length === 0) return void 0;
+  const abandoned = new FixAbandoned(
     `the fix changed approved wording: "${missing[0] ?? ""}"`,
     "it changed maintainer-approved wording",
     { kind: "approved-wording", lines: missing }
   );
+  abandoned.lostFrom = [...lostFrom];
+  return abandoned;
 };
-var askAboutApprovedWording = (findings, lines2) => {
-  const asked = findings.filter((candidate2) => candidate2.outcome === "open");
+var askAboutApprovedWording = (findings, lines2, touches = () => true) => {
+  const open2 = findings.filter((candidate2) => candidate2.outcome === "open");
+  const responsible = open2.filter((candidate2) => touches(candidate2));
+  const asked = responsible.length === 0 ? open2 : responsible;
   for (const finding of asked) {
     finding.question = `Its repair changes maintainer-approved wording ("${lines2[0] ?? ""}"): may that wording change?`;
   }
@@ -31448,6 +31509,52 @@ var repairWriterFile = async (session, file2, gate) => {
   );
 };
 
+// src/audit/fix-settle-abandoned.ts
+var askedFindings = (session, targets, { files, lines: lines2 }) => {
+  const entries = readResult(session)?.entries ?? [];
+  return askAboutApprovedWording(
+    targets,
+    lines2,
+    (finding) => [
+      finding.file,
+      ...entries.find((entry) => entry.findingClass === findingClass(finding))?.changedPaths ?? []
+    ].some((file2) => files.includes(file2))
+  );
+};
+var settleAbandonedFix = (session, {
+  error: error62,
+  record: record2,
+  targets
+}) => {
+  const { context } = session;
+  record2.outcome = `not committed: ${error62.message}`;
+  const asked = error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
+    files: error62.lostFrom,
+    lines: error62.guard.lines
+  }) : [];
+  discardHeldOut(session, targets);
+  context.state.tests.push(
+    `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
+  );
+  for (const finding of targets.filter(
+    (candidate2) => candidate2.outcome === "open"
+  )) {
+    finding.notes.push(`fix ${record2.round} failed: ${error62.message}`);
+  }
+  logEvent(context, {
+    kind: "fix-abandoned",
+    round: record2.round,
+    why: error62.message
+  });
+  if (error62.guard?.kind === "approved-wording") {
+    throw new AuditStop(
+      "parked",
+      "a fix would change maintainer-approved wording",
+      asked
+    );
+  }
+};
+
 // src/audit/fix.ts
 var PR_BODY_FILE = "PR body";
 var MAX_GATE_REPAIRS = 2;
@@ -31647,29 +31754,7 @@ var runFix = async (context, label, findings) => {
     }
     if (!(error62 instanceof FixAbandoned)) throw error62;
     abandoned = error62;
-    record2.outcome = `not committed: ${error62.message}`;
-    const asked = error62.guard?.kind === "approved-wording" ? askAboutApprovedWording(targets, error62.guard.lines) : [];
-    discardHeldOut(session, targets);
-    context.state.tests.push(
-      `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed.`
-    );
-    for (const finding of targets.filter(
-      (candidate2) => candidate2.outcome === "open"
-    )) {
-      finding.notes.push(`fix ${record2.round} failed: ${error62.message}`);
-    }
-    logEvent(context, {
-      kind: "fix-abandoned",
-      round: record2.round,
-      why: error62.message
-    });
-    if (error62.guard?.kind === "approved-wording") {
-      throw new AuditStop(
-        "parked",
-        "a fix would change maintainer-approved wording",
-        asked
-      );
-    }
+    settleAbandonedFix(session, { error: error62, record: record2, targets });
   }
   return {
     ...abandoned === void 0 ? {} : { abandoned },
@@ -32030,31 +32115,32 @@ var ATTEMPTS = 2;
 var script = (context, name) => path26.join(context.machineryRoot, ".gaia/scripts", name);
 var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
-  if (plan?.tier !== "delta" || !plan.isPrReviewed) return;
+  const since = plan?.tier === "delta" && plan.isPrReviewed ? plan : plan?.prReviewSince;
+  if (since === void 0) return;
   const scope = writeReviewScope(context, {
-    from: plan.ancestor,
+    from: since.ancestor,
     label: "pr-review",
-    paths: plan.paths,
-    priorFindings: plan.priorFindings,
+    paths: since.paths,
+    priorFindings: since.priorFindings,
     to: "HEAD"
   });
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
   if (delta === void 0) return;
-  const since = plan.ancestor.slice(0, 9);
+  const head = since.ancestor.slice(0, 9);
   context.effects.writeFile(path26.join(bundle, "diff.patch"), delta);
   context.effects.writeFile(
     path26.join(bundle, "changed-files.txt"),
-    `${plan.paths.join("\n")}
+    `${since.paths.join("\n")}
 `
   );
   context.effects.appendFile(
     path26.join(bundle, "spec.md"),
     `
 
-This review covers only the changes since ${since}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
+This review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
 `
   );
-  logEvent(context, { kind: "pr-review-narrowed", since });
+  logEvent(context, { kind: "pr-review-narrowed", since: head });
 };
 var buildBundle = (context, directory) => {
   const bundle = path26.join(directory, "bundle");
@@ -32690,6 +32776,7 @@ var escalate = async (context, steps, reasons) => {
   const { tier } = state;
   if (tier !== void 0 && tier.tier !== "full" && !tier.isSpecialistSeed) {
     const widened = {
+      ...tier.prReviewSince === void 0 ? {} : { prReviewSince: tier.prReviewSince },
       reason: "escalated from a record no specialist audit wrote",
       tier: "full"
     };
@@ -34704,7 +34791,7 @@ var tierFields = (published, verdict) => {
     ...isNarrow ? { ancestor: plan.ancestor } : {},
     findings: standingFindings(published.findings),
     pr_reviewed: published.isPrReviewed === true || isNarrow && plan.isPrReviewed,
-    reviewed: published.isReviewed === true,
+    reviewed: published.isReviewed === true && (published.isFixUnreviewed !== true || published.isEveryStageRun),
     security_park: verdict === "parked" && published.findings.some(isUnfixedSecurity),
     tier: plan?.tier ?? "full"
   };
@@ -36914,7 +37001,7 @@ var run4 = (argv, options = {}) => {
 };
 
 // src/fitness/apply.ts
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 import {
   lstatSync as lstatSync3,
   mkdirSync as mkdirSync6,
@@ -40588,7 +40675,7 @@ var findSymlinkProblem = (root, target) => {
   }
   return `target is a symlink to ${path62.relative(realRoot, finalLink).split(path62.sep).join("/")}; fix that file instead`;
 };
-var sha256Of = (bytes) => createHash3("sha256").update(bytes).digest("hex");
+var sha256Of = (bytes) => createHash4("sha256").update(bytes).digest("hex");
 var readBase = (absolute) => {
   let stat;
   try {
@@ -48091,13 +48178,13 @@ var run32 = async (argv) => {
 };
 
 // src/residue/cache.ts
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 import { existsSync as existsSync34, mkdirSync as mkdirSync13, readFileSync as readFileSync48, unlinkSync as unlinkSync2 } from "node:fs";
 import path95 from "node:path";
 var CACHE_DIR_SEGMENTS = [".gaia", "local", "cache"];
 var ATTRIBUTION_CACHE_FILE = "residual-attribution.json";
 var CURSOR_FILE = "residual-cursor.json";
-var attributionBodyDigest = (body) => createHash4("sha256").update(body, "utf8").digest("hex");
+var attributionBodyDigest = (body) => createHash5("sha256").update(body, "utf8").digest("hex");
 var emptyAttributionCache = () => ({
   high_water_merged_at: null,
   prs: {},
@@ -56300,7 +56387,7 @@ var runPreflight2 = (workingDirectory) => {
 };
 
 // src/update/crossing-rekey.ts
-import { createHash as createHash5, randomBytes as randomBytes3 } from "node:crypto";
+import { createHash as createHash6, randomBytes as randomBytes3 } from "node:crypto";
 import {
   copyFileSync as copyFileSync2,
   lstatSync as lstatSync5,
@@ -56404,7 +56491,7 @@ var inspect = (root, tag) => {
     );
   }
   return {
-    digest: createHash5("sha256").update(manifest).digest("hex"),
+    digest: createHash6("sha256").update(manifest).digest("hex"),
     files,
     manifest,
     tag
@@ -57760,7 +57847,7 @@ import { realpathSync as realpathSync12 } from "node:fs";
 import path133 from "node:path";
 
 // src/update/regen-regions-scope.ts
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 import {
   chmodSync,
   copyFileSync as copyFileSync3,
@@ -57846,7 +57933,7 @@ var collectScopeDigests = (root, scopeDirs) => {
       }
       digests.set(repoRelative2, {
         content,
-        digest: createHash6("sha256").update(content).digest("hex"),
+        digest: createHash7("sha256").update(content).digest("hex"),
         kind: "file",
         mode: stat.mode
       });

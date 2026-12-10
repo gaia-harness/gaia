@@ -599,6 +599,28 @@ describe('publishVerdict', () => {
     });
   });
 
+  test('a run stopped before a review read its fix commit records the head as unreviewed', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    publishVerdict(
+      contextFor(effects),
+      summary({
+        isEveryStageRun: false,
+        isFixUnreviewed: true,
+        isReviewed: true,
+        reason: 'could not push the fix commit',
+        verdict: 'parked',
+      })
+    );
+
+    expect(
+      JSON.parse(
+        effects.files.get(`${recordDirectory('/main')}/record-${HEAD}.json`) ??
+          '{}'
+      )
+    ).toMatchObject({reviewed: false});
+  });
+
   test('the record carries the run cost the comment prices', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 

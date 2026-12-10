@@ -24,19 +24,27 @@ import {auditRecordSchema, recordDirectory} from './state.js';
 import {git, parseJson, showAt} from './step-helpers.js';
 
 export type TierPlan =
-  | (TierScope & {reason: string; tier: 'delta' | 'prose'})
-  | {reason: string; tier: 'full'};
+  | (TierScope & {
+      prReviewSince?: PrReviewScope;
+      reason: string;
+      tier: 'delta' | 'prose';
+    })
+  | {prReviewSince?: PrReviewScope; reason: string; tier: 'full'};
 
-/** The narrow tiers' scope: what changed since which record, and what it left. */
-type TierScope = {
+/** What changed since which record, and what it left. */
+type PrReviewScope = {
   ancestor: string;
+  /** Paths the branch changed since the ancestor, its catch-up merges left out. */
+  paths: string[];
+  priorFindings: RecordFinding[];
+};
+
+/** The narrow tiers' scope. */
+type TierScope = PrReviewScope & {
   /** The ancestor's chain ran a PR review, so this run's covers only the delta. */
   isPrReviewed: boolean;
   /** The ancestor's own run took the specialist route. */
   isSpecialistSeed: boolean;
-  /** Paths the branch changed since the ancestor, its catch-up merges left out. */
-  paths: string[];
-  priorFindings: RecordFinding[];
 };
 
 /** The prompt a scoped review appends; a merge base without it reviews in full. */
@@ -72,11 +80,12 @@ const isAncestor = (context: FlowContext, head: string): boolean =>
 
 /**
  * The newest clean or parked record this pull request's main-checkout driver
- * wrote for a strict ancestor of HEAD, or undefined.
+ * wrote for a strict ancestor of HEAD that `accepts` takes, or undefined.
  */
 const findAncestorRecord = (
   context: FlowContext,
-  driver: string
+  driver: string,
+  accepts: (record: AuditRecord) => boolean = () => true
 ): AuditRecord | undefined => {
   const directory = recordDirectory(context.mainRoot);
   const listed = context.effects.run('ls', ['-1', directory]);
@@ -94,7 +103,8 @@ const findAncestorRecord = (
         record?.pr === context.pr &&
         record.driver === driver &&
         record.verdict !== 'interrupted' &&
-        record.head !== head
+        record.head !== head &&
+        accepts(record)
     )
     .toSorted((first, second) =>
       second.written_at.localeCompare(first.written_at)
@@ -135,6 +145,8 @@ const whyDeltaNotProse = (
   return undefined;
 };
 
+const NOT_SPECIALIST = 'was not a specialist audit';
+
 /** Why nothing can be scoped from the record's run, if anything. */
 const whyRecordUnusable = (
   record: AuditRecord,
@@ -145,8 +157,75 @@ const whyRecordUnusable = (
 
   // A specialist has read nothing a default run reviewed.
   return isSpecialist && record.route !== 'specialist' ?
-      'was not a specialist audit'
+      NOT_SPECIALIST
     : undefined;
+};
+
+/** Paths changed since `head` that the branch's own diff holds. */
+const branchChangesSince = (
+  context: FlowContext,
+  head: string
+): string[] | undefined => {
+  const sinceHead = changedPaths(context, `${head}..HEAD`);
+  const onBranch = changedPaths(context, `${context.base}...HEAD`);
+
+  if (sinceHead === undefined || onBranch === undefined) return undefined;
+
+  const branchPaths = new Set(onBranch);
+
+  return sinceHead.filter((file) => branchPaths.has(file));
+};
+
+/**
+ * What a specialist run's PR review may cover alone: the changes since the
+ * newest specialist record that ran one, for a plan whose own seed is a
+ * default record. Undefined leaves the whole pull request.
+ */
+const specialistPrReview = (
+  context: FlowContext,
+  driver: string
+): PrReviewScope | undefined => {
+  const record = findAncestorRecord(
+    context,
+    driver,
+    (candidate) =>
+      candidate.route === 'specialist' &&
+      candidate.pr_reviewed === true &&
+      candidate.reviewed === true &&
+      candidate.security_park === false
+  );
+
+  if (record?.findings === undefined) return undefined;
+
+  const paths = branchChangesSince(context, record.head);
+
+  return (
+      paths === undefined ||
+        paths.length === 0 ||
+        fullAuditReasons(context, paths).length > 0
+    ) ?
+      undefined
+    : {ancestor: record.head, paths, priorFindings: record.findings};
+};
+
+const withPrReview = <Plan extends TierPlan>(
+  plan: Plan,
+  prReviewSince: PrReviewScope | undefined
+): Plan => (prReviewSince === undefined ? plan : {...plan, prReviewSince});
+
+/** The full audit an unusable record leaves. */
+const unusableRecordPlan = (
+  context: FlowContext,
+  driver: string,
+  {since, unusable}: {since: string; unusable: string}
+): TierPlan => {
+  const plan = full(`the run on ${since} ${unusable}`);
+
+  // A default record only blocks the narrow review; an earlier specialist PR
+  // review still covers the pull request up to it.
+  return unusable === NOT_SPECIALIST ?
+      withPrReview(plan, specialistPrReview(context, driver))
+    : plan;
 };
 
 /** Decides the run's tier; `driver` is the bundle the records must name. */
@@ -178,17 +257,13 @@ export const planTier = (
 
   const unusable = whyRecordUnusable(record, isSpecialist);
 
-  if (unusable !== undefined) return full(`the run on ${since} ${unusable}`);
-
-  const sinceAncestor = changedPaths(context, `${record.head}..HEAD`);
-  const onBranch = changedPaths(context, `${context.base}...HEAD`);
-
-  if (sinceAncestor === undefined || onBranch === undefined) {
-    return full('the changed paths could not be read');
+  if (unusable !== undefined) {
+    return unusableRecordPlan(context, driver, {since, unusable});
   }
 
-  const branchPaths = new Set(onBranch);
-  const paths = sinceAncestor.filter((file) => branchPaths.has(file));
+  const paths = branchChangesSince(context, record.head);
+
+  if (paths === undefined) return full('the changed paths could not be read');
 
   if (paths.length === 0) {
     return full(`the branch changed nothing of its own since ${since}`);
@@ -223,7 +298,16 @@ export const planTier = (
     }
   }
 
-  return {...scope, reason: `changes since ${since}`, tier: 'delta'};
+  const plan: TierPlan = {
+    ...scope,
+    reason: `changes since ${since}`,
+    tier: 'delta',
+  };
+
+  // Kept for a default run that goes on to escalate to a specialist.
+  return scope.isSpecialistSeed ? plan : (
+      withPrReview(plan, specialistPrReview(context, driver))
+    );
 };
 
 /** A scoped review's two inputs, written into the audit folder. */

@@ -72,6 +72,9 @@ const escalate = async (
 
   if (tier !== undefined && tier.tier !== 'full' && !tier.isSpecialistSeed) {
     const widened = {
+      ...(tier.prReviewSince === undefined ?
+        {}
+      : {prReviewSince: tier.prReviewSince}),
       reason: 'escalated from a record no specialist audit wrote',
       tier: 'full',
     } as const;

@@ -5,7 +5,7 @@
  */
 import path from 'node:path';
 import {settlePreAuditCi} from './ci.js';
-import {clearReprovenTests, discardHeldOut} from './discarded-test.js';
+import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {
   applyDispositions,
@@ -13,7 +13,7 @@ import {
   excludeUntracked,
 } from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
-import {askAboutApprovedWording, fixTreeChecks} from './fix-guards.js';
+import {fixTreeChecks} from './fix-guards.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -31,6 +31,7 @@ import {
   trackedChanges,
   verifyWithRetry,
 } from './fix-session.js';
+import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
@@ -324,38 +325,7 @@ export const runFix = async (
     if (!(error instanceof FixAbandoned)) throw error;
 
     abandoned = error;
-    record.outcome = `not committed: ${error.message}`;
-
-    const asked =
-      error.guard?.kind === 'approved-wording' ?
-        askAboutApprovedWording(targets, error.guard.lines)
-      : [];
-
-    discardHeldOut(session, targets);
-    context.state.tests.push(
-      `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
-    );
-
-    for (const finding of targets.filter(
-      (candidate) => candidate.outcome === 'open'
-    )) {
-      finding.notes.push(`fix ${record.round} failed: ${error.message}`);
-    }
-
-    logEvent(context, {
-      kind: 'fix-abandoned',
-      round: record.round,
-      why: error.message,
-    });
-
-    // Only a person may change approved text, so no flow goes on past this.
-    if (error.guard?.kind === 'approved-wording') {
-      throw new AuditStop(
-        'parked',
-        'a fix would change maintainer-approved wording',
-        asked
-      );
-    }
+    settleAbandonedFix(session, {error, record, targets});
   }
 
   return {

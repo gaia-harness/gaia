@@ -12,6 +12,9 @@ export type FixGuardFailure =
  * verifier output can name a diverted security finding's files.
  */
 export class FixAbandoned extends Error {
+  /** The files an approved line is gone from; set by the check that found it. */
+  lostFrom: readonly string[] = [];
+
   constructor(
     message: string,
     readonly shownReason: string,

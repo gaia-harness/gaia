@@ -88,7 +88,9 @@ const tierFields = (
     findings: standingFindings(published.findings),
     pr_reviewed:
       published.isPrReviewed === true || (isNarrow && plan.isPrReviewed),
-    reviewed: published.isReviewed === true,
+    reviewed:
+      published.isReviewed === true &&
+      (published.isFixUnreviewed !== true || published.isEveryStageRun),
     security_park:
       verdict === 'parked' && published.findings.some(isUnfixedSecurity),
     tier: plan?.tier ?? 'full',

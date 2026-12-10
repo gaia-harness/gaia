@@ -188,38 +188,71 @@ export const applyCannotFix = (
   if (!isCriticalOrMajor(finding)) finding.outcome = 'recorded';
 };
 
-/**
- * Whether the fix commit at HEAD changed the line a finding cites; false when
- * it cites none or the diff cannot be read.
- */
-const isCitedLineCommitted = (
-  session: FixSession,
-  {file, line}: Finding
-): boolean => {
-  if (line === undefined) return false;
+type Hunk = {added: number; removed: number; start: number};
 
+const hunksBetween = (
+  session: FixSession,
+  {file, from, to}: {file: string; from: string; to: string}
+): Hunk[] | undefined => {
   const diff = git(
     session.context,
     'diff',
     '-U0',
     '--no-color',
     '--no-ext-diff',
-    'HEAD^',
-    'HEAD',
+    from,
+    to,
     '--',
     `:(literal)${file}`
   );
 
-  if (diff.exitCode !== 0) return false;
+  if (diff.exitCode !== 0) return undefined;
 
-  // A hunk's old side is `-<start>[,<count>]`; a count of 0 is an insertion
-  // after `start`, which touches the lines on both sides of it.
-  return [...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)].some((hunk) => {
-    const start = Number(hunk[1]);
-    const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
+  return [
+    ...diff.stdout.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm),
+  ].map((hunk) => ({
+    added: hunk[3] === undefined ? 1 : Number(hunk[3]),
+    removed: hunk[2] === undefined ? 1 : Number(hunk[2]),
+    start: Number(hunk[1]),
+  }));
+};
 
-    return line >= start && line <= start + (count === 0 ? 1 : count - 1);
-  });
+/** Where a line of the old side sits on the new side of `hunks`. */
+const shiftedLine = (line: number, hunks: readonly Hunk[]): number =>
+  hunks.reduce((shifted, {added, removed, start}) => {
+    // An insertion (nothing removed) follows `start`.
+    const lastTouched = removed === 0 ? start : start + removed - 1;
+
+    return line > lastTouched ? shifted + added - removed : shifted;
+  }, line);
+
+/**
+ * Whether the fix commit at HEAD changed the line a finding cites; false when
+ * it cites none or a diff cannot be read. The line counts in the commit the
+ * finding was raised on, so an earlier fix's shift is applied first.
+ */
+const isCitedLineCommitted = (
+  session: FixSession,
+  {file, line, raisedAt}: Finding
+): boolean => {
+  if (line === undefined) return false;
+
+  const earlier =
+    raisedAt === undefined ?
+      []
+    : hunksBetween(session, {file, from: raisedAt, to: 'HEAD^'});
+  const committed = hunksBetween(session, {file, from: 'HEAD^', to: 'HEAD'});
+
+  if (earlier === undefined || committed === undefined) return false;
+
+  const cited = shiftedLine(line, earlier);
+
+  // A removed count of 0 is an insertion after `start`, which touches the
+  // lines on both sides of it.
+  return committed.some(
+    ({removed, start}) =>
+      cited >= start && cited <= start + (removed === 0 ? 1 : removed - 1)
+  );
 };
 
 const applyEntry = async (
@@ -344,6 +377,7 @@ export const commitAndPush = async (
   record.after = gitText(session.context, 'rev-parse', 'HEAD');
   record.isCommitted = true;
   record.outcome = 'committed';
+  session.context.state.isFixUnreviewed = true;
 
   excludeUntracked(session.context);
 

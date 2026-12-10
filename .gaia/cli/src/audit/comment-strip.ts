@@ -126,9 +126,13 @@ const readComment = (state: ScriptState, isBlock: boolean): boolean => {
     : close === -1 ? text.length
     : close;
 
-  comments.push(text.slice(index, end));
-  // A block comment separates tokens; a line comment ends at its newline.
-  if (isBlock) state.code += ' ';
+  const comment = text.slice(index, end);
+
+  comments.push(comment);
+  // A block comment separates tokens, and one spanning lines is also the line
+  // break automatic semicolon insertion reads; a line comment ends at its
+  // newline.
+  if (isBlock) state.code += comment.includes('\n') ? '\n' : ' ';
   state.index = end;
 
   return true;
@@ -246,10 +250,12 @@ const scanShellLine = (
     } else if (
       quote === undefined &&
       character === '#' &&
-      (cursor === 0 || /[\s;|&()]/.test(line[cursor - 1] ?? ''))
+      (cursor === 0 || /[ \t;|&()]/.test(line[cursor - 1] ?? ''))
     ) {
       return {code, comment: line.slice(cursor)};
-    } else if (quote === undefined && /\s/.test(character)) {
+    } else if (quote === undefined && /[ \t]/.test(character)) {
+      // Bash splits words on these alone: a carriage return or a no-break
+      // space is part of its word.
       isSpacePending = true;
       cursor += 1;
     } else {
@@ -284,14 +290,16 @@ type ShellState = {
 /** Reads one shell line outside a heredoc body into the state. */
 const readShellLine = (state: ShellState, line: string): void => {
   const wasQuoted = state.quote !== undefined;
+  const wasContinued = state.isContinuation;
   const scan = scanShellLine(line, state.quote, state.isContinuation);
 
   state.quote = scan.quote;
   if (scan.comment !== undefined) state.comments.push(scan.comment);
   state.heredoc = heredocOpened(scan);
   state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
-  // A blank line inside a quoted string is part of the string.
-  if (scan.code !== '' || wasQuoted) state.kept.push(scan.code);
+  // A blank line inside a quoted string is part of the string, and a blank or
+  // comment line after a continuation ends the command there.
+  if (scan.code !== '' || wasQuoted || wasContinued) state.kept.push(scan.code);
 };
 
 /**

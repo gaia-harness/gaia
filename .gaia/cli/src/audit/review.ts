@@ -10,7 +10,7 @@ import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
-import {callStep, parseArray, stringOrEmpty} from './step-helpers.js';
+import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
 import type {ReviewScope} from './tier.js';
 import {DELTA_PROMPT} from './tier.js';
 
@@ -221,6 +221,10 @@ export const addFindings = (
   raw: readonly unknown[]
 ): Finding[] => {
   const {findings} = context.state;
+  // The commit the finding's `line` counts in, since a later fix shifts lines.
+  const head = git(context, 'rev-parse', 'HEAD');
+  const sha = head.stdout.trim();
+  const raisedAt = head.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : '';
   let count = findings.filter((finding) => finding.source === source).length;
   const added = raw
     .filter(
@@ -239,6 +243,7 @@ export const addFindings = (
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,
         notes: [],
         outcome: 'open',
+        ...(raisedAt === '' ? {} : {raisedAt}),
         severity: readSeverity(entry.severity),
         source,
         summary: stringOrEmpty(entry.summary),
@@ -282,6 +287,7 @@ export const runReview = async (
       const findings = addFindings(context, step, raw);
 
       context.state.isReviewed = true;
+      context.state.isFixUnreviewed = false;
       logEvent(context, {
         bySeverity: Object.fromEntries(
           severities.map((tier) => [

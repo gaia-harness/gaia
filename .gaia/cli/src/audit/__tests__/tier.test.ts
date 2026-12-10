@@ -288,6 +288,29 @@ describe('planTier', () => {
     });
   });
 
+  test('a specialist run after a default record keeps its PR review to the changes since the last specialist one', () => {
+    const specialist = git('rev-parse', 'HEAD');
+
+    writeRecord({
+      head: specialist,
+      pr_reviewed: true,
+      route: 'specialist',
+      written_at: '2026-12-09T00:00:00.000Z',
+    });
+    write('src/read.ts', CODE.replace('return id;', 'return id.trim();'));
+    writeRecord({head: commit('default run'), pr_reviewed: true});
+    write('src/other.ts', 'export const other = 1;\n');
+    commit('more');
+
+    expect(planTier(context(), DRIVER, {isSpecialist: true})).toMatchObject({
+      prReviewSince: {
+        ancestor: specialist,
+        paths: ['src/other.ts', 'src/read.ts'],
+      },
+      tier: 'full',
+    });
+  });
+
   test.each([
     ['default', 'full'],
     ['specialist', 'delta'],

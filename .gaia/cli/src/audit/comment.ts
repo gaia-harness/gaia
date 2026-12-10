@@ -68,6 +68,8 @@ export type AuditSummary = {
   isDistillationFailed?: boolean;
   /** The flow reached its end; see `AuditState`. */
   isEveryStageRun: boolean;
+  /** A fix commit no review read; see `AuditState`. */
+  isFixUnreviewed?: boolean;
   /** A PR review ran in this run; see `AuditState`. */
   isPrReviewed?: boolean;
   /** This head's changes have been reviewed; see `AuditState`. */

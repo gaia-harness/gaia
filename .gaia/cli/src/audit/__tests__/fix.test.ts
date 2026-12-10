@@ -432,6 +432,41 @@ describe('the fixer dispositions', () => {
     expect(target.outcome).toBe('fixed');
   });
 
+  test('a cited line an earlier fix shifted is matched where it sits now', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'disputed',
+            reason: 'polish: re-wrap only, made while nearby',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const {run} = effects;
+
+    // An earlier fix inserted ten lines above line 40; this one changes 50.
+    effects.run = (command, args, options) =>
+      command === 'git' && args.includes('diff') && args.includes('-U0') ?
+        {
+          exitCode: 0,
+          stderr: '',
+          stdout:
+            args.includes('raised') ? '@@ -1,0 +2,10 @@\n' : '@@ -50 +50 @@\n',
+        }
+      : run(command, args, options);
+
+    const target = finding({line: 40, raisedAt: 'raised', severity: 'Minor'});
+
+    await runFix(context, 'round-1', [target]);
+
+    expect(target.outcome).toBe('fixed');
+  });
+
   test('a polish dispute on a file committed for another line stays polish', async () => {
     const {target} = await runWith(
       [

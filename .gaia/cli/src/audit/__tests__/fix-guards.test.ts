@@ -156,6 +156,20 @@ describe('approvedWordingCheck', () => {
     expect([major.outcome, minor.outcome]).toEqual(['open', 'open']);
     expect(major.question).toContain(APPROVED_SENTENCE);
   });
+
+  test('asks only about the finding whose repair touched the approved text', () => {
+    const touching = finding({file: 'wiki/page.md'});
+    const other = finding({id: 'review#2'});
+
+    expect(
+      askAboutApprovedWording(
+        [touching, other],
+        [APPROVED_SENTENCE],
+        (candidate) => candidate.file === 'wiki/page.md'
+      )
+    ).toEqual([touching]);
+    expect(other.question).toBeUndefined();
+  });
 });
 
 const notInstruction = (): boolean => false;

@@ -31,8 +31,9 @@
 //   {"schema": 1, "range": "...", "max_df": n, "truncated": bool,
 //    "literals": [{"text", "df", "counted"}],
 //    "neighbours": [{"file", "line", "text", "literals": [...]}]}
-// Exit codes: 0 ok (no neighbours is ok); 2 usage error; 3 a git command
-// failed (one `prose-neighbours: <reason>` line on stderr, nothing on stdout).
+// Exit codes: 0 ok (no neighbours is ok); 2 usage error; 3 a git command or a
+// file read failed (one `prose-neighbours: <reason>` line on stderr, nothing on
+// stdout).
 
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
@@ -73,8 +74,12 @@ const TOKEN_PATTERNS = [
   // A bare number of two or more digits; a single digit names nothing.
   /(?<![\w.#])\d{2,}(?!\w|\.\d)/g,
 ];
-// A function, value or heredoc delimiter named for usage or help, not helpers.
-const HELP_NAME = '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp(?!er)|HELP(?!ER))[A-Za-z0-9_]*';
+// A function, value or heredoc delimiter named for usage or help: the name ends
+// there, or in `text` or `message`, so `helpFor` and `helper` are not read.
+const HELP_NAME =
+  '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp|HELP)(?:_?(?:TEXT|Text|text|MESSAGE|Message|message))?(?![A-Za-z0-9_])';
+// A `usage: Type;` annotation or object member, which is code.
+const USAGE_ANNOTATION = /^\s*(?:readonly\s+)?usage\??:\s*[\w.<>[\]| ]+[;,]?\s*$/;
 const HELP_FUNCTION = new RegExp(
   `^(\\s*)(?:(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+${HELP_NAME}\\s*\\(|${HELP_NAME}\\s*\\(\\)\\s*\\{)`
 );
@@ -119,6 +124,16 @@ const git = (root, args) => {
   return result;
 };
 
+const C_ESCAPES = {a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v'};
+
+/** The path a C-quoted header names, its surrounding quotes already dropped. */
+const unquote = (quoted) =>
+  quoted.replace(/\\([0-7]{3}|.)/g, (_match, escape) =>
+    escape.length === 3 ?
+      String.fromCharCode(Number.parseInt(escape, 8))
+    : (C_ESCAPES[escape] ?? escape)
+  );
+
 /** The range's changed lines: added lines with their new line numbers, removed lines' text. */
 const changedLines = (root, range) => {
   const diff = git(root, ['diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', range]);
@@ -130,16 +145,21 @@ const changedLines = (root, range) => {
   let newLine = 0;
   // `---` and `+++` name files only in a header: a changed line may start so.
   let isHeader = false;
-  // git ends a header path holding a space with a tab.
-  const headerPath = (line, prefix) =>
-    line.startsWith(prefix) ? line.slice(prefix.length).replace(/\t$/, '') : '';
+  // git ends a header path holding a space with a tab, and C-quotes one holding
+  // a quote, a backslash or a control character.
+  const headerPath = (line, side) => {
+    const spelled = line.slice(4).replace(/\t$/, '');
+    const name =
+      spelled.startsWith('"') && spelled.endsWith('"') ? unquote(spelled.slice(1, -1)) : spelled;
+    return name.startsWith(side) ? name.slice(side.length) : '';
+  };
   for (const line of diff.stdout.split('\n')) {
     if (line.startsWith('diff --git ')) {
       isHeader = true;
     } else if (isHeader && line.startsWith('--- ')) {
-      oldFile = headerPath(line, '--- a/');
+      oldFile = headerPath(line, 'a/');
     } else if (isHeader && line.startsWith('+++ ')) {
-      file = headerPath(line, '+++ b/');
+      file = headerPath(line, 'b/');
     } else if (line.startsWith('@@')) {
       isHeader = false;
       newLine = Number(/\+(\d+)/.exec(line)?.[1] ?? 0);
@@ -173,10 +193,17 @@ const valueCloser = (indent, opening) => {
   if (quote === '`' || quote === "'" || quote === '"') {
     return opening.indexOf(quote, 1) === -1 ? (line) => line.includes(quote) : null;
   }
+  const closesAtIndent = (line) => new RegExp(`^${indent}[\\])}]`).test(line);
   if (quote === '[' || quote === '(') {
-    return /[\])];?\s*$/.test(opening) ? null : (line) => new RegExp(`^${indent}[\\])]`).test(line);
+    return /[\])];?\s*$/.test(opening) ? null : closesAtIndent;
   }
-  return /;\s*$/.test(opening) ? null : (line) => line.trim() === '' || /;\s*$/.test(line);
+  // An object, or an arrow body, left open on its first line.
+  if (/[{([]\s*$/.test(opening)) return closesAtIndent;
+  // A template literal opened after something else.
+  if ((opening.match(/`/g)?.length ?? 0) % 2 === 1) return (line) => line.includes('`');
+  // Only a value that visibly continues spans lines; a shell `help=false` ends here.
+  if (opening !== '' && !/(?:=>|[=+?:&|,])\s*$/.test(opening)) return null;
+  return (line) => line.trim() === '' || /;\s*$/.test(line);
 };
 
 /** The 1-based numbers of the lines that are help text. */
@@ -199,7 +226,7 @@ const helpLinesOf = (content) => {
       if (!/\{.*\}\s*;?\s*$/.test(line)) closes = (next) => next.startsWith(`${indent}}`);
     } else if (value !== null) {
       closes = valueCloser(value[1], value[2]);
-    } else if (!/\busage:/i.test(line)) {
+    } else if (!/\busage:/i.test(line) || USAGE_ANNOTATION.test(line)) {
       return;
     }
     found.add(index + 1);
@@ -240,7 +267,8 @@ const main = () => {
   try {
     writeFileSync(patternFile, `${[...literals].join('\n')}\n`);
     grep = git(options.root, [
-      'grep', '-n', '-I', '-F', '-w', '--no-color', '-f', patternFile,
+      // -z, so a path git would C-quote arrives as the file it names.
+      'grep', '-z', '-n', '-I', '-F', '-w', '--no-color', '-f', patternFile,
       '--', '.', ...EXCLUDED_PATHSPECS,
     ]);
   } finally {
@@ -265,9 +293,12 @@ const main = () => {
     if (!helpByFile.has(file)) {
       let content = '';
       // A tracked file may be gone from the tree: it then holds no help text.
+      // Any other failure would leave the list looking complete when it is not.
       try {
         content = readFileSync(path.join(options.root, file), 'utf8');
-      } catch {}
+      } catch (error) {
+        if (error.code !== 'ENOENT') fail(3, `cannot read ${file}: ${error.message}`);
+      }
       helpByFile.set(file, helpLinesOf(content));
     }
     return helpByFile.get(file).has(lineNumber);
@@ -275,9 +306,9 @@ const main = () => {
   const candidates = [];
   const filesByLiteral = new Map([...literals].map((literal) => [literal, new Set()]));
   for (const row of grep.stdout.split('\n')) {
-    const match = /^(.+?):(\d+):(.*)$/.exec(row);
-    if (match === null) continue;
-    const [, file, lineNumber, text] = match;
+    const [file, lineNumber, ...rest] = row.split('\0');
+    if (rest.length === 0) continue;
+    const text = rest.join('\0');
     if (addedAt.has(`${file}:${lineNumber}`)) continue;
     const comment = proseOf(file, text);
     let named = comment === undefined ? [] : [...literals].filter((literal) => wordAt(comment, literal));
