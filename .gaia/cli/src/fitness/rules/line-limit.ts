@@ -45,7 +45,7 @@ type Growth = {baseLines: number | undefined; file: string; lines: number};
 /**
  * Each in-scope tracked file over the budget that is new since the base or
  * grew since it. Empty without a base: a file's size alone says nothing about
- * the change, and every file already over the budget has its split issue.
+ * the change.
  */
 const findGrownOffenders = (context: RuleContext): Growth[] => {
   const {allTrackedPaths, textAtBase} = context;

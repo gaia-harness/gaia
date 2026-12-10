@@ -31,7 +31,7 @@ GAIA's own CI also holds harness code to the root `CLAUDE.md`'s split threshold,
 
 The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added. A file that ends over the threshold after being added or grown warns (`authoring.harness.max-lines`); one that existed at the base and grew by more than the growth fraction fails (`authoring.harness.growth`). Without `--base` neither rule reports. A soft limit, because a fix that pushes a file past it is no reason to stall the change; the split is tracked instead.
 
-On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue per warned file through `file-tech-debt.sh`, or updates the open one's line count.
+On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue per file either rule names, through `file-tech-debt.sh`, or updates the open one's line count.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol

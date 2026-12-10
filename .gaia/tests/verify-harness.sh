@@ -17,9 +17,8 @@
 # passes over the round's delta only, or the whole tree when the delta changes
 # an input of the gate's own verdict; the folded guards its header names over
 # the same delta, the rest over the whole tree),
-# line-limit (the fitness lint's harness line-limit rules against the merge
-# base: a file over 400 lines that grew warns, and one that grew by more than
-# a quarter fails), the release-scrub leak check
+# line-limit (the fitness lint's harness line-limit rules, against the merge
+# base), the release-scrub leak check
 # (a bare build-staging into an empty directory), 01-files-present, 02-marker-strip,
 # then, outside round mode, the bats tests carrying the whole-tree mark and the suites the
 # change selector picks. A mark is per file (every test in the

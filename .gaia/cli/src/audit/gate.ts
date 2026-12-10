@@ -44,7 +44,7 @@ export const selectGatePaths = (paths: readonly string[]): string[] =>
 const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 
 // Each step's bound is generous against its slowest healthy run seen on this
-// repo (the unit suite and the harness round run many minutes); a step past
+// repo (the unit suite runs many minutes); a step past
 // it is wedged, and the gate reads it as a failure rather than waiting on.
 export const valueSetsStep: GateStep = {
   args: ['value-sets'],
@@ -250,8 +250,8 @@ const tierSteps = (
     ];
   }
 
-  // The harness round (shell-lint, line-limit, distribution; no bats) runs
-  // ahead of typecheck and unit: it is cheap and fails most often.
+  // The harness round runs first: it is cheaper than typecheck, lint and
+  // unit, and its header in .gaia/tests/verify-harness.sh lists what it runs.
   return [
     valueSetsStep,
     ...(context.isMaintainerRepo ? maintainerFixTierSteps : []),

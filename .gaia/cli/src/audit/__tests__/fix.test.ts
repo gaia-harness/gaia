@@ -148,7 +148,7 @@ describe('runFix', () => {
       ).entries.map(({path}: {path: string}) => path)
     ).toEqual(['src/a.ts']);
     expect(specs[0]?.prompt).toContain(
-      'returns cannot_fix. .gaia/scripts/x-lib.sh, .claude/hooks/y.sh'
+      'returns cannot_fix): .gaia/scripts/x-lib.sh, .claude/hooks/y.sh'
     );
   });
 

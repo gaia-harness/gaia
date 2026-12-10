@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # harness-split-issues.sh: keep one open tech-debt split issue for each harness
-# code file a change carried past the 400-line limit. The line-limit
-# rules in .gaia/cli/src/fitness/rules/line-limit.ts only warn on such a file;
-# this script turns each warning into a tracked issue once the change is on the
-# default branch.
+# code file over the line limit that a change added or grew. It files every
+# finding of the authoring.harness rules in
+# .gaia/cli/src/fitness/rules/line-limit.ts once the change is on the default
+# branch.
 #
 # It runs the fitness line-limit rules against --base, then passes every file
 # they name to file-tech-debt.sh, whose dedup key (member line-limit, class
@@ -28,7 +28,8 @@
 #
 # Prints one line per file: `filed <n> <path>` or `matched <n> <path>`.
 # Exit 0 when every file ended filed or matched, 1 when any did not (the
-# filer's own outcome is printed), 2 on a usage error.
+# filer's own outcome is printed) or the fitness check produced no report, 2
+# on a usage error.
 
 set -euo pipefail
 
@@ -108,9 +109,9 @@ while IFS= read -r path; do
     line: 1,
     severity: "minor",
     security: false,
-    title: "Split \($path) under the 400-line harness limit",
-    failure_mode: "\($path) is over the 400-line limit for harness code, so each change to it is harder to review and audit.",
-    suggested_fix: "Split it along its seams into files of 400 lines or fewer.",
+    title: "Split \($path) under the harness line limit",
+    failure_mode: "\($path) is over the line limit for harness code, so each change to it is harder to review and audit.",
+    suggested_fix: "Split it along its seams into files under the limit.",
     grade: "medium",
     footprint: "narrow",
     audience: "maintainer"
