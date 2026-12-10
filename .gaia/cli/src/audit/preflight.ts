@@ -13,10 +13,7 @@ import {requiredChecksProblem} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {materializeMachinery} from './machinery.js';
-import {
-  isVersionAtLeast,
-  CLAUDE_VERSION_FLOOR,
-} from './model.js';
+import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
