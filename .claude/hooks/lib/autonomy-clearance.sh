@@ -23,11 +23,12 @@
 #   C1, no write in the text. has_write_spelling finds nothing; every
 #       shell_scan redirect target and every gaia_bash_command_writes_target
 #       operand is the literal /dev/null; and has_write_verb finds nothing in
-#       shell_scan's bare text. This holds for the raw text and for each other
-#       form the arm reads: its heredoc view (gaia_verb_arm_view) and, when
-#       gaia_autonomy_statements splits that view, its statements joined by
+#       shell_scan's bare text. This holds for the raw text and, when
+#       gaia_autonomy_statements splits it, for its statements joined by
 #       newlines, with no gaia_bash_command_writes_target operand in any one
-#       statement either.
+#       statement either. The arm's heredoc view (gaia_verb_arm_view) is not
+#       built: a text it could mask is not cleared, so every cleared text is the
+#       one the arm reads.
 #   C2, no write assembled by an expansion. For every name the text assigns
 #       (NAME= or NAME+=, anywhere), each `$NAME` and `${NAME}` has a blank, a
 #       separator, a quote or the text's edge on each side. Every value the
@@ -45,9 +46,12 @@
 # detectors, on each form of the text the arm hands them, with a predicate that
 # accepts any operand but /dev/null, which names no guarded spelling and so is
 # never a path the arm's predicate accepts. The forms matter: a quote in a
-# comment or a masked heredoc body can swallow a later write in the raw text,
-# and a verb glued to a separator (`rm;`) matches only once the statements are
-# split. No detector pattern holds a quote, and the value holds
+# comment can swallow a later write in the raw text, and a verb glued to a
+# separator (`rm;`) matches only once the statements are split. A quote in a
+# heredoc body can too, which the arm sees through only by masking the body.
+# It masks one only under a `cat` redirect to a file or a `tee` file operand:
+# has_write_verb finds the `tee`, and _gaia_autonomy_clearance_unmasked refuses
+# the redirect. No detector pattern holds a quote, and the value holds
 # none, so a match the expansion could add either lies inside the value, which
 # C1 on the value rules out, or crosses a blank or separator beside it, where
 # it needs the value to be a write program, an in-place or inline-code flag,
@@ -92,21 +96,25 @@ _gaia_autonomy_clearance_reads_only() {
   _gaia_autonomy_clearance_finds_none has_write_verb "$SCAN_BARE"
 }
 
-# _gaia_autonomy_clearance_arm_forms <text>: rc 0 when C1 holds for the forms
-# of the text gaia_autonomy_bash_gate reads besides the raw one, built here as
-# it builds them. A splitter that declines (status 1) leaves the arm no
-# statements; any other failure is not a clearance.
+# _gaia_autonomy_clearance_unmasked <text>: rc 0 when the arm's heredoc view
+# cannot mask a `cat` body in the text: it holds no heredoc operator, or no
+# redirect the walker (verb-arming-walk.sh, sourced for its pattern alone, no
+# walk) would take for a file. A pattern that did not load is not a clearance.
+_gaia_autonomy_clearance_unmasked() {
+  case "$1" in *'<<'*) ;; *) return 0 ;; esac
+  # shellcheck source=/dev/null
+  [ -n "${_GAIA_VA_REDIRECT_REGEX:-}" ] || . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || return 1
+  [ -n "${_GAIA_VA_REDIRECT_REGEX:-}" ] || return 1
+  ! [[ "$1" =~ $_GAIA_VA_REDIRECT_REGEX ]]
+}
+
+# _gaia_autonomy_clearance_arm_forms <text>: rc 0 when C1 holds for the
+# statements gaia_autonomy_bash_gate reads, built here as it builds them. A
+# splitter that declines (status 1) leaves the arm no statements; any other
+# failure is not a clearance.
 _gaia_autonomy_clearance_arm_forms() {
-  local view="$1" statement joined='' status=0
-  case "$view" in
-    *'<<'*)
-      # shellcheck source=/dev/null
-      type gaia_verb_arm_view >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/verb-arming-walk.sh" 2>/dev/null || true
-      ! type gaia_verb_arm_view >/dev/null 2>&1 || ! gaia_verb_arm_view "$view" || view="$GAIA_VERB_ARM_VIEW"
-      ;;
-  esac
-  [ "$view" = "$1" ] || _gaia_autonomy_clearance_reads_only "$view" || return 1
-  _gaia_autonomy_unbrace "$view"
+  local statement joined='' status=0
+  _gaia_autonomy_unbrace "$1"
   gaia_autonomy_statements "$AUTONOMY_UNBRACED" || status=$?
   [ "$status" -ne 1 ] || return 0
   [ "$status" -eq 0 ] || return 1
@@ -237,11 +245,12 @@ _gaia_autonomy_clearance_assignments() {
 
 # _gaia_autonomy_clearance <command>: print CLEAR when the command meets C1
 # and C2, as the last thing it does; print nothing otherwise. The cheap
-# refusals run first, then C1's detectors, and the arm's other forms of the
-# text, whose view and statement walks cost the most, last: a command this
-# declines pays the full arm too, inside the same deadline.
+# refusals run first, then C1's detectors, and the arm's statements, whose walk
+# costs the most, last: a command this declines pays the full arm too, inside
+# the same deadline.
 _gaia_autonomy_clearance() {
   local text="$1" value
+  _gaia_autonomy_clearance_unmasked "$text" || return 0
   _gaia_autonomy_clearance_assignments "$text" || return 0
   [ "${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}" -eq 0 ] || _gaia_autonomy_clearance_whole_words "$text" || return 0
   for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do

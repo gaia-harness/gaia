@@ -3,13 +3,14 @@
 # early allow ahead of the Bash arm, and the read primitive under it
 # (.claude/hooks/lib/safe-read.sh). It reads through the arm's detectors in
 # audit-loop-write-scan.sh, bash-write-target.sh, autonomy-statements.sh,
-# autonomy-assignments.sh, the heredoc view in verb-arming-walk.sh and the
-# verb-arming-view.sh, verb-arming-live-helpers.sh and verb-arming-live-view.sh
-# it sources, and the program sets in write-programs.sh, named so a change to
-# one of them selects this suite. The cases about what the hook itself then
-# allows or denies drive .claude/hooks/autonomy-gate.sh, or the copy
-# AUTONOMY_GATE_HOOK names; the long-heredoc case always drives a copy of the
-# repo's hook with a raised deadline.
+# autonomy-assignments.sh, the heredoc view and redirect pattern in
+# verb-arming-walk.sh and the verb-arming-view.sh, verb-arming-live-helpers.sh
+# and verb-arming-live-view.sh it sources, and the program sets in
+# write-programs.sh, named so a change to one of them selects this suite. The
+# cases about what the hook itself then allows or denies drive
+# .claude/hooks/autonomy-gate.sh, or the copy AUTONOMY_GATE_HOOK names; the
+# long-heredoc case with blank lines always drives a copy of the repo's hook
+# with a raised deadline.
 #
 # Each clearance case runs under /bin/bash and `bash`: on a Mac /bin/bash is
 # bash 3.2, whose splitting and here-strings differ; Linux CI runs bash 5 twice.
@@ -168,8 +169,9 @@ denied() {
 }
 
 # The shapes only a form of the text other than the raw one shows as a write: a
-# quote in a comment or in a heredoc body written to /dev/null that joins the
-# lines after it, and a verb that ends at a separator.
+# quote in a comment or in a heredoc body redirected to a file (/dev/null
+# included, either side of the heredoc operator) that joins the lines after it,
+# and a verb that ends at a separator.
 # bats test_tags=protected
 @test "under autonomy, a protected write is denied after a quoted comment or heredoc body, and before a separator" {
   local command
@@ -181,6 +183,10 @@ denied() {
     $'cat >/dev/null <<EOF\n"\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end"' \
     $'cat >/dev/null <<-\'EOF\'\n\t\'\n\tEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
     $'cat >/dev/null <<\'EOF\'\n\'\nEOF\necho hi | sponge .claude/settings.json # end\'' \
+    $'cat <<\'EOF\' >/dev/null\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
+    $'cat <<\'EOF\' > /dev/null\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
+    $'cat >>/dev/null <<\'EOF\'\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
+    $'cat >notes.txt <<\'EOF\'\n\'\nEOF\nsed -e s/x/y/ -i \'\' .claude/hooks/h.sh # end\'' \
     'ls .claude/hooks/h.sh | xargs rm; true' \
     'ls .claude/hooks/h.sh | xargs rm&& true'; do
     echo "case: $command"
@@ -232,6 +238,35 @@ denied() {
   run_hook /bin/bash "$patient/.claude/hooks/autonomy-gate.sh" "$command"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+# The hook as shipped, its own deadline in force: a read that outruns it is
+# refused as unverified. The first heredoc is cleared. The second holds the
+# shapes the clearance declines, so it pays the full arm, whose cost grows
+# steeply with such a body: it is kept short enough to leave a loaded host room.
+@test "under autonomy, long read-only heredocs are allowed inside the gate's own deadline" {
+  local cleared='' declined='' index line
+  gate_fixture
+  for ((index = 0; index < 600; index++)); do
+    [ $((index % 4)) -ne 0 ] || cleared+=$'\n'
+    cleared+='value = {"name": "item", "count": 1}'$'\n'
+  done
+  for ((index = 0; index < 10; index++)); do
+    for line in 'step one -> step two' '> quoted line' 'then install the package' 'set NAME="item" in the file'; do
+      declined+="$line"$'\n'
+    done
+  done
+  cleared=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$cleared")
+  declined=$(printf 'OUT=$(mktemp)\ncat <<EOF\n%sEOF\necho $OUT # .claude/hooks' "$declined")
+  verdicts /bin/bash "$cleared" "$declined"
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == "CLEAR "* ]] || { echo 'the first heredoc was refused clearance'; return 1; }
+  [[ "${lines[1]}" == "ARM "* ]] || { echo 'the second heredoc never reaches the arm'; return 1; }
+  for line in "$cleared" "$declined"; do
+    run_hook /bin/bash "$HOOK" "$line"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ] || { echo "$output"; return 1; }
+  done
 }
 
 # bats test_tags=protected
@@ -309,7 +344,9 @@ denied() {
   for shell in "${SHELLS[@]}"; do
     run env LC_ALL="$utf8_locale" "$shell" -c '
       . "$1/safe-read.sh"
-      TIMEFORMAT=%3R
+      # CPU time, user then system: a runner that preempts a run adds to its
+      # wall time and not to this.
+      TIMEFORMAT="%3U %3S"
       block=""
       for ((i = 0; i < 150; i++)); do
         block+=$'"'"'\nvalue = {"name": "item", "count": 1}\n'"'"'
@@ -318,10 +355,11 @@ denied() {
       large="$small$small$small$small"
       large="$large$large$large$large"
       best() {
-        local run seconds lowest=999999
+        local run seconds user system lowest=999999
         for run in 1 2 3; do
           seconds=$( { time gaia_safe_read_lines "$1"; } 2>&1 )
-          seconds=$((10#${seconds/[.,]/}))
+          user=${seconds% *} system=${seconds#* }
+          seconds=$((10#${user/[.,]/} + 10#${system/[.,]/}))
           [ "$seconds" -ge "$lowest" ] || lowest=$seconds
         done
         printf %s "$lowest"

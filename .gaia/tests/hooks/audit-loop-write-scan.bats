@@ -15,6 +15,12 @@ setup() {
   STUBS=('sed() { echo ls; return 1; }' 'sed() { cat >/dev/null; }')
 }
 
+# here_string_fails_under_limit <shell>: the zero file-size cases' setup bites.
+here_string_fails_under_limit() {
+  run env BASH_COMPAT=50 "$1" -c '( trap "" XFSZ; ulimit -f 0; cat <<<armed ) 2>/dev/null | cat'
+  [ -z "$output" ]
+}
+
 @test "has_write_spelling reads a scrub that cannot run as a write, and a scrub that removes every redirect as no write" {
   local shell stub text
   for shell in /bin/bash "$(command -v bash)"; do
@@ -81,7 +87,9 @@ setup() {
 # reads nothing. The readings split in the shell (safe-read.sh) and need no
 # file, so under the limit each gives the same answer as without it, a write
 # and no write alike. Output leaves the limited subshell through a pipe, which
-# the limit does not cover.
+# the limit does not cover. Bash 5.1 and later feed a short here-string through
+# a pipe unless BASH_COMPAT is 50 or lower, so the limited runs set it and each
+# case first proves a here-string fails there.
 # bats test_tags=protected
 @test "under a zero file-size limit the target readings and the autonomy Bash arm read as they do without it" {
   local check expected shell index=0
@@ -97,10 +105,11 @@ setup() {
   local -a expectations=('write' '' '' 'write' '' 'denied' 'allowed')
   for shell in /bin/bash "$(command -v bash)"; do
     index=0
+    here_string_fails_under_limit "$shell"
     for check in "${checks[@]}"; do
       expected="${expectations[$index]}"
       echo "case: $shell: $check"
-      run "$shell" -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
+      run env BASH_COMPAT=50 "$shell" -c 'for library in audit-loop-write-scan bash-write-target autonomy-statements autonomy-assignments; do
           . "$1/$library.sh"; done
         names_claude() { [ "$1" = CLAUDE.md ]; }; deny() { echo denied; exit 0; }; unverified() { echo unverified; exit 0; }
         ( trap "" XFSZ; ulimit -f 0; eval "$2" ) 2>/dev/null | cat' _ "$LIBRARIES" "$check"
@@ -194,11 +203,12 @@ TR_STUBS=('tr() { echo ls; return 1; }' 'tr() { cat >/dev/null; }')
   local -a limited=('tool=Bash' 'tier' 'checked' 'unread=0' 'rc=0 unread=0' 'rc=0' 'end')
   local -a unlimited=("${limited[@]}")
   local index=0
+  here_string_fails_under_limit /bin/bash
   for check in "${checks[@]}"; do
     for limit in limited unlimited; do
       if [ "$limit" = limited ]; then expected="${limited[$index]}"; else expected="${unlimited[$index]}"; fi
       echo "case: $limit: $check"
-      run /bin/bash -c 'for library in hook-payload audit-loop-write-scan rate-limits-guard bash-write-target autonomy-statements autonomy-assignments; do
+      run env BASH_COMPAT=50 /bin/bash -c 'for library in hook-payload audit-loop-write-scan rate-limits-guard bash-write-target autonomy-statements autonomy-assignments; do
           . "$1/$library.sh"; done
         never() { return 1; }; deny() { echo denied; }; unverified() { echo unverified; }
         if [ "$3" = limited ]; then ( trap "" XFSZ; ulimit -f 0; eval "$2" ) 2>/dev/null | cat; else eval "$2" 2>/dev/null; fi' _ "$LIBRARIES" "$check" "$limit"
