@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {execFileSync} from 'node:child_process';
+import type {ChildProcess} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
 import {chmodSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
@@ -9,6 +10,10 @@ import {
 } from '../setup/__tests__/sandbox.js';
 import type {Sandbox} from '../setup/__tests__/sandbox.js';
 import {defaultRunner, run, runGhAsync, runGit} from './run-process.js';
+
+// Every export still calls through; `spawn` is watched so a test can read the
+// child `runGhAsync` started.
+vi.mock(import('node:child_process'), {spy: true});
 
 describe('runGhAsync wrapper', () => {
   let sandbox: Sandbox;
@@ -87,6 +92,17 @@ describe('runGhAsync wrapper', () => {
         stderr: '',
         timedOut: true,
       });
+
+      // The child's own exit signal is what proves the kill: the pid file below
+      // can still be empty when a child that was never killed is slow to write.
+      const child = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcess;
+
+      await vi.waitFor(
+        () => {
+          expect(child.signalCode).toBe('SIGKILL');
+        },
+        {interval: 20, timeout: 5000}
+      );
 
       // Under load the deadline can kill the shim before it writes its pid, or
       // after `>` creates the file but before `echo` fills it. A shim that was

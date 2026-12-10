@@ -33,20 +33,31 @@ cap_work_ceiling() {
     bound-values) echo 64000 ;;
     combinations) echo 18000 ;;
     characters) echo 109000 ;;
-    work-budget) echo 256000 ;;
+    work-budget) echo 137000 ;;
+    work-budget-empty) echo 256000 ;;
     expanded-command) echo 202000 ;;
     *) return 1 ;;
   esac
 }
 
 # gate_work_within <command> <ceiling>: run the gate of the hook under test
-# (its libraries beside it) on <command> from the main checkout, tracing each
-# command it executes to a file, and pass when the gate was defined, finished
-# inside the backstop, and traced at least a quarter of <ceiling> and at most
-# <ceiling>. BASH_XTRACEFD keeps the trace off stderr and needs bash 4.1; an
-# older bash counts zero and fails.
+# (its libraries beside it) on <command> from the main checkout, counting each
+# command it executes, and pass when the gate was defined, finished inside the
+# backstop, and traced at least a quarter of <ceiling> and at most <ceiling>.
+# The trace is counted as it arrives, through a pipe: kept as a file it reaches
+# hundreds of MB on the larger cases. BASH_XTRACEFD keeps the trace off stderr
+# and needs bash 4.1; an older bash counts zero and fails.
 gate_work_within() {
-  local library="${HOOK%/*}/lib" trace_file="$BATS_TEST_TMPDIR/gate-trace" gate_process watchdog_process gate_status=0 traced
+  local library="${HOOK%/*}/lib" trace_pipe="$BATS_TEST_TMPDIR/gate-trace" count_file="$BATS_TEST_TMPDIR/gate-count"
+  local counter_process gate_process watchdog_process gate_status=0 traced
+  rm -f "$trace_pipe"
+  mkfifo "$trace_pipe" || return 1
+  # Only lines that open a command: a traced value holding a newline continues
+  # on lines of its own.
+  grep -c '^+' <"$trace_pipe" >"$count_file" 3>&- &
+  counter_process=$!
+  # The pipe's write end opens on the subshell, so the counter reaches its end
+  # even when the gate never starts.
   (
     cd "$MAIN" || exit 1
     exec bash -c '
@@ -61,8 +72,8 @@ gate_work_within() {
       PS4="+ "
       set -x
       gaia_autonomy_bash_gate "$2" never_protected true true
-    ' count-gate "$library" "$1" >/dev/null 2>&1 7>"$trace_file"
-  ) &
+    ' count-gate "$library" "$1" >/dev/null 2>&1
+  ) 7>"$trace_pipe" &
   gate_process=$!
   # The watchdog closes bats' fd 3 and takes its sleep down with it: an orphaned
   # sleep holding fd 3 keeps the suite from finishing.
@@ -70,14 +81,14 @@ gate_work_within() {
     sleep "$GATE_BACKSTOP_SECONDS" &
     sleep_process=$!
     trap 'kill "$sleep_process" 2>/dev/null; exit 0' TERM
-    wait "$sleep_process" && kill "$gate_process" 2>/dev/null
+    # The counter too: a subshell the gate left running holds the pipe open.
+    wait "$sleep_process" && kill "$gate_process" "$counter_process" 2>/dev/null
   ) >/dev/null 2>&1 </dev/null 3>&- &
   watchdog_process=$!
   wait "$gate_process" || gate_status=$?
+  wait "$counter_process" || true
   kill "$watchdog_process" 2>/dev/null || true
-  # Only lines that open a command: a traced value holding a newline continues
-  # on lines of its own.
-  traced=$(grep -c '^+' "$trace_file" || true)
+  traced=$(cat "$count_file")
   echo "gate traced ${traced} commands (floor $(($2 / 4)), ceiling $2), exit ${gate_status}" >&2
   # 90 is a gate that did not load, 127 one that could not be run, and 128 or
   # more the watchdog's kill past the backstop.

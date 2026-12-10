@@ -1,12 +1,13 @@
 # shellcheck shell=bash
-# File-wide: the runner's globals are assigned in the runner and read here.
-# shellcheck disable=SC2154
+# File-wide: the runner's globals are assigned and read in the runner.
+# shellcheck disable=SC2154,SC2034
 #
 # Private to .gaia/tests/verify-harness.sh: collects the fields of the run
-# record the runner appends to <main-root>/.gaia/local/protected/verify-runs/runs.jsonl
-# for each branch and round run. Defines functions only. Every collector prints
-# an empty reading rather than failing, so a host without a tool records null
-# for that field and the run itself is never affected.
+# record the runner assembles (verify-run-record.jq shapes it) and appends to
+# <main-root>/.gaia/local/protected/verify-runs/runs.jsonl for each branch and
+# round run. Nothing here assembles or writes a record. Defines functions only.
+# Every collector prints an empty reading rather than failing, so a host without
+# a tool records null for that field and the run itself is never affected.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 
@@ -100,16 +101,22 @@ verify_swapouts() {
 }
 
 # verify_count_heavy_runs <runner pid>: "<verify-harness>\t<audit run>\t<bats5>",
-# the other heavy runs on the host. The runner's ancestors (a pre-push hook,
-# the audit run that started a round) and descendants are its own and never
-# counted. A process whose parent matches the same kind is that run's own
-# subshell, so each run counts once.
+# the other heavy runs on the host. A run is matched by its interpreter and
+# argument shape, so an editor, a grep or a suite that merely names one of these
+# files is not counted. The runner's ancestors (a pre-push hook, the audit run
+# that started a round) and descendants are its own and never counted. A process
+# whose parent matches the same kind is that run's own subshell, so each run
+# counts once.
 verify_count_heavy_runs() {
   ps -A -o pid= -o ppid= -o command= 2>/dev/null | awk -v self="$1" '
-    function kind(text) {
-      if (text ~ /verify-harness\.sh/) return 1
-      if (text ~ /gaia(-maintainer)? audit run/) return 2
-      if (text ~ /bats5\.sh/) return 3
+    # A script path is relative, or absolute and then possibly holding spaces.
+    function kind(text,    bash_runs, node_runs, path) {
+      bash_runs = "^ *([^ ]*/)?bash "
+      node_runs = "^ *([^ ]*/)?node "
+      path = "([^ ]*/|/.*/)?"
+      if (text ~ (bash_runs path "verify-harness[.]sh (branch|round|push)( |$)")) return 1
+      if (text ~ (node_runs path "gaia(-maintainer)? audit run( |$)")) return 2
+      if (text ~ (bash_runs path "bats5[.]sh( |$)")) return 3
       return 0
     }
     { pid = $1; parent[pid] = $2; $1 = ""; $2 = ""; kinds[pid] = kind($0); order[++count] = pid }
@@ -142,20 +149,25 @@ verify_count_heavy_runs() {
 
 # verify_start_sampler <samples file> <runner pid>: one background sampler
 # appending "<load>\t<heavy-run counts>" every interval. It exits on TERM
-# (taking its sleep with it) and on its own once the runner is gone, so it
-# never outlives the run even when the runner is killed past its EXIT trap.
-# Its output goes to /dev/null: an inherited stdout would hold a caller's
-# capture open until it exited.
+# (taking its sleep with it) and, within a second, on its own once the runner is
+# gone, so a runner killed past its EXIT trap leaves nothing behind: it sleeps
+# one second at a time and checks the runner between sleeps. Its output goes to
+# /dev/null: an inherited stdout would hold a caller's capture open until it
+# exited.
 verify_start_sampler() {
   local samples_file="$1" runner_pid="$2"
   (
     sampler_sleep_pid=""
     trap '[ -n "$sampler_sleep_pid" ] && kill "$sampler_sleep_pid" 2>/dev/null; exit 0' TERM
+    slept_seconds=0
     while kill -0 "$runner_pid" 2>/dev/null; do
-      sleep "$verify_sampler_interval_seconds" &
+      sleep 1 &
       sampler_sleep_pid=$!
       wait "$sampler_sleep_pid"
       kill -0 "$runner_pid" 2>/dev/null || break
+      slept_seconds=$((slept_seconds + 1))
+      [ "$slept_seconds" -ge "$verify_sampler_interval_seconds" ] || continue
+      slept_seconds=0
       printf '%s\t%s\n' "$(verify_load_average)" "$(verify_count_heavy_runs "$runner_pid")" >>"$samples_file"
     done
   ) </dev/null >/dev/null 2>&1 &
@@ -177,109 +189,4 @@ verify_collect_tool_versions() {
   verify_jq_version="$(jq --version 2>/dev/null | head -n 1)"
   verify_git_version="$(git --version 2>/dev/null | head -n 1)"
   verify_rsync_version="$(rsync --version 2>/dev/null | head -n 1)"
-}
-
-# verify_run_record_line <exit status>: the run record as one JSON line, from
-# the runner's globals and its step, failure and sample files. A field that
-# could not be read is null. The verdict is pass; fail (the run reached a
-# failing verdict); refused (exit 2 or 3, no check run); or killed (any other
-# ending: a signal, or an internal error that stopped the run before its
-# verdict, told apart by exit_status).
-verify_run_record_line() {
-  local exit_status="$1" verdict swapouts_end swapouts_delta="" steps_file samples_file failures_file
-  case "$exit_status" in
-    0) verdict=pass ;;
-    2 | 3) verdict=refused ;;
-    1) if [ "${new_failure_count:-0}" -gt 0 ]; then verdict=fail; else verdict=killed; fi ;;
-    *) verdict=killed ;;
-  esac
-  swapouts_end="$(verify_swapouts)"
-  if [ -n "${verify_swapouts_at_start:-}" ] && [ -n "$swapouts_end" ]; then
-    swapouts_delta=$((swapouts_end - verify_swapouts_at_start))
-  fi
-  steps_file="${verify_steps_file:-}"
-  [ -n "$steps_file" ] && [ -f "$steps_file" ] || steps_file=/dev/null
-  samples_file="${verify_samples_file:-}"
-  [ -n "$samples_file" ] && [ -f "$samples_file" ] || samples_file=/dev/null
-  failures_file="${verify_failures_file:-}"
-  [ -n "$failures_file" ] && [ -f "$failures_file" ] || failures_file=/dev/null
-  jq -n -c \
-    --arg mode "$mode" \
-    --arg branch "${verify_branch_name:-}" \
-    --arg head "${head_sha:-}" \
-    --arg merge_base "${merge_base:-}" \
-    --arg started_at "${verify_started_at:-}" \
-    --arg duration "$(verify_seconds_since "$verify_start_time")" \
-    --arg startup "$([ -n "${verify_first_step_start:-}" ] && awk -v start="$verify_start_time" -v first="$verify_first_step_start" 'BEGIN { printf "%.3f", first - start }')" \
-    --arg exit_status "$exit_status" \
-    --arg verdict "$verdict" \
-    --arg cores "$(getconf _NPROCESSORS_ONLN 2>/dev/null)" \
-    --arg os "$(uname -s 2>/dev/null)" \
-    --arg bash_version "${BASH_VERSION:-}" \
-    --arg shellcheck_version "${verify_shellcheck_version:-}" \
-    --arg node_version "${verify_node_version:-}" \
-    --arg jq_version "${verify_jq_version:-}" \
-    --arg git_version "${verify_git_version:-}" \
-    --arg rsync_version "${verify_rsync_version:-}" \
-    --rawfile failures "$failures_file" \
-    --arg load_start "${verify_load_at_start:-}" \
-    --arg heavy_start "${verify_heavy_runs_at_start:-}" \
-    --arg changed_paths "${verify_changed_path_count:-}" \
-    --arg swapouts_delta "$swapouts_delta" \
-    --rawfile steps "$steps_file" \
-    --rawfile samples "$samples_file" '
-    def text: if . == "" then null else . end;
-    def number: if . == null or . == "" then null else (tonumber? // null) end;
-    def lines: split("\n") | map(select(length > 0) | split("\t"));
-    def heavy: if . == null then null else {verify_harness: (.[0] | number), audit_run: (.[1] | number), bats5: (.[2] | number)} end;
-    ($samples | lines) as $sample_rows
-    | ($load_start | number) as $load_at_start
-    | ($sample_rows | map(.[0] | number)) as $load_samples
-    | ($heavy_start | if . == "" then null else split("\t") | heavy end) as $heavy_at_start
-    | ([$heavy_at_start] + ($sample_rows | map(.[1:4] | if (.[0] // "") == "" then null else heavy end)) | map(select(. != null))) as $heavy_seen
-    | ($failures | lines | map({step: .[0], class: .[1], item: (.[2:] | join("\t"))})) as $failure_rows
-    | {
-        schema: 1,
-        mode: $mode,
-        branch: ($branch | text),
-        head: ($head | text),
-        merge_base: ($merge_base | text),
-        started_at: ($started_at | text),
-        duration_seconds: ($duration | number),
-        startup_seconds: ($startup | number),
-        exit_status: ($exit_status | number),
-        verdict: ($verdict | text),
-        steps: ($steps | lines | map(.[0] as $step_name | {
-          name: $step_name,
-          result: .[1],
-          failures: ($failure_rows | map(select(.step == $step_name) | {item, class})),
-          seconds: (.[2] | number),
-          cpu_user_seconds: (.[3] | number),
-          cpu_system_seconds: (.[4] | number),
-          base_rerun: (if (.[5] // "") == "" and (.[6] // "") == "" then null
-            else {worktree_seconds: (.[5] | number), run_seconds: (.[6] | number), reproduced: (.[7] == "true")} end)
-        })),
-        host: {cores: ($cores | number), os: ($os | text)},
-        runner: {
-          bash: ($bash_version | text),
-          shellcheck: ($shellcheck_version | text),
-          node: ($node_version | text),
-          jq: ($jq_version | text),
-          git: ($git_version | text),
-          rsync: ($rsync_version | text)
-        },
-        load_average_at_start: $load_at_start,
-        load_average_peak: ([$load_at_start] + $load_samples | map(select(. != null)) | max),
-        load_samples: $load_samples,
-        overlapping_heavy_runs: (if ($heavy_seen | length) == 0 then null else {
-          at_start: $heavy_at_start,
-          peak: {
-            verify_harness: ($heavy_seen | map(.verify_harness // 0) | max),
-            audit_run: ($heavy_seen | map(.audit_run // 0) | max),
-            bats5: ($heavy_seen | map(.bats5 // 0) | max)
-          }
-        } end),
-        changed_paths: ($changed_paths | number),
-        swapouts_delta: ($swapouts_delta | number)
-      }'
 }

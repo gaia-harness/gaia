@@ -184,6 +184,8 @@ GHEOF
 }
 
 teardown() {
+  # The usage-merge row leaves its flusher stand-in running.
+  [ -s "${FLUSH_PID_FILE:-}" ] && kill "$(cat "$FLUSH_PID_FILE")" 2>/dev/null
   [ -n "${REPO:-}" ] && rm -rf "$REPO"
   return 0
 }
@@ -375,15 +377,12 @@ CEILING_VIEW_16K_TRACED=600
 # the row counts the work on the path that cannot confirm a merge (flush, failed read,
 # pr-branch, render). The stub is local to this row and replaces the shared one
 # only inside this test's own $REPO.
-# Measured ~550-620ms over four runs on the maintainer machine; that is the
-# fixed cost of the flusher, the pr-branch lookup, and the render, none of which
-# waits on the cap here because nothing is slow. Like the all-hooks rows it
-# bounds that work by count, not time: 100 launches measured (git and jq most
-# of them, the same whether or not the flusher outlives the cap). Ceiling 115,
-# so a second render (21 launches) fails. The `sleep` launches are left out:
-# they are the poll loops' 0.1s ticks, whose number grows with the time the
-# background jobs take, so with load; the caps bound them, and
-# usage-merge.bats tests the caps. The backstop catches a hang.
+# Like the all-hooks rows it bounds the work by count, not time: about 100
+# launches measured (git and jq most of them; a flusher still running at the cap
+# has its later launches left out). Ceiling 115, so a second render (21
+# launches) fails. The `sleep` launches are left out: they are the poll loops'
+# 0.1s ticks, whose number grows with the time the background jobs take, so with
+# load. The backstop catches a hang, and the row's second run bounds the cap.
 CEILING_USAGE_MERGE_LAUNCHES=115
 
 # bats test_tags=whole-tree
@@ -416,5 +415,26 @@ CEILING_USAGE_MERGE_LAUNCHES=115
   echo "pr-merge-cost.sh with the usage block live, gh failing, cap 1s: ${launches} launches besides ${sleeps} poll sleeps (ceiling ${CEILING_USAGE_MERGE_LAUNCHES}), ${REPLY_MS}ms (backstop ${BACKSTOP_COUNTED_ROW_MS}ms)" >&2
   [ -s "$COUNT_CALLS/jq" ] || { echo "the jq counter saw no call; the shims did not apply" >&2; return 1; }
   [ "$launches" -le "$CEILING_USAGE_MERGE_LAUNCHES" ] || return 1
-  [ "$REPLY_MS" -le "$BACKSTOP_COUNTED_ROW_MS" ]
+  [ "$REPLY_MS" -le "$BACKSTOP_COUNTED_ROW_MS" ] || return 1
+
+  # The cap, in a second run that is not counted: the flusher is a stand-in that
+  # outlives it, so a hook still holding to the cap returns while the stand-in
+  # runs, and one that waits for the flusher finds it gone. Only the first flush,
+  # the merge block's, stands in; it records its pid first and execs its sleep,
+  # so that pid stays its own.
+  local payload_file waited=0
+  FLUSH_PID_FILE="$REPO/flush.pid"
+  printf '#!/usr/bin/env bash\n[ -e "%s" ] && exit 0\nprintf "%%s\\n" "$$" >"%s"\nexec sleep 40\n' \
+    "$FLUSH_PID_FILE" "$FLUSH_PID_FILE" >"$REPO/.gaia/scripts/usage-flush.sh"
+  payload_file=$(json_envelope_for "gh pr merge 30 --squash")
+  (cd "$REPO" && PATH="$GH_BIN:$PATH" GAIA_TALLY_PROJECTS_ROOT="$TALLY_ROOT" \
+    bash "$REPO/.claude/hooks/pr-merge-cost.sh" <"$payload_file" >/dev/null 2>&1 3>&-) || return 1
+  rm -f "$payload_file"
+  while [ ! -s "$FLUSH_PID_FILE" ] && [ "$waited" -lt 100 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  [ -s "$FLUSH_PID_FILE" ] || { echo "the flusher stand-in never started" >&2; return 1; }
+  kill -0 "$(cat "$FLUSH_PID_FILE")" 2>/dev/null \
+    || { echo "the flusher had ended when the hook returned: the hook waited for it past the cap" >&2; return 1; }
 }

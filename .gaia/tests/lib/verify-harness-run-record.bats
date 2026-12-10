@@ -102,13 +102,7 @@ process_snapshot() {
   done
   [ -s "$ready_file" ] || { kill -KILL "$runner_pid" 2>/dev/null; printf 'the blocking check never started\n' >&2; return 1; }
   check_pid="$(cat "$ready_file")"
-  # The sampler is the runner's child whose own child is its interval sleep.
-  snapshot="$(process_snapshot)"
-  sampler_sleep_pid="$(awk -v runner="$runner_pid" -v check="$check_pid" '
-    { parent[$1] = $2; command[$1] = $0 }
-    END { for (pid in parent) if (pid != check && command[pid] ~ / sleep 30$/ && parent[parent[pid]] == runner) print pid }
-  ' <<<"$snapshot")"
-  sampler_pid="$(awk -v sleeper="$sampler_sleep_pid" '$1 == sleeper { print $2 }' <<<"$snapshot")"
+  find_sampler "$runner_pid" "$check_pid"
   [ -n "$sampler_sleep_pid" ] && [ -n "$sampler_pid" ] || { printf 'no sampler found under %s\n%s\n' "$runner_pid" "$snapshot" >&2; kill -KILL "$runner_pid"; return 1; }
   kill -TERM "$runner_pid"
   kill -TERM "$check_pid"
@@ -121,7 +115,74 @@ process_snapshot() {
   last_record_has '[.steps[].name] == ["shell-lint", "line-limit", "release-scrub leak check", "01-files-present"]'
   kill -0 "$sampler_pid" 2>/dev/null && { printf 'the sampler %s outlived the run\n' "$sampler_pid" >&2; return 1; }
   kill -0 "$sampler_sleep_pid" 2>/dev/null && { printf 'the sampler sleep %s outlived the run\n' "$sampler_sleep_pid" >&2; return 1; }
-  true
+
+  printf 'case: %s\n' "a round run killed with KILL, past its EXIT trap"
+  rm -f "$ready_file"
+  TMPDIR="$BATS_TEST_TMPDIR" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round </dev/null >"$log_file" 2>&1 3>&- &
+  runner_pid=$!
+  waited=0
+  while [ ! -s "$ready_file" ] && [ "$waited" -lt 100 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  [ -s "$ready_file" ] || { kill -KILL "$runner_pid" 2>/dev/null; printf 'the blocking check never started\n' >&2; return 1; }
+  check_pid="$(cat "$ready_file")"
+  find_sampler "$runner_pid" "$check_pid"
+  [ -n "$sampler_sleep_pid" ] && [ -n "$sampler_pid" ] || { printf 'no sampler found under %s\n%s\n' "$runner_pid" "$snapshot" >&2; kill -KILL "$runner_pid" "$check_pid"; return 1; }
+  kill -KILL "$runner_pid"
+  kill -TERM "$check_pid"
+  wait "$runner_pid" || true
+  # Far under the 30 s sampling interval, and far above the 1 s the sampler
+  # sleeps between looks at its runner.
+  waited=0
+  while kill -0 "$sampler_pid" 2>/dev/null && [ "$waited" -lt 100 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  kill -0 "$sampler_pid" 2>/dev/null && { printf 'the sampler %s outlived its killed runner\n' "$sampler_pid" >&2; return 1; }
+  record_count_is 4
+}
+
+# find_sampler <runner pid> <check pid>: set sampler_pid, sampler_sleep_pid and
+# the process listing they came from, snapshot. The sampler is the runner's child
+# whose own child is a sleep; between two of its sleeps there is none, so look
+# until one shows. The caller asserts that both pids were found.
+find_sampler() {
+  local attempts=0
+  while [ "$attempts" -lt 100 ]; do
+    snapshot="$(process_snapshot)"
+    sampler_sleep_pid="$(awk -v runner="$1" -v check="$2" '
+      { parent[$1] = $2; command[$1] = $0 }
+      END { for (pid in parent) if (pid != check && command[pid] ~ / sleep 1$/ && parent[parent[pid]] == runner) { print pid; exit } }
+    ' <<<"$snapshot")"
+    sampler_pid="$(awk -v sleeper="$sampler_sleep_pid" '$1 == sleeper { print $2 }' <<<"$snapshot")"
+    [ -z "$sampler_sleep_pid" ] || [ -z "$sampler_pid" ] || return 0
+    sleep 0.1
+    attempts=$((attempts + 1))
+  done
+}
+
+@test "only a run of the verification, the audit or bats5 counts as an overlapping heavy run, not a command that names one" {
+  fixture
+  printf 'x two\n' >src/x-input.txt
+  vhf_commit "a change"
+  cat >"$VHF_SHIM/ps" <<'EOF'
+#!/bin/sh
+cat <<'TABLE'
+ 9001 1 vim .gaia/tests/verify-harness.sh
+ 9002 1 grep -n branch verify-harness.sh
+ 9003 1 bash /usr/local/libexec/bats-core/bats-exec-file /tree/.gaia/tests/lib/verify-harness.bats
+ 9004 1 less .gaia/scripts/bats5.sh
+ 9005 1 grep -r gaia audit run .claude
+ 9006 1 bash /other tree/.gaia/tests/verify-harness.sh branch
+ 9007 1 node /other/.gaia/cli/gaia audit run --pr 12 --root /other
+ 9008 1 bash .gaia/scripts/bats5.sh .gaia/tests/lib/verify-harness.bats
+TABLE
+EOF
+  chmod +x "$VHF_SHIM/ps"
+  run_runner branch
+  [ "$status" -eq 0 ]
+  last_record_has '.overlapping_heavy_runs.at_start == {verify_harness: 1, audit_run: 1, bats5: 1}'
 }
 
 @test "the record classes a failure main also has as pre-existing, and nulls what it could not read" {
@@ -144,7 +205,29 @@ process_snapshot() {
   printf 'case: %s\n' "no temporary directory"
   run env TMPDIR="$BATS_TEST_TMPDIR/absent" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
   [ "$status" -eq 2 ]
-  last_record_has '.verdict == "refused" and .exit_status == 2'
+  # The runner failed rather than refused: no REFUSED line, so not "refused".
+  last_record_has '.verdict == "killed" and .exit_status == 2'
+}
+
+@test "an append waits for the record lock another run holds" {
+  fixture
+  local log_file="$BATS_TEST_TMPDIR/runner.log" lock_directory="${VHF_RUNS%/*}/runs.lock.d" runner_pid waited=0
+  printf 'x two\n' >src/x-input.txt
+  vhf_commit "a change"
+  mkdir -p "$lock_directory"
+  printf '%s\n' "$$" >"$lock_directory/owner"
+  bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch </dev/null >"$log_file" 2>&1 3>&- &
+  runner_pid=$!
+  while ! grep -q '^VERDICT' "$log_file" && [ "$waited" -lt 600 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  sleep 2
+  [ ! -s "$VHF_RUNS" ] || { printf 'a record was appended while the lock was held\n' >&2; return 1; }
+  rm -rf "$lock_directory"
+  wait "$runner_pid" || { cat "$log_file" >&2; return 1; }
+  record_count_is 1
+  [ ! -e "$lock_directory" ]
 }
 
 @test "an unwritable run record warns and leaves the exit status and the exit line unchanged" {

@@ -443,6 +443,20 @@
       }
     },
     {
+      "id": "harness-verify-runs-lock",
+      "path": "protected/verify-runs/runs.lock.d/",
+      "match": "prefix",
+      "kind": "dir",
+      "scope": "main-only",
+      "keyed_by": null,
+      "why": "Serializes appends to the harness verification run record across worktrees, so two runs finishing together cannot interleave their lines. Held only for the append.",
+      "writer": "code",
+      "retention": {
+        "class": "owned",
+        "owner": "verify-harness.sh, which breaks a lock older than one minute"
+      }
+    },
+    {
       "id": "install-id",
       "path": ".install-id",
       "match": "exact",

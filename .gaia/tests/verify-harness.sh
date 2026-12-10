@@ -52,8 +52,14 @@
 # from the EXIT trap, so every worktree's runs land in one file: the mode,
 # head, merge base, timing, CPU and failing items per step, tool versions,
 # host load and swap across the run, and the other heavy runs it overlapped
-# (verify-run-record.sh collects the fields). Push mode records nothing. A record that cannot be written is a
-# WARN and never changes the exit status.
+# (verify-run-record.sh collects the fields, verify-run-record.jq shapes them).
+# The record's verdict is pass; fail (the run reached a failing verdict);
+# refused (this runner printed REFUSED, so no check ran); or killed (any other
+# ending: a signal, or an internal error that stopped the run before its
+# verdict, told apart by exit_status). Push mode records nothing. A record that
+# cannot be written is a WARN and never changes the exit status. The record is
+# assembled and appended here and nowhere else, so no sourced function can
+# stamp one.
 #
 # Bash 3.2 compatible; BSD and GNU tools. Maintainer-only: .gaia/tests is
 # release-excluded wholesale.
@@ -70,6 +76,7 @@ verify_start_time="${verify_start_time/,/.}"
 [ -n "$verify_start_time" ] || verify_start_time="$(date +%s)"
 verify_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 verify_run_record_enabled=0
+verify_refused=0
 
 # The EXIT trap, installed before the first exit so every path writes the
 # `verify-harness exit <status>` line last: a backgrounded run's waiter keys on
@@ -80,10 +87,94 @@ verify_finish() {
   if declare -F verify_stop_sampler >/dev/null; then
     verify_stop_sampler
   fi
-  if [ "$verify_run_record_enabled" -eq 1 ] && declare -F verify_append_run_record >/dev/null; then
+  if [ "$verify_run_record_enabled" -eq 1 ]; then
     # A subshell, so nothing the record does (an unset variable under set -u
     # among them) can end the trap before the exit line.
-    (verify_append_run_record "$exit_status_at_trap") || printf 'WARN  the run record could not be written\n'
+    (
+      command -v jq >/dev/null 2>&1 || {
+        printf 'WARN  run record not written: jq not found\n'
+        exit 0
+      }
+      record_main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)" || {
+        printf 'WARN  run record not written: the main checkout could not be resolved\n'
+        exit 0
+      }
+      [ -n "$merge_base" ] || merge_base="$(verify_merge_base HEAD 2>/dev/null)" || merge_base=""
+      verdict=killed
+      if [ "$exit_status_at_trap" -eq 0 ]; then
+        verdict=pass
+      elif [ "$verify_refused" -eq 1 ]; then
+        verdict=refused
+      elif [ "$exit_status_at_trap" -eq 1 ] && [ "${new_failure_count:-0}" -gt 0 ]; then
+        verdict=fail
+      fi
+      swapouts_delta=""
+      swapouts_end="$(verify_swapouts)"
+      if [ -n "${verify_swapouts_at_start:-}" ] && [ -n "$swapouts_end" ]; then
+        swapouts_delta=$((swapouts_end - verify_swapouts_at_start))
+      fi
+      steps_file="${verify_steps_file:-}"
+      [ -n "$steps_file" ] && [ -f "$steps_file" ] || steps_file=/dev/null
+      samples_file="${verify_samples_file:-}"
+      [ -n "$samples_file" ] && [ -f "$samples_file" ] || samples_file=/dev/null
+      failures_file="${verify_failures_file:-}"
+      [ -n "$failures_file" ] && [ -f "$failures_file" ] || failures_file=/dev/null
+      startup=""
+      [ -z "${verify_first_step_start:-}" ] || startup="$(awk -v start="$verify_start_time" \
+        -v first="$verify_first_step_start" 'BEGIN { printf "%.3f", first - start }')"
+      record_line="$(jq -n -c \
+        --arg mode "$mode" \
+        --arg branch "${verify_branch_name:-}" \
+        --arg head "${head_sha:-}" \
+        --arg merge_base "${merge_base:-}" \
+        --arg started_at "${verify_started_at:-}" \
+        --arg duration "$(verify_seconds_since "$verify_start_time")" \
+        --arg startup "$startup" \
+        --arg exit_status "$exit_status_at_trap" \
+        --arg verdict "$verdict" \
+        --arg cores "$(getconf _NPROCESSORS_ONLN 2>/dev/null)" \
+        --arg os "$(uname -s 2>/dev/null)" \
+        --arg bash_version "${BASH_VERSION:-}" \
+        --arg shellcheck_version "${verify_shellcheck_version:-}" \
+        --arg node_version "${verify_node_version:-}" \
+        --arg jq_version "${verify_jq_version:-}" \
+        --arg git_version "${verify_git_version:-}" \
+        --arg rsync_version "${verify_rsync_version:-}" \
+        --arg load_start "${verify_load_at_start:-}" \
+        --arg heavy_start "${verify_heavy_runs_at_start:-}" \
+        --arg changed_paths "${verify_changed_path_count:-}" \
+        --arg swapouts_delta "$swapouts_delta" \
+        --rawfile failures "$failures_file" \
+        --rawfile steps "$steps_file" \
+        --rawfile samples "$samples_file" \
+        -f "$runner_directory/helpers/verify-run-record.jq" 2>/dev/null)" || record_line=""
+      [ -n "$record_line" ] || {
+        printf 'WARN  run record not written: its fields could not be assembled\n'
+        exit 0
+      }
+      record_directory="$record_main_root/.gaia/local/protected/verify-runs"
+      if ! mkdir -p "$record_directory" 2>/dev/null || [ ! -w "$record_directory" ]; then
+        printf 'WARN  run record not written: %s/runs.jsonl is not writable\n' "$record_directory"
+        exit 0
+      fi
+      # Every worktree appends to this one file, and bash writes a long line in
+      # several write() calls, so appends are serialized. An append takes far
+      # under a minute, so an older lock was left by a holder killed mid-append.
+      record_lock="$record_directory/runs.lock.d"
+      [ -z "$(find "$record_lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] || gaia_exclusive_lock_release "$record_lock"
+      waited_tenths=0
+      until gaia_exclusive_lock_take "$record_lock"; do
+        [ "$waited_tenths" -lt 100 ] || {
+          printf 'WARN  run record not written: %s is held\n' "$record_lock"
+          exit 0
+        }
+        sleep 0.1
+        waited_tenths=$((waited_tenths + 1))
+      done
+      { printf '%s\n' "$record_line" >>"$record_directory/runs.jsonl"; } 2>/dev/null \
+        || printf 'WARN  run record not written: %s/runs.jsonl is not writable\n' "$record_directory"
+      gaia_exclusive_lock_release "$record_lock"
+    ) || printf 'WARN  the run record could not be written\n'
   fi
   if declare -F verify_cleanup >/dev/null; then
     verify_cleanup
@@ -128,6 +219,7 @@ runner_directory="$(cd "$(dirname "$0")" && pwd -P)" || {
   exit 2
 }
 for library_path in "$runner_directory/../scripts/main-root-lib.sh" \
+  "$runner_directory/../scripts/exclusive-lock-lib.sh" \
   "$runner_directory/helpers/verify-harness-lib.sh" \
   "$runner_directory/helpers/verify-harness-base-lib.sh" \
   "$runner_directory/helpers/verify-harness-modes-lib.sh" \
@@ -154,30 +246,6 @@ done
 head_sha="$(verify_git rev-parse HEAD 2>/dev/null)"
 merge_base=""
 
-# verify_append_run_record <exit status>: append the run record; called from
-# verify_finish, in a subshell.
-# shellcheck disable=SC2329
-verify_append_run_record() {
-  local record_main_root record_directory record_line
-  if ! command -v jq >/dev/null 2>&1; then
-    printf 'WARN  run record not written: jq not found\n'
-    return 0
-  fi
-  if ! record_main_root="$(gaia_resolve_main_root "$verified_root" 2>/dev/null)"; then
-    printf 'WARN  run record not written: the main checkout could not be resolved\n'
-    return 0
-  fi
-  [ -n "$merge_base" ] || merge_base="$(verify_merge_base HEAD 2>/dev/null)" || merge_base=""
-  record_directory="$record_main_root/.gaia/local/protected/verify-runs"
-  if ! record_line="$(verify_run_record_line "$1" 2>/dev/null)" || [ -z "$record_line" ]; then
-    printf 'WARN  run record not written: its fields could not be assembled\n'
-    return 0
-  fi
-  if ! { mkdir -p "$record_directory" && printf '%s\n' "$record_line" >>"$record_directory/runs.jsonl"; } 2>/dev/null; then
-    printf 'WARN  run record not written: %s/runs.jsonl is not writable\n' "$record_directory"
-  fi
-}
-
 if [ "$mode" != push ]; then
   verify_run_record_enabled=1
   verify_branch_name="$(verify_git symbolic-ref -q --short HEAD 2>/dev/null)" || verify_branch_name=""
@@ -190,10 +258,12 @@ fi
 if [ "$mode" = branch ]; then
   if [ -z "$verify_branch_name" ]; then
     printf 'REFUSED  branch mode verifies a branch, and HEAD is detached: check out the branch first\n'
+    verify_refused=1
     exit 3
   fi
   if ! verify_git diff --quiet HEAD -- 2>/dev/null; then
     printf 'REFUSED  uncommitted tracked changes (see git status): commit first, branch mode verifies the committed HEAD\n'
+    verify_refused=1
     exit 3
   fi
 fi
@@ -288,36 +358,7 @@ if [ -n "$release_bookkeeping" ]; then
   verify_report_merge_base HEAD "" && merge_base="$release_merge_base"
   verify_run_release_check "$release_bookkeeping"
 elif [ "$mode" = push ]; then
-  pushed_count="${#pushed_shas[@]}"
-  for pushed_sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
-    short_sha="$(verify_short_sha "$pushed_sha")"
-    label_suffix=""
-    base_prefix=""
-    if [ "$pushed_count" -gt 1 ]; then
-      label_suffix=" @$short_sha"
-      base_prefix="$short_sha: "
-    fi
-    merge_base=""
-    verify_report_merge_base "$pushed_sha" "$base_prefix" && merge_base="$(verify_merge_base "$pushed_sha")"
-    if [ "$pushed_sha" = "$head_sha" ] && [ "$tracked_tree_clean" -eq 1 ]; then
-      check_tree="$verified_root"
-      reproduce_prefix=""
-    else
-      check_tree="$run_temporary_directory/push-$short_sha"
-      reproduce_prefix="git checkout --detach $pushed_sha && "
-      if ! verify_add_worktree "$check_tree" "$pushed_sha"; then
-        printf 'FAIL  distribution checks%s (0s)\n' "$label_suffix"
-        printf '  cannot check out %s into a temporary worktree:\n' "$pushed_sha"
-        verify_print_raw_detail "$check_tree.log"
-        printf '  reproduce: git worktree add --detach "$(mktemp -d)" %s\n' "$pushed_sha"
-        new_failure_count=$((new_failure_count + 1))
-        continue
-      fi
-    fi
-    binary_missing=0
-    verify_maintainer_binary_missing "$check_tree" && binary_missing=1
-    verify_run_distribution "$check_tree" "$merge_base" "$label_suffix" "$reproduce_prefix" "$binary_missing"
-  done
+  verify_run_pushed_commits
 else
   verify_report_merge_base HEAD "" && merge_base="$(verify_merge_base HEAD)"
   binary_missing=0
@@ -363,6 +404,10 @@ else
     verify_run_check line-limit "$verified_root" "$line_limit_base" "" ""
   fi
   verify_run_distribution "$verified_root" "$merge_base" "" "" "$binary_missing"
+  if [ "$mode" = round ]; then
+    # Printed, never recorded: the run record holds the checks that run.
+    printf 'SKIP  %s: round mode leaves bats to CI\n' 'bats whole-tree' 'bats selected'
+  fi
 fi
 
 printf 'TOTAL %ss\n' "$SECONDS"

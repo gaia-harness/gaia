@@ -73,6 +73,10 @@ missing_manifest_diagnostic() {
   [ "$status" -eq 0 ]
   has 'DELTA  the HEAD commit: 1 path(s)'
   every_label_is PASS shell-lint line-limit 'release-scrub leak check' 01-files-present 02-marker-strip
+  has 'SKIP  bats whole-tree: round mode leaves bats to CI'
+  has 'SKIP  bats selected: round mode leaves bats to CI'
+  # Past those two lines, nothing about bats.
+  output="$(grep -v '^SKIP  bats ' <<<"$output")"
   lacks 'bats'
   grep -q '^bats' "$VERIFY_FIXTURE_LOG" && { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
   true

@@ -462,6 +462,11 @@ padded_past_cap() {
       command="$command;"
       ;;
     work-budget)
+      command="${command}u=1;u=2;cat "
+      for ((index = 0; index < 1100; index++)); do command="${command}\$u"; done
+      command="$command;"
+      ;;
+    work-budget-empty)
       # Two names bound empty eight times each: 64 combinations, at the
       # combinations cap but not past it, and no expanded text grows, so only
       # the work cap stops every combination being expanded over every reference.
@@ -487,7 +492,7 @@ padded_past_cap() {
 @test "a protected path bound before padding past each expansion cap still reaches the writer when the gate reads the command whole" {
   local cap command
   switch_on
-  for cap in bound-values combinations characters work-budget expanded-command; do
+  for cap in bound-values combinations characters work-budget work-budget-empty expanded-command; do
     echo "case: $cap"
     command=$(padded_past_cap "$cap")
     [ "${#command}" -le 4096 ]

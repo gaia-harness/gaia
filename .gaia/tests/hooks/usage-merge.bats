@@ -213,20 +213,23 @@ BACKSTOP_SECONDS=20
 # elapsed_since <start seconds>: whole seconds since then.
 elapsed_since() { echo $(( $(date +%s) - $1 )); }
 
-# killed_process_gone <pid file>: passes once the process whose pid the file
-# holds is gone, polling up to 5 s because a killed process can outlive the
-# hook's return until it is reaped. A stand-in killed before it wrote its pid
-# leaves the file empty, while one that was never killed writes it within the
-# wait, so a file still empty at the end passes.
+# killed_process_gone <pid file> <command text>: passes once no process runs a
+# command holding <command text>, and the pid the file holds (when the stand-in
+# lived long enough to write one) is gone, polling up to 5 s because a killed
+# process can outlive the hook's return until it is reaped. The process listing
+# is what proves the kill: a stand-in that was never killed is in it from the
+# moment it starts, whether or not it has written its pid yet.
 killed_process_gone() {
-  local pid="" tries=0
+  local pid="" processes tries=0
   while [ "$tries" -lt 50 ]; do
     [ -s "$1" ] && pid="$(cat "$1")"
-    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then return 0; fi
+    processes="$(ps -A -o command=)" || return 1
+    if ! grep -qF -- "$2" <<<"$processes" && { [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; }; then return 0; fi
     sleep 0.1
     tries=$((tries + 1))
   done
-  [ -z "$pid" ] || { echo "pid $pid from $1 is still alive" >&2; return 1; }
+  echo "still running after the hook returned: pid ${pid:-unrecorded} from $1, or a command holding $2" >&2
+  return 1
 }
 
 seed_unflushed() {
@@ -288,7 +291,7 @@ seed_unflushed() {
   elapsed_seconds="$(elapsed_since "$started_at_seconds")"
   [ "$status" -eq 0 ]
   [ "$elapsed_seconds" -le "$BACKSTOP_SECONDS" ] || { echo "merge took ${elapsed_seconds}s" >&2; return 1; }
-  killed_process_gone "$GH_STUB_DIRECTORY/gh.pid"
+  killed_process_gone "$GH_STUB_DIRECTORY/gh.pid" "$TEMPORARY_DIRECTORY/bin/gh"
   has_line "[PR cost] pr:103 (branch unresolved)"
   grep -qF '! merge not confirmed' <<<"$output"
   [ "$(merge_rows 103)" -eq 0 ]
@@ -316,7 +319,9 @@ slow_render() {
   elapsed_seconds="$(elapsed_since "$started_at_seconds")"
   [ "$status" -eq 0 ]
   [ "$elapsed_seconds" -le "$BACKSTOP_SECONDS" ] || { echo "merge took ${elapsed_seconds}s" >&2; return 1; }
-  killed_process_gone "$TEMPORARY_DIRECTORY/render.pid"
+  # The stand-in's path through the hook's own `../..`, as its command line
+  # spells it; it is this test's repository, so no other run matches.
+  killed_process_gone "$TEMPORARY_DIRECTORY/render.pid" "$REPO/.claude/hooks/../../.gaia/scripts/usage.sh pr"
   has_line "! readout timed out after 1s; rerun: bash .gaia/scripts/usage.sh pr 103"
   [ "$(grep -c 'readout timed out' <<<"$output")" -eq 1 ]
   lacks "[PR cost]"
@@ -328,7 +333,7 @@ slow_render() {
   rm -f "$TEMPORARY_DIRECTORY/render.pid"
   run_merge "gh pr merge"
   [ "$status" -eq 0 ]
-  killed_process_gone "$TEMPORARY_DIRECTORY/render.pid"
+  killed_process_gone "$TEMPORARY_DIRECTORY/render.pid" "$REPO/.claude/hooks/../../.gaia/scripts/usage.sh pr"
   [ "$output" = "! readout timed out after 1s; rerun: bash .gaia/scripts/usage.sh pr --key branch:fix/bar" ]
 
   # Control: a render inside the cap prints the block and no timed-out line.

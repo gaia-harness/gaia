@@ -1,13 +1,51 @@
 # shellcheck shell=bash
-# File-wide: the runner's globals are assigned and read in the runner.
-# shellcheck disable=SC2154,SC2034
+# File-wide: the runner's globals are assigned and read in the runner, and the
+# single-quoted reproduce text is shell text printed for a person.
+# shellcheck disable=SC2154,SC2034,SC2016
 #
 # Private to .gaia/tests/verify-harness.sh: the steps only one mode takes, the
-# release-bookkeeping replacement run in branch mode and round mode's delta.
-# Sourced by that runner after verify-harness-lib.sh, whose helpers it calls.
-# Defines functions only.
+# release-bookkeeping replacement run in branch mode, round mode's delta and
+# push mode's per-commit loop. Sourced by that runner after
+# verify-harness-lib.sh, whose helpers it calls. Defines functions only.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
+
+# verify_run_pushed_commits: the distribution checks of each commit in
+# pushed_shas, in the checkout itself when it is HEAD with a clean tracked tree
+# and in a temporary worktree otherwise.
+verify_run_pushed_commits() {
+  local pushed_count pushed_sha short_sha label_suffix base_prefix check_tree reproduce_prefix binary_missing
+  pushed_count="${#pushed_shas[@]}"
+  for pushed_sha in ${pushed_shas[@]+"${pushed_shas[@]}"}; do
+    short_sha="$(verify_short_sha "$pushed_sha")"
+    label_suffix=""
+    base_prefix=""
+    if [ "$pushed_count" -gt 1 ]; then
+      label_suffix=" @$short_sha"
+      base_prefix="$short_sha: "
+    fi
+    merge_base=""
+    verify_report_merge_base "$pushed_sha" "$base_prefix" && merge_base="$(verify_merge_base "$pushed_sha")"
+    if [ "$pushed_sha" = "$head_sha" ] && [ "$tracked_tree_clean" -eq 1 ]; then
+      check_tree="$verified_root"
+      reproduce_prefix=""
+    else
+      check_tree="$run_temporary_directory/push-$short_sha"
+      reproduce_prefix="git checkout --detach $pushed_sha && "
+      if ! verify_add_worktree "$check_tree" "$pushed_sha"; then
+        printf 'FAIL  distribution checks%s (0s)\n' "$label_suffix"
+        printf '  cannot check out %s into a temporary worktree:\n' "$pushed_sha"
+        verify_print_raw_detail "$check_tree.log"
+        printf '  reproduce: git worktree add --detach "$(mktemp -d)" %s\n' "$pushed_sha"
+        new_failure_count=$((new_failure_count + 1))
+        continue
+      fi
+    fi
+    binary_missing=0
+    verify_maintainer_binary_missing "$check_tree" && binary_missing=1
+    verify_run_distribution "$check_tree" "$merge_base" "$label_suffix" "$reproduce_prefix" "$binary_missing"
+  done
+}
 
 # verify_run_release_check <classification>: run `release manifest --check` in
 # place of the full verification, and report every other step skipped.
