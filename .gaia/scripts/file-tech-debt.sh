@@ -276,7 +276,7 @@ probe_backend() {
     return 0
   fi
   issues_enabled="$(printf '%s' "$gh_output" | jq -r '.hasIssuesEnabled | if type == "boolean" then tostring else "unknown" end' 2>/dev/null)"
-  permission="$(printf '%s' "$gh_output" | jq -r '.viewerPermission | if type == "string" then . else "unknown" end' 2>/dev/null)"
+  permission="$(printf '%s' "$gh_output" | jq -r '.viewerPermission | if type == "string" then . elif . == null then "null" else "unknown" end' 2>/dev/null)"
   case "$issues_enabled" in
     false)
       printf 'absent\n'
@@ -293,6 +293,16 @@ probe_backend() {
     READ | TRIAGE | NONE)
       printf 'absent\n'
       return 0
+      ;;
+    # GitHub answers null for a GitHub App token such as an Actions run's
+    # GITHUB_TOKEN, whose write access is the job's `issues: write` grant, not a
+    # role. Under Actions the issue-list read below stands in; a token without
+    # that grant fails the create itself.
+    null)
+      if [ "${GITHUB_ACTIONS:-}" != true ]; then
+        printf 'transient\n'
+        return 0
+      fi
       ;;
     *)
       printf 'transient\n'

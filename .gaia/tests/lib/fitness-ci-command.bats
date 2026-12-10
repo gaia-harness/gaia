@@ -2,9 +2,9 @@
 #
 # Runs the fitness lint exactly as the `cli-tests` job in
 # .github/workflows/cli-tests.yml runs it, against scratch copies of the
-# tracked tree, and proves the job fails on a frontmatter defect or a
-# line-limit breach, and still fails when the pull request suppresses its own
-# violation.
+# tracked tree, and proves the job fails on a frontmatter defect or a harness
+# file grown past the line-limit rules, and still fails when the pull request
+# suppresses its own violation.
 #
 # The command line is read out of the workflow, not restated here, so an edit
 # to the workflow is what this suite sees. Scratch trees come from the index
@@ -78,13 +78,14 @@ ci_arguments() {
   printf '%s\n' "$line"
 }
 
-# run_ci_lint <workflow> <tree> <config>: the committed bundle with the CI
-# line's flags against <tree>, suppressions from <config>.
+# run_ci_lint <workflow> <tree> <config> [<base>]: the committed bundle with
+# the CI line's flags against <tree>, suppressions from <config>, and <base>
+# (default HEAD, as CI off a pull request) as the line-limit base.
 run_ci_lint() {
   local -a words
   read -r -a words <<<"$(ci_arguments "$1")"
   [ "${#words[@]}" -ge 1 ] || return 1
-  "$REPO_ROOT/.gaia/cli/gaia" "${words[@]}" --root "$2" --config "$3"
+  "$REPO_ROOT/.gaia/cli/gaia" "${words[@]}" --root "$2" --config "$3" --base "${4:-HEAD}"
 }
 
 commit_tree() {
@@ -94,7 +95,7 @@ commit_tree() {
 
 @test "the CI line is found once and enforces the frontmatter category and both line caps" {
   line="$(ci_command_line "$WORKFLOW")"
-  for flag in '--scope all' '--fail-on error' '--enforce frontmatter' '--enforce authoring.skill.body.max-lines' '--enforce authoring.playbook.max-lines'; do
+  for flag in '--scope all' '--fail-on error' '--enforce frontmatter' '--enforce authoring.skill.body.max-lines' '--enforce authoring.playbook.max-lines' '--base "$base"'; do
     grep -qF -- "$flag" <<<"$line" || return 1
   done
 }
@@ -125,45 +126,27 @@ commit_tree() {
   grep -qF -- "frontmatter.skill.description.max-length" <<<"$output" || return 1
 }
 
-# grandfathered_entry: the first grandfathered path and its ceiling, from the
-# tree's own ceilings file.
-grandfathered_entry() {
-  jq -r '.ceilings | to_entries[0] | "\(.key) \(.value)"' "$TREE/.claude/maintainers/line-limit-ceilings.json"
-}
-
 # bats test_tags=whole-tree,protected
-@test "the line-limit gate fails a new harness script over 400 lines and a grandfathered file past its ceiling, and warns on a stale ceiling" {
+@test "the line-limit gate warns on a harness script grown past 400 lines and fails one grown by more than a quarter" {
   full_tree
   script=".gaia/scripts/line-limit-probe.sh"
-  seq 1 401 >"$TREE/$script"
+  seq 1 400 >"$TREE/$script"
   commit_tree
-  run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG"
-  [ "$status" -ne 0 ] || { echo "new script over 400 lines: status $status"; return 1; }
-  grep -qF -- "$script" <<<"$output" || { echo "new script: output does not name $script"; return 1; }
-  grep -qF -- "authoring.harness.max-lines" <<<"$output" || { echo "new script: output does not name the rule"; return 1; }
-  rm "$TREE/$script"
+  base="$(git -C "$TREE" rev-parse HEAD)"
 
-  read -r file ceiling <<<"$(grandfathered_entry)"
-  [ -n "$file" ] && [ "$ceiling" -gt 400 ] || { echo "no grandfathered entry above 400 lines"; return 1; }
-  line_count="$(wc -l <"$TREE/$file" | tr -d ' ')"
-  seq "$line_count" "$ceiling" >>"$TREE/$file"
-  [ "$(wc -l <"$TREE/$file" | tr -d ' ')" -eq $((ceiling + 1)) ] || { echo "$file is not one line past $ceiling"; return 1; }
+  seq 1 420 >"$TREE/$script"
   commit_tree
-  run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG"
-  [ "$status" -ne 0 ] || { echo "past ceiling: status $status"; return 1; }
-  grep -qF -- "past its grandfathered ceiling of $ceiling" <<<"$output" || { echo "past ceiling: no ceiling message"; return 1; }
+  run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG" "$base"
+  [ "$status" -eq 0 ] || { echo "grown by under a quarter: status $status"; return 1; }
+  jq -e --arg file "$script" '[.findings[] | select(.file == $file and .rule_id == "authoring.harness.max-lines" and .severity == "warning")] | length == 1' <<<"$output" >/dev/null \
+    || { echo "grown by under a quarter: no max-lines warning for $script"; return 1; }
 
-  # Rewritten in place, not replaced, so a hook keeps its executable bit.
-  head -n 10 "$TREE/$file" >"$BATS_TEST_TMPDIR/shrunk"
-  cat "$BATS_TEST_TMPDIR/shrunk" >"$TREE/$file"
+  seq 1 501 >"$TREE/$script"
   commit_tree
-  run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG"
-  [ "$status" -eq 0 ] || { echo "shrunk: status $status"; return 1; }
-  grep -qF -- "authoring.harness.ceiling-stale" <<<"$output"
-}
-
-@test "the line-limit ceilings file is release-excluded" {
-  grep -qxF '.claude/maintainers' "$REPO_ROOT/.gaia/release-exclude"
+  run run_ci_lint "$WORKFLOW" "$TREE" "$BASE_CONFIG" "$base"
+  [ "$status" -ne 0 ] || { echo "grown past a quarter: status $status"; return 1; }
+  grep -qF -- "$script" <<<"$output" || { echo "grown past a quarter: output does not name $script"; return 1; }
+  grep -qF -- "authoring.harness.growth" <<<"$output"
 }
 
 @test "the suppression file is release-excluded" {

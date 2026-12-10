@@ -27,11 +27,11 @@ The grade is a pure function of the finding set. The CLI owns the bands and the 
 <!-- gaia:maintainer-only:start -->
 ### The harness line limit (maintainer repo only)
 
-GAIA's own CI also holds harness code to the root `CLAUDE.md`'s split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold lives in `budgets.ts`; the rules' detections say which files count.
+GAIA's own CI also holds harness code to the root `CLAUDE.md`'s split threshold, through the `authoring.harness.*` rules. They run only where the maintainer marker those rules name is tracked, so an adopter is never failed on a GAIA-shipped file it cannot split. The threshold and the growth fraction live in `budgets.ts`; the rules' detections say which files count.
 
-A file already over the threshold is grandfathered at an exact ceiling in `.claude/maintainers/line-limit-ceilings.json`. A new file over the threshold, or a grandfathered file past its ceiling, is an error; the finding prints the one-line bump. Exact ceilings over headroom: headroom lets a grandfathered file creep without anyone seeing it, and only defers the same bump, so the bump in the diff is the review signal that a big file grew. Splitting a file below the threshold leaves a stale-ceiling warning until its entry is removed; a file that shrinks but stays over keeps its ceiling, so deleting lines never forces an edit.
+The rules compare each file with its size at `--base` (CI passes the pull request's base, the verification runner the merge base) and judge only what the change added. A file that ends over the threshold after being added or grown warns (`authoring.harness.max-lines`); one that existed at the base and grew by more than the growth fraction fails (`authoring.harness.growth`). Without `--base` neither rule reports. A soft limit, because a fix that pushes a file past it is no reason to stall the change; the split is tracked instead.
 
-The ceilings are read from the checkout under test, not from the base branch the way CI reads the suppression file, because a pull request that splits or grows a grandfathered file has to update its entry in the same diff.
+On every push to main, `.github/workflows/harness-split-issues.yml` runs `.gaia/scripts/harness-split-issues.sh`, which files one tech-debt split issue per warned file through `file-tech-debt.sh`, or updates the open one's line count.
 <!-- gaia:maintainer-only:end -->
 
 ## Heal protocol

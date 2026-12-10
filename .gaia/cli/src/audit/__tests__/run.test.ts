@@ -470,7 +470,7 @@ describe('after the bound', () => {
     ]);
   });
 
-  test('a Critical or Major still open at the end parks', async () => {
+  test('a Critical or Major still open at the end parks without waiting for CI', async () => {
     const run = harness({});
     const original = run.steps.runWorthiness;
 
@@ -481,5 +481,6 @@ describe('after the bound', () => {
 
     await parksWith(run, /left open: late#1/);
     expect(run.context.state.findings.some(isCriticalOrMajor)).toBe(true);
+    expect(run.log).not.toContain('ci');
   });
 });

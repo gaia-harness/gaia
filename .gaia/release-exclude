@@ -320,7 +320,10 @@ apps/web/test/mock-url.test.ts
 # harness (already excluded by the `.gaia/tests` entry in category 3); adopters
 # run that bash but never author it, so the linter guarding it has no adopter
 # surface. `distribution-harness.yml` runs the adopter-tarball scenarios under
-# `.gaia/tests/distribution/`, which adopters never receive. All would be
+# `.gaia/tests/distribution/`, which adopters never receive.
+# `harness-split-issues.yml` files GAIA's own line-limit split issues through
+# `.gaia/scripts/harness-split-issues.sh`, whose line-limit rules fire only in
+# GAIA's repository. All would be
 # silent passengers at best and confusing CI failures at worst on adopter
 # clones.
 # Every workflow excluded here must carry the `GAIA: ` prefix on its workflow
@@ -332,6 +335,8 @@ apps/web/test/mock-url.test.ts
 .github/workflows/audit-ci-tests.yml
 .github/workflows/forensics-triage.yml
 .github/workflows/shell-lint.yml
+.github/workflows/harness-split-issues.yml
+.gaia/scripts/harness-split-issues.sh
 .github/forensics
 # Maintainer-only PR gate over the shipped surface; an adopter clone never runs it.
 .github/workflows/shipped-surface-leak-check.yml

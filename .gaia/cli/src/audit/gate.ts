@@ -250,10 +250,12 @@ const tierSteps = (
     ];
   }
 
+  // The harness round (shell-lint, line-limit, distribution; no bats) runs
+  // ahead of typecheck and unit: it is cheap and fails most often.
   return [
     valueSetsStep,
-    ...fixTierSteps,
     ...(context.isMaintainerRepo ? maintainerFixTierSteps : []),
+    ...fixTierSteps,
   ];
 };
 

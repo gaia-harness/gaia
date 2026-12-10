@@ -1,4 +1,5 @@
 import {expect, test} from 'vitest';
+import {execFileSync} from 'node:child_process';
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
@@ -308,6 +309,41 @@ test('addFindings numbers on from the findings a source already has', () => {
   expect(
     addFindings(context, 'fix-review-1', [{summary: 'c'}]).map(({id}) => id)
   ).toEqual(['fix-review-1#2']);
+});
+
+// The fix verifier's own path check: the paths it refuses, one per line, or
+// nothing when it accepts every one.
+const verifierRefusals = (paths: readonly string[]): string =>
+  execFileSync(
+    'bash',
+    [
+      '-c',
+      'ERRORS_FILE=/dev/null; . "$1"; validate_paths dispositions 2>&1',
+      'validate-paths',
+      path.join(REPOSITORY_ROOT, '.gaia/scripts/audit-fix-verify-check-lib.sh'),
+    ],
+    {encoding: 'utf8', input: `${paths.join('\n')}\n`}
+  );
+
+test('addFindings makes a path under the worktree or the main checkout repo-relative, which the fix verifier accepts', () => {
+  const {context} = setup();
+  const worktree = '/main/.claude/worktrees/x';
+
+  context.root = worktree;
+
+  const files = addFindings(context, 'review-1', [
+    {file: `${worktree}/.gaia/scripts/a.sh`, summary: 'a'},
+    {file: '/main/.claude/hooks/b.sh', summary: 'b'},
+    {file: 'src/c.ts', summary: 'c'},
+  ]).map(({file}) => file);
+
+  expect(files).toEqual([
+    '.gaia/scripts/a.sh',
+    '.claude/hooks/b.sh',
+    'src/c.ts',
+  ]);
+  expect(verifierRefusals(files)).toBe('');
+  expect(verifierRefusals(['/main/.claude/hooks/b.sh'])).toContain('bad-input');
 });
 
 test('an unreadable answer is retried once, and the retry is read', async () => {

@@ -1,9 +1,11 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {HARNESS_CODE_LINE_BUDGET} from '../budgets.js';
+import {
+  HARNESS_CODE_GROWTH_FRACTION,
+  HARNESS_CODE_LINE_BUDGET,
+} from '../budgets.js';
 import type {RuleContext} from '../context.js';
-import {parseJsonFile} from '../context.js';
-import {compareBytes, lineOf} from '../markdown.js';
+import {compareBytes} from '../markdown.js';
 import type {RawFinding, RuleDefinition} from '../types.js';
 import {newlineCount} from './authoring-helpers.js';
 
@@ -14,13 +16,6 @@ import {newlineCount} from './authoring-helpers.js';
  */
 export const MAINTAINER_MARKER_PATH =
   '.claude/rules/maintainers/harness-triage-threshold.md';
-
-/**
- * The grandfathered files and their ceilings. Read from the checkout, not the
- * base branch the CI lint takes its suppressions from: a pull request that
- * splits or grows a grandfathered file updates its entry in the same diff.
- */
-export const CEILINGS_PATH = '.claude/maintainers/line-limit-ceilings.json';
 
 const HARNESS_ROOTS = ['.claude/', '.gaia/', '.github/', 'apps/web/.claude/'];
 
@@ -40,89 +35,65 @@ const isInScope = (relative: string): boolean =>
   !TEST_DIRECTORY.test(relative) &&
   !TEST_FILE.test(relative);
 
-type Ceilings = {
-  entries: ReadonlyMap<string, number>;
-  problem: RawFinding | undefined;
-  text: string;
-};
-
-const ceilingsProblem = (message: string): RawFinding => ({
-  file: CEILINGS_PATH,
-  line: 1,
-  message: `${message}, so it grandfathers no file.`,
-  remediation:
-    'Make it a JSON object whose "ceilings" maps each grandfathered path to a positive whole line count.',
-});
-
-const readCeilings = (context: RuleContext): Ceilings => {
-  if (!context.allTrackedPaths.has(CEILINGS_PATH)) {
-    return {entries: new Map(), problem: undefined, text: ''};
-  }
-
-  const text = readFileSync(
-    path.join(context.rootDirectory, CEILINGS_PATH),
-    'utf8'
-  );
-  const {parsed, parseError} = parseJsonFile(CEILINGS_PATH, text);
-  const unusable = (message: string): Ceilings => ({
-    entries: new Map(),
-    problem: ceilingsProblem(message),
-    text,
-  });
-
-  if (parseError !== undefined) {
-    return unusable(`The ceilings file is not JSON (${parseError})`);
-  }
-
-  const ceilings = (parsed as null | {ceilings?: unknown})?.ceilings;
-
-  if (
-    ceilings === null ||
-    typeof ceilings !== 'object' ||
-    Array.isArray(ceilings)
-  ) {
-    return unusable('The ceilings file has no "ceilings" object');
-  }
-
-  const entries = new Map<string, number>();
-
-  for (const [file, ceiling] of Object.entries(ceilings)) {
-    if (!Number.isInteger(ceiling) || (ceiling as number) <= 0) {
-      return unusable(`The ceiling for ${file} is not a positive whole number`);
-    }
-
-    entries.set(file, ceiling as number);
-  }
-
-  return {entries, problem: undefined, text};
-};
-
 const lineCountOf = (context: RuleContext, relative: string): number =>
   newlineCount(
     readFileSync(path.join(context.rootDirectory, relative), 'utf8')
   );
 
-/** In-scope tracked files over the budget, with their line counts. */
-const measuredOffenders = (context: RuleContext): Map<string, number> => {
-  const offenders = new Map<string, number>();
-  const inScope: readonly string[] = [...context.allTrackedPaths].filter(
-    isInScope
-  );
+type Growth = {baseLines: number | undefined; file: string; lines: number};
 
-  for (const relative of inScope.toSorted(compareBytes)) {
-    const lines = lineCountOf(context, relative);
+/**
+ * Each in-scope tracked file over the budget that is new since the base or
+ * grew since it. Empty without a base: a file's size alone says nothing about
+ * the change, and every file already over the budget has its split issue.
+ */
+const findGrownOffenders = (context: RuleContext): Growth[] => {
+  const {allTrackedPaths, textAtBase} = context;
 
-    if (lines > HARNESS_CODE_LINE_BUDGET) offenders.set(relative, lines);
+  if (textAtBase === undefined) return [];
+
+  const inScope: readonly string[] = [...allTrackedPaths].filter(isInScope);
+  const grown: Growth[] = [];
+
+  for (const file of inScope.toSorted(compareBytes)) {
+    const lines = lineCountOf(context, file);
+
+    if (lines > HARNESS_CODE_LINE_BUDGET) {
+      const baseText = textAtBase(file);
+      const baseLines =
+        baseText === undefined ? undefined : newlineCount(baseText);
+
+      if (baseLines === undefined || lines > baseLines) {
+        grown.push({baseLines, file, lines});
+      }
+    }
   }
 
-  return offenders;
+  return grown;
 };
 
-const entryLine = (text: string, file: string): number => {
-  const index = text.indexOf(JSON.stringify(file));
+// Both rules read the same set, and finding it reads every in-scope file and
+// the base's copy of each one over the budget, so it is found once per run.
+const grownByContext = new WeakMap<RuleContext, Growth[]>();
 
-  return index === -1 ? 1 : lineOf(text, index);
+const grownOffenders = (context: RuleContext): Growth[] => {
+  const cached = grownByContext.get(context);
+
+  if (cached !== undefined) return cached;
+
+  const grown = findGrownOffenders(context);
+
+  grownByContext.set(context, grown);
+
+  return grown;
 };
+
+// A new file has no size to grow from, so it only warns.
+const isPastGrowthLimit = ({baseLines, lines}: Growth): boolean =>
+  baseLines !== undefined &&
+  lines > baseLines * (1 + HARNESS_CODE_GROWTH_FRACTION);
+
+const GROWTH_PERCENT = Math.round(HARNESS_CODE_GROWTH_FRACTION * 100);
 
 /** Runs `check` only where the maintainer marker is tracked. */
 const maintainerOnly =
@@ -130,81 +101,46 @@ const maintainerOnly =
   (context: RuleContext): RawFinding[] =>
     context.allTrackedPaths.has(MAINTAINER_MARKER_PATH) ? check(context) : [];
 
-const checkMaxLines = (context: RuleContext): RawFinding[] => {
-  const ceilings = readCeilings(context);
-  const findings: RawFinding[] =
-    ceilings.problem === undefined ? [] : [ceilings.problem];
+const checkMaxLines = (context: RuleContext): RawFinding[] =>
+  grownOffenders(context)
+    .filter((growth) => !isPastGrowthLimit(growth))
+    .map(({baseLines, file, lines}) => {
+      const since =
+        baseLines === undefined ? 'new' : `${baseLines} at the base`;
 
-  for (const [file, lines] of measuredOffenders(context)) {
-    const ceiling = ceilings.entries.get(file);
-
-    if (ceiling === undefined) {
-      findings.push({
+      return {
         file,
         line: 1,
-        message: `The file is ${lines} lines, over the ${HARNESS_CODE_LINE_BUDGET} line limit for harness code, and has no grandfathered ceiling.`,
-        remediation: `Split it along its seams to ${HARNESS_CODE_LINE_BUDGET} lines or fewer.`,
-      });
-    } else if (lines > ceiling) {
-      findings.push({
-        file,
-        line: 1,
-        message: `The file is ${lines} lines, past its grandfathered ceiling of ${ceiling}.`,
-        remediation: `Split it, or raise its entry in ${CEILINGS_PATH} to "${file}": ${lines} and say why in the pull request.`,
-      });
-    }
-  }
+        message: `The file is ${lines} lines (${since}), over the ${HARNESS_CODE_LINE_BUDGET} line limit for harness code.`,
+        remediation: `Split it along its seams to ${HARNESS_CODE_LINE_BUDGET} lines or fewer. Once the change is on main, its split issue is filed or updated.`,
+      };
+    });
 
-  return findings;
-};
-
-const checkStaleCeilings = (context: RuleContext): RawFinding[] => {
-  const ceilings = readCeilings(context);
-  const findings: RawFinding[] = [];
-
-  const grandfathered: readonly string[] = [...ceilings.entries.keys()];
-
-  for (const file of grandfathered.toSorted(compareBytes)) {
-    let reason: string | undefined;
-
-    if (!context.allTrackedPaths.has(file) || !isInScope(file)) {
-      reason = `${file} is not a tracked harness code file`;
-    } else {
-      const lines = lineCountOf(context, file);
-
-      if (lines <= HARNESS_CODE_LINE_BUDGET) {
-        reason = `${file} is ${lines} lines, within the ${HARNESS_CODE_LINE_BUDGET} line limit`;
-      }
-    }
-
-    if (reason !== undefined) {
-      findings.push({
-        file: CEILINGS_PATH,
-        line: entryLine(ceilings.text, file),
-        message: `${reason}, so its ceiling is stale.`,
-        remediation: `Remove the "${file}" entry so the file is held to the limit again.`,
-      });
-    }
-  }
-
-  return findings;
-};
+const checkGrowth = (context: RuleContext): RawFinding[] =>
+  grownOffenders(context)
+    .filter((growth) => isPastGrowthLimit(growth))
+    .map(({baseLines, file, lines}) => ({
+      file,
+      line: 1,
+      message: `The file grew from ${baseLines} to ${lines} lines, more than the ${GROWTH_PERCENT}% one change may add to a harness file that ends over ${HARNESS_CODE_LINE_BUDGET} lines.`,
+      remediation: 'Put the new code in a new file, or split this one first.',
+    }));
 
 export const LINE_LIMIT_RULES: readonly RuleDefinition[] = [
   {
     appliesTo: ['all'],
     category: 'authoring',
     check: maintainerOnly(checkMaxLines),
-    detection: `GAIA's own repository only: a harness code file over ${HARNESS_CODE_LINE_BUDGET} lines with no ceiling in ${CEILINGS_PATH}, or past its ceiling.`,
+    detection: `GAIA's own repository only, given --base: a harness code file over ${HARNESS_CODE_LINE_BUDGET} lines that is new since the base, or grew by at most ${GROWTH_PERCENT}%.`,
     ruleId: 'authoring.harness.max-lines',
-    severity: 'error',
+    severity: 'warning',
   },
   {
     appliesTo: ['all'],
     category: 'authoring',
-    check: maintainerOnly(checkStaleCeilings),
-    detection: `GAIA's own repository only: a ${CEILINGS_PATH} entry whose file is gone or back within ${HARNESS_CODE_LINE_BUDGET} lines.`,
-    ruleId: 'authoring.harness.ceiling-stale',
-    severity: 'warning',
+    check: maintainerOnly(checkGrowth),
+    detection: `GAIA's own repository only, given --base: a harness code file that ends over ${HARNESS_CODE_LINE_BUDGET} lines after growing by more than ${GROWTH_PERCENT}% of its size at the base.`,
+    ruleId: 'authoring.harness.growth',
+    severity: 'error',
   },
 ];

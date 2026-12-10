@@ -8,12 +8,11 @@ import {
 import type {Finding, FixtureProject} from '../types.js';
 import {filler} from './authoring.fixtures.js';
 import {
-  ceilingsText,
   LINE_LIMIT_FIXTURES,
-  maintainerProject,
+  maintainerChange,
   SCRIPT_PATH,
 } from './line-limit.fixtures.js';
-import {CEILINGS_PATH, LINE_LIMIT_RULES} from './line-limit.js';
+import {LINE_LIMIT_RULES} from './line-limit.js';
 
 const cleanups: (() => void)[] = [];
 
@@ -21,12 +20,16 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-const findingsOf = (project: FixtureProject): readonly Finding[] => {
+const findingsOf = (
+  project: FixtureProject,
+  base?: string
+): readonly Finding[] => {
   const scratch = createScratchProject({...project, git: true});
 
   cleanups.push(scratch.cleanup);
 
   return runCheck({
+    base: base ?? scratch.base,
     catalog: LINE_LIMIT_RULES,
     env: scratch.env,
     root: scratch.root,
@@ -39,8 +42,17 @@ const summaryOf = (project: FixtureProject): string[] =>
     (finding) => `${finding.severity} ${finding.rule_id} ${finding.file}`
   );
 
+/** The summary of a change taking SCRIPT_PATH from `before` lines to `after`. */
+const growing = (before: number, after: number): string[] =>
+  summaryOf(
+    maintainerChange(
+      {[SCRIPT_PATH]: filler(before)},
+      {[SCRIPT_PATH]: filler(after)}
+    )
+  );
+
 const MAX = 'authoring.harness.max-lines';
-const STALE = 'authoring.harness.ceiling-stale';
+const GROWTH = 'authoring.harness.growth';
 
 describe('line-limit rules', () => {
   test(
@@ -51,99 +63,88 @@ describe('line-limit rules', () => {
     FIXTURE_PARITY_TIMEOUT_MS
   );
 
-  test('a new file over the limit is an error that names the limit', () => {
-    const [finding] = findingsOf(
-      maintainerProject({[SCRIPT_PATH]: filler(401)}, {})
-    );
-
-    expect(finding).toMatchObject({
-      file: SCRIPT_PATH,
-      rule_id: MAX,
-      severity: 'error',
-    });
-    expect(finding?.message).toContain('401 lines');
-    expect(finding?.message).toContain('400');
-  });
-
-  test('a file at the limit passes', () => {
-    expect(
-      summaryOf(maintainerProject({[SCRIPT_PATH]: filler(400)}, {}))
-    ).toEqual([]);
-  });
-
-  test('a grandfathered file at or under its ceiling passes', () => {
-    expect(
-      summaryOf(
-        maintainerProject({[SCRIPT_PATH]: filler(450)}, {[SCRIPT_PATH]: 450})
-      )
-    ).toEqual([]);
-    expect(
-      summaryOf(
-        maintainerProject({[SCRIPT_PATH]: filler(420)}, {[SCRIPT_PATH]: 450})
-      )
-    ).toEqual([]);
-  });
-
-  test('a grandfathered file grown by one line fails and prints the bump', () => {
+  test('crossing the limit is a warning that names both sizes', () => {
     const [finding, ...rest] = findingsOf(
-      maintainerProject({[SCRIPT_PATH]: filler(451)}, {[SCRIPT_PATH]: 450})
+      maintainerChange(
+        {[SCRIPT_PATH]: filler(390)},
+        {[SCRIPT_PATH]: filler(420)}
+      )
     );
 
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({
       file: SCRIPT_PATH,
       rule_id: MAX,
-      severity: 'error',
+      severity: 'warning',
     });
-    expect(finding?.message).toContain('ceiling of 450');
-    expect(finding?.remediation).toContain(`"${SCRIPT_PATH}": 451`);
+    expect(finding?.message).toContain('420 lines (390 at the base)');
   });
 
-  test('a file shrunk to the limit passes, leaving a stale-entry warning', () => {
+  test('a new file over the limit only warns', () => {
     expect(
-      summaryOf(
-        maintainerProject({[SCRIPT_PATH]: filler(400)}, {[SCRIPT_PATH]: 450})
+      summaryOf(maintainerChange({}, {[SCRIPT_PATH]: filler(900)}))
+    ).toEqual([`warning ${MAX} ${SCRIPT_PATH}`]);
+  });
+
+  test('growth past a quarter of the base size fails, once, naming both sizes', () => {
+    const [finding, ...rest] = findingsOf(
+      maintainerChange(
+        {[SCRIPT_PATH]: filler(400)},
+        {[SCRIPT_PATH]: filler(501)}
       )
-    ).toEqual([`warning ${STALE} ${CEILINGS_PATH}`]);
+    );
+
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({rule_id: GROWTH, severity: 'error'});
+    expect(finding?.message).toContain('from 400 to 501 lines');
   });
 
-  test('an entry for a file that no longer exists is a stale-entry warning', () => {
-    expect(
-      summaryOf(maintainerProject({}, {'.gaia/scripts/gone.sh': 450}))
-    ).toEqual([`warning ${STALE} ${CEILINGS_PATH}`]);
-  });
-
-  test('without the maintainer marker nothing runs', () => {
-    expect(summaryOf({files: {[SCRIPT_PATH]: filler(900)}})).toEqual([]);
-  });
-
-  test('in a maintainer repo with no ceilings file every offender fails', () => {
-    expect(summaryOf(maintainerProject({[SCRIPT_PATH]: filler(401)}))).toEqual([
-      `error ${MAX} ${SCRIPT_PATH}`,
-    ]);
+  test('growth past a quarter that carries a file across the limit fails', () => {
+    expect(growing(330, 420)).toEqual([`error ${GROWTH} ${SCRIPT_PATH}`]);
   });
 
   test.each([
-    ['an unusable ceilings file', '{ not json', 'is not JSON'],
-    [
-      'a ceilings file with no ceilings object',
-      '[]\n',
-      'has no "ceilings" object',
-    ],
-    [
-      'a ceiling that is not a positive whole number',
-      ceilingsText({[SCRIPT_PATH]: '401'}),
-      'is not a positive whole number',
-    ],
-  ])('%s is an error and grandfathers nothing', (_name, ceilings, message) => {
-    const project = maintainerProject({[SCRIPT_PATH]: filler(401)});
-    const files = {...project.files, [CEILINGS_PATH]: ceilings};
+    ['at the limit', 300, 400],
+    ['unchanged over the limit', 600, 600],
+    ['shrunk but still over the limit', 600, 500],
+  ])('a file %s reports nothing', (_name, before, after) => {
+    expect(growing(before, after)).toEqual([]);
+  });
 
-    expect(summaryOf({files})).toEqual([
-      `error ${MAX} ${CEILINGS_PATH}`,
-      `error ${MAX} ${SCRIPT_PATH}`,
-    ]);
-    expect(findingsOf({files})[0]?.message).toContain(message);
+  test('a small file growing by more than a quarter reports nothing', () => {
+    expect(growing(10, 300)).toEqual([]);
+  });
+
+  test('without a base nothing runs', () => {
+    const scratch = createScratchProject(
+      maintainerChange({}, {[SCRIPT_PATH]: filler(900)})
+    );
+
+    cleanups.push(scratch.cleanup);
+
+    expect(
+      runCheck({
+        catalog: LINE_LIMIT_RULES,
+        env: scratch.env,
+        root: scratch.root,
+        scope: 'all',
+      }).findings
+    ).toEqual([]);
+  });
+
+  test('a base that names no commit stops the run', () => {
+    expect(() =>
+      findingsOf(maintainerChange({}, {[SCRIPT_PATH]: filler(10)}), 'no-such')
+    ).toThrow('--base no-such names no commit');
+  });
+
+  test('without the maintainer marker nothing runs', () => {
+    expect(
+      summaryOf({
+        baseFiles: {[SCRIPT_PATH]: filler(400)},
+        files: {[SCRIPT_PATH]: filler(900)},
+      })
+    ).toEqual([]);
   });
 
   test.each([
@@ -154,8 +155,8 @@ describe('line-limit rules', () => {
     '.github/workflows/big.yml',
     '.github/actions/example/action.yml',
   ])('%s is in scope', (file) => {
-    expect(summaryOf(maintainerProject({[file]: filler(401)}, {}))).toEqual([
-      `error ${MAX} ${file}`,
+    expect(summaryOf(maintainerChange({}, {[file]: filler(401)}))).toEqual([
+      `warning ${MAX} ${file}`,
     ]);
   });
 
@@ -177,6 +178,6 @@ describe('line-limit rules', () => {
     'apps/web/app/big.ts',
     'scripts/big.sh',
   ])('%s is out of scope', (file) => {
-    expect(summaryOf(maintainerProject({[file]: filler(401)}, {}))).toEqual([]);
+    expect(summaryOf(maintainerChange({}, {[file]: filler(401)}))).toEqual([]);
   });
 });

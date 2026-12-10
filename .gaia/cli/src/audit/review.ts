@@ -166,6 +166,18 @@ const readSeverity = (value: unknown): Severity =>
       typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
   ) ?? 'Major';
 
+// A reviewer may cite a file by its absolute path, under the audited
+// worktree or under the main checkout, and the fix verifier refuses an
+// absolute path. The worktree root is tried first: it sits inside the main
+// checkout, so the other order would leave `.claude/worktrees/<name>/` on.
+const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
+  const prefix = [root, mainRoot].find((candidate) =>
+    file.startsWith(`${candidate}/`)
+  );
+
+  return prefix === undefined ? file : file.slice(prefix.length + 1);
+};
+
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
  * returns them; an unknown severity reads as Major so it is challenged.
@@ -188,7 +200,7 @@ export const addFindings = (
       return {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
-        file: stringOrEmpty(entry.file),
+        file: repoRelative(context, stringOrEmpty(entry.file)),
         id: `${source}#${count}`,
         isSecurity: entry.security === true,
         line: Number.isInteger(entry.line) ? (entry.line as number) : undefined,

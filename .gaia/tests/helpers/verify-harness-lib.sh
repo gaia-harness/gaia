@@ -36,10 +36,13 @@
 # git's well-known empty tree, the base of a parentless HEAD's range.
 verify_empty_tree_object=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 # CI's fitness step (the `cli-tests` workflow) narrowed to its harness
-# line-limit rule, which runs in under a second. Unlike CI, it reads the
+# line-limit rules, which run in under a second. Unlike CI, it reads the
 # tree's own suppression file, not the base branch's, so a pull request that
-# suppresses its own breach passes here and still fails CI.
-verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json'
+# suppresses its own breach passes here and still fails CI. The rules compare
+# against verify_line_limit_base, the run's merge base, appended as --base;
+# with none they report nothing.
+verify_line_limit_command='./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json'
+verify_line_limit_base=""
 # Raw failure output past this many lines is cut, with a pointer to the
 # reproduce command; a full shell-lint report can run to hundreds of lines.
 verify_detail_line_limit=200
@@ -208,7 +211,7 @@ verify_label_for() {
 verify_reproduce_for() {
   case "$1" in
     shell-lint) printf 'bash %s' "$verify_shell_lint_script" ;;
-    line-limit) printf '%s' "$verify_line_limit_command" ;;
+    line-limit) printf '%s%s' "$verify_line_limit_command" "${verify_line_limit_base:+ --base $verify_line_limit_base}" ;;
     leak) printf 'bash .gaia/tests/distribution/lib/build-staging.sh "$(mktemp -d)"' ;;
     files-present) printf 'bash .gaia/tests/distribution/01-files-present.sh' ;;
     marker-strip) printf 'bash .gaia/tests/distribution/02-marker-strip.sh' ;;
@@ -238,7 +241,7 @@ verify_execute_check() {
       ;;
     line-limit)
       # shellcheck disable=SC2086
-      (cd "$tree" && $verify_line_limit_command) >"$output_file.json" 2>"$output_file" </dev/null
+      (cd "$tree" && $verify_line_limit_command ${verify_line_limit_base:+--base "$verify_line_limit_base"}) >"$output_file.json" 2>"$output_file" </dev/null
       line_limit_status=$?
       [ "$line_limit_status" -eq 0 ] && return 0
       jq -r '.findings[]? | "\(.file):\(.line) \(.rule_id): \(.message)"' "$output_file.json" \

@@ -13,6 +13,7 @@ import {
   excludeUntracked,
 } from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
+import {readEnforcementPaths, routeUnfixable} from './fix-routing.js';
 import {repairWriterFile, runSecurityWriters} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {
@@ -175,10 +176,16 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
 const fixAndCommit = async (
   session: FixSession,
   {
+    enforcementPaths,
     findings,
     label,
     record,
-  }: {findings: readonly Finding[]; label: string; record: FixRecord}
+  }: {
+    enforcementPaths: readonly string[];
+    findings: readonly Finding[];
+    label: string;
+    record: FixRecord;
+  }
 ): Promise<void> => {
   const protectedPrompt =
     session.context.isUnattendedAutonomy ?
@@ -190,6 +197,7 @@ const fixAndCommit = async (
     readPrompt(session.context, 'fixer', {
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
+      ENFORCEMENT_PATHS: enforcementPaths.join(', '),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),
@@ -226,7 +234,8 @@ const fixAndCommit = async (
 
 /**
  * Fixes the open findings in `findings` once and commits the repair. A
- * finding about the PR body is recorded, never fixed.
+ * finding about the PR body is recorded, never fixed, and one on a path the
+ * fixer may not edit is settled without a fixer call (`routeUnfixable`).
  */
 export const runFix = async (
   context: FlowContext,
@@ -243,7 +252,12 @@ export const runFix = async (
     finding.notes.push('a PR body finding: recorded, not fixed by the fixer');
   }
 
-  const targets = open.filter((finding) => finding.file !== PR_BODY_FILE);
+  const enforcementPaths = readEnforcementPaths(context);
+  const targets = routeUnfixable(
+    context,
+    open.filter((finding) => finding.file !== PR_BODY_FILE),
+    enforcementPaths
+  );
 
   if (targets.length === 0) {
     return {after: before, before, heldOut: [], isCommitted: false};
@@ -264,7 +278,12 @@ export const runFix = async (
   const session = await openSession(context, record.round, targets);
 
   try {
-    await fixAndCommit(session, {findings: targets, label, record});
+    await fixAndCommit(session, {
+      enforcementPaths,
+      findings: targets,
+      label,
+      record,
+    });
 
     if (record.isCommitted) clearReprovenTests(session, targets);
   } catch (error) {

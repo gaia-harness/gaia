@@ -7,6 +7,8 @@ import type {FileKind, ModelFamily, ProjectFile} from './types.js';
 
 export type ContextInput = {
   allTrackedPaths: ReadonlySet<string>;
+  /** The commit `textAtBase` reads, from `--base`. */
+  base?: string;
   files: readonly ProjectFile[];
   inGit: boolean;
   knownRuleIds: ReadonlySet<string>;
@@ -43,6 +45,11 @@ export type RuleContext = {
   rootDirectory: string;
   /** Every linted `**\/.claude/settings.json` and `settings.local.json`. */
   settingsFiles: readonly SettingsFile[];
+  /**
+   * A path's text at the `--base` commit, undefined when it is absent there.
+   * Undefined itself when the run was given no base.
+   */
+  textAtBase: ((relative: string) => string | undefined) | undefined;
 };
 
 export type SettingsFile = {
@@ -108,6 +115,41 @@ export const filesOfKinds = (
 
 const toPosix = (value: string): string => value.split(path.sep).join('/');
 
+/**
+ * The full 40-character commit `revision` names in `root`'s repository;
+ * throws when it names none, so a mistyped base cannot read as a base where
+ * every file is new.
+ */
+export const resolveCommit = (root: string, revision: string): string => {
+  try {
+    return execGaiaGitRaw(
+      ['-C', root, 'rev-parse', '--verify', '--quiet', `${revision}^{commit}`],
+      root
+    ).trim();
+  } catch {
+    throw new Error(`--base ${revision} names no commit in this repository`);
+  }
+};
+
+// Only the existence probe's failure means "absent at the base"; a show that
+// fails after it throws, so an unreadable base never passes for a new file.
+const textAtCommit = (
+  root: string,
+  commit: string,
+  relative: string
+): string | undefined => {
+  try {
+    execGaiaGitRaw(
+      ['-C', root, 'cat-file', '-e', `${commit}:${relative}`],
+      root
+    );
+  } catch {
+    return undefined;
+  }
+
+  return execGaiaGitRaw(['-C', root, 'show', `${commit}:${relative}`], root);
+};
+
 /** `git check-ignore -q` exits 0 ignored, 1 not ignored, and 128 when git cannot answer. */
 const checkIgnoreOne = (
   root: string,
@@ -161,8 +203,15 @@ export type BatchedRunner = <T>(run: () => Iterable<T>) => T[];
 export const createRuleContext = (
   input: ContextInput
 ): {context: RuleContext; runWithBatchedIgnores: BatchedRunner} => {
-  const {allTrackedPaths, files, inGit, knownRuleIds, projectModel, root} =
-    input;
+  const {
+    allTrackedPaths,
+    base: baseRevision,
+    files,
+    inGit,
+    knownRuleIds,
+    projectModel,
+    root,
+  } = input;
   const byKind = new Map<FileKind, ProjectFile[]>();
 
   for (const file of files) {
@@ -292,6 +341,10 @@ export const createRuleContext = (
     resolve,
     rootDirectory: root,
     settingsFiles,
+    textAtBase:
+      baseRevision === undefined ? undefined : (
+        (relative) => textAtCommit(root, baseRevision, relative)
+      ),
   };
 
   return {context, runWithBatchedIgnores};

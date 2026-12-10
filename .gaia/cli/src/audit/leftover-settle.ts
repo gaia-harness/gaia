@@ -64,11 +64,13 @@ export const unsettledQuestion = (finding: Finding): string | undefined => {
 };
 
 /**
- * Whatever is still open after the bound is recorded for a person, never
- * waved through: a Critical or Major left open parks.
+ * Parks when the run's end is already decided: a protected Critical, a
+ * Critical or Major left open, or a discarded security test. Every flow calls
+ * it before its CI wait, since a run that parks gains nothing from waiting,
+ * and again from `settleLeftovers`. The next run's preflight refuses a red or
+ * pending required check, so an accepted park never skips CI.
  */
-export const settleLeftovers = (context: FlowContext): void => {
-  // Every flow calls this last.
+export const parkOnLeftovers = (context: FlowContext): void => {
   context.state.isEveryStageRun = true;
 
   const protectedCriticals = context.state.findings.filter(isProtectedCritical);
@@ -89,6 +91,15 @@ export const settleLeftovers = (context: FlowContext): void => {
   }
 
   parkOnDiscardedTest(context);
+};
+
+/**
+ * Whatever is still open after the bound is recorded for a person, never
+ * waved through: a Critical or Major left open parks. Every flow calls this
+ * last.
+ */
+export const settleLeftovers = (context: FlowContext): void => {
+  parkOnLeftovers(context);
 
   for (const finding of context.state.findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';

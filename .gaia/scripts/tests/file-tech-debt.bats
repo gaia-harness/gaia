@@ -485,6 +485,25 @@ assert_class_diverts() {
   [ "$status" -eq 11 ]
 }
 
+@test "probe reads a null permission as an Actions token only under Actions, and a role still refuses there" {
+  printf '{"hasIssuesEnabled":true,"viewerPermission":null}\n' >"$STUB/probe-view"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$output" = present ]
+  # The issue-list read decides it: a failing one answers absent, not present.
+  printf 'GraphQL: the repository has disabled issues\n' >"$STUB/list-probe-fail"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 10 ]
+  rm -f "$STUB/list-probe-fail"
+  run env -u GITHUB_ACTIONS bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 11 ]
+  [ "$output" = transient ]
+  printf '{"hasIssuesEnabled":true,"viewerPermission":"READ"}\n' >"$STUB/probe-view"
+  run env GITHUB_ACTIONS=true bash "$SCRIPT" probe --repo owner/name
+  [ "$status" -eq 10 ]
+  [ "$output" = absent ]
+}
+
 @test "probe without --repo is a usage error" {
   run bash "$SCRIPT" probe
   [ "$status" -eq 2 ]

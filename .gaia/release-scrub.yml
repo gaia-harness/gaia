@@ -310,10 +310,10 @@ transforms:
           # reference anywhere else in package.json still trips the check.
           - "^\\s*\"\\.gaia/(cli/src|tests|scripts/tests)/\",?$"
           # The fitness harness line limit gates itself on the maintainer
-          # marker being tracked and reads its ceilings from a maintainer-only
-          # file; on an adopter clone both are absent, which is what keeps the
-          # rule off there. Anchored to the two bundled declarations.
-          - "^var (MAINTAINER_MARKER_PATH|CEILINGS_PATH) = \"\\.claude/(rules/)?maintainers/[a-z-]+\\.(md|json)\";$"
+          # marker being tracked; on an adopter clone it is absent, which is
+          # what keeps the rule off there. Anchored to the one bundled
+          # declaration.
+          - "^var MAINTAINER_MARKER_PATH = \"\\.claude/rules/maintainers/[a-z-]+\\.md\";$"
           # The audit's fix tier adds GAIA's own harness verification only
           # where the maintainer marker is tracked at the merge base; on an
           # adopter clone that step never runs. Anchored to the one bundled

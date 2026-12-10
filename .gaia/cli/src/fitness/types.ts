@@ -66,6 +66,11 @@ export type FixturePair = {green: FixtureFactory; red: FixtureFactory};
  * type without importing the test runner.
  */
 export type FixtureProject = {
+  /**
+   * Files committed first as the base the check reads through `--base`;
+   * `files` are then written over them and committed. Implies `git`.
+   */
+  baseFiles?: Record<string, string>;
   /** `'repo'` (default), `'none'`, or the path of a stub classifier script. */
   classifier?: string;
   files: Record<string, string>;

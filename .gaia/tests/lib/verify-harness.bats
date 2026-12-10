@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
 # Tests for .gaia/tests/verify-harness.sh: argument handling, branch-mode
-# preconditions and selection, round mode's narrower selection, and the missing-tool
+# preconditions and selection, round mode's bats-free gate, the line-limit step, and the missing-tool
 # probes. Most tests build a fixture repository and its origin under $BATS_TEST_TMPDIR with
 # .gaia/tests/lib/helpers/verify-harness-fixture.sh, whose stub checks log the
 # toplevel they ran from, so a passing case proves a check ran rather than a
@@ -177,65 +177,40 @@ begin_case() {
 
 # One fixture for every case. Round mode reads only the HEAD commit or the
 # uncommitted delta, so each case's own commit (or staged change) is its whole
-# delta; the staged case commits its change after its run so it leaves the
-# next case a clean tree. The parentless case runs first, on main's root commit.
-@test "round mode selects over the HEAD delta, skips unreferenced deltas, leaves marked suites to branch mode" {
+# delta. The parentless case runs first, on main's root commit.
+@test "round mode runs no bats step, whatever its delta touches" {
   fixture --no-branch
 
-  begin_case "round mode on a parentless HEAD selects over the empty tree without error"
+  begin_case "round mode on a parentless HEAD runs no bats"
   run_runner round
   [ "$status" -eq 0 ]
   has 'DELTA  the root commit'
-  lacks 'FAIL  bats selected'
-  has "SKIP  bats whole-tree: round mode leaves the whole-tree suites to branch mode and CI"
+  has 'SKIP  bats whole-tree: round mode leaves bats to CI'
+  has 'SKIP  bats selected: round mode leaves bats to CI'
   vhf_branch
 
-  begin_case "round mode skips both bats steps when no suite references its delta"
-  printf 'page two\n' >apps/web/app/page.txt
-  vhf_commit "a frontend-only change"
-  run_runner round
-  [ "$status" -eq 0 ]
-  has 'DELTA  the HEAD commit: 1 path(s)'
-  has "SKIP  bats whole-tree: round mode leaves the whole-tree suites to branch mode and CI"
-  has_line '^SKIP  bats selected: no suite references the round'"'"'s delta$'
-  grep -q '^bats' "$VERIFY_FIXTURE_LOG" && { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
-  [ "$(vhf_log_entries shell-lint)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
-  [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]
-
-  begin_case "round mode runs the HEAD commit's selection and leaves the marked suites to branch mode"
-  printf 's1 two\n' >src/s1-input.txt
-  vhf_commit "an earlier commit touching what s1 names"
+  begin_case "round mode runs no bats for a harness change a suite names, and still runs the other checks"
   printf 's2 two\n' >.claude/rules/s2-rule.md
   vhf_commit "a HEAD commit touching a harness rule s2 names"
   run_runner round
   [ "$status" -eq 0 ]
-  has "SKIP  bats whole-tree: round mode leaves the whole-tree suites to branch mode and CI"
-  has_line '^PASS  bats selected \([0-9]+s\)$'
-  [ "$(vhf_suite_runs suites/s2.bats "$VHF_ROOT")" = "s2 rule" ]
-  [ -z "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT")" ]
-  [ -z "$(vhf_suite_runs suites/s1.bats "$VHF_ROOT")" ]
+  has 'DELTA  the HEAD commit: 1 path(s)'
+  has 'SKIP  bats whole-tree: round mode leaves bats to CI'
+  has 'SKIP  bats selected: round mode leaves bats to CI'
+  grep -q '^bats' "$VERIFY_FIXTURE_LOG" && { cat "$VERIFY_FIXTURE_LOG" >&2; return 1; }
+  [ "$(vhf_log_entries shell-lint)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries line-limit)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries build-staging)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries 01-files-present)" = "$VHF_ROOT" ]
+  [ "$(vhf_log_entries 02-marker-strip)" = "$VHF_ROOT" ]
 
-  begin_case "round mode runs no marked suite for a staged harness change nothing selects"
-  printf 'new rule\n' >.claude/rules/unnamed-rule.md
-  vhf_git add .claude/rules/unnamed-rule.md
+  begin_case "round mode runs no bats for a staged edit to a marked suite"
+  vhf_add_test suites/whole.bats two
   run_runner round
   [ "$status" -eq 0 ]
   has 'DELTA  uncommitted tracked changes against HEAD'
-  has "SKIP  bats whole-tree: round mode leaves the whole-tree suites to branch mode and CI"
-  has_line '^SKIP  bats selected: '
+  has 'SKIP  bats selected: round mode leaves bats to CI'
   [ -z "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT")" ]
-  vhf_commit "the staged rule"
-
-  begin_case "round mode runs a marked suite its delta selects under bats selected"
-  vhf_add_test suites/whole.bats two
-  vhf_commit "a HEAD commit editing the marked suite"
-  run_runner round
-  [ "$status" -eq 0 ]
-  has "SKIP  bats whole-tree: round mode leaves the whole-tree suites to branch mode and CI"
-  has_line '^PASS  bats selected \([0-9]+s\)$'
-  [ "$(vhf_suite_runs suites/whole.bats "$VHF_ROOT" | LC_ALL=C sort | tr '\n' ',')" = "whole content,whole one,whole two,whole zero," ]
 }
 
 @test "round mode hands shell-lint the round's delta as its path list" {
@@ -353,12 +328,12 @@ STUB
   [ "$status" -eq 0 ]
   has 'WARN  rsync not found: install with brew install rsync; CI remains the only check for release-scrub leak check, 01-files-present, 02-marker-strip'
   every_label_is SKIP 'release-scrub leak check' 01-files-present 02-marker-strip
-  every_label_is PASS shell-lint 'bats selected'
+  every_label_is PASS shell-lint
   [ -z "$(vhf_log_entries build-staging)" ]
 
   begin_case "a missing bats skips both bats steps and says so"
   farm="$(vhf_path_without bats)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
   [ "$status" -eq 0 ]
   has 'WARN  bats not found: install with brew install bats-core; CI remains the only check for bats whole-tree, bats selected'
   every_label_is SKIP 'bats whole-tree' 'bats selected'
@@ -370,7 +345,7 @@ STUB
   [ "$status" -eq 0 ]
   has 'WARN  node not found: install with brew install node; CI remains the only check for line-limit'
   every_label_is SKIP line-limit
-  every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip 'bats selected'
+  every_label_is PASS shell-lint 'release-scrub leak check' 01-files-present 02-marker-strip
   [ -z "$(vhf_log_entries line-limit)" ]
 
   begin_case "a non-executable maintainer binary skips the three distribution checks and says so"
@@ -416,14 +391,14 @@ EOF
 
   begin_case "bats still runs under a bash 3.2 and relays the bats5 warning"
   shim_directory="$(write_bash_three_shim)"
-  run env PATH="$shim_directory:$PATH" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  run env PATH="$shim_directory:$PATH" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
   [ "$status" -eq 0 ]
   has 'WARNING: bats will run under bash 3'
   every_label_is PASS 'bats selected'
 
   begin_case "bats still runs without a parallel runner and relays the serial warning"
   farm="$(vhf_path_without parallel rush)"
-  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" round
+  run env PATH="$farm" bash "$VHF_ROOT/.gaia/tests/verify-harness.sh" branch
   [ "$status" -eq 0 ]
   has 'bats5: --jobs needs GNU parallel (brew install parallel); running serially.'
   every_label_is PASS 'bats selected'
@@ -440,11 +415,12 @@ EOF
   run_runner round
   [ "$status" -eq 1 ]
   has_line '^FAIL  line-limit \([0-9]+s\)$'
-  has '  .claude/hooks/grown-hook.sh:1 authoring.harness.max-lines: over the limit'
-  has '  reproduce: ./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json'
+  has '  .claude/hooks/grown-hook.sh:1 authoring.harness.growth: over the limit'
+  merge_base="$(vhf_git merge-base HEAD refs/remotes/origin/main)"
+  has "  reproduce: ./.gaia/cli/gaia fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json --base $merge_base"
   [ "$(vhf_log_entries line-limit | sed -n 1p)" = "$VHF_ROOT" ]
-  [ "$(cat "$VERIFY_FIXTURE_LOG.line-limit-arguments")" \
-    = "fitness check --json --scope all --fail-on error --only authoring.harness.max-lines --config .claude/gaia-fitness.json" ]
+  [ "$(sed -n 1p "$VERIFY_FIXTURE_LOG.line-limit-arguments")" \
+    = "fitness check --json --scope all --fail-on error --only authoring.harness --config .claude/gaia-fitness.json --base $merge_base" ]
   vhf_git checkout -q -- control/line-limit
 
   begin_case "a shell-lint failure names the check, the file and the reproduce command"
@@ -458,39 +434,36 @@ EOF
 }
 
 # real_fitness_cli: swap the stub for the committed CLI and give the fixture
-# what the line-limit rule reads: the maintainer marker, a root CLAUDE.md, and
-# ceilings for the copied scripts already over 400 lines, at their own counts.
+# what the line-limit rules read: the maintainer marker and a root CLAUDE.md.
 real_fitness_cli() {
-  local script_path ceilings="{}"
   cp "$REPO_ROOT/.gaia/cli/gaia" .gaia/cli/gaia
-  mkdir -p .claude/rules/maintainers .claude/maintainers
+  mkdir -p .claude/rules/maintainers
   printf '# marker\n' >.claude/rules/maintainers/harness-triage-threshold.md
   printf '# root\n' >CLAUDE.md
-  for script_path in .gaia/scripts/*.sh; do
-    [ "$(wc -l <"$script_path" | tr -d ' ')" -gt 400 ] || continue
-    ceilings="$(jq --arg path "$script_path" --argjson lines "$(wc -l <"$script_path" | tr -d ' ')" \
-      '.[$path] = $lines' <<<"$ceilings")"
-  done
-  jq -n --argjson ceilings "$ceilings" '{ceilings: $ceilings}' >.claude/maintainers/line-limit-ceilings.json
 }
 
-@test "the committed fitness CLI fails a script grown past its ceiling and passes once the ceiling is raised" {
-  fixture
+# bats test_tags=protected
+@test "the committed fitness CLI warns on a script grown past 400 lines and fails one grown by more than a quarter" {
+  fixture --no-branch
   real_fitness_cli
-  seq 1 405 >.gaia/scripts/grown.sh
-  jq '.ceilings[".gaia/scripts/grown.sh"] = 404' .claude/maintainers/line-limit-ceilings.json >ceilings.json
-  mv ceilings.json .claude/maintainers/line-limit-ceilings.json
-  vhf_commit "a script one line past its ceiling"
-  run_runner round
-  [ "$status" -eq 1 ]
-  has_line '^FAIL  line-limit \([0-9]+s\)$'
-  has '.gaia/scripts/grown.sh:1 authoring.harness.max-lines: The file is 405 lines, past its grandfathered ceiling of 404.'
-  jq '.ceilings[".gaia/scripts/grown.sh"] = 405' .claude/maintainers/line-limit-ceilings.json >ceilings.json
-  mv ceilings.json .claude/maintainers/line-limit-ceilings.json
-  vhf_commit "the ceiling raised to the file's length"
+  seq 1 400 >.gaia/scripts/grown.sh
+  vhf_commit "a script at the limit on main"
+  vhf_branch
+
+  begin_case "growth that ends past 400 lines by under a quarter only warns"
+  seq 1 420 >.gaia/scripts/grown.sh
+  vhf_commit "the script grown to 420 lines"
   run_runner round
   [ "$status" -eq 0 ]
   every_label_is PASS line-limit
+
+  begin_case "growth past a quarter of the merge-base size fails, naming both sizes"
+  seq 1 501 >.gaia/scripts/grown.sh
+  vhf_commit "the script grown to 501 lines"
+  run_runner round
+  [ "$status" -eq 1 ]
+  has_line '^FAIL  line-limit \([0-9]+s\)$'
+  has '.gaia/scripts/grown.sh:1 authoring.harness.growth: The file grew from 400 to 501 lines'
 }
 
 # One fixture for both refusals: the dirty file is restored before HEAD is

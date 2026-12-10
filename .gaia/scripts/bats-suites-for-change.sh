@@ -3,9 +3,9 @@
 # Prints every bats suite that references a file the change edits or deletes,
 # one repo-relative path per line, sorted and de-duplicated: the change-selected
 # part of the suite set the verification runner (.gaia/tests/verify-harness.sh)
-# runs through bats5.sh, in the pre-merge "verify your own work" step and in each
-# audit round. In branch mode the runner subtracts this output from the
-# whole-tree-marked suites and runs it in full; round mode runs it alone.
+# runs through bats5.sh, in the pre-merge "verify your own work" step. In
+# branch mode the runner subtracts this output from the whole-tree-marked
+# suites and runs it in full.
 #
 # A suite is selected when it is itself a changed suite that still exists, or
 # when it contains a changed file's match text as a fixed string at an
