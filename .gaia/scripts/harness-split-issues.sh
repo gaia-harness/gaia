@@ -11,6 +11,12 @@
 # gets its `**Line count:**` body line set to the file's current length at this
 # commit, appended when the body has none.
 #
+# Concurrent runs can file one file twice, so after each filing the open issues
+# carrying its dedup key are listed: the lowest-numbered one is kept and gets the
+# line count, and every other is closed as a duplicate, its key line removed so
+# the dedup check never reads it as a declined finding. A list that lags both
+# runs' creates leaves the pair for the file's next crossing.
+#
 # Run it from a checkout of the default branch: file-tech-debt.sh refuses a
 # site in the diff of the tree holding it, and on the default branch that diff
 # is empty.
@@ -26,14 +32,16 @@
 #
 # Prints one line per file: `filed <n> <path>` or `matched <n> <path>`.
 # Exit 0 when every file ended filed or matched, 1 when any did not (the
-# filer's own outcome is printed) or the fitness check produced no report, 2
-# on a usage error.
+# filer's own outcome is printed), a duplicate reconcile failed, or the fitness
+# check produced no report, 2 on a usage error.
 
 set -euo pipefail
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 filer="$script_directory/file-tech-debt.sh"
 gaia_cli="${GAIA_CLI:-.gaia/cli/gaia}"
+# shellcheck source=/dev/null
+. "$script_directory/debt-list-lib.sh"
 
 die_usage() {
   printf 'harness-split-issues.sh: %s\n' "$1" >&2
@@ -103,6 +111,33 @@ set_line_count() {
   gh issue edit "$issue" --repo "$repo" --body-file "$body_file.new" >/dev/null
 }
 
+# close_duplicates <path> <filed>: sets `survivor` to the lowest-numbered open
+# issue carrying the path's dedup key (empty when none does) and closes the rest.
+# <filed> is the issue this run created, which the list may not show yet.
+survivor=""
+close_duplicates() {
+  local path="$1" filed="$2" key numbers duplicate body_file
+  key="<!-- gaia-debt-key: v1 class=holistic/unclassified path=$path line=1 -->"
+  survivor=""
+  gaia_debt_list_read "$repo" open "$work_directory/open.json" || return 1
+  numbers="$(jq -r --arg key "$key" --arg filed "$filed" '
+    [.[] | select(.body | split("\n") | map(rtrimstr("\r")) | index($key)) | .number]
+    + (if $filed == "" then [] else [$filed | tonumber] end) | unique | .[]
+  ' "$work_directory/open.json")" || return 1
+  for duplicate in $numbers; do
+    if [ -z "$survivor" ]; then
+      survivor="$duplicate"
+      continue
+    fi
+    gh issue close "$duplicate" --repo "$repo" --reason "not planned" \
+      --comment "duplicate of #$survivor" >/dev/null || return 1
+    body_file="$work_directory/duplicate-$duplicate.md"
+    gh issue view "$duplicate" --repo "$repo" --json body --jq .body >"$body_file" || return 1
+    grep -vF -- "$key" "$body_file" >"$body_file.new" || true
+    gh issue edit "$duplicate" --repo "$repo" --body-file "$body_file.new" >/dev/null || return 1
+  done
+}
+
 status=0
 milestone=""
 while IFS= read -r path; do
@@ -123,9 +158,11 @@ while IFS= read -r path; do
     audience: "maintainer"
   }' >"$finding"
   outcome="$(bash "$filer" file --finding "$finding" --outcome-file "$work_directory/outcomes.jsonl" --repo "$repo")" || true
+  filed=""
   case "$outcome" in
     "filed "*)
       issue="${outcome#filed }"
+      filed="$issue"
       [ -n "$milestone" ] || milestone="$(highest_open_milestone "$path")"
       if [ -n "$milestone" ]; then
         gh issue edit "$issue" --repo "$repo" --milestone "$milestone" >/dev/null
@@ -138,6 +175,14 @@ while IFS= read -r path; do
       continue
       ;;
   esac
+  if ! close_duplicates "$path" "$filed"; then
+    printf 'harness-split-issues.sh: %s: could not reconcile duplicate split issues\n' "$path" >&2
+    status=1
+  fi
+  if [ -n "$survivor" ] && [ "$survivor" != "$issue" ]; then
+    issue="$survivor"
+    outcome="matched $survivor"
+  fi
   set_line_count "$issue" "$path"
   printf '%s %s\n' "$outcome" "$path"
 done < <(jq -r '.findings[] | select(.rule_id | startswith("authoring.harness.")) | .file' "$report" | sort -u)

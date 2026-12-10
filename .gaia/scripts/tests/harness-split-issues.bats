@@ -20,7 +20,7 @@ setup() {
   SCRIPTS="$BATS_TEST_TMPDIR/scripts"
   WORK_REPO="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$STUB" "$SCRIPTS" "$WORK_REPO/.gaia/hooks" "$BATS_TEST_TMPDIR/bin"
-  cp "$REAL_ROOT/.gaia/scripts/harness-split-issues.sh" "$SCRIPTS/"
+  cp "$REAL_ROOT/.gaia/scripts/harness-split-issues.sh" "$REAL_ROOT/.gaia/scripts/debt-list-lib.sh" "$SCRIPTS/"
   export STUB_DIR="$STUB"
   export GAIA_CLI="$BATS_TEST_TMPDIR/bin/gaia"
 
@@ -44,6 +44,9 @@ CLI
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIR/gh-log"
 case "$*" in
+  "api --paginate repos/owner/name/issues?labels=tech-debt&state=open"*)
+    [ ! -e "$STUB_DIR/open.json" ] || cat "$STUB_DIR/open.json"
+    ;;
   "api repos/owner/name/milestones"*)
     [ -z "${STUB_MILESTONE_READ_FAILS:-}" ] || exit 1
     printf '%b' "${STUB_MILESTONES-2.4.0\n2.10.0\n2.9.1\nBacklog\n}"
@@ -101,6 +104,27 @@ write_report() {
   head_commit="$(git rev-parse --short HEAD)"
   [ "$(cat "$STUB/edited-41")" = "$(printf 'Body text.\n\n**Line count:** `.gaia/hooks/grown.sh` is 420 lines at %s.' "$head_commit")" ]
   [ "$(cat "$STUB/edited-7")" = "$(printf 'Intro.\n**Line count:** `.gaia/hooks/doubled.sh` is 600 lines at %s.\nTail.' "$head_commit")" ]
+}
+
+@test "a file with two open split issues keeps the lower-numbered one and closes the higher" {
+  jq -n '{findings: [{rule_id: "authoring.harness.max-lines", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning"}]}' >"$STUB/report.json"
+  printf 'filed 52\n' >"$STUB/answer-grown.sh"
+  local key='<!-- gaia-debt-key: v1 class=holistic/unclassified path=.gaia/hooks/grown.sh line=1 -->'
+  local other_key='<!-- gaia-debt-key: v1 class=holistic/unclassified path=.gaia/hooks/doubled.sh line=1 -->'
+  jq -n --arg key "$key" --arg other "$other_key" \
+    '[{number: 52, body: ($key + "\nSecond.")}, {number: 41, body: ($key + "\nFirst.")}, {number: 3, body: $other}]' >"$STUB/open.json"
+  printf 'First.\n' >"$STUB/body-41"
+  printf '%s\nSecond.\n' "$key" >"$STUB/body-52"
+
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$output" = 'matched 41 .gaia/hooks/grown.sh' ]
+
+  grep -qx 'issue close 52 --repo owner/name --reason not planned --comment duplicate of #41' "$STUB/gh-log"
+  [ "$(grep -c '^issue close ' "$STUB/gh-log")" -eq 1 ]
+  grep -qF -- '**Line count:** `.gaia/hooks/grown.sh` is 420 lines' "$STUB/edited-41"
+  # The closed duplicate drops its key, so the dedup check cannot match it later.
+  [ "$(cat "$STUB/edited-52")" = 'Second.' ]
 }
 
 @test "any outcome other than filed or matched fails the run and edits nothing for that file" {
@@ -205,7 +229,7 @@ GIT
   chmod +x "$BATS_TEST_TMPDIR/bin/git"
 
   mkdir -p "$WORK_REPO/.gaia/scripts"
-  cp "$SCRIPTS/harness-split-issues.sh" "$SCRIPTS/file-tech-debt.sh" "$WORK_REPO/.gaia/scripts/"
+  cp "$SCRIPTS/harness-split-issues.sh" "$SCRIPTS/file-tech-debt.sh" "$SCRIPTS/debt-list-lib.sh" "$WORK_REPO/.gaia/scripts/"
   write_report
   printf 'filed 41\n' >"$STUB/answer-grown.sh"
   printf 'matched 7\n' >"$STUB/answer-doubled.sh"
