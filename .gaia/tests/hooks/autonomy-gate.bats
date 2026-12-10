@@ -755,8 +755,8 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   [ "$(scan_deadline_value "$slow/.claude/hooks/autonomy-gate.sh")" = 0 ]
   # A deadline of 0 alone races the kill against a scan that finishes in
   # milliseconds; the slept scan cannot finish before the watchdog fires.
-  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (sleep 2; gaia_autonomy_bash_gate /' "$slow/.claude/hooks/autonomy-gate.sh"
-  grep -qF '(sleep 2; gaia_autonomy_bash_gate ' "$slow/.claude/hooks/autonomy-gate.sh"
+  sed -i.bak 's/^  (gaia_autonomy_cleared /  (sleep 2; gaia_autonomy_cleared /' "$slow/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(sleep 2; gaia_autonomy_cleared ' "$slow/.claude/hooks/autonomy-gate.sh"
   switch_on
   echo "case: the real hook lets a read of a protected path through"
   bash_call 'cat .claude/hooks/x.sh'
@@ -776,8 +776,8 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$crashing/.gaia/"
   # The scan child exits 1 at once: no kill, far inside the real deadline, and
   # no output, which would read as an allow if the failure were not denied.
-  sed -i.bak 's/^  (gaia_autonomy_bash_gate /  (exit 1; gaia_autonomy_bash_gate /' "$crashing/.claude/hooks/autonomy-gate.sh"
-  grep -qF '(exit 1; gaia_autonomy_bash_gate ' "$crashing/.claude/hooks/autonomy-gate.sh"
+  sed -i.bak 's/^  (gaia_autonomy_cleared /  (exit 1; gaia_autonomy_cleared /' "$crashing/.claude/hooks/autonomy-gate.sh"
+  grep -qF '(exit 1; gaia_autonomy_cleared ' "$crashing/.claude/hooks/autonomy-gate.sh"
   [ "$(scan_deadline_value "$crashing/.claude/hooks/autonomy-gate.sh")" -gt 0 ]
   switch_on
   call Bash '{"command":"cat .claude/hooks/x.sh"}' "$MAIN" "$crashing/.claude/hooks/autonomy-gate.sh"

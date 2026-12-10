@@ -99,16 +99,17 @@ gaia_rate_limits_guard_runs_write() {
 # spelling after a blank or separator counts wherever it stands.
 gaia_rate_limits_guard_sets_config_dir() {
   local sets_re='(^|[[:space:];&|(])CLAUDE_CONFIG_DIR=' script_re='rate-limits\.sh([[:space:]"'\'';|&)<>]|$)'
-  local segments segment word command_seen
+  local segment word command_seen
+  local -a segments
   [[ "$1" =~ $sets_re ]] && [[ "$1" =~ $script_re ]] || return 1
   shell_scan "$1"
   [ "$SCAN_SOUND" -eq 1 ] || return 0
-  # A split without the `.` line tr leaves alone did not run, and counts.
-  segments=$(printf '%s\n.' "$SCAN_BARE" | LC_ALL=C tr ';&|()`' '\n') || return 0
-  [[ "$segments" == *$'\n.' ]] || return 0
-  while IFS= read -r segment; do
+  gaia_safe_read_fields "$SCAN_BARE" $';&|()`\n'
+  segments=(${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"})
+  for segment in ${segments[@]+"${segments[@]}"}; do
     command_seen=''
-    for word in $segment; do
+    gaia_safe_read_words "$segment"
+    for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
       case "$command_seen" in
         '')
           case "$word" in
@@ -121,7 +122,7 @@ gaia_rate_limits_guard_sets_config_dir() {
         sets) [[ $word == CLAUDE_CONFIG_DIR=* ]] && return 0 ;;
       esac
     done
-  done < <(printf '%s\n' "${segments%$'\n.'}")
+  done
   return 1
 }
 

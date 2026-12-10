@@ -4,16 +4,18 @@
 # gaia_bash_command_writes_target walks the command's tokens and, for each
 # recognised write shape, hands the named target to a caller-supplied predicate.
 # The shapes: an output redirect (> or >>, spaced or glued to the target), every
-# token after tee or sponge, sed carrying -i (with or without a macOS '' backup
-# suffix), and the last non-flag, non-redirect token after cp or mv (the
-# destination). A quoted run is rejoined so a path with a space reaches the
-# predicate whole.
+# token after a program in write-programs.sh's GAIA_WRITE_OPERAND_PROGRAMS, a
+# program in its GAIA_WRITE_IN_PLACE_PROGRAMS carrying -i (with or without a
+# macOS '' backup suffix), and the last non-flag, non-redirect token after cp
+# or mv (the destination). A quoted run is rejoined so a path with a space
+# reaches the predicate whole.
 #
 # It is best-effort and biased toward allowing on ambiguity: Bash vectors are
 # unbounded, so a shape it does not recognise passes. A command it cannot read
-# in full (a here-string bash 3.2 could not write to a temp file) is no
-# ambiguity: gaia_bash_command_writes_target reports a write without calling
-# the predicate, so each guard treats it as a protected write. Every PreToolUse
+# in full (a read safe-read.sh reports unread, or a helper file that did not
+# load) is no ambiguity: gaia_bash_command_writes_target reports a write
+# without calling the predicate, so each guard treats it as a protected write.
+# Every PreToolUse
 # guard that sources it (grep the hooks for this file's name) gets a shape
 # added here.
 #
@@ -26,6 +28,11 @@
 
 [ -n "${GAIA_BASH_WRITE_TARGET_SH:-}" ] && return 0
 GAIA_BASH_WRITE_TARGET_SH=1
+
+# shellcheck source=safe-read.sh
+type gaia_safe_read_lines >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
+# shellcheck source=write-programs.sh
+[ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || . "${BASH_SOURCE[0]%/*}/write-programs.sh" 2>/dev/null
 
 # Print the token with one matching pair of surrounding quotes removed.
 gaia_write_target_strip_quotes() {
@@ -62,7 +69,9 @@ gaia_write_target_join_quoted() {
     while [ "$stop" -lt "$total" ]; do
       word="${words[$stop]}"
       current="${current:+$current }$word"
-      position=0
+      # Only a quote character changes the quote state: skip the walk without one.
+      position=${#word}
+      case "$word" in *[\"\']*) position=0 ;; esac
       while [ "$position" -lt "${#word}" ]; do
         character="${word:$position:1}"
         if [ -z "$quote" ]; then
@@ -116,7 +125,8 @@ gaia_write_target_ends_statement() {
 gaia_write_target_tokenize_line() {
   local line_tokens word bare
   [ "$GAIA_WRITE_TARGET_CARRY" = 1 ] || GAIA_WRITE_TARGET_QUOTE=""
-  read -r -a line_tokens <<<"$1" || GAIA_WRITE_TARGET_UNREAD=1
+  gaia_safe_read_words "$1" || GAIA_WRITE_TARGET_UNREAD=1
+  line_tokens=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
   gaia_write_target_join_quoted ${line_tokens[@]+"${line_tokens[@]}"}
   for word in ${GAIA_WRITE_TARGET_JOINED[@]+"${GAIA_WRITE_TARGET_JOINED[@]}"}; do
     bare="$word"
@@ -146,9 +156,14 @@ gaia_write_target_tokenize_line() {
 # statement, so its line joins the next one before the ';' can end a walk short
 # of a destination on the continuation. Fills the caller's tokens array.
 gaia_write_target_tokenize_command() {
-  local line continued="" read_ran=0
-  while IFS= read -r line || [ -n "$line" ]; do
-    read_ran=1
+  local line continued=""
+  local -a command_lines
+  gaia_safe_read_lines "$1" || {
+    GAIA_WRITE_TARGET_UNREAD=1
+    return 0
+  }
+  command_lines=("${GAIA_SAFE_LINES[@]}")
+  for line in "${command_lines[@]}"; do
     line="$continued$line"
     continued=""
     case "$line" in
@@ -159,10 +174,7 @@ gaia_write_target_tokenize_command() {
         ;;
     esac
     gaia_write_target_tokenize_line "$line"
-  done <<<"$1"
-  # A here-string always yields a line, so a body that never ran is one that
-  # could not be written.
-  [ "$read_ran" -eq 1 ] || GAIA_WRITE_TARGET_UNREAD=1
+  done
   [ -z "$continued" ] || gaia_write_target_tokenize_line "$continued"
 }
 
@@ -172,8 +184,10 @@ gaia_write_target_tokenize_command() {
 gaia_bash_command_writes_target() {
   local command_line="$1" predicate="$2"
   local tokens=() token_count i j token next target
-  local following_token destination has_i found
+  local following_token destination has_i found shape
 
+  [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || return 0
+  local in_place="^($GAIA_WRITE_IN_PLACE_PROGRAMS)\$" operand="^($GAIA_WRITE_OPERAND_PROGRAMS)\$"
   GAIA_WRITE_TARGET_CARRY=1
   GAIA_WRITE_TARGET_QUOTE=""
   GAIA_WRITE_TARGET_UNREAD=0
@@ -183,6 +197,7 @@ gaia_bash_command_writes_target() {
     GAIA_WRITE_TARGET_CARRY=0
     tokens=()
     gaia_write_target_tokenize_command "$command_line"
+    [ "$GAIA_WRITE_TARGET_UNREAD" -eq 0 ] || return 0
   fi
   token_count=${#tokens[@]}
 
@@ -190,18 +205,33 @@ gaia_bash_command_writes_target() {
   while [ "$i" -lt "$token_count" ]; do
     token="${tokens[$i]}"
 
+    # The token's shape, named apart from the token, so a token that spells a
+    # shape's name is read as the word it is.
+    shape=other
     case "$token" in
-      '>' | '>>')
+      '>' | '>>') shape=redirect ;;
+      '>'*) shape=glued-redirect ;;
+      cp | mv) shape=copy ;;
+      *)
+        if [[ "$token" =~ $operand ]]; then
+          shape=operand
+        elif [[ "$token" =~ $in_place ]]; then
+          shape=in-place
+        fi
+        ;;
+    esac
+    case "$shape" in
+      redirect)
         next="${tokens[$((i + 1))]:-}"
         "$predicate" "$next" && return 0
         ;;
-      '>'*)
+      glued-redirect)
         # No space after > or >>: operator and target land in one token.
         target="${token#>>}"
         target="${target#>}"
         "$predicate" "$target" && return 0
         ;;
-      tee | sponge)
+      operand)
         j=$((i + 1))
         while [ "$j" -lt "$token_count" ]; do
           following_token="${tokens[$j]}"
@@ -210,7 +240,7 @@ gaia_bash_command_writes_target() {
           j=$((j + 1))
         done
         ;;
-      sed)
+      in-place)
         has_i=0
         found=0
         j=$((i + 1))
@@ -223,7 +253,7 @@ gaia_bash_command_writes_target() {
         done
         [ "$has_i" -eq 1 ] && [ "$found" -eq 1 ] && return 0
         ;;
-      cp | mv)
+      copy)
         destination=""
         j=$((i + 1))
         while [ "$j" -lt "$token_count" ]; do

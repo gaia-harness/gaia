@@ -274,19 +274,22 @@ _gaia_autonomy_glob_word_gate() {
 # text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
 # uses: a redirect target, or any word beside a write verb outside quotes; on an
 # unsound reading, any blank-separated word when the text holds any write
-# spelling or the write scan cannot run. A target list it cannot read (a
-# here-string bash 3.2 could not write to a temp file; a here-string always
-# yields a line) sets _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
+# spelling or the write scan cannot run. A target list safe-read.sh cannot
+# read sets _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
 _gaia_autonomy_statement_gate() {
-  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words read_ran=0
+  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words
+  local -a targets
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
-    while IFS= read -r target; do
-      read_ran=1
-      [ -n "$target" ] || continue
-      ! "$predicate" "$target" || "$deny"
-    done <<<"$SCAN_TARGETS"
-    [ "$read_ran" -eq 1 ] || _GAIA_AUTONOMY_UNREAD=1
+    if gaia_safe_read_lines "$SCAN_TARGETS"; then
+      targets=("${GAIA_SAFE_LINES[@]}")
+      for target in "${targets[@]}"; do
+        [ -n "$target" ] || continue
+        ! "$predicate" "$target" || "$deny"
+      done
+    else
+      _GAIA_AUTONOMY_UNREAD=1
+    fi
     if has_write_verb "$SCAN_BARE"; then
       for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
         ! "$predicate" "$word" || "$deny"

@@ -34,11 +34,11 @@ _gaia_autonomy_plain_assignments() {
   _GAIA_AUTONOMY_ASSIGNED_NAMES=()
   _GAIA_AUTONOMY_ASSIGNED_VALUES=()
   _GAIA_AUTONOMY_ASSIGNED_APPENDS=()
-  # A failed read is a here-string bash 3.2 could not write to a temp file.
-  read -ra words <<<"$1" || {
+  gaia_safe_read_words "$1" || {
     _GAIA_AUTONOMY_UNREAD=1
     return 1
   }
+  words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
   [ "${#words[@]}" -gt 0 ] || return 1
   for word in ${words[@]+"${words[@]}"}; do
     [[ "$word" =~ $_GAIA_AUTONOMY_PLAIN_ASSIGNMENT_REGEX ]] || return 1
@@ -192,9 +192,9 @@ _gaia_autonomy_bind() {
 # assigned name is left to the raw reading, so a read beside a write gains a
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
-# of its own and is expanded), with `read -a` so nothing globs. Past the
-# bound-value cap, when _gaia_autonomy_expansions declines a word, or when the
-# split's here-string cannot be written, it stops
+# of its own and is expanded), with globbing off. Past the
+# bound-value cap, when _gaia_autonomy_expansions declines a word, or when
+# safe-read.sh cannot run the split, it stops
 # reading (each <predicate> call may fork, and the hook must finish inside its
 # 10 s timeout) and returns 1, leaving the unverified refusal to the caller,
 # whose later readings run first so a protected write one of them sees gets
@@ -204,7 +204,8 @@ _gaia_autonomy_assigned_values_gate() {
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
   local -a words candidates
   has_write_spelling "$text" || return 0
-  read -ra words <<<"${text//[$separators]/ }" || return 1
+  gaia_safe_read_words "${text//[$separators]/ }" || return 1
+  words=(${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"})
   _GAIA_AUTONOMY_BOUND_NAMES=()
   _GAIA_AUTONOMY_BOUND_VALUES=()
   _GAIA_AUTONOMY_EXPANSION_TOTAL=0

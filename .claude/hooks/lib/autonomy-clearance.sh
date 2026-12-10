@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# The autonomy gate's clearance: an early allow, ahead of the Bash arm
+# (gaia_autonomy_bash_gate, autonomy-statements.sh), for a command no deny
+# path of that arm can fire on. The arm reads a command statement by
+# statement, binding and expanding every plain assignment, which on bash 3.2
+# costs seconds on a long text that writes nothing. Sourced by autonomy-gate.sh
+# after the arm's libraries, whose detectors it calls; defines functions and
+# does no work at source time.
+#
+#   gaia_autonomy_cleared <command>
+#
+# rc 0 only when _gaia_autonomy_clearance, run in a subshell, prints exactly
+# CLEAR, which it does as its last act. A detector that reports a write, a
+# read the primitive (safe-read.sh) reports unread, an unset variable, a
+# missing function or a crash leaves no token, and the caller runs the full
+# arm: a case this file misses costs a refusal, never an allow.
+#
+# CLEARANCE. Both of these hold, on the command text exactly as the arm
+# receives it:
+#
+#   C1, no write in the text. has_write_spelling finds nothing; every
+#       shell_scan redirect target and every gaia_bash_command_writes_target
+#       operand is the literal /dev/null; and has_write_verb finds nothing in
+#       shell_scan's bare text.
+#   C2, no write assembled by an expansion. For every name the text assigns
+#       (NAME= or NAME+=, anywhere), each `$NAME` and `${NAME}` has a blank, a
+#       separator, a quote or the text's edge on each side. Every value the
+#       arm's binder could give the name (each assignment's value, also cut at
+#       each `;`, `&` or `|`, and each `+=` value appended to every earlier one,
+#       up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES) is non-empty, starts with no
+#       `-`, ends with no `=`, holds no quote or backslash, names no assigned
+#       name, has a last path segment outside write-programs.sh's sets, and
+#       passes C1 on its own.
+#
+# WHY THIS IS NEVER WEAKER THAN THE ARM. The arm denies only through a write
+# a detector finds: in the text, in a statement after the binder expands it,
+# or in an assigned value its whole-text reading checks, which runs only when
+# has_write_spelling finds a write in the text. C1 runs every one of those
+# detectors on the text with a predicate that accepts any operand but
+# /dev/null, which names no guarded spelling and so is never a path the arm's
+# predicate accepts. No detector pattern holds a quote, and the value holds
+# none, so a match the expansion could add either lies inside the value, which
+# C1 on the value rules out, or crosses a blank or separator beside it, where
+# it needs the value to be a write program, an in-place or inline-code flag,
+# or an empty word closing the gap between the two, all refused. A value
+# ending in `=` would open a quote that follows it for
+# gaia_write_target_join_quoted, regrouping the words after it; a `$` in the
+# value could carry another assigned name in. So the expanded statements hold
+# no write a detector finds either.
+#
+# The heredoc view the arm applies (gaia_verb_arm_view) is not applied here: it
+# masks only the body of a heredoc read into a file by `cat >` or `tee`, a
+# write C1 already refuses, so reading the raw text costs nothing in clearance
+# and only ever refuses more.
+#
+# Bash 3.2 compatible.
+
+# The characters that may stand beside an expansion C2 allows, quotes apart.
+_GAIA_AUTONOMY_CLEARANCE_BOUNDARY=$' \t\n;&|()`<'
+
+# _gaia_autonomy_clearance_operand <word>: rc 0 for every operand but the
+# literal /dev/null, the one operand C1 lets stand, and only while it names no
+# guarded spelling.
+_gaia_autonomy_clearance_operand() {
+  [ "$(gaia_write_target_strip_quotes "${1-}")" = /dev/null ] || return 0
+  gaia_autonomy_names_guarded_spelling /dev/null
+}
+
+# _gaia_autonomy_clearance_finds_none <detector> [argument...]: rc 0 only when
+# the detector returns exactly 1, its "no write". Any other status (a write, a
+# detector that is not defined, a crash) is not a clearance.
+_gaia_autonomy_clearance_finds_none() {
+  local status=0
+  "$@" || status=$?
+  [ "$status" -eq 1 ]
+}
+
+# _gaia_autonomy_clearance_reads_only <text>: rc 0 when C1 holds for the text.
+_gaia_autonomy_clearance_reads_only() {
+  local target
+  _gaia_autonomy_clearance_finds_none has_write_spelling "$1" || return 1
+  _gaia_autonomy_clearance_finds_none gaia_bash_command_writes_target "$1" _gaia_autonomy_clearance_operand || return 1
+  shell_scan "$1" || return 1
+  gaia_safe_read_lines "$SCAN_TARGETS" || return 1
+  for target in "${GAIA_SAFE_LINES[@]}"; do
+    [ -z "$target" ] || _gaia_autonomy_clearance_finds_none _gaia_autonomy_clearance_operand "$target" || return 1
+  done
+  _gaia_autonomy_clearance_finds_none has_write_verb "$SCAN_BARE"
+}
+
+# _gaia_autonomy_clearance_is_boundary <character> [quotes]: rc 0 when the
+# character may stand beside an expansion (the start or end of the text when
+# empty); with a second argument, a quote counts too.
+_gaia_autonomy_clearance_is_boundary() {
+  [ -n "$1" ] || return 0
+  case "$_GAIA_AUTONOMY_CLEARANCE_BOUNDARY" in *"$1"*) return 0 ;; esac
+  [ -n "${2-}" ] || return 1
+  case "$1" in \" | \') return 0 ;; esac
+  return 1
+}
+
+# _gaia_autonomy_clearance_whole_words <text> <reference>: rc 0 when every
+# occurrence of the reference (`$NAME` not followed by a name character, or
+# `${NAME}`) stands as a whole word. It walks one line at a time: on bash 3.2
+# each pattern cut below costs time in proportion to the string, and a newline
+# is a boundary, so a line's edge reads as the text's edge does.
+_gaia_autonomy_clearance_whole_words() {
+  local line reference="$2"
+  case "$1" in *"$reference"*) ;; *) return 0 ;; esac
+  gaia_safe_read_lines "$1" || return 1
+  for line in "${GAIA_SAFE_LINES[@]}"; do
+    case "$line" in *"$reference"*) _gaia_autonomy_clearance_whole_words_in_line "$line" "$reference" || return 1 ;; esac
+  done
+}
+
+_gaia_autonomy_clearance_whole_words_in_line() {
+  local rest="$1" reference="$2" before previous='' next
+  while [[ "$rest" == *"$reference"* ]]; do
+    before="${rest%%"$reference"*}"
+    rest="${rest#*"$reference"}"
+    [ -z "$before" ] || previous="${before:${#before}-1:1}"
+    next="${rest:0:1}"
+    if [ "${reference:1:1}" = '{' ] || [[ "$next" != [A-Za-z0-9_] ]]; then
+      _gaia_autonomy_clearance_is_boundary "$previous" quotes || return 1
+      _gaia_autonomy_clearance_is_boundary "$next" quotes || return 1
+    fi
+    previous="${reference:${#reference}-1:1}"
+  done
+}
+
+# _gaia_autonomy_clearance_value_admitted <value>: rc 0 when one bound value
+# meets C2's value conditions, the assigned names read from
+# _GAIA_AUTONOMY_CLEARANCE_NAMES.
+_gaia_autonomy_clearance_value_admitted() {
+  local value="$1" name programs
+  [ -n "$value" ] || return 1
+  case "$value" in -* | *= | *\"* | *\'* | *\\*) return 1 ;; esac
+  for name in "${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"; do
+    case "$value" in *"\$$name"* | *"\${$name"*) return 1 ;; esac
+  done
+  [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_INTERPRETER_PROGRAMS:-}" ] &&
+    [ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || return 1
+  programs="^($GAIA_WRITE_IN_PLACE_PROGRAMS|$GAIA_WRITE_INTERPRETER_PROGRAMS|$GAIA_WRITE_OPERAND_PROGRAMS)\$"
+  ! [[ "${value##*/}" =~ $programs ]] || return 1
+  _gaia_autonomy_clearance_reads_only "$value"
+}
+
+# _gaia_autonomy_clearance_bind <name> <value> <append>: record one more value
+# the binder could give the name, and for `+=` that value appended to every
+# value the name already holds. rc 1 past the bound-value cap.
+_gaia_autonomy_clearance_bind() {
+  local name="$1" value="$2" index count=${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}
+  if [ "$3" = 1 ]; then
+    for ((index = 0; index < count; index++)); do
+      [ "${_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[index]}" = "$name" ] || continue
+      _GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}]="$name"
+      _GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[${#_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}]="${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[index]}$value"
+    done
+  fi
+  _GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}]="$name"
+  _GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[${#_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}]="$value"
+  [ "${#_GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES[@]}" -le "$_GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES" ]
+}
+
+# _gaia_autonomy_clearance_assignments <text>: fill the bound names and values
+# with every assignment the binder could read in the text: one starting a
+# blank-separated word or following a `;`, `&` or `|` inside one, its value
+# taken whole and cut at each such separator. rc 1 past the cap.
+_gaia_autonomy_clearance_assignments() {
+  local word rest value cut name append known
+  local assignment='^([A-Za-z_][A-Za-z0-9_]*)(\+?)=(.*)$'
+  _GAIA_AUTONOMY_CLEARANCE_NAMES=()
+  _GAIA_AUTONOMY_CLEARANCE_BOUND_NAMES=()
+  _GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES=()
+  gaia_safe_read_all_words "$1" || return 1
+  for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
+    [[ "$word" == *=* ]] || continue
+    rest="$word"
+    while :; do
+      if [[ "$rest" =~ $assignment ]]; then
+        name="${BASH_REMATCH[1]}"
+        append=0
+        [ -z "${BASH_REMATCH[2]}" ] || append=1
+        value="${BASH_REMATCH[3]}"
+        known=0
+        for cut in "${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}"; do
+          [ "$cut" != "$name" ] || known=1
+        done
+        [ "$known" -eq 1 ] || _GAIA_AUTONOMY_CLEARANCE_NAMES[${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}]="$name"
+        _gaia_autonomy_clearance_bind "$name" "$value" "$append" || return 1
+        cut="$value"
+        while [[ "$cut" == *[\;\&\|]* ]]; do
+          cut="${cut%[;&|]*}"
+          _gaia_autonomy_clearance_bind "$name" "$cut" "$append" || return 1
+        done
+      fi
+      [[ "$rest" == *[\;\&\|]* ]] || break
+      rest="${rest#*[;&|]}"
+    done
+  done
+}
+
+# _gaia_autonomy_clearance <command>: print CLEAR when the command meets C1
+# and C2, as the last thing it does; print nothing otherwise.
+_gaia_autonomy_clearance() {
+  local text="$1" name value
+  _gaia_autonomy_clearance_reads_only "$text" || return 0
+  _gaia_autonomy_clearance_assignments "$text" || return 0
+  for name in "${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]+"${_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}"}"; do
+    _gaia_autonomy_clearance_whole_words "$text" "\$$name" || return 0
+    _gaia_autonomy_clearance_whole_words "$text" "\${$name}" || return 0
+  done
+  for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
+    _gaia_autonomy_clearance_value_admitted "$value" || return 0
+  done
+  printf 'CLEAR'
+}
+
+gaia_autonomy_cleared() {
+  local token
+  token=$(set -u; _gaia_autonomy_clearance "$1" 2>/dev/null) || return 1
+  [ "$token" = CLEAR ]
+}

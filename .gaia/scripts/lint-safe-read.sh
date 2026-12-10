@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# lint-safe-read.sh: flag a read on the autonomy gate's clearance path, or in
+# the write readings it relies on, that can fail and still look like an empty
+# result. Run it from the repo root: `bash .gaia/scripts/lint-safe-read.sh`.
+#
+# Exit 0 when clean; 1 with a file:line report on any hit, or when a file the
+# list below names is missing, so a rename cannot shrink the scan to nothing.
+# gaia:maintainer-only:start
+#
+# Enforced by the sibling bats suite .gaia/scripts/tests/lint-safe-read.bats,
+# and folded into .gaia/tests/shell-lint.sh so every shell-lint caller runs it.
+# gaia:maintainer-only:end
+#
+# Why: each caller of these files reads "nothing found" as "no write" and
+# allows. A here-string bash 3.2 cannot write to its temp file reads no line; a
+# `tr` or process substitution that fails prints nothing; a jq read with a
+# fallback assignment turns "could not read" into an empty value. Every read
+# here goes through .claude/hooks/lib/safe-read.sh instead, which reports
+# "could not read" apart from an empty result.
+#
+# The shapes it bans, on any line that is not a full-line comment:
+#   - a here-string, `<<<`
+#   - a pipe into `tr`
+#   - a loop fed by process substitution, `done < <(`
+#   - a jq read whose failure assigns a fallback: `jq ... || name=`, the value
+#     empty, '', "" or null
+#
+# Honest limit: it reads lines, not shell. A banned shape split across a line
+# continuation, or spelled through a variable command word, passes; a trailing
+# comment that mentions one is a hit, which costs a rewording, never an allow.
+
+set -euo pipefail
+
+# The files the clearance path reads through, repo-relative.
+files=(
+  .claude/hooks/lib/autonomy-clearance.sh
+  .claude/hooks/lib/autonomy-statements.sh
+  .claude/hooks/lib/autonomy-assignments.sh
+  .claude/hooks/lib/audit-loop-write-scan.sh
+  .claude/hooks/lib/bash-write-target.sh
+  .claude/hooks/lib/write-programs.sh
+  .claude/hooks/lib/safe-read.sh
+  .claude/hooks/lib/rate-limits-guard.sh
+  .claude/hooks/lib/jq-availability.sh
+  .claude/hooks/lib/hook-payload.sh
+  .gaia/scripts/autonomy-lib.sh
+)
+
+here_string='<<<'
+tr_pipe='\|[[:space:]]*(LC_ALL=[^[:space:]]+[[:space:]]+)?tr([[:space:]]|$)'
+process_substitution_loop='done[[:space:]]*<[[:space:]]*<\('
+jq_fallback="(^|[^A-Za-z0-9_])jq([^A-Za-z0-9_]|$).*\\|\\|[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=(''|\"\"|null)?([[:space:];)]|$)"
+banned="$here_string|$tr_pipe|$process_substitution_loop|$jq_fallback"
+
+status=0
+for file in "${files[@]}"; do
+  if [ ! -f "$file" ]; then
+    printf 'lint-safe-read: %s is missing; update the list in this script when a file moves\n' "$file" >&2
+    status=1
+    continue
+  fi
+  line_number=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line_number=$((line_number + 1))
+    [[ ! "$line" =~ ^[[:space:]]*# ]] || continue
+    if [[ "$line" =~ $banned ]]; then
+      printf '%s:%s: %s\n' "$file" "$line_number" "$line"
+      status=1
+    fi
+  done <"$file"
+done
+
+if [ "$status" -ne 0 ]; then
+  printf 'lint-safe-read: a read above can fail and look empty; read through .claude/hooks/lib/safe-read.sh\n' >&2
+  exit 1
+fi
+printf 'lint-safe-read: clean (%s files)\n' "${#files[@]}"

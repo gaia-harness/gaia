@@ -36,7 +36,9 @@
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's
-# copy of a protected file is protected too. A Bash command is read one
+# copy of a protected file is protected too. A Bash or Monitor command
+# lib/autonomy-clearance.sh clears (no write in its text, and none an expansion
+# can assemble) is allowed unread; any other is read one
 # statement at a time (lib/autonomy-statements.sh), each with the scan
 # block-audit-loop-write.sh uses (a redirect into the path, or a write verb
 # outside quotes in the statement naming it; on an unsound reading, any write
@@ -158,10 +160,13 @@ _gate_conflict_libraries='
 .claude/hooks/lib/autonomy-guarded-spellings.sh
 .claude/hooks/lib/jq-availability.sh
 .claude/hooks/lib/hook-payload.sh
+.claude/hooks/lib/safe-read.sh
+.claude/hooks/lib/write-programs.sh
 .claude/hooks/lib/audit-loop-write-scan.sh
 .claude/hooks/lib/bash-write-target.sh
 .claude/hooks/lib/autonomy-statements.sh
 .claude/hooks/lib/autonomy-assignments.sh
+.claude/hooks/lib/autonomy-clearance.sh
 .gaia/scripts/main-root-lib.sh
 .gaia/scripts/audit-loop-state-lib.sh
 '
@@ -402,8 +407,9 @@ deny_unverified() {
 # load, keeps the refusal the gate's own actionable one.
 AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 
-# bash_gate_within_deadline: run the Bash arm's scan in a child and relay its
-# deny, or allow when it prints none. A child still running at the deadline is
+# bash_gate_within_deadline: run the clearance, then the Bash arm's scan on a
+# command it does not clear, in a child and relay its deny, or allow when it
+# prints none. A child still running at the deadline is
 # killed and the call denied; so is a child that
 # fails, since an unfinished scan has verified nothing. The child writes to a
 # file rather than to this hook's stdout, so a grandchild it leaves running
@@ -411,7 +417,8 @@ AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=6
 bash_gate_within_deadline() {
   local scan_output scan_process watchdog_process remaining_seconds scan_status=0
   scan_output=$(mktemp) || deny_unverified
-  (gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified) >"$scan_output" 2>/dev/null &
+  (gaia_autonomy_cleared "$GAIA_HOOK_COMMAND" ||
+    gaia_autonomy_bash_gate "$GAIA_HOOK_COMMAND" is_protected deny_protected deny_unverified) >"$scan_output" 2>/dev/null &
   scan_process=$!
   # A watchdog rather than a poll loop: wait returns the moment a faster scan
   # exits. The watchdog's streams go to /dev/null so the sleep it leaves
@@ -440,6 +447,7 @@ case "$GAIA_HOOK_TOOL_NAME" in
     load "$_gate_directory/lib/bash-write-target.sh" gaia_bash_command_writes_target
     load "$_gate_directory/lib/autonomy-statements.sh" gaia_autonomy_bash_gate
     load "$_gate_directory/lib/autonomy-assignments.sh" _gaia_autonomy_bind
+    load "$_gate_directory/lib/autonomy-clearance.sh" gaia_autonomy_cleared
     case "$GAIA_HOOK_TOOL_NAME" in
       NotebookEdit)
         target=$(printf '%s' "$payload" | jq -r '.tool_input["notebook_path"] // "" | strings' 2>/dev/null) ||

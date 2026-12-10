@@ -76,6 +76,8 @@ _autonomy_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_autonomy_library_directory" != "${BASH_SOURCE[0]}" ] || _autonomy_library_directory=.
 # shellcheck source=main-root-lib.sh
 . "$_autonomy_library_directory/main-root-lib.sh"
+# shellcheck source=../../.claude/hooks/lib/safe-read.sh
+. "$_autonomy_library_directory/../../.claude/hooks/lib/safe-read.sh"
 
 autonomy_file() {
   local main_root
@@ -217,7 +219,8 @@ autonomy_human_only_header() {
 
 autonomy_protected_globs() {
   local root="${1-}" file="$_autonomy_data_directory/autonomy-protected-paths.json"
-  local status=0 root_globs package_globs name package_path glob
+  local status=0 root_globs package_globs name package_path glob packages line output
+  local -a globs
   command -v jq >/dev/null 2>&1 || return 1
   local valid='def strings_only: type == "array" and length > 0 and all(.[]; type == "string" and length > 0);
     (.root | strings_only) and (.package | strings_only)'
@@ -228,13 +231,32 @@ autonomy_protected_globs() {
   . "$_autonomy_data_directory/../.claude/hooks/lib/gaia-packages.sh" 2>/dev/null || return 1
   gaia_packages_load "$root" || status=$?
   [ "$status" -eq 0 ] || return 1
-  printf '%s\n' "$root_globs"
-  while IFS=$'\t' read -r name package_path; do
+  packages=$(gaia_packages_list) || return 1
+  # Split in the shell (safe-read.sh): a read loop over a here-string that
+  # bash 3.2 cannot write reads no line, so the set would print short.
+  gaia_safe_read_lines "$package_globs"
+  globs=("${GAIA_SAFE_LINES[@]}")
+  gaia_safe_read_lines "$packages"
+  output="$root_globs"$'\n'
+  for line in "${GAIA_SAFE_LINES[@]}"; do
+    # As `IFS=$'\t' read -r name package_path` reads the line: tabs at either
+    # end dropped, the name up to the first tab, the path after the tabs that
+    # follow it.
+    line="${line#"${line%%[!$'\t']*}"}"
+    line="${line%"${line##*[!$'\t']}"}"
+    name="${line%%$'\t'*}"
+    package_path=''
+    case "$line" in *$'\t'*)
+      package_path="${line#*$'\t'}"
+      package_path="${package_path#"${package_path%%[!$'\t']*}"}"
+      ;;
+    esac
     [ -n "$name" ] && [ "$package_path" != . ] || continue
-    while IFS= read -r glob; do
-      printf '%s/%s\n' "$package_path" "$glob"
-    done <<<"$package_globs"
-  done <<<"$(gaia_packages_list)"
+    for glob in "${globs[@]}"; do
+      output="$output$package_path/$glob"$'\n'
+    done
+  done
+  printf '%s' "$output"
 }
 
 autonomy_relative_path() {
@@ -259,12 +281,13 @@ autonomy_relative_path() {
 
 autonomy_protected_match() {
   local path="${1-}" glob
-  while IFS= read -r glob; do
+  gaia_safe_read_lines "${2-}"
+  for glob in "${GAIA_SAFE_LINES[@]}"; do
     [ -n "$glob" ] || continue
     # shellcheck disable=SC2254 # the glob is a pattern on purpose
     case "$path" in
       $glob) return 0 ;;
     esac
-  done <<<"${2-}"
+  done
   return 1
 }
