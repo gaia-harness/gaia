@@ -10,7 +10,7 @@
 # parser suites. This is that something. The mark is the file tag
 # `installed-dependencies`; its pattern is the
 # verify_installed_dependencies_mark_pattern variable in
-# .gaia/tests/helpers/verify-harness-bats-lib.sh, read from there, never
+# .gaia/tests/helpers/bats-mark-patterns.sh, read from there, never
 # restated here.
 #
 # Scope: the suites some bats leg runs, which is the union of
@@ -123,10 +123,10 @@ if [ -z "${GAIA_AWK:-}" ] || [ "${GAIA_AWK_STATUS:-0}" != 0 ]; then
   exit 2
 fi
 
-# shellcheck source=.gaia/tests/helpers/verify-harness-bats-lib.sh
-. "$guard_directory/helpers/verify-harness-bats-lib.sh" 2>/dev/null
+# shellcheck source=.gaia/tests/helpers/bats-mark-patterns.sh
+. "$guard_directory/helpers/bats-mark-patterns.sh" 2>/dev/null
 if [ -z "${verify_installed_dependencies_mark_pattern:-}" ]; then
-  echo "installed-dependencies-mark-guard: the mark pattern did not load from $guard_directory/helpers/verify-harness-bats-lib.sh" >&2
+  echo "installed-dependencies-mark-guard: the mark pattern did not load from $guard_directory/helpers/bats-mark-patterns.sh" >&2
   exit 2
 fi
 

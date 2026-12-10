@@ -26,15 +26,39 @@ setup_file() {
 # Entry names only, so a live session's flush growing usage.jsonl changes
 # nothing. The dot-prefixed `.tmp.` names are the writers' temp files, which a
 # live session's flush or branch-memo save creates in the shared main checkout
-# mid-suite.
+# mid-suite. The `.lock.d` directories and `specs.lock` are the ledger and
+# sweep locks a live flush holds while it writes; a flush over a large ledger
+# holds them for longer the more loaded the machine is, so a snapshot taken
+# while one is held differs from one taken after with nothing wrong. In the
+# real directory other sessions also leave and reclaim dead-owner locks
+# mid-suite, so every `.lock.d` is ignored there; `list-dead-locks`, for a
+# directory only the test writes, lists one whose owner process has ended.
 telemetry_names() {
+  local entry_name
   [ -d "$1" ] || return 0
-  ls -A "$1" | { grep -vE '^\..*\.tmp\.' || true; } | LC_ALL=C sort
+  ls -A "$1" | { grep -vE '^\..*\.tmp\.|^specs\.lock$' || true; } | LC_ALL=C sort |
+    while IFS= read -r entry_name; do
+      case "$entry_name" in
+        *.lock.d)
+          [ "${2:-}" = list-dead-locks ] || continue
+          lock_is_in_use "$1/$entry_name" && continue
+          ;;
+      esac
+      printf '%s\n' "$entry_name"
+    done
+}
+
+# lock_is_in_use <lock directory>: its owner is running, or it is being taken or
+# released (no owner to read).
+lock_is_in_use() {
+  local owner=""
+  read -r owner 2>/dev/null <"$1/owner" || return 0
+  kill -0 "$owner" 2>/dev/null
 }
 
 assert_telemetry_names_unchanged() {
   local changes
-  changes="$(diff "$1" <(telemetry_names "$2"))" && return 0
+  changes="$(diff "$1" <(telemetry_names "$2" "${3:-}"))" && return 0
   printf 'telemetry names changed (< removed, > added):\n%s\n' "$changes"
   return 1
 }
@@ -171,14 +195,26 @@ binding_refs() { jq -r 'select(.kind == "binding") | .ref' "$TEL/usage.jsonl"; }
   has_line "  total (distinct segments): tokens 3,300  est. \$0.01"
 }
 
-@test "the telemetry-untouched check passes over a writer's temp file and a grown ledger" {
+@test "the telemetry-untouched check passes over a writer's temp file, a held lock and a grown ledger" {
   local stand_in="$BATS_TEST_TMPDIR/stand-in-telemetry"
   mkdir -p "$stand_in"
   head -c 4000 /dev/zero >"$stand_in/usage.jsonl"
   telemetry_names "$stand_in" >"$BATS_TEST_TMPDIR/stand-in-before"
   : >"$stand_in/.usage-cursors.tmp.4242"
+  mkdir "$stand_in/specs.lock.d" "$stand_in/usage-sweep.lock.d"
+  printf '%s\n' "$$" >"$stand_in/specs.lock.d/owner"
+  : >"$stand_in/specs.lock"
   head -c 9000 /dev/zero >>"$stand_in/usage.jsonl"
   assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
+
+  # A lock whose owner has ended was left behind. The pid is past every
+  # platform's maximum, so no process can ever hold it.
+  printf '99999999\n' >"$stand_in/specs.lock.d/owner"
+  # The comparison the real directory gets ignores it all the same.
+  assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in"
+  run assert_telemetry_names_unchanged "$BATS_TEST_TMPDIR/stand-in-before" "$stand_in" list-dead-locks
+  [ "$status" -eq 1 ]
+  grep -qF '> specs.lock.d' <<<"$output"
 }
 
 @test "the real checkout's telemetry directory is untouched by this suite" {

@@ -356,7 +356,8 @@ fx_file() {
   local tree="$1" directory="$2" finding="$3"
   shift 3
   cd "$directory" || return 1
-  run bash "$tree/.gaia/scripts/file-tech-debt.sh" file --finding "$finding" \
+  # FX_RUN_OPTIONS=--separate-stderr keeps a transient's stderr out of $output.
+  run ${FX_RUN_OPTIONS:-} bash "$tree/.gaia/scripts/file-tech-debt.sh" file --finding "$finding" \
     --outcome-file "$directory/outcome/outcomes.jsonl" --repo owner/name "$@"
 }
 
@@ -407,7 +408,7 @@ fx_body_line() { sed -n "${2}p" "$FX_STUB/body-$1.md"; }
   fx_build debt/5-x
   fx_finding "$FX_WT/f.json" app/a.ts 10
   printf 'HTTP 502\n' >"$FX_STUB/probe-fail"
-  fx_file "$FX_WT" "$FX_MAIN" "$FX_WT/f.json"
+  FX_RUN_OPTIONS=--separate-stderr fx_file "$FX_WT" "$FX_MAIN" "$FX_WT/f.json"
   [ "$status" -eq 0 ]
   [ "$output" = transient ]
   [ "$(jq -r '.outcome' "$FX_MAIN/outcome/outcomes.jsonl")" = transient ]
@@ -430,7 +431,7 @@ fx_body_line() { sed -n "${2}p" "$FX_STUB/body-$1.md"; }
   fx_build debt/5-x
   fx_finding "$FX_WT/f.json" app/a.ts 10 '. + {source_branch: "debt/7-a"}'
   printf 'HTTP 502\n' >"$FX_STUB/probe-fail"
-  fx_file "$FX_WT" "$FX_MAIN" "$FX_WT/f.json"
+  FX_RUN_OPTIONS=--separate-stderr fx_file "$FX_WT" "$FX_MAIN" "$FX_WT/f.json"
   [ "$output" = transient ]
   local retry_file
   retry_file="$(find "$FX_MAIN/outcome/filing-retry" -type f -name '*.json' | head -n1)"

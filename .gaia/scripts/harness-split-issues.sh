@@ -13,10 +13,10 @@
 # commit, appended when the body has none.
 #
 # One file can end with two split issues (one filed by hand beside this run's),
-# so after each filing the open issues debt-dedup.sh matches to the file by key
-# are listed: the lowest-numbered one is kept and gets the line count, and every
-# other has its key lines removed and is closed as a duplicate, so the dedup
-# check never reads it as a declined finding.
+# so after each filed or matched outcome the open issues debt-dedup.sh matches
+# to the file by key are listed: the lowest-numbered one is kept and gets the
+# line count, and every other has its key lines removed and is closed as a
+# duplicate, so the dedup check never reads it as a declined finding.
 #
 # Run it from a checkout of the default branch: file-tech-debt.sh refuses a
 # site in the diff of the tree holding it, and on the default branch that diff
@@ -34,7 +34,7 @@
 # Prints one line per file: `filed <n> <path>` or `matched <n> <path>`.
 # Exit 0 when every file ended filed or matched, 1 when any did not (the
 # filer's own outcome is printed), a milestone, line-count or duplicate
-# reconcile write failed (each file is still reached), or the fitness
+# reconcile step failed (each file is still reached), or the fitness
 # check produced no report, 2 on a usage error.
 
 set -euo pipefail

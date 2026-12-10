@@ -9,6 +9,7 @@
   ],
   "maintainerAudited": [
     ".gaia/scripts/lib/*.awk",
+    ".gaia/tests/helpers/*.jq",
     ".gaia/*.yml",
     ".gaia/*.json",
     ".gaia/vendor/*.json",
