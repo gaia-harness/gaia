@@ -168,8 +168,8 @@ describe('codify-tally run over driver summary comments', () => {
       stdout: JSON.stringify(
         [4108, 4107, 4106].map((prNumber) => ({
           body: '',
-          // The edited-in-place comment and a stale earlier one: the later
-          // supersedes, so the PR still counts its findings once.
+          // Two summary comments with the same findings: each class still
+          // counts the PR once.
           comments: [DRIVER_COMMENT, DRIVER_COMMENT].map((body) => ({
             authorAssociation: 'MEMBER',
             body,
@@ -213,5 +213,129 @@ describe('codify-tally run over driver summary comments', () => {
       is_oracle: false,
       severity_max: 'major',
     });
+  });
+});
+
+const EDITED_PR_NUMBERS = [4120, 4121, 4122] as const;
+
+const summaryBody = (findings: ReturnType<typeof fixtureFinding>[]): string =>
+  `${SUMMARY_MARKER}\n${renderFindingsBlock(summary({findings}))}`;
+
+// Run 1 parked on three Major findings; run 2, on the fixed head, was clean
+// and replaced the body.
+const PARKED_BODY = summaryBody(
+  ['a', 'b', 'c'].map((name) =>
+    fixtureFinding({category: 'defect', file: `.gaia/cli/src/${name}.ts`})
+  )
+);
+const CLEAN_BODY = summaryBody([]);
+
+// The merged-PR window: each PR's summary comment now holds the clean body.
+const EDITED_WINDOW: runProcess.ProcessResult = {
+  exitCode: 0,
+  stderr: '',
+  stdout: JSON.stringify(
+    EDITED_PR_NUMBERS.map((prNumber) => ({
+      body: '',
+      comments: [
+        {
+          authorAssociation: 'MEMBER',
+          body: CLEAN_BODY,
+          id: `IC_${prNumber}`,
+          includesCreatedEdit: true,
+        },
+        // Never edited, so it has no earlier body to read.
+        {
+          authorAssociation: 'MEMBER',
+          body: CLEAN_BODY,
+          id: `IC_unedited_${prNumber}`,
+          includesCreatedEdit: false,
+        },
+      ],
+      number: prNumber,
+    }))
+  ),
+};
+
+const runEditedTally = (history: runProcess.ProcessResult) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-history-'));
+  const out: string[] = [];
+
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+    out.push(String(chunk));
+
+    return true;
+  });
+  const gh = vi
+    .spyOn(runProcess, 'runGh')
+    .mockImplementation((args) =>
+      args[0] === 'api' ? history : EDITED_WINDOW
+    );
+
+  try {
+    run([], {
+      cwd: root,
+      declines: {check: () => ({reason: 'no_decline', status: 'resurface'})},
+    });
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
+
+  return {
+    gh,
+    printed: JSON.parse(out.join('')) as {
+      audited_pr_count: number;
+      candidates: {distinct_pr_count: number; finding_class: string}[];
+      gh_ok: boolean;
+    },
+  };
+};
+
+describe('codify-tally run over an edited summary comment', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('a parked run the clean rerun edited over still counts its findings, once per pull request', () => {
+    const {gh, printed} = runEditedTally({
+      exitCode: 0,
+      stderr: '',
+      stdout: JSON.stringify({
+        data: {
+          nodes: EDITED_PR_NUMBERS.map((prNumber) => ({
+            id: `IC_${prNumber}`,
+            // Newest first: the clean rerun's edit, then the parked original.
+            userContentEdits: {
+              nodes: [{diff: CLEAN_BODY}, {diff: PARKED_BODY}, {diff: null}],
+            },
+          })),
+        },
+      }),
+    });
+
+    expect(gh.mock.calls.find(([args]) => args[0] === 'api')?.[0]).toEqual(
+      expect.arrayContaining(EDITED_PR_NUMBERS.map((n) => `ids[]=IC_${n}`))
+    );
+    expect(
+      gh.mock.calls.flatMap(([args]) =>
+        args.filter((argument) => argument.includes('IC_unedited'))
+      )
+    ).toEqual([]);
+    expect(printed.gh_ok).toBe(true);
+    expect(printed.audited_pr_count).toBe(3);
+    expect(printed.candidates).toMatchObject([
+      {distinct_pr_count: 3, finding_class: 'audit/defect'},
+    ]);
+  });
+
+  test('a history read that fails reports gh_ok false rather than counting only the last runs', () => {
+    const {printed} = runEditedTally({
+      exitCode: 1,
+      stderr: 'HTTP 502',
+      stdout: '',
+    });
+
+    expect(printed.gh_ok).toBe(false);
+    expect(printed.audited_pr_count).toBe(0);
   });
 });
