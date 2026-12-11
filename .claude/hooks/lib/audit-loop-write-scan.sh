@@ -326,8 +326,8 @@ shell_scan() {
         bare_piece="$bare_piece$character"
         ;;
       *)
-        # shellcheck disable=SC2295 # a bracket expression, matched as a pattern
         run="${window:i-window_start}"
+        # shellcheck disable=SC2295 # a bracket expression, matched as a pattern
         run="${run%%$_SHELL_SCAN_ORDINARY_RUN*}"
         [ -n "$run" ] || run="$character"
         word="$word$run"
@@ -342,7 +342,7 @@ shell_scan() {
   done
   bare_pieces[${#bare_pieces[@]}]="$bare_piece"
   local IFS=''
-  SCAN_BARE="${bare_pieces[*]}"
+  SCAN_BARE="${bare_pieces[*]+"${bare_pieces[*]}"}"
   [ -z "$open_quote" ] || SCAN_SOUND=0
   return 0
 }

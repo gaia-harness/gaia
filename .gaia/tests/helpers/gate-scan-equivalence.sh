@@ -1,4 +1,7 @@
 # shellcheck shell=bash
+# File-wide: the inputs are literal command text, `$` and backslashes
+# included, and GAIA_WRITE_TARGET_CARRY is read by the tokenizer under test.
+# shellcheck disable=SC1003,SC2016,SC2034
 #
 # gate-scan-equivalence.sh <hooks-lib-dir> <reference>: run each of the gate's
 # word readings live and frozen (<reference>, the old_ functions) over one
