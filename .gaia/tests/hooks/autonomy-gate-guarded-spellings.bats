@@ -151,7 +151,11 @@ no_jq_path() {
     'rm -f .claude/(agents|x)/a.md "$(true)"' 'rm -f CLAUDE.("md"|x)' 'rm -f (.claude/agents|x)/a.md'
     'rm -f $D/.claude/a*' 'rm -f ${D}/.claude/a*' 'rm -f "$(echo out)"/.claude/a*' 'rm -f $(echo out)/.claude/a*'
     'rm -f `pwd`/.claude/a*' 'rm -f ~/.claude/a*' 'rm -f ~+/.claude/a*' 'echo x | tee ~+/CLAUDE.md*'
-    'rm -f $D/{CLAUDE.md,x}')
+    'rm -f $D/{CLAUDE.md,x}'
+    # A directory a protected path lies under, which goes with everything in it.
+    'rm -rf .c*' 'mv .c* out/' 'rm -rf .g*' 'rm -rf ap*' 'rm -rf .c*/'
+    'rm -rf .cl?ude' 'rm -rf .[c]laude' 'rm -rf ap?s/w?b' 'rm -rf .gaia/scr*' 'rm -rf .gaia/loc[a]l/prot*'
+    'rm -rf {.claude,out}' 'rm -rf .{gaia,x}' 'mv {apps,x} out/' 'rm -rf apps/{web,x}' 'rm -rf .gaia/{scripts,x}')
   # `**/a.md` names no guarded spelling, so only a bash with globstar can see
   # that it reaches a protected file and park it.
   if [ "$(bash -c 'printf %s "${BASH_VERSINFO[0]}"')" -ge 4 ]; then

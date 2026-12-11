@@ -208,7 +208,7 @@ quoted_group_refused() {
 @test "under autonomy, a glob word whose every match is outside the protected set passes" {
   local command
   glob_tree
-  for command in 'rm -f out/*.log' 'rm -f out/{x,y}.log' 'ls *.md' 'rm -f nothing*here'; do
+  for command in 'rm -f out/*.log' 'rm -f out/{x,y}.log' 'ls *.md' 'rm -f nothing*here' 'rm -rf ou*'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     silent

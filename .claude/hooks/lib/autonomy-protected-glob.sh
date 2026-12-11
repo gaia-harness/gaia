@@ -3,7 +3,8 @@
 #
 # The glob and brace reading autonomy-gate.sh's is_protected uses for a word
 # the shell may expand. Sourced by the gate on every arm; it calls the gate's
-# is_protected_path and reads its cwd and GAIA_HOOK_COMMAND, sets
+# is_protected_path, protected_globs and deny_unverified and reads its cwd,
+# tree_root, main_root, PROTECTED_GLOBS and GAIA_HOOK_COMMAND, sets
 # _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate, and calls
 # gaia_safe_read_lines (safe-read.sh) and gaia_autonomy_names_guarded_spelling
 # (autonomy-guarded-spellings.sh).
@@ -209,6 +210,55 @@ protected_glob_unverifiable() {
   return 1
 }
 
+# Each directory a protected glob lies under: its leading components that hold
+# no wildcard, repo-relative.
+_PROTECTED_DIRECTORIES=()
+# shellcheck disable=SC2329 # called by holds_protected
+protected_directories() {
+  [ "${#_PROTECTED_DIRECTORIES[@]}" -eq 0 ] || return 0
+  protected_globs
+  local glob rest prefix part seen=$'\n'
+  gaia_safe_read_lines "$PROTECTED_GLOBS" || deny_unverified
+  for glob in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
+    rest=$glob prefix=''
+    while [[ "$rest" == */* ]]; do
+      part=${rest%%/*}
+      case "$part" in *[\*\?\[]*) break ;; esac
+      rest=${rest#*/}
+      prefix=${prefix:+$prefix/}$part
+      case "$seen" in *$'\n'"$prefix"$'\n'*) continue ;; esac
+      seen="$seen$prefix"$'\n'
+      _PROTECTED_DIRECTORIES[${#_PROTECTED_DIRECTORIES[@]}]=$prefix
+    done
+  done
+}
+
+# holds_protected <match>: rc 0 when a glob or brace match is a directory a
+# protected glob lies under, in the session's checkout or the main one, whether
+# or not the match names a guarded spelling. Compared by file identity with no
+# fork per match, since a `**` word can match thousands.
+# shellcheck disable=SC2329 # called by protected_glob
+holds_protected() {
+  local path="$1" directory root
+  case "$path" in /*) ;; *) path="$cwd/$path" ;; esac
+  [ -d "$path" ] || return 1
+  if [ -z "$main_root" ]; then
+    gaia_autonomy_names_guarded_spelling "$1/"
+    return
+  fi
+  protected_directories
+  for root in "$tree_root" "$main_root"; do
+    [ -n "$root" ] || continue
+    for directory in ${_PROTECTED_DIRECTORIES[@]+"${_PROTECTED_DIRECTORIES[@]}"}; do
+      if [ "$path" -ef "$root/$directory" ]; then
+        PROTECTED_HIT="$directory"
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
 # shellcheck disable=SC2329 # called by is_protected, itself invoked by name
 protected_glob() {
   local pattern content alternative match open=$'\001' close=$'\002'
@@ -349,6 +399,7 @@ protected_glob() {
   done
   for match in ${matches[@]+"${matches[@]}"}; do
     ! is_protected_path "$match" || return 0
+    ! holds_protected "$match" || return 0
   done
   if [ "$unreadable" -ne 0 ]; then
     PROTECTED_HIT="$1"

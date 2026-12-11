@@ -315,7 +315,7 @@ DENIED_BESIDE_READ_COMMANDS=(
     echo "case: Bash $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
-    [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]]
+    [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]] || return 1
   done
   echo "case: Monitor"
   call Monitor '{"command":"tee .claude/settings.local.json"}'
