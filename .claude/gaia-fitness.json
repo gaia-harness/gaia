@@ -5,6 +5,11 @@
       "rule_id": "settings.workspace-member-unregistrable",
       "path": ".gaia/cli/package.json",
       "reason": "The maintainer CLI is a workspace member that is not an app or package; its leading dot fails the registry path pattern. It is release-excluded, so it never reaches adopters."
+    },
+    {
+      "rule_id": "authoring.harness.growth",
+      "path": ".claude/hooks/block-fork-pr-checkout.sh",
+      "reason": "The fail-closed fixes (bounded match walk, quote-split verb reading, payload refusal) land in the guard they harden; splitting its match and target reading into a library is tracked as a separate change."
     }
   ]
 }

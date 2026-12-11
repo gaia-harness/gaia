@@ -36,10 +36,17 @@ IFS= read -r -d '' input || :
 # This runs on every Bash call, so it decides that in bash alone, before any
 # library load or jq spawn. `pull` rather than `pull/` because the payload is
 # JSON, which may escape the slash.
-case "$input" in
-  *checkout* | *pull*) ;;
-  *) exit 0 ;;
-esac
+#
+# Bash deletes quote and backslash bytes before gh or git sees a word, so
+# `che\ckout` and `che""ckout` are `checkout`. The words are matched with those
+# bytes allowed between letters, by regex rather than a strip of them, which
+# grows with matches times length on bash 3.2.
+_skippable="[\\\"'"$'\n'"]*"
+_checkout_word="c${_skippable}h${_skippable}e${_skippable}c${_skippable}k${_skippable}o${_skippable}u${_skippable}t"
+_pull_word="p${_skippable}u${_skippable}l${_skippable}l"
+if ! [[ "$input" =~ $_checkout_word ]] && ! [[ "$input" =~ $_pull_word ]]; then
+  exit 0
+fi
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
@@ -136,7 +143,39 @@ else
   [[ "$command_line" =~ $checkout_fragment || "$raw_command_line" =~ $checkout_fragment ]] && checkout_armed=1
   [[ "$command_line" =~ $fetch_fragment || "$raw_command_line" =~ $fetch_fragment ]] && [[ "$command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
 fi
+
+# A verb split by empty quotes (`che""ckout`) is the verb once bash has removed
+# them, and neither reading above shows it. The quote-free text is a last
+# reading, adopted only when it arms; over-arming a quoted mention costs one gh
+# lookup, never a missed checkout.
+if [ "$checkout_armed" -eq 0 ] && [ "$fetch_armed" -eq 0 ]; then
+  gaia_delete_matches_set "$command_line" "[\"']"
+  unquoted_command_line=$GAIA_DELETE_RESULT
+  if [ "$unquoted_command_line" != "$command_line" ]; then
+    if [ "$verb_arming_loaded" -eq 1 ]; then
+      gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$unquoted_command_line" && checkout_armed=1
+      gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$unquoted_command_line" &&
+        [[ "$unquoted_command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
+    else
+      [[ "$unquoted_command_line" =~ $checkout_fragment ]] && checkout_armed=1
+      [[ "$unquoted_command_line" =~ $fetch_fragment ]] &&
+        [[ "$unquoted_command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
+    fi
+    if [ "$checkout_armed" -eq 1 ] || [ "$fetch_armed" -eq 1 ]; then
+      command_line=$unquoted_command_line
+    fi
+  fi
+fi
 [ "$checkout_armed" -eq 1 ] || [ "$fetch_armed" -eq 1 ] || exit 0
+
+# The arming library reads through quotes, but the target and refspec reads
+# below match the text literally, so an armed call whose verb or refspec is
+# split by quotes is read from the quote-free text.
+if { [ "$checkout_armed" -eq 1 ] && ! [[ "$command_line" =~ gh[[:space:]]+pr[[:space:]]+checkout ]]; } ||
+  { [ "$fetch_armed" -eq 1 ] && ! [[ "$command_line" =~ $pull_reference_pattern ]]; }; then
+  gaia_delete_matches_set "$command_line" "[\"']"
+  command_line=$GAIA_DELETE_RESULT
+fi
 
 if [ "$verb_arming_loaded" -ne 1 ]; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/verb-arming.sh, so it cannot tell whether this call checks out a pull request. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
@@ -165,12 +204,17 @@ fi
 # line by line, as `grep -oE` lists them. The pattern must not end in a
 # quantifier or an optional group: it is grouped beside a trailing `(.*)`, and
 # which group takes the shared text then depends on the regex library.
+# Each match copies the remainder, so the cost grows with matches times length;
+# the walk stops past `maximum_matches` and sets GAIA_MATCHES_OVERFLOW, which a
+# caller reads as a call too large to check, and denies.
+maximum_matches=64
 gaia_matches() {
   # The last group takes what follows the match. Stripping the match off with
   # `#` instead tries every prefix, which grows with the square of its offset.
   local pattern="($1)(.*)" rest anchor_guard line
   local -a lines
   GAIA_MATCHES=()
+  GAIA_MATCHES_OVERFLOW=0
   set -f
   IFS=$'\n'
   # shellcheck disable=SC2206 # split into lines on purpose
@@ -182,6 +226,10 @@ gaia_matches() {
     anchor_guard=''
     while [[ "$anchor_guard$rest" =~ $pattern ]]; do
       GAIA_MATCHES+=("${BASH_REMATCH[1]}")
+      if [ "${#GAIA_MATCHES[@]}" -gt "$maximum_matches" ]; then
+        GAIA_MATCHES_OVERFLOW=1
+        return 0
+      fi
       rest=${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}
       # The remainder is not a line start, so `^` must not match ahead of it.
       anchor_guard='x'
@@ -206,6 +254,7 @@ if [ "$checkout_armed" -eq 1 ]; then
   # checkout mid-sentence is not mistaken for one.
   checkout_command_start_pattern='(^|&&|;|\|\||\||\$\(|`|<\(|>\(|&|\)|\{[[:space:]]|![[:space:]]|(^|[[:space:];&|(])(if|then|do|else|elif|while|until|time|coproc)[[:space:]])[[:space:](]*'"$checkout_occurrence_pattern"
   flag_before_subcommand=0
+  too_many_checkouts=0
   flag_pass_done=0
   for counted_text in "$command_line" "$raw_command_line"; do
     # Identical texts give identical counts, so the second pass adds nothing.
@@ -215,9 +264,14 @@ if [ "$checkout_armed" -eq 1 ]; then
     gaia_verb_arm_mask "$counted_text"
     gaia_matches "$checkout_command_start_pattern" "$GAIA_VERB_ARM_MASKED"
     masked_count=${#GAIA_MATCHES[@]}
+    [ "$GAIA_MATCHES_OVERFLOW" -eq 1 ] && too_many_checkouts=1
     gaia_matches "$checkout_command_start_pattern" "$counted_text"
+    [ "$GAIA_MATCHES_OVERFLOW" -eq 1 ] && too_many_checkouts=1
     [ "$masked_count" -gt "${#GAIA_MATCHES[@]}" ] && flag_before_subcommand=1
   done
+  if [ "$too_many_checkouts" -eq 1 ]; then
+    deny "Fork pull request checkout guard: this call names \`gh pr checkout\` more than ${maximum_matches} times, and reading each can outlast the hook timeout, so it denies. Check out the pull requests in separate calls."
+  fi
   if [ "$flag_before_subcommand" -eq 1 ]; then
     deny "Fork pull request checkout guard: this \`gh pr checkout\` names another repository (a repository flag before the subcommand), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
   fi
@@ -289,6 +343,9 @@ fi
 
 if [ "$fetch_armed" -eq 1 ]; then
   gaia_matches "$pull_reference_pattern" "$command_line"
+  if [ "$GAIA_MATCHES_OVERFLOW" -eq 1 ]; then
+    deny "Fork pull request checkout guard: this call names a pull request ref more than ${maximum_matches} times, and reading each can outlast the hook timeout, so it denies. Fetch the pull requests in separate calls."
+  fi
   for reference in ${GAIA_MATCHES[@]+"${GAIA_MATCHES[@]}"}; do
     reference="${reference#pull/}"
     pr_numbers+=("${reference%%/*}")

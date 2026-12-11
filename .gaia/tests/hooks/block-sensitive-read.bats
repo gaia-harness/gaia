@@ -971,3 +971,22 @@ run_settings_row() {
   assert_allowed_by_json
   [ "$(wc -l <"$BATS_TEST_TMPDIR/calls.log")" -le 1 ]
 }
+
+# A caller that sources only lib/reader-operands.sh must not get a bare status
+# 127 from the strip, which does not block: the library loads its own
+# dependency, and refuses with exit 2 when it cannot.
+# bats test_tags=protected
+@test "reader-operands.sh strips alone, and refuses with exit 2 when git-segments.sh is missing" {
+  local scratch="$BATS_TEST_TMPDIR/reader-library"
+  mkdir -p "$scratch"
+  cp "$HOOKS_SOURCE_DIRECTORY/lib/reader-operands.sh" "$HOOKS_SOURCE_DIRECTORY/lib/git-segments.sh" "$scratch/"
+
+  run bash -c '. "$1"; gaia_reader_strip_env_prefix_set "FOO=1 cat .env"; printf "%s" "$GAIA_READER_STRIPPED"' _ "$scratch/reader-operands.sh"
+  [ "$status" -eq 0 ]
+  [ "$output" = "cat .env" ]
+
+  rm -f "$scratch/git-segments.sh"
+  run bash -c '. "$1"; gaia_reader_strip_env_prefix_set "FOO=1 cat .env"' _ "$scratch/reader-operands.sh"
+  [ "$status" -eq 2 ]
+  grep -qF 'BLOCKED' <<<"$output"
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Value judgement for the dotenv-style assignment rule of block-secrets-write.sh.
 #
-# Sourced by that hook; defines functions and patterns and does no work at
-# source time. Bash 3.2 compatible. Everything here matches in bash, and
+# Sourced by that hook; defines functions and patterns, building one pattern
+# string at source time and leaving no variable behind. Bash 3.2 compatible. Everything here matches in bash, and
 # after_equals and trim_value return through a variable: a command
 # substitution, grep or sed per line adds processes, and a hook that outruns
 # its timeout does not block.
@@ -49,6 +49,7 @@ secret_shaped_pattern=''
 for pair_offset in 0 1 2 3 4 5 6 7 8 9 10 11; do
   secret_shaped_pattern+="${secret_shaped_pattern:+|}[A-Za-z0-9]{$pair_offset}([0-9][A-Za-z]|[A-Za-z][0-9])[A-Za-z0-9]{$((11 - pair_offset))}"
 done
+unset pair_offset
 # The bare pair first: that small pattern compiles in a fraction of the time
 # the full one does, and most text holds no letter next to a digit.
 letter_digit_pair_pattern='[0-9][A-Za-z]|[A-Za-z][0-9]'
@@ -70,7 +71,7 @@ reference_pattern='^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\
 # substitution arm admits both; separating them needs reading the command, and
 # this allowlist does not claim to.
 value_allowed() {
-  local candidate_value="$1" is_placeholder=0
+  local candidate_value="$1" is_placeholder=0 restore_case='-u'
   if [ -z "$candidate_value" ]; then
     return 0
   fi
@@ -78,9 +79,10 @@ value_allowed() {
     x|xx|xxx|xxxx|changeme|CHANGEME|REPLACE_ME|TODO|PLACEHOLDER|placeholder)
       return 0 ;;
   esac
+  if shopt -q nocasematch; then restore_case='-s'; fi
   shopt -s nocasematch
   if [[ "$candidate_value" =~ $placeholder_pattern ]]; then is_placeholder=1; fi
-  shopt -u nocasematch
+  shopt "$restore_case" nocasematch
   if [ "$is_placeholder" -eq 1 ]; then
     return 0
   fi

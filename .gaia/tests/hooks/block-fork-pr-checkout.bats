@@ -375,6 +375,60 @@ EOF
   assert_denied_by_json
 }
 
+# Bash deletes backslash and quote bytes before gh sees the word, so a verb
+# split by them is still the verb.
+# bats test_tags=protected
+@test "a fork checkout whose verb is split by backslashes or quotes is denied" {
+  local command_text
+  local rows=(
+    'gh pr che\ckout 34'
+    'gh pr che""ckout 34'
+    "gh pr che''ckout 34"
+    'git fetch origin pu\ll/34/head'
+  )
+  for command_text in "${rows[@]}"; do
+    echo "case: $command_text"
+    run_guard "$command_text"
+    assert_denied_by_json
+  done
+}
+
+# Each match copies the remainder, so a call naming more than 64 checkouts or
+# pull/ refs is refused by count rather than walked, even when every one names
+# a same-repository pull request.
+# bats test_tags=protected
+@test "a call naming more than 64 checkouts or pull refs is denied unread" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
+  local started elapsed row
+  local rows=(
+    'checkout 12 65'
+    'checkout 34 17000'
+    'ref 12 65'
+    'ref 34 17000'
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    : >"$GH_LOG"
+    awk -v row="$row" 'BEGIN {
+      split(row, field, " ")
+      if (field[1] == "checkout") for (i = 0; i < field[3]; i++) printf "gh pr checkout %s;", field[2]
+      else { printf "git fetch origin"; for (i = 0; i < field[3]; i++) printf " pull/%s/head", field[2] }
+    }' >"$command_file"
+    jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
+
+    started=$SECONDS
+    run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \
+      "$BATS_TEST_TMPDIR" "$HOOK" "$payload_file"
+    elapsed=$((SECONDS - started))
+
+    echo "status $status after ${elapsed}s: $output"
+    assert_denied_by_json
+    assert_reason_has 'more than 64 times'
+    [ ! -s "$GH_LOG" ] || return 1
+    [ "$elapsed" -lt 60 ] || return 1
+  done
+}
+
 # Each distinct pull request is a gh call, so a call naming many would outlast
 # the hook timeout before the fork among them is asked about.
 # bats test_tags=protected

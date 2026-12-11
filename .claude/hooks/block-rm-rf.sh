@@ -426,16 +426,23 @@ main() {
   # fragments that match no pattern, which is the bypass rather than the fix. The
   # space that already precedes a normal continuation's backslash is what keeps
   # the token boundary in the idiomatic case, so nothing is lost here.
-  set +e
-  # shellcheck source=lib/git-segments.sh
-  [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
-  set -e
-  if ! type gaia_delete_matches_set >/dev/null 2>&1; then
-    printf 'BLOCKED: block-rm-rf.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
-    exit 2
-  fi
+  # The library is needed only for a continuation strip and for an rm segment,
+  # so it loads at those two points: a missing one must not refuse every Bash
+  # call, only the calls it would have decided.
+  require_git_segments() {
+    type gaia_delete_matches_set >/dev/null 2>&1 && return 0
+    set +e
+    # shellcheck source=lib/git-segments.sh
+    [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
+    set -e
+    if ! type gaia_delete_matches_set >/dev/null 2>&1; then
+      printf 'BLOCKED: block-rm-rf.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+      exit 2
+    fi
+  }
   # Only when there is one: the strip walks the whole command, on every call.
   if [[ "$command" == *$'\\\n'* ]]; then
+    require_git_segments
     gaia_delete_matches_set "$command" $'\\\\\n'
     command=$GAIA_DELETE_RESULT
   fi
@@ -496,6 +503,7 @@ main() {
     if [[ "$piece" =~ $segment_pattern ]]; then rm_segments+=("${BASH_REMATCH[0]}"); fi
   done
   [[ ${#rm_segments[@]} -gt 0 ]] || exit 0
+  require_git_segments
 
   # 1. --no-preserve-root is always denied.
   if [[ "$command" == *--no-preserve-root* ]]; then

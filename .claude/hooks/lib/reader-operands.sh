@@ -288,7 +288,17 @@ gaia_reader_strip_env_prefix() {
 
 # The same into GAIA_READER_STRIPPED, without a fork.
 gaia_reader_strip_env_prefix_set() {
-  local rest
+  local rest library_directory="${BASH_SOURCE[0]%/*}"
+  [ "$library_directory" != "${BASH_SOURCE[0]}" ] || library_directory=.
+  if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
+    # shellcheck source=/dev/null
+    [ -f "$library_directory/git-segments.sh" ] && . "$library_directory/git-segments.sh" 2>/dev/null
+  fi
+  if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
+    # Exit 2, not a status: any other non-zero exit lets the read through.
+    printf 'BLOCKED: lib/reader-operands.sh cannot load lib/git-segments.sh, so this read cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+    exit 2
+  fi
   gaia_segment_command_word_set "$1"
   rest=$GAIA_SEGMENT_COMMAND_WORD
   # The shared strip leaves a value holding a lone quote, so assignments are

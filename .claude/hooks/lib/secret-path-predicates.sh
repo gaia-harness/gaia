@@ -37,11 +37,14 @@ set_base_name() {
 # globs; this one matches a regex, which no metacharacter satisfies, so it has
 # to say so in a second arm.
 is_dotenv_path() {
-  local candidate_path="$1" verdict=1
+  local candidate_path="$1" verdict=1 restore_case='-u'
   gaia_reader_strip_quotes_set "$candidate_path"
   candidate_path=$GAIA_READER_UNQUOTED
   [[ -n "$candidate_path" ]] || return 1
   set_base_name "$candidate_path"
+  # Restored to the caller's setting: a caller that keeps nocasematch on for its
+  # own walk must still have it on afterwards.
+  if shopt -q nocasematch; then restore_case='-s'; fi
   shopt -s nocasematch
   if [[ "$base_name" =~ ^\.env(\.[A-Za-z0-9_-]+)*$ ]]; then
     [[ "$base_name" == ".env.example" ]] || verdict=0
@@ -50,17 +53,18 @@ is_dotenv_path() {
       .env*[*?[]*) verdict=0 ;;
     esac
   fi
-  shopt -u nocasematch
+  shopt "$restore_case" nocasematch
   return "$verdict"
 }
 
 is_secret_path() {
-  local candidate_path="$1" verdict=1
+  local candidate_path="$1" verdict=1 restore_case='-u'
   gaia_reader_strip_quotes_set "$candidate_path"
   candidate_path=$GAIA_READER_UNQUOTED
   [[ -n "$candidate_path" ]] || return 1
 
   set_base_name "$candidate_path"
+  if shopt -q nocasematch; then restore_case='-s'; fi
   shopt -s nocasematch
   # A TypeScript file whose name mentions credentials is source or tests about
   # them (a login test named for invalid credentials), not a credential store;
@@ -80,6 +84,6 @@ is_secret_path() {
       */secrets/*) verdict=0 ;;
     esac
   fi
-  shopt -u nocasematch
+  shopt "$restore_case" nocasematch
   return "$verdict"
 }
