@@ -110,10 +110,10 @@ extract_function() {
   [ -f "$HOOK" ]
 }
 
-@test "resolve-audit-members.sh sources audit-scope.sh and calls audit_scope_init once" {
+@test "resolve-audit-members.sh sources audit-scope.sh and calls audit_scope_init once, and again only to read a failure's message" {
   grep -qF -- "audit-scope.sh" "$RESOLVER" || return 1
   count="$(count_invocations "$RESOLVER" audit_scope_init)"
-  [ "$count" -eq 1 ]
+  [ "$count" -eq 2 ]
 }
 
 # last_definition <file>: the name of the last function the file defines at top
@@ -589,6 +589,15 @@ EOF
   . "$SCOPE_LIBRARY"
   audit_scope_init "$fixture"
   [ -z "$(audit_label_for_path "wiki/x.md")" ]
+}
+
+@test "audit_scope_init names an empty class key in its refusal" {
+  local fixture="$BATS_TEST_TMPDIR/empty-key"
+  write_fixture_classes "$fixture" '{"schema": 1, "": ["src/**"]}'
+  run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+  grep -qF 'hold a key that is not a class ("")' <<<"$output" || { echo "$output"; return 1; }
+  true
 }
 
 @test "audit_scope_init reads the class keys whatever the caller's IFS" {

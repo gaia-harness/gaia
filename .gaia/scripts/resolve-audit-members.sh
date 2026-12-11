@@ -150,8 +150,12 @@ set -e
 type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
+# The refusal stays one stderr line, so audit_scope_init's own reason (a key
+# that is not a class, say) is read by a second run, only on failure, and
+# folded into it.
 if ! audit_scope_init "$repo_root" 2>/dev/null; then
-  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); rename a path-classes key that is not a class, else restore them from the copy GAIA ships (jq is required)" >&2
+  scope_reason="$(audit_scope_init "$repo_root" 2>&1 >/dev/null | head -n 1)" || true
+  echo "resolve-audit-members: ${scope_reason:+${scope_reason#audit-scope: }. }cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); rename a path-classes key that is not a class, else restore them from the copy GAIA ships (jq is required)" >&2
   exit 2
 fi
 

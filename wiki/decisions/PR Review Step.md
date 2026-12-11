@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-11-25
-updated: 2026-12-10
+updated: 2026-12-11
 promoted_at: 2026-11-25T09:37:31Z
 promoted_hash: sha256:66d8ac0316c37212db97f0ce6aa9bc5f3db1f1bc2b65d8f0c9202695dc6d7bb5
 pr_number: 3841

@@ -104,7 +104,7 @@ _AUDIT_SCOPE_CLASS_KEYS=(app audited lightHardFull maintainerAudited maintainerS
 _AUDIT_SCOPE_CLASSES_JQ='
   if .schema != 1 then error("schema") else . end
   | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" ") | map(select(. != "")))) as $unknown
-  | if ($unknown | length) > 0 then error("unknown key " + ($unknown | join(", "))) else . end
+  | if ($unknown | length) > 0 then error("unknown key " + ($unknown | map(if . == "" then "\"\"" else . end) | join(", "))) else . end
   | . as $root
   | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull"] as $keys
   | ($keys[] | . as $key | ($root[$key] // []) as $value

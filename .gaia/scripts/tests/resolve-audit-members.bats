@@ -453,3 +453,11 @@ audited" ]
     git -C "$root" checkout -q main
   done
 }
+
+@test "a path-classes key that is not a class exits 2 naming the key" {
+  write_classes '{"schema": 1, "outOfScope": ["wiki/**"], "specalist": ["src/**"]}'
+  run bash -c '"$2" --root "$1" 2>&1 >/dev/null' _ "$SANDBOX" "$SCRIPT"
+  [ "$status" -eq 2 ] || { echo "status $status: $output"; return 1; }
+  grep -qF 'hold a key that is not a class (specalist)' <<<"$output" || { echo "$output"; return 1; }
+  true
+}
