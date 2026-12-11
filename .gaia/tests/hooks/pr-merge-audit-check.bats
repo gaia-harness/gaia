@@ -421,7 +421,7 @@ CASES
     mgf_init
     write_builtin_descriptor "$REPO"
     case "$row" in
-      docs-metadata) mgf_commit ".claude/skills/release-notes/SKILL.md" "updated" "wiki/concepts/PR Merge Workflow.md" "updated" ".gaia/templates/README.md" "updated" ;;
+      docs-metadata) mgf_commit "wiki/concepts/PR Merge Workflow.md" "updated" ".gaia/templates/README.md" "updated" ;;
       root-markdown) mgf_commit "README.md" "# changed" ;;
       docs-folder) mgf_commit "docs/guide.md" "guide" ;;
     esac
@@ -431,13 +431,43 @@ CASES
   done
 }
 
+# Claude's instruction files are harness: the protected set the classifier
+# reads labels them `audited`, so a change to them alone never takes the
+# out-of-scope bypass the docs-only rows above take.
+# bats test_tags=protected
+@test "instruction-only diffs need an audit record (case table)" {
+  local row
+  for row in rule skill claude-md; do
+    echo "case: $row"
+    rm -rf "$REPO" "$BATS_TEST_TMPDIR/gh-stub" "$CATCHUP_ORIGIN"
+    mgf_init
+    write_builtin_descriptor "$REPO"
+    case "$row" in
+      rule) mgf_commit ".claude/rules/fixture-rule.md" "# rule" ;;
+      skill) mgf_commit ".claude/skills/fixture-skill/SKILL.md" "# skill" ;;
+      claude-md) mgf_commit "CLAUDE.md" "# changed" ;;
+    esac
+    mgf_record 12 false "docs: x"
+    mgf_run_merge
+    assert_denied || return 1
+    reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for an instruction-only change" >&2; return 1; }
+  done
+}
+
 # A branch that rewrites its own path classes so its app change reads as out of
 # scope must not clear itself: the gate classifies by the merge base's copy.
 # The branch's copy is proven to unlabel the app path, so the deny comes from
-# the base's classes alone.
+# the base's classes alone. The base carries neither owner the classifier reads
+# `audited` globs from, so only the classes can label the change.
 # bats test_tags=protected
 @test "a branch that widens its own outOfScope classes still needs an audit record" {
   local widened
+  git -C "$REPO" checkout -q main
+  git -C "$REPO" rm -q .gaia/autonomy-protected-paths.json .gaia/scripts/audit-fix-verify-state-lib.sh
+  git -C "$REPO" commit -q -m "no owners"
+  git -C "$REPO" push -q origin main
+  git -C "$REPO" checkout -q -B feature main
   widened="$(jq -c '.outOfScope += ["apps/**"] | .audited -= [".gaia/audit/path-classes.json"] | .maintainerAudited = ((.maintainerAudited // []) - [".gaia/audit/**", ".gaia/*.json"])' "$REPO/.gaia/audit/path-classes.json")"
   mgf_commit ".gaia/audit/path-classes.json" "$widened" "apps/web/app/x.ts" "export const x = 1"
   mgf_record 12 false "chore: x" ".gaia/audit/path-classes.json" "apps/web/app/x.ts"

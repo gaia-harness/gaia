@@ -4,8 +4,9 @@
 # decides labels exactly as audit-scope.sh does, so the two always ship and
 # change together.
 #
-# An `audited` glob that is also in path-classes.json's `releaseSkip` does not
-# claim a file GAIA itself ships (class `owned` in .gaia/manifest.json) on a
+# An `audited` glob that is also in path-classes.json's `releaseSkip`, and a
+# glob audit-scope.sh reads from the protected set or ENFORCEMENT_PATHS, does
+# not claim a file GAIA itself ships (class `owned` in .gaia/manifest.json) on a
 # branch that applies a GAIA release. Such a file is reviewed in GAIA's own
 # repository; what an adopter wrote around it is still audited. The glob
 # dialect cannot exclude a path, which is why this is a class the classifier
@@ -54,7 +55,8 @@ _audit_scope_release_disarm() {
 }
 
 # _audit_scope_release_reset <skip-enabled>: called by audit_scope_init with 1
-# when any `audited` glob is also in `releaseSkip`. Disarms whatever an earlier
+# when any `audited` glob is skippable: one in `releaseSkip`, or one read from
+# an owner. Disarms whatever an earlier
 # init or context call left, so a re-init never inherits another tree's owned
 # set.
 _audit_scope_release_reset() {

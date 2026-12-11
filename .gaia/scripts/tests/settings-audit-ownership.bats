@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # A pull request that changes only .claude/settings.json is audited on an
-# adopter tree: the shipped path classes label the file `audited` on an
-# ordinary branch and on a GAIA update branch.
+# adopter tree: the shipped classifier labels the file `audited`, read from the
+# protected set, on an ordinary branch and on a GAIA update branch.
 #
 # The sandbox strips every maintainer-only block and the path classes'
 # maintainer keys, as a release does (the keys are read from the release
@@ -71,8 +71,8 @@ build_base() {
     printf 'the scrubbed path classes still hold the maintainer audited class\n' >&2
     return 1
   fi
-  jq -e --arg settings "$SETTINGS" '.audited | index($settings)' "$LSB_ROOT/$CLASSES" >/dev/null || {
-    printf 'the scrubbed path classes lost the settings glob\n' >&2
+  jq -e --arg settings "$SETTINGS" '.root | index($settings)' "$LSB_ROOT/.gaia/autonomy-protected-paths.json" >/dev/null || {
+    printf 'the protected set the classifier reads lost the settings path\n' >&2
     return 1
   }
   lsb_commit scripts/deploy.sh "$(printf '#!/usr/bin/env bash\necho one\necho two\necho three')" || return 1

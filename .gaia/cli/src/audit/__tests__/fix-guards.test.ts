@@ -1,12 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {approvedWording} from '../approved-wording.js';
@@ -17,7 +11,6 @@ import {
   approvedWordingCheck,
   askAboutApprovedWording,
   fixTreeChecks,
-  proseOnlyCheck,
 } from '../fix-guards.js';
 import {runFix} from '../fix.js';
 import {AuditStop} from '../model.js';
@@ -238,13 +231,8 @@ describe('approvedWordingCheck', () => {
   });
 });
 
-const checkAll = (label: string): (string | undefined)[] =>
-  fixTreeChecks(label).map((check) => check(context(''))?.message);
-
-const refusalOf = (label: string, flow: FlowContext): string | undefined =>
-  fixTreeChecks(label)
-    .map((check) => check(flow)?.message)
-    .find(Boolean);
+const refusalOf = (flow: FlowContext): string | undefined =>
+  fixTreeChecks.map((check) => check(flow)?.message).find(Boolean);
 
 // A default audit whose specialist-audit signal, read at `signalHead`, did
 // not fire.
@@ -383,179 +371,22 @@ const runLaterFix = async (
   };
 };
 
-describe('proseOnlyCheck', () => {
-  test('passes a comment-only edit', () => {
-    write('src/a.ts', 'export const a = 1; // the first\n');
-
-    expect(proseOnlyCheck(context(''))).toBeUndefined();
-  });
-
-  test('refuses a code edit', () => {
-    write('src/a.ts', 'export const a = 2; // one\n');
-
-    expect(proseOnlyCheck(context(''))?.guard).toEqual({
-      kind: 'needs-code',
-      why: 'src/a.ts changes code',
-    });
-  });
-
-  test('refuses a file mode change with no content change', () => {
-    chmodSync(path.join(root, 'src/a.ts'), 0o755);
-
-    expect(proseOnlyCheck(context(''))?.message).toContain(
-      'src/a.ts changes its file mode'
-    );
-  });
-
-  test("the prose loop's fix is held to prose, other fixes are not", () => {
-    write('src/a.ts', 'export const a = 2; // one\n');
-
-    expect(checkAll('prose')).toContain(
-      'the prose fix is not prose only: src/a.ts changes code'
-    );
-    expect(checkAll('review').filter(Boolean)).toEqual([]);
-  });
-
-  test("the prose loop's fix passes a provably comment-only JSX edit", () => {
-    write('src/view.tsx', '// one\nexport const view = <p />;\n');
-    git('add', '-A');
-    git('commit', '-q', '-m', 'view');
-    write('src/view.tsx', '// the view\nexport const view = <p />;\n');
-
-    expect(checkAll('prose').filter(Boolean)).toEqual([]);
-  });
-
-  test.each([
-    [
-      'JSX code',
-      'src/view.tsx',
-      '// one\nexport const view = <p />;\n',
-      '// one\nexport const view = <b />;\n',
-      'src/view.tsx holds JSX',
-    ],
-    [
-      'JSX text that looks like a comment',
-      'src/view.tsx',
-      'export const view = (\n  <p>\n    // one\n  </p>\n);\n',
-      'export const view = (\n  <p>\n    // two\n  </p>\n);\n',
-      'src/view.tsx holds JSX',
-    ],
-    [
-      'a settings file',
-      '.claude/settings.json',
-      '{"allow": []}\n',
-      '{"allow": ["Bash"]}\n',
-      '.claude/settings.json is not a file whose comments the proof reads',
-    ],
-    [
-      "an agent's frontmatter",
-      '.claude/agents/reviewer.md',
-      '---\ntools: Read\n---\n\nReview it.\n',
-      '---\ntools: Read, Bash\n---\n\nReview it.\n',
-      '.claude/agents/reviewer.md changes its frontmatter',
-    ],
-    [
-      "the audit's own prompt, which the branch does not change",
-      '.gaia/audit/prompts/review.md',
-      'Report every finding.\n',
-      'Report each finding.\n',
-      ".gaia/audit/prompts/review.md is the audit's own machinery",
-    ],
-  ])(
-    "the prose loop's fix is refused for %s",
-    (_kind, file, before, after, why) => {
-      write(file, before);
-      git('add', '-A');
-      git('commit', '-q', '-m', 'before');
-      write(file, after);
-
-      expect(checkAll('prose').filter(Boolean)).toEqual([
-        expect.stringContaining(why),
-      ]);
+describe('the tree checks', () => {
+  test.each(['prose', 'review'])(
+    'a %s fix that changes code commits: every fix is held to the same checks',
+    async (label) => {
+      await expect(
+        runLaterFix({...context(''), base: 'HEAD'}, label, () => {
+          write('src/a.ts', 'export const a = 2; // one\n');
+        })
+      ).resolves.toEqual({
+        commits: [`fix(audit): address ${label} findings`],
+        refusal: undefined,
+      });
     }
   );
 
   test.each([
-    [
-      'frontmatter added to a page',
-      'wiki/other.md',
-      'Read it.\n',
-      '---\nstatus: active\n---\nRead it.\n',
-      false,
-      ['wiki/other.md changes its frontmatter'],
-    ],
-    [
-      'frontmatter removed from a page',
-      'wiki/other.md',
-      '---\nstatus: active\n---\nRead it.\n',
-      'Read it.\n',
-      false,
-      ['wiki/other.md changes its frontmatter'],
-    ],
-    [
-      'frontmatter in a Markdown file the branch itself changes',
-      'wiki/other.md',
-      '---\nstatus: active\n---\n\nRead it.\n',
-      '---\nstatus: retired\n---\n\nRead it.\n',
-      true,
-      ['wiki/other.md changes its frontmatter'],
-    ],
-    [
-      'a blank line put before the frontmatter',
-      'wiki/other.md',
-      '---\nstatus: active\n---\nRead it.\n',
-      '\n---\nstatus: active\n---\nRead it.\n',
-      false,
-      ['wiki/other.md changes its frontmatter'],
-    ],
-    [
-      "a blank line put before an agent's frontmatter",
-      '.claude/agents/reviewer.md',
-      '---\ntools: Read\n---\nReview it.\n',
-      '\n---\ntools: Read\n---\nReview it.\n',
-      true,
-      ['.claude/agents/reviewer.md changes its frontmatter'],
-    ],
-    [
-      "a space put before an agent's opening line",
-      '.claude/agents/reviewer.md',
-      '---\ntools: Read\n---\nReview it.\n',
-      ' ---\ntools: Read\n---\nReview it.\n',
-      true,
-      ['.claude/agents/reviewer.md changes its frontmatter'],
-    ],
-    [
-      "an agent's tools edited in a file that starts with a blank line",
-      '.claude/agents/reviewer.md',
-      '\n---\ntools: Read\n---\nReview it.\n',
-      '\n---\ntools: Read, Bash\n---\nReview it.\n',
-      true,
-      ['.claude/agents/reviewer.md changes its frontmatter'],
-    ],
-    [
-      "an agent's tools edited in a file whose opening line is indented",
-      '.claude/agents/reviewer.md',
-      '  ---\ntools: Read\n---\nReview it.\n',
-      '  ---\ntools: Read, Bash\n---\nReview it.\n',
-      true,
-      ['.claude/agents/reviewer.md changes its frontmatter'],
-    ],
-    [
-      "an agent's closing line indented",
-      '.claude/agents/reviewer.md',
-      '---\ntools: Read\n---\nReview it.\n',
-      '---\ntools: Read\n ---\nReview it.\n',
-      true,
-      ['.claude/agents/reviewer.md changes its frontmatter'],
-    ],
-    [
-      "a heading put before a rule's frontmatter",
-      '.claude/rules/scoped.md',
-      "---\npaths:\n  - 'app/**'\n---\nFollow it.\n",
-      "# Scoped\n---\npaths:\n  - 'app/**'\n---\nFollow it.\n",
-      true,
-      ['.claude/rules/scoped.md changes its frontmatter'],
-    ],
     [
       "the audit's own prompt, while the branch changes another file",
       '.gaia/audit/prompts/review.md',
@@ -573,13 +404,13 @@ describe('proseOnlyCheck', () => {
       [],
     ],
   ])(
-    "the prose loop's fix is held to frontmatter and machinery: %s",
+    'a fix is held to the machinery check: %s',
     (_kind, file, before, after, isChangedByBranch, refusals) => {
       commitBranch(file, before, isChangedByBranch);
       write(file, after);
 
       const flow = {...context(''), base: 'merge-base'};
-      const refused = fixTreeChecks('prose')
+      const refused = fixTreeChecks
         .map((check) => check(flow)?.message)
         .filter(Boolean)
         .join('\n');
@@ -604,14 +435,11 @@ describe('proseOnlyCheck', () => {
     return unoffered('merge-base', 'signal-read');
   };
 
-  test.each(['ci', 'final-gate', 'prose'])(
-    'a default audit with no offer refuses a %s fix of machinery the signal never read',
-    (label) => {
-      expect(refusalOf(label, driverChanged())).toContain(
-        `${MACHINERY_SCRIPT} is the audit's own machinery`
-      );
-    }
-  );
+  test('a default audit with no offer refuses a fix of machinery the signal never read', () => {
+    expect(refusalOf(driverChanged())).toContain(
+      `${MACHINERY_SCRIPT} is the audit's own machinery`
+    );
+  });
 
   const OTHER_MACHINERY_SCRIPT = '.gaia/scripts/audit-fix-verify.sh';
   const NEW_PROMPT = '.gaia/audit/prompts/extra.md';
@@ -866,7 +694,7 @@ describe('proseOnlyCheck', () => {
 
     change(flow);
 
-    expect(refusalOf('ci', flow)).toBeUndefined();
+    expect(refusalOf(flow)).toBeUndefined();
   });
 
   test('offered paths that cannot be read are named as the reason', () => {
@@ -874,16 +702,6 @@ describe('proseOnlyCheck', () => {
 
     flow.state.signalHead = 'no-such-ref';
 
-    expect(refusalOf('ci', flow)).toContain(
-      'the offered paths could not be read'
-    );
-  });
-
-  test('refuses a new file, which the uncommitted listing includes', () => {
-    write('src/b.ts', '// new\n');
-
-    expect(proseOnlyCheck(context(''))?.message).toContain(
-      'src/b.ts is added or deleted'
-    );
+    expect(refusalOf(flow)).toContain('the offered paths could not be read');
   });
 });

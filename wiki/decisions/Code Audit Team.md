@@ -18,20 +18,20 @@ Each top-level key is one class, a list of globs:
 
 - `outOfScope`: paths outside audit scope unless an `audited` or `maintainerAudited` glob also claims them.
 - `audited` and `maintainerAudited`: paths always reviewed, including where they sit inside `outOfScope`.
-- `releaseSkip`: `audited` globs that stop claiming a file GAIA ships (manifest class `owned`) on a branch that changes `.gaia/VERSION`, so applying a GAIA release does not audit GAIA's own files.
+- `releaseSkip`: `audited` globs that stop claiming a file GAIA ships (manifest class `owned`) on a branch that changes `.gaia/VERSION`, so applying a GAIA release does not audit GAIA's own files. The owner-read globs below stop claiming such a file too.
 - `app`: application paths.
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 
-Two classes are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). The audit driver reads both from their owners; the shell reader (`.claude/hooks/lib/audit-scope.sh`) reads neither, so a protected or enforcement path it must label `audited` needs a glob here. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]).
+Two sets are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). The audit driver and the shell reader (`.claude/hooks/lib/audit-scope.sh`) both read them from their owners, so a path added to either owner is audited with no glob here. The shell reader takes the protected set's `root` globs only: a package path such as `apps/web/.claude/**` keeps the `app` label unless ENFORCEMENT_PATHS names it. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]).
 
 ## Labels
 
-Every changed path gets one label or none, in `.claude/hooks/lib/audit-scope.sh`, the shell reader every shell consumer sources (its header owns the label rules and the consumer list): no label for an out-of-scope path, `app` for an application path no audited glob claims, `audited` for everything else, so a path no class names is reviewed, never skipped. The merge gate's out-of-scope bypass needs an empty label set and its `chore(deps)` bypass an empty set or exactly `app` ([[PR Merge Workflow#Run the audit]]); the light router sends any `audited` label to the full audit ([[Audit Driver#Routes]]). One definition serves them all, so a widening moves every consumer at once. The out-of-scope bypass alone reads it from the merge base, so a branch that edits its own copy cannot move its change out of scope; where that disagrees with the resolver, the audit record decides.
+Every changed path gets one label or none, in `.claude/hooks/lib/audit-scope.sh`, the shell reader every shell consumer sources (its header owns the label rules and the consumer list): no label for an out-of-scope path, `app` for an application path no audited glob claims, `audited` for everything else, so a path no class names is reviewed, never skipped. The merge gate's out-of-scope bypass needs an empty label set and its `chore(deps)` bypass an empty set or exactly `app` ([[PR Merge Workflow#Run the audit]]); the light router sends any `audited` label to the full audit ([[Audit Driver#Routes]]). One definition serves them all, so a widening moves every consumer at once. The out-of-scope bypass alone reads it, and both owners, from the merge base, so a branch that edits its own copy or shortens an owner cannot move its change out of scope; where that disagrees with the resolver, the audit record decides.
 
-`.claude/settings.json` is in `audited`, so a settings-only pull request on an adopter clone is reviewed rather than cleared by the out-of-scope bypass.
+`.claude/settings.json` is a protected path, so a settings-only pull request on an adopter clone is reviewed rather than cleared by the out-of-scope bypass. So is every other protected path, `.claude/skills/**`, `.claude/rules/**` and `CLAUDE.md` included.
 
 The out-of-scope allowlist reaches no path under `apps/`. `apps/web/public/**` stays in scope on purpose, since the tree carries executable JavaScript (a service-worker registration) under that prefix.
 

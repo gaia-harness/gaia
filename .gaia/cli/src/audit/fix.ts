@@ -229,7 +229,7 @@ const fixAndCommit = async (
   );
   await gateWithRepairs(session);
 
-  for (const check of fixTreeChecks(label)) {
+  for (const check of fixTreeChecks) {
     const problem = check(session.context);
 
     if (problem !== undefined) throw problem;

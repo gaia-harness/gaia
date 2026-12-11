@@ -45,7 +45,8 @@ mgf_init() {
   printf '1.4.0\n' > "$REPO/.gaia/VERSION"
   echo "# readme" > "$REPO/README.md"
   seed_audit_path_classes "$REPO"
-  git -C "$REPO" add .gaia/VERSION .gaia/audit/path-classes.json README.md
+  git -C "$REPO" add .gaia/VERSION .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh README.md
   git -C "$REPO" commit --quiet -m "init"
   catchup_add_origin "$REPO" main --feature feature || return 1
 

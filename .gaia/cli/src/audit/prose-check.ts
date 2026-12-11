@@ -9,7 +9,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
-import {runGate} from './gate.js';
+import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -126,22 +126,19 @@ const writeNeighbours = async (
     return file;
   }
 
-  const listed = await timeStage(context, 'Prose neighbours', () =>
-    context.effects.run(
+  const listed = await timeStage(context, 'Prose neighbours', async () =>
+    runBoundedAsync(context, NEIGHBOURS_TIMEOUT_SECONDS, [
       'node',
-      [
-        lister,
-        '--root',
-        context.root,
-        '--range',
-        range,
-        '--max-df',
-        NEIGHBOURS_MAXIMUM_FILES,
-        '--max-lines',
-        NEIGHBOURS_MAXIMUM_LINES,
-      ],
-      {timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS}
-    )
+      lister,
+      '--root',
+      context.root,
+      '--range',
+      range,
+      '--max-df',
+      NEIGHBOURS_MAXIMUM_FILES,
+      '--max-lines',
+      NEIGHBOURS_MAXIMUM_LINES,
+    ])
   );
 
   if (listed.exitCode !== 0) {
@@ -256,18 +253,13 @@ const check = async (
 
 /**
  * Why a prose fix that committed nothing parks the run. The reason is
- * published, so the needs-code guard's detail, which can name a diverted
- * security finding's file, stays in the local event the abandoned fix logged.
+ * published, so it carries the abandoned fix's public label, never its raw
+ * output.
  */
-const uncommittedReason = ({abandoned}: FixOutcome): string => {
-  if (abandoned?.guard?.kind === 'needs-code') {
-    return 'the prose fix needs a code change';
-  }
-
-  return abandoned === undefined ?
-      'the prose fix committed nothing'
-    : `the prose fix committed nothing: ${abandoned.shownReason}`;
-};
+const uncommittedReason = ({abandoned}: FixOutcome): string =>
+  abandoned === undefined ?
+    'the prose fix committed nothing'
+  : `the prose fix committed nothing: ${abandoned.shownReason}`;
 
 type ProseLoop = {
   budget: ProseBudget;

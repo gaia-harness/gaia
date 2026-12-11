@@ -157,7 +157,9 @@ label_case() {
   label_case "apps/web/public" seed_committed_classes app apps/web/public/sw.js || return 1
   label_case "an app shell script" seed_committed_classes audited apps/web/scripts/x.sh || return 1
   label_case "workflow and shell" seed_committed_classes audited .github/workflows/a.yml .gaia/scripts/a.sh || return 1
-  label_case "skills prose" seed_committed_classes "" .claude/skills/x/SKILL.md wiki/index.md README.md || return 1
+  label_case "wiki and root prose" seed_committed_classes "" wiki/index.md README.md || return 1
+  # Skills are in the protected set, which the classifier reads as `audited`.
+  label_case "skills prose" seed_committed_classes audited .claude/skills/x/SKILL.md || return 1
 
   label_case "apps/web/app" seed_committed_classes app apps/web/app/routes/x.tsx || return 1
   # Attribution: drop `apps/**` from `app` and the same diff is no longer

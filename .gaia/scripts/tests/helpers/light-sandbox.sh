@@ -103,6 +103,9 @@ _lsb_build() {
   rm -rf "$LSB_ROOT/.gaia/scripts/tests"
   mkdir -p "$LSB_ROOT/.gaia/audit" || return 1
   cp "$LSB_REPO_ROOT/.gaia/audit/path-classes.json" "$LSB_ROOT/.gaia/audit/path-classes.json" || return 1
+  # The classifier reads `audited` globs from the protected set too
+  # (ENFORCEMENT_PATHS arrives with .gaia/scripts above).
+  cp "$LSB_REPO_ROOT/.gaia/autonomy-protected-paths.json" "$LSB_ROOT/.gaia/autonomy-protected-paths.json" || return 1
   cp "$LSB_REPO_ROOT/.gaia/VERSION" "$LSB_ROOT/.gaia/VERSION" || return 1
   printf '.gaia/local/\n' >"$LSB_ROOT/.gitignore"
   mkdir -p "$LSB_ROOT/apps/web/app"

@@ -220,6 +220,56 @@ PATHS
     src/x.ts app src/run.sh audited shared/x.ts - other/x.txt audited)" ]
 }
 
+# write_fixture_owners <directory> <protected root glob> <enforcement path>:
+# the two owners the classifier reads `audited` globs from, one entry each.
+write_fixture_owners() {
+  mkdir -p "$1/.gaia/scripts"
+  jq -n --arg glob "$2" '{root: [$glob], package: ["CLAUDE.md"]}' > "$1/.gaia/autonomy-protected-paths.json"
+  printf '%s\n' 'ENFORCEMENT_PATHS=(' '  # a comment line' "  '$3' # why it is enforced" ')' \
+    > "$1/.gaia/scripts/audit-fix-verify-state-lib.sh"
+}
+
+@test "owner-read audited: a path added to the protected set or ENFORCEMENT_PATHS is audited inside outOfScope" {
+  local fixture="$BATS_TEST_TMPDIR/owners"
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["docs/**"]}'
+  write_fixture_owners "$fixture" 'docs/protected/**' 'docs/enforced.md'
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+docs/x.md
+docs/protected/a.md
+docs/enforced.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' docs/x.md - docs/protected/a.md audited docs/enforced.md audited)" ]
+}
+
+@test "owner-read audited: a present owner that does not parse fails the init, naming it" {
+  local fixture="$BATS_TEST_TMPDIR/bad-owner" case_label
+  for case_label in protected-root-not-array enforcement-unquoted enforcement-unclosed; do
+    rm -rf "$fixture"
+    write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["docs/**"]}'
+    write_fixture_owners "$fixture" 'docs/protected/**' 'docs/enforced.md'
+    case "$case_label" in
+      protected-root-not-array) printf '{"root": "docs/**"}\n' > "$fixture/.gaia/autonomy-protected-paths.json" ;;
+      enforcement-unquoted) printf 'ENFORCEMENT_PATHS=(\n  docs/enforced.md\n)\n' > "$fixture/.gaia/scripts/audit-fix-verify-state-lib.sh" ;;
+      enforcement-unclosed) printf "ENFORCEMENT_PATHS=(\n  'docs/enforced.md'\n" > "$fixture/.gaia/scripts/audit-fix-verify-state-lib.sh" ;;
+    esac
+    run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+    [ "$status" -eq 1 ] || { echo "$case_label: status $status"; return 1; }
+    grep -qF 'ENFORCEMENT_PATHS' <<<"$output" || { echo "$case_label: $output"; return 1; }
+  done
+}
+
+# The classifier parses ENFORCEMENT_PATHS as text; the driver sources it. On the
+# committed file both readings must give the same list.
+# bats test_tags=whole-tree
+@test "owner-read audited: the text parse of ENFORCEMENT_PATHS equals the sourced array" {
+  local state_library="$REPO_ROOT/.gaia/scripts/audit-fix-verify-state-lib.sh" parsed sourced
+  parsed="$(bash -c '. "$1"; _audit_scope_owner_records /nonexistent "$2"' _ "$SCOPE_LIBRARY" "$state_library" | awk -F'\t' '$1 == "audited" { print $2 }')"
+  sourced="$(bash -c '. "$1" && printf "%s\n" "${ENFORCEMENT_PATHS[@]}"' _ "$state_library")"
+  [ -n "$sourced" ]
+  [ "$parsed" = "$sourced" ]
+}
+
 # ---------------------------------------------------------------------------
 # Part 4: the gate's decision is unchanged across a golden table of path
 # sets. Each case drives the real merge-gate hook end to end (a sandbox on a
@@ -244,7 +294,8 @@ golden_setup() {
   printf 'name: Code Review Audit\n' \
     > "$GREPO/.gaia/cli/templates/workflows/fixture-audit.yml.tmpl"
   seed_audit_path_classes "$GREPO"
-  git -C "$GREPO" add .gaia/VERSION .gaia/audit/path-classes.json README.md \
+  git -C "$GREPO" add .gaia/VERSION .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh README.md \
     .gaia/cli/templates/workflows/fixture-audit.yml.tmpl
   git -C "$GREPO" commit --quiet -m "init"
   git -C "$GREPO" checkout --quiet -b feature
@@ -357,6 +408,30 @@ golden_run_hook() {
     fi
   done
   golden_teardown
+}
+
+# The out-of-scope bypass reads the owners from the merge base as it reads the
+# classes: a branch that deletes the protected set cannot move a path the base
+# protects out of scope. Without the base read the change below is out of
+# scope and the merge clears with no record. The classes here name no glob of
+# their own, so the deleted owner and the guarded page are labeled by the
+# owners alone.
+# bats test_tags=protected
+@test "golden: the out-of-scope bypass reads the protected set from the merge base, not the branch" {
+  golden_setup
+  git -C "$GREPO" checkout --quiet main
+  write_fixture_classes "$GREPO" '{"schema": 1, "outOfScope": ["wiki/**", ".gaia/**"]}'
+  write_fixture_owners "$GREPO" 'wiki/guarded.md' '.gaia/scripts/fixture-enforced.sh'
+  git -C "$GREPO" add .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh
+  git -C "$GREPO" commit --quiet -m "owners"
+  git -C "$GREPO" checkout --quiet -B feature main
+  git -C "$GREPO" rm --quiet .gaia/autonomy-protected-paths.json
+  golden_commit wiki/guarded.md doc
+  golden_run_hook
+  golden_teardown
+  [ "$status" -eq 0 ]
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output"
 }
 
 # ---------------------------------------------------------------------------
@@ -511,7 +586,10 @@ EOF
 # - `.gaia/cli/` carries its own vitest, eslint and prettier configs beside
 #   src/; maintainerAudited claims them, so a config-only diff is audited:
 #   vitest.config.ts's `setupFiles` executes arbitrary code in every CLI test run.
-# - `.claude/skills/**` is out of scope, a non-.md helper included.
+# - `.claude/skills/**` is in the protected set, so the classifier reads it as
+#   `audited` from that owner, a non-.md helper included; `wiki/**` stays out.
+# - `apps/web/.claude/settings.json` is an ENFORCEMENT_PATHS entry, so it is
+#   `audited`, not `app`.
 # Rows are path | label (empty: out of scope).
 # bats test_tags=whole-tree
 @test "labels of named paths: each resolves to its stated label" {
@@ -526,8 +604,10 @@ EOF
     'eslint.config.mjs|app'
     'apps/web/scripts/x.sh|audited'
     '.claude/settings.json|audited'
-    '.claude/skills/gaia/references/debt.md|'
-    '.claude/skills/gaia/helper.py|'
+    '.claude/skills/gaia/references/debt.md|audited'
+    '.claude/skills/gaia/helper.py|audited'
+    'apps/web/.claude/settings.json|audited'
+    'wiki/concepts/x.md|'
   )
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"

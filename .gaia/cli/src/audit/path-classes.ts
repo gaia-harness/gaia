@@ -168,46 +168,6 @@ export const globMatcher = (
 ): ((file: string) => boolean) =>
   patterns.length === 0 ? () => false : picomatch([...patterns], {dot: true});
 
-// A symlink's blob is its target and a submodule's is a commit, so comparing
-// their text proves nothing.
-const LINK_MODES = new Set(['120000', '160000']);
-
-/**
- * The paths whose text the prose-only proof cannot judge: a changed file mode
- * (an added or deleted file has no mode to change), or a symlink or submodule
- * on either side. Undefined when git cannot list them.
- */
-export const unprovableModePaths = (
-  context: FlowContext,
-  range: string
-): ReadonlySet<string> | undefined => {
-  const diff = git(
-    context,
-    ...gitZArgs('diff', ['--raw', '--no-renames', range])
-  );
-
-  if (diff.exitCode !== 0) return undefined;
-
-  // Each record is `:<old mode> <new mode> <old> <new> <status>` then its path.
-  const records = splitZStream(diff.stdout);
-  const changed = new Set<string>();
-
-  for (let index = 0; index + 1 < records.length; index += 2) {
-    const [before = '', after = ''] = (records[index] ?? '')
-      .slice(1)
-      .split(' ');
-
-    const isModeChange =
-      before !== after && before !== '000000' && after !== '000000';
-
-    if (isModeChange || LINK_MODES.has(before) || LINK_MODES.has(after)) {
-      changed.add(records[index + 1] ?? '');
-    }
-  }
-
-  return changed;
-};
-
 /** The paths `from..to` changed, or undefined when git cannot list them. */
 export const changedPaths = (
   context: FlowContext,

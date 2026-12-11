@@ -8,8 +8,7 @@ import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
-import {changedPaths, unprovableModePaths} from './path-classes.js';
-import {whyNotProse} from './prose-only.js';
+import {changedPaths} from './path-classes.js';
 import {isMachinery, signalPathMatcher} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -259,13 +258,6 @@ const uncommittedPaths = (context: FlowContext): string[] | undefined => {
   return status.exitCode === 0 ? porcelainZPaths(status.stdout) : undefined;
 };
 
-const needsCode = (why: string): FixAbandoned =>
-  new FixAbandoned(
-    `the prose fix is not prose only: ${why}`,
-    'its repair needs a code change',
-    {kind: 'needs-code', why}
-  );
-
 const unofferedMachinery = (why: string): FixAbandoned =>
   new FixAbandoned(
     `the fix touches a path no specialist audit was offered for: ${why}`,
@@ -331,51 +323,11 @@ const unofferedMachineryCheck: FixTreeCheck = (context) => {
 };
 
 /**
- * A check that the fix changed only prose. The run audits the branch itself,
- * so a JSX edit that is provably comment only passes; any other change the
- * proof cannot read is refused.
+ * The checks every fix's tree must pass, whatever its label: the prose loop's
+ * fix is a code change like any other, so it is held to the same checks and
+ * re-reviewed wherever a code fix is.
  */
-export const proseOnlyCheck: FixTreeCheck = (context) => {
-  const paths = uncommittedPaths(context);
-
-  if (paths === undefined) {
-    return needsCode('the changed paths could not be read');
-  }
-
-  const unprovable = unprovableModePaths(context, 'HEAD');
-
-  if (unprovable === undefined) {
-    return needsCode('the file modes could not be read');
-  }
-
-  for (const file of paths) {
-    if (unprovable.has(file)) {
-      return needsCode(
-        `${file} changes its file mode, or is a link or submodule`
-      );
-    }
-
-    const why = whyNotProse({
-      after: context.effects.readFile(path.join(context.root, file)),
-      before: showAt(context, 'HEAD', file),
-      canProveJsxComments: true,
-      file,
-    });
-
-    if (why !== undefined) return needsCode(why);
-  }
-
-  return undefined;
-};
-
-/**
- * The checks every fix's tree must pass: approved wording and unoffered
- * machinery always, and for the prose loop's fix (label `prose`), that the fix
- * is prose only. That fix may edit instruction prose and protected paths; on
- * the default route only the loop's recheck and the final gate read that
- * commit.
- */
-export const fixTreeChecks = (label: string): FixTreeCheck[] =>
-  label === 'prose' ?
-    [approvedWordingCheck, unofferedMachineryCheck, proseOnlyCheck]
-  : [approvedWordingCheck, unofferedMachineryCheck];
+export const fixTreeChecks: readonly FixTreeCheck[] = [
+  approvedWordingCheck,
+  unofferedMachineryCheck,
+];

@@ -30615,656 +30615,12 @@ var readPathClasses = (effects, machineryRoot) => {
   };
 };
 var globMatcher = (patterns) => patterns.length === 0 ? () => false : (0, import_picomatch2.default)([...patterns], { dot: true });
-var LINK_MODES = /* @__PURE__ */ new Set(["120000", "160000"]);
-var unprovableModePaths = (context, range) => {
-  const diff = git(
-    context,
-    ...gitZArgs("diff", ["--raw", "--no-renames", range])
-  );
-  if (diff.exitCode !== 0) return void 0;
-  const records = splitZStream(diff.stdout);
-  const changed2 = /* @__PURE__ */ new Set();
-  for (let index = 0; index + 1 < records.length; index += 2) {
-    const [before = "", after = ""] = (records[index] ?? "").slice(1).split(" ");
-    const isModeChange = before !== after && before !== "000000" && after !== "000000";
-    if (isModeChange || LINK_MODES.has(before) || LINK_MODES.has(after)) {
-      changed2.add(records[index + 1] ?? "");
-    }
-  }
-  return changed2;
-};
 var changedPaths2 = (context, range) => {
   const diff = git(
     context,
     ...gitZArgs("diff", ["--name-only", "--no-renames", range])
   );
   return diff.exitCode === 0 ? splitZStream(diff.stdout) : void 0;
-};
-
-// src/audit/comment-strip.ts
-var gapsToCode = (codeLines, commentLines) => {
-  const nextCodeLines = Array.from({ length: codeLines.length });
-  let next = -1;
-  for (let line = codeLines.length - 1; line >= 0; line -= 1) {
-    nextCodeLines[line] = next;
-    if (codeLines[line]) next = line;
-  }
-  return commentLines.map((commentLine) => {
-    const found = nextCodeLines[commentLine] ?? -1;
-    return found === -1 ? -1 : found - commentLine;
-  });
-};
-var placementOf = (before, after) => `${before.trim() !== ""}:${after.trim() !== ""}`;
-var codeWeight = (code) => code.replaceAll(/\s/g, "").length;
-var REGEX_PRECEDER = /^$|[(,=:[!&|?{};+\-*%<>~^]$/;
-var REGEX_KEYWORD = /(?:^|[^\w$])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
-var keep = (state, end) => {
-  const piece = state.text.slice(state.index, end);
-  state.code += piece;
-  state.weight += codeWeight(piece);
-  state.index = end;
-  return true;
-};
-var LITERAL_MARK = "";
-var keepLiteral = (state, end) => {
-  state.literals.push(state.text.slice(state.index, end));
-  state.code += LITERAL_MARK;
-  state.weight += 1;
-  state.index = end;
-  return true;
-};
-var readQuoted = (state, quote) => {
-  let cursor = state.index + 1;
-  while (cursor < state.text.length) {
-    const character = state.text[cursor];
-    if (character === "\\") cursor += 2;
-    else if (character === quote) return keepLiteral(state, cursor + 1);
-    else if (character === "\n") return false;
-    else cursor += 1;
-  }
-  return false;
-};
-var readTemplateChunk = (state) => {
-  let cursor = state.index;
-  while (cursor < state.text.length) {
-    const character = state.text[cursor];
-    if (character === "\\") {
-      cursor += 2;
-    } else if (character === "`") {
-      return keepLiteral(state, cursor + 1);
-    } else if (character === "$" && state.text[cursor + 1] === "{") {
-      state.templates.push(state.braces);
-      state.braces += 1;
-      keepLiteral(state, cursor);
-      return keep(state, cursor + 2);
-    } else {
-      cursor += 1;
-    }
-  }
-  return false;
-};
-var readRegex = (state) => {
-  let cursor = state.index + 1;
-  let isInClass = false;
-  while (cursor < state.text.length) {
-    const character = state.text[cursor] ?? "";
-    if (character === "\\") cursor += 2;
-    else if (character === "\n") return false;
-    else if (character === "/" && !isInClass) break;
-    else {
-      if (character === "[") isInClass = true;
-      if (character === "]") isInClass = false;
-      cursor += 1;
-    }
-  }
-  if (cursor >= state.text.length) return false;
-  cursor += 1;
-  while (/[a-z]/i.test(state.text[cursor] ?? "")) cursor += 1;
-  return keepLiteral(state, cursor);
-};
-var readComment = (state, isBlock) => {
-  const { anchors, comments, index, placements, spans, text, weight } = state;
-  const close = isBlock ? text.indexOf("*/", index + 2) : text.indexOf("\n", index);
-  if (isBlock && close === -1) return false;
-  const end = isBlock ? close + 2 : close === -1 ? text.length : close;
-  const comment = text.slice(index, end);
-  const lineEnd = text.indexOf("\n", end);
-  comments.push(comment);
-  spans.push([index, end]);
-  anchors.push(weight);
-  placements.push(
-    placementOf(
-      text.slice(text.lastIndexOf("\n", index - 1) + 1, index),
-      text.slice(end, lineEnd === -1 ? text.length : lineEnd)
-    )
-  );
-  if (isBlock) state.code += comment.includes("\n") ? "\n" : " ";
-  state.index = end;
-  return true;
-};
-var closeBrace = (state) => {
-  state.braces -= 1;
-  keep(state, state.index + 1);
-  if (state.templates.at(-1) !== state.braces) return true;
-  state.templates.pop();
-  return readTemplateChunk(state);
-};
-var isRegexStart = (state) => {
-  const before = state.code.trimEnd();
-  return REGEX_PRECEDER.test(before) || REGEX_KEYWORD.test(before);
-};
-var readScriptToken = (state) => {
-  const character = state.text[state.index];
-  const next = state.text[state.index + 1];
-  if (character === "/" && (next === "/" || next === "*")) {
-    return readComment(state, next === "*");
-  }
-  if (character === "'" || character === '"') {
-    return readQuoted(state, character);
-  }
-  if (character === "`") {
-    keep(state, state.index + 1);
-    return readTemplateChunk(state);
-  }
-  if (character === "/" && isRegexStart(state)) return readRegex(state);
-  if (character === "}") return closeBrace(state);
-  if (character === "{") state.braces += 1;
-  return keep(state, state.index + 1);
-};
-var collapseLines = (code) => code.split("\n").map((line) => line.replaceAll(/\s+/g, " ").trim()).filter((line) => line !== "").join("\n");
-var scriptGaps = (text, spans) => {
-  let withoutComments = "";
-  let from = 0;
-  for (const [start, end] of spans) {
-    withoutComments += text.slice(from, start) + text.slice(start, end).replaceAll(/[^\n]/g, " ");
-    from = end;
-  }
-  withoutComments += text.slice(from);
-  let line = 0;
-  let counted = 0;
-  const commentLines = spans.map(([, end]) => {
-    line += text.slice(counted, end).split("\n").length - 1;
-    counted = end;
-    return line;
-  });
-  return gapsToCode(
-    withoutComments.split("\n").map((codeLine) => codeLine.trim() !== ""),
-    commentLines
-  );
-};
-var stripScript = (text) => {
-  const state = {
-    anchors: [],
-    braces: 0,
-    code: "",
-    comments: [],
-    index: 0,
-    literals: [],
-    placements: [],
-    spans: [],
-    templates: [],
-    text,
-    weight: 0
-  };
-  while (state.index < text.length) {
-    if (!readScriptToken(state)) return void 0;
-  }
-  return state.templates.length === 0 ? {
-    anchors: state.anchors,
-    code: [collapseLines(state.code), ...state.literals].join("\0"),
-    comments: state.comments,
-    gaps: scriptGaps(text, state.spans),
-    placements: state.placements
-  } : void 0;
-};
-
-// src/audit/comment-strip-shell.ts
-var BOUNDARY = /[ \t;|&(]/;
-var endsOnBoundary = (line, cursor) => {
-  if (!BOUNDARY.test(line.charAt(cursor - 1))) return false;
-  let start = cursor - 1;
-  while (line[start - 1] === "\\") start -= 1;
-  return (cursor - 1 - start) % 2 === 0;
-};
-var startsWord = (line, cursor, isWordOpen) => cursor === 0 ? !isWordOpen : endsOnBoundary(line, cursor);
-var CLOSERS = {
-  '"': '"',
-  "$'": "'",
-  "'": "'",
-  "(": ")",
-  "`": "`",
-  "{": "}"
-};
-var isCommandText = (open2) => open2 === void 0 || open2 === "(" || open2 === "`";
-var openedBy = (open2, pair) => {
-  const character = pair.charAt(0);
-  if (pair === "$(" || pair === "${") return pair.charAt(1);
-  if (character === "`") return character;
-  if (open2 === '"') return void 0;
-  if (pair === "$'") return pair;
-  if (character === "'" || character === '"') return character;
-  return open2 === "(" && character === "(" ? character : void 0;
-};
-var readShellToken = (line, cursor, stack) => {
-  const open2 = stack.at(-1);
-  const character = line.charAt(cursor);
-  const pair = line.slice(cursor, cursor + 2);
-  if (character === "\\" && open2 !== "'") return pair;
-  if (pair === "$$" && open2 !== "'") return pair;
-  if (open2 !== void 0 && character === CLOSERS[open2]) {
-    stack.pop();
-    return character;
-  }
-  if (open2 === "'" || open2 === "$'") return character;
-  const opened = openedBy(open2, pair);
-  if (opened === void 0) return character;
-  stack.push(opened);
-  return pair.startsWith("$") ? pair : character;
-};
-var HEREDOC = /^<<(-?)[ \t]*(?:\\?(\w[\w-]*)|'([\w-]+)'|"([\w-]+)")(?=$|[ \t;|&<>()`])/;
-var readRedirection = (line, cursor) => {
-  const rest = line.slice(cursor);
-  if (rest.startsWith("<<<")) return { token: "<<<" };
-  const match = HEREDOC.exec(rest);
-  if (match === null) return void 0;
-  const [token, dash, bare, single, double] = match;
-  return {
-    heredoc: {
-      delimiter: bare ?? single ?? double ?? "",
-      isTabStripped: dash === "-"
-    },
-    token
-  };
-};
-var readShellWord = (line, cursor, stack) => isCommandText(stack.at(-1)) && line.startsWith("<<", cursor) ? readRedirection(line, cursor) : { token: readShellToken(line, cursor, stack) };
-var isUnreadable = (line, cursor, stack) => {
-  if (line.charAt(cursor) === "#") {
-    return line[cursor - 1] === ")" || stack.includes("`");
-  }
-  return stack.includes("(") && /^case[ \t]/.test(line.slice(cursor));
-};
-var scanShellLine = (line, stack, { isContinuation, isWordOpen }) => {
-  let code = "";
-  let cursor = 0;
-  let isSpacePending = false;
-  let heredoc;
-  const append2 = (token) => {
-    if (isSpacePending && (code !== "" || isContinuation)) code += " ";
-    isSpacePending = false;
-    code += token;
-    cursor += token.length;
-  };
-  while (cursor < line.length) {
-    const character = line.charAt(cursor);
-    const isCommand = isCommandText(stack.at(-1));
-    const isComment = isCommand && character === "#" && (line[cursor - 1] === ")" || startsWord(line, cursor, isWordOpen));
-    if ((isComment || isCommand && character === "c") && isUnreadable(line, cursor, stack)) {
-      return void 0;
-    }
-    if (isComment) {
-      return { code, comment: line.slice(cursor), heredoc };
-    }
-    if (isCommand && /[ \t]/.test(character)) {
-      isSpacePending = true;
-      cursor += 1;
-    } else {
-      const word = readShellWord(line, cursor, stack);
-      if (word === void 0 || heredoc && word.heredoc) return void 0;
-      heredoc ??= word.heredoc;
-      append2(word.token);
-    }
-  }
-  return { code, heredoc };
-};
-var leavesWordOpen = (code, wasOpen) => {
-  const before = code.slice(0, -1);
-  return before === "" ? wasOpen : !/(?:^|[^\\])(?:\\\\)*[ \t;|&()]$/.test(before);
-};
-var readShellLine = (state, line) => {
-  const wasQuoted = state.stack.length > 0;
-  const wasContinued = state.isContinuation;
-  const isAfterParenthesis = wasContinued && state.kept.at(-1)?.endsWith(")\\") === true;
-  if (isAfterParenthesis && line.startsWith("#")) return false;
-  const scan = scanShellLine(line, state.stack, state);
-  if (scan === void 0 || scan.heredoc !== void 0 && !isCommandText(state.stack.at(-1))) {
-    return false;
-  }
-  if (scan.comment !== void 0) {
-    state.commentLines.push(state.codeLines.length);
-    state.comments.push(scan.comment);
-    state.anchors.push(codeWeight(state.kept.join("")) + codeWeight(scan.code));
-    state.placements.push(placementOf(scan.code, ""));
-  }
-  state.heredoc = scan.heredoc;
-  state.isContinuation = /(?:^|[^\\])(?:\\\\)*\\$/.test(scan.code);
-  state.isWordOpen = state.isContinuation && leavesWordOpen(scan.code, state.isWordOpen);
-  if (scan.code !== "" || wasQuoted || wasContinued) state.kept.push(scan.code);
-  state.codeLines.push(scan.code !== "" || wasQuoted);
-  return true;
-};
-var readHeredocLine = (state, { delimiter, isTabStripped }, line) => {
-  const ending = isTabStripped ? line.replace(/^\t+/, "") : line;
-  state.kept.push(line);
-  state.codeLines.push(true);
-  if (ending === delimiter) state.heredoc = void 0;
-};
-var stripShell = (text) => {
-  const lines2 = text.split("\n");
-  const bodyStart = text.startsWith("#!") ? 1 : 0;
-  const state = {
-    anchors: [],
-    codeLines: lines2.slice(0, bodyStart).map(() => true),
-    commentLines: [],
-    comments: [],
-    isContinuation: false,
-    isWordOpen: false,
-    kept: lines2.slice(0, bodyStart),
-    placements: [],
-    stack: []
-  };
-  for (const line of lines2.slice(bodyStart)) {
-    if (state.heredoc !== void 0) {
-      readHeredocLine(state, state.heredoc, line);
-    } else if (!readShellLine(state, line)) {
-      return void 0;
-    }
-  }
-  return state.heredoc === void 0 && state.stack.length === 0 ? {
-    anchors: state.anchors,
-    code: state.kept.join("\n"),
-    comments: state.comments,
-    gaps: gapsToCode(state.codeLines, state.commentLines),
-    placements: state.placements
-  } : void 0;
-};
-
-// src/audit/comment-strip-yaml.ts
-var scanYamlLine = (line) => {
-  let quote;
-  for (let cursor = 0; cursor < line.length; cursor += 1) {
-    const character = line.charAt(cursor);
-    if (quote === '"' && character === "\\") {
-      cursor += 1;
-    } else if (quote !== void 0) {
-      if (character === quote) quote = void 0;
-    } else if (character === "'" || character === '"') {
-      quote = character;
-    } else if (character === "#" && (cursor === 0 || /\s/.test(line[cursor - 1] ?? ""))) {
-      return { code: line.slice(0, cursor), comment: line.slice(cursor) };
-    }
-  }
-  return quote === void 0 ? { code: line } : void 0;
-};
-var BLOCK_SCALAR_START = /(?:^|:\s|-\s)\s*(?:[!&]\S*\s+)*[>|][\d+-]*\s*$/;
-var isBlockBody = (line, indent2, blockIndent) => blockIndent !== void 0 && (line.trim() === "" || indent2 > blockIndent);
-var keepYamlLine = (scan, {
-  anchors,
-  comments,
-  kept,
-  placements
-}) => {
-  if (scan.comment !== void 0) {
-    comments.push(scan.comment);
-    anchors.push(codeWeight(kept.join("")) + codeWeight(scan.code));
-    placements.push(placementOf(scan.code, ""));
-  }
-  const code = scan.code.trimEnd();
-  if (code !== "" || scan.comment === void 0) kept.push(code);
-};
-var stripYaml = (text) => {
-  const anchors = [];
-  const comments = [];
-  const kept = [];
-  const placements = [];
-  const codeLines = [];
-  const commentLines = [];
-  let blockIndent;
-  for (const line of text.split("\n")) {
-    const indent2 = line.length - line.trimStart().length;
-    if (isBlockBody(line, indent2, blockIndent)) {
-      kept.push(line);
-      codeLines.push(line.trim() !== "");
-    } else {
-      const scan = scanYamlLine(line);
-      if (scan === void 0) return void 0;
-      blockIndent = BLOCK_SCALAR_START.test(scan.code) ? indent2 : void 0;
-      keepYamlLine(scan, { anchors, comments, kept, placements });
-      if (scan.comment !== void 0) commentLines.push(codeLines.length);
-      codeLines.push(scan.code.trim() !== "");
-    }
-  }
-  return {
-    anchors,
-    code: kept.join("\n"),
-    comments,
-    gaps: gapsToCode(codeLines, commentLines),
-    placements
-  };
-};
-
-// src/audit/prose-only.ts
-var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*(?:ignore|skip|disable)\b|\bnosem(?:grep)?\b|\bNOSONAR\b|kics-scan|\b(?:lgtm|codeql)\s*\[|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
-var JSDOC_TYPE = /@(?:type|typedef|template|satisfies|import|callback)\b|@(?:param|returns?|property|prop|this|enum)\s*\{/;
-var JAVASCRIPT_FAMILY = /\.(?:js|jsx|mjs|cjs)$/;
-var SCRIPT_FAMILY = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
-var SHELL_FAMILY = /\.(?:sh|bash|bats)$/;
-var YAML_FAMILY = /\.(?:yml|yaml)$/;
-var JSX_FAMILY = /\.(?:tsx|jsx|js)$/;
-var JSX_TAG = /<\/(?:[a-z_][\w.:-]*)?\s*>|\/>/i;
-var GAP_FREE_DIRECTIVE = /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@vitest-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
-var VALUE_SET_MARKER = /sanctioned copy of|subset of/g;
-var JSX_COMMENT_LINE = /^\{\/\*(?:(?!\*\/).)*\*\/\}$/;
-var COMMENT_LINE = /^(?:\/\/|\/\*|\*)/;
-var STATEMENT_STARTS = [
-  /^(?:async )?function \w+ ?[(<]/,
-  /^(?:const|let|var) (?:[$\w]+ ?[:=]|[[{])/,
-  /^(?:type|interface) \w+ ?[<={]/,
-  /^export (?:default |\{)/,
-  /^import ["'*{\w]/,
-  /^if ?\(/,
-  /^return(?: ?[(;<]|$)/
-];
-var isStatementStart = (line) => {
-  const code = line.replace(/^export (?!default |\{)/, "");
-  return STATEMENT_STARTS.some((pattern2) => pattern2.test(code));
-};
-var jsxResidue = (text) => {
-  const kept = [];
-  let nextCode = "";
-  for (const line of text.split("\n").toReversed()) {
-    const trimmed = line.trim();
-    const isProvenComment = trimmed === "" || JSX_COMMENT_LINE.test(trimmed) || COMMENT_LINE.test(trimmed) && isStatementStart(nextCode);
-    if (!isProvenComment) {
-      if (!COMMENT_LINE.test(trimmed)) nextCode = trimmed;
-      kept.push(line);
-    }
-  }
-  return kept.join("\n");
-};
-var stripperFor = (file2) => {
-  if (SCRIPT_FAMILY.test(file2)) return stripScript;
-  if (SHELL_FAMILY.test(file2)) return stripShell;
-  if (YAML_FAMILY.test(file2)) return stripYaml;
-  return void 0;
-};
-var isDirective = (file2, comment) => DIRECTIVE.test(comment) || JAVASCRIPT_FAMILY.test(file2) && JSDOC_TYPE.test(comment);
-var isBoundToNextLine = (comment, placement) => {
-  const rest = comment.replaceAll(GAP_FREE_DIRECTIVE, " ");
-  return DIRECTIVE.test(
-    placement.startsWith("true:") ? rest.replaceAll(VALUE_SET_MARKER, " ") : rest
-  );
-};
-var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
-  (comment, index) => isDirective(file2, comment) ? [
-    [
-      stripped.anchors[index],
-      stripped.placements[index],
-      isBoundToNextLine(comment, stripped.placements[index] ?? "") ? stripped.gaps[index] : "",
-      comment
-    ].join("\0")
-  ] : []
-).toSorted((left, right) => left.localeCompare(right));
-var blockAtStart = (body) => /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? "";
-var frontmatterOf = (text = "") => {
-  const body = text.codePointAt(0) === 65279 ? text.slice(1) : text;
-  return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
-};
-var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
-var isFenceLine = (trimmed) => trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
-var isWordlessLine = (line) => {
-  const trimmed = line.trim();
-  return trimmed !== "" && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed));
-};
-var wordsOf = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
-var markdownDirectives = (text = "") => {
-  const lines2 = text.split("\n");
-  const keys = [];
-  const markerOffsets = [];
-  const segments = [];
-  const skeleton = [];
-  const words = [];
-  let from = 0;
-  const addWords = (to) => {
-    let segment = [];
-    const closeSegment = () => {
-      segments.push(segment.join("\n"));
-      for (const word of wordsOf(segment.join("\n"))) words.push(word);
-      segment = [];
-    };
-    for (const line of text.slice(from, to).split("\n")) {
-      if (isWordlessLine(line)) {
-        closeSegment();
-        markerOffsets.push(words.length);
-        skeleton.push(line.trim());
-      } else {
-        segment.push(line);
-      }
-    }
-    closeSegment();
-  };
-  for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
-    const [comment] = match;
-    if (DIRECTIVE.test(comment) || MARKDOWN_DIRECTIVE.test(comment)) {
-      addWords(match.index);
-      markerOffsets.push(words.length);
-      from = match.index + comment.length;
-      const line = text.slice(0, match.index).split("\n").length - 1;
-      const isAlone = lines2[line]?.trim() === comment;
-      const below = line + comment.split("\n").length;
-      const gap = isBoundToNextLine(comment, `${!isAlone}:`) ? lines2.slice(below).findIndex((candidate2) => candidate2.trim() !== "") : "";
-      keys.push([isAlone, gap, comment].join("\0"));
-      skeleton.push(comment);
-    }
-  }
-  addWords(text.length);
-  return { keys, markerOffsets, segments, skeleton, words };
-};
-var MAXIMUM_WORD_EDITS = 4e3;
-var alignWords = (before, after) => {
-  const limit = Math.min(before.length + after.length, MAXIMUM_WORD_EDITS);
-  const origin = limit + 1;
-  const reach = new Int32Array(2 * limit + 3);
-  const trace = [];
-  const isInsertion = (row, diagonal, edits) => diagonal === -edits || diagonal !== edits && (row[edits + diagonal] ?? 0) < (row[edits + diagonal + 2] ?? 0);
-  const backtrack = () => {
-    const pairs = [];
-    let x = before.length;
-    let y = after.length;
-    for (let edits = trace.length - 1; edits >= 0; edits -= 1) {
-      const row = trace[edits] ?? new Int32Array();
-      const center = edits + 1;
-      const diagonal = x - y;
-      const isInserted = isInsertion(row, diagonal, edits);
-      const previous = isInserted ? diagonal + 1 : diagonal - 1;
-      const previousX = row[center + previous] ?? 0;
-      while (x > (isInserted ? previousX : previousX + 1)) {
-        x -= 1;
-        y -= 1;
-        pairs.push([x, y]);
-      }
-      x = previousX;
-      y = previousX - previous;
-    }
-    return pairs;
-  };
-  for (let edits = 0; edits <= limit; edits += 1) {
-    const live = reach.subarray(origin - edits - 1, origin + edits + 2);
-    trace.push(new Int32Array(live));
-    for (let diagonal = -edits; diagonal <= edits; diagonal += 2) {
-      let x = isInsertion(live, diagonal, edits) ? reach[origin + diagonal + 1] ?? 0 : (reach[origin + diagonal - 1] ?? 0) + 1;
-      while (x < before.length && x - diagonal < after.length && before[x] === after[x - diagonal]) {
-        x += 1;
-      }
-      reach[origin + diagonal] = x;
-      if (x >= before.length && x - diagonal >= after.length) {
-        return backtrack();
-      }
-    }
-  }
-  return void 0;
-};
-var linesOf = (segment = "") => new Set(
-  segment.split("\n").map((line) => wordsOf(line).join(" ")).filter((line) => line !== "")
-);
-var isLineMovedAcross = (before, after) => {
-  const old = before.map((segment) => linesOf(segment));
-  const current = after.map((segment) => linesOf(segment));
-  return old.some(
-    (lines2, index) => [...lines2].some(
-      (line) => !current[index]?.has(line) && current.some(
-        (arrived, other) => other !== index && arrived.has(line) && !old[other]?.has(line)
-      )
-    )
-  );
-};
-var isTextMovedAcross = (before, after) => {
-  if (isLineMovedAcross(before.segments, after.segments)) return true;
-  const pairs = alignWords(before.words, after.words);
-  return pairs === void 0 || before.markerOffsets.some((offset, index) => {
-    const current = after.markerOffsets[index] ?? 0;
-    return pairs.some(([x, y]) => x < offset !== y < current);
-  });
-};
-var whyNotMarkdownProse = (file2, before, after) => {
-  if (frontmatterOf(before) !== frontmatterOf(after)) {
-    return `${file2} changes its frontmatter`;
-  }
-  const old = markdownDirectives(before);
-  const current = markdownDirectives(after);
-  if (old.keys.join("\n") !== current.keys.join("\n")) {
-    return `${file2} changes a directive comment`;
-  }
-  if (old.skeleton.join("\n") !== current.skeleton.join("\n")) {
-    return `${file2} changes a wordless line or where a directive sits among them`;
-  }
-  return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment or a wordless line` : void 0;
-};
-var whyNotProse = ({
-  after,
-  before,
-  canProveJsxComments = false,
-  file: file2
-}) => {
-  if (file2.endsWith(".md")) return whyNotMarkdownProse(file2, before, after);
-  if (before === void 0 || after === void 0) {
-    return `${file2} is added or deleted`;
-  }
-  const strip = stripperFor(file2);
-  if (strip === void 0) {
-    return `${file2} is not a file whose comments the proof reads`;
-  }
-  if (JSX_FAMILY.test(file2) && (JSX_TAG.test(before) || JSX_TAG.test(after)) && !(canProveJsxComments && jsxResidue(before) === jsxResidue(after))) {
-    return `${file2} holds JSX, whose comments the proof cannot tell from text`;
-  }
-  const old = strip(before);
-  const current = strip(after);
-  if (old === void 0 || current === void 0) {
-    return `${file2} could not be scanned`;
-  }
-  if (old.code !== current.code) {
-    return `${file2} changes code`;
-  }
-  return directiveKeys(file2, old).join("\n") === directiveKeys(file2, current).join("\n") ? void 0 : `${file2} changes a directive comment`;
 };
 
 // src/audit/signal.ts
@@ -31311,7 +30667,7 @@ var findingReasons = (unresolved, findings) => {
     `the review raised ${security} security finding${security === 1 ? "" : "s"}`
   ] : severe;
 };
-var countWhere = (findings, keep2) => findings.filter(keep2).length;
+var countWhere = (findings, keep) => findings.filter(keep).length;
 var specialistAuditSignal = (context, findings) => {
   const enforcementPaths = tryReadEnforcementPaths(context);
   const firedPaths = firedPathsOf(context, enforcementPaths);
@@ -31456,11 +30812,6 @@ var uncommittedPaths = (context) => {
   );
   return status.exitCode === 0 ? porcelainZPaths(status.stdout) : void 0;
 };
-var needsCode = (why) => new FixAbandoned(
-  `the prose fix is not prose only: ${why}`,
-  "its repair needs a code change",
-  { kind: "needs-code", why }
-);
 var unofferedMachinery = (why) => new FixAbandoned(
   `the fix touches a path no specialist audit was offered for: ${why}`,
   "it touches a path no specialist audit was offered for",
@@ -31497,32 +30848,10 @@ var unofferedMachineryCheck = (context) => {
     `${file2} is ${kind}, which this branch does not change`
   );
 };
-var proseOnlyCheck = (context) => {
-  const paths = uncommittedPaths(context);
-  if (paths === void 0) {
-    return needsCode("the changed paths could not be read");
-  }
-  const unprovable = unprovableModePaths(context, "HEAD");
-  if (unprovable === void 0) {
-    return needsCode("the file modes could not be read");
-  }
-  for (const file2 of paths) {
-    if (unprovable.has(file2)) {
-      return needsCode(
-        `${file2} changes its file mode, or is a link or submodule`
-      );
-    }
-    const why = whyNotProse({
-      after: context.effects.readFile(path23.join(context.root, file2)),
-      before: showAt(context, "HEAD", file2),
-      canProveJsxComments: true,
-      file: file2
-    });
-    if (why !== void 0) return needsCode(why);
-  }
-  return void 0;
-};
-var fixTreeChecks = (label) => label === "prose" ? [approvedWordingCheck, unofferedMachineryCheck, proseOnlyCheck] : [approvedWordingCheck, unofferedMachineryCheck];
+var fixTreeChecks = [
+  approvedWordingCheck,
+  unofferedMachineryCheck
+];
 
 // src/audit/fix-security.ts
 import path24 from "node:path";
@@ -31950,7 +31279,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
-  for (const check3 of fixTreeChecks(label)) {
+  for (const check3 of fixTreeChecks) {
     const problem = check3(session.context);
     if (problem !== void 0) throw problem;
   }
@@ -32077,9 +31406,9 @@ var readReply = (structured, text) => {
     return fromStructured.data;
   }
   const openBrace = text.indexOf("{");
-  const closeBrace2 = text.lastIndexOf("}");
+  const closeBrace = text.lastIndexOf("}");
   const fromText = judgeReplySchema.safeParse(
-    openBrace === -1 || closeBrace2 < openBrace ? void 0 : parseJson(text.slice(openBrace, closeBrace2 + 1))
+    openBrace === -1 || closeBrace < openBrace ? void 0 : parseJson(text.slice(openBrace, closeBrace + 1))
   );
   return fromText.success ? fromText.data : {};
 };
@@ -32335,21 +31664,18 @@ var writeNeighbours = async (context, range, step) => {
   const listed = await timeStage(
     context,
     "Prose neighbours",
-    () => context.effects.run(
+    async () => runBoundedAsync(context, NEIGHBOURS_TIMEOUT_SECONDS, [
       "node",
-      [
-        lister,
-        "--root",
-        context.root,
-        "--range",
-        range,
-        "--max-df",
-        NEIGHBOURS_MAXIMUM_FILES,
-        "--max-lines",
-        NEIGHBOURS_MAXIMUM_LINES
-      ],
-      { timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS }
-    )
+      lister,
+      "--root",
+      context.root,
+      "--range",
+      range,
+      "--max-df",
+      NEIGHBOURS_MAXIMUM_FILES,
+      "--max-lines",
+      NEIGHBOURS_MAXIMUM_LINES
+    ])
   );
   if (listed.exitCode !== 0) {
     logEvent(context, {
@@ -32427,12 +31753,7 @@ var check2 = async (context, range, step) => {
   logEvent(context, { findings: found.length, kind: "prose-check", range, step });
   return { found, neighboursFile };
 };
-var uncommittedReason = ({ abandoned }) => {
-  if (abandoned?.guard?.kind === "needs-code") {
-    return "the prose fix needs a code change";
-  }
-  return abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.shownReason}`;
-};
+var uncommittedReason = ({ abandoned }) => abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.shownReason}`;
 var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps = proseCheckSteps) => {
   let range = firstRange;
   let span;
@@ -45546,11 +44867,11 @@ var insertPropertiesEdit = (source, literal2, propertyTexts) => {
   if (propertyTexts.length === 0) return [];
   const { end, properties } = literal2;
   const last = properties.at(-1);
-  const closeBrace2 = end - 1;
+  const closeBrace = end - 1;
   if (!last) {
     return [
       {
-        end: closeBrace2,
+        end: closeBrace,
         start: literal2.getStart() + 1,
         text: propertyTexts.join(", ")
       }
@@ -45559,7 +44880,7 @@ var insertPropertiesEdit = (source, literal2, propertyTexts) => {
   const multiline = source.slice(literal2.getStart(), end).includes("\n");
   if (!multiline) {
     const joined = propertyTexts.join(", ");
-    return properties.hasTrailingComma ? [{ end: closeBrace2, start: closeBrace2, text: ` ${joined}` }] : [{ end: last.end, start: last.end, text: `, ${joined}` }];
+    return properties.hasTrailingComma ? [{ end: closeBrace, start: closeBrace, text: ` ${joined}` }] : [{ end: last.end, start: last.end, text: `, ${joined}` }];
   }
   const indent2 = indentAt(source, last.getStart());
   if (properties.hasTrailingComma) {
@@ -49941,7 +49262,7 @@ var BRACKET_PAIRS = {
   "[": "]",
   "{": "}"
 };
-var CLOSERS2 = new Set(Object.values(BRACKET_PAIRS));
+var CLOSERS = new Set(Object.values(BRACKET_PAIRS));
 var splitTopLevelCommas = (raw) => {
   const segments = [];
   let depth = 0;
@@ -49949,7 +49270,7 @@ var splitTopLevelCommas = (raw) => {
   for (const char of raw) {
     if (char in BRACKET_PAIRS) {
       depth += 1;
-    } else if (CLOSERS2.has(char) && depth > 0) {
+    } else if (CLOSERS.has(char) && depth > 0) {
       depth -= 1;
     }
     if (char === "," && depth === 0) {

@@ -6,6 +6,7 @@ import {runFix} from '../fix.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
+import type {RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   fixer,
@@ -129,32 +130,6 @@ describe('runProseCheck', () => {
       'none of its 3 rounds left'
     );
     expect(calls).toEqual(['prose-check-head-1']);
-  });
-
-  test('a fix the needs-code guard refused parks on the public reason, never the guard detail', async () => {
-    const {context} = contextAt('head-2', {
-      findings: [
-        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
-      ],
-    });
-    const parked = await runProseCheck(context, 'head-1', {
-      runFix: async () => ({
-        abandoned: new FixAbandoned('refused', 'shown', {
-          kind: 'needs-code',
-          why: 'SECRET-DETAIL /private/diverted-file.ts',
-        }),
-        after: 'c0',
-        before: 'c0',
-        heldOut: [],
-        isCommitted: false,
-      }),
-      runGate: noFix,
-    }).then(
-      () => undefined,
-      (error: unknown) => (error as Error).message
-    );
-
-    expect(parked).toBe('the prose fix needs a code change');
   });
 
   test('an abandoned fix parks with its public label, never the raw output', async () => {
@@ -331,7 +306,12 @@ describe('runProseCheck', () => {
 // lister's run.
 const withLister = (
   lister: ProcessResult
-): {calls: string[]; context: FlowContext; files: Map<string, string>} => {
+): {
+  calls: string[];
+  context: FlowContext;
+  files: Map<string, string>;
+  runs: RunCall[];
+} => {
   const effects = fakeEffects({
     onRun: (call) => {
       if (call.command === 'node') return lister;
@@ -357,7 +337,7 @@ const withLister = (
     } as CallResult;
   });
 
-  return {calls, context, files: effects.files};
+  return {calls, context, files: effects.files, runs: effects.runs};
 };
 
 describe('the prose check neighbours', () => {
@@ -452,6 +432,17 @@ describe('the prose check neighbours', () => {
       ]);
     }
   );
+
+  test('the lister runs as a long step, which an interrupt can stop', async () => {
+    const {context, runs} = withLister(ok(NEIGHBOURS));
+
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(
+      runs
+        .filter((call) => call.command === 'node')
+        .map((call) => call.isAsync === true)
+    ).toEqual([true]);
+  });
 
   test("the check reads the lister's answer", async () => {
     const {calls, context, files} = withLister(ok(NEIGHBOURS));

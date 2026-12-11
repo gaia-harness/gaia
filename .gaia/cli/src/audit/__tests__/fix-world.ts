@@ -183,6 +183,37 @@ const answerVerifier = (
   return exit(errors.length === 0 ? 0 : 1);
 };
 
+const MACHINERY_FOLDERS = ['prompts', 'checklists'] as const;
+
+/** The shipped prompts and checklists, keyed by their machinery-copy path. */
+const machineryFiles = new Map(
+  MACHINERY_FOLDERS.flatMap((folder) => {
+    const directory = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../audit',
+      folder
+    );
+
+    return readdirSync(directory).map((name): [string, string] => [
+      `${MACHINERY}/.gaia/audit/${folder}/${name}`,
+      readFileSync(path.join(directory, name), 'utf8'),
+    ]);
+  })
+);
+
+const checklistListing = [...machineryFiles.keys()]
+  .filter((file) => file.includes('/checklists/'))
+  .map((file) => path.basename(file))
+  .join('\n');
+
+// Commands that answer the same in every world; `node` is the prose check's
+// neighbours lister.
+const fixedOutputs = new Map([
+  ['ls', checklistListing],
+  ['mktemp', `${SCRATCH}\n`],
+  ['node', '{"neighbours": [], "truncated": false}\n'],
+]);
+
 const answerBounded = (
   world: World,
   effects: FakeEffects,
@@ -218,39 +249,10 @@ const answerBounded = (
     return exit(code, code === 0 ? '' : (world.gateOutput[name] ?? 'failed'));
   }
 
-  return ok();
+  const fixed = fixedOutputs.get(argv[0] ?? '');
+
+  return ok(fixed ?? '');
 };
-
-const MACHINERY_FOLDERS = ['prompts', 'checklists'] as const;
-
-/** The shipped prompts and checklists, keyed by their machinery-copy path. */
-const machineryFiles = new Map(
-  MACHINERY_FOLDERS.flatMap((folder) => {
-    const directory = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../../../../audit',
-      folder
-    );
-
-    return readdirSync(directory).map((name): [string, string] => [
-      `${MACHINERY}/.gaia/audit/${folder}/${name}`,
-      readFileSync(path.join(directory, name), 'utf8'),
-    ]);
-  })
-);
-
-const checklistListing = [...machineryFiles.keys()]
-  .filter((file) => file.includes('/checklists/'))
-  .map((file) => path.basename(file))
-  .join('\n');
-
-// Commands that answer the same in every world; `node` is the prose check's
-// neighbours lister.
-const fixedOutputs = new Map([
-  ['ls', checklistListing],
-  ['mktemp', `${SCRATCH}\n`],
-  ['node', '{"neighbours": [], "truncated": false}\n'],
-]);
 
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({

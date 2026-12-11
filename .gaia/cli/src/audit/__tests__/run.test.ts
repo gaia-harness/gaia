@@ -461,6 +461,33 @@ describe('after the bound', () => {
     ]);
   });
 
+  test("a prose fix's commit is reviewed and judged like the final gate's repair", async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {
+        'final-gate-fix-review': [MAJOR],
+        'prose-fix-review': [MAJOR],
+      },
+    });
+
+    run.steps.runProseCheck = async (_context, since) =>
+      since === 'head-1' ?
+        {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+      : undefined;
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((entry) =>
+        /^(?:review|judge) (?:final|prose)/u.test(entry)
+      )
+    ).toEqual([
+      'review final-gate-fix-review c0...c1',
+      'judge final-gate-fix-review#1',
+      'review prose-fix-review p0...p1',
+      'judge prose-fix-review#1',
+    ]);
+  });
+
   test('every pass of one prose check spends the same checks', async () => {
     const run = harness({});
     const budgets: unknown[] = [];

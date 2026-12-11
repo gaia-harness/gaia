@@ -235,15 +235,24 @@ gate_resolve_base() {
 out_of_scope_unbound=0
 
 # gate_scope_init_from_base: recompile the classifier from $gate_base's copy of
-# the path classes. Returns 1 when that copy is absent or unreadable.
+# the path classes and of the owners it reads `audited` globs from (the
+# protected set and ENFORCEMENT_PATHS), so a branch cannot shorten either to
+# clear itself. Returns 1 when the classes are absent or any copy is
+# unreadable; an owner the base does not have adds nothing, as in the tree.
 gate_scope_init_from_base() {
-  local base_classes status=0
-  base_classes="$(mktemp)" || return 1
-  if ! git -C "$tree_root" show "${gate_base}:.gaia/audit/path-classes.json" > "$base_classes" 2>/dev/null \
-    || ! audit_scope_init "$tree_root" "$base_classes" 2>/dev/null; then
+  local base_copies owner status=0
+  base_copies="$(mktemp -d)" || return 1
+  for owner in .gaia/autonomy-protected-paths.json .gaia/scripts/audit-fix-verify-state-lib.sh; do
+    git -C "$tree_root" cat-file -e "${gate_base}:${owner}" 2>/dev/null || continue
+    git -C "$tree_root" show "${gate_base}:${owner}" > "$base_copies/${owner##*/}" 2>/dev/null || status=1
+  done
+  if [ "$status" -ne 0 ] \
+    || ! git -C "$tree_root" show "${gate_base}:.gaia/audit/path-classes.json" > "$base_copies/path-classes.json" 2>/dev/null \
+    || ! audit_scope_init "$tree_root" "$base_copies/path-classes.json" \
+      "$base_copies/autonomy-protected-paths.json" "$base_copies/audit-fix-verify-state-lib.sh" 2>/dev/null; then
     status=1
   fi
-  rm -f "$base_classes"
+  rm -rf "$base_copies"
   return "$status"
 }
 

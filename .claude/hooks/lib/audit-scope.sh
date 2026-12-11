@@ -13,6 +13,14 @@
 #   audited   everything else, including any path no class names: an unknown
 #             path is reviewed, never skipped
 #
+# Two `audited` sets are read from their own owners, never copied into the
+# definition: each `root` glob of the protected set
+# (.gaia/autonomy-protected-paths.json; its `package` globs are not read, so a
+# package path keeps the `app` label) and each entry of ENFORCEMENT_PATHS
+# (.gaia/scripts/audit-fix-verify-state-lib.sh, parsed as text, never sourced).
+# An owner file that is absent adds nothing; one that is present but cannot be
+# read fails the init, like an unreadable definition.
+#
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
 # `app` (a chore(deps) bump), the light router sends any `audited` label to the
@@ -28,7 +36,7 @@
 #
 # Release-change skip: on a branch that changes .gaia/VERSION, a file GAIA
 # ships (manifest class `owned`) is not claimed by an `audited` glob that is
-# also in `releaseSkip`, once a consumer arms the context with
+# also in `releaseSkip`, nor by an owner-read glob, once a consumer arms the context with
 # audit_scope_release_context after its init; it falls through to the other
 # classes. The signal, and why every failure over-reviews:
 # audit-scope-release.sh's header. A copy of this file without that sibling
@@ -99,16 +107,57 @@ _AUDIT_SCOPE_CLASSES_JQ='
   | @tsv
 '
 
-# --- audit_scope_init <root> [classes-file] -----------------------------------
+# _audit_scope_owner_records <protected-file> <enforcement-file>
+#
+# Prints an `audited` and a `skip` record for each protected `root` glob and
+# each ENFORCEMENT_PATHS entry. An absent file adds nothing. Returns 1 when a
+# present file does not parse: a protected set whose `root` is not an array of
+# non-empty strings, or an ENFORCEMENT_PATHS array that is unclosed, empty, or
+# holds a line that is not a comment or one single-quoted path.
+# shellcheck disable=SC2016 # jq variables, not shell expansions
+_audit_scope_owner_records() {
+  if [ -f "$1" ]; then
+    jq -r '.root as $root
+      | if ($root | type) != "array" or ($root | all(type == "string" and length > 0) | not) then error("root") else . end
+      | $root[] | (["audited", .], ["skip", .]) | @tsv' "$1" 2>/dev/null || return 1
+  fi
+  if [ -f "$2" ]; then
+    awk '
+      BEGIN { quote = sprintf("%c", 39) }
+      /^ENFORCEMENT_PATHS=\(/ { inside = 1; next }
+      inside && /^\)/ { closed = 1; exit }
+      inside {
+        line = $0
+        sub(/^[ \t]+/, "", line)
+        if (line == "" || substr(line, 1, 1) == "#") next
+        rest = substr(line, 2)
+        end = index(rest, quote)
+        if (substr(line, 1, 1) != quote || end < 2) { bad = 1; exit }
+        print "audited\t" substr(rest, 1, end - 1)
+        print "skip\t" substr(rest, 1, end - 1)
+        count++
+      }
+      END { if (bad || !closed || count == 0) exit 1 }
+    ' "$2" || return 1
+  fi
+}
+
+# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file]
 #
 # Reads <root>/.gaia/audit/path-classes.json (or the named file) and compiles
-# every class. Safe to call more than once: each call resets. Returns 1, with
-# one stderr line naming the file, when the file is absent, does not parse, or
-# jq is missing: there is no fallback definition, and a caller reads that as
-# "cannot answer", never as "nothing is in scope".
+# every class, plus the owner-read `audited` globs from
+# <root>/.gaia/autonomy-protected-paths.json and
+# <root>/.gaia/scripts/audit-fix-verify-state-lib.sh (or the named files; a
+# caller classifying by another copy of the definition names that copy's
+# owners too). Safe to call more than once: each call resets. Returns 1, with
+# one stderr line naming the file, when the definition is absent, a file does
+# not parse, or jq is missing: there is no fallback definition, and a caller
+# reads that as "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
-  local root="$1" classes_file="${2:-}" records class regex
+  local root="$1" classes_file="${2:-}" records class regex owner_records
+  local protected_file="${3:-${root}/.gaia/autonomy-protected-paths.json}"
+  local enforcement_file="${4:-${root}/.gaia/scripts/audit-fix-verify-state-lib.sh}"
 
   [ -n "$classes_file" ] || classes_file="${root}/.gaia/audit/path-classes.json"
 
@@ -134,6 +183,12 @@ audit_scope_init() {
     printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
     return 1
   fi
+  if ! owner_records="$(_audit_scope_owner_records "$protected_file" "$enforcement_file")"; then
+    _audit_scope_release_reset 0
+    printf 'audit-scope: cannot read the protected set in %s or ENFORCEMENT_PATHS in %s; restore them from the copy GAIA ships\n' "$protected_file" "$enforcement_file" >&2
+    return 1
+  fi
+  [ -z "$owner_records" ] || records="${records}"$'\n'"${owner_records}"
 
   local skip_globs="" any_skippable=0
   while IFS="$(printf '\t')" read -r class regex; do

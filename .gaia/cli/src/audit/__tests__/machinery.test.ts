@@ -26,7 +26,7 @@ import {
   trustedMachineryPaths,
 } from '../machinery.js';
 import {readPrompt, shapeArguments} from '../model.js';
-import {globMatcher, PATH_CLASSES_FILE} from '../path-classes.js';
+import {PATH_CLASSES_FILE} from '../path-classes.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
@@ -138,22 +138,44 @@ describe('the trusted machinery set', () => {
     }
   );
 
-  // An adopter's copy has no maintainer keys, so `audited` alone must claim
-  // every trusted path.
-  test.each([...trustedMachineryPaths, ...optionalMachineryPaths])(
-    "%s is in the shipped path classes' audited globs",
-    (trusted) => {
-      const {audited} = JSON.parse(
-        readFileSync(path.join(REPOSITORY_ROOT, PATH_CLASSES_FILE), 'utf8')
-      ) as {audited: string[]};
-      const probe =
-        statSync(path.join(REPOSITORY_ROOT, trusted)).isDirectory() ?
-          `${trusted}/probe.md`
-        : trusted;
+  // An adopter's copy has no maintainer keys, so `audited` and the globs the
+  // classifier reads from the protected set and ENFORCEMENT_PATHS must claim
+  // every trusted path. The shell classifier itself decides, so this test
+  // cannot drift from how labels are made.
+  test('every trusted path is audited by the shipped path classes', () => {
+    const {maintainerAudited, maintainerSpecialist, ...shipped} = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, PATH_CLASSES_FILE), 'utf8')
+    ) as Record<string, unknown>;
+    const folder = mkdtempSync(path.join(tmpdir(), 'shipped-classes-'));
+    const classes = path.join(folder, 'path-classes.json');
+    writeFileSync(classes, JSON.stringify(shipped));
+    const probes = [...trustedMachineryPaths, ...optionalMachineryPaths].map(
+      probePath
+    );
 
-      expect(globMatcher(audited)(probe)).toBe(true);
+    try {
+      const labels = execFileSync(
+        'bash',
+        [
+          '-c',
+          '. "$1" && audit_scope_init "$2" "$3" && audit_labels_for_paths',
+          'shipped-labels',
+          path.join(REPOSITORY_ROOT, '.claude/hooks/lib/audit-scope.sh'),
+          REPOSITORY_ROOT,
+          classes,
+        ],
+        {encoding: 'utf8', input: `${probes.join('\n')}\n`}
+      )
+        .split('\n')
+        .filter((line) => line !== '');
+
+      expect(maintainerAudited).toBeDefined();
+      expect(maintainerSpecialist).toBeDefined();
+      expect(labels).toEqual(probes.map((probe) => `${probe}\taudited`));
+    } finally {
+      rmSync(folder, {force: true, recursive: true});
     }
-  );
+  });
 
   test('every library a trusted script sources is in the autonomy protected set', () => {
     const libraries = sourcedLibraries().filter(
