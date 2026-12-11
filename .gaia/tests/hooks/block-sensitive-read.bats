@@ -335,6 +335,75 @@ run_settings_row() {
   done
 }
 
+# --- Capitalization: the dotenv deny and the .env.example exemption ---
+
+# bats test_tags=protected
+@test "a dotenv file is denied and .env.example is allowed in any capitalization" {
+  local row
+  for row in \
+    "Read|deny|.ENV" \
+    "Read|deny|.Env" \
+    "Read|deny|.eNv.LoCaL" \
+    "Read|deny|packages/api/.ENV.PRODUCTION" \
+    "Bash|deny|cat .ENV" \
+    "Bash|deny|source .Env" \
+    "Bash|deny|cat < .ENV.LOCAL" \
+    "Bash|deny|grep SECRET .Env.Local" \
+    "Monitor|deny|cat .ENV.local" \
+    "GrepPath|deny|.Env.production" \
+    "GrepGlob|deny|.ENV" \
+    "Read|allow|.ENV.EXAMPLE" \
+    "Read|allow|.Env.Example" \
+    "Read|allow|packages/api/.env.EXAMPLE" \
+    "Bash|allow|cat .ENV.EXAMPLE" \
+    "Bash|allow|source .Env.Example" \
+    "Bash|allow|cat < .env.Example" \
+    "Bash|allow|grep SECRET .ENV.example" \
+    "Monitor|allow|cat .Env.EXAMPLE" \
+    "GrepPath|allow|.ENV.Example" \
+    "GrepGlob|allow|.Env.Example"; do
+    run_verdict_row "$row" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "dotenv and secret-path reads stay denied when basename and tr fail" {
+  local row tool shim_directory="$BATS_TEST_TMPDIR/failing-path-tools"
+  mkdir -p "$shim_directory"
+  for tool in basename tr; do
+    printf '#!/bin/sh\nexit 1\n' >"$shim_directory/$tool"
+    chmod +x "$shim_directory/$tool"
+    # The shim must be the one found on PATH, or every row below proves nothing.
+    PATH="$shim_directory:$PATH" run "$tool" x
+    [ "$status" -eq 1 ] || { echo "case $tool: shim not in effect, status=$status"; return 1; }
+  done
+
+  for row in \
+    "Read|deny|.env" \
+    "Read|deny|packages/api/.env.production" \
+    "Bash|deny|cat .env.local" \
+    "Bash|deny|cat \".env\"" \
+    "Bash|deny|source .env" \
+    "Bash|deny|cat < .env.local" \
+    "Bash|deny|grep SECRET .env" \
+    "Monitor|deny|cat .env" \
+    "GrepPath|deny|.env.local" \
+    "GrepGlob|deny|.env*" \
+    "Read|deny|certs/server.key" \
+    "Read|deny|certs/server.pem" \
+    "Read|deny|config/Credentials.json" \
+    "Read|deny|app/secrets/token.txt" \
+    "Bash|deny|cat certs/server.key" \
+    "Bash|deny|cat 'certs/server.pem'" \
+    "Bash|deny|head config/credentials.json" \
+    "Bash|deny|cat secrets/token.txt" \
+    "Monitor|deny|cat certs/server.key" \
+    "GrepPath|deny|certs/server.pem" \
+    "GrepGlob|deny|*.key"; do
+    PATH="$shim_directory:$PATH" run_verdict_row "$row" || return 1
+  done
+}
+
 # --- Bash: the grep family, which needs argument grammar (dotenv) ---
 #
 # -f names a file of patterns and -e supplies the pattern, which grep opens or

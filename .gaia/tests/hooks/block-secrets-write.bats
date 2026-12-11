@@ -657,21 +657,45 @@ check_message() {
 }
 
 # A hook past its timeout does not block, so the scan of a large write has to
-# finish. The content is a long line of 13-character words ahead of the secret.
-# The 45-second bound leaves margin under the runtime's default hook timeout,
-# since .claude/settings.json sets no timeout for this hook.
+# finish. The bound is CPU seconds, which a loaded runner does not stretch the
+# way it does a clock; it leaves margin under the runtime's default hook
+# timeout, since .claude/settings.json sets no timeout for this hook.
+#
+# run_large_write <path>: the hook on stdin content written to <path>, killed
+# past the CPU bound.
+run_large_write() {
+  local payload_file="$BATS_TEST_TMPDIR/large.json"
+  jq -Rs --arg path "$1" '{tool_name: "Write", tool_input: {file_path: $path, content: .}}' >"$payload_file"
+  run bash -c 'ulimit -t 45; /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+}
+
+# long_words: a megabyte of 13-character words on one line.
+long_words() {
+  local filler='aaaaaaaaaaaaa '
+  while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
+  printf '%s' "$filler"
+}
+
 # bats test_tags=protected
 @test "a secret behind a megabyte of long words is denied inside the hook timeout" {
-  local filler='aaaaaaaaaaaaa ' payload_file="$BATS_TEST_TMPDIR/large.json" started
-  while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
-  printf 'API_KEY=%s%s' "$filler" 'aB3xK9pQ7zR2wL5tQ' |
-    jq -Rs '{tool_name: "Write", tool_input: {file_path: ".env.example", content: .}}' >"$payload_file"
-
-  started=$SECONDS
-  run bash -c '/bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
-  [ $((SECONDS - started)) -lt 45 ] || return 1
+  run_large_write '.env.example' < <(printf 'API_KEY=%s%s' "$(long_words)" 'aB3xK9pQ7zR2wL5tQ')
   [ "$status" -eq 0 ] || return 1
   grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+}
+
+# The path outside .env.example runs the allowlist and tail passes as well.
+# bats test_tags=protected
+@test "a secret behind a megabyte tail or many assignment lines is denied inside the hook timeout" {
+  run_large_write 'src/config.sh' < <(printf 'export API_KEY=$X # %s%s' "$(long_words)" 'aB3xK9pQ7zR2wL5tQ')
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- 'trailing comment or statement' <<<"$output" || return 1
+
+  run_large_write 'src/config.sh' < <(
+    awk 'BEGIN { for (i = 0; i < 70000; i++) print "A_KEY=$X # note" }'
+    printf '%s\n' 'B_KEY=hunter2value'
+  )
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- "non-placeholder secret assignment: 'B_KEY=hunter2value'" <<<"$output" || return 1
 }
 
 # bats test_tags=protected

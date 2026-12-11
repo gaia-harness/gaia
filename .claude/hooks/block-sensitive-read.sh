@@ -136,7 +136,7 @@ set +e
 set -e
 if ! type gaia_reader_operands_collect >/dev/null 2>&1 \
   || ! type gaia_reader_strip_env_prefix_set >/dev/null 2>&1 \
-  || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
+  || ! type gaia_reader_strip_quotes_set >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only a
   # structured deny achieves that. A non-zero exit other than 2 is a NON-BLOCKING
@@ -164,6 +164,16 @@ if ! type gaia_reader_operands_collect >/dev/null 2>&1 \
 }
 DENY_JSON
   exit 0
+fi
+
+# The reserved words and redirections that can stand ahead of a command word.
+set +e
+# shellcheck source=lib/git-segments.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
+set -e
+if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
+  printf 'BLOCKED: block-sensitive-read.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
 fi
 
 payload=$(cat)
@@ -227,28 +237,42 @@ deny() {
 # path. The secret predicate gets this for free because it matches with `case`
 # globs; this one matches a regex, which no metacharacter satisfies, so it has
 # to say so in a second arm.
+# The predicates start no process: one that cannot be created leaves an empty
+# name, which matches nothing and allows the read.
+#
+# set_base_name <path>: the last component into base_name, trailing slashes off.
+set_base_name() {
+  local trimmed=${1%"${1##*[!/]}"}
+  base_name=${trimmed##*/}
+}
+
 is_dotenv_path() {
-  local candidate_path="$1" base
-  candidate_path=$(gaia_reader_strip_quotes "$candidate_path")
+  local candidate_path="$1" verdict=1
+  gaia_reader_strip_quotes_set "$candidate_path"
+  candidate_path=$GAIA_READER_UNQUOTED
   [[ -n "$candidate_path" ]] || return 1
-  base=$(basename -- "$candidate_path")
-  if [[ "$base" =~ ^\.env(\.[A-Za-z0-9_-]+)*$ ]]; then
-    [[ "$base" == ".env.example" ]] && return 1
-    return 0
+  set_base_name "$candidate_path"
+  # Any capitalization: the default macOS filesystem is case-insensitive.
+  shopt -s nocasematch
+  if [[ "$base_name" =~ ^\.env(\.[A-Za-z0-9_-]+)*$ ]]; then
+    [[ "$base_name" == ".env.example" ]] || verdict=0
+  else
+    case "$base_name" in
+      .env*[*?[]*) verdict=0 ;;
+    esac
   fi
-  case "$base" in
-    .env*[*?[]*) return 0 ;;
-  esac
-  return 1
+  shopt -u nocasematch
+  return "$verdict"
 }
 
 is_secret_path() {
-  local candidate_path="$1" base lower
-  candidate_path=$(gaia_reader_strip_quotes "$candidate_path")
+  local candidate_path="$1" is_credential=0
+  gaia_reader_strip_quotes_set "$candidate_path"
+  candidate_path=$GAIA_READER_UNQUOTED
   [[ -n "$candidate_path" ]] || return 1
 
-  base=$(basename -- "$candidate_path")
-  case "$base" in
+  set_base_name "$candidate_path"
+  case "$base_name" in
     *.key | *.pem) return 0 ;;
   esac
 
@@ -257,11 +281,13 @@ is_secret_path() {
   # no tool writes a secret store under those extensions. Markdown is not
   # excepted: a hand-written credentials note would be one.
   # A secrets/ directory below still denies one.
-  lower=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
-  case "$lower" in
+  shopt -s nocasematch
+  case "$base_name" in
     *.ts | *.tsx | *.mts | *.cts) ;;
-    *credential*) return 0 ;;
+    *credential*) is_credential=1 ;;
   esac
+  shopt -u nocasematch
+  [ "$is_credential" -eq 0 ] || return 0
 
   # A `secrets` directory anywhere on the path. The leading and trailing slashes
   # make the comparison segment-bounded, so `mysecrets/` and `secrets-old/` do
@@ -305,7 +331,8 @@ check_env_tokens() {
 check_dump_tokens() {
   local tokens=("$@")
   local command_word="${tokens[0]:-}"
-  command_word=$(gaia_reader_strip_quotes "$command_word")
+  gaia_reader_strip_quotes_set "$command_word"
+  command_word=$GAIA_READER_UNQUOTED
 
   case "$command_word" in
     env)

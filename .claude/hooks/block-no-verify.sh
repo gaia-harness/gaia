@@ -75,7 +75,7 @@ set +e
 # shellcheck source=lib/git-segments.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
 set -e
-if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word >/dev/null 2>&1; then
+if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word_set >/dev/null 2>&1; then
   printf 'BLOCKED: block-no-verify.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
@@ -157,7 +157,10 @@ floor_message() {
 # branch.
 saw_commit=0
 saw_push=0
-collapsed=$(gaia_collapsed_substitutions "$command_line") || gaia_hook_payload_refuse block-no-verify.sh
+if ! collapsed=$(gaia_collapsed_substitutions "$command_line"); then
+  printf 'BLOCKED: block-no-verify.sh cannot collapse the command substitutions (the sed in lib/git-segments.sh failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
+  exit 2
+fi
 # Split in the shell: a here-string, a pipe or a process substitution that
 # cannot be created hands the loop nothing, which would allow the command.
 # `set -f` stops the split from expanding globs.

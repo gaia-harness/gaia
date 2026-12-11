@@ -114,16 +114,19 @@ audit_state_pattern='\.gaia/local/(audit|runs)'
 # character: it could expand into either folder.
 expandable_pattern='\.gaia/local/?[^/[:space:]]*[*?[{$`]'
 
-# strip_token_wrapping <token>: drop the quotes and shell separators around a
-# command word so the deny line names the path itself.
+# strip_token_wrapping <token>: set stripped_word to <token> without the quotes
+# and shell separators around a command word, so the deny line names the path
+# itself. It forks nothing, for the reason set_lexical_paths states.
+wrapping_characters='["'"'"'`;&|()<>]'
+stripped_word=''
 strip_token_wrapping() {
-  local token="$1"
-  printf '%s' "$token" | tr -d '"'"'"'`;&|()<>'
+  stripped_word=${1//$wrapping_characters/}
 }
 
-# first_audit_token <text>: print the whitespace-delimited word of <text> that
-# names audit state, or the whole text when no single word does. Returns 1 when
-# nothing in <text> names it.
+# first_audit_token <text>: set audit_hit to the whitespace-delimited word of
+# <text> that names audit state, or to the whole text when no single word does.
+# Returns 1 when nothing in <text> names it.
+audit_hit=''
 first_audit_token() {
   local text="$1" word
   local -a words
@@ -134,11 +137,12 @@ first_audit_token() {
   words=(${split_parts[@]+"${split_parts[@]}"})
   for word in ${words[@]+"${words[@]}"}; do
     if [[ "$word" =~ $audit_state_pattern || "$word" =~ $expandable_pattern ]]; then
-      printf '%s' "$(strip_token_wrapping "$word")"
+      strip_token_wrapping "$word"
+      audit_hit=$stripped_word
       return 0
     fi
   done
-  printf '%s' "$text"
+  audit_hit=$text
 }
 
 # split_text <separators> <text>: <text> split into split_parts, in this shell.
@@ -161,7 +165,7 @@ split_text() {
 # number of words, and a hook past its timeout does not block.
 lexical_result=''
 set_lexical_paths() {
-  local text="$1" word segment rooted result=''
+  local text="$1" word segment rooted result='' separator=''
   local -a words segments stack
   split_text $' \t\n' "$text"
   words=(${split_parts[@]+"${split_parts[@]}"})
@@ -192,7 +196,10 @@ set_lexical_paths() {
         unset IFS
         ;;
     esac
-    result="${result}${result:+ }${word}"
+    # Appended in place: rebuilding the string per word grows with the square
+    # of the command.
+    result+="$separator$word"
+    separator=' '
   done
   lexical_result=$result
 }
@@ -200,11 +207,10 @@ set_lexical_paths() {
 # check_text <text>: deny when <text> names audit state, as written or once its
 # paths are made lexical.
 check_text() {
-  local hit
   [ -n "$1" ] || return 0
-  if hit=$(first_audit_token "$1"); then deny "$hit"; fi
+  if first_audit_token "$1"; then deny "$audit_hit"; fi
   set_lexical_paths "$1"
-  if hit=$(first_audit_token "$lexical_result"); then deny "$hit"; fi
+  if first_audit_token "$lexical_result"; then deny "$audit_hit"; fi
   return 0
 }
 
@@ -248,7 +254,7 @@ resolve_main_root() {
 # `.gaia/local` itself, 2 when it is a directory that contains the state root,
 # 1 otherwise.
 operand_reaches_state() {
-  local operand="$1" directory resolved state_root checkout_root
+  local operand="$1" directory status
   [ -n "$operand" ] || return 1
   if [[ "${operand%/}" =~ (^|/)\.gaia(/local)?$ ]]; then return 0; fi
   directory="$operand"
@@ -256,6 +262,27 @@ operand_reaches_state() {
     /*) ;;
     *) directory="${GAIA_HOOK_CWD:-.}/$directory" ;;
   esac
+  # Only an existing directory reaches the forks in directory_reaches_state, and
+  # each is judged once: a call can repeat one any number of times.
+  [ -d "$directory" ] || return 1
+  case "$cleared_directories" in *"|$directory|"*) return 1 ;; esac
+  case "$containing_directories" in *"|$directory|"*) return 2 ;; esac
+  status=0
+  directory_reaches_state "$directory" || status=$?
+  if [ "$status" -eq 2 ]; then
+    containing_directories="$containing_directories|$directory|"
+  else
+    cleared_directories="$cleared_directories|$directory|"
+  fi
+  return "$status"
+}
+
+cleared_directories=''
+containing_directories=''
+
+# directory_reaches_state <directory>: 2 when it contains the state root, else 1.
+directory_reaches_state() {
+  local directory="$1" resolved state_root checkout_root
   resolved=$(cd -P "$directory" 2>/dev/null && pwd -P) || return 1
   [ -n "$resolved" ] || return 1
   [ "$resolved" = / ] && return 2
@@ -285,7 +312,8 @@ check_state_access() {
     recursive=0
     excluded=0
     for word in ${words[@]+"${words[@]}"}; do
-      word=$(strip_token_wrapping "$word")
+      strip_token_wrapping "$word"
+      word=$stripped_word
       if [ -z "$command_name" ]; then
         case "$word" in *=*) continue ;; esac
         command_name="${word##*/}"
@@ -312,7 +340,8 @@ check_state_access() {
     case "$command_name" in
       cd | pushd)
         for word in ${words[@]+"${words[@]}"}; do
-          word=$(strip_token_wrapping "$word")
+          strip_token_wrapping "$word"
+          word=$stripped_word
           case "$word" in "$command_name" | -*) continue ;; esac
           set_lexical_paths "$word"
           operand=$lexical_result
@@ -326,7 +355,8 @@ check_state_access() {
         # exclusion of a folder outside `.gaia` never waives the deny.
         if [[ "$line" =~ (exclude[a-z-]*|-not|!|-g|--glob)[=\ ]+(-[a-z]+\ +)?[\"\'\!]*(\./)?\.gaia || "$line" =~ \.gaia[^\ ]*\ +(-o\ +)?-prune ]]; then excluded=1; fi
         for word in ${words[@]+"${words[@]}"}; do
-          word=$(strip_token_wrapping "$word")
+          strip_token_wrapping "$word"
+          word=$stripped_word
           case "$word" in "$command_name" | -* | '') continue ;; esac
           set_lexical_paths "$word"
           operand=$lexical_result

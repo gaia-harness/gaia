@@ -89,7 +89,7 @@ set +e
 # shellcheck source=lib/git-segments.sh
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
 set -e
-if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word >/dev/null 2>&1; then
+if ! type gaia_collapsed_substitutions >/dev/null 2>&1 || ! type gaia_segment_command_word_set >/dev/null 2>&1; then
   printf 'BLOCKED: block-main-destructive-git.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
@@ -293,7 +293,10 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 # The spelling carries none of `| & ; ( )`, so the `tr` below leaves it
 # standing on a line of its own, and it is not a command word any rule arms on.
 walk_reset="__gaia_walk_reset_${$}_${RANDOM}__"
-collapsed=$(gaia_collapsed_substitutions "$command") || gaia_hook_payload_refuse block-main-destructive-git.sh
+if ! collapsed=$(gaia_collapsed_substitutions "$command"); then
+  printf 'BLOCKED: block-main-destructive-git.sh cannot collapse the command substitutions (the sed in lib/git-segments.sh failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
+  exit 2
+fi
 
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then

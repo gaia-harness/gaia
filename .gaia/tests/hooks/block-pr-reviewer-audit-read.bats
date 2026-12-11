@@ -34,6 +34,30 @@ payload() {
   assert_denied_by_json || return 1
   grep -qF 'BLOCKED: pr-reviewer may not access audit state: .gaia/local/runs/feat+x/unit-1.json' <<<"$output" || return 1
 
+  # The reviewer's call is padded with thousands of words. A hook past its
+  # timeout does not block, so the CPU bound kills a run that grows too costly
+  # and the verdict has to arrive inside it.
+  # <head>|<word repeated 20000 times>|<tail naming audit state>
+  local checkout row head word tail payload_file="$BATS_TEST_TMPDIR/payload.json" failures=''
+  checkout="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
+  for row in \
+    'echo |aaaaaaaaaaaaa |; cat .gaia/local/audit/x' \
+    'echo |"a/./b" |; cat .gaia/local/./runs/x' \
+    'grep -r stop_reason |apps | .gaia' \
+    'grep -r stop_reason |"missing-file" | .gaia/local'; do
+    IFS='|' read -r head word tail <<<"$row"
+    awk -v head="$head" -v word="$word" -v tail="$tail" \
+      'BEGIN { printf "%s", head; for (i = 0; i < 20000; i++) printf "%s", word; printf "%s", tail }' |
+      jq -Rs --arg cwd "$checkout" \
+        '{tool_name: "Bash", tool_input: {command: .}, cwd: $cwd, agent_id: "agent-1", agent_type: "pr-reviewer"}' >"$payload_file"
+    run bash -c 'ulimit -t 45 && /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+    [ "$status" -eq 0 ] && grep -qF -- '"permissionDecision": "deny"' <<<"$output" &&
+      grep -qF 'BLOCKED: pr-reviewer may not access audit state:' <<<"$output" ||
+      failures="$failures"$'\n'"status $status: $row"
+  done
+  echo "padded calls not refused:$failures"
+  [ -z "$failures" ] || return 1
+
   # The reviewer reads an ordinary source file.
   invoke_hook "$(payload Read '{"file_path":".gaia/scripts/a.sh"}' pr-reviewer)" "$HOOK_ABSOLUTE_PATH"
   assert_allowed_by_json || return 1

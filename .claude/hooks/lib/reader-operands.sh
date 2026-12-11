@@ -104,14 +104,17 @@ _GAIA_RO_LONG_SELECT='--include --glob --iglob'
 # pattern.
 _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count --after-context --before-context --context --binary-files --devices --directories --label --exclude --exclude-dir --group-separator --colors --type --type-not --type-add --replace --pre --sort --sortr --context-separator --path-separator --field-match-separator --encoding --engine --dfa-size-limit --regex-size-limit --max-columns --max-depth --max-filesize --threads'
 
-# Strip one matching pair of surrounding quotes from a token. PUBLIC, under the
-# gaia_reader_ prefix: the hook calls it for the tokens it reads straight off
-# the payload, so a token reaches the predicate in the same shape whichever arm
-# produced it. It is one definition so a correction here (escaped quotes, a backtick pair,
-# nesting) reaches every caller.
-gaia_reader_strip_quotes() {
+# Strip one matching pair of surrounding quotes from a token, into
+# GAIA_READER_UNQUOTED, without a fork: a substitution that cannot be created
+# reads as an empty token. PUBLIC, under the gaia_reader_ prefix: the hook calls
+# it for the tokens it reads straight off the payload, so a token reaches the
+# predicate in the same shape whichever arm produced it. It is one definition so
+# a correction here (escaped quotes, a backtick pair, nesting) reaches every
+# caller.
+gaia_reader_strip_quotes_set() {
   _gaia_ro_unquote "$1"
-  printf '%s' "$_gaia_ro_unquoted"
+  # shellcheck disable=SC2034 # read by the sourcing hook
+  GAIA_READER_UNQUOTED=$_gaia_ro_unquoted
 }
 
 _gaia_ro_unquote() {
@@ -269,7 +272,9 @@ _gaia_ro_redirect_operand() {
   return 0
 }
 
-# Strip leading NAME=value assignments so the real command word is exposed.
+# Strip leading NAME=value assignments, reserved words and redirections so the
+# real command word is exposed: `! cat x` and `then printenv` run the command
+# behind the word. The caller sources lib/git-segments.sh for that strip.
 gaia_reader_strip_env_prefix() {
   gaia_reader_strip_env_prefix_set "$1"
   printf '%s' "$GAIA_READER_STRIPPED"
@@ -277,12 +282,14 @@ gaia_reader_strip_env_prefix() {
 
 # The same into GAIA_READER_STRIPPED, without a fork.
 gaia_reader_strip_env_prefix_set() {
-  local rest=$1
-  local assignment_pattern='^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+'
-  if [[ "$rest" =~ ^[[:space:]]+ ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
-  while [[ "$rest" =~ $assignment_pattern ]]; do
-    rest=${rest:${#BASH_REMATCH[0]}}
-  done
+  local rest
+  gaia_segment_command_word_set "$1"
+  rest=$GAIA_SEGMENT_COMMAND_WORD
+  # The shared strip leaves a value holding a lone quote, so assignments are
+  # stripped again here. The whole run in one match: re-slicing per assignment grows with the square
+  # of the input, and a hook past its timeout does not block.
+  local assignment_run_pattern='^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+  if [[ "$rest" =~ $assignment_run_pattern ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
   GAIA_READER_STRIPPED=$rest
 }
 

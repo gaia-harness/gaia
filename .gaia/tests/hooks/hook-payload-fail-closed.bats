@@ -192,6 +192,31 @@ assert_refuses_unreadable() {
   assert_refuses_unreadable block-settings-write.sh Write '.claude/settings.json'
 }
 
+# The library still loads and still defines its other helpers; only the
+# command-word setter is gone.
+# bats test_tags=protected
+@test "the git and pattern-kill guards refuse a segment library with no command-word setter" {
+  local staged="$BATS_TEST_TMPDIR/hooks" row hook payload failures=''
+  cp -R "$HOOKS" "$staged"
+  printf '\nunset -f gaia_segment_command_word_set\n' >>"$staged/lib/git-segments.sh"
+
+  # <hook>|<command it denies>
+  for row in \
+    'block-main-destructive-git.sh|git reset --hard' \
+    'block-no-verify.sh|git commit --no-verify -m x' \
+    'block-pattern-kill.sh|pkill -f node'; do
+    hook=${row%%|*}
+    payload=$(jq -nc --arg command "${row#*|}" \
+      '{tool_name: "Bash", hook_event_name: "PreToolUse", tool_input: {command: $command}}')
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$staged/$hook"
+    [ "$status" -eq 2 ] && [[ "$output" == *"BLOCKED: $hook cannot load lib/git-segments.sh"* ]] \
+      || failures="$failures"$'\n'"$hook: status $status output $output"
+  done
+
+  echo "guards that did not refuse:$failures"
+  [ -z "$failures" ] || return 1
+}
+
 # bats test_tags=whole-tree
 @test "every registered blocking PreToolUse hook has a refusal case here" {
   local repository registered_count derived_count hook blocking_count=0 missing=''

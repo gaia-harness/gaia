@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Segment helpers the git deny guards share, block-no-verify.sh and
-# block-main-destructive-git.sh; block-pattern-kill.sh reads its command word
-# through gaia_segment_command_word_set too. Sourced, never executed; defines functions
+# block-main-destructive-git.sh; block-pattern-kill.sh and
+# block-sensitive-read.sh read their command word through
+# gaia_segment_command_word_set too. Sourced, never executed; defines functions
 # and does no work at source time. Bash 3.2 compatible.
 #
 # It owns the two derivations a widening must reach in both guards at once, so
@@ -76,14 +77,16 @@ gaia_collapsed_substitutions() {
 # beginning with the descriptor number. Closing it means not cutting at an `&`
 # that belongs to a redirection, which a separator split cannot tell from `&&`
 # without reading the command the way the shell does.
-_gaia_segment_prefix_pattern='^([A-Za-z_][A-Za-z0-9_]*\+?=([^[:space:]"'"'"']+|"[^"]*"|'"'"'[^'"'"']*'"'"')*|[0-9]*[<>][^[:space:]]*|[{!]|coproc|elif|else|while|until|then|time([[:space:]]+(-p|--))?|do|if)[[:space:]]+'
+# One match over the whole prefix run, then one slice: a loop that re-slices
+# the remainder per prefix grows with the square of the input, and a hook past
+# its timeout does not block.
+_gaia_segment_prefix_pattern='^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*\+?=([^[:space:]"'"'"']+|"[^"]*"|'"'"'[^'"'"']*'"'"')*|[0-9]*[<>][^[:space:]]*|[{!]|coproc|elif|else|while|until|then|time([[:space:]]+(-p|--))?|do|if)[[:space:]]+)*'
 
 gaia_segment_command_word_set() {
   local rest=$1
-  if [[ "$rest" =~ ^[[:space:]]+ ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
-  while [[ "$rest" =~ $_gaia_segment_prefix_pattern ]]; do
+  if [[ "$rest" =~ $_gaia_segment_prefix_pattern ]]; then
     rest=${rest:${#BASH_REMATCH[0]}}
-  done
+  fi
   GAIA_SEGMENT_COMMAND_WORD=$rest
 }
 
