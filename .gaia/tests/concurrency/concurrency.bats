@@ -668,7 +668,8 @@ JS
     .gaia/scripts/main-root-lib.sh \
     .gaia/scripts/state-registry-lib.sh \
     .claude/hooks/provision-worktree.sh \
-    .claude/hooks/lib/gaia-packages.sh
+    .claude/hooks/lib/gaia-packages.sh \
+    .claude/hooks/lib/safe-read.sh
   gaia_copy_registry "$MAIN"
 
   # A stand-in react-router CLI: provisioning borrows the resolved main

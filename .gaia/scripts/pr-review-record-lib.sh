@@ -198,11 +198,11 @@ cmd_dispose() {
 MAINTAINER_MARKER=".claude/rules/maintainers/harness-triage-threshold.md"
 # gaia:maintainer-only:end
 
-# decide_route <audited-root> <file>: prints `body`, `changelog`, `audit <owner>`
-# (a roster member owns the path, so the repair needs `gaia audit run`) or
+# decide_route <audited-root> <file>: prints `body`, `changelog`, `audit <label>`
+# (the path is in audit scope, so the repair needs `gaia audit run`) or
 # `human`.
 decide_route() {
-  local audited="$1" file="$2" owner
+  local audited="$1" file="$2" label
   if [ "$file" = "PR body" ]; then
     printf 'body\n'
     return 0
@@ -213,14 +213,14 @@ decide_route() {
     return 0
   fi
   # gaia:maintainer-only:end
-  # No roster is no owner: the fix goes to a human, the safe direction.
+  # Unreadable path classes give no label: the fix goes to a human, the safe direction.
   if audit_scope_init "$audited" 2>/dev/null; then
     audit_scope_release_context "$audited" "$(audit_local_base_reference "$audited" 2>/dev/null)"
-    owner="$(audit_owner_for_path "$file")"
+    label="$(audit_label_for_path "$file")"
   else
-    owner=""
+    label=""
   fi
-  if [ -n "$owner" ]; then printf 'audit %s\n' "$owner"; else printf 'human\n'; fi
+  if [ -n "$label" ]; then printf 'audit %s\n' "$label"; else printf 'human\n'; fi
 }
 
 # cmd_route_fix: records the finding's fix route and prints it. A routed

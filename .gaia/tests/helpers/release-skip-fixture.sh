@@ -1,48 +1,26 @@
 #!/usr/bin/env bash
 # Fixture builder for the classifier's release-change skip, shared by the
-# classifier, digest, resolver, scope-resolver and merge-gate suites so every
-# one of them classifies the same tree.
+# classifier, resolver and shell-check suites so every one of them classifies
+# the same tree.
 #
-# The roster carries four members:
-#   fixture-default   default, globs `**`
-#   fixture-shell     keyed `skip_gaia_release_changes: true`; shell globs
-#   fixture-scripts   unkeyed claimant AFTER the keyed one, overlapping it on
-#                     `.gaia/scripts/**`, so a skipped path falls through to it
-#   fixture-idle      owns a prefix no branch touches; its digest frame holds
-#                     only machinery, which makes it the reference a test
-#                     compares other members' digests against
+# The path classes put .gaia/**, .claude/** and root *.md out of scope, audit
+# shell (`**/*.sh`, `**/*.bats`, `.claude/hooks/**`) with every one of those
+# globs in releaseSkip, and label `.github/audit/**` as `app`, so a skipped
+# shipped script there falls through to `app` while one under .gaia/ or
+# .claude/ falls through to no label. Any other path is `audited`.
 #
 # The base commit ships VERSION 1.0.0 and a manifest marking the GAIA files
 # `owned`. Each branch kind below is one commit on top of that base.
 #
 # Sourced, never executed. Every git call is `git -C <root>`; never `cd`.
 
-# release_skip_roster <file> [without-keyed]: writes the fixture roster; the
-# second argument drops the keyed member, the "keyed entry removed" control.
-release_skip_roster() {
-  local file="$1" variant="${2:-}"
+# release_skip_classes <file> [without-skip]: writes the fixture path classes;
+# the second argument empties releaseSkip, the "skip removed" control.
+release_skip_classes() {
+  local file="$1" variant="${2:-}" skip='["**/*.sh", "**/*.bats", ".claude/hooks/**"]'
+  [ "$variant" != without-skip ] || skip='[]'
   mkdir -p "$(dirname "$file")"
-  {
-    printf '%s\n' 'auditors:' \
-      '  - name: fixture-default' \
-      '    globs:' \
-      '      - "**"' \
-      '    default: true'
-    if [ "$variant" != without-keyed ]; then
-      printf '%s\n' '  - name: fixture-shell' \
-        '    globs:' \
-        '      - "**/*.sh"' \
-        '      - "**/*.bats"' \
-        '      - ".claude/hooks/**"' \
-        '    skip_gaia_release_changes: true'
-    fi
-    printf '%s\n' '  - name: fixture-scripts' \
-      '    globs:' \
-      '      - ".gaia/scripts/**"' \
-      '  - name: fixture-idle' \
-      '    globs:' \
-      '      - ".idle/**"'
-  } > "$file"
+  printf '{"schema": 1, "outOfScope": [".gaia/**", ".claude/**", "*.md"], "audited": ["**/*.sh", "**/*.bats", ".claude/hooks/**"], "releaseSkip": %s, "app": [".github/audit/**"], "lightHardFull": []}\n' "$skip" > "$file"
 }
 
 # _release_skip_manifest <file> <owned-path>...: a manifest marking each path
@@ -68,7 +46,7 @@ _release_skip_write() {
 # of an existing repository.
 release_skip_seed_base() {
   local root="$1"
-  release_skip_roster "$root/.gaia/audit-ci.yml"
+  release_skip_classes "$root/.gaia/audit/path-classes.json"
   _release_skip_write "$root" .gaia/VERSION 1.0.0
   _release_skip_manifest "$root/.gaia/manifest.json" \
     .gaia/scripts/gaia-tool.sh .claude/hooks/gaia-guard.sh \

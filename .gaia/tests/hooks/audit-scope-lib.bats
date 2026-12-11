@@ -1,17 +1,15 @@
 #!/usr/bin/env bats
-# Structural, regression, and invariant tests for the shared ownership
-# classifier (UAT-015), covering the parts owned by the ownership-classifier
-# phase: exactly-one-classifier (part 1), every-consumer-sources-it
-# (part 2), the remaining in-scope sets staying separately named plus the
-# retired auditable-base literal's pins (part 3), the golden behavior table
-# (part 4), and absent-module -> DENY (part 5). Plus one further invariant:
-# SEC-007 (every machinery path is roster-claimed).
+# Structural, regression, and invariant tests for the shared path classifier
+# (.claude/hooks/lib/audit-scope.sh over .gaia/audit/path-classes.json):
+# one definition, every consumer sourcing it once, the label precedence, the
+# merge gate's golden table, absent-module -> DENY, and every machinery path
+# carrying a label.
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-roster.sh"
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   REPO_ROOT="$( cd "$THIS_DIRECTORY/../../.." && pwd )"
   SCOPE_LIBRARY="$REPO_ROOT/.claude/hooks/lib/audit-scope.sh"
@@ -23,11 +21,13 @@ setup() {
   . "$THIS_DIRECTORY/helpers/merge-gate-text.sh"
   HOOK_TEXT="$BATS_TEST_TMPDIR/merge-gate-text.sh"
   merge_gate_text "$HOOK" > "$HOOK_TEXT"
-  # One entry per arm of the allowlist, not just the first. The uniqueness
-  # invariant below is what stops a second copy of this set appearing in another
-  # tracked script and drifting from this one, and an arm it does not name is an
-  # arm that may be copied freely.
-  ALLOWLIST_LITERAL='wiki/*|.claude/*|.gaia/*|docs/*'
+  CLASSES="$REPO_ROOT/.gaia/audit/path-classes.json"
+}
+
+# write_fixture_classes <directory> <json>: a root whose path classes are <json>.
+write_fixture_classes() {
+  mkdir -p "$1/.gaia/audit"
+  printf '%s\n' "$2" > "$1/.gaia/audit/path-classes.json"
 }
 
 # Count real invocations of a symbol in a file. A presence probe -- `type X` or
@@ -81,38 +81,30 @@ extract_function() {
 }
 
 # ---------------------------------------------------------------------------
-# Part 1: exactly one classifier. The merge gate's out-of-scope allowlist
-# case-arm literal lives in exactly one tracked file.
+# Part 1: exactly one definition. The out-of-scope folders live in
+# path-classes.json, and no tracked shell file carries them as the case arms
+# the classifier used before the file existed.
 # ---------------------------------------------------------------------------
 
 # bats test_tags=whole-tree
-@test "exactly one classifier: every out-of-scope allowlist arm lives in one tracked file" {
-  while IFS= read -r lit; do
-    [ -n "$lit" ] || continue
-    # -z and a NUL read: a carrier whose path holds a non-ASCII byte would
-    # otherwise arrive C-quoted and fail the exact-path assertion below under a
-    # name no file on disk has. Command substitution discards NUL bytes, so the
-    # records are accumulated in the loop instead of captured from one.
-    matches=""
-    while IFS= read -r -d '' matched_file; do
-      matches="${matches}${matched_file}
-"
-    done < <(git -C "$REPO_ROOT" grep -lF -z -- "$lit" -- '*.sh')
-    count="$(printf '%s' "$matches" | grep -c .)"
-    [ "$count" -eq 1 ] || return 1
-    grep -qxF ".claude/hooks/lib/audit-scope.sh" <<<"$matches" || return 1
-  done <<EOF
-$ALLOWLIST_LITERAL
-EOF
+@test "exactly one definition: the out-of-scope classes live in path-classes.json and in no shell case arm" {
+  local out_of_scope
+  out_of_scope="$(jq -r '.outOfScope[]' "$CLASSES")"
+  grep -qxF 'wiki/**' <<<"$out_of_scope" || return 1
+  grep -qxF '.claude/**' <<<"$out_of_scope" || return 1
+  matches="$(git -C "$REPO_ROOT" grep -lF -- 'wiki/*|.claude/*|.gaia/*' -- '*.sh' || true)"
+  [ -z "$matches" ] || { printf 'a shell copy of the out-of-scope arms: %s\n' "$matches" >&2; return 1; }
+  true
 }
 
 # ---------------------------------------------------------------------------
-# Part 2: every consumer sources the module and calls audit_scope_init once
-# per run, never once per path.
+# Part 2: every consumer sources the module and calls audit_scope_init a fixed
+# number of times per run, never once per path.
 # ---------------------------------------------------------------------------
 
-@test "surfaces exist: the classifier, the machinery list, and every consumer" {
+@test "surfaces exist: the classifier, its classes, the machinery list, and every consumer" {
   [ -f "$SCOPE_LIBRARY" ]
+  [ -f "$CLASSES" ]
   [ -f "$MACHINERY_LIBRARY" ]
   [ -f "$RESOLVER" ]
   [ -f "$HOOK" ]
@@ -169,19 +161,18 @@ last_definition() {
   [ "$probed_prov" = "$last_prov" ]
 }
 
-@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init once" {
+@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init twice: the acting tree's classes, then the merge base's for the out-of-scope bypass" {
   grep -qF -- "audit-scope.sh" "$HOOK_TEXT" || return 1
   count="$(count_invocations "$HOOK_TEXT" audit_scope_init)"
-  [ "$count" -eq 1 ]
+  [ "$count" -eq 2 ]
 }
 
 @test "no consumer calls the classifier once per path (no per-path source or init inside a changed-path loop)" {
   # A per-path fork would show the source/init call INSIDE the "while IFS= read"
   # dispatch loop bodies; those loops call only the batch predicate
-  # (audit_owners_for_paths) or the single-path predicates directly, never
-  # re-source or re-init. Grep each consumer's post-init body for a second
-  # audit_scope_init call is already covered above (count -eq 1); this test
-  # additionally proves the dispatch loop itself never calls it.
+  # (audit_labels_for_paths) or the single-path predicate directly, never
+  # re-source or re-init. The call counts above bound each consumer's inits;
+  # this test proves the dispatch loop itself never calls it.
   for consumer_file in "$RESOLVER" "$HOOK_TEXT"; do
     dispatch_loop="$(awk '/while IFS= read -r path; do/,/^done/' "$consumer_file")"
     [ -z "$dispatch_loop" ] && continue
@@ -191,87 +182,92 @@ last_definition() {
 }
 
 # ---------------------------------------------------------------------------
-# Part 3: the remaining in-scope sets stay separately named.
-# audit_out_of_scope_allowlisted is the one path-classification predicate; the
-# self-modification classifier it once had a sibling in is gone, along with
-# the merge-gate bypass that was its only caller. CI's has_source stays
-# a workflow-local grep pair, never replaced by a call into the module. No
-# routing decision consults a hardcoded auditable-base literal: the function
-# that once held one, audit_in_auditable_base, is gone, and ownership is a
-# roster-declared two-tier precedence instead (claimant globs, then the
-# default member's own declared globs).
+# Part 3: the retired roster predicates are gone, and the labels follow their
+# precedence: an audited glob beats outOfScope and app, outOfScope beats app,
+# and a path no class names is audited.
 # ---------------------------------------------------------------------------
 
-@test "the out-of-scope allowlist is defined, and the self-modification classifier is gone from the library and the gate" {
-  grep -qF "audit_out_of_scope_allowlisted() {" "$SCOPE_LIBRARY" || return 1
-  grep -qF "audit_self_mod_classify" "$SCOPE_LIBRARY" && return 1
-  grep -qE "audit_self_mod_classify|check_self_mod_only_update_pr|self_mod_only" "$HOOK_TEXT" && return 1
+# bats test_tags=whole-tree
+@test "the roster predicates are gone from the library and every shell consumer" {
+  local retired
+  for retired in audit_owner_for_path audit_owners_for_paths audit_out_of_scope_allowlisted \
+    audit_roster_light_config audit_roster_member_names audit_roster_release_skip_members \
+    _audit_scope_parse_auditors _audit_scope_parse_unowned; do
+    matches="$(git -C "$REPO_ROOT" grep -lw -- "$retired" -- '*.sh' '*.bats' ':!.gaia/tests/hooks/audit-scope-lib.bats' || true)"
+    [ -z "$matches" ] || { printf '%s still named in: %s\n' "$retired" "$matches" >&2; return 1; }
+  done
   true
 }
 
-@test "no routing decision consults a hardcoded auditable-base literal, and the symbol is gone" {
-  body="$(extract_function "$SCOPE_LIBRARY" _audit_scope_owner_of)"
-  [ -n "$body" ] || return 1
-  grep -qF "audit_in_auditable_base" <<<"$body" && return 1
-  grep -qF "audit_in_auditable_base" "$SCOPE_LIBRARY" && return 1
-  true
-}
-
-# ---------------------------------------------------------------------------
-# UAT-015: a claimant beats an overlapping default glob regardless of roster
-# order. A fabricated two-member fixture declares a claimant glob
-# (app/special/**) that is a strict subset of the default's own declared glob
-# (app/**), so a path under app/special/ matches both. Written in both roster
-# orders (default first, default last) to prove the precedence is structural
-# (claimant tier is exhausted before the default tier is ever consulted),
-# never an accident of which entry the roster lists first.
-# ---------------------------------------------------------------------------
-
-@test "UAT-015: claimant wins over an overlapping default glob in either roster order" {
-  ROOT_DEFAULT_FIRST=$(mktemp -d -t audit-scope-order-a-XXXXXX)
-  mkdir -p "$ROOT_DEFAULT_FIRST/.gaia"
-  cat > "$ROOT_DEFAULT_FIRST/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-example
-    globs:
-      - "app/**"
-    audience: adopter
-    default: true
-  - name: code-audit-claimant
-    globs:
-      - "app/special/**"
-    audience: adopter
-YAML
-
-  ROOT_DEFAULT_LAST=$(mktemp -d -t audit-scope-order-b-XXXXXX)
-  mkdir -p "$ROOT_DEFAULT_LAST/.gaia"
-  cat > "$ROOT_DEFAULT_LAST/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-claimant
-    globs:
-      - "app/special/**"
-    audience: adopter
-  - name: code-audit-example
-    globs:
-      - "app/**"
-    audience: adopter
-    default: true
-YAML
-
-  run bash -c '
-    . "$1"
-    audit_scope_init "$2"
-    audit_owner_for_path "app/special/x.ts"
-    audit_scope_init "$3"
-    audit_owner_for_path "app/special/x.ts"
-  ' _ "$SCOPE_LIBRARY" "$ROOT_DEFAULT_FIRST" "$ROOT_DEFAULT_LAST"
-
-  rm -rf "$ROOT_DEFAULT_FIRST" "$ROOT_DEFAULT_LAST"
-
+@test "label precedence: audited over outOfScope and app, outOfScope over app, unknown is audited" {
+  local fixture="$BATS_TEST_TMPDIR/precedence"
+  write_fixture_classes "$fixture" '{"schema": 1,
+    "outOfScope": ["docs/**", "shared/**"],
+    "audited": ["**/*.sh"],
+    "maintainerAudited": ["docs/special/**"],
+    "app": ["src/**", "shared/**"]}'
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+docs/x.md
+docs/run.sh
+docs/special/x.md
+src/x.ts
+src/run.sh
+shared/x.ts
+other/x.txt
+PATHS
   [ "$status" -eq 0 ]
-  expected="code-audit-claimant
-code-audit-claimant"
-  [ "$output" = "$expected" ]
+  [ "$output" = "$(printf '%s\t%s\n' docs/x.md - docs/run.sh audited docs/special/x.md audited \
+    src/x.ts app src/run.sh audited shared/x.ts - other/x.txt audited)" ]
+}
+
+# write_fixture_owners <directory> <protected root glob> <enforcement path>:
+# the two owners the classifier reads `audited` globs from, one entry each.
+write_fixture_owners() {
+  mkdir -p "$1/.gaia/scripts"
+  jq -n --arg glob "$2" '{root: [$glob], package: ["CLAUDE.md"]}' > "$1/.gaia/autonomy-protected-paths.json"
+  printf '%s\n' 'ENFORCEMENT_PATHS=(' '  # a comment line' "  '$3' # why it is enforced" ')' \
+    > "$1/.gaia/scripts/audit-fix-verify-state-lib.sh"
+}
+
+@test "owner-read audited: a path added to the protected set or ENFORCEMENT_PATHS is audited inside outOfScope" {
+  local fixture="$BATS_TEST_TMPDIR/owners"
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["docs/**"]}'
+  write_fixture_owners "$fixture" 'docs/protected/**' 'docs/enforced.md'
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+docs/x.md
+docs/protected/a.md
+docs/enforced.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' docs/x.md - docs/protected/a.md audited docs/enforced.md audited)" ]
+}
+
+@test "owner-read audited: a present owner that does not parse fails the init, naming it" {
+  local fixture="$BATS_TEST_TMPDIR/bad-owner" case_label
+  for case_label in protected-root-not-array enforcement-unquoted enforcement-unclosed; do
+    rm -rf "$fixture"
+    write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["docs/**"]}'
+    write_fixture_owners "$fixture" 'docs/protected/**' 'docs/enforced.md'
+    case "$case_label" in
+      protected-root-not-array) printf '{"root": "docs/**"}\n' > "$fixture/.gaia/autonomy-protected-paths.json" ;;
+      enforcement-unquoted) printf 'ENFORCEMENT_PATHS=(\n  docs/enforced.md\n)\n' > "$fixture/.gaia/scripts/audit-fix-verify-state-lib.sh" ;;
+      enforcement-unclosed) printf "ENFORCEMENT_PATHS=(\n  'docs/enforced.md'\n" > "$fixture/.gaia/scripts/audit-fix-verify-state-lib.sh" ;;
+    esac
+    run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+    [ "$status" -eq 1 ] || { echo "$case_label: status $status"; return 1; }
+    grep -qF 'ENFORCEMENT_PATHS' <<<"$output" || { echo "$case_label: $output"; return 1; }
+  done
+}
+
+# The classifier parses ENFORCEMENT_PATHS as text; the driver sources it. On the
+# committed file both readings must give the same list.
+# bats test_tags=whole-tree
+@test "owner-read audited: the text parse of ENFORCEMENT_PATHS equals the sourced array" {
+  local state_library="$REPO_ROOT/.gaia/scripts/audit-fix-verify-state-lib.sh" parsed sourced
+  parsed="$(bash -c '. "$1"; _audit_scope_owner_records /nonexistent "$2"' _ "$SCOPE_LIBRARY" "$state_library" | awk -F'\t' '$1 == "audited" { print $2 }')"
+  sourced="$(bash -c '. "$1" && printf "%s\n" "${ENFORCEMENT_PATHS[@]}"' _ "$state_library")"
+  [ -n "$sourced" ]
+  [ "$parsed" = "$sourced" ]
 }
 
 # ---------------------------------------------------------------------------
@@ -297,8 +293,9 @@ golden_setup() {
   mkdir -p "$GREPO/.gaia/cli/templates/workflows"
   printf 'name: Code Review Audit\n' \
     > "$GREPO/.gaia/cli/templates/workflows/fixture-audit.yml.tmpl"
-  seed_audit_roster "$GREPO"
-  git -C "$GREPO" add .gaia/VERSION .gaia/audit-ci.yml README.md \
+  seed_audit_path_classes "$GREPO"
+  git -C "$GREPO" add .gaia/VERSION .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh README.md \
     .gaia/cli/templates/workflows/fixture-audit.yml.tmpl
   git -C "$GREPO" commit --quiet -m "init"
   git -C "$GREPO" checkout --quiet -b feature
@@ -308,7 +305,7 @@ golden_setup() {
   # golden table needs a real copy here too, mirroring the sibling
   # pr-merge-audit-check.bats fixture. That copy resolves its own libs
   # relative to ITSELF ($GREPO/.claude/hooks/lib/), so the sandbox needs its
-  # own copy of the shared ownership classifier alongside it.
+  # own copy of the shared path classifier alongside it.
   mkdir -p "$GREPO/.gaia/scripts" "$GREPO/.claude/hooks/lib"
   cp "$RESOLVER" "$GREPO/.gaia/scripts/resolve-audit-members.sh"
   chmod +x "$GREPO/.gaia/scripts/resolve-audit-members.sh"
@@ -374,14 +371,12 @@ golden_run_hook() {
 # every row: each row resets `feature` to `main` and empties the local store,
 # so no row's commit or gate state reaches the next.
 #
-# The Makefile row's witness must be a root file in scope that no member's
-# globs claim, or the table loses its ownerless-in-scope row entirely; a root
-# `Dockerfile` is claimed by the default member, so it would exercise the owned
-# branch instead. public/ is NOT allowlisted, and its row is what keeps it that
-# way: the tree carries executed JavaScript under it, so the subtree stays in
-# scope. The workflow row's template on the base and the installed workflow
-# carry identical bytes, which is exactly what the removed self-modification
-# bypass cleared on; the workflow is in scope, so with no marker it denies.
+# The Makefile row's witness is a root file no class names, so it pins the
+# unknown-is-audited rule. public/ is in no out-of-scope class, and its row is
+# what keeps it that way: the tree carries executed JavaScript under it. The
+# workflow row's template on the base and the installed workflow carry
+# identical bytes, which is exactly what the removed self-modification bypass
+# cleared on; the workflow is in scope, so with no record it denies.
 @test "golden table: each path set routes the merge to its stated decision" {
   local row expected first_path first_content second_path second_content
   local rows=(
@@ -413,6 +408,30 @@ golden_run_hook() {
     fi
   done
   golden_teardown
+}
+
+# The out-of-scope bypass reads the owners from the merge base as it reads the
+# classes: a branch that deletes the protected set cannot move a path the base
+# protects out of scope. Without the base read the change below is out of
+# scope and the merge clears with no record. The classes here name no `audited`
+# glob, so only the base's protected set labels the guarded page; the deleted
+# owner itself is out of scope under `.gaia/**`.
+# bats test_tags=protected
+@test "golden: the out-of-scope bypass reads the protected set from the merge base, not the branch" {
+  golden_setup
+  git -C "$GREPO" checkout --quiet main
+  write_fixture_classes "$GREPO" '{"schema": 1, "outOfScope": ["wiki/**", ".gaia/**"]}'
+  write_fixture_owners "$GREPO" 'wiki/guarded.md' '.gaia/scripts/fixture-enforced.sh'
+  git -C "$GREPO" add .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh
+  git -C "$GREPO" commit --quiet -m "owners"
+  git -C "$GREPO" checkout --quiet -B feature main
+  git -C "$GREPO" rm --quiet .gaia/autonomy-protected-paths.json
+  golden_commit wiki/guarded.md doc
+  golden_run_hook
+  golden_teardown
+  [ "$status" -eq 0 ]
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output"
 }
 
 # ---------------------------------------------------------------------------
@@ -467,44 +486,45 @@ golden_run_hook() {
 }
 
 # ---------------------------------------------------------------------------
-# SEC-007: every machinery path is claimed by the committed .gaia/audit-ci.yml
-# roster, the only roster the module loads. Bats suites are release-excluded,
-# so this only ever runs where the maintainer members exist.
+# SEC-007: every machinery path carries a label in the committed classes. Bats
+# suites are release-excluded, so this only ever runs where the maintainer
+# classes exist.
 # ---------------------------------------------------------------------------
 
-# Assert audit_owner_for_path returns a non-empty owner for every machinery
-# path in $AUDIT_MACHINERY_PATHS, against the roster the caller already
-# init'd. Real files
-# under a `/**` prefix are enumerated from $REPO_ROOT. Ends in the pass/fail
-# check, so it is safe as a @test's final command.
-assert_every_machinery_path_owned() {
-  local entry prefix rep owner tracked fail=0
+# Assert audit_label_for_path returns a label for every machinery path in
+# $AUDIT_MACHINERY_PATHS, against the classes the caller already init'd. Real
+# files under a `/**` prefix are enumerated from $REPO_ROOT. Ends in the
+# pass/fail check, so it is safe as a @test's final command.
+assert_every_machinery_path_labeled() {
+  local entry prefix representative label tracked fail=0 checked=0
   while IFS= read -r entry; do
     [ -n "$entry" ] || continue
     case "$entry" in
       "#"*) continue ;;
       *"/**")
         prefix="${entry%\*\*}"
-        rep="${prefix}__representative__.sh"
-        owner="$(audit_owner_for_path "$rep")"
-        if [ -z "$owner" ]; then
-          echo "representative path unowned: $rep" >&2
+        representative="${prefix}__representative__.sh"
+        label="$(audit_label_for_path "$representative")"
+        checked=$((checked + 1))
+        if [ -z "$label" ]; then
+          echo "representative path unlabeled: $representative" >&2
           fail=1
         fi
         while IFS= read -r -d '' tracked; do
           [ -n "$tracked" ] || continue
-          owner="$(audit_owner_for_path "$tracked")"
-          if [ -z "$owner" ]; then
-            echo "tracked file unowned: $tracked (entry $entry)" >&2
+          label="$(audit_label_for_path "$tracked")"
+          if [ -z "$label" ]; then
+            echo "tracked file unlabeled: $tracked (entry $entry)" >&2
             fail=1
           fi
         # gaia-lint-ignore whole-tree-mark-guard: the only test that reaches this walk carries the per-test mark
         done < <(git -C "$REPO_ROOT" ls-files -z "$prefix")
         ;;
       *)
-        owner="$(audit_owner_for_path "$entry")"
-        if [ -z "$owner" ]; then
-          echo "machinery path unowned: $entry" >&2
+        label="$(audit_label_for_path "$entry")"
+        checked=$((checked + 1))
+        if [ -z "$label" ]; then
+          echo "machinery path unlabeled: $entry" >&2
           fail=1
         fi
         ;;
@@ -512,76 +532,82 @@ assert_every_machinery_path_owned() {
   done <<EOF
 $AUDIT_MACHINERY_PATHS
 EOF
+  [ "$checked" -gt 0 ] || { echo "no machinery entry was checked" >&2; return 1; }
   [ "$fail" -eq 0 ]
 }
 
 # bats test_tags=whole-tree
-@test "SEC-007: audit_owner_for_path returns a non-empty member for every machinery path" {
+@test "SEC-007: audit_label_for_path labels every machinery path" {
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"
   # shellcheck source=/dev/null
   . "$MACHINERY_LIBRARY"
   audit_scope_init "$REPO_ROOT"
 
-  assert_every_machinery_path_owned
+  assert_every_machinery_path_labeled
 }
 
-@test "audit_scope_init fails closed with a named reason on a roster-less root" {
-  # There is no fallback roster: a root whose .gaia/audit-ci.yml is absent or
-  # carries no auditors: block must return non-zero and name the file, never
-  # leave a populated roster behind from an earlier call.
-  EMPTY_ROOT=$(mktemp -d -t audit-scope-noroster-XXXXXX)
-  mkdir -p "$EMPTY_ROOT/.gaia"
-  printf 'audit_authors: []\n' > "$EMPTY_ROOT/.gaia/audit-ci.yml"
-  run bash -c '
-    . "$1"
-    audit_scope_init "$2" || { echo "rc=$?"; audit_owner_for_path "app/x.ts"; exit 0; }
-    echo "rc=0"
-  ' _ "$SCOPE_LIBRARY" "$EMPTY_ROOT"
-  rm -rf "$EMPTY_ROOT"
-
-  [ "$status" -eq 0 ]
-  grep -qF 'rc=1' <<<"$output" || return 1
-  grep -qF 'no auditors: roster in' <<<"$output" || return 1
-  grep -qF '/.gaia/audit-ci.yml' <<<"$output" || return 1
-  # Nothing owns a path once init has failed.
-  [ "$(grep -c 'code-audit' <<<"$output")" -eq 0 ]
+@test "audit_scope_init fails closed with a named reason on unreadable classes" {
+  # There is no fallback definition: absent, unparseable, another schema, a
+  # class of the wrong shape or an empty glob (which would match every path)
+  # returns non-zero and names the file, and never
+  # leaves classes behind from an earlier call: wiki/x.md, out of scope in the
+  # committed classes read first, is audited afterwards, the over-review
+  # direction.
+  local fixture="$BATS_TEST_TMPDIR/unreadable" case_label
+  for case_label in absent unparseable schema-2 class-not-array empty-glob; do
+    rm -rf "$fixture"
+    mkdir -p "$fixture/.gaia/audit"
+    case "$case_label" in
+      unparseable) write_fixture_classes "$fixture" '{"schema": 1,' ;;
+      schema-2) write_fixture_classes "$fixture" '{"schema": 2}' ;;
+      class-not-array) write_fixture_classes "$fixture" '{"schema": 1, "app": "src/**"}' ;;
+      empty-glob) write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": [""]}' ;;
+    esac
+    run bash -c '
+      . "$1"
+      audit_scope_init "$3" >/dev/null
+      audit_scope_init "$2" || { echo "rc=$?"; audit_label_for_path "wiki/x.md"; exit 0; }
+      echo "rc=0"
+    ' _ "$SCOPE_LIBRARY" "$fixture" "$REPO_ROOT"
+    [ "$status" -eq 0 ] || { echo "$case_label: status $status"; return 1; }
+    grep -qF 'rc=1' <<<"$output" || { echo "$case_label: $output"; return 1; }
+    grep -qF '/.gaia/audit/path-classes.json' <<<"$output" || { echo "$case_label: names no file"; return 1; }
+    grep -qxF audited <<<"$output" || { echo "$case_label: the earlier classes survived"; return 1; }
+  done
+  true
 }
 
 # Each row names a path no other invariant reaches, so this table is its pin.
-# - .githooks/pre-commit is the Quality Gate floor for every commit and is
-#   POSIX shell, so the shell member (which holds the shellcheck oracle) owns
-#   it. Without a glob claiming it, a PR changing the hook alongside other owned
-#   surfaces merges the hook with no member responsible. It is deliberately NOT
-#   in AUDIT_MACHINERY_PATHS (that list holds bytes that change what a member
-#   reviews, who reviews it, where a clearance lands, or whether a clearance is
-#   believed; this hook gates commits, not audits), so SEC-007 does not reach it.
-# - The default member's own `pnpm-workspace.yaml` glob never crosses a `/`, so
-#   it claims the repository-root file, which carries the supply-chain policy
-#   for every workspace member, the CLI included.
-# - `.gaia/cli/` carries its own vitest, eslint and prettier configs beside src/. The default member's
-#   bare `*.config.ts` / `*.config.mjs` globs never cross a `/`, so they claim
-#   only the repository-root files; without the node member's glob a PR whose
-#   only change is one of them dispatches no member. vitest.config.ts is
-#   the sharpest, since its `setupFiles` executes arbitrary code in every CLI
-#   test run. The root files stay with the default member, so the two do not
-#   collide.
-# - UAT-002: no member owns `.claude/skills/**`, so a skills .md file and a
-#   non-.md helper are ownerless.
-# Rows are path | owner (empty: ownerless).
+# - .githooks/pre-commit is the Quality Gate floor for every commit; no class
+#   names it, so it is audited by the unknown-path rule.
+# - The `app` class's `pnpm-workspace.yaml` and `*.config.*` globs never cross a
+#   `/`, so they claim the repository-root files only.
+# - `.gaia/cli/` carries its own vitest, eslint and prettier configs beside
+#   src/; maintainerAudited claims them, so a config-only diff is audited:
+#   vitest.config.ts's `setupFiles` executes arbitrary code in every CLI test run.
+# - `.claude/skills/**` is in the protected set, so the classifier reads it as
+#   `audited` from that owner, a non-.md helper included; `wiki/**` stays out.
+# - `apps/web/.claude/settings.json` is an ENFORCEMENT_PATHS entry, so it is
+#   `audited`, not `app`.
+# Rows are path | label (empty: out of scope).
 # bats test_tags=whole-tree
-@test "ownership of named paths: each resolves to its stated owner" {
+@test "labels of named paths: each resolves to its stated label" {
   local row path expected
   local rows=(
-    '.githooks/pre-commit|code-audit-maintainer-shell'
-    'pnpm-workspace.yaml|code-audit-frontend'
-    '.gaia/cli/vitest.config.ts|code-audit-maintainer-node'
-    '.gaia/cli/eslint.config.mjs|code-audit-maintainer-node'
-    '.gaia/cli/prettier.config.mjs|code-audit-maintainer-node'
-    'vitest.config.ts|code-audit-frontend'
-    'eslint.config.mjs|code-audit-frontend'
-    '.claude/skills/gaia/references/debt.md|'
-    '.claude/skills/gaia/helper.py|'
+    '.githooks/pre-commit|audited'
+    'pnpm-workspace.yaml|app'
+    '.gaia/cli/vitest.config.ts|audited'
+    '.gaia/cli/eslint.config.mjs|audited'
+    '.gaia/cli/prettier.config.mjs|audited'
+    'vitest.config.ts|app'
+    'eslint.config.mjs|app'
+    'apps/web/scripts/x.sh|audited'
+    '.claude/settings.json|audited'
+    '.claude/skills/gaia/references/debt.md|audited'
+    '.claude/skills/gaia/helper.py|audited'
+    'apps/web/.claude/settings.json|audited'
+    'wiki/concepts/x.md|'
   )
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"
@@ -589,49 +615,45 @@ EOF
   for row in "${rows[@]}"; do
     IFS='|' read -r path expected <<<"$row"
     echo "case: $path"
-    [ "$(audit_owner_for_path "$path")" = "$expected" ]
+    [ "$(audit_label_for_path "$path")" = "$expected" ]
   done
 }
 
-@test "the shared awk source carries exactly one copy of each transformation" {
-  # The module concatenates $_AUDIT_SCOPE_GLOB_AWK into both of its awk
-  # programs precisely so the glob compiler and the YAML unquoter exist once.
-  # That is a claim in the file's own prose, and a second copy would reintroduce
-  # the silent-drift failure the sharing exists to prevent while every test here
-  # still passed, so it is asserted rather than trusted.
-  local scope_library_path="$REPO_ROOT/.claude/hooks/lib/audit-scope.sh"
-  [ "$(grep -c '^ *function glob_to_regex(' "$scope_library_path")" -eq 1 ]
-  [ "$(grep -c '^ *function unq(' "$scope_library_path")" -eq 1 ]
-}
-
-@test "the unowned: reader compiles a glob to the same regex the roster reader does" {
-  # The sharing above is only worth asserting if the two readers actually agree,
-  # so this pins the outcome rather than the arrangement: one glob spelling, fed
-  # through each parser, must compile identically.
-  local yaml_roster yaml_unowned from_roster from_unowned
+@test "the shipped copy, without its maintainer keys, still audits the shipped audit machinery" {
+  local classes="$BATS_TEST_TMPDIR/shipped-classes.json" path
+  jq 'del(.maintainerAudited, .maintainerSpecialist)' "$REPO_ROOT/.gaia/audit/path-classes.json" >"$classes"
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"
-  yaml_roster="$(printf 'auditors:\n  - name: code-audit-x\n    globs:\n      - ".gaia/**/*.sh"\n')"
-  yaml_unowned="$(printf 'unowned:\n  - ".gaia/**/*.sh"\n')"
-  from_roster="$(printf '%s\n' "$yaml_roster" | _audit_scope_parse_auditors | awk '$1 == "GLOB" { print $3 }')"
-  from_unowned="$(printf '%s\n' "$yaml_unowned" | _audit_scope_parse_unowned | cut -f3)"
-  [ -n "$from_roster" ]
-  [ "$from_roster" = "$from_unowned" ]
+  audit_scope_init "$REPO_ROOT" "$classes"
+  for path in .gaia/scripts/prose-neighbours.mjs \
+    .gaia/scripts/cleanse/cross-file-blocks.mjs .gaia/audit/prompts/review.md \
+    .gaia/audit/checklists/shell.md .claude/agents/pr-reviewer.md \
+    .claude/agents/security-test-writer.md .claude/agents/audit-refuter.md \
+    .claude/agents/worthiness-evaluator.md; do
+    echo "case: $path"
+    [ "$(audit_label_for_path "$path")" = audited ]
+  done
 }
 
-# SPEC-092 C5 exempt row: audit-scope.sh reads no package descriptor, because the
-# `*/*` arm already puts every nested path in scope. A apps/web/ path therefore
-# classifies exactly as its retired root form does, and no registry state can
-# move it (the second test pins that nothing here reads one). apps/web/.claude/**
-# and apps/web/CLAUDE.md stay in scope on purpose (C14: code-audit-frontend
-# claims them), so a package harness diff is never allowlisted past review.
-@test "package paths: apps/web/ classifies in scope like the root form" {
-  run bash -c '. "$1"; for p in apps/web/app/routes/x.tsx app/routes/x.tsx apps/web/.claude/rules/x.md apps/web/CLAUDE.md apps/web/public/logo.svg; do audit_out_of_scope_allowlisted "$p" && echo "allowlisted:$p" || echo "in-scope:$p"; done' _ "$SCOPE_LIBRARY"
+@test "the shared awk source carries exactly one copy of the glob compiler" {
+  # Every matcher in the module concatenates $_AUDIT_SCOPE_GLOB_AWK, so a class
+  # glob, a lightHardFull glob and a floor glob compile the same way; a second
+  # copy would reintroduce silent drift while every test here still passed.
+  [ "$(grep -c '^ *function glob_to_regex(' "$SCOPE_LIBRARY")" -eq 1 ]
+}
+
+# A package path is labeled by the classes alone: audit-scope.sh reads no
+# package descriptor (the next test pins that), and apps/web/.claude/** and
+# apps/web/CLAUDE.md are `app`, so a package harness diff is never out of scope.
+@test "package paths: apps/web/ paths are labeled app, harness files included" {
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$REPO_ROOT" <<'PATHS'
+apps/web/app/routes/x.tsx
+apps/web/.claude/rules/x.md
+apps/web/CLAUDE.md
+apps/web/public/logo.svg
+PATHS
   [ "$status" -eq 0 ]
-  local path
-  for path in apps/web/app/routes/x.tsx app/routes/x.tsx apps/web/.claude/rules/x.md apps/web/CLAUDE.md apps/web/public/logo.svg; do
-    grep -qxF "in-scope:$path" <<<"$output" || { echo "$path not in scope"; return 1; }
-  done
+  [ "$(grep -c "$(printf '\tapp$')" <<<"$output")" -eq 4 ] || { printf '%s\n' "$output" >&2; return 1; }
 }
 
 @test "package paths: the classifier names no package registry or descriptor (structural, no descriptor read)" {
@@ -640,135 +662,24 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# Light-review roster keys and the public glob matcher.
+# lightHardFull and the public glob matcher.
 # ---------------------------------------------------------------------------
 
-# Writes a one-member roster fixture to <directory>/.gaia/audit-ci.yml; the
-# member body (everything after `globs:`' list) comes from the second argument.
-write_light_roster() {
-  local directory="$1" body="$2"
-  mkdir -p "$directory/.gaia"
-  printf '%s\n' "$body" > "$directory/.gaia/audit-ci.yml"
+@test "audit_scope_light_hard_full prints the lightHardFull globs raw, and they never reach a label" {
+  local fixture="$BATS_TEST_TMPDIR/light"
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["docs/**"], "app": ["src/**"],
+    "lightHardFull": ["docs/**", "src/tests/**"]}'
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_scope_light_hard_full && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+docs/x.md
+src/tests/x.ts
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'docs/**\nsrc/tests/**\ndocs/x.md\t-\nsrc/tests/x.ts\tapp')" ]
 }
 
-LIGHT_ROSTER_WITH_KEYS='auditors:
-  - name: code-audit-light
-    globs:
-      - "owned/**"
-    light_review: true
-    light_line_cap: 50   # inline comment is stripped
-    light_hard_full:
-      - "owned/tests/**"
-      # a comment between items never ends the list
-      - "*.config.ts"
-    audience: adopter
-    default: true
-  - name: code-audit-plain
-    globs:
-      - "plain/**"
-    audience: adopter'
-
-# Rows are roster | member | light_review value | status | output (with \t and
-# \n escapes). The `keys` roster is LIGHT_ROSTER_WITH_KEYS; the `value` roster
-# is one member whose light_review takes the row's value and whose cap is the
-# non-numeric `abc`, which comes back raw; `absent` is a root with no roster.
-@test "audit_roster_light_config: each roster and member answers its opt-in, cap and hard-Full items" {
-  local row roster member value expected_status expected_output fixture
-  local rows=(
-    'keys|code-audit-light||0|true\t50\nHARDFULL\towned/tests/**\nHARDFULL\t*.config.ts'
-    'keys|code-audit-plain||0|false\t-'
-    'keys|code-audit-no-such-member||0|false\t-'
-    'value|code-audit-light|yes|0|false\tabc'
-    'value|code-audit-light|"true"|0|false\tabc'
-    'value|code-audit-light|True|0|false\tabc'
-    'value|code-audit-light|1|0|false\tabc'
-    'value|code-audit-light||0|false\tabc'
-    'absent|code-audit-light||1|'
-  )
-  # shellcheck source=/dev/null
-  . "$SCOPE_LIBRARY"
-  fixture="$BATS_TEST_TMPDIR/light-roster"
-  for row in "${rows[@]}"; do
-    IFS='|' read -r roster member value expected_status expected_output <<<"$row"
-    echo "case: $roster $member light_review='$value'"
-    rm -rf "$fixture"
-    case "$roster" in
-      keys) write_light_roster "$fixture" "$LIGHT_ROSTER_WITH_KEYS" ;;
-      value)
-        write_light_roster "$fixture" "auditors:
-  - name: code-audit-light
-    globs:
-      - \"owned/**\"
-    light_review: $value
-    light_line_cap: abc
-    audience: adopter"
-        ;;
-    esac
-    run audit_roster_light_config "$fixture" "$member"
-    [ "$status" -eq "$expected_status" ]
-    [ "$output" = "$(printf '%b' "$expected_output")" ]
-  done
-}
-
-@test "light_hard_full items never reach ownership, and the ownership parser's output is unchanged by the keys" {
-  local fixture bare
-  fixture="$(mktemp -d -t audit-light-roster-XXXXXX)"
-  write_light_roster "$fixture" "$LIGHT_ROSTER_WITH_KEYS"
-  # shellcheck source=/dev/null
-  . "$SCOPE_LIBRARY"
-  audit_scope_init "$fixture"
-  # `*.config.ts` is a hard-Full item only; no member owns a root config file.
-  run audit_owners_for_paths <<<"vite.config.ts"
-  [ "$output" = "$(printf 'vite.config.ts\t-')" ]
-  # `owned/tests/x.ts` is owned through `owned/**` and by nothing the list adds.
-  run audit_owners_for_paths <<<"owned/tests/x.ts"
-  [ "$output" = "$(printf 'owned/tests/x.ts\tcode-audit-light')" ]
-  # The ownership records are byte-identical with the three keys stripped.
-  bare="$(printf '%s\n' "$LIGHT_ROSTER_WITH_KEYS" | grep -v -e 'light_' -e 'owned/tests/\*\*' -e '\*\.config\.ts' -e 'a comment between items')"
-  [ "$(_audit_scope_parse_auditors <<<"$LIGHT_ROSTER_WITH_KEYS")" = "$(_audit_scope_parse_auditors <<<"$bare")" ]
-  rm -rf "$fixture"
-}
-
-@test "a hyphenated key is the leak the snake_case rule prevents: its items become owned globs" {
-  local fixture
-  fixture="$(mktemp -d -t audit-light-roster-XXXXXX)"
-  # shellcheck source=/dev/null
-  . "$SCOPE_LIBRARY"
-
-  # Hyphenated spelling: the ownership parser's key pattern is [A-Za-z_]+, so
-  # `light-hard-full:` does not end `globs:` and `leaked/**` is read as an
-  # owned glob. The light reader sees no list at all.
-  write_light_roster "$fixture" 'auditors:
-  - name: code-audit-light
-    globs:
-      - "owned/**"
-    light-hard-full:
-      - "leaked/**"
-    audience: adopter'
-  audit_scope_init "$fixture"
-  run audit_owners_for_paths <<<"leaked/x.ts"
-  [ "$output" = "$(printf 'leaked/x.ts\tcode-audit-light')" ]
-  run audit_roster_light_config "$fixture" code-audit-light
-  [ "$output" = "$(printf 'false\t-')" ]
-
-  # Snake_case spelling of the same roster: the item reaches no ownership.
-  write_light_roster "$fixture" 'auditors:
-  - name: code-audit-light
-    globs:
-      - "owned/**"
-    light_hard_full:
-      - "leaked/**"
-    audience: adopter'
-  audit_scope_init "$fixture"
-  run audit_owners_for_paths <<<"leaked/x.ts"
-  [ "$output" = "$(printf 'leaked/x.ts\t-')" ]
-  run audit_roster_light_config "$fixture" code-audit-light
-  rm -rf "$fixture"
-  [ "${lines[1]}" = "$(printf 'HARDFULL\tleaked/**')" ]
-}
-
-# glob, path, expected. Tab-separated; every glob is also given to a roster so
-# ownership has to agree with the matcher, pair by pair.
+# glob, path, expected. Tab-separated; every glob is also the only outOfScope
+# glob of a fixture, so a path it matches is unlabeled and any other is
+# audited, and the labels have to agree with the matcher, pair by pair.
 GLOB_MATCH_TABLE=$'**/x\tx\tmatch
 **/x\ta/b/x\tmatch
 **/x\ta/b/xy\tnomatch
@@ -789,31 +700,31 @@ package.json\tapps/web/package.json\tnomatch
 apps/web/**\tapps/web/a/b/c.ts\tmatch'
 
 # Prints one line per pair on which the matcher in <library> disagrees with the
-# table or with the ownership classifier in the same library. Empty means they
+# table or with the classifier's labels in the same library. Empty means they
 # agree everywhere.
 glob_matcher_disagreements() {
   local library="$1"
   GLOB_MATCH_TABLE="$GLOB_MATCH_TABLE" LIBRARY="$library" bash -c '
     . "$LIBRARY"
     fixture="$(mktemp -d)"
-    mkdir -p "$fixture/.gaia"
+    mkdir -p "$fixture/.gaia/audit"
     while IFS=$'"'"'\t'"'"' read -r glob path expected; do
-      printf "auditors:\n  - name: code-audit-parity\n    globs:\n      - \"%s\"\n    audience: adopter\n" "$glob" > "$fixture/.gaia/audit-ci.yml"
+      jq -n --arg glob "$glob" '"'"'{schema: 1, outOfScope: [$glob]}'"'"' > "$fixture/.gaia/audit/path-classes.json"
       audit_scope_init "$fixture"
-      owner="$(audit_owner_for_path "$path")"
+      label="$(audit_label_for_path "$path")"
       audit_glob_matches "$glob" "$path"
       matcher_status=$?
       if [ "$matcher_status" -eq 0 ]; then matcher_says=match; elif [ "$matcher_status" -eq 1 ]; then matcher_says=nomatch; else matcher_says=error; fi
-      if [ -n "$owner" ]; then owner_says=match; else owner_says=nomatch; fi
-      if [ "$matcher_says" != "$expected" ] || [ "$owner_says" != "$matcher_says" ]; then
-        printf "%s | %s | table=%s matcher=%s ownership=%s\n" "$glob" "$path" "$expected" "$matcher_says" "$owner_says"
+      if [ -z "$label" ]; then label_says=match; else label_says=nomatch; fi
+      if [ "$matcher_says" != "$expected" ] || [ "$label_says" != "$matcher_says" ]; then
+        printf "%s | %s | table=%s matcher=%s label=%s\n" "$glob" "$path" "$expected" "$matcher_says" "$label_says"
       fi
     done <<<"$GLOB_MATCH_TABLE"
     rm -rf "$fixture"
   '
 }
 
-@test "audit_glob_matches: every table pair matches as stated and agrees with ownership" {
+@test "audit_glob_matches: every table pair matches as stated and agrees with the labels" {
   [ "$(printf '%s\n' "$GLOB_MATCH_TABLE" | grep -c .)" -ge 18 ]
   run glob_matcher_disagreements "$SCOPE_LIBRARY"
   [ "$status" -eq 0 ]

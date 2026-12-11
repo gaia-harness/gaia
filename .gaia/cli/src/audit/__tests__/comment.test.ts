@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {costSection} from '../comment-tables.js';
 import {
   FINDINGS_END,
   FINDINGS_START,
@@ -6,7 +7,7 @@ import {
   renderFindingsBlock,
   SUMMARY_MARKER,
 } from '../comment.js';
-import {finding, summary} from './comment-fixtures.js';
+import {call, finding, summary} from './comment-fixtures.js';
 
 describe('renderComment', () => {
   test('a clean audit with no findings renders as the approved mockup', () => {
@@ -380,4 +381,113 @@ test('renderFindingsBlock keys the run and each visible finding on one line', ()
       FINDINGS_END,
     ].join('\n')
   );
+});
+
+// `0m00s` or `-0m20s` to seconds.
+const seconds = (time: string): number => {
+  const match = /^(-?)(\d+)m(\d+)s$/.exec(time);
+
+  if (match === null) throw new Error(`unreadable time ${time}`);
+
+  const sign = match[1] === '-' ? -1 : 1;
+
+  return sign * (Number(match[2]) * 60 + Number(match[3]));
+};
+
+describe('costSection', () => {
+  test('the Time column sums to the headline when gates, security tests, CI waits and parallel calls fill the run', () => {
+    const lines = costSection(
+      summary({
+        calls: [
+          call('Review', 60, {startedAtMs: 0}),
+          call('Second look', 30, {startedAtMs: 100_000}),
+          call('Second look', 30, {startedAtMs: 110_000}),
+        ],
+        pricedCalls: [
+          {costUsd: 1, model: 'claude-opus-5-5'},
+          {costUsd: 0.5, model: 'claude-opus-5-5'},
+          {costUsd: 0.5, model: 'claude-opus-5-5'},
+        ],
+        stageTimings: [
+          {endMs: 260_000, name: 'Checks', startMs: 200_000},
+          {endMs: 290_000, name: 'Security tests', startMs: 260_000},
+          {endMs: 420_000, name: 'Waiting for CI', startMs: 300_000},
+          {endMs: 440_000, name: 'Checks', startMs: 430_000},
+        ],
+        wallSeconds: 500,
+      })
+    );
+    const rows = lines.filter(
+      (line) =>
+        line.startsWith('| ') &&
+        !line.startsWith('| Step') &&
+        !line.startsWith('| ---')
+    );
+
+    expect(rows.slice(3)).toEqual([
+      '| Checks (2 runs) | - | $0.00 | 1m10s |',
+      '| Security tests | - | $0.00 | 0m30s |',
+      '| Waiting for CI | - | $0.00 | 2m00s |',
+      '| Parallel overlap | - | $0.00 | -0m20s |',
+      '| Other | - | $0.00 | 3m00s |',
+    ]);
+    expect(
+      rows
+        .map((row) => seconds(row.split('|', 5)[4]?.trim() ?? ''))
+        .reduce((sum, value) => sum + value, 0)
+    ).toBe(500);
+  });
+
+  test('rounding each row alone adds no overlap between stages that ran apart', () => {
+    const lines = costSection(
+      summary({
+        calls: [],
+        pricedCalls: [],
+        stageTimings: [
+          {endMs: 600, name: 'Checks', startMs: 0},
+          {endMs: 1600, name: 'Oracles', startMs: 1000},
+        ],
+        wallSeconds: 2,
+      })
+    );
+
+    expect(lines.join('\n')).not.toContain('Parallel overlap');
+  });
+
+  test('stage rows that each round up still sum to the headline', () => {
+    const lines = costSection(
+      summary({
+        calls: [],
+        pricedCalls: [],
+        stageTimings: [
+          {endMs: 500, name: 'Checks', startMs: 0},
+          {endMs: 1000, name: 'Security tests', startMs: 500},
+          {endMs: 1500, name: 'Waiting for CI', startMs: 1000},
+        ],
+        wallSeconds: 2,
+      })
+    );
+    const times = lines
+      .filter((line) => line.includes('$0.00'))
+      .map((row) => seconds(row.split('|', 5)[4]?.trim() ?? ''));
+
+    expect(times.reduce((sum, value) => sum + value, 0)).toBe(2);
+    expect(times.filter((value) => value < 0)).toEqual([]);
+  });
+
+  test('a stage that rounds to zero seconds keeps its row', () => {
+    expect(
+      costSection(
+        summary({
+          stageTimings: [{endMs: 400, name: 'Security tests', startMs: 0}],
+        })
+      )
+    ).toContain('| Security tests | - | $0.00 | 0m00s |');
+  });
+
+  test('a run its calls account for wholly shows no Other or overlap row', () => {
+    expect(costSection(summary()).join('\n')).not.toMatch(
+      /Other|Parallel overlap/
+    );
+  });
 });

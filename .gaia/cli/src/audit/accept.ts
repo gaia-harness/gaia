@@ -12,8 +12,9 @@ import {z} from 'zod';
 import path from 'node:path';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
+import {recordDirectory} from './record.js';
 import type {Finding} from './state.js';
-import {recordDirectory, severities} from './state.js';
+import {severities} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 const stoppingFindingSchema = z.object({

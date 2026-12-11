@@ -52,11 +52,12 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-fix-verify-state-lib.sh' # this list, and this verifier's snapshot, delta and pin helpers
   '.gaia/scripts/audit-fix-verify-check-lib.sh' # this verifier's check subcommand
   '.gaia/scripts/audit-fix-verify-tests-lib.sh' # this verifier's lost-test check
-  '.claude/hooks/lib/audit-scope.sh'          # the ownership classifier the merge gate and member resolution load
-  '.claude/hooks/lib/audit-scope-release.sh'  # the ownership classifier's release-change skip, loaded from the tree
+  '.gaia/audit/path-classes.json'             # the path classes that decide the merge gate's bypasses and the audit's routing
+  '.claude/hooks/lib/audit-scope.sh'          # the path classifier the merge gate and label resolution load
+  '.claude/hooks/lib/audit-scope-release.sh'  # the path classifier's release-change skip, loaded from the tree
   '.claude/hooks/lib/audit-machinery.sh'      # the machinery path list the light route and base resolution load
   '.claude/hooks/lib/audit-branch-patch.sh'   # the branch's own patch the light route reads
-  '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and member resolution load
+  '.claude/hooks/lib/audit-base-provenance.sh' # the base and provenance resolution the merge gate and label resolution load
   '.claude/hooks/lib/pr-review-verdict.sh'    # whether the PR review record is complete, for the recorder and the merge gate's bypasses
   '.claude/hooks/pr-merge-audit-check.sh'     # the merge gate, run from the acting tree
   '.claude/hooks/pr-merge-audit-check-binding.sh'    # the merge gate's audit record check
@@ -76,12 +77,15 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/audit-bypass-stamp.sh'   # the merge gate's bypass stamp
   '.claude/hooks/lib/pr-review-waiver.sh'     # whether a release owes the merge gate no PR review record
   '.gaia/scripts/chore-deps-skip.sh'          # the dependency-update bypass the merge gate runs
-  '.gaia/scripts/resolve-audit-members.sh'    # the member set both merge-gate bypasses test
+  '.gaia/scripts/resolve-audit-members.sh'    # the label set both merge-gate bypasses test
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the autonomy gate's protected-path check
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting
   '.claude/hooks/lib/autonomy-assignments.sh' # the autonomy gate's plain-assignment expansion
   '.claude/hooks/lib/autonomy-guarded-spellings.sh' # the path spellings the autonomy gate arms on
+  '.claude/hooks/lib/autonomy-clearance.sh'  # the autonomy gate's early allow for a command that writes nothing
+  '.claude/hooks/lib/safe-read.sh'           # the read primitive the write checks and the clearance read through
+  '.claude/hooks/lib/write-programs.sh'      # the program names the write checks read as writes
   '.gaia/scripts/audit-key-lib.sh'            # the key branch state and artifacts are named under
 )
 

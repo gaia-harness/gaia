@@ -24,7 +24,7 @@
 # The @test names below are this suite's index of what it pins.
 
 setup() {
-  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-roster.sh"
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/catchup-fixture.sh"
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   SCRIPT="$THIS_DIRECTORY/../../../.claude/hooks/pr-merge-audit-check.sh"
@@ -42,16 +42,16 @@ setup() {
 
   # Base commit on main; the PR branch diverges from here.
   echo "# readme" > "$SANDBOX/README.md"
-  seed_audit_roster "$SANDBOX"
-  git -C "$SANDBOX" add .gaia/audit-ci.yml .gaia/VERSION README.md
+  seed_audit_path_classes "$SANDBOX"
+  git -C "$SANDBOX" add .gaia/audit/path-classes.json .gaia/VERSION README.md
   git -C "$SANDBOX" commit --quiet -m "init"
 
   # Feature branch with an in-scope (app/) change, so the out-of-scope bypass
   # fails closed and the merge requires an audit signal.
-  # The member resolver is a stub naming no member, untracked so it never
+  # The label resolver is a stub printing no label, untracked so it never
   # enters a diff: an absent resolver turns the bypasses off and leaves the
   # record check to decide, so the stub keeps the out-of-scope cases reachable,
-  # and these cases pin the diff scoping, not member dispatch.
+  # and these cases pin the diff scoping, not the labels.
   mkdir -p "$SANDBOX/.gaia/scripts"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"
   chmod +x "$SANDBOX/.gaia/scripts/resolve-audit-members.sh"

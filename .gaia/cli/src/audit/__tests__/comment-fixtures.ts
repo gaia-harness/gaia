@@ -18,7 +18,7 @@ export const finding = (overrides: Partial<Finding> = {}): Finding => ({
   ...overrides,
 });
 
-const call = (
+export const call = (
   label: string,
   wallSeconds: number,
   overrides: Partial<ModelCallRecord> = {}

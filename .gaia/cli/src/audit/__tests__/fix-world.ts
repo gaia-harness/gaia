@@ -27,6 +27,8 @@ export type World = {
   gate: Record<string, number[]>;
   gateOutput: Record<string, string>;
   head: string;
+  /** The `-U0` diff of one file in the fix commit. */
+  hunks: string;
   /** Repo-relative paths the protected-path matcher confirms. */
   protectedPaths: string[];
   pushExit: number;
@@ -73,6 +75,7 @@ export const newWorld = (overrides: Partial<World> = {}): World => ({
   gate: {},
   gateOutput: {},
   head: 'head-1',
+  hunks: '',
   protectedPaths: [],
   pushExit: 0,
   route: 'full\tthe world is not light',
@@ -116,6 +119,7 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
   }
 
   if (joined.includes('--git-path index')) return ok(`${ROOT}/.git/index\n`);
+  if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
   if (joined === 'diff --name-only --no-renames HEAD')
     return ok(world.changed.join('\n'));
 
@@ -179,6 +183,37 @@ const answerVerifier = (
   return exit(errors.length === 0 ? 0 : 1);
 };
 
+const MACHINERY_FOLDERS = ['prompts', 'checklists'] as const;
+
+/** The shipped prompts and checklists, keyed by their machinery-copy path. */
+const machineryFiles = new Map(
+  MACHINERY_FOLDERS.flatMap((folder) => {
+    const directory = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../audit',
+      folder
+    );
+
+    return readdirSync(directory).map((name): [string, string] => [
+      `${MACHINERY}/.gaia/audit/${folder}/${name}`,
+      readFileSync(path.join(directory, name), 'utf8'),
+    ]);
+  })
+);
+
+const checklistListing = [...machineryFiles.keys()]
+  .filter((file) => file.includes('/checklists/'))
+  .map((file) => path.basename(file))
+  .join('\n');
+
+// Commands that answer the same in every world; `node` is the prose check's
+// neighbours lister.
+const fixedOutputs = new Map([
+  ['ls', checklistListing],
+  ['mktemp', `${SCRATCH}\n`],
+  ['node', '{"neighbours": [], "truncated": false}\n'],
+]);
+
 const answerBounded = (
   world: World,
   effects: FakeEffects,
@@ -214,31 +249,10 @@ const answerBounded = (
     return exit(code, code === 0 ? '' : (world.gateOutput[name] ?? 'failed'));
   }
 
-  return ok();
+  const fixed = fixedOutputs.get(argv[0] ?? '');
+
+  return ok(fixed ?? '');
 };
-
-const MACHINERY_FOLDERS = ['prompts', 'checklists'] as const;
-
-/** The shipped prompts and checklists, keyed by their machinery-copy path. */
-const machineryFiles = new Map(
-  MACHINERY_FOLDERS.flatMap((folder) => {
-    const directory = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      '../../../../audit',
-      folder
-    );
-
-    return readdirSync(directory).map((name): [string, string] => [
-      `${MACHINERY}/.gaia/audit/${folder}/${name}`,
-      readFileSync(path.join(directory, name), 'utf8'),
-    ]);
-  })
-);
-
-const checklistListing = [...machineryFiles.keys()]
-  .filter((file) => file.includes('/checklists/'))
-  .map((file) => path.basename(file))
-  .join('\n');
 
 export const worldEffects = (world: World): FakeEffects => {
   const effects: FakeEffects = fakeEffects({
@@ -247,8 +261,10 @@ export const worldEffects = (world: World): FakeEffects => {
 
       if (isAsync) return answerBounded(world, effects, argvOf(call));
       if (command === 'git') return answerGit(world, args.slice(2));
-      if (command === 'mktemp') return ok(`${SCRATCH}\n`);
-      if (command === 'ls') return ok(checklistListing);
+
+      const fixed = fixedOutputs.get(command);
+
+      if (fixed !== undefined) return ok(fixed);
 
       if (args[0]?.endsWith('audit-light-route.sh')) {
         return ok(`${world.route}\n`);
@@ -275,6 +291,7 @@ export const worldEffects = (world: World): FakeEffects => {
   });
 
   for (const [file, text] of machineryFiles) effects.files.set(file, text);
+  effects.files.set(`${MACHINERY}/.gaia/scripts/prose-neighbours.mjs`, '');
 
   return effects;
 };

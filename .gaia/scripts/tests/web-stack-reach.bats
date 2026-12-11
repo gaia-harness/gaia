@@ -4,7 +4,7 @@
 # crossed monorepo: the default web member, a web member under another name at
 # its own path, and two web-stack members. Each case builds its fixture with
 # the real crossing verbs (lib/crossed-fixture.sh), so the registry, the stack
-# marker, the opt-in and the roster are what the crossing writes.
+# marker and the opt-in are what the crossing writes.
 #
 # The CLI runs from source through a wrapper in $BATS_TEST_TMPDIR, so the suite
 # needs no rebuilt bundle. GAIA_CROSSING_CLI points the same assertions at a
@@ -240,6 +240,7 @@ classify_after() {
   mkdir -p "$FIXTURE/.claude/hooks/lib" "$FIXTURE/.gaia/scripts" "$FIXTURE/.gaia/cli"
   cp "$REPO_ROOT/.claude/settings.json" "$FIXTURE/.claude/settings.json"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$FIXTURE/.claude/hooks/lib/gaia-packages.sh"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$FIXTURE/.claude/hooks/lib/safe-read.sh"
   cp "$REPO_ROOT/.gaia/scripts/check-settings-drift.sh" "$FIXTURE/.gaia/scripts/check-settings-drift.sh"
   cp "$GAIA" "$FIXTURE/.gaia/cli/gaia"
   chmod +x "$FIXTURE/.gaia/cli/gaia"

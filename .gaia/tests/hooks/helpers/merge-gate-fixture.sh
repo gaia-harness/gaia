@@ -21,7 +21,7 @@
 # shellcheck disable=SC2154
 
 # mgf_init: build REPO, a `feature` branch off a `main` base commit with a bare
-# origin carrying `main`, with the member resolver and the libraries it loads
+# origin carrying `main`, with the label resolver and the libraries it loads
 # copied in beside it (untracked, so they never appear in a diff under test),
 # and install the gh stub.
 mgf_init() {
@@ -44,8 +44,9 @@ mgf_init() {
 
   printf '1.4.0\n' > "$REPO/.gaia/VERSION"
   echo "# readme" > "$REPO/README.md"
-  seed_audit_roster "$REPO"
-  git -C "$REPO" add .gaia/VERSION .gaia/audit-ci.yml README.md
+  seed_audit_path_classes "$REPO"
+  git -C "$REPO" add .gaia/VERSION .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh README.md
   git -C "$REPO" commit --quiet -m "init"
   catchup_add_origin "$REPO" main --feature feature || return 1
 
@@ -195,7 +196,7 @@ mgf_record() {
 
 # mgf_audit_record <number> <verdict> [<head>] [<record-pr>]: the audit
 # driver's verdict record for <head> (default REPO's HEAD) in the main
-# checkout's protected store, in the shape .gaia/cli/src/audit/state.ts
+# checkout's protected store, in the shape .gaia/cli/src/audit/record.ts
 # validates, naming <record-pr> (default <number>) and, as its base, the merge
 # base of <head> (of REPO's HEAD when <head> is no local commit) with the base
 # branch's remote-tracking ref, and, as its driver, REPO's own bundle path.

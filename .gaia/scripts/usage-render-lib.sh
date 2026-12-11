@@ -182,11 +182,8 @@ def usage_readout_active_index($usage_records; $resolved; $group):
 # still calls the views by these names. A $keys parameter also defines a filter named keys that
 # shadows the builtin inside the def, so these bodies spell it to_entries.
 #
-# $auditors is null, or the agent_type names whose in-window segments the
-# audit line sums. A segment with no agent_type predates the agent fields: it
-# stays out of that sum and is only counted, for the lower-bound marker.
 # $excluded is an object keyed by the session ids whose rows the view drops.
-def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $auditors; $excluded):
+def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $excluded):
   [$all_records[] | select($excluded[(.session_id // "") | tostring] != true)] as $usage_records
   | usage_edges($links; $keys) as $edges
   | ([$usage_records[] | select(.kind == "segment") | {epoch: (.first_ts | usage_epoch), iso: .first_ts} | select(.epoch != null)]
@@ -207,23 +204,16 @@ def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $auditors; $exclude
       | ($in_window | map(usage_priced)) as $priced
       # A mutant scope may return only segs and bindings; its index then reads the facts the segments carry.
       | usage_active_index($scope.segs + $scope.bindings + ($scope.fact_rows // []); $segments) as $active_index
-      # rest is the window minus the audit segments, so the two partition sum.
-      | (if $auditors == null then null
-         else [$priced[] | select((.agent_type | type) == "string" and (.agent_type as $agent_type | any($auditors[]; . == $agent_type)))] as $audit_segments
-           | [$priced[] | select(((.agent_type | type) == "string" and (.agent_type as $agent_type | any($auditors[]; . == $agent_type))) | not)] as $rest_segments
-           | {sum: usage_sum($audit_segments), elapsed_seconds: usage_elapsed($audit_segments)} + usage_elapsed_active($active_index; $audit_segments)
-             + {rest: ({sum: usage_sum($rest_segments), elapsed_seconds: usage_elapsed($rest_segments)} + usage_elapsed_active($active_index; $rest_segments)),
-                predate: ([$in_window[] | select((.agent_type | type) != "string")] | length)} end) as $audit
       | {pr: $pr, key: $pr_key, window: $window, sum: usage_sum($priced), elapsed_seconds: usage_elapsed($priced)}
         + usage_elapsed_active($active_index; $priced)
-        + {coverage: $coverage, audit: $audit,
+        + {coverage: $coverage,
          lower_bound: ($earliest != null and $coverage_start != null and ($earliest - $coverage_start.epoch) < 86400),
          roots: [$root_closures[] | . as $root_closure
            | {root: $root_closure.root, sum: usage_sum([$segments[] | select(usage_in($root_closure.closure_set)) | usage_priced])}]}
     end;
 
-def usage_view_pr($pr; $key; $auditors; $excluded):
-  usage_view_pr_of(usage_rows($usage_store); usage_rows($links_store); $pr; $key; $keys; $auditors; $excluded);
+def usage_view_pr($pr; $key; $excluded):
+  usage_view_pr_of(usage_rows($usage_store); usage_rows($links_store); $pr; $key; $keys; $excluded);
 
 # One root of an initiative: its priced segments, their sum, and its nodes. A
 # node is listed when it owns resolved spend, or when an explicit edge from
@@ -386,20 +376,19 @@ _usage_markers() {
 }
 
 # usage_render_pr <view-json> <hooks_ok> <unflushed> <partial 0|1> <unconfirmed 0|1> <raw branch or ""> [json 0|1]
-# The figures print as the cost box: an Execute row (the window minus the Code
-# Audit Team) and an Audit row when the team spent, else one plain Cost line.
-# json prints the view itself, every figure unrounded.
+# The figures print as the cost box's one Total row. json prints the view
+# itself, every figure unrounded.
 # Tab is IFS whitespace, so `read` collapses an empty field; every field the
 # view can leave empty is emitted as `-` and mapped back here.
 usage_render_pr() {
   local view_json="$1" hooks="$2" unflushed="$3" partial="$4" unconfirmed="$5" raw_branch="$6" as_json="${7:-0}" rerun_flags
-  local pr key coverage_start lower_bound audit_predate active_lower_bound title
+  local pr key coverage_start lower_bound active_lower_bound title
   if [ "$as_json" = 1 ]; then
     jq -c . <<<"$view_json"
     return 0
   fi
-  IFS=$'\t' read -r pr key coverage_start lower_bound audit_predate active_lower_bound < <(jq -r '[(.pr // "?"), (.key // "-"),
-      (.coverage // "none"), (.lower_bound // false), (.audit.predate // 0), (.active_lower_bound // false)] | @tsv' <<<"$view_json")
+  IFS=$'\t' read -r pr key coverage_start lower_bound active_lower_bound < <(jq -r '[(.pr // "?"), (.key // "-"),
+      (.coverage // "none"), (.lower_bound // false), (.active_lower_bound // false)] | @tsv' <<<"$view_json")
   [ "$key" = - ] && key=""
   local -a extra=()
   if [ "$partial" = 1 ]; then
@@ -421,7 +410,6 @@ usage_render_pr() {
     return 0
   fi
   [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
-  [ "$audit_predate" = 0 ] || extra[${#extra[@]}]="lower bound: $(_usage_safe "$audit_predate") segment(s) predate agent fields"
   if [[ $pr =~ ^[1-9][0-9]*$ ]]; then title="PR #$pr Cost"; else title="$(_usage_safe "$key") Cost"; fi
   if [ "$hooks" = 1 ]; then
     # Every shown figure is the whole window or a part of it, so the window's
@@ -430,10 +418,7 @@ usage_render_pr() {
     _usage_box_print "$(jq -c 'def row($row_label; $figures):
         {label: $row_label, tokens: $figures.sum.total, dollars: $figures.sum.usd, unpriced: (($figures.sum.unpriced | length) > 0),
          elapsed_seconds: $figures.elapsed_seconds, active_seconds: $figures.active_seconds, active_lower_bound: $figures.active_lower_bound};
-      ((if .audit == null or .audit.rest.sum.total == 0 then [] else [row("Execute"; .audit.rest)] end)
-        + (if .audit == null or .audit.sum.total == 0 then [] else [row("Audit"; .audit)] end)) as $rows
-      | {rows: (if ($rows | length) > 1 then $rows else [row("Total"; .)] end),
-         total: {elapsed_seconds, active_seconds, active_lower_bound}}' <<<"$view_json")" "$title" "" marker
+      {rows: [row("Total"; .)], total: {elapsed_seconds, active_seconds, active_lower_bound}}' <<<"$view_json")" "$title" "" marker
   else
     printf '%s\n' "$title"
   fi
@@ -444,20 +429,18 @@ usage_render_pr() {
 # usage_render_pr_line <view-json> <hooks_ok> <unflushed>:
 # the PR's figure as one sentence for its body, `At least ` first when it is
 # known to be low (transcripts not yet flushed, an unpriced model, spend before
-# coverage, segments that predate the agent fields, capture hooks not
-# registered). The markers that say why go
+# coverage, capture hooks not registered). The markers that say why go
 # to stderr, so the body carries the figure alone. Prints nothing on stdout
 # when the branch is unresolved.
 usage_render_pr_line() {
-  local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low audit_predate line
-  IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low audit_predate < <(jq -r '[(.key // "-"), (.sum.total // 0),
+  local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
+  IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
       (.sum.usd // "null"), (.elapsed_seconds // 0), (.active_seconds // "-"), (.active_lower_bound // false), (.lower_bound // false),
-      ((.lower_bound // false) or ((.sum.unpriced // []) | length > 0) or ((.audit.predate // 0) > 0)), (.audit.predate // 0)] | @tsv' <<<"$view_json") || key=""
+      ((.lower_bound // false) or ((.sum.unpriced // []) | length > 0))] | @tsv' <<<"$view_json") || key=""
   # An unreadable view leaves every field empty: the error line, never a figure built from nothing.
   [ -n "$key" ] || { printf 'usage pr: could not read the usage view\n' >&2; return 0; }
   local -a extra=()
   [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
-  [ "$audit_predate" = 0 ] || extra[${#extra[@]}]="lower bound: $(_usage_safe "$audit_predate") segment(s) predate agent fields"
   [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
   _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
   [ "$key" != - ] || return 0

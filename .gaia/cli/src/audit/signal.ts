@@ -1,46 +1,36 @@
 /**
  * Whether the specialist audit is offered after the default one: a changed
- * path in the adopter's signal file or in the audit's own machinery, a
- * Critical or Major the default audit did not fix or refute, or any security
- * finding. The signal file is read from the
+ * path in the merge base's `specialist` path class, an enforcement path, or
+ * the audit's own machinery; changed paths or an enforcement list that cannot
+ * be read; a Critical or Major the default audit did not fix or refute; or any
+ * security finding. The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
- * to it takes effect only once it merges.
+ * to them takes effect only once it merges.
  */
-import picomatch from 'picomatch';
-import {z} from 'zod';
-import path from 'node:path';
-import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {Effects} from './effects.js';
-import {trustedMachineryPaths} from './machinery.js';
+import {tryReadEnforcementPaths} from './fix-routing.js';
+import {optionalMachineryPaths, trustedMachineryPaths} from './machinery.js';
+import {
+  changedPaths,
+  globMatcher,
+  LEGACY_SIGNAL_FILES,
+  PATH_CLASSES_FILE,
+  readPathClasses,
+} from './path-classes.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
-import {git} from './step-helpers.js';
-
-export const SIGNAL_FILE = '.gaia/audit/specialist-audit-signal.json';
-
-// The signal file's name before the rename. A branch whose merge base predates
-// it has only this copy there, and reading nothing would silently drop every
-// configured path from the offer.
-const PREVIOUS_SIGNAL_FILE = '.gaia/audit/full-audit-signal.json';
-
-// `maintainerPaths` names the audit's own source, which only GAIA's repo has;
-// the release strips the key from the shipped file.
-const signalFileSchema = z.object({
-  maintainerPaths: z.array(z.string().min(1)).optional(),
-  paths: z.array(z.string().min(1)),
-  schema: z.literal(1),
-});
 
 /**
  * The audit's own machinery: a change to it fires the offer whatever the
- * signal file says. The file itself is machinery, under either name while
- * the previous-name fallback exists: a branch that edits it is offered the
+ * path classes say. The class file is machinery, under every name the
+ * merge-base fallback reads: a branch that edits it is offered the
  * specialist audit.
  */
-const isMachinery = (file: string): boolean =>
+export const isMachinery = (file: string): boolean =>
   file === '.gaia/autonomy-protected-paths.json' ||
-  file === SIGNAL_FILE ||
-  file === PREVIOUS_SIGNAL_FILE ||
+  file === PATH_CLASSES_FILE ||
+  (LEGACY_SIGNAL_FILES as readonly string[]).includes(file) ||
+  (optionalMachineryPaths as readonly string[]).includes(file) ||
   trustedMachineryPaths.some(
     (trusted) => file === trusted || file.startsWith(`${trusted}/`)
   );
@@ -60,89 +50,46 @@ export type SpecialistAuditSignal = {
   reasons: string[];
 };
 
-type SignalGlobs = {globs: string[]; ok: true} | {message: string; ok: false};
-
-const invalidSignal = (file: string, detail: string): SignalGlobs => ({
-  message: `${file} at the merge base is not a valid signal file (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
-  ok: false,
-});
-
-/** The signal file's globs at the merge base: none when it is absent there. */
-const readSignalGlobs = (
-  effects: Effects,
-  machineryRoot: string
-): SignalGlobs => {
-  const current = effects.readFile(path.join(machineryRoot, SIGNAL_FILE));
-  const file = current === undefined ? PREVIOUS_SIGNAL_FILE : SIGNAL_FILE;
-  const text =
-    current ?? effects.readFile(path.join(machineryRoot, PREVIOUS_SIGNAL_FILE));
-
-  if (text === undefined) return {globs: [], ok: true};
-
-  let json: unknown;
-
-  try {
-    json = JSON.parse(text);
-  } catch (error) {
-    return invalidSignal(
-      file,
-      error instanceof Error ? error.message : 'bad JSON'
-    );
-  }
-
-  const parsed = signalFileSchema.safeParse(json);
-
-  if (!parsed.success) {
-    return invalidSignal(file, parsed.error.issues[0]?.message ?? 'bad schema');
-  }
-
-  return {
-    globs: [...parsed.data.paths, ...(parsed.data.maintainerPaths ?? [])],
-    ok: true,
-  };
-};
-
 /**
- * The refusal sentence for a malformed signal file at the merge base, or
- * undefined when it is valid or absent. The preflight asks it before any
+ * The refusal sentence for a malformed path-class file at the merge base,
+ * or undefined when it is valid or absent. The preflight asks it before any
  * model call is paid for.
  */
 export const signalFileProblem = (
   effects: Effects,
   machineryRoot: string
 ): string | undefined => {
-  const result = readSignalGlobs(effects, machineryRoot);
+  const result = readPathClasses(effects, machineryRoot);
 
   return result.ok ? undefined : result.message;
 };
 
-const configuredGlobs = (context: FlowContext): string[] => {
-  const result = readSignalGlobs(context.effects, context.machineryRoot);
+const specialistGlobs = (context: FlowContext): readonly string[] => {
+  const result = readPathClasses(context.effects, context.machineryRoot);
 
   if (!result.ok) throw new Error(result.message);
 
-  return result.globs;
+  return result.classes.specialist;
 };
 
-const firedPathsOf = (context: FlowContext): string[] | undefined => {
-  const diff = git(
-    context,
-    ...gitZArgs('diff', [
-      '--name-only',
-      '--no-renames',
-      `${context.base}...HEAD`,
-    ])
-  );
+/** Whether a changed path fires the offer on its own. */
+export const signalPathMatcher = (
+  context: FlowContext,
+  enforcementPaths: readonly string[] | undefined
+): ((file: string) => boolean) => {
+  const configured = globMatcher(specialistGlobs(context));
+  const enforced = new Set(enforcementPaths);
 
-  if (diff.exitCode !== 0) return undefined;
+  return (file) => configured(file) || enforced.has(file) || isMachinery(file);
+};
 
-  const globs = configuredGlobs(context);
-  const configured =
-    globs.length === 0 ? () => false : picomatch(globs, {dot: true});
+const firedPathsOf = (
+  context: FlowContext,
+  enforcementPaths: readonly string[] | undefined
+): string[] | undefined => {
+  const changed = changedPaths(context, `${context.base}...HEAD`);
 
-  return splitZStream(diff.stdout).filter(
-    (file) => configured(file) || isMachinery(file)
-  );
+  return changed?.filter(signalPathMatcher(context, enforcementPaths));
 };
 
 const pathReasons = (fired: readonly string[] | undefined): string[] => {
@@ -197,10 +144,15 @@ export const specialistAuditSignal = (
   context: FlowContext,
   findings: readonly Finding[]
 ): SpecialistAuditSignal => {
-  const firedPaths = firedPathsOf(context);
+  const enforcementPaths = tryReadEnforcementPaths(context);
+  const firedPaths = firedPathsOf(context, enforcementPaths);
   const unresolved = findings.filter(isUnresolvedSevere);
+  // An unread list fires: a changed path on it would otherwise go unoffered.
   const reasons = [
     ...pathReasons(firedPaths),
+    ...(enforcementPaths === undefined ?
+      ['the enforcement list could not be read']
+    : []),
     ...findingReasons(unresolved, findings),
   ];
 

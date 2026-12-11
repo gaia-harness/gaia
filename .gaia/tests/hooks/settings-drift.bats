@@ -48,6 +48,7 @@ build_tree() {
     "$TREE/apps/web/.claude" "$TREE/stub-bin"
   cp "$ROOT_SETTINGS" "$TREE/.claude/settings.json"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$TREE/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$TREE/.claude/hooks/lib/"
   cp "$REPO_ROOT/.gaia/scripts/check-settings-drift.sh" "$TREE/.gaia/scripts/"
   cp "$REPO_ROOT/.gaia/scripts/precommit-packages.sh" "$TREE/.gaia/scripts/"
   # The CLI runs from source, so a change not yet rebuilt into the committed

@@ -5,7 +5,9 @@
 # ships; adopter feature work never adds to it.
 # This is a best-effort, defense-in-depth guard, not an airtight one: Bash
 # vectors are unbounded, so it covers the well-known write shapes and stays
-# biased toward allowing on ambiguity.
+# biased toward allowing on ambiguity. A call it cannot check is not ambiguity:
+# it exits 2 when a library it needs does not load, the payload cannot be read,
+# or jq is missing and the payload names manifest.json.
 #
 # Edit / Write / MultiEdit: inspect .tool_input.file_path. No exemption; no
 # legitimate writer uses an edit tool on the manifest.
@@ -16,8 +18,8 @@
 #     prepend it: the /update-gaia skill (.claude/skills/update-gaia/SKILL.md),
 #     the remove-i18n instructions and the 2.0.0 migration prompt.
 #   - Otherwise denied when the command writes the guarded path via an output
-#     redirect (>, >>), tee, sed -i (with or without a macOS '' backup
-#     suffix), sponge, or cp/mv with the guarded path as destination. Reading
+#     redirect (>, >>), tee, sed -i or perl -i (with or without a macOS ''
+#     backup suffix), sponge, or cp/mv with the guarded path as destination. Reading
 #     the manifest as a cp/mv source, or any other command, is allowed. The
 #     detection lives in the shared lib/bash-write-target.sh; this hook keeps
 #     the path rule and the exemption.
@@ -56,9 +58,18 @@ if ! type gaia_bash_command_writes_target >/dev/null 2>&1; then
   printf 'BLOCKED: block-manifest-write.sh cannot load lib/bash-write-target.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# An empty or unreadable payload names nothing to guard, and the hook stands
-# down with status 0, as the per-field reads did for an empty payload.
-gaia_hook_payload_read "$payload" || exit 0
+# The detector reports a write when one of its own libraries did not load, which
+# would deny with the wrong reason. Each test names what that file defines last.
+unloaded_library=''
+type gaia_safe_read_pipe >/dev/null 2>&1 || unloaded_library=safe-read.sh
+[ -n "${GAIA_WRITE_OPERAND_PROGRAMS:-}" ] || unloaded_library=write-programs.sh
+if [ -n "$unloaded_library" ]; then
+  printf 'BLOCKED: block-manifest-write.sh cannot load lib/%s, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "$unloaded_library" >&2
+  exit 2
+fi
+# An empty payload names nothing to guard; one the reader cannot read is
+# refused, since it may name a protected write.
+gaia_hook_payload_read_or_refuse "$payload" block-manifest-write.sh
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
 DENY_MESSAGE="BLOCKED: .gaia/manifest.json is release-generated and lists only files GAIA ships; feature work never adds to it. /gaia-fitness reads it to tell GAIA's files from yours, so an added entry can mark your own file GAIA-shipped and put it beyond the heal, and /update-gaia replaces the file wholesale from the release, discarding the edit."

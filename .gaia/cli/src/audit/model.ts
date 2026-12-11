@@ -307,6 +307,7 @@ export const callModel = async (
     label: spec.label,
     model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
     sessionId: output.session_id ?? '',
+    startedAtMs: started,
     step: spec.step,
     usageByModel: usageBuckets(output.modelUsage),
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),

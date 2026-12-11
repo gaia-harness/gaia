@@ -6,7 +6,7 @@
 # who reviews it, where its record lands, or whether the merge gate believes
 # that record. Listing this set here is documentation of intent, not
 # enforcement, a bad actor who can rewrite the working tree can rewrite this
-# guard too, so treat AUDIT_MACHINERY_PATHS as a naming aid for the roster
+# guard too, so treat AUDIT_MACHINERY_PATHS as a naming aid for the router
 # and for review, never as a security boundary on its own.
 #
 # The audit driver keeps a separate list under its own rule, the files it loads
@@ -20,7 +20,7 @@
 # Bash 3.2 compatible (macOS default). Never `cd`.
 
 AUDIT_MACHINERY_PATHS="$(cat <<'EOF'
-.gaia/audit-ci.yml
+.gaia/audit/path-classes.json
 .claude/hooks/lib/audit-scope.sh
 .claude/hooks/lib/audit-machinery.sh
 # main-root-lib.sh decides WHERE the merge gate looks for its record
@@ -105,7 +105,7 @@ EOF
 # way audit_path_is_machinery does. The membership semantics are byte-identical
 # to audit_path_is_machinery (exact match, a `/**` directory-prefix match, or a
 # one-segment `*` pattern);
-# empty input lines are skipped, symmetric with audit_owners_for_paths, so the
+# empty input lines are skipped, symmetric with audit_labels_for_paths, so the
 # digest walk can align this output line-for-line with that classifier's.
 audit_machinery_flags() {
   local entry path prefix hit i ne np

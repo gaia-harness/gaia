@@ -13,6 +13,9 @@
 # named like `feature-audit-loop`) or merely starts with `protected` does not
 # arm it.
 #
+# The Bash cases read through safe-read.sh and write-programs.sh, named so a
+# change to one of them selects this suite.
+#
 # Most tests are case tables: one fixture, one row per spelling. A row is
 # `tool~input~cwd~extra` (an empty cwd means the main checkout); `~` never
 # appears in the fixture paths.

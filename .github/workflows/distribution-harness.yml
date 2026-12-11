@@ -131,10 +131,11 @@ jobs:
               - 'apps/web/app/services/**'
               - 'apps/web/test/**'
               # Declared by the workspace-gate scenario: the root scripts, the
-              # member registry reader and warning script it copies, and the
-              # Quality Gate page whose Quick check it runs.
+              # member registry reader, the safe reader it sources, the warning
+              # script it copies, and the Quality Gate page whose Quick check it runs.
               - 'package.json'
               - '.claude/hooks/lib/gaia-packages.sh'
+              - '.claude/hooks/lib/safe-read.sh'
               - '.gaia/scripts/gate-member-warnings.sh'
               - 'wiki/decisions/Quality*'
       - if: steps.release.outputs.fast != 'true' && (steps.filter.outputs.code == 'true' || github.event_name != 'pull_request')

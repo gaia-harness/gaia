@@ -8,7 +8,7 @@ import path from 'node:path';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {callStep, makeTempDirectory, parseArray} from './step-helpers.js';
 
 const ATTEMPTS = 2;
@@ -29,11 +29,15 @@ const buildBundle = (context: FlowContext, directory: string): string => {
   ]);
 
   if (built.exitCode !== 0) {
-    const detail = `${built.stdout}${built.stderr}`.trim().slice(0, 200);
+    logEvent(context, {
+      exitCode: built.exitCode,
+      kind: 'pr-review-bundle-failed',
+      output: `${built.stdout}${built.stderr}`.trim().slice(-500),
+    });
 
     throw new AuditStop(
       'parked',
-      `the PR review bundle failed (exit ${built.exitCode}): ${detail}`
+      `the PR review bundle failed (exit ${built.exitCode})`
     );
   }
 
@@ -99,12 +103,14 @@ const attemptReview = async (
   ]);
 
   if (snapshot.exitCode !== 0) {
+    logEvent(context, {
+      detail: snapshot.detail.slice(0, 500),
+      kind: 'pr-review-snapshot-failed',
+    });
+
     throw new AuditStop(
       'parked',
-      `the tree could not be snapshotted for the PR review: ${snapshot.detail}`.slice(
-        0,
-        280
-      )
+      'the tree could not be snapshotted for the PR review'
     );
   }
 
@@ -131,10 +137,12 @@ const attemptReview = async (
   ]);
 
   if (compared.exitCode !== 0) {
-    throw new AuditStop(
-      'parked',
-      `the PR reviewer changed the tree: ${compared.detail}`.slice(0, 280)
-    );
+    logEvent(context, {
+      detail: compared.detail.slice(0, 500),
+      kind: 'pr-review-tree-changed',
+    });
+
+    throw new AuditStop('parked', 'the PR reviewer changed the tree');
   }
 
   return parseArray(context.effects.readFile(output) ?? '');
@@ -143,7 +151,9 @@ const attemptReview = async (
 /** Runs the PR review; parks on a failed bundle, a moved tree, or no array twice. */
 export const runPrReview = async (context: FlowContext): Promise<Finding[]> => {
   const directory = makeTempDirectory(context, 'the PR review');
-  const bundle = buildBundle(context, directory);
+  const bundle = await timeStage(context, 'PR review bundle', () =>
+    buildBundle(context, directory)
+  );
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     // Attempts are sequential on purpose: the second runs only after the first
