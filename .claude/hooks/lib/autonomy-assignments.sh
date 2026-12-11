@@ -188,7 +188,8 @@ _gaia_autonomy_bind() {
 # <deny> runs when <predicate> holds for a value, for a path inside it
 # (`${value%/}/x`, so a directory whose every entry is protected, such as
 # `.claude/hooks`, counts), or for any
-# word expanded against those values (`rm $P$Q`). A word that names no
+# word expanded against those values (`rm $P$Q`), each read as written and
+# again with its quotes and backslashes removed (`R=".claude/hooks"`). A word that names no
 # assigned name is left to the raw reading, so a read beside a write gains a
 # deny only through a variable. Words split at blanks and at newline ; & | ( )
 # < > and backtick (so the target of a glued redirect, `>"$D$F"`, is a word
@@ -200,7 +201,7 @@ _gaia_autonomy_bind() {
 # whose later readings run first so a protected write one of them sees gets
 # <deny>.
 _gaia_autonomy_assigned_values_gate() {
-  local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion
+  local text="$1" predicate="$2" deny="$3" separators=$'\n;&|()`<>' word name value candidate bound expansion plain reading
   local bindings=$'\n' checked=$'\n' expanded_words=$'\n'
   local -a words candidates
   has_write_spelling "$text" || return 0
@@ -231,8 +232,12 @@ _gaia_autonomy_assigned_values_gate() {
       fi
       case "$checked" in *$'\n'"$candidate"$'\n'*) continue ;; esac
       checked="$checked$candidate"$'\n'
-      ! "$predicate" "$candidate" || "$deny"
-      ! "$predicate" "${candidate%/}/x" || "$deny"
+      plain="${candidate//[\'\"\\]/}"
+      for reading in "$candidate" ${plain:+"$plain"}; do
+        ! "$predicate" "$reading" || "$deny"
+        ! "$predicate" "${reading%/}/x" || "$deny"
+        [ "$plain" != "$candidate" ] || break
+      done
     done
   done
   [ "${#_GAIA_AUTONOMY_BOUND_NAMES[@]}" -gt 0 ] || return 0
@@ -246,6 +251,8 @@ _gaia_autonomy_assigned_values_gate() {
     for expansion in "${_GAIA_AUTONOMY_EXPANSIONS[@]+"${_GAIA_AUTONOMY_EXPANSIONS[@]}"}"; do
       [ "$expansion" != "$AUTONOMY_UNBRACED" ] || continue
       ! "$predicate" "$expansion" || "$deny"
+      plain="${expansion//[\'\"\\]/}"
+      [ "$plain" = "$expansion" ] || ! "$predicate" "$plain" || "$deny"
     done
   done
 }

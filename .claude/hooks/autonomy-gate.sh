@@ -405,7 +405,9 @@ protected_glob() {
   expanded=$(
     cd -- "$cwd" 2>/dev/null || exit 1
     shopt -s dotglob nullglob
-    case "$pattern" in *'**'*) shopt -s globstar 2>/dev/null || exit 1 ;; esac
+    # The pattern's leading `(`: bash 3.2 otherwise reads its `)` as the end of
+    # this substitution.
+    case "$pattern" in (*'**'*) shopt -s globstar 2>/dev/null || exit 1 ;; esac
     set +f
     IFS=''
     # shellcheck disable=SC2086 # pathname expansion of the word on purpose

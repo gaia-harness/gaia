@@ -89,7 +89,9 @@ WRITE_SPELLING_COMMANDS=(
   '$(printf r)m -f .claude/agents/a.md'
   '`echo rm` -f .claude/agents/a.md'
   'true; $(true)rm -f .claude/agents/a.md'
+  'P=$(echo rm); $P -f .claude/agents/a.md'
   "\"sed\" -i '' s/a/b/ CLAUDE.md"
+  $'R=".claude/hooks"\nbash <<EOF\nrm "$R/h.sh"\nEOF'
 )
 DENIED_BESIDE_READ_COMMANDS=(
   'cat .claude/skills/s/SKILL.md; printf x > .claude/hooks/h.sh'

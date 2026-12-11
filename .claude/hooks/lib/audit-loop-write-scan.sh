@@ -131,9 +131,10 @@ has_write_spelling() {
   # line the scrub never touches, so output without it is a sed that exited 0
   # without reading to the end, told apart from a scrub that rightly removed
   # everything.
-  # Each line is printed twice, the second time with its quotes and
-  # backslashes removed, so a verb the shell rejoins (`"rm"`, `r''m`) counts.
-  gaia_safe_read_pipe "$1"$'\n.' sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g; p; s/['"'"'"\\]//g' || return 0
+  # Each line but that final one is printed twice, the second time with its
+  # quotes and backslashes removed, so a verb the shell rejoins (`"rm"`,
+  # `r''m`) counts.
+  gaia_safe_read_pipe "$1"$'\n.' sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g; $!p; $!s/['"'"'"\\]//g' || return 0
   scrub="$GAIA_SAFE_OUTPUT"
   case "$scrub" in
     *$'\n.') scrub=${scrub%$'\n.'} ;;
