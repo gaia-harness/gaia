@@ -258,6 +258,78 @@ $(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIREC
   [ "$(mgf_post_count)" -eq 1 ] || { echo "row chore(deps) usual: no stamp"; return 1; }
 }
 
+# run_review_check: the review procedure's confirm call on pull request 12.
+run_review_check() {
+  run bash "$MGF_REPO_ROOT/.gaia/scripts/pr-review-gate.sh" check --root "$REPO" --pr 12 --out-of-scope
+}
+
+# assert_review_check_refused <case> <label>: the check exits 1 for the commit
+# after the review.
+assert_review_check_refused() {
+  [ "$status" -eq 1 ] || { echo "$1: expected a refusal, got $status: $output"; return 1; }
+  grep -qF -- "commits after the review on PR #12: $2" <<<"$output" || { echo "$1: wrong reason: $output"; return 1; }
+}
+
+# bats test_tags=protected
+@test "the review gate check refuses a commit after the review, names the audit, and passes only on the driver's own clean record for the head" {
+  local label reviewed_head head record_file orphan_commit
+
+  out_of_scope_pull_request
+  reviewed_head="$(git -C "$REPO" rev-parse HEAD)"
+  plant_review ran '[]'
+  label="$(commit_after_review "wiki/page.md" "doc, folded" "docs: page")"
+  head="$(git -C "$REPO" rev-parse HEAD)"
+
+  run_review_check
+  [ "$status" -eq 1 ] || { echo "no record: expected a refusal, got $status: $output"; return 1; }
+  grep -qF -- "commits after the review on PR #12: ${label}" <<<"$output" || { echo "no record: wrong reason: $output"; return 1; }
+  grep -qF -- 'gaia audit run --pr 12' <<<"$output" || { echo "no record: refusal names no audit: $output"; return 1; }
+
+  mgf_audit_record 12 clean "$reviewed_head" >/dev/null
+  run_review_check
+  assert_review_check_refused "clean record for the earlier head only" "$label" || return 1
+
+  record_file="$(mgf_audit_record 12 clean)"
+  cp "$record_file" "$record_file.good"
+
+  jq -c '.driver = "/elsewhere/.gaia/cli/gaia"' "$record_file.good" > "$record_file"
+  run_review_check
+  [ "$status" -eq 1 ] || { echo "another driver: expected a refusal, got $status: $output"; return 1; }
+  assert_review_check_refused "driver /elsewhere/.gaia/cli/gaia" "$label" || return 1
+
+  jq -c '.pr = 13' "$record_file.good" > "$record_file"
+  run_review_check
+  [ "$status" -eq 1 ] || { echo "another pull request: expected a refusal, got $status: $output"; return 1; }
+  assert_review_check_refused "pull request 13" "$label" || return 1
+
+  jq -c --arg head "$reviewed_head" '.head = $head' "$record_file.good" > "$record_file"
+  run_review_check
+  assert_review_check_refused "record naming the earlier head" "$label" || return 1
+
+  jq -c '.verdict = "parked"' "$record_file.good" > "$record_file"
+  run_review_check
+  [ "$status" -eq 1 ] || { echo "parked verdict: expected a refusal, got $status: $output"; return 1; }
+  assert_review_check_refused "verdict parked" "$label" || return 1
+
+  jq -c --arg base "$head" '.base = $base' "$record_file.good" > "$record_file"
+  run_review_check
+  assert_review_check_refused "merge base not on main" "$label" || return 1
+
+  # The pull request is retargeted after the audit, to a branch that shares no
+  # history with the recorded merge base.
+  cp "$record_file.good" "$record_file"
+  orphan_commit="$(git -C "$REPO" commit-tree "HEAD^{tree}" -m orphan)"
+  git -C "$REPO" update-ref refs/remotes/origin/retargeted "$orphan_commit"
+  cp "$MGF_STUB_DIRECTORY/record.json" "$MGF_STUB_DIRECTORY/record.good"
+  jq -c '.baseRefName = "retargeted"' "$MGF_STUB_DIRECTORY/record.good" > "$MGF_STUB_DIRECTORY/record.json"
+  run_review_check
+  assert_review_check_refused "retargeted base branch" "$label" || return 1
+  cp "$MGF_STUB_DIRECTORY/record.good" "$MGF_STUB_DIRECTORY/record.json"
+
+  run_review_check
+  [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "clean record: expected a pass, got $status: $output"; return 1; }
+}
+
 # review_record_json <pr> <reviewed-head> <outcome> <findings-json-array> [<review-fix-commits-json>]:
 # a record in the record script's layout, its digest from the verdict library.
 review_record_json() {

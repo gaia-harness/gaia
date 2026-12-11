@@ -33,16 +33,18 @@ const CHARACTERS_PER_TOKEN = 4;
 
 // A check follows the line that brings a run to this many characters or lines.
 // A Read page ends at about 25,000 tokens or 2,000 lines, whichever comes
-// first. A run between checks reaches almost twice the character limit when a
-// long line piece closes it, and dense text such as CJK costs a token or more
-// per character, so that limit sits under half a page.
-const READ_CHECK_INTERVAL = 8000;
+// first. A run between checks ends under the character limit plus one line
+// piece, and a piece of astral code points is two UTF-16 units each, so a run
+// stays under 8,000 units: within a page even at 3 tokens a unit.
+const READ_CHECK_INTERVAL = 4000;
 const READ_CHECK_LINES = 1000;
 
-// A longer line is split into pieces of at most this many code points, so one
-// line never spans a page with no check inside it.
+// A longer line is split into pieces of at most this many code points, so dense
+// text never spans a page with no check inside it, and a Read tool that cuts
+// off long lines still shows each piece whole.
+const LINE_PIECE_CODE_POINTS = 2000;
 const LINE_PIECE = new RegExp(
-  String.raw`[\s\S]{1,${READ_CHECK_INTERVAL}}`,
+  String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
   'gu'
 );
 
@@ -75,8 +77,8 @@ export const capRows = (
 
   for (const row of rows.toReversed()) {
     // Splitting a long line adds one newline, and one line, per piece after the
-    // first; the row's length over the interval bounds that from above.
-    const splits = Math.floor(row.text.length / READ_CHECK_INTERVAL);
+    // first; the row's length over the piece size bounds that from above.
+    const splits = Math.floor(row.text.length / LINE_PIECE_CODE_POINTS);
     const characters =
       row.text.length +
       row.kind.length +

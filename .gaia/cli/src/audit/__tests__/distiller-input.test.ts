@@ -51,6 +51,24 @@ describe('renderDistillerInput', () => {
     expect(longest.characters).toBeLessThan(PAGE_CHARACTERS);
   });
 
+  // Emoji cost up to a few tokens a unit and take two units each.
+  test('dense or single-line text keeps every check within a page and every line short', () => {
+    const dense = '😀'.repeat(20_000);
+    const input = renderDistillerInput(
+      [rowOf(dense)],
+      {description: 'x'.repeat(100_000), issues: []},
+      0
+    );
+    const longestLine = Math.max(
+      ...input.text.split('\n').map((line) => line.match(/./gu)?.length ?? 0)
+    );
+
+    expect(longestUnchecked(input.text).characters * 3).toBeLessThan(
+      PAGE_CHARACTERS
+    );
+    expect(longestLine).toBeLessThanOrEqual(2000);
+  });
+
   // The short-line rows are small and many, so the budget fills to within one
   // row and an under-counted read check pushes the input past the cap.
   test.each([

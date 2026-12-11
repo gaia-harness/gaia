@@ -77,7 +77,12 @@ const distilledSchema = z.object({
   requirements: z.array(requirementSchema),
 });
 
-export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(distilledSchema);
+// The schema sent with the call requires the read checks, so a model cannot
+// leave them out; the parse tolerates their absence for a prompt that never
+// asks for them (provesRead decides).
+export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(
+  distilledSchema.required({readChecks: true})
+);
 
 const rowText = (row: z.infer<typeof captureRowSchema>): string => {
   if (row.kind !== 'answer') return row.text ?? '';

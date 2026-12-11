@@ -435,6 +435,27 @@ describe('buildBrief', () => {
       );
     });
 
+    test('the schema sent with the call requires the read checks', async () => {
+      const effects = template(
+        fakeEffects({onRun: githubWith('Body.')}),
+        PROMPT
+      );
+      const {call, specs} = fakeCall(
+        [
+          callResult({
+            structured: {endMarker: READ, readChecks: READ, requirements: []},
+          }),
+        ],
+        effects
+      );
+
+      await buildBrief(input(effects), call);
+
+      expect(specs[0]?.jsonSchema).toMatchObject({
+        required: expect.arrayContaining(['readChecks']),
+      });
+    });
+
     test('a reply with no read checks parks the audit', async () => {
       const effects = template(
         fakeEffects({onRun: githubWith('Body.')}),

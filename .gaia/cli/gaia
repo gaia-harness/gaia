@@ -28983,10 +28983,11 @@ var approvedWording = (description) => {
 import { createHash } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
 var CHARACTERS_PER_TOKEN = 4;
-var READ_CHECK_INTERVAL = 8e3;
+var READ_CHECK_INTERVAL = 4e3;
 var READ_CHECK_LINES = 1e3;
+var LINE_PIECE_CODE_POINTS = 2e3;
 var LINE_PIECE = new RegExp(
-  String.raw`[\s\S]{1,${READ_CHECK_INTERVAL}}`,
+  String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
   "gu"
 );
 var splitLongLine = (line) => line === "" ? [line] : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
@@ -28997,7 +28998,7 @@ var capRows = (rows, fixedCharacters) => {
   const kept = [];
   let used = 0;
   for (const row of rows.toReversed()) {
-    const splits = Math.floor(row.text.length / READ_CHECK_INTERVAL);
+    const splits = Math.floor(row.text.length / LINE_PIECE_CODE_POINTS);
     const characters = row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS + splits;
     const lines2 = row.text.split("\n").length + 3 + splits;
     const checks = Math.ceil(
@@ -29103,7 +29104,9 @@ var distilledSchema = external_exports.object({
   readChecks: external_exports.array(external_exports.string()).optional(),
   requirements: external_exports.array(requirementSchema)
 });
-var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(distilledSchema);
+var DISTILLER_OUTPUT_SCHEMA = external_exports.toJSONSchema(
+  distilledSchema.required({ readChecks: true })
+);
 var rowText = (row) => {
   if (row.kind !== "answer") return row.text ?? "";
   const answer = typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer);
@@ -60465,11 +60468,12 @@ var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                nothing changed; refuses non-wiki changes and
                                main/master.
   finish                       Push the wiki branch, open one PR, and enable
-                               auto-merge, staying on the branch. It requires a
-                               complete PR review (pr-review-gate.sh check) and
-                               exits 1 naming the gate line until one exists (2
-                               when the gate cannot run); the next run reuses
-                               the open PR. The merge wait and local cleanup
+                               auto-merge, staying on the branch. It requires
+                               pr-review-gate.sh check to pass (a complete PR
+                               review, or a clean audit of the head) and exits 1
+                               naming the gate line until it does (2 when the
+                               gate cannot run); the next run reuses the open
+                               PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked
                                worktree to the caller; no-op on any other
