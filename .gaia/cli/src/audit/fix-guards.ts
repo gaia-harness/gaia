@@ -261,7 +261,7 @@ const uncommittedPaths = (context: FlowContext): string[] | undefined => {
 };
 
 // `publicDetail` reaches the published park reason: the bare path, or one of
-// the fixed sentences below, never `why`.
+// the fixed sentences below, never the sentence `why` builds around a path.
 const unofferedMachinery = (why: string, publicDetail: string): FixAbandoned =>
   new FixAbandoned(
     `the fix touches a path no specialist audit was offered for: ${why}`,

@@ -123,8 +123,8 @@ export const listNeighbours = async (
  * The fixer's neighbours list: the prose check's own for a prose fix, else the
  * lines naming what the branch changed. Either is less those on a path the fix
  * may not change (`unofferedPaths`), which the fixer would otherwise be told to
- * edit. A code fix goes on without a list, since the prose check reads its
- * commit with one of its own.
+ * edit. A code fix goes on without a list when the lister gives none, since the
+ * prose check reads its commit with one of its own.
  */
 export const fixerNeighbours = async (
   context: FlowContext,
