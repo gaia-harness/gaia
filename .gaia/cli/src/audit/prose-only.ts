@@ -1,10 +1,13 @@
 /**
  * The mechanical proof that a change is prose only: every changed file is
- * Markdown with unchanged frontmatter and directive comments, or code whose text with comments and
- * meaningless whitespace removed is the same on both sides and whose changed
- * comments carry no directive. MDX holds code, so it is not Markdown here. A
- * proof the scanners cannot give is a refusal, never a pass: a wrong "prose
- * only" lets a code change commit as a prose fix.
+ * Markdown with unchanged frontmatter and directive comments (the `gaia:` and
+ * `gaia-` marker spellings among them) and no text moved across one, or code
+ * whose text with comments and meaningless whitespace removed is the same on
+ * both sides and whose changed comments carry no directive. The Markdown move
+ * check compares the segments between directive comments (`isTextMovedAcross`).
+ * MDX holds code, so it is not Markdown here. A proof the scanners cannot give
+ * is a refusal, never a pass: a wrong "prose only" lets a code change commit as
+ * a prose fix.
  */
 import {stripShell} from './comment-strip-shell.js';
 import {stripYaml} from './comment-strip-yaml.js';
@@ -195,11 +198,17 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
   return {keys, segments};
 };
 
+// Fences, table separators, rules and lone HTML tags repeat all over a page and
+// hold no text, so one removed here and added there says nothing moved.
+const TEXTLESS_LINE =
+  /^(?:[^\p{L}\p{N}]*|(?:```|~~~).*|<\/?[a-z][\w-]*(?:\s[^<>]*)?>)$/iu;
+
 /**
  * Whether text crossed a directive comment, given both sides hold the same
- * ones: a line one segment lost and another gained, or, for a line reworded on
- * the way, one segment shrinking as its neighbour grows. Lines added or removed
- * on one side of a marker move nothing.
+ * ones: a line of text one segment lost and another gained, or, for a line
+ * reworded on the way, one segment shrinking as its neighbour grows with both
+ * changes touching the comment between them. Edits away from the comment are a
+ * separate delete and add, so a reworded line moved from there is not caught.
  */
 const isTextMovedAcross = (before: string[][], after: string[][]): boolean => {
   const gained = new Set<string>();
@@ -219,9 +228,14 @@ const isTextMovedAcross = (before: string[][], after: string[][]): boolean => {
     return current.length - segment.length;
   });
 
+  const isCrossedAt = (index: number): boolean =>
+    (deltas[index] ?? 0) * (deltas[index + 1] ?? 0) < 0 &&
+    before[index]?.at(-1) !== after[index]?.at(-1) &&
+    before[index + 1]?.[0] !== after[index + 1]?.[0];
+
   return (
-    deltas.some((delta, index) => delta * (deltas[index + 1] ?? 0) < 0) ||
-    [...gained].some((line) => lost.has(line))
+    deltas.some((_delta, index) => isCrossedAt(index)) ||
+    [...gained].some((line) => lost.has(line) && !TEXTLESS_LINE.test(line))
   );
 };
 
@@ -234,6 +248,27 @@ export type ProseCandidate = {
   file: string;
 };
 
+const whyNotMarkdownProse = (
+  file: string,
+  before: string | undefined,
+  after: string | undefined
+): string | undefined => {
+  if (frontmatterOf(before) !== frontmatterOf(after)) {
+    return `${file} changes its frontmatter`;
+  }
+
+  const old = markdownDirectives(before);
+  const current = markdownDirectives(after);
+
+  if (old.keys.join('\n') !== current.keys.join('\n')) {
+    return `${file} changes a directive comment`;
+  }
+
+  return isTextMovedAcross(old.segments, current.segments) ?
+      `${file} moves text across a directive comment`
+    : undefined;
+};
+
 /** Why one changed file is not prose only, or undefined when it is. */
 export const whyNotProse = ({
   after,
@@ -241,21 +276,7 @@ export const whyNotProse = ({
   canProveJsxComments = false,
   file,
 }: ProseCandidate): string | undefined => {
-  if (file.endsWith('.md')) {
-    if (frontmatterOf(before) !== frontmatterOf(after)) {
-      return `${file} changes its frontmatter`;
-    }
-
-    const old = markdownDirectives(before);
-    const current = markdownDirectives(after);
-
-    return (
-        old.keys.join('\n') === current.keys.join('\n') &&
-          !isTextMovedAcross(old.segments, current.segments)
-      ) ?
-        undefined
-      : `${file} changes a directive comment`;
-  }
+  if (file.endsWith('.md')) return whyNotMarkdownProse(file, before, after);
 
   // An added or deleted code file is a code change, readable or not.
   if (before === undefined || after === undefined) {

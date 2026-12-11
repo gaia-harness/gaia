@@ -446,11 +446,6 @@ describe('whyNotProse: changes that are not', () => {
   );
 
   test.each([
-    [
-      'a maintainer-only end marker moved past the next paragraph',
-      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\n\nB.\n',
-      '<!-- gaia:maintainer-only:start -->\nA.\n\nB.\n<!-- gaia:maintainer-only:end -->\n',
-    ],
     ['a deleted marker', 'A.\n<!-- gaia:maintainer-only:end -->\n', 'A.\n'],
     [
       'a next-line directive moved away from its line',
@@ -461,6 +456,18 @@ describe('whyNotProse: changes that are not', () => {
       'a stand-alone value-set marker moved away from its list',
       '<!-- subset of .gaia/x.json -->\n- a\n',
       '<!-- subset of .gaia/x.json -->\n\n- a\n',
+    ],
+  ])('a Markdown directive change is refused: %s', (_kind, before, after) => {
+    expect(proven('wiki/a.md', before, after)).toBe(
+      'wiki/a.md changes a directive comment'
+    );
+  });
+
+  test.each([
+    [
+      'a maintainer-only end marker moved past the next paragraph',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\n\nB.\n',
+      '<!-- gaia:maintainer-only:start -->\nA.\n\nB.\n<!-- gaia:maintainer-only:end -->\n',
     ],
     [
       'a generated-region marker moved above a hand-written paragraph',
@@ -477,10 +484,25 @@ describe('whyNotProse: changes that are not', () => {
       '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\nB.\n',
       '<!-- gaia:maintainer-only:start -->\nA.\nB, reworded.\n<!-- gaia:maintainer-only:end -->\n',
     ],
-  ])('a Markdown directive change is refused: %s', (_kind, before, after) => {
+  ])('text moved across a marker is refused: %s', (_kind, before, after) => {
     expect(proven('wiki/a.md', before, after)).toBe(
-      'wiki/a.md changes a directive comment'
+      'wiki/a.md moves text across a directive comment'
     );
+  });
+
+  test.each([
+    [
+      'a line deleted above a marker and another added below it',
+      'A.\nStale.\n<!-- prettier-ignore -->\n|a|\n|---|\n',
+      'A.\n<!-- prettier-ignore -->\n|a|\n|---|\n\nAdded.\n',
+    ],
+    [
+      'a fenced example removed in one section and added in another',
+      'A.\n```bash\nold\n```\n<!-- prettier-ignore -->\n|a|\n',
+      'A.\n<!-- prettier-ignore -->\n|a|\n\n```bash\nnew\n```\n',
+    ],
+  ])('edits on both sides of a marker are prose only: %s', (_k, was, now) => {
+    expect(proven('wiki/a.md', was, now)).toBeUndefined();
   });
 
   test('a sentence reworded beside unmoved markers is prose only', () => {

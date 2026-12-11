@@ -30523,7 +30523,10 @@ var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
   ".gaia/audit/full-audit-signal.json"
 ];
-var globs = external_exports.array(external_exports.string().min(1)).nullish();
+var globs = external_exports.preprocess(
+  (value) => value === false ? null : value,
+  external_exports.array(external_exports.string().min(1)).nullish()
+);
 var pathClassesSchema = external_exports.object({
   app: globs,
   audited: globs,
@@ -31132,6 +31135,7 @@ var markdownDirectives = (text = "") => {
   addSegment(text.length);
   return { keys, segments };
 };
+var TEXTLESS_LINE = /^(?:[^\p{L}\p{N}]*|(?:```|~~~).*|<\/?[a-z][\w-]*(?:\s[^<>]*)?>)$/iu;
 var isTextMovedAcross = (before, after) => {
   const gained = /* @__PURE__ */ new Set();
   const lost = /* @__PURE__ */ new Set();
@@ -31146,7 +31150,19 @@ var isTextMovedAcross = (before, after) => {
     }
     return current.length - segment.length;
   });
-  return deltas.some((delta, index) => delta * (deltas[index + 1] ?? 0) < 0) || [...gained].some((line) => lost.has(line));
+  const isCrossedAt = (index) => (deltas[index] ?? 0) * (deltas[index + 1] ?? 0) < 0 && before[index]?.at(-1) !== after[index]?.at(-1) && before[index + 1]?.[0] !== after[index + 1]?.[0];
+  return deltas.some((_delta, index) => isCrossedAt(index)) || [...gained].some((line) => lost.has(line) && !TEXTLESS_LINE.test(line));
+};
+var whyNotMarkdownProse = (file2, before, after) => {
+  if (frontmatterOf(before) !== frontmatterOf(after)) {
+    return `${file2} changes its frontmatter`;
+  }
+  const old = markdownDirectives(before);
+  const current = markdownDirectives(after);
+  if (old.keys.join("\n") !== current.keys.join("\n")) {
+    return `${file2} changes a directive comment`;
+  }
+  return isTextMovedAcross(old.segments, current.segments) ? `${file2} moves text across a directive comment` : void 0;
 };
 var whyNotProse = ({
   after,
@@ -31154,14 +31170,7 @@ var whyNotProse = ({
   canProveJsxComments = false,
   file: file2
 }) => {
-  if (file2.endsWith(".md")) {
-    if (frontmatterOf(before) !== frontmatterOf(after)) {
-      return `${file2} changes its frontmatter`;
-    }
-    const old2 = markdownDirectives(before);
-    const current2 = markdownDirectives(after);
-    return old2.keys.join("\n") === current2.keys.join("\n") && !isTextMovedAcross(old2.segments, current2.segments) ? void 0 : `${file2} changes a directive comment`;
-  }
+  if (file2.endsWith(".md")) return whyNotMarkdownProse(file2, before, after);
   if (before === void 0 || after === void 0) {
     return `${file2} is added or deleted`;
   }

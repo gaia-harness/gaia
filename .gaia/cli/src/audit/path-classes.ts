@@ -22,8 +22,12 @@ export const LEGACY_SIGNAL_FILES = [
   '.gaia/audit/full-audit-signal.json',
 ] as const;
 
-// Nullish, since the shell reader takes a null class as an empty one.
-const globs = z.array(z.string().min(1)).nullish();
+// Nullish, and `false` read as null, since the shell reader's jq `//` takes
+// both as an empty class.
+const globs = z.preprocess(
+  (value) => (value === false ? null : value),
+  z.array(z.string().min(1)).nullish()
+);
 
 // The release strips the `maintainer*` keys, which name GAIA's own source.
 // Every class the shell reader (`audit-scope.sh`) refuses when malformed is

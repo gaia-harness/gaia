@@ -1,5 +1,7 @@
 import {describe, expect, test} from 'vitest';
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {PATH_CLASSES_FILE} from '../path-classes.js';
@@ -217,6 +219,34 @@ describe('specialistAuditSignal: changed paths', () => {
 
     expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
   });
+
+  test.each([null, false])(
+    'a %s class the shell reader takes as empty is accepted by both readers',
+    (value) => {
+      const signalFile = JSON.stringify({lightHardFull: value, schema: 1});
+      const directory = mkdtempSync(path.join(tmpdir(), 'path-classes-'));
+      const file = path.join(directory, 'path-classes.json');
+
+      writeFileSync(file, signalFile);
+
+      const shell = spawnSync(
+        'bash',
+        [
+          '-c',
+          'source "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" "$2"',
+          'bash',
+          REPO_ROOT,
+          file,
+        ],
+        {encoding: 'utf8'}
+      );
+
+      rmSync(directory, {force: true, recursive: true});
+
+      expect(shell.status).toBe(0);
+      expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
+    }
+  );
 
   test('an enforcement path fires whatever the classes say', () => {
     const file = '.claude/hooks/autonomy-gate.sh';
