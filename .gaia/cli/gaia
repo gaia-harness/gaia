@@ -28949,10 +28949,11 @@ import path14 from "node:path";
 
 // src/audit/approved-wording.ts
 var APPROVED_WORDING_HEADING = "## Approved wording";
+var fenceMark = (line) => /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
 var firstUnfenced = (lines2, matches) => {
   let fence2;
-  return lines2.findIndex((line) => {
-    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+  const index = lines2.findIndex((line) => {
+    const mark = fenceMark(line);
     if (fence2 === void 0) {
       fence2 = mark;
       return matches(line);
@@ -28962,6 +28963,7 @@ var firstUnfenced = (lines2, matches) => {
     }
     return false;
   });
+  return index === -1 && fence2 !== void 0 ? lines2.findIndex((line) => matches(line)) : index;
 };
 var isApprovedWordingHeading = (line) => line.trimEnd().toLowerCase() === APPROVED_WORDING_HEADING.toLowerCase();
 var approvedWording = (description) => {
@@ -30528,27 +30530,33 @@ var globs = external_exports.preprocess(
   (value) => value === false ? null : value,
   external_exports.array(external_exports.string().min(1)).nullish()
 );
-var pathClassesSchema = external_exports.strictObject({
-  app: globs,
-  audited: globs,
-  lightHardFull: globs,
-  maintainerAudited: globs,
-  maintainerSpecialist: globs,
-  outOfScope: globs,
-  releaseSkip: globs,
-  schema: external_exports.literal(1),
-  specialist: globs
-}).superRefine(({ audited, releaseSkip }, context) => {
-  for (const glob of releaseSkip ?? []) {
-    if (!(audited ?? []).includes(glob)) {
-      context.addIssue({
-        code: "custom",
-        message: `${glob} is not an audited glob, so it would be ignored`,
-        path: ["releaseSkip"]
-      });
+var withoutNotes = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(
+  Object.entries(value).filter(([key]) => !/^[$_]/.test(key))
+) : value;
+var pathClassesSchema = external_exports.preprocess(
+  withoutNotes,
+  external_exports.strictObject({
+    app: globs,
+    audited: globs,
+    lightHardFull: globs,
+    maintainerAudited: globs,
+    maintainerSpecialist: globs,
+    outOfScope: globs,
+    releaseSkip: globs,
+    schema: external_exports.literal(1),
+    specialist: globs
+  }).superRefine(({ audited, releaseSkip }, context) => {
+    for (const glob of releaseSkip ?? []) {
+      if (!(audited ?? []).includes(glob)) {
+        context.addIssue({
+          code: "custom",
+          message: `${glob} is not an audited glob, so it would be ignored`,
+          path: ["releaseSkip"]
+        });
+      }
     }
-  }
-});
+  })
+);
 var legacySignalSchema = external_exports.object({
   maintainerPaths: globs,
   paths: external_exports.array(external_exports.string().min(1)),
@@ -30823,36 +30831,45 @@ var uncommittedPaths = (context) => {
   );
   return status.exitCode === 0 ? porcelainZPaths(status.stdout) : void 0;
 };
-var unofferedMachinery = (why, publicDetail = why) => new FixAbandoned(
+var unofferedMachinery = (why, publicDetail) => new FixAbandoned(
   `the fix touches a path no specialist audit was offered for: ${why}`,
   "it touches a path no specialist audit was offered for",
   { kind: "unoffered-machinery", publicDetail }
 );
-var unofferedMachineryCheck = (context) => {
+var unofferedPaths = (context) => {
   const { route, signalHead, specialistAuditSignal: specialistAuditSignal2 } = context.state;
   const isBeforeSignal = route === "default" && specialistAuditSignal2 === void 0;
   if (route === "specialist" || route === "light" || isBeforeSignal) {
     return void 0;
-  }
-  const paths = uncommittedPaths(context);
-  if (paths === void 0) {
-    return unofferedMachinery("the changed paths could not be read");
   }
   const offered = changedPaths2(
     context,
     `${context.base}...${signalHead ?? "HEAD"}`
   );
   if (offered === void 0) {
-    return unofferedMachinery("the offered paths could not be read");
+    return { unread: "the offered paths could not be read" };
   }
   const enforcementPaths = tryReadEnforcementPaths(context);
   if (enforcementPaths === void 0) {
-    return unofferedMachinery("the enforcement list could not be read");
+    return { unread: "the enforcement list could not be read" };
   }
   const isSignalPath = signalPathMatcher(context, enforcementPaths);
-  const file2 = paths.find(
-    (candidate2) => isSignalPath(candidate2) && !offered.includes(candidate2)
-  );
+  return {
+    isUnoffered: (file2) => isSignalPath(file2) && !offered.includes(file2)
+  };
+};
+var unofferedMachineryCheck = (context) => {
+  const limit = unofferedPaths(context);
+  if (limit === void 0) return void 0;
+  if ("unread" in limit) {
+    return unofferedMachinery(limit.unread, limit.unread);
+  }
+  const paths = uncommittedPaths(context);
+  if (paths === void 0) {
+    const unread = "the changed paths could not be read";
+    return unofferedMachinery(unread, unread);
+  }
+  const file2 = paths.find((candidate2) => limit.isUnoffered(candidate2));
   if (file2 === void 0) return void 0;
   const kind = isMachinery(file2) ? "the audit's own machinery" : "a path the specialist audit signals on";
   return unofferedMachinery(
@@ -31165,7 +31182,13 @@ var neighboursListSchema = external_exports.object({
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
 var NEIGHBOURS_MAXIMUM_FILES = "100";
 var NEIGHBOURS_MAXIMUM_LINES = "2000";
-var listNeighbours = async (context, range, step) => {
+var neighbourSchema = external_exports.object({ file: external_exports.string() });
+var listNeighbours = async (context, range, {
+  failedEvent = "prose-neighbours-failed",
+  keeps,
+  stage: stage2 = "Prose neighbours",
+  step
+}) => {
   const file2 = path25.join(context.auditFolder, `${step}-neighbours.json`);
   const lister = path25.join(
     context.machineryRoot,
@@ -31177,7 +31200,7 @@ var listNeighbours = async (context, range, step) => {
   }
   const listed = await timeStage(
     context,
-    "Prose neighbours",
+    stage2,
     async () => runBoundedAsync(context, NEIGHBOURS_TIMEOUT_SECONDS, [
       "node",
       lister,
@@ -31195,13 +31218,32 @@ var listNeighbours = async (context, range, step) => {
   if (answer?.success !== true) {
     logEvent(context, {
       exitCode: listed.exitCode,
-      kind: "prose-neighbours-failed",
+      kind: failedEvent,
       step
     });
     return answer === void 0 ? { exitCode: listed.exitCode, kind: "failed" } : { kind: "unreadable" };
   }
-  context.effects.writeFile(file2, listed.stdout);
+  const kept = keeps === void 0 ? listed.stdout : `${JSON.stringify({
+    ...answer.data,
+    neighbours: answer.data.neighbours.filter((neighbour) => {
+      const named = neighbourSchema.safeParse(neighbour);
+      return named.success && keeps(named.data.file);
+    })
+  })}
+`;
+  context.effects.writeFile(file2, kept);
   return { file: file2, isTruncated: answer.data.truncated, kind: "listed" };
+};
+var fixerNeighbours = async (context, round) => {
+  if (context.neighboursFile !== void 0) return context.neighboursFile;
+  const limit = unofferedPaths(context);
+  const listed = await listNeighbours(context, `${context.base}..HEAD`, {
+    failedEvent: "fixer-neighbours-failed",
+    ...limit === void 0 ? {} : { keeps: (file2) => !("unread" in limit) && !limit.isUnoffered(file2) },
+    stage: "Fixer neighbours",
+    step: `fix-${round}`
+  });
+  return listed.kind === "listed" ? listed.file : "";
 };
 
 // src/audit/fix.ts
@@ -31307,18 +31349,6 @@ var gateWithRepairs = async (session) => {
     );
   }
 };
-var fixerNeighbours = async ({
-  context,
-  round
-}) => {
-  if (context.neighboursFile !== void 0) return context.neighboursFile;
-  const listed = await listNeighbours(
-    context,
-    `${context.base}..HEAD`,
-    `fix-${round}`
-  );
-  return listed.kind === "listed" ? listed.file : "";
-};
 var fixAndCommit = async (session, {
   enforcementPaths,
   findings,
@@ -31337,7 +31367,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
         enforcementPaths,
         session.context.machineryRoot
       ),
-      NEIGHBOURS_FILE: await fixerNeighbours(session),
+      NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),
@@ -31721,7 +31751,7 @@ var recordPartialNeighbours = (context, kind, summary) => {
   leftovers.push({ class: `audit-${kind}`, line: 0, path: "-", summary });
 };
 var writeNeighbours = async (context, range, step) => {
-  const listed = await listNeighbours(context, range, step);
+  const listed = await listNeighbours(context, range, { step });
   if (listed.kind === "failed" || listed.kind === "unreadable") {
     const how = listed.kind === "failed" ? `failed (exit ${listed.exitCode})` : "did not answer with a list";
     throw park(
@@ -33732,7 +33762,7 @@ var costSection = (summary) => {
   const stages = stageRows(summary);
   const rowSeconds = summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) + stages.reduce((sum, stage2) => sum + stage2.seconds, 0);
   const overlap = overlapSeconds(summary);
-  const other = Math.max(0, summary.wallSeconds - rowSeconds - overlap);
+  const other = summary.wallSeconds - rowSeconds - overlap;
   const timeRows = [
     ...stages,
     // Unlike a stage that ran, a remainder of zero says nothing.

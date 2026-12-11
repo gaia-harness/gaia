@@ -232,6 +232,17 @@ describe('specialistAuditSignal: changed paths', () => {
     expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
   });
 
+  test("an adopter's $comment or _ key is a note, not a misspelled class", () => {
+    const signalFile = JSON.stringify({
+      $comment: 'tuned for a monorepo',
+      _owner: 'platform',
+      schema: 1,
+      specialist: ['a/**'],
+    });
+
+    expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(true);
+  });
+
   test.each([null, false])(
     'a %s class the shell reader takes as empty is accepted by both readers',
     (value) => {

@@ -98,7 +98,7 @@ const writeNeighbours = async (
   range: string,
   step: string
 ): Promise<string> => {
-  const listed = await listNeighbours(context, range, step);
+  const listed = await listNeighbours(context, range, {step});
 
   if (listed.kind === 'failed' || listed.kind === 'unreadable') {
     const how =

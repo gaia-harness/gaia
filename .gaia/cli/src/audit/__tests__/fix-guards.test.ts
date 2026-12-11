@@ -125,6 +125,18 @@ describe('approvedWording', () => {
       )
     ).toBe(APPROVED_SENTENCE);
   });
+
+  test.each([
+    ['an inline code span', '```ts foo``` is renamed.'],
+    ['a line indented four spaces', '    ```'],
+    ['a fence never closed', '```markdown'],
+  ])('still finds the section after %s', (_name, line) => {
+    expect(
+      approvedWording(
+        `## Summary\n\n${line}\n\n## Approved wording\n\n${APPROVED_SENTENCE}\n`
+      )
+    ).toBe(APPROVED_SENTENCE);
+  });
 });
 
 describe('approvedLines', () => {

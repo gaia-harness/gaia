@@ -227,7 +227,9 @@ export const costSection = (summary: AuditSummary): string[] => {
     summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) +
     stages.reduce((sum, stage) => sum + stage.seconds, 0);
   const overlap = overlapSeconds(summary);
-  const other = Math.max(0, summary.wallSeconds - rowSeconds - overlap);
+  // Taken from the rounded rows, so it also absorbs their rounding and goes
+  // negative when the rows round up past the headline.
+  const other = summary.wallSeconds - rowSeconds - overlap;
   const timeRows = [
     ...stages,
     // Unlike a stage that ran, a remainder of zero says nothing.

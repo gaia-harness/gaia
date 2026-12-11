@@ -454,6 +454,26 @@ describe('costSection', () => {
     expect(lines.join('\n')).not.toContain('Parallel overlap');
   });
 
+  test('stage rows that each round up still sum to the headline', () => {
+    const lines = costSection(
+      summary({
+        calls: [],
+        pricedCalls: [],
+        stageTimings: [
+          {endMs: 500, name: 'Checks', startMs: 0},
+          {endMs: 1000, name: 'Security tests', startMs: 500},
+          {endMs: 1500, name: 'Waiting for CI', startMs: 1000},
+        ],
+        wallSeconds: 2,
+      })
+    );
+    const times = lines
+      .filter((line) => line.includes('$0.00'))
+      .map((row) => seconds(row.split('|', 5)[4]?.trim() ?? ''));
+
+    expect(times.reduce((sum, value) => sum + value, 0)).toBe(2);
+  });
+
   test('a stage that rounds to zero seconds keeps its row', () => {
     expect(
       costSection(

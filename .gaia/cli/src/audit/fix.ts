@@ -31,7 +31,7 @@ import {
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
-import {listNeighbours} from './neighbours.js';
+import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -181,26 +181,6 @@ const gateWithRepairs = async (session: FixSession): Promise<void> => {
   }
 };
 
-/**
- * The fixer's neighbours list: the prose check's own for a prose fix, else the
- * lines naming what the branch changed. A code fix goes on without one, since
- * the prose check reads its commit with a list of its own.
- */
-const fixerNeighbours = async ({
-  context,
-  round,
-}: FixSession): Promise<string> => {
-  if (context.neighboursFile !== undefined) return context.neighboursFile;
-
-  const listed = await listNeighbours(
-    context,
-    `${context.base}..HEAD`,
-    `fix-${round}`
-  );
-
-  return listed.kind === 'listed' ? listed.file : '';
-};
-
 const fixAndCommit = async (
   session: FixSession,
   {
@@ -230,7 +210,7 @@ const fixAndCommit = async (
         enforcementPaths,
         session.context.machineryRoot
       ),
-      NEIGHBOURS_FILE: await fixerNeighbours(session),
+      NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),

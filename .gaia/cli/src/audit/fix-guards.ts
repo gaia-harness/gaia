@@ -260,10 +260,7 @@ const uncommittedPaths = (context: FlowContext): string[] | undefined => {
 
 // `publicDetail` reaches the published park reason: the bare path, or one of
 // the fixed sentences below, never `why`.
-const unofferedMachinery = (
-  why: string,
-  publicDetail: string = why
-): FixAbandoned =>
+const unofferedMachinery = (why: string, publicDetail: string): FixAbandoned =>
   new FixAbandoned(
     `the fix touches a path no specialist audit was offered for: ${why}`,
     'it touches a path no specialist audit was offered for',
@@ -271,25 +268,23 @@ const unofferedMachinery = (
   );
 
 /**
- * In a default audit, a fix made after the specialist-audit signal may not
- * change a path the signal fires on (audit machinery, an enforcement path, a
- * `specialist` glob) unless the branch changed it when the signal read it: the
- * offer a person answered, if any, never named it. A specialist run leaves no
- * offer to protect, and the signal reads what was fixed before it.
+ * The paths a fix may not change now, because no specialist audit was offered
+ * for them: in a default audit after the specialist-audit signal, a path the
+ * signal fires on (audit machinery, an enforcement path, a `specialist` glob)
+ * that the branch had not changed when the signal read it. `unread` says why
+ * that cannot be told; undefined means no offer limits the fix, since a
+ * specialist run leaves none to protect and the signal reads what was fixed
+ * before it.
  */
-const unofferedMachineryCheck: FixTreeCheck = (context) => {
+export const unofferedPaths = (
+  context: FlowContext
+): undefined | {isUnoffered: (file: string) => boolean} | {unread: string} => {
   const {route, signalHead, specialistAuditSignal} = context.state;
   const isBeforeSignal =
     route === 'default' && specialistAuditSignal === undefined;
 
   if (route === 'specialist' || route === 'light' || isBeforeSignal) {
     return undefined;
-  }
-
-  const paths = uncommittedPaths(context);
-
-  if (paths === undefined) {
-    return unofferedMachinery('the changed paths could not be read');
   }
 
   // The signal's own head, since HEAD holds the driver's later commits. It is
@@ -300,20 +295,42 @@ const unofferedMachineryCheck: FixTreeCheck = (context) => {
   );
 
   if (offered === undefined) {
-    return unofferedMachinery('the offered paths could not be read');
+    return {unread: 'the offered paths could not be read'};
   }
 
   const enforcementPaths = tryReadEnforcementPaths(context);
 
   // The signal fires on an unread list, so no path can be cleared against it.
   if (enforcementPaths === undefined) {
-    return unofferedMachinery('the enforcement list could not be read');
+    return {unread: 'the enforcement list could not be read'};
   }
 
   const isSignalPath = signalPathMatcher(context, enforcementPaths);
-  const file = paths.find(
-    (candidate) => isSignalPath(candidate) && !offered.includes(candidate)
-  );
+
+  return {
+    isUnoffered: (file) => isSignalPath(file) && !offered.includes(file),
+  };
+};
+
+/** Refuses a fix that changed one of the `unofferedPaths`. */
+const unofferedMachineryCheck: FixTreeCheck = (context) => {
+  const limit = unofferedPaths(context);
+
+  if (limit === undefined) return undefined;
+
+  if ('unread' in limit) {
+    return unofferedMachinery(limit.unread, limit.unread);
+  }
+
+  const paths = uncommittedPaths(context);
+
+  if (paths === undefined) {
+    const unread = 'the changed paths could not be read';
+
+    return unofferedMachinery(unread, unread);
+  }
+
+  const file = paths.find((candidate) => limit.isUnoffered(candidate));
 
   if (file === undefined) return undefined;
 

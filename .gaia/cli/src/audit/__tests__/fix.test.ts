@@ -55,6 +55,35 @@ describe('runFix', () => {
     expect(specs[0]?.prompt).toContain(`${AUDIT}/fix-1-neighbours.json`);
   });
 
+  test.each([
+    [
+      'leaves out a neighbour no specialist audit was offered for',
+      ok(
+        '{"neighbours": [{"file": ".gaia/audit/path-classes.json"}, {"file": "wiki/page.md"}], "truncated": false}'
+      ),
+      `${AUDIT}/fix-1-neighbours.json`,
+      '{"neighbours":[{"file":"wiki/page.md"}],"truncated":false}\n',
+    ],
+    [
+      'records its own event when the lister fails',
+      fail('lister crashed'),
+      `${AUDIT}/events.jsonl`,
+      '"kind":"fixer-neighbours-failed"',
+    ],
+  ])("a code fix's listing %s", async (_name, listed, file, written) => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const unwrapped = {...effects};
+
+    effects.runAsync = async (command, args, options) =>
+      command === 'node' ? listed : unwrapped.runAsync(command, args, options);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(effects.files.get(file)).toContain(written);
+  });
+
   test('a fixed finding is committed through the hooks and pushed', async () => {
     const world = newWorld();
     const effects = worldEffects(world);

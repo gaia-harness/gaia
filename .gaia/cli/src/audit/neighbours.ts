@@ -5,6 +5,7 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {unofferedPaths} from './fix-guards.js';
 import {runBoundedAsync} from './gate.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -29,11 +30,29 @@ export type Neighbours =
   | {file: string; kind: 'missing'}
   | {kind: 'unreadable'};
 
+type Listing = {
+  /** The event logged when the lister gives no whole list. */
+  failedEvent?: string;
+  /** Neighbours in a file this refuses are left out of the written list. */
+  keeps?: (file: string) => boolean;
+  /** The cost table's stage for the lister's wall time. */
+  stage?: string;
+  /** Names the written file and the failure event. */
+  step: string;
+};
+
+const neighbourSchema = z.object({file: z.string()});
+
 /** Writes the neighbours of `range` into the audit folder. */
 export const listNeighbours = async (
   context: FlowContext,
   range: string,
-  step: string
+  {
+    failedEvent = 'prose-neighbours-failed',
+    keeps,
+    stage = 'Prose neighbours',
+    step,
+  }: Listing
 ): Promise<Neighbours> => {
   const file = path.join(context.auditFolder, `${step}-neighbours.json`);
   const lister = path.join(
@@ -47,7 +66,7 @@ export const listNeighbours = async (
     return {file, kind: 'missing'};
   }
 
-  const listed = await timeStage(context, 'Prose neighbours', async () =>
+  const listed = await timeStage(context, stage, async () =>
     runBoundedAsync(context, NEIGHBOURS_TIMEOUT_SECONDS, [
       'node',
       lister,
@@ -69,7 +88,7 @@ export const listNeighbours = async (
   if (answer?.success !== true) {
     logEvent(context, {
       exitCode: listed.exitCode,
-      kind: 'prose-neighbours-failed',
+      kind: failedEvent,
       step,
     });
 
@@ -78,7 +97,45 @@ export const listNeighbours = async (
       : {kind: 'unreadable'};
   }
 
-  context.effects.writeFile(file, listed.stdout);
+  const kept =
+    keeps === undefined ?
+      listed.stdout
+    : `${JSON.stringify({
+        ...answer.data,
+        neighbours: answer.data.neighbours.filter((neighbour) => {
+          const named = neighbourSchema.safeParse(neighbour);
+
+          return named.success && keeps(named.data.file);
+        }),
+      })}\n`;
+
+  context.effects.writeFile(file, kept);
 
   return {file, isTruncated: answer.data.truncated, kind: 'listed'};
+};
+
+/**
+ * The fixer's neighbours list: the prose check's own for a prose fix, else the
+ * lines naming what the branch changed, less those on a path the fix may not
+ * change (`unofferedPaths`), which the fixer would otherwise be told to edit.
+ * A code fix goes on without a list, since the prose check reads its commit
+ * with one of its own.
+ */
+export const fixerNeighbours = async (
+  context: FlowContext,
+  round: number
+): Promise<string> => {
+  if (context.neighboursFile !== undefined) return context.neighboursFile;
+
+  const limit = unofferedPaths(context);
+  const listed = await listNeighbours(context, `${context.base}..HEAD`, {
+    failedEvent: 'fixer-neighbours-failed',
+    ...(limit === undefined ?
+      {}
+    : {keeps: (file) => !('unread' in limit) && !limit.isUnoffered(file)}),
+    stage: 'Fixer neighbours',
+    step: `fix-${round}`,
+  });
+
+  return listed.kind === 'listed' ? listed.file : '';
 };

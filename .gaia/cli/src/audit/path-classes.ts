@@ -29,35 +29,46 @@ const globs = z.preprocess(
   z.array(z.string().min(1)).nullish()
 );
 
+// A `$comment` or `_`-prefixed key is an adopter's note, never a class.
+const withoutNotes = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ?
+    Object.fromEntries(
+      Object.entries(value).filter(([key]) => !/^[$_]/.test(key))
+    )
+  : value;
+
 // The release strips the `maintainer*` keys, which name GAIA's own source.
 // Every class the shell reader (`audit-scope.sh`) refuses when malformed is
 // checked here too, so the preflight refuses before any model call. Stricter
 // than that reader on purpose: it ignores a misspelled key, and a
 // `releaseSkip` glob that no `audited` glob spells, and the globs an adopter
 // meant to add then do nothing.
-const pathClassesSchema = z
-  .strictObject({
-    app: globs,
-    audited: globs,
-    lightHardFull: globs,
-    maintainerAudited: globs,
-    maintainerSpecialist: globs,
-    outOfScope: globs,
-    releaseSkip: globs,
-    schema: z.literal(1),
-    specialist: globs,
-  })
-  .superRefine(({audited, releaseSkip}, context) => {
-    for (const glob of releaseSkip ?? []) {
-      if (!(audited ?? []).includes(glob)) {
-        context.addIssue({
-          code: 'custom',
-          message: `${glob} is not an audited glob, so it would be ignored`,
-          path: ['releaseSkip'],
-        });
+const pathClassesSchema = z.preprocess(
+  withoutNotes,
+  z
+    .strictObject({
+      app: globs,
+      audited: globs,
+      lightHardFull: globs,
+      maintainerAudited: globs,
+      maintainerSpecialist: globs,
+      outOfScope: globs,
+      releaseSkip: globs,
+      schema: z.literal(1),
+      specialist: globs,
+    })
+    .superRefine(({audited, releaseSkip}, context) => {
+      for (const glob of releaseSkip ?? []) {
+        if (!(audited ?? []).includes(glob)) {
+          context.addIssue({
+            code: 'custom',
+            message: `${glob} is not an audited glob, so it would be ignored`,
+            path: ['releaseSkip'],
+          });
+        }
       }
-    }
-  });
+    })
+);
 
 const legacySignalSchema = z.object({
   maintainerPaths: globs,
