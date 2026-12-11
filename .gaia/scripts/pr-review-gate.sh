@@ -17,7 +17,8 @@
 # commits-after-the-review reason goes on, after its period, to name the
 # audit to run: `PR review: <reason>. Run <command> on this head: its clean
 # record clears this check.`); exit 2 when the root, `gh` or the pull request
-# cannot be read, or a clean record's check cannot be loaded, never a pass. Every `gh`
+# cannot be read, or the merge hook's record check cannot be loaded for a clean
+# record, never a pass. Every `gh`
 # call runs in a subshell at --root, so the repository never comes from the
 # caller's directory.
 #

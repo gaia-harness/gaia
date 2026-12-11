@@ -81,13 +81,13 @@ const DROPPED_NOTE_CHARACTERS = droppedNote(9_999_999).length + 2;
 
 // The kept rows' checks push the later sections' check numbers up, by at most
 // two digits each. One per READ_CHECK_INTERVAL of fixed text covers the long
-// sections, and this floor the checks that close 50 short ones.
+// sections, and this allowance the checks that close up to 50 short ones.
 const SECTION_RENUMBERING_CHARACTERS = 100;
 
 /**
  * Drops the oldest rows until the whole input fits under the cap.
- * `fixedCharacters`, the input rendered with no rows, carries one check per
- * section and the end marker. The rows are charged the checks their running
+ * `fixedCharacters`, the input rendered with no rows, carries the sections' own
+ * checks and the end marker. The rows are charged the checks their running
  * length adds to the captures section, as the renderer counts a run across rows.
  */
 export const capRows = (
