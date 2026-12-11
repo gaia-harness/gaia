@@ -1,11 +1,10 @@
 /**
  * The mechanical proof that a change is prose only: every changed file is
  * Markdown with unchanged frontmatter and directive comments (the `gaia:` and
- * `gaia-` marker spellings among them) and no text moved across one, or code
+ * `gaia-` marker spellings among them), no fence, rule or other wordless line
+ * added, removed or moved, and no text moved across a directive, or code
  * whose text with comments and meaningless whitespace removed is the same on
- * both sides and whose changed comments carry no directive. The Markdown move
- * check aligns the two pages' words around the directive comments
- * (`isTextMovedAcross`).
+ * both sides and whose changed comments carry no directive.
  * MDX holds code, so it is not Markdown here. A proof the scanners cannot give
  * is a refusal, never a pass: a wrong "prose only" lets a code change commit as
  * a prose fix.
@@ -157,26 +156,31 @@ type MarkdownDirectives = {
   keys: string[];
   /** The count of words before each directive comment. */
   markerOffsets: number[];
+  /** The text between directive comments, in order. */
+  segments: string[];
+  /** The page's wordless lines and directive comments, in order. */
+  skeleton: string[];
   /** The page's words outside its directive comments, normalized. */
   words: string[];
 };
 
-// A fence line's info string is not prose, and the same one repeats all over a
-// page. A backtick after the opening run makes it inline code, not a fence.
-const isFenceLine = (line: string): boolean => {
+// A backtick after the opening run makes it inline code, not a fence.
+const isFenceLine = (trimmed: string): boolean =>
+  trimmed.startsWith('~~~') ||
+  (trimmed.startsWith('```') && !trimmed.replace(/^`+/, '').includes('`'));
+
+// Fences, rules and table separators: they shape the page around a directive,
+// so the word judgment below never sees them move.
+const isWordlessLine = (line: string): boolean => {
   const trimmed = line.trim();
 
   return (
-    trimmed.startsWith('~~~') ||
-    (trimmed.startsWith('```') && !trimmed.replace(/^`+/, '').includes('`'))
+    trimmed !== '' && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed))
   );
 };
 
 const wordsOf = (text: string): string[] =>
   text
-    .split('\n')
-    .filter((line) => !isFenceLine(line))
-    .join('\n')
     .split(/\s+/)
     .map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, ''))
     .filter((word) => word !== '');
@@ -185,11 +189,21 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
   const lines = text.split('\n');
   const keys: string[] = [];
   const markerOffsets: number[] = [];
+  const segments: string[] = [];
+  const skeleton: string[] = [];
   const words: string[] = [];
   let from = 0;
 
   const addWords = (to: number): void => {
-    for (const word of wordsOf(text.slice(from, to))) words.push(word);
+    const segment = text.slice(from, to);
+
+    segments.push(segment);
+
+    for (const line of segment.split('\n').filter(isWordlessLine)) {
+      skeleton.push(line.trim());
+    }
+
+    for (const word of wordsOf(segment)) words.push(word);
   };
 
   for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
@@ -209,12 +223,13 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
         : '';
 
       keys.push([isAlone, gap, comment].join('\u0000'));
+      skeleton.push(comment);
     }
   }
 
   addWords(text.length);
 
-  return {keys, markerOffsets, words};
+  return {keys, markerOffsets, segments, skeleton, words};
 };
 
 // The alignment's memory grows with the square of the words added and removed.
@@ -299,18 +314,50 @@ const alignWords = (
   return undefined;
 };
 
+const linesOf = (segment = ''): Set<string> =>
+  new Set(
+    segment
+      .split('\n')
+      .map((line) => wordsOf(line).join(' '))
+      .filter((line) => line !== '')
+  );
+
+/**
+ * Whether a line left one stretch between directive comments and arrived in
+ * another, given both sides hold the same comments. The alignment misses this
+ * when the moved line jumps a longer stretch, since it keeps the longer run.
+ */
+const isLineMovedAcross = (before: string[], after: string[]): boolean => {
+  const old = before.map((segment) => linesOf(segment));
+  const current = after.map((segment) => linesOf(segment));
+
+  return old.some((lines, index) =>
+    [...lines].some(
+      (line) =>
+        !current[index]?.has(line) &&
+        current.some(
+          (arrived, other) =>
+            other !== index && arrived.has(line) && !old[other]?.has(line)
+        )
+    )
+  );
+};
+
 /**
  * Whether text crossed a directive comment, given both sides hold the same
- * ones: the two pages' words are aligned, and a word kept by the alignment that
- * sits before a comment on one side and after it on the other crossed it.
- * Reworded and added words are unaligned, so they do not count. The limit: moved
- * text sharing no word with the original reads as a separate delete and add. A
- * page changed past the alignment's budget counts as moved.
+ * ones: a whole line moved from one stretch to another, or the two pages' words
+ * are aligned and a word kept by the alignment sits before a comment on one side
+ * and after it on the other. Reworded and added words are unaligned, so they do
+ * not count. The limit: a moved line reworded until it shares no line and no
+ * aligned word with the original reads as a separate delete and add. A page
+ * changed past the alignment's budget counts as moved.
  */
 const isTextMovedAcross = (
   before: MarkdownDirectives,
   after: MarkdownDirectives
 ): boolean => {
+  if (isLineMovedAcross(before.segments, after.segments)) return true;
+
   const pairs = alignWords(before.words, after.words);
 
   return (
@@ -346,6 +393,10 @@ const whyNotMarkdownProse = (
 
   if (old.keys.join('\n') !== current.keys.join('\n')) {
     return `${file} changes a directive comment`;
+  }
+
+  if (old.skeleton.join('\n') !== current.skeleton.join('\n')) {
+    return `${file} changes a wordless line or where a directive sits among them`;
   }
 
   return isTextMovedAcross(old, current) ?

@@ -31110,19 +31110,27 @@ var frontmatterOf = (text = "") => {
   return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
 };
 var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
-var isFenceLine = (line) => {
+var isFenceLine = (trimmed) => trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
+var isWordlessLine = (line) => {
   const trimmed = line.trim();
-  return trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
+  return trimmed !== "" && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed));
 };
-var wordsOf = (text) => text.split("\n").filter((line) => !isFenceLine(line)).join("\n").split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
+var wordsOf = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
 var markdownDirectives = (text = "") => {
   const lines2 = text.split("\n");
   const keys = [];
   const markerOffsets = [];
+  const segments = [];
+  const skeleton = [];
   const words = [];
   let from = 0;
   const addWords = (to) => {
-    for (const word of wordsOf(text.slice(from, to))) words.push(word);
+    const segment = text.slice(from, to);
+    segments.push(segment);
+    for (const line of segment.split("\n").filter(isWordlessLine)) {
+      skeleton.push(line.trim());
+    }
+    for (const word of wordsOf(segment)) words.push(word);
   };
   for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
     const [comment] = match;
@@ -31135,10 +31143,11 @@ var markdownDirectives = (text = "") => {
       const below = line + comment.split("\n").length;
       const gap = isBoundToNextLine(comment, `${!isAlone}:`) ? lines2.slice(below).findIndex((candidate2) => candidate2.trim() !== "") : "";
       keys.push([isAlone, gap, comment].join("\0"));
+      skeleton.push(comment);
     }
   }
   addWords(text.length);
-  return { keys, markerOffsets, words };
+  return { keys, markerOffsets, segments, skeleton, words };
 };
 var MAXIMUM_WORD_EDITS = 4e3;
 var alignWords = (before, after) => {
@@ -31184,7 +31193,22 @@ var alignWords = (before, after) => {
   }
   return void 0;
 };
+var linesOf = (segment = "") => new Set(
+  segment.split("\n").map((line) => wordsOf(line).join(" ")).filter((line) => line !== "")
+);
+var isLineMovedAcross = (before, after) => {
+  const old = before.map((segment) => linesOf(segment));
+  const current = after.map((segment) => linesOf(segment));
+  return old.some(
+    (lines2, index) => [...lines2].some(
+      (line) => !current[index]?.has(line) && current.some(
+        (arrived, other) => other !== index && arrived.has(line) && !old[other]?.has(line)
+      )
+    )
+  );
+};
 var isTextMovedAcross = (before, after) => {
+  if (isLineMovedAcross(before.segments, after.segments)) return true;
   const pairs = alignWords(before.words, after.words);
   return pairs === void 0 || before.markerOffsets.some((offset, index) => {
     const current = after.markerOffsets[index] ?? 0;
@@ -31199,6 +31223,9 @@ var whyNotMarkdownProse = (file2, before, after) => {
   const current = markdownDirectives(after);
   if (old.keys.join("\n") !== current.keys.join("\n")) {
     return `${file2} changes a directive comment`;
+  }
+  if (old.skeleton.join("\n") !== current.skeleton.join("\n")) {
+    return `${file2} changes a wordless line or where a directive sits among them`;
   }
   return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment` : void 0;
 };

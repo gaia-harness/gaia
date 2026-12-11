@@ -58,6 +58,9 @@ describe('whyNotProse: changes that are prose only', () => {
   });
 });
 
+const page = (sentence: string): string =>
+  `# Title\n\n---\n<!-- gaia:maintainer-only:start -->\n${sentence}\n\n\`\`\`bash\nrun\n\`\`\`\n<!-- gaia:maintainer-only:end -->\n`;
+
 describe('whyNotProse: changes that are not', () => {
   test.each([
     ['code', 'a.ts', 'const a = 1;\n', 'const a = 2;\n', 'a.ts changes code'],
@@ -500,6 +503,11 @@ describe('whyNotProse: changes that are not', () => {
       '<!-- gaia:maintainer-only:start -->\n<!-- gaia:maintainer-only:end -->\nMiddle.\n<!-- gaia:labels:generated-start -->\nKeep this private note.\nRow.\n',
     ],
     [
+      'a verbatim sentence moved across a marker past a longer stretch',
+      '<!-- gaia:maintainer-only:start -->\nKeep this note.\n<!-- gaia:maintainer-only:end -->\nA longer public paragraph that the moved sentence jumps over.\n',
+      '<!-- gaia:maintainer-only:start -->\n<!-- gaia:maintainer-only:end -->\nA longer public paragraph that the moved sentence jumps over.\nKeep this note.\n',
+    ],
+    [
       'an inline marker moved past text on its own line',
       'Alpha <!-- gaia:maintainer-only:start --> beta gamma.\n',
       'Alpha beta <!-- gaia:maintainer-only:start --> gamma.\n',
@@ -512,14 +520,38 @@ describe('whyNotProse: changes that are not', () => {
 
   test.each([
     [
-      'a line deleted above a marker and another added below it',
-      'A.\nStale.\n<!-- prettier-ignore -->\n|a|\n|---|\n',
-      'A.\n<!-- prettier-ignore -->\n|a|\n|---|\n\nAdded.\n',
+      'a marker moved past a rule line',
+      'A.\n---\n<!-- gaia:maintainer-only:start -->\nB.\n',
+      'A.\n<!-- gaia:maintainer-only:start -->\n---\nB.\n',
+    ],
+    [
+      'a marker moved past a fence line',
+      'A.\n<!-- gaia:maintainer-only:start -->\n```\nB.\n```\n',
+      'A.\n```\n<!-- gaia:maintainer-only:start -->\nB.\n```\n',
     ],
     [
       'a fenced example removed in one section and added in another',
       'A.\n```bash\nold\n```\n<!-- prettier-ignore -->\n|a|\n',
       'A.\n<!-- prettier-ignore -->\n|a|\n\n```bash\nnew\n```\n',
+    ],
+    ['a wordless line added', 'A.\n\nB.\n', 'A.\n\n***\n\nB.\n'],
+  ])('a wordless line change is refused: %s', (_kind, before, after) => {
+    expect(proven('wiki/a.md', before, after)).toBe(
+      'wiki/a.md changes a wordless line or where a directive sits among them'
+    );
+  });
+
+  test('a wording fix beside fences, rules and markers is prose only', () => {
+    expect(
+      proven('wiki/a.md', page('Run it once.'), page('Run the check once.'))
+    ).toBeUndefined();
+  });
+
+  test.each([
+    [
+      'a line deleted above a marker and another added below it',
+      'A.\nStale.\n<!-- prettier-ignore -->\n|a|\n|---|\n',
+      'A.\n<!-- prettier-ignore -->\n|a|\n|---|\n\nAdded.\n',
     ],
     [
       'a common word deleted on one side and added on the other',
