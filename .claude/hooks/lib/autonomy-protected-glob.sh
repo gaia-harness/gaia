@@ -69,7 +69,7 @@ protected_glob_follows_substitution() {
 
 # protected_glob_read_words <command>: record each word of the command that
 # holds `$`, a backtick or `~`: its text without quotes and backslashes,
-# whether the shell would run a parameter or command expansion in it, and
+# whether the shell would run a `$` or backtick expansion in it, and
 # whether it holds an unquoted `~`. The predicate is handed words with their
 # quotes already gone, so only the command shows which characters were quoted.
 # rc 1 when the command cannot be split into lines.
