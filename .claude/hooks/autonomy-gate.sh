@@ -73,8 +73,8 @@
 # for any library this hook sources, is a merge, rebase, cherry-pick or revert
 # that conflicts in it, where allow_library_conflict_repair or load_autonomy_library allows a fixed
 # repair set. A missing jq refuses
-# a call whose tool_input names a guarded spelling, and an AskUserQuestion
-# unless the switch file is absent. A
+# an AskUserQuestion unless the switch file is absent, and any other call
+# whose tool_input names a guarded spelling. A
 # Bash or Monitor scan that fails or outruns AUTONOMY_GATE_SCAN_DEADLINE_SECONDS
 # is denied with deny_unverified. A hook that still times out, crashes or
 # prints bad output is refused by its registration's onFailure "block". A deny
