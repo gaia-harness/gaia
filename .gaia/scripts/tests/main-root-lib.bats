@@ -625,3 +625,129 @@ assert_fast_agrees_with_full() {
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }
+
+# ---------- shortcut: parity with the full sequence it skips ----------
+
+# resolver_view <cwd> <directory> <oldpwd: set|unset> <shortcut: on|off>: source
+# the library in a fresh bash at <cwd> and call gaia_resolve_main_root
+# <directory> in process, with its shortcut, or with the shortcut stubbed off
+# so only the full sequence runs. Prints the status, stdout and stderr (each
+# with its checksum, so a trailing newline counts), and whether $PWD, OLDPWD
+# and `pwd -P` came back unchanged.
+resolver_view() {
+  bash -c '
+    cd "$1" || exit 99
+    if [ "$4" = set ]; then OLDPWD=/oldpwd-marker; else unset OLDPWD; fi
+    source "$2"
+    if [ "$5" = off ]; then _gaia_resolve_main_root_shortcut() { return 1; }; fi
+    before="$PWD|${OLDPWD-unset}|$(pwd -P)"
+    out=$(mktemp) error=$(mktemp)
+    status=0
+    gaia_resolve_main_root "$3" >"$out" 2>"$error" || status=$?
+    after="$PWD|${OLDPWD-unset}|$(pwd -P)"
+    printf "status=%s\nstdout=%s %s\nstderr=%s %s\n" "$status" "$(cat "$out")" "$(cksum <"$out")" "$(cat "$error")" "$(cksum <"$error")"
+    if [ "$before" = "$after" ]; then echo "place=kept"; else echo "place=moved $before -> $after"; fi
+    rm -f "$out" "$error"
+  ' _ "$1" "$LIBRARY_SCRIPT" "$2" "$3" "$4"
+}
+
+# assert_shortcut_matches_full <cwd> <directory>: the shortcut and the full
+# sequence print the same, return the same, and leave the caller where it was,
+# with OLDPWD set and unset.
+assert_shortcut_matches_full() {
+  local oldpwd shortcut full
+  for oldpwd in set unset; do
+    shortcut=$(resolver_view "$1" "$2" "$oldpwd" on)
+    full=$(resolver_view "$1" "$2" "$oldpwd" off)
+    [ "$shortcut" = "$full" ] || {
+      printf 'cwd=%s directory=%s oldpwd=%s\nshortcut:\n%s\nfull:\n%s\n' "$1" "$2" "$oldpwd" "$shortcut" "$full"
+      return 1
+    }
+    [[ "$shortcut" == *"place=kept"* ]] || {
+      printf '%s\n' "$shortcut"
+      return 1
+    }
+  done
+}
+
+# shortcut_answers <cwd> <directory> <root>: the shortcut itself, not the full
+# sequence, answers <root>, so the parity checks run it and not only its deferral.
+shortcut_answers() {
+  run bash -c 'cd "$1" && source "$2" && _gaia_resolve_main_root_shortcut "$3" "${3:-$PWD}" && printf "%s\n" "$_GAIA_MAIN_ROOT_SHORTCUT"' _ "$1" "$LIBRARY_SCRIPT" "$2"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$3" ]
+}
+
+@test "shortcut: a main checkout, from its root, a subdirectory and a relative operand, matches the full sequence" {
+  make_repo
+  mkdir -p "$REPO/a/b"
+  assert_shortcut_matches_full "$REPO" ''
+  assert_shortcut_matches_full "$REPO/a/b" ''
+  assert_shortcut_matches_full / "$REPO"
+  assert_shortcut_matches_full "$REPO" a/b
+  shortcut_answers "$REPO/a/b" '' "$REPO"
+  shortcut_answers / "$REPO" "$REPO"
+}
+
+@test "shortcut: a linked worktree and one with a symlinked .gaia/local match the full sequence" {
+  make_repo
+  make_worktree "$REPO" "w" "shortcutbranch"
+  mkdir -p "$REPO/.gaia/local/runs" "$WORKTREE/.gaia"
+  ln -s "$REPO/.gaia/local" "$WORKTREE/.gaia/local"
+  assert_shortcut_matches_full "$WORKTREE" ''
+  assert_shortcut_matches_full / "$WORKTREE"
+  assert_shortcut_matches_full "$WORKTREE/.gaia/local/runs" ''
+  assert_shortcut_matches_full "$WORKTREE" .gaia/local/runs
+  shortcut_answers "$WORKTREE" '' "$REPO"
+  shortcut_answers "$WORKTREE/.gaia/local/runs" '' "$REPO"
+}
+
+@test "shortcut: core.worktree set, a bare repository and a non-repository match the full sequence" {
+  local bare outside
+  make_repo
+  make_worktree "$REPO" "w" "shortcutbranch2"
+  git config --file "$REPO/.git/config" core.worktree "$REPO"
+  assert_shortcut_matches_full "$WORKTREE" ''
+  assert_shortcut_matches_full "$REPO" ''
+  git config --file "$REPO/.git/config" core.worktree /nonexistent/evil/path
+  assert_shortcut_matches_full "$WORKTREE" ''
+  bare="$(cd "$(mktemp -d -t gaia-mrl-bare-XXXXXX)" && pwd -P)"
+  outside="$(cd "$(mktemp -d -t gaia-mrl-none-XXXXXX)" && pwd -P)"
+  CLEANUP_DIRECTORIES+=("$bare" "$outside")
+  git init -q --bare "$bare/r.git"
+  assert_shortcut_matches_full / "$bare/r.git"
+  assert_shortcut_matches_full "$bare/r.git" ''
+  assert_shortcut_matches_full "$outside" ''
+  assert_shortcut_matches_full / "$outside"
+}
+
+@test "shortcut: a symlinked checkout path and a path with spaces match the full sequence and keep the logical PWD" {
+  local links spaced
+  make_repo
+  links="$(cd "$(mktemp -d -t gaia-mrl-links-XXXXXX)" && pwd -P)"
+  CLEANUP_DIRECTORIES+=("$links")
+  ln -s "$REPO" "$links/alias"
+  mkdir -p "$REPO/a"
+  assert_shortcut_matches_full "$links/alias" ''
+  assert_shortcut_matches_full "$links/alias/a" ''
+  assert_shortcut_matches_full / "$links/alias/a"
+  shortcut_answers "$links/alias/a" '' "$REPO"
+  spaced="$links/with space/repo dir"
+  mkdir -p "$spaced"
+  git -C "$spaced" init -q --initial-branch=main
+  mkdir -p "$spaced/sub dir"
+  assert_shortcut_matches_full "$spaced/sub dir" ''
+  assert_shortcut_matches_full / "$spaced/sub dir"
+  shortcut_answers "$spaced/sub dir" '' "$spaced"
+}
+
+@test "shortcut: with CDPATH set it defers, and the answer still matches the full sequence" {
+  make_repo
+  mkdir -p "$REPO/a"
+  export CDPATH="$REPO"
+  assert_shortcut_matches_full "$REPO/a" ''
+  assert_shortcut_matches_full / a
+  run bash -c 'cd "$1" && source "$2" && _gaia_resolve_main_root_shortcut "" "$PWD"' _ "$REPO/a" "$LIBRARY_SCRIPT"
+  unset CDPATH
+  [ "$status" -ne 0 ]
+}
