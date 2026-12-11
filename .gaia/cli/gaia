@@ -59859,15 +59859,15 @@ var stampUncarriedHead = (options, headSha2) => {
 var postOutOfScopeStamp = (options) => {
   const { branch, cwd, prefix, runner } = options;
   const stopPost = ({
-    nextStep = "run the PR Merge Workflow on this pull request",
+    nextStep,
     reason,
     state
   }) => {
     process.stderr.write(
-      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep}
+      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep ?? "run the PR Merge Workflow on this pull request"}
 `
     );
-    return { state };
+    return { isRerunNext: nextStep !== void 0, state };
   };
   const refusePost = (reason) => stopPost({ reason, state: "refused" });
   const failPost = (reason) => stopPost({ reason, state: "unavailable" });
@@ -60040,11 +60040,12 @@ var openPullRequest = (options) => {
   const readyArgs = createArgs(false);
   return { args: readyArgs, result: runner("gh", readyArgs, networkOptions) };
 };
-var reportUnqueued = (state, options) => {
+var reportUnqueued = (stamp, options) => {
   const { branch } = options;
+  const { isRerunNext = false, state } = stamp;
   const isFlipFailed = state === "flip-failed";
   const isReady = !isFlipFailed && isOpenedReady(options);
-  const nextStep = isReady || isFlipFailed ? "" : `; mark it ready before merging: gh pr ready ${branch}`;
+  const nextStep = isReady || isFlipFailed || isRerunNext ? "" : `; mark it ready before merging: gh pr ready ${branch}`;
   process.stderr.write(
     `chain finish: ${branch} stays an open ${isReady ? "PR" : "draft PR"} and auto-merge is not queued${nextStep}
 `
@@ -60109,7 +60110,7 @@ var queueAutoMerge = (options) => {
   });
   if (stamp.state !== "ready") {
     return {
-      failureCode: reportUnqueued(stamp.state, {
+      failureCode: reportUnqueued(stamp, {
         branch,
         cwd: repoRoot,
         prefix: "chain finish",

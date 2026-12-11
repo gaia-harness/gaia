@@ -112,17 +112,19 @@ const openPullRequest = (
 
 /** Print the stop line for a stamp that was not `ready`; return the exit code. */
 const reportUnqueued = (
-  state: Exclude<OutOfScopeStampResult['state'], 'ready'>,
+  stamp: Exclude<OutOfScopeStampResult, {state: 'ready'}>,
   options: OutOfScopeStampOptions
 ): number => {
   const {branch} = options;
+  const {isRerunNext = false, state} = stamp;
   // A failed flip leaves a draft and already printed the `gh pr ready` command.
   const isFlipFailed = state === 'flip-failed';
   const isReady = !isFlipFailed && isOpenedReady(options);
+  // A rerun flips the draft itself, so only a manual merge needs the hint.
   const nextStep =
-    isReady || isFlipFailed ? '' : (
-      `; mark it ready before merging: gh pr ready ${branch}`
-    );
+    isReady || isFlipFailed || isRerunNext ?
+      ''
+    : `; mark it ready before merging: gh pr ready ${branch}`;
 
   process.stderr.write(
     `chain finish: ${branch} stays an open ${isReady ? 'PR' : 'draft PR'} and auto-merge is not queued${nextStep}\n`
@@ -249,7 +251,7 @@ export const queueAutoMerge = (
 
   if (stamp.state !== 'ready') {
     return {
-      failureCode: reportUnqueued(stamp.state, {
+      failureCode: reportUnqueued(stamp, {
         branch,
         cwd: repoRoot,
         prefix: 'chain finish',

@@ -107,6 +107,9 @@ describe('landing out-of-scope stamp', () => {
     );
     expect(errors.join('')).toContain('then run gaia wiki chain finish again');
     expect(errors.join('')).not.toContain('PR Merge Workflow');
+    // The rerun marks the draft ready itself, so no manual-merge step is named.
+    expect(errors.join('')).toContain('stays an open draft PR');
+    expect(errors.join('')).not.toContain('gh pr ready');
   });
 
   // The refusal is matched by its words, so they must be the classifier's.

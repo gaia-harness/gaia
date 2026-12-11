@@ -80,7 +80,8 @@ export type OutOfScopeStampOptions = {
  */
 export type OutOfScopeStampResult =
   | {headSha: string; state: 'ready'}
-  | {state: 'flip-failed' | StampRefusal['state']};
+  // `isRerunNext`: the printed next step is a rerun, not a manual merge.
+  | {isRerunNext?: boolean; state: 'flip-failed' | StampRefusal['state']};
 
 const OUT_OF_SCOPE_DESCRIPTION = 'skipped: out of scope';
 
@@ -273,15 +274,16 @@ export const postOutOfScopeStamp = (
   const {branch, cwd, prefix, runner} = options;
 
   const stopPost = ({
-    nextStep = 'run the PR Merge Workflow on this pull request',
+    nextStep,
     reason,
     state,
   }: StampRefusal): OutOfScopeStampResult => {
     process.stderr.write(
-      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep}\n`
+      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep ?? 'run the PR Merge Workflow on this pull request'}\n`
     );
 
-    return {state};
+    // Only a rerun replaces the PR Merge Workflow as a next step.
+    return {isRerunNext: nextStep !== undefined, state};
   };
   const refusePost = (reason: string): OutOfScopeStampResult =>
     stopPost({reason, state: 'refused'});

@@ -365,6 +365,22 @@ assert_review_allowed() {
   assert_review_allowed || { echo "row fix fixed: not allowed"; return 1; }
 }
 
+@test "fix-commit on a sha no finding names is refused, and the merge stays denied for that commit" {
+  local label unnamed
+
+  out_of_scope_pull_request
+  plant_review ran "[$(finding_json fix fixed)]"
+  label="$(commit_after_review "wiki/page.md" "doc, folded" "docs: page")"
+  unnamed="$(git -C "$REPO" rev-parse HEAD)"
+
+  run bash "$MGF_REPO_ROOT/.gaia/scripts/pr-review-record.sh" fix-commit --run-folder "$REPO/.gaia/local/runs/feature" --sha "$unnamed"
+  [ "$status" -eq 1 ] || { echo "expected a refusal, got $status: $output"; return 1; }
+  grep -qF -- "no finding's fixed record names ${unnamed:0:12}" <<<"$output" || { echo "wrong reason: $output"; return 1; }
+
+  fresh_merge
+  assert_review_denied "BLOCKED: PR review: commits after the review on PR #12: ${label}"
+}
+
 # release_pull_request [<extra-path>]: a release commit on the feature branch
 # over a base that already holds the bookkeeping files, with the real
 # bookkeeping predicate installed beside them.
