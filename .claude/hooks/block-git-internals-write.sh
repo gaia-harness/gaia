@@ -61,5 +61,5 @@ jq -n --arg reason "Writing inside git's own directory ('$file_path') is denied:
     permissionDecision: "deny",
     permissionDecisionReason: $reason
   }
-}'
+}' || { printf "BLOCKED: writing inside git's own directory ('%s') is denied.\n" "$file_path" >&2; exit 2; }
 exit 0

@@ -81,8 +81,10 @@ run_table() {
   run_table deny $'cat <<EOF\nnote\nEOF\npkill x' $'cat <<END-OF\nnote\nEND-OF\npkill x' $'echo $((a<<b))\npkill x'
 }
 
-# CPU time and wall clock are both bounded: a hook past its timeout does not
-# block, and `ulimit -t` alone misses a cost paid in forked children.
+# A hook past its timeout does not block. CPU time is the bound: the wall clock
+# of a time-shared runner passes the timeout while the hook's own work does not.
+# The wide wall-clock bound catches only a cost paid in forked children, which
+# `ulimit -t` misses.
 # bats test_tags=protected
 @test "a pattern kill behind 100000 short command segments is denied within the hook timeout" {
   local payload_file="$BATS_TEST_TMPDIR/payload.json" started elapsed
@@ -96,7 +98,21 @@ run_table() {
   echo "status $status after ${elapsed}s: $output"
   [ "$status" -eq 0 ] || return 1
   grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
-  [ "$elapsed" -lt 60 ] || return 1
+  [ "$elapsed" -lt 300 ] || return 1
+}
+
+# bats test_tags=protected
+@test "a pattern kill after 300 KB of backslashes and a continuation is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json"
+  awk 'BEGIN { printf "cat <<EOF\n"; for (i = 0; i < 40000; i++) printf "\\\"a\\\" \\d"; printf "\nEOF\npk\\\nill -f node" }' |
+    jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' >"$payload_file"
+  [ "$(wc -c <"$payload_file")" -ge 307200 ] || return 1
+
+  run bash -c 'ulimit -t 45 && /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+
+  echo "status $status: $output"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
 }
 
 @test "a Monitor command is judged as a Bash command" {

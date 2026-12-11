@@ -239,6 +239,16 @@ assert_armed_bites() {
     'block-main-destructive-git|git push origin main' \
     'block-main-destructive-git|git push --force origin main' \
     'block-main-destructive-git|git reset --hard HEAD~1' \
+    'block-main-destructive-git|git config core.hooksPath /dev/null' \
+    "block-main-destructive-git|git config alias.x '!sh'" \
+    'block-main-destructive-git|git config --rename-section foo Alias' \
+    'block-main-destructive-git|git config set core.HooksPath /tmp/none' \
+    'block-main-destructive-git|git config core.hooksPath ""' \
+    'block-main-destructive-git|git config --unset core.hooksPath' \
+    'block-main-destructive-git|git config --remove-section Core' \
+    "block-main-destructive-git|git config --global Core.SshCommand 'ssh -i key'" \
+    'block-main-destructive-git|git config set core.editor vim' \
+    'block-main-destructive-git|git config include.path /tmp/config' \
     "block-main-destructive-git|git -c 'core.pager=sh' log"; do
     IFS='|' read -r hook value <<<"$row"
     write_payload Bash command "$value"
@@ -255,7 +265,14 @@ assert_armed_bites() {
     run bash -c 'bash "$0" "$1" </dev/null 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-' "$probe" "$limit"
     [ "$status" -ne 4 ] || isolated=1
   done
-  [ "$isolated" -eq 1 ] || { echo 'no limit breaks only the process substitution'; return 1; }
+  if [ "$isolated" -ne 1 ]; then
+    [ -z "$failures" ] || { echo "calls not refused:$failures"; return 1; }
+    # shellcheck disable=SC2016 # literal source text for the probed shell
+    [ "$(bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 4 ] ||
+      skip 'bash 3.2 on PATH: no limit breaks only the process substitution'
+    echo 'no limit breaks only the process substitution'
+    return 1
+  fi
 
   # shellcheck disable=SC2016 # literal source text for the armed shell
   printf '%s\n' 'set -T' \
@@ -276,6 +293,34 @@ assert_armed_bites() {
           failures="$failures"$'\n'"limit $limit armed at $arm, status $status: $value"
       done
     done
+  done
+
+  echo "calls not refused:$failures"
+  [ -z "$failures" ] || return 1
+}
+
+# The stub fails only `jq -n`, the call that prints a deny decision.
+# bats test_tags=protected
+@test "a denied call is still refused when jq cannot print the decision" {
+  local stub_directory="$BATS_TEST_TMPDIR/stub" row hook value failures=''
+  mkdir -p "$stub_directory"
+  printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && exit 1' "exec '$(command -v jq)' \"\$@\"" >"$stub_directory/jq"
+  chmod +x "$stub_directory/jq"
+
+  # The main thread's call, so no sub-agent rule answers first.
+  PAYLOAD_AGENT=''
+  # <hook>|<denied command>
+  for row in \
+    'block-rm-rf|rm -rf /' \
+    'block-no-verify|git commit --no-verify -m x' \
+    'block-pattern-kill|pkill -f node' \
+    'block-main-destructive-git|git push origin main' \
+    'block-fork-pr-checkout|gh pr checkout'; do
+    IFS='|' read -r hook value <<<"$row"
+    write_payload Bash command "$value"
+    run env PATH="$stub_directory:$PATH" bash -c '"$0" "$1" <"$2"' bash "$HOOKS/$hook.sh" "$PAYLOAD_FILE"
+    [ "$status" -eq 2 ] && grep -qF 'BLOCKED' <<<"$output" ||
+      failures="$failures"$'\n'"status $status output $output: $row"
   done
 
   echo "calls not refused:$failures"

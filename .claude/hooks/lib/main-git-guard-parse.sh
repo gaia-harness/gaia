@@ -14,7 +14,7 @@ deny() {
       permissionDecision: "deny",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
   exit 0
 }
 

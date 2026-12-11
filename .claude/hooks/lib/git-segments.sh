@@ -2,8 +2,10 @@
 # Segment helpers the git deny guards share, block-no-verify.sh and
 # block-main-destructive-git.sh; block-pattern-kill.sh and
 # block-sensitive-read.sh read their command word through
-# gaia_segment_command_word_set too. Sourced, never executed; defines functions
-# and does no work at source time. Bash 3.2 compatible.
+# gaia_segment_command_word_set too, and block-rm-rf.sh with
+# block-pattern-kill.sh strip bytes through gaia_delete_matches_set. Sourced,
+# never executed; defines functions and does no work at source time. Bash 3.2
+# compatible.
 #
 # It owns the two derivations a widening must reach in both guards at once, so
 # a gap closed in one cannot stay open in the other. The per-segment loop, the
@@ -12,6 +14,28 @@
 
 [ -n "${GAIA_GIT_SEGMENTS_SH:-}" ] && return 0
 GAIA_GIT_SEGMENTS_SH=1
+
+# gaia_delete_matches_set <text> <pattern>: set GAIA_DELETE_RESULT to
+# ${text//pattern/}, for a pattern that is one byte or a backslash and the byte
+# after it. Used instead of that expansion, whose cost in bash 3.2 grows with
+# matches times length: a hook past its timeout does not block. A trailing
+# backslash is carried into the next chunk, so a pair is not split.
+gaia_delete_matches_set() {
+  local text=$1 pattern=$2 carry='' block chunk piece offset chunk_offset length=${#1}
+  GAIA_DELETE_RESULT=''
+  for ((offset = 0; offset < length; offset += 4096)); do
+    block=${text:offset:4096}
+    piece=''
+    for ((chunk_offset = 0; chunk_offset < ${#block}; chunk_offset += 256)); do
+      chunk=$carry${block:chunk_offset:256}
+      carry=''
+      case $chunk in *\\) carry=\\ chunk=${chunk%?} ;; esac
+      piece+=${chunk//$pattern/}
+    done
+    GAIA_DELETE_RESULT+=$piece
+  done
+  GAIA_DELETE_RESULT+=${carry//$pattern/}
+}
 
 # gaia_collapsed_substitutions <text>: print the command once more with every
 # `$( … )` span replaced by a single placeholder word, and print nothing when

@@ -284,6 +284,50 @@ EOF
   grep -qF 'BLOCKED: block-fork-pr-checkout.sh cannot load lib/hook-payload.sh' <<<"$output"
 }
 
+# A hook past its timeout does not block. CPU time is the bound, and the wide
+# wall-clock bound catches a cost paid in forked children, which `ulimit -t`
+# misses.
+# bats test_tags=protected
+@test "a fork checkout behind 300 KB of text is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
+  local started elapsed
+  awk 'BEGIN { for (i = 0; i < 40000; i++) printf "echo a; "; printf "gh pr checkout 34" }' >"$command_file"
+  [ "$(wc -c <"$command_file")" -ge 307200 ] || return 1
+  jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
+
+  started=$SECONDS
+  run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \
+    "$BATS_TEST_TMPDIR" "$HOOK" "$payload_file"
+  elapsed=$((SECONDS - started))
+
+  echo "status $status after ${elapsed}s: $output"
+  assert_denied_by_json
+  [ "$elapsed" -lt 300 ] || return 1
+}
+
+# A substitution that cannot get its pipe returns 1 and prints nothing, the
+# status of a same-repository pull request. The staged library stands in for it.
+# bats test_tags=protected
+@test "a pull request checkout is denied when the fork check substitution prints nothing" {
+  local scratch_hooks="$BATS_TEST_TMPDIR/scratch-hooks" command_text
+  mkdir -p "$scratch_hooks"
+  cp -R "$REPO_ROOT/.claude/hooks/." "$scratch_hooks/"
+  printf '\ngaia_cross_repo_deny_reason() { exit 1; }\n' >>"$scratch_hooks/lib/cross-repo-refusal.sh"
+  # Pull request 12 is not a fork, so only the missing result can refuse it.
+  local rows=(
+    'gh pr checkout 34'
+    'gh pr checkout 12'
+    'git fetch origin pull/12/head:pr-12'
+  )
+
+  for command_text in "${rows[@]}"; do
+    echo "case: $command_text"
+    run_guard "$command_text" "$scratch_hooks/block-fork-pr-checkout.sh"
+    assert_denied_by_json
+    reason | grep -qF -- 'could not run'
+  done
+}
+
 # `ulimit -f 0` with XFSZ ignored fails every file write while pipes keep
 # working, and BASH_COMPAT=50 makes bash 5 back a heredoc with a temp file as
 # 3.2 does. The limit is armed from BASH_ENV after the payload read: a limit in

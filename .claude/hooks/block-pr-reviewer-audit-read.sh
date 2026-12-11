@@ -104,7 +104,7 @@ deny() {
       permissionDecision: "deny",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || { printf 'BLOCKED: pr-reviewer may not %s audit state: %s. %s\n' "$action" "$1" "$advice" >&2; exit 2; }
   exit 0
 }
 

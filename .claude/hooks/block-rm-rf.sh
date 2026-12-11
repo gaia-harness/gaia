@@ -264,7 +264,7 @@ deny() {
       permissionDecision: "deny",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
   exit 0
 }
 
@@ -432,7 +432,16 @@ main() {
   # fragments that match no pattern, which is the bypass rather than the fix. The
   # space that already precedes a normal continuation's backslash is what keeps
   # the token boundary in the idiomatic case, so nothing is lost here.
-  command=${command//\\$'\n'/}
+  set +e
+  # shellcheck source=lib/git-segments.sh
+  [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/git-segments.sh" ] && . "$_jq_library_directory/git-segments.sh" 2>/dev/null
+  set -e
+  if ! type gaia_delete_matches_set >/dev/null 2>&1; then
+    printf 'BLOCKED: block-rm-rf.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+    exit 2
+  fi
+  gaia_delete_matches_set "$command" $'\\\\\n'
+  command=$GAIA_DELETE_RESULT
 
   # Only pay for the character walk when it could change an outcome. This hook runs
   # on EVERY Bash call, and the walk is O(n) bash over the command string, so a long
@@ -557,6 +566,8 @@ main() {
   [[ "$temporary_root" == /tmp || "$temporary_root" == /tmp/* ]] && temporary_root_alias="/private$temporary_root"
   [[ -n "$user_id" ]] && scratchpad_hint="${temporary_root%/}/claude-$user_id/*/scratchpad/*"
 
+  local quote_pattern="[\\\\\"']"
+
   # The loop runs in the current shell, so deny()'s exit is the hook's exit
   # rather than a subshell's.
   for rm_segment in ${rm_segments[@]+"${rm_segments[@]}"}; do
@@ -602,7 +613,8 @@ main() {
     # `rm -f` rather than claiming a recursive removal nobody asked for.
     flags_given=''
     for ((i = 1; i < ${#tokens[@]}; i++)); do
-      token=${tokens[i]//[\"\'\\]/}
+      gaia_delete_matches_set "${tokens[i]}" "$quote_pattern"
+      token=$GAIA_DELETE_RESULT
       # A bare `--` ends option parsing. Only flag-shaped words count (a dash and
       # letters, or a long option), so a dashed number or value in quoted prose stays
       # out of the label. A dash-and-letters word in that prose still counts; the cost
@@ -629,13 +641,12 @@ main() {
       # covers `rm -rf "$HOME"/projects`, where the quotes sit mid-token. A path
       # whose real name contains a quote character is not a case worth protecting
       # here: the cost is a false deny, which fails safe.
-      token=${token//\"/}
-      token=${token//\'/}
       # Backslash goes for the same reason, and it is the same defect: bash strips
       # a backslash before an ordinary character, so `\/` reassembles into `/` and
       # hands root to rm while matching no pattern here. Stripping quotes but not
       # escapes would be half a fix.
-      token=${token//\\/}
+      gaia_delete_matches_set "$token" "$quote_pattern"
+      token=$GAIA_DELETE_RESULT
       [[ -n "$token" ]] || continue
 
       # `$PWD` spells the cwd, so `$PWD/.git` IS `.git` and a bare `$PWD` IS `.`.

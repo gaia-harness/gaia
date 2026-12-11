@@ -61,7 +61,7 @@ deny() {
       permissionDecision: "deny",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
   exit 0
 }
 
@@ -130,7 +130,9 @@ fi
 # gaia_matches <pattern> <text>: set GAIA_MATCHES to every non-overlapping match,
 # line by line, as `grep -oE` lists them.
 gaia_matches() {
-  local pattern="$1" rest anchor_guard line
+  # The last group takes what follows the match. Stripping the match off with
+  # `#` instead tries every prefix, which grows with the square of its offset.
+  local pattern="($1)(.*)" rest anchor_guard line
   local -a lines
   GAIA_MATCHES=()
   set -f
@@ -143,9 +145,8 @@ gaia_matches() {
     rest=$line
     anchor_guard=''
     while [[ "$anchor_guard$rest" =~ $pattern ]]; do
-      GAIA_MATCHES+=("${BASH_REMATCH[0]}")
-      rest="$anchor_guard$rest"
-      rest=${rest#*"${BASH_REMATCH[0]}"}
+      GAIA_MATCHES+=("${BASH_REMATCH[1]}")
+      rest=${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}
       # The remainder is not a line start, so `^` must not match ahead of it.
       anchor_guard='x'
     done
@@ -263,12 +264,20 @@ checked=' '
 for pr_number in ${pr_numbers[@]+"${pr_numbers[@]}"}; do
   case "$checked" in *" $pr_number "*) continue ;; esac
   checked="${checked}${pr_number} "
-  if fork_reason=$(gaia_cross_repo_deny_reason "$pr_number" '' \
-    "Fork pull request checkout guard: pull request ${pr_number}. " \
-    "Fork pull request checkout guard: cannot tell whether pull request ${pr_number}" \
-    "so it denies rather than let a fork's head into this checkout. Check gh (gh auth status, the network) and retry."); then
-    deny "$fork_reason"
-  fi
+  # The status travels in the output: a substitution that cannot get its pipe or
+  # fork returns 1, the same status as "not a fork", but prints nothing.
+  fork_answer=$(
+    gaia_cross_repo_deny_reason "$pr_number" '' \
+      "Fork pull request checkout guard: pull request ${pr_number}. " \
+      "Fork pull request checkout guard: cannot tell whether pull request ${pr_number}" \
+      "so it denies rather than let a fork's head into this checkout. Check gh (gh auth status, the network) and retry."
+    printf '\nstatus:%s' "$?"
+  )
+  case "$fork_answer" in
+    *$'\nstatus:1') ;;
+    *$'\nstatus:0') deny "${fork_answer%$'\nstatus:0'}" ;;
+    *) deny "Fork pull request checkout guard: the fork check for pull request ${pr_number} could not run, so it denies rather than let a fork's head into this checkout. Retry the call." ;;
+  esac
 done
 
 exit 0

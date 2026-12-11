@@ -70,17 +70,14 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
 fi
 gaia_hook_payload_read_or_refuse "$payload" block-pattern-kill.sh
 
-# Splice backslash-newline continuations, which bash removes before reading words.
-command_line=${GAIA_HOOK_COMMAND//\\$'\n'/}
-
 shopt -s nocasematch
-# Fast path, forking nothing: every denied form spells `kill` once quote and
-# backslash bytes are dropped, and this hook runs on every Bash call. A regex,
-# not a strip of those bytes: bash 3.2's `${command//...}` grows with the square
-# of the command's length.
-quotes="[\\\"']*"
+# Fast path, forking nothing: every denied form spells `kill` once quote,
+# backslash and newline bytes are dropped, and this hook runs on every Bash
+# call. A regex, not a strip of those bytes: bash 3.2's `${command//...}` grows
+# with matches times length.
+quotes="[\\\"'"$'\n'"]*"
 kill_pattern="k${quotes}i${quotes}l${quotes}l"
-[[ "$command_line" =~ $kill_pattern ]] || exit 0
+[[ "$GAIA_HOOK_COMMAND" =~ $kill_pattern ]] || exit 0
 
 set +e
 # shellcheck source=lib/git-segments.sh
@@ -91,6 +88,11 @@ if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
   exit 2
 fi
 
+# Splice backslash-newline continuations, which bash removes before reading words.
+gaia_delete_matches_set "$GAIA_HOOK_COMMAND" $'\\\\\n'
+command_line=$GAIA_DELETE_RESULT
+
+# A jq that cannot run prints no decision, so the refusal falls to exit 2.
 deny() {
   jq -n --arg reason "$1" '{
     hookSpecificOutput: {
@@ -98,9 +100,11 @@ deny() {
       permissionDecision: "deny",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
   exit 0
 }
+
+quote_pattern="[\\\\\"']"
 
 allowed_alternative="Kill only a process you started: kill <pid> with the PID you launched (\$! after a background start), or stop your own background task with TaskStop. Bound a run that may hang up front with a timeout instead of killing it afterwards. Rule: .claude/rules/no-pattern-kill.md."
 
@@ -108,8 +112,11 @@ allowed_alternative="Kill only a process you started: kill <pid> with the PID yo
 # directory dropped. A variable, not stdout: a fork per segment fails or outruns
 # the hook timeout, and neither blocks the call.
 resolve_word() {
-  resolved=${1//[\\\"\']/}
-  resolved=${resolved##*/}
+  gaia_delete_matches_set "$1" "$quote_pattern"
+  # A regex, not `##*/`: bash 3.2 takes minutes on a long word with an early or
+  # no slash.
+  [[ "$GAIA_DELETE_RESULT" =~ ^(.*/)?([^/]*)$ ]]
+  resolved=${BASH_REMATCH[2]}
 }
 
 # Drop each heredoc body (the lines after a <<WORD, <<-WORD or quoted-delimiter
@@ -221,7 +228,8 @@ for segment in ${segments[@]+"${segments[@]}"}; do
         kill_index=$((kill_index + 1))
       fi
       while [ "$kill_index" -lt "$kill_count" ]; do
-        kill_operand=${kill_words[$kill_index]//[\\\"\']/}
+        gaia_delete_matches_set "${kill_words[$kill_index]}" "$quote_pattern"
+        kill_operand=$GAIA_DELETE_RESULT
         if [ "$kill_operand" = "-1" ] || [ "$kill_operand" = "0" ]; then
           deny "Pattern kill denied: 'kill $kill_operand' signals every process the user owns (-1) or the whole process group (0), so it also stops other sessions' and worktrees' processes. $allowed_alternative"
         fi

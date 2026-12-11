@@ -97,11 +97,13 @@ gaia_git_config_key_class() {
 # GAIA_GIT_COMMAND_CONFIG_KEYS can live in <section>, so renaming another section to it can create one
 # (`git config --rename-section foo alias` turns `foo.x` into an alias).
 gaia_git_config_section_runs_command() {
-  local section pattern
-  section=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-  section="${section%%.*}"
+  local section="${1%%.*}" pattern restore_case='-u' found=1
+  # Case is ignored without a `tr` fork, as gaia_git_config_key_class_set does.
+  if shopt -q nocasematch; then restore_case='-s'; fi
+  shopt -s nocasematch
   for pattern in ${GAIA_GIT_COMMAND_CONFIG_KEYS[@]+"${GAIA_GIT_COMMAND_CONFIG_KEYS[@]}"}; do
-    [ "${pattern%%.*}" = "$section" ] && return 0
+    if [[ ${pattern%%.*} == "$section" ]]; then found=0; break; fi
   done
-  return 1
+  shopt "$restore_case" nocasematch
+  return "$found"
 }

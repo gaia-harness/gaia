@@ -139,7 +139,7 @@ if [ "$_verb_arming_ok" -ne 1 ]; then
       permissionDecision: "deny",
       permissionDecisionReason: $r
     }
-  }'
+  }' || { printf 'BLOCKED: Worthiness presence gate: cannot load .claude/hooks/lib/verb-arming.sh.\n' >&2; exit 2; }
   exit 0
 fi
 
@@ -245,7 +245,7 @@ deny_with_reason() {
       permissionDecision: "deny",
       permissionDecisionReason: $r
     }
-  }'
+  }' || { printf 'BLOCKED: %s\n' "$1" >&2; exit 2; }
   exit 0
 }
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/gaia-packages.sh" ] && . "$_hook_library_directory/gaia-packages.sh"
@@ -369,6 +369,6 @@ jq -n --arg r "$reason" '{
     permissionDecision: "deny",
     permissionDecisionReason: $r
   }
-}'
+}' || { printf 'BLOCKED: %s\n' "$reason" >&2; exit 2; }
 
 exit 0

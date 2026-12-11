@@ -82,7 +82,7 @@ if [[ -n "$file_path" ]]; then
         permissionDecision: "deny",
         permissionDecisionReason: $reason
       }
-    }'
+    }' || { printf "BLOCKED: writes to '%s' are forbidden.\n" "$file_path" >&2; exit 2; }
     exit 0
   fi
 fi
@@ -104,7 +104,7 @@ deny() {
       permissionDecision: "deny",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || { printf '%s\n' "$1" >&2; exit 2; }
   exit 0
 }
 
