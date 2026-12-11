@@ -93,7 +93,12 @@ ask() {
       permissionDecision: "ask",
       permissionDecisionReason: $reason
     }
-  }'
+  }' || {
+    # A jq that cannot print leaves no decision, and any exit other than 2 lets
+    # the write through unprompted.
+    printf 'BLOCKED: block-settings-write.sh could not print its confirmation for this settings.json write. Retry the call; if it is refused again, stop and report it.\n' >&2
+    exit 2
+  }
   exit 0
 }
 

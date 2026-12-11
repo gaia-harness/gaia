@@ -164,7 +164,12 @@ stash_rule_reason() {
   esac
   _stash_git "$directory" rev-parse -q --verify refs/stash >/dev/null 2>&1 || return 0
   branch=$(_stash_git "$directory" symbolic-ref --short -q HEAD 2>/dev/null) || return 0
-  listing=$(_stash_git "$directory" log -g --format=%s refs/stash 2>/dev/null) || listing=""
+  # An unreadable stack is refused, not read as empty: an empty listing compares
+  # no entry and lets the pop take another branch's.
+  if ! listing=$(_stash_git "$directory" log -g --format=%s refs/stash 2>/dev/null); then
+    _stash_deny "'git stash $verb' follows another stash command in this one command, which shifts the indexes it was checked against, and the stash stack could not be read. Run each stash command separately so the stack is re-read between them, or name the entry by its full hash."
+    return 0
+  fi
   _stash_remaining=$listing _stash_spent=0
   while _stash_next_line; do
     line=$_stash_line

@@ -690,6 +690,24 @@ long_words() {
   grep -qF -- "non-placeholder secret assignment: 'B_KEY=hunter2value'" <<<"$output" || return 1
 }
 
+# long_run <unit>: about a megabyte of <unit> repeated.
+long_run() {
+  local filler="$1"
+  while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
+  printf '%s' "$filler"
+}
+
+# bats test_tags=protected
+@test "a secret assignment behind a megabyte run of spaces, semicolons or ampersand pairs is denied inside the hook timeout" {
+  local unit
+  for unit in ' ' ';' '; ' '&&' ';;'; do
+    run_large_write 'src/config.sh' < <(printf '%s%s' "$(long_run "$unit")" 'B_KEY=hunter2value')
+    echo "separator '$unit': status=$status"
+    [ "$status" -eq 0 ] || return 1
+    grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+  done
+}
+
 # bats test_tags=protected
 @test "a write to a dotenv path is denied when basename fails" {
   local stub_directory="$BATS_TEST_TMPDIR/basename-stub" payload
@@ -701,4 +719,11 @@ long_words() {
   run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK_ABSOLUTE_PATH"
   [ "$status" -eq 0 ] || return 1
   grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+}
+
+# A payload the shared reader cannot parse is refused, never allowed.
+@test "a payload that is not JSON is refused with exit 2 and a BLOCKED reason" {
+  invoke_hook 'not json at all' "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 2 ] || return 1
+  [[ "$output" == *"BLOCKED: block-secrets-write.sh cannot read this call's hook payload"* ]]
 }

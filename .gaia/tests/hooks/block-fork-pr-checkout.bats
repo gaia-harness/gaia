@@ -107,7 +107,17 @@ assert_gh_asked_about() {
   local rows=(
     'gh pr checkout 12 --repo other/repo|names another repository (--repo)'
     'gh pr checkout 12 -R other/repo|names another repository (-R)'
+    'gh pr checkout 12 \-R other/repo|names another repository (-R)'
+    'gh pr checkout 12 -\R other/repo|names another repository (-R)'
+    'gh pr checkout 12 \--repo other/repo|names another repository (--repo)'
+    'gh pr checkout 12 --re\po other/repo|names another repository (--repo)'
+    'gh pr checkout \-R other/repo 12|names another repository (-R)'
+    'gh pr checkout 12 \--repo=other/repo|names another repository (--repo=other/repo)'
   )
+  for command_text in 'gh \-R other/repo pr checkout 12' 'gh -\R other/repo pr checkout 12' \
+    'gh \--repo other/repo pr checkout 12' 'gh --re\po=other/repo pr checkout 12'; do
+    rows+=("$command_text|a repository flag before the subcommand")
+  done
   for command_text in 'gh -R other/repo pr checkout 12' 'gh --repo other/repo pr checkout 12' \
     'gh --repo=other/repo pr checkout 12' 'gh pr -R other/repo checkout 12' \
     'gh pr --repo other/repo checkout 12' 'gh pr checkout 5 && gh -R other/repo pr checkout 12' \

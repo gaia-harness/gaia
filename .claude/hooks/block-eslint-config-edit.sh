@@ -106,5 +106,10 @@ jq -n --arg reason "CONFIRM: this hook asks on the filename alone, whatever the 
     permissionDecision: "ask",
     permissionDecisionReason: $reason
   }
-}'
+}' || {
+  # A jq that cannot print leaves no decision, and a hook that exits with any
+  # other status lets the edit through unprompted; exit 2 blocks it.
+  printf 'BLOCKED: block-eslint-config-edit.sh could not print its confirmation for %s. Retry the call; if it is refused again, stop and report it.\n' "$file_path" >&2
+  exit 2
+}
 exit 0

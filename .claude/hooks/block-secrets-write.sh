@@ -69,7 +69,10 @@ file_path=$GAIA_HOOK_FILE_PATH
 is_env_example=0
 if [[ -n "$file_path" ]]; then
   # No process: a failed `basename` would end the hook with a non-blocking status.
-  dotenv_base=${file_path##*/}
+  # A regex, not `##*/`: bash 3.2's longest-prefix strip takes minutes on a long
+  # name with an early or no slash. Trailing slashes come off, as `basename` does.
+  dotenv_base=''
+  if [[ "$file_path" =~ ^(.*/)?([^/]+)/*$ ]]; then dotenv_base=${BASH_REMATCH[2]}; fi
   is_dotenv=0
   shopt -s nocasematch
   [[ "$dotenv_base" == ".env.example" ]] && is_env_example=1
@@ -155,117 +158,38 @@ quoted_line_limit=200
 # bash, and a group that only accepts the bare keyword takes exactly those lines
 # back out of the scan, which is the failure recognizing the keywords exists to
 # close. `typeset` is bash's synonym for `declare` and belongs with the others.
-name_re='^[[:space:]]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*)?[A-Za-z_][A-Za-z0-9_]*(_TOKEN|_SECRET|_KEY|_PASSWORD)[[:space:]]*='
-
-# Everything run once per matching line matches in bash, and trim_value returns
-# through a variable: a command substitution, grep or sed per line adds
-# processes, and a hook that outruns its timeout does not block.
-surrounding_space_pattern='^[[:space:]]*(.*[^[:space:]])?[[:space:]]*$'
-double_quoted_pattern='^"(.*)"$'
-single_quoted_pattern="^'(.*)'\$"
-
-# Strip surrounding whitespace, then one matched pair of surrounding quotes,
-# into trimmed_value. A pattern that cannot match leaves the text as it was,
-# never empty, since an empty value is allowed. Each regex runs only when its
-# glob says the regex could change the value: bash compiles a regex on every
-# `=~`, so on Linux each one costs several times a glob test.
-trim_value() {
-  trimmed_value=$1
-  if [[ "$trimmed_value" == [[:space:]]* || "$trimmed_value" == *[[:space:]] ]] && [[ "$trimmed_value" =~ $surrounding_space_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
-  if [[ "$trimmed_value" == \"*\" ]] && [[ "$trimmed_value" =~ $double_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
-  if [[ "$trimmed_value" == \'*\' ]] && [[ "$trimmed_value" =~ $single_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
-}
-
-# secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
-# mixing letters and digits. Prose does not take that shape. Its honest limit:
-# an all-letter secret clears it, and so does anything under 13 characters.
-# A run of 13+ mixing both classes is exactly a 13-character window holding a
-# letter next to a digit, so one pattern covers it: one branch per position of
-# that pair. No loop over the text, since a loop that re-copies it each pass
-# runs past the hook timeout, and a hook past its timeout does not block.
-secret_shaped_pattern=''
-for pair_offset in 0 1 2 3 4 5 6 7 8 9 10 11; do
-  secret_shaped_pattern+="${secret_shaped_pattern:+|}[A-Za-z0-9]{$pair_offset}([0-9][A-Za-z]|[A-Za-z][0-9])[A-Za-z0-9]{$((11 - pair_offset))}"
-done
-# The bare pair first: that small pattern compiles in a fraction of the time
-# the full one does, and most text holds no letter next to a digit.
-letter_digit_pair_pattern='[0-9][A-Za-z]|[A-Za-z][0-9]'
-secret_shaped() {
-  [[ "$1" =~ $letter_digit_pair_pattern ]] && [[ "$1" =~ $secret_shaped_pattern ]]
-}
-
-# The placeholder shapes match case-insensitively, by nocasematch switched on
-# for that one match only, so value_allowed's literal list stays case-sensitive.
-placeholder_pattern='^\$\{[A-Za-z_][A-Za-z0-9_]*\}$|^\$[A-Za-z_][A-Za-z0-9_]*$|^\$\([^)]+\)$|^<.+>$|^(your|fake|dummy)[-_]|^example'
-reference_pattern='^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$'
-
-# value_allowed <value>: 0 when the value carries no literal secret. Every arm
-# is a shape heuristic, not a proof. The your-/fake-/dummy-/example prefix
-# arms match the start of the value and admit any tail; the other arms match
-# the whole value.
 #
-# `$(mint_key)` and `$(echo <a-literal-secret>)` are the same shape, so the
-# substitution arm admits both; separating them needs reading the command, and
-# this allowlist does not claim to.
-value_allowed() {
-  local candidate_value="$1" is_placeholder=0
-  if [ -z "$candidate_value" ]; then
-    return 0
-  fi
-  case "$candidate_value" in
-    x|xx|xxx|xxxx|changeme|CHANGEME|REPLACE_ME|TODO|PLACEHOLDER|placeholder)
-      return 0 ;;
-  esac
-  shopt -s nocasematch
-  if [[ "$candidate_value" =~ $placeholder_pattern ]]; then is_placeholder=1; fi
-  shopt -u nocasematch
-  if [ "$is_placeholder" -eq 1 ]; then
-    return 0
-  fi
-  # A shell declaration (`export FOO_KEY=…`) reaches this rule too, and those
-  # values are variable references far more often than dotenv literals are.
-  # The bare-identifier arm above admits none of the ordinary expansion forms,
-  # so these whole-value shapes are allowed alongside it: a positional in
-  # either spelling (`$1`, `${1}`), an expansion whose operand is EMPTY
-  # (`${VAR:-}`, `${VAR:?}`), a value that is nothing but braced references
-  # (`${A}${B}`), and an expansion followed by a path (`${ROOT}/dev.pem`).
-  #
-  # Each is anchored end to end, and the operand arm requires the operand to be
-  # empty rather than merely short: a default value is exactly where a real
-  # secret lands, and no shape test tells `${K:-550e8400-e29b-41d4-a716-…}`
-  # from a legitimate one, because a segmented secret has the same structure a
-  # placeholder does. The all-references arm needs no bound at all, since a
-  # value made only of references contains no literal to hide one in.
-  #
-  # The path arm bounds each segment. Requiring the literal to open with `/` or
-  # `.` bounds only where the tail starts, not how long it runs, so on its own
-  # the separator would unlock the whole character set a secret is written in:
-  # `${X}/sk-live-…` is one segment, not a path. Bounding each segment keeps
-  # `${ROOT}/dev.pem` and drops the secret.
-  #
-  # These deliberately do NOT match a value containing `$(…)`. A reference
-  # inside a substitution body would otherwise re-open the splice bypass the
-  # `$(…)` arm above exists to close, since `$(echo ${X})<secret>` contains a
-  # reference like any other.
-  if [[ "$candidate_value" =~ $reference_pattern ]]; then
-    return 0
-  fi
-  return 1
-}
+# Statement separators may stand ahead of the name: `; B_KEY=…` or `&& B_KEY=…`
+# runs the assignment as surely as a line that begins with it, so a line is not
+# let past by opening with them.
+name_re='^[[:space:];&|]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*)?[A-Za-z_][A-Za-z0-9_]*(_TOKEN|_SECRET|_KEY|_PASSWORD)[[:space:]]*='
 
-# The assignment lines both branches below judge.
+# The value judgement (after_equals, trim_value, secret_shaped, value_allowed).
+# shellcheck source=lib/secret-value-allowlist.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/secret-value-allowlist.sh" ] && . "$_jq_library_directory/secret-value-allowlist.sh" 2>/dev/null
+if ! type value_allowed >/dev/null 2>&1 || ! type secret_shaped >/dev/null 2>&1 || ! type trim_value >/dev/null 2>&1 || ! type after_equals >/dev/null 2>&1; then
+  printf 'BLOCKED: block-secrets-write.sh cannot load lib/secret-value-allowlist.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+
+# The assignment lines both branches below judge. grep only answers whether any
+# line matches, so its status is the one the other scans carry; the lines
+# themselves are selected in the shell, because a capture whose inner pipe cannot
+# be created reads as "no match", which no status can tell apart from a real one.
+# `set -f` stays on to the end of the hook.
 scan_status=2
-assignment_lines=''
-{ assignment_lines=$(grep -E "$name_re"); scan_status=$?; } < <(printf '%s\n' "$content") || true
+{ grep -Eq "$name_re"; scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
-
-# Split in the shell: a loop fed by a here-string or a process substitution that
-# cannot be created reads no line. `set -f` stays on to the end of the hook.
 set -f
 IFS=$'\n'
 # shellcheck disable=SC2206 # split into lines on purpose
-assignments=($assignment_lines)
+content_lines=($content)
 unset IFS
+assignments=()
+for line in ${content_lines[@]+"${content_lines[@]}"}; do
+  case "$line" in *=*) ;; *) continue ;; esac
+  if [[ "$line" =~ $name_re ]]; then assignments+=("$line"); fi
+done
 
 # `.env.example` is judged by SHAPE alone, skipping the placeholder allowlist
 # below: a committed file whose purpose is placeholders, so the allowlist
@@ -286,12 +210,36 @@ unset IFS
 # dotenv path deny above refuses them).
 if [ "$is_env_example" -eq 1 ]; then
   for line in ${assignments[@]+"${assignments[@]}"}; do
-    if secret_shaped "${line#*=}"; then
+    after_equals "$line"
+    # shellcheck disable=SC2154 # set by lib/secret-value-allowlist.sh
+    if secret_shaped "$after_equals_value"; then
       deny "BLOCKED: write assigns secret-shaped material in .env.example: '${line:0:quoted_line_limit}'. That file carries placeholders; keep the real value in a gitignored .env."
     fi
   done
   exit 0
 fi
+
+# collapse_separators <text>: separated_tail is <text> with each `||` and `&&`
+# turned into `;`. Chunked, because bash 3.2's pattern substitution grows with
+# matches times length and a hook past its timeout does not block; a `|` or `&`
+# ending a chunk is carried into the next so a pair is not split.
+collapse_separators() {
+  local text=$1 carry='' block chunk piece offset chunk_offset length=${#1}
+  separated_tail=''
+  for ((offset = 0; offset < length; offset += 4096)); do
+    block=${text:offset:4096}
+    piece=''
+    for ((chunk_offset = 0; chunk_offset < ${#block}; chunk_offset += 256)); do
+      chunk=$carry${block:chunk_offset:256}
+      carry=''
+      case $chunk in *'|' | *'&') carry=${chunk: -1} chunk=${chunk%?} ;; esac
+      chunk=${chunk//'||'/;}
+      piece+=${chunk//'&&'/;}
+    done
+    separated_tail+=$piece
+  done
+  separated_tail+=$carry
+}
 
 # A tail opens at a separator preceded by whitespace; group 1 is the separator.
 tail_pattern='[[:space:]]+(#|[|][|]|&&|;).*$'
@@ -299,7 +247,8 @@ comment_pattern='[[:space:]]+#.*$'
 statement_pattern='[[:space:]]+([|][|]|&&|;).*$'
 
 for line in ${assignments[@]+"${assignments[@]}"}; do
-  rest=${line#*=}
+  after_equals "$line"
+  rest=$after_equals_value
 
   # Judge the value UNTRIMMED first, and only fall through to the tail handling
   # when nothing matches. A `;`, `&&`, `||`, or `#` can sit INSIDE the value
@@ -311,6 +260,7 @@ for line in ${assignments[@]+"${assignments[@]}"}; do
   # the untrimmed judgement first is what bounds the strip: it can turn a deny
   # into an allow, never an allow into a deny.
   trim_value "$rest"
+  # shellcheck disable=SC2154 # set by lib/secret-value-allowlist.sh
   if value_allowed "$trimmed_value"; then
     continue
   fi
@@ -345,16 +295,19 @@ for line in ${assignments[@]+"${assignments[@]}"}; do
       #
       # The operators collapse to `;`, then the shell splits on it; globbing is
       # already off.
-      separated_tail=${tail//'||'/;}
-      separated_tail=${separated_tail//'&&'/;}
+      collapse_separators "$tail"
       IFS=';'
       # shellcheck disable=SC2206 # split at the separators on purpose
       fragments=($separated_tail)
       unset IFS
       for frag in ${fragments[@]+"${fragments[@]}"}; do
+        # The glob first: a long run of separators leaves a fragment per pair,
+        # and a regex per empty one outruns the hook timeout.
+        case "$frag" in *=*) ;; *) continue ;; esac
         [[ "$frag" =~ $name_re ]] || continue
         tail_has_assignment=1
-        trim_value "${frag#*=}"
+        after_equals "$frag"
+        trim_value "$after_equals_value"
         if ! value_allowed "$trimmed_value"; then
           deny "BLOCKED: write parks a secret assignment after a shell separator: '${line:0:quoted_line_limit}'. Use environment variables / .env (gitignored), not committed source."
         fi
@@ -370,8 +323,10 @@ for line in ${assignments[@]+"${assignments[@]}"}; do
   # Now the value itself, with the tail off. The comment separator has to be
   # preceded by whitespace so a `#` inside the value itself is not read as one.
   assigned_value=$rest
-  if [[ "$assigned_value" =~ $comment_pattern ]]; then assigned_value=${assigned_value%"${BASH_REMATCH[0]}"}; fi
-  if [[ "$assigned_value" =~ $statement_pattern ]]; then assigned_value=${assigned_value%"${BASH_REMATCH[0]}"}; fi
+  # Each match runs to the end of the value, so the strip is a slice by length:
+  # bash 3.2's `%` with a long literal pattern grows with the square of it.
+  if [[ "$assigned_value" =~ $comment_pattern ]]; then assigned_value=${assigned_value:0:$((${#assigned_value} - ${#BASH_REMATCH[0]}))}; fi
+  if [[ "$assigned_value" =~ $statement_pattern ]]; then assigned_value=${assigned_value:0:$((${#assigned_value} - ${#BASH_REMATCH[0]}))}; fi
   trim_value "$assigned_value"
   if value_allowed "$trimmed_value"; then
     continue

@@ -28,8 +28,8 @@
 # What this guard covers:
 #   - the Read tool against .env and any variant (.env.local, .env.production,
 #     .env.<anything>), excluding the committed .env.example placeholder, and
-#     against secret paths: a basename ending .key or .pem, a basename
-#     containing "credential" (case-insensitive) unless it is a TypeScript
+#     against secret paths, in any capitalization: a basename ending .key or
+#     .pem, a basename containing "credential" unless it is a TypeScript
 #     file, and any path under a directory named secrets;
 #   - the Grep tool's `path` and `glob`, which in content mode return file
 #     contents and so read a path exactly as Read does;
@@ -154,15 +154,16 @@ if ! type gaia_reader_operands_collect >/dev/null 2>&1 \
   # form every other deny in this tree emits and the form the suites' shared
   # assertion matches on. A compact spelling is equally valid JSON and would
   # deny correctly while reading as an allow to the harness.
-  cat <<'DENY_JSON'
-{
-  "hookSpecificOutput": {
-    "hookEventName": "PreToolUse",
-    "permissionDecision": "deny",
-    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore .claude/hooks/lib/reader-operands.sh to clear it."
-  }
-}
-DENY_JSON
+  # printf is a builtin: a heredoc is backed by a temp file and `cat` is a
+  # process, and either failing to start would print nothing and allow.
+  printf '%s\n' \
+    '{' \
+    '  "hookSpecificOutput": {' \
+    '    "hookEventName": "PreToolUse",' \
+    '    "permissionDecision": "deny",' \
+    '    "permissionDecisionReason": "BLOCKED: block-sensitive-read.sh could not load lib/reader-operands.sh, so the read-side dotenv and secret-path guard is not running. This denial is fail-closed by design. Restore .claude/hooks/lib/reader-operands.sh to clear it."' \
+    '  }' \
+    '}'
   exit 0
 fi
 
@@ -173,6 +174,16 @@ set +e
 set -e
 if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
   printf 'BLOCKED: block-sensitive-read.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+
+# The path predicates (dotenv and secret classes).
+set +e
+# shellcheck source=lib/secret-path-predicates.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/secret-path-predicates.sh" ] && . "$_library_directory/secret-path-predicates.sh" 2>/dev/null
+set -e
+if ! type is_dotenv_path >/dev/null 2>&1 || ! type is_secret_path >/dev/null 2>&1; then
+  printf 'BLOCKED: block-sensitive-read.sh cannot load lib/secret-path-predicates.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
 
@@ -194,10 +205,9 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   exit 2
 fi
 gaia_require_jq 'the dotenv and secret-path read guard' "$payload" tool_input 'env' '.key' '.pem' 'credential' 'secrets'
-# `env` subsumes both `.env` and `printenv`. Matching is case-insensitive where
-# is_secret_path below is case-sensitive for the extensions, so this arm is the
-# wider of the two and refuses a superset of what the parsed path predicates
-# deny.
+# `env` subsumes both `.env` and `printenv`. This arm matches the raw payload,
+# so it is the wider of the two and refuses a superset of what the parsed path
+# predicates deny.
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -224,78 +234,6 @@ DENY_SECRET_READER="BLOCKED: a command here reads a key, certificate, or credent
 deny() {
   gaia_print_deny "$1"
   exit 0
-}
-
-# Dotenv path definition, in any capitalization: the basename (after stripping
-# surrounding quotes) matches .env or .env.<token>(.<token>)*, and is not
-# .env.example.
-#
-# A GLOB SPELLING OF THE SAME READ COUNTS TOO. `cat .env*` and `cat .env.*` each
-# dump every dotenv file in the directory, the exempt one included, so a glob
-# metacharacter after the .env stem is denied on the same terms as the literal
-# path. The secret predicate gets this for free because it matches with `case`
-# globs; this one matches a regex, which no metacharacter satisfies, so it has
-# to say so in a second arm.
-# The predicates start no process, because a `basename` or `tr` that cannot
-# start would leave an empty name, which matches nothing and allows the read.
-#
-# set_base_name <path>: the last component into base_name, trailing slashes off.
-set_base_name() {
-  local trimmed=${1%"${1##*[!/]}"}
-  base_name=${trimmed##*/}
-}
-
-is_dotenv_path() {
-  local candidate_path="$1" verdict=1
-  gaia_reader_strip_quotes_set "$candidate_path"
-  candidate_path=$GAIA_READER_UNQUOTED
-  [[ -n "$candidate_path" ]] || return 1
-  set_base_name "$candidate_path"
-  # Any capitalization: the default macOS filesystem is case-insensitive.
-  shopt -s nocasematch
-  if [[ "$base_name" =~ ^\.env(\.[A-Za-z0-9_-]+)*$ ]]; then
-    [[ "$base_name" == ".env.example" ]] || verdict=0
-  else
-    case "$base_name" in
-      .env*[*?[]*) verdict=0 ;;
-    esac
-  fi
-  shopt -u nocasematch
-  return "$verdict"
-}
-
-is_secret_path() {
-  local candidate_path="$1" is_credential=0
-  gaia_reader_strip_quotes_set "$candidate_path"
-  candidate_path=$GAIA_READER_UNQUOTED
-  [[ -n "$candidate_path" ]] || return 1
-
-  set_base_name "$candidate_path"
-  case "$base_name" in
-    *.key | *.pem) return 0 ;;
-  esac
-
-  # A TypeScript file whose name mentions credentials is source or tests about
-  # them (a login test named for invalid credentials), not a credential store;
-  # no tool writes a secret store under those extensions. Markdown is not
-  # excepted: a hand-written credentials note would be one.
-  # A secrets/ directory below still denies one.
-  shopt -s nocasematch
-  case "$base_name" in
-    *.ts | *.tsx | *.mts | *.cts) ;;
-    *credential*) is_credential=1 ;;
-  esac
-  shopt -u nocasematch
-  [ "$is_credential" -eq 0 ] || return 0
-
-  # A `secrets` directory anywhere on the path. The leading and trailing slashes
-  # make the comparison segment-bounded, so `mysecrets/` and `secrets-old/` do
-  # not match while `a/secrets/b/c` does.
-  case "/$candidate_path/" in
-    */secrets/*) return 0 ;;
-  esac
-
-  return 1
 }
 
 # `env` is a dump with no command operand (bare `env`, option flags only,

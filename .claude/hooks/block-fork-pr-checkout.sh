@@ -73,6 +73,17 @@ command_line=""
 [ "$GAIA_HOOK_TOOL_NAME" = "Bash" ] && command_line=$GAIA_HOOK_COMMAND
 [ -n "$command_line" ] || exit 0
 
+# shellcheck source=lib/git-segments.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
+# Everything below reads the command with backslashes removed, as bash does
+# before gh sees a word: `gh \-R other/repo pr checkout 12` is `gh -R other/repo
+# pr checkout 12`, and read raw it neither arms the guard nor shows its flag. A
+# library that did not load is denied for further down, once the call is armed.
+if type gaia_delete_matches_set >/dev/null 2>&1; then
+  gaia_delete_matches_set "$command_line" '[\\]'
+  command_line=$GAIA_DELETE_RESULT
+fi
+
 checkout_fragment='gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]|$)'
 fetch_fragment='git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+fetch([[:space:]]|$)'
 pull_reference_pattern='pull/[0-9]+/(head|merge)'
@@ -205,8 +216,9 @@ if [ "$checkout_armed" -eq 1 ]; then
         is_flag_value=0
         continue
       fi
+      # Bash removes a backslash as well as a quote, so `\-R` reaches gh as `-R`.
       case "$token" in
-        *[\"\']*)
+        *[\"\'\\]*)
           gaia_delete_matches_set "$token" "$quote_pattern"
           token=$GAIA_DELETE_RESULT
           ;;

@@ -654,6 +654,22 @@ run_settings_row() {
   ' || return 1
 }
 
+# bats test_tags=protected
+@test "a Bash read of a key, certificate or secrets/ path is denied in any capitalization" {
+  local row
+  for row in \
+    "Bash|deny|cat certs/server.KEY" \
+    "Bash|deny|cat certs/Server.Key" \
+    "Bash|deny|cat certs/server.PEM" \
+    "Bash|deny|cat 'certs/server.Pem'" \
+    "Bash|deny|cat SECRETS/token.txt" \
+    "Bash|deny|cat app/Secrets/token.txt" \
+    "Bash|deny|grep TOKEN deploy/SECRETS/prod.json" \
+    "Bash|deny|tail -n 5 certs/SERVER.KEY"; do
+    run_verdict_row "$row" || return 1
+  done
+}
+
 # --- Read-tool denies, one per path class the removed Read() globs covered ---
 
 # bats test_tags=protected

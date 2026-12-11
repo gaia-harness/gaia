@@ -73,8 +73,9 @@ set +e
 [ -n "$_library_directory" ] && [ -f "$_library_directory/payload-agent.sh" ] && . "$_library_directory/payload-agent.sh" 2>/dev/null
 # shellcheck source=lib/hook-payload.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/hook-payload.sh" ] && . "$_library_directory/hook-payload.sh" 2>/dev/null
+[ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
 set -e
-for _required in gaia_payload_agent_read:payload-agent gaia_hook_payload_read:hook-payload; do
+for _required in gaia_payload_agent_read:payload-agent gaia_hook_payload_read:hook-payload gaia_delete_matches_set:git-segments; do
   if ! type "${_required%%:*}" >/dev/null 2>&1; then
     printf 'BLOCKED: block-pr-reviewer-audit-read.sh cannot load lib/%s.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' "${_required#*:}" >&2
     exit 2
@@ -115,7 +116,9 @@ expandable_pattern='\.gaia/local/?[^/[:space:]]*[*?[{$`]'
 wrapping_characters='["'"'"'`;&|()<>]'
 stripped_word=''
 strip_token_wrapping() {
-  stripped_word=${1//$wrapping_characters/}
+  # Chunked: bash 3.2's `${1//pattern/}` grows with matches times length.
+  gaia_delete_matches_set "$1" "$wrapping_characters"
+  stripped_word=$GAIA_DELETE_RESULT
 }
 
 # first_audit_token <text>: set audit_hit to the whitespace-delimited word of
@@ -311,7 +314,9 @@ check_state_access() {
       word=$stripped_word
       if [ -z "$command_name" ]; then
         case "$word" in *=*) continue ;; esac
-        command_name="${word##*/}"
+        # A regex, not `##*/`, which takes minutes on a long word in bash 3.2.
+        command_name=$word
+        [[ "$word" =~ ^(.*/)?([^/]*)$ ]] && command_name=${BASH_REMATCH[2]}
         case "$command_name" in rg | find | tar) recursive=1 ;; esac
         continue
       fi

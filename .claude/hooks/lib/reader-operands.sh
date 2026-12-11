@@ -265,7 +265,13 @@ _gaia_ro_redirect_operand() {
     *'<'*) : ;;
     *) return 0 ;;
   esac
-  rest=${segment##*<}
+  # A regex, not `##*<`: bash 3.2's longest-prefix strip takes minutes on a long
+  # segment whose last `<` is early, and a hook past its timeout does not block.
+  if [[ "$segment" =~ ^(.*\<)?([^\<]*)$ ]]; then
+    rest=${BASH_REMATCH[2]}
+  else
+    rest=$segment
+  fi
   if [[ "$rest" =~ ^[[:space:]]+ ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
   candidate=${rest%%[[:space:])]*}
   if [ -n "$candidate" ]; then _gaia_ro_emit "$candidate"; fi

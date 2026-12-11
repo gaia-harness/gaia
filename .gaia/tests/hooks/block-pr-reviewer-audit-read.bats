@@ -44,7 +44,10 @@ payload() {
     'echo |aaaaaaaaaaaaa |; cat .gaia/local/audit/x' \
     'echo |"a/./b" |; cat .gaia/local/./runs/x' \
     'grep -r stop_reason |apps | .gaia' \
-    'grep -r stop_reason |"missing-file" | .gaia/local'; do
+    'grep -r stop_reason |"missing-file" | .gaia/local' \
+    'echo "|aaaaaaaaaaaaa|"; cat .gaia/local/audit/x' \
+    'echo "x/|aaaaaaaaaaaaa|"; cat .gaia/local/runs/x' \
+    '"|aaaaaaaaaaaaa|"; cat .gaia/local/audit/x'; do
     IFS='|' read -r head word tail <<<"$row"
     awk -v head="$head" -v word="$word" -v tail="$tail" \
       'BEGIN { printf "%s", head; for (i = 0; i < 20000; i++) printf "%s", word; printf "%s", tail }' |

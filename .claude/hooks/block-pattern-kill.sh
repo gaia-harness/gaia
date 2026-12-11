@@ -175,7 +175,11 @@ for segment in ${segments[@]+"${segments[@]}"}; do
   # A run of separators (`((((`) splits into blank segments, one per byte: skip
   # them before the per-segment call, which would cost seconds across 300 KB.
   [[ "$segment" == *[![:space:]]* ]] || continue
+  # The shared strip is case-sensitive: `Do pkill` runs a command named `Do`,
+  # not the reserved word, so it matches without nocasematch.
+  shopt -u nocasematch
   gaia_segment_command_word_set "$segment"
+  shopt -s nocasematch
   # shellcheck disable=SC2206 # split into words on purpose
   words=($GAIA_SEGMENT_COMMAND_WORD)
   first_word=${words[0]:-}
