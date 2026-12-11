@@ -182,21 +182,48 @@ glob_tree() {
     'rm -f {.,x}/CLAUDE.m?' 'rm -f .*/CLAUDE.m?' 'rm -f CLAUDE.(md|x)' 'rm -f CLAUDE.!(x)' \
     'rm -f (.claude/agents)/a.md' 'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/' \
     'rm -f .claude/(agents|x)/a.md "$(true)"' 'rm -f CLAUDE.("md"|x)' 'rm -f (.claude/agents|x)/a.md' \
-    'echo x | tee ~+/CLAUDE.m?' 'echo x | tee ~+/.c*' 'rm -f $PWD/CLAUDE.m?' 'rm -f ${PWD}/.c*' 'rm -f "$(pwd)"/.c*'; do
+    'rm -f $D/.claude/a*' 'rm -f ${D}/.claude/a*' 'rm -f "$(echo out)"/.claude/a*' 'rm -f $(echo out)/.claude/a*' \
+    'rm -f `pwd`/.claude/a*' 'rm -f ~/.claude/a*' 'rm -f ~+/.claude/a*' 'echo x | tee ~+/CLAUDE.md*' \
+    'rm -f $D/{CLAUDE.md,x}'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
     [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   done
   # Nothing literal here points at a protected file, so the expansion alone
-  # (a variable, a command substitution, a leading tilde) must be what refuses.
+  # (a variable, a command substitution, a tilde) must be what refuses, as a
+  # command to redo and not a park.
   for command in 'rm -f $D/*.log' 'rm -f ${D}/*.log' 'rm -f "$D"/*.log' 'rm -f out/$D*.log' 'rm -f $D/{x,y}.log' \
     'rm -f $(echo out)/*.log' 'rm -f "$(echo out)"/{x,y}.log' 'rm -f `pwd`/out/*.log' \
     'rm -f ~/*.log' 'rm -f ~/{x,y}.log' 'rm -f ~+/out/*.log' 'echo x > $D/x.?' 'echo x | tee $D/x.?' \
-    'cp out/x.log ~/x.?'; do
+    'cp out/x.log ~/x.?' 'echo x | tee ~+/CLAUDE.m?' 'echo x | tee ~+/.c*' 'rm -f $PWD/CLAUDE.m?' \
+    'rm -f ${PWD}/.c*' 'rm -f "$(pwd)"/.c*' 'rm -f ${X:-CLAUDE.m?}' 'rm -f {~+,x}/CLAUDE.m?' \
+    'rm -f {,x}~+/CLAUDE.m?' 'rm -f $PWD/.c(laude)/agents/a.md' "rm -f \$'.c'*/agents/a.md" \
+    'rm -f $=PWD/CLAUDE.m?' 'rm -f $~PWD/.c*/agents/a.md' 'rm -f "$TMPDIR"/gaia-*.json' \
+    $'bash <<EOF\nrm \'$PWD/.c\'*\nEOF'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+  done
+  echo "case: Monitor, an expansion word naming a guarded spelling"
+  call Monitor '{"command":"rm -f $D/.claude/a*"}'
+  denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
+  echo "case: Monitor, an expansion word naming none"
+  call Monitor '{"command":"rm -f $D/*.log"}'
+  denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+}
+
+@test "under autonomy, a quoted \$, backtick or ~ the shell never expands leaves a glob-looking word its verdict" {
+  local command
+  glob_tree
+  for command in "awk '\$1 ~ /x*/' out/*.log > out/y.txt" "sed -i 's/\\\$v/[x]/' out/*.log" \
+    "grep -E '~/x*|\`y\`' out/*.log > out/y.txt" "rm -f '~'/x*"; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
   done
 }
 
@@ -237,19 +264,21 @@ glob_tree() {
   done
 }
 
-# /bin first, so on macOS the gate runs under bash 3.2, which has no globstar.
-# That bash also reports the killed watchdog on stderr, so the assertion is on
-# the decision, not on empty output.
+# BASH_ENV hides globstar from the gate, as bash 3.2 lacks it, so every host
+# reaches that branch. The refused case shows the hiding took.
 @test "under autonomy, a ** that is not a whole path segment passes where bash has no globstar" {
   local command
   glob_tree
+  printf '%s\n' 'shopt() { case "$*" in *globstar*) return 1 ;; esac; builtin shopt "$@"; }' \
+    >"$BATS_TEST_TMPDIR/no-globstar.sh"
+  export BASH_ENV="$BATS_TEST_TMPDIR/no-globstar.sh"
+  call Bash '{"command":"rm -f out/**/*.log"}'
+  denied
   for command in $'python3 - <<EOF > out/r.txt\nx = 2**8\nEOF' $'python3 - <<EOF > out/r.txt\ndef f(**kwargs): pass\nEOF'; do
     echo "case: $command"
-    call Bash "$(jq -nc --arg command "$command" '{command: $command}')" "/bin:$PATH"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *permissionDecision* ]] && return 1
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
   done
-  true
 }
 
 @test "under autonomy, a glob word whose every match is outside the protected set passes" {

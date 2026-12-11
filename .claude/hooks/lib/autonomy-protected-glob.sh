@@ -20,17 +20,26 @@
 # of what either shell matches; an unclosed `(` widens to `*` from there on.
 # Past _PROTECTED_GLOB_MAXIMUM_PATTERNS patterns, and with a `**` path segment
 # where bash has no globstar (3.2), the word cannot be read; any other `**` is
-# a `*` to both shells. Nor can a pattern word holding an expansion (`$NAME`,
-# `${`, `$(`, a backtick), or cut from a command substitution, or a leading
-# `~`: it may stand for the working directory (`$PWD`, `~+`). A pattern naming a guarded
-# spelling with no match is refused too: the command may run from another
-# directory (a `cd`), and nothing here shows where. PROTECTED_HIT is the gate's
-# message path.
+# a `*` to both shells. A pattern naming a guarded spelling with no match is
+# refused too: the command may run from another directory (a `cd`), and nothing
+# here shows where. PROTECTED_HIT is the gate's message path.
+#
+# A pattern word holding an expansion the shell would run, or cut from a command
+# substitution, cannot be read either. It is protected (rc 0) when it names a
+# guarded spelling; otherwise protected_glob returns 1 and sets
+# _GAIA_AUTONOMY_UNREAD, so gaia_autonomy_bash_gate refuses the command as
+# unverified instead of parking the run.
 _PROTECTED_GLOB_MAXIMUM_PATTERNS=64
-# A `$` before anything else is literal text (a regular expression's anchor),
-# and a brace group holding a blank is not one the shell expands.
-_PROTECTED_GLOB_EXPANSION_REGEX='\$[A-Za-z0-9_({[]|`|^~'
-_PROTECTED_GLOB_PATTERN_REGEX='[*?]|\[.*\]|\{[^{}[:space:]]*(,|\.\.)[^{}[:space:]]*\}|\(.*\|'
+# The characters after a `$` that start a bash or zsh expansion; before
+# anything else a `$` is literal (a regular expression's anchor), except an
+# unquoted `$'` or `$"`. A brace group holding a blank is not one the shell
+# expands. A `(` after `$`, `<`, `>` or `=` is a substitution, not a group.
+_PROTECTED_GLOB_PARAMETER_REGEX='^[A-Za-z0-9_({=~^+#[]'
+_PROTECTED_GLOB_EXPANSION_REGEX='\$[A-Za-z0-9_({=~^+#[]|`'
+_PROTECTED_GLOB_PATTERN_REGEX='[*?]|\[.*\]|\{[^{}[:space:]]*(,|\.\.)[^{}[:space:]]*\}|\(.*\||(^|[^$<>=])\(([^)]|$)'
+# `${NAME}`, `${#NAME}` and an array element: the only `${...}` forms dropped
+# before the pattern test.
+_PROTECTED_GLOB_PLAIN_PARAMETER_REGEX='^(.*)\$\{#?[A-Za-z0-9_]+(\[[@*0-9]+\])?\}(.*)$'
 _PROTECTED_GLOB_GLOBSTAR_REGEX='(^|/)\*\*+(/|$)'
 # What a blank split leaves of a word that began with a substitution
 # (`"$(cmd)"/x?` arrives as `cmd)/x?`): an unopened `)` running into a path.
@@ -51,24 +60,144 @@ protected_glob_follows_substitution() {
   esac
 }
 
+# protected_glob_read_words <command>: record each word of the command that
+# holds `$`, a backtick or `~`: its text without quotes and backslashes,
+# whether the shell would run a parameter or command expansion in it, and
+# whether it holds an unquoted `~`. The predicate is handed words with their
+# quotes already gone, so only the command shows which characters were quoted.
+# rc 1 when the command cannot be split into lines.
+# shellcheck disable=SC2329 # called by protected_glob_read_expansions
+protected_glob_read_words() {
+  local line character next state=u raw='' dollar=0 tilde=0 index length
+  local -a lines
+  gaia_safe_read_lines "$1" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  _PROTECTED_GLOB_WORDS=()
+  _PROTECTED_GLOB_DOLLARS=()
+  _PROTECTED_GLOB_TILDES=()
+  for line in ${lines[@]+"${lines[@]}"}; do
+    length=${#line}
+    for ((index = 0; index <= length; index++)); do
+      character=${line:index:1}
+      [ "$index" -lt "$length" ] || character=$'\n'
+      next=${line:index+1:1}
+      # The state is the quoting the character is read in: u unquoted, s
+      # single, d double, a ANSI-C (`$'`).
+      case "$state$character" in
+        "s'" | 'd"' | "a'") state=u ;;
+        s*) ;;
+        [adu]\\*)
+          raw="$raw$character$next"
+          index=$((index + 1))
+          continue
+          ;;
+        a*) ;;
+        'd`' | 'u`') dollar=1 ;;
+        'd$' | 'u$')
+          [[ ! "$next" =~ $_PROTECTED_GLOB_PARAMETER_REGEX ]] || dollar=1
+          case "$state$next" in
+            "u'")
+              dollar=1
+              state=a
+              raw="$raw$character$next"
+              index=$((index + 1))
+              continue
+              ;;
+            'u"') dollar=1 ;;
+          esac
+          ;;
+        d*) ;;
+        "u'") state=s ;;
+        'u"') state=d ;;
+        'u~') tilde=1 ;;
+        'u#')
+          [ -n "$raw" ] || break
+          ;;
+        'u ' | $'u\t' | $'u\n' | 'u;' | 'u&' | 'u|' | 'u<' | 'u>')
+          case "$raw" in
+            *'$'* | *'`'* | *'~'*)
+              _PROTECTED_GLOB_WORDS[${#_PROTECTED_GLOB_WORDS[@]}]=${raw//[\'\"\\]/}
+              _PROTECTED_GLOB_DOLLARS[${#_PROTECTED_GLOB_DOLLARS[@]}]=$dollar
+              _PROTECTED_GLOB_TILDES[${#_PROTECTED_GLOB_TILDES[@]}]=$tilde
+              ;;
+          esac
+          raw=''
+          dollar=0
+          tilde=0
+          continue
+          ;;
+      esac
+      raw="$raw$character"
+    done
+  done
+}
+
+# protected_glob_read_expansions <word>: set the caller's dollar and tilde to 1
+# when the shell would run that expansion in the word. A word the command does
+# not show whole, and any command with a heredoc (quotes in a body quote
+# nothing), is judged by the word's own characters, which refuses more.
+# shellcheck disable=SC2329 # called by protected_glob
+protected_glob_read_expansions() {
+  local index found=0 command_text=${GAIA_HOOK_COMMAND-}
+  dollar=0
+  tilde=0
+  case "$1" in
+    *'$'* | *'`'* | *'~'*) ;;
+    *) return 0 ;;
+  esac
+  case "$command_text" in
+    *'<<'*) ;;
+    *)
+      if [ "${_PROTECTED_GLOB_READ_COMMAND-}" != "$command_text" ] &&
+        protected_glob_read_words "$command_text"; then
+        _PROTECTED_GLOB_READ_COMMAND=$command_text
+      fi
+      if [ "${_PROTECTED_GLOB_READ_COMMAND-}" = "$command_text" ]; then
+        for ((index = 0; index < ${#_PROTECTED_GLOB_WORDS[@]}; index++)); do
+          [ "${_PROTECTED_GLOB_WORDS[index]}" = "$1" ] || continue
+          found=1
+          [ "${_PROTECTED_GLOB_DOLLARS[index]}" -eq 0 ] || dollar=1
+          [ "${_PROTECTED_GLOB_TILDES[index]}" -eq 0 ] || tilde=1
+        done
+      fi
+      ;;
+  esac
+  [ "$found" -eq 0 ] || return 0
+  [[ ! "$1" =~ $_PROTECTED_GLOB_EXPANSION_REGEX ]] || dollar=1
+  case "$1" in *'~'*) tilde=1 ;; esac
+}
+
+# protected_glob_unverifiable <word>: protected_glob's verdict for a word an
+# expansion keeps it from reading.
+# shellcheck disable=SC2329 # called by protected_glob
+protected_glob_unverifiable() {
+  ! gaia_autonomy_names_guarded_spelling "$1" || return 0
+  _GAIA_AUTONOMY_UNREAD=1
+  return 1
+}
+
 # shellcheck disable=SC2329 # called by is_protected, itself invoked by name
 protected_glob() {
   local pattern content alternative match open=$'\001' close=$'\002'
   local word="$1" prefix group_regex='^(.*)\(([^()]*)\)#*(.*)$' open_paren='(' close_paren=')'
   local previous_directory=$PWD found unreadable=0 saved_separators
   local dotglob_was_off=0 nullglob_was_off=0 globstar_was_off=0 skipdots_was_on=0 noglob_was_on=0
+  local dollar=0 tilde=0
   local -a pending patterns matches unmatched
   PROTECTED_HIT="$1"
   # `$?`, `$*` and `${...}` are dropped before looking for a pattern, so their
   # own `?`, `*` and braces do not make an expansion a glob.
   content=${word//'$?'/}
   content=${content//'$*'/}
-  while [[ "$content" =~ ^(.*)\$\{[^{}]*\}(.*)$ ]]; do
-    content="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+  while [[ "$content" =~ $_PROTECTED_GLOB_PLAIN_PARAMETER_REGEX ]]; do
+    content="${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
   done
   if [[ "$content" =~ $_PROTECTED_GLOB_PATTERN_REGEX ]]; then
-    [[ ! "$word" =~ $_PROTECTED_GLOB_EXPANSION_REGEX ]] || return 0
-    ! protected_glob_follows_substitution "$word" || return 0
+    protected_glob_read_expansions "$word"
+    if [ "$dollar" -eq 1 ] || protected_glob_follows_substitution "$word"; then
+      protected_glob_unverifiable "$1"
+      return
+    fi
   fi
   while [[ "$word" =~ $group_regex ]]; do
     prefix=${BASH_REMATCH[1]}
@@ -106,6 +235,17 @@ protected_glob() {
       patterns[${#patterns[@]}]=${pattern//$close/\}}
     fi
   done
+  # The tilde rule applies to each pattern, not only to the word.
+  if [ "$tilde" -eq 1 ]; then
+    for pattern in ${patterns[@]+"${patterns[@]}"}; do
+      case "$pattern" in
+        '~'*)
+          protected_glob_unverifiable "$1"
+          return
+          ;;
+      esac
+    done
+  fi
   # Expanded in this shell, not a subshell: a long unsound text holds many such
   # words, and a fork per word spends the gate's scan deadline. The directory
   # and every option changed here are put back before a match is checked.
