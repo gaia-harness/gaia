@@ -658,6 +658,8 @@ check_message() {
 
 # A hook past its timeout does not block, so the scan of a large write has to
 # finish. The content is a long line of 13-character words ahead of the secret.
+# The 45-second bound leaves margin under the runtime's default hook timeout,
+# since .claude/settings.json sets no timeout for this hook.
 # bats test_tags=protected
 @test "a secret behind a megabyte of long words is denied inside the hook timeout" {
   local filler='aaaaaaaaaaaaa ' payload_file="$BATS_TEST_TMPDIR/large.json" started
