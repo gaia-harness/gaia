@@ -24,6 +24,17 @@ export const git = (
   ...args: string[]
 ): ProcessResult => context.effects.run('git', ['-C', context.root, ...args]);
 
+/** A file's text at a revision; undefined when it does not exist there. */
+export const showAt = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  revision: string,
+  file: string
+): string | undefined => {
+  const shown = git(context, 'show', `${revision}:${file}`);
+
+  return shown.exitCode === 0 ? shown.stdout : undefined;
+};
+
 /** A git read the step cannot go on without; a failure is a driver error. */
 export const gitText = (context: FlowContext, ...args: string[]): string => {
   const result = git(context, ...args);

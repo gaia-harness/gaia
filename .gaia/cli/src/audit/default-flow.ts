@@ -14,14 +14,16 @@ import {waitForCi} from './ci.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate, runFix} from './fix.js';
+import {flowSteps} from './flow-steps.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {runProseCheck} from './prose-check.js';
 import {runReview} from './review.js';
-import {flowSteps, runFlow} from './run.js';
+import {runFlow} from './run.js';
 import {specialistAuditSignal} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {gitText} from './step-helpers.js';
 import {runWorthiness} from './worthiness.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
@@ -156,6 +158,7 @@ export const runDefaultFlow = async (
 
   const signal = steps.specialistAuditSignal(context, findings);
 
+  context.state.signalHead = gitText(context, 'rev-parse', 'HEAD');
   context.state.specialistAuditSignal = signal;
   logEvent(context, {kind: 'specialist-audit-signal', ...signal});
 

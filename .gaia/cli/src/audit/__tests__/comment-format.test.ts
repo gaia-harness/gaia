@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {
+  asSentenceEnd,
   defuseMarkup,
   firstSentence,
   modelDisplayName,
@@ -21,6 +22,19 @@ describe('firstSentence', () => {
     ['A path (e.g. src) breaks. Next.', 'A path (e.g. src) breaks.'],
   ])('%j leads with %j', (text, lead) => {
     expect(firstSentence(text)).toBe(lead);
+  });
+});
+
+describe('asSentenceEnd', () => {
+  test.each([
+    ['is it absent', 'is it absent.'],
+    ['it is absent...', 'it is absent.'],
+    ['is it absent?', 'is it absent?'],
+    ['the brief says "absent."', 'the brief says "absent."'],
+    ['the brief says (absent?)', 'the brief says (absent?)'],
+    ['the brief says "absent"', 'the brief says "absent".'],
+  ])('%j ends as %j', (reason, ended) => {
+    expect(asSentenceEnd(reason)).toBe(ended);
   });
 });
 

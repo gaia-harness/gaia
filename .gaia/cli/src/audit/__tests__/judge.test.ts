@@ -119,7 +119,7 @@ const ruled = (decision: string, fields: object = {}): Partial<CallResult> => ({
 
 type HeadEntry = {content: string; mode: string; type: string};
 
-// Overrides what HEAD holds at `path`, ahead of the shared 50-line files.
+// Overrides what HEAD holds at `path_`, ahead of the shared 50-line files.
 const withHeadEntry = (
   context: FlowContext,
   path_: string,

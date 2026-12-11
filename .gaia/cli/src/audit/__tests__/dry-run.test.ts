@@ -72,6 +72,22 @@ const minor = {
   summary: 'a vague name',
 };
 
+const proseFixer = (
+  world: ReturnType<typeof newWorld>,
+  effects: ReturnType<typeof worldEffects>,
+  findingClass: string
+): ScriptedCall =>
+  fixer(world, effects, {
+    changes: ['apps/web/app/a.tsx'],
+    entries: [
+      {
+        changed_paths: ['apps/web/app/a.tsx'],
+        disposition: 'fixed',
+        finding_class: findingClass,
+      },
+    ],
+  });
+
 describe('the audit flow, dry run', () => {
   test('specialist route: a Major is challenged, fixed and re-reviewed; the rest of the flow runs once', async () => {
     const world = newWorld({
@@ -166,34 +182,26 @@ describe('the audit flow, dry run', () => {
     ]);
   });
 
-  test('prose the driver wrote is fixed once, rechecked once, and what still stands is a named leftover', async () => {
+  const untrue = {
+    criterion: 'truthful',
+    file: 'apps/web/app/a.tsx',
+    fix: 'Reads the id once.',
+    line: 2,
+    text: 'Reads the id twice.',
+  };
+
+  test('prose the driver wrote is fixed and rechecked until a check finds nothing', async () => {
     const world = newWorld({
       auditChanged: ['apps/web/app/a.tsx'],
       route: 'light\tsmall web app change',
     });
     const effects = worldEffects(world);
-    const untrue = {
-      criterion: 'truthful',
-      file: 'apps/web/app/a.tsx',
-      fix: 'Reads the id once.',
-      line: 2,
-      text: 'Reads the id twice.',
-    };
     const {call, specs} = scriptedCalls([
       reviewSays([{...minor, file: 'apps/web/app/a.tsx'}]),
       fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
       proseSays([untrue]),
-      fixer(world, effects, {
-        changes: ['apps/web/app/a.tsx'],
-        entries: [
-          {
-            changed_paths: ['apps/web/app/a.tsx'],
-            disposition: 'fixed',
-            finding_class: 'defect/prose-check#1',
-          },
-        ],
-      }),
-      proseSays([{...untrue, line: 3, text: 'Reads it once, always.'}]),
+      proseFixer(world, effects, 'defect/prose-check#1'),
+      proseSays([]),
       reviewSays([]),
     ]);
     const context = flowContext(effects, call);
@@ -205,18 +213,31 @@ describe('the audit flow, dry run', () => {
       'fixer-1-1',
       'prose-check-head-1',
       expect.stringMatching(/^fixer-/u),
-      'prose-check-head-1-recheck',
+      'prose-check-head-1-recheck-1',
       'prose-fix-review',
     ]);
-    expect(context.state.leftovers).toEqual([
-      {
-        class: 'audit-recorded',
-        line: 3,
-        path: 'apps/web/app/a.tsx',
-        severity: 'Minor',
-        summary: 'prose on a driver hunk (truthful): "Reads it once, always."',
-      },
+    expect(context.state.leftovers).toEqual([]);
+  });
+
+  test('prose still wrong after the last round parks rather than leaving a leftover', async () => {
+    const world = newWorld({
+      auditChanged: ['apps/web/app/a.tsx'],
+      route: 'light\tsmall web app change',
+    });
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      reviewSays([{...minor, file: 'apps/web/app/a.tsx'}]),
+      fixer(world, effects, {changes: ['apps/web/app/a.tsx']}),
+      proseSays([untrue]),
+      proseFixer(world, effects, 'defect/prose-check#1'),
+      proseSays([{...untrue, line: 3, text: 'Reads it once, always.'}]),
+      proseFixer(world, effects, 'defect/prose-check#2'),
+      proseSays([{...untrue, line: 4, text: 'Reads it never.'}]),
     ]);
+
+    await expect(runFlow(flowContext(effects, call))).rejects.toThrow(
+      'the prose check still found 1 after 3 rounds'
+    );
   });
 
   test('a Critical still standing after both fix reviews goes to the judge, whose park stops the flow before the PR review', async () => {

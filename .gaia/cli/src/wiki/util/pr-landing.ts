@@ -197,7 +197,7 @@ export const queueAutoMerge = (
 
   // `--auto` merges outside the Claude Code merge hook, so nothing else posts
   // GAIA-Audit for a wiki-only PR on a branch that requires it. The poster
-  // refuses a diff that leaves `wiki/` or that the roster dispatches.
+  // refuses a diff that leaves `wiki/` or that the audit's path classes label.
   const stamp = postOutOfScopeStamp({
     branch,
     cwd: repoRoot,

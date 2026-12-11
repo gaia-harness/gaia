@@ -62,29 +62,6 @@ export const WORKSPACE = `packages:
 minimumReleaseAge: 4320
 `;
 
-export const ROSTER = `# roster header comment
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "${OLD('app/**')}"
-      # a comment inside the list
-      - "package.json"
-      - '${OLD('package.json')}'
-    light_hard_full:
-      - "${OLD('package.json')}"
-    audience: adopter
-    default: true
-  - name: code-audit-shell
-    globs:
-      - "**/*.sh"
-    audience: adopter
-unowned:
-  - "*.md"
-  - "${OLD('public/**')}"
-  - "apps/legacy/docs/**"
-  - "packages/shared/**"
-`;
-
 const MANIFEST = `${JSON.stringify(
   {
     files: {
@@ -157,7 +134,6 @@ export const makeLegacyRepo = (options: LegacyRepoOptions = {}): string => {
   write(root, OLD('.env'), 'SECRET=abc\n');
   write(root, OLD('node_modules/dep/index.js'), 'module.exports = 1;\n');
   write(root, 'pnpm-workspace.yaml', WORKSPACE);
-  write(root, '.gaia/audit-ci.yml', ROSTER);
   write(root, '.gaia/manifest.json', MANIFEST);
   write(root, '.gaia/update-decisions.json', DECISIONS);
   write(root, '.gitignore', '.gaia/local\n.notebook\n');

@@ -1287,14 +1287,14 @@ const seedWorkflowSource = (sandbox: Sandbox): void => {
   sandbox.writeSource('.gaia/release-exclude', WORKFLOW_EXCLUDE_FIXTURE);
 };
 
-// Code Audit Team: audit-ci.yml / shipped-shell marker-strip +
+// Maintainer-only blocks in shipped YAML and shell: marker-strip +
 // maintainer-audit-members leak-check
 
 const AUDIT_CI_MARKER_CONFIG = `
 transforms:
   - type: marker-strip
     paths:
-      - ".gaia/audit-ci.yml"
+      - ".gaia/example.yml"
       - "**/*.sh"
     start: "# gaia:maintainer-only:start"
     end: "# gaia:maintainer-only:end"
@@ -1309,24 +1309,24 @@ transforms:
         scope:
           - ".claude/**"
           - ".gaia/scripts/**"
-          - ".gaia/audit-ci.yml"
+          - ".gaia/example.yml"
 `;
 
-describe('audit-ci.yml / shipped-shell marker-strip', () => {
+describe('shipped YAML / shell marker-strip', () => {
   test.each<ScrubCase>([
     {
-      after: {'.gaia/audit-ci.yml': ['code-audit-frontend']},
+      after: {'.gaia/example.yml': ['code-audit-frontend']},
       config: AUDIT_CI_MARKER_CONFIG,
       exit: 0,
-      name: 'strips a marker-wrapped roster entry from a .gaia/audit-ci.yml-shaped fixture',
+      name: 'strips a marker-wrapped list entry from a shipped YAML fixture',
       notAfter: {
-        '.gaia/audit-ci.yml': [
+        '.gaia/example.yml': [
           'code-audit-maintainer-shell',
           'gaia:maintainer-only',
         ],
       },
       staged: {
-        '.gaia/audit-ci.yml': [
+        '.gaia/example.yml': [
           'auditors:',
           '  - name: code-audit-frontend',
           '    globs:',
@@ -2362,21 +2362,17 @@ describe('shipped audience-label-vocabulary check', () => {
       },
     },
     {
-      // The reason whitespace is allowed only before the brace. The roster's
-      // `audience:` field ships on every adopter member, in the config and in
-      // the built-in fallback roster, and the registry's JSON field ships on
-      // every adopter-audience entry; flagging any of them would fail every
-      // release build on a legitimate file.
+      // The reason whitespace is allowed only before the brace. A YAML
+      // `audience:` field and the registry's JSON field ship on legitimate
+      // files; flagging either would fail every release build.
       config,
       exit: 0,
-      name: 'does not flag the shipped roster field, the registry field, or the CLI flag',
+      name: 'does not flag a YAML audience field, the registry field, or the CLI flag',
       out: ['leaks: none'],
       staged: {
         '.claude/hooks/lib/audit-scope.sh': '    audience: maintainer\n',
         '.claude/skills/some-skill.md':
           '.gaia/cli/gaia labels sync --audience maintainer\n',
-        '.gaia/audit-ci.yml':
-          '  - name: code-audit-frontend\n    audience: adopter\n',
         '.gaia/labels.json': '{"name": "bug", "audience": "adopter"}\n',
       },
     },

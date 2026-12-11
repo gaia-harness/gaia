@@ -2,7 +2,7 @@
 # The committed /gaia-codify decline store, `.gaia/codify-declines/`, is the
 # adopter's own data: GAIA never ships its declines, `/update-gaia` never
 # overwrites, prunes or flags them, and a pull request that only adds a decline
-# file owes no Code Audit Team member.
+# file owes no audit.
 #
 # Each property is a helper that returns non-zero on a violation. Scratch
 # repositories live under $BATS_TEST_TMPDIR; the real checkout's index, HEAD and
@@ -110,35 +110,26 @@ assert_manifest_omits_decline_files() {
   }
 }
 
-# --- Property 4: a decline-only diff owes no member -----------------------------
+# --- Property 4: a decline-only diff owes no audit -------------------------------
 
-# assert_no_member_owed <clone> <base sha>: refuses on a non-zero exit or any stdout.
-assert_no_member_owed() {
-  local clone="$1" base="$2" members
-  members="$(bash "$clone/.gaia/scripts/resolve-audit-members.sh" --root "$clone" --base "$base")" || {
+# assert_no_audit_owed <clone> <base sha>: refuses on a non-zero exit or any stdout.
+assert_no_audit_owed() {
+  local clone="$1" base="$2" labels
+  labels="$(bash "$clone/.gaia/scripts/resolve-audit-members.sh" --root "$clone" --base "$base")" || {
     echo "resolve-audit-members.sh exited non-zero" >&2
     return 1
   }
-  [ -z "$members" ] || {
-    echo "members owed for a decline-only diff: $members" >&2
+  [ -z "$labels" ] || {
+    echo "labels owed for a decline-only diff: $labels" >&2
     return 1
   }
 }
 
-# Add the decline folder glob to the code-audit-maintainer-shell member's globs.
-grant_folder_to_shell_member() {
-  local roster="$1/.gaia/audit-ci.yml"
-  awk -v folder="$DECLINE_FOLDER/**" '
-    /^[[:space:]]*-[[:space:]]+name:[[:space:]]+code-audit-maintainer-shell[[:space:]]*$/ { in_member = 1 }
-    in_member && /^[[:space:]]*globs:[[:space:]]*$/ {
-      print
-      printf "      - \"%s\"\n", folder
-      in_member = 0
-      next
-    }
-    { print }
-  ' "$roster" > "$roster.new" && mv "$roster.new" "$roster"
-  grep -qF -- "\"$DECLINE_FOLDER/**\"" "$roster"
+# Add the decline folder glob to the path classes' audited class.
+audit_decline_folder() {
+  local classes="$1/.gaia/audit/path-classes.json"
+  jq --arg folder "$DECLINE_FOLDER/**" '.audited += [$folder]' "$classes" > "$classes.new" && mv "$classes.new" "$classes"
+  jq -e --arg folder "$DECLINE_FOLDER/**" '.audited | index($folder)' "$classes" > /dev/null
 }
 
 # --- Tests ----------------------------------------------------------------------
@@ -167,7 +158,7 @@ grant_folder_to_shell_member() {
 }
 
 # bats test_tags=whole-tree
-@test "a decline-only diff owes no audit member, while the same JSON as a flat .gaia file, or a decline under a roster that owns the folder, owes the shell member" {
+@test "a decline-only diff owes no audit, while the same JSON as a flat .gaia file, or a decline under classes that audit the folder, is audited" {
   local clone="$BATS_TEST_TMPDIR/clone" base relative_path
   clone_repository "$clone" || return 1
   base="$(git -C "$clone" rev-parse HEAD)"
@@ -175,7 +166,7 @@ grant_folder_to_shell_member() {
   git -C "$clone" checkout --quiet -b decline-only || return 1
   write_decline_file "$clone" > /dev/null
   record_revision "$clone" "add a decline file" || return 1
-  assert_no_member_owed "$clone" "$base" || return 1
+  assert_no_audit_owed "$clone" "$base" || return 1
 
   git -C "$clone" checkout --quiet -b flat-file "$base" || return 1
   relative_path="$(write_decline_file "$clone")"
@@ -184,26 +175,26 @@ grant_folder_to_shell_member() {
   record_revision "$clone" "add the decline as a flat json file" || return 1
   run bash "$clone/.gaia/scripts/resolve-audit-members.sh" --root "$clone" --base "$base"
   [ "$status" -eq 0 ] || { echo "flat file: status $status"; return 1; }
-  [ "$output" = "code-audit-maintainer-shell" ] || { echo "flat file: got '$output'"; return 1; }
+  [ "$output" = audited ] || { echo "flat file: got '$output'"; return 1; }
 
   git -C "$clone" checkout --quiet -b owned-folder "$base" || return 1
-  grant_folder_to_shell_member "$clone" || return 1
-  record_revision "$clone" "grant the decline folder to the shell member" || return 1
-  # The roster edit is the base, so the decline file is the only path in the diff.
+  audit_decline_folder "$clone" || return 1
+  record_revision "$clone" "audit the decline folder" || return 1
+  # The classes edit is the base, so the decline file is the only path in the diff.
   base="$(git -C "$clone" rev-parse HEAD)"
   write_decline_file "$clone" > /dev/null
   record_revision "$clone" "add a decline file" || return 1
   run bash "$clone/.gaia/scripts/resolve-audit-members.sh" --root "$clone" --base "$base"
   [ "$status" -eq 0 ] || { echo "owned folder: status $status"; return 1; }
-  [ "$output" = "code-audit-maintainer-shell" ] || { echo "owned folder: got '$output'"; return 1; }
-  run assert_no_member_owed "$clone" "$base"
+  [ "$output" = audited ] || { echo "owned folder: got '$output'"; return 1; }
+  run assert_no_audit_owed "$clone" "$base"
   [ "$status" -ne 0 ] || return 1
 }
 
-@test "the out-of-scope bypass allowlists a decline file and not an app source file" {
+@test "the path classes leave a decline file unlabeled and label an app source file" {
   # shellcheck source=/dev/null
   source "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh"
-  audit_out_of_scope_allowlisted "$DECLINE_FOLDER/$DECLINE_FILE_NAME" || return 1
-  run audit_out_of_scope_allowlisted apps/web/app/x.ts
-  [ "$status" -eq 1 ] || return 1
+  audit_scope_init "$REPO_ROOT" || return 1
+  [ -z "$(audit_label_for_path "$DECLINE_FOLDER/$DECLINE_FILE_NAME")" ] || return 1
+  [ "$(audit_label_for_path apps/web/app/x.ts)" = app ]
 }

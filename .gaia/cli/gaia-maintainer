@@ -21411,8 +21411,7 @@ var ADOPTER_OWNED_SENTINELS = /* @__PURE__ */ new Set([
 var SHARED = /* @__PURE__ */ new Set([
   ".claude/rules/typescript.md",
   ".claude/settings.json",
-  ".gaia/audit-ci.yml",
-  ".gaia/audit/specialist-audit-signal.json",
+  ".gaia/audit/path-classes.json",
   ".github/FUNDING.yml",
   "apps/web/.claude/settings.overlay.json",
   "apps/web/app/styles/theme.css",

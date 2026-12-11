@@ -1,6 +1,6 @@
 /**
- * The three-way verdict shared by `merge-package`, `merge-workspace` and
- * `merge-audit-ci`. Each command builds one triple per key from its own file
+ * The three-way verdict shared by `merge-package` and `merge-workspace`.
+ * Each command builds one triple per key from its own file
  * format and hands the triples here, so the table lives in one place.
  */
 import semver from 'semver';

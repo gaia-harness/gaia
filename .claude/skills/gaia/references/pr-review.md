@@ -119,12 +119,12 @@ bash .gaia/scripts/pr-review-record.sh route-fix --root <RESOLVED_ROOT> --run-fo
 
 It prints the route:
 
-- `audit <owner>`: a roster member owns the path, so the repair needs an audit this page cannot give. Stop `needs-human` with the route line: the human repairs it, then the PR runs `gaia audit run` (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
+- `audit <label>`: the audit's path classes put the path in scope, so the repair needs an audit this page cannot give. Stop `needs-human` with the route line: the human repairs it, then the PR runs `gaia audit run` (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
 - `body`: correct the claim in the PR body with `gh pr edit <N> --body-file`, keeping its `## PR review` section and every `Closes`, `Refs` and `Part of` line, then record `fixed` with no `--commit`.
 <!-- gaia:maintainer-only:start -->
 - `changelog`: fix the entry with the CHANGELOG gate's correction commit (`wiki/concepts/PR Merge Workflow.md` `## CHANGELOG gate (maintainer-only)`), then record `fixed --commit <sha>`, which lists the commit as a review fix so the out-of-scope commit check never counts it.
 <!-- gaia:maintainer-only:end -->
-- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no roster member owns the path. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit; a further repair commit with no finding of its own is recorded with `fix-commit --run-folder <RUN_FOLDER> --sha <sha>`. Either keeps the commit out of the out-of-scope commit check.
+- Exit 4, printing `PR review: fix needs a human on an unowned path: <path>`: no path class puts the path in scope. Stop `needs-human` with that line. A human repairs it and the main thread records `fixed --commit <sha>` with the repair commit; a further repair commit with no finding of its own is recorded with `fix-commit --run-folder <RUN_FOLDER> --sha <sha>`. Either keeps the commit out of the out-of-scope commit check.
 
 ## 7. Publish and confirm
 

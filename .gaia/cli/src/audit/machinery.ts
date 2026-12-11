@@ -47,6 +47,16 @@ export const trustedMachineryPaths = [
 ] as const;
 
 /**
+ * Files the driver runs that a merge base may predate, so a missing one does
+ * not refuse the audit: the step that runs it says it could not. Protected and
+ * offered like the trusted paths, and copied with their folder.
+ */
+export const optionalMachineryPaths = [
+  '.gaia/scripts/prose-neighbours.mjs',
+  '.gaia/scripts/cleanse/cross-file-blocks.mjs',
+] as const;
+
+/**
  * What the copy holds: each trusted path's top two path segments, whole, so
  * the libraries a script sources beside itself resolve in the copy, plus
  * `.gaia`'s own top-level files, which scripts read relative to their folder

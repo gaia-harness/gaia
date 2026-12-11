@@ -407,6 +407,18 @@ describe('settlePreAuditCi', () => {
     expect(preAuditReads(effects)).toBe(3);
   });
 
+  test('times the pre-audit wait under the same row as the final CI wait', async () => {
+    const {context} = setup({wait: {exitCode: 0}});
+
+    await settlePreAuditCi(context);
+    await waitForCi(context);
+
+    expect(context.state.stageTimings.map(({name}) => name)).toEqual([
+      'Waiting for CI',
+      'Waiting for CI',
+    ]);
+  });
+
   test('does not wait for a required check with no run at the pre-audit head', async () => {
     const {context, effects} = setup({wait: {exitCode: 0}});
     const slept = instantSleeps(effects);

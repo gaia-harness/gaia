@@ -3,8 +3,7 @@
 # Bats suite for .claude/hooks/pr-merge-cost.sh, the PostToolUse hook on
 # `gh pr merge`: arming, the jq-absent marker, the unavailable marker when
 # usage-merge.sh fails, the hard error on a missing library, and the per-PR
-# block passing through. The block's own contents are usage-merge.bats's and
-# usage-merge-audit-line.bats's.
+# block passing through. The block's own contents are usage-merge.bats's.
 #
 # Every test builds a tmp git repo holding copies of the hook, the libraries it
 # sources and the usage scripts at their repo-relative paths (the shared

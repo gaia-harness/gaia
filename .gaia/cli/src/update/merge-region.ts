@@ -9,8 +9,8 @@
  * command regenerates, becomes a full-file conflict patch. This oracle masks
  * the declared region on each of the three sides (baseline / latest /
  * current) with `./region-markers.js`'s `maskRegion`, then classifies the
- * normalized result the same way the two existing field-aware oracles
- * (`merge-workspace.ts`, `merge-audit-ci.ts`) classify their own fields.
+ * normalized result the same way the other field-aware oracles
+ * (`merge-package.ts`, `merge-workspace.ts`) classify their own fields.
  *
  * It is READ-ONLY: `computeRegionMerge` is a pure function of its five string
  * arguments, no `node:fs` call, no process spawn, no write of any kind. It
@@ -158,7 +158,7 @@ const buildSideState = (scan: RegionScan, masked: boolean): RegionSideState =>
  * Pure computation: masks the declared region on each side and classifies
  * the normalized result. No I/O.
  */
-/* eslint-disable max-params -- positional (baseline, latest, current) matches merge-audit-ci.ts and merge-workspace.ts, plus the marker pair the other two oracles don't need. */
+/* eslint-disable max-params -- positional (baseline, latest, current) matches merge-package.ts and merge-workspace.ts, plus the marker pair the other oracles don't need. */
 export const computeRegionMerge = (
   baseline: string,
   latest: string,

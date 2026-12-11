@@ -356,7 +356,7 @@ reason="${reason}
 
 To unblock:
   1. Run the worthiness evaluator on the tests listed above, as .claude/skills/gaia/references/worthiness-step.md says, and record each verdict. A run with only keep verdicts needs no commit.
-  2. Fix a fix verdict on the branch: this is the recommendation. Before the fix, ask the human, and the question must state which Code Audit Team members' clearances the fix rotates and the CI cycle it costs. Accepted residual is the alternative.
+  2. Fix a fix verdict on the branch: this is the recommendation. Before the fix, ask the human, and the question must state that the fix rotates the branch's audit clearance and the CI cycle it costs. Accepted residual is the alternative.
   3. Retry gh pr merge.
 
 See wiki/decisions/Worthiness Presence Gate.md for the full contract."

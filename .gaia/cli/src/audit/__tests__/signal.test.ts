@@ -1,8 +1,11 @@
 import {describe, expect, test} from 'vitest';
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {SIGNAL_FILE, specialistAuditSignal} from '../signal.js';
+import {PATH_CLASSES_FILE} from '../path-classes.js';
+import {specialistAuditSignal} from '../signal.js';
 import type {Finding} from '../state.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
@@ -11,11 +14,22 @@ const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../../../..'
 );
-const SHIPPED_SIGNAL = readFileSync(path.join(REPO_ROOT, SIGNAL_FILE), 'utf8');
+const SHIPPED_CLASSES = readFileSync(
+  path.join(REPO_ROOT, PATH_CLASSES_FILE),
+  'utf8'
+);
+const LEGACY_SIGNAL = JSON.stringify({
+  paths: ['pnpm-lock.yaml'],
+  schema: 1,
+});
 
 const signalFor = (
   changed: 'unreadable' | string[],
-  options: {findings?: Finding[]; signalFile?: null | string} = {}
+  options: {
+    enforcement?: string[];
+    findings?: Finding[];
+    signalFile?: null | string;
+  } = {}
 ): ReturnType<typeof specialistAuditSignal> => {
   const effects = fakeEffects({
     onRun: ({args, command}) =>
@@ -23,13 +37,15 @@ const signalFor = (
         changed === 'unreadable' ?
           fail('bad revision')
         : ok(`${changed.join('\0')}\0`)
+      : command === 'bash' && args.includes('enforcement-paths') ?
+        ok((options.enforcement ?? []).join('\n'))
       : undefined,
   });
   const signalFile =
-    options.signalFile === undefined ? SHIPPED_SIGNAL : options.signalFile;
+    options.signalFile === undefined ? SHIPPED_CLASSES : options.signalFile;
 
   if (signalFile !== null) {
-    effects.files.set(`/machinery/${SIGNAL_FILE}`, signalFile);
+    effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, signalFile);
   }
 
   return specialistAuditSignal(
@@ -66,7 +82,10 @@ describe('specialistAuditSignal: changed paths', () => {
     });
   });
 
-  test('a merge base older than the rename still fires on the signal file under its previous name', () => {
+  test.each([
+    '.gaia/audit/specialist-audit-signal.json',
+    '.gaia/audit/full-audit-signal.json',
+  ])('a merge base older than the path classes still fires on %s', (legacy) => {
     const effects = fakeEffects({
       onRun: ({args, command}) =>
         command === 'git' && args.includes('--name-only') ?
@@ -74,10 +93,7 @@ describe('specialistAuditSignal: changed paths', () => {
         : undefined,
     });
 
-    effects.files.set(
-      '/machinery/.gaia/audit/full-audit-signal.json',
-      SHIPPED_SIGNAL
-    );
+    effects.files.set(`/machinery/${legacy}`, LEGACY_SIGNAL);
 
     const signal = specialistAuditSignal(
       flowContext(effects, async () => {
@@ -107,7 +123,8 @@ describe('specialistAuditSignal: changed paths', () => {
     '.gaia/audit/prompts/distiller.md',
     '.gaia/scripts/audit-code-review-child.sh',
     '.gaia/autonomy-protected-paths.json',
-    SIGNAL_FILE,
+    PATH_CLASSES_FILE,
+    '.gaia/audit/specialist-audit-signal.json',
     '.gaia/audit/full-audit-signal.json',
   ])('the audit machinery fires on %s whatever the config says', (file) => {
     expect(signalFor([file], {signalFile: null}).isFired).toBe(true);
@@ -122,10 +139,12 @@ describe('specialistAuditSignal: changed paths', () => {
     });
   });
 
-  test('a signal file without the maintainer-only key, as shipped, is valid', () => {
-    const shipped = JSON.parse(SHIPPED_SIGNAL) as Record<string, unknown>;
+  test('the class file without its maintainer-only keys, as shipped, is valid', () => {
+    const shipped = JSON.parse(SHIPPED_CLASSES) as Record<string, unknown>;
 
-    delete shipped.maintainerPaths;
+    for (const key of Object.keys(shipped)) {
+      if (key.startsWith('maintainer')) delete shipped[key];
+    }
 
     expect(
       signalFor(['.gaia/cli/src/audit/default-flow.ts', 'pnpm-lock.yaml'], {
@@ -164,7 +183,7 @@ describe('specialistAuditSignal: changed paths', () => {
     });
   });
 
-  test('no signal file at the merge base leaves only the machinery', () => {
+  test('no class file at the merge base leaves only the machinery', () => {
     expect(
       signalFor(['.github/workflows/ci.yml'], {signalFile: null}).isFired
     ).toBe(false);
@@ -173,19 +192,122 @@ describe('specialistAuditSignal: changed paths', () => {
   test('the config is read from the merge base, so an adopter glob applies', () => {
     expect(
       signalFor(['src/billing/charge.ts'], {
-        signalFile: JSON.stringify({paths: ['src/billing/**'], schema: 1}),
+        signalFile: JSON.stringify({schema: 1, specialist: ['src/billing/**']}),
       }).isFired
     ).toBe(true);
   });
 
-  test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
-    'an invalid signal file is a driver error: %s',
+  test.each(['{not json', JSON.stringify({specialist: ['a/**']})])(
+    'an invalid class file is a driver error: %s',
     (signalFile) => {
       expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(
-        `${SIGNAL_FILE} at the merge base is not a valid signal file`
+        `${PATH_CLASSES_FILE} at the merge base is not valid`
       );
     }
   );
+
+  test.each([
+    [{audtied: ['a/**']}, 'audtied'],
+    [{audited: ['b/**'], releaseSkip: ['a/**']}, 'releaseSkip: a/**'],
+  ])(
+    'a class the file would silently ignore is a driver error: %j',
+    (classes, detail) => {
+      const signalFile = JSON.stringify({...classes, schema: 1});
+
+      expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(detail);
+    }
+  );
+
+  test('a class the shell reader would refuse is a driver error too', () => {
+    const signalFile = JSON.stringify({audited: '**/*.sh', schema: 1});
+
+    expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(
+      `${PATH_CLASSES_FILE} at the merge base is not valid (audited: `
+    );
+  });
+
+  test('a null class the shell reader takes as empty is accepted', () => {
+    const signalFile = JSON.stringify({lightHardFull: null, schema: 1});
+
+    expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
+  });
+
+  test("an adopter's $comment or _ key is a note, not a misspelled class", () => {
+    const signalFile = JSON.stringify({
+      $comment: 'tuned for a monorepo',
+      _owner: 'platform',
+      schema: 1,
+      specialist: ['a/**'],
+    });
+
+    expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(true);
+  });
+
+  test('any other $ key is a misspelled class, not a note', () => {
+    const signalFile = JSON.stringify({$specialist: ['a/**'], schema: 1});
+
+    expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow('$specialist');
+  });
+
+  test.each([null, false])(
+    'a %s class the shell reader takes as empty is accepted by both readers',
+    (value) => {
+      const signalFile = JSON.stringify({lightHardFull: value, schema: 1});
+      const directory = mkdtempSync(path.join(tmpdir(), 'path-classes-'));
+      const file = path.join(directory, 'path-classes.json');
+
+      writeFileSync(file, signalFile);
+
+      const shell = spawnSync(
+        'bash',
+        [
+          '-c',
+          'source "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" "$2"',
+          'bash',
+          REPO_ROOT,
+          file,
+        ],
+        {encoding: 'utf8'}
+      );
+
+      rmSync(directory, {force: true, recursive: true});
+
+      expect(shell.status).toBe(0);
+      expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
+    }
+  );
+
+  test('an enforcement path fires whatever the classes say', () => {
+    const file = '.claude/hooks/autonomy-gate.sh';
+
+    expect(
+      signalFor([file], {enforcement: [file], signalFile: null}).firedPaths
+    ).toEqual([file]);
+  });
+});
+
+describe('specialistAuditSignal: an unreadable enforcement list', () => {
+  test('fires the offer', () => {
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'git' && args.includes('--name-only') ? ok('a/b.ts\0')
+        : command === 'bash' && args.includes('enforcement-paths') ?
+          fail('syntax error')
+        : undefined,
+    });
+
+    effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, SHIPPED_CLASSES);
+
+    const signal = specialistAuditSignal(
+      flowContext(effects, async () => {
+        throw new Error('the signal never calls a model');
+      }),
+      []
+    );
+
+    expect(signal.isFired).toBe(true);
+    expect(signal.reasons).toEqual(['the enforcement list could not be read']);
+  });
 });
 
 describe('specialistAuditSignal: review findings', () => {
