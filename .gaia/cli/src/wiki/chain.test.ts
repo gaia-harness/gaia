@@ -1388,7 +1388,7 @@ describe('wiki chain', () => {
       sandbox = setupSandbox();
       const recorded: RecordedCall[] = [];
       const base = finishRunner(recorded);
-      const currentStatus = `repos/{owner}/{repo}/commits/${HEAD_SHA}/statuses`;
+      const currentStatus = `repos/{owner}/{repo}/commits/${HEAD_SHA}/status`;
 
       const runner: CommandRunner = (command, args, options) => {
         const result = base(command, args, options);
@@ -1403,6 +1403,71 @@ describe('wiki chain', () => {
       );
       expect(mergeCalls(recorded)).toHaveLength(1);
     });
+
+    test.for(
+      Array.of<{
+        expected: {isMarkedReady?: boolean; merges?: number; posts: number};
+        lookup: SpawnSyncReturns<string>;
+        name: string;
+      }>(
+        {
+          expected: {isMarkedReady: true, merges: 1, posts: 1},
+          lookup: okResult(''),
+          name: 'a head carrying no GAIA-Audit status',
+        },
+        {
+          expected: {isMarkedReady: true, merges: 1, posts: 0},
+          lookup: okResult('success\n'),
+          name: 'a head carrying success, which still lands',
+        },
+        {
+          expected: {posts: 0},
+          lookup: okResult('failure\n'),
+          name: 'a head carrying failure',
+        },
+        {
+          expected: {posts: 0},
+          lookup: okResult('error\n'),
+          name: 'a head carrying error',
+        },
+        {
+          expected: {posts: 0},
+          lookup: okResult('pending\n'),
+          name: 'a head carrying pending',
+        },
+        {
+          expected: {posts: 0},
+          lookup: failResult(1, 'HTTP 502'),
+          name: 'a status lookup that fails',
+        }
+      )
+    )(
+      'the out-of-scope success is posted only on a head carrying no GAIA-Audit status: $name',
+      ({expected, lookup}) => {
+        sandbox = setupSandbox();
+        const recorded: RecordedCall[] = [];
+        const inner = finishRunner(recorded);
+        const currentStatus = `repos/{owner}/{repo}/commits/${HEAD_SHA}/status`;
+
+        const runner: CommandRunner = (command, args, spawnOptions) => {
+          const result = inner(command, args, spawnOptions);
+
+          return args.includes(currentStatus) ? lookup : result;
+        };
+
+        finishLanding(sandbox.root, runner);
+
+        expect({
+          isMarkedReady: ghCalls(recorded).some(
+            (entry) => entry.args[0] === 'pr' && entry.args[1] === 'ready'
+          ),
+          merges: mergeCalls(recorded).length,
+          posts: ghCalls(recorded).filter((entry) =>
+            entry.args.includes('state=success')
+          ).length,
+        }).toMatchObject(expected);
+      }
+    );
 
     test('the pull request is created as a draft and marked ready only after the stamp posts, before auto-merge', () => {
       sandbox = setupSandbox();

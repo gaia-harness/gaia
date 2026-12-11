@@ -124,12 +124,70 @@ const readPullRequestRecord = (
 };
 
 /**
+ * Post the out-of-scope success on a head that carries no `GAIA-Audit` status,
+ * and return why not when it cannot. The combined status holds the latest state
+ * per context, so a busy head cannot page the audit's status out of view as the
+ * per-status list can. A success, the audit driver's own among them, is kept;
+ * any other state is a verdict this stamp must not cover.
+ */
+const stampUncarriedHead = (
+  options: OutOfScopeStampOptions,
+  headSha: string
+): string | undefined => {
+  const {cwd, runner} = options;
+  const current = runner(
+    'gh',
+    [
+      'api',
+      `repos/{owner}/{repo}/commits/${headSha}/status`,
+      '--jq',
+      '.statuses[] | select(.context == "GAIA-Audit") | .state',
+    ],
+    {cwd}
+  );
+
+  if (!commandSucceeded(current)) {
+    return `could not read the head's statuses (${failureDetail(current)})`;
+  }
+
+  const currentState = safeOutput(current.stdout).trim();
+
+  if (currentState === 'success') return undefined;
+
+  if (currentState !== '') {
+    return `the head already carries GAIA-Audit ${currentState}`;
+  }
+
+  const post = runner(
+    'gh',
+    [
+      'api',
+      '-X',
+      'POST',
+      `repos/{owner}/{repo}/statuses/${headSha}`,
+      '-f',
+      'state=success',
+      '-f',
+      'context=GAIA-Audit',
+      '-f',
+      `description=${OUT_OF_SCOPE_DESCRIPTION}`,
+    ],
+    {cwd}
+  );
+
+  return commandSucceeded(post) ? undefined : (
+      `the status POST failed (${failureDetail(post)})`
+    );
+};
+
+/**
  * Post the `GAIA-Audit` out-of-scope success status on the landing branch's
  * head, for the wiki-only PR the CLI merges itself with auto-merge, outside the
  * Claude Code merge hook that stamps every other bypass PR, then mark a draft
  * PR ready for review (a PR opened ready is left as is). A head that already
- * carries a `GAIA-Audit` success gets no post. Call it after `gh pr create` and
- * before the auto-merge step.
+ * carries a `GAIA-Audit` success gets no post; one carrying any other
+ * `GAIA-Audit` state refuses. Call it after `gh pr create` and before the
+ * auto-merge step.
  *
  * The subject is the pull request, not the local checkout: the lander cuts
  * its branch from a local default branch that can carry commits origin never
@@ -236,43 +294,10 @@ export const postOutOfScopeStamp = (
     );
   }
 
-  // A head already carrying a success, the audit driver's own among them, keeps
-  // it. A lookup that fails reads as none.
-  const current = runner(
-    'gh',
-    [
-      'api',
-      `repos/{owner}/{repo}/commits/${headSha}/statuses`,
-      '--jq',
-      'map(select(.context == "GAIA-Audit")) | first | .state',
-    ],
-    {cwd}
-  );
+  const stampRefusal = stampUncarriedHead(options, headSha);
 
-  if (
-    !commandSucceeded(current) ||
-    safeOutput(current.stdout).trim() !== 'success'
-  ) {
-    const post = runner(
-      'gh',
-      [
-        'api',
-        '-X',
-        'POST',
-        `repos/{owner}/{repo}/statuses/${headSha}`,
-        '-f',
-        'state=success',
-        '-f',
-        'context=GAIA-Audit',
-        '-f',
-        `description=${OUT_OF_SCOPE_DESCRIPTION}`,
-      ],
-      {cwd}
-    );
-
-    if (!commandSucceeded(post)) {
-      return refusePost(`the status POST failed (${failureDetail(post)})`);
-    }
+  if (stampRefusal !== undefined) {
+    return refusePost(stampRefusal);
   }
 
   // A pull request opened ready (a private repository that refuses drafts) has

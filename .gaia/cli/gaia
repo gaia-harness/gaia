@@ -29098,7 +29098,7 @@ var captureRowSchema = external_exports.looseObject({
   ts: external_exports.string()
 });
 var distilledSchema = external_exports.object({
-  /** The input's last line, echoed back: proof the distiller read to its end. */
+  /** The input's last line, echoed back: catches a distiller that stopped early. */
   endMarker: external_exports.string(),
   /** Every read check in the input, echoed back: catches a skipped Read page. */
   readChecks: external_exports.array(external_exports.string()).optional(),
@@ -59790,6 +59790,44 @@ var readPullRequestRecord = (options) => {
   const record2 = PullRequestRecordSchema.safeParse(parsed);
   return record2.success ? { record: record2.data } : { reason: "the pull request record is malformed" };
 };
+var stampUncarriedHead = (options, headSha2) => {
+  const { cwd, runner } = options;
+  const current = runner(
+    "gh",
+    [
+      "api",
+      `repos/{owner}/{repo}/commits/${headSha2}/status`,
+      "--jq",
+      '.statuses[] | select(.context == "GAIA-Audit") | .state'
+    ],
+    { cwd }
+  );
+  if (!commandSucceeded(current)) {
+    return `could not read the head's statuses (${failureDetail(current)})`;
+  }
+  const currentState = safeOutput2(current.stdout).trim();
+  if (currentState === "success") return void 0;
+  if (currentState !== "") {
+    return `the head already carries GAIA-Audit ${currentState}`;
+  }
+  const post = runner(
+    "gh",
+    [
+      "api",
+      "-X",
+      "POST",
+      `repos/{owner}/{repo}/statuses/${headSha2}`,
+      "-f",
+      "state=success",
+      "-f",
+      "context=GAIA-Audit",
+      "-f",
+      `description=${OUT_OF_SCOPE_DESCRIPTION}`
+    ],
+    { cwd }
+  );
+  return commandSucceeded(post) ? void 0 : `the status POST failed (${failureDetail(post)})`;
+};
 var postOutOfScopeStamp = (options) => {
   const { branch, cwd, prefix, runner } = options;
   const refusePost = (reason) => {
@@ -59850,36 +59888,9 @@ var postOutOfScopeStamp = (options) => {
       `the audit's path classes label this diff ${labels.join(", ")}`
     );
   }
-  const current = runner(
-    "gh",
-    [
-      "api",
-      `repos/{owner}/{repo}/commits/${headSha2}/statuses`,
-      "--jq",
-      'map(select(.context == "GAIA-Audit")) | first | .state'
-    ],
-    { cwd }
-  );
-  if (!commandSucceeded(current) || safeOutput2(current.stdout).trim() !== "success") {
-    const post = runner(
-      "gh",
-      [
-        "api",
-        "-X",
-        "POST",
-        `repos/{owner}/{repo}/statuses/${headSha2}`,
-        "-f",
-        "state=success",
-        "-f",
-        "context=GAIA-Audit",
-        "-f",
-        `description=${OUT_OF_SCOPE_DESCRIPTION}`
-      ],
-      { cwd }
-    );
-    if (!commandSucceeded(post)) {
-      return refusePost(`the status POST failed (${failureDetail(post)})`);
-    }
+  const stampRefusal = stampUncarriedHead(options, headSha2);
+  if (stampRefusal !== void 0) {
+    return refusePost(stampRefusal);
   }
   const draftState = runner(
     "gh",
@@ -60482,11 +60493,11 @@ var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
   finish                       Push the wiki branch, open one PR, and enable
                                auto-merge, staying on the branch. It requires
                                pr-review-gate.sh check to pass (a complete PR
-                               review with no unclean audit of the head, or a
-                               clean audit of it) and exits 1 naming the gate
-                               line until it does (2 when the gate cannot run);
-                               the next run reuses the open PR. The merge wait
-                               and local cleanup
+                               review with no audit record of the head, or an
+                               audit record of it that passes the merge check)
+                               and exits 1 naming the gate line until it does
+                               (2 when the gate cannot run); the next run reuses
+                               the open PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked
                                worktree to the caller; no-op on any other

@@ -70,7 +70,7 @@ const captureRowSchema = z.looseObject({
 });
 
 const distilledSchema = z.object({
-  /** The input's last line, echoed back: proof the distiller read to its end. */
+  /** The input's last line, echoed back: catches a distiller that stopped early. */
   endMarker: z.string(),
   /** Every read check in the input, echoed back: catches a skipped Read page. */
   readChecks: z.array(z.string()).optional(),

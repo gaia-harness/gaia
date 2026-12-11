@@ -92,8 +92,8 @@ assert_review_check_refused() {
 }
 
 # bats test_tags=protected
-@test "the review gate check refuses a complete review while the driver's record for the head is not clean or does not parse" {
-  local record_file case_name
+@test "the review gate check refuses a complete review while the driver's record for the head fails the merge hook's record check" {
+  local record_file case_name earlier_head
 
   out_of_scope_pull_request
   plant_review ran '[]'
@@ -104,13 +104,20 @@ assert_review_check_refused() {
   record_file="$(mgf_audit_record 12 clean)"
   cp "$record_file" "$record_file.good"
 
-  for case_name in parked interrupted truncated empty not-an-object no-verdict; do
+  earlier_head="$(git -C "$REPO" rev-parse refs/remotes/origin/main)"
+  for case_name in parked interrupted truncated empty not-an-object no-verdict \
+    clean-another-pull-request clean-another-head clean-another-base clean-another-driver; do
     case "$case_name" in
       parked | interrupted) mgf_audit_record 12 "$case_name" >/dev/null ;;
       truncated) printf '{"verdict":"clean"' > "$record_file" ;;
       empty) : > "$record_file" ;;
       not-an-object) printf '["clean"]\n' > "$record_file" ;;
       no-verdict) jq -c 'del(.verdict)' "$record_file.good" > "$record_file" ;;
+      clean-another-pull-request) jq -c '.pr = 13' "$record_file.good" > "$record_file" ;;
+      clean-another-head) jq -c --arg head "$earlier_head" '.head = $head' "$record_file.good" > "$record_file" ;;
+      # The branch's own commit is not on the base branch.
+      clean-another-base) jq -c '.base = .head' "$record_file.good" > "$record_file" ;;
+      clean-another-driver) jq -c '.driver = "/elsewhere/.gaia/cli/gaia"' "$record_file.good" > "$record_file" ;;
     esac
     run_review_check
     [ "$status" -eq 1 ] || { echo "$case_name: expected a refusal, got $status: $output"; return 1; }

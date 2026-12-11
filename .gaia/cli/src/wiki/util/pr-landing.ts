@@ -115,18 +115,19 @@ type QueueAutoMergeOptions = {
 /**
  * Push the wiki branch, open its PR as a draft (ready on a private repository
  * that refuses drafts) or reuse the one already open for it, require
- * `pr-review-gate.sh check` to pass (a complete PR review with no unclean audit
- * of the head, or a clean audit of it), post the out-of-scope stamp unless the
- * head already carries a `GAIA-Audit` success, mark the PR ready, and queue
- * auto-merge. Runs while still on the wiki branch so `gh pr merge` targets its
- * PR; once `push` succeeds the branch exists on the remote and is left for the
- * maintainer to resolve rather than force-reverted.
+ * `pr-review-gate.sh check` to pass (a complete PR review with no audit record
+ * of the head, or an audit record of it that passes the merge check), post the
+ * out-of-scope stamp unless the head already carries a `GAIA-Audit` status, mark
+ * the PR ready, and queue auto-merge. Runs while still on the wiki branch so
+ * `gh pr merge` targets its PR; once `push` succeeds the branch exists on the
+ * remote and is left for the maintainer to resolve rather than force-reverted.
  *
  * A gate refusal (an absent or incomplete review with no clean audit of the
- * head, or an unclean audit of it) stops the land before the stamp and the merge
- * with the PR left open: the caller completes the review, or runs `gaia audit
- * run` to a clean record for the head, then finishes again on the open PR. A flip that
- * failed stops the land before the merge step with the PR still an open draft; a
+ * head, or an audit record of it that does not pass the merge check) stops the
+ * land before the stamp and the merge with the PR left open: the caller
+ * completes the review, or runs `gaia audit run` to a clean record for the head,
+ * then finishes again on the open PR. A flip that failed stops the land before
+ * the merge step with the PR still an open draft; a
  * stamp that did not post goes on to the merge step, where GitHub refuses
  * auto-merge on the draft after the refusal line has named the next step.
  */
