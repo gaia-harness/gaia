@@ -89,14 +89,14 @@ assert_option_row() {
   independent="$(jq -s '[.[0].files, .[1].files] | map(keys) | add | unique | length' "$BASELINE/.gaia/manifest.json" "$LATEST/.gaia/manifest.json")"
   # Plus the deferred path that is in neither manifest.
   [ "$output" -eq $((independent + 1)) ]
-  [ "$output" -eq 27 ]
+  [ "$output" -eq 26 ]
 
   report_case 'expected-paths is sorted, counts a deferred upstream removal once and omits a kept path outside the manifests'
   run helper expected-paths --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$DECISIONS"
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/paths.txt"
   LC_ALL=C sort -c "$BATS_TEST_TMPDIR/paths.txt"
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/paths.txt" | tr -d ' ')" -eq 27 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/paths.txt" | tr -d ' ')" -eq 26 ]
   grep -qxF 'gone.md' "$BATS_TEST_TMPDIR/paths.txt"
   grep -qxF 'add.md' "$BATS_TEST_TMPDIR/paths.txt"
   grep -qxF 'removed.md' "$BATS_TEST_TMPDIR/paths.txt"
@@ -107,7 +107,7 @@ assert_option_row() {
   report_case 'an absent decision log means no deferred paths'
   run helper expect-count --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$WORK/no-such-decisions.json"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 26 ]
+  [ "$output" -eq 25 ]
 }
 
 @test "a manifest that does not parse exits 1" {
@@ -122,7 +122,7 @@ assert_option_row() {
   report_case 'validate accepts the fixture report'
   run_validate
   [ "$status" -eq 0 ]
-  [ "$output" = "REPORT_OK 27" ]
+  [ "$output" = "REPORT_OK 26" ]
 
   report_case 'validate rejects schemaVersion 2'
   edit_report '.schemaVersion = 2'
@@ -306,13 +306,13 @@ assert_option_row() {
   grep -qxF 'deferred.md' <<<"$output" && return 1
 
   report_case 'both-changed excludes field-aware files that differ on every side'
-  for field_aware in package.json apps/web/package.json pnpm-workspace.yaml .gaia/audit-ci.yml; do
+  for field_aware in package.json apps/web/package.json pnpm-workspace.yaml; do
     if cmp -s "$TREE/$field_aware" "$BASELINE/$field_aware"; then return 1; fi
     if cmp -s "$BASELINE/$field_aware" "$LATEST/$field_aware"; then return 1; fi
   done
   run_both_changed --extra "v2.0.0=$WORK/deferred-baseline"
   [ "$status" -eq 0 ]
-  for field_aware in package.json apps/web/package.json pnpm-workspace.yaml .gaia/audit-ci.yml; do
+  for field_aware in package.json apps/web/package.json pnpm-workspace.yaml; do
     grep -qxF "$field_aware" <<<"$output" && return 1
   done
 
@@ -384,7 +384,7 @@ assert_option_row() {
   [ "$output" = "MERGED 1" ]
   [ "$(jq -r '.files[] | select(.path == "pending.md") | .status' "$REPORT")" = "merge" ]
   [ "$(jq -c '.files | map(select(.path != "pending.md"))' "$REPORT")" = "$before" ]
-  [ "$(jq '.files | length' "$REPORT")" -eq 27 ]
+  [ "$(jq '.files | length' "$REPORT")" -eq 26 ]
 
   report_case 'merge-judgments takes several judgment files'
   printf '[{"path":"pending.md","class":"shared","baselineTag":"v2.0.4","status":"merge"}]\n' >"$WORK/judgment-2.json"

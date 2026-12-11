@@ -11,6 +11,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {parseAuditArguments} from '../arguments.js';
 import {auditFlow} from '../audit-flow.js';
+import {waitForCi} from '../ci.js';
 import {realEffects} from '../effects.js';
 import {runBoundedAsync} from '../gate.js';
 import type {AuditFlow} from '../index.js';
@@ -18,8 +19,9 @@ import {offerLine, runAudit} from '../index.js';
 import {AuditStop} from '../model.js';
 import type {AuditOptions} from '../preflight.js';
 import {stageOf} from '../progress.js';
-import type {AuditState, Finding} from '../state.js';
-import {emptyAuditState} from '../state.js';
+import type {AuditState, Finding, FlowContext} from '../state.js';
+import {emptyAuditState, timeStage} from '../state.js';
+import {succeeded} from '../step-helpers.js';
 import type {FakeEffects, RunAsyncHandler, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok, pendingChild} from './fake-effects.js';
 
@@ -182,6 +184,9 @@ const recordOf = (effects: FakeEffects): {reason: string; verdict: string} =>
     reason: string;
     verdict: string;
   };
+
+const eventsOf = (effects: FakeEffects): string =>
+  [...effects.files].find(([file]) => file.endsWith('events.jsonl'))?.[1] ?? '';
 
 const throwing =
   (error: Error): AuditFlow =>
@@ -579,18 +584,18 @@ describe('runAudit', () => {
     expect(flow.mock.calls).toHaveLength(1);
   });
 
-  test.each(['{not json', JSON.stringify({paths: ['a/**']})])(
-    'refuses a malformed signal file before any model call and names --specialist: %s',
+  test.each(['{not json', JSON.stringify({specialist: ['a/**']})])(
+    'refuses a malformed path-class file before any model call and names --specialist: %s',
     async (signalFile) => {
       const effects = passingEffects();
 
       effects.files.set(
-        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/specialist-audit-signal.json',
+        '/main/.gaia/local/runs/feat/x/audit/2026-12-06T00-00-00.000Z/machinery/.gaia/audit/path-classes.json',
         signalFile
       );
 
       await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
-      expect(output.stderr).toContain('not a valid signal file');
+      expect(output.stderr).toContain('is not valid');
       expect(output.stderr).toContain('--specialist');
       expect(effects.spawned).toEqual([]);
 
@@ -740,14 +745,132 @@ describe('runAudit', () => {
 
   test('a driver error is still published as a park and exits 1', async () => {
     const effects = passingEffects();
-    const flow = throwing(new TypeError('boom'));
+    const flow = throwing(new TypeError('boom PLANTED-MARKER /private/a.ts'));
 
     await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(1);
     expect(recordOf(effects)).toMatchObject({
-      reason: 'driver error: boom',
+      reason: 'driver error: details recorded locally',
       verdict: 'parked',
     });
     expect(parkCall(effects)).toBeDefined();
+
+    // The raw message stays in the local event and on stderr, and nothing
+    // else the run wrote or ran carries it.
+    const published = [...effects.files]
+      .filter(([file]) => !file.endsWith('events.jsonl'))
+      .map(([, text]) => text);
+
+    expect(published.length).toBeGreaterThan(0);
+    expect(JSON.stringify([published, effects.runs])).not.toContain(
+      'PLANTED-MARKER'
+    );
+    expect(eventsOf(effects)).toContain('PLANTED-MARKER');
+    expect(output.stderr).toContain('PLANTED-MARKER');
+  });
+
+  // Raw output reaches the audit as a thrown error or as a failed step that
+  // parks. Either way the published surfaces get none of it.
+  const rawOutput = 'boom PLANTED-MARKER /private/a.ts';
+  const driverReason = 'driver error: details recorded locally';
+
+  test.each<[string, number, string, boolean, AuditFlow]>([
+    [
+      'a driver error',
+      1,
+      driverReason,
+      true,
+      throwing(new TypeError(rawOutput)),
+    ],
+    [
+      "a driver error carrying a failed command's stderr",
+      1,
+      driverReason,
+      true,
+      async () => {
+        succeeded('gh pr view', fail(rawOutput));
+      },
+    ],
+    [
+      'a refused CI wait',
+      3,
+      'the CI wait was refused',
+      false,
+      async (session) => {
+        await waitForCi({
+          auditFolder: session.preflight.auditFolder,
+          effects: session.effects,
+          machineryRoot: session.preflight.machineryRoot,
+          pr: session.options.pr,
+          root: session.options.root,
+          state: session.state,
+        } as FlowContext);
+      },
+    ],
+  ])(
+    '%s parks with a published reason free of the raw output',
+    async (_title, exitCode, reason, isDriverError, flow) => {
+      const effects = passingEffects(undefined, (call) =>
+        bashScript(call).includes('pr-wait-merge.sh') ?
+          fail(rawOutput, 2)
+        : undefined
+      );
+
+      await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(exitCode);
+      expect(recordOf(effects)).toMatchObject({reason, verdict: 'parked'});
+      expect(parkCall(effects)).toBeDefined();
+
+      // The raw output stays in the local event (and, for a driver error, on
+      // stderr), and nothing else the run wrote or ran carries it.
+      const published = [...effects.files]
+        .filter(([file]) => !file.endsWith('events.jsonl'))
+        .map(([, text]) => text);
+
+      expect(published.length).toBeGreaterThan(0);
+      expect(JSON.stringify([published, effects.runs])).not.toContain(
+        'PLANTED-MARKER'
+      );
+      expect(eventsOf(effects)).toContain('PLANTED-MARKER');
+      expect(output.stderr.includes('PLANTED-MARKER')).toBe(isDriverError);
+    }
+  );
+
+  test("the comment's Time column sums to the run's own wall time across timed stages", async () => {
+    const effects = passingEffects();
+
+    const flow: AuditFlow = async (session) => {
+      const context = {
+        auditFolder: session.preflight.auditFolder,
+        effects,
+        state: session.state,
+      };
+      const stages = [
+        ['Checks', 60_000],
+        ['Security tests', 30_000],
+        ['Waiting for CI', 120_000],
+      ] as const;
+
+      for (const [name, ms] of stages) {
+        await timeStage(context, name, () => {
+          effects.advance(ms);
+        });
+      }
+
+      effects.advance(10_000);
+    };
+
+    await expect(runAudit(effects, OPTIONS, flow)).resolves.toBe(0);
+
+    const comment =
+      [...effects.files].find(([file]) =>
+        file.endsWith('pr-comment.md')
+      )?.[1] ?? '';
+    const times = comment
+      .split('\n')
+      .filter((line) => line.includes('| - | $0.00 |'))
+      .map((line) => line.split('|', 5)[4]?.trim() ?? '');
+
+    expect(times).toEqual(['1m00s', '0m30s', '2m00s', '0m10s']);
+    expect(comment).toContain('wall_seconds=220 ');
   });
 
   test('a signal to the driver kills every live child group and interrupts', async () => {
@@ -1270,16 +1393,25 @@ describe('a park that stopped on findings', () => {
   // accept to end it. A run that audits again stops at the brief, whose prompt
   // this world does not hold.
   test.each<
-    [string, 'after' | 'before', 'passed' | 'unstarted', number, string, string]
+    [
+      string,
+      'after' | 'before',
+      'passed' | 'unstarted',
+      number,
+      string,
+      string,
+      string,
+    ]
   >([
-    ['before preflight, check passed', 'before', 'passed', 0, 'clean', ''],
+    ['before preflight, check passed', 'before', 'passed', 0, 'clean', '', ''],
     [
       'after preflight, check passed',
       'after',
       'passed',
       1,
       'parked',
-      'driver error: cannot read the review-brief prompt',
+      'driver error: details recorded locally',
+      'cannot read the review-brief prompt',
     ],
     [
       'after preflight, check unstarted',
@@ -1287,11 +1419,12 @@ describe('a park that stopped on findings', () => {
       'unstarted',
       1,
       'parked',
-      'driver error: cannot read the review-brief prompt',
+      'driver error: details recorded locally',
+      'cannot read the review-brief prompt',
     ],
   ])(
     'an accept ends the run only if preflight saw it: recorded %s',
-    async (_title, recordedAt, check, exitCode, verdict, reason) => {
+    async (_title, recordedAt, check, exitCode, verdict, reason, detail) => {
       const effects = passingEffects((call) => {
         if (call.command === 'git' && call.args.includes('merge-base')) {
           return ok(`${'b'.repeat(40)}\n`);
@@ -1362,6 +1495,7 @@ describe('a park that stopped on findings', () => {
       ).resolves.toBe(exitCode);
       expect(recordOf(effects).verdict).toBe(verdict);
       expect(recordOf(effects).reason).toContain(reason);
+      expect(eventsOf(effects)).toContain(detail);
     }
   );
 });

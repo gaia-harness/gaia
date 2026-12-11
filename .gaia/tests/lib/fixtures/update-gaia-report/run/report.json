@@ -603,18 +603,6 @@
       }
     },
     {
-      "path": ".gaia/audit-ci.yml",
-      "class": "shared",
-      "baselineTag": "v2.0.4",
-      "status": "field-aware",
-      "fieldMerge": {
-        "applied": [],
-        "alreadyLatest": [],
-        "keptRemoved": [],
-        "removedUpstream": []
-      }
-    },
-    {
       "path": "wiki/concepts/Design System.md",
       "class": "wiki-owned",
       "baselineTag": "v2.0.4",

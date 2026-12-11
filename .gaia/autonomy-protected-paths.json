@@ -20,6 +20,8 @@
     ".gaia/scripts/audit-loop-state-lib.sh",
     ".gaia/scripts/gaia-next.sh",
     ".gaia/audit/**",
+    ".gaia/scripts/prose-neighbours.mjs",
+    ".gaia/scripts/cleanse/cross-file-blocks.mjs",
     ".gaia/scripts/audit-code-review*.sh",
     ".gaia/scripts/audit-fix-verify*.sh",
     ".gaia/scripts/audit-light-route.sh",

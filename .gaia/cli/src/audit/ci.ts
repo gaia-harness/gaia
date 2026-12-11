@@ -11,7 +11,7 @@ import {runBounded} from './gate.js';
 import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
@@ -29,6 +29,9 @@ const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 const LOG_TAIL_LINES = 60;
+
+// Both waits take this stage name, so the cost table adds them into one row.
+const CI_WAIT_STAGE = 'Waiting for CI';
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
@@ -244,6 +247,31 @@ const classifyFailures = async (context: FlowContext): Promise<CiResult> => {
   return {findings: addFindings(context, 'ci', raw), kind: 'new-failures'};
 };
 
+const waitOutPreAuditChecks = async (
+  context: FlowContext,
+  required: readonly string[]
+): Promise<void> => {
+  for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
+    const rows = readRows(context, context.preAuditHead);
+
+    if (rows === undefined) return;
+
+    const running = required.filter(
+      (name) =>
+        stateOf(rows, name) === 'pending' &&
+        !wasRed(rows, name) &&
+        rows.some((row) => row.name === name)
+    );
+
+    if (running.length === 0) return;
+
+    context.stage?.(CI_WAIT_STAGE);
+    logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
+    // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+  }
+};
+
 /**
  * Waits, once, for the required checks still running at the head the audit
  * started from, before the audit's first push. That push cancels them, and a
@@ -260,43 +288,29 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
   if (required === undefined) return;
 
-  for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
-    const rows = readRows(context, context.preAuditHead);
-
-    if (rows === undefined) return;
-
-    const running = required.filter(
-      (name) =>
-        stateOf(rows, name) === 'pending' &&
-        !wasRed(rows, name) &&
-        rows.some((row) => row.name === name)
-    );
-
-    if (running.length === 0) return;
-
-    context.stage?.('Waiting for CI');
-    logEvent(context, {attempt, kind: 'pre-audit-ci-wait', running});
-    // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
-    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
-  }
+  await timeStage(context, CI_WAIT_STAGE, async () =>
+    waitOutPreAuditChecks(context, required)
+  );
 };
 
 /** Waits for CI after the last push; parks on a timeout, a conflict, a closed pull request or a refusal. */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
-  context.stage?.('Waiting for CI');
-  const waited = await context.effects.runAsync(
-    'bash',
-    [
-      path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
-      '--pr',
-      String(context.pr),
-      '--until-green',
-      '--attempts',
-      String(WAIT_ATTEMPTS),
-      '--interval',
-      String(WAIT_INTERVAL_SECONDS),
-    ],
-    {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
+  context.stage?.(CI_WAIT_STAGE);
+  const waited = await timeStage(context, CI_WAIT_STAGE, async () =>
+    context.effects.runAsync(
+      'bash',
+      [
+        path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
+        '--pr',
+        String(context.pr),
+        '--until-green',
+        '--attempts',
+        String(WAIT_ATTEMPTS),
+        '--interval',
+        String(WAIT_INTERVAL_SECONDS),
+      ],
+      {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
+    )
   );
 
   logEvent(context, {exitCode: waited.exitCode, kind: 'ci-wait'});
@@ -304,10 +318,12 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   if (waited.exitCode === 0) return {kind: 'green'};
 
   if (waited.exitCode === 2) {
-    throw new AuditStop(
-      'parked',
-      `the CI wait was refused: ${waited.stderr.trim().slice(0, 200)}`
-    );
+    logEvent(context, {
+      kind: 'ci-wait-refused',
+      stderr: waited.stderr.trim().slice(-500),
+    });
+
+    throw new AuditStop('parked', 'the CI wait was refused');
   }
 
   if (waited.exitCode === 3) {

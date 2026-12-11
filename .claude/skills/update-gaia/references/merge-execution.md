@@ -10,7 +10,7 @@ Contents:
 - Re-runs converge
 - Command resolution
 - Step 6: Load the manifests
-- Step 7: The walk (the three-way merge, the judgment pass, open items, chunking; 7a to 7c field-aware files; 7d and 7e generated content; 7f upstream removals)
+- Step 7: The walk (the three-way merge, the judgment pass, open items, chunking; 7a and 7b field-aware files; 7d and 7e generated content; 7f upstream removals)
 - Step 8: The version is written by the orchestrator
 - Step 9: The report
 - Judgment-only agent (chunk 2 and later)
@@ -44,7 +44,7 @@ A re-dispatch, or the orchestrator's inline fallback, runs against the tree as i
 
 Three facts, stated here once; `merge-generated.md` and the orchestrator apply them.
 
-1. **A CLI subcommand resolves from `$LATEST_DIR`, never from the working-tree copy of the CLI.** This covers `update merge-package`, `merge-workspace`, `merge-audit-ci`, `merge-region` and `regen-regions`. An adopter whose installed binary predates a subcommand cannot reach it any other way, and that is the only reason the rule exists.
+1. **A CLI subcommand resolves from `$LATEST_DIR`, never from the working-tree copy of the CLI.** This covers `update merge-package`, `merge-workspace`, `merge-region` and `regen-regions`. An adopter whose installed binary predates a subcommand cannot reach it any other way, and that is the only reason the rule exists.
 2. **A regeneration program named by a declaration's `argv` is the exception, and resolves from the adopter's own tree.** Step 7d passes `--root .` so the runner executes the copy of the program the walk just wrote. A region's body is derived from the adopter's post-merge tree, so resolving that program from the release copy would be the defect, not the rule.
 3. **A CLI invocation is never printed as a follow-up command for the adopter, in either form.** The release-resolved form points into the update cache, which a later run's prune removes; the working-tree form is banned by rule 1.
 
@@ -61,7 +61,7 @@ mkdir -p "$BACKUP_DIR"
 
 **The expected set.** The report's `files[]` holds one entry per path in keys(baseline manifest `.files`) ∪ keys(latest manifest `.files`) ∪ the path of every `deferred` decision-log entry. Non-deferred decision-log entries add no path. A deferred path absent from both manifests (a deferred upstream removal) gets `class: null` and is evaluated as an upstream removal against its deferred baseline copy (`deleted`, `removed`, or an open `removal` item).
 
-**Deferred entries.** `bash .gaia/scripts/update-decisions.sh deferred --file "$DECISIONS"` prints one `DEFERRED <baselineTag> <path> [<key>]` line per deferred entry. A line without a key defers a whole file: for that path, B is `<EXTRA_DIR path for baselineTag>/<path>` instead of `$BASELINE_DIR/<path>`, and its entry's `baselineTag` is that tag. A line with a key defers one key of a field-aware file (Step 7a to 7c). Every other entry's `baselineTag` is `$BASELINE_TAG`.
+**Deferred entries.** `bash .gaia/scripts/update-decisions.sh deferred --file "$DECISIONS"` prints one `DEFERRED <baselineTag> <path> [<key>]` line per deferred entry. A line without a key defers a whole file: for that path, B is `<EXTRA_DIR path for baselineTag>/<path>` instead of `$BASELINE_DIR/<path>`, and its entry's `baselineTag` is that tag. A line with a key defers one key of a field-aware file (Step 7a and 7b). Every other entry's `baselineTag` is `$BASELINE_TAG`.
 
 **Region declarations.** Load them as `merge-generated.md` describes (`Load the region declarations`), before the walk.
 
@@ -92,7 +92,7 @@ fi
 
 Record each path in `SERVICE_LAYER_SKIPS` as `skip` and leave it out of the rest of the walk, Step 7f included: no add, no removed, no delete, no question, no backup, so the folder is never re-created. Its note is `service-layer-changed` when L exists and B is missing or differs from L (an upstream change the adopter does not get), else `service-layer-absent`. When the folder exists, its paths take the table below.
 
-**Field-aware files are walked separately.** Every `package.json` (the root and each registered package), `pnpm-workspace.yaml` and `.gaia/audit-ci.yml` takes Step 7a to 7c instead of the table below, because a whole-file comparison cannot separate the adopter's identity fields and intentional removals from the real upstream delta. The package directories:
+**Field-aware files are walked separately.** Every `package.json` (the root and each registered package) and `pnpm-workspace.yaml` take Step 7a and 7b instead of the table below, because a whole-file comparison cannot separate the adopter's identity fields and intentional removals from the real upstream delta. The package directories:
 
 ```bash
 PKG_DIRS="$(
@@ -171,9 +171,9 @@ Every open item, whatever produced it, carries the fields `merge-report.md` list
 
 When the orchestrator passes `chunk-1.txt`, judge only the paths it lists. Every other path that reaches the judgment pass is recorded with status `pending-judgment`: its three-way merge still runs into the scratch directory, but nothing is written to A and no candidate is built. A judgment-only agent judges those paths later (see the last section). This agent writes each auto-merged file in its own chunk to A itself and sets no `autoCandidate`.
 
-### Step 7a to 7c: Field-aware files
+### Step 7a and 7b: Field-aware files
 
-Each manifest path among the root `package.json`, `<PKG_DIR>/package.json` for every directory in `$PKG_DIRS`, `pnpm-workspace.yaml` and `.gaia/audit-ci.yml` takes the walk's presence rows first (`add`, `removed`, the newly-owned and absent-baseline rows; an L-missing file is an upstream removal for Step 7f). Only when A, B and L all exist does it run the CLI verdict:
+Each manifest path among the root `package.json`, `<PKG_DIR>/package.json` for every directory in `$PKG_DIRS` and `pnpm-workspace.yaml` takes the walk's presence rows first (`add`, `removed`, the newly-owned and absent-baseline rows; an L-missing file is an upstream removal for Step 7f). Only when A, B and L all exist does it run the CLI verdict:
 
 ```bash
 "$LATEST_DIR/.gaia/cli/gaia" update merge-package \
@@ -184,11 +184,11 @@ Each manifest path among the root `package.json`, `<PKG_DIR>/package.json` for e
   --json
 ```
 
-`merge-package` serves every `package.json`, `merge-workspace` serves `pnpm-workspace.yaml`, and `merge-audit-ci` serves `.gaia/audit-ci.yml`, each with the same flags. `${deferred_baseline_flags}` holds one `--deferred-baseline <key>=<EXTRA_DIR path>/<path>` per `DEFERRED <baselineTag> <path> <key>` line Step 6 read for this file, the `EXTRA_DIR` path being the one for that `baselineTag`, so a deferred key is merged against the bundle it was deferred from.
+`merge-package` serves every `package.json` and `merge-workspace` serves `pnpm-workspace.yaml`, with the same flags. `${deferred_baseline_flags}` holds one `--deferred-baseline <key>=<EXTRA_DIR path>/<path>` per `DEFERRED <baselineTag> <path> <key>` line Step 6 read for this file, the `EXTRA_DIR` path being the one for that `baselineTag`, so a deferred key is merged against the bundle it was deferred from.
 
 The commands are read-only and print `{applied, conflicts, alreadyLatest, keptRemoved, removedUpstream}`. Each item is `{kind, section?, key, baseline?, latest?, adopter?, reason?, versionValued?, recommendation?}`. They visit only keys in B or L, so an adopter-only key is never visited and never clobbered; identity fields (`name`, `version`, `description`, `author` and every other unmanaged key) are never compared.
 
-- **`applied`** (GAIA changed a key the adopter still tracked at the baseline, or GAIA added a key the adopter lacks): write each to A with the **Edit** tool, so the key's value becomes `latest`. Preserve the file's formatting, comments, key order and quote style; never reserialize with `jq` or a YAML dump, which reorders keys or strips every comment. An added key (`reason: "added"`) is inserted into its section matching its neighbors, creating the section when A lacks it. A removed key (`reason: "removed"`, no `latest`) is a dependency GAIA renamed whose replacement landed in the same section: delete its line from that section, fixing the trailing comma of the entry left last. In `.gaia/audit-ci.yml` an `auditors` roster member is one unit: an existing member's mapping is edited to match latest exactly, deleting any field latest does not carry, and a new member is appended as a whole `- name: ...` list item matching its neighbors' indentation and key order.
+- **`applied`** (GAIA changed a key the adopter still tracked at the baseline, or GAIA added a key the adopter lacks): write each to A with the **Edit** tool, so the key's value becomes `latest`. Preserve the file's formatting, comments, key order and quote style; never reserialize with `jq` or a YAML dump, which reorders keys or strips every comment. An added key (`reason: "added"`) is inserted into its section matching its neighbors, creating the section when A lacks it. A removed key (`reason: "removed"`, no `latest`) is a dependency GAIA renamed whose replacement landed in the same section: delete its line from that section, fixing the trailing comma of the entry left last.
 - **`alreadyLatest`**: nothing to write.
 - **`keptRemoved`** (GAIA changed a key the adopter had removed): never re-added. The adopter already decided; it is reported, not asked.
 - **`removedUpstream`** (GAIA dropped a key the adopter still has): left in place, the adopter's choice. Step 9's adopter actions read these.
@@ -200,11 +200,9 @@ Record the entry with status `field-aware`, `fieldMerge` holding the four non-co
 
 **7b: `pnpm-workspace.yaml`.** A mixed file: GAIA-authored settings (supply-chain and resolution keys, compared whole-value) and the adopter-extensible `overrides` and `allowBuilds` maps (compared per entry), so an adopter who adds one override never sees the whole file asked.
 
-**7c: `.gaia/audit-ci.yml`.** One managed section, the `auditors` roster: GAIA-authored and adopter-extensible at once, parsed into members by exact name, each member's whole mapping compared as one unit. A GAIA-authored member this release adds lands in `applied`, so a new auditor always reaches an existing adopter's file. A 1.x roster, whose members carry unprefixed `app/**` globs, never reaches this step: the orchestrator refuses a 1.x baseline before anything is fetched. The execution agent never edits the `unowned:` list: the orchestrator prunes the entries a newly added member makes overbroad after the merge (SKILL.md Step 9c2).
-
 ### Step 7d and Step 7e: Generated content
 
-After Step 7c, regenerate declared regions (Step 7d), then the package settings (Step 7e), both as `merge-generated.md` describes. Step 7d passes every `open` or `pending-judgment` declared path as `--conflicted`, so an unresolved file's region waits for the orchestrator's regeneration after the answers. Step 7e reports `settings.state = "pending-resolution"` when `.claude/settings.json` is unresolved.
+After Step 7b, regenerate declared regions (Step 7d), then the package settings (Step 7e), both as `merge-generated.md` describes. Step 7d passes every `open` or `pending-judgment` declared path as `--conflicted`, so an unresolved file's region waits for the orchestrator's regeneration after the answers. Step 7e reports `settings.state = "pending-resolution"` when `.claude/settings.json` is unresolved.
 
 ### Step 7f: Upstream removals
 

@@ -35,6 +35,8 @@ const harness = (
       onRun: (call) => {
         if (call.command !== 'git') return undefined;
 
+        if (call.args.includes('rev-parse')) return ok('head-1\n');
+
         if (call.args.includes('ls-tree')) {
           return call.args.at(-1) === 'src/b.ts' ?
               ok('100644 blob abc\tsrc/b.ts\n')
@@ -165,6 +167,8 @@ describe('runDefaultFlow', () => {
     expect(context.state.routeReason).toBe(
       'specialist audit not offered: no signal fired'
     );
+    // The head the signal read, which the later fixes are held against.
+    expect(context.state.signalHead).toBe('head-1');
   });
 
   test('no findings means no fix', async () => {

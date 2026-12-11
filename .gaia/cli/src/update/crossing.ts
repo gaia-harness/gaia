@@ -9,7 +9,6 @@ import {structuredError} from '../stderr.js';
 import {runMove} from './crossing-move.js';
 import {runPreflight} from './crossing-preflight.js';
 import {parseRekeyArguments, runRekey} from './crossing-rekey.js';
-import {runRoster} from './crossing-roster.js';
 import type {Outcome} from './crossing-shared.js';
 
 const HELP_TEXT = `Usage: gaia update crossing <verb>
@@ -18,7 +17,6 @@ const HELP_TEXT = `Usage: gaia update crossing <verb>
   move                                        Moves the app and finishes the registry, descriptor, name and workspace edits.
   rekey --baseline-tag <tag> [--extra-tag <tag>]...
                                               Writes rekeyed bundle trees and rewrites decision paths.
-  roster                                      Brings .gaia/audit-ci.yml to the new layout.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
@@ -63,10 +61,9 @@ export const run = (argv: readonly string[]): number => {
   const bare = {
     move: runMove,
     preflight: runPreflight,
-    roster: runRoster,
   } as const;
 
-  if (verb === 'move' || verb === 'preflight' || verb === 'roster') {
+  if (verb === 'move' || verb === 'preflight') {
     return rest.length > 0 ?
         usageError(verb, `${verb} takes no arguments`)
       : print(bare[verb](workingDirectory));

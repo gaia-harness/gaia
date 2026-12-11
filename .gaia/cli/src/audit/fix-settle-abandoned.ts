@@ -1,0 +1,102 @@
+/**
+ * What an abandoned fix leaves on the record once its tree is reset, and the
+ * park when only a person can go on.
+ */
+import {discardHeldOut} from './discarded-test.js';
+import type {FixAbandoned} from './fix-abandoned.js';
+import {findingClass} from './fix-commit.js';
+import {askAboutApprovedWording} from './fix-guards.js';
+import {readResult} from './fix-session.js';
+import type {FixSession} from './fix-session.js';
+import {AuditStop} from './model.js';
+import type {Finding, FixRecord} from './state.js';
+import {logEvent} from './state.js';
+
+// A finding's repair touched a file when it cites it or the fixer's own entry
+// says it changed it.
+const askedFindings = (
+  session: FixSession,
+  targets: readonly Finding[],
+  {files, lines}: {files: readonly string[]; lines: readonly string[]}
+): Finding[] => {
+  const entries = readResult(session)?.entries ?? [];
+
+  return askAboutApprovedWording(targets, lines, (finding) =>
+    [
+      finding.file,
+      ...(entries.find((entry) => entry.findingClass === findingClass(finding))
+        ?.changedPaths ?? []),
+    ].some((file) => files.includes(file))
+  );
+};
+
+// A security finding's paths stay out of the published park reason.
+const unofferedReason = (
+  publicDetail: string,
+  targets: readonly Finding[]
+): string =>
+  `a fix would change a path no specialist audit was offered for${
+    targets.some((finding) => finding.isSecurity) ?
+      ' (recorded locally)'
+    : `: ${publicDetail}`
+  }`.slice(0, 300);
+
+/**
+ * Records `error` against the fix's `targets`. A fix that changed approved
+ * wording, or a path no specialist audit was offered for, parks here: only a
+ * person may decide either, so no flow goes on past it.
+ */
+export const settleAbandonedFix = (
+  session: FixSession,
+  {
+    error,
+    record,
+    targets,
+  }: {error: FixAbandoned; record: FixRecord; targets: readonly Finding[]}
+): void => {
+  const {context} = session;
+
+  record.outcome = `not committed: ${error.message}`;
+
+  const asked =
+    error.guard?.kind === 'approved-wording' ?
+      askedFindings(session, targets, {
+        files: error.lostFrom,
+        lines: error.guard.lines,
+      })
+    : [];
+
+  discardHeldOut(session, targets);
+  context.state.tests.push(
+    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
+  );
+
+  for (const finding of targets.filter(
+    (candidate) => candidate.outcome === 'open'
+  )) {
+    // The judge reads notes and publishes its ruling, so the raw output stays
+    // in the local event below.
+    finding.notes.push(`fix ${record.round} failed: ${error.shownReason}`);
+  }
+
+  logEvent(context, {
+    kind: 'fix-abandoned',
+    round: record.round,
+    why: error.message,
+  });
+
+  if (error.guard?.kind === 'approved-wording') {
+    throw new AuditStop(
+      'parked',
+      'a fix would change maintainer-approved wording',
+      asked
+    );
+  }
+
+  if (error.guard?.kind === 'unoffered-machinery') {
+    throw new AuditStop(
+      'parked',
+      unofferedReason(error.guard.publicDetail, targets)
+    );
+  }
+};

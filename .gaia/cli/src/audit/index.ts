@@ -73,11 +73,17 @@ export const offerLine = (state: AuditState): string | undefined => {
 };
 
 type Stop = {
+  /** A driver error's raw message: for the local event and stderr only. */
+  detail?: string;
   exitCode: number;
   reason: string;
   stopping: readonly Finding[];
   verdict: RecordVerdict;
 };
+
+// The record, comment and status publish the reason, and a driver error's
+// message carries raw command output.
+const DRIVER_ERROR_REASON = 'driver error: details recorded locally';
 
 const stopFor = (error: unknown): Stop => {
   const message = error instanceof Error ? error.message : String(error);
@@ -92,8 +98,9 @@ const stopFor = (error: unknown): Stop => {
   }
 
   return {
+    detail: message.slice(0, 1000),
     exitCode: EXIT.driverFailure,
-    reason: `driver error: ${message}`.slice(0, 300),
+    reason: DRIVER_ERROR_REASON,
     stopping: [],
     verdict: 'parked',
   };
@@ -201,6 +208,10 @@ export const runAudit = async (
   } catch (error: unknown) {
     stop = stopFor(error);
     appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
+
+    if (stop.detail !== undefined) {
+      process.stderr.write(`gaia audit: driver error: ${stop.detail}\n`);
+    }
   }
 
   removeChildSettings(effects, preflight.auditFolder);

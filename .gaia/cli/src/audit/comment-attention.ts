@@ -109,8 +109,17 @@ export const unfixedSection = (
 const SECURITY_QUESTION_LINE =
   '- A security finding raised a requirement question (recorded locally).';
 
-const questionText = (finding: Finding): string =>
-  listText(finding.question ?? '') || 'no question stated';
+// A conflict that stated no question still shows what it is about, since the
+// finding is kept out of Unfixed; a stopping finding's text is already quoted
+// in the park block.
+const questionText = (
+  finding: Finding,
+  stopping: ReadonlySet<string>
+): string =>
+  listText(finding.question ?? '') ||
+  (stopping.has(finding.id) ? 'no question stated' : (
+    `no question stated (${firstSentence(listText(finding.summary))})`
+  ));
 
 /**
  * Whether a diverted security finding raised a requirement question. Its
@@ -132,7 +141,7 @@ export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
 export const SECURITY_QUESTION_NOTE =
   'A security finding raised a requirement question (recorded locally).';
 
-/** The requirement questions a park stopped on, the question alone. */
+/** The requirement questions a park stopped on, each row the question alone when one was stated. */
 export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
   const items = summary.findings
@@ -141,7 +150,7 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
     )
     .map(
       (finding) =>
-        `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding)}`
+        `- ${codeSpan(listText(findingLocation(finding)))}: ${questionText(finding, stopping)}`
     );
 
   if (hasSecurityQuestion(summary)) items.push(SECURITY_QUESTION_LINE);

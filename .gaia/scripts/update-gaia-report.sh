@@ -179,7 +179,7 @@ both_changed() {
   done <<EOF
 $(registered_package_dirs)
 EOF
-  excluded="${excluded}pnpm-workspace.yaml$NL.gaia/audit-ci.yml$NL"
+  excluded="${excluded}pnpm-workspace.yaml$NL"
   if design_system_established; then
     excluded="${excluded}wiki/concepts/Design System.md${NL}apps/web/.claude/rules/design-baseline.md$NL"
   fi

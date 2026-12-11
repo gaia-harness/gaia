@@ -9,7 +9,7 @@
 #
 # Bash 3.2 compatible (macOS default), BWK awk safe. Never `cd`.
 
-# The built-in hard-Full floor. Roster edits can add to it (light_hard_full)
+# The built-in hard-Full floor. path-classes.json can add to it (lightHardFull)
 # but never remove from it. `**/x` already matches a root-level `x`, so the
 # root-level forms below are redundancy kept for the reader. The root paths
 # this repository retired (`test/`, `.playwright/`, a root Dockerfile) carry
@@ -142,11 +142,11 @@ light_route_replay_failure_reason() {
   esac
 }
 
-# light_route_hard_full_rule <path> <member-globs>: prints the first floor glob,
-# then the first newline-separated member glob, that <path> matches, and
+# light_route_hard_full_rule <path> <extra-globs>: prints the first floor glob,
+# then the first newline-separated extra glob, that <path> matches, and
 # returns 0; returns 1 when none matches and 2 when the shared matcher errors.
-# Every test goes through audit_glob_matches, so the floor reads the roster's
-# own glob dialect.
+# Every test goes through audit_glob_matches, so the floor reads the class
+# glob dialect.
 light_route_hard_full_rule() {
   local path="$1" glob status
   command -v audit_glob_matches >/dev/null 2>&1 || return 2
@@ -166,7 +166,7 @@ EOF
   return 1
 }
 
-# light_route_hard_full_rule_except <path> <member-globs> <exempt-globs>: the
+# light_route_hard_full_rule_except <path> <extra-globs> <exempt-globs>: the
 # same walk as light_route_hard_full_rule, except a glob that equals a line of
 # <exempt-globs> (newline-separated, exact string match) is skipped. Only the
 # router's own-story carve-out passes a non-empty list; every other glob, an

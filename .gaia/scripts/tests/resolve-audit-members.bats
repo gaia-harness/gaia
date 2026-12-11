@@ -1,17 +1,18 @@
 #!/usr/bin/env bats
-# Tests for `.gaia/scripts/resolve-audit-members.sh` (the Code Audit Team
-# dispatch resolver: diff → dispatched member set).
+# Tests for `.gaia/scripts/resolve-audit-members.sh` (the audit's label
+# resolver: diff -> label set).
 #
 # Each test runs the script in an isolated `git init`'d temp dir whose HEAD
 # sits on a FEATURE branch off `main`, so the merge-base diff carries the
-# branch's own committed files (mirrors pr-merge-audit-check.bats). The resolver reads the roster from the working
-# tree's `.gaia/audit-ci.yml`, so a test's config need not be committed; only
-# the CHANGED files it asserts on are committed.
+# branch's own committed files (mirrors pr-merge-audit-check.bats). The
+# resolver reads the working tree's `.gaia/audit/path-classes.json`, so a
+# test's classes need not be committed; only the CHANGED files it asserts on
+# are committed.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
 setup() {
-  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-roster.sh"
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   THIS_DIRECTORY="$( cd "$( dirname "$BATS_TEST_FILENAME" )" && pwd )"
   SCRIPT="$THIS_DIRECTORY/../resolve-audit-members.sh"
   [ -x "$SCRIPT" ]
@@ -53,83 +54,40 @@ commit() {
   git -C "$SANDBOX" commit --quiet -m "$1"
 }
 
-# The full shipped roster (frontend default + the two maintainer-only members
-# inside the release markers).
-write_full_roster() {
-  cat > "$SANDBOX/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-      - "test/**"
-      - ".storybook/**"
-      - ".github/workflows/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig*.json"
-      - "*.config.ts"
-      - "*.config.mts"
-      - "*.config.mjs"
-      - "*.config.cjs"
-      - "*.config.js"
-    audience: adopter
-    default: true
-  # gaia:maintainer-only:start
-  - name: code-audit-maintainer-shell
-    globs:
-      - ".gaia/**/*.sh"
-      - ".gaia/**/*.bats"
-      - ".claude/hooks/**/*.sh"
-      - "tools/lib/*.sh"
-      - ".github/**/*.sh"
-      - ".github/**/*.bats"
-    audience: maintainer
-  - name: code-audit-maintainer-node
-    globs:
-      - ".gaia/cli/src/**"
-    audience: maintainer
-  # gaia:maintainer-only:end
-YAML
+# write_classes <json>: the sandbox's path classes.
+write_classes() {
+  mkdir -p "$SANDBOX/.gaia/audit"
+  printf '%s\n' "$1" > "$SANDBOX/.gaia/audit/path-classes.json"
 }
 
-# The adopter roster: the maintainer-only members stripped, frontend only.
-# Mirrors what an adopter clone carries after the release scrub.
-write_adopter_roster() {
-  cat > "$SANDBOX/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-      - "test/**"
-      - ".storybook/**"
-    audience: adopter
-    default: true
-YAML
+# The maintainer shape: a maintainerAudited class an adopter copy lacks.
+write_full_classes() {
+  write_classes '{"schema": 1,
+    "outOfScope": ["wiki/**", ".claude/**", ".gaia/**", "docs/**", "*.md"],
+    "audited": ["**/*.sh", "**/*.bats", ".claude/hooks/**", "tools/lib/*.sh"],
+    "maintainerAudited": [".gaia/cli/src/**"],
+    "releaseSkip": ["**/*.sh"],
+    "app": ["app/**", "package.json", "*.config.ts"],
+    "lightHardFull": []}'
 }
 
-# A roster with only root-form frontend globs, which leaves an apps/web/
-# diff unowned.
-write_premove_roster() {
-  cat > "$SANDBOX/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-      - "test/**"
-    audience: adopter
-    default: true
-YAML
+# The adopter shape: the release scrub's output, with no maintainer keys.
+write_adopter_classes() {
+  write_classes '{"schema": 1,
+    "outOfScope": ["wiki/**", ".claude/**", ".gaia/**", "docs/**", "*.md"],
+    "audited": ["**/*.sh", "**/*.bats", ".claude/hooks/**"],
+    "releaseSkip": ["**/*.sh"],
+    "app": ["app/**"],
+    "lightHardFull": []}'
 }
 
-# Replace the sandbox roster with the committed one.
-seed_committed_roster() {
-  rm -f "$SANDBOX/.gaia/audit-ci.yml"
-  seed_audit_roster "$SANDBOX"
+# Replace the sandbox classes with the committed ones.
+seed_committed_classes() {
+  seed_audit_path_classes "$SANDBOX"
 }
 
-# begin_case <roster function>: a case starts from the base commit with no
-# leftovers from the previous case, and the roster it names.
+# begin_case <classes function>: a case starts from the base commit with no
+# leftovers from the previous case, and the classes it names.
 begin_case() {
   git -C "$SANDBOX" reset -q --hard "$BASE_COMMIT"
   git -C "$SANDBOX" clean -qfd
@@ -137,91 +95,78 @@ begin_case() {
   "$1"
 }
 
-# expect_members <label> <expected member set>: the resolver answers with
-# exactly that set (empty for nothing owed).
-expect_members() {
+# expect_labels <case> <expected label set>: the resolver answers with
+# exactly that set (empty for out of scope).
+expect_labels() {
   run run_resolver
   [ "$status" -eq 0 ] || { echo "$1: status $status"; return 1; }
   [ "$output" = "$2" ] || { echo "$1: got '$output', expected '$2'"; return 1; }
 }
 
-# dispatch_case <label> <roster function> <expected> [<changed path>...]
-dispatch_case() {
-  local label="$1" roster="$2" expected="$3"
+# label_case <case> <classes function> <expected> [<changed path>...]
+label_case() {
+  local label="$1" classes="$2" expected="$3"
   shift 3
-  begin_case "$roster"
+  begin_case "$classes"
   if [ "$#" -gt 0 ]; then
     stage "$@"
     commit "case"
   fi
-  expect_members "$label" "$expected"
+  expect_labels "$label" "$expected"
 }
 
-@test "the dispatch set follows the changed paths on a fixture roster" {
-  local both=$'code-audit-frontend\ncode-audit-maintainer-shell'
-  dispatch_case "app-only diff" write_full_roster code-audit-frontend app/x.tsx || return 1
-  dispatch_case "app plus .gaia shell, sorted" write_full_roster "$both" app/x.tsx .gaia/scripts/y.sh || return 1
-  dispatch_case ".gaia shell only" write_full_roster code-audit-maintainer-shell .gaia/scripts/y.sh || return 1
-  dispatch_case "nested .claude/hooks/lib shell" write_full_roster code-audit-maintainer-shell .claude/hooks/lib/z.sh || return 1
-  dispatch_case ".gaia/cli/src TypeScript" write_full_roster code-audit-maintainer-node .gaia/cli/src/foo.ts || return 1
-
-  # Config and data the roster does not claim are out of scope.
-  begin_case write_full_roster
-  stage .gaia/VERSION .gaia/manifest.json
-  git -C "$SANDBOX" add .gaia/audit-ci.yml
-  commit "config"
-  expect_members "framework config and data only" "" || return 1
-
-  dispatch_case "workflow yaml via the default catch-all" write_full_roster code-audit-frontend .github/workflows/release.yml || return 1
-  dispatch_case "root tsconfig and *.config.ts" write_full_roster code-audit-frontend tsconfig.json vite.config.ts || return 1
-  dispatch_case "wiki and docs only" write_full_roster "" wiki/concepts/Foo.md docs/guide.md || return 1
-  # The **/ of .github/**/*.sh collapses to zero segments.
-  dispatch_case "top-level .github shell script" write_full_roster code-audit-maintainer-shell .github/x.sh || return 1
-  dispatch_case "single-star glob, direct child" write_full_roster code-audit-maintainer-shell tools/lib/foo.sh || return 1
-  # Staged alone: beside a direct child, a nested file wrongly matched by the
-  # single-* glob would route to the same member and dedupe out of sight.
-  dispatch_case "single-star glob, nested file" write_full_roster "" tools/lib/sub/bar.sh || return 1
-  dispatch_case "adopter roster, framework source" write_adopter_roster "" .gaia/cli/src/foo.ts || return 1
-  dispatch_case "empty diff" write_full_roster "" || return 1
-  dispatch_case "bats-only diff under .gaia" write_full_roster code-audit-maintainer-shell \
+@test "the label set follows the changed paths on fixture classes" {
+  local both=$'app\naudited'
+  label_case "app-only diff" write_full_classes app app/x.tsx || return 1
+  label_case "app plus .gaia shell, sorted" write_full_classes "$both" app/x.tsx .gaia/scripts/y.sh || return 1
+  # An audited glob wins over the out-of-scope folder it sits in.
+  label_case ".gaia shell only" write_full_classes audited .gaia/scripts/y.sh || return 1
+  label_case "nested .claude/hooks/lib shell" write_full_classes audited .claude/hooks/lib/z.sh || return 1
+  label_case ".gaia/cli/src TypeScript" write_full_classes audited .gaia/cli/src/foo.ts || return 1
+  label_case "framework config and data only" write_full_classes "" .gaia/VERSION .gaia/manifest.json || return 1
+  # A path no class names is audited, never skipped.
+  label_case "unclassified workflow yaml" write_full_classes audited .github/workflows/release.yml || return 1
+  label_case "unclassified tsconfig beside an app config" write_full_classes "$both" tsconfig.json vite.config.ts || return 1
+  label_case "wiki and docs only" write_full_classes "" wiki/concepts/Foo.md docs/guide.md || return 1
+  # The single-* of `*.md` stays in one segment: a nested markdown file is not
+  # root markdown.
+  label_case "nested markdown" write_full_classes audited notes/guide.md || return 1
+  label_case "single-star glob, direct child" write_full_classes audited tools/lib/foo.sh || return 1
+  label_case "empty diff" write_full_classes "" || return 1
+  label_case "bats-only diff under .gaia" write_full_classes audited \
     .gaia/scripts/tests/resolve-audit-members.bats .gaia/tests/hooks/session-stop.bats || return 1
-  dispatch_case "bats-only diff under .github" write_full_roster code-audit-maintainer-shell .github/audit/tests/resolve-check-base.bats || return 1
-  # The adopter roster gives no member a bats glob, so an adopter clone has
-  # nobody to dispatch for a bats file.
-  dispatch_case "adopter roster, bats-only diff" write_adopter_roster "" .gaia/scripts/tests/usage-flush.bats || return 1
-  dispatch_case "pre-move roster, apps/web/app" write_premove_roster "" apps/web/app/routes/x.tsx
+  label_case "bats-only diff under .github" write_full_classes audited .github/audit/tests/resolve-check-base.bats || return 1
+  # The adopter copy has no maintainerAudited class, so framework source under
+  # .gaia/ is out of scope there, while shell stays audited.
+  label_case "adopter classes, framework source" write_adopter_classes "" .gaia/cli/src/foo.ts || return 1
+  label_case "adopter classes, bats-only diff" write_adopter_classes audited .gaia/scripts/tests/usage-flush.bats
 }
 
-@test "the dispatch set follows the changed paths on the committed roster" {
-  dispatch_case "cli source" seed_committed_roster code-audit-maintainer-node .gaia/cli/src/foo.ts || return 1
-  dispatch_case "cli package.json" seed_committed_roster code-audit-maintainer-node .gaia/cli/package.json || return 1
-  dispatch_case "cli tsconfig.json" seed_committed_roster code-audit-maintainer-node .gaia/cli/tsconfig.json || return 1
+@test "the label set follows the changed paths on the committed classes" {
+  label_case "cli source" seed_committed_classes audited .gaia/cli/src/foo.ts || return 1
+  label_case "cli package.json" seed_committed_classes audited .gaia/cli/package.json || return 1
+  label_case "cli tsconfig.json" seed_committed_classes audited .gaia/cli/tsconfig.json || return 1
   # The sharpest of the CLI's tool configs: `setupFiles` executes arbitrary
   # code in every CLI test run, so a config-only diff is a code diff.
-  dispatch_case "cli vitest.config.ts" seed_committed_roster code-audit-maintainer-node .gaia/cli/vitest.config.ts || return 1
-  dispatch_case "cli eslint.config.mjs" seed_committed_roster code-audit-maintainer-node .gaia/cli/eslint.config.mjs || return 1
-  dispatch_case "bats-only diff" seed_committed_roster code-audit-maintainer-shell .gaia/scripts/tests/usage-flush.bats || return 1
-  dispatch_case "apps/web/.claude and gaia.package.json" seed_committed_roster code-audit-frontend \
+  label_case "cli vitest.config.ts" seed_committed_classes audited .gaia/cli/vitest.config.ts || return 1
+  label_case "cli eslint.config.mjs" seed_committed_classes audited .gaia/cli/eslint.config.mjs || return 1
+  label_case "bats-only diff" seed_committed_classes audited .gaia/scripts/tests/usage-flush.bats || return 1
+  label_case "apps/web/.claude and gaia.package.json" seed_committed_classes app \
     apps/web/.claude/rules/x.md apps/web/gaia.package.json apps/web/CLAUDE.md || return 1
-  dispatch_case "retired root app path" seed_committed_roster "" app/routes/x.tsx || return 1
   # apps/web/public carries a service worker.
-  dispatch_case "apps/web/public" seed_committed_roster code-audit-frontend apps/web/public/sw.js || return 1
+  label_case "apps/web/public" seed_committed_classes app apps/web/public/sw.js || return 1
+  label_case "an app shell script" seed_committed_classes audited apps/web/scripts/x.sh || return 1
+  label_case "workflow and shell" seed_committed_classes audited .github/workflows/a.yml .gaia/scripts/a.sh || return 1
+  label_case "wiki and root prose" seed_committed_classes "" wiki/index.md README.md || return 1
+  # Skills are in the protected set, which the classifier reads as `audited`.
+  label_case "skills prose" seed_committed_classes audited .claude/skills/x/SKILL.md || return 1
 
-  begin_case seed_committed_roster
-  stage .github/workflows/a.yml .gaia/scripts/a.sh
-  commit "mixed"
-  run run_resolver
-  [ "$status" -eq 0 ] || { echo "workflow and shell: status $status"; return 1; }
-  [[ "$output" == *"code-audit-github-workflows"* ]] || { echo "workflow and shell: got '$output'"; return 1; }
-  [[ "$output" == *"code-audit-maintainer-shell"* ]] || { echo "workflow and shell: got '$output'"; return 1; }
-
-  dispatch_case "apps/web/app" seed_committed_roster code-audit-frontend apps/web/app/routes/x.tsx || return 1
-  # Attribution: drop the member's own `apps/web/app/**` glob and the broader
-  # `apps/**` one, and the same diff resolves to nobody, so the match came from
-  # those globs and nothing else.
-  grep -vF -e '"apps/web/app/**"' -e '"apps/**"' "$SANDBOX/.gaia/audit-ci.yml" > "$SANDBOX/.gaia/audit-ci.yml.tmp"
-  mv "$SANDBOX/.gaia/audit-ci.yml.tmp" "$SANDBOX/.gaia/audit-ci.yml"
-  expect_members "apps/web/app without its globs" ""
+  label_case "apps/web/app" seed_committed_classes app apps/web/app/routes/x.tsx || return 1
+  # Attribution: drop `apps/**` from `app` and the same diff is no longer
+  # `app`, so the label came from that glob and nothing else.
+  jq '.app -= ["apps/**"]' "$SANDBOX/.gaia/audit/path-classes.json" > "$SANDBOX/classes.tmp"
+  mv "$SANDBOX/classes.tmp" "$SANDBOX/.gaia/audit/path-classes.json"
+  expect_labels "apps/web/app without its glob" audited
 }
 
 @test "an answerable query with nothing owed exits 0 with empty stdout" {
@@ -232,7 +177,7 @@ dispatch_case() {
   [ "$status" -eq 0 ] || { echo "unknown flag: status $status"; return 1; }
   [ -z "$output" ] || { echo "unknown flag: got '$output'"; return 1; }
 
-  begin_case write_full_roster
+  begin_case write_full_classes
   stage app/a.tsx
   commit "feat"
   run run_resolver --base deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
@@ -250,14 +195,7 @@ dispatch_case() {
   git -C "$not_repository_root" config user.email t@example.com
   git -C "$not_repository_root" config user.name T
   git -C "$not_repository_root" config commit.gpgsign false
-  cat > "$not_repository_root/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-    audience: adopter
-    default: true
-YAML
+  seed_audit_path_classes "$not_repository_root"
   printf 'x\n' > "$not_repository_root/app/a.ts"
   git -C "$not_repository_root" add -A
   git -C "$not_repository_root" commit -q -m init
@@ -266,7 +204,7 @@ YAML
   [ -z "$output" ] || { echo "no resolvable base: got '$output'"; return 1; }
 
   # A remote-verified base with no commits ahead is an empty, decisive answer.
-  begin_case write_full_roster
+  begin_case write_full_classes
   git -C "$SANDBOX" checkout -q main
   git -C "$SANDBOX" update-ref refs/remotes/origin/main refs/heads/main
   git -C "$SANDBOX" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
@@ -277,12 +215,12 @@ YAML
 
 # An unanswerable query exits 2 with empty stdout: empty stdout is reserved for
 # a real answer ("nothing in this diff is in audit scope"), and a caller that
-# read an unanswerable query as an empty member set would clear a diff no
-# dispatched member read.
+# read an unanswerable query as an empty label set would clear a diff nobody
+# read.
 # bats test_tags=protected
 @test "an unanswerable query exits 2 with empty stdout" {
   local not_repository_root error_output
-  write_full_roster
+  write_full_classes
   stage app/x.tsx
   commit "feat"
 
@@ -314,34 +252,40 @@ YAML
   [ "$status" -eq 2 ] || { echo "--root with an empty value: status $status"; return 1; }
   [ -z "$output" ] || { echo "--root with an empty value: got '$output'"; return 1; }
 
-  # There is no fallback roster, so a config without an auditors: block cannot
-  # be answered.
-  printf 'gate_label: null\nunrelated_knob: true\n' > "$SANDBOX/.gaia/audit-ci.yml"
-  ( cd "$SANDBOX" && "$SCRIPT" ) >"$BATS_TEST_TMPDIR/out" 2>"$BATS_TEST_TMPDIR/err" && exit_status=0 || exit_status=$?
-  [ "$exit_status" -eq 2 ] || { echo "missing auditors key: status $exit_status"; return 1; }
-  [ ! -s "$BATS_TEST_TMPDIR/out" ] || { echo "missing auditors key: stdout not empty"; return 1; }
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/err" | tr -d ' ')" -eq 1 ] || { echo "missing auditors key: stderr is not one line"; return 1; }
-  grep -qF 'has no auditors: roster' "$BATS_TEST_TMPDIR/err" || { echo "missing auditors key: stderr names no reason"; return 1; }
+  # There is no fallback definition, so classes that are absent, do not parse,
+  # carry another schema or a class of the wrong shape cannot be answered.
+  local case_label
+  for case_label in absent unparseable schema-2 class-not-array; do
+    case "$case_label" in
+      absent) rm -f "$SANDBOX/.gaia/audit/path-classes.json" ;;
+      unparseable) write_classes '{"schema": 1,' ;;
+      schema-2) write_classes '{"schema": 2, "outOfScope": []}' ;;
+      class-not-array) write_classes '{"schema": 1, "outOfScope": "wiki/**"}' ;;
+    esac
+    ( cd "$SANDBOX" && "$SCRIPT" ) >"$BATS_TEST_TMPDIR/out" 2>"$BATS_TEST_TMPDIR/err" && exit_status=0 || exit_status=$?
+    [ "$exit_status" -eq 2 ] || { echo "$case_label: status $exit_status"; return 1; }
+    [ ! -s "$BATS_TEST_TMPDIR/out" ] || { echo "$case_label: stdout not empty"; return 1; }
+    [ "$(wc -l <"$BATS_TEST_TMPDIR/err" | tr -d ' ')" -eq 1 ] || { echo "$case_label: stderr is not one line"; return 1; }
+    grep -qF 'cannot read' "$BATS_TEST_TMPDIR/err" || { echo "$case_label: stderr names no reason"; return 1; }
+  done
 }
 
-# 3b. a non-ASCII path is classified, not C-quoted into ownerlessness
+# A non-ASCII path is classified, not C-quoted into the wrong class.
 #
 # Under git's default `core.quotePath`, `diff --name-only` wraps any path
 # carrying non-ASCII or control bytes in double quotes and backslash-escapes
-# the bytes, so the path arrives as a token that matches no remit glob. This
-# resolver's answer is then an EMPTY member set, which the fail-closed
-# convention around it reads as "nobody owns anything here" and answers with
-# the default member. The specialist that owns the file is never named and
-# the merge completes looking audited, which is why the derivation reads
-# `--name-only -z`.
+# the bytes, so the path arrives as a token its real globs do not match. A
+# quoted `wiki/règle.md` starts with `"`, falls outside `wiki/**`, and would be
+# labeled audited; a quoted `.gaia/scripts/règle.sh` ends with `"` and loses
+# its audited label. The derivation reads `--name-only -z` for that reason.
 
-@test "a non-ASCII path is classified rather than C-quoted into no member" {
-  write_full_roster
-  stage .gaia/scripts/règle.sh
-  commit "chore"
+@test "a non-ASCII path is classified rather than C-quoted into the wrong class" {
+  write_full_classes
+  stage wiki/règle.md
+  commit "docs"
   run run_resolver
   [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-maintainer-shell" ]
+  [ -z "$output" ] || { echo "non-ASCII wiki page: got '$output'"; return 1; }
 
   # Non-vacuity: git really does quote THIS path under the pre-fix spelling. A
   # fixture whose name turned out to be plain ASCII would pass the assertion
@@ -361,10 +305,10 @@ YAML
   }
 }
 
-@test "a rename out of app/ still dispatches the app/ owner" {
-  # Rename detection would list only the new out-of-scope path and dispatch
-  # nobody for the app/ source the branch removed.
-  write_full_roster
+@test "a rename out of app/ still labels the app/ source" {
+  # Rename detection would list only the new out-of-scope path and leave the
+  # app/ source the branch removed unlabeled.
+  write_full_classes
   mkdir -p "$SANDBOX/app"
   printf 'export const moved = "a line long enough to be detected as a rename";\n' > "$SANDBOX/app/moved.tsx"
   git -C "$SANDBOX" add app/moved.tsx
@@ -374,85 +318,18 @@ YAML
   commit "move"
   run run_resolver
   [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-frontend" ]
-}
-
-# 15. Novel member (extensibility): a fabricated roster member is dispatched
-#     purely from its config entry, proving generic roster iteration.
-
-@test "a novel roster member is dispatched for its own glob (generic iteration)" {
-  cat > "$SANDBOX/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-    audience: adopter
-    default: true
-  - name: code-audit-example
-    globs:
-      - "examples/**"
-    audience: adopter
-YAML
-  stage examples/widget.ts
-  commit "feat"
-  run run_resolver
-  [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-example" ]
-}
-
-# A roster an adopter wrote before the key was retired may still carry
-# `push_fixes:` on a member. The resolver reads nothing from it: the set it
-# returns is the one the same roster without the key returns.
-@test "a roster still carrying the retired push_fixes key resolves the same member set" {
-  stage app/x.tsx examples/widget.ts
-  commit "feat"
-  cat > "$SANDBOX/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-    audience: adopter
-    default: true
-  - name: code-audit-example
-    globs:
-      - "examples/**"
-    audience: adopter
-YAML
-  run run_resolver
-  [ "$status" -eq 0 ]
-  local without_key="$output"
-  cat > "$SANDBOX/.gaia/audit-ci.yml" <<'YAML'
-auditors:
-  - name: code-audit-frontend
-    globs:
-      - "app/**"
-    audience: adopter
-    push_fixes: true
-    default: true
-  - name: code-audit-example
-    globs:
-      - "examples/**"
-    audience: adopter
-    push_fixes: false
-YAML
-  grep -qF 'push_fixes: true' "$SANDBOX/.gaia/audit-ci.yml"
-  run run_resolver
-  [ "$status" -eq 0 ]
-  # Both members are dispatched, so equality is not two empty answers.
-  grep -qF 'code-audit-example' <<<"$output"
-  grep -qF 'code-audit-frontend' <<<"$output"
-  [ "$output" = "$without_key" ]
+  [ "$output" = "app" ]
 }
 
 # 16. --base <ref> override
 
 @test "--base <ref> overrides the diff base" {
-  write_full_roster
+  write_full_classes
   stage app/a.tsx
   commit "feat"
   run run_resolver --base main
   [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-frontend" ]
+  [ "$output" = "app" ]
 }
 
 # 17. --help exits 0 without crashing
@@ -464,7 +341,7 @@ YAML
 }
 
 @test "--root answers for that checkout from an unrelated cwd; bare does not" {
-  write_full_roster
+  write_full_classes
   stage app/x.tsx
   commit "feat"
   outside="$BATS_TEST_TMPDIR/outside"
@@ -472,28 +349,26 @@ YAML
   run bash -c '( cd "$1" && GIT_CEILING_DIRECTORIES="$1" "$2" --root "$3" 2>/dev/null )' \
     _ "$outside" "$SCRIPT" "$SANDBOX"
   [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-frontend" ]
+  [ "$output" = "app" ]
   # Same cwd, no --root: the resolver cannot answer at all and says so, rather
-  # than reporting the empty set that means "nothing owed".
+  # than reporting the empty set that means "out of scope".
   run bash -c '( cd "$1" && GIT_CEILING_DIRECTORIES="$1" "$2" 2>/dev/null )' \
     _ "$outside" "$SCRIPT"
   [ "$status" -eq 2 ]
   [ -z "$output" ]
 }
 
-# --- shared base-provenance resolver adoption (SPEC-074 Phase 2) ------------
+# --- shared base-provenance resolver -----------------------------------------
 #
-# resolve_base() no longer runs its own merge-base chain; it calls the shared
-# audit_resolve_base_provenance with `default-branch` as an explicit literal
-# argument (AUDIT.md plan-time directive COV-003). The member set's answer
-# is unchanged on every arm below except the one SPEC `always` boundary
-# (SEC-001): the remote-minting arm now takes the fully-qualified
-# refs/remotes/origin/<name> ref rather than the bare origin/<name> revspec.
+# resolve_base() calls the shared audit_resolve_base_provenance with
+# `default-branch` as an explicit literal argument, and the remote-minting arm
+# takes the fully-qualified refs/remotes/origin/<name> ref rather than the bare
+# origin/<name> revspec.
 
-# 26. Anchor regression: a record-shaped branch is present, even declared as
-#     the pull request's base in the environment, but the member resolver has
-#     no pr-record arm at all, so the dispatched set stays the one a
-#     default-branch-anchored derivation produces.
+# Anchor regression: a record-shaped branch is present, even declared as the
+# pull request's base in the environment, but the resolver has no pr-record
+# arm at all, so the label set stays the one a default-branch-anchored
+# derivation produces.
 
 @test "resolve_base passes an explicit default-branch anchor to the shared resolver (COV-003)" {
   grep -qF 'audit_resolve_base_provenance "$repo_root" default-branch' "$SCRIPT" || {
@@ -501,7 +376,7 @@ YAML
     return 1
   }
 
-  write_full_roster
+  write_full_classes
   git -C "$SANDBOX" checkout -q main
   git -C "$SANDBOX" checkout -q -b release
   stage .gaia/scripts/tests/release-only.sh
@@ -517,17 +392,16 @@ YAML
   export GITHUB_BASE_REF=release
   run run_resolver
   [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-frontend
-code-audit-maintainer-shell" ]
+  [ "$output" = "app
+audited" ]
 }
 
-# 27. Remote-versus-local contrast: the two arms resolve to DIFFERENT commits,
-#     and the dispatched set is the one derived from refs/remotes/origin/main,
-#     not from a shadowing bare local branch literally named "origin/main"
-#     (SEC-001).
+# Remote-versus-local contrast: the two arms resolve to DIFFERENT commits, and
+# the label set is the one derived from refs/remotes/origin/main, not from a
+# shadowing bare local branch literally named "origin/main".
 
 @test "the remote arm takes the fully-qualified ref, not a shadowing local branch named origin/main (SEC-001)" {
-  write_full_roster
+  write_full_classes
   git -C "$SANDBOX" checkout -q main
   git -C "$SANDBOX" checkout -q -b origin-sim
   stage .gaia/scripts/tests/origin-only.sh
@@ -546,28 +420,30 @@ code-audit-maintainer-shell" ]
 
   run run_resolver
   [ "$status" -eq 0 ]
-  [ "$output" = "code-audit-frontend
-code-audit-maintainer-shell" ]
+  [ "$output" = "app
+audited" ]
 }
 
 # ---------- the release-change skip ------------------------------------------
 #
-# The fixture (.gaia/tests/helpers/release-skip-fixture.sh) keys fixture-shell
-# with skip_gaia_release_changes: true.
+# The fixture (.gaia/tests/helpers/release-skip-fixture.sh) puts every audited
+# glob in releaseSkip and labels `.github/audit/**` as `app`.
 
-@test "release skip: the member set per branch kind" {
+@test "release skip: the label set per branch kind" {
   command -v jq >/dev/null 2>&1 || skip "jq required"
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/release-skip-fixture.sh"
   local root="$BATS_TEST_TMPDIR/release-skip" row kind expected
   release_skip_init "$root"
-  # A release-applying branch does not dispatch the keyed member; adopter shell
-  # does, on an ordinary branch, as an edit to a shipped hook, and beside a
-  # release.
+  # A release-applying branch drops the audited label from shipped shell, which
+  # falls through to `app` under .github/audit and to no label under .gaia and
+  # .claude; adopter shell keeps it on an ordinary branch, as an edit to a
+  # shipped hook, and beside a release.
   for row in \
-    "release|fixture-default"$'\n'"fixture-scripts" \
-    "ordinary|fixture-shell" \
-    "hand-edit|fixture-shell" \
-    "mixed|fixture-default"$'\n'"fixture-scripts"$'\n'"fixture-shell"; do
+    "release|app" \
+    "ordinary|audited" \
+    "hand-edit|audited" \
+    "hand-edit-release|" \
+    "mixed|audited"; do
     kind="${row%%|*}"
     expected="${row#*|}"
     release_skip_branch "$root" "$kind"

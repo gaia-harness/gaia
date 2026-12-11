@@ -325,7 +325,7 @@ jobs:
               # templates, pull request template, CODEOWNERS and FUNDING.yml are
               # read by the suites that name them.
               - '.github/**'
-              - '.gaia/audit-ci.yml'
+              - '.gaia/audit/path-classes.json'
               # The INV-7 concurrency meter (.gaia/tests/concurrency/) and the
               # sources it drives. Most are already listed above -- it copies
               # .claude/hooks/**, .gaia/scripts/** and .gaia/statusline/**

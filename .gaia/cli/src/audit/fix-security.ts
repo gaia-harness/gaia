@@ -16,7 +16,7 @@ import {runBoundedAsync} from './gate.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {callStep, git, lines, stringOrEmpty} from './step-helpers.js';
 
 // The kinds the fixer prompt asks for (`.gaia/audit/prompts/fixer.md`).
@@ -65,10 +65,8 @@ const checkWriterDelta = async (
   session: FixSession,
   snapshot: string
 ): Promise<{errors: string; isPassing: boolean}> => {
-  const result = await runBoundedAsync(
-    session.context,
-    WRITER_CHECK_TIMEOUT_SECONDS,
-    [
+  const result = await timeStage(session.context, 'Fix verifier', async () =>
+    runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
       'bash',
       session.verifierScript,
       'check',
@@ -76,7 +74,7 @@ const checkWriterDelta = async (
       session.context.root,
       '--writer-snapshot',
       snapshot,
-    ]
+    ])
   );
 
   return {
@@ -136,10 +134,11 @@ const runSecurityTest = async (
     : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
       ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
     : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
-  const result = await runBoundedAsync(
-    session.context,
-    SECURITY_TEST_TIMEOUT_SECONDS,
-    [command, ...args]
+  const result = await timeStage(session.context, 'Security tests', async () =>
+    runBoundedAsync(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
+      command,
+      ...args,
+    ])
   );
   const isPassing = result.exitCode === 0;
 

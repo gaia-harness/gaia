@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# resolve-audit-members.sh: Code Audit Team dispatch resolver.
+# resolve-audit-members.sh: the audit's label resolver.
 #
-# Turns the current branch's diff into the DISPATCHED MEMBER SET, the deduped,
-# lexically-sorted set of auditor member names that own at least one changed
-# file. The local merge gate (pr-merge-audit-check.sh) and the member-aware
-# GAIA-Audit status POST both consume this to require a per-member clearance
-# for every dispatched member; a diff touching two members' surfaces cannot
-# merge until BOTH clear.
+# Turns the current branch's diff into its LABEL SET: the deduped,
+# lexically-sorted labels (`app`, `audited`) the path classifier
+# (.claude/hooks/lib/audit-scope.sh, reading .gaia/audit/path-classes.json and
+# the `audited` globs of its two owners, the protected set and ENFORCEMENT_PATHS)
+# gives the changed files. The merge gate (pr-merge-audit-check.sh) reads an
+# empty set as out of scope and exactly `app` as a possible chore(deps) bump.
 #
 # Usage:
 #   resolve-audit-members.sh [--root <path>] [--base <ref>]
@@ -20,48 +20,18 @@
 #     --help | -h   Print this usage and exit.
 #
 # Output contract:
-#   One dispatched member name per line on stdout, deduped and lexically
-#   sorted. EMPTY stdout means zero-match: the entire diff is out of audit
-#   scope.
+#   One label per line on stdout, deduped and lexically sorted. EMPTY stdout
+#   means the entire diff is out of audit scope.
 #
 #   Exit 0 covers every ANSWERABLE query, including an empty diff, an
 #   unresolvable diff base, and an unknown flag, so consumers can parse stdout
 #   unconditionally there. Exit 2 means the query is UNANSWERABLE: the audited
-#   root does not resolve, from --root or from cwd, its .gaia/audit-ci.yml
-#   has no `auditors:` roster, or the classifier libraries in this
-#   checkout's .claude/hooks/lib do not load. Nothing lands on stdout and
-#   one diagnostic line lands on stderr. A caller must never read a non-zero
-#   exit as an empty member set: "I could not answer" is not "nobody is owed",
-#   and a gate that conflates them clears a diff no dispatched member read.
-#
-# Dispatch algorithm, per changed file, in two precedence tiers (owned by
-# audit-scope.sh, sourced below):
-#   1. The first CLAIMANT (non-default) member in roster order whose globs
-#      match the path owns it.
-#   2. Else, if the default member's own declared globs match the path, the
-#      default member is added.
-#   3. Else the file has no owner (out of scope). No routing decision
-#      consults a hardcoded auditable-base literal; every member, the default
-#      included, declares its domain in the roster.
-#
-# Roster source: the `auditors:` block in <repo-root>/.gaia/audit-ci.yml.
-#   There is no fallback roster; an absent or empty block exits 2.
-#   The resolver iterates the roster GENERICALLY: it emits whatever member
-#   names the roster defines and is not hard-coded to any specific member, so
-#   an adopter adds a member with a config entry plus an agent file, no script
-#   edit.
-#
-# Glob semantics (matched against repo-relative POSIX paths), mirroring the
-# release scrub's globToRegex:
-#   **/ -> (.*/)?  (any depth, INCLUDING zero segments, spanning /)
-#   **  -> .*
-#   *   -> [^/]*   (any run within one path segment, never crossing /)
-# So `.gaia/**/*.sh` matches `.gaia/x.sh` and `.gaia/scripts/y.sh`;
-# `.github/**/*.sh` matches a top-level `.github/x.sh` as well as
-# `.github/workflows/y.sh` (the `**/` collapses to zero segments);
-# `.gaia/scripts/*.sh` matches only direct children, while `.gaia/**/*.sh`
-# also reaches nested `.gaia/scripts/notebook/*.sh`;
-# `app/**` matches anything under app/.
+#   root does not resolve, from --root or from cwd, its
+#   .gaia/audit/path-classes.json or a present owner file cannot be read, or the
+#   classifier libraries in this checkout's .claude/hooks/lib do not load. Nothing lands on stdout
+#   and one diagnostic line lands on stderr. A caller must never read a
+#   non-zero exit as an empty set: "I could not answer" is not "nothing is in
+#   scope", and a gate that conflates them clears a diff nobody read.
 #
 # Bash 3.2 compatible (macOS default): no associative arrays, no `mapfile`,
 # no `${var^^}`. No `cd` into the audited root (per .claude/rules/shell-cwd.md;
@@ -79,11 +49,11 @@ ROOT_OVERRIDE=""
 print_usage() {
   cat <<'USAGE'
 Usage: resolve-audit-members.sh [--root <path>] [--base <ref>]
-  Emits the dispatched auditor member set (one name per line, sorted) for the
-  current branch's diff. Empty output = entire diff out of scope. Exit 0 on
-  every answerable query; exit 2 when the audited root does not resolve, its
-  .gaia/audit-ci.yml has no auditors: roster, or the classifier libraries
-  in this checkout's .claude/hooks/lib do not load.
+  Emits the audit label set (one label per line, sorted) for the current
+  branch's diff. Empty output = entire diff out of scope. Exit 0 on every
+  answerable query; exit 2 when the audited root does not resolve, its
+  .gaia/audit/path-classes.json or a present owner file cannot be read, or the
+  classifier libraries in this checkout's .claude/hooks/lib do not load.
 USAGE
 }
 
@@ -129,8 +99,8 @@ done
 # root comes from cwd. Either way, a root that does not resolve makes the whole
 # query unanswerable, so it fails closed: nothing on stdout, one line on
 # stderr, exit 2. Empty stdout is reserved for the real answer "nothing in this
-# diff is in audit scope", and the member-aware gates read an empty set as
-# "nobody is owed a clearance".
+# diff is in audit scope", and the merge gate reads an empty set as out of
+# scope.
 
 if [ -n "$ROOT_OVERRIDE" ]; then
   repo_root="$(git -C "$ROOT_OVERRIDE" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -146,19 +116,19 @@ else
   fi
 fi
 
-# --- Load the shared ownership classifier ------------------------------------
+# --- Load the shared path classifier -----------------------------------------
 #
 # Resolved from this script's OWN on-disk location, never cwd, never
 # $repo_root: the bats suites run this script with cwd inside a sandbox that
 # has no .claude/ at all. Absent or unreadable module: the query is
 # unanswerable, so it exits 2 like every other unanswerable query. An empty
-# exit 0 here would read as "no member is owed".
+# exit 0 here would read as "out of scope".
 # Bracketed in `set +e` because errexit is armed above: a module that is present
 # but unparseable abandons the shell AT the load, so an `-f` test ahead of it
 # proves nothing and the exit below is never reached. Testing what the
 # modules DEFINE routes absent and unparseable to the same exit.
 library_load_failed() {
-  echo "resolve-audit-members: cannot load the ownership classifier from this checkout's .claude/hooks/lib; restore it (it ships with the framework)" >&2
+  echo "resolve-audit-members: cannot load the path classifier from this checkout's .claude/hooks/lib; restore it (it ships with the framework)" >&2
   exit 2
 }
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.claude/hooks/lib" 2>/dev/null && pwd)" || true
@@ -177,25 +147,20 @@ set -e
 # the call it gates will itself reach, and the run then dies at that inner call
 # instead of taking the unanswerable exit. The last definition is the one probe
 # that needs no reasoning about which internal call goes how deep.
-type audit_owners_for_paths >/dev/null 2>&1 || library_load_failed
+type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
 if ! audit_scope_init "$repo_root" 2>/dev/null; then
-  echo "resolve-audit-members: ${repo_root}/.gaia/audit-ci.yml has no auditors: roster; restore the auditors: block from the copy of .gaia/audit-ci.yml GAIA ships" >&2
+  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); restore them from the copy GAIA ships (jq is required)" >&2
   exit 2
 fi
 
 # --- Resolve the diff base + changed files -----------------------------------
 
 # The base is the repository's advertised DEFAULT branch, deliberately, and not
-# the branch this pull request merges into. Membership is safe wide: a base
-# below the pull request's own fork point only adds files, and every extra file
-# can only add a member to the spawn set, which is the fail-closed direction --
-# an over-dispatched member reviews a diff it did not owe, while an
-# under-dispatched one leaves a surface unreviewed and the merge looking
-# audited. The specialists' own self-skip base agrees with this one for the
-# same reason, since a member that skips while membership still demands its
-# marker deadlocks the merge.
+# the branch this pull request merges into. A base below the pull request's own
+# fork point only adds files, and an extra file can only add a label, which is
+# the fail-closed direction: it can only take a bypass away.
 #
 # The anchor is supplied to the shared resolver as an explicit `default-branch`
 # argument here, rather than being implicit in a private merge-base chain, so
@@ -212,46 +177,28 @@ resolve_base() {
 base="$(resolve_base)"
 [ -n "$base" ] || exit 0
 
-# Armed against the same base the diff below reads, so a keyed member is dropped from a
-# release-applying branch here exactly where its marker stops being owed.
+# Armed against the same base the diff below reads, so a shipped file drops its
+# release-skipped label here exactly where the merge gate drops it.
 audit_scope_release_context "$repo_root" "$base"
 
-# `-z`, because this list decides MEMBERSHIP and a quoted path fails open.
-# Under git's default core.quotePath, `diff --name-only` C-quotes any path
-# carrying non-ASCII or control bytes and emits the surrounding double quotes
-# as literal characters, so `ete.ts` with accents arrives as the token
-# "\303\251t\303\251.ts". That token matches no member's remit glob, the
-# classifier below names no owner for it, and a pull request whose only
-# in-remit change is such a file resolves an EMPTY member set. That is quiet
-# rather than loud: the fail-closed convention around an empty result reads it
-# as "spawn the default member", so the file is reviewed by a member whose
-# remit excludes it while the specialist that owns it is never named, and the
-# merge completes looking audited. `-z` disables
-# quoting outright rather than narrowing it -- `core.quotePath=false` still
-# quotes a path containing a quote, a backslash, or a control byte -- and the
-# `tr` is what turns the NUL-terminated output back into the newline-delimited
-# list every consumer below reads.
-#
-# Quote-safe is not the same as faithful to every path, and the `tr` is where
-# the difference lives: a path containing a literal newline survives `-z` and
-# is then split back into two ownerless tokens, so membership resolves empty
-# for it exactly as it did before. That is not a regression (the quoted
-# spelling produced one ownerless token instead of two) and closing it means
-# consuming the NUL stream without the round-trip, which every consumer below
-# would have to want.
+# `-z`, because this list decides the labels and a quoted path fails open
+# otherwise: under git's default core.quotePath, `diff --name-only` C-quotes a
+# path carrying non-ASCII or control bytes, with the quotes as literal
+# characters, and the quoted token can match a class its real path does not.
+# `core.quotePath=false` still quotes a path holding a quote, a backslash or a
+# control byte, so `-z` it is; the `tr` turns the NUL-terminated output back
+# into the newline-delimited list the classifier reads. A path containing a
+# literal newline is still split in two by that `tr`; each half is an unknown
+# path, which the classifier labels `audited`.
 #
 # `--no-renames`, because under rename detection a move lists only its new
-# path: moving app/x.ts to a root-level .md would dispatch nobody for the app/
-# source the branch removed.
+# path: moving app/x.ts to a root-level .md would leave the removed source
+# unlabeled.
 changed="$(git -C "$repo_root" diff --name-only -z --no-renames "${base}...HEAD" 2>/dev/null | tr '\0' '\n' || true)"
 [ -n "$changed" ] || exit 0
 
-# --- Dispatch: batch-classify every changed path, collect unique owners -----
-#
-# Deduped, lexically-sorted member names. Empty input -> empty output (the
-# batch predicate emits nothing for an ownerless path; `awk` here drops the
-# "-" placeholder rather than the member name).
+# --- Batch-classify every changed path, collect unique labels -------------
 
-printf '%s\n' "$changed" | audit_owners_for_paths \
+printf '%s\n' "$changed" | audit_labels_for_paths \
   | awk -F'\t' '$2 != "-" { print $2 }' \
   | LC_ALL=C sort -u

@@ -91,7 +91,7 @@ The judgment pass then reads B to A and B to L in those normalized bodies. A div
 
 ## Step 7d: Regenerate declared regions
 
-**This step runs after the field-aware merges (Step 7c) and before Step 8, and the ordering is the whole point of the step.** A declared region's body is derived from the adopter's own post-merge tree, which Step 7c merges. Regenerating before Step 7c would derive every region from the **pre-merge** tree, so a GAIA-authored change this release just merged would be missing from the region the adopter ends up with. Running before Step 8 keeps the whole merge, including this write, inside the window `.gaia/VERSION` still names the baseline, so an interrupted run stays resumable.
+**This step runs after the field-aware merges (Step 7b) and before Step 8, and the ordering is the whole point of the step.** A declared region's body is derived from the adopter's own post-merge tree, which Step 7b merges. Regenerating before Step 7b would derive every region from the **pre-merge** tree, so a GAIA-authored change this release just merged would be missing from the region the adopter ends up with. Running before Step 8 keeps the whole merge, including this write, inside the window `.gaia/VERSION` still names the baseline, so an interrupted run stays resumable.
 
 ```bash
 if [ "$REGION_AWARE" = true ] && [ "$REGION_DECLS" != "[]" ]; then

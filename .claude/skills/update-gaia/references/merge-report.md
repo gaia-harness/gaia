@@ -101,7 +101,7 @@ Here A is the adopter's file in the acting tree, B the baseline copy (a deferred
 - `removed`: a file absent from the tree that B holds: the adopter deleted it, or it was removed upstream and is already gone. Left absent.
 - `auto-merged`: a file both sides changed whose clean three-way merge belongs in the tree because the judgment pass found independent concerns. The execution agent (chunk 1, or the only chunk) writes it to A itself and sets no `autoCandidate`. A judgment-only agent for chunk k >= 2 never writes A: it writes the clean merge to `candidates/<path>.auto` and sets `autoCandidate`; the orchestrator copies every `autoCandidate` over its path with `update-gaia-report.sh apply-auto` after `validate --final`. The review summary names every auto-merged file.
 - `deleted`: a file removed upstream that the adopter never edited (A equals B), deleted from the tree after a backup.
-- `field-aware`: a `package.json`, `pnpm-workspace.yaml` or `.gaia/audit-ci.yml` merged per key. `fieldMerge` carries the keys applied, already at latest, kept removed and removed upstream; `items` carries one open item per key conflict.
+- `field-aware`: a `package.json` or `pnpm-workspace.yaml` merged per key. `fieldMerge` carries the keys applied, already at latest, kept removed and removed upstream; `items` carries one open item per key conflict.
 - `open`: a whole-file question. `items` holds exactly one open item, and A is unchanged until the answer is applied.
 - `pending-judgment`: a both-changed path a later chunk's judgment-only agent judges. Allowed only between the mechanical walk and the chunk fold; `validate --final` rejects it.
 
@@ -133,7 +133,7 @@ An open item lives either in an `open` entry (one item, `id` is the path) or in 
 - `merge-error`: `git merge-file` or a field-aware CLI call failed, so the whole file is asked.
 - `absent-baseline`: a shared or wiki-owned file present in A and L but absent from B, so no three-way merge has a base.
 - `version-pin`: a field-aware key conflict on a version-valued key (`dependencies`, `devDependencies`, `engines` entries, `packageManager`, `overrides` entries).
-- `field-conflict`: a field-aware key conflict on any other key (scripts, workspace settings, `allowBuilds` entries, audit roster members).
+- `field-conflict`: a field-aware key conflict on any other key (scripts, workspace settings, `allowBuilds` entries).
 - `removal`: a file removed upstream that the adopter edited.
 
 `adopterChange` and `gaiaChange` say in plain words what each side did (B to A, B to L), never as a diff. `changelogReason` is the text of a CHANGELOG entry in the saved range that names the path or its basename, or null. `reason` is one line saying why the recommended option comes first. `earlierDecision` copies the two fields `update-decisions.sh context` prints on its `EARLIER <tag> <decision>` line, or is null when it prints nothing; the orchestrator formats the sentence.

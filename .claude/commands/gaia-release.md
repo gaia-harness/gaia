@@ -151,9 +151,9 @@ bash .gaia/scripts/pr-body-stamp.sh write --pr <N>
 
 ### 9. Audit
 
-Resolve the members first (`bash .gaia/scripts/resolve-audit-members.sh`). Empty output on a bookkeeping-only release is the fast path: the audit scope reads the same predicate as CI, every changed path is out of audit scope, and the merge gate's out-of-scope bypass clears Step 10's merge and posts the stamp itself, so no audit runs. Go to Step 10.
+Resolve the audit labels first (`bash .gaia/scripts/resolve-audit-members.sh`). Empty output on a bookkeeping-only release is the fast path: the audit scope reads the same predicate as CI, every changed path is out of audit scope, and the merge gate's out-of-scope bypass clears Step 10's merge and posts the stamp itself, so no audit runs. Go to Step 10.
 
-Otherwise the release PR is **not** exempt from the merge gate, `.claude/hooks/pr-merge-audit-check.sh` denies `gh pr merge` until the audit's `clean` verdict record covers the PR's head. Run the audit per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`: it fixes what it confirms, pushes (the tree changes), and posts the `GAIA-Audit` status on the head it ends on. Knip / react-doctor advisories never block it.
+Otherwise the release PR is **not** exempt from the merge gate, `.claude/hooks/pr-merge-audit-check.sh` denies `gh pr merge` until the audit's `clean` verdict record covers the PR's head. Run the audit per `wiki/concepts/PR Merge Workflow.md` `## Run the audit`, and before starting it write the resume point `#### Run it` describes there (**Checkpoint before the wait**): it fixes what it confirms, pushes (the tree changes), and posts the `GAIA-Audit` status on the head it ends on. Knip / react-doctor advisories never block it.
 
 ### 10. Merge the PR
 

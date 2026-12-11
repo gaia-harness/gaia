@@ -5,8 +5,8 @@
  */
 import path from 'node:path';
 import type {Effects} from './effects.js';
+import {recordDirectory} from './record.js';
 import type {Finding} from './state.js';
-import {recordDirectory} from './state.js';
 
 /** A diverted security finding the run did not fix. */
 export const isUnfixedSecurity = (finding: Finding): boolean =>

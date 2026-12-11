@@ -10,7 +10,7 @@
  */
 import {readFileSync} from 'node:fs';
 import {structuredError} from '../stderr.js';
-import {selectGatePaths} from './gate.js';
+import {selectGatePaths} from './gate-path-pattern.js';
 
 /** The exit codes the Quality Gate's Quick check reads. */
 export const GATE_PATHS_EXIT = {error: 2, match: 0, noMatch: 40} as const;
