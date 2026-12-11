@@ -24,8 +24,8 @@
 #     or after the target, is denied outright, and so is a pull-request URL
 #     naming a repository other than the working directory's.
 # The fail direction for a `gh pr checkout` whose target is not a number or a
-# pull-request URL is deny, with the by-number spelling named, and so is it for
-# a call naming more distinct pull requests than the hook asks gh about.
+# pull-request URL is deny, with the by-number spelling named. A call naming
+# more distinct pull requests than the hook asks gh about is denied too.
 set -uo pipefail
 
 input=''

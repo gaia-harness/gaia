@@ -2,7 +2,8 @@
 
 # A call a guard denies stays denied when the shell cannot give the guard its
 # input: no here-string temp file, no working grep, sed or tr, no process
-# substitution, or no spare file descriptor.
+# substitution, or no spare file descriptor, and stays refused when jq cannot
+# print the deny.
 #
 # bash 3.2 writes every here-string to a temp file; bash 5.1 and later do so
 # below BASH_COMPAT=51, or for a value larger than a pipe holds. `ulimit -f 0`
