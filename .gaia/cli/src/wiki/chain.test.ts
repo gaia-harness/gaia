@@ -704,6 +704,22 @@ describe('wiki chain', () => {
             argv: ['rev-parse', 'HEAD'],
             result: okResult('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n'),
           },
+          {
+            argv: [
+              'pr',
+              'view',
+              'wiki/2026-05-07-0532',
+              '--json',
+              'files,headRefOid,baseRefName',
+            ],
+            result: okResult(
+              JSON.stringify({
+                baseRefName: 'main',
+                files: [{path: 'wiki/log.md'}],
+                headRefOid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+              })
+            ),
+          },
         ],
         recorded
       );
@@ -1203,6 +1219,22 @@ describe('wiki chain', () => {
                   ],
                   result: okResult('MERGED\n'),
                 },
+                {
+                  argv: [
+                    'pr',
+                    'view',
+                    'wiki/2026-05-07-0532',
+                    '--json',
+                    'files,headRefOid,baseRefName',
+                  ],
+                  result: okResult(
+                    JSON.stringify({
+                      baseRefName: 'main',
+                      files: [{path: 'wiki/log.md'}],
+                      headRefOid: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                    })
+                  ),
+                },
               ],
             },
           ],
@@ -1267,6 +1299,9 @@ describe('wiki chain', () => {
       recorded: RecordedCall[],
       options: {
         draftState?: SpawnSyncReturns<string>;
+        fetch?: SpawnSyncReturns<string>;
+        head?: SpawnSyncReturns<string>;
+        lookup?: SpawnSyncReturns<string>;
         post?: SpawnSyncReturns<string>;
         push?: SpawnSyncReturns<string>;
         ready?: SpawnSyncReturns<string>;
@@ -1312,7 +1347,20 @@ describe('wiki chain', () => {
             argv: ['rev-list', '--count', 'origin/main..HEAD'],
             result: okResult('3\n'),
           },
-          {argv: ['rev-parse', 'HEAD'], result: okResult(`${HEAD_SHA}\n`)},
+          {
+            argv: ['rev-parse', 'HEAD'],
+            result: options.head ?? okResult(`${HEAD_SHA}\n`),
+          },
+          {
+            argv: [
+              'api',
+              '--paginate',
+              `repos/{owner}/{repo}/commits/${HEAD_SHA}/status`,
+              '--jq',
+              '.statuses[] | select(.context == "GAIA-Audit") | .state',
+            ],
+            result: options.lookup ?? okResult(''),
+          },
           {
             argv: [
               'pr',
@@ -1323,7 +1371,10 @@ describe('wiki chain', () => {
             ],
             result: options.record ?? prRecord(['wiki/log.md']),
           },
-          {argv: ['fetch', 'origin', 'main'], result: okResult('')},
+          {
+            argv: ['fetch', 'origin', 'main'],
+            result: options.fetch ?? okResult(''),
+          },
           {
             argv: [
               '.gaia/scripts/resolve-audit-members.sh',
@@ -1683,7 +1734,7 @@ describe('wiki chain', () => {
       }>(
         {
           errors: ['outside wiki/'],
-          name: 'a pull request path outside wiki/ posts nothing and still lands',
+          name: 'a pull request path outside wiki/ posts nothing and queues no merge',
           options: {
             record: prRecord(['wiki/log.md', 'app/ahead-of-origin.ts']),
           },
@@ -1691,48 +1742,127 @@ describe('wiki chain', () => {
         },
         {
           errors: ['not the commit this checkout'],
-          name: 'a pull request head that is not the local HEAD posts nothing and still lands',
+          name: 'a pull request head that is not the local HEAD posts nothing and queues no merge',
           options: {record: prRecord(['wiki/log.md'], 'e'.repeat(40))},
           statusCallCount: 0,
         },
         {
           errors: ['could not read the pull request'],
-          name: 'a pull request record that cannot be read posts nothing and still lands',
+          name: 'a pull request record that cannot be read posts nothing and queues no merge',
           options: {record: failResult(1, 'HTTP 502')},
           statusCallCount: 0,
         },
         {
           errors: ['audited'],
-          name: 'a labeled path class refuses the post, names the label, and still lands',
+          name: 'a labeled path class refuses the post, names the label, and queues no merge',
           options: {resolver: okResult('audited\n')},
           statusCallCount: 0,
         },
         {
+          errors: ['audited'],
+          name: 'a pull request opened ready whose stamp is refused queues no merge',
+          options: {
+            draftState: okResult('false\n'),
+            resolver: okResult('audited\n'),
+            visibility: okResult('PRIVATE\n'),
+          },
+          statusCallCount: 0,
+        },
+        {
           errors: ['could not answer'],
-          name: 'a resolver that cannot answer refuses the post and still lands',
+          name: 'a resolver that cannot answer refuses the post and queues no merge',
           options: {resolver: failResult(2, 'no path classes')},
           statusCallCount: 0,
         },
         {
           errors: ['HTTP 403', 'PR Merge Workflow'],
-          name: 'a failing status POST leaves the exit code unchanged and names the manual path',
+          name: 'a failing status POST queues no merge and names the manual path',
           options: {post: failResult(1, 'HTTP 403')},
+          statusCallCount: 1,
+        },
+        {
+          errors: ['not JSON'],
+          name: 'a pull request record that is not JSON queues no merge',
+          options: {record: okResult('<html>')},
+          statusCallCount: 0,
+        },
+        {
+          errors: ['malformed'],
+          name: 'a pull request record missing its fields queues no merge',
+          options: {record: okResult('{}')},
+          statusCallCount: 0,
+        },
+        {
+          errors: ['outside wiki/'],
+          name: 'a pull request listing no files queues no merge',
+          options: {record: prRecord([])},
+          statusCallCount: 0,
+        },
+        {
+          errors: ['could not resolve the head commit'],
+          name: 'a head commit that cannot be read queues no merge',
+          options: {head: failResult(128, 'fatal: ambiguous argument HEAD')},
+          statusCallCount: 0,
+        },
+        {
+          errors: ['not a branch name'],
+          name: 'a base name that reads as an option queues no merge',
+          options: {
+            record: okResult(
+              JSON.stringify({
+                baseRefName: '--upload-pack=x',
+                files: [{path: 'wiki/log.md'}],
+                headRefOid: HEAD_SHA,
+              })
+            ),
+          },
+          statusCallCount: 0,
+        },
+        {
+          errors: ['could not fetch origin/main'],
+          name: 'a base that cannot be fetched queues no merge',
+          options: {fetch: failResult(128, 'fatal: unable to access')},
+          statusCallCount: 0,
+        },
+        {
+          errors: ['already carries GAIA-Audit failure'],
+          name: 'a head already carrying a non-success GAIA-Audit queues no merge',
+          options: {lookup: okResult('failure\n')},
+          statusCallCount: 0,
+        },
+        {
+          errors: ["could not read the head's statuses"],
+          name: 'a status lookup that fails queues no merge',
+          options: {lookup: failResult(1, 'HTTP 502')},
+          statusCallCount: 0,
+        },
+        {
+          errors: ['draft flip failed'],
+          name: 'a ready flip that fails after the stamp posts queues no merge',
+          options: {ready: failResult(1, 'GraphQL: forbidden')},
           statusCallCount: 1,
         }
       ).map((row) => [row.name, row] as const)
-    )('%s', (_name, {errors, options, statusCallCount}) => {
-      sandbox = setupSandbox();
-      const recorded: RecordedCall[] = [];
+    )(
+      'a refused or failed stamp queues no auto-merge: %s',
+      (_name, {errors, options, statusCallCount}) => {
+        sandbox = setupSandbox();
+        const recorded: RecordedCall[] = [];
 
-      const exit = finishLanding(sandbox.root, finishRunner(recorded, options));
-      expect(exit).toBe(0);
-      expect(statusCalls(recorded)).toHaveLength(statusCallCount);
-      expect(mergeCalls(recorded)).toHaveLength(1);
+        const exit = finishLanding(
+          sandbox.root,
+          finishRunner(recorded, options)
+        );
+        expect(exit).toBe(1);
+        expect(statusCalls(recorded)).toHaveLength(statusCallCount);
+        expect(mergeCalls(recorded)).toHaveLength(0);
+        expect(stdio.errors.join('')).toContain('auto-merge is not queued');
 
-      for (const error of errors) {
-        expect(stdio.errors.join('')).toContain(error);
+        for (const error of errors) {
+          expect(stdio.errors.join('')).toContain(error);
+        }
       }
-    });
+    );
 
     test('reads the pull request, never a local diff, and resolves members against the fetched remote base', () => {
       sandbox = setupSandbox();

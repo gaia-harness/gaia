@@ -219,11 +219,11 @@ const stampUncarriedHead = (
  *
  * The ready flip runs strictly after the status POST, so a reviewer is notified
  * only once the status exists. The result tells the caller whether the pull
- * request is now ready: `not-posted` leaves it a draft for the PR Merge
- * Workflow to flip, `verdict-held` also forbids queuing the merge, because the
- * head carries (or may carry) a non-success `GAIA-Audit`, and `flip-failed`
- * leaves a posted status on a still-draft PR. Each prints its own next step,
- * and the status is never rolled back.
+ * request is now ready, and every result but `ready` forbids queuing the merge:
+ * `not-posted` leaves the PR for the PR Merge Workflow, `verdict-held` marks a
+ * head that carries (or may carry) a non-success `GAIA-Audit`, and
+ * `flip-failed` leaves a posted status on a still-draft PR. Each prints its own
+ * next step, and the status is never rolled back.
  */
 export const postOutOfScopeStamp = (
   options: OutOfScopeStampOptions

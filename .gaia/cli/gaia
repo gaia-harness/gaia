@@ -60065,7 +60065,7 @@ var queueAutoMerge = (options) => {
     prefix: "chain finish",
     runner
   });
-  if (stamp === "flip-failed" || stamp === "verdict-held") {
+  if (stamp !== "ready") {
     process.stderr.write(
       `chain finish: ${branch} stays an open ${stamp === "flip-failed" ? "draft PR" : "PR"} and auto-merge is not queued
 `
