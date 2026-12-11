@@ -129,8 +129,8 @@ const readPullRequestRecord = (
 };
 
 // `refused`: the pull request does not qualify, so a person has to act.
-// `unavailable`: a command (git, gh or the resolver) could not answer, so the
-// pull request's qualification is unknown.
+// `unavailable`: a command failed (git, gh, the resolver or the status POST),
+// not the pull request's qualification.
 type StampRefusal = {reason: string; state: 'refused' | 'unavailable'};
 
 /** Whether the PR is known to be open ready; an unreadable state is not. */
