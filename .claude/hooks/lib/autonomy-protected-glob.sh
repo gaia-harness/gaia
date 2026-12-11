@@ -3,7 +3,8 @@
 #
 # The glob and brace reading autonomy-gate.sh's is_protected uses for a word
 # the shell may expand. Sourced by the gate on every arm; it calls the gate's
-# is_protected_path, protected_globs and deny_unverified and reads its cwd,
+# is_protected_path, protected_globs, deny_unverified and physical_path
+# (audit-loop-write-scan.sh) and reads its cwd,
 # tree_root, main_root, PROTECTED_GLOBS and GAIA_HOOK_COMMAND, sets
 # _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate, and calls
 # gaia_safe_read_lines (safe-read.sh) and gaia_autonomy_names_guarded_spelling
@@ -17,7 +18,9 @@
 # what lands in it), or when the word is past the
 # _PROTECTED_GLOB_MAXIMUM_PATTERNS pattern cap, or when the session's working directory cannot be entered. A word it cannot expand for another reason (an expansion
 # the shell would run, a `**` segment bash cannot expand, or a relative pattern
-# after a `cd` or `pushd` that matches nothing protected from here) is rc 0 when it
+# in a command holding a `cd`, `pushd`, `popd` or `env -C`, or an escape that can
+# spell one, that matches nothing
+# protected from here) is rc 0 when it
 # names a guarded spelling, else rc 1 with _GAIA_AUTONOMY_UNREAD set, so
 # gaia_autonomy_bash_gate refuses the command as unverified instead of parking
 # the run. Bash's dotglob, globstar and no globskipdots make the
@@ -56,9 +59,14 @@ _PROTECTED_GLOB_GLOBSTAR_REGEX='(^|/)\*\*+(/|$)'
 # What a blank split leaves of a word that began with a substitution
 # (`"$(echo out)"/x?` arrives as `out)/x?`): an unopened `)` running into a path.
 _PROTECTED_GLOB_CUT_REGEX='^[^(]*\)+[/.*?{[]'
-# A `cd` or `pushd` in command position, which moves the directory a later
-# relative pattern expands from.
-_PROTECTED_GLOB_CHANGE_DIRECTORY_REGEX=$'(^|[;&|({\n]|[[:blank:]](then|do|else))[[:blank:]]*((builtin|command)[[:blank:]]+)?(cd|pushd)([[:blank:];&|)\n]|$)'
+# A word that can move the directory a relative pattern expands from: `cd`,
+# `pushd`, `popd`, or `env` with `-C`, matched anywhere in the command with its
+# quotes and backslashes removed, since a later word in a loop body, a keyword
+# or an assignment before it can all put one in command position.
+_PROTECTED_GLOB_CHANGE_DIRECTORY_REGEX=$'(^|[^A-Za-z0-9_./-])(cd|pushd|popd)([^A-Za-z0-9_./-]|$)|(^|[^A-Za-z0-9_.-])env([[:blank:]][^;&|\n]*)?[[:blank:]](-[A-Za-z]*C|--chdir)'
+# A `$'...'` string with a hex, octal or Unicode escape, which can spell any of
+# those words without their letters, so it counts as one.
+_PROTECTED_GLOB_ENCODED_WORD_REGEX=$'\\$\'([^\'\\\\]|\\\\.)*\\\\([0-7]|[xuU][0-9A-Fa-f])'
 # A command that is one `cp` or `mv` of plain words: no quote, no expansion, no
 # separator and no redirect.
 _PROTECTED_GLOB_COPY_REGEX=$'^[[:blank:]]*(cp|mv)([[:blank:]]+[^[:space:];&|<>()$`\'"\\\\]+)+[[:blank:]]*$'
@@ -303,24 +311,66 @@ holds_protected() {
   return 1
 }
 
-# protected_glob_follows_change_directory <word>: rc 0 when a `cd` or `pushd`
-# stands before the word's last appearance in the command, or anywhere in it
-# when the command does not show the word as written.
+# protected_glob_changes_directory: rc 0 when the command holds a word that
+# can move the directory. Read once per hook run, which has one command.
+_PROTECTED_GLOB_CHANGES_DIRECTORY=''
 # shellcheck disable=SC2329 # called by protected_glob
-protected_glob_follows_change_directory() {
-  local command_text=${GAIA_HOOK_COMMAND-}
-  [[ "${command_text%"$1"*}" =~ $_PROTECTED_GLOB_CHANGE_DIRECTORY_REGEX ]]
+protected_glob_changes_directory() {
+  if [ -z "$_PROTECTED_GLOB_CHANGES_DIRECTORY" ]; then
+    # Bytes, and stripped a slice at a time: bash 3.2 converts the whole string
+    # per substring in a multibyte locale, and its global replace is quadratic.
+    local LC_ALL=C command_text=${GAIA_HOOK_COMMAND-} stripped='' window offset
+    for ((offset = 0; offset < ${#command_text}; offset += 256)); do
+      window=${command_text:offset:256}
+      stripped="$stripped${window//[\'\"\\]/}"
+    done
+    if [[ "$stripped" =~ $_PROTECTED_GLOB_CHANGE_DIRECTORY_REGEX ||
+      "$command_text" =~ $_PROTECTED_GLOB_ENCODED_WORD_REGEX ]]; then
+      _PROTECTED_GLOB_CHANGES_DIRECTORY=1
+    else
+      _PROTECTED_GLOB_CHANGES_DIRECTORY=0
+    fi
+  fi
+  [ "$_PROTECTED_GLOB_CHANGES_DIRECTORY" -eq 1 ]
+}
+
+# protected_glob_writes_protected <path>: rc 0 when the path is protected, is a
+# checkout root, or is a folder holding protected paths, present or not. The path
+# is read with its symlinks followed and without regard to case, for a
+# case-insensitive filesystem. Needs a main checkout.
+# shellcheck disable=SC2329 # called by protected_glob_destination_only
+protected_glob_writes_protected() {
+  local resolved root directory result=1 case_was_off=0
+  resolved=$(physical_path "$1" "$cwd")
+  protected_globs
+  protected_directories
+  shopt -q nocasematch || case_was_off=1
+  shopt -s nocasematch
+  if is_protected_path "$resolved" || { [ -d "$resolved" ] && holds_protected "$resolved"; }; then
+    result=0
+  else
+    for root in ${_PROTECTED_ROOTS[@]+"${_PROTECTED_ROOTS[@]}"}; do
+      case "$resolved" in "$root") result=0 PROTECTED_HIT=$resolved ;; esac
+      for directory in ${_PROTECTED_DIRECTORIES[@]+"${_PROTECTED_DIRECTORIES[@]}"}; do
+        case "$resolved" in "$root/$directory") result=0 PROTECTED_HIT=$directory ;; esac
+      done
+    done
+  fi
+  [ "$case_was_off" -eq 0 ] || shopt -u nocasematch
+  return "$result"
 }
 
 # protected_glob_destination_only <word> <match>: rc 0 when the whole command is
 # one `cp` or `mv` whose last operand is the word, the match is the one
-# directory it expands to, and nothing it writes inside that directory is
-# protected. Anything this cannot read whole is rc 1, which leaves the match to
-# holds_protected.
+# directory it expands to, and nothing it writes inside that directory reaches
+# the protected set. rc 2 when something it writes does, which refuses the
+# command whatever the folder holds; otherwise anything this cannot read whole is
+# rc 1, which leaves the match to holds_protected.
 # shellcheck disable=SC2329 # called by protected_glob
 protected_glob_destination_only() {
-  local command_text=${GAIA_HOOK_COMMAND-} destination=${2%/} index source written
+  local command_text=${GAIA_HOOK_COMMAND-} destination=${2%/} index source written readable=0
   local -a words
+  [ -n "$main_root" ] || return 1
   [[ "$command_text" != *$'\n'* && "$command_text" =~ $_PROTECTED_GLOB_COPY_REGEX ]] || return 1
   # Split on blanks with globbing off, so each word stays as written.
   local noglob_was_on=0 IFS=$' \t'
@@ -340,14 +390,16 @@ protected_glob_destination_only() {
     case "$source" in
       -*[!afinpvRr]*) return 1 ;;
       -*) continue ;;
-      *[\*\?\[\{\~]* | */ | . | .. | */. | */..) return 1 ;;
+      # The other sources are still read, so one this cannot tell hides none.
+      *[\*\?\[\{\~]* | */ | . | .. | */. | */..)
+        readable=1
+        continue
+        ;;
     esac
     written="$destination/${source##*/}"
-    ! is_protected_path "$written" || return 1
-    case "$written" in /*) ;; *) written="$cwd/$written" ;; esac
-    [ ! -d "$written" ] || ! holds_protected "$written" || return 1
+    ! protected_glob_writes_protected "$written" || return 2
   done
-  return 0
+  return "$readable"
 }
 
 # shellcheck disable=SC2329 # called by is_protected, itself invoked by name
@@ -356,7 +408,7 @@ protected_glob() {
   local word="$1" prefix group_regex='^(.*)\(([^()]*)\)#*(.*)$' open_paren='(' close_paren=')'
   local previous_directory=$PWD found unreadable=0 saved_separators
   local dotglob_was_off=0 nullglob_was_off=0 globstar_was_off=0 skipdots_was_on=0 noglob_was_on=0
-  local dollar=0 tilde=0 index
+  local dollar=0 tilde=0 index destination_status
   local -a pending patterns matches unmatched
   local operator_dropped=0
   PROTECTED_HIT="$1"
@@ -435,6 +487,8 @@ protected_glob() {
       esac
     done
   fi
+  local moved=0
+  ! protected_glob_changes_directory || moved=1
   # Expanded in this shell, not a subshell: a long unsound text holds many such
   # words, and a fork per word spends the gate's scan deadline. The directory
   # and every option changed here are put back before a match is checked.
@@ -460,7 +514,7 @@ protected_glob() {
     # proves a hit but no match proves nothing.
     case "$pattern" in
       /*) ;;
-      *) ! protected_glob_follows_change_directory "$1" || unreadable=1 ;;
+      *) [ "$moved" -eq 0 ] || unreadable=1 ;;
     esac
     if [[ "$pattern" =~ $_PROTECTED_GLOB_GLOBSTAR_REGEX ]] && ! shopt -q globstar 2>/dev/null; then
       # One unexpandable pattern leaves the others to be judged: a brace
@@ -496,9 +550,13 @@ protected_glob() {
   done
   for match in ${matches[@]+"${matches[@]}"}; do
     ! is_protected_path "$match" || return 0
-    if [ "${#matches[@]}" -eq 1 ] && [ "$unreadable" -eq 0 ] &&
-      protected_glob_destination_only "$1" "$match"; then
-      continue
+    if [ "${#matches[@]}" -eq 1 ] && [ "$unreadable" -eq 0 ]; then
+      destination_status=0
+      protected_glob_destination_only "$1" "$match" || destination_status=$?
+      case "$destination_status" in
+        0) continue ;;
+        2) return 0 ;;
+      esac
     fi
     ! holds_protected "$match" || return 0
   done
