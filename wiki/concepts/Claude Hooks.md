@@ -60,7 +60,7 @@ The sourced libraries under `.claude/hooks/lib/` are deliberately absent. They a
 | `debt-session-reconcile.sh` | SessionStart (startup\|resume) | Reconciles a shown `🐛 /gaia-debt` nudge against the live backlog. |
 | `issue-claim-release.sh` | PostToolUse (Bash) | Strips the `in-progress` claim from every issue a merged pull request closes. |
 | `local-janitor.sh` | Invoked by path from `wiki-session-start.sh`; also runnable on its own | Reaps a merged-and-gone local wiki landing branch and fast-forwards base to catch up a wiki landing. |
-| `pr-merge-audit-check.sh` | PreToolUse (Bash, Monitor) | Blocks `gh pr merge` until the audit driver's record for the pull request's current head says clean, unless the pull request is out of audit scope or a manifest-only `chore(deps)` bump that has its PR review and no driver record for local HEAD. |
+| `pr-merge-audit-check.sh` | PreToolUse (Bash, Monitor) | Blocks `gh pr merge` until the audit driver's record for the pull request's current head says clean, unless the pull request is out of audit scope or a manifest-only `chore(deps)` bump, has its PR review, and has no driver record for local HEAD. |
 | `pr-merge-cost.sh` | PostToolUse (Bash) | Renders the per-PR usage-ledger block once a pull request merges. |
 | `ports-session-start.sh` | SessionStart (startup\|resume\|clear\|compact) | Registers the session host so its servers stay attributable; stops dead sessions' and removed trees' servers on a real start only. |
 | `prompt-capture.sh` | UserPromptSubmit, PostToolUse (AskUserQuestion); also by path from `.githooks/post-commit` | Records the user's prompts and menu answers per session and links the session to its branch. |

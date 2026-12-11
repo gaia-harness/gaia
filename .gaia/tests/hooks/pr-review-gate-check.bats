@@ -93,7 +93,7 @@ assert_review_check_refused() {
 
 # bats test_tags=protected
 @test "the review gate check refuses a complete review while the driver's record for the head fails the merge hook's record check" {
-  local record_file case_name earlier_head
+  local record_file case_name earlier_head expected_line
 
   out_of_scope_pull_request
   plant_review ran '[]'
@@ -121,10 +121,40 @@ assert_review_check_refused() {
     esac
     run_review_check
     [ "$status" -eq 1 ] || { echo "$case_name: expected a refusal, got $status: $output"; return 1; }
-    grep -q '^PR review: ' <<<"$output" || { echo "$case_name: refusal gives no reason: $output"; return 1; }
+    case "$case_name" in
+      clean-*) expected_line="does not pass the merge hook's record check" ;;
+      parked | interrupted) expected_line="ended $case_name" ;;
+      *) expected_line="ended with a record that does not parse" ;;
+    esac
+    grep -qF -- "$expected_line" <<<"$output" || { echo "$case_name: wrong reason: $output"; return 1; }
+    # The hook's own reason is relayed, with the command that may clear it.
+    if [ "$case_name" = clean-another-base ]; then
+      grep -qF -- 'git fetch origin main' <<<"$output" || { echo "$case_name: no next step: $output"; return 1; }
+    fi
   done
 
   cp "$record_file.good" "$record_file"
   run_review_check
   [ "$status" -eq 0 ] || { echo "clean record: expected a pass, got $status: $output"; return 1; }
+}
+
+@test "the review gate check still prints a PR review line when the verdict dies without a reason" {
+  local fault_directory="$BATS_TEST_TMPDIR/jq-fault"
+
+  out_of_scope_pull_request
+  plant_review ran '[]'
+
+  # This jq kills its parent, the verdict's own subshell, on the verdict's
+  # pull-request match, so the verdict fails having printed nothing.
+  mkdir -p "$fault_directory"
+  cat >"$fault_directory/jq" <<EOF
+#!/bin/sh
+case "\$*" in *'.pr == \$pr'*) kill -KILL "\$PPID" ;; esac
+exec "$(command -v jq)" "\$@"
+EOF
+  chmod +x "$fault_directory/jq"
+
+  PATH="$fault_directory:$PATH" run_review_check
+  [ "$status" -eq 1 ] || { echo "expected a refusal, got $status: $output"; return 1; }
+  grep -q '^PR review: ' <<<"$output" || { echo "refusal prints no line: $output"; return 1; }
 }

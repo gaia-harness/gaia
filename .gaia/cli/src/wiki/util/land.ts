@@ -75,7 +75,8 @@ export type OutOfScopeStampOptions = {
 };
 
 /** Whether the landing PR is ready for review after the stamp step. */
-export type OutOfScopeStampResult = 'flip-failed' | 'not-posted' | 'ready';
+export type OutOfScopeStampResult =
+  'flip-failed' | 'not-posted' | 'ready' | 'verdict-held';
 
 const OUT_OF_SCOPE_DESCRIPTION = 'skipped: out of scope';
 
@@ -123,22 +124,26 @@ const readPullRequestRecord = (
     : {reason: 'the pull request record is malformed'};
 };
 
+type StampRefusal = {isVerdictHeld: boolean; reason: string};
+
 /**
  * Post the out-of-scope success on a head that carries no `GAIA-Audit` status,
  * and return why not when it cannot. The combined status holds the latest state
- * per context, so a busy head cannot page the audit's status out of view as the
- * per-status list can. A success, the audit driver's own among them, is kept;
- * any other state is a verdict this stamp must not cover.
+ * per context but pages its contexts, so every page is read. A success, the
+ * audit driver's own among them, is kept; any other state is a verdict this
+ * stamp must not cover, and a lookup that fails cannot rule one out, so both
+ * mark the refusal as holding the merge.
  */
 const stampUncarriedHead = (
   options: OutOfScopeStampOptions,
   headSha: string
-): string | undefined => {
+): StampRefusal | undefined => {
   const {cwd, runner} = options;
   const current = runner(
     'gh',
     [
       'api',
+      '--paginate',
       `repos/{owner}/{repo}/commits/${headSha}/status`,
       '--jq',
       '.statuses[] | select(.context == "GAIA-Audit") | .state',
@@ -147,7 +152,10 @@ const stampUncarriedHead = (
   );
 
   if (!commandSucceeded(current)) {
-    return `could not read the head's statuses (${failureDetail(current)})`;
+    return {
+      isVerdictHeld: true,
+      reason: `could not read the head's statuses (${failureDetail(current)})`,
+    };
   }
 
   const currentState = safeOutput(current.stdout).trim();
@@ -155,7 +163,10 @@ const stampUncarriedHead = (
   if (currentState === 'success') return undefined;
 
   if (currentState !== '') {
-    return `the head already carries GAIA-Audit ${currentState}`;
+    return {
+      isVerdictHeld: true,
+      reason: `the head already carries GAIA-Audit ${currentState}`,
+    };
   }
 
   const post = runner(
@@ -176,7 +187,10 @@ const stampUncarriedHead = (
   );
 
   return commandSucceeded(post) ? undefined : (
-      `the status POST failed (${failureDetail(post)})`
+      {
+        isVerdictHeld: false,
+        reason: `the status POST failed (${failureDetail(post)})`,
+      }
     );
 };
 
@@ -206,8 +220,10 @@ const stampUncarriedHead = (
  * The ready flip runs strictly after the status POST, so a reviewer is notified
  * only once the status exists. The result tells the caller whether the pull
  * request is now ready: `not-posted` leaves it a draft for the PR Merge
- * Workflow to flip, and `flip-failed` leaves a posted status on a still-draft
- * PR. Each prints its own next step, and the status is never rolled back.
+ * Workflow to flip, `verdict-held` also forbids queuing the merge, because the
+ * head carries (or may carry) a non-success `GAIA-Audit`, and `flip-failed`
+ * leaves a posted status on a still-draft PR. Each prints its own next step,
+ * and the status is never rolled back.
  */
 export const postOutOfScopeStamp = (
   options: OutOfScopeStampOptions
@@ -297,7 +313,9 @@ export const postOutOfScopeStamp = (
   const stampRefusal = stampUncarriedHead(options, headSha);
 
   if (stampRefusal !== undefined) {
-    return refusePost(stampRefusal);
+    const refused = refusePost(stampRefusal.reason);
+
+    return stampRefusal.isVerdictHeld ? 'verdict-held' : refused;
   }
 
   // A pull request opened ready (a private repository that refuses drafts) has

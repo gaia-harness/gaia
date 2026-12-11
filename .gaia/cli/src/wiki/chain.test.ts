@@ -1406,7 +1406,8 @@ describe('wiki chain', () => {
 
     test.for(
       Array.of<{
-        expected: {isMarkedReady?: boolean; merges?: number; posts: number};
+        expected: {isMarkedReady: boolean; merges: number; posts: number};
+        isPastFirstPage?: boolean;
         lookup: SpawnSyncReturns<string>;
         name: string;
       }>(
@@ -1421,29 +1422,35 @@ describe('wiki chain', () => {
           name: 'a head carrying success, which still lands',
         },
         {
-          expected: {posts: 0},
+          expected: {isMarkedReady: false, merges: 0, posts: 0},
           lookup: okResult('failure\n'),
           name: 'a head carrying failure',
         },
         {
-          expected: {posts: 0},
+          expected: {isMarkedReady: false, merges: 0, posts: 0},
           lookup: okResult('error\n'),
           name: 'a head carrying error',
         },
         {
-          expected: {posts: 0},
+          expected: {isMarkedReady: false, merges: 0, posts: 0},
           lookup: okResult('pending\n'),
           name: 'a head carrying pending',
         },
         {
-          expected: {posts: 0},
+          expected: {isMarkedReady: false, merges: 0, posts: 0},
+          isPastFirstPage: true,
+          lookup: okResult('failure\n'),
+          name: 'a head carrying failure past the first page of statuses',
+        },
+        {
+          expected: {isMarkedReady: false, merges: 0, posts: 0},
           lookup: failResult(1, 'HTTP 502'),
           name: 'a status lookup that fails',
         }
       )
     )(
-      'the out-of-scope success is posted only on a head carrying no GAIA-Audit status: $name',
-      ({expected, lookup}) => {
+      'no stamp, ready flip or auto-merge on a head with a non-success or unreadable GAIA-Audit status: $name',
+      ({expected, isPastFirstPage, lookup}) => {
         sandbox = setupSandbox();
         const recorded: RecordedCall[] = [];
         const inner = finishRunner(recorded);
@@ -1452,7 +1459,12 @@ describe('wiki chain', () => {
         const runner: CommandRunner = (command, args, spawnOptions) => {
           const result = inner(command, args, spawnOptions);
 
-          return args.includes(currentStatus) ? lookup : result;
+          if (!args.includes(currentStatus)) return result;
+
+          // GitHub returns a later page only to a paginating request.
+          return isPastFirstPage && !args.includes('--paginate') ?
+              okResult('')
+            : lookup;
         };
 
         finishLanding(sandbox.root, runner);
@@ -1462,10 +1474,8 @@ describe('wiki chain', () => {
             (entry) => entry.args[0] === 'pr' && entry.args[1] === 'ready'
           ),
           merges: mergeCalls(recorded).length,
-          posts: ghCalls(recorded).filter((entry) =>
-            entry.args.includes('state=success')
-          ).length,
-        }).toMatchObject(expected);
+          posts: statusCalls(recorded).length,
+        }).toStrictEqual(expected);
       }
     );
 

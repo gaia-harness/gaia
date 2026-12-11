@@ -59796,6 +59796,7 @@ var stampUncarriedHead = (options, headSha2) => {
     "gh",
     [
       "api",
+      "--paginate",
       `repos/{owner}/{repo}/commits/${headSha2}/status`,
       "--jq",
       '.statuses[] | select(.context == "GAIA-Audit") | .state'
@@ -59803,12 +59804,18 @@ var stampUncarriedHead = (options, headSha2) => {
     { cwd }
   );
   if (!commandSucceeded(current)) {
-    return `could not read the head's statuses (${failureDetail(current)})`;
+    return {
+      isVerdictHeld: true,
+      reason: `could not read the head's statuses (${failureDetail(current)})`
+    };
   }
   const currentState = safeOutput2(current.stdout).trim();
   if (currentState === "success") return void 0;
   if (currentState !== "") {
-    return `the head already carries GAIA-Audit ${currentState}`;
+    return {
+      isVerdictHeld: true,
+      reason: `the head already carries GAIA-Audit ${currentState}`
+    };
   }
   const post = runner(
     "gh",
@@ -59826,7 +59833,10 @@ var stampUncarriedHead = (options, headSha2) => {
     ],
     { cwd }
   );
-  return commandSucceeded(post) ? void 0 : `the status POST failed (${failureDetail(post)})`;
+  return commandSucceeded(post) ? void 0 : {
+    isVerdictHeld: false,
+    reason: `the status POST failed (${failureDetail(post)})`
+  };
 };
 var postOutOfScopeStamp = (options) => {
   const { branch, cwd, prefix, runner } = options;
@@ -59890,7 +59900,8 @@ var postOutOfScopeStamp = (options) => {
   }
   const stampRefusal = stampUncarriedHead(options, headSha2);
   if (stampRefusal !== void 0) {
-    return refusePost(stampRefusal);
+    const refused2 = refusePost(stampRefusal.reason);
+    return stampRefusal.isVerdictHeld ? "verdict-held" : refused2;
   }
   const draftState = runner(
     "gh",
@@ -60054,9 +60065,9 @@ var queueAutoMerge = (options) => {
     prefix: "chain finish",
     runner
   });
-  if (stamp === "flip-failed") {
+  if (stamp === "flip-failed" || stamp === "verdict-held") {
     process.stderr.write(
-      `chain finish: ${branch} stays an open draft PR and auto-merge is not queued
+      `chain finish: ${branch} stays an open ${stamp === "flip-failed" ? "draft PR" : "PR"} and auto-merge is not queued
 `
     );
     return { failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND };

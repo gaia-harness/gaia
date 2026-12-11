@@ -127,9 +127,11 @@ type QueueAutoMergeOptions = {
  * land before the stamp and the merge with the PR left open: the caller
  * completes the review, or runs `gaia audit run` to a clean record for the head,
  * then finishes again on the open PR. A flip that failed stops the land before
- * the merge step with the PR still an open draft; a
- * stamp that did not post goes on to the merge step, where GitHub refuses
- * auto-merge on the draft after the refusal line has named the next step.
+ * the merge step with the PR still an open draft, and so does a head that
+ * carries a non-success `GAIA-Audit` or whose statuses cannot be read (that PR
+ * may be ready where drafts are refused). Any other stamp that did not post
+ * goes on to the merge step, where GitHub refuses auto-merge on the draft after
+ * the refusal line has named the next step.
  */
 export const queueAutoMerge = (
   options: QueueAutoMergeOptions
@@ -209,9 +211,9 @@ export const queueAutoMerge = (
     runner,
   });
 
-  if (stamp === 'flip-failed') {
+  if (stamp === 'flip-failed' || stamp === 'verdict-held') {
     process.stderr.write(
-      `chain finish: ${branch} stays an open draft PR and auto-merge is not queued\n`
+      `chain finish: ${branch} stays an open ${stamp === 'flip-failed' ? 'draft PR' : 'PR'} and auto-merge is not queued\n`
     );
 
     return {failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND};
