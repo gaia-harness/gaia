@@ -34,6 +34,9 @@ AUDIT_MACHINERY_PATHS="$(cat <<'EOF'
 .claude/hooks/pr-merge-audit-check-bypass.sh
 .claude/hooks/pr-merge-audit-check-review.sh
 .claude/hooks/pr-merge-audit-check-unattended.sh
+# The PR review gate reads the driver's record to decide whether a wiki chain
+# finish queues auto-merge, and sources the merge gate's record check.
+.gaia/scripts/pr-review-gate.sh
 .claude/hooks/lib/**
 .gaia/scripts/audit-noop-detect.sh
 # The light-review router decides whether a change gets the full review.

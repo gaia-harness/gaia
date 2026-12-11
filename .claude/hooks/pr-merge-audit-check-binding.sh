@@ -8,6 +8,12 @@
 # through main-root-lib.sh (gaia_resolve_main_root); the record lives there,
 # never in the acting worktree.
 #
+# .gaia/scripts/pr-review-gate.sh sources it too, only to run
+# gate_require_clean_record: it stubs gate_merge_command_readable,
+# gate_merge_flags_bind_head, gate_gh_failure_hint, gate_emit_deny and
+# resolve_pr_record, and sets that function's globals itself. A rename of any
+# of them, or a new parent global the record check reads, breaks that caller.
+#
 # Bash 3.2 compatible (macOS-default bash).
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
