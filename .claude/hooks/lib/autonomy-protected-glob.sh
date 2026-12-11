@@ -21,9 +21,10 @@
 # it. A zsh glob group or qualifier, or an extglob, is widened first, with
 # its operator, to `*`, or to `*` or `*/**/*` when it holds a `/`, a superset
 # of what either shell matches; an unclosed `(` widens to `*` from there on.
-# Past _PROTECTED_GLOB_MAXIMUM_PATTERNS patterns, and with a `**` path segment
-# where bash has no globstar (3.2), the word cannot be read; any other `**` is
-# a `*` to both shells. A pattern naming a guarded spelling with no match is
+# Past _PROTECTED_GLOB_MAXIMUM_PATTERNS patterns the word cannot be read and is
+# protected. With a `**` path segment where bash has no globstar (3.2) it cannot
+# be read either, and is judged like an unreadable expansion word (below); any
+# other `**` is a `*` to both shells. A pattern naming a guarded spelling with no match is
 # refused too: the command may run from another directory (a `cd`), and nothing
 # here shows where. PROTECTED_HIT is the gate's message path.
 #
@@ -199,8 +200,8 @@ protected_glob_read_expansions() {
   case "$1" in *'~'*) tilde=1 ;; esac
 }
 
-# protected_glob_unverifiable <word>: protected_glob's verdict for a word an
-# expansion keeps it from reading.
+# protected_glob_unverifiable <word>: protected_glob's verdict for a word it
+# cannot read.
 # shellcheck disable=SC2329 # called by protected_glob
 protected_glob_unverifiable() {
   ! gaia_autonomy_names_guarded_spelling "$1" || return 0
@@ -333,7 +334,10 @@ protected_glob() {
   [ "$dotglob_was_off" -eq 0 ] || shopt -u dotglob
   [ "$nullglob_was_off" -eq 0 ] || shopt -u nullglob
   cd -- "$previous_directory" 2>/dev/null || return 0
-  [ "$unreadable" -eq 0 ] || return 0
+  if [ "$unreadable" -ne 0 ]; then
+    protected_glob_unverifiable "$1"
+    return
+  fi
   PROTECTED_HIT=''
   for match in ${unmatched[@]+"${unmatched[@]}"}; do
     ! gaia_autonomy_names_guarded_spelling "$match" || {

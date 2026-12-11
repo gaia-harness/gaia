@@ -178,6 +178,18 @@ glob_tree() {
   mkdir -p "$TREE/.claude/agents" "$TREE/out" "$TREE/apps/web"
   cp "$REPO_ROOT/apps/web/gaia.package.json" "$TREE/apps/web/"
   touch "$TREE/CLAUDE.md" "$TREE/.claude/agents/a.md" "$TREE/out/x.log"
+  fail_loud_scans
+}
+
+# fail_loud_scans: make the tree's gate exit 3 when its scan child fails or
+# outruns the deadline, which it otherwise answers with the same deny as a
+# command it refused to read.
+fail_loud_scans() {
+  local source marker='if [ "$scan_status" -ne 0 ]; then'
+  local replacement='if [ "$scan_status" -ne 0 ]; then exit 3; fi; if false; then'
+  source=$(<"$HOOK")
+  [[ "$source" == *"$marker"* ]] || return 1
+  printf '%s\n' "${source/"$marker"/$replacement}" >"$HOOK"
 }
 
 # bats test_tags=protected
@@ -308,16 +320,47 @@ glob_tree() {
   silent
 }
 
+# A quoted stem leaves the first set unread. With only the group's inside quoted,
+# the stem still widens to a pattern that matches CLAUDE.md, so it parks.
+QUOTED_GROUP_UNREAD_COMMANDS=('rm -f "CLAUDE".(md|)' "rm -f 'CLAUDE'.(md|)" 'cp out/x.log "CLAUDE".m@(d)')
+QUOTED_GROUP_PROTECTED_COMMANDS=('rm -f CLAUDE.(m"d"|)')
+
+# quoted_group_refused <command> <expected reason> <call|system>: the command is
+# denied with that reason.
+quoted_group_refused() {
+  local expected="$2"
+  echo "case: $1"
+  if [ "$3" = system ]; then
+    system_call "$1"
+  else
+    call Bash "$(jq -nc --arg command "$1" '{command: $command}')"
+  fi
+  denied && [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"$expected"* ]]
+}
+
 # bats test_tags=protected
-@test "under autonomy, a group joined to a quoted span beside a write is refused under either bash" {
+@test "under autonomy, a group joined to a quoted span beside a write is refused under bash 4 or later" {
   local command
+  [ "$(bash -c 'printf %s "${BASH_VERSINFO[0]}"')" -ge 4 ] || skip 'the PATH bash is older than 4'
   glob_tree
-  for command in 'rm -f "CLAUDE".(md|)' "rm -f 'CLAUDE'.(md|)" 'rm -f CLAUDE.(m"d"|)' 'cp out/x.log "CLAUDE".m@(d)'; do
-    echo "case: $command"
-    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
-    denied
-    system_call "$command"
-    denied
+  for command in "${QUOTED_GROUP_UNREAD_COMMANDS[@]}"; do
+    quoted_group_refused "$command" 'could not verify this command' call
+  done
+  for command in "${QUOTED_GROUP_PROTECTED_COMMANDS[@]}"; do
+    quoted_group_refused "$command" 'governs the harness' call
+  done
+}
+
+# bats test_tags=protected
+@test "under autonomy, a group joined to a quoted span beside a write is refused under bash 3.2" {
+  local command
+  [ "$(/bin/bash -c 'printf %s "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')" = 3.2 ] || skip '/bin/bash is not 3.2 on this host'
+  glob_tree
+  for command in "${QUOTED_GROUP_UNREAD_COMMANDS[@]}"; do
+    quoted_group_refused "$command" 'could not verify this command' system
+  done
+  for command in "${QUOTED_GROUP_PROTECTED_COMMANDS[@]}"; do
+    quoted_group_refused "$command" 'governs the harness' system
   done
 }
 
@@ -340,6 +383,36 @@ glob_tree() {
 }
 
 # BASH_ENV hides globstar from the gate, as bash 3.2 lacks it, so every host
+# reaches that branch. The unverified cases show the hiding took.
+# bats test_tags=protected
+@test "under autonomy, a write through a ** word bash cannot expand is refused, parked when it names a guarded spelling and unverified otherwise" {
+  local command tool
+  glob_tree
+  printf '%s\n' 'shopt() { case "$*" in *globstar*) return 1 ;; esac; builtin shopt "$@"; }' \
+    >"$BATS_TEST_TMPDIR/no-globstar.sh"
+  export BASH_ENV="$BATS_TEST_TMPDIR/no-globstar.sh"
+  for tool in Bash Monitor; do
+    for command in 'rm -f .claude/**/a.md' 'rm -f .claude/**' 'rm -f **/CLAUDE.md' \
+      'rm -f .gaia/scripts/**/x.sh' 'echo x > .claude/**/a.md' 'cp out/x.log .claude/**/a.md'; do
+      echo "case: $tool, parked: $command"
+      call "$tool" "$(jq -nc --arg command "$command" '{command: $command}')"
+      denied
+      [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"*"autonomy-park.sh --reason question"* ]] || return 1
+    done
+    for command in 'rm -f out/**/*.log' 'rm -f **/*.log' 'rm -f out/**' 'rm -f **' 'rm -f out/***/x.log' \
+      'echo x > out/**/x.log' 'echo x | tee out/**/x.log' 'cp out/x.log out/**/y.log' \
+      'mv out/**/x.log out/y.log' 'rm -f {out,tmp}/**/x.log'; do
+      echo "case: $tool, unverified: $command"
+      call "$tool" "$(jq -nc --arg command "$command" '{command: $command}')"
+      denied
+      [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+      grep -q 'autonomy-park' <<<"$output" && return 1
+    done
+  done
+  true
+}
+
+# BASH_ENV hides globstar from the gate, as bash 3.2 lacks it, so every host
 # reaches that branch. The refused case shows the hiding took.
 @test "under autonomy, a ** that is not a whole path segment passes where bash has no globstar" {
   local command
@@ -349,6 +422,10 @@ glob_tree() {
   export BASH_ENV="$BATS_TEST_TMPDIR/no-globstar.sh"
   call Bash '{"command":"rm -f out/**/*.log"}'
   denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+  call Bash '{"command":"rm -f .claude/**/a.md"}'
+  denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   for command in $'python3 - <<EOF > out/r.txt\nx = 2**8\nEOF' $'python3 - <<EOF > out/r.txt\ndef f(**kwargs): pass\nEOF'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
