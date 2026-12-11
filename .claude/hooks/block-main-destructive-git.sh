@@ -21,7 +21,7 @@
 #     allowed;
 #   - an `agent_id` key whose value is malformed, or an `agent_type` that is
 #     missing or malformed: still a sub-agent, so denied;
-#   - a payload the shared reader cannot read: refused.
+#   - a payload lib/hook-payload.sh cannot read: refused.
 #
 # Honest limits of the command-config rule: a file edit inside `.git/` is not a
 # git invocation (block-git-internals-write.sh denies the edit-tool route), and

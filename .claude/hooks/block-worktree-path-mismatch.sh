@@ -31,10 +31,11 @@
 # process cwd sits in; the target's own tree is compared against
 # it, not against main alone. wiki/concepts/Claude Hooks.md owns the contract.
 #
-# Fail-open, matching the other block-*.sh guards: any ambiguity (identity
-# undeterminable, a target directory that does not exist yet, `git` unavailable,
-# the resolver or registry unreachable) allows the call rather than blocking a
-# legitimate edit on an identity it could not confirm. Blocking a legitimate
+# Fail-open on identity: any ambiguity (identity undeterminable, a target
+# directory that does not exist yet, `git` unavailable, the resolver or registry
+# unreachable) allows the call rather than blocking a legitimate edit on an
+# identity it could not confirm. A payload lib/hook-payload.sh cannot read, or a
+# missing jq-availability.sh or hook-payload.sh, refuses instead. Blocking a legitimate
 # edit is the cheap-to-notice failure, and this guard is defense-in-depth, not
 # the only line.
 set -euo pipefail

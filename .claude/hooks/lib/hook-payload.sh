@@ -3,8 +3,8 @@
 # shellcheck disable=SC2034 # the GAIA_HOOK_* globals are this library's output, read by the sourcing hook
 #
 # hook-payload.sh: one-jq reader for the fixed set of payload fields most
-# Bash-path hooks need. Sourced, never executed; defines functions only and does no
-# work at source time. Bash 3.2 compatible.
+# hooks need. Sourced, never executed; defines functions only and does no work
+# at source time. Bash 3.2 compatible.
 #
 #   gaia_hook_payload_read <raw-payload>
 #   gaia_hook_payload_read_or_refuse <raw-payload> <hook name>
@@ -47,8 +47,8 @@
 # fails on when it cannot.
 #
 # gaia_hook_payload_read_or_refuse is the read for a blocking hook (one that
-# `gaia_hook_blocks` in .gaia/scripts/hook-registration-lib.sh says can stop a
-# call), where an unread payload may name the call it refuses. A payload the
+# can stop a call: it exits 2 or emits a permissionDecision other than allow),
+# where an unread payload may name the call it refuses. A payload the
 # reader cannot read exits 2 with a BLOCKED reason on stderr (the exit-code
 # contract, since the hook's own deny builds its JSON with jq). An empty
 # payload exits 0: the runtime always sends a tool call's payload, so empty

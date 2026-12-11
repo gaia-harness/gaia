@@ -562,7 +562,7 @@ stage_hook_repo() {
   cp "$HOOK_ABSOLUTE_PATH" "$STAGED_HOOK"
   chmod +x "$STAGED_HOOK"
   # The jq-availability arm and the payload reader load ahead of both libraries
-  # these cases degrade, and each refuses when it cannot find its own, so a
+  # these cases degrade, and the hook refuses when it cannot load either, so a
   # staging without them answers every case below with that refusal rather than
   # the degrade under test.
   cp "${HOOK_ABSOLUTE_PATH%/*}/lib/jq-availability.sh" "${HOOK_ABSOLUTE_PATH%/*}/lib/hook-payload.sh" \
