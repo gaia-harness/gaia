@@ -63,6 +63,7 @@ The same is true of the verification command's branch mode run just after (`bash
 
 The verdict is keyed to the head the audit ran on, so a catch-up merge after it moves the head and needs a new audit; absorbing the base first avoids that.
 
+- **Before each commit, check the prose that names what you changed.** `node .gaia/scripts/prose-neighbours.mjs --root . --range HEAD` lists the Markdown lines, comments and help text elsewhere naming the literals your uncommitted changes add or remove; fix each one the change made false. It reads tracked files' diffs, so a new file counts once it is staged.
 - **Land the pre-audit commits first.** The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) can commit a fix to a judged test. It runs before the verification below and before `gaia audit run`, because a commit that lands later moves the head the verdict covers.
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry with them.** Run the first moment of the [[#CHANGELOG gate (maintainer-only)]] here, so any entry lands before the verification; after the audit only a merge-time correction commits.

@@ -230,6 +230,26 @@ describe('approvedWordingCheck', () => {
 const checkAll = (label: string): (string | undefined)[] =>
   fixTreeChecks(label).map((check) => check(context(''))?.message);
 
+const commit = (file: string, text: string): void => {
+  write(file, text);
+  git('add', '-A');
+  git('commit', '-q', '-m', file);
+};
+
+// Commits `before` so that the branch, what lies past `merge-base`, either
+// changes `file` or changes only another one.
+const commitBranch = (
+  file: string,
+  before: string,
+  isChangedByBranch: boolean
+): void => {
+  if (!isChangedByBranch) commit(file, before);
+  git('branch', 'merge-base');
+
+  if (isChangedByBranch) commit(file, before);
+  else commit('src/branch.ts', '// branch\n');
+};
+
 describe('proseOnlyCheck', () => {
   test('passes a comment-only edit', () => {
     write('src/a.ts', 'export const a = 1; // the first\n');
@@ -294,6 +314,20 @@ describe('proseOnlyCheck', () => {
       '{"allow": ["Bash"]}\n',
       '.claude/settings.json is not a file whose comments the proof reads',
     ],
+    [
+      "an agent's frontmatter",
+      '.claude/agents/reviewer.md',
+      '---\ntools: Read\n---\n\nReview it.\n',
+      '---\ntools: Read, Bash\n---\n\nReview it.\n',
+      '.claude/agents/reviewer.md changes its frontmatter',
+    ],
+    [
+      "the audit's own prompt, which the branch does not change",
+      '.gaia/audit/prompts/review.md',
+      'Report every finding.\n',
+      'Report each finding.\n',
+      ".gaia/audit/prompts/review.md is the audit's own machinery",
+    ],
   ])(
     "the prose loop's fix is refused for %s",
     (_kind, file, before, after, why) => {
@@ -305,6 +339,65 @@ describe('proseOnlyCheck', () => {
       expect(checkAll('prose').filter(Boolean)).toEqual([
         expect.stringContaining(why),
       ]);
+    }
+  );
+
+  test.each([
+    [
+      'frontmatter added to a page',
+      'wiki/other.md',
+      'Read it.\n',
+      '---\nstatus: active\n---\nRead it.\n',
+      false,
+      ['wiki/other.md changes its frontmatter'],
+    ],
+    [
+      'frontmatter removed from a page',
+      'wiki/other.md',
+      '---\nstatus: active\n---\nRead it.\n',
+      'Read it.\n',
+      false,
+      ['wiki/other.md changes its frontmatter'],
+    ],
+    [
+      'frontmatter in a Markdown file the branch itself changes',
+      'wiki/other.md',
+      '---\nstatus: active\n---\n\nRead it.\n',
+      '---\nstatus: retired\n---\n\nRead it.\n',
+      true,
+      ['wiki/other.md changes its frontmatter'],
+    ],
+    [
+      "the audit's own prompt, while the branch changes another file",
+      '.gaia/audit/prompts/review.md',
+      'Report every finding.\n',
+      'Report each finding.\n',
+      false,
+      [".gaia/audit/prompts/review.md is the audit's own machinery"],
+    ],
+    [
+      "the audit's own prompt, which the branch does change (allowed)",
+      '.gaia/audit/prompts/review.md',
+      'Report every finding.\n',
+      'Report each finding.\n',
+      true,
+      [],
+    ],
+  ])(
+    "the prose loop's fix is held to frontmatter and machinery: %s",
+    (_kind, file, before, after, isChangedByBranch, refusals) => {
+      commitBranch(file, before, isChangedByBranch);
+      write(file, after);
+
+      const flow = {...context(''), base: 'merge-base'};
+      const refused = fixTreeChecks('prose')
+        .map((check) => check(flow)?.message)
+        .filter(Boolean)
+        .join('\n');
+
+      expect(refused.split('\n').filter(Boolean)).toHaveLength(refusals.length);
+
+      for (const why of refusals) expect(refused).toContain(why);
     }
   );
 

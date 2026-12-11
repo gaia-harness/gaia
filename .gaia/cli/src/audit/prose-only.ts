@@ -1,6 +1,6 @@
 /**
  * The mechanical proof that a change is prose only: every changed file is
- * Markdown, or code whose text with comments and
+ * Markdown with unchanged frontmatter, or code whose text with comments and
  * meaningless whitespace removed is the same on both sides and whose changed
  * comments carry no directive. MDX holds code, so it is not Markdown here. A
  * proof the scanners cannot give is a refusal, never a pass: a wrong "prose
@@ -130,6 +130,13 @@ const directiveKeys = (file: string, stripped: Stripped): string[] =>
     )
     .toSorted((left, right) => left.localeCompare(right));
 
+// Tools read Markdown frontmatter: an agent's tools and model, a rule's paths.
+const frontmatterOf = (text: string | undefined): string =>
+  // `trimStart` also drops a byte order mark.
+  /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(
+    text?.trimStart() ?? ''
+  )?.[0] ?? '';
+
 /** One changed file, as the proof reads it: undefined text is an absent side. */
 export type ProseCandidate = {
   after: string | undefined;
@@ -146,7 +153,11 @@ export const whyNotProse = ({
   canProveJsxComments = false,
   file,
 }: ProseCandidate): string | undefined => {
-  if (file.endsWith('.md')) return undefined;
+  if (file.endsWith('.md')) {
+    return frontmatterOf(before) === frontmatterOf(after) ?
+        undefined
+      : `${file} changes its frontmatter`;
+  }
 
   // An added or deleted code file is a code change, readable or not.
   if (before === undefined || after === undefined) {

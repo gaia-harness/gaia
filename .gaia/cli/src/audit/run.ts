@@ -6,8 +6,9 @@
  * one fix, no challengers, unless the review raises a Critical or Major,
  * which switches to the specialist route. Both then run the final gate, one
  * worthiness pass and the CI wait, and a prose fix's commit takes one fix
- * review. The flow returns on clean and throws
- * `AuditStop` to park; nothing in it can add a round.
+ * review, whose own commits are prose-checked in turn, to a fixed bound. The
+ * flow returns on clean and throws `AuditStop` to park; nothing in it can add
+ * a round.
  */
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -28,6 +29,9 @@ import {isCriticalOrMajor, logEvent} from './state.js';
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
+
+/** Prose loops whose commits get a fix review, per prose check. */
+const MAXIMUM_PROSE_PASSES = 2;
 
 const park = (reason: string, stopping: readonly Finding[] = []): AuditStop =>
   new AuditStop('parked', reason, stopping);
@@ -267,15 +271,31 @@ const lightRoute = async (
 };
 
 // A prose fixer is a full write-shaped fixer, so in this flow what it commits
-// gets a fix review like any other fix.
+// gets a fix review like any other fix. That review's redirects commit too, so
+// the check runs again from the head it last read until it commits nothing.
 const proseCheck = async (
   flow: Flow,
   label: string,
   since: string
 ): Promise<void> => {
-  const fix = await flow.steps.runProseCheck(flow.context, since);
+  let from = since;
 
-  if (fix !== undefined) await reviewOnce(flow, label, fix);
+  for (let pass = 1; ; pass += 1) {
+    // eslint-disable-next-line no-await-in-loop -- each pass reads what the one before it committed
+    const fix = await flow.steps.runProseCheck(flow.context, from);
+
+    if (fix === undefined) return;
+
+    if (pass > MAXIMUM_PROSE_PASSES) {
+      throw park(
+        `the prose check was still fixing after ${MAXIMUM_PROSE_PASSES} reviewed passes`
+      );
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- the next pass starts after this review's commits
+    await reviewOnce(flow, pass === 1 ? label : `${label}-${pass}`, fix);
+    from = fix.after;
+  }
 };
 
 // A run that will park parks before the wait.

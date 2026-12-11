@@ -93,6 +93,28 @@ listed() {
   listed wiki/One.md 1
 }
 
+@test "a common literal matching more text than a buffer holds still lists the rare neighbour" {
+  local index
+  for index in 1 2 3 4 5 6 7 8 9; do
+    write_file "wiki/common-$index.md" 'It waits 4096 times.'
+  done
+  # 270 MB of matching lines, past the 256 MB one git call may buffer. One long
+  # line per file: git grep slows quadratically on many matches in one file.
+  awk 'BEGIN { filler = "x"; for (i = 0; i < 20; i++) filler = filler filler; print "4096 " filler }' >"$REPO/wiki/huge-1.md"
+  for ((index = 2; index <= 270; index++)); do
+    cp "$REPO/wiki/huge-1.md" "$REPO/wiki/huge-$index.md"
+  done
+  write_file wiki/rare.md 'Uses `readTimeoutSeconds`.'
+  write_file src/a.ts 'export const readTimeoutSeconds = 4096;'
+  commit base
+  write_file src/a.ts 'export const readDeadlineSeconds = 4096;'
+  commit rename
+
+  neighbours
+  listed wiki/rare.md 1
+  [ "$(jq '[.literals[] | select(.text == "4096")][0].counted' <<<"$output")" = false ]
+}
+
 @test "a changed page with a space or non-ASCII name still yields its literals and hides its own lines" {
   write_file 'wiki/Merge Flow.md' '# Flow' '' 'Run `old-gate-name` first.'
   write_file 'wiki/Café.md' '# Café' '' 'Then `cafe-bar-open` runs.'

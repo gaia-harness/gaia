@@ -30448,7 +30448,7 @@ var writeDispositions = (context, file2, {
 
 // src/audit/fix-guards.ts
 import { createHash as createHash3 } from "node:crypto";
-import path22 from "node:path";
+import path23 from "node:path";
 
 // src/util/git-status.ts
 var porcelainZPaths = (out) => {
@@ -31044,13 +31044,21 @@ var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
     ].join("\0")
   ] : []
 ).toSorted((left, right) => left.localeCompare(right));
+var frontmatterOf = (text) => (
+  // `trimStart` also drops a byte order mark.
+  /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(
+    text?.trimStart() ?? ""
+  )?.[0] ?? ""
+);
 var whyNotProse = ({
   after,
   before,
   canProveJsxComments = false,
   file: file2
 }) => {
-  if (file2.endsWith(".md")) return void 0;
+  if (file2.endsWith(".md")) {
+    return frontmatterOf(before) === frontmatterOf(after) ? void 0 : `${file2} changes its frontmatter`;
+  }
   if (before === void 0 || after === void 0) {
     return `${file2} is added or deleted`;
   }
@@ -31070,6 +31078,124 @@ var whyNotProse = ({
     return `${file2} changes code`;
   }
   return directiveKeys(file2, old).join("\n") === directiveKeys(file2, current).join("\n") ? void 0 : `${file2} changes a directive comment`;
+};
+
+// src/audit/fix-routing.ts
+import path22 from "node:path";
+var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
+var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
+var tryReadEnforcementPaths = (context) => {
+  const { exitCode, stdout } = context.effects.run(
+    "bash",
+    [
+      "-c",
+      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
+      '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
+      "enforcement-paths",
+      path22.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
+    ],
+    { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
+  );
+  if (exitCode !== 0) {
+    logEvent(context, { exitCode, kind: "enforcement-paths-unread" });
+    return void 0;
+  }
+  return stdout.split("\n").filter((line) => line !== "");
+};
+var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
+var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path22.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
+var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
+  if (path22.isAbsolute(finding.file)) {
+    applyCannotFix(context, finding, {
+      protectedPath: "",
+      reason: "its file is outside the repository, which no fixer may edit"
+    });
+    return false;
+  }
+  if (context.isUnattendedAutonomy && finding.file !== "" && protectedPathStatus(context, finding.file) === "protected") {
+    applyCannotFix(context, finding, {
+      protectedPath: finding.file,
+      reason: "its file is a protected path, which an unattended fixer may not edit"
+    });
+    return false;
+  }
+  if (enforcementPaths.includes(finding.file)) {
+    applyCannotFix(context, finding, {
+      protectedPath: "",
+      reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
+    });
+    return false;
+  }
+  return true;
+});
+
+// src/audit/signal.ts
+var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || LEGACY_SIGNAL_FILES.includes(file2) || optionalMachineryPaths.includes(file2) || trustedMachineryPaths.some(
+  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
+);
+var MAXIMUM_NAMED_PATHS = 3;
+var signalFileProblem = (effects, machineryRoot) => {
+  const result = readPathClasses(effects, machineryRoot);
+  return result.ok ? void 0 : result.message;
+};
+var specialistGlobs = (context) => {
+  const result = readPathClasses(context.effects, context.machineryRoot);
+  if (!result.ok) throw new Error(result.message);
+  return result.classes.specialist;
+};
+var firedPathsOf = (context, enforcementPaths) => {
+  const changed2 = changedPaths2(context, `${context.base}...HEAD`);
+  if (changed2 === void 0) return void 0;
+  const configured = globMatcher(specialistGlobs(context));
+  const enforced = new Set(enforcementPaths);
+  return changed2.filter(
+    (file2) => configured(file2) || enforced.has(file2) || isMachinery(file2)
+  );
+};
+var pathReasons = (fired) => {
+  if (fired === void 0) return ["the changed paths could not be read"];
+  const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
+  const more = fired.length - named.length;
+  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
+};
+var resolvedOutcomes = /* @__PURE__ */ new Set([
+  "fixed",
+  "refuted"
+]);
+var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
+var findingReasons = (unresolved, findings) => {
+  const severe = unresolved.map(
+    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
+  );
+  const security = findings.filter((finding) => finding.isSecurity).length;
+  return security > 0 ? [
+    ...severe,
+    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
+  ] : severe;
+};
+var countWhere = (findings, keep2) => findings.filter(keep2).length;
+var specialistAuditSignal = (context, findings) => {
+  const enforcementPaths = tryReadEnforcementPaths(context);
+  const firedPaths = firedPathsOf(context, enforcementPaths);
+  const unresolved = findings.filter(isUnresolvedSevere);
+  const reasons = [
+    ...pathReasons(firedPaths),
+    ...enforcementPaths === void 0 ? ["the enforcement list could not be read"] : [],
+    ...findingReasons(unresolved, findings)
+  ];
+  return {
+    findingCounts: {
+      critical: countWhere(
+        unresolved,
+        (finding) => finding.severity === "Critical"
+      ),
+      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
+      security: countWhere(findings, (finding) => finding.isSecurity)
+    },
+    firedPaths,
+    isFired: reasons.length > 0,
+    reasons
+  };
 };
 
 // src/audit/fix-guards.ts
@@ -31129,7 +31255,7 @@ var approvedWordingCheck = (context) => {
     if (holders.length === 0) recordUnchecked(context, line, "no file");
     const lost = holders.filter(
       (file2) => !holds(
-        context.effects.readFile(path22.join(context.root, file2)) ?? "",
+        context.effects.readFile(path23.join(context.root, file2)) ?? "",
         line
       )
     );
@@ -31194,6 +31320,7 @@ var needsCode = (why) => new FixAbandoned(
   "its repair needs a code change",
   { kind: "needs-code", why }
 );
+var isUnofferedMachinery = (context, file2) => isMachinery(file2) && !changedPaths2(context, `${context.base}...HEAD`)?.includes(file2);
 var proseOnlyCheck = (context) => {
   const paths = uncommittedPaths(context);
   if (paths === void 0) {
@@ -31209,8 +31336,13 @@ var proseOnlyCheck = (context) => {
         `${file2} changes its file mode, or is a link or submodule`
       );
     }
+    if (isUnofferedMachinery(context, file2)) {
+      return needsCode(
+        `${file2} is the audit's own machinery, which this branch does not change`
+      );
+    }
     const why = whyNotProse({
-      after: context.effects.readFile(path22.join(context.root, file2)),
+      after: context.effects.readFile(path23.join(context.root, file2)),
       before: showAt(context, "HEAD", file2),
       canProveJsxComments: true,
       file: file2
@@ -31220,55 +31352,6 @@ var proseOnlyCheck = (context) => {
   return void 0;
 };
 var fixTreeChecks = (label) => label === "prose" ? [approvedWordingCheck, proseOnlyCheck] : [approvedWordingCheck];
-
-// src/audit/fix-routing.ts
-import path23 from "node:path";
-var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
-var ENFORCEMENT_LIST_PATH = ".gaia/scripts/audit-fix-verify-state-lib.sh";
-var tryReadEnforcementPaths = (context) => {
-  const { exitCode, stdout } = context.effects.run(
-    "bash",
-    [
-      "-c",
-      // eslint-disable-next-line no-template-curly-in-string -- bash array expansion, not a template
-      '. "$1" && printf "%s\\n" "${ENFORCEMENT_PATHS[@]}"',
-      "enforcement-paths",
-      path23.join(context.machineryRoot, ENFORCEMENT_LIST_PATH)
-    ],
-    { timeoutSeconds: ENFORCEMENT_LIST_TIMEOUT_SECONDS }
-  );
-  if (exitCode !== 0) {
-    logEvent(context, { exitCode, kind: "enforcement-paths-unread" });
-    return void 0;
-  }
-  return stdout.split("\n").filter((line) => line !== "");
-};
-var readEnforcementPaths = (context) => tryReadEnforcementPaths(context) ?? [];
-var enforcementPromptList = (enforcementPaths, machineryRoot) => enforcementPaths.join(", ") || `every path in the ENFORCEMENT_PATHS array in ${ENFORCEMENT_LIST_PATH} (before your first edit, read the copy at ${path23.join(machineryRoot, ENFORCEMENT_LIST_PATH)}, not the one in the tree you are fixing; if you cannot read that copy, edit nothing under .claude/, .gaia/ or apps/web/.claude/ and return cannot_fix for a finding that needs such an edit)`;
-var routeUnfixable = (context, targets, enforcementPaths) => targets.filter((finding) => {
-  if (path23.isAbsolute(finding.file)) {
-    applyCannotFix(context, finding, {
-      protectedPath: "",
-      reason: "its file is outside the repository, which no fixer may edit"
-    });
-    return false;
-  }
-  if (context.isUnattendedAutonomy && finding.file !== "" && protectedPathStatus(context, finding.file) === "protected") {
-    applyCannotFix(context, finding, {
-      protectedPath: finding.file,
-      reason: "its file is a protected path, which an unattended fixer may not edit"
-    });
-    return false;
-  }
-  if (enforcementPaths.includes(finding.file)) {
-    applyCannotFix(context, finding, {
-      protectedPath: "",
-      reason: `${finding.file} is on the fix verifier's enforcement list, which no fixer may edit`
-    });
-    return false;
-  }
-  return true;
-});
 
 // src/audit/fix-security.ts
 import path24 from "node:path";
@@ -32029,7 +32112,10 @@ var proseOutputSchema = external_exports.object({
   )
 });
 var PROSE_CHECK_OUTPUT_SCHEMA = external_exports.toJSONSchema(proseOutputSchema);
-var truncatedListSchema = external_exports.object({ truncated: external_exports.boolean() });
+var neighboursListSchema = external_exports.object({
+  neighbours: external_exports.array(external_exports.unknown()),
+  truncated: external_exports.boolean()
+});
 var PROSE_SOURCE = "prose-check";
 var MAXIMUM_PROSE_ROUNDS = 3;
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
@@ -32093,8 +32179,19 @@ var writeNeighbours = (context, range, step) => {
       `the prose neighbours lister failed (exit ${listed.exitCode}) on ${range}, so the prose check cannot read the prose its change could contradict`
     );
   }
+  const answer = neighboursListSchema.safeParse(parseJson(listed.stdout));
+  if (!answer.success) {
+    logEvent(context, {
+      exitCode: listed.exitCode,
+      kind: "prose-neighbours-failed",
+      step
+    });
+    throw park(
+      `the prose neighbours lister did not answer with a list on ${range}, so the prose check cannot read the prose its change could contradict`
+    );
+  }
   context.effects.writeFile(file2, listed.stdout);
-  if (truncatedListSchema.safeParse(parseJson(listed.stdout)).data?.truncated === true) {
+  if (answer.data.truncated) {
     recordPartialNeighbours(
       context,
       "prose-neighbours-truncated",
@@ -32475,6 +32572,7 @@ var settleLeftovers = (context) => {
 
 // src/audit/run.ts
 var MAXIMUM_FIX_REVIEWS = 2;
+var MAXIMUM_PROSE_PASSES = 2;
 var park2 = (reason, stopping = []) => new AuditStop("parked", reason, stopping);
 var openFindings = (findings) => findings.filter((finding) => finding.outcome === "open");
 var fixAndHold = async (flow, label, findings) => {
@@ -32609,8 +32707,18 @@ var lightRoute = async (flow, findings) => {
   return true;
 };
 var proseCheck = async (flow, label, since) => {
-  const fix = await flow.steps.runProseCheck(flow.context, since);
-  if (fix !== void 0) await reviewOnce(flow, label, fix);
+  let from = since;
+  for (let pass = 1; ; pass += 1) {
+    const fix = await flow.steps.runProseCheck(flow.context, from);
+    if (fix === void 0) return;
+    if (pass > MAXIMUM_PROSE_PASSES) {
+      throw park2(
+        `the prose check was still fixing after ${MAXIMUM_PROSE_PASSES} reviewed passes`
+      );
+    }
+    await reviewOnce(flow, pass === 1 ? label : `${label}-${pass}`, fix);
+    from = fix.after;
+  }
 };
 var ciPath = async (flow) => {
   const { context, steps } = flow;
@@ -32663,73 +32771,6 @@ var runFlow = async (context, steps = flowSteps) => {
     await prReviewPath(flow);
   }
   await finishFlow(flow);
-};
-
-// src/audit/signal.ts
-var isMachinery = (file2) => file2 === ".gaia/autonomy-protected-paths.json" || file2 === PATH_CLASSES_FILE || LEGACY_SIGNAL_FILES.includes(file2) || optionalMachineryPaths.includes(file2) || trustedMachineryPaths.some(
-  (trusted) => file2 === trusted || file2.startsWith(`${trusted}/`)
-);
-var MAXIMUM_NAMED_PATHS = 3;
-var signalFileProblem = (effects, machineryRoot) => {
-  const result = readPathClasses(effects, machineryRoot);
-  return result.ok ? void 0 : result.message;
-};
-var specialistGlobs = (context) => {
-  const result = readPathClasses(context.effects, context.machineryRoot);
-  if (!result.ok) throw new Error(result.message);
-  return result.classes.specialist;
-};
-var firedPathsOf = (context) => {
-  const changed2 = changedPaths2(context, `${context.base}...HEAD`);
-  if (changed2 === void 0) return void 0;
-  const configured = globMatcher(specialistGlobs(context));
-  const enforced = new Set(tryReadEnforcementPaths(context));
-  return changed2.filter(
-    (file2) => configured(file2) || enforced.has(file2) || isMachinery(file2)
-  );
-};
-var pathReasons = (fired) => {
-  if (fired === void 0) return ["the changed paths could not be read"];
-  const named = fired.slice(0, MAXIMUM_NAMED_PATHS).map((file2) => `${file2} changed`);
-  const more = fired.length - named.length;
-  return more > 0 ? [...named, `${more} more signal paths changed`] : named;
-};
-var resolvedOutcomes = /* @__PURE__ */ new Set([
-  "fixed",
-  "refuted"
-]);
-var isUnresolvedSevere = (finding) => !finding.isSecurity && isCriticalOrMajor(finding) && !resolvedOutcomes.has(finding.outcome);
-var findingReasons = (unresolved, findings) => {
-  const severe = unresolved.map(
-    (finding) => `the review left a ${finding.severity} unfixed (${finding.outcome}): ${finding.id}`
-  );
-  const security = findings.filter((finding) => finding.isSecurity).length;
-  return security > 0 ? [
-    ...severe,
-    `the review raised ${security} security finding${security === 1 ? "" : "s"}`
-  ] : severe;
-};
-var countWhere = (findings, keep2) => findings.filter(keep2).length;
-var specialistAuditSignal = (context, findings) => {
-  const firedPaths = firedPathsOf(context);
-  const unresolved = findings.filter(isUnresolvedSevere);
-  const reasons = [
-    ...pathReasons(firedPaths),
-    ...findingReasons(unresolved, findings)
-  ];
-  return {
-    findingCounts: {
-      critical: countWhere(
-        unresolved,
-        (finding) => finding.severity === "Critical"
-      ),
-      major: countWhere(unresolved, (finding) => finding.severity === "Major"),
-      security: countWhere(findings, (finding) => finding.isSecurity)
-    },
-    firedPaths,
-    isFired: reasons.length > 0,
-    reasons
-  };
 };
 
 // src/audit/default-flow.ts

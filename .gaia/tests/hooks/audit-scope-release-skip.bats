@@ -126,6 +126,49 @@ lines_of() {
   done
 }
 
+@test "in GAIA's own repository a version bump still audits the shipped hooks and scripts" {
+  local path
+  release_skip_branch "$FIXTURE" release
+  for path in .gaia/scripts/gaia-tool.sh .claude/hooks/gaia-guard.sh; do
+    echo "case: $path"
+    [ "$(labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$REPO_ROOT/.gaia/audit/path-classes.json" HEAD "" "$path" | cut -f2)" = audited ]
+  done
+}
+
+# The subjects are every hook and shell script GAIA's manifest ships, and the
+# classes are GAIA's own. The release branch carries the real manifest, so the
+# armed owned set is the real one. A path labeled `audited` is one the audit
+# reviews and neither merge bypass can clear.
+# bats test_tags=whole-tree,protected
+@test "in GAIA's own repository a version bump audits every hook and shell script the manifest ships" {
+  local manifest="$REPO_ROOT/.gaia/manifest.json" classes="$REPO_ROOT/.gaia/audit/path-classes.json"
+  local shipped="$BATS_TEST_TMPDIR/shipped" labels="$BATS_TEST_TMPDIR/labels"
+  local shell_pattern='[.](sh|bats)$|^[.]claude/hooks/|^[.]githooks/' expected exempted
+  jq -r '.files | to_entries[] | select(.value == "owned") | .key' "$manifest" \
+    | grep -E "$shell_pattern" > "$shipped"
+  expected="$(jq --arg pattern "$shell_pattern" '[.files | to_entries[] | select(.value == "owned" and (.key | test($pattern)))] | length' "$manifest")"
+  [ "$expected" -gt 0 ]
+  [ "$(wc -l < "$shipped" | tr -d ' ')" -eq "$expected" ]
+
+  release_skip_branch "$FIXTURE" release
+  cp "$manifest" "$FIXTURE/.gaia/manifest.json"
+  git -C "$FIXTURE" commit -qam "ship the real manifest"
+  [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$classes")" = "armed $({
+    git -C "$FIXTURE" show main:.gaia/manifest.json | jq -r '.files | to_entries[] | select(.value == "owned") | .key'
+    jq -r '.files | to_entries[] | select(.value == "owned") | .key' "$manifest"
+  } | sort -u | wc -l | tr -d ' ')" ]
+
+  bash -c '
+    . "$1/audit-scope.sh" || exit 9
+    audit_scope_init "$2" "$3" || exit 9
+    audit_scope_release_context "$2" main
+    audit_labels_for_paths < "$4"
+  ' _ "$LIBRARY_DIRECTORY" "$FIXTURE" "$classes" "$shipped" > "$labels"
+  [ "$(wc -l < "$labels" | tr -d ' ')" -eq "$expected" ]
+  exempted="$(awk -F'\t' '$2 != "audited"' "$labels")"
+  [ -z "$exempted" ] || { printf 'exempted from the audit:\n%s\n' "$exempted" >&2; return 1; }
+}
+
 # ---------- ordinary branches --------------------------------------------------
 
 # Each row is a branch kind cut from main in the one fixture.

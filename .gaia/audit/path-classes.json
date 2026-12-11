@@ -7,9 +7,13 @@
     ".claude/hooks/**",
     ".claude/settings.json",
     ".gaia/audit/path-classes.json",
-    ".gaia/autonomy-protected-paths.json"
+    ".gaia/autonomy-protected-paths.json",
+    ".gaia/scripts/**/*.mjs"
   ],
   "maintainerAudited": [
+    ".gaia/**/*.sh",
+    ".gaia/**/*.bats",
+    ".claude/hooks/**",
     ".gaia/scripts/lib/*.awk",
     ".gaia/tests/helpers/*.jq",
     ".gaia/*.yml",
@@ -55,7 +59,8 @@
     "**/*.sh",
     "**/*.bats",
     ".claude/hooks/**",
-    ".claude/settings.json"
+    ".claude/settings.json",
+    ".gaia/scripts/**/*.mjs"
   ],
   "app": [
     "apps/**",

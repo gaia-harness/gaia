@@ -30,7 +30,10 @@ const proseOutputSchema = z.object({
 
 const PROSE_CHECK_OUTPUT_SCHEMA = z.toJSONSchema(proseOutputSchema);
 
-const truncatedListSchema = z.object({truncated: z.boolean()});
+const neighboursListSchema = z.object({
+  neighbours: z.array(z.unknown()),
+  truncated: z.boolean(),
+});
 
 /** The source every prose finding carries. */
 const PROSE_SOURCE = 'prose-check';
@@ -90,8 +93,9 @@ const recordPartialNeighbours = (
 /**
  * Writes the neighbours of `range` (prose elsewhere naming its literals) for
  * the check; the file lists none when the merge base has no lister, which is
- * recorded as a leftover, as is a truncated list. A lister that fails parks: a check without the neighbours it should read would pass
- * prose that contradicts them.
+ * recorded as a leftover, as is a truncated list. A lister that fails, or
+ * whose answer is not a whole list, parks: a check without the neighbours it
+ * should read would pass prose that contradicts them.
  */
 const writeNeighbours = (
   context: FlowContext,
@@ -143,12 +147,23 @@ const writeNeighbours = (
     );
   }
 
+  const answer = neighboursListSchema.safeParse(parseJson(listed.stdout));
+
+  if (!answer.success) {
+    logEvent(context, {
+      exitCode: listed.exitCode,
+      kind: 'prose-neighbours-failed',
+      step,
+    });
+
+    throw park(
+      `the prose neighbours lister did not answer with a list on ${range}, so the prose check cannot read the prose its change could contradict`
+    );
+  }
+
   context.effects.writeFile(file, listed.stdout);
 
-  if (
-    truncatedListSchema.safeParse(parseJson(listed.stdout)).data?.truncated ===
-    true
-  ) {
+  if (answer.data.truncated) {
     recordPartialNeighbours(
       context,
       'prose-neighbours-truncated',

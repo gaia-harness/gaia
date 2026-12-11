@@ -443,6 +443,38 @@ describe('after the bound', () => {
     ]);
   });
 
+  test("the prose check runs again over what its fix's review left committed", async () => {
+    const run = harness({});
+
+    run.steps.runProseCheck = async (_context, since) => {
+      run.log.push(`prose since ${since}`);
+
+      return since === 'head-1' ?
+          {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+        : undefined;
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.filter((entry) => entry.startsWith('prose'))).toEqual([
+      'prose since head-1',
+      'prose since p1',
+    ]);
+  });
+
+  test('a prose check that keeps committing parks at its bound', async () => {
+    const run = harness({});
+
+    run.steps.runProseCheck = async (_context, since) => ({
+      after: `${since}+`,
+      before: since,
+      heldOut: [],
+      isCommitted: true,
+    });
+
+    await parksWith(run, 'the prose check was still fixing');
+    expect(run.log).not.toContain('worthiness');
+  });
+
   test('a park on the CI fix records that its stages were cut short', async () => {
     const run = harness({
       ci: [

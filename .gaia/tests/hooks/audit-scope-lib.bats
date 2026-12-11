@@ -539,6 +539,18 @@ EOF
   done
 }
 
+@test "the shipped copy, without its maintainer keys, still audits the shipped node scripts" {
+  local classes="$BATS_TEST_TMPDIR/shipped-classes.json" path
+  jq 'del(.maintainerAudited, .maintainerSpecialist)' "$REPO_ROOT/.gaia/audit/path-classes.json" >"$classes"
+  # shellcheck source=/dev/null
+  . "$SCOPE_LIBRARY"
+  audit_scope_init "$REPO_ROOT" "$classes"
+  for path in .gaia/scripts/prose-neighbours.mjs .gaia/scripts/cleanse/cross-file-blocks.mjs; do
+    echo "case: $path"
+    [ "$(audit_label_for_path "$path")" = audited ]
+  done
+}
+
 @test "the shared awk source carries exactly one copy of the glob compiler" {
   # Every matcher in the module concatenates $_AUDIT_SCOPE_GLOB_AWK, so a class
   # glob, a lightHardFull glob and a floor glob compile the same way; a second

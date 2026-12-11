@@ -7,8 +7,9 @@ import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {unprovableModePaths} from './path-classes.js';
+import {changedPaths, unprovableModePaths} from './path-classes.js';
 import {whyNotProse} from './prose-only.js';
+import {isMachinery} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, showAt} from './step-helpers.js';
@@ -260,10 +261,18 @@ const needsCode = (why: string): FixAbandoned =>
     {kind: 'needs-code', why}
   );
 
+// The specialist-audit offer is decided on the branch's own changes, some of
+// it before this fix exists, so machinery the branch leaves alone would change
+// with no offer.
+const isUnofferedMachinery = (context: FlowContext, file: string): boolean =>
+  isMachinery(file) &&
+  !changedPaths(context, `${context.base}...HEAD`)?.includes(file);
+
 /**
  * A check that the fix changed only prose. The run audits the branch itself,
  * so a JSX edit that is provably comment only passes; any other change the
- * proof cannot read is refused.
+ * proof cannot read is refused, as is one to audit machinery the branch does
+ * not itself change.
  */
 export const proseOnlyCheck: FixTreeCheck = (context) => {
   const paths = uncommittedPaths(context);
@@ -282,6 +291,12 @@ export const proseOnlyCheck: FixTreeCheck = (context) => {
     if (unprovable.has(file)) {
       return needsCode(
         `${file} changes its file mode, or is a link or submodule`
+      );
+    }
+
+    if (isUnofferedMachinery(context, file)) {
+      return needsCode(
+        `${file} is the audit's own machinery, which this branch does not change`
       );
     }
 

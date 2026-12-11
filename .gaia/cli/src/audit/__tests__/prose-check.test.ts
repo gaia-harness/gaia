@@ -24,7 +24,9 @@ const contextAt = (
 ): {calls: string[]; context: FlowContext} => {
   const effects = fakeEffects({
     onRun: (call) => {
-      if (call.command === 'node') return ok('{"neighbours": []}\n');
+      if (call.command === 'node') {
+        return ok('{"neighbours": [], "truncated": false}\n');
+      }
 
       return call.command === 'git' && call.args.includes('rev-parse') ?
           ok(`${head}\n`)
@@ -182,7 +184,17 @@ const withLister = (
 };
 
 describe('the prose check neighbours', () => {
-  const NEIGHBOURS = '{"neighbours": [{"file": "wiki/a.md"}]}\n';
+  const NEIGHBOURS =
+    '{"neighbours": [{"file": "wiki/a.md"}], "truncated": false}\n';
+
+  test('a lister that exits 0 with a cut-off answer parks', async () => {
+    const {calls, context} = withLister(ok('{"neighbours": [{"fi'));
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'the prose neighbours lister did not answer with a list'
+    );
+    expect(calls).toEqual([]);
+  });
 
   test('a lister that fails parks before the check runs', async () => {
     const {calls, context} = withLister(fail('cannot read', 3));

@@ -249,7 +249,7 @@ const checklistListing = [...machineryFiles.keys()]
 const fixedOutputs = new Map([
   ['ls', checklistListing],
   ['mktemp', `${SCRATCH}\n`],
-  ['node', '{"neighbours": []}\n'],
+  ['node', '{"neighbours": [], "truncated": false}\n'],
 ]);
 
 export const worldEffects = (world: World): FakeEffects => {

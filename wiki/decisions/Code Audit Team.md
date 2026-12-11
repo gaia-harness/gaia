@@ -25,7 +25,7 @@ Each top-level key is one class, a list of globs:
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 
-Two classes are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). Readers take both from their owners. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]).
+Two classes are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). The audit driver reads both from their owners; the shell classifier reads neither, so a protected or enforcement path it must label `audited` needs a glob here. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]).
 
 ## Labels
 

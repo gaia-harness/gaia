@@ -1,8 +1,9 @@
 /**
  * Whether the specialist audit is offered after the default one: a changed
  * path in the merge base's `specialist` path class, an enforcement path, or
- * the audit's own machinery; a Critical or Major the default audit did not
- * fix or refute; or any security finding. The classes are read from the
+ * the audit's own machinery; changed paths or an enforcement list that cannot
+ * be read; a Critical or Major the default audit did not fix or refute; or any
+ * security finding. The classes are read from the
  * merge-base copy, so a branch cannot switch off its own offer, and an edit
  * to them takes effect only once it merges.
  */
@@ -25,7 +26,7 @@ import {isCriticalOrMajor} from './state.js';
  * merge-base fallback reads: a branch that edits it is offered the
  * specialist audit.
  */
-const isMachinery = (file: string): boolean =>
+export const isMachinery = (file: string): boolean =>
   file === '.gaia/autonomy-protected-paths.json' ||
   file === PATH_CLASSES_FILE ||
   (LEGACY_SIGNAL_FILES as readonly string[]).includes(file) ||
@@ -71,15 +72,16 @@ const specialistGlobs = (context: FlowContext): readonly string[] => {
   return result.classes.specialist;
 };
 
-// An unreadable enforcement list fires nothing here: the fix verifier still
-// refuses an edit to a listed file.
-const firedPathsOf = (context: FlowContext): string[] | undefined => {
+const firedPathsOf = (
+  context: FlowContext,
+  enforcementPaths: readonly string[] | undefined
+): string[] | undefined => {
   const changed = changedPaths(context, `${context.base}...HEAD`);
 
   if (changed === undefined) return undefined;
 
   const configured = globMatcher(specialistGlobs(context));
-  const enforced = new Set(tryReadEnforcementPaths(context));
+  const enforced = new Set(enforcementPaths);
 
   return changed.filter(
     (file) => configured(file) || enforced.has(file) || isMachinery(file)
@@ -138,10 +140,15 @@ export const specialistAuditSignal = (
   context: FlowContext,
   findings: readonly Finding[]
 ): SpecialistAuditSignal => {
-  const firedPaths = firedPathsOf(context);
+  const enforcementPaths = tryReadEnforcementPaths(context);
+  const firedPaths = firedPathsOf(context, enforcementPaths);
   const unresolved = findings.filter(isUnresolvedSevere);
+  // An unread list fires: a changed path on it would otherwise go unoffered.
   const reasons = [
     ...pathReasons(firedPaths),
+    ...(enforcementPaths === undefined ?
+      ['the enforcement list could not be read']
+    : []),
     ...findingReasons(unresolved, findings),
   ];
 

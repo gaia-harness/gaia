@@ -213,6 +213,30 @@ describe('specialistAuditSignal: changed paths', () => {
   });
 });
 
+describe('specialistAuditSignal: an unreadable enforcement list', () => {
+  test('fires the offer', () => {
+    const effects = fakeEffects({
+      onRun: ({args, command}) =>
+        command === 'git' && args.includes('--name-only') ? ok('a/b.ts\0')
+        : command === 'bash' && args.includes('enforcement-paths') ?
+          fail('syntax error')
+        : undefined,
+    });
+
+    effects.files.set(`/machinery/${PATH_CLASSES_FILE}`, SHIPPED_CLASSES);
+
+    const signal = specialistAuditSignal(
+      flowContext(effects, async () => {
+        throw new Error('the signal never calls a model');
+      }),
+      []
+    );
+
+    expect(signal.isFired).toBe(true);
+    expect(signal.reasons).toEqual(['the enforcement list could not be read']);
+  });
+});
+
 describe('specialistAuditSignal: review findings', () => {
   test('a Critical or Major fires and is named', () => {
     expect(

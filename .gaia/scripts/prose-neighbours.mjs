@@ -35,7 +35,7 @@
 // file read failed (one `prose-neighbours: <reason>` line on stderr, nothing on
 // stdout).
 
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -250,6 +250,72 @@ const helpLinesOf = (content) => {
   return found;
 };
 
+/**
+ * Which `literals` a line names as whole words, in their given order. Each is
+ * looked up by its first word, so a line costs its own words rather than one
+ * search per literal: a common number matches rows by the hundred thousand.
+ */
+const matcherFor = (literals) => {
+  const byWord = new Map();
+  const wordless = [];
+  [...literals].forEach((literal, order) => {
+    const first = /\w+/.exec(literal);
+    if (first === null) {
+      wordless.push({literal, offset: 0, order});
+      return;
+    }
+    const entry = {literal, offset: first.index, order};
+    if (byWord.has(first[0])) byWord.get(first[0]).push(entry);
+    else byWord.set(first[0], [entry]);
+  });
+  const isWholeAt = (text, literal, start) =>
+    start >= 0 &&
+    text.startsWith(literal, start) &&
+    !/\w/.test(text[start - 1] ?? ' ') &&
+    !/\w/.test(text[start + literal.length] ?? ' ');
+
+  return (text) => {
+    const found = new Map();
+    for (const word of text.matchAll(/\w+/g)) {
+      for (const {literal, offset, order} of byWord.get(word[0]) ?? []) {
+        if (isWholeAt(text, literal, word.index - offset)) found.set(order, literal);
+      }
+    }
+    for (const {literal, order} of wordless) {
+      let from = text.indexOf(literal);
+      while (from !== -1 && !isWholeAt(text, literal, from)) from = text.indexOf(literal, from + 1);
+      if (from !== -1) found.set(order, literal);
+    }
+    return [...found].toSorted(([first], [second]) => first - second).map(([, literal]) => literal);
+  };
+};
+
+/**
+ * Hands each line of `git`'s output to `onLine` as it arrives: the matches of a
+ * common literal run past any buffer. Resolves with the exit status and stderr.
+ */
+const gitLines = (root, args, onLine) =>
+  new Promise((resolve) => {
+    const child = spawn('git', ['-C', root, '-c', 'core.quotePath=false', ...args]);
+    let pending = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      const lines = (pending + chunk).split('\n');
+      pending = lines.pop();
+      for (const line of lines) onLine(line);
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (error) => resolve({status: null, stderr: error.message}));
+    child.on('close', (status) => {
+      if (pending !== '') onLine(pending);
+      resolve({status, stderr});
+    });
+  });
+
 /** The part of a matched line that is prose: all of it in a prose file, else its comment. */
 const proseOf = (file, text) => {
   if (PROSE_FILE.test(file)) return text;
@@ -257,7 +323,7 @@ const proseOf = (file, text) => {
   return TRAILING_COMMENT.exec(text)?.[1];
 };
 
-const main = () => {
+const main = async () => {
   const options = parseArguments(process.argv.slice(2));
   const {added, removed} = changedLines(options.root, options.range);
   const literals = new Set();
@@ -277,34 +343,8 @@ const main = () => {
     return;
   }
 
-  const folder = mkdtempSync(path.join(tmpdir(), 'prose-neighbours-'));
-  const patternFile = path.join(folder, 'patterns');
-  let grep;
-  try {
-    writeFileSync(patternFile, `${[...literals].join('\n')}\n`);
-    grep = git(options.root, [
-      // -z, so a path git would C-quote arrives as the file it names.
-      // --no-column: `grep.column` would add a field to each row.
-      'grep', '-z', '-n', '--no-column', '-I', '-F', '-w', '--no-color', '-f', patternFile,
-      '--', '.', ...EXCLUDED_PATHSPECS,
-    ]);
-  } finally {
-    rmSync(folder, {force: true, recursive: true});
-  }
-  // Exit 1 is no match.
-  if (grep.status !== 0 && grep.status !== 1) fail(3, `git grep failed: ${grep.stderr.trim()}`);
-
   const addedAt = new Set(added.map(({file, line}) => `${file}:${line}`));
-  const wordAt = (text, literal) => {
-    let from = text.indexOf(literal);
-    while (from !== -1) {
-      const before = text[from - 1] ?? ' ';
-      const after = text[from + literal.length] ?? ' ';
-      if (!/\w/.test(before) && !/\w/.test(after)) return true;
-      from = text.indexOf(literal, from + 1);
-    }
-    return false;
-  };
+  const namedIn = matcherFor(literals);
   const helpByFile = new Map();
   const isHelpText = (file, lineNumber) => {
     if (!helpByFile.has(file)) {
@@ -322,22 +362,42 @@ const main = () => {
   };
   const candidates = [];
   const filesByLiteral = new Map([...literals].map((literal) => [literal, new Set()]));
-  for (const row of grep.stdout.split('\n')) {
+  const readRow = (row) => {
     const [file, lineNumber, ...rest] = row.split('\0');
-    if (rest.length === 0) continue;
+    if (rest.length === 0) return;
     const text = rest.join('\0');
-    if (addedAt.has(`${file}:${lineNumber}`)) continue;
+    if (addedAt.has(`${file}:${lineNumber}`)) return;
     const comment = proseOf(file, text);
-    let named = comment === undefined ? [] : [...literals].filter((literal) => wordAt(comment, literal));
+    let named = comment === undefined ? [] : namedIn(comment);
     // Read only when the comment part names nothing, so a file is opened once
     // a code line of it matched.
-    if (named.length === 0 && isHelpText(file, Number(lineNumber))) {
-      named = [...literals].filter((literal) => wordAt(text, literal));
-    }
-    if (named.length === 0) continue;
+    if (named.length === 0 && isHelpText(file, Number(lineNumber))) named = namedIn(text);
     for (const literal of named) filesByLiteral.get(literal).add(file);
+    // A literal past --max-df stays past it, so a row naming only those is dropped now.
+    if (!named.some((literal) => filesByLiteral.get(literal).size <= options.maxDf)) return;
     candidates.push({file, line: Number(lineNumber), literals: named, text: text.trim()});
+  };
+
+  const folder = mkdtempSync(path.join(tmpdir(), 'prose-neighbours-'));
+  const patternFile = path.join(folder, 'patterns');
+  let grep;
+  try {
+    writeFileSync(patternFile, `${[...literals].join('\n')}\n`);
+    grep = await gitLines(
+      options.root,
+      [
+        // -z, so a path git would C-quote arrives as the file it names.
+        // --no-column: `grep.column` would add a field to each row.
+        'grep', '-z', '-n', '--no-column', '-I', '-F', '-w', '--no-color', '-f', patternFile,
+        '--', '.', ...EXCLUDED_PATHSPECS,
+      ],
+      readRow
+    );
+  } finally {
+    rmSync(folder, {force: true, recursive: true});
   }
+  // Exit 1 is no match.
+  if (grep.status !== 0 && grep.status !== 1) fail(3, `git grep failed: ${grep.stderr.trim()}`);
 
   const counted = new Set(
     [...filesByLiteral].filter(([, files]) => files.size <= options.maxDf).map(([literal]) => literal)
@@ -355,4 +415,4 @@ const main = () => {
   process.stdout.write(`${JSON.stringify(output)}\n`);
 };
 
-main();
+await main();
