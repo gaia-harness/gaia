@@ -29,8 +29,7 @@ call() {
 }
 
 # system_call <command>: a Bash call through the tree's gate under `/bin/bash`,
-# whose job-control notice for the killed watchdog goes to stderr, so stderr is
-# dropped to leave the verdict alone.
+# with stderr dropped to leave the verdict alone.
 system_call() {
   local payload
   payload=$(jq -nc --arg command "$1" --arg cwd "$TREE" \
