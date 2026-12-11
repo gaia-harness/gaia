@@ -9,7 +9,7 @@
  */
 import {describe, expect, test} from 'vitest';
 import type {SpawnSyncReturns} from 'node:child_process';
-import {inspectWorkingTree} from './branch.js';
+import {defaultRunner, inspectWorkingTree} from './branch.js';
 import type {CommandRunner} from './branch.js';
 
 const okResult = (stdout: string): SpawnSyncReturns<string> => ({
@@ -25,6 +25,15 @@ const runnerReturning =
   (stdout: string): CommandRunner =>
   () =>
     okResult(stdout);
+
+test('the default runner kills a command that outruns its timeout', () => {
+  const result = defaultRunner('sleep', ['5'], {
+    cwd: process.cwd(),
+    timeout: 100,
+  });
+
+  expect(result.error?.message).toContain('ETIMEDOUT');
+});
 
 describe('inspectWorkingTree', () => {
   test('asks git for NUL-delimited records, which the parse depends on', () => {

@@ -3,6 +3,7 @@ import {EXIT_CODES} from '../../exit.js';
 import type {CommandRunner} from './branch.js';
 import {
   isOpenedReady,
+  NETWORK_TIMEOUT_MILLISECONDS,
   passthroughFailure as passthroughFailureWithPrefix,
   postOutOfScopeStamp,
   commandSucceeded as stepOk,
@@ -13,6 +14,10 @@ import {checkPullRequestReview, findOpenPullRequest} from './pr-review-gate.js';
 
 /** A pull request `gh pr create` printed, parsed from its URL. */
 type GhArtifact = {number: number; repo?: string};
+
+// A repository's pre-push hook runs inside `git push`, so the push gets far
+// longer than a bare network call before it counts as stalled.
+const PUSH_TIMEOUT_MILLISECONDS = 600_000;
 
 // `SpawnSyncReturns.stdout` is typed as non-nullable `string`, but a spawn
 // failure can genuinely leave it `null`/`undefined` at runtime despite the
@@ -78,15 +83,19 @@ const openPullRequest = (
     '--body',
     prBody,
   ];
+  const networkOptions = {
+    cwd: repoRoot,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
+  };
   const visibility = runner(
     'gh',
     ['repo', 'view', '--json', 'visibility', '--jq', '.visibility'],
-    {cwd: repoRoot}
+    networkOptions
   );
   const isPrivate =
     stepOk(visibility) && safeOutput(visibility.stdout).trim() === 'PRIVATE';
   const args = createArgs(!isPrivate);
-  const result = runner('gh', args, {cwd: repoRoot});
+  const result = runner('gh', args, networkOptions);
 
   if (
     stepOk(result) ||
@@ -98,7 +107,7 @@ const openPullRequest = (
 
   const readyArgs = createArgs(false);
 
-  return {args: readyArgs, result: runner('gh', readyArgs, {cwd: repoRoot})};
+  return {args: readyArgs, result: runner('gh', readyArgs, networkOptions)};
 };
 
 /** Print the stop line for a stamp that was not `ready`; return the exit code. */
@@ -175,7 +184,10 @@ export const queueAutoMerge = (
   });
 
   const pushArgs = ['push', '-u', 'origin', branch];
-  const push = runner('git', pushArgs, {cwd: repoRoot});
+  const push = runner('git', pushArgs, {
+    cwd: repoRoot,
+    timeout: PUSH_TIMEOUT_MILLISECONDS,
+  });
 
   if (!stepOk(push)) return failure(push, 'git', pushArgs);
 
@@ -259,7 +271,10 @@ export const queueAutoMerge = (
     '--match-head-commit',
     stamp.headSha,
   ];
-  const merge = runner('gh', mergeArgs, {cwd: repoRoot});
+  const merge = runner('gh', mergeArgs, {
+    cwd: repoRoot,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
+  });
 
   if (!stepOk(merge)) return failure(merge, 'gh', mergeArgs);
 

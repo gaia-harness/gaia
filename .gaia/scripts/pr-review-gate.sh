@@ -17,7 +17,7 @@
 # commits-after-the-review reason goes on, after its period, to name the
 # audit to run: `PR review: <reason>. Run <command> on this head: its clean
 # record clears this check.`); exit 2 when the root, `gh` or the pull request
-# cannot be read, or the record check cannot be loaded, never a pass. Every `gh`
+# cannot be read, or a clean record's check cannot be loaded, never a pass. Every `gh`
 # call runs in a subshell at --root, so the repository never comes from the
 # caller's directory.
 #
@@ -181,12 +181,17 @@ if [ "$action" = check ]; then
   clears_status=0
   refusal="$(driver_record_clears "$main_root" "$pr" "$head_sha" "$base_name")" || clears_status=$?
   [ "$clears_status" -ne 0 ] || exit 0
-  if [ "$clears_status" -eq 3 ]; then
+  audit_verdict=""
+  if [ -f "$audit_record" ]; then
+    audit_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$audit_record" 2>/dev/null)" || audit_verdict=""
+  fi
+  # Only a clean record is the record check's to decide; any other refusal has
+  # its own reason below.
+  if [ "$clears_status" -eq 3 ] && [ "$audit_verdict" = clean ]; then
     printf 'pr-review-gate: cannot load .claude/hooks/pr-merge-audit-check-binding.sh\n' >&2
     exit 2
   fi
   if [ -f "$audit_record" ]; then
-    audit_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$audit_record" 2>/dev/null)" || audit_verdict=""
     if [ "$audit_verdict" = clean ]; then
       refusal="${refusal#PR merge gate: }"
       printf "PR review: the audit record of head %s does not pass the merge hook's record check, and a PR review does not override it.%s\n" "${head_sha:0:12}" "${refusal:+ $refusal}"

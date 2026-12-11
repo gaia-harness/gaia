@@ -1,0 +1,175 @@
+/**
+ * How the landing's out-of-scope stamp reports a path-classes refusal, and
+ * which of the land's calls are bounded. `chain.test.ts` holds the stamp's
+ * refuse-or-post cases.
+ */
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import type {SpawnSyncReturns} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import type {CommandRunner} from './branch.js';
+import {PATH_CLASSES_KEY_REFUSAL} from './land.js';
+import {queueAutoMerge} from './pr-landing.js';
+
+const BRANCH = 'wiki/2026-05-07-0532';
+const HEAD_SHA = 'a'.repeat(40);
+
+const okResult = (stdout = ''): SpawnSyncReturns<string> => ({
+  output: ['', stdout, ''] as never,
+  pid: 0,
+  signal: null,
+  status: 0,
+  stderr: '',
+  stdout,
+});
+
+type Override = (line: string) => SpawnSyncReturns<string> | undefined;
+
+type RecordedCall = {isBounded: boolean; line: string};
+
+/** A land that queues auto-merge, unless `override` answers a call. */
+const landingRunner =
+  (recorded: RecordedCall[], override?: Override): CommandRunner =>
+  (command, args, options) => {
+    const line = [command, ...args].join(' ');
+    recorded.push({isBounded: (options.timeout ?? 0) > 0, line});
+    const overridden = override?.(line);
+
+    if (overridden !== undefined) return overridden;
+
+    if (line === 'git rev-parse HEAD') return okResult(`${HEAD_SHA}\n`);
+
+    if (line.startsWith('gh pr create')) {
+      return okResult('https://github.com/gaia/example/pull/42\n');
+    }
+
+    if (line.includes('headRefOid')) {
+      return okResult(
+        JSON.stringify({
+          baseRefName: 'main',
+          files: [{path: 'wiki/log.md'}],
+          headRefOid: HEAD_SHA,
+        })
+      );
+    }
+
+    return okResult();
+  };
+
+const land = (runner: CommandRunner): ReturnType<typeof queueAutoMerge> =>
+  queueAutoMerge({
+    branch: BRANCH,
+    prBody: 'body',
+    prTitle: 'title',
+    repoRoot: '/repo',
+    runner,
+  });
+
+describe('landing out-of-scope stamp', () => {
+  let errors: string[] = [];
+
+  beforeEach(() => {
+    errors = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+      errors.push(String(chunk));
+
+      return true;
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('a path classes key that is not a class refuses with exit 1 and names the rename, not the PR Merge Workflow', () => {
+    const recorded: RecordedCall[] = [];
+
+    const landed = land(
+      landingRunner(recorded, (line) =>
+        line.includes('resolve-audit-members.sh') ?
+          {
+            ...okResult(),
+            status: 2,
+            stderr: `resolve-audit-members: the path classes in x.json ${PATH_CLASSES_KEY_REFUSAL} (specalist)`,
+          }
+        : undefined
+      )
+    );
+
+    expect(landed.failureCode).toBe(1);
+    expect(
+      recorded.filter(({line}) => line.includes('/statuses/'))
+    ).toHaveLength(0);
+    expect(
+      recorded.filter(({line}) => line.startsWith('gh pr merge'))
+    ).toHaveLength(0);
+    expect(errors.join('')).toContain(
+      "the audit's path classes hold a key that is not a class: "
+    );
+    expect(errors.join('')).toContain('(specalist)');
+    expect(errors.join('')).toContain(
+      'rename the key in .gaia/audit/path-classes.json or prefix it with _'
+    );
+    expect(errors.join('')).not.toContain('PR Merge Workflow');
+  });
+
+  // The refusal is matched by its words, so they must be the classifier's.
+  test('the matched key refusal is the one the path classifier prints', () => {
+    const classifier = readFileSync(
+      new URL(
+        '../../../../../.claude/hooks/lib/audit-scope.sh',
+        import.meta.url
+      ),
+      'utf8'
+    );
+
+    expect(classifier).toContain(PATH_CLASSES_KEY_REFUSAL);
+  });
+
+  test('every network call of a land is bounded', () => {
+    const recorded: RecordedCall[] = [];
+
+    expect(land(landingRunner(recorded)).failureCode).toBeUndefined();
+    expect(
+      recorded.filter(({isBounded}) => isBounded).map(({line}) => line)
+    ).toStrictEqual(
+      expect.arrayContaining(
+        [
+          'git push',
+          '--json number,url,state',
+          'gh repo view',
+          'gh pr create',
+          'pr-review-gate.sh check',
+          'files,headRefOid,baseRefName',
+          'git fetch',
+          'resolve-audit-members.sh',
+          '--paginate',
+          '-X POST',
+          'isDraft',
+          'gh pr ready',
+          'gh pr merge',
+        ].map((part) => expect.stringContaining(part) as string)
+      )
+    );
+  });
+
+  test('a status lookup that stalls past its bound exits 2 and queues no merge', () => {
+    const recorded: RecordedCall[] = [];
+
+    const landed = land(
+      landingRunner(recorded, (line) =>
+        line.includes('--paginate') ?
+          {
+            ...okResult(),
+            error: new Error('spawnSync gh ETIMEDOUT'),
+            status: null,
+          }
+        : undefined
+      )
+    );
+
+    expect(landed.failureCode).toBe(2);
+    expect(
+      recorded.filter(({line}) => line.startsWith('gh pr merge'))
+    ).toHaveLength(0);
+  });
+});

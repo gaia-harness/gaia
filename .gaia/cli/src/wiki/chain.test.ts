@@ -20,9 +20,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {run} from './chain.js';
-import {defaultRunner} from './util/branch.js';
 import type {CommandRunner} from './util/branch.js';
-import {PATH_CLASSES_KEY_REFUSAL} from './util/land.js';
 
 type Sandbox = {
   cleanup: () => void;
@@ -1625,66 +1623,6 @@ describe('wiki chain', () => {
       ).toBe(false);
     });
 
-    test('a path classes key that is not a class refuses with exit 1, not a failed command', () => {
-      sandbox = setupSandbox();
-      const recorded: RecordedCall[] = [];
-
-      const exit = finishLanding(
-        sandbox.root,
-        finishRunner(recorded, {
-          resolver: failResult(
-            2,
-            `resolve-audit-members: the path classes in x.json ${PATH_CLASSES_KEY_REFUSAL} (specalist)`
-          ),
-        })
-      );
-
-      expect(exit).toBe(1);
-      expect(statusCalls(recorded)).toHaveLength(0);
-      expect(mergeCalls(recorded)).toHaveLength(0);
-    });
-
-    // The refusal is matched by its words, so they must be the classifier's.
-    test('the matched key refusal is the one the path classifier prints', () => {
-      const classifier = readFileSync(
-        new URL(
-          '../../../../.claude/hooks/lib/audit-scope.sh',
-          import.meta.url
-        ),
-        'utf8'
-      );
-
-      expect(classifier).toContain(PATH_CLASSES_KEY_REFUSAL);
-    });
-
-    test('the status lookup and the draft read are bounded, and a stalled lookup exits 2', () => {
-      sandbox = setupSandbox();
-      const recorded: RecordedCall[] = [];
-      const inner = finishRunner(recorded);
-      const bounded: string[] = [];
-
-      const runner: CommandRunner = (command, args, spawnOptions) => {
-        const result = inner(command, args, spawnOptions);
-
-        if ((spawnOptions.timeout ?? 0) > 0) bounded.push(args.join(' '));
-
-        return args.includes('--paginate') ?
-            {
-              ...result,
-              error: new Error('spawnSync gh ETIMEDOUT'),
-              status: null,
-            }
-          : result;
-      };
-
-      expect(finishLanding(sandbox.root, runner)).toBe(2);
-      expect(mergeCalls(recorded)).toHaveLength(0);
-      expect(bounded).toStrictEqual([
-        expect.stringContaining('--paginate'),
-        expect.stringContaining('isDraft'),
-      ]);
-    });
-
     test('a failed ready flip keeps the posted status, skips auto-merge and names the manual command', () => {
       sandbox = setupSandbox();
       const recorded: RecordedCall[] = [];
@@ -2016,16 +1954,6 @@ describe('wiki chain', () => {
       expect(finishLanding(sandbox.root, finishRunner([], options))).toBe(exit);
       expect(readFileSync(cachePathOf(sandbox.root), 'utf8')).toBe(seeded);
     });
-  });
-
-  test('the default runner kills a command that outruns its timeout', () => {
-    sandbox = setupSandbox();
-    const result = defaultRunner('sleep', ['5'], {
-      cwd: sandbox.root,
-      timeout: 100,
-    });
-
-    expect(result.error?.message).toContain('ETIMEDOUT');
   });
 
   describe('dispatch', () => {

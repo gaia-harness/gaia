@@ -84,9 +84,9 @@ export type OutOfScopeStampResult =
 
 const OUT_OF_SCOPE_DESCRIPTION = 'skipped: out of scope';
 
-// A gh call that stalls must not hang the land: past this it reads as a command
-// that could not answer.
-const NETWORK_TIMEOUT_MILLISECONDS = 60_000;
+// A gh or git call that stalls must not hang the land: past this it reads as a
+// command that could not answer.
+export const NETWORK_TIMEOUT_MILLISECONDS = 60_000;
 
 /**
  * What `resolve-audit-members.sh` prints (it exits 2, as for any query it cannot
@@ -118,7 +118,7 @@ const readPullRequestRecord = (
   const view = runner(
     'gh',
     ['pr', 'view', branch, '--json', 'files,headRefOid,baseRefName'],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (!commandSucceeded(view)) {
@@ -145,7 +145,13 @@ const readPullRequestRecord = (
 // `unavailable`: a command (git, gh, the resolver, the status POST) failed,
 // timed out or gave an answer that does not parse, so the cause is not the pull
 // request.
-type StampRefusal = {reason: string; state: 'refused' | 'unavailable'};
+// `nextStep` replaces the PR Merge Workflow where that workflow would refuse
+// for the same cause.
+type StampRefusal = {
+  nextStep?: string;
+  reason: string;
+  state: 'refused' | 'unavailable';
+};
 
 /** Whether the PR is known to be open ready; an unreadable state is not. */
 export const isOpenedReady = (options: OutOfScopeStampOptions): boolean => {
@@ -218,7 +224,9 @@ const stampUncarriedHead = (
       '-f',
       `description=${OUT_OF_SCOPE_DESCRIPTION}`,
     ],
-    {cwd}
+    // A POST that timed out may still have landed; the next run's lookup finds
+    // that success and keeps it, so the retry is safe.
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   return commandSucceeded(post) ? undefined : (
@@ -255,8 +263,8 @@ const stampUncarriedHead = (
  * The ready flip runs strictly after the status POST, so a reviewer is notified
  * only once the status exists. The result tells the caller whether the pull
  * request is now ready, and every result but `ready` forbids queuing the merge:
- * `refused` and `unavailable` (see `StampRefusal`) leave the PR for the PR
- * Merge Workflow, and `flip-failed` leaves a posted status on a still-draft PR.
+ * `refused` and `unavailable` (see `StampRefusal`) leave the PR unmerged, and
+ * `flip-failed` leaves a posted status on a still-draft PR.
  * Each prints its own next step, and the status is never rolled back.
  */
 export const postOutOfScopeStamp = (
@@ -264,9 +272,13 @@ export const postOutOfScopeStamp = (
 ): OutOfScopeStampResult => {
   const {branch, cwd, prefix, runner} = options;
 
-  const stopPost = ({reason, state}: StampRefusal): OutOfScopeStampResult => {
+  const stopPost = ({
+    nextStep = 'run the PR Merge Workflow on this pull request',
+    reason,
+    state,
+  }: StampRefusal): OutOfScopeStampResult => {
     process.stderr.write(
-      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; run the PR Merge Workflow on this pull request\n`
+      `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep}\n`
     );
 
     return {state};
@@ -311,6 +323,7 @@ export const postOutOfScopeStamp = (
 
   const fetchBase = runner('git', ['fetch', 'origin', record.baseRefName], {
     cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
   });
 
   if (!commandSucceeded(fetchBase)) {
@@ -328,15 +341,22 @@ export const postOutOfScopeStamp = (
       '--base',
       `origin/${record.baseRefName}`,
     ],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (!commandSucceeded(classes)) {
-    const reason = `resolve-audit-members.sh could not answer (${failureDetail(classes)})`;
-
+    // The audit's preflight refuses the same key, so the PR Merge Workflow is
+    // no next step for it.
     return safeOutput(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ?
-        refusePost(reason)
-      : failPost(reason);
+        stopPost({
+          nextStep:
+            'rename the key in .gaia/audit/path-classes.json or prefix it with _',
+          reason: `the audit's path classes hold a key that is not a class: ${failureDetail(classes)}`,
+          state: 'refused',
+        })
+      : failPost(
+          `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
+        );
   }
 
   const labels = safeOutput(classes.stdout)
@@ -358,7 +378,10 @@ export const postOutOfScopeStamp = (
   // nothing to flip; an unreadable draft state falls through to the flip.
   if (isOpenedReady(options)) return {headSha, state: 'ready'};
 
-  const ready = runner('gh', ['pr', 'ready', branch], {cwd});
+  const ready = runner('gh', ['pr', 'ready', branch], {
+    cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS,
+  });
 
   if (!commandSucceeded(ready)) {
     process.stderr.write(
