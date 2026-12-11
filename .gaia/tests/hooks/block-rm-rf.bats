@@ -906,7 +906,7 @@ run_fixture_main_rmrf() {
 @test "sourcing the hook defines its helpers, consumes no stdin and leaves caller shell options alone" {
   local failed=0
   # the hook is sourceable: sourcing defines the helpers and runs no body.
-  # `payload=$(cat)` at the top level blocks on stdin, so a suite that sources the
+  # A payload read at the top level blocks on stdin, so a suite that sources the
   # hook to reach an internal helper hangs instead of defining one. The `main`
   # entry point is what makes the invariant cases above reachable at all: sourcing
   # must define the helper, consume no stdin, and emit nothing.

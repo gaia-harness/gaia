@@ -37,7 +37,8 @@
 # library it cannot load, blocks the call with exit 2.
 set -euo pipefail
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. The contract the literals below
 # satisfy lives in .claude/hooks/lib/jq-availability.sh.

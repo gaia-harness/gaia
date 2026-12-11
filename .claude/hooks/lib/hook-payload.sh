@@ -66,6 +66,10 @@
 #     fork.
 #   - A blocking hook reads through gaia_hook_payload_read_or_refuse; an
 #     advisory hook calls gaia_hook_payload_read and exits 0 on return 1.
+#   - A blocking hook takes its payload off stdin with the builtin, `payload='';
+#     IFS= read -r -d '' payload || :`, never `$(cat)`: a `cat` that cannot run
+#     exits the hook non-blocking under errexit or leaves the payload empty,
+#     and both allow the call.
 #   - A blocking hook that cannot load this file refuses with exit 2 and
 #     `BLOCKED: <hook> cannot load lib/hook-payload.sh, so this call cannot be
 #     checked. Fail-loud, not fail-open -- restore the library.`; an advisory

@@ -64,7 +64,8 @@
 # All error-prone commands are individually guarded (|| true, 2>/dev/null).
 set -uo pipefail
 
-input=$(cat)
+input=''
+IFS= read -r -d '' input || :
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract

@@ -45,7 +45,8 @@
 # the repository and audit state around the dispatch (its header owns the list).
 set -euo pipefail
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 # jq-availability arm: refuse loudly rather than fail open when jq is absent.
 # The literal is the one thing whose absence proves the call is not the
 # reviewer's: only that agent type is bound here.

@@ -39,7 +39,8 @@
 #   - an unloadable hook library for the scanner (the jq and payload libraries
 #     fail loud instead).
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 
 # jq-availability arm, narrowed by the `gh pr` literal so the command that
 # installs jq is never caught: .claude/hooks/lib/jq-availability.sh.

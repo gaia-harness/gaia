@@ -37,7 +37,8 @@
 #     enter.
 # An unloadable detector denies, fail-loud.
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 
 # jq-availability arm, narrowed by the `gh pr` and `gh issue` literals so the
 # command that installs jq is never caught: .claude/hooks/lib/jq-availability.sh.

@@ -22,7 +22,8 @@
 # permission prompt meets it.
 set -euo pipefail
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. The contract lives in
 # .claude/hooks/lib/jq-availability.sh.

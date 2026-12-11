@@ -180,7 +180,7 @@ The arm refuses **narrowly** where the hook's matcher can reach the `jq` install
 
 An **advisory** hook takes the opposite arm and stands down, because a lost reminder costs less than a blocked session.
 
-Hooks read their common payload fields through `.claude/hooks/lib/hook-payload.sh` in one `jq` process, after the jq-availability arm. A blocking hook that cannot load that library, or cannot read a non-empty payload with it, refuses; an advisory hook exits 0. A field outside that set keeps its own `jq` read.
+Hooks read their common payload fields through `.claude/hooks/lib/hook-payload.sh` in one `jq` process, after the jq-availability arm. A blocking hook takes its payload off stdin with the `read` builtin rather than `$(cat)`, so a `cat` that cannot run cannot empty the payload. A blocking hook that cannot load that library, or cannot read a non-empty payload with it, refuses; an advisory hook exits 0. A field outside that set keeps its own `jq` read.
 
 `.claude/hooks/lib/jq-availability.sh` owns the arm and the literal contract; each hook states beside its own call which spellings its literals cannot reach.
 

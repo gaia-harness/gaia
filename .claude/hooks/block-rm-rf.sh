@@ -361,7 +361,8 @@ main() {
   local repository_root repository_root_physical rm_whitelist=""
   local flags_given rm_label user_id temporary_root temporary_root_alias="" scratchpad_hint=""
 
-  payload=$(cat)
+  payload=''
+  IFS= read -r -d '' payload || :
   # jq-availability arm: refuse loudly rather than fail open when the interpreter
   # this hook reads its payload with is absent. What that buys, and the contract
   # the literals below satisfy, live in .claude/hooks/lib/jq-availability.sh.

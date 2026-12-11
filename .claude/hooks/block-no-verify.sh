@@ -37,7 +37,8 @@
 # message can never let a real bypass slip. Policy: wiki/decisions/Quality Gate.md
 set -euo pipefail
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
 # the literals below satisfy, live in .claude/hooks/lib/jq-availability.sh.

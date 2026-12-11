@@ -80,7 +80,8 @@
 # Bash 3.2 compatible.
 set -euo pipefail
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 
 _gate_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gate_directory" != "${BASH_SOURCE[0]}" ] || _gate_directory=.

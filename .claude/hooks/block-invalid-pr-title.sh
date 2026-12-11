@@ -48,7 +48,8 @@
 # DENIED: gh derives that title from commits or the branch name, which this hook
 # cannot see, and the repair (pass `--title`) costs nothing.
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 
 # jq-availability arm, narrowed by the `gh pr` literal so the command that
 # installs jq is never caught: .claude/hooks/lib/jq-availability.sh.

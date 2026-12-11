@@ -27,7 +27,8 @@
 # pull-request URL is deny, with the by-number spelling named.
 set -uo pipefail
 
-input=$(cat)
+input=''
+IFS= read -r -d '' input || :
 
 # Every call this hook binds carries `checkout` (gh pr checkout) or `pull/`
 # (the fetch refspec), so a payload holding neither word is outside its remit.

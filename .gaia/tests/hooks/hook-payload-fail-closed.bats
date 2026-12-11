@@ -7,12 +7,33 @@
 # Unless a case says otherwise, its payload is valid JSON whose field carries an
 # escaped NUL, which bash cannot hold, so the reader returns 1 while any jq
 # read a hook runs before it still parses. The command or file path names what
-# the hook guards, so the hook's prefilters arm it.
+# the hook guards, so the hook's prefilters arm it. Each refusal also runs with
+# a `cat` that fails first on PATH: a hook that captures its payload through an
+# external process reads nothing when that process cannot run, and an empty
+# payload names no call to refuse.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
 setup() {
   HOOKS="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.claude/hooks"
+  FAILING_CAT_DIRECTORY="$BATS_TEST_TMPDIR/failing-cat"
+  mkdir -p "$FAILING_CAT_DIRECTORY"
+  printf '#!/bin/sh\nexit 1\n' >"$FAILING_CAT_DIRECTORY/cat"
+  chmod +x "$FAILING_CAT_DIRECTORY/cat"
+}
+
+# run_hook_with_and_without_cat <hook path> <payload> <expected status> <expected text>:
+# the verdict must hold with a working `cat` and with a failing one.
+run_hook_with_and_without_cat() {
+  local search_path
+  PATH="$FAILING_CAT_DIRECTORY:$PATH" run cat /dev/null
+  [ "$status" -eq 1 ] || { echo "failing cat not in effect, status $status"; return 1; }
+  for search_path in "$PATH" "$FAILING_CAT_DIRECTORY:$PATH"; do
+    run env PATH="$search_path" bash -c 'printf "%s" "$1" | bash "$2"' _ "$2" "$1"
+    echo "PATH ${search_path%%:*}: status $status, output $output"
+    [ "$status" -eq "$3" ] || return 1
+    [[ "$output" == *"$4"* ]] || return 1
+  done
 }
 
 # unreadable_payload <tool> <command or file path>: a payload whose
@@ -32,9 +53,7 @@ unreadable_payload() {
 assert_refuses_unreadable() {
   local payload
   payload=$(unreadable_payload "$2" "$3")
-  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/$1"
-  [ "$status" -eq 2 ] || return 1
-  [[ "$output" == *"BLOCKED: $1 cannot read this call's hook payload"* ]] || return 1
+  run_hook_with_and_without_cat "$HOOKS/$1" "$payload" 2 "BLOCKED: $1 cannot read this call's hook payload"
 }
 
 # bats test_tags=protected
@@ -163,9 +182,7 @@ assert_refuses_unreadable() {
 @test "autonomy-gate.sh refuses a payload it cannot read" {
   local payload
   payload=$(unreadable_payload Edit '.claude/settings.json')
-  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/autonomy-gate.sh"
-  [ "$status" -eq 2 ] || return 1
-  [[ "$output" == *"BLOCKED: the autonomy gate cannot read this call's hook payload"* ]] || return 1
+  run_hook_with_and_without_cat "$HOOKS/autonomy-gate.sh" "$payload" 2 "BLOCKED: the autonomy gate cannot read this call's hook payload"
 }
 
 # bats test_tags=protected

@@ -195,7 +195,8 @@
 # Bash 3.2 compatible.
 set -euo pipefail
 
-payload=$(cat)
+payload=''
+IFS= read -r -d '' payload || :
 
 # A missing jq-availability library refuses before the pre-filter below: the
 # pre-filter's silent allow is only sound while the arm it skips is loadable,
