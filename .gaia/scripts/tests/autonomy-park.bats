@@ -365,17 +365,42 @@ no_side_effects() {
   grep -qx -- '- Detail: Which name should the flag take?' "$main_folder/STATE.md"
 }
 
-@test "--pr on the default branch and a detached HEAD are refused before any side effect" {
+@test "--pr on the default branch or a detached HEAD, and a detached HEAD with no session id, are refused before any side effect" {
   git -C "$WORK" checkout -q main
   park --reason merge-ready --pr 34
   [ "$status" -eq 2 ]
   [[ "$output" == *"default branch 'main'"*"--pr is refused"* ]]
   [ ! -e "$WORK/.gaia/local/runs/main" ]
   git -C "$WORK" checkout -q --detach feat/12-park-me
-  park --reason merge-ready --pr 34
+  CLAUDE_CODE_SESSION_ID=park-session park --reason merge-ready --pr 34
   [ "$status" -eq 2 ]
-  [[ "$output" == *"detached"* ]]
+  [[ "$output" == *"HEAD is detached"*"--pr is refused"* ]]
+  CLAUDE_CODE_SESSION_ID="" park --reason question --detail x
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no CLAUDE_CODE_SESSION_ID"*"git switch -c <branch>, then park again"* ]]
+  [ ! -e "$WORK/.gaia/local/runs" ]
   [ ! -e "$GH_LOG" ]
+}
+
+@test "on a detached HEAD it saves the state, the tree and the marker in the session's run folder, with no push and no comment, and refuses a second park there" {
+  git -C "$WORK" checkout -q --detach feat/12-park-me
+  local folder="$WORK/.gaia/local/runs/session-park-session" head
+  head="$(git -C "$WORK" rev-parse HEAD)"
+  CLAUDE_CODE_SESSION_ID=park-session park --reason question --detail "Which name should the flag take?"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Parked question on a detached HEAD at ${head:0:12}. Next: send a PushNotification if that tool is available, then end this iteration and schedule no work on this item." ]
+  [ -z "$(remote_head feat/12-park-me)" ]
+  [ ! -e "$GH_LOG" ]
+  jq -e --arg head "$head" '.reason == "question" and .branch == null and .pr == null and .head == $head' \
+    "$folder/$(jq -r .marker_file "$REASONS")"
+  grep -qx -- "- Head: $head" "$folder/STATE.md"
+  grep -qx -- "- Tree: $(cd "$WORK" && pwd -P) (detached HEAD)" "$folder/STATE.md"
+  grep -qx -- "- Resume: $(jq -r .reasons.question.detached_resume "$REASONS")" "$folder/STATE.md"
+  CLAUDE_CODE_SESSION_ID=park-session park --reason question --detail second
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"a park is already pending on a detached HEAD"* ]]
+  grep -qF -- 'second' "$folder/STATE.md" && return 1
+  [ -e "$folder/$(jq -r .marker_file "$REASONS")" ]
 }
 
 @test "--root parks the named tree when the working directory is a different repository" {

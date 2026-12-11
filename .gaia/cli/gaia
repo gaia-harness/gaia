@@ -34980,7 +34980,7 @@ var RISE_RATIO_NUM = 5;
 var RISE_RATIO_DEN = 4;
 var RISE_MIN_PR_DELTA = 3;
 var MIN_TRUSTED_AUDITED_PRS = 20;
-var TALLY_SCHEMA_VERSION = 5;
+var TALLY_SCHEMA_VERSION = 6;
 var isMaterialRise = ({
   baseAuditedPrCount,
   baseCount,
@@ -35824,6 +35824,65 @@ var readMergedPrWindow = ({
   return { ok: true, prs: [...byNumber.values()], truncated: true };
 };
 
+// src/codify/comment-history.ts
+var IDS_PER_QUERY = 8;
+var HISTORY_TIMEOUT_SECONDS = 60;
+var REVISIONS_PER_COMMENT = 100;
+var HISTORY_QUERY = `query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on IssueComment {
+      id
+      userContentEdits(first: ${REVISIONS_PER_COMMENT}) { nodes { diff } }
+    }
+  }
+}`;
+var revisionBodies = (node2) => {
+  if (typeof node2 !== "object" || node2 === null) return null;
+  const { id, userContentEdits } = node2;
+  const edits = userContentEdits?.nodes;
+  if (typeof id !== "string" || !Array.isArray(edits)) return null;
+  const bodies = [];
+  for (const edit of edits) {
+    const diff = edit?.diff;
+    if (typeof diff === "string") bodies.push(diff);
+  }
+  return [id, bodies];
+};
+var readBatch = (cwd, ids, revisions) => {
+  const result = runGh(
+    [
+      "api",
+      "graphql",
+      "-f",
+      `query=${HISTORY_QUERY}`,
+      ...ids.flatMap((id) => ["-f", `ids[]=${id}`])
+    ],
+    { cwd, timeoutSeconds: HISTORY_TIMEOUT_SECONDS }
+  );
+  if (result.exitCode !== 0) return false;
+  let nodes;
+  try {
+    nodes = JSON.parse(result.stdout).data?.nodes;
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(nodes)) return false;
+  for (const node2 of nodes) {
+    const entry = revisionBodies(node2);
+    if (entry !== null) revisions.set(...entry);
+  }
+  return true;
+};
+var readCommentRevisions = (cwd, ids) => {
+  const revisions = /* @__PURE__ */ new Map();
+  for (let start = 0; start < ids.length; start += IDS_PER_QUERY) {
+    if (!readBatch(cwd, ids.slice(start, start + IDS_PER_QUERY), revisions)) {
+      return null;
+    }
+  }
+  return revisions;
+};
+
 // src/codify/compute-tally.ts
 var RECURRENCE_THRESHOLD = 3;
 var SEVERITY_RANK = {
@@ -36493,22 +36552,21 @@ var disposedFindings = (body) => {
   }
   return disposed;
 };
+var trustedComment = (comment) => {
+  if (typeof comment !== "object" || comment === null) return null;
+  const { authorAssociation, body, id, includesCreatedEdit } = comment;
+  if (typeof body !== "string" || typeof authorAssociation !== "string" || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) {
+    return null;
+  }
+  return typeof id === "string" && includesCreatedEdit === true ? { body, editedId: id } : { body };
+};
 var parseGhPr = (value) => {
   if (typeof value !== "object" || value === null) return null;
   const v = value;
   if (typeof v.number !== "number" || !Number.isFinite(v.number)) return null;
   if (!Array.isArray(v.comments)) return null;
-  const comments = [];
-  for (const comment of v.comments) {
-    if (typeof comment === "object" && comment !== null) {
-      const { authorAssociation, body } = comment;
-      if (typeof body === "string" && typeof authorAssociation === "string" && TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) {
-        comments.push({ body });
-      }
-    }
-  }
   return {
-    comments,
+    comments: v.comments.map(trustedComment).filter((comment) => comment !== null),
     // Only the entries are kept: the whole window's bodies are several times
     // the size of its comments, and nothing else reads them.
     disposed: typeof v.body === "string" ? disposedFindings(v.body) : [],
@@ -36525,20 +36583,37 @@ var withoutDisposed = (findings, disposed) => {
   }
   return remaining;
 };
-var recordFromGhPr = (pr) => {
-  const byAuditor = /* @__PURE__ */ new Map();
+var recordFromGhPr = (pr, revisions) => {
   const { blocks, isLegacy } = parsePrFindings(
-    pr.comments.map((comment) => comment.body)
+    pr.comments.flatMap((comment) => [
+      comment.body,
+      // The newest revision is the current body, already read above.
+      ...comment.editedId === void 0 ? [] : (revisions.get(comment.editedId) ?? []).filter(
+        (revision) => revision !== comment.body
+      )
+    ])
   );
+  if (blocks.length === 0) return null;
+  if (!isLegacy) {
+    return {
+      findings: blocks.flatMap((block3) => block3.findings),
+      pr_number: pr.number
+    };
+  }
+  const byAuditor = /* @__PURE__ */ new Map();
   for (const block3 of blocks) byAuditor.set(block3.auditor, block3.findings);
-  if (byAuditor.size === 0) return null;
   return {
     findings: [...byAuditor.values()].flatMap(
-      (findings) => isLegacy ? withoutDisposed(findings, pr.disposed) : findings
+      (findings) => withoutDisposed(findings, pr.disposed)
     ),
     pr_number: pr.number
   };
 };
+var summaryCommentIds = (prs) => prs.flatMap(
+  (pr) => pr.comments.flatMap(
+    (comment) => comment.editedId !== void 0 && comment.body.startsWith(SUMMARY_MARKER) ? [comment.editedId] : []
+  )
+);
 var fetchWindowPrs = (cwd, now) => {
   const window = readMergedPrWindow({
     cwd,
@@ -36554,10 +36629,13 @@ var fetchWindowPrs = (cwd, now) => {
     });
     return { ghOk: false, prs: [] };
   }
+  const prs = window.prs.map(parseGhPr).filter((pr) => pr !== null);
+  const ids = summaryCommentIds(prs);
+  const revisions = readCommentRevisions(cwd, ids);
+  if (revisions === null) return { ghOk: false, prs: [] };
   const records = [];
-  for (const value of window.prs) {
-    const pr = parseGhPr(value);
-    const record2 = pr === null ? null : recordFromGhPr(pr);
+  for (const pr of prs) {
+    const record2 = recordFromGhPr(pr, revisions);
     if (record2 !== null) records.push(record2);
   }
   return { ghOk: true, prs: records };

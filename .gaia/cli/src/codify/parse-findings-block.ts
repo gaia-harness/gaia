@@ -47,7 +47,7 @@ const END_SENTINEL = '<!-- gaia-codify:findings:end -->';
  * is read verbatim from the payload's `auditor` field when it is a non-empty
  * string; a missing, empty, or non-string `auditor` normalizes to `''`, the
  * shared "anonymous producer" bucket (see `recordFromGhPr` in `tally.ts`,
- * which keys its per-auditor merge on this field).
+ * which keys a legacy PR's per-auditor merge on this field).
  */
 export type ParsedFindingsBlock = {
   auditor: string;
@@ -193,10 +193,7 @@ export const parseFindingsBlock = (
   return {auditor, findings: result};
 };
 
-/**
- * The auditor key driver findings merge under, so a later summary comment on
- * the same PR supersedes an earlier one and never doubles it.
- */
+/** The auditor name every driver findings block carries. */
 export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
 
 // One finding line of the driver's span, as `renderFindingsBlock` writes it.
