@@ -681,10 +681,10 @@ padded_past_cap() {
   done
 }
 
-# real_size_command <shape>: an ordinary write into a Claude worktree at the
-# size that once ran the gate past its scan deadline, so it was refused as
-# unverified: a 300-line cat heredoc, a 500-line python heredoc, and a 64 KB
-# single-line printf and jq program.
+# real_size_command <shape>: an ordinary write into a Claude worktree at a size
+# a per-character walk on bash 3.2 runs past the scan deadline: a 300-line cat
+# heredoc, a 500-line python heredoc, and a 64 KB single-line printf and jq
+# program.
 real_size_command() {
   local target=.claude/worktrees/x/apps/web/out.txt index text=''
   case "$1" in
@@ -709,7 +709,7 @@ real_size_command() {
   esac
 }
 
-@test "an ordinary write at the size that once outran the scan deadline is read and passes" {
+@test "an ordinary write of a few hundred heredoc lines or a 64 KB line is read inside the scan deadline and passes" {
   local shape command
   switch_on
   for shape in cat-heredoc python-heredoc printf-line jq-line; do

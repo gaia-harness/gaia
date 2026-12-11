@@ -161,9 +161,10 @@ has_write_spelling() {
 # of the whole text reads. The last line is walked one character past its end,
 # the end of the text.
 _SHELL_SCAN_WINDOW=512
-# Characters that are always part of the word in hand outside quotes; anything
-# else (a quote, a backslash, a separator, `>`, `<`, `#`, a multibyte byte) is
-# read one at a time.
+# Matches any character that is not always part of the word in hand outside
+# quotes: the run before the first match is taken in one step, and a match (a
+# quote, a backslash, a separator, `>`, `<`, `#`, a multibyte byte) is read
+# one at a time.
 _SHELL_SCAN_ORDINARY_RUN='[!A-Za-z0-9_./=,:+@%$*{}?~^-]'
 shell_scan() {
   local LC_ALL=C

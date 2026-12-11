@@ -187,7 +187,8 @@ _gaia_physical_in_process() {
 # differently (zsh, whose cd runs chpwd hooks; CDPATH, which makes cd print; a
 # $PWD that is not the working directory, which the way back relies on; a
 # common config that so much as mentions worktree; output that is not one
-# line per value). Restores $PWD and OLDPWD on every path.
+# line per value). Restores OLDPWD on every path, and $PWD unless the way back
+# itself fails.
 _gaia_resolve_main_root_shortcut() {
   local directory="$1" base="$2" output common_raw git_raw toplevel_raw common git_directory candidate path
   local content oldpwd_was_set="${OLDPWD+set}" saved_oldpwd="${OLDPWD-}" shortcut_status=0

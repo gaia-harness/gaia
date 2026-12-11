@@ -6,9 +6,10 @@
 # gate-scan-equivalence.sh <hooks-lib-dir> <reference>: run each of the gate's
 # word readings live and frozen (<reference>, the old_ functions) over one
 # shared input set, and print `differ <reading>: <input>` for every input whose
-# outputs differ, then `compared <reading> <count>` for each reading. Run by
-# .gaia/tests/hooks/gate-scan-equivalence.bats under each bash it can find, so
-# a difference only one bash shows still fails.
+# outputs differ, then `compared <reading> <count>` for each reading and
+# `inputs <count>`. Run by .gaia/tests/hooks/gate-scan-equivalence.bats under
+# the running bash and, where /bin/bash is 3.2, that bash too, so a difference
+# only one bash shows still fails.
 #
 # Maintainer-only: .gaia/tests is release-excluded wholesale.
 
