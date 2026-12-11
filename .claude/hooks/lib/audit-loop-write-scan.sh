@@ -93,8 +93,9 @@ physical_path() {
 # below with their options and numeric arguments) that holds an expansion, a
 # substitution, a `$'...'` quote or one of the characters given: what it runs
 # is unknown, so it counts as a write. The program may be read as an option's
-# argument and its own first argument as the command word (`env -i grep "x"`),
-# which can only count more as a write.
+# argument and its own first argument as the command word (`env -i grep Q`,
+# scan_has_write_verb's reading of `env -i grep "x"`), which can only count
+# more as a write.
 # And rc 0 when write-programs.sh's sets did not load.
 # shellcheck disable=SC2016 # the backticks and `$` are regex text
 has_write_verb() {
