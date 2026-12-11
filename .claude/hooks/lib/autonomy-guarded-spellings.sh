@@ -30,15 +30,18 @@ gaia_autonomy_may_assemble_guarded_spelling() {
 }
 
 # gaia_autonomy_may_glob <tool_input region>: rc 0 when the region, past the
-# brace that opens tool_input, holds `*`, `?`, `[` or `{`, so a command may
-# expand a glob or brace word to a guarded spelling it never writes
+# brace that opens tool_input, holds `*`, `?`, `[` or `{`, or a `(` joined to
+# the character before it (a zsh glob group, an extglob: `CLAUDE.(md|x)`), so a
+# command may expand a word to a guarded spelling it never writes
 # (`rm CLAUDE.m?`). The raw pre-filter then hands it to the Bash arm, whose
-# predicate expands such a word from the session's working directory.
+# predicate expands such a word from the session's working directory, and
+# whose statement gate refuses a joined `(` beside a write.
 gaia_autonomy_may_glob() {
+  local joined_paren='[^[:space:];&|()<>$=`]\('
   case "${1#*\{}" in
     *[\*\?\[\{]*) return 0 ;;
   esac
-  return 1
+  [[ "${1#*\{}" =~ $joined_paren ]]
 }
 
 # gaia_autonomy_names_guarded_spelling <text>: rc 0 when the text contains any

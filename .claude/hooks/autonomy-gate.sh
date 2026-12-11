@@ -221,9 +221,9 @@ load "$_gate_directory/lib/jq-availability.sh" gaia_require_jq
 # autonomy_file, the switch reader's own resolver, for the payload's cwd; a
 # cwd the pattern cannot read, or a path it cannot resolve, may hold one. No
 # file means the switch is off, and the question goes to the human.
-if ! command -v jq >/dev/null 2>&1 && [[ "$payload" =~ \"tool_name\":\ ?\"AskUserQuestion\" ]]; then
+if ! command -v jq >/dev/null 2>&1 && [[ "$payload" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"AskUserQuestion\" ]]; then
   load "$_gate_scripts/autonomy-lib.sh" autonomy_file
-  _gate_cwd_pattern='"cwd": ?"([^"\\]+)"'
+  _gate_cwd_pattern='"cwd"[[:space:]]*:[[:space:]]*"([^"\\]+)"'
   _gate_switch_file=''
   if [[ "$payload" =~ $_gate_cwd_pattern ]]; then
     _gate_switch_file=$(autonomy_file "${BASH_REMATCH[1]}" 2>/dev/null) || _gate_switch_file=''
@@ -373,62 +373,104 @@ sibling_tree() {
 
 # is_protected <word>: rc 0 when the word, a path, resolves into the protected
 # set, or carries a protected spelling when no main checkout resolves (fail
-# closed). A word holding `*`, `?`, `[` or `{` is resolved by protected_glob
-# first. Called by name from gaia_bash_command_writes_target too.
+# closed). A word holding `*`, `?`, `[` or `{` once its quotes and backslashes
+# are removed is resolved by protected_glob first, unless the statement gate set
+# _GAIA_AUTONOMY_WORDS_LITERAL because the shell reads every glob character in
+# that statement quoted. Called by name from gaia_bash_command_writes_target too.
 # shellcheck disable=SC2329 # invoked by name through gaia_autonomy_bash_gate
 is_protected() {
-  local word
+  local word plain
   word=$(gaia_write_target_strip_quotes "${1-}")
-  case "$word" in
-    *[\*\?\[\{]*) ! protected_glob "$word" || return 0 ;;
-  esac
+  plain=${word//[\'\"\\]/}
+  if [ "${_GAIA_AUTONOMY_WORDS_LITERAL:-0}" -ne 1 ]; then
+    case "$plain" in
+      *[\*\?\[\{]*) ! protected_glob "$plain" || return 0 ;;
+    esac
+  fi
   is_protected_path "$word"
 }
 
 # protected_glob <word>: rc 0 when a path the word can expand to, from the
 # session's working directory, is protected, or when the word cannot be
-# expanded here. Bash's dotglob and globstar make the expansion a superset of
-# bash's and zsh's defaults. A brace group, which only the shell may expand
-# (eval would run the word), widens to `*`; a group holding `/` cannot. A `(`
-# (a zsh qualifier, an extglob) and a `**` where bash has no globstar (3.2)
-# cannot be read. A word naming a guarded spelling with no match is refused
-# too: the command may run from another directory (a `cd`), and nothing here
-# shows where.
+# expanded here. Bash's dotglob, globstar and no globskipdots make the
+# expansion a superset of bash's and zsh's defaults. Brace groups are expanded
+# here, never by eval, which would run the word: a group holding a `,` becomes
+# one pattern per alternative, a `..` sequence widens to `*` (its members are
+# letters or digits), and any other group is the literal text the shell leaves
+# it. Past _PROTECTED_GLOB_MAXIMUM_PATTERNS patterns, a `(` (a zsh qualifier,
+# an extglob) and a `**` where bash has no globstar (3.2), the word cannot be
+# read. A pattern naming a guarded spelling with no match is refused too: the
+# command may run from another directory (a `cd`), and nothing here shows where.
+_PROTECTED_GLOB_MAXIMUM_PATTERNS=64
 # shellcheck disable=SC2329 # called by is_protected, itself invoked by name
 protected_glob() {
-  local pattern="$1" group match expanded
+  local pattern content alternative match expanded open=$'\001' close=$'\002'
+  local -a pending patterns
   PROTECTED_HIT="$1"
-  case "$pattern" in *'('* | *')'*) return 0 ;; esac
-  while [[ "$pattern" =~ \{[^{}]*\} ]]; do
-    group=${BASH_REMATCH[0]}
-    case "$group" in */*) return 0 ;; esac
-    pattern=${pattern//"$group"/*}
+  case "$1" in *'('* | *')'*) return 0 ;; esac
+  pending=("$1")
+  patterns=()
+  while [ "${#pending[@]}" -gt 0 ]; do
+    pattern=${pending[${#pending[@]} - 1]}
+    unset "pending[$((${#pending[@]} - 1))]"
+    if [[ "$pattern" =~ ^(.*)\{([^{}]*)\}(.*)$ ]]; then
+      content=${BASH_REMATCH[2]}
+      case "$content" in
+        *,*)
+          while :; do
+            alternative=${content%%,*}
+            pending[${#pending[@]}]="${BASH_REMATCH[1]}$alternative${BASH_REMATCH[3]}"
+            [ "$alternative" != "$content" ] || break
+            content=${content#*,}
+          done
+          ;;
+        *..*) pending[${#pending[@]}]="${BASH_REMATCH[1]}*${BASH_REMATCH[3]}" ;;
+        *) pending[${#pending[@]}]="${BASH_REMATCH[1]}$open$content$close${BASH_REMATCH[3]}" ;;
+      esac
+      [ $((${#pending[@]} + ${#patterns[@]})) -le "$_PROTECTED_GLOB_MAXIMUM_PATTERNS" ] || return 0
+    else
+      pattern=${pattern//$open/\{}
+      patterns[${#patterns[@]}]=${pattern//$close/\}}
+    fi
   done
+  # Each match prints as `1<path>`, each pattern with no match as `0<pattern>`.
   expanded=$(
     cd -- "$cwd" 2>/dev/null || exit 1
     shopt -s dotglob nullglob
-    # The pattern's leading `(`: bash 3.2 otherwise reads its `)` as the end of
-    # this substitution.
-    case "$pattern" in (*'**'*) shopt -s globstar 2>/dev/null || exit 1 ;; esac
+    shopt -u globskipdots 2>/dev/null
     set +f
     IFS=''
-    # shellcheck disable=SC2086 # pathname expansion of the word on purpose
-    for match in $pattern; do printf '%s\n' "$match"; done
+    for pattern in "${patterns[@]}"; do
+      # The pattern's leading `(`: bash 3.2 otherwise reads its `)` as the end
+      # of this substitution.
+      case "$pattern" in (*'**'*) shopt -s globstar 2>/dev/null || exit 1 ;; esac
+      content=''
+      # shellcheck disable=SC2086 # pathname expansion of the word on purpose
+      for match in $pattern; do
+        printf '1%s\n' "$match"
+        content=1
+      done
+      [ -n "$content" ] || printf '0%s\n' "$pattern"
+    done
   ) || return 0
   PROTECTED_HIT=''
-  if [ -z "$expanded" ]; then
-    gaia_autonomy_names_guarded_spelling "$1" || return 1
-    PROTECTED_HIT="$1"
-    return 0
-  fi
   gaia_safe_read_lines "$expanded" || return 0
   for match in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
-    ! is_protected_path "$match" || return 0
+    case "$match" in
+      0*)
+        ! gaia_autonomy_names_guarded_spelling "${match#0}" || {
+          PROTECTED_HIT="${match#0}"
+          return 0
+        }
+        ;;
+      *) ! is_protected_path "${match#1}" || return 0 ;;
+    esac
   done
   return 1
 }
 
-# is_protected_path <path>: is_protected for a word read literally.
+# is_protected_path <path>: is_protected for a word read literally. A directory
+# counts when a file inside it would, so a protected folder cannot go whole.
 is_protected_path() {
   local word="$1" resolved relative
   gaia_autonomy_names_guarded_spelling "$word" || return 1
@@ -437,7 +479,8 @@ is_protected_path() {
   relative=$(autonomy_relative_path "$resolved" "$main_root" "$tree_root" ||
     autonomy_relative_path "$resolved" "$main_root" "$(sibling_tree "$resolved")") || return 1
   protected_globs
-  if autonomy_protected_match "$relative" "$PROTECTED_GLOBS"; then
+  if autonomy_protected_match "$relative" "$PROTECTED_GLOBS" ||
+    { [ -d "$resolved" ] && autonomy_protected_match "${relative%/}/x" "$PROTECTED_GLOBS"; }; then
     PROTECTED_HIT="$relative"
     return 0
   fi

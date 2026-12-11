@@ -90,6 +90,16 @@ WRITE_SPELLING_COMMANDS=(
   '`echo rm` -f .claude/agents/a.md'
   'true; $(true)rm -f .claude/agents/a.md'
   'P=$(echo rm); $P -f .claude/agents/a.md'
+  'timeout 5 \rm -f .claude/agents/a.md'
+  '>/dev/null "rm" -f .claude/agents/a.md'
+  'nice -n 5 "rm" -f .claude/agents/a.md'
+  'sudo -u x \rm -f .claude/agents/a.md'
+  'env -i "rm" -f .claude/agents/a.md'
+  'time -p \rm -f .claude/agents/a.md'
+  'printf x | xargs -0 "rm" -f .claude/agents/a.md'
+  'stdbuf -o0 $(printf r)m -f .claude/agents/a.md'
+  'if false; then :; elif "rm" -f .claude/agents/a.md; then :; fi'
+  'case x in x) "rm" -f .claude/agents/a.md ;; esac'
   "\"sed\" -i '' s/a/b/ CLAUDE.md"
   $'R=".claude/hooks"\nbash <<EOF\nrm "$R/h.sh"\nEOF'
 )
@@ -264,6 +274,12 @@ DENIED_BESIDE_READ_COMMANDS=(
     [ "$status" -eq 2 ]
     [[ "$output" == *"jq is not on PATH"*"end this task"* ]] || return 1
   done
+  echo "case: a payload spaced around its colons is still read as an AskUserQuestion"
+  switch_on
+  payload='{"session_id": "s1", "cwd" : "'"$MAIN"'", "tool_name" : "AskUserQuestion", "tool_input": {"questions": []}}'
+  run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"jq is not on PATH"* ]] || return 1
   rm "$SWITCH"
   for cwd in "$MAIN" "$MAIN/apps" "$WORKTREE"; do
     echo "case: no switch file, so the switch is off and the question is allowed, cwd $cwd"

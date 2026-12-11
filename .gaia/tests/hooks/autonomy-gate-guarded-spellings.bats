@@ -178,7 +178,27 @@ glob_tree() {
   for command in 'rm -f CLAUDE.m?' 'rm -f CLAUDE.[m]d' 'rm -f ?claude/agents/a.md' 'rm -f .c*/agents/a.md' \
     'rm -f .claude/agen*/a.md' 'rm -f .claude/nomatch*/a.md' 'rm -f {CLAUDE,README}.md' 'rm -f *' \
     'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?' \
-    'cp out/x.log CLAUDE.m@(d)?' 'rm -f .claude{/agents,}/a.md'; do
+    'cp out/x.log CLAUDE.m@(d)?' 'rm -f .claude{/agents,}/a.md' 'rm * "$(true)"' \
+    'rm -f {.,x}/CLAUDE.m?' 'rm -f .*/CLAUDE.m?' 'rm -f CLAUDE.(md|x)' 'rm -f CLAUDE.!(x)' \
+    'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
+  done
+}
+
+@test "under autonomy, braces the shell does not expand and glob characters it reads quoted stay literal, while a protected target beside them is refused" {
+  local command
+  glob_tree
+  for command in "find out -name '*.log' -exec rm {} +" "echo '{}' | tee out/x.json" 'xargs -I{} cp {} out/' \
+    "echo '*' | tee out/x.json" 'echo "export * from" > out/x.ts "$(true)"'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
+  done
+  for command in "find out -name '*.log' -exec rm {} + CLAUDE.md" "echo '{}' | tee CLAUDE.md" 'xargs -I{} cp {} .claude/agents/a.md' \
+    "echo '*' | tee CLAUDE.md"; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
