@@ -130,9 +130,9 @@ first_audit_token() {
   if [[ ! "$text" =~ $audit_state_pattern && ! "$text" =~ $expandable_pattern ]]; then
     return 1
   fi
-  # Every read below is fed by process substitution, never a here-string: bash
-  # 3.2 writes one to a temp file, and when that fails nothing is read, which
-  # reads as no audit path.
+  # Every `read` builtin below is fed by process substitution, never a
+  # here-string: bash 3.2 writes one to a temp file, and when that fails nothing
+  # is read, which reads as no audit path.
   read -r -a words < <(printf '%s' "$text" | tr '\n' ' '; echo)
   for word in ${words[@]+"${words[@]}"}; do
     if [[ "$word" =~ $audit_state_pattern || "$word" =~ $expandable_pattern ]]; then
