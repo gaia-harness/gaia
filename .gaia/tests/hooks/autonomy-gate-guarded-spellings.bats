@@ -200,7 +200,7 @@ glob_tree() {
     denied
     [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   done
-  # Nothing literal here points at a protected file, so the expansion alone
+  # No word here names a guarded spelling, so the expansion alone
   # (a variable, a command substitution, a tilde) must be what refuses, as a
   # command to redo and not a park.
   for command in 'rm -f $D/*.log' 'rm -f ${D}/*.log' 'rm -f "$D"/*.log' 'rm -f out/$D*.log' 'rm -f $D/{x,y}.log' \

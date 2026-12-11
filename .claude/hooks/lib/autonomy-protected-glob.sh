@@ -3,14 +3,17 @@
 #
 # The glob and brace reading autonomy-gate.sh's is_protected uses for a word
 # the shell may expand. Sourced by the gate on every arm; it calls the gate's
-# is_protected_path and reads its cwd, and calls
-# gaia_autonomy_names_guarded_spelling (autonomy-guarded-spellings.sh).
+# is_protected_path and reads its cwd and GAIA_HOOK_COMMAND, sets
+# _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate, and calls
+# gaia_safe_read_lines (safe-read.sh) and gaia_autonomy_names_guarded_spelling
+# (autonomy-guarded-spellings.sh).
 # Defines functions and does no work at source time. Bash 3.2 compatible.
 # shellcheck disable=SC2154,SC2034 # cwd is the gate's; PROTECTED_HIT is read by it
 
 # protected_glob <word>: rc 0 when a path the word can expand to, from the
 # session's working directory, is protected, or when the word cannot be
-# expanded here. Bash's dotglob, globstar and no globskipdots make the
+# expanded here (a word an expansion keeps it from reading is the exception
+# below). Bash's dotglob, globstar and no globskipdots make the
 # expansion a superset of bash's and zsh's defaults. Brace groups are expanded
 # here, never by eval, which would run the word: a group holding a `,` becomes
 # one pattern per alternative, a `..` sequence widens to `*` (its members are
@@ -30,7 +33,8 @@
 # _GAIA_AUTONOMY_UNREAD, so gaia_autonomy_bash_gate refuses the command as
 # unverified instead of parking the run.
 _PROTECTED_GLOB_MAXIMUM_PATTERNS=64
-# The characters after a `$` that start a bash or zsh expansion; before
+# The characters after a `$` this reading takes to start a bash or zsh
+# expansion; before
 # anything else a `$` is literal (a regular expression's anchor), except an
 # unquoted `$'` or `$"`. A brace group holding a blank is not one the shell
 # expands. A `(` after `$`, `<`, `>` or `=` is a substitution, not a group.
@@ -40,7 +44,7 @@ _PROTECTED_GLOB_PATTERN_REGEX='[*?]|\[.*\]|\{[^{}[:space:]]*(,|\.\.)[^{}[:space:
 # `${NAME}`, `${#NAME}` and an array element, dropped before the pattern test.
 _PROTECTED_GLOB_PLAIN_PARAMETER_REGEX='^(.*)\$\{#?[A-Za-z0-9_]+(\[[@*0-9]+\])?\}(.*)$'
 # A `${...}` operator that matches a pattern (`%`, `#`, `/`): that pattern is
-# never globbed, so only a `/` form's replacement, the last group, stays for
+# never globbed, so only a `/` form's replacement stays for
 # the pattern test. A nested `${...}` is left whole.
 _PROTECTED_GLOB_REMOVAL_REGEX='^(.*)\$\{[A-Za-z0-9_]+(\[[@*0-9]+\])?(%|#)[^{}]*\}(.*)$'
 _PROTECTED_GLOB_REPLACEMENT_REGEX='^(.*)\$\{[A-Za-z0-9_]+(\[[@*0-9]+\])?//?[#%]?[^{}/]*(/([^{}]*))?\}(.*)$'
@@ -215,8 +219,9 @@ protected_glob() {
   local -a pending patterns matches unmatched
   local operator_dropped=0
   PROTECTED_HIT="$1"
-  # `$?`, `$*` and `${...}` are dropped before looking for a pattern, so their
-  # own `?`, `*` and braces do not make an expansion a glob.
+  # `$?`, `$*`, a plain `${NAME}` and a `${...}` operator's pattern are dropped
+  # before looking for a pattern, so their own `?`, `*` and braces do not make
+  # an expansion a glob.
   content=${word//'$?'/}
   content=${content//'$*'/}
   while [[ "$content" =~ $_PROTECTED_GLOB_PLAIN_PARAMETER_REGEX ]]; do
@@ -278,7 +283,7 @@ protected_glob() {
       patterns[${#patterns[@]}]=${pattern//$close/\}}
     fi
   done
-  # The tilde rule applies to each pattern, not only to the word.
+  # Checked per pattern: a brace alternative can lead with a `~` (`{~+,x}/a`).
   if [ "$tilde" -eq 1 ]; then
     for pattern in ${patterns[@]+"${patterns[@]}"}; do
       case "$pattern" in
