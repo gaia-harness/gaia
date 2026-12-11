@@ -80,7 +80,7 @@ describe('landing out-of-scope stamp', () => {
     vi.restoreAllMocks();
   });
 
-  test('a path classes key that is not a class refuses with exit 1 and names the rename, not the PR Merge Workflow', () => {
+  test('a path classes key that is not a class refuses with exit 1, prints the resolver refusal and names the rerun, not the PR Merge Workflow', () => {
     const recorded: RecordedCall[] = [];
 
     const landed = land(
