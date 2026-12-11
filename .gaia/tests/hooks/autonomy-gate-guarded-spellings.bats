@@ -201,7 +201,7 @@ glob_tree() {
     [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   done
   # No word here names a guarded spelling, so the expansion alone
-  # (a variable, a command substitution, a tilde) must be what refuses, as a
+  # (a `$` form, a command substitution, a tilde) must be what refuses, as a
   # command to redo and not a park.
   for command in 'rm -f $D/*.log' 'rm -f ${D}/*.log' 'rm -f "$D"/*.log' 'rm -f out/$D*.log' 'rm -f $D/{x,y}.log' \
     'rm -f $(echo out)/*.log' 'rm -f "$(echo out)"/{x,y}.log' 'rm -f `pwd`/out/*.log' \

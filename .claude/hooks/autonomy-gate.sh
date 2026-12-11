@@ -26,9 +26,10 @@
 # SELF-GOVERNING EDITS. Edit, Write, MultiEdit (`file_path`), NotebookEdit
 # (`notebook_path`) and a Bash or Monitor command that writes a path in the
 # protected set (autonomy_protected_globs) are denied with the park command.
-# A Bash or Monitor command stopped at a cap (autonomy-assignments.sh) in which
-# no reading finds a protected write is denied with a retry by Edit or Write
-# instead (deny_unverified).
+# A Bash or Monitor command stopped at a cap (autonomy-assignments.sh), or
+# holding a part it could not read (_GAIA_AUTONOMY_UNREAD), in which no reading
+# finds a protected write is denied with a retry by Edit or Write instead
+# (deny_unverified).
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's

@@ -50,7 +50,7 @@ _PROTECTED_GLOB_REMOVAL_REGEX='^(.*)\$\{[A-Za-z0-9_]+(\[[@*0-9]+\])?(%|#)[^{}]*\
 _PROTECTED_GLOB_REPLACEMENT_REGEX='^(.*)\$\{[A-Za-z0-9_]+(\[[@*0-9]+\])?//?[#%]?[^{}/]*(/([^{}]*))?\}(.*)$'
 _PROTECTED_GLOB_GLOBSTAR_REGEX='(^|/)\*\*+(/|$)'
 # What a blank split leaves of a word that began with a substitution
-# (`"$(cmd)"/x?` arrives as `cmd)/x?`): an unopened `)` running into a path.
+# (`"$(echo out)"/x?` arrives as `out)/x?`): an unopened `)` running into a path.
 _PROTECTED_GLOB_CUT_REGEX='^[^(]*\)+[/.*?{[]'
 
 # protected_glob_follows_substitution <word>: rc 0 when the command holds a
