@@ -32287,7 +32287,7 @@ var uncommittedReason = ({ abandoned }) => {
   if (abandoned?.guard?.kind === "unoffered-machinery") {
     return `the prose fix touches a path no specialist audit was offered for: ${abandoned.guard.why}`;
   }
-  return abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.message}`;
+  return abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.shownReason}`;
 };
 var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps = proseCheckSteps) => {
   let range = firstRange;

@@ -1,11 +1,18 @@
 import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
 import {FixAbandoned} from '../fix-abandoned.js';
+import {runFix} from '../fix.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import {
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 
 const PROMPT = '/machinery/.gaia/audit/prompts/prose-check.md';
 
@@ -148,6 +155,102 @@ describe('runProseCheck', () => {
       'the prose fix touches a path no specialist audit was offered for: x.sh is machinery'
     );
   });
+
+  test('an abandoned fix parks with its public label, never the raw output', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+    const parked = await runProseCheck(context, 'head-1', {
+      runFix: async () => ({
+        abandoned: new FixAbandoned(
+          'commit refused: SECRET-HOOK-OUTPUT /some/path',
+          'commit refused'
+        ),
+        after: 'c0',
+        before: 'c0',
+        heldOut: [],
+        isCommitted: false,
+      }),
+      runGate: noFix,
+    }).then(
+      () => undefined,
+      (error: unknown) => (error as Error).message
+    );
+
+    expect(parked).toBe('the prose fix committed nothing: commit refused');
+    expect(parked).not.toContain('SECRET-HOOK-OUTPUT');
+  });
+
+  test.each([
+    ['git add', 'git add refused'],
+    ['a commit hook', 'commit refused'],
+    ['the fix verifier', 'the fix verifier refused it'],
+  ] as const)(
+    'a fix %s refused parks with its public label, never the raw output',
+    async (source, label) => {
+      const raw = 'SECRET-OUTPUT /private/diverted-file.ts';
+      const world = newWorld({
+        addExit: source === 'git add' ? 128 : 0,
+        commitExit: source === 'a commit hook' ? 1 : 0,
+        verdicts:
+          source === 'the fix verifier' ?
+            [[`undeclared-path: ${raw}`], [`undeclared-path: ${raw}`]]
+          : [],
+      });
+      const effects = worldEffects(world);
+      const {run, runAsync} = effects;
+
+      // The world's refusals print a bare word; these print `raw` instead.
+      effects.run = (command, args, options) => {
+        const result = run(command, args, options);
+        const isRefusedAdd = args.includes('add') && result.exitCode !== 0;
+
+        return isRefusedAdd ? {...result, stderr: raw} : result;
+      };
+
+      effects.runAsync = async (command, args, options) => {
+        const result = await runAsync(command, args, options);
+        const isRefusedCommit =
+          args.includes('commit') && result.exitCode !== 0;
+
+        return isRefusedCommit ? {...result, stderr: raw} : result;
+      };
+
+      const fix = fixer(world, effects, {changes: ['wiki/a.md']});
+      const {call} = scriptedCalls([
+        () => ({
+          structured: {
+            findings: [
+              {
+                criterion: 'brief',
+                file: 'wiki/a.md',
+                fix: 'cut',
+                line: 1,
+                text: 'long',
+              },
+            ],
+          },
+        }),
+        fix,
+        // Only the verifier gets a second fixer attempt.
+        ...(source === 'the fix verifier' ? [fix] : []),
+      ]);
+      const context = flowContext(effects, call);
+
+      const parked = await runProseCheck(context, 'head-0', {
+        runFix,
+        runGate: noFix,
+      }).then(
+        () => undefined,
+        (error: unknown) => (error as Error).message
+      );
+
+      expect(context.state.fixes[0]?.outcome).toContain(raw);
+      expect(parked).toBe(`the prose fix committed nothing: ${label}`);
+    }
+  );
 
   test('a clean answer makes one call and no fix', async () => {
     const {calls, context} = contextAt('head-2', {findings: []});

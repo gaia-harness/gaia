@@ -264,7 +264,7 @@ const uncommittedReason = ({abandoned}: FixOutcome): string => {
 
   return abandoned === undefined ?
       'the prose fix committed nothing'
-    : `the prose fix committed nothing: ${abandoned.message}`;
+    : `the prose fix committed nothing: ${abandoned.shownReason}`;
 };
 
 type ProseLoop = {
