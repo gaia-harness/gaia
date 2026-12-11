@@ -544,6 +544,45 @@ run_settings_row() {
   grep -qF -- 'cannot load lib/hook-payload.sh' <<<"$output" || { echo "case hook-payload-dotenv: no load reason"; return 1; }
 }
 
+# A scratch copy of the hooks whose library hands back an empty view with a zero
+# status, the shape a failed capture produces.
+# bats test_tags=protected
+@test "an empty command view denies a dotenv read rather than allowing it" {
+  local scratch_directory="$BATS_TEST_TMPDIR/empty-view" json
+  mkdir -p "$scratch_directory"
+  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
+  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
+  printf '%s\n' 'gaia_reader_drop_data_heredoc_bodies_set() { GAIA_READER_DATA_VIEW=; return 0; }' \
+    >>"$scratch_directory/lib/reader-operands.sh"
+  json=$(jq -n --arg command 'cat .env.local' '{tool_name: "Bash", tool_input: {command: $command}}')
+  invoke_hook "$json" "$scratch_directory/block-sensitive-read.sh"
+  assert_denied_by_json
+}
+
+# The same empty view over both command tools. `cat README.md` reads nothing
+# protected, so only the empty view can deny it: that row reds if the stub stops
+# taking effect, where the protected paths would still be denied on their own.
+# bats test_tags=protected
+@test "a Bash or Monitor command with an empty command view is denied, so a failed read never allows a dotenv or key-file read" {
+  local scratch_directory="$BATS_TEST_TMPDIR/empty-view" row
+  mkdir -p "$scratch_directory"
+  cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch_directory/lib"
+  cp "$HOOK_ABSOLUTE_PATH" "$scratch_directory/"
+  printf '%s\n' 'gaia_reader_drop_data_heredoc_bodies_set() { GAIA_READER_DATA_VIEW=; return 0; }' \
+    >>"$scratch_directory/lib/reader-operands.sh"
+  local HOOK_ABSOLUTE_PATH="$scratch_directory/block-sensitive-read.sh"
+
+  for row in \
+    "Bash|deny|cat .env.local" \
+    "Bash|deny|cat certs/server.key" \
+    "Bash|deny|cat README.md" \
+    "Monitor|deny|cat .env.local" \
+    "Monitor|deny|cat certs/server.key" \
+    "Monitor|deny|cat README.md"; do
+    run_verdict_row "$row" || return 1
+  done
+}
+
 # --- The sandbox tier the removed Read() rules used to carry ---
 #
 # Read(.env) merged into the OS sandbox boundary, where it reached a subprocess

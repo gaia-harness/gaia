@@ -137,7 +137,7 @@ set -e
 if ! type gaia_reader_operands_collect >/dev/null 2>&1 \
   || ! type gaia_reader_strip_env_prefix_set >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes_set >/dev/null 2>&1 \
-  || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1; then
+  || ! type gaia_reader_drop_data_heredoc_bodies_set >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only a
   # structured deny achieves that. A non-zero exit other than 2 is a NON-BLOCKING
   # error in the PreToolUse contract (`wiki/concepts/Claude Hooks.md`): the tool
@@ -416,9 +416,12 @@ case "$tool_name" in
     command_line="$GAIA_HOOK_COMMAND"
     [[ -n "$command_line" ]] || exit 0
 
-    # Captured rather than piped from a process substitution, whose exit status
-    # nothing reads: a failed drop would leave the loop no input and allow.
-    command_view=$(gaia_reader_drop_data_heredoc_bodies "$command_line") || deny "$DENY_SECRET_READER"
+    # Assigned rather than captured: a pipe that cannot be created reads as empty
+    # and leaves no segments, which would allow. An empty view of a non-empty
+    # command means something failed, so it denies too.
+    gaia_reader_drop_data_heredoc_bodies_set "$command_line" || deny "$DENY_SECRET_READER"
+    command_view=$GAIA_READER_DATA_VIEW
+    [ -n "$command_view" ] || deny "$DENY_SECRET_READER"
     set -f
     IFS=$'|&;()\n'
     # shellcheck disable=SC2206 # split at the separators on purpose

@@ -293,8 +293,10 @@ gaia_reader_strip_env_prefix_set() {
   GAIA_READER_STRIPPED=$rest
 }
 
-# Prints the full command text with the body of each data-only heredoc masked,
-# for the caller to split into segments afterwards. The decision of which body
+# Puts the full command text, with the body of each data-only heredoc masked,
+# into GAIA_READER_DATA_VIEW for the caller to split into segments afterwards. It
+# assigns rather than prints, because a command substitution that cannot be
+# created reads as empty. The decision of which body
 # is data belongs to gaia_verb_arm_view (lib/verb-arming-walk.sh's header lists
 # the conditions; this guard alone passes its `parameter-destination` opt-in)
 # and, for a commit or PR message heredoc, to gaia_message_heredoc_view
@@ -309,15 +311,18 @@ gaia_reader_strip_env_prefix_set() {
 # line that runs that script, is allowed here, since the body is masked as
 # data and the run is a separate command naming only the script's path. The
 # same goes for a subprocess that reads the body back.
-gaia_reader_drop_data_heredoc_bodies() {
+GAIA_READER_DATA_VIEW=''
+
+gaia_reader_drop_data_heredoc_bodies_set() {
   local command_text="$1"
   local library_directory="${BASH_SOURCE[0]%/*}"
   [ "$library_directory" != "${BASH_SOURCE[0]}" ] || library_directory=.
 
+  GAIA_READER_DATA_VIEW=''
   case "$command_text" in
     *'<<'*) ;;
     *)
-      printf '%s\n' "$command_text"
+      GAIA_READER_DATA_VIEW=$command_text
       return 0
       ;;
   esac
@@ -334,11 +339,12 @@ gaia_reader_drop_data_heredoc_bodies() {
     [ -f "$library_directory/verb-arming-walk.sh" ] && . "$library_directory/verb-arming-walk.sh" 2>/dev/null
   fi
   if ! type gaia_verb_arm_view >/dev/null 2>&1; then
-    printf '%s\n' "$command_text"
+    GAIA_READER_DATA_VIEW=$command_text
     return 0
   fi
   gaia_verb_arm_view "$command_text" parameter-destination || return 1
-  printf '%s\n' "$GAIA_VERB_ARM_VIEW"
+  # shellcheck disable=SC2034 # read by the sourcing hook
+  GAIA_READER_DATA_VIEW=$GAIA_VERB_ARM_VIEW
 }
 
 # Dispatch on a token list whose first element is the command word.
