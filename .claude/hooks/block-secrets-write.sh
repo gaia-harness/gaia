@@ -203,6 +203,7 @@ for line in ${content_lines[@]+"${content_lines[@]}"}; do
   case "$line" in *=*) ;; *) continue ;; esac
   candidate_lines=$((candidate_lines + 1))
   if [ "$candidate_lines" -gt "$candidate_line_limit" ]; then
+    # shellcheck disable=SC2016 # backticks quote a literal `=` in the message, not a command substitution
     printf 'BLOCKED: block-secrets-write.sh will not judge a write with more than %s lines that mention a guarded suffix (_TOKEN, _SECRET, _KEY, _PASSWORD) and an `=`. Split the write.\n' "$candidate_line_limit" >&2
     exit 2
   fi
