@@ -145,7 +145,7 @@ describe('runProseCheck', () => {
         runGate: noFix,
       })
     ).rejects.toThrow(
-      'the prose fix touches audit machinery the branch does not change: x.sh is machinery'
+      'the prose fix touches a path no specialist audit was offered for: x.sh is machinery'
     );
   });
 

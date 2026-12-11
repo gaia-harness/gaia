@@ -259,7 +259,7 @@ const uncommittedReason = ({abandoned}: FixOutcome): string => {
   }
 
   if (abandoned?.guard?.kind === 'unoffered-machinery') {
-    return `the prose fix touches audit machinery the branch does not change: ${abandoned.guard.why}`;
+    return `the prose fix touches a path no specialist audit was offered for: ${abandoned.guard.why}`;
   }
 
   return abandoned === undefined ?
