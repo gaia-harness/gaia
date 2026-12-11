@@ -6,6 +6,7 @@
       "summary": "a question only a human can answer",
       "headline": "A run on this pull request has a question only you can answer.",
       "resume": "Answer it in an interactive Claude Code session on this branch.",
+      "detached_resume": "Answer it in an interactive Claude Code session in the tree the Tree: line names.",
       "requires_pr": false,
       "requires_detail": true
     },
