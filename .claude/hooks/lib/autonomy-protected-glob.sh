@@ -11,9 +11,12 @@
 # shellcheck disable=SC2154,SC2034 # cwd is the gate's; PROTECTED_HIT is read by it
 
 # protected_glob <word>: rc 0 when a path the word can expand to, from the
-# session's working directory, is protected, or when the word cannot be
-# expanded here (a word an expansion keeps it from reading is the exception
-# below). Bash's dotglob, globstar and no globskipdots make the
+# session's working directory, is protected, or when the word is past the
+# pattern cap below. A word it cannot expand for another reason (an expansion
+# the shell would run, or a `**` segment bash cannot expand) is rc 0 when it
+# names a guarded spelling, else rc 1 with _GAIA_AUTONOMY_UNREAD set, so
+# gaia_autonomy_bash_gate refuses the command as unverified instead of parking
+# the run. Bash's dotglob, globstar and no globskipdots make the
 # expansion a superset of bash's and zsh's defaults. Brace groups are expanded
 # here, never by eval, which would run the word: a group holding a `,` becomes
 # one pattern per alternative, a `..` sequence widens to `*` (its members are
@@ -22,17 +25,15 @@
 # its operator, to `*`, or to `*` or `*/**/*` when it holds a `/`, a superset
 # of what either shell matches; an unclosed `(` widens to `*` from there on.
 # Past _PROTECTED_GLOB_MAXIMUM_PATTERNS patterns the word cannot be read and is
-# protected. With a `**` path segment where bash has no globstar (3.2) it cannot
-# be read either, and is judged like an unreadable expansion word (below); any
-# other `**` is a `*` to both shells. A pattern naming a guarded spelling with no match is
-# refused too: the command may run from another directory (a `cd`), and nothing
-# here shows where. PROTECTED_HIT is the gate's message path.
+# protected. A pattern with a `**` path segment where bash has no globstar (3.2)
+# is not expanded: the word's other patterns are still checked, and when none is
+# protected the word is judged as unexpandable (above). Any other `**` is a `*`
+# to both shells. A pattern naming a guarded spelling with no match is refused
+# too: the command may run from another directory (a `cd`), and nothing here
+# shows where. PROTECTED_HIT is the gate's message path.
 #
-# A pattern word holding an expansion the shell would run, or cut from a command
-# substitution, cannot be read either. It is protected (rc 0) when it names a
-# guarded spelling; otherwise protected_glob returns 1 and sets
-# _GAIA_AUTONOMY_UNREAD, so gaia_autonomy_bash_gate refuses the command as
-# unverified instead of parking the run.
+# A pattern word cut from a command substitution is judged like one holding an
+# expansion.
 _PROTECTED_GLOB_MAXIMUM_PATTERNS=64
 # The characters after a `$` this reading takes to start a bash or zsh
 # expansion; before anything else this reading takes a `$` as literal (a
@@ -215,7 +216,7 @@ protected_glob() {
   local word="$1" prefix group_regex='^(.*)\(([^()]*)\)#*(.*)$' open_paren='(' close_paren=')'
   local previous_directory=$PWD found unreadable=0 saved_separators
   local dotglob_was_off=0 nullglob_was_off=0 globstar_was_off=0 skipdots_was_on=0 noglob_was_on=0
-  local dollar=0 tilde=0
+  local dollar=0 tilde=0 index
   local -a pending patterns matches unmatched
   local operator_dropped=0
   PROTECTED_HIT="$1"
@@ -311,11 +312,17 @@ protected_glob() {
   set +f
   saved_separators=$IFS
   IFS=''
-  for pattern in ${patterns[@]+"${patterns[@]}"}; do
+  # By index: with IFS empty, bash 3.2 joins `${patterns[@]+"${patterns[@]}"}`
+  # into one word.
+  for ((index = 0; index < ${#patterns[@]}; index++)); do
+    pattern=${patterns[index]}
     if [[ "$pattern" =~ $_PROTECTED_GLOB_GLOBSTAR_REGEX ]] && ! shopt -q globstar 2>/dev/null; then
+      # One unexpandable pattern leaves the others to be judged: a brace
+      # alternative beside it may reach a protected path.
       shopt -s globstar 2>/dev/null || {
         unreadable=1
-        break
+        unmatched[${#unmatched[@]}]="$pattern"
+        continue
       }
       globstar_was_off=1
     fi
@@ -334,10 +341,6 @@ protected_glob() {
   [ "$dotglob_was_off" -eq 0 ] || shopt -u dotglob
   [ "$nullglob_was_off" -eq 0 ] || shopt -u nullglob
   cd -- "$previous_directory" 2>/dev/null || return 0
-  if [ "$unreadable" -ne 0 ]; then
-    protected_glob_unverifiable "$1"
-    return
-  fi
   PROTECTED_HIT=''
   for match in ${unmatched[@]+"${unmatched[@]}"}; do
     ! gaia_autonomy_names_guarded_spelling "$match" || {
@@ -348,5 +351,10 @@ protected_glob() {
   for match in ${matches[@]+"${matches[@]}"}; do
     ! is_protected_path "$match" || return 0
   done
+  if [ "$unreadable" -ne 0 ]; then
+    PROTECTED_HIT="$1"
+    protected_glob_unverifiable "$1"
+    return
+  fi
   return 1
 }
