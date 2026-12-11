@@ -56,7 +56,7 @@
 # Beyond an ordinary path-gate miss, one further case exits 0 silently and it is
 # not an exemption: a payload with no file_path says nothing about whether the
 # call even targets a config, so the path gate cannot fire on it. Every payload
-# that does name a config asks. A payload the shared reader cannot read is
+# that does name a config asks. A payload lib/hook-payload.sh cannot read is
 # refused.
 set -euo pipefail
 

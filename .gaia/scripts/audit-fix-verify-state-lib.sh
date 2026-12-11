@@ -27,7 +27,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder and reaper classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
   '.claude/hooks/lib/jq-availability.sh'      # every hook's fail-closed jq check
-  '.claude/hooks/lib/hook-payload.sh'         # the Bash-path hooks' one-jq payload reader
+  '.claude/hooks/lib/hook-payload.sh'         # the hooks' one-jq payload reader
   '.gaia/scripts/audit-loop-state-lib.sh'     # state schema, locking and line parsing
   '.gaia/scripts/audit-fix-verify.sh'         # this verifier
   '.gaia/scripts/branch-name-lib.sh'          # branch key every state path derives from
