@@ -438,6 +438,16 @@ describe('costSection', () => {
     ).toBe(500);
   });
 
+  test('a stage that rounds to zero seconds keeps its row', () => {
+    expect(
+      costSection(
+        summary({
+          stageTimings: [{endMs: 400, name: 'Security tests', startMs: 0}],
+        })
+      )
+    ).toContain('| Security tests | - | $0.00 | 0m00s |');
+  });
+
   test('a run its calls account for wholly shows no Other or overlap row', () => {
     expect(costSection(summary()).join('\n')).not.toMatch(
       /Other|Parallel overlap/

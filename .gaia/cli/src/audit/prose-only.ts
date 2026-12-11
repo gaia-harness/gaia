@@ -1,6 +1,6 @@
 /**
  * The mechanical proof that a change is prose only: every changed file is
- * Markdown with unchanged frontmatter, or code whose text with comments and
+ * Markdown with unchanged frontmatter and directive comments, or code whose text with comments and
  * meaningless whitespace removed is the same on both sides and whose changed
  * comments carry no directive. MDX holds code, so it is not Markdown here. A
  * proof the scanners cannot give is a refusal, never a pass: a wrong "prose
@@ -143,6 +143,54 @@ const frontmatterOf = (text = ''): string => {
   return [blockAtStart(body), blockAtStart(body.trimStart())].join('\u0000');
 };
 
+// Directive spellings only Markdown tools use.
+const MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b/;
+
+/**
+ * A page's directive comments in order, each keyed by the count of non-blank
+ * lines above it and whether it stands alone on its line, so one that is
+ * deleted or moved past text differs. Directive-only lines are not counted.
+ */
+const markdownDirectiveKeys = (text = ''): string[] => {
+  const lines = text.split('\n');
+  const found = [...text.matchAll(/<!--[\s\S]*?-->/g)].flatMap((match) => {
+    const [comment] = match;
+
+    if (!DIRECTIVE.test(comment) && !MARKDOWN_DIRECTIVE.test(comment)) {
+      return [];
+    }
+
+    const line = text.slice(0, match.index).split('\n').length - 1;
+
+    return [
+      {
+        comment,
+        isAlone: lines[line]?.trim() === comment,
+        line,
+      },
+    ];
+  });
+  const directiveLines = new Set(
+    found.filter(({isAlone}) => isAlone).map(({line}) => line)
+  );
+
+  return found.map(({comment, isAlone, line}) => {
+    const above = lines
+      .slice(0, line)
+      .filter(
+        (candidate, index) =>
+          candidate.trim() !== '' && !directiveLines.has(index)
+      ).length;
+    const below = line + comment.split('\n').length;
+    const gap =
+      isBoundToNextLine(comment, `${isAlone}:`) ?
+        lines.slice(below).findIndex((candidate) => candidate.trim() !== '')
+      : '';
+
+    return [above, isAlone, gap, comment].join('\u0000');
+  });
+};
+
 /** One changed file, as the proof reads it: undefined text is an absent side. */
 export type ProseCandidate = {
   after: string | undefined;
@@ -160,9 +208,16 @@ export const whyNotProse = ({
   file,
 }: ProseCandidate): string | undefined => {
   if (file.endsWith('.md')) {
-    return frontmatterOf(before) === frontmatterOf(after) ?
+    if (frontmatterOf(before) !== frontmatterOf(after)) {
+      return `${file} changes its frontmatter`;
+    }
+
+    return (
+        markdownDirectiveKeys(before).join('\n') ===
+          markdownDirectiveKeys(after).join('\n')
+      ) ?
         undefined
-      : `${file} changes its frontmatter`;
+      : `${file} changes a directive comment`;
   }
 
   // An added or deleted code file is a code change, readable or not.

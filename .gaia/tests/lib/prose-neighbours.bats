@@ -76,6 +76,32 @@ listed() {
   [ "$(jq '.neighbours | length' <<<"$output")" -eq 0 ]
 }
 
+@test "PascalCase names, two-part kebab names and extensionless paths are literals" {
+  write_file src/a.ts 'export class FixAbandoned {}' '// update-gaia runs .githooks/pre-commit'
+  write_file wiki/A.md 'FixAbandoned is thrown.' 'Run update-gaia.' 'See .githooks/pre-commit.'
+  commit base
+  write_file src/a.ts 'export class FixDropped {}'
+  commit rename
+
+  neighbours
+  listed wiki/A.md 1
+  listed wiki/A.md 2
+  listed wiki/A.md 3
+}
+
+@test "only the Unreleased section of CHANGELOG.md is searched" {
+  write_file src/a.ts 'export const readTimeoutSeconds = 1;'
+  write_file CHANGELOG.md '# Changelog' '' '## [Unreleased]' '' '- Adds `readTimeoutSeconds`.' '' '## [1.0.0]' '' '- Had `readTimeoutSeconds`.'
+  commit base
+  write_file src/a.ts 'export const readDeadlineSeconds = 1;'
+  commit rename
+
+  neighbours
+  listed CHANGELOG.md 5
+  listed CHANGELOG.md 9 && return 1
+  true
+}
+
 @test "a literal in more files than --max-df is not counted" {
   write_file src/a.ts 'export const sharedSetting = 1;'
   write_file wiki/One.md 'Uses `sharedSetting`.'

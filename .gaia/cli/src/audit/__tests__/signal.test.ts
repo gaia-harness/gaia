@@ -204,6 +204,14 @@ describe('specialistAuditSignal: changed paths', () => {
     }
   );
 
+  test('a class the shell reader would refuse is a driver error too', () => {
+    const signalFile = JSON.stringify({audited: '**/*.sh', schema: 1});
+
+    expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(
+      `${PATH_CLASSES_FILE} at the merge base is not valid`
+    );
+  });
+
   test('an enforcement path fires whatever the classes say', () => {
     const file = '.claude/hooks/autonomy-gate.sh';
 

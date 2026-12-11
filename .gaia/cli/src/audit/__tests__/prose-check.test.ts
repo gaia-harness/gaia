@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
+import {renderComment} from '../comment.js';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {runFix} from '../fix.js';
 import type {CallResult} from '../model.js';
@@ -187,6 +188,7 @@ describe('runProseCheck', () => {
     ['git add', 'git add refused'],
     ['a commit hook', 'commit refused'],
     ['the fix verifier', 'the fix verifier refused it'],
+    ['a failed git grep', 'the approved wording check could not run'],
   ] as const)(
     'a fix %s refused parks with its public label, never the raw output',
     async (source, label) => {
@@ -200,12 +202,17 @@ describe('runProseCheck', () => {
           : [],
       });
       const effects = worldEffects(world);
-      const {run, runAsync} = effects;
+      const {files, run, runAsync} = effects;
 
       // The world's refusals print a bare word; these print `raw` instead.
       effects.run = (command, args, options) => {
         const result = run(command, args, options);
         const isRefusedAdd = args.includes('add') && result.exitCode !== 0;
+
+        // Exit 1 means no match, so a failure to search is any higher code.
+        if (source === 'a failed git grep' && args.includes('grep')) {
+          return fail(raw, 128);
+        }
 
         return isRefusedAdd ? {...result, stderr: raw} : result;
       };
@@ -237,7 +244,10 @@ describe('runProseCheck', () => {
         // Only the verifier gets a second fixer attempt.
         ...(source === 'the fix verifier' ? [fix] : []),
       ]);
-      const context = flowContext(effects, call);
+      files.set('/audit/approved.md', 'The wording a person approved.\n');
+      const context = flowContext(effects, call, {
+        approvedFile: '/audit/approved.md',
+      });
 
       const parked = await runProseCheck(context, 'head-0', {
         runFix,
@@ -249,6 +259,26 @@ describe('runProseCheck', () => {
 
       expect(context.state.fixes[0]?.outcome).toContain(raw);
       expect(parked).toBe(`the prose fix committed nothing: ${label}`);
+
+      const notes = context.state.findings.flatMap((entry) => entry.notes);
+
+      expect(notes).toEqual([`fix 1 failed: ${label}`]);
+
+      const comment = renderComment({
+        ...context.state,
+        calls: [],
+        head: 'a'.repeat(40),
+        isSpecialistRequested: false,
+        pricedCalls: [],
+        reason: parked ?? '',
+        stoppingFindings: [],
+        verdict: 'parked',
+        wallSeconds: 1,
+      });
+
+      expect(comment).toContain(label);
+      expect(comment).not.toContain('SECRET-OUTPUT');
+      expect(comment).not.toContain('diverted-file');
     }
   );
 

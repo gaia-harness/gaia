@@ -162,13 +162,10 @@ const stageRows = (
     });
   }
 
-  return [...byName].flatMap(([name, {runs, totalMs}]) => {
-    const seconds = Math.round(totalMs / 1000);
-
-    if (seconds === 0) return [];
-
-    return [{label: runs === 1 ? name : `${name} (${runs} runs)`, seconds}];
-  });
+  return [...byName].map(([name, {runs, totalMs}]) => ({
+    label: runs === 1 ? name : `${name} (${runs} runs)`,
+    seconds: Math.round(totalMs / 1000),
+  }));
 };
 
 // The seconds the calls and stages cover together. A call recorded without a
@@ -198,8 +195,8 @@ const signedDuration = (seconds: number): string =>
 
 /**
  * The cost and time table. It reconciles to the headline time: a row per
- * model call, a row per stage that makes no model call, then two rows shown
- * only when not zero. Calls that ran in parallel are each shown whole, so
+ * model call, a row per stage that makes no model call (even at zero
+ * seconds), then two rows shown only when not zero. Calls that ran in parallel are each shown whole, so
  * `Parallel overlap` subtracts the time counted twice; `Other` is the wall
  * time no call or timed stage covers (commits, pushes, setup, publishing).
  */
@@ -216,15 +213,16 @@ export const costSection = (summary: AuditSummary): string[] => {
   const overlap = Math.min(0, coveredSeconds(summary) - rowSeconds);
   const other = Math.max(0, summary.wallSeconds - rowSeconds - overlap);
   const timeRows = [
-    ...stages.map(({label, seconds}) => ({label, seconds})),
-    {label: 'Parallel overlap', seconds: overlap},
-    {label: 'Other', seconds: other},
-  ]
-    .filter(({seconds}) => seconds !== 0)
-    .map(
-      ({label, seconds}) =>
-        `| ${cell(label)} | - | ${money(0)} | ${signedDuration(seconds)} |`
-    );
+    ...stages,
+    // Unlike a stage that ran, a remainder of zero says nothing.
+    ...[
+      {label: 'Parallel overlap', seconds: overlap},
+      {label: 'Other', seconds: other},
+    ].filter(({seconds}) => seconds !== 0),
+  ].map(
+    ({label, seconds}) =>
+      `| ${cell(label)} | - | ${money(0)} | ${signedDuration(seconds)} |`
+  );
   const rows = [...callRows, ...timeRows];
 
   return [

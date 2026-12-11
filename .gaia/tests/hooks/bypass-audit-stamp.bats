@@ -335,9 +335,10 @@ uat_004_fixture() {
   git -C "$REPO" checkout --quiet main
   mkdir -p "$REPO/.github/workflows"
   printf 'name: Code Review Audit\non: pull_request\n' > "$REPO/.github/workflows/code-review-audit.yml"
+  mkdir -p "$REPO/.gaia"
+  printf '# retired audit configuration\n' > "$REPO/.gaia/audit-ci.yml"
   [ -z "$1" ] || printf 'default_mode: %s\n' "$1" >> "$REPO/.gaia/audit-ci.yml"
-  git -C "$REPO" add .github/workflows/code-review-audit.yml
-  [ -z "$1" ] || git -C "$REPO" add .gaia/audit-ci.yml
+  git -C "$REPO" add .github/workflows/code-review-audit.yml .gaia/audit-ci.yml
   git -C "$REPO" commit --quiet -m "stale audit lane"
   git -C "$REPO" push --quiet origin main
   git -C "$REPO" checkout --quiet -B feature main
@@ -353,6 +354,7 @@ uat_004_fixture() {
     row_fixture "fixture-$label" || { echo "case $label: fixture failed"; return 1; }
     uat_004_fixture "$default_mode"
     if [ -z "$default_mode" ]; then
+      [ -f "$REPO/.gaia/audit-ci.yml" ] || { echo "case $label: legacy file missing"; return 1; }
       grep -q 'default_mode' "$REPO/.gaia/audit-ci.yml" && { echo "case $label: default_mode present"; return 1; }
     else
       grep -qx "default_mode: $default_mode" "$REPO/.gaia/audit-ci.yml" || { echo "case $label: default_mode missing"; return 1; }

@@ -445,6 +445,34 @@ describe('whyNotProse: changes that are not', () => {
     }
   );
 
+  test.each([
+    [
+      'a maintainer-only end marker moved past the next paragraph',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\n\nB.\n',
+      '<!-- gaia:maintainer-only:start -->\nA.\n\nB.\n<!-- gaia:maintainer-only:end -->\n',
+    ],
+    ['a deleted marker', 'A.\n<!-- gaia:maintainer-only:end -->\n', 'A.\n'],
+    [
+      'a next-line directive moved away from its line',
+      '<!-- prettier-ignore -->\n|a|\n',
+      '<!-- prettier-ignore -->\n\n|a|\n',
+    ],
+  ])('a Markdown directive change is refused: %s', (_kind, before, after) => {
+    expect(proven('wiki/a.md', before, after)).toBe(
+      'wiki/a.md changes a directive comment'
+    );
+  });
+
+  test('a sentence reworded beside unmoved markers is prose only', () => {
+    expect(
+      proven(
+        'wiki/a.md',
+        '<!-- gaia:maintainer-only:start -->\nOld.\n<!-- gaia:maintainer-only:end -->\n',
+        '<!-- gaia:maintainer-only:start -->\nNew.\n<!-- gaia:maintainer-only:end -->\n'
+      )
+    ).toBeUndefined();
+  });
+
   test('an added or deleted file is never prose only', () => {
     expect(
       whyNotProse({

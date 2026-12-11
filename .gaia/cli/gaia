@@ -30525,7 +30525,13 @@ var LEGACY_SIGNAL_FILES = [
 ];
 var globs = external_exports.array(external_exports.string().min(1)).optional();
 var pathClassesSchema = external_exports.object({
+  app: globs,
+  audited: globs,
+  lightHardFull: globs,
+  maintainerAudited: globs,
   maintainerSpecialist: globs,
+  outOfScope: globs,
+  releaseSkip: globs,
   schema: external_exports.literal(1),
   specialist: globs
 });
@@ -31098,6 +31104,35 @@ var frontmatterOf = (text = "") => {
   const body = text.codePointAt(0) === 65279 ? text.slice(1) : text;
   return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
 };
+var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b/;
+var markdownDirectiveKeys = (text = "") => {
+  const lines2 = text.split("\n");
+  const found = [...text.matchAll(/<!--[\s\S]*?-->/g)].flatMap((match) => {
+    const [comment] = match;
+    if (!DIRECTIVE.test(comment) && !MARKDOWN_DIRECTIVE.test(comment)) {
+      return [];
+    }
+    const line = text.slice(0, match.index).split("\n").length - 1;
+    return [
+      {
+        comment,
+        isAlone: lines2[line]?.trim() === comment,
+        line
+      }
+    ];
+  });
+  const directiveLines = new Set(
+    found.filter(({ isAlone }) => isAlone).map(({ line }) => line)
+  );
+  return found.map(({ comment, isAlone, line }) => {
+    const above = lines2.slice(0, line).filter(
+      (candidate2, index) => candidate2.trim() !== "" && !directiveLines.has(index)
+    ).length;
+    const below = line + comment.split("\n").length;
+    const gap = isBoundToNextLine(comment, `${isAlone}:`) ? lines2.slice(below).findIndex((candidate2) => candidate2.trim() !== "") : "";
+    return [above, isAlone, gap, comment].join("\0");
+  });
+};
 var whyNotProse = ({
   after,
   before,
@@ -31105,7 +31140,10 @@ var whyNotProse = ({
   file: file2
 }) => {
   if (file2.endsWith(".md")) {
-    return frontmatterOf(before) === frontmatterOf(after) ? void 0 : `${file2} changes its frontmatter`;
+    if (frontmatterOf(before) !== frontmatterOf(after)) {
+      return `${file2} changes its frontmatter`;
+    }
+    return markdownDirectiveKeys(before).join("\n") === markdownDirectiveKeys(after).join("\n") ? void 0 : `${file2} changes a directive comment`;
   }
   if (before === void 0 || after === void 0) {
     return `${file2} is added or deleted`;
@@ -31230,7 +31268,10 @@ var filesHolding = (context, line, { holds, patterns }) => {
   );
   if (found.exitCode === 1) return [];
   if (found.exitCode !== 0) {
-    throw new Error(`git grep failed: ${found.stderr.trim()}`);
+    throw new FixAbandoned(
+      `git grep failed: ${found.stderr.trim()}`,
+      "the approved wording check could not run"
+    );
   }
   return splitZStream(found.stdout).map((entry) => entry.replace(/^HEAD:/, "")).filter((file2) => holds(showAt(context, "HEAD", file2) ?? "", line));
 };
@@ -31341,10 +31382,11 @@ var unofferedMachineryCheck = (context) => {
   if (offered === void 0) {
     return unofferedMachinery("the offered paths could not be read");
   }
-  const isSignalPath = signalPathMatcher(
-    context,
-    tryReadEnforcementPaths(context)
-  );
+  const enforcementPaths = tryReadEnforcementPaths(context);
+  if (enforcementPaths === void 0) {
+    return unofferedMachinery("the enforcement list could not be read");
+  }
+  const isSignalPath = signalPathMatcher(context, enforcementPaths);
   const file2 = paths.find(
     (candidate2) => isSignalPath(candidate2) && !offered.includes(candidate2)
   );
@@ -32174,7 +32216,7 @@ var recordPartialNeighbours = (context, kind, summary) => {
   if (leftovers.some((leftover) => leftover.class === `audit-${kind}`)) return;
   leftovers.push({ class: `audit-${kind}`, line: 0, path: "-", summary });
 };
-var writeNeighbours = (context, range, step) => {
+var writeNeighbours = async (context, range, step) => {
   const file2 = path27.join(context.auditFolder, `${step}-neighbours.json`);
   const lister = path27.join(
     context.machineryRoot,
@@ -32189,20 +32231,24 @@ var writeNeighbours = (context, range, step) => {
     );
     return file2;
   }
-  const listed = context.effects.run(
-    "node",
-    [
-      lister,
-      "--root",
-      context.root,
-      "--range",
-      range,
-      "--max-df",
-      NEIGHBOURS_MAXIMUM_FILES,
-      "--max-lines",
-      NEIGHBOURS_MAXIMUM_LINES
-    ],
-    { timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS }
+  const listed = await timeStage(
+    context,
+    "Prose neighbours",
+    () => context.effects.run(
+      "node",
+      [
+        lister,
+        "--root",
+        context.root,
+        "--range",
+        range,
+        "--max-df",
+        NEIGHBOURS_MAXIMUM_FILES,
+        "--max-lines",
+        NEIGHBOURS_MAXIMUM_LINES
+      ],
+      { timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS }
+    )
   );
   if (listed.exitCode !== 0) {
     logEvent(context, {
@@ -32245,7 +32291,7 @@ var check2 = async (context, range, step) => {
     unchecked(context, why);
     throw park(`the prose check ${why}`);
   }
-  const neighboursFile = writeNeighbours(context, range, step);
+  const neighboursFile = await writeNeighbours(context, range, step);
   const result = await callStep(context, {
     jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
     kind: "prose-check",
@@ -34187,11 +34233,10 @@ var stageRows = (summary) => {
       totalMs: entry.totalMs + endMs - startMs
     });
   }
-  return [...byName2].flatMap(([name, { runs, totalMs }]) => {
-    const seconds = Math.round(totalMs / 1e3);
-    if (seconds === 0) return [];
-    return [{ label: runs === 1 ? name : `${name} (${runs} runs)`, seconds }];
-  });
+  return [...byName2].map(([name, { runs, totalMs }]) => ({
+    label: runs === 1 ? name : `${name} (${runs} runs)`,
+    seconds: Math.round(totalMs / 1e3)
+  }));
 };
 var coveredSeconds = (summary) => {
   const intervals = (summary.stageTimings ?? []).map(
@@ -34221,10 +34266,13 @@ var costSection = (summary) => {
   const overlap = Math.min(0, coveredSeconds(summary) - rowSeconds);
   const other = Math.max(0, summary.wallSeconds - rowSeconds - overlap);
   const timeRows = [
-    ...stages.map(({ label, seconds }) => ({ label, seconds })),
-    { label: "Parallel overlap", seconds: overlap },
-    { label: "Other", seconds: other }
-  ].filter(({ seconds }) => seconds !== 0).map(
+    ...stages,
+    // Unlike a stage that ran, a remainder of zero says nothing.
+    ...[
+      { label: "Parallel overlap", seconds: overlap },
+      { label: "Other", seconds: other }
+    ].filter(({ seconds }) => seconds !== 0)
+  ].map(
     ({ label, seconds }) => `| ${cell(label)} | - | ${money(0)} | ${signedDuration(seconds)} |`
   );
   const rows = [...callRows, ...timeRows];

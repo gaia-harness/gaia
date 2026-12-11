@@ -25,8 +25,16 @@ export const LEGACY_SIGNAL_FILES = [
 const globs = z.array(z.string().min(1)).optional();
 
 // The release strips the `maintainer*` keys, which name GAIA's own source.
+// Every class the shell reader (`audit-scope.sh`) refuses when malformed is
+// checked here too, so the preflight refuses before any model call.
 const pathClassesSchema = z.object({
+  app: globs,
+  audited: globs,
+  lightHardFull: globs,
+  maintainerAudited: globs,
   maintainerSpecialist: globs,
+  outOfScope: globs,
+  releaseSkip: globs,
   schema: z.literal(1),
   specialist: globs,
 });

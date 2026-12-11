@@ -112,8 +112,12 @@ const filesHolding = (
   // Exit 1 is "no match".
   if (found.exitCode === 1) return [];
 
+  // The stderr stays in the local record: the shown reason is published.
   if (found.exitCode !== 0) {
-    throw new Error(`git grep failed: ${found.stderr.trim()}`);
+    throw new FixAbandoned(
+      `git grep failed: ${found.stderr.trim()}`,
+      'the approved wording check could not run'
+    );
   }
 
   return splitZStream(found.stdout)
@@ -302,10 +306,14 @@ const unofferedMachineryCheck: FixTreeCheck = (context) => {
     return unofferedMachinery('the offered paths could not be read');
   }
 
-  const isSignalPath = signalPathMatcher(
-    context,
-    tryReadEnforcementPaths(context)
-  );
+  const enforcementPaths = tryReadEnforcementPaths(context);
+
+  // The signal fires on an unread list, so no path can be cleared against it.
+  if (enforcementPaths === undefined) {
+    return unofferedMachinery('the enforcement list could not be read');
+  }
+
+  const isSignalPath = signalPathMatcher(context, enforcementPaths);
   const file = paths.find(
     (candidate) => isSignalPath(candidate) && !offered.includes(candidate)
   );

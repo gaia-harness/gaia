@@ -300,7 +300,11 @@ const runLaterFix = async (
   flow: FlowContext,
   label: string,
   edit: () => void,
-  signalPaths: {enforced?: string[]; specialist?: string[]} = {},
+  signalPaths: {
+    enforced?: string[];
+    isListUnread?: boolean;
+    specialist?: string[];
+  } = {},
   findings: readonly Finding[] = [finding()]
 ): Promise<{
   commits: string[];
@@ -320,12 +324,17 @@ const runLaterFix = async (
   const effects: Effects = {
     ...scripted,
     readFile: (file) => scripted.files.get(file) ?? realEffects.readFile(file),
-    run: (command, args, options) =>
-      (isRealGit(command, args) ? realEffects : scripted).run(
+    run: (command, args, options) => {
+      const result = (isRealGit(command, args) ? realEffects : scripted).run(
         command,
         args,
         options
-      ),
+      );
+
+      return signalPaths.isListUnread && args[2] === 'enforcement-paths' ?
+          {...result, exitCode: 1}
+        : result;
+    },
     runAsync: async (command, args, options) => {
       const argv = argvOf({args, command});
 
@@ -753,6 +762,26 @@ describe('proseOnlyCheck', () => {
       });
     }
   );
+
+  test('a default audit abandons and parks a fix made after the signal when the enforcement list cannot be read', async () => {
+    const flow = driverChanged({isUncommitted: false});
+
+    // The edited file is on no signal path, so only the unread list refuses it.
+    await expect(
+      runLaterFix(
+        flow,
+        'ci',
+        () => {
+          write('src/a.ts', 'export const a = 2; // one\n');
+        },
+        {isListUnread: true}
+      )
+    ).resolves.toEqual({
+      commits: [],
+      parked: expect.stringContaining('the enforcement list could not be read'),
+      refusal: 'unoffered-machinery',
+    });
+  });
 
   test.each([
     ['its only finding is a security finding', [{isSecurity: true}]],

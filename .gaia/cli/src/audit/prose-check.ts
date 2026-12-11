@@ -13,7 +13,7 @@ import {runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {callStep, gitText, parseJson} from './step-helpers.js';
 
 const proseOutputSchema = z.object({
@@ -104,11 +104,11 @@ const recordPartialNeighbours = (
  * whose answer is not a whole list, parks: a check without the neighbours it
  * should read would pass prose that contradicts them.
  */
-const writeNeighbours = (
+const writeNeighbours = async (
   context: FlowContext,
   range: string,
   step: string
-): string => {
+): Promise<string> => {
   const file = path.join(context.auditFolder, `${step}-neighbours.json`);
   const lister = path.join(
     context.machineryRoot,
@@ -126,20 +126,22 @@ const writeNeighbours = (
     return file;
   }
 
-  const listed = context.effects.run(
-    'node',
-    [
-      lister,
-      '--root',
-      context.root,
-      '--range',
-      range,
-      '--max-df',
-      NEIGHBOURS_MAXIMUM_FILES,
-      '--max-lines',
-      NEIGHBOURS_MAXIMUM_LINES,
-    ],
-    {timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS}
+  const listed = await timeStage(context, 'Prose neighbours', () =>
+    context.effects.run(
+      'node',
+      [
+        lister,
+        '--root',
+        context.root,
+        '--range',
+        range,
+        '--max-df',
+        NEIGHBOURS_MAXIMUM_FILES,
+        '--max-lines',
+        NEIGHBOURS_MAXIMUM_LINES,
+      ],
+      {timeoutSeconds: NEIGHBOURS_TIMEOUT_SECONDS}
+    )
   );
 
   if (listed.exitCode !== 0) {
@@ -208,7 +210,7 @@ const check = async (
     throw park(`the prose check ${why}`);
   }
 
-  const neighboursFile = writeNeighbours(context, range, step);
+  const neighboursFile = await writeNeighbours(context, range, step);
   const result = await callStep(context, {
     jsonSchema: PROSE_CHECK_OUTPUT_SCHEMA,
     kind: 'prose-check',

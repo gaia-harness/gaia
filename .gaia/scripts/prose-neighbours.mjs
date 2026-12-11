@@ -25,7 +25,8 @@
 // A neighbour is a line of a tracked Markdown or text file, the comment part
 // of a code line (after `#`, `//`, `/*`, `*` or `<!--`), or a line of help
 // text, matched as a whole word (`git grep -w`; macOS `git grep -E` has no
-// `\b`). Lines the range adds are not neighbours. `helpLinesOf` in
+// `\b`). Lines the range adds are not neighbours, and of CHANGELOG.md only the
+// `## [Unreleased]` section is searched. `helpLinesOf` in
 // cleanse/cross-file-blocks.mjs says which lines are help text.
 //
 // stdout (exit 0), one JSON object:
@@ -55,9 +56,12 @@ const MAXIMUM_TIMEOUT_SECONDS = 3600;
 const MAXIMUM_STDERR_LENGTH = 64 * 1024;
 // Shorter tokens are mostly ordinary words and short identifiers.
 const MINIMUM_LITERAL_LENGTH = 4;
+// A change log's released sections are history; its Unreleased one describes
+// current behavior, so only that section is searched.
+const CHANGELOG_FILE = 'CHANGELOG.md';
+const UNRELEASED_HEADING = /^## \[Unreleased\]/i;
 // History ledgers and generated files, never prose a change makes stale.
 const EXCLUDED_PATHSPECS = [
-  ':!CHANGELOG.md',
   ':!wiki/meta/**',
   // Both CLI bundles; the glob avoids naming the maintainer one, which no
   // adopter tree has.
@@ -71,14 +75,19 @@ const PROSE_FILE = /\.(md|mdx|txt)$/;
 const TOKEN_PATTERNS = [
   // Repo paths with an extension.
   /(?:[\w.@-]+\/)+[\w.@-]+\.[A-Za-z]{1,5}\b/g,
+  // Repo paths without one: under a dot folder, or two or more folders deep.
+  // A lone `and/or` is neither.
+  /(?<![\w./-])(?:\.[\w@-]+\/[\w.@/-]*[\w@/-]|(?:[\w@-][\w.@-]*\/){2,}(?:[\w.@-]*[\w@-])?)/g,
+  // PascalCase names of two or more words: classes, components, types.
+  /\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\b/g,
   // Long flags.
   /(?<![\w-])--[a-z][a-z0-9-]{2,}/g,
   // camelCase names.
   /\b[a-z]+[A-Z][A-Za-z0-9]*\b/g,
   // snake_case and SCREAMING_CASE names.
   /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g,
-  // kebab-case names of three or more parts: script and command names.
-  /\b[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}\b/g,
+  // kebab-case names: script and command names.
+  /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+\b/g,
   // A number with its unit, as spelled: the form `git grep` has to match.
   /(?<![\w.#])\d+(?:\.\d+)?\s?(?:lines?|words?|tokens?|characters?|days?|hours?|h|minutes?|seconds?|ms|s|files?|bytes?|rounds?|attempts?|items?|pages?|steps?|times)\b/g,
   // A bare number of two or more digits; a single digit names nothing.
@@ -344,6 +353,23 @@ const main = async () => {
     }
     return helpByFile.get(file).has(lineNumber);
   };
+  let unreleased;
+  // The 1-based lines under the Unreleased heading, up to the next release.
+  const isReleasedHistory = (lineNumber) => {
+    if (unreleased === undefined) {
+      let lines = [];
+      try {
+        lines = readFileSync(path.join(options.root, CHANGELOG_FILE), 'utf8').split('\n');
+      } catch (error) {
+        if (error.code !== 'ENOENT') readFailure = `cannot read ${CHANGELOG_FILE}: ${error.message}`;
+      }
+      const start = lines.findIndex((line) => UNRELEASED_HEADING.test(line));
+      const next = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+      unreleased =
+        start === -1 ? {from: 0, to: 0} : {from: start + 1, to: next === -1 ? lines.length : next};
+    }
+    return lineNumber <= unreleased.from || lineNumber > unreleased.to;
+  };
   const candidates = [];
   const filesByLiteral = new Map([...literals].map((literal) => [literal, new Set()]));
   const readRow = (row) => {
@@ -351,6 +377,7 @@ const main = async () => {
     if (rest.length === 0) return;
     const text = rest.join('\0');
     if (addedAt.has(`${file}:${lineNumber}`)) return;
+    if (file === CHANGELOG_FILE && isReleasedHistory(Number(lineNumber))) return;
     const comment = proseOf(file, text);
     let named = comment === undefined ? [] : namedIn(comment);
     // Read only when the comment part names nothing, so a file is opened once
