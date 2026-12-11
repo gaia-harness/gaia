@@ -1,11 +1,11 @@
 /**
  * The one file the requirement distiller reads: captures, closing issues and
  * the PR description, capped to fit its window. A read check closes each
- * section and recurs after every READ_CHECK_INTERVAL characters, and an end
- * marker closes the file: a distiller that skips a stretch of the input misses
- * a check it must echo. The checks are plain lines, so a search can collect
- * them without the text between: they catch a skipped middle, never force a
- * read.
+ * section and recurs after every READ_CHECK_INTERVAL characters or
+ * READ_CHECK_LINES lines, and an end marker closes the file: a distiller that
+ * skips a Read page of the input misses a check it must echo. The checks are
+ * plain lines, so a search can collect them without the text between: they
+ * catch a skipped middle, never force a read.
  */
 import {createHash} from 'node:crypto';
 import type {CaptureKind} from './state.js';
@@ -31,11 +31,24 @@ export type PullRequestContext = {
 const INPUT_TOKEN_CAP = 150_000;
 const CHARACTERS_PER_TOKEN = 4;
 
-// A check follows the line that brings a run to this many characters, well
-// under one Read page by tokens (about 25,000), so a skipped page of ordinary
-// text skips a check. A page of very short lines (the 2,000-line cap) can hold
-// fewer characters than this, so skipping one may skip no check.
+// A check follows the line that brings a run to this many characters or lines.
+// A Read page ends at about 25,000 tokens or 2,000 lines, whichever comes
+// first, so each limit sits well under its own: a skipped page of ordinary
+// text or of very short lines skips a check.
 const READ_CHECK_INTERVAL = 20_000;
+const READ_CHECK_LINES = 1000;
+
+// A longer line is split into pieces of at most this many code points, so one
+// line never spans a page with no check inside it.
+const LINE_PIECE = new RegExp(
+  String.raw`[\s\S]{1,${READ_CHECK_INTERVAL}}`,
+  'gu'
+);
+
+const splitLongLine = (line: string): string[] =>
+  line === '' ?
+    [line]
+  : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
 
 // One read check line and the blank line after it: `READ-CHECK-<n>-` and 12
 // hex digits, the index counted at four digits.
@@ -60,15 +73,21 @@ export const capRows = (
   let used = 0;
 
   for (const row of rows.toReversed()) {
+    // Splitting a long line adds one newline, and one line, per piece.
+    const splits = Math.floor(row.text.length / READ_CHECK_INTERVAL);
     const characters =
       row.text.length +
       row.kind.length +
       row.ts.length +
-      ROW_FRAMING_CHARACTERS;
+      ROW_FRAMING_CHARACTERS +
+      splits;
+    // The text's own lines, the header and the two blank lines around it.
+    const lines = row.text.split('\n').length + 3 + splits;
+    const checks = Math.ceil(
+      characters / READ_CHECK_INTERVAL + lines / READ_CHECK_LINES
+    );
 
-    used +=
-      characters +
-      Math.ceil(characters / READ_CHECK_INTERVAL) * READ_CHECK_CHARACTERS;
+    used += characters + checks * READ_CHECK_CHARACTERS;
     if (used > budget) break;
     kept.unshift(row);
   }
@@ -142,18 +161,27 @@ export const renderDistillerInput = (
   };
 
   for (const section of sections) {
-    let sinceCheck = 0;
+    let charactersSinceCheck = 0;
+    let linesSinceCheck = 0;
+    const sectionLines = section.flatMap((entry) =>
+      entry.split('\n').flatMap((line) => splitLongLine(line))
+    );
 
-    for (const line of section.flatMap((entry) => entry.split('\n'))) {
+    for (const line of sectionLines) {
       lines.push(line);
-      sinceCheck += line.length + 1;
+      charactersSinceCheck += line.length + 1;
+      linesSinceCheck += 1;
 
-      if (sinceCheck >= READ_CHECK_INTERVAL) {
+      if (
+        charactersSinceCheck >= READ_CHECK_INTERVAL ||
+        linesSinceCheck >= READ_CHECK_LINES
+      ) {
         addCheck();
-        sinceCheck = 0;
+        charactersSinceCheck = 0;
+        linesSinceCheck = 0;
       }
     }
-    if (sinceCheck > 0) addCheck();
+    if (linesSinceCheck > 0) addCheck();
   }
 
   const body = lines.join('\n');

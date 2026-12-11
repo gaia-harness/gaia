@@ -344,7 +344,8 @@ const runLaterFix = async (
     isListUnread?: boolean;
     specialist?: string[];
   } = {},
-  findings: readonly Finding[] = [finding()]
+  findings: readonly Finding[] = [finding()],
+  onEvents?: (events: string) => void
 ): Promise<{
   commits: string[];
   parked: string | undefined;
@@ -411,6 +412,8 @@ const runLaterFix = async (
     refusal = 'unoffered-machinery';
     parked = error.message;
   }
+
+  onEvents?.(scripted.files.get(`${flow.auditFolder}/events.jsonl`) ?? '');
 
   return {
     commits: realEffects
@@ -677,6 +680,7 @@ describe('the tree checks', () => {
     async (_kind, overrides) => {
       commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
       const flow = driverChanged({isUncommitted: false});
+      let events = '';
 
       const result = await runLaterFix(
         flow,
@@ -685,9 +689,16 @@ describe('the tree checks', () => {
           write(OTHER_MACHINERY_SCRIPT, 'echo two\n');
         },
         {},
-        overrides.map((override) => finding(override))
+        overrides.map((override) => finding(override)),
+        (written) => {
+          events = written;
+        }
       );
 
+      // The path was there to leak: the local record names it.
+      expect(
+        events.split('\n').find((line) => line.includes('"fix-abandoned"'))
+      ).toContain(OTHER_MACHINERY_SCRIPT);
       expect(result.commits).toEqual([]);
       expect(result.parked).toContain('no specialist audit was offered for');
       expect(result.parked).not.toContain(

@@ -28,7 +28,7 @@ The order matters because every script step here (the verification, the checks) 
 
 ## Run the audit
 
-The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits for CI and publishes one verdict ([[Audit Driver]]). Two kinds of pull request run no audit, because the merge hook clears them with no record and posts their `GAIA-Audit` stamp itself ([[#The bypass stamp]]):
+The audit is one command, `gaia audit run`, which reviews, fixes, gates, waits for CI and publishes one verdict ([[Audit Driver]]). Two kinds of pull request need no audit, because the merge hook clears them with no record and posts their `GAIA-Audit` stamp itself ([[#The bypass stamp]]):
 
 - **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` prints no label ([[Code Audit Team#Labels]]): every changed path is outside audit scope. The resolver lists changed files without rename detection, so a rename counts both its old and its new path. The merge hook re-classifies by the merge base's `.gaia/audit/path-classes.json` and the two owners it reads ([[Code Audit Team#Path classes]]), so a branch's own edit to any of them never moves its change out of scope; such a pull request runs the audit.
 - **A `chore(deps)` manifest-only bump**: the resolver prints no label or exactly `app`, the title is `chore(deps):` or `chore(deps-dev):`, and the change is confined to a dependency manifest (`.gaia/scripts/chore-deps-skip.sh`).
@@ -143,7 +143,7 @@ Two steps come first, in this order. Any commit either makes moves the head, so 
    Empty output clears the step. A `pending` row has not concluded yet: wait for it with `gh pr checks <N> --watch` rather than merging past it. That wait ends once every check concludes, so it cannot spin on a conflict the way a hand-rolled loop can, and `.claude/hooks/block-handrolled-pr-poll.sh` denies such a loop; a conflict still surfaces in the merge wait below. For every other row, either fix what the check flagged on this branch (a new commit moves HEAD, so the audit must cover it again), or record it in the PR body under `## Red advisory checks at merge`, one line per check naming it and why it stays red. Keep the checks advisory: `.github/workflows/shipped-surface-leak-check.yml` states the leak check must not become a required context.
 <!-- gaia:maintainer-only:end -->
 
-Once `gaia audit run` has ended `audit clean` on the current head, or the PR is one the merge hook bypasses, run `gh pr merge`. The hook allows the call, and for a bypassed PR posts its stamp first.
+Once `gaia audit run` has ended `audit clean` on the current head, or the PR is one the merge hook bypasses, run `gh pr merge`. The hook allows the call, and for a bypassed PR with no driver record posts its stamp first; a bypassed PR cleared by the driver's clean record gets the driver's status instead of the hook's stamp.
 
 **An unattended run merges only when the human allowed it.** While the autonomy switch is live, `pr-merge-audit-check.sh` reads its `may_merge` before the record check. With `may_merge` not `true` it denies every `gh pr merge`, `--auto` included, and the run parks with `autonomy-park.sh --reason merge-ready --pr <n>`, leaving the audited PR for the human. With `may_merge` `true` the record check decides as above, and each merge it allows goes to the decision log first. The switch is checkout-wide, so a human who wants to merge while it is live merges outside Claude or turns it off.
 

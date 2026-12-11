@@ -581,6 +581,15 @@ EOF
   true
 }
 
+@test "audit_scope_init accepts a \$comment key and a _-prefixed key as notes" {
+  local fixture="$BATS_TEST_TMPDIR/notes"
+  write_fixture_classes "$fixture" '{"schema": 1, "$comment": "x", "_note": 1, "outOfScope": ["wiki/**"]}'
+  # shellcheck source=/dev/null
+  . "$SCOPE_LIBRARY"
+  audit_scope_init "$fixture"
+  [ -z "$(audit_label_for_path "wiki/x.md")" ]
+}
+
 # Each row names a path no other invariant reaches, so this table is its pin.
 # - .githooks/pre-commit is the Quality Gate floor for every commit; no class
 #   names it, so it is audited by the unknown-path rule.

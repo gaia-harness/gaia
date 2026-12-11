@@ -240,10 +240,13 @@ $(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIREC
   row_fixture chore-deps-audited-fold || return 1
   chore_deps_pull_request
   plant_review ran '[]'
-  commit_after_review "package.json" '{"name":"x","version":"1.0.2"}' "chore(deps): bump x from 1.0.0 to 1.0.2" >/dev/null
+  label="$(commit_after_review "package.json" '{"name":"x","version":"1.0.2"}' "chore(deps): bump x from 1.0.0 to 1.0.2")"
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_review_denied "commits after the review on PR #12: ${label}" || { echo "row chore(deps) fold: wrong decision"; return 1; }
   mgf_audit_record 12 clean >/dev/null
   mgf_run_merge "gh pr merge 12 --squash"
   [ "$status" -eq 0 ] && [ -z "$output" ] || { echo "row chore(deps) audited: not allowed: $output"; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo "row chore(deps) audited: the gate stamped over the driver's status"; return 1; }
 
   # Row: chore(deps) in its usual flow, a complete review and no audit, is
   # still allowed and stamped.

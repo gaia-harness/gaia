@@ -28984,6 +28984,12 @@ import { createHash } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
 var CHARACTERS_PER_TOKEN = 4;
 var READ_CHECK_INTERVAL = 2e4;
+var READ_CHECK_LINES = 1e3;
+var LINE_PIECE = new RegExp(
+  String.raw`[\s\S]{1,${READ_CHECK_INTERVAL}}`,
+  "gu"
+);
+var splitLongLine = (line) => line === "" ? [line] : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
 var READ_CHECK_CHARACTERS = 30;
 var ROW_FRAMING_CHARACTERS = 20;
 var capRows = (rows, fixedCharacters) => {
@@ -28991,8 +28997,13 @@ var capRows = (rows, fixedCharacters) => {
   const kept = [];
   let used = 0;
   for (const row of rows.toReversed()) {
-    const characters = row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
-    used += characters + Math.ceil(characters / READ_CHECK_INTERVAL) * READ_CHECK_CHARACTERS;
+    const splits = Math.floor(row.text.length / READ_CHECK_INTERVAL);
+    const characters = row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS + splits;
+    const lines2 = row.text.split("\n").length + 3 + splits;
+    const checks = Math.ceil(
+      characters / READ_CHECK_INTERVAL + lines2 / READ_CHECK_LINES
+    );
+    used += characters + checks * READ_CHECK_CHARACTERS;
     if (used > budget) break;
     kept.unshift(row);
   }
@@ -29040,16 +29051,22 @@ var renderDistillerInput = (rows, context, droppedRows) => {
     lines2.push(value, "");
   };
   for (const section of sections) {
-    let sinceCheck = 0;
-    for (const line of section.flatMap((entry) => entry.split("\n"))) {
+    let charactersSinceCheck = 0;
+    let linesSinceCheck = 0;
+    const sectionLines = section.flatMap(
+      (entry) => entry.split("\n").flatMap((line) => splitLongLine(line))
+    );
+    for (const line of sectionLines) {
       lines2.push(line);
-      sinceCheck += line.length + 1;
-      if (sinceCheck >= READ_CHECK_INTERVAL) {
+      charactersSinceCheck += line.length + 1;
+      linesSinceCheck += 1;
+      if (charactersSinceCheck >= READ_CHECK_INTERVAL || linesSinceCheck >= READ_CHECK_LINES) {
         addCheck();
-        sinceCheck = 0;
+        charactersSinceCheck = 0;
+        linesSinceCheck = 0;
       }
     }
-    if (sinceCheck > 0) addCheck();
+    if (linesSinceCheck > 0) addCheck();
   }
   const body = lines2.join("\n");
   const marker = `END-${digest(body).slice(0, 16)}`;
@@ -29082,7 +29099,7 @@ var captureRowSchema = external_exports.looseObject({
 var distilledSchema = external_exports.object({
   /** The input's last line, echoed back: proof the distiller read to its end. */
   endMarker: external_exports.string(),
-  /** Every read check in the input, echoed back: catches a skipped stretch. */
+  /** Every read check in the input, echoed back: catches a skipped Read page. */
   readChecks: external_exports.array(external_exports.string()).optional(),
   requirements: external_exports.array(requirementSchema)
 });
