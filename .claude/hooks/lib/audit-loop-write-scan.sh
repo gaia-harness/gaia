@@ -93,6 +93,7 @@ physical_path() {
 # expansion, a substitution, a `$'...'` quote or one of the characters
 # given: what it runs is unknown, so it counts as a write. And rc 0 when
 # write-programs.sh's sets did not load.
+# shellcheck disable=SC2016 # the backticks and `$` are regex text
 has_write_verb() {
   local verbs_re sedi_re interpreter_re command_word_re
   [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_INTERPRETER_PROGRAMS:-}" ] || return 0
@@ -113,7 +114,7 @@ has_write_verb() {
 # never spells; an unsound text is read by has_write_spelling instead.
 scan_has_write_verb() {
   if [ "$SCAN_SOUND" -eq 1 ]; then
-    has_write_verb "$SCAN_BARE" 'Q\'
+    has_write_verb "$SCAN_BARE" "Q\\"
   else
     has_write_verb "$SCAN_BARE"
   fi

@@ -375,6 +375,7 @@ sibling_tree() {
 # set, or carries a protected spelling when no main checkout resolves (fail
 # closed). A word holding `*`, `?`, `[` or `{` is resolved by protected_glob
 # first. Called by name from gaia_bash_command_writes_target too.
+# shellcheck disable=SC2329 # invoked by name through gaia_autonomy_bash_gate
 is_protected() {
   local word
   word=$(gaia_write_target_strip_quotes "${1-}")
@@ -393,6 +394,7 @@ is_protected() {
 # cannot be read. A word naming a guarded spelling with no match is refused
 # too: the command may run from another directory (a `cd`), and nothing here
 # shows where.
+# shellcheck disable=SC2329 # called by is_protected, itself invoked by name
 protected_glob() {
   local pattern="$1" group match expanded
   PROTECTED_HIT="$1"
@@ -420,7 +422,7 @@ protected_glob() {
     return 0
   fi
   gaia_safe_read_lines "$expanded" || return 0
-  for match in "${GAIA_SAFE_LINES[@]}"; do
+  for match in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     ! is_protected_path "$match" || return 0
   done
   return 1
