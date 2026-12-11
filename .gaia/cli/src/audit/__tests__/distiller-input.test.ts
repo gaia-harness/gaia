@@ -53,7 +53,8 @@ describe('renderDistillerInput', () => {
 
   // Emoji cost up to a few tokens a unit and take two units each. A long ASCII
   // line before them leaves a run part-filled when the emoji start, so the run
-  // that closes on an emoji piece is the longest one the input can hold.
+  // that closes on an emoji piece comes close to the longest a run can be: just
+  // under the check interval plus one 2,000-unit piece.
   test('an astral line after a long run stays within a page at 3 tokens a unit, in lines of at most 2,000 units', () => {
     const dense = `${'x'.repeat(7900)}\n${'😀'.repeat(20_000)}`;
     const input = renderDistillerInput(

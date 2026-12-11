@@ -124,11 +124,11 @@ type QueueAutoMergeOptions = {
  *
  * A gate refusal (an absent or incomplete review with no clean audit of the
  * head, or an unclean audit of it) stops the land before the stamp and the merge
- * with the PR left open: the caller runs the review and finishes again, and the
- * second run reuses the open PR. A flip that failed stops the land before the
- * merge step with the PR still an open draft; a stamp that did not post goes on
- * to the merge step, where GitHub refuses auto-merge on the draft after the
- * refusal line has named the next step.
+ * with the PR left open: the caller completes the review, or clears the head's
+ * audit, and finishes again, and the second run reuses the open PR. A flip that
+ * failed stops the land before the merge step with the PR still an open draft; a
+ * stamp that did not post goes on to the merge step, where GitHub refuses
+ * auto-merge on the draft after the refusal line has named the next step.
  */
 export const queueAutoMerge = (
   options: QueueAutoMergeOptions
