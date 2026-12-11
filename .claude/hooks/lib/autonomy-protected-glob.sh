@@ -37,9 +37,13 @@ _PROTECTED_GLOB_MAXIMUM_PATTERNS=64
 _PROTECTED_GLOB_PARAMETER_REGEX='^[A-Za-z0-9_({=~^+#[]'
 _PROTECTED_GLOB_EXPANSION_REGEX='\$[A-Za-z0-9_({=~^+#[]|`'
 _PROTECTED_GLOB_PATTERN_REGEX='[*?]|\[.*\]|\{[^{}[:space:]]*(,|\.\.)[^{}[:space:]]*\}|\(.*\||(^|[^$<>=])\(([^)]|$)'
-# `${NAME}`, `${#NAME}` and an array element: the only `${...}` forms dropped
-# before the pattern test.
+# `${NAME}`, `${#NAME}` and an array element, dropped before the pattern test.
 _PROTECTED_GLOB_PLAIN_PARAMETER_REGEX='^(.*)\$\{#?[A-Za-z0-9_]+(\[[@*0-9]+\])?\}(.*)$'
+# A `${...}` operator that matches a pattern (`%`, `#`, `/`): that pattern is
+# never globbed, so only a `/` form's replacement, the last group, stays for
+# the pattern test. A nested `${...}` is left whole.
+_PROTECTED_GLOB_REMOVAL_REGEX='^(.*)\$\{[A-Za-z0-9_]+(\[[@*0-9]+\])?(%|#)[^{}]*\}(.*)$'
+_PROTECTED_GLOB_REPLACEMENT_REGEX='^(.*)\$\{[A-Za-z0-9_]+(\[[@*0-9]+\])?//?[#%]?[^{}/]*(/([^{}]*))?\}(.*)$'
 _PROTECTED_GLOB_GLOBSTAR_REGEX='(^|/)\*\*+(/|$)'
 # What a blank split leaves of a word that began with a substitution
 # (`"$(cmd)"/x?` arrives as `cmd)/x?`): an unopened `)` running into a path.
@@ -68,16 +72,34 @@ protected_glob_follows_substitution() {
 # rc 1 when the command cannot be split into lines.
 # shellcheck disable=SC2329 # called by protected_glob_read_expansions
 protected_glob_read_words() {
-  local line character next state=u raw='' dollar=0 tilde=0 index length
+  local line character next state=u raw='' dollar=0 tilde=0 index length window run
+  local stripped offset
   local -a lines
   gaia_safe_read_lines "$1" || return 1
   lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
   _PROTECTED_GLOB_WORDS=()
   _PROTECTED_GLOB_DOLLARS=()
   _PROTECTED_GLOB_TILDES=()
+  # Bytes, since every character the walk acts on is ASCII: bash 3.2 converts
+  # the whole line for each substring in a multibyte locale.
+  local LC_ALL=C
   for line in ${lines[@]+"${lines[@]}"}; do
     length=${#line}
     for ((index = 0; index <= length; index++)); do
+      # A run holding nothing the current state acts on is appended whole, so a
+      # long quoted script argument stays inside the gate's scan deadline.
+      window=${line:index:256}
+      case "$state" in
+        s) run=${window%%\'*} ;;
+        a) run=${window%%[\'\\]*} ;;
+        d) run=${window%%[\"\\\`\$]*} ;;
+        u) run=${window%%[\'\"\\\`\$\~\#\;\&\|\<\>[:blank:]]*} ;;
+      esac
+      if [ -n "$run" ]; then
+        raw="$raw$run"
+        index=$((index + ${#run} - 1))
+        continue
+      fi
       character=${line:index:1}
       [ "$index" -lt "$length" ] || character=$'\n'
       next=${line:index+1:1}
@@ -116,7 +138,14 @@ protected_glob_read_words() {
         'u ' | $'u\t' | $'u\n' | 'u;' | 'u&' | 'u|' | 'u<' | 'u>')
           case "$raw" in
             *'$'* | *'`'* | *'~'*)
-              _PROTECTED_GLOB_WORDS[${#_PROTECTED_GLOB_WORDS[@]}]=${raw//[\'\"\\]/}
+              # Stripped a slice at a time: bash 3.2's global replace is
+              # quadratic in the length of the string.
+              stripped=''
+              for ((offset = 0; offset < ${#raw}; offset += 256)); do
+                window=${raw:offset:256}
+                stripped="$stripped${window//[\'\"\\]/}"
+              done
+              _PROTECTED_GLOB_WORDS[${#_PROTECTED_GLOB_WORDS[@]}]=$stripped
               _PROTECTED_GLOB_DOLLARS[${#_PROTECTED_GLOB_DOLLARS[@]}]=$dollar
               _PROTECTED_GLOB_TILDES[${#_PROTECTED_GLOB_TILDES[@]}]=$tilde
               ;;
@@ -184,6 +213,7 @@ protected_glob() {
   local dotglob_was_off=0 nullglob_was_off=0 globstar_was_off=0 skipdots_was_on=0 noglob_was_on=0
   local dollar=0 tilde=0
   local -a pending patterns matches unmatched
+  local operator_dropped=0
   PROTECTED_HIT="$1"
   # `$?`, `$*` and `${...}` are dropped before looking for a pattern, so their
   # own `?`, `*` and braces do not make an expansion a glob.
@@ -192,6 +222,19 @@ protected_glob() {
   while [[ "$content" =~ $_PROTECTED_GLOB_PLAIN_PARAMETER_REGEX ]]; do
     content="${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
   done
+  while :; do
+    if [[ "$content" =~ $_PROTECTED_GLOB_REMOVAL_REGEX ]]; then
+      content="${BASH_REMATCH[1]}${BASH_REMATCH[4]}"
+    elif [[ "$content" =~ $_PROTECTED_GLOB_REPLACEMENT_REGEX ]]; then
+      content="${BASH_REMATCH[1]}${BASH_REMATCH[4]}${BASH_REMATCH[5]}"
+    else
+      break
+    fi
+    operator_dropped=1
+  done
+  # With no glob character left outside the operators, there is nothing to
+  # expand, and expanding the operator's own pattern would only over-refuse.
+  [ "$operator_dropped" -eq 0 ] || [[ "$content" == *[\*\?\[\{\(]* ]] || return 1
   if [[ "$content" =~ $_PROTECTED_GLOB_PATTERN_REGEX ]]; then
     protected_glob_read_expansions "$word"
     if [ "$dollar" -eq 1 ] || protected_glob_follows_substitution "$word"; then

@@ -39,6 +39,16 @@ call() {
   run env PATH="${3:-$PATH}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
 }
 
+# system_call <command>: a Bash call through the tree's gate under `/bin/bash`,
+# whose job-control notice for the killed watchdog goes to stderr, so stderr is
+# dropped to leave the verdict alone.
+system_call() {
+  local payload
+  payload=$(jq -nc --arg command "$1" --arg cwd "$TREE" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  run env PATH="/bin:$PATH" bash -c 'printf "%s" "$1" | bash "$2" 2>/dev/null' _ "$payload" "$HOOK"
+}
+
 denied() {
   [ "$status" -eq 0 ] || return 1
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ]
@@ -223,6 +233,59 @@ glob_tree() {
     "grep -E '~/x*|\`y\`' out/*.log > out/y.txt" "rm -f '~'/x*"; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
+  done
+}
+
+# bats test_tags=protected
+@test "under autonomy, the pattern a \${...} operator matches with is not a glob, while a protected target or a globbed replacement beside it is refused" {
+  local command
+  glob_tree
+  # The loop's bare `*` keeps the gate from reading every word as quoted.
+  for command in 'for f in out/*.txt; do mv "$f" "${f%.*}.md"; done' \
+    'for src in out/*.log; do cp "$src" "out/${src##*/}"; done' \
+    'for x in out/*.log; do cp "$x" "out/${x/a*/b}"; done' \
+    'for x in out/*.log; do cp "$x" "out/${x//[0-9]/_}"; done' \
+    'for f in out/*.txt; do mv "$f" "out/${f#*/}"; done' \
+    'for f in out/*.txt; do mv "$f" "${f%%.*}.md"; done' \
+    'for f in out/*.txt; do mv "$f" "${f%[0-9]}.md"; done' \
+    'for x in out/*.log; do cp "$x" "out/${x/#a?/b}"; done' \
+    'for x in out/*.log; do cp "$x" "out/${x/%.*/.md}"; done' \
+    'for x in out/*.log; do cp "$x" "out/${x/a*}"; done'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
+  done
+  for command in 'for f in out/*.txt; do mv "$f" CLAUDE.md; done' 'rm -f ${x%.*} CLAUDE.m?' \
+    'rm -f ${x/y/.claude/a*}' 'rm -f ${x//y/.claude/a*}' 'rm -f ${x%.*}/.claude/a*'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
+  done
+  for command in 'rm -f ${x/y/.c*}' 'rm -f ${x%.*}/*.log'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+  done
+}
+
+# `/bin:$PATH` runs the gate under macOS's own bash 3.2, which every adopter on
+# macOS has; elsewhere it is the host's bash.
+@test "under autonomy, the expansion reading gives the same verdicts under the system bash" {
+  local command
+  glob_tree
+  for command in 'rm -f $D/*.log' "rm -f \$'.c'*/agents/a.md" 'rm -f "$(pwd)"/.c*' 'rm -f ~/*.log' 'echo x > $D/x.?'; do
+    echo "case: $command"
+    system_call "$command"
+    denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+  done
+  for command in "awk '\$1 ~ /x*/' out/*.log > out/y.txt" "rm -f '~'/x*" \
+    'for f in out/*.txt; do mv "$f" "${f%.*}.md"; done'; do
+    echo "case: $command"
+    system_call "$command"
     silent
   done
 }
