@@ -67,7 +67,8 @@ file_path=$GAIA_HOOK_FILE_PATH
 # scan below.
 is_env_example=0
 if [[ -n "$file_path" ]]; then
-  dotenv_base=$(basename -- "$file_path")
+  # No process: a failed `basename` would end the hook with a non-blocking status.
+  dotenv_base=${file_path##*/}
   is_dotenv=0
   shopt -s nocasematch
   [[ "$dotenv_base" == ".env.example" ]] && is_env_example=1
@@ -112,8 +113,11 @@ deny() {
 # match.
 #
 # grep answers 0 for a match and 1 for none. Any other status (an error, no
-# grep, a signal) means the scan did not run, so the write is refused. Each grep
-# stays at the top level of the script, where its status can end the hook.
+# grep, a signal) means the scan did not run, so the write is refused. Each scan
+# assigns its status inside the redirected group and starts it at 2, so a
+# substitution that cannot be created leaves 2 rather than grep's "no match".
+# Each grep stays at the top level of the script, where its status can end the
+# hook.
 require_scan() {
   [ "$1" -le 1 ] && return 0
   printf 'BLOCKED: block-secrets-write.sh cannot run its secret scan (grep failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
@@ -121,24 +125,24 @@ require_scan() {
 }
 
 # 1. AWS access keys.
-scan_status=0
-grep -Eq 'AKIA[0-9A-Z]{16}' < <(printf '%s\n' "$content") || scan_status=$?
+scan_status=2
+{ grep -Eq 'AKIA[0-9A-Z]{16}'; scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
 if [ "$scan_status" -eq 0 ]; then
   deny "BLOCKED: write contains an AWS access-key id (AKIA…). Use environment variables, never commit secrets."
 fi
 
 # 2. GitHub PATs.
-scan_status=0
-grep -Eq '\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}' < <(printf '%s\n' "$content") || scan_status=$?
+scan_status=2
+{ grep -Eq '\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}'; scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
 if [ "$scan_status" -eq 0 ]; then
   deny "BLOCKED: write contains a GitHub personal-access-token. Use environment variables, never commit secrets."
 fi
 
 # 3. Private key headers.
-scan_status=0
-grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' < <(printf '%s\n' "$content") || scan_status=$?
+scan_status=2
+{ grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----'; scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
 if [ "$scan_status" -eq 0 ]; then
   deny "BLOCKED: write contains a PEM private-key header. Never commit private keys."
@@ -146,6 +150,10 @@ fi
 
 # 4. dotenv-style assignments to suspicious names with non-placeholder values.
 #    Iterate matching lines and apply the placeholder allowlist.
+
+# A deny reason quotes at most this much of its line: the reason reaches jq as an
+# argument, and a long enough one fails to spawn, which would allow the write.
+quoted_line_limit=200
 
 # The suspicious-name grammar, named once because TWO callers read it: the loop
 # feeder at the bottom, and the executable-tail rescan inside the loop, which
@@ -180,15 +188,16 @@ trim_value() {
 # secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
 # mixing letters and digits. Prose does not take that shape. Its honest limit:
 # an all-letter secret clears it, and so does anything under 13 characters.
-long_run_pattern='[A-Za-z0-9]{13,}'
+# A run of 13+ mixing both classes is exactly a 13-character window holding a
+# letter next to a digit, so one pattern covers it: one branch per position of
+# that pair. One match, no loop, since a loop that re-copies the text each pass
+# runs past the hook timeout, and a hook past its timeout does not block.
+secret_shaped_pattern=''
+for pair_offset in 0 1 2 3 4 5 6 7 8 9 10 11; do
+  secret_shaped_pattern+="${secret_shaped_pattern:+|}[A-Za-z0-9]{$pair_offset}([0-9][A-Za-z]|[A-Za-z][0-9])[A-Za-z0-9]{$((11 - pair_offset))}"
+done
 secret_shaped() {
-  local remaining_text=$1 run
-  while [[ "$remaining_text" =~ $long_run_pattern ]]; do
-    run=${BASH_REMATCH[0]}
-    if [[ "$run" =~ [0-9] && "$run" =~ [A-Za-z] ]]; then return 0; fi
-    remaining_text=${remaining_text#*"$run"}
-  done
-  return 1
+  [[ "$1" =~ $secret_shaped_pattern ]]
 }
 
 # The placeholder shapes match case-insensitively, by nocasematch switched on
@@ -251,9 +260,18 @@ value_allowed() {
 }
 
 # The assignment lines both branches below judge.
-scan_status=0
-assignment_lines=$(grep -E "$name_re" < <(printf '%s\n' "$content")) || scan_status=$?
+scan_status=2
+assignment_lines=''
+{ assignment_lines=$(grep -E "$name_re"); scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
+
+# Split in the shell: a loop fed by a here-string or a process substitution that
+# cannot be created reads no line. `set -f` stays on to the end of the hook.
+set -f
+IFS=$'\n'
+# shellcheck disable=SC2206 # split into lines on purpose
+assignments=($assignment_lines)
+unset IFS
 
 # `.env.example` is judged by SHAPE alone, skipping the placeholder allowlist
 # below: a committed file whose purpose is placeholders, so the allowlist
@@ -273,12 +291,11 @@ require_scan "$scan_status"
 # reaches the full allowlist below (`.env` and `.env.*` never get that far: the
 # dotenv path deny above refuses them).
 if [ "$is_env_example" -eq 1 ]; then
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
+  for line in ${assignments[@]+"${assignments[@]}"}; do
     if secret_shaped "${line#*=}"; then
-      deny "BLOCKED: write assigns secret-shaped material in .env.example: '$line'. That file carries placeholders; keep the real value in a gitignored .env."
+      deny "BLOCKED: write assigns secret-shaped material in .env.example: '${line:0:quoted_line_limit}'. That file carries placeholders; keep the real value in a gitignored .env."
     fi
-  done < <(printf '%s\n' "$assignment_lines")
+  done
   exit 0
 fi
 
@@ -287,8 +304,7 @@ tail_pattern='[[:space:]]+(#|[|][|]|&&|;).*$'
 comment_pattern='[[:space:]]+#.*$'
 statement_pattern='[[:space:]]+([|][|]|&&|;).*$'
 
-while IFS= read -r line; do
-  [ -n "$line" ] || continue
+for line in ${assignments[@]+"${assignments[@]}"}; do
   rest=${line#*=}
 
   # Judge the value UNTRIMMED first, and only fall through to the tail handling
@@ -333,29 +349,27 @@ while IFS= read -r line; do
       # whole-tail test can never match and would silently downgrade every one
       # of these to the shape rule.
       #
-      # The operators collapse to `;`, then the shell splits on it with
-      # globbing off.
+      # The operators collapse to `;`, then the shell splits on it; globbing is
+      # already off.
       separated_tail=${tail//'||'/;}
       separated_tail=${separated_tail//'&&'/;}
-      set -f
       IFS=';'
       # shellcheck disable=SC2206 # split at the separators on purpose
       fragments=($separated_tail)
       unset IFS
-      set +f
       for frag in ${fragments[@]+"${fragments[@]}"}; do
         [[ "$frag" =~ $name_re ]] || continue
         tail_has_assignment=1
         trim_value "${frag#*=}"
         if ! value_allowed "$trimmed_value"; then
-          deny "BLOCKED: write parks a secret assignment after a shell separator: '$line'. Use environment variables / .env (gitignored), not committed source."
+          deny "BLOCKED: write parks a secret assignment after a shell separator: '${line:0:quoted_line_limit}'. Use environment variables / .env (gitignored), not committed source."
         fi
       done
     fi
     # A comment tail, or an executable tail carrying no assignment at all, has
     # no structure to reuse, so it falls back to the shape rule.
     if [ "$tail_has_assignment" -eq 0 ] && secret_shaped "$tail"; then
-      deny "BLOCKED: write parks secret-shaped material in a trailing comment or statement: '$line'. Use environment variables / .env (gitignored), not committed source."
+      deny "BLOCKED: write parks secret-shaped material in a trailing comment or statement: '${line:0:quoted_line_limit}'. Use environment variables / .env (gitignored), not committed source."
     fi
   fi
 
@@ -368,7 +382,7 @@ while IFS= read -r line; do
   if value_allowed "$trimmed_value"; then
     continue
   fi
-  deny "BLOCKED: write contains a non-placeholder secret assignment: '$line'. Use environment variables / .env (gitignored), not committed source."
-done < <(printf '%s\n' "$assignment_lines")
+  deny "BLOCKED: write contains a non-placeholder secret assignment: '${line:0:quoted_line_limit}'. Use environment variables / .env (gitignored), not committed source."
+done
 
 exit 0

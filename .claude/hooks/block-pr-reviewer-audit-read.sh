@@ -130,11 +130,8 @@ first_audit_token() {
   if [[ ! "$text" =~ $audit_state_pattern && ! "$text" =~ $expandable_pattern ]]; then
     return 1
   fi
-  # Every `read` builtin below is fed by process substitution, never a
-  # here-string: bash writes one to a temp file (3.2 always, 5.1 and later past
-  # a pipe's capacity), and when that fails nothing is read, which reads as no
-  # audit path.
-  read -r -a words < <(printf '%s' "$text" | tr '\n' ' '; echo)
+  split_text $' \t\n' "$text"
+  words=(${split_parts[@]+"${split_parts[@]}"})
   for word in ${words[@]+"${words[@]}"}; do
     if [[ "$word" =~ $audit_state_pattern || "$word" =~ $expandable_pattern ]]; then
       printf '%s' "$(strip_token_wrapping "$word")"
@@ -144,20 +141,38 @@ first_audit_token() {
   printf '%s' "$text"
 }
 
-# lexical_paths <text>: <text> with each whitespace-delimited word's path made
-# lexical: empty and `.` segments dropped, `seg/..` folded away. A leading `..`
-# that has nothing to fold stays, and a word without a slash is unchanged.
-lexical_paths() {
+# split_text <separators> <text>: <text> split into split_parts, in this shell.
+# A here-string, a pipe or a process substitution that cannot be created hands a
+# loop nothing, which reads as no audit path, and bash 3.2 holds a descriptor
+# for each substitution until the enclosing function returns.
+split_parts=()
+split_text() {
+  local IFS=$1
+  set -f
+  # shellcheck disable=SC2206 # split at the separators on purpose
+  split_parts=($2)
+  set +f
+}
+
+# set_lexical_paths <text>: set lexical_result to <text> with each
+# whitespace-delimited word's path made lexical: empty and `.` segments dropped,
+# `seg/..` folded away. A leading `..` that has nothing to fold stays, and a
+# word without a slash is unchanged. It forks nothing: a call can carry any
+# number of words, and a hook past its timeout does not block.
+lexical_result=''
+set_lexical_paths() {
   local text="$1" word segment rooted result=''
   local -a words segments stack
-  read -r -a words < <(printf '%s' "$text" | tr '\n' ' '; echo)
+  split_text $' \t\n' "$text"
+  words=(${split_parts[@]+"${split_parts[@]}"})
   for word in ${words[@]+"${words[@]}"}; do
     case "$word" in
       */*)
         rooted=''
         case "$word" in /*) rooted='/' ;; esac
         stack=()
-        IFS='/' read -r -a segments < <(printf '%s\n' "$word")
+        split_text '/' "$word"
+        segments=(${split_parts[@]+"${split_parts[@]}"})
         for segment in ${segments[@]+"${segments[@]}"}; do
           case "$segment" in
             '' | .) ;;
@@ -172,12 +187,14 @@ lexical_paths() {
             *) stack+=("$segment") ;;
           esac
         done
-        word="$rooted$(IFS=/; printf '%s' "${stack[*]-}")"
+        local IFS=/
+        word="$rooted${stack[*]-}"
+        unset IFS
         ;;
     esac
     result="${result}${result:+ }${word}"
   done
-  printf '%s' "$result"
+  lexical_result=$result
 }
 
 # check_text <text>: deny when <text> names audit state, as written or once its
@@ -186,7 +203,8 @@ check_text() {
   local hit
   [ -n "$1" ] || return 0
   if hit=$(first_audit_token "$1"); then deny "$hit"; fi
-  if hit=$(first_audit_token "$(lexical_paths "$1")"); then deny "$hit"; fi
+  set_lexical_paths "$1"
+  if hit=$(first_audit_token "$lexical_result"); then deny "$hit"; fi
   return 0
 }
 
@@ -256,11 +274,13 @@ operand_reaches_state() {
 # and a recursive search that would read the state root. Each shell
 # segment is judged on its own command word.
 check_state_access() {
-  local text="$1" segments line word command_name recursive operand status excluded
-  local -a words
-  segments=$(printf '%s' "$text" | tr ';|&(){}`' '\n')
-  while IFS= read -r line; do
-    read -r -a words < <(printf '%s\n' "$line")
+  local text="$1" line word command_name recursive operand status excluded
+  local -a lines words
+  split_text $';|&(){}`\n' "$text"
+  lines=(${split_parts[@]+"${split_parts[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
+    split_text $' \t' "$line"
+    words=(${split_parts[@]+"${split_parts[@]}"})
     command_name=''
     recursive=0
     excluded=0
@@ -294,7 +314,8 @@ check_state_access() {
         for word in ${words[@]+"${words[@]}"}; do
           word=$(strip_token_wrapping "$word")
           case "$word" in "$command_name" | -*) continue ;; esac
-          operand=$(lexical_paths "$word")
+          set_lexical_paths "$word"
+          operand=$lexical_result
           if operand_reaches_state "$operand"; then deny "$word"; fi
           break
         done
@@ -307,7 +328,8 @@ check_state_access() {
         for word in ${words[@]+"${words[@]}"}; do
           word=$(strip_token_wrapping "$word")
           case "$word" in "$command_name" | -* | '') continue ;; esac
-          operand=$(lexical_paths "$word")
+          set_lexical_paths "$word"
+          operand=$lexical_result
           status=0
           operand_reaches_state "$operand" || status=$?
           if [ "$status" -eq 0 ]; then deny "$word"; fi
@@ -315,7 +337,7 @@ check_state_access() {
         done
         ;;
     esac
-  done < <(printf '%s\n' "$segments")
+  done
 }
 
 case "$GAIA_HOOK_TOOL_NAME" in

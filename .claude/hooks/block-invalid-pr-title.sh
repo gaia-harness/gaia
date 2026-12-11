@@ -182,6 +182,7 @@ if type command_targets_foreign_repo >/dev/null 2>&1 &&
 fi
 
 newline=$'\n'
+problem_report_pattern='found [0-9]+ problems'
 offset=0
 scan_guard=0
 # The scan returns 1 for a command holding no words (a bare comment line), so
@@ -211,7 +212,9 @@ while [ "$scan_guard" -lt 64 ] && [ "$offset" -lt "${#scan_text}" ]; do
             if ! lint_output=$(printf '%s\n' "$subject" | "$commitlint_binary" --cwd "$repository_root" --color false 2>&1); then
               # Only commitlint's problem report proves the title failed; a
               # crash or config-load error prints none and is left to CI.
-              if grep -Eq 'found [0-9]+ problems' <<<"$lint_output"; then
+              # Matched in bash: a here-string that cannot write its temp
+              # file reads as no match, which would allow the title.
+              if [[ "$lint_output" =~ $problem_report_pattern ]]; then
                 deny_title "$subject" "$lint_output"
               fi
             fi

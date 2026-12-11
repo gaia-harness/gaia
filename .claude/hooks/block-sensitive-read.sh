@@ -134,8 +134,8 @@ set +e
 # shellcheck source=lib/reader-operands.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/reader-operands.sh" ] && . "$_library_directory/reader-operands.sh" 2>/dev/null
 set -e
-if ! type gaia_reader_operands >/dev/null 2>&1 \
-  || ! type gaia_reader_strip_env_prefix >/dev/null 2>&1 \
+if ! type gaia_reader_operands_collect >/dev/null 2>&1 \
+  || ! type gaia_reader_strip_env_prefix_set >/dev/null 2>&1 \
   || ! type gaia_reader_strip_quotes >/dev/null 2>&1 \
   || ! type gaia_reader_drop_data_heredoc_bodies >/dev/null 2>&1; then
   # A guard that cannot load its own grammar must not report clean, and only a
@@ -327,14 +327,15 @@ secret_reader_hit=0
 
 process_segment() {
   local segment="$1"
-  local segment_command operand
+  local operand
   local tokens
 
-  segment_command=$(gaia_reader_strip_env_prefix "$segment")
-  # Not a here-string, which bash fails to read when it cannot write its temp
-  # file (3.2 always writes one, 5.1 and later past a pipe's capacity),
-  # leaving the segment unjudged.
-  read -r -a tokens < <(printf '%s\n' "$segment_command")
+  gaia_reader_strip_env_prefix_set "$segment"
+  # Split in the shell: a here-string, a pipe or a process substitution that
+  # cannot be created leaves the segment unjudged. Globbing is off since the
+  # command arm turned it off.
+  # shellcheck disable=SC2206 # split into words on purpose
+  tokens=($GAIA_READER_STRIPPED)
 
   # An empty segment (e.g. between the two words of `true && cat .env.local`,
   # which the |&;() split turns into an empty run) yields an empty tokens array.
@@ -342,14 +343,15 @@ process_segment() {
   # with "unbound variable" before later segments are evaluated, so guard it.
   [ "${#tokens[@]}" -eq 0 ] || check_dump_tokens "${tokens[@]}"
 
-  while IFS= read -r operand; do
+  gaia_reader_operands_collect "$segment"
+  for operand in ${GAIA_READER_OPERANDS[@]+"${GAIA_READER_OPERANDS[@]}"}; do
     if is_dotenv_path "$operand"; then
       deny "$DENY_DOTENV_READER"
     fi
     if [ "$secret_reader_hit" -eq 0 ] && is_secret_path "$operand"; then
       secret_reader_hit=1
     fi
-  done < <(gaia_reader_operands "$segment")
+  done
   return 0
 }
 
@@ -389,9 +391,14 @@ case "$tool_name" in
     # Captured rather than piped from a process substitution, whose exit status
     # nothing reads: a failed drop would leave the loop no input and allow.
     command_view=$(gaia_reader_drop_data_heredoc_bodies "$command_line") || deny "$DENY_SECRET_READER"
-    while IFS= read -r segment; do
+    set -f
+    IFS=$'|&;()\n'
+    # shellcheck disable=SC2206 # split at the separators on purpose
+    segments=($command_view)
+    unset IFS
+    for segment in ${segments[@]+"${segments[@]}"}; do
       process_segment "$segment"
-    done < <(printf '%s\n' "$command_view" | tr '|&;()' '\n')
+    done
 
     [ "$secret_reader_hit" -eq 0 ] || deny "$DENY_SECRET_READER"
     exit 0

@@ -119,14 +119,14 @@
 
 # Neutralize `;`, `&`, and `|` INSIDE quoted spans, rewriting each to a space.
 #
-# Both the short-circuit grep and the segment extraction below stop a segment at
+# The segment split below ends a segment at
 # the first `;&|` byte, on the assumption that those bytes always terminate a
 # command. Inside quotes they do not: they are ordinary characters in an operand.
 # `rm -rf ";" $HOME` hands bash the argv [-rf] [;] [$HOME] and deletes home, while
 # the unrepaired guard extracts only `rm -rf "`, never tokenizes `$HOME`, and
-# allows it. This has to run before the short-circuit, not just before extraction:
-# `rm ";" -rf $HOME` puts the quoted separator between `rm` and its flags, so the
-# short-circuit misses too and the deny logic below never runs at all.
+# allows it. It has to run before the split: `rm ";" -rf $HOME` puts the quoted
+# separator between `rm` and its flags, so no segment is found and the deny
+# logic below never runs at all.
 #
 # A space is the right rewrite, not deletion and not a sentinel byte. The guard is
 # already quote-blind at the token level (it strips quotes, then word-splits), so
@@ -202,19 +202,16 @@ neutralize_quoted_separators() {
 # and the set quietly loses the backslash: the pattern stays well-formed and only
 # `r\m` degrades to today's verdict.
 #
-# All THREE `rm`-matching sites share this rule: the two greps below, which take
-# it as an ERE, and the walk gate immediately below, which needs the glob spelling
-# of it. Anything that widens one has to widen the others in step, so the greps
-# take it from one definition and the gate's comment states the tie explicitly.
+# Both `rm`-matching sites share this rule: the segment match, which takes it as
+# an ERE, and the walk gate, which needs the glob spelling of it. Anything that
+# widens one has to widen the other in step, so the gate's comment states the tie
+# explicitly.
 rm_word="[Rr][\\\"']*[Mm][\\\"']*"
 rm_anchor="(^|[^[:alnum:]_-])${rm_word}[[:space:]]+"
 
-# The destructive flag, shared by the short-circuit probe and the segment
-# extraction below so the two cannot drift. They have to agree: the probe decides
-# whether to look at the command at all, and the extraction decides which segments
-# get judged. When only the probe carried this clause, a flag anywhere in the
-# command licensed judging every `rm` segment in it, including segments that were
-# not removals at all.
+# The destructive flag. The segment match carries it, so a segment is judged only
+# when it holds its own flag: a flag elsewhere in the command does not license
+# judging an `rm` segment that is not a removal.
 #
 # A flag is its own shell WORD, and requiring that is what separates `-rf` from a
 # hyphenated path component. `-[a-zA-Z]*[rRfF]` alone matches the `-matcher` inside
@@ -353,7 +350,7 @@ main() {
   # a reason the arm below does not cover would read as a successful empty parse.
   # The file is sourceable, so scoping these also keeps a caller that invokes
   # `main` from having its own globals clobbered.
-  local payload command rm_segments rm_segment tokens token i first_segment _jq_library_directory
+  local payload command rm_segment tokens token i first_segment _jq_library_directory
   # rm_whitelist is INITIALIZED, not merely declared: it is assigned only inside the
   # `command -v` branch below, so an unreadable registry left it unset and the read at
   # the absolute-path arm died on `set -u` before any deny arm ran. That made the
@@ -398,7 +395,7 @@ main() {
   [[ -n "$command" ]] || exit 0
 
   # Splice backslash-newline continuations before anything else looks at $command.
-  # Both greps below are line-oriented, so a target on a continuation line carries
+  # The segment split below cuts at newlines, so a target on a continuation line carries
   # no `rm` token of its own, no segment is ever extracted for it, and it becomes
   # invisible to the guard, while the byte-identical one-line command is denied.
   # A multi-line `rm -rf \` is idiomatic, not contrived, and the target is a plain
@@ -427,8 +424,8 @@ main() {
   # stay in step with it: drop the bytes bash's quote removal drops, then match `rm`
   # case-insensitively. A gate that knows only the literal lowercase spelling skips
   # the walk for `RM -rf ";" $HOME`, segment extraction then stops at the quoted `;`,
-  # and `$HOME` is never tokenized, so widening the greps alone leaves this site
-  # blind and the whole fix hollow.
+  # and `$HOME` is never tokenized, so widening the segment match alone leaves
+  # this site blind and the whole fix hollow.
   if [[ "${command//[\"\'\\]/}" == *[Rr][Mm]* && "$command" == *[\"\']* && "$command" == *[\;\&\|]* ]]; then
     command=$(neutralize_quoted_separators "$command")
   fi
@@ -449,16 +446,27 @@ main() {
   # `git rm -r --cached .` already did), which is annoying but safe. Widen this
   # regex only with that asymmetry in mind.
   #
-  # The command reaches each read below through process substitution, never a
-  # here-string: bash writes one to a temp file (3.2 always, 5.1 and later past
-  # a pipe's capacity), and when that fails the read does not run, which here
-  # would allow the command.
-  if ! grep -Eq "${rm_anchor}${rm_flag_boundary}${rm_flag}" < <(printf '%s\n' "$command"); then
-    exit 0
-  fi
+  # Everything below is split and matched in the shell. A grep that fails, a
+  # here-string that cannot write its temp file and a process substitution that
+  # cannot be created each hand the guard nothing, which would allow the command,
+  # and bash 3.2 holds a descriptor for each substitution until the function
+  # returns. `set -f` stops the splits from expanding globs, to the end of the
+  # hook. Each piece runs from one command separator or newline to the next, so
+  # a match cannot cross one.
+  local piece segment_pattern="${rm_anchor}${rm_flag_boundary}${rm_flag}.*"
+  local -a pieces rm_segments=()
+  set -f
+  IFS=$';&|\n'
+  # shellcheck disable=SC2206 # split at the separators on purpose
+  pieces=($command)
+  unset IFS
+  for piece in ${pieces[@]+"${pieces[@]}"}; do
+    if [[ "$piece" =~ $segment_pattern ]]; then rm_segments+=("${BASH_REMATCH[0]}"); fi
+  done
+  [[ ${#rm_segments[@]} -gt 0 ]] || exit 0
 
   # 1. --no-preserve-root is always denied.
-  if grep -Eq -- '--no-preserve-root' < <(printf '%s\n' "$command"); then
+  if [[ "$command" == *--no-preserve-root* ]]; then
     deny "BLOCKED: rm with --no-preserve-root is forbidden. It switches off rm's own refusal to remove the filesystem root."
   fi
 
@@ -487,8 +495,6 @@ main() {
   # A flagged segment is unaffected: `rm -rf dist && rm -rf /` is still denied, and
   # so is a flagged `rm` sitting inside a quoted string. That false deny is the
   # deliberate one documented in the header, and narrowing by flag does not touch it.
-  rm_segments=$(grep -oE "${rm_anchor}${rm_flag_boundary}${rm_flag}[^;&|]*" < <(printf '%s\n' "$command") || true)
-  [[ -n "$rm_segments" ]] || exit 0
 
   # The registry-declared safe-scratch whitelist (block-rm-rf's only registry read),
   # resolved ONCE per invocation. Best-effort: the hardcoded deny arms below do not
@@ -525,13 +531,12 @@ main() {
   [[ "$temporary_root" == /tmp || "$temporary_root" == /tmp/* ]] && temporary_root_alias="/private$temporary_root"
   [[ -n "$user_id" ]] && scratchpad_hint="${temporary_root%/}/claude-$user_id/*/scratchpad/*"
 
-  # Process substitution keeps the loop in the current shell, so deny()'s exit is
-  # the hook's exit rather than a subshell's.
-  while IFS= read -r rm_segment; do
-    [[ -n "$rm_segment" ]] || continue
-
+  # The loop runs in the current shell, so deny()'s exit is the hook's exit
+  # rather than a subshell's.
+  for rm_segment in ${rm_segments[@]+"${rm_segments[@]}"}; do
     # Tokenize and inspect non-flag args.
-    read -r -a tokens < <(printf '%s\n' "$rm_segment")
+    # shellcheck disable=SC2206 # split into words on purpose
+    tokens=($rm_segment)
 
     # Start at index 1. Token 0 is the `rm` command word, and it is never an operand:
     # the anchor above begins every segment AT that word (after its leading boundary
@@ -559,16 +564,12 @@ main() {
     # or not. Assigned is the load-bearing word. On 3.2 the count of a declared-but-
     # never-assigned array is a fatal unbound-variable abort rather than 0, and the
     # `local tokens` in main's declaration list is what makes that state representable
-    # at all. The `read -r -a tokens` immediately above is what rules it out, because it
-    # assigns unconditionally, even on wordless input. Two edits would break that and
-    # leave `tokens` unset at a count: adding a count UPSTREAM of the read, or making
-    # the read CONDITIONAL. Either aborts the hook mid-body, and an aborted guard emits
-    # no deny, which is a silent allow. (A `continue` slipped between the read and the
-    # count is harmless by contrast: it skips the count along with the rest of the
-    # iteration.)
+    # at all. The `tokens=(...)` assignment above is what rules it out, because it
+    # assigns unconditionally. A count placed upstream of it, or a conditional
+    # assignment, aborts the hook mid-body, and an aborted guard emits no deny,
+    # which is a silent allow.
     #
-    # (tokens is provably non-empty here anyway: rm_segment is guarded non-empty above
-    # and always carries the word.)
+    # (tokens is provably non-empty here anyway: every segment carries the word.)
     #
     # The deny text names the flags this segment actually carries, read after the same
     # quote and backslash removal the target loop applies, so an `rm -f` deny says
@@ -593,7 +594,7 @@ main() {
       # Skip flag tokens.
       [[ "$token" == -* ]] && continue
 
-      # Drop every quote character before matching. `read -r -a` word-splits but
+      # Drop every quote character before matching. Word splitting separates but
       # does not remove quotes, so the token for `rm -rf "$HOME"` is the literal
       # 7-character "$HOME" (quotes included) and matches none of the patterns
       # below. Quoting the expansion is the *careful* way to write the command, so
@@ -811,7 +812,7 @@ main() {
           ;;
       esac
     done
-  done < <(printf '%s\n' "$rm_segments")
+  done
 
   exit 0
 }

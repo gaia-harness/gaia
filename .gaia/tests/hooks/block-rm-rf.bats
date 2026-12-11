@@ -402,8 +402,8 @@ t' || failed=1
   # Bash strips a backslash before an ordinary character, so `r\m` IS `rm`, the
   # same defect as the quote-split spellings and the same fix.
   expect_rm_verdict "r\\\\m -rf / (backslash-split command word) is denied" deny 'r\m -rf /' 'rm -rf of absolute path' || failed=1
-  # The command-word rule has to hold at all three `rm`-matching sites, not just
-  # the two greps. The quoted-separator walk is gated on the command looking like
+  # The command-word rule has to hold at both `rm`-matching sites, not just
+  # the segment match. The quoted-separator walk is gated on the command looking like
   # an `rm` at all, so a gate that only knows the literal lowercase spelling skips
   # the walk here, segment extraction then stops at the quoted `;`, and the target
   # behind it is never tokenized.

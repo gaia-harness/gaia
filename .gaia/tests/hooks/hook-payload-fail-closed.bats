@@ -210,10 +210,23 @@ assert_refuses_unreadable() {
   [ -z "$missing" ] || return 1
 }
 
+# bats test_tags=protected
 @test "an advisory hook exits 0 with no output on a payload it cannot read" {
-  local payload
-  payload=$(unreadable_payload Bash 'git commit -m x')
-  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/classify-git-command.sh"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
+  local payload row hook failures=''
+
+  # <hook>|<command its prefilters arm on>
+  for row in \
+    'capture-gh-artifact.sh|gh pr create --title x' \
+    'classify-git-command.sh|git commit -m x' \
+    'debt-sentinel-touch.sh|gh issue create --title x' \
+    'issue-claim-release.sh|gh pr merge 1' \
+    'pr-merge-cost.sh|gh pr merge 1'; do
+    hook=${row%%|*}
+    payload=$(unreadable_payload Bash "${row#*|}")
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/$hook"
+    [ "$status" -eq 0 ] && [ -z "$output" ] || failures="$failures"$'\n'"$hook: status $status output $output"
+  done
+
+  echo "advisory hooks not silent:$failures"
+  [ -z "$failures" ] || return 1
 }

@@ -113,7 +113,17 @@ heredoc_pattern="(^|[^<])<<(-?)[[:space:]]*${heredoc_quote_class}?([^[:space:]\"
 without_heredoc_bodies=''
 heredoc_delimiter=''
 heredoc_strips_tabs=0
-while IFS= read -r line; do
+# Lines and words are split in the shell: a here-string, a pipe or a process
+# substitution that cannot be created hands a loop nothing, which would allow
+# the command. `set -f` stops the splits from expanding globs and stays on to
+# the end of the hook.
+set -f
+IFS=$'\n'
+# shellcheck disable=SC2206 # split into lines on purpose
+lines=($command_line)
+unset IFS
+# The split drops empty lines, which carry no command and never match a delimiter.
+for line in ${lines[@]+"${lines[@]}"}; do
   if [ -n "$heredoc_delimiter" ]; then
     candidate=$line
     [ "$heredoc_strips_tabs" -eq 1 ] && candidate=${line#"${line%%[!$'\t']*}"}
@@ -127,24 +137,30 @@ while IFS= read -r line; do
     heredoc_delimiter=${BASH_REMATCH[3]}
     if [ -n "${BASH_REMATCH[2]}" ]; then heredoc_strips_tabs=1; else heredoc_strips_tabs=0; fi
   fi
-done < <(printf '%s\n' "$command_line")
+done
 command_line=$without_heredoc_bodies
 
 # Each `| & ; ( )` or newline starts a new command, so every line below begins
 # at one. Cutting at `(` is also what exposes a command substitution: `kill
 # $(pgrep x)` yields the segment `kill $`, whose trailing `$` is the opener.
-while IFS= read -r segment; do
-  stripped=$(gaia_segment_command_word "$segment")
-  read -r first_word remaining_words < <(printf '%s\n' "$stripped") || true
-  [ -n "${first_word:-}" ] || continue
+IFS=$'|&;()\n'
+# shellcheck disable=SC2206 # split at the separators on purpose
+segments=($command_line)
+unset IFS
+for segment in ${segments[@]+"${segments[@]}"}; do
+  gaia_segment_command_word_set "$segment"
+  # shellcheck disable=SC2206 # split into words on purpose
+  words=($GAIA_SEGMENT_COMMAND_WORD)
+  first_word=${words[0]:-}
+  [ -n "$first_word" ] || continue
+  arguments=(${words[@]+"${words[@]:1}"})
   word=$(resolved_word "$first_word")
   case "$word" in
     pkill | killall)
       deny "Pattern kill denied: '$word' picks processes by name or command line, so it also stops other sessions' and worktrees' processes. $allowed_alternative"
       ;;
     xargs)
-      xargs_arguments=()
-      read -r -a xargs_arguments < <(printf '%s\n' "${remaining_words:-}") || true
+      xargs_arguments=(${arguments[@]+"${arguments[@]}"})
       # Skip xargs' own options, plus the value a value-taking option takes as the
       # next word (`-n 1`, `-rn 1`, `--max-args 1`; `--eof` and `--max-lines` bind
       # one only with `=`), then judge only the command it runs, so
@@ -183,8 +199,7 @@ while IFS= read -r segment; do
       fi
       # Operands after the one signal spec: `-1` is every process the user
       # owns and `0` every process in the group, whatever the signal spelling.
-      kill_words=()
-      read -r -a kill_words < <(printf '%s\n' "${remaining_words:-}") || true
+      kill_words=(${arguments[@]+"${arguments[@]}"})
       kill_index=0
       kill_count=${#kill_words[@]}
       if [ "$kill_index" -lt "$kill_count" ]; then
@@ -206,6 +221,6 @@ while IFS= read -r segment; do
       done
       ;;
   esac
-done < <(printf '%s\n' "$command_line" | tr '|&;()' '\n')
+done
 
 exit 0

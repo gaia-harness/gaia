@@ -254,15 +254,11 @@ check_message() {
   run_hook_write "$(printf 'export API_KEY=%s\n' '$X ; A_TOKEN=$()')"
   check_verdict tail-empty-substitution deny
 
-  # `secret_shaped` is fed by process substitution rather than sitting at the
-  # end of a pipe, and it fails in the worse direction. Under `pipefail` the
-  # pipeline's status IS the function's return value, and its `grep -q` leaves
-  # on the first match; on a tail carrying enough runs that the producer is
-  # still writing, the producer takes SIGPIPE and the pipeline reports 141.
-  # Written as a bare pipeline the shape backstop then reports NOT
-  # secret-shaped on exactly the tails densest with secret-shaped material, so
-  # the guard fails OPEN. Only length exposes it; the short parked-in-comment
-  # row above passes either way.
+  # A long tail dense with secret-shaped runs. Written as a pipeline ending in
+  # `grep -q`, the shape check would leave on the first match, the producer
+  # would take SIGPIPE, and under `pipefail` the 141 would read as NOT
+  # secret-shaped, so the guard would fail OPEN. Only length exposes that; the
+  # short parked-in-comment row above passes either way.
   local runs
   runs=$(yes 'hunter2xyz123' | head -n 4000 | tr '\n' ' ')
   run_hook_write "$(printf 'export API_KEY=%s\n' "\$X # ${runs}")"
@@ -467,12 +463,12 @@ check_message() {
   check_verdict example-shaped-tail deny
 }
 
-# A dash-leading path must not be read as a basename option. The verdict is safe
-# either way (no exemption, full scan), but `basename --` keeps the usage error
-# off the hook's stderr, matching block-sensitive-read.sh.
+# A dash-leading path must not be read as an option: the hook takes the basename
+# by parameter expansion, and a `basename` call without `--` would put a usage
+# error on its stderr.
 
 # The needle has to cover BOTH basename flavors, because the VERDICT does not
-# move when `--` is dropped: an empty basename matches no exemption and the file
+# move on such a call: an empty basename matches no exemption and the file
 # is scanned in full, so `assert_denied` passes either way and these two lines
 # are the only thing standing between the mutant and a green run. BSD says
 # `illegal option`, GNU says `invalid option` and points at `basename --help`,
@@ -658,4 +654,33 @@ check_message() {
       grep -qF -- 'BLOCKED: block-secrets-write.sh' <<<"$output" || return 1
     done
   done
+}
+
+# A hook past its timeout does not block, so the scan of a large write has to
+# finish. The content is a long line of 13-character words ahead of the secret.
+# bats test_tags=protected
+@test "a secret behind a megabyte of long words is denied well inside the hook timeout" {
+  local filler='aaaaaaaaaaaaa ' payload_file="$BATS_TEST_TMPDIR/large.json" started
+  while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
+  printf 'API_KEY=%s%s' "$filler" 'aB3xK9pQ7zR2wL5tQ' |
+    jq -Rs '{tool_name: "Write", tool_input: {file_path: ".env.example", content: .}}' >"$payload_file"
+
+  started=$SECONDS
+  run bash -c '/bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+  [ $((SECONDS - started)) -lt 45 ] || return 1
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+}
+
+# bats test_tags=protected
+@test "a write to a dotenv path is denied when basename fails" {
+  local stub_directory="$BATS_TEST_TMPDIR/basename-stub" payload
+  mkdir -p "$stub_directory"
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$stub_directory/basename"
+  chmod +x "$stub_directory/basename"
+  payload=$(jq -nc '{tool_name: "Write", tool_input: {file_path: ".env.local", content: "PORT=3000"}}')
+
+  run env PATH="$stub_directory:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK_ABSOLUTE_PATH"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
 }

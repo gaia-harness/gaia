@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Segment helpers the git deny guards share, block-no-verify.sh and
 # block-main-destructive-git.sh; block-pattern-kill.sh reads its command word
-# through gaia_segment_command_word too. Sourced, never executed; defines two functions
+# through gaia_segment_command_word too. Sourced, never executed; defines functions
 # and does no work at source time. Bash 3.2 compatible.
 #
 # It owns the two derivations a widening must reach in both guards at once, so
@@ -28,14 +28,15 @@ GAIA_GIT_SEGMENTS_SH=1
 # is a backstop. A span crossing a newline is left alone, since sed reads a
 # line at a time: that leaves the segment cut where it already was, which is
 # the direction that hides nothing the walk reads today. Backtick spans are not
-# collapsed; they pass through unchanged.
+# collapsed; they pass through unchanged. A `sed` that fails returns 1, and a
+# guard refuses the call.
 gaia_collapsed_substitutions() {
   local text="$1" previous_text pass=0
   # shellcheck disable=SC2016 # a literal opener matched in the text, not an expansion
   case "$text" in *'$('*) ;; *) return 0 ;; esac
   while [ "$pass" -lt 8 ]; do
     previous_text="$text"
-    text=$(printf '%s' "$text" | sed -E 's/\$\([^()]*\)/_/g')
+    text=$(printf '%s' "$text" | sed -E 's/\$\([^()]*\)/_/g') || return 1
     [ "$text" = "$previous_text" ] && break
     pass=$((pass + 1))
   done
@@ -55,8 +56,13 @@ gaia_collapsed_substitutions() {
 # word for the walk to cut at, with `time` taking an optional `-p` or `--` of
 # its own; and a redirection may lead a simple command (`bash -c '>/tmp/x echo
 # hi'` writes the file), so one standing ahead of the invocation occupies the
-# slot the command word is read from. bash 3.2 does not populate BASH_REMATCH
-# reliably, so strip with sed rather than a capture loop.
+# slot the command word is read from. The strip runs in bash: a `sed` that fails
+# prints nothing, and a guard reads an empty command word as no command.
+#
+# gaia_segment_command_word_set <segment> leaves the result in
+# GAIA_SEGMENT_COMMAND_WORD and forks nothing; a guard uses it, since a command
+# substitution that cannot fork is one more way to read nothing.
+# gaia_segment_command_word prints the same.
 #
 # Honest limit: a command WRAPPER (`env`, `command`, `exec`, `nohup`,
 # `timeout`, `xargs`) also stands where the command word is read and is NOT
@@ -70,6 +76,18 @@ gaia_collapsed_substitutions() {
 # beginning with the descriptor number. Closing it means not cutting at an `&`
 # that belongs to a redirection, which a separator split cannot tell from `&&`
 # without reading the command the way the shell does.
+_gaia_segment_prefix_pattern='^([A-Za-z_][A-Za-z0-9_]*\+?=([^[:space:]"'"'"']+|"[^"]*"|'"'"'[^'"'"']*'"'"')*|[0-9]*[<>][^[:space:]]*|[{!]|coproc|elif|else|while|until|then|time([[:space:]]+(-p|--))?|do|if)[[:space:]]+'
+
+gaia_segment_command_word_set() {
+  local rest=$1
+  if [[ "$rest" =~ ^[[:space:]]+ ]]; then rest=${rest:${#BASH_REMATCH[0]}}; fi
+  while [[ "$rest" =~ $_gaia_segment_prefix_pattern ]]; do
+    rest=${rest:${#BASH_REMATCH[0]}}
+  done
+  GAIA_SEGMENT_COMMAND_WORD=$rest
+}
+
 gaia_segment_command_word() {
-  printf '%s' "$1" | sed -E 's/^[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*\+?=([^[:space:]"'"'"']+|"[^"]*"|'"'"'[^'"'"']*'"'"')*|[0-9]*[<>][^[:space:]]*|[{!]|coproc|elif|else|while|until|then|time([[:space:]]+(-p|--))?|do|if)[[:space:]]+)*//'
+  gaia_segment_command_word_set "$1"
+  printf '%s' "$GAIA_SEGMENT_COMMAND_WORD"
 }

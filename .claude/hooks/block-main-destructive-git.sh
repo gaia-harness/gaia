@@ -293,7 +293,7 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 # The spelling carries none of `| & ; ( )`, so the `tr` below leaves it
 # standing on a line of its own, and it is not a command word any rule arms on.
 walk_reset="__gaia_walk_reset_${$}_${RANDOM}__"
-collapsed=$(gaia_collapsed_substitutions "$command")
+collapsed=$(gaia_collapsed_substitutions "$command") || gaia_hook_payload_refuse block-main-destructive-git.sh
 
 while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
@@ -303,7 +303,8 @@ while IFS= read -r segment; do
   fi
 
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
-  segment_command=$(gaia_segment_command_word "$segment")
+  gaia_segment_command_word_set "$segment"
+  segment_command=$GAIA_SEGMENT_COMMAND_WORD
 
   # A target the scan cannot READ leaves the previously tracked directory
   # STANDING and marks the checkout ambiguous; it does not clear the target,

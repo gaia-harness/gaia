@@ -157,9 +157,20 @@ floor_message() {
 # branch.
 saw_commit=0
 saw_push=0
-while IFS= read -r segment; do
+collapsed=$(gaia_collapsed_substitutions "$command_line") || gaia_hook_payload_refuse block-no-verify.sh
+# Split in the shell: a here-string, a pipe or a process substitution that
+# cannot be created hands the loop nothing, which would allow the command.
+# `set -f` stops the split from expanding globs.
+set -f
+IFS=$'|&;()\n'
+# shellcheck disable=SC2206 # split at the separators on purpose
+segments=($command_line $collapsed)
+unset IFS
+set +f
+for segment in ${segments[@]+"${segments[@]}"}; do
   # Command word = the first token past the prefixes lib/git-segments.sh strips.
-  segment_command=$(gaia_segment_command_word "$segment")
+  gaia_segment_command_word_set "$segment"
+  segment_command=$GAIA_SEGMENT_COMMAND_WORD
   [[ "$segment_command" =~ ^git([[:space:]]|$) ]] || continue
 
   is_commit=0
@@ -201,7 +212,7 @@ while IFS= read -r segment; do
      && [[ "$segment" =~ (^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$) ]]; then
     deny "$(floor_message '-n (= --no-verify)')"
   fi
-done < <({ printf '%s\n' "$command_line"; gaia_collapsed_substitutions "$command_line"; } | tr '|&;()' '\n')
+done
 
 # Fail-closed safety net for the UNAMBIGUOUS tokens. Segment-splitting on a
 # `| & ; ( )` that is actually inside a quoted commit message could orphan a
@@ -216,12 +227,13 @@ if [[ "$saw_commit" -eq 1 || "$saw_push" -eq 1 ]]; then
   if [[ "$command_line" =~ (^|[[:space:]])--no-verify([[:space:]]|=|$) ]]; then
     deny "$(floor_message '--no-verify')"
   fi
-  # Fed by process substitution: bash writes a here-string to a temp file (3.2
-  # always, 5.1 and later past a pipe's capacity), and when that fails grep
-  # does not run, which reads as no match.
-  if grep -iqE -- '-c[[:space:]]+core\.hookspath=' < <(printf '%s\n' "$command_line"); then
+  # Matched in bash: a grep that fails reads as no match.
+  hooks_path_pattern='-c[[:space:]]+core\.hookspath='
+  shopt -s nocasematch
+  if [[ "$command_line" =~ $hooks_path_pattern ]]; then
     deny "$(floor_message '-c core.hooksPath override')"
   fi
+  shopt -u nocasematch
 fi
 
 exit 0
