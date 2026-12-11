@@ -5,9 +5,9 @@
 # still exits 0 on one.
 #
 # Unless a case says otherwise, its payload is valid JSON whose field carries an
-# escaped NUL, which bash cannot hold, so the reader returns 1 while any jq read a hook runs before it
-# still parses. The command names the hook's own verb, so the hook's prefilters
-# arm it.
+# escaped NUL, which bash cannot hold, so the reader returns 1 while any jq
+# read a hook runs before it still parses. The command names the hook's own
+# verb, so the hook's prefilters arm it.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 

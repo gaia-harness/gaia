@@ -148,11 +148,12 @@ run_tool() {
   assert_asked_by_json
 }
 
-# The same payload drives the other way a path match can be lost. A grep that
-# fails reads as no match. A here-string temp file that cannot be written does
-# too, and `ulimit -f 0` with SIGXFSZ ignored makes every file write fail while
-# leaving pipes usable. The size also matters here: bash 5.1 and later feed a
-# small here-string through a pipe and need a temp file only past its capacity.
+# The same payload drives the two other ways a path match can be lost. A grep
+# that fails reads as no match. A here-string temp file that cannot be written
+# does too, and `ulimit -f 0` with SIGXFSZ ignored makes every file write fail
+# while leaving pipes usable. The size also matters here: bash 5.1 and later
+# feed a small here-string through a pipe and need a temp file only past its
+# capacity.
 # bats test_tags=protected
 @test "asks on a megabyte config path without depending on grep or a here-string temp file" {
   local row

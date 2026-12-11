@@ -162,9 +162,9 @@ fi
 # close. `typeset` is bash's synonym for `declare` and belongs with the others.
 name_re='^[[:space:]]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Za-z-]+[[:space:]]+)*)?[A-Za-z_][A-Za-z0-9_]*(_TOKEN|_SECRET|_KEY|_PASSWORD)[[:space:]]*='
 
-# Everything run once per matching line matches in bash and returns through a
-# variable: a command substitution, grep or sed per line adds processes, and a
-# hook that outruns its timeout does not block.
+# Everything run once per matching line matches in bash, and trim_value returns
+# through a variable: a command substitution, grep or sed per line adds
+# processes, and a hook that outruns its timeout does not block.
 surrounding_space_pattern='^[[:space:]]*(.*[^[:space:]])?[[:space:]]*$'
 double_quoted_pattern='^"(.*)"$'
 single_quoted_pattern="^'(.*)'\$"
@@ -194,7 +194,7 @@ secret_shaped() {
 }
 
 # The placeholder shapes match case-insensitively, by nocasematch switched on
-# for that one match only, so the literal list above it stays case-sensitive.
+# for that one match only, so value_allowed's literal list stays case-sensitive.
 placeholder_pattern='^\$\{[A-Za-z_][A-Za-z0-9_]*\}$|^\$[A-Za-z_][A-Za-z0-9_]*$|^\$\([^)]+\)$|^<.+>$|^(your|fake|dummy)[-_]|^example'
 reference_pattern='^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$'
 
