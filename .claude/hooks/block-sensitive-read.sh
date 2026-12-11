@@ -228,8 +228,9 @@ deny() {
   exit 0
 }
 
-# Dotenv path definition: the basename (after stripping surrounding quotes)
-# matches .env or .env.<token>(.<token>)*, and is not exactly .env.example.
+# Dotenv path definition, in any capitalization: the basename (after stripping
+# surrounding quotes) matches .env or .env.<token>(.<token>)*, and is not
+# .env.example.
 #
 # A GLOB SPELLING OF THE SAME READ COUNTS TOO. `cat .env*` and `cat .env.*` each
 # dump every dotenv file in the directory, the exempt one included, so a glob
@@ -237,8 +238,8 @@ deny() {
 # path. The secret predicate gets this for free because it matches with `case`
 # globs; this one matches a regex, which no metacharacter satisfies, so it has
 # to say so in a second arm.
-# The predicates start no process: one that cannot be created leaves an empty
-# name, which matches nothing and allows the read.
+# The predicates start no process, because a `basename` or `tr` that cannot
+# start would leave an empty name, which matches nothing and allows the read.
 #
 # set_base_name <path>: the last component into base_name, trailing slashes off.
 set_base_name() {

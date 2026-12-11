@@ -105,12 +105,12 @@ _GAIA_RO_LONG_SELECT='--include --glob --iglob'
 _GAIA_RO_LONG_DISCARD='--regexp --file --exclude-from --ignore-file --max-count --after-context --before-context --context --binary-files --devices --directories --label --exclude --exclude-dir --group-separator --colors --type --type-not --type-add --replace --pre --sort --sortr --context-separator --path-separator --field-match-separator --encoding --engine --dfa-size-limit --regex-size-limit --max-columns --max-depth --max-filesize --threads'
 
 # Strip one matching pair of surrounding quotes from a token, into
-# GAIA_READER_UNQUOTED, without a fork: a substitution that cannot be created
-# reads as an empty token. PUBLIC, under the gaia_reader_ prefix: the hook calls
-# it for the tokens it reads straight off the payload, so a token reaches the
-# predicate in the same shape whichever arm produced it. It is one definition so
-# a correction here (escaped quotes, a backtick pair, nesting) reaches every
-# caller.
+# GAIA_READER_UNQUOTED, without a fork, because a command substitution that
+# cannot be created would read as an empty token. PUBLIC, under the gaia_reader_
+# prefix: the hook calls it for the tokens it reads straight off the payload, so
+# a token reaches the predicate in the same shape whichever arm produced it. It
+# is one definition so a correction here (escaped quotes, a backtick pair,
+# nesting) reaches every caller.
 gaia_reader_strip_quotes_set() {
   _gaia_ro_unquote "$1"
   # shellcheck disable=SC2034 # read by the sourcing hook
