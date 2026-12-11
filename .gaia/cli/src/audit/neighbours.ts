@@ -11,10 +11,10 @@ import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {parseJson} from './step-helpers.js';
 
-const neighboursListSchema = z.object({
-  neighbours: z.array(z.unknown()),
-  truncated: z.boolean(),
-});
+// Loose, so a filtered list keeps every field the lister wrote.
+const listingSchema = z.looseObject({neighbours: z.array(z.unknown())});
+
+const neighboursListSchema = listingSchema.extend({truncated: z.boolean()});
 
 const NEIGHBOURS_TIMEOUT_SECONDS = 120;
 
@@ -42,6 +42,20 @@ type Listing = {
 };
 
 const neighbourSchema = z.object({file: z.string()});
+
+/** The listing's text with only the neighbours in a file `keeps` accepts. */
+const keptListing = (
+  listing: z.infer<typeof listingSchema>,
+  keeps: (file: string) => boolean
+): string =>
+  `${JSON.stringify({
+    ...listing,
+    neighbours: listing.neighbours.filter((neighbour) => {
+      const named = neighbourSchema.safeParse(neighbour);
+
+      return named.success && keeps(named.data.file);
+    }),
+  })}\n`;
 
 /** Writes the neighbours of `range` into the audit folder. */
 export const listNeighbours = async (
@@ -97,44 +111,55 @@ export const listNeighbours = async (
       : {kind: 'unreadable'};
   }
 
-  const kept =
-    keeps === undefined ?
-      listed.stdout
-    : `${JSON.stringify({
-        ...answer.data,
-        neighbours: answer.data.neighbours.filter((neighbour) => {
-          const named = neighbourSchema.safeParse(neighbour);
-
-          return named.success && keeps(named.data.file);
-        }),
-      })}\n`;
-
-  context.effects.writeFile(file, kept);
+  context.effects.writeFile(
+    file,
+    keeps === undefined ? listed.stdout : keptListing(answer.data, keeps)
+  );
 
   return {file, isTruncated: answer.data.truncated, kind: 'listed'};
 };
 
 /**
  * The fixer's neighbours list: the prose check's own for a prose fix, else the
- * lines naming what the branch changed, less those on a path the fix may not
- * change (`unofferedPaths`), which the fixer would otherwise be told to edit.
- * A code fix goes on without a list, since the prose check reads its commit
- * with one of its own.
+ * lines naming what the branch changed. Either is less those on a path the fix
+ * may not change (`unofferedPaths`), which the fixer would otherwise be told to
+ * edit. A code fix goes on without a list, since the prose check reads its
+ * commit with one of its own.
  */
 export const fixerNeighbours = async (
   context: FlowContext,
   round: number
 ): Promise<string> => {
-  if (context.neighboursFile !== undefined) return context.neighboursFile;
-
   const limit = unofferedPaths(context);
-  const listed = await listNeighbours(context, `${context.base}..HEAD`, {
+  const keeps =
+    limit === undefined ? undefined : (
+      (file: string): boolean =>
+        !('unread' in limit) && !limit.isUnoffered(file)
+    );
+  const step = `fix-${round}`;
+  const {auditFolder, base, effects, neighboursFile} = context;
+
+  if (neighboursFile !== undefined) {
+    if (keeps === undefined) return neighboursFile;
+
+    const listing = listingSchema.safeParse(
+      parseJson(effects.readFile(neighboursFile) ?? '')
+    );
+
+    if (!listing.success) return '';
+
+    const file = path.join(auditFolder, `${step}-neighbours.json`);
+
+    effects.writeFile(file, keptListing(listing.data, keeps));
+
+    return file;
+  }
+
+  const listed = await listNeighbours(context, `${base}..HEAD`, {
     failedEvent: 'fixer-neighbours-failed',
-    ...(limit === undefined ?
-      {}
-    : {keeps: (file) => !('unread' in limit) && !limit.isUnoffered(file)}),
+    keeps,
     stage: 'Fixer neighbours',
-    step: `fix-${round}`,
+    step,
   });
 
   return listed.kind === 'listed' ? listed.file : '';

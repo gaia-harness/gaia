@@ -243,6 +243,12 @@ describe('specialistAuditSignal: changed paths', () => {
     expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(true);
   });
 
+  test('any other $ key is a misspelled class, not a note', () => {
+    const signalFile = JSON.stringify({$specialist: ['a/**'], schema: 1});
+
+    expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow('$specialist');
+  });
+
   test.each([null, false])(
     'a %s class the shell reader takes as empty is accepted by both readers',
     (value) => {

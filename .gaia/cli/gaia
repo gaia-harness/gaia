@@ -28952,10 +28952,12 @@ var APPROVED_WORDING_HEADING = "## Approved wording";
 var fenceMark = (line) => /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
 var firstUnfenced = (lines2, matches) => {
   let fence2;
-  const index = lines2.findIndex((line) => {
+  let openedAt = 0;
+  const index = lines2.findIndex((line, at) => {
     const mark = fenceMark(line);
     if (fence2 === void 0) {
       fence2 = mark;
+      openedAt = at;
       return matches(line);
     }
     if (mark?.startsWith(fence2) === true && line.trim() === mark) {
@@ -28963,7 +28965,9 @@ var firstUnfenced = (lines2, matches) => {
     }
     return false;
   });
-  return index === -1 && fence2 !== void 0 ? lines2.findIndex((line) => matches(line)) : index;
+  if (index !== -1 || fence2 === void 0) return index;
+  const after = firstUnfenced(lines2.slice(openedAt + 1), matches);
+  return after === -1 ? -1 : openedAt + 1 + after;
 };
 var isApprovedWordingHeading = (line) => line.trimEnd().toLowerCase() === APPROVED_WORDING_HEADING.toLowerCase();
 var approvedWording = (description) => {
@@ -30531,7 +30535,9 @@ var globs = external_exports.preprocess(
   external_exports.array(external_exports.string().min(1)).nullish()
 );
 var withoutNotes = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(
-  Object.entries(value).filter(([key]) => !/^[$_]/.test(key))
+  Object.entries(value).filter(
+    ([key]) => key !== "$comment" && !key.startsWith("_")
+  )
 ) : value;
 var pathClassesSchema = external_exports.preprocess(
   withoutNotes,
@@ -30717,7 +30723,7 @@ var MAXIMUM_SHORT_LINE_HOLDERS = 5;
 var withoutMarkers = (line) => line.replace(/^\s*(?:(?:>|\/\/|#+|\*(?!\*))\s*)+/, "").replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
 var lineHash = (line) => createHash3("sha256").update(line).digest("hex").slice(0, 12);
 var approvedLines = (text) => text.split("\n").map((line) => withoutMarkers(line)).filter((line) => line.length >= MINIMUM_APPROVED_LINE_LENGTH);
-var shortLines = (text) => text.split("\n").filter((line) => !/^\s*(?:`{3}|~{3})/.test(line)).map((line) => withoutMarkers(line)).filter(
+var shortLines = (text) => text.split("\n").filter((line) => fenceMark(line.trimStart()) === void 0).map((line) => withoutMarkers(line)).filter(
   (line) => line.length < MINIMUM_APPROVED_LINE_LENGTH && /[\p{L}\p{N}]/u.test(line)
 );
 var unwrapped = (text) => text.split("\n").map((line) => withoutMarkers(line)).join(" ").replaceAll(/\s+/g, " ");
@@ -31175,14 +31181,20 @@ var settleAbandonedFix = (session, {
 
 // src/audit/neighbours.ts
 import path25 from "node:path";
-var neighboursListSchema = external_exports.object({
-  neighbours: external_exports.array(external_exports.unknown()),
-  truncated: external_exports.boolean()
-});
+var listingSchema = external_exports.looseObject({ neighbours: external_exports.array(external_exports.unknown()) });
+var neighboursListSchema = listingSchema.extend({ truncated: external_exports.boolean() });
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
 var NEIGHBOURS_MAXIMUM_FILES = "100";
 var NEIGHBOURS_MAXIMUM_LINES = "2000";
 var neighbourSchema = external_exports.object({ file: external_exports.string() });
+var keptListing = (listing, keeps) => `${JSON.stringify({
+  ...listing,
+  neighbours: listing.neighbours.filter((neighbour) => {
+    const named = neighbourSchema.safeParse(neighbour);
+    return named.success && keeps(named.data.file);
+  })
+})}
+`;
 var listNeighbours = async (context, range, {
   failedEvent = "prose-neighbours-failed",
   keeps,
@@ -31223,25 +31235,32 @@ var listNeighbours = async (context, range, {
     });
     return answer === void 0 ? { exitCode: listed.exitCode, kind: "failed" } : { kind: "unreadable" };
   }
-  const kept = keeps === void 0 ? listed.stdout : `${JSON.stringify({
-    ...answer.data,
-    neighbours: answer.data.neighbours.filter((neighbour) => {
-      const named = neighbourSchema.safeParse(neighbour);
-      return named.success && keeps(named.data.file);
-    })
-  })}
-`;
-  context.effects.writeFile(file2, kept);
+  context.effects.writeFile(
+    file2,
+    keeps === void 0 ? listed.stdout : keptListing(answer.data, keeps)
+  );
   return { file: file2, isTruncated: answer.data.truncated, kind: "listed" };
 };
 var fixerNeighbours = async (context, round) => {
-  if (context.neighboursFile !== void 0) return context.neighboursFile;
   const limit = unofferedPaths(context);
-  const listed = await listNeighbours(context, `${context.base}..HEAD`, {
+  const keeps = limit === void 0 ? void 0 : ((file2) => !("unread" in limit) && !limit.isUnoffered(file2));
+  const step = `fix-${round}`;
+  const { auditFolder, base, effects, neighboursFile } = context;
+  if (neighboursFile !== void 0) {
+    if (keeps === void 0) return neighboursFile;
+    const listing = listingSchema.safeParse(
+      parseJson(effects.readFile(neighboursFile) ?? "")
+    );
+    if (!listing.success) return "";
+    const file2 = path25.join(auditFolder, `${step}-neighbours.json`);
+    effects.writeFile(file2, keptListing(listing.data, keeps));
+    return file2;
+  }
+  const listed = await listNeighbours(context, `${base}..HEAD`, {
     failedEvent: "fixer-neighbours-failed",
-    ...limit === void 0 ? {} : { keeps: (file2) => !("unread" in limit) && !limit.isUnoffered(file2) },
+    keeps,
     stage: "Fixer neighbours",
-    step: `fix-${round}`
+    step
   });
   return listed.kind === "listed" ? listed.file : "";
 };
@@ -33722,6 +33741,7 @@ var stageRows = (summary) => {
   }
   return [...byName2].map(([name, { runs, totalMs }]) => ({
     label: runs === 1 ? name : `${name} (${runs} runs)`,
+    raisedMs: Math.round(totalMs / 1e3) * 1e3 - totalMs,
     seconds: Math.round(totalMs / 1e3)
   }));
 };
@@ -33753,16 +33773,25 @@ var overlapSeconds = (summary) => {
     Math.round((coveredMilliseconds(summary) - countedMs) / 1e3)
   );
 };
+var withoutRoundingExcess = (rows, excess) => {
+  const lowered = new Set(
+    rows.filter(({ raisedMs }) => raisedMs > 0).toSorted((first, second) => second.raisedMs - first.raisedMs).slice(0, Math.max(0, excess))
+  );
+  return rows.map(
+    (row) => lowered.has(row) ? { ...row, seconds: row.seconds - 1 } : row
+  );
+};
 var signedDuration = (seconds) => seconds < 0 ? `-${duration3(-seconds)}` : duration3(seconds);
 var costSection = (summary) => {
   const callRows = summary.calls.map((call, index) => {
     const priced = summary.pricedCalls[index];
     return `| ${cell(call.label)} | ${cell(modelDisplayName(priced?.model ?? call.model))} | ${money(priced?.costUsd ?? 0)} | ${duration3(call.wallSeconds)} |`;
   });
-  const stages = stageRows(summary);
-  const rowSeconds = summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) + stages.reduce((sum, stage2) => sum + stage2.seconds, 0);
+  const rounded = stageRows(summary);
   const overlap = overlapSeconds(summary);
-  const other = summary.wallSeconds - rowSeconds - overlap;
+  const uncovered = (stages2) => summary.wallSeconds - overlap - summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) - stages2.reduce((sum, stage2) => sum + stage2.seconds, 0);
+  const stages = withoutRoundingExcess(rounded, -uncovered(rounded));
+  const other = uncovered(stages);
   const timeRows = [
     ...stages,
     // Unlike a stage that ran, a remainder of zero says nothing.

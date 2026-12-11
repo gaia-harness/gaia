@@ -137,6 +137,26 @@ describe('approvedWording', () => {
       )
     ).toBe(APPROVED_SENTENCE);
   });
+
+  const sample = '```markdown\n## Approved wording\nSample.\n```';
+
+  test('a fence never closed leaves the closed fences before it hiding their samples', () => {
+    expect(
+      approvedWording(
+        `${sample}\n\n\`\`\`\n\n## Approved wording\n\n${APPROVED_SENTENCE}\n`
+      )
+    ).toBe(APPROVED_SENTENCE);
+    expect(approvedWording(`${sample}\n\n\`\`\`\n`)).toBe('');
+  });
+
+  test('a fence never closed in the section leaves a closed fence after it hiding its heading line', () => {
+    const section =
+      '~~~\n\n```markdown\n## Heading in a sample\n```\n\nAfter the fence.';
+
+    expect(approvedWording(`## Approved wording\n\n${section}\n`)).toBe(
+      section
+    );
+  });
 });
 
 describe('approvedLines', () => {
@@ -193,6 +213,17 @@ describe('approvedWordingCheck', () => {
     expect(approvedWordingCheck(context('## Run it now.\n'))?.guard).toEqual({
       kind: 'approved-wording',
       lines: ['Run it now.'],
+    });
+  });
+
+  test('a short inline code span is wording, not a fence', () => {
+    write('wiki/page.md', '# Page\n\n```ci```\n');
+    git('commit', '-q', '-a', '-m', 'span');
+    write('wiki/page.md', '# Page\n');
+
+    expect(approvedWordingCheck(context('```ci```\n'))?.guard).toEqual({
+      kind: 'approved-wording',
+      lines: ['```ci```'],
     });
   });
 

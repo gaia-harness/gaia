@@ -472,6 +472,7 @@ describe('costSection', () => {
       .map((row) => seconds(row.split('|', 5)[4]?.trim() ?? ''));
 
     expect(times.reduce((sum, value) => sum + value, 0)).toBe(2);
+    expect(times.filter((value) => value < 0)).toEqual([]);
   });
 
   test('a stage that rounds to zero seconds keeps its row', () => {

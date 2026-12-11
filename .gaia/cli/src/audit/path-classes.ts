@@ -33,7 +33,9 @@ const globs = z.preprocess(
 const withoutNotes = (value: unknown): unknown =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ?
     Object.fromEntries(
-      Object.entries(value).filter(([key]) => !/^[$_]/.test(key))
+      Object.entries(value).filter(
+        ([key]) => key !== '$comment' && !key.startsWith('_')
+      )
     )
   : value;
 

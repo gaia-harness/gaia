@@ -1,25 +1,30 @@
 /** The heading of the PR body section a maintainer approved word for word. */
 const APPROVED_WORDING_HEADING = '## Approved wording';
 
-// The fence a line opens or closes under CommonMark: at most three spaces of
-// indent, and no backtick after a backtick fence, which is an inline span.
-const fenceMark = (line: string): string | undefined =>
+/**
+ * The fence a line opens or closes under CommonMark: at most three spaces of
+ * indent, and no backtick after a backtick fence, which is an inline span.
+ */
+export const fenceMark = (line: string): string | undefined =>
   /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
 
 // The index of the first line outside a fenced block that `matches`, or -1.
-// A fence never closed is read as no fence, so one stray line cannot hide the
-// section from the fix check.
+// A fence never closed is read as plain text and the lines after it are read
+// again, so one stray line cannot hide the section from the fix check, and the
+// fences closed around it still hide their samples.
 const firstUnfenced = (
   lines: readonly string[],
   matches: (line: string) => boolean
 ): number => {
   let fence: string | undefined;
+  let openedAt = 0;
 
-  const index = lines.findIndex((line) => {
+  const index = lines.findIndex((line, at) => {
     const mark = fenceMark(line);
 
     if (fence === undefined) {
       fence = mark;
+      openedAt = at;
 
       return matches(line);
     }
@@ -31,9 +36,11 @@ const firstUnfenced = (
     return false;
   });
 
-  return index === -1 && fence !== undefined ?
-      lines.findIndex((line) => matches(line))
-    : index;
+  if (index !== -1 || fence === undefined) return index;
+
+  const after = firstUnfenced(lines.slice(openedAt + 1), matches);
+
+  return after === -1 ? -1 : openedAt + 1 + after;
 };
 
 const isApprovedWordingHeading = (line: string): boolean =>

@@ -150,7 +150,7 @@ const unionMs = (intervals: readonly Interval[]): number => {
 /** One row per stage name, its runs summed, in the order each first ran. */
 const stageRows = (
   summary: AuditSummary
-): {label: string; seconds: number}[] => {
+): {label: string; raisedMs: number; seconds: number}[] => {
   const byName = new Map<string, {runs: number; totalMs: number}>();
 
   for (const {endMs, name, startMs} of summary.stageTimings ?? []) {
@@ -164,6 +164,7 @@ const stageRows = (
 
   return [...byName].map(([name, {runs, totalMs}]) => ({
     label: runs === 1 ? name : `${name} (${runs} runs)`,
+    raisedMs: Math.round(totalMs / 1000) * 1000 - totalMs,
     seconds: Math.round(totalMs / 1000),
   }));
 };
@@ -206,6 +207,26 @@ const overlapSeconds = (summary: AuditSummary): number => {
   );
 };
 
+type StageRow = ReturnType<typeof stageRows>[number];
+
+// Takes back up to `excess` seconds, one per row, from the rows rounding
+// raised the most, so rounding alone never makes `Other` negative.
+const withoutRoundingExcess = (
+  rows: readonly StageRow[],
+  excess: number
+): StageRow[] => {
+  const lowered = new Set(
+    rows
+      .filter(({raisedMs}) => raisedMs > 0)
+      .toSorted((first, second) => second.raisedMs - first.raisedMs)
+      .slice(0, Math.max(0, excess))
+  );
+
+  return rows.map((row) =>
+    lowered.has(row) ? {...row, seconds: row.seconds - 1} : row
+  );
+};
+
 const signedDuration = (seconds: number): string =>
   seconds < 0 ? `-${duration(-seconds)}` : duration(seconds);
 
@@ -215,6 +236,8 @@ const signedDuration = (seconds: number): string =>
  * seconds), then two rows shown only when not zero. Calls that ran in parallel are each shown whole, so
  * `Parallel overlap` subtracts the time counted twice; `Other` is the wall
  * time no call or timed stage covers (commits, pushes, setup, publishing).
+ * Stage rows that rounded up give a second back rather than leave `Other`
+ * negative.
  */
 export const costSection = (summary: AuditSummary): string[] => {
   const callRows = summary.calls.map((call, index) => {
@@ -222,14 +245,16 @@ export const costSection = (summary: AuditSummary): string[] => {
 
     return `| ${cell(call.label)} | ${cell(modelDisplayName(priced?.model ?? call.model))} | ${money(priced?.costUsd ?? 0)} | ${duration(call.wallSeconds)} |`;
   });
-  const stages = stageRows(summary);
-  const rowSeconds =
-    summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) +
-    stages.reduce((sum, stage) => sum + stage.seconds, 0);
+  const rounded = stageRows(summary);
   const overlap = overlapSeconds(summary);
-  // Taken from the rounded rows, so it also absorbs their rounding and goes
-  // negative when the rows round up past the headline.
-  const other = summary.wallSeconds - rowSeconds - overlap;
+  const uncovered = (stages: readonly StageRow[]): number =>
+    summary.wallSeconds -
+    overlap -
+    summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) -
+    stages.reduce((sum, stage) => sum + stage.seconds, 0);
+  const stages = withoutRoundingExcess(rounded, -uncovered(rounded));
+  // Taken from the rounded rows, so it also absorbs what rounding is left.
+  const other = uncovered(stages);
   const timeRows = [
     ...stages,
     // Unlike a stage that ran, a remainder of zero says nothing.

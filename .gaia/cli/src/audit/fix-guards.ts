@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {fenceMark} from './approved-wording.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
@@ -47,7 +48,8 @@ export const approvedLines = (text: string): string[] =>
 const shortLines = (text: string): string[] =>
   text
     .split('\n')
-    .filter((line) => !/^\s*(?:`{3}|~{3})/.test(line))
+    // Trimmed first: a fence nested in a list item sits deeper than three spaces.
+    .filter((line) => fenceMark(line.trimStart()) === undefined)
     .map((line) => withoutMarkers(line))
     .filter(
       (line) =>
