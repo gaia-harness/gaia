@@ -19,8 +19,9 @@
 // Literals come from the added AND the removed lines, since a removed name
 // leaves every line still naming it stale: Markdown lines through the
 // cross-file cleanse parser (`literalsOf` in cleanse/cross-file-blocks.mjs),
-// and every line through the token patterns below (paths, flags, camelCase,
-// snake_case and kebab-case names, numbers and number-unit spellings).
+// and every line through the token patterns below (paths with or without an
+// extension, flags, PascalCase, camelCase, snake_case and two-or-more-part
+// kebab-case names, numbers and number-unit spellings).
 //
 // A neighbour is a line of a tracked Markdown or text file, the comment part
 // of a code line (after `#`, `//`, `/*`, `*` or `<!--`), or a line of help

@@ -208,8 +208,14 @@ describe('specialistAuditSignal: changed paths', () => {
     const signalFile = JSON.stringify({audited: '**/*.sh', schema: 1});
 
     expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(
-      `${PATH_CLASSES_FILE} at the merge base is not valid`
+      `${PATH_CLASSES_FILE} at the merge base is not valid (audited: `
     );
+  });
+
+  test('a null class the shell reader takes as empty is accepted', () => {
+    const signalFile = JSON.stringify({lightHardFull: null, schema: 1});
+
+    expect(signalFor(['a/b.ts'], {signalFile}).isFired).toBe(false);
   });
 
   test('an enforcement path fires whatever the classes say', () => {

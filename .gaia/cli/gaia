@@ -30523,7 +30523,7 @@ var LEGACY_SIGNAL_FILES = [
   ".gaia/audit/specialist-audit-signal.json",
   ".gaia/audit/full-audit-signal.json"
 ];
-var globs = external_exports.array(external_exports.string().min(1)).optional();
+var globs = external_exports.array(external_exports.string().min(1)).nullish();
 var pathClassesSchema = external_exports.object({
   app: globs,
   audited: globs,
@@ -30544,6 +30544,11 @@ var invalid = (file2, detail) => ({
   message: `${file2} at the merge base is not valid (${detail}); fix it on the base branch, or run the specialist audit with --specialist, which does not read it`,
   ok: false
 });
+var schemaDetail = (error62) => {
+  const [issue2] = error62.issues;
+  if (issue2 === void 0) return "bad schema";
+  return issue2.path.length === 0 ? issue2.message : `${issue2.path.join(".")}: ${issue2.message}`;
+};
 var parseJson2 = (file2, text) => {
   try {
     return { json: JSON.parse(text), ok: true };
@@ -30568,7 +30573,7 @@ var readLegacy = (effects, machineryRoot) => {
     if (!parsedJson.ok) return parsedJson.result;
     const parsed = legacySignalSchema.safeParse(parsedJson.json);
     if (!parsed.success) {
-      return invalid(file2, parsed.error.issues[0]?.message ?? "bad schema");
+      return invalid(file2, schemaDetail(parsed.error));
     }
     return {
       classes: {
@@ -30593,10 +30598,7 @@ var readPathClasses = (effects, machineryRoot) => {
   if (!parsedJson.ok) return parsedJson.result;
   const parsed = pathClassesSchema.safeParse(parsedJson.json);
   if (!parsed.success) {
-    return invalid(
-      PATH_CLASSES_FILE,
-      parsed.error.issues[0]?.message ?? "bad schema"
-    );
+    return invalid(PATH_CLASSES_FILE, schemaDetail(parsed.error));
   }
   return {
     classes: {
@@ -31104,34 +31106,47 @@ var frontmatterOf = (text = "") => {
   const body = text.codePointAt(0) === 65279 ? text.slice(1) : text;
   return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
 };
-var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b/;
-var markdownDirectiveKeys = (text = "") => {
+var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
+var markdownDirectives = (text = "") => {
   const lines2 = text.split("\n");
-  const found = [...text.matchAll(/<!--[\s\S]*?-->/g)].flatMap((match) => {
+  const keys = [];
+  const segments = [];
+  let from = 0;
+  const addSegment = (to) => {
+    segments.push(
+      text.slice(from, to).split("\n").map((line) => line.trim()).filter((line) => line !== "")
+    );
+  };
+  for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
     const [comment] = match;
-    if (!DIRECTIVE.test(comment) && !MARKDOWN_DIRECTIVE.test(comment)) {
-      return [];
+    if (DIRECTIVE.test(comment) || MARKDOWN_DIRECTIVE.test(comment)) {
+      addSegment(match.index);
+      from = match.index + comment.length;
+      const line = text.slice(0, match.index).split("\n").length - 1;
+      const isAlone = lines2[line]?.trim() === comment;
+      const below = line + comment.split("\n").length;
+      const gap = isBoundToNextLine(comment, `${!isAlone}:`) ? lines2.slice(below).findIndex((candidate2) => candidate2.trim() !== "") : "";
+      keys.push([isAlone, gap, comment].join("\0"));
     }
-    const line = text.slice(0, match.index).split("\n").length - 1;
-    return [
-      {
-        comment,
-        isAlone: lines2[line]?.trim() === comment,
-        line
-      }
-    ];
+  }
+  addSegment(text.length);
+  return { keys, segments };
+};
+var isTextMovedAcross = (before, after) => {
+  const gained = /* @__PURE__ */ new Set();
+  const lost = /* @__PURE__ */ new Set();
+  const deltas = before.map((segment, index) => {
+    const current = after[index] ?? [];
+    const net = /* @__PURE__ */ new Map();
+    for (const line of current) net.set(line, (net.get(line) ?? 0) + 1);
+    for (const line of segment) net.set(line, (net.get(line) ?? 0) - 1);
+    for (const [line, count] of net) {
+      if (count > 0) gained.add(line);
+      if (count < 0) lost.add(line);
+    }
+    return current.length - segment.length;
   });
-  const directiveLines = new Set(
-    found.filter(({ isAlone }) => isAlone).map(({ line }) => line)
-  );
-  return found.map(({ comment, isAlone, line }) => {
-    const above = lines2.slice(0, line).filter(
-      (candidate2, index) => candidate2.trim() !== "" && !directiveLines.has(index)
-    ).length;
-    const below = line + comment.split("\n").length;
-    const gap = isBoundToNextLine(comment, `${isAlone}:`) ? lines2.slice(below).findIndex((candidate2) => candidate2.trim() !== "") : "";
-    return [above, isAlone, gap, comment].join("\0");
-  });
+  return deltas.some((delta, index) => delta * (deltas[index + 1] ?? 0) < 0) || [...gained].some((line) => lost.has(line));
 };
 var whyNotProse = ({
   after,
@@ -31143,7 +31158,9 @@ var whyNotProse = ({
     if (frontmatterOf(before) !== frontmatterOf(after)) {
       return `${file2} changes its frontmatter`;
     }
-    return markdownDirectiveKeys(before).join("\n") === markdownDirectiveKeys(after).join("\n") ? void 0 : `${file2} changes a directive comment`;
+    const old2 = markdownDirectives(before);
+    const current2 = markdownDirectives(after);
+    return old2.keys.join("\n") === current2.keys.join("\n") && !isTextMovedAcross(old2.segments, current2.segments) ? void 0 : `${file2} changes a directive comment`;
   }
   if (before === void 0 || after === void 0) {
     return `${file2} is added or deleted`;

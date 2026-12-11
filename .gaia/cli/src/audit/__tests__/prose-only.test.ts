@@ -457,6 +457,26 @@ describe('whyNotProse: changes that are not', () => {
       '<!-- prettier-ignore -->\n|a|\n',
       '<!-- prettier-ignore -->\n\n|a|\n',
     ],
+    [
+      'a stand-alone value-set marker moved away from its list',
+      '<!-- subset of .gaia/x.json -->\n- a\n',
+      '<!-- subset of .gaia/x.json -->\n\n- a\n',
+    ],
+    [
+      'a generated-region marker moved above a hand-written paragraph',
+      '<!-- gaia:labels:generated-start -->\nRow.\n\nHand.\n<!-- gaia:labels:generated-end -->\n',
+      '<!-- gaia:labels:generated-start -->\nRow.\n<!-- gaia:labels:generated-end -->\n\nHand.\n',
+    ],
+    [
+      'text swapped across a marker at an equal line count',
+      '<!-- gaia:maintainer-only:start -->\nNote.\n<!-- gaia:maintainer-only:end -->\nPublic.\n',
+      '<!-- gaia:maintainer-only:start -->\nPublic.\n<!-- gaia:maintainer-only:end -->\nNote.\n',
+    ],
+    [
+      'a marker moved past a paragraph reworded with it',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\nB.\n',
+      '<!-- gaia:maintainer-only:start -->\nA.\nB, reworded.\n<!-- gaia:maintainer-only:end -->\n',
+    ],
   ])('a Markdown directive change is refused: %s', (_kind, before, after) => {
     expect(proven('wiki/a.md', before, after)).toBe(
       'wiki/a.md changes a directive comment'
@@ -470,6 +490,18 @@ describe('whyNotProse: changes that are not', () => {
         '<!-- gaia:maintainer-only:start -->\nOld.\n<!-- gaia:maintainer-only:end -->\n',
         '<!-- gaia:maintainer-only:start -->\nNew.\n<!-- gaia:maintainer-only:end -->\n'
       )
+    ).toBeUndefined();
+  });
+
+  test('lines added or deleted above an unmoved marker are prose only', () => {
+    const marked =
+      '<!-- gaia:maintainer-only:start -->\nNote.\n<!-- gaia:maintainer-only:end -->\n';
+
+    expect(
+      proven('wiki/a.md', `A.\n${marked}`, `A.\nAdded.\n${marked}`)
+    ).toBeUndefined();
+    expect(
+      proven('wiki/a.md', `A.\nStale.\n${marked}`, `A.\n${marked}`)
     ).toBeUndefined();
   });
 

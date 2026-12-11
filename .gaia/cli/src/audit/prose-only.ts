@@ -143,52 +143,86 @@ const frontmatterOf = (text = ''): string => {
   return [blockAtStart(body), blockAtStart(body.trimStart())].join('\u0000');
 };
 
-// Directive spellings only Markdown tools use.
-const MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b/;
+// Directive spellings only Markdown tools use, and the markers GAIA's own tools
+// read (generated regions, audit remits, ledger keys).
+const MARKDOWN_DIRECTIVE =
+  /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
 
-/**
- * A page's directive comments in order, each keyed by the count of non-blank
- * lines above it and whether it stands alone on its line, so one that is
- * deleted or moved past text differs. Directive-only lines are not counted.
- */
-const markdownDirectiveKeys = (text = ''): string[] => {
+type MarkdownDirectives = {
+  /** Each directive comment in order, with its placement and its gap. */
+  keys: string[];
+  /** The non-blank lines before, between and after the directive comments. */
+  segments: string[][];
+};
+
+const markdownDirectives = (text = ''): MarkdownDirectives => {
   const lines = text.split('\n');
-  const found = [...text.matchAll(/<!--[\s\S]*?-->/g)].flatMap((match) => {
+  const keys: string[] = [];
+  const segments: string[][] = [];
+  let from = 0;
+
+  const addSegment = (to: number): void => {
+    segments.push(
+      text
+        .slice(from, to)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+    );
+  };
+
+  for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
     const [comment] = match;
 
-    if (!DIRECTIVE.test(comment) && !MARKDOWN_DIRECTIVE.test(comment)) {
-      return [];
+    if (DIRECTIVE.test(comment) || MARKDOWN_DIRECTIVE.test(comment)) {
+      addSegment(match.index);
+      from = match.index + comment.length;
+
+      const line = text.slice(0, match.index).split('\n').length - 1;
+      const isAlone = lines[line]?.trim() === comment;
+      const below = line + comment.split('\n').length;
+      const gap =
+        isBoundToNextLine(comment, `${!isAlone}:`) ?
+          lines.slice(below).findIndex((candidate) => candidate.trim() !== '')
+        : '';
+
+      keys.push([isAlone, gap, comment].join('\u0000'));
+    }
+  }
+
+  addSegment(text.length);
+
+  return {keys, segments};
+};
+
+/**
+ * Whether text crossed a directive comment, given both sides hold the same
+ * ones: a line one segment lost and another gained, or, for a line reworded on
+ * the way, one segment shrinking as its neighbour grows. Lines added or removed
+ * on one side of a marker move nothing.
+ */
+const isTextMovedAcross = (before: string[][], after: string[][]): boolean => {
+  const gained = new Set<string>();
+  const lost = new Set<string>();
+  const deltas = before.map((segment, index) => {
+    const current = after[index] ?? [];
+    const net = new Map<string, number>();
+
+    for (const line of current) net.set(line, (net.get(line) ?? 0) + 1);
+    for (const line of segment) net.set(line, (net.get(line) ?? 0) - 1);
+
+    for (const [line, count] of net) {
+      if (count > 0) gained.add(line);
+      if (count < 0) lost.add(line);
     }
 
-    const line = text.slice(0, match.index).split('\n').length - 1;
-
-    return [
-      {
-        comment,
-        isAlone: lines[line]?.trim() === comment,
-        line,
-      },
-    ];
+    return current.length - segment.length;
   });
-  const directiveLines = new Set(
-    found.filter(({isAlone}) => isAlone).map(({line}) => line)
+
+  return (
+    deltas.some((delta, index) => delta * (deltas[index + 1] ?? 0) < 0) ||
+    [...gained].some((line) => lost.has(line))
   );
-
-  return found.map(({comment, isAlone, line}) => {
-    const above = lines
-      .slice(0, line)
-      .filter(
-        (candidate, index) =>
-          candidate.trim() !== '' && !directiveLines.has(index)
-      ).length;
-    const below = line + comment.split('\n').length;
-    const gap =
-      isBoundToNextLine(comment, `${isAlone}:`) ?
-        lines.slice(below).findIndex((candidate) => candidate.trim() !== '')
-      : '';
-
-    return [above, isAlone, gap, comment].join('\u0000');
-  });
 };
 
 /** One changed file, as the proof reads it: undefined text is an absent side. */
@@ -212,9 +246,12 @@ export const whyNotProse = ({
       return `${file} changes its frontmatter`;
     }
 
+    const old = markdownDirectives(before);
+    const current = markdownDirectives(after);
+
     return (
-        markdownDirectiveKeys(before).join('\n') ===
-          markdownDirectiveKeys(after).join('\n')
+        old.keys.join('\n') === current.keys.join('\n') &&
+          !isTextMovedAcross(old.segments, current.segments)
       ) ?
         undefined
       : `${file} changes a directive comment`;

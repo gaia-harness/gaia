@@ -77,8 +77,9 @@ listed() {
 }
 
 @test "PascalCase names, two-part kebab names and extensionless paths are literals" {
-  write_file src/a.ts 'export class FixAbandoned {}' '// update-gaia runs .githooks/pre-commit'
-  write_file wiki/A.md 'FixAbandoned is thrown.' 'Run update-gaia.' 'See .githooks/pre-commit.'
+  # Neither path holds a part that is a literal on its own.
+  write_file src/a.ts 'export class FixAbandoned {}' '// update-gaia runs .githooks/precommit and scripts/lib/runner'
+  write_file wiki/A.md 'FixAbandoned is thrown.' 'Run update-gaia.' 'See .githooks/precommit.' 'See scripts/lib/runner.'
   commit base
   write_file src/a.ts 'export class FixDropped {}'
   commit rename
@@ -87,6 +88,7 @@ listed() {
   listed wiki/A.md 1
   listed wiki/A.md 2
   listed wiki/A.md 3
+  listed wiki/A.md 4
 }
 
 @test "only the Unreleased section of CHANGELOG.md is searched" {

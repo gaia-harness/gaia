@@ -22,7 +22,8 @@ export const LEGACY_SIGNAL_FILES = [
   '.gaia/audit/full-audit-signal.json',
 ] as const;
 
-const globs = z.array(z.string().min(1)).optional();
+// Nullish, since the shell reader takes a null class as an empty one.
+const globs = z.array(z.string().min(1)).nullish();
 
 // The release strips the `maintainer*` keys, which name GAIA's own source.
 // Every class the shell reader (`audit-scope.sh`) refuses when malformed is
@@ -59,6 +60,17 @@ const invalid = (file: string, detail: string): PathClassesResult => ({
   ok: false,
 });
 
+/** The first schema issue with the key it is at. */
+const schemaDetail = (error: z.ZodError): string => {
+  const [issue] = error.issues;
+
+  if (issue === undefined) return 'bad schema';
+
+  return issue.path.length === 0 ?
+      issue.message
+    : `${issue.path.join('.')}: ${issue.message}`;
+};
+
 const parseJson = (
   file: string,
   text: string
@@ -94,7 +106,7 @@ const readLegacy = (
     const parsed = legacySignalSchema.safeParse(parsedJson.json);
 
     if (!parsed.success) {
-      return invalid(file, parsed.error.issues[0]?.message ?? 'bad schema');
+      return invalid(file, schemaDetail(parsed.error));
     }
 
     return {
@@ -131,10 +143,7 @@ export const readPathClasses = (
   const parsed = pathClassesSchema.safeParse(parsedJson.json);
 
   if (!parsed.success) {
-    return invalid(
-      PATH_CLASSES_FILE,
-      parsed.error.issues[0]?.message ?? 'bad schema'
-    );
+    return invalid(PATH_CLASSES_FILE, schemaDetail(parsed.error));
   }
 
   return {
