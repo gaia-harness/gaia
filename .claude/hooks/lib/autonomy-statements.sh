@@ -307,7 +307,7 @@ _gaia_autonomy_statement_gate() {
     # Split with pathname expansion off: a bare `*` in the text (a heredoc's
     # `export * from`) would otherwise expand to the hook's working directory,
     # whose CLAUDE.md then reads as a protected target the command never names.
-    # The words after the line that opens a heredoc are its body, prose
+    # The words after the first line holding `<<` are read as a heredoc body, prose
     # (`x = 2 * 3`, a `* ` bullet) far more often than a file list.
     head_text=$text
     case "$text" in

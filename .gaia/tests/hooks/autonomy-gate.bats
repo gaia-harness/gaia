@@ -664,9 +664,9 @@ padded_past_cap() {
   silent
 }
 
-# A leading `cd` makes the splitter decline and the heredoc makes the scan
-# unsound, so these are read word by word, and the hook runs from a directory
-# holding CLAUDE.md, where the quoted echo's `*` would expand to it.
+# A heredoc makes the splitter decline and the scan unsound, so these are read
+# word by word, and the hook runs from a directory holding CLAUDE.md, where a
+# `*` quoted or in a heredoc body would expand to it.
 @test "under autonomy, a bare * in a command read whole stays a word and never expands to the hook's directory" {
   switch_on
   mkdir -p "$WORKTREE/apps/web/app"

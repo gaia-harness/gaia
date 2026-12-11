@@ -12,7 +12,7 @@
 
 # protected_glob <word>: rc 0 when a path the word can expand to, from the
 # session's working directory, is protected, or when the word is past the
-# pattern cap below. A word it cannot expand for another reason (an expansion
+# _PROTECTED_GLOB_MAXIMUM_PATTERNS pattern cap, or when the session's working directory cannot be entered. A word it cannot expand for another reason (an expansion
 # the shell would run, or a `**` segment bash cannot expand) is rc 0 when it
 # names a guarded spelling, else rc 1 with _GAIA_AUTONOMY_UNREAD set, so
 # gaia_autonomy_bash_gate refuses the command as unverified instead of parking
@@ -24,8 +24,7 @@
 # it. A zsh glob group or qualifier, or an extglob, is widened first, with
 # its operator, to `*`, or to `*` or `*/**/*` when it holds a `/`, a superset
 # of what either shell matches; an unclosed `(` widens to `*` from there on.
-# Past _PROTECTED_GLOB_MAXIMUM_PATTERNS patterns the word cannot be read and is
-# protected. A pattern with a `**` path segment where bash has no globstar (3.2)
+# A pattern with a `**` path segment where bash has no globstar (3.2)
 # is not expanded: the word's other patterns are still checked, and when none is
 # protected the word is judged as unexpandable (above). Any other `**` is a `*`
 # to both shells. A pattern naming a guarded spelling with no match is refused

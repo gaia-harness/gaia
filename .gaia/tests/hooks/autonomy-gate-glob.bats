@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # How the autonomy gate reads a glob, brace or group word: what it expands, what
-# it cannot, and which verdict each gets. The live-switch deny case for such a
-# word is in autonomy-gate-guarded-spellings.bats.
+# it cannot, and which verdict each gets. The case that such a word reaching a
+# protected path is denied from the raw pre-filter on is in
+# autonomy-gate-guarded-spellings.bats.
 
 setup() {
   # shellcheck disable=SC2034 # read by the tree helper sourced below
@@ -184,7 +185,7 @@ quoted_group_refused() {
 }
 
 # BASH_ENV hides globstar from the gate, as bash 3.2 lacks it, so every host
-# reaches that branch. The refused case shows the hiding took.
+# reaches that branch. The unverified case shows the hiding took.
 @test "under autonomy, a ** that is not a whole path segment passes where bash has no globstar" {
   local command
   glob_tree
