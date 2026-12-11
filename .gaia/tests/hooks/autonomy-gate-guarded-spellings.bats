@@ -180,11 +180,23 @@ glob_tree() {
     'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?' \
     'cp out/x.log CLAUDE.m@(d)?' 'rm -f .claude{/agents,}/a.md' 'rm * "$(true)"' \
     'rm -f {.,x}/CLAUDE.m?' 'rm -f .*/CLAUDE.m?' 'rm -f CLAUDE.(md|x)' 'rm -f CLAUDE.!(x)' \
-    'rm -f (.claude/agents)/a.md' 'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/'; do
+    'rm -f (.claude/agents)/a.md' 'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/' \
+    'rm -f .claude/(agents|x)/a.md "$(true)"' 'rm -f CLAUDE.("md"|x)' 'rm -f (.claude/agents|x)/a.md' \
+    'echo x | tee ~+/CLAUDE.m?' 'echo x | tee ~+/.c*' 'rm -f $PWD/CLAUDE.m?' 'rm -f ${PWD}/.c*' 'rm -f "$(pwd)"/.c*'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
     [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
+  done
+  # Nothing literal here points at a protected file, so the expansion alone
+  # (a variable, a command substitution, a leading tilde) must be what refuses.
+  for command in 'rm -f $D/*.log' 'rm -f ${D}/*.log' 'rm -f "$D"/*.log' 'rm -f out/$D*.log' 'rm -f $D/{x,y}.log' \
+    'rm -f $(echo out)/*.log' 'rm -f "$(echo out)"/{x,y}.log' 'rm -f `pwd`/out/*.log' \
+    'rm -f ~/*.log' 'rm -f ~/{x,y}.log' 'rm -f ~+/out/*.log' 'echo x > $D/x.?' 'echo x | tee $D/x.?' \
+    'cp out/x.log ~/x.?'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
   done
 }
 
@@ -193,7 +205,10 @@ glob_tree() {
   glob_tree
   for command in $'python3 - <<EOF\nprint(len("x"))\nopen("out/x.log").read()\nEOF' \
     $'python3 - <<EOF\nwith open("out/y.txt", "w") as f: f.write(str(3*2))\nprint(f)\nEOF' \
-    'echo "f(x)" > out/x.txt'; do
+    'echo "f(x)" > out/x.txt' \
+    $'python3 - <<EOF > out/r.txt\nprint(len("x"))\nopen("out/x.log")\nif (a|b): pass\nEOF' \
+    'cat out/x.log > out/y; echo print(x)' 'echo "$(date)" | grep -E "(foo|bar)" > out/x.txt' \
+    "sed -i 's/ *\$//' out/x.log" 'rm -f ${TMPDIR}/x.log; echo $?'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     silent
@@ -220,6 +235,21 @@ glob_tree() {
     denied
     [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   done
+}
+
+# /bin first, so on macOS the gate runs under bash 3.2, which has no globstar.
+# That bash also reports the killed watchdog on stderr, so the assertion is on
+# the decision, not on empty output.
+@test "under autonomy, a ** that is not a whole path segment passes where bash has no globstar" {
+  local command
+  glob_tree
+  for command in $'python3 - <<EOF > out/r.txt\nx = 2**8\nEOF' $'python3 - <<EOF > out/r.txt\ndef f(**kwargs): pass\nEOF'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')" "/bin:$PATH"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *permissionDecision* ]] && return 1
+  done
+  true
 }
 
 @test "under autonomy, a glob word whose every match is outside the protected set passes" {
