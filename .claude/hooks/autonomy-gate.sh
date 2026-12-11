@@ -37,7 +37,7 @@
 # can assemble) skips the reading below; any other is read one
 # statement at a time (lib/autonomy-statements.sh), each with the scan
 # block-audit-loop-write.sh uses (a redirect into the path, or a write verb
-# or a command word it cannot name, has_write_verb, in the statement naming it;
+# or a command word it cannot name (scan_has_write_verb) in the statement naming it;
 # on an unsound reading, any write spelling), and whole with
 # lib/bash-write-target.sh. A statement that only
 # reads or quotes a protected path passes beside a write elsewhere on the line.
@@ -59,7 +59,7 @@
 # write there is still denied; once that reading passes its own caps, a command
 # that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling, or a path its
 # glob or brace expands to from the session's working directory
-# (protected_glob), names one of the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
+# (protected_glob), names one of the guarded spellings (lib/autonomy-guarded-spellings.sh), or is a glob or brace word the gate cannot expand, so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
 # carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
 # armed and the direction is not parsed, the over-deny being the safe side.

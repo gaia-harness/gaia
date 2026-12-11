@@ -33,7 +33,7 @@ gaia_autonomy_may_assemble_guarded_spelling() {
 # brace that opens tool_input, holds `*`, `?`, `[` or `{`, so a command may
 # expand a glob or brace word to a guarded spelling it never writes
 # (`rm CLAUDE.m?`). The raw pre-filter then hands it to the Bash arm, whose
-# predicate expands such a word against the tree.
+# predicate expands such a word from the session's working directory.
 gaia_autonomy_may_glob() {
   case "${1#*\{}" in
     *[\*\?\[\{]*) return 0 ;;

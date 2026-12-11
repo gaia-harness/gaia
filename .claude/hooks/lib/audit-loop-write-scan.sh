@@ -87,10 +87,10 @@ physical_path() {
   printf '%s' "$current_path"
 }
 
-# has_write_verb <text> [quote-characters]: rc 0 when the text carries a write,
+# has_write_verb <text> [command-word-characters]: rc 0 when the text carries a write,
 # move or delete verb. Also rc 0 for a command word (first in the text or after
 # a separator, past assignments and the keywords below) that holds an
-# expansion, a substitution, a `$'...'` quote or one of the quote characters
+# expansion, a substitution, a `$'...'` quote or one of the characters
 # given: what it runs is unknown, so it counts as a write. And rc 0 when
 # write-programs.sh's sets did not load.
 has_write_verb() {

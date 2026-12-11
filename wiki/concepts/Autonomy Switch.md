@@ -78,7 +78,7 @@ The reader does not know the keys `audit_extra_units_per_pr` and `audit_units_po
 - **Take the recommendation.** A question with exactly one option ending ` (Recommended)` is answered with that option.
 - **Park.** A question whose header is on the human-only list, a question with no recommended option or more than one, and a question whose recommended option is a merge (a label whose first word is `Merge`, in any case) while `may_merge` is not `true`: Claude runs `.gaia/scripts/autonomy-park.sh` with the reason code the denial names, and stops. On the default branch the park saves its state and marker without a push or a comment, and an interactive `/gaia-next` offers it first ([[GAIA Next#The queue]]). A second park there while the first's marker stands is refused. On a detached HEAD, or when a park is already pending on the default branch, every denial has Claude leave the step undone and name what needs a human in its final message.
 
-Without `jq` the gate cannot read the switch, and the park script cannot run, so it refuses every `AskUserQuestion` unless the switch file is absent; the refusal has Claude leave the step undone and say that `jq` must be installed.
+Without `jq` the gate cannot read the switch, and the park script cannot run, so the gate refuses every `AskUserQuestion` unless the switch file is absent; the refusal has Claude leave the step undone and say that `jq` must be installed.
 
 The human-only list is `.gaia/autonomy-human-only-headers.json`.
 

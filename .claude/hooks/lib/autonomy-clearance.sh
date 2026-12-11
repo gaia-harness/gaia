@@ -23,7 +23,7 @@
 #   C1, no write in the text. has_write_spelling finds nothing; every
 #       shell_scan redirect target and every gaia_bash_command_writes_target
 #       operand is the literal /dev/null; and scan_has_write_verb finds nothing
-#       in shell_scan's bare text or its words. This holds for the raw text and, when
+#       in shell_scan's bare text. This holds for the raw text and, when
 #       gaia_autonomy_statements splits it, for its statements joined by
 #       newlines, with no gaia_bash_command_writes_target operand in any one
 #       statement either. The arm's heredoc view (gaia_verb_arm_view) is not

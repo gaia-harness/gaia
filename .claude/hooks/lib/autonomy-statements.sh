@@ -282,8 +282,8 @@ _gaia_autonomy_statement_gate() {
     # shellcheck disable=SC2206 # split into blank-separated words on purpose
     words=($text)
     [ "$glob_was_off" -eq 1 ] || set +f
-    # A lone `*` stays a word: in command text it is prose (`export * from`)
-    # far more often than a file list.
+    # A lone `*` is not handed to the predicate, which would expand it: in
+    # command text it is prose (`export * from`) far more often than a file list.
     for word in "${words[@]+"${words[@]}"}"; do
       [ "$word" = '*' ] || ! "$predicate" "$word" || "$deny"
     done
