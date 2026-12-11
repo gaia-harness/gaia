@@ -263,8 +263,9 @@ _GAIA_AUTONOMY_JOINED_PAREN_REGEX='[^[:space:];&|<>]*[^[:space:];&|()<>$=`]\(([^
 # autonomy-gate.sh) that each word it is handed is a redirect target or stands
 # beside a write verb, and, when the bare text holds no glob character and no
 # joined `(`, _GAIA_AUTONOMY_WORDS_LITERAL tells it that every glob character
-# in the words was quoted. A target list safe-read.sh cannot read sets
-# _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
+# in the words was quoted. A target list safe-read.sh cannot read, or a joined
+# `(` word beside a write that holds a quoted span, sets _GAIA_AUTONOMY_UNREAD
+# for gaia_autonomy_bash_gate.
 _gaia_autonomy_statement_gate() {
   local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words quoted='' index character
   local -a targets
@@ -290,8 +291,14 @@ _gaia_autonomy_statement_gate() {
       # The scan splits a word at its `(`, so the bare text gives it whole.
       words=$SCAN_BARE
       while [[ "$words" =~ $_GAIA_AUTONOMY_JOINED_PAREN_REGEX ]]; do
-        ! "$predicate" "${BASH_REMATCH[0]}" || "$deny"
-        words=${words#*"${BASH_REMATCH[0]}"}
+        # The predicate runs `=~` matches of its own, which reset BASH_REMATCH.
+        word=${BASH_REMATCH[0]}
+        words=${words#*"$word"}
+        # A quoted span shows here as Q, which hides the letters the group
+        # joins (`"CLAUDE".(md|)` reads `Q.(md|)`), so the word cannot be read.
+        # A literal Q counts too, which only refuses more.
+        case "$word" in *Q*) _GAIA_AUTONOMY_UNREAD=1 ;; esac
+        ! "$predicate" "$word" || "$deny"
       done
     fi
     _GAIA_AUTONOMY_WORDS_LITERAL=0

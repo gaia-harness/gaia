@@ -298,15 +298,27 @@ glob_tree() {
     'echo "f(x)" > out/x.txt' \
     $'python3 - <<EOF > out/r.txt\nprint(len("x"))\nopen("out/x.log")\nif (a|b): pass\nEOF' \
     'cat out/x.log > out/y; echo print(x)' 'echo "$(date)" | grep -E "(foo|bar)" > out/x.txt' \
-    "sed -i 's/ *\$//' out/x.log" 'rm -f ${TMPDIR}/x.log; echo $?'; do
+    "sed -i 's/ *\$//' out/x.log" 'rm -f ${TMPDIR}/x.log; echo $?' 'rm -f out/(x|y).log'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     silent
   done
-  echo "case: a group beside a write the statement splitter declines keeps its retry, not the park"
-  call Bash "$(jq -nc --arg command 'rm -f out/(x|y).log' '{command: $command}')"
-  denied
-  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]]
+  echo "case: a group beside a write the statement splitter declines, under /bin/bash"
+  system_call 'rm -f out/(x|y).log'
+  silent
+}
+
+# bats test_tags=protected
+@test "under autonomy, a group joined to a quoted span beside a write is refused under either bash" {
+  local command
+  glob_tree
+  for command in 'rm -f "CLAUDE".(md|)' "rm -f 'CLAUDE'.(md|)" 'rm -f CLAUDE.(m"d"|)' 'cp out/x.log "CLAUDE".m@(d)'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+    system_call "$command"
+    denied
+  done
 }
 
 @test "under autonomy, braces the shell does not expand and glob characters it reads quoted stay literal, while a protected target beside them is refused" {
