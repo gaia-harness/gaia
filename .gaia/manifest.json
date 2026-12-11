@@ -69,6 +69,7 @@
     ".claude/hooks/lib/autonomy-assignments.sh": "owned",
     ".claude/hooks/lib/autonomy-clearance.sh": "owned",
     ".claude/hooks/lib/autonomy-guarded-spellings.sh": "owned",
+    ".claude/hooks/lib/autonomy-protected-glob.sh": "owned",
     ".claude/hooks/lib/autonomy-statements.sh": "owned",
     ".claude/hooks/lib/bash-write-target.sh": "owned",
     ".claude/hooks/lib/compound-segment-programs.sh": "owned",
@@ -854,7 +855,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-10T06:27:40.765Z",
+  "generated": "2026-12-11T01:24:21.941Z",
   "regions": [],
   "version": "2.3.1"
 }

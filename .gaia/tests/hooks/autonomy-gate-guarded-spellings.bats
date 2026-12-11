@@ -180,12 +180,28 @@ glob_tree() {
     'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?' \
     'cp out/x.log CLAUDE.m@(d)?' 'rm -f .claude{/agents,}/a.md' 'rm * "$(true)"' \
     'rm -f {.,x}/CLAUDE.m?' 'rm -f .*/CLAUDE.m?' 'rm -f CLAUDE.(md|x)' 'rm -f CLAUDE.!(x)' \
-    'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/'; do
+    'rm -f (.claude/agents)/a.md' 'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
     [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
   done
+}
+
+@test "under autonomy, a call written f(x) that names no protected path keeps its verdict, read-only or writing elsewhere" {
+  local command
+  glob_tree
+  for command in $'python3 - <<EOF\nprint(len("x"))\nopen("out/x.log").read()\nEOF' \
+    $'python3 - <<EOF\nwith open("out/y.txt", "w") as f: f.write(str(3*2))\nprint(f)\nEOF' \
+    'echo "f(x)" > out/x.txt'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent
+  done
+  echo "case: a group beside a write the statement splitter declines keeps its retry, not the park"
+  call Bash "$(jq -nc --arg command 'rm -f out/(x|y).log' '{command: $command}')"
+  denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]]
 }
 
 @test "under autonomy, braces the shell does not expand and glob characters it reads quoted stay literal, while a protected target beside them is refused" {

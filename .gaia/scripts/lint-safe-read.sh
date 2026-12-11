@@ -43,6 +43,7 @@ set -euo pipefail
 files=( # subset of .gaia/scripts/audit-fix-verify-state-lib.sh#ENFORCEMENT_PATHS
   .claude/hooks/autonomy-gate.sh
   .claude/hooks/lib/autonomy-guarded-spellings.sh
+  .claude/hooks/lib/autonomy-protected-glob.sh
   .claude/hooks/lib/autonomy-clearance.sh
   .claude/hooks/lib/autonomy-statements.sh
   .claude/hooks/lib/autonomy-assignments.sh
