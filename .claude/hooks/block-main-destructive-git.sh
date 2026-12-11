@@ -21,7 +21,7 @@
 #     allowed;
 #   - an `agent_id` key whose value is malformed, or an `agent_type` that is
 #     missing or malformed: still a sub-agent, so denied;
-#   - a payload that is not JSON: the whole guard stands down, so allowed.
+#   - a payload the shared reader cannot read: refused.
 #
 # Honest limits of the command-config rule: a file edit inside `.git/` is not a
 # git invocation (block-git-internals-write.sh denies the edit-tool route), and
@@ -74,7 +74,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-main-destructive-git.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-main-destructive-git.sh
 
 command=$GAIA_HOOK_COMMAND
 

@@ -86,7 +86,7 @@ gaia_payload_agent_read "$payload"
 confirmed_type=$(jq -r '.agent_type // "" | if type == "string" then . else "" end' <<<"$payload" 2>/dev/null) || confirmed_type=''
 [ "$confirmed_type" = 'pr-reviewer' ] || exit 0
 
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-pr-reviewer-audit-read.sh
 
 deny() {
   local action='access' advice="Naming those folders in any call is denied, a search pattern included; search the bundle's diff.patch or the changed files instead."

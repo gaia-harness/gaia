@@ -45,10 +45,13 @@
 # from a pipe, not a here-string, which bash 3.2 writes to a temp file and
 # fails on when it cannot.
 #
-# gaia_hook_payload_read_or_refuse is the read for a hook that guards writes,
-# where an unread payload may name a protected write: an empty payload exits
-# 0, and one the reader cannot read exits 2 with a BLOCKED reason on stderr
-# (the exit-code contract, since the hook's own deny builds its JSON with jq).
+# gaia_hook_payload_read_or_refuse is the read for a blocking hook (one that
+# `gaia_hook_blocks` in .gaia/scripts/hook-registration-lib.sh says can stop a
+# call), where an unread payload may name the call it refuses. One the reader
+# cannot read exits 2 with a BLOCKED reason on stderr (the exit-code contract,
+# since the hook's own deny builds its JSON with jq). An empty payload exits 0:
+# the runtime always sends a tool call's payload, so empty input means the hook
+# ran outside one, with no call to refuse.
 #
 # CALLER CONTRACT.
 #   - Source it AFTER the jq-availability arm (`gaia_require_jq` in a blocking
@@ -58,7 +61,8 @@
 #   - Check the load with one function-presence test, `type
 #     gaia_hook_payload_read`, never a `bash -n` parse check, so the load adds no
 #     fork.
-#   - On return 1, do exactly what the hook's failed jq read did before.
+#   - A blocking hook reads through gaia_hook_payload_read_or_refuse; an
+#     advisory hook calls gaia_hook_payload_read and exits 0 on return 1.
 #   - A blocking hook that cannot load this file refuses with exit 2 and
 #     `BLOCKED: <hook> cannot load lib/hook-payload.sh, so this call cannot be
 #     checked. Fail-loud, not fail-open -- restore the library.`; an advisory
@@ -90,7 +94,7 @@ gaia_hook_is_command_tool() {
 gaia_hook_payload_read_or_refuse() {
   gaia_hook_payload_read "$1" && return 0
   [ -n "$1" ] || exit 0
-  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check whether the call writes a protected path. Retry the call; if it is refused again, stop and report it.\n' "$2" >&2
+  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check the call and refuses it. Retry the call; if it is refused again, stop and report it.\n' "$2" >&2
   exit 2
 }
 

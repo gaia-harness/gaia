@@ -67,7 +67,7 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-pattern-kill.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_hook_payload_read "$payload" || exit 0
+gaia_hook_payload_read_or_refuse "$payload" block-pattern-kill.sh
 
 # Splice backslash-newline continuations, which bash removes before reading words.
 command_line=${GAIA_HOOK_COMMAND//\\$'\n'/}
