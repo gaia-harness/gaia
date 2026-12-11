@@ -4,6 +4,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -137,11 +138,14 @@ test('the real guard still stops on a reviewer write to any other run-folder fil
   });
 
   await expect(runPrReview(context)).rejects.toThrow(
-    /changed audit state: .*audit\/t1\/brief\.md/
+    'the PR reviewer changed the tree'
   );
+  expect(
+    readFileSync(path.join(context.auditFolder, 'events.jsonl'), 'utf8')
+  ).toMatch(/changed audit state: .*audit\/t1\/brief\.md/);
 });
 
-test('a guard that fails writing only to stderr parks with the stderr text as the reason', async () => {
+test('a guard that fails writing only to stderr keeps that text in the local record, not the reason', async () => {
   const {context} = setup(() => {});
   const {run} = context.effects;
 
@@ -154,6 +158,9 @@ test('a guard that fails writing only to stderr parks with the stderr text as th
   };
 
   await expect(runPrReview(context)).rejects.toMatchObject({
-    message: expect.stringContaining('jq: Permission denied') as string,
+    message: expect.stringContaining('could not be snapshotted') as string,
   });
+  expect(
+    readFileSync(path.join(context.auditFolder, 'events.jsonl'), 'utf8')
+  ).toContain('jq: Permission denied');
 });

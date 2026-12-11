@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse Bash hook on `gh pr merge`. Runs .gaia/scripts/usage-merge.sh with
 # the payload on stdin, so the session's context gets the per-PR usage-ledger
-# block, its cost split into Execute and Code Audit Team rows, plus one
+# block, plus one
 # `[run cost]` line when the session has an open recorded run that the merge
 # leaves to close.
 #

@@ -34,7 +34,7 @@ _handoff_preamble() {
   [ -z "$(gaia_usage_inactive_reason)" ] || { _error "jq not found; nothing was done"; return 2; }
   _parse "$@" || return 2
   _resolve_context || return 2
-  if [ -n "$SOURCE$MERGE$BRANCH$KEY$MERGED_AT$AT$PR_NUMBER$ISSUE_NUMBER" ] || [ "$PARTIAL$UNCONFIRMED$LINE$AUDITORS_GIVEN$JSON" != 00000 ] || [ "$SIDECHAIN" != false ]; then
+  if [ -n "$SOURCE$MERGE$BRANCH$KEY$MERGED_AT$AT$PR_NUMBER$ISSUE_NUMBER" ] || [ "$PARTIAL$UNCONFIRMED$LINE$JSON" != 0000 ] || [ "$SIDECHAIN" != false ]; then
     _error "unknown flag; see usage.sh --help"
     return 2
   fi

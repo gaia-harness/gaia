@@ -25,22 +25,22 @@
 #      pull request is a fork, the gate denies as well
 #      (.claude/hooks/lib/cross-repo-refusal.sh).
 #
-#   2. Out-of-scope bypass: the diff dispatches no Code Audit Team member
-#      (.gaia/scripts/resolve-audit-members.sh) and every file the pull request
-#      changes lives outside audit scope (wiki, instruction files under
-#      .claude, .gaia metadata, prose docs, root-level markdown), evaluated
-#      fail-closed by the shared classifier. Nothing to audit, so no record is
-#      needed. A member-owned path under an allowlisted folder (a hook, a
-#      .gaia script) dispatches its member, so it never reaches this bypass.
+#   2. Out-of-scope bypass: the label resolver
+#      (.gaia/scripts/resolve-audit-members.sh) gives the diff no label, and
+#      the gate's own fail-closed re-classification of the pull request's diff
+#      agrees, by the merge base's .gaia/audit/path-classes.json and its copies
+#      of the protected set and ENFORCEMENT_PATHS. Nothing to
+#      audit, so no record is needed. An audited path under an out-of-scope
+#      folder (a hook, a .gaia script) carries a label, so it never reaches
+#      this bypass.
 #
-#   3. chore(deps) bypass: the diff dispatches no member but
-#      code-audit-frontend, the title matches `^chore\(deps(-dev)?\):` and the
-#      recorded file list is confined to a dependency manifest
-#      (.gaia/scripts/chore-deps-skip.sh). /update-deps runs the full quality
-#      gate before pushing.
+#   3. chore(deps) bypass: the diff's labels are none or exactly `app`, the
+#      title matches `^chore\(deps(-dev)?\):` and the recorded file list is
+#      confined to a dependency manifest (.gaia/scripts/chore-deps-skip.sh).
+#      /update-deps runs the full quality gate before pushing.
 #
-#   A member resolver that cannot answer turns both bypasses off: an unknown
-#   member set is not an empty one. The record check still decides.
+#   A label resolver that cannot answer turns both bypasses off: an unknown
+#   label set is not an empty one. The record check still decides.
 #
 #   Either bypass denies when the driver's record for local HEAD exists and is
 #   not clean, when the pull request's review record is incomplete
@@ -339,11 +339,11 @@ root="$(gaia_resolve_main_root 2>/dev/null)" || root=""
 [ -n "$root" ] || root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 tree_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
-# 2 and 3. The bypasses need a checkout to classify, a parsed roster and an
-# answer from the member resolver; without all three they do not fire, and the
-# record check decides.
-if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_members; then
-  if [ -z "$gate_members" ] && check_out_of_scope_pr; then
+# 2 and 3. The bypasses need a checkout to classify, readable path classes and
+# an answer from the label resolver; without all three they do not fire, and
+# the record check decides.
+if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_labels; then
+  if [ -z "$gate_labels" ] && check_out_of_scope_pr; then
     gate_deny_unclean_bypass_record
     gate_require_pr_review
     # The bypass clears local HEAD only, so an --auto merge must be bound to it
@@ -354,7 +354,7 @@ if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_me
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
     exit 0
   fi
-  if { [ -z "$gate_members" ] || [ "$gate_members" = code-audit-frontend ]; } && check_chore_deps_pr; then
+  if { [ -z "$gate_labels" ] || [ "$gate_labels" = app ]; } && check_chore_deps_pr; then
     gate_deny_unclean_bypass_record
     gate_require_pr_review
     resolve_pr_record

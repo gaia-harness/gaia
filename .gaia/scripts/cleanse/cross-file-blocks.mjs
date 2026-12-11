@@ -1,5 +1,10 @@
 // Block parsing and literal extraction for the cross-file cleanse candidate
-// script, which imports `parseBlocks` from here.
+// script, which imports `parseBlocks` from here, and for the prose-neighbours
+// script, which imports `literalsOf` and `helpLinesOf`.
+//
+// Help text is found by name: the body of a function or value named for usage
+// or help, a heredoc whose delimiter says so, and any line holding `usage:`. A
+// string printed some other way is not read.
 
 // Blocks: YAML frontmatter is skipped; a fenced code block is one block; a
 // heading is its own block and carries no literals; each top-level list item
@@ -60,7 +65,7 @@ const normalizeUnit = (unit) => {
   return lower.replace(/s$/, '');
 };
 
-const literalsOf = (lines) => {
+export const literalsOf = (lines) => {
   const found = new Set();
   const add = (text) => {
     const value = collapse(text);
@@ -88,6 +93,74 @@ const literalsOf = (lines) => {
   }
   const percents = outsideSpans.matchAll(/(?<![\w.#])(\d+(?:\.\d+)?)%/g);
   for (const percent of percents) add(`${percent[1]}%`);
+  return found;
+};
+
+// A function, value or heredoc delimiter named for usage or help: the name ends
+// there, or in `text`, `message`, `Screen`, `_and_exit` or `_EOF`, so `helpFor`
+// and `helper` are not read.
+const HELP_NAME =
+  '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp|HELP)(?:_?(?:TEXT|Text|text|MESSAGE|Message|message|Screen|screen)|_and_exit|_EOF)?(?![A-Za-z0-9_])';
+// A `usage: Type;` annotation or object member, which is code.
+const USAGE_ANNOTATION = /^\s*(?:readonly\s+)?usage\??:\s*[\w.<>[\]| ]+[;,]?\s*$/;
+const HELP_FUNCTION = new RegExp(
+  `^(\\s*)(?:(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+${HELP_NAME}\\s*\\(|${HELP_NAME}\\s*\\(\\)\\s*\\{)`,
+);
+const HELP_VALUE = new RegExp(
+  `^(\\s*)(?:(?:export|const|let|var|readonly|local)\\s+)*${HELP_NAME}\\s*=\\s*(.*)$`,
+);
+const HELP_HEREDOC = new RegExp(`<<-?\\s*['"]?(${HELP_NAME})['"]?`);
+
+/** Matches the line closing a help value that `opening` starts, or null when it closes itself. */
+const valueCloser = (indent, opening) => {
+  const closesAtEnd = (line) => line.trim() === '' || /;\s*$/.test(line);
+  // `$(cat <<'EOF'`: the value is the heredoc body, closed by its delimiter.
+  const heredoc = /<<-?\s*['"]?(\w+)['"]?\s*$/.exec(opening);
+  if (heredoc !== null) return (line) => line.trim() === heredoc[1];
+  const quote = opening[0];
+  if (quote === '`' || quote === "'" || quote === '"') {
+    if (opening.indexOf(quote, 1) === -1) return (line) => line.includes(quote);
+    // A string closed on its first line, then concatenated or listed.
+    return /[+,]\s*$/.test(opening) ? closesAtEnd : null;
+  }
+  const closesAtIndent = (line) => new RegExp(`^${indent}[\\])}]`).test(line);
+  if (quote === '[' || quote === '(') {
+    return /[\])];?\s*$/.test(opening) ? null : closesAtIndent;
+  }
+  // An object, or an arrow body, left open on its first line.
+  if (/[{([]\s*$/.test(opening)) return closesAtIndent;
+  // A template literal opened after something else.
+  if ((opening.match(/`/g)?.length ?? 0) % 2 === 1) return (line) => line.includes('`');
+  // Only a value that visibly continues spans lines; a shell `help=false` ends here.
+  if (opening !== '' && !/(?:=>|[=+?:&|,])\s*$/.test(opening)) return null;
+  return closesAtEnd;
+};
+
+/** The 1-based numbers of the lines that are help text. */
+export const helpLinesOf = (content) => {
+  const found = new Set();
+  let closes = null;
+  content.split('\n').forEach((line, index) => {
+    if (closes !== null) {
+      found.add(index + 1);
+      if (closes(line)) closes = null;
+      return;
+    }
+    const heredoc = HELP_HEREDOC.exec(line);
+    const declared = HELP_FUNCTION.exec(line);
+    const value = HELP_VALUE.exec(line);
+    if (heredoc !== null) {
+      closes = (next) => next.trim() === heredoc[1];
+    } else if (declared !== null) {
+      const indent = declared[1];
+      if (!/\{.*\}\s*;?\s*$/.test(line)) closes = (next) => next.startsWith(`${indent}}`);
+    } else if (value !== null) {
+      closes = valueCloser(value[1], value[2]);
+    } else if (!/\busage:/i.test(line) || USAGE_ANNOTATION.test(line)) {
+      return;
+    }
+    found.add(index + 1);
+  });
   return found;
 };
 

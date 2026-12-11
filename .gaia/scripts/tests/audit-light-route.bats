@@ -48,7 +48,6 @@ setup() {
   . "$REPO_ROOT/.gaia/scripts/tests/helpers/light-sandbox.sh"
   . "$REPO_ROOT/.gaia/tests/helpers/path.sh"
   command -v jq >/dev/null 2>&1 || skip "jq not available"
-  FRONTEND="code-audit-frontend"
 }
 
 teardown() {
@@ -72,29 +71,6 @@ reset_sandbox_to() {
   lsb_git reset -q --hard "$1" && lsb_git clean -fdq || return 1
   rm -rf "$LSB_ROOT/.gaia/local" && mkdir -p "$LSB_ROOT/.gaia/local/audit" || return 1
   _lsb_set_head
-}
-
-# set_roster_member_key <member> <key> <value>: set a light key on one member,
-# replacing the line when the member already carries the key and otherwise
-# adding it right after the member's name line, then commit.
-set_roster_member_key() {
-  local roster="$LSB_ROOT/.gaia/audit-ci.yml" present
-  present="$(awk -v member="$1" -v key="$2" '
-    $0 ~ ("^  - name: " member "$") { inside = 1; next }
-    /^  - name:/ { inside = 0 }
-    inside && $0 ~ ("^    " key ":") { found = 1 }
-    END { print found + 0 }' "$roster")"
-  if [ "$present" = "1" ]; then
-    awk -v member="$1" -v key="$2" -v line="    $2: $3" '
-      $0 ~ ("^  - name: " member "$") { inside = 1; print; next }
-      /^  - name:/ { inside = 0 }
-      inside && $0 ~ ("^    " key ":") { print line; next }
-      { print }' "$roster" >"$roster.new"
-  else
-    awk -v member="$1" -v line="    $2: $3" '{ print } $0 ~ ("^  - name: " member "$") { print line }' "$roster" >"$roster.new"
-  fi
-  mv "$roster.new" "$roster"
-  lsb_git add -A && lsb_git commit -q -m "roster $1 $2"
 }
 
 MB_COMPONENT="apps/web/app/components/card/index.tsx"
@@ -276,26 +252,12 @@ mb_path_rows() {
   [ "$rows" -eq "$#" ] && [ "$rows" -gt 0 ]
 }
 
-# add_hard_full_glob <member> <glob>: add one glob to the member's roster
-# light_hard_full list and commit it (call it on main, between the pair).
+# add_hard_full_glob <glob>: add one glob to the sandbox's lightHardFull class
+# and commit it (call it on main, between the pair).
 add_hard_full_glob() {
-  local roster="$LSB_ROOT/.gaia/audit-ci.yml"
-  awk -v member="$1" -v glob="$2" '
-    $0 ~ ("^  - name: " member "$") { inside = 1; print; next }
-    /^  - name:/ { inside = 0 }
-    { print }
-    inside && /^    light_hard_full:$/ { print "      - \"" glob "\"" }
-  ' "$roster" >"$roster.new" && mv "$roster.new" "$roster" || return 1
-  lsb_git add -A && lsb_git commit -q -m "roster hard-full glob $2"
-}
-
-# roster_value <member> <key>: the member's scalar roster value for the key.
-roster_value() {
-  awk -v member="$1" -v key="$2" '
-    $0 ~ ("^  - name: " member "$") { inside = 1; next }
-    /^  - name:/ { inside = 0 }
-    inside && $0 ~ ("^    " key ":") { sub(/^[^:]*: */, ""); print; exit }
-  ' "$LSB_ROOT/.gaia/audit-ci.yml"
+  local classes="$LSB_ROOT/.gaia/audit/path-classes.json"
+  jq --arg glob "$1" '.lightHardFull += [$glob]' "$classes" >"$classes.new" && mv "$classes.new" "$classes" || return 1
+  lsb_git add -A && lsb_git commit -q -m "lightHardFull glob $1"
 }
 
 # numbered_lines <prefix> <count> <word>: <count> lines `<prefix><i> <word>`.
@@ -348,8 +310,6 @@ cap_set_branch() {
   lsb_commit "$MB_JAPANESE" "$(cap_locale new)"
 }
 
-# --- the light route and its basic twins --------------------------------------
-
 @test "a quick-shaped first dispatch routes light quick-eligible" {
   mb_component_base
   mb_line "$MB_COMPONENT" replace 26 '      Submit'
@@ -399,7 +359,7 @@ cap_set_branch() {
   local router="$LSB_ROOT/.gaia/scripts/audit-light-route.sh"
   run bash "$router" --root "$LSB_ROOT"
   [ "$status" -eq 2 ] || return 1
-  run bash "$router" --root "$LSB_ROOT" --first-dispatch --member "$FRONTEND"
+  run bash "$router" --root "$LSB_ROOT" --first-dispatch --member code-audit-frontend
   [ "$status" -eq 2 ] || return 1
   run bash "$router" --root "$LSB_ROOT" --first-dispatch --check
   [ "$status" -eq 2 ] || return 1
@@ -439,33 +399,6 @@ cap_set_branch() {
   expect_route full dirty-tree
 }
 
-# --- roster ------------------------------------------------------------------
-
-@test "a frontend member the roster does not opt in routes full not-opted-in" {
-  mb_start
-  lsb_commit "$MB_COMPONENT" "$(mb_component_text)"
-  set_roster_member_key "$FRONTEND" light_review false
-  mb_cut
-  mb_line "$MB_COMPONENT" replace 26 '      Submit'
-  first_dispatch_route
-  expect_route full not-opted-in
-}
-
-@test "malformed roster caps route full cap-malformed" {
-  local cap rows=0
-  for cap in abc 0 -1 '"5"'; do
-    rm -rf "$BATS_TEST_TMPDIR/lsb-repo" "$BATS_TEST_TMPDIR/lsb-origin.git"
-    mb_start
-    set_roster_member_key "$FRONTEND" light_line_cap "$cap"
-    mb_cut
-    lsb_commit apps/web/app/notes.md "one line"
-    first_dispatch_route
-    expect_route full cap-malformed || { printf 'cap %s\n' "$cap" >&2; return 1; }
-    rows=$((rows + 1))
-  done
-  [ "$rows" -eq 4 ]
-}
-
 # --- the hard-Full floor -----------------------------------------------------
 
 @test "the floor's any-depth globs also cover root-level paths" {
@@ -498,45 +431,18 @@ cap_set_branch() {
   [ "$rows" -eq 5 ]
 }
 
-# A hard-Full script split into siblings stays hard-Full only if every sibling
-# is too: a sibling no glob reaches lets a small edit to the moved logic route
-# light. For each roster member, every exact .sh path in its light_hard_full
-# list has its siblings derived from disk by the split naming (<parent>-*.sh,
-# or <stem>-*-lib.sh for a -lib.sh parent), and each must match that member's
-# hard-Full rule. The red case drops one sibling's line from the member's glob
-# list and expects the rule to miss it.
+# A shell script never routes light, so a hard-Full script split into siblings
+# needs no glob per sibling: every tracked .sh and .bats file is labeled
+# `audited`, which routes full audited-path before any light rule.
 # bats test_tags=whole-tree
-@test "every split sibling of an exact light_hard_full script is hard-Full for the same member" {
+@test "every tracked shell script is labeled audited, so no split sibling can route light" {
   . "$REPO_ROOT/.claude/hooks/lib/audit-scope.sh"
-  . "$REPO_ROOT/.claude/hooks/lib/audit-light-route-lib.sh"
-  local member line globs entry sibling_pattern sibling relative checked="" dropped="" dropped_globs=""
-  while IFS= read -r member; do
-    globs=""
-    while IFS= read -r line; do
-      case "$line" in "HARDFULL"$'\t'*) globs="${globs}${line#HARDFULL$'\t'}"$'\n' ;; esac
-    done <<<"$(audit_roster_light_config "$REPO_ROOT" "$member")"
-    while IFS= read -r entry; do
-      case "$entry" in *[\*\?\[]* | "") continue ;; *.sh) ;; *) continue ;; esac
-      case "$entry" in
-        *-lib.sh) sibling_pattern="${entry%-lib.sh}-*-lib.sh" ;;
-        *) sibling_pattern="${entry%.sh}-*.sh" ;;
-      esac
-      for sibling in "$REPO_ROOT"/$sibling_pattern; do
-        [ -f "$sibling" ] || continue
-        relative="${sibling#"$REPO_ROOT"/}"
-        checked="$checked $relative"
-        light_route_hard_full_rule "$relative" "$globs" >/dev/null || { echo "$member: sibling not hard-Full: $relative (of $entry)" >&2; return 1; }
-        if [ -z "$dropped" ] && [ "$(light_route_hard_full_rule "$relative" "" 2>/dev/null)" = "" ]; then
-          dropped="$relative"
-          dropped_globs="$(printf '%s' "$globs" | grep -vxF -- "$relative")"
-        fi
-      done
-    done <<<"$globs"
-  done <<<"$(sed -n 's/^  - name: //p' "$REPO_ROOT/.gaia/audit-ci.yml")"
-  [ -n "$checked" ]
-  [ -n "$dropped" ]
-  run light_route_hard_full_rule "$dropped" "$dropped_globs"
-  [ "$status" -eq 1 ]
+  audit_scope_init "$REPO_ROOT"
+  local labels
+  labels="$(git -C "$REPO_ROOT" ls-files -z -- '*.sh' '*.bats' | tr '\0' '\n' | audit_labels_for_paths)"
+  [ -n "$labels" ]
+  run awk -F'\t' '$2 != "audited"' <<<"$labels"
+  [ -z "$output" ] || { printf 'not audited:\n%s\n' "$output" >&2; return 1; }
 }
 
 @test "a rename into or out of a hard-Full path routes full hard-full, by its destination and by its source" {
@@ -648,14 +554,14 @@ b.md"
   expect_route light quick-eligible
 }
 
-@test "an in-scope ownerless path routes full ownerless" {
+@test "a path no class names is audited and routes full audited-path" {
   mb_start && mb_cut
   lsb_commit tools/sw.js "self.x = 1"
   first_dispatch_route
-  expect_route full ownerless
+  expect_route full audited-path
 }
 
-@test "twin: the same edit under an owned path routes full quick-path" {
+@test "twin: the same edit under an app path routes full quick-path" {
   mb_start && mb_cut
   lsb_commit apps/web/app/sw.js "self.x = 1"
   first_dispatch_route
@@ -668,7 +574,7 @@ b.md"
   expect_route full no-delta
 }
 
-@test "a commit touching only paths outside the frontend member's selection routes full no-delta" {
+@test "a commit touching only out-of-scope paths routes full no-delta" {
   mb_start && mb_cut
   lsb_commit wiki/notes.md "outside"
   first_dispatch_route
@@ -792,31 +698,17 @@ EOF
 
 # --- the cap -----------------------------------------------------------------
 
-@test "over-cap: the quick cap is min(40, roster cap): 40 light and 41 full at the roster's 50, 30 light and 31 full at a roster cap of 30" {
+@test "over-cap: the quick cap is 40: 40 lines route light and 41 full" {
   local base_sha
   cap_set_base 10
-  [ "$(roster_value "$FRONTEND" light_line_cap)" = "50" ] || return 1
   base_sha="$LSB_HEAD"
   cap_set_branch 10
   first_dispatch_route
-  expect_route light quick-eligible || { printf 'case failed: 40 lines at the roster cap of 50\n' >&2; return 1; }
+  expect_route light quick-eligible || { printf 'case failed: 40 lines\n' >&2; return 1; }
   reset_sandbox_to "$base_sha" || return 1
   cap_set_branch 10 extra
   first_dispatch_route
-  expect_route full over-cap || { printf 'case failed: 41 lines at the roster cap of 50\n' >&2; return 1; }
-  rm -rf "$BATS_TEST_TMPDIR/lsb-repo" "$BATS_TEST_TMPDIR/lsb-origin.git"
-  mb_start
-  lsb_commit "$MB_COMPONENT" "$(cap_component 15 old)"
-  set_roster_member_key "$FRONTEND" light_line_cap 30
-  mb_cut
-  base_sha="$LSB_HEAD"
-  lsb_commit "$MB_COMPONENT" "$(cap_component 15 new extra)"
-  first_dispatch_route
-  expect_route full over-cap || { printf 'case failed: 31 lines at a roster cap of 30\n' >&2; return 1; }
-  reset_sandbox_to "$base_sha" || return 1
-  lsb_commit "$MB_COMPONENT" "$(cap_component 15 new)"
-  first_dispatch_route
-  expect_route light quick-eligible
+  expect_route full over-cap
 }
 
 # --- the own-story carve-out ---------------------------------------------------
@@ -832,7 +724,7 @@ EOF
   mb_start
   lsb_commit "$MB_COMPONENT" "$(mb_component_text)"
   lsb_commit "$MB_STORY" "$(mb_story_text)"
-  add_hard_full_glob "$FRONTEND" "apps/web/app/components/card/tests/**"
+  add_hard_full_glob "apps/web/app/components/card/tests/**"
   mb_cut
   mb_line "$MB_COMPONENT" replace 10 '      Hello there'
   mb_line "$MB_STORY" replace 17 "  args: {label: 'Run'},"

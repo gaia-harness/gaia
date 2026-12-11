@@ -1,12 +1,12 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../challenge.js';
 import {FINDINGS_END, FINDINGS_START, renderComment} from '../comment.js';
-import {excludeUntracked, releaseExcluded} from '../fix-commit.js';
+import {excludeUntracked, releaseExcluded} from '../fix-exclude.js';
 import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {fail} from './fake-effects.js';
+import {fail, ok} from './fake-effects.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -38,6 +38,52 @@ const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;
 
 describe('runFix', () => {
+  test("a code fix hands the fixer the branch's neighbours list", async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const unwrapped = {...effects};
+
+    effects.files.set(`${MACHINERY}/.gaia/scripts/prose-neighbours.mjs`, '');
+    effects.runAsync = async (command, args, options) =>
+      command === 'node' ?
+        ok('{"neighbours": [], "truncated": false}')
+      : unwrapped.runAsync(command, args, options);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[0]?.prompt).toContain(`${AUDIT}/fix-1-neighbours.json`);
+  });
+
+  test.each([
+    [
+      'leaves out a neighbour no specialist audit was offered for',
+      ok(
+        '{"neighbours": [{"file": ".gaia/audit/path-classes.json"}, {"file": "wiki/page.md"}], "truncated": false}'
+      ),
+      `${AUDIT}/fix-1-neighbours.json`,
+      '{"neighbours":[{"file":"wiki/page.md"}],"truncated":false}\n',
+    ],
+    [
+      'records its own event when the lister fails',
+      fail('lister crashed'),
+      `${AUDIT}/events.jsonl`,
+      '"kind":"fixer-neighbours-failed"',
+    ],
+  ])("a code fix's listing %s", async (_name, listed, file, written) => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const unwrapped = {...effects};
+
+    effects.runAsync = async (command, args, options) =>
+      command === 'node' ? listed : unwrapped.runAsync(command, args, options);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(effects.files.get(file)).toContain(written);
+  });
+
   test('a fixed finding is committed through the hooks and pushed', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
@@ -389,9 +435,10 @@ const runWith = async (
     reason?: string;
   }[],
   target = finding(),
-  autonomy = false
+  autonomy = false,
+  hunks = ''
 ) => {
-  const world = newWorld({protectedPaths: ['.claude/hooks/x.sh']});
+  const world = newWorld({hunks, protectedPaths: ['.claude/hooks/x.sh']});
   const effects = worldEffects(world);
   const {call, specs} = scriptedCalls([fixer(world, effects, {entries})]);
   const context = flowContext(effects, call, {
@@ -412,6 +459,112 @@ describe('the fixer dispositions', () => {
 
     expect(target.outcome).toBe('polish');
     expect(settleDispute).not.toHaveBeenCalled();
+  });
+
+  test('a polish dispute whose edit the commit shows is fixed', async () => {
+    const {target} = await runWith(
+      [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'disputed',
+          reason: 'polish: re-wrap only, made while nearby',
+        },
+      ],
+      finding({severity: 'Minor'}),
+      false,
+      '@@ -3 +3 @@\n'
+    );
+
+    expect(target.outcome).toBe('fixed');
+  });
+
+  test('a cited line an earlier fix shifted is matched where it sits now', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        entries: [
+          {
+            changed_paths: ['src/a.ts'],
+            disposition: 'disputed',
+            reason: 'polish: re-wrap only, made while nearby',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const {run} = effects;
+
+    // An earlier fix inserted ten lines above line 40; this one changes 50.
+    effects.run = (command, args, options) =>
+      command === 'git' && args.includes('diff') && args.includes('-U0') ?
+        {
+          exitCode: 0,
+          stderr: '',
+          stdout:
+            args.includes('raised') ? '@@ -1,0 +2,10 @@\n' : '@@ -50 +50 @@\n',
+        }
+      : run(command, args, options);
+
+    const target = finding({line: 40, raisedAt: 'raised', severity: 'Minor'});
+
+    await runFix(context, 'round-1', [target]);
+
+    expect(target.outcome).toBe('fixed');
+  });
+
+  test('a polish dispute on a file committed for another line stays polish', async () => {
+    const {target} = await runWith(
+      [
+        {
+          changed_paths: ['src/a.ts'],
+          disposition: 'disputed',
+          reason: 'polish: rename only',
+        },
+      ],
+      finding({severity: 'Minor'}),
+      false,
+      '@@ -50,2 +50,2 @@\n'
+    );
+
+    expect(target.outcome).toBe('polish');
+  });
+
+  test('a fix that rewords approved text parks with its question open, whatever the severity', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+    const context = flowContext(effects, call, {
+      approvedFile: '/audit/approved.md',
+    });
+    const {files, run} = effects;
+
+    files.set('/audit/approved.md', 'The wording a person approved.\n');
+
+    // HEAD holds the sentence in a page the fixed tree no longer shows it in.
+    effects.run = (command, args, options) => {
+      if (command === 'git' && args.includes('grep')) {
+        return {exitCode: 0, stderr: '', stdout: 'HEAD:wiki/page.md\0'};
+      }
+
+      if (command === 'git' && args.includes('HEAD:wiki/page.md')) {
+        return {
+          exitCode: 0,
+          stderr: '',
+          stdout: 'The wording a person approved.\n',
+        };
+      }
+
+      return run(command, args, options);
+    };
+
+    const target = finding({severity: 'Minor'});
+
+    await expect(runFix(context, 'review', [target])).rejects.toThrow(
+      'a fix would change maintainer-approved wording'
+    );
+    expect(target.outcome).toBe('open');
+    expect(target.question).toContain('The wording a person approved.');
   });
 
   test.each(['Critical', 'Major'] as const)(
@@ -766,21 +919,60 @@ describe('the security writer', () => {
     );
   });
 
-  test('an abandoned fix round publishes only the class of a commit refusal, never its output', async () => {
-    const world = newWorld({commitExit: 1});
-    const effects = worldEffects(world);
-    const {call} = scriptedCalls([fixer(world, effects)]);
-    const context = flowContext(effects, call);
-    const target = finding();
+  test.each([
+    ['git add', 'git add refused'],
+    ['a commit hook', 'commit refused'],
+    ['the fix verifier', 'the fix verifier refused it'],
+  ] as const)(
+    'an abandoned fix that %s refused gives its findings the public label, never the raw output',
+    async (source, label) => {
+      const raw = 'SECRET-OUTPUT /private/diverted-file.ts';
+      const world = newWorld({
+        addExit: source === 'git add' ? 128 : 0,
+        commitExit: source === 'a commit hook' ? 1 : 0,
+        verdicts:
+          source === 'the fix verifier' ?
+            [[`undeclared-path: ${raw}`], [`undeclared-path: ${raw}`]]
+          : [],
+      });
+      const effects = worldEffects(world);
+      const {run, runAsync} = effects;
 
-    await runFix(context, 'round-1', [target]);
+      // The world's refusals print a bare word; these print `raw` instead.
+      effects.run = (command, args, options) => {
+        const result = run(command, args, options);
+        const isRefusedAdd = args.includes('add') && result.exitCode !== 0;
 
-    // The fixture's refused commit prints `refused`; the finding keeps it.
-    expect(target.notes).toContain('fix 1 failed: commit refused: refused');
-    expect(context.state.tests).toEqual([
-      'Fix round 1 was abandoned (commit refused); none of its fixes was committed.',
-    ]);
-  });
+        return isRefusedAdd ? {...result, stderr: raw} : result;
+      };
+
+      effects.runAsync = async (command, args, options) => {
+        const result = await runAsync(command, args, options);
+        const isRefusedCommit =
+          args.includes('commit') && result.exitCode !== 0;
+
+        return isRefusedCommit ? {...result, stderr: raw} : result;
+      };
+
+      const fix = fixer(world, effects);
+      const {call} = scriptedCalls([
+        fix,
+        // Only the verifier gets a second fixer attempt.
+        ...(source === 'the fix verifier' ? [fix] : []),
+      ]);
+      const context = flowContext(effects, call);
+      const target = finding();
+
+      await runFix(context, 'round-1', [target]);
+
+      // The judge reads the notes and publishes its ruling.
+      expect(target.notes).toContain(`fix 1 failed: ${label}`);
+      expect(JSON.stringify(target.notes)).not.toContain('SECRET-OUTPUT');
+      expect(JSON.stringify(context.state.tests)).not.toContain(
+        'SECRET-OUTPUT'
+      );
+    }
+  );
 
   test('a held-out security test finding keeps its path out of the comment, finding markers and leftovers', async () => {
     const world = newWorld({securityRuns: [1, 1]});

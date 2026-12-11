@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import type {FixOutcome} from '../fix.js';
+import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
 import {AuditStop} from '../model.js';
-import type {FlowSteps} from '../run.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
@@ -441,6 +441,83 @@ describe('after the bound', () => {
       'prose since c0',
       'ci',
     ]);
+  });
+
+  test("the prose check runs again over what its fix's review left committed", async () => {
+    const run = harness({});
+
+    run.steps.runProseCheck = async (_context, since) => {
+      run.log.push(`prose since ${since}`);
+
+      return since === 'head-1' ?
+          {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+        : undefined;
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.filter((entry) => entry.startsWith('prose'))).toEqual([
+      'prose since head-1',
+      'prose since p1',
+    ]);
+  });
+
+  test("a prose fix's commit is reviewed and judged like the final gate's repair", async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {
+        'final-gate-fix-review': [MAJOR],
+        'prose-fix-review': [MAJOR],
+      },
+    });
+
+    run.steps.runProseCheck = async (_context, since) =>
+      since === 'head-1' ?
+        {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+      : undefined;
+    await runFlow(run.context, run.steps);
+
+    expect(
+      run.log.filter((entry) =>
+        /^(?:review|judge) (?:final|prose)/u.test(entry)
+      )
+    ).toEqual([
+      'review final-gate-fix-review c0...c1',
+      'judge final-gate-fix-review#1',
+      'review prose-fix-review p0...p1',
+      'judge prose-fix-review#1',
+    ]);
+  });
+
+  test('every pass of one prose check spends the same checks', async () => {
+    const run = harness({});
+    const budgets: unknown[] = [];
+
+    run.steps.runProseCheck = async (context, since) => {
+      budgets.push(context.proseBudget);
+
+      return since === 'head-1' ?
+          {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+        : undefined;
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(budgets).toHaveLength(2);
+    expect(budgets[0]).toBeDefined();
+    expect(budgets[1]).toBe(budgets[0]);
+  });
+
+  test('a prose check that keeps committing parks at its bound', async () => {
+    const run = harness({});
+
+    run.steps.runProseCheck = async (_context, since) => ({
+      after: `${since}+`,
+      before: since,
+      heldOut: [],
+      isCommitted: true,
+    });
+
+    await parksWith(run, 'the prose check was still fixing');
+    expect(run.log).not.toContain('worthiness');
   });
 
   test('a park on the CI fix records that its stages were cut short', async () => {

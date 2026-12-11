@@ -141,42 +141,35 @@ classify() {
   [ "$output" = "language" ]
 }
 
-# --- roster -------------------------------------------------------------------
+# --- path classes -------------------------------------------------------------
 
-roster_owner() {
+path_labels() {
   bash -c '
     . "$1/.claude/hooks/lib/audit-scope.sh" || exit 9
     audit_scope_init "$1" || exit 9
-    printf "DEFAULT=%s\n" "$_AUDIT_SCOPE_DEFAULT_MEMBER"
     shift
     for path in "$@"; do
-      printf "%s=%s\n" "$path" "$(audit_owner_for_path "$path")"
+      printf "%s=%s\n" "$path" "$(audit_label_for_path "$path")"
     done
   ' _ "$REPO_ROOT" "$@"
 }
 
-@test "roster owner: apps/web and packages/x resolve to the default member, an out-of-remit path to no owner" {
-  local default_member entry
-  run roster_owner "apps/web/app/x.ts" "packages/x/index.ts" "apps/web/package.json" "no-such-top-level/x.ts"
+@test "path classes: apps/web and packages/x are labeled app" {
+  local entry
+  run path_labels "apps/web/app/x.ts" "packages/x/index.ts" "apps/web/package.json"
   [ "$status" -eq 0 ]
-  default_member="$(printf '%s\n' "$output" | sed -n 's/^DEFAULT=//p')"
-  [ -n "$default_member" ]
-  for entry in "apps/web/app/x.ts=$default_member" "packages/x/index.ts=$default_member" "apps/web/package.json=$default_member" "no-such-top-level/x.ts="; do
+  for entry in "apps/web/app/x.ts=app" "packages/x/index.ts=app" "apps/web/package.json=app"; do
     printf '%s\n' "$output" | grep -qxF "$entry" || { echo "missing: $entry"; return 1; }
   done
 }
 
-@test "red roster: a packages/ folder with no tracked file leaves the packages glob matching nothing" {
-  local with="$BATS_TEST_TMPDIR/roster-with" without="$BATS_TEST_TMPDIR/roster-without"
-  scratch_repo "$with"
-  scratch_repo "$without"
-  commit_paths "$with" packages/.gitkeep apps/web/app/x.ts
-  commit_paths "$without" apps/web/app/x.ts
-  run bash "$REPO_ROOT/.gaia/scripts/verify-audit-roster.sh" --root "$with" --config "$REPO_ROOT/.gaia/audit-ci.yml"
-  printf '%s\n' "$output" | grep -qF 'zero-match-glob' || true
-  printf '%s\n' "$output" | grep -qE '^  glob:    packages/\*\*$' && return 1
-  run bash "$REPO_ROOT/.gaia/scripts/verify-audit-roster.sh" --root "$without" --config "$REPO_ROOT/.gaia/audit-ci.yml"
-  printf '%s\n' "$output" | grep -qE '^  glob:    packages/\*\*$'
+@test "red path classes: an out-of-scope path is unlabeled and an unknown top-level path is audited" {
+  local entry
+  run path_labels "docs/x.md" "wiki/x.md" "no-such-top-level/x.ts"
+  [ "$status" -eq 0 ]
+  for entry in "docs/x.md=" "wiki/x.md=" "no-such-top-level/x.ts=audited"; do
+    printf '%s\n' "$output" | grep -qxF "$entry" || { echo "missing: $entry"; return 1; }
+  done
 }
 
 # --- frontend-lint-delta ------------------------------------------------------

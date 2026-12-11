@@ -1,9 +1,20 @@
 import {describe, expect, test} from 'vitest';
+import type {ProcessResult} from '../../util/run-process.js';
+import {renderComment} from '../comment.js';
+import {FixAbandoned} from '../fix-abandoned.js';
+import {runFix} from '../fix.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
-import {fakeEffects, ok} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import type {RunCall} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+import {
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 
 const PROMPT = '/machinery/.gaia/audit/prompts/prose-check.md';
 
@@ -13,6 +24,8 @@ const noFix = async (): Promise<never> => {
 
 const noSteps = {runFix: noFix, runGate: noFix};
 
+const LISTER = '/machinery/.gaia/scripts/prose-neighbours.mjs';
+
 // A tree whose HEAD is `head`, with the prompt present unless told otherwise.
 const contextAt = (
   head: string,
@@ -20,13 +33,19 @@ const contextAt = (
   hasPrompt = true
 ): {calls: string[]; context: FlowContext} => {
   const effects = fakeEffects({
-    onRun: (call) =>
-      call.command === 'git' && call.args.includes('rev-parse') ?
-        ok(`${head}\n`)
-      : undefined,
+    onRun: (call) => {
+      if (call.command === 'node') {
+        return ok('{"neighbours": [], "truncated": false}\n');
+      }
+
+      return call.command === 'git' && call.args.includes('rev-parse') ?
+          ok(`${head}\n`)
+        : undefined;
+    },
   });
 
   if (hasPrompt) effects.files.set(PROMPT, 'Read `git diff {{RANGE}}`.');
+  effects.files.set(LISTER, '');
 
   const calls: string[] = [];
   const context = flowContext(effects, async (spec) => {
@@ -77,6 +96,167 @@ describe('runProseCheck', () => {
     expect(tiers).toEqual(['final']);
   });
 
+  test('a prose finding the fix left unfixed parks, though the fix committed', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+
+    await expect(
+      runProseCheck(context, 'head-1', {
+        runFix: async (_context, _label, findings) => {
+          for (const finding of findings) finding.outcome = 'polish';
+
+          return {after: 'c1', before: 'c0', heldOut: [], isCommitted: true};
+        },
+        runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
+      })
+    ).rejects.toThrow('the prose fix left 1 unfixed');
+  });
+
+  test('runs sharing one budget spend its checks, then park', async () => {
+    const {calls, context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+    context.proseBudget = {checksLeft: 1};
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'still found 1 after 3 rounds'
+    );
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'none of its 3 rounds left'
+    );
+    expect(calls).toEqual(['prose-check-head-1']);
+  });
+
+  test('an abandoned fix parks with its public label, never the raw output', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+    const parked = await runProseCheck(context, 'head-1', {
+      runFix: async () => ({
+        abandoned: new FixAbandoned(
+          'commit refused: SECRET-HOOK-OUTPUT /some/path',
+          'commit refused'
+        ),
+        after: 'c0',
+        before: 'c0',
+        heldOut: [],
+        isCommitted: false,
+      }),
+      runGate: noFix,
+    }).then(
+      () => undefined,
+      (error: unknown) => (error as Error).message
+    );
+
+    expect(parked).toBe('the prose fix committed nothing: commit refused');
+    expect(parked).not.toContain('SECRET-HOOK-OUTPUT');
+  });
+
+  test.each([
+    ['git add', 'git add refused'],
+    ['a commit hook', 'commit refused'],
+    ['the fix verifier', 'the fix verifier refused it'],
+    ['a failed git grep', 'the approved wording check could not run'],
+  ] as const)(
+    'a fix %s refused parks with its public label, never the raw output',
+    async (source, label) => {
+      const raw = 'SECRET-OUTPUT /private/diverted-file.ts';
+      const world = newWorld({
+        addExit: source === 'git add' ? 128 : 0,
+        commitExit: source === 'a commit hook' ? 1 : 0,
+        verdicts:
+          source === 'the fix verifier' ?
+            [[`undeclared-path: ${raw}`], [`undeclared-path: ${raw}`]]
+          : [],
+      });
+      const effects = worldEffects(world);
+      const {files, run, runAsync} = effects;
+
+      // The world's refusals print a bare word; these print `raw` instead.
+      effects.run = (command, args, options) => {
+        const result = run(command, args, options);
+        const isRefusedAdd = args.includes('add') && result.exitCode !== 0;
+
+        // Exit 1 means no match, so a failure to search is any higher code.
+        if (source === 'a failed git grep' && args.includes('grep')) {
+          return fail(raw, 128);
+        }
+
+        return isRefusedAdd ? {...result, stderr: raw} : result;
+      };
+
+      effects.runAsync = async (command, args, options) => {
+        const result = await runAsync(command, args, options);
+        const isRefusedCommit =
+          args.includes('commit') && result.exitCode !== 0;
+
+        return isRefusedCommit ? {...result, stderr: raw} : result;
+      };
+
+      const fix = fixer(world, effects, {changes: ['wiki/a.md']});
+      const {call} = scriptedCalls([
+        () => ({
+          structured: {
+            findings: [
+              {
+                criterion: 'brief',
+                file: 'wiki/a.md',
+                fix: 'cut',
+                line: 1,
+                text: 'long',
+              },
+            ],
+          },
+        }),
+        fix,
+        // Only the verifier gets a second fixer attempt.
+        ...(source === 'the fix verifier' ? [fix] : []),
+      ]);
+      files.set('/audit/approved.md', 'The wording a person approved.\n');
+      const context = flowContext(effects, call, {
+        approvedFile: '/audit/approved.md',
+      });
+
+      const parked = await runProseCheck(context, 'head-0', {
+        runFix,
+        runGate: noFix,
+      }).then(
+        () => undefined,
+        (error: unknown) => (error as Error).message
+      );
+
+      expect(context.state.fixes[0]?.outcome).toContain(raw);
+      expect(parked).toBe(`the prose fix committed nothing: ${label}`);
+
+      const notes = context.state.findings.flatMap((entry) => entry.notes);
+
+      expect(notes).toEqual([`fix 1 failed: ${label}`]);
+
+      const comment = renderComment({
+        ...context.state,
+        calls: [],
+        head: 'a'.repeat(40),
+        isSpecialistRequested: false,
+        pricedCalls: [],
+        reason: parked ?? '',
+        stoppingFindings: [],
+        verdict: 'parked',
+        wallSeconds: 1,
+      });
+
+      expect(comment).toContain(label);
+      expect(comment).not.toContain('SECRET-OUTPUT');
+      expect(comment).not.toContain('diverted-file');
+    }
+  );
+
   test('a clean answer makes one call and no fix', async () => {
     const {calls, context} = contextAt('head-2', {findings: []});
 
@@ -91,19 +271,25 @@ describe('runProseCheck', () => {
       {findings: []},
       false,
       'has no prompt at the merge base; head-1..head-2 is unchecked',
+      'the prose check has no prompt at the merge base; head-1..head-2 is unchecked',
     ],
     [
       'an answer that does not parse',
       'not json',
       true,
       'did not answer on head-1..head-2',
+      'the prose check did not answer on head-1..head-2',
     ],
   ])(
     '%s is recorded as unchecked, never as finding nothing',
-    async (_name, answer, hasPrompt, why) => {
+    async (_name, answer, hasPrompt, why, parksWith) => {
       const {context} = contextAt('head-2', answer, hasPrompt);
+      const parked = await runProseCheck(context, 'head-1', noSteps).then(
+        () => undefined,
+        (error: unknown) => (error as Error).message
+      );
 
-      await runProseCheck(context, 'head-1', noSteps);
+      expect(parked).toBe(parksWith);
       expect(context.state.leftovers).toEqual([
         {
           class: 'audit-prose-unchecked',
@@ -114,4 +300,157 @@ describe('runProseCheck', () => {
       ]);
     }
   );
+});
+
+// A tree at head-2 with the prompt and the lister present; `lister` answers the
+// lister's run.
+const withLister = (
+  lister: ProcessResult
+): {
+  calls: string[];
+  context: FlowContext;
+  files: Map<string, string>;
+  runs: RunCall[];
+} => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (call.command === 'node') return lister;
+
+      return call.command === 'git' && call.args.includes('rev-parse') ?
+          ok('head-2\n')
+        : undefined;
+    },
+  });
+
+  effects.files.set(PROMPT, 'Read `git diff {{RANGE}}`.');
+  effects.files.set(LISTER, '');
+
+  const calls: string[] = [];
+  const context = flowContext(effects, async (spec) => {
+    calls.push(spec.step);
+
+    return {
+      isOk: true,
+      isRateLimited: false,
+      result: '',
+      structured: {findings: []},
+    } as CallResult;
+  });
+
+  return {calls, context, files: effects.files, runs: effects.runs};
+};
+
+describe('the prose check neighbours', () => {
+  const NEIGHBOURS =
+    '{"neighbours": [{"file": "wiki/a.md"}], "truncated": false}\n';
+
+  test('a lister that exits 0 with a cut-off answer parks', async () => {
+    const {calls, context} = withLister(ok('{"neighbours": [{"fi'));
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'the prose neighbours lister did not answer with a list'
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test('a lister that fails parks before the check runs', async () => {
+    const {calls, context} = withLister(fail('cannot read', 3));
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'the prose neighbours lister failed (exit 3) on head-1..head-2'
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test("the fixer gets the check's neighbours file", async () => {
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (call.command === 'node') return ok(NEIGHBOURS);
+
+        return call.command === 'git' && call.args.includes('rev-parse') ?
+            ok('head-2\n')
+          : undefined;
+      },
+    });
+
+    effects.files.set(PROMPT, 'Read `git diff {{RANGE}}`.');
+    effects.files.set(LISTER, '');
+
+    const context = flowContext(
+      effects,
+      async () =>
+        ({
+          isOk: true,
+          isRateLimited: false,
+          result: '',
+          structured: {
+            findings: [
+              {
+                criterion: 'consistent',
+                file: 'a.ts',
+                fix: 'cut',
+                line: 1,
+                text: 'stale',
+              },
+            ],
+          },
+        }) as CallResult
+    );
+    const received: unknown[] = [];
+
+    await expect(
+      runProseCheck(context, 'head-1', {
+        runFix: async (fixContext) => {
+          received.push(effects.files.get(fixContext.neighboursFile ?? ''));
+
+          return {after: 'c0', before: 'c0', heldOut: [], isCommitted: false};
+        },
+        runGate: noFix,
+      })
+    ).rejects.toThrow('the prose fix committed nothing');
+    expect(received).toEqual([NEIGHBOURS]);
+  });
+
+  test.each([
+    [
+      'a truncated list',
+      '{"neighbours": [], "truncated": true}\n',
+      'audit-prose-neighbours-truncated',
+      [] as string[],
+    ],
+    ['no lister', NEIGHBOURS, 'audit-prose-neighbours-missing', [LISTER]],
+  ])(
+    '%s is recorded as a leftover',
+    async (_name, answer, leftover, absent) => {
+      const {context, files} = withLister(ok(answer));
+
+      for (const file of absent) files.delete(file);
+
+      await runProseCheck(context, 'head-1', noSteps);
+      expect(context.state.leftovers.map((entry) => entry.class)).toEqual([
+        leftover,
+      ]);
+    }
+  );
+
+  test('the lister runs as a long step, which an interrupt can stop', async () => {
+    const {context, runs} = withLister(ok(NEIGHBOURS));
+
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(
+      runs
+        .filter((call) => call.command === 'node')
+        .map((call) => call.isAsync === true)
+    ).toEqual([true]);
+  });
+
+  test("the check reads the lister's answer", async () => {
+    const {calls, context, files} = withLister(ok(NEIGHBOURS));
+
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(calls).toEqual(['prose-check-head-1']);
+    expect(
+      [...files].filter(([file]) => file.endsWith('-neighbours.json'))
+    ).toEqual([[expect.any(String), NEIGHBOURS]]);
+  });
 });

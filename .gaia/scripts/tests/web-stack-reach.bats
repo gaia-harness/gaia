@@ -4,7 +4,7 @@
 # crossed monorepo: the default web member, a web member under another name at
 # its own path, and two web-stack members. Each case builds its fixture with
 # the real crossing verbs (lib/crossed-fixture.sh), so the registry, the stack
-# marker, the opt-in and the roster are what the crossing writes.
+# marker and the opt-in are what the crossing writes.
 #
 # The CLI runs from source through a wrapper in $BATS_TEST_TMPDIR, so the suite
 # needs no rebuilt bundle. GAIA_CROSSING_CLI points the same assertions at a

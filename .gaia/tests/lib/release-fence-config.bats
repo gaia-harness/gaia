@@ -114,26 +114,28 @@ manifest_keys() {
   done
 }
 
-@test "S3: the specialist-audit signal's maintainer-only globs are stripped from the shipped file and its adopter globs stay" {
-  signal=".gaia/audit/specialist-audit-signal.json"
+@test "S3: the path classes' maintainer-only keys are stripped from the shipped file and every other class stays" {
+  classes=".gaia/audit/path-classes.json"
   staging="$BATS_TEST_TMPDIR/staging"
   mkdir -p "$staging/.gaia/audit"
-  cp "$REPO_ROOT/$signal" "$staging/$signal"
-  # The source carries the key, so the strip below has something to remove.
-  [ "$(jq -r '.maintainerPaths | length' "$staging/$signal")" -gt 0 ]
+  cp "$REPO_ROOT/$classes" "$staging/$classes"
+  # The source carries both keys, so the strip below has something to remove.
+  [ "$(jq -r '.maintainerAudited | length' "$staging/$classes")" -gt 0 ]
+  [ "$(jq -r '.maintainerSpecialist | length' "$staging/$classes")" -gt 0 ]
   block="$(awk '
     /^  - type: /{ if (keep) exit; inblock = ($0 == "  - type: json-strip"); buf = ""; next }
     inblock && /^    paths:/{ buf = buf $0 "\n"; next }
     inblock && /^    keys:/{ buf = buf $0 "\n"; next }
-    inblock && /^      - /{ buf = buf $0 "\n"; if ($0 ~ /"\.gaia\/audit\/specialist-audit-signal\.json"/) keep = 1; next }
+    inblock && /^      - /{ buf = buf $0 "\n"; if ($0 ~ /"\.gaia\/audit\/path-classes\.json"/) keep = 1; next }
     END { if (keep) printf "%s", buf }
   ' "$REPO_ROOT/.gaia/release-scrub.yml")"
-  printf '%s\n' "$block" | grep -qF '"maintainerPaths"'
+  printf '%s\n' "$block" | grep -qF '"maintainerAudited"'
+  printf '%s\n' "$block" | grep -qF '"maintainerSpecialist"'
   config="$BATS_TEST_TMPDIR/scrub.yml"
   printf 'transforms:\n  - type: json-strip\n%s\n' "$block" > "$config"
   run "$MAINTAINER_CLI" release scrub "$staging" --config "$config"
   [ "$status" -eq 0 ]
-  [ "$(jq -r 'has("maintainerPaths")' "$staging/$signal")" = false ]
-  grep -qF '.gaia/cli/src' "$staging/$signal" && return 1
-  [ "$(jq -r '.paths | length' "$staging/$signal")" = "$(jq -r '.paths | length' "$REPO_ROOT/$signal")" ]
+  [ "$(jq -r 'has("maintainerAudited") or has("maintainerSpecialist")' "$staging/$classes")" = false ]
+  grep -qF '.gaia/cli/src' "$staging/$classes" && return 1
+  [ "$(jq -c 'del(.maintainerAudited, .maintainerSpecialist)' "$REPO_ROOT/$classes")" = "$(jq -c . "$staging/$classes")" ]
 }

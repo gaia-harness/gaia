@@ -132,15 +132,15 @@ const readPullRequestRecord = (
  *
  * The subject is the pull request, not the local checkout: the lander cuts
  * its branch from a local default branch that can carry commits origin never
- * received, and a diff against it would hide those commits from the roster
- * while the PR still contains them. So the changed set is the PR's own file
- * list, its recorded head must be the commit this checkout holds, and the
- * roster is resolved against the PR base fetched from the remote.
+ * received, and a diff against it would hide those commits from the path
+ * classifier while the PR still contains them. So the changed set is the PR's
+ * own file list, its recorded head must be the commit this checkout holds, and
+ * the path classes are resolved against the PR base fetched from the remote.
  *
  * Refuses (one stderr line, no POST) unless every PR path is under `wiki/`, the
- * recorded head equals local `HEAD`, and the Code Audit Team roster dispatches
- * no member for the diff. The roster check keeps a later roster entry that owns
- * a `wiki/` path from letting the path check alone clear an in-scope PR. Any
+ * recorded head equals local `HEAD`, and the audit's path classes label no path
+ * in the diff. The class check keeps a later class that reaches a `wiki/` path
+ * from letting the path check alone clear an in-scope PR. Any
  * failure to answer refuses too, since "could not answer" is not "nobody is
  * owed".
  *
@@ -206,7 +206,7 @@ export const postOutOfScopeStamp = (
     );
   }
 
-  const members = runner(
+  const classes = runner(
     'bash',
     [
       '.gaia/scripts/resolve-audit-members.sh',
@@ -218,20 +218,20 @@ export const postOutOfScopeStamp = (
     {cwd}
   );
 
-  if (!commandSucceeded(members)) {
+  if (!commandSucceeded(classes)) {
     return refusePost(
-      `resolve-audit-members.sh could not answer (${failureDetail(members)})`
+      `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
     );
   }
 
-  const dispatched = safeOutput(members.stdout)
+  const labels = safeOutput(classes.stdout)
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
 
-  if (dispatched.length > 0) {
+  if (labels.length > 0) {
     return refusePost(
-      `the Code Audit Team dispatches ${dispatched.join(', ')} for this diff`
+      `the audit's path classes label this diff ${labels.join(', ')}`
     );
   }
 

@@ -66,9 +66,9 @@
 #   unclassifiable-path  router-owned: a path the router cannot classify, or a classifier internal failure
 #   special-file  router-owned: a mode change between two non-zero modes, or a symlink or submodule row
 #   machinery  router-owned: the delta touches audit gate machinery
-#   ownerless  router-owned: a changed path no member owns
-#   hard-full  router-owned: a path matching the hard-full floor or a roster hard-full glob, outside the own-story carve-out
-#   no-delta  router-owned: nothing changed for the member
+#   audited-path  router-owned: a changed path the path classes label `audited`
+#   hard-full  router-owned: a path matching the hard-full floor or a lightHardFull glob, outside the own-story carve-out
+#   no-delta  router-owned: no `app` or machinery path changed
 #   over-cap  router-owned: added plus deleted lines exceed the quick cap
 #   quick-path  a path outside the allowlist, an unpaired story, or a component or page holding an always-deep content marker
 #   quick-file-status  an added, deleted or renamed file, or a mode other than 100644 on either side

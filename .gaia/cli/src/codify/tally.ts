@@ -3,9 +3,10 @@
  * policy-memory loop.
  *
  * Resolves the rolling 90-day merged-PR window via `gh`, extracts the findings
- * each PR's comments carry (the audit driver's summary comment, or a legacy
- * block on a PR merged before it), counts distinct PRs per `finding_class` at
- * any severity, drops classes a promoted rule already covers or a decline
+ * each PR's comments carry (every revision of the audit driver's summary
+ * comment, or a legacy block on a PR merged before it), counts distinct PRs
+ * per `finding_class` at any severity, drops classes a promoted rule already
+ * covers or a decline
  * (committed store or legacy ledger) suppresses, and prints the candidate
  * list, the classes a decline suppresses (`team_declined`) and the classless
  * `unclassified` recurrence signal as JSON to stdout. The
@@ -14,9 +15,9 @@
  * to get the live list.
  *
  * No LLM, no drafting, no writes other than the one-time state-directory move
- * `resolveCodifyRoot` may do. The
- * window read is the only network access and it is non-fatal: a gh failure or
- * a window the paged read cannot finish yields an empty candidate list and
+ * `resolveCodifyRoot` may do. The window read and the comment-history read are
+ * the only network access, and they are non-fatal: a gh failure or a window
+ * the paged read cannot finish yields an empty candidate list and
  * `gh_ok: false` rather than aborting the refresher.
  *
  * `audited_pr_count` and `class_inventory` give a review snapshot the full
@@ -27,7 +28,10 @@
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {KEY_PATTERN, parseKey} from '../residue/key.js';
-import {TRUSTED_AUTHOR_ASSOCIATIONS} from '../residue/leftovers.js';
+import {
+  SUMMARY_MARKER,
+  TRUSTED_AUTHOR_ASSOCIATIONS,
+} from '../residue/leftovers.js';
 import {readProjectFindingClassesChecked} from '../schemas/finding-class.js';
 import {readReviewSnapshot} from '../schemas/review-snapshot.js';
 import {structuredError} from '../stderr.js';
@@ -37,6 +41,7 @@ import {
   readMergedPrWindow,
 } from '../util/merged-pr-window.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {readCommentRevisions} from './comment-history.js';
 import {computeTally} from './compute-tally.js';
 import type {TallyPrRecord, TallyResult} from './compute-tally.js';
 import {coveredClassesFromRules} from './covered-classes.js';
@@ -135,8 +140,15 @@ const windowStartDate = (now: Date): string => {
 /** A finding the PR body records as not needing a fix. */
 type DisposedFinding = {areaTag: string; findingClass: string};
 
+/**
+ * A trusted comment. `editedId`, its GraphQL node id, is kept only for a
+ * comment gh reports as edited (`includesCreatedEdit`), the only kind with
+ * earlier bodies to read.
+ */
+type GhComment = {body: string; editedId?: string};
+
 type GhPr = {
-  comments: {body: string}[];
+  comments: GhComment[];
   disposed: DisposedFinding[];
   number: number;
 };
@@ -216,6 +228,32 @@ const disposedFindings = (body: string): DisposedFinding[] => {
   return disposed;
 };
 
+const trustedComment = (comment: unknown): GhComment | null => {
+  if (typeof comment !== 'object' || comment === null) return null;
+  const {authorAssociation, body, id, includesCreatedEdit} = comment as Record<
+    string,
+    unknown
+  >;
+
+  // Findings comments are posted under the auditing maintainer's own gh
+  // login, so the write-access associations cover every real producer.
+  // On a public repository anyone can comment, and the block's in-band
+  // `auditor` field is self-declared, so any other association could
+  // supersede a real block or fabricate a recurring class. Fails closed:
+  // a missing or unrecognized association is untrusted.
+  if (
+    typeof body !== 'string' ||
+    typeof authorAssociation !== 'string' ||
+    !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)
+  ) {
+    return null;
+  }
+
+  return typeof id === 'string' && includesCreatedEdit === true ?
+      {body, editedId: id}
+    : {body};
+};
+
 const parseGhPr = (value: unknown): GhPr | null => {
   if (typeof value !== 'object' || value === null) return null;
   const v = value as Record<string, unknown>;
@@ -223,30 +261,10 @@ const parseGhPr = (value: unknown): GhPr | null => {
   if (typeof v.number !== 'number' || !Number.isFinite(v.number)) return null;
   if (!Array.isArray(v.comments)) return null;
 
-  const comments: {body: string}[] = [];
-
-  for (const comment of v.comments) {
-    if (typeof comment === 'object' && comment !== null) {
-      const {authorAssociation, body} = comment as Record<string, unknown>;
-
-      // Findings comments are posted under the auditing maintainer's own gh
-      // login, so the write-access associations cover every real producer.
-      // On a public repository anyone can comment, and the block's in-band
-      // `auditor` field is self-declared, so any other association could
-      // supersede a real block or fabricate a recurring class. Fails closed:
-      // a missing or unrecognized association is untrusted.
-      if (
-        typeof body === 'string' &&
-        typeof authorAssociation === 'string' &&
-        TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)
-      ) {
-        comments.push({body});
-      }
-    }
-  }
-
   return {
-    comments,
+    comments: v.comments
+      .map(trustedComment)
+      .filter((comment): comment is GhComment => comment !== null),
     // Only the entries are kept: the whole window's bodies are several times
     // the size of its comments, and nothing else reads them.
     disposed: typeof v.body === 'string' ? disposedFindings(v.body) : [],
@@ -276,43 +294,78 @@ const withoutDisposed = (
   return remaining;
 };
 
-// Builds a tally record from a parsed gh PR, merging findings PER AUDITOR: for
-// each parseable block, the block's `auditor` field (normalized to `''` for a
-// missing/empty/non-string auditor by the parser) keys a Map, so a later
-// block from the SAME auditor supersedes its own earlier one (a re-run audit
-// supersedes an earlier run), while blocks from DIFFERENT auditors on the
-// same PR both survive. The merged record flattens every auditor's surviving
-// findings in Map insertion order (gh's chronological comment order), less,
-// on a legacy PR only (`isLegacy`), the findings the PR body disposes of. A PR
-// with at least one parseable block (even one with an empty findings array, or
-// one a legacy PR's body empties) is
-// "audited": this is the predicate `audited_pr_count` counts. Returns null
+// Builds a tally record from a parsed gh PR and the earlier bodies of its
+// summary comments (`revisions`, keyed by comment id). A driver PR keeps every
+// block's findings: every audit run leaves a revision, so a run that parked and
+// a clean rerun both count. A finding raised again by a later run is not
+// counted twice, because `computeTally` counts each class once per PR.
+// A legacy PR merges PER AUDITOR instead: the block's `auditor` field
+// (normalized to `''` for a missing/empty/non-string auditor by the parser)
+// keys a Map, so a later block from the SAME auditor supersedes its own
+// earlier one, while blocks from DIFFERENT auditors both survive, less the
+// findings the PR body disposes of. A PR with at least one parseable block
+// (even one with an empty findings array, or one a legacy PR's body empties)
+// is "audited": this is the predicate `audited_pr_count` counts. Returns null
 // when no comment carries a parseable block.
-const recordFromGhPr = (pr: GhPr): null | TallyPrRecord => {
-  const byAuditor = new Map<string, TallyPrRecord['findings']>();
+const recordFromGhPr = (
+  pr: GhPr,
+  revisions: ReadonlyMap<string, readonly string[]>
+): null | TallyPrRecord => {
   const {blocks, isLegacy} = parsePrFindings(
-    pr.comments.map((comment) => comment.body)
+    pr.comments.flatMap((comment) => [
+      comment.body,
+      // The newest revision is the current body, already read above.
+      ...(comment.editedId === undefined ?
+        []
+      : (revisions.get(comment.editedId) ?? []).filter(
+          (revision) => revision !== comment.body
+        )),
+    ])
   );
+
+  if (blocks.length === 0) return null;
+
+  if (!isLegacy) {
+    return {
+      findings: blocks.flatMap((block) => block.findings),
+      pr_number: pr.number,
+    };
+  }
+
+  const byAuditor = new Map<string, TallyPrRecord['findings']>();
 
   for (const block of blocks) byAuditor.set(block.auditor, block.findings);
 
-  if (byAuditor.size === 0) return null;
-
   return {
     findings: [...byAuditor.values()].flatMap((findings) =>
-      isLegacy ? withoutDisposed(findings, pr.disposed) : findings
+      withoutDisposed(findings, pr.disposed)
     ),
     pr_number: pr.number,
   };
 };
 
+// The ids of the driver's edited summary comments, whose earlier bodies hold the
+// findings of every run before the last.
+const summaryCommentIds = (prs: readonly GhPr[]): string[] =>
+  prs.flatMap((pr) =>
+    pr.comments.flatMap((comment) =>
+      (
+        comment.editedId !== undefined &&
+        comment.body.startsWith(SUMMARY_MARKER)
+      ) ?
+        [comment.editedId]
+      : []
+    )
+  );
+
 /**
- * Reads the merged-PR window via gh. Returns one record per PR that carries a
- * parseable findings block, merging every auditor's findings on that PR
- * (latest block wins per auditor; see `recordFromGhPr`), alongside `ghOk`.
- * `ghOk` is `false` on any read failure (non-zero exit, unparseable JSON, a
- * well-formed-but-non-array response) and on a window the paged read could not
- * finish, and `true` otherwise, including a genuinely empty window. The
+ * Reads the merged-PR window via gh, then the edit history of its summary
+ * comments. Returns one record per PR that carries a parseable findings block
+ * (see `recordFromGhPr` for how blocks merge), alongside `ghOk`.
+ * `ghOk` is `false` on any read failure of either (non-zero exit, unparseable
+ * JSON, a well-formed response of the wrong shape) and on a window the paged
+ * read could not finish, and `true` otherwise, including a genuinely empty
+ * window. The
  * refresher never blocks: an empty `prs` list is returned in every failure
  * case.
  */
@@ -338,11 +391,18 @@ const fetchWindowPrs = (cwd: string, now: Date): WindowPrs => {
     return {ghOk: false, prs: []};
   }
 
+  const prs = window.prs.map(parseGhPr).filter((pr): pr is GhPr => pr !== null);
+  const ids = summaryCommentIds(prs);
+  const revisions = readCommentRevisions(cwd, ids);
+
+  // Without the history only the last run of each PR would count, the
+  // undercount this read exists to prevent, so it fails like the window.
+  if (revisions === null) return {ghOk: false, prs: []};
+
   const records: TallyPrRecord[] = [];
 
-  for (const value of window.prs) {
-    const pr = parseGhPr(value);
-    const record = pr === null ? null : recordFromGhPr(pr);
+  for (const pr of prs) {
+    const record = recordFromGhPr(pr, revisions);
 
     if (record !== null) records.push(record);
   }

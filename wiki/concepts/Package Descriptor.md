@@ -64,7 +64,7 @@ Design tokens shared by two web apps follow the same route through `packages/des
 
 ### Things a new member must also settle
 
-- **Roster.** A member under `apps/` or `packages/` is already claimed by the roster's default entry. A member outside both needs a roster claim for the default entry in `.gaia/audit-ci.yml`, or `bash .gaia/scripts/verify-audit-roster.sh` reports its files unowned.
+- **Audit scope.** A member under `apps/` or `packages/` takes the `app` label. A member outside both is reviewed as `audited`, since a path no class names is never skipped; to give it the `app` label, add its globs to the `app` class of `.gaia/audit/path-classes.json` ([[Code Audit Team#Path classes]]).
 - **Build output.** The root `.gitignore` has no rule for a member's build output. Give the member its own `.gitignore`.
 - **Libraries.** A library exports its source, or builds before the consumer's typecheck runs. Pick one; a library whose `main` points at output nobody built breaks the first typecheck.
 - **Docker.** The stock `apps/web/Dockerfile` copies only the app, so a member that consumes a workspace library extends the Dockerfile to copy that library's `package.json` and source.

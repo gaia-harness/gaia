@@ -43,6 +43,7 @@ import type {
   RecordVerdict,
   Requirement,
   SecurityTestRecord,
+  StageTiming,
   TestValueRecord,
 } from './state.js';
 import {appendEvent, findingOutcomes} from './state.js';
@@ -81,6 +82,8 @@ export type AuditSummary = {
   securityTests: readonly SecurityTestRecord[];
   sources: BriefSources | undefined;
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** Stages that make no model call, timed; see `AuditState`. */
+  stageTimings?: readonly StageTiming[];
   /** The findings a park stopped on; empty for any other stop. */
   stoppingFindings: readonly Finding[];
   tests: readonly string[];

@@ -139,8 +139,8 @@ const writeSummaryComment = (
 
   if (isEditOnly && existing === '') return;
 
-  // Written only once a post is certain, so the file never shows a body that
-  // was not posted.
+  // Written once a post will be attempted, so an edit-only run with no
+  // comment to edit leaves no body file.
   effects.writeFile(bodyFile, body);
 
   // -F reads the body from the file behind @; -f would post the path itself.

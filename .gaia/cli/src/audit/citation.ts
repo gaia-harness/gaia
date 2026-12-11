@@ -1,4 +1,4 @@
-/** The evidence bar for a challenger's refute where no person reviews it. */
+/** The evidence bar for a refute no person reviews: a challenger's, or the judge's. */
 import {
   citedFileLines,
   findVerdict,
@@ -19,8 +19,8 @@ export const challengerKeywords = [
 
 const CITATION_READ_TIMEOUT_SECONDS = 30;
 
-// Each check is a synchronous spawn, so a reply padded with path-shaped
-// tokens must not run one per token.
+// Each check runs up to two synchronous spawns, so a reply padded with
+// path-shaped tokens must not run them per token.
 const MAX_CITATIONS_CHECKED = 3;
 
 // Whether `file` is a regular tracked file at HEAD with at least `line`
@@ -50,8 +50,8 @@ const isCitationResolvable = (
     {timeoutSeconds: CITATION_READ_TIMEOUT_SECONDS}
   );
 
-  // `100644 blob <sha>\t<path>`: a regular file, never a tree (`040000`) or
-  // a symlink (`120000`), whose content is not a line of source.
+  // `100644 blob <sha>\t<path>` or `100755 ...`: a regular file, never a tree
+  // (`040000`) or a symlink (`120000`), whose content is not a line of source.
   if (listed.exitCode !== 0 || !/^100(?:644|755) blob /.test(listed.stdout)) {
     return false;
   }
@@ -79,7 +79,7 @@ export const citesResolvableFileLine = (
     .some((citation) => isCitationResolvable(context, citation));
 
 /**
- * `reply` with a refute that cites no `file:line` turned into a STANDS. The
+ * `reply` with a refute that cites no usable `file:line` turned into a STANDS. The
  * citation must name a file at HEAD and a line within it, and sit in the first
  * sentence of the text the record keeps.
  */
@@ -105,5 +105,5 @@ export const requireCitation = (
 
   if (citesResolvableFileLine(context, shown)) return reply;
 
-  return `STANDS: a refute with no file:line citation: ${verdict.line}`;
+  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
 };

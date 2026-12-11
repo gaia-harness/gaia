@@ -6,22 +6,17 @@
  * one fix, no challengers, unless the review raises a Critical or Major,
  * which switches to the specialist route. Both then run the final gate, one
  * worthiness pass and the CI wait, and a prose fix's commit takes one fix
- * review. The flow returns on clean and throws
- * `AuditStop` to park; nothing in it can add a round.
+ * review, whose own commits are prose-checked in turn out of the same prose
+ * checks. The flow returns on clean and throws `AuditStop` to park; nothing in
+ * it can add a round.
  */
-import {
-  challengeFindings,
-  confirmedFindings,
-  publicName,
-  publicStem,
-} from './challenge.js';
-import {waitForCi} from './ci.js';
+import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
-import {PR_BODY_FILE, repairFinalGate, runFix} from './fix.js';
+import {PR_BODY_FILE} from './fix.js';
 import type {FixOutcome} from './fix.js';
-import {runOracles} from './gate.js';
-import {judgeFinding} from './judge.js';
+import {flowSteps} from './flow-steps.js';
+import type {FlowSteps} from './flow-steps.js';
 import {
   isProtectedCritical,
   parkOnLeftovers,
@@ -29,45 +24,15 @@ import {
   settleLeftovers,
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
-import {runPrReview} from './pr-review.js';
-import {runProseCheck} from './prose-check.js';
-import {runReview} from './review.js';
-import {routeAudit} from './route.js';
+import {proseBudget} from './prose-check.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
-import {runWorthiness} from './worthiness.js';
-
-/** The steps the bound orders; vitest swaps in fakes. */
-export type FlowSteps = {
-  challengeFindings: typeof challengeFindings;
-  judgeFinding: typeof judgeFinding;
-  repairFinalGate: typeof repairFinalGate;
-  routeAudit: typeof routeAudit;
-  runFix: typeof runFix;
-  runOracles: typeof runOracles;
-  runProseCheck: typeof runProseCheck;
-  runPrReview: typeof runPrReview;
-  runReview: typeof runReview;
-  runWorthiness: typeof runWorthiness;
-  waitForCi: typeof waitForCi;
-};
-
-export const flowSteps: FlowSteps = {
-  challengeFindings,
-  judgeFinding,
-  repairFinalGate,
-  routeAudit,
-  runFix,
-  runOracles,
-  runProseCheck,
-  runPrReview,
-  runReview,
-  runWorthiness,
-  waitForCi,
-};
 
 /** Fix reviews after the round-1 review's fix. */
 const MAXIMUM_FIX_REVIEWS = 2;
+
+/** Prose loops whose commits get a fix review, per prose check. */
+const MAXIMUM_PROSE_PASSES = 2;
 
 const park = (reason: string, stopping: readonly Finding[] = []): AuditStop =>
   new AuditStop('parked', reason, stopping);
@@ -307,15 +272,33 @@ const lightRoute = async (
 };
 
 // A prose fixer is a full write-shaped fixer, so in this flow what it commits
-// gets a fix review like any other fix.
+// gets a fix review like any other fix. That review's redirects commit too, so
+// the check runs again from the head it last read until it commits nothing,
+// every pass spending the same checks.
 const proseCheck = async (
   flow: Flow,
   label: string,
   since: string
 ): Promise<void> => {
-  const fix = await flow.steps.runProseCheck(flow.context, since);
+  const context = {...flow.context, proseBudget: proseBudget()};
+  let from = since;
 
-  if (fix !== undefined) await reviewOnce(flow, label, fix);
+  for (let pass = 1; ; pass += 1) {
+    // eslint-disable-next-line no-await-in-loop -- each pass reads what the one before it committed
+    const fix = await flow.steps.runProseCheck(context, from);
+
+    if (fix === undefined) return;
+
+    if (pass > MAXIMUM_PROSE_PASSES) {
+      throw park(
+        `the prose check was still fixing after ${MAXIMUM_PROSE_PASSES} reviewed passes`
+      );
+    }
+
+    // eslint-disable-next-line no-await-in-loop -- the next pass starts after this review's commits
+    await reviewOnce(flow, pass === 1 ? label : `${label}-${pass}`, fix);
+    from = fix.after;
+  }
 };
 
 // A run that will park parks before the wait.

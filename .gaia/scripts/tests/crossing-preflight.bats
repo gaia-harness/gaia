@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 #
 # Suite for `gaia update crossing preflight`, and for the resume arm it opens:
-# `move`, `rekey` and `roster` run from a half-crossed tree end equal to an
-# uninterrupted run of the same three verbs. Every stop row prints its own
+# `move` and `rekey` run from a half-crossed tree end equal to an
+# uninterrupted run of the same two verbs. Every stop row prints its own
 # reason and a next step and leaves the status, HEAD, branch list and index
 # untouched. The toolchain floors are not here: they run through
 # toolchain-check.sh before preflight, and crossing-note.bats covers them.
@@ -49,8 +49,6 @@ make_repo() {
   printf '.env\n' >"$repo/$LEGACY/.gitignore"
   printf 'SECRET=abc\n' >"$repo/$LEGACY/.env"
   printf 'packages:\n  - %s\n  - .gaia/cli\n\nminimumReleaseAge: 4320\n' "$LEGACY" >"$repo/pnpm-workspace.yaml"
-  printf 'auditors:\n  - name: code-audit-frontend\n    globs:\n      - "%s/app/**"\n      - "package.json"\n    audience: adopter\n    default: true\nunowned:\n  - "*.md"\n' "$LEGACY" \
-    >"$repo/.gaia/audit-ci.yml"
   jq -n --arg k "$LEGACY/app/x.ts" '{files: {($k): "owned", ".gaia/VERSION": "owned"}, version: "2.3.1"}' \
     >"$repo/.gaia/manifest.json"
   printf '[{"name":"frontend","path":"%s"}]\n' "$LEGACY" >"$repo/.gaia/packages.json"
@@ -126,15 +124,13 @@ tree_digest() {
 
 # ========== resume ==========
 
-@test "resume: the three verbs from a half-crossed tree end equal to an uninterrupted run" {
+@test "resume: the two verbs from a half-crossed tree end equal to an uninterrupted run" {
   local other="$BATS_TEST_TMPDIR/other"
   make_repo "$other"
 
   crossing "$other" move
   [ "$status" -eq 0 ]
   crossing "$other" rekey --baseline-tag v2.3.0
-  [ "$status" -eq 0 ]
-  crossing "$other" roster
   [ "$status" -eq 0 ]
 
   # Half crossed: the app moved, then the interrupted run left the other edits
@@ -153,8 +149,6 @@ tree_digest() {
   crossing "$REPO" move
   [ "$status" -eq 0 ]
   crossing "$REPO" rekey --baseline-tag v2.3.0
-  [ "$status" -eq 0 ]
-  crossing "$REPO" roster
   [ "$status" -eq 0 ]
 
   rm "$REPO/wip.txt"

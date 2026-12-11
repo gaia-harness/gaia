@@ -6,10 +6,10 @@
 # The tree starts keyed on the old app root with a second app, an API app, three
 # libraries and an infrastructure member, each registered with a descriptor that
 # loads at 2.3.1 (every glob list non-empty, since that release refuses an empty
-# one). The helper then runs `crossing preflight`, `crossing move` and
-# `crossing roster` from the binary the caller names, so nothing the crossing
-# writes (the registry, the web stack on the descriptor, the opt-in on the API
-# app, the infrastructure claim, the roster edits) is stood in for by a copy.
+# one). The helper then runs `crossing preflight` and `crossing move` from the
+# binary the caller names, so nothing the crossing writes (the registry, the web
+# stack on the descriptor, the opt-in on the API app, the infrastructure claim)
+# is stood in for by a copy.
 # After the crossing it empties one library's glob lists, for the empty-list
 # cases.
 #
@@ -146,8 +146,6 @@ crossed_fixture_build() {
   ]' >"$root/.gaia/packages.json"
   printf 'packages:\n  - %s\n  - apps/mobile\n  - apps/api\n  - packages/kit\n  - packages/shared\n  - packages/tokens\n  - infra\n  - .gaia/cli\n' \
     "$legacy" >"$root/pnpm-workspace.yaml"
-  printf 'auditors:\n  - name: code-audit-frontend\n    globs:\n      - "%s/app/**"\n      - "package.json"\n    audience: adopter\n    default: true\nunowned:\n  - "apps/mobile/**"\n  - "packages/**"\n  - "*.md"\n' \
-    "$legacy" >"$root/.gaia/audit-ci.yml"
   jq -n --arg k "$legacy/app/index.ts" '{files: {($k): "owned", ".gaia/VERSION": "owned"}, version: "2.3.1"}' \
     >"$root/.gaia/manifest.json"
   printf '2.3.1\n' >"$root/.gaia/VERSION"
@@ -157,8 +155,6 @@ crossed_fixture_build() {
   _crossed_fixture_crossing "$root" preflight || return 1
   _crossed_fixture_crossing "$root" move || return 1
   _crossed_fixture_commit "$root" 'move' || { _crossed_fixture_fail "$root" 'move commit failed'; return 1; }
-  _crossed_fixture_crossing "$root" roster || return 1
-  _crossed_fixture_commit "$root" 'roster' || { _crossed_fixture_fail "$root" 'roster commit failed'; return 1; }
 
   CROSSED_WEB_NAME="$(jq -r '.[0].name' "$root/.gaia/packages.json")"
   CROSSED_WEB_PATH="$(jq -r '.[0].path' "$root/.gaia/packages.json")"

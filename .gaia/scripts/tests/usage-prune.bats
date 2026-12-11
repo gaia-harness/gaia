@@ -93,8 +93,7 @@ run_diff() {
 # libs in <library_directory> (usage-resolve-lib.sh, usage-active-lib.sh, usage-render-lib.sh) and prints one
 # JSON document. Modes: `wrapper` binds $usage_store $links_store $keys to the real stores and
 # keys; `empty-keys` is the wrapper with $keys = {}; `of` binds $usage_store $links_store to ""
-# and $keys to {} and hands the real parsed rows and keys to the `_of` views. Every pr view
-# carries an auditors list, so the audit sum is compared too.
+# and $keys to {} and hands the real parsed rows and keys to the `_of` views.
 EQUIV_SH='
 library_directory="$1" mode="$2" scripts="$3" fixtures_directory="$4" keys="$5" rates="$6"
 . "$scripts/usage-lib.sh"
@@ -118,7 +117,7 @@ case "$mode" in
     jq -nc --rawfile usage_store "$fixtures_directory/usage.jsonl" --rawfile links_store "$fixtures_directory/links.jsonl" \
       --argjson keys "$keys_text" --argjson rates "$rates_text" --argjson lists "$lists" \
       "$program"" {view_count: ((\$lists.branch_keys | length) + 2 + (\$lists.roots | length) + 1),
-        pr: ([\$lists.branch_keys[] | usage_view_pr(11; .; [\"main\"]; {})] + [usage_view_pr(12; null; [\"main\"]; {}), usage_view_pr(99; null; null; {})]),
+        pr: ([\$lists.branch_keys[] | usage_view_pr(11; .; {})] + [usage_view_pr(12; null; {}), usage_view_pr(99; null; {})]),
         initiatives: [\$lists.roots[] | usage_view_initiative(.)], reconcile: usage_view_reconcile}" || exit 1 ;;
   of)
     jq -nc --rawfile real_usage_store "$fixtures_directory/usage.jsonl" --rawfile real_links_store "$fixtures_directory/links.jsonl" \
@@ -126,8 +125,8 @@ case "$mode" in
       --argjson rates "$rates_text" --argjson lists "$lists" \
       "$program"" usage_rows(\$real_usage_store) as \$usage_records | usage_rows(\$real_links_store) as \$links
         | {view_count: ((\$lists.branch_keys | length) + 2 + (\$lists.roots | length) + 1),
-           pr: ([\$lists.branch_keys[] | usage_view_pr_of(\$usage_records; \$links; 11; .; \$real_keys; [\"main\"]; {})]
-                + [usage_view_pr_of(\$usage_records; \$links; 12; null; \$real_keys; [\"main\"]; {}), usage_view_pr_of(\$usage_records; \$links; 99; null; \$real_keys; null; {})]),
+           pr: ([\$lists.branch_keys[] | usage_view_pr_of(\$usage_records; \$links; 11; .; \$real_keys; {})]
+                + [usage_view_pr_of(\$usage_records; \$links; 12; null; \$real_keys; {}), usage_view_pr_of(\$usage_records; \$links; 99; null; \$real_keys; {})]),
            initiatives: [\$lists.roots[] | usage_view_initiative_of(\$usage_records; \$links; .; \$real_keys)],
            reconcile: usage_view_reconcile_of(\$usage_records; \$links; \$real_keys)}" || exit 1 ;;
 esac

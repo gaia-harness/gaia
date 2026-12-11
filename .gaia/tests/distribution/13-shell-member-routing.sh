@@ -1,35 +1,33 @@
 #!/usr/bin/env bash
 # 13-shell-member-routing.sh
 #
-# Proves the adopter shell member routes correctly on the release-scrubbed
-# ADOPTER shape, where the maintainer members are stripped. The staged bundle
+# Proves the shipped path classes label shell correctly on the release-scrubbed
+# ADOPTER shape, where the maintainer classes are stripped. The staged bundle
 # becomes a git repository with a bare origin, so the staged
-# resolve-audit-members.sh and the staged ownership classifier resolve a base;
+# resolve-audit-members.sh and the staged path classifier resolve a base;
 # every case runs on its own branch cut from main.
 #
 # Assertions, in order:
 #   1. An adopter-authored shell script and bats suite changed on an ordinary
-#      branch dispatch the shell member, and the classifier gives it both
-#      paths.
+#      branch are labeled `audited`, by the resolver and the classifier.
 #   2. A release-applying branch (VERSION bumped) that edits an owned
 #      .gaia/scripts file, an owned hook and an owned .github/audit script,
 #      adds a script only the head manifest lists, and deletes a script only
-#      the base manifest lists, dispatches no shell member. Each changed
-#      path's owner equals the owner it gets from the staged roster with the
-#      shell entry removed, and is never the shell member. A control branch
-#      without the VERSION bump that adds .gaia/scripts/my-tool.sh gives that
-#      path to the shell member.
+#      the base manifest lists: each changed path's armed label equals the
+#      label it gets from the staged classes with the releaseSkip globs taken
+#      out of `audited` and no owner-read globs, the owned .gaia/scripts file and hook are unlabeled,
+#      and the resolver prints exactly the labels left. A control branch
+#      without the VERSION bump that adds .gaia/scripts/my-tool.sh is audited.
 #   3. A new hook and an adopter-authored composite-action script on an
-#      ordinary branch are owned by the shell member, the action script not
-#      by the frontend member.
+#      ordinary branch are audited, the action script never `app`.
 #   4. A release branch that changes an adopter script and an owned
-#      .gaia/scripts file dispatches the shell member, and the release-armed
-#      classifier gives it only the adopter script.
-#   5. Hand-editing an owned hook on an ordinary branch dispatches the shell
-#      member; the same edit on a branch that also bumps VERSION does not.
-#   2b. Guard can fail (run on the assertion 2 branch): with the release skip disabled in a scratch roster
-#      copy, the release branch of assertion 2 owns the owned paths again,
-#      so the owner comparison is not vacuous.
+#      .gaia/scripts file is audited, and the release-armed classifier
+#      clears only the owned file.
+#   5. Hand-editing an owned hook on an ordinary branch is audited; the same
+#      edit on a branch that also bumps VERSION prints no label.
+#   2b. Guard can fail (run on the assertion 2 branch): with releaseSkip
+#      emptied in a scratch classes copy, the owned hook is audited again, so
+#      the label comparison is not vacuous.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HERE/lib/lib.sh"
@@ -55,9 +53,9 @@ pick_owned() {
     | grep -E "$1" | grep -vE "$2" | sort | head -n 1
 }
 
-# Files the resolver itself runs from, or that the dispatch machinery reads,
+# Files the resolver itself runs from, or that the audit machinery reads,
 # are never edited or deleted so the edits cannot disturb the run.
-MACHINERY='audit|resolve|scope|roster|manifest|provision'
+MACHINERY='audit|resolve|scope|manifest|provision'
 OWNED_SCRIPT="$(pick_owned '^\.gaia/scripts/[^/]+\.sh$' "$MACHINERY")"
 OWNED_HOOK="$(pick_owned '^\.claude/hooks/[^/]+\.sh$' "$MACHINERY")"
 DELETED_SCRIPT="$(pick_owned '^\.gaia/scripts/[^/]+\.sh$' "$MACHINERY|$(basename "${OWNED_SCRIPT:-none}")")"
@@ -82,9 +80,13 @@ git -C "$REPOSITORY" push -q origin main || { fail "push to origin failed"; exit
 git -C "$REPOSITORY" remote set-head origin main >/dev/null 2>&1 \
   || git -C "$REPOSITORY" fetch -q origin
 
-RESOLVE_MEMBERS="$REPOSITORY/.gaia/scripts/resolve-audit-members.sh"
+RESOLVE_LABELS="$REPOSITORY/.gaia/scripts/resolve-audit-members.sh"
 CLASSIFIER="$REPOSITORY/.claude/hooks/lib/audit-scope.sh"
-ROSTER="$REPOSITORY/.gaia/audit-ci.yml"
+CLASSES="$REPOSITORY/.gaia/audit/path-classes.json"
+[ -f "$CLASSES" ] || { fail "the staged bundle ships no .gaia/audit/path-classes.json"; exit 1; }
+if jq -e 'has("maintainerAudited") or has("maintainerSpecialist")' "$CLASSES" >/dev/null; then
+  fail "the staged path classes still hold a maintainer class"; exit 1
+fi
 
 start_branch() {
   git -C "$REPOSITORY" checkout -q main
@@ -104,58 +106,64 @@ bump_version() {
   printf '2.99.0\n' > "$REPOSITORY/.gaia/VERSION"
 }
 
-dispatched_members() {
-  bash "$RESOLVE_MEMBERS" --root "$REPOSITORY"
+resolved_labels() {
+  bash "$RESOLVE_LABELS" --root "$REPOSITORY"
 }
 
-# owners ROSTER_FILE ARM_BASE: reads paths on stdin, prints "<path>\t<owner|->"
-# through the staged classifier, with the release context armed against
-# ARM_BASE when it is non-empty.
-owners() {
+# labels CLASSES_FILE ARM_BASE [OWNER_FILE]: reads paths on stdin, prints
+# "<path>\t<label|->" through the staged classifier, with the release context
+# armed against ARM_BASE when it is non-empty. An OWNER_FILE replaces both
+# owners the classifier reads `audited` globs from.
+labels() {
   (
     # shellcheck source=/dev/null
     . "$CLASSIFIER"
-    audit_scope_init "$REPOSITORY" "$1" 2>/dev/null
+    if [ -n "${3:-}" ]; then
+      audit_scope_init "$REPOSITORY" "$1" "$3" "$3" 2>/dev/null
+    else
+      audit_scope_init "$REPOSITORY" "$1" 2>/dev/null
+    fi
     [ -z "$2" ] || audit_scope_release_context "$REPOSITORY" "$2"
-    audit_owners_for_paths
+    audit_labels_for_paths
   )
 }
 
-owner_of() {
+label_of() {
   awk -F'\t' -v wanted="$2" '$1 == wanted { print $2 }' <<<"$1"
 }
 
-# Roster copy with the shell member's entry removed.
-ROSTER_WITHOUT_SHELL="$SCRATCH/roster-without-shell.yml"
-awk '
-  /^  - name: code-audit-shell$/ { skipping = 1; next }
-  skipping && /^    / { next }
-  { skipping = 0; print }
-' "$ROSTER" > "$ROSTER_WITHOUT_SHELL"
-if grep -q 'code-audit-shell' "$ROSTER_WITHOUT_SHELL"; then
-  fail "could not remove the shell entry from the roster copy"; exit 1
-fi
+main_commit() {
+  git -C "$REPOSITORY" rev-parse origin/main
+}
 
-# Roster copy with the release skip key disabled (assertion 6).
-ROSTER_SKIP_DISABLED="$SCRATCH/roster-skip-disabled.yml"
-sed 's/^    skip_gaia_release_changes: true$/    skip_gaia_release_changes: false/' "$ROSTER" > "$ROSTER_SKIP_DISABLED"
-cmp -s "$ROSTER" "$ROSTER_SKIP_DISABLED" && { fail "roster copy with the skip disabled is identical to the roster"; exit 1; }
+# Classes copy with the releaseSkip globs taken out of `audited`: with no
+# owners (an absent owner adds nothing), what a release-armed owned path falls
+# through to, since the armed classifier skips the owner-read globs too.
+ABSENT_OWNER="$SCRATCH/absent-owner"
+CLASSES_WITHOUT_SKIPPED="$SCRATCH/classes-without-skipped.json"
+jq '.audited -= .releaseSkip' "$CLASSES" > "$CLASSES_WITHOUT_SKIPPED"
+[ "$(jq '.releaseSkip | length' "$CLASSES")" -gt 0 ] \
+  || { fail "the staged path classes name no releaseSkip glob"; exit 1; }
 
-# --- Assertion 1: adopter shell and bats dispatch the shell member -----------
+# Classes copy with releaseSkip emptied (assertion 2b).
+CLASSES_SKIP_DISABLED="$SCRATCH/classes-skip-disabled.json"
+jq '.releaseSkip = []' "$CLASSES" > "$CLASSES_SKIP_DISABLED"
+
+# --- Assertion 1: adopter shell and bats are audited -------------------------
 start_branch adopter-shell
 append_line scripts/deploy.sh
 append_line tests/deploy.bats
 commit_all "edit adopter shell"
-members="$(dispatched_members)"
-grep -qxF code-audit-shell <<<"$members" \
-  || { fail "adopter scripts/deploy.sh and tests/deploy.bats did not dispatch code-audit-shell (got: $members)"; exit 1; }
-adopter_owners="$(printf '%s\n' scripts/deploy.sh tests/deploy.bats | owners "$ROSTER" "$(git -C "$REPOSITORY" rev-parse origin/main)")"
+resolved="$(resolved_labels)"
+[ "$resolved" = audited ] \
+  || { fail "adopter scripts/deploy.sh and tests/deploy.bats were not labeled audited (got: $resolved)"; exit 1; }
+adopter_labels="$(printf '%s\n' scripts/deploy.sh tests/deploy.bats | labels "$CLASSES" "$(main_commit)")"
 for expected in scripts/deploy.sh tests/deploy.bats; do
-  [ "$(owner_of "$adopter_owners" "$expected")" = "code-audit-shell" ] \
-    || { fail "$expected owner is '$(owner_of "$adopter_owners" "$expected")', expected code-audit-shell"; exit 1; }
+  [ "$(label_of "$adopter_labels" "$expected")" = audited ] \
+    || { fail "$expected label is '$(label_of "$adopter_labels" "$expected")', expected audited"; exit 1; }
 done
 
-# --- Assertion 2: a release branch drops the owned paths ---------------------
+# --- Assertion 2: a release branch clears the owned paths ---------------------
 start_branch release-applying
 bump_version
 append_line "$OWNED_SCRIPT"
@@ -167,45 +175,46 @@ jq '.files[".gaia/scripts/new-gaia-tool.sh"] = "owned" | del(.files[$deleted])' 
   "$REPOSITORY/$MANIFEST" > "$SCRATCH/head-manifest.json"
 cp "$SCRATCH/head-manifest.json" "$REPOSITORY/$MANIFEST"
 commit_all "apply a release"
-members="$(dispatched_members)"
-if grep -qxF code-audit-shell <<<"$members"; then
-  fail "release-applying branch dispatched code-audit-shell (got: $members)"; exit 1
-fi
-base_commit="$(git -C "$REPOSITORY" rev-parse origin/main)"
+base_commit="$(main_commit)"
 release_paths="$OWNED_SCRIPT
 $OWNED_HOOK
 $OWNED_AUDIT_SCRIPT
 .gaia/scripts/new-gaia-tool.sh
 $DELETED_SCRIPT"
-armed_owners="$(printf '%s\n' "$release_paths" | owners "$ROSTER" "$base_commit")"
-reference_owners="$(printf '%s\n' "$release_paths" | owners "$ROSTER_WITHOUT_SHELL" "")"
+armed_labels="$(printf '%s\n' "$release_paths" | labels "$CLASSES" "$base_commit")"
+reference_labels="$(printf '%s\n' "$release_paths" | labels "$CLASSES_WITHOUT_SKIPPED" "" "$ABSENT_OWNER")"
 while IFS= read -r changed_path; do
-  armed_owner="$(owner_of "$armed_owners" "$changed_path")"
-  reference_owner="$(owner_of "$reference_owners" "$changed_path")"
-  if [ "$armed_owner" = "code-audit-shell" ]; then
-    fail "release branch path $changed_path is still owned by code-audit-shell"; exit 1
-  fi
-  if [ "$armed_owner" != "$reference_owner" ]; then
-    fail "release branch path $changed_path owner '$armed_owner' differs from the shell-less roster owner '$reference_owner'"; exit 1
+  armed_label="$(label_of "$armed_labels" "$changed_path")"
+  reference_label="$(label_of "$reference_labels" "$changed_path")"
+  if [ "$armed_label" != "$reference_label" ]; then
+    fail "release branch path $changed_path label '$armed_label' differs from the label without the skipped globs '$reference_label'"; exit 1
   fi
 done <<<"$release_paths"
+for cleared in "$OWNED_SCRIPT" "$OWNED_HOOK"; do
+  [ "$(label_of "$armed_labels" "$cleared")" = - ] \
+    || { fail "release branch path $cleared is still labeled '$(label_of "$armed_labels" "$cleared")'"; exit 1; }
+done
+expected_resolved="$(printf '%s\n' "$armed_labels" | awk -F'\t' '$2 != "-" { print $2 }' | LC_ALL=C sort -u)"
+resolved="$(resolved_labels)"
+[ "$resolved" = "$expected_resolved" ] \
+  || { fail "the release branch resolved '$resolved', the classifier's labels are '$expected_resolved'"; exit 1; }
 
 # --- Assertion 2b (on the same branch): the comparison can fail ----
-disabled_owners="$(printf '%s\n' "$release_paths" | owners "$ROSTER_SKIP_DISABLED" "$base_commit")"
-if [ "$(owner_of "$disabled_owners" "$OWNED_HOOK")" != "code-audit-shell" ]; then
-  fail "guard-can-fail: with the release skip disabled the owned hook is not owned by code-audit-shell, so the owner comparison above proves nothing"; exit 1
+disabled_labels="$(printf '%s\n' "$release_paths" | labels "$CLASSES_SKIP_DISABLED" "$base_commit")"
+if [ "$(label_of "$disabled_labels" "$OWNED_HOOK")" != audited ]; then
+  fail "guard-can-fail: with releaseSkip emptied the owned hook is not audited, so the label comparison above proves nothing"; exit 1
 fi
 
-# Control: no VERSION bump, a new .gaia/scripts file belongs to the shell member.
+# Control: no VERSION bump, a new .gaia/scripts file is audited.
 start_branch ordinary-control
 printf '#!/usr/bin/env bash\n' > "$REPOSITORY/.gaia/scripts/my-tool.sh"
 commit_all "add an adopter tool under .gaia/scripts"
-members="$(dispatched_members)"
-grep -qxF code-audit-shell <<<"$members" \
-  || { fail "control branch adding .gaia/scripts/my-tool.sh did not dispatch code-audit-shell (got: $members)"; exit 1; }
-control_owner="$(owner_of "$(printf '.gaia/scripts/my-tool.sh\n' | owners "$ROSTER" "$(git -C "$REPOSITORY" rev-parse origin/main)")" ".gaia/scripts/my-tool.sh")"
-[ "$control_owner" = "code-audit-shell" ] \
-  || { fail "control path .gaia/scripts/my-tool.sh owner is '$control_owner', expected code-audit-shell"; exit 1; }
+resolved="$(resolved_labels)"
+[ "$resolved" = audited ] \
+  || { fail "control branch adding .gaia/scripts/my-tool.sh was not labeled audited (got: $resolved)"; exit 1; }
+control_label="$(label_of "$(printf '.gaia/scripts/my-tool.sh\n' | labels "$CLASSES" "$(main_commit)")" ".gaia/scripts/my-tool.sh")"
+[ "$control_label" = audited ] \
+  || { fail "control path .gaia/scripts/my-tool.sh label is '$control_label', expected audited"; exit 1; }
 
 # --- Assertion 3: new hook and composite-action script ----------------------
 start_branch new-hook-and-action
@@ -213,44 +222,43 @@ mkdir -p "$REPOSITORY/.github/actions/setup"
 printf '#!/usr/bin/env bash\n' > "$REPOSITORY/.claude/hooks/my-guard.sh"
 printf '#!/usr/bin/env bash\n' > "$REPOSITORY/.github/actions/setup/run.sh"
 commit_all "add a hook and a composite-action script"
-members="$(dispatched_members)"
-grep -qxF code-audit-shell <<<"$members" \
-  || { fail "a new hook and action script did not dispatch code-audit-shell (got: $members)"; exit 1; }
-hook_action_owners="$(printf '%s\n' ".claude/hooks/my-guard.sh" ".github/actions/setup/run.sh" | owners "$ROSTER" "$(git -C "$REPOSITORY" rev-parse origin/main)")"
+resolved="$(resolved_labels)"
+[ "$resolved" = audited ] \
+  || { fail "a new hook and action script were not labeled audited (got: $resolved)"; exit 1; }
+hook_action_labels="$(printf '%s\n' ".claude/hooks/my-guard.sh" ".github/actions/setup/run.sh" | labels "$CLASSES" "$(main_commit)")"
 for adopter_path in .claude/hooks/my-guard.sh .github/actions/setup/run.sh; do
-  [ "$(owner_of "$hook_action_owners" "$adopter_path")" = "code-audit-shell" ] \
-    || { fail "$adopter_path owner is '$(owner_of "$hook_action_owners" "$adopter_path")', expected code-audit-shell"; exit 1; }
+  [ "$(label_of "$hook_action_labels" "$adopter_path")" = audited ] \
+    || { fail "$adopter_path label is '$(label_of "$hook_action_labels" "$adopter_path")', expected audited"; exit 1; }
 done
 
-# --- Assertion 4: mixed release branch lists only the adopter script --------
+# --- Assertion 4: mixed release branch clears only the owned script ---------
 start_branch release-mixed
 bump_version
 append_line scripts/deploy.sh
 append_line "$OWNED_SCRIPT"
 commit_all "release plus adopter edit"
-members="$(dispatched_members)"
-grep -qxF code-audit-shell <<<"$members" \
-  || { fail "mixed release branch did not dispatch code-audit-shell (got: $members)"; exit 1; }
-mixed_owners="$(printf '%s\n' scripts/deploy.sh "$OWNED_SCRIPT" | owners "$ROSTER" "$(git -C "$REPOSITORY" rev-parse origin/main)")"
-[ "$(owner_of "$mixed_owners" scripts/deploy.sh)" = "code-audit-shell" ] \
-  || { fail "scripts/deploy.sh on the mixed release branch is not owned by code-audit-shell"; exit 1; }
-[ "$(owner_of "$mixed_owners" "$OWNED_SCRIPT")" != "code-audit-shell" ] \
-  || { fail "$OWNED_SCRIPT on the mixed release branch is still owned by code-audit-shell"; exit 1; }
+resolved="$(resolved_labels)"
+[ "$resolved" = audited ] \
+  || { fail "mixed release branch was not labeled audited (got: $resolved)"; exit 1; }
+mixed_labels="$(printf '%s\n' scripts/deploy.sh "$OWNED_SCRIPT" | labels "$CLASSES" "$(main_commit)")"
+[ "$(label_of "$mixed_labels" scripts/deploy.sh)" = audited ] \
+  || { fail "scripts/deploy.sh on the mixed release branch is not audited"; exit 1; }
+[ "$(label_of "$mixed_labels" "$OWNED_SCRIPT")" = - ] \
+  || { fail "$OWNED_SCRIPT on the mixed release branch is still labeled"; exit 1; }
 
 # --- Assertion 5: hand-editing an owned hook ---------------------------------
 start_branch hand-edit-hook
 append_line "$OWNED_HOOK"
 commit_all "hand-edit an owned hook"
-members="$(dispatched_members)"
-grep -qxF code-audit-shell <<<"$members" \
-  || { fail "hand-editing $OWNED_HOOK on an ordinary branch did not dispatch code-audit-shell (got: $members)"; exit 1; }
+resolved="$(resolved_labels)"
+[ "$resolved" = audited ] \
+  || { fail "hand-editing $OWNED_HOOK on an ordinary branch was not labeled audited (got: $resolved)"; exit 1; }
 start_branch hand-edit-hook-release
 bump_version
 append_line "$OWNED_HOOK"
 commit_all "the same edit on a release branch"
-members="$(dispatched_members)"
-if grep -qxF code-audit-shell <<<"$members"; then
-  fail "the same hook edit on a VERSION-bumping branch dispatched code-audit-shell (got: $members)"; exit 1
-fi
+resolved="$(resolved_labels)"
+[ -z "$resolved" ] \
+  || { fail "the same hook edit on a VERSION-bumping branch was labeled (got: $resolved)"; exit 1; }
 
-pass "shell member routing holds on the staged adopter bundle, release skip included"
+pass "shell path labels hold on the staged adopter bundle, release skip included"

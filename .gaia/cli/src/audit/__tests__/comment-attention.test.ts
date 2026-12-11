@@ -24,7 +24,7 @@ describe('a park that stopped on a requirement conflict', () => {
     expect(text).not.toContain('Unsettled:');
   });
 
-  test('says no question was stated, without repeating the finding, when the challenger gave none', () => {
+  test('says no question was stated, naming the finding, when the challenger gave none', () => {
     const text = renderComment(
       summary({
         findings: [
@@ -34,8 +34,10 @@ describe('a park that stopped on a requirement conflict', () => {
       })
     );
 
-    expect(text).toContain('- `src/a.ts:4`: no question stated\n');
-    expect(text).not.toContain('Leaks a token.');
+    expect(text).toContain(
+      '- `src/a.ts:4`: no question stated (Leaks a token.)\n'
+    );
+    expect(text).not.toContain('More.');
   });
 
   test('puts the specialist fold after the unfixed list', () => {
@@ -341,6 +343,7 @@ describe('the refuted and unfixed lists', () => {
     );
 
     expect(text).toContain('- `src/a.ts:4`: no question stated\n');
+    expect(text).not.toContain('Leaks a token.');
   });
 
   test('a security finding with a question is noted on a clean run', () => {

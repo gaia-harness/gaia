@@ -197,7 +197,7 @@ audit_provenance_changed_files() {
 #
 # The only definition of "does an empty change set at this trust level mean
 # there is nothing left to audit" tree-wide. Neither the merge gate nor the
-# member resolver owns a copy, which is what keeps the two from reaching
+# label resolver owns a copy, which is what keeps the two from reaching
 # opposite verdicts about the same provenance.
 audit_provenance_empty_is_decisive() {
   case "$1" in

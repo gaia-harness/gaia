@@ -1468,7 +1468,7 @@ describe('wiki chain', () => {
 
       finishLanding(
         sandbox.root,
-        finishRunner(recorded, {resolver: okResult('code-audit-frontend\n')})
+        finishRunner(recorded, {resolver: okResult('audited\n')})
       );
       expect(
         ghCalls(recorded).some(
@@ -1607,15 +1607,15 @@ describe('wiki chain', () => {
           statusCallCount: 0,
         },
         {
-          errors: ['code-audit-frontend'],
-          name: 'a dispatched roster member refuses the post, names the member, and still lands',
-          options: {resolver: okResult('code-audit-frontend\n')},
+          errors: ['audited'],
+          name: 'a labeled path class refuses the post, names the label, and still lands',
+          options: {resolver: okResult('audited\n')},
           statusCallCount: 0,
         },
         {
           errors: ['could not answer'],
           name: 'a resolver that cannot answer refuses the post and still lands',
-          options: {resolver: failResult(2, 'no auditors roster')},
+          options: {resolver: failResult(2, 'no path classes')},
           statusCallCount: 0,
         },
         {
