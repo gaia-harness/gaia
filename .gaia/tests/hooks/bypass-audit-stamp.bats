@@ -212,6 +212,7 @@ run_stamp() {
     gate_arm_note=""
     eval "$(awk "/^gate_emit_deny\\(\\) \\{/,/^}/" "$2")"
     command -v gate_emit_deny >/dev/null 2>&1 || { echo "the hook defines no gate_emit_deny" >&2; exit 97; }
+    . "$(dirname "$2")/lib/jq-availability.sh"
     . "$3/audit-bypass-stamp.sh"
     . "$(dirname "$2")/pr-merge-audit-check-bypass.sh"
     sha=$(git rev-parse HEAD)
