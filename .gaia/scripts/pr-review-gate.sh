@@ -17,8 +17,9 @@
 # commits-after-the-review reason goes on, after its period, to name the
 # audit to run: `PR review: <reason>. Run <command> on this head: its clean
 # record clears this check.`); exit 2 when the root, `gh` or the pull request
-# cannot be read, never a pass. Every `gh` call runs in a subshell at --root, so
-# the repository never comes from the caller's directory.
+# cannot be read, or the record check cannot be loaded, never a pass. Every `gh`
+# call runs in a subshell at --root, so the repository never comes from the
+# caller's directory.
 #
 # publish rewrites the section between its markers, or appends it after one blank
 # line, and keeps every byte outside the markers. The body travels through
@@ -99,12 +100,13 @@ read_run_folder_record() {
 # a subshell with the hook-only pieces stubbed: there is no merge command to
 # read or bind here, and any deny, abort or unloadable file is a non-zero exit.
 # A deny prints its first line, the hook's reason; of the record denies, only
-# the base-branch one names a command to run there (a `git fetch`).
+# the base-branch one names a command to run there (a `git fetch`). Exit 3 when
+# the record check cannot be loaded, which is not a deny.
 # shellcheck disable=SC2329  # the stubs are invoked by the sourced function
 driver_record_clears() (
   # shellcheck source=../../.claude/hooks/pr-merge-audit-check-binding.sh
-  . "$script_directory/../../.claude/hooks/pr-merge-audit-check-binding.sh" || exit 1
-  command -v gate_require_clean_record >/dev/null 2>&1 || exit 1
+  . "$script_directory/../../.claude/hooks/pr-merge-audit-check-binding.sh" || exit 3
+  command -v gate_require_clean_record >/dev/null 2>&1 || exit 3
   gate_merge_command_readable() { return 0; }
   gate_merge_flags_bind_head() { return 0; }
   gate_gh_failure_hint() { :; }
@@ -176,8 +178,12 @@ if [ "$action" = check ]; then
     [ -f "$audit_record" ] || exit 0
     reason=""
   fi
-  if refusal="$(driver_record_clears "$main_root" "$pr" "$head_sha" "$base_name")"; then
-    exit 0
+  clears_status=0
+  refusal="$(driver_record_clears "$main_root" "$pr" "$head_sha" "$base_name")" || clears_status=$?
+  [ "$clears_status" -ne 0 ] || exit 0
+  if [ "$clears_status" -eq 3 ]; then
+    printf 'pr-review-gate: cannot load .claude/hooks/pr-merge-audit-check-binding.sh\n' >&2
+    exit 2
   fi
   if [ -f "$audit_record" ]; then
     audit_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$audit_record" 2>/dev/null)" || audit_verdict=""

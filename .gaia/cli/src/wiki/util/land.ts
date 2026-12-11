@@ -84,6 +84,18 @@ export type OutOfScopeStampResult =
 
 const OUT_OF_SCOPE_DESCRIPTION = 'skipped: out of scope';
 
+// A gh call that stalls must not hang the land: past this it reads as a command
+// that could not answer.
+const NETWORK_TIMEOUT_MILLISECONDS = 60_000;
+
+/**
+ * What `resolve-audit-members.sh` prints (it exits 2, as for any query it cannot
+ * answer) when the path classes hold a key that is not a class: a configuration
+ * error a person fixes, so the stamp refuses instead of reporting a failed
+ * command.
+ */
+export const PATH_CLASSES_KEY_REFUSAL = 'hold a key that is not a class';
+
 const PullRequestRecordSchema = z.object({
   baseRefName: z.string().min(1),
   files: z.array(z.object({path: z.string()})),
@@ -128,9 +140,11 @@ const readPullRequestRecord = (
     : {reason: 'the pull request record is malformed'};
 };
 
-// `refused`: the pull request does not qualify, so a person has to act.
-// `unavailable`: a command (git, gh, the resolver, the status POST) failed or
-// gave an answer that does not parse, so the cause is not the pull request.
+// `refused`: the pull request or the path-classes configuration does not
+// qualify, so a person has to act.
+// `unavailable`: a command (git, gh, the resolver, the status POST) failed,
+// timed out or gave an answer that does not parse, so the cause is not the pull
+// request.
 type StampRefusal = {reason: string; state: 'refused' | 'unavailable'};
 
 /** Whether the PR is known to be open ready; an unreadable state is not. */
@@ -139,7 +153,7 @@ export const isOpenedReady = (options: OutOfScopeStampOptions): boolean => {
   const draftState = runner(
     'gh',
     ['pr', 'view', branch, '--json', 'isDraft', '--jq', '.isDraft'],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   return (
@@ -169,7 +183,7 @@ const stampUncarriedHead = (
       '--jq',
       '.statuses[] | select(.context == "GAIA-Audit") | .state',
     ],
-    {cwd}
+    {cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS}
   );
 
   if (!commandSucceeded(current)) {
@@ -318,9 +332,11 @@ export const postOutOfScopeStamp = (
   );
 
   if (!commandSucceeded(classes)) {
-    return failPost(
-      `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
-    );
+    const reason = `resolve-audit-members.sh could not answer (${failureDetail(classes)})`;
+
+    return safeOutput(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ?
+        refusePost(reason)
+      : failPost(reason);
   }
 
   const labels = safeOutput(classes.stdout)

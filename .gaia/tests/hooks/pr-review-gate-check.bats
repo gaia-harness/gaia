@@ -138,6 +138,23 @@ assert_review_check_refused() {
   [ "$status" -eq 0 ] || { echo "clean record: expected a pass, got $status: $output"; return 1; }
 }
 
+@test "the review gate check exits 2, not a refusal, when the merge hook's record check cannot be loaded" {
+  local install_directory="$BATS_TEST_TMPDIR/install"
+
+  out_of_scope_pull_request
+  plant_review ran '[]'
+  mgf_audit_record 12 clean >/dev/null
+
+  mkdir -p "$install_directory/.claude" "$install_directory/.gaia"
+  cp -R "$MGF_REPO_ROOT/.claude/hooks" "$install_directory/.claude/hooks"
+  cp -R "$MGF_REPO_ROOT/.gaia/scripts" "$install_directory/.gaia/scripts"
+  rm "$install_directory/.claude/hooks/pr-merge-audit-check-binding.sh"
+
+  run bash "$install_directory/.gaia/scripts/pr-review-gate.sh" check --root "$REPO" --pr 12 --out-of-scope
+  [ "$status" -eq 2 ] || { echo "expected exit 2, got $status: $output"; return 1; }
+  grep -qF -- 'cannot load .claude/hooks/pr-merge-audit-check-binding.sh' <<<"$output" || { echo "wrong message: $output"; return 1; }
+}
+
 @test "the review gate check still prints a PR review line when the verdict dies without a reason" {
   local fault_directory="$BATS_TEST_TMPDIR/jq-fault"
 

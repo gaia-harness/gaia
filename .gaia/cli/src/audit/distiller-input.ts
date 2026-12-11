@@ -42,10 +42,15 @@ const READ_CHECK_LINES = 1000;
 // A longer line is split into pieces of at most this many code points, which is
 // at most 2,000 UTF-16 units (an astral code point is two), so dense text never
 // spans a page with no check inside it, and a Read tool that cuts off lines at
-// 2,000 characters still shows each piece whole.
+// 2,000 characters still shows each piece whole. A piece ends after whitespace
+// where it can, so a name or path the distiller must copy is not cut in two.
 const LINE_PIECE_CODE_POINTS = 1000;
 const LINE_PIECE = new RegExp(
-  String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
+  [
+    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}$`,
+    String.raw`[\s\S]{0,${LINE_PIECE_CODE_POINTS - 1}}\s`,
+    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
+  ].join('|'),
   'gu'
 );
 
@@ -54,46 +59,71 @@ const splitLongLine = (line: string): string[] =>
     [line]
   : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
 
+const toLinePieces = (entry: string): string[] =>
+  entry.split('\n').flatMap((line) => splitLongLine(line));
+
 // One read check line and the blank line after it: `READ-CHECK-<n>-` and 12
 // hex digits, the index counted at four digits.
 const READ_CHECK_CHARACTERS = 30;
 
 // What renderDistillerInput adds around a row's text: the `## n. kind at ts`
-// header and the four newlines around the row. The index is counted at
-// seven digits, far past any real row count.
-const ROW_FRAMING_CHARACTERS = 20;
+// header, its newline and the two blank lines around the text. The index is
+// counted at seven digits, far past any real row count.
+const ROW_FRAMING_CHARACTERS = 19;
+
+const CAPTURES_HEADING = '# Captures, oldest first';
+
+const droppedNote = (count: number): string =>
+  `(${count} oldest capture rows were left out to fit the input cap.)`;
+
+// The note at its longest, its newline and the blank line after it.
+const DROPPED_NOTE_CHARACTERS = droppedNote(9_999_999).length + 2;
+
+// The kept rows' checks push the later sections' check numbers up, by at most
+// two digits each. One per READ_CHECK_INTERVAL of fixed text covers the long
+// sections, and this floor the checks that close 50 short ones.
+const SECTION_RENUMBERING_CHARACTERS = 100;
 
 /**
- * Drops the oldest rows until the whole input fits under the cap. Each row is
- * charged the read checks its own length can add; `fixedCharacters`, the
- * input rendered with no rows, carries the section checks and the end marker.
+ * Drops the oldest rows until the whole input fits under the cap.
+ * `fixedCharacters`, the input rendered with no rows, carries one check per
+ * section and the end marker. The rows are charged the checks their running
+ * length adds to the captures section, as the renderer counts a run across rows.
  */
 export const capRows = (
   rows: readonly CaptureRow[],
   fixedCharacters: number
 ): {dropped: number; kept: CaptureRow[]} => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
+  const budget =
+    INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN -
+    fixedCharacters -
+    DROPPED_NOTE_CHARACTERS -
+    SECTION_RENUMBERING_CHARACTERS -
+    2 * Math.ceil(fixedCharacters / READ_CHECK_INTERVAL);
   const kept: CaptureRow[] = [];
   let used = 0;
+  // The captures section's heading and dropped-rows note, with their blank
+  // lines, count toward its first check.
+  let sectionCharacters = CAPTURES_HEADING.length + 2 + DROPPED_NOTE_CHARACTERS;
+  let sectionLines = 4;
 
   for (const row of rows.toReversed()) {
-    // Splitting a long line adds one newline, and one line, per piece after the
-    // first; the row's length over the piece size bounds that from above.
-    const splits = Math.floor(row.text.length / LINE_PIECE_CODE_POINTS);
-    const characters =
-      row.text.length +
-      row.kind.length +
-      row.ts.length +
-      ROW_FRAMING_CHARACTERS +
-      splits;
-    // The text's own lines, the header and the two blank lines around it.
-    const lines = row.text.split('\n').length + 3 + splits;
-    const checks = Math.ceil(
-      characters / READ_CHECK_INTERVAL + lines / READ_CHECK_LINES
-    );
+    const pieces = toLinePieces(row.text);
+    let characters = row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
 
-    used += characters + checks * READ_CHECK_CHARACTERS;
-    if (used > budget) break;
+    for (const piece of pieces) characters += piece.length + 1;
+
+    used += characters;
+    sectionCharacters += characters;
+    // The text's pieces, the header and the two blank lines around it.
+    sectionLines += pieces.length + 3;
+
+    // Each check before the section's last ends a run of at least one limit.
+    const checks =
+      Math.floor(sectionCharacters / READ_CHECK_INTERVAL) +
+      Math.floor(sectionLines / READ_CHECK_LINES);
+
+    if (used + checks * READ_CHECK_CHARACTERS > budget) break;
     kept.unshift(row);
   }
 
@@ -106,14 +136,9 @@ const renderSections = (
   context: PullRequestContext,
   droppedRows: number
 ): string[][] => {
-  const captures: string[] = ['# Captures, oldest first', ''];
+  const captures: string[] = [CAPTURES_HEADING, ''];
 
-  if (droppedRows > 0) {
-    captures.push(
-      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
-      ''
-    );
-  }
+  if (droppedRows > 0) captures.push(droppedNote(droppedRows), '');
 
   rows.forEach((row, index) => {
     captures.push(
@@ -168,9 +193,7 @@ export const renderDistillerInput = (
   for (const section of sections) {
     let charactersSinceCheck = 0;
     let linesSinceCheck = 0;
-    const sectionLines = section.flatMap((entry) =>
-      entry.split('\n').flatMap((line) => splitLongLine(line))
-    );
+    const sectionLines = section.flatMap((entry) => toLinePieces(entry));
 
     for (const line of sectionLines) {
       lines.push(line);

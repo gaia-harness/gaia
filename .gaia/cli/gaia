@@ -28987,37 +28987,43 @@ var READ_CHECK_INTERVAL = 4e3;
 var READ_CHECK_LINES = 1e3;
 var LINE_PIECE_CODE_POINTS = 1e3;
 var LINE_PIECE = new RegExp(
-  String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
+  [
+    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}$`,
+    String.raw`[\s\S]{0,${LINE_PIECE_CODE_POINTS - 1}}\s`,
+    String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`
+  ].join("|"),
   "gu"
 );
 var splitLongLine = (line) => line === "" ? [line] : Array.from(line.matchAll(LINE_PIECE), (match) => match[0]);
+var toLinePieces = (entry) => entry.split("\n").flatMap((line) => splitLongLine(line));
 var READ_CHECK_CHARACTERS = 30;
-var ROW_FRAMING_CHARACTERS = 20;
+var ROW_FRAMING_CHARACTERS = 19;
+var CAPTURES_HEADING = "# Captures, oldest first";
+var droppedNote = (count) => `(${count} oldest capture rows were left out to fit the input cap.)`;
+var DROPPED_NOTE_CHARACTERS = droppedNote(9999999).length + 2;
+var SECTION_RENUMBERING_CHARACTERS = 100;
 var capRows = (rows, fixedCharacters) => {
-  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters;
+  const budget = INPUT_TOKEN_CAP * CHARACTERS_PER_TOKEN - fixedCharacters - DROPPED_NOTE_CHARACTERS - SECTION_RENUMBERING_CHARACTERS - 2 * Math.ceil(fixedCharacters / READ_CHECK_INTERVAL);
   const kept = [];
   let used = 0;
+  let sectionCharacters = CAPTURES_HEADING.length + 2 + DROPPED_NOTE_CHARACTERS;
+  let sectionLines = 4;
   for (const row of rows.toReversed()) {
-    const splits = Math.floor(row.text.length / LINE_PIECE_CODE_POINTS);
-    const characters = row.text.length + row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS + splits;
-    const lines2 = row.text.split("\n").length + 3 + splits;
-    const checks = Math.ceil(
-      characters / READ_CHECK_INTERVAL + lines2 / READ_CHECK_LINES
-    );
-    used += characters + checks * READ_CHECK_CHARACTERS;
-    if (used > budget) break;
+    const pieces = toLinePieces(row.text);
+    let characters = row.kind.length + row.ts.length + ROW_FRAMING_CHARACTERS;
+    for (const piece of pieces) characters += piece.length + 1;
+    used += characters;
+    sectionCharacters += characters;
+    sectionLines += pieces.length + 3;
+    const checks = Math.floor(sectionCharacters / READ_CHECK_INTERVAL) + Math.floor(sectionLines / READ_CHECK_LINES);
+    if (used + checks * READ_CHECK_CHARACTERS > budget) break;
     kept.unshift(row);
   }
   return { dropped: rows.length - kept.length, kept };
 };
 var renderSections = (rows, context, droppedRows) => {
-  const captures = ["# Captures, oldest first", ""];
-  if (droppedRows > 0) {
-    captures.push(
-      `(${droppedRows} oldest capture rows were left out to fit the input cap.)`,
-      ""
-    );
-  }
+  const captures = [CAPTURES_HEADING, ""];
+  if (droppedRows > 0) captures.push(droppedNote(droppedRows), "");
   rows.forEach((row, index) => {
     captures.push(
       `## ${index + 1}. ${row.kind} at ${row.ts}`,
@@ -29054,9 +29060,7 @@ var renderDistillerInput = (rows, context, droppedRows) => {
   for (const section of sections) {
     let charactersSinceCheck = 0;
     let linesSinceCheck = 0;
-    const sectionLines = section.flatMap(
-      (entry) => entry.split("\n").flatMap((line) => splitLongLine(line))
-    );
+    const sectionLines = section.flatMap((entry) => toLinePieces(entry));
     for (const line of sectionLines) {
       lines2.push(line);
       charactersSinceCheck += line.length + 1;
@@ -59684,7 +59688,8 @@ import { spawnSync as spawnSync6 } from "node:child_process";
 var defaultRunner = (command, args, options) => spawnSync6(command, args, {
   cwd: options.cwd,
   encoding: "utf8",
-  stdio: ["ignore", "pipe", "pipe"]
+  stdio: ["ignore", "pipe", "pipe"],
+  timeout: options.timeout
 });
 var PROTECTED_BRANCHES = /* @__PURE__ */ new Set(["main", "master"]);
 var safeOutput = (value) => value ?? "";
@@ -59762,6 +59767,8 @@ var passthroughFailure = (options) => {
   return UNEXPECTED_EXIT10;
 };
 var OUT_OF_SCOPE_DESCRIPTION = "skipped: out of scope";
+var NETWORK_TIMEOUT_MILLISECONDS = 6e4;
+var PATH_CLASSES_KEY_REFUSAL = "hold a key that is not a class";
 var PullRequestRecordSchema = external_exports.object({
   baseRefName: external_exports.string().min(1),
   files: external_exports.array(external_exports.object({ path: external_exports.string() })),
@@ -59795,7 +59802,7 @@ var isOpenedReady = (options) => {
   const draftState = runner(
     "gh",
     ["pr", "view", branch, "--json", "isDraft", "--jq", ".isDraft"],
-    { cwd }
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   return commandSucceeded(draftState) && safeOutput2(draftState.stdout).trim() === "false";
 };
@@ -59810,7 +59817,7 @@ var stampUncarriedHead = (options, headSha2) => {
       "--jq",
       '.statuses[] | select(.context == "GAIA-Audit") | .state'
     ],
-    { cwd }
+    { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   if (!commandSucceeded(current)) {
     return {
@@ -59899,9 +59906,8 @@ var postOutOfScopeStamp = (options) => {
     { cwd }
   );
   if (!commandSucceeded(classes)) {
-    return failPost(
-      `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
-    );
+    const reason = `resolve-audit-members.sh could not answer (${failureDetail(classes)})`;
+    return safeOutput2(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ? refusePost(reason) : failPost(reason);
   }
   const labels = safeOutput2(classes.stdout).split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
   if (labels.length > 0) {

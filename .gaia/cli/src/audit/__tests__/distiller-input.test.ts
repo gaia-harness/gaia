@@ -90,6 +90,48 @@ describe('renderDistillerInput', () => {
       renderDistillerInput(kept, context, dropped).text.length
     ).toBeLessThanOrEqual(600_000);
   });
+
+  // The description leaves the rows about 2,000 characters, and the newest row
+  // is the largest capRows keeps, so the dropped-rows note must be counted.
+  test('the largest row that is kept beside a dropped one fits with the note', () => {
+    const context = {description: 'x'.repeat(593_000), issues: []};
+    const fixed = renderDistillerInput([], context, 0).text.length;
+    const capWith = (length: number): ReturnType<typeof capRows> =>
+      capRows([rowOf('y'.repeat(20_000)), rowOf('z'.repeat(length))], fixed);
+    let largest = 0;
+
+    for (let step = 16_384; step >= 1; step /= 2) {
+      if (capWith(largest + step).kept.length === 1) largest += step;
+    }
+
+    const {dropped, kept} = capWith(largest);
+
+    expect(largest).toBeGreaterThan(0);
+    expect(dropped).toBe(1);
+    expect(
+      renderDistillerInput(kept, context, dropped).text.length
+    ).toBeLessThanOrEqual(600_000);
+  });
+
+  test('many short rows that fit under the cap are all kept', () => {
+    const context = {description: '', issues: []};
+    const rows = Array.from({length: 10_000}, () => rowOf('yes'));
+    const fixed = renderDistillerInput([], context, 0).text.length;
+    const {dropped, kept} = capRows(rows, fixed);
+
+    expect(dropped).toBe(0);
+    expect(
+      renderDistillerInput(kept, context, dropped).text.length
+    ).toBeLessThanOrEqual(600_000);
+  });
+
+  test('a long line is split between words, not inside a path', () => {
+    const file = '.claude/hooks/pr-merge-audit-check-binding.sh';
+    const description = `${'word '.repeat(195)}${file} ${'word '.repeat(100)}`;
+    const input = renderDistillerInput([], {description, issues: []}, 0);
+
+    expect(input.text).toContain(file);
+  });
 });
 
 // The driver enforces each only when the prompt names it.
