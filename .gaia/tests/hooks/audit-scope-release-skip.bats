@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# The ownership classifier's release-change skip: a member keyed
-# `skip_gaia_release_changes: true` owns no manifest-`owned` file on a branch
-# that changes .gaia/VERSION, and routes as before everywhere else.
+# The path classifier's release-change skip: an `audited` glob that is also in
+# `releaseSkip` claims no manifest-`owned` file on a branch that changes
+# .gaia/VERSION, and labels as before everywhere else.
 #
 # Fixtures come from .gaia/tests/helpers/release-skip-fixture.sh (its header
-# names the roster and the branch kinds). Every case builds its repository in
+# names the classes and the branch kinds). Every case builds its repository in
 # $BATS_TEST_TMPDIR; the lone-classifier case copies the library under test there too.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
@@ -18,39 +18,39 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   LIBRARY_DIRECTORY="$REPO_ROOT/.claude/hooks/lib"
   RESOLVER="$REPO_ROOT/.gaia/scripts/resolve-audit-members.sh"
-  PRE_CHANGE_PARSER="$BATS_TEST_DIRNAME/fixtures/audit-scope-parser-pre-release-skip.awk"
   . "$REPO_ROOT/.gaia/tests/helpers/release-skip-fixture.sh"
   command -v jq >/dev/null 2>&1 || skip "jq required"
   FIXTURE="$BATS_TEST_TMPDIR/fixture"
   release_skip_init "$FIXTURE"
-  WITHOUT_KEYED="$BATS_TEST_TMPDIR/without-keyed.yml"
-  release_skip_roster "$WITHOUT_KEYED" without-keyed
+  CLASSES="$FIXTURE/.gaia/audit/path-classes.json"
+  WITHOUT_SKIP="$BATS_TEST_TMPDIR/without-skip.json"
+  release_skip_classes "$WITHOUT_SKIP" without-skip
 }
 
-# owners_with <library-directory> <root> <config> <head> <merge-base-or-empty> <path>...:
-# "<path>\t<owner>" lines with the context armed against main.
-owners_with() {
+# labels_with <library-directory> <root> <classes> <head> <merge-base-or-empty> <path>...:
+# "<path>\t<label>" lines with the context armed against main.
+labels_with() {
   bash -c '
-    library="$1" root="$2" config="$3" head="$4" merge_base="$5"; shift 5
+    library="$1" root="$2" classes="$3" head="$4" merge_base="$5"; shift 5
     [ -z "${INNER_PATH:-}" ] || PATH="$INNER_PATH"
     . "$library/audit-scope.sh" || exit 9
-    audit_scope_init "$root" "$config" || exit 9
+    audit_scope_init "$root" "$classes" || exit 9
     audit_scope_release_context "$root" main "$head" "$merge_base"
-    printf "%s\n" "$@" | audit_owners_for_paths
+    printf "%s\n" "$@" | audit_labels_for_paths
   ' _ "$@"
 }
 
-# owner_of <path>: the owner with the real library, the fixture roster, HEAD.
-owner_of() {
-  owners_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" HEAD "" "$1" | cut -f2
+# label_of <path>: the label with the real library, the fixture classes, HEAD.
+label_of() {
+  labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" HEAD "" "$1" | cut -f2
 }
 
-# owner_without_keyed <path>: the owner with the keyed entry absent.
-owner_without_keyed() {
-  owners_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$WITHOUT_KEYED" HEAD "" "$1" | cut -f2
+# label_without_skip <path>: the label with releaseSkip emptied.
+label_without_skip() {
+  labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$WITHOUT_SKIP" HEAD "" "$1" | cut -f2
 }
 
-# state_with <library-directory> <root> <config> [<head> [<merge-base>]]
+# state_with <library-directory> <root> <classes> [<head> [<merge-base>]]
 state_with() {
   bash -c '
     [ -z "${INNER_PATH:-}" ] || PATH="$INNER_PATH"
@@ -61,151 +61,150 @@ state_with() {
   ' _ "$@"
 }
 
-resolve_members() {
+resolve_labels() {
   "$RESOLVER" --root "$FIXTURE" --base "$(git -C "$FIXTURE" merge-base main HEAD)"
-}
-
-# resolve_members_without_keyed: the resolver with the keyed entry removed
-# from the working-tree roster it reads, restored afterwards.
-resolve_members_without_keyed() {
-  local saved="$BATS_TEST_TMPDIR/roster.saved" output status=0
-  cp "$FIXTURE/.gaia/audit-ci.yml" "$saved"
-  cp "$WITHOUT_KEYED" "$FIXTURE/.gaia/audit-ci.yml"
-  output="$(resolve_members)" || status=$?
-  cp "$saved" "$FIXTURE/.gaia/audit-ci.yml"
-  printf '%s\n' "$output"
-  return "$status"
 }
 
 lines_of() {
   printf '%s\n' "$@"
 }
 
-# ---------- roster key compatibility ---------------------------------------
+# ---------- what enables the skip ----------------------------------------------
 
-# parser_globs_agree <audit-scope-library>: exit 0 when the pre-change parser
-# fixture and the library's ownership parser give the keyed entry the same GLOB
-# records, and that set is non-empty.
-parser_globs_agree() {
-  local old new
-  old="$(awk -f "$PRE_CHANGE_PARSER" < "$FIXTURE/.gaia/audit-ci.yml" | awk '$1 == "GLOB" && $2 == "fixture-shell"')"
-  new="$(bash -c '. "$1"; _audit_scope_parse_auditors < "$2"' _ "$1" "$FIXTURE/.gaia/audit-ci.yml" | awk '$1 == "GLOB" && $2 == "fixture-shell"')"
-  [ "$(printf '%s\n' "$old" | grep -c '^GLOB ')" -eq 3 ] || return 1
-  [ "$old" = "$new" ]
-}
-
-@test "a pre-change parser and the current one read the same globs for an entry carrying the skip key" {
-  grep -q '^    skip_gaia_release_changes: true$' "$FIXTURE/.gaia/audit-ci.yml"
-  parser_globs_agree "$LIBRARY_DIRECTORY/audit-scope.sh"
-}
-
-@test "skip members: only the literal true arms a member, in roster order; an absent roster exits 1" {
-  local roster="$BATS_TEST_TMPDIR/keys.yml"
-  printf '%s\n' 'auditors:' \
-    '  - name: d' '    globs:' '      - "**"' '    default: true' \
-    '  - name: quoted' '    globs:' '      - "a/**"' '    skip_gaia_release_changes: "true"' \
-    '  - name: off' '    globs:' '      - "b/**"' '    skip_gaia_release_changes: false' \
-    '  - name: on' '    globs:' '      - "c/**"' '    skip_gaia_release_changes: true # shipped shell' \
-    '  - name: also' '    globs:' '      - "e/**"' '    skip_gaia_release_changes: true' > "$roster"
-  run bash -c '. "$1"; audit_roster_release_skip_members "$2"' _ "$LIBRARY_DIRECTORY/audit-scope.sh" "$roster"
-  [ "$status" -eq 0 ]
-  [ "$output" = "$(lines_of on also)" ]
-  run bash -c '. "$1"; audit_roster_release_skip_members "$2"' _ "$LIBRARY_DIRECTORY/audit-scope.sh" "$BATS_TEST_TMPDIR/absent.yml"
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
-  printf 'unowned:\n  - "x/**"\n' > "$BATS_TEST_TMPDIR/no-roster.yml"
-  run bash -c '. "$1"; audit_roster_release_skip_members "$2"' _ "$LIBRARY_DIRECTORY/audit-scope.sh" "$BATS_TEST_TMPDIR/no-roster.yml"
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
+@test "the skip is enabled only by an audited glob that releaseSkip also names" {
+  local classes="$BATS_TEST_TMPDIR/classes.json" row skip expected
+  for row in \
+    '["**/*.sh"]|disarmed not-requested' \
+    '["**/*.py"]|disarmed no-release-skip' \
+    '[]|disarmed no-release-skip'; do
+    skip="${row%%|*}"
+    expected="${row#*|}"
+    printf '{"schema": 1, "audited": ["**/*.sh"], "releaseSkip": %s}\n' "$skip" > "$classes"
+    run bash -c '. "$1"; audit_scope_init "$2" "$3" && audit_scope_release_context_state' _ "$LIBRARY_DIRECTORY/audit-scope.sh" "$FIXTURE" "$classes"
+    [ "$status" -eq 0 ] || { echo "$skip: status $status"; return 1; }
+    [ "$output" = "$expected" ] || { echo "$skip: got '$output', expected '$expected'"; return 1; }
+  done
 }
 
 # ---------- release branch ---------------------------------------------------
 
 # One fixture holds every row: the release rows run on the release branch, the
 # audit-only row on its own branch cut from main.
-@test "release branch routes without the keyed member" {
-  local row path expected without
+@test "release branch drops the audited label from shipped shell" {
+  local row path
   release_skip_branch "$FIXTURE" release
-  for row in resolver owners audit-only; do
+  for row in resolver labels audit-only; do
     echo "case: $row"
     case "$row" in
       resolver)
-        # The keyed member is not dispatched, and the resolver agrees with the
-        # roster that lacks it.
-        run resolve_members
+        run resolve_labels
         [ "$status" -eq 0 ]
-        [ "$output" = "$(lines_of fixture-default fixture-scripts)" ]
-        without="$(resolve_members_without_keyed)"
-        [ "$output" = "$without" ]
+        [ "$output" = app ]
         ;;
-      owners)
-        # Each owned path resolves to exactly the owner it has with the keyed
-        # entry removed.
-        [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml")" = "armed 5" ]
-        for path in .gaia/scripts/gaia-tool.sh .claude/hooks/gaia-guard.sh .gaia/scripts/gaia-new.sh .gaia/scripts/gaia-retired.sh .github/audit/gaia-audit.sh; do
-          expected="$(owner_without_keyed "$path")"
-          [ "$(owner_of "$path")" = "$expected" ] || { echo "$path: $(owner_of "$path") != $expected" >&2; return 1; }
+      labels)
+        [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES")" = "armed 5" ]
+        # A skipped shipped file falls through to the classes it is in.
+        for path in .gaia/scripts/gaia-tool.sh .claude/hooks/gaia-guard.sh .gaia/scripts/gaia-new.sh .gaia/scripts/gaia-retired.sh; do
+          [ "$(label_of "$path")" = - ] || { echo "$path: $(label_of "$path")" >&2; return 1; }
+          [ "$(label_without_skip "$path")" = audited ] || { echo "$path without skip: $(label_without_skip "$path")" >&2; return 1; }
         done
-        [ "$(owner_of .gaia/scripts/gaia-tool.sh)" = fixture-scripts ]
-        [ "$(owner_of .claude/hooks/gaia-guard.sh)" = fixture-default ]
-        [ "$(owner_of .gaia/scripts/gaia-new.sh)" = fixture-scripts ]
-        [ "$(owner_of .gaia/scripts/gaia-retired.sh)" = fixture-scripts ]
-        [ "$(owner_of .github/audit/gaia-audit.sh)" = fixture-default ]
-        # A path in no manifest keeps the keyed owner on the same armed branch.
-        [ "$(owner_of scripts/unlisted.sh)" = fixture-shell ]
+        [ "$(label_of .github/audit/gaia-audit.sh)" = app ]
+        # A path in no manifest keeps the audited label on the same armed branch.
+        [ "$(label_of scripts/unlisted.sh)" = audited ]
         ;;
       audit-only)
-        # A release branch touching only an owned .github/audit script: the
-        # resolver output equals the keyed-entry-removed output.
+        # A release branch touching only an owned .github/audit script.
         git -C "$FIXTURE" checkout -q -b audit-only main
         printf '1.1.0\n' > "$FIXTURE/.gaia/VERSION"
         printf 'echo updated\n' > "$FIXTURE/.github/audit/gaia-audit.sh"
         git -C "$FIXTURE" commit -qam "update the shipped audit script"
-        run resolve_members
+        run resolve_labels
         [ "$status" -eq 0 ]
-        [ "$output" = fixture-default ]
-        [ "$output" = "$(resolve_members_without_keyed)" ]
+        [ "$output" = app ]
         ;;
     esac
   done
 }
 
+@test "in GAIA's own repository a version bump still audits the shipped hooks and scripts" {
+  local path
+  release_skip_branch "$FIXTURE" release
+  for path in .gaia/scripts/gaia-tool.sh .claude/hooks/gaia-guard.sh; do
+    echo "case: $path"
+    [ "$(labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$REPO_ROOT/.gaia/audit/path-classes.json" HEAD "" "$path" | cut -f2)" = audited ]
+  done
+}
+
+# The subjects are every hook and shell script GAIA's manifest ships, and the
+# classes are GAIA's own. The release branch carries the real manifest, so the
+# armed owned set is the real one. A path labeled `audited` is one the audit
+# reviews and neither merge bypass can clear.
+# bats test_tags=whole-tree,protected
+@test "in GAIA's own repository a version bump audits every hook and shell script the manifest ships" {
+  local manifest="$REPO_ROOT/.gaia/manifest.json" classes="$REPO_ROOT/.gaia/audit/path-classes.json"
+  local shipped="$BATS_TEST_TMPDIR/shipped" labels="$BATS_TEST_TMPDIR/labels"
+  local shell_pattern='[.](sh|bats)$|^[.]claude/hooks/|^[.]githooks/' expected exempted
+  jq -r '.files | to_entries[] | select(.value == "owned") | .key' "$manifest" \
+    | grep -E "$shell_pattern" > "$shipped"
+  expected="$(jq --arg pattern "$shell_pattern" '[.files | to_entries[] | select(.value == "owned" and (.key | test($pattern)))] | length' "$manifest")"
+  [ "$expected" -gt 0 ]
+  [ "$(wc -l < "$shipped" | tr -d ' ')" -eq "$expected" ]
+
+  release_skip_branch "$FIXTURE" release
+  cp "$manifest" "$FIXTURE/.gaia/manifest.json"
+  git -C "$FIXTURE" commit -qam "ship the real manifest"
+  [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$classes")" = "armed $({
+    git -C "$FIXTURE" show main:.gaia/manifest.json | jq -r '.files | to_entries[] | select(.value == "owned") | .key'
+    jq -r '.files | to_entries[] | select(.value == "owned") | .key' "$manifest"
+  } | sort -u | wc -l | tr -d ' ')" ]
+
+  bash -c '
+    . "$1/audit-scope.sh" || exit 9
+    audit_scope_init "$2" "$3" || exit 9
+    audit_scope_release_context "$2" main
+    audit_labels_for_paths < "$4"
+  ' _ "$LIBRARY_DIRECTORY" "$FIXTURE" "$classes" "$shipped" > "$labels"
+  [ "$(wc -l < "$labels" | tr -d ' ')" -eq "$expected" ]
+  exempted="$(awk -F'\t' '$2 != "audited"' "$labels")"
+  [ -z "$exempted" ] || { printf 'exempted from the audit:\n%s\n' "$exempted" >&2; return 1; }
+}
+
 # ---------- ordinary branches --------------------------------------------------
 
 # Each row is a branch kind cut from main in the one fixture.
-@test "ordinary and mixed branches keep the keyed member" {
+@test "ordinary and mixed branches keep the audited label" {
   local kind path
   for kind in ordinary hand-edit hand-edit-release mixed; do
     echo "case: $kind"
     release_skip_branch "$FIXTURE" "$kind"
     case "$kind" in
       ordinary)
-        # Adopter shell in no manifest belongs to the keyed member.
-        [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml")" = "disarmed no-version-change" ]
+        # Adopter shell in no manifest is audited.
+        [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES")" = "disarmed no-version-change" ]
         for path in .gaia/scripts/my-tool.sh scripts/deploy.sh tests/deploy.bats .claude/hooks/my-guard.sh; do
-          [ "$(owner_of "$path")" = fixture-shell ] || { echo "$path: $(owner_of "$path")" >&2; return 1; }
+          [ "$(label_of "$path")" = audited ] || { echo "$path: $(label_of "$path")" >&2; return 1; }
         done
-        run resolve_members
-        [ "$output" = fixture-shell ]
+        run resolve_labels
+        [ "$output" = audited ]
         ;;
       hand-edit)
-        # An adopter edit to an owned hook routes to the keyed member.
-        [ "$(owner_of .claude/hooks/gaia-guard.sh)" = fixture-shell ]
-        run resolve_members
-        [ "$output" = fixture-shell ]
+        # An adopter edit to an owned hook is audited.
+        [ "$(label_of .claude/hooks/gaia-guard.sh)" = audited ]
+        run resolve_labels
+        [ "$output" = audited ]
         ;;
       hand-edit-release)
-        # The same edit with a VERSION bump does not.
-        run resolve_members
+        # The same edit with a VERSION bump is not.
+        run resolve_labels
         [ "$status" -eq 0 ]
-        [ "$output" = fixture-default ]
+        [ -z "$output" ]
         ;;
       mixed)
-        # Adopter shell on a release branch keeps the keyed member dispatched.
-        run resolve_members
-        [ "$output" = "$(lines_of fixture-default fixture-scripts fixture-shell)" ]
-        [ "$(owner_of scripts/deploy.sh)" = fixture-shell ]
-        [ "$(owner_of .gaia/scripts/gaia-tool.sh)" = fixture-scripts ]
+        # Adopter shell on a release branch keeps its label.
+        run resolve_labels
+        [ "$output" = audited ]
+        [ "$(label_of scripts/deploy.sh)" = audited ]
+        [ "$(label_of .gaia/scripts/gaia-tool.sh)" = - ]
         ;;
     esac
   done
@@ -214,13 +213,13 @@ parser_globs_agree() {
 
 # ---------- every disarm reason fails toward over-review ----------------------
 
-# disarmed_and_over_reviews <library-directory> <root> <config> <reason> [<head> [<merge-base>]]
+# disarmed_and_over_reviews <library-directory> <root> <classes> <reason> [<head> [<merge-base>]]
 disarmed_and_over_reviews() {
-  local library="$1" root="$2" config="$3" reason="$4" head="${5:-HEAD}" merge_base="${6:-}" state owner
-  state="$(state_with "$library" "$root" "$config" "$head" "$merge_base")"
+  local library="$1" root="$2" classes="$3" reason="$4" head="${5:-HEAD}" merge_base="${6:-}" state label
+  state="$(state_with "$library" "$root" "$classes" "$head" "$merge_base")"
   [ "$state" = "disarmed $reason" ] || { echo "state: $state" >&2; return 1; }
-  owner="$(owners_with "$library" "$root" "$config" "$head" "$merge_base" .gaia/scripts/gaia-tool.sh | cut -f2)"
-  [ "$owner" = fixture-shell ] || { echo "owner: $owner" >&2; return 1; }
+  label="$(labels_with "$library" "$root" "$classes" "$head" "$merge_base" .gaia/scripts/gaia-tool.sh | cut -f2)"
+  [ "$label" = audited ] || { echo "label: $label" >&2; return 1; }
 }
 
 # Every row starts from the release branch, which arms the context when nothing
@@ -228,7 +227,7 @@ disarmed_and_over_reviews() {
 @test "the skip disarms on each failed condition and over-reviews" {
   local row bin tool scratch
   release_skip_branch "$FIXTURE" release
-  for row in no-jq manifest-unreadable no-merge-base no-skip-member re-init lone-classifier; do
+  for row in no-jq manifest-unreadable no-merge-base no-release-skip re-init lone-classifier; do
     echo "case: $row"
     git -C "$FIXTURE" checkout -q release
     case "$row" in
@@ -238,24 +237,26 @@ disarmed_and_over_reviews() {
         for tool in git awk sed cat tr sort grep head cut; do
           ln -s "$(command -v "$tool")" "$bin/$tool"
         done
+        # Without jq the classes cannot be read at all, so the classifier
+        # cannot answer, which every consumer treats as no bypass.
         export INNER_PATH="$bin"
-        run disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" no-jq
+        run labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" HEAD "" .gaia/scripts/gaia-tool.sh
         unset INNER_PATH
-        [ "$status" -eq 0 ]
+        [ "$status" -eq 9 ]
         ;;
       manifest-unreadable)
         git -C "$FIXTURE" checkout -q -b broken-manifest
         printf '{ "files": \n' > "$FIXTURE/.gaia/manifest.json"
         git -C "$FIXTURE" commit -qam "break the manifest"
-        disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" manifest-unreadable
+        disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" manifest-unreadable
         ;;
       no-merge-base)
         # A bare tree id head with no merge base.
-        disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" no-merge-base "$(git -C "$FIXTURE" rev-parse 'HEAD^{tree}')"
+        disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" no-merge-base "$(git -C "$FIXTURE" rev-parse 'HEAD^{tree}')"
         ;;
-      no-skip-member)
-        [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$WITHOUT_KEYED")" = "disarmed no-skip-member" ]
-        [ "$(owner_without_keyed .gaia/scripts/gaia-tool.sh)" = fixture-scripts ]
+      no-release-skip)
+        [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$WITHOUT_SKIP")" = "disarmed no-release-skip" ]
+        [ "$(label_without_skip .gaia/scripts/gaia-tool.sh)" = audited ]
         ;;
       re-init)
         # A re-init disarms a context an earlier call armed.
@@ -265,13 +266,13 @@ disarmed_and_over_reviews() {
           audit_scope_release_context_state
           audit_scope_init "$2"
           audit_scope_release_context_state
-          audit_owner_for_path .gaia/scripts/gaia-tool.sh
+          audit_label_for_path .gaia/scripts/gaia-tool.sh
         ' _ "$LIBRARY_DIRECTORY" "$FIXTURE"
         [ "$status" -eq 0 ]
-        [ "$output" = "$(lines_of 'armed 5' 'disarmed not-requested' fixture-shell)" ]
+        [ "$output" = "$(lines_of 'armed 5' 'disarmed not-requested' audited)" ]
         ;;
       lone-classifier)
-        # A copy of the classifier without its release sibling routes as before
+        # A copy of the classifier without its release sibling labels as before
         # and never arms.
         scratch="$BATS_TEST_TMPDIR/lone-classifier"
         mkdir -p "$scratch"
@@ -280,10 +281,10 @@ disarmed_and_over_reviews() {
           . "$1/audit-scope.sh"
           audit_scope_init "$2" || exit 9
           audit_scope_release_context "$2" main
-          audit_owner_for_path .gaia/scripts/gaia-tool.sh
+          audit_label_for_path .gaia/scripts/gaia-tool.sh
         ' _ "$scratch" "$FIXTURE"
         [ "$status" -eq 0 ]
-        [ "$output" = fixture-shell ]
+        [ "$output" = audited ]
         ;;
     esac
   done
@@ -305,7 +306,7 @@ version_absent_at_base() {
 # bats test_tags=protected
 @test "disarm: .gaia/VERSION absent at the merge base" {
   version_absent_at_base
-  disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" no-version-change
+  disarmed_and_over_reviews "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" no-version-change
 }
 
 @test "a bare tree id head with the merge base supplied arms exactly as HEAD does" {
@@ -313,17 +314,15 @@ version_absent_at_base() {
   local tree merge_base
   tree="$(git -C "$FIXTURE" rev-parse 'HEAD^{tree}')"
   merge_base="$(git -C "$FIXTURE" merge-base main HEAD)"
-  [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" "$tree" "$merge_base")" = "armed 5" ]
-  [ "$(owners_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$FIXTURE/.gaia/audit-ci.yml" "$tree" "$merge_base" .gaia/scripts/gaia-tool.sh | cut -f2)" = fixture-scripts ]
+  [ "$(state_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" "$tree" "$merge_base")" = "armed 5" ]
+  [ "$(labels_with "$LIBRARY_DIRECTORY" "$FIXTURE" "$CLASSES" "$tree" "$merge_base" .gaia/scripts/gaia-tool.sh | cut -f2)" = - ]
 }
 
 # ---------- every branch-diff consumer arms the context ------------------------
 
-# By design: verify-audit-roster-coverage.sh classifies the whole tree with no diff.
-# The merge gate only parses the roster; its bypass sibling arms the context
+# The merge gate only reads the classes; its bypass sibling arms the context
 # before it classifies.
-EXEMPT_CONSUMERS='.gaia/scripts/verify-audit-roster-coverage.sh
-.claude/hooks/pr-merge-audit-check.sh'
+EXEMPT_CONSUMERS='.claude/hooks/pr-merge-audit-check.sh'
 
 # _non_comment_mentions <file> <extended-regex>: exit 0 when a non-comment line
 # names the pattern.
@@ -335,7 +334,7 @@ _non_comment_mentions() {
 # context nor is a named exemption, and each named exemption that no longer
 # exists or no longer calls the classifier. Non-empty output is a failure.
 release_context_violations() {
-  local root="$1" call_pattern='audit_scope_init|audit_owner_for_path|audit_owners_for_paths' file consumers="" listed
+  local root="$1" call_pattern='audit_scope_init|audit_label_for_path|audit_labels_for_paths' file consumers="" listed
   while IFS= read -r -d '' file; do
     case "$file" in
       .gaia/tests/*|*/tests/*|.claude/hooks/lib/audit-scope.sh|.claude/hooks/lib/audit-scope-release.sh) continue ;;
@@ -388,12 +387,12 @@ release_context_violations() {
     audit_scope_release_context_state
     : > "$4"
     PATH="$5:$PATH"
-    audit_owners_for_paths < "$3" > "$3.owners"
+    audit_labels_for_paths < "$3" > "$3.labels"
     PATH="${PATH#*:}"
     wc -l < "$4" | tr -d " "
-    wc -l < "$3.owners" | tr -d " "
-    tail -n 1 "$3.owners"
+    wc -l < "$3.labels" | tr -d " "
+    tail -n 1 "$3.labels"
   ' _ "$LIBRARY_DIRECTORY" "$FIXTURE" "$paths_file" "$log" "$shim"
   [ "$status" -eq 0 ]
-  [ "$output" = "$(lines_of 'armed 5' 0 501 "$(printf '.gaia/scripts/gaia-tool.sh\tfixture-scripts')")" ]
+  [ "$output" = "$(lines_of 'armed 5' 0 501 "$(printf '.gaia/scripts/gaia-tool.sh\t-')")" ]
 }

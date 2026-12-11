@@ -11,8 +11,8 @@
 #      (the library's missing scripts are skipped), a change under the web
 #      member runs the web member's typecheck, and a Terraform file with a shell
 #      script plans no member at all.
-#   2. The dispatch resolver names the default and shell members for the infra
-#      diff.
+#   2. The label resolver labels the infra diff `audited`: a Terraform file
+#      and a shell script are paths no shipped class leaves out of scope.
 #
 # Layer 0: needs host pnpm and network access to install the scaffold that
 # supplies tsc and vitest.
@@ -47,13 +47,7 @@ jq '. + {scripts: {typecheck: "echo web >> ../../.typecheck-ran"}}' "$FIXTURE/ap
 cp "$WORK/web-package.json" "$FIXTURE/apps/web/package.json"
 printf '.typecheck-ran\n' >>"$FIXTURE/.gitignore"
 
-# Infra: a Terraform file beside a shell script, under the default member's
-# infra claim the crossing wrote. The shell member joins the roster as the
-# shipped roster declares it.
 mkdir -p "$FIXTURE/apps/web/app"
-awk '/^unowned:/ { print "  - name: code-audit-shell\n    globs:\n      - \"**/*.sh\"\n    audience: adopter" } { print }' \
-  "$FIXTURE/.gaia/audit-ci.yml" >"$WORK/audit-ci.yml"
-cp "$WORK/audit-ci.yml" "$FIXTURE/.gaia/audit-ci.yml"
 _crossed_fixture_commit "$FIXTURE" 'members'
 
 ORIGIN="$WORK/origin.git"
@@ -83,10 +77,10 @@ commit_staged 'infra: add terraform and a script'
 [ ! -e "$FIXTURE/.typecheck-ran" ] \
   || { fail "an infra-only commit ran the web member's typecheck"; exit 1; }
 
-DISPATCHED="$(bash "$FIXTURE/.gaia/scripts/resolve-audit-members.sh" --root "$FIXTURE" --base origin/main)" \
-  || { fail "the dispatch resolver failed on the infra diff"; exit 1; }
-[ "$DISPATCHED" = "$(printf 'code-audit-frontend\ncode-audit-shell')" ] \
-  || { fail "the infra diff dispatched: $(printf '%s' "$DISPATCHED" | tr '\n' ' ')"; exit 1; }
+LABELS="$(bash "$FIXTURE/.gaia/scripts/resolve-audit-members.sh" --root "$FIXTURE" --base origin/main)" \
+  || { fail "the label resolver failed on the infra diff"; exit 1; }
+[ "$LABELS" = audited ] \
+  || { fail "the infra diff was labeled: $(printf '%s' "$LABELS" | tr '\n' ' ')"; exit 1; }
 
 printf "export const value: number = 'text';\n" >"$FIXTURE/packages/kit/src/index.ts"
 git -C "$FIXTURE" add packages/kit/src/index.ts
@@ -111,4 +105,4 @@ commit_staged 'web: add a panel'
   || { fail "the web member's typecheck did not run exactly once for the web commit"; exit 1; }
 log "commit gate: library failure and fix, web check, infra plans nothing: OK"
 
-pass "member reach: hook checks per owner and resolver members hold on the crossed fixture"
+pass "member reach: hook checks per owner and resolver labels hold on the crossed fixture"

@@ -22,9 +22,11 @@ import {
   repositoryName,
   upsertSummaryComment,
 } from './publish-comments.js';
+import {auditRecordSchema, recordDirectory} from './record.js';
+import type {AuditRecord} from './record.js';
 import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
-import type {AuditRecord, RecordVerdict} from './state.js';
-import {appendEvent, auditRecordSchema, recordDirectory} from './state.js';
+import type {RecordVerdict} from './state.js';
+import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
 
 export type PublishContext = {

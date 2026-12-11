@@ -118,6 +118,7 @@ git -C "$FIXTURE" show "$SEED_COMMIT:.gaia/packages.json" >"$WORK/monorepo-regis
 mkdir -p "$FIXTURE/.claude/hooks/lib" "$FIXTURE/.gaia/scripts" "$FIXTURE/.gaia/cli"
 cp "$STAGING/.claude/settings.json" "$FIXTURE/.claude/settings.json"
 cp "$STAGING/.claude/hooks/lib/gaia-packages.sh" "$FIXTURE/.claude/hooks/lib/gaia-packages.sh"
+cp "$STAGING/.claude/hooks/lib/safe-read.sh" "$FIXTURE/.claude/hooks/lib/safe-read.sh"
 cp "$STAGING/.gaia/scripts/check-settings-drift.sh" "$FIXTURE/.gaia/scripts/check-settings-drift.sh"
 cp "$GAIA" "$FIXTURE/.gaia/cli/gaia"
 (cd "$FIXTURE" && run_cli ./.gaia/cli/gaia packages sync-settings) >/dev/null \
@@ -143,12 +144,10 @@ STOCK_TAIL='
 minimumReleaseAge: 4320
 '
 printf 'packages:\n  - frontend\n%s' "$STOCK_TAIL" >"$STOCK/pnpm-workspace.yaml"
-printf 'auditors:\n  - name: code-audit-frontend\n    globs:\n      - "frontend/app/**"\n      - "package.json"\n    audience: adopter\n    default: true\nunowned:\n  - "*.md"\n' \
-  >"$STOCK/.gaia/audit-ci.yml"
 jq -n '{files: {"frontend/app/index.ts": "owned", ".gaia/VERSION": "owned"}, version: "2.3.1"}' >"$STOCK/.gaia/manifest.json"
 printf '2.3.1\n' >"$STOCK/.gaia/VERSION"
 _crossed_fixture_commit "$STOCK" seed
-for verb in preflight move roster; do
+for verb in preflight move; do
   (cd "$STOCK" && run_cli "$GAIA" update crossing "$verb") >"$WORK/stock-$verb.log" \
     || fail_with_stderr "crossing $verb failed on the stock tree"
   _crossed_fixture_commit "$STOCK" "$verb"

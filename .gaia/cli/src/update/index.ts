@@ -1,7 +1,7 @@
 /**
  * Hosts the field-aware verdict oracles the `/update-gaia` skill invokes:
- * `merge-package` for each `package.json`, `merge-workspace` for
- * `pnpm-workspace.yaml` and `merge-audit-ci` for `.gaia/audit-ci.yml`, plus
+ * `merge-package` for each `package.json` and `merge-workspace` for
+ * `pnpm-workspace.yaml`, plus
  * `lockfile-command` (which pnpm command the lockfile needs), the
  * `merge-region` oracle for a declared generated region inside an owned file,
  * and the `regen-regions` runner it invokes once masking confirms a declared
@@ -15,7 +15,6 @@ import {structuredError} from '../stderr.js';
 import {lookupOwn} from '../util/argv.js';
 import {run as runCrossing} from './crossing.js';
 import {run as runLockfileCommand} from './lockfile-command.js';
-import {run as runMergeAuditCi} from './merge-audit-ci.js';
 import {run as runMergePackage} from './merge-package.js';
 import {run as runMergeRegion} from './merge-region.js';
 import {run as runMergeWorkspace} from './merge-workspace.js';
@@ -27,13 +26,11 @@ const HELP_TEXT = `Usage: gaia update <subcommand> [args]
                                               Field-aware package.json verdict.
   merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
                                               Field-aware pnpm-workspace.yaml verdict.
-  merge-audit-ci  --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
-                                              Field-aware .gaia/audit-ci.yml verdict.
   lockfile-command --root <dir> [--ref <ref>] [--json]
                                               Prints dedupe, install or none for the lockfile.
   merge-region    --baseline <file> --latest <file> --current <file> --start-marker <text> --end-marker <text> [--json]
                                               Region-aware generated-region verdict.
-  crossing        <preflight|move|rekey|roster> [args]
+  crossing        <preflight|move|rekey> [args]
                                               Deterministic steps of the blocking note that moves the app.
   regen-regions   --manifest <path> --root <dir> [--backup-dir <dir>] [--conflicted <path>]... [--absent-path <path>]... [--skip-region <id>]... [--json]
                                               Regenerates declared generated regions via their shipped command.
@@ -48,7 +45,6 @@ const SUBCOMMAND_HANDLERS: Readonly<
 > = {
   crossing: runCrossing,
   'lockfile-command': runLockfileCommand,
-  'merge-audit-ci': runMergeAuditCi,
   'merge-package': runMergePackage,
   'merge-region': runMergeRegion,
   'merge-workspace': runMergeWorkspace,

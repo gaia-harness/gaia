@@ -1,7 +1,7 @@
 import {z} from 'zod';
 /**
- * The audit's value sets, its findings and model-call records, the verdict
- * record, and the event log.
+ * The audit's value sets, its findings and model-call records, and the event
+ * log; the verdict record's schema is `record.ts`.
  */
 import path from 'node:path';
 import type {LeftoverEntry} from '../residue/leftovers.js';
@@ -9,10 +9,11 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
+import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
-const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
+export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -43,7 +44,7 @@ export const captureKinds = ['answer', 'message', 'prompt'] as const;
 const auditRoutes = ['default', 'light', 'specialist'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
-const recordRoutes = [...auditRoutes, 'none'] as const;
+export const recordRoutes = [...auditRoutes, 'none'] as const;
 
 export type CaptureKind = (typeof captureKinds)[number];
 
@@ -70,6 +71,8 @@ export type Finding = {
   outcome: FindingOutcome;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
+  /** HEAD when it was raised: the commit `line` counts in. */
+  raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
   severity: Severity;
@@ -91,6 +94,8 @@ export type ModelCallRecord = {
   label: string;
   model: string;
   sessionId: string;
+  /** When the call started, in epoch milliseconds; the cost table nets overlapping calls with it. */
+  startedAtMs?: number;
   step: string;
   /** Token buckets per model, in the usage ledger's spelling. */
   usageByModel: Record<string, TokenBuckets>;
@@ -98,6 +103,9 @@ export type ModelCallRecord = {
 };
 
 export type RecordVerdict = (typeof recordVerdicts)[number];
+
+/** One timed run of a stage that makes no model call, for the cost table. */
+export type StageTiming = {endMs: number; name: string; startMs: number};
 
 export const requirementSchema = z.object({
   id: z.string(),
@@ -118,35 +126,6 @@ export type TokenBuckets = {
   fresh_input: number;
   output: number;
 };
-
-/**
- * The verdict record, one per audited head. Its fields are snake_case for a
- * jq reader.
- */
-export const auditRecordSchema = z.strictObject({
-  /** The findings a person accepted as by design, when that cleared the head. */
-  accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
-  audit_folder: z.string(),
-  base: z.string(),
-  /** The run's model cost in USD, as the summary comment prices it. */
-  cost_usd: z.number().nonnegative().optional(),
-  /** The bundle that wrote the record; the merge gate requires the main checkout's. */
-  driver: z.string(),
-  head: z.string().regex(/^[0-9a-f]{40}$/),
-  pr: z.number().int().positive(),
-  reason: z.string(),
-  route: z.literal(recordRoutes),
-  route_reason: z.string(),
-  schema: z.literal(1),
-  verdict: z.literal(recordVerdicts),
-  written_at: z.iso.datetime(),
-});
-
-export type AuditRecord = z.infer<typeof auditRecordSchema>;
-
-/** The directory of records, which Claude's tools cannot write. */
-export const recordDirectory = (mainRoot: string): string =>
-  path.join(mainRoot, '.gaia/local/protected/audit');
 
 /** Appends one row to the audit folder's `events.jsonl`. */
 export const appendEvent = (
@@ -192,9 +171,13 @@ export type AuditState = {
   routeReason: string;
   rulings: string[];
   securityTests: SecurityTestRecord[];
+  /** The head the specialist-audit signal read; set with the signal. */
+  signalHead?: string;
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The gate runs, CI waits and other stages that make no model call, timed. */
+  stageTimings: StageTiming[];
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
@@ -249,12 +232,15 @@ export const emptyAuditState = (): AuditState => ({
   securityTests: [],
   sources: undefined,
   specialistAuditSignal: undefined,
+  stageTimings: [],
   tests: [],
   testValue: undefined,
 });
 
 /** Everything a flow step reads: one audit's facts, its calls and its state. */
 export type FlowContext = {
+  /** The PR body's approved wording, verbatim; absent or empty when none. */
+  approvedFile?: string;
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;
@@ -275,9 +261,13 @@ export type FlowContext = {
    */
   machineryRoot: string;
   mainRoot: string;
+  /** A prose fix's neighbours list, for the fixer to read; absent otherwise. */
+  neighboursFile?: string;
   pr: number;
   /** The head when the audit started, for telling new CI failures apart. */
   preAuditHead: string;
+  /** The prose checks left to the loops sharing it; absent gives each its own. */
+  proseBudget?: ProseBudget;
   /** The audited worktree. */
   root: string;
   runFolder: string;
@@ -296,4 +286,29 @@ export const logEvent = (
   event: Record<string, unknown> & {kind: string}
 ): void => {
   appendEvent(context.effects, context.auditFolder, event);
+};
+
+/**
+ * Runs a stage that makes no model call and records its wall time, so the
+ * cost table can show where the run's time went.
+ */
+export const timeStage = async <T>(
+  context: Pick<FlowContext, 'auditFolder' | 'effects' | 'state'>,
+  name: string,
+  run: () => Promise<T> | T
+): Promise<T> => {
+  const startMs = context.effects.now().getTime();
+
+  try {
+    return await run();
+  } finally {
+    const endMs = context.effects.now().getTime();
+
+    context.state.stageTimings.push({endMs, name, startMs});
+    logEvent(context, {
+      kind: 'stage-time',
+      name,
+      seconds: Math.round((endMs - startMs) / 1000),
+    });
+  }
 };

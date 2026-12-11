@@ -100,12 +100,16 @@ gaia_rate_limits_guard_runs_write() {
 gaia_rate_limits_guard_sets_config_dir() {
   local sets_re='(^|[[:space:];&|(])CLAUDE_CONFIG_DIR=' script_re='rate-limits\.sh([[:space:]"'\'';|&)<>]|$)'
   local segment word command_seen
+  local -a segments
   [[ "$1" =~ $sets_re ]] && [[ "$1" =~ $script_re ]] || return 1
   shell_scan "$1"
   [ "$SCAN_SOUND" -eq 1 ] || return 0
-  while IFS= read -r segment; do
+  gaia_safe_read_fields "$SCAN_BARE" $';&|()`\n'
+  segments=(${GAIA_SAFE_FIELDS[@]+"${GAIA_SAFE_FIELDS[@]}"})
+  for segment in ${segments[@]+"${segments[@]}"}; do
     command_seen=''
-    for word in $segment; do
+    gaia_safe_read_words "$segment"
+    for word in ${GAIA_SAFE_WORDS[@]+"${GAIA_SAFE_WORDS[@]}"}; do
       case "$command_seen" in
         '')
           case "$word" in
@@ -118,7 +122,7 @@ gaia_rate_limits_guard_sets_config_dir() {
         sets) [[ $word == CLAUDE_CONFIG_DIR=* ]] && return 0 ;;
       esac
     done
-  done < <(printf '%s\n' "$SCAN_BARE" | tr ';&|()`' '\n')
+  done
   return 1
 }
 
@@ -129,7 +133,10 @@ gaia_rate_limits_guard_sets_config_dir() {
 # the path ends in `.claude.json`.
 gaia_rate_limits_guard_edits_tier() {
   [[ $1 == *.claude.json || $2 == *.claude.json ]] || return 1
-  jq -e --arg field "$GAIA_RATE_LIMITS_GUARD_TIER_FIELD" '[.tool_input | (.content, .new_string, (.edits[]?.new_string))] | map(select(type == "string")) | any(contains($field))' <<<"$3" >/dev/null 2>&1
+  local status=0
+  printf '%s' "$3" | jq -e --arg field "$GAIA_RATE_LIMITS_GUARD_TIER_FIELD" '[.tool_input | (.content, .new_string, (.edits[]?.new_string))] | map(select(type == "string")) | any(contains($field))' >/dev/null 2>&1 || status=$?
+  # jq -e exits 1 for false or null; any other non-zero status is a read that did not happen.
+  [ "$status" -ne 1 ]
 }
 
 # gaia_rate_limits_guard_writes_tier <command>: rc 0 when the command writes a

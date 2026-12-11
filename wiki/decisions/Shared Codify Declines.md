@@ -42,7 +42,7 @@ The suppression of the `holistic/unclassified` recurrence signal is recorded in 
 
 ### Publishing through the codify pull request
 
-A run whose only writes are declines, the unclassified suppression, or both isolates before its first write and opens a pull request exactly as an approval run does, with the same check watch and merge question. No roster member's glob in `.gaia/audit-ci.yml` matches the folder, and GAIA's own audit config lists it among its unowned paths, so a decline-only pull request owes no member and merges through the out-of-scope path with no pre-audit verification run.
+A run whose only writes are declines, the unclassified suppression, or both isolates before its first write and opens a pull request exactly as an approval run does, with the same check watch and merge question. The audit's path classes leave the folder out of audit scope ([[Code Audit Team#Labels]]), so a decline-only pull request takes no label and merges through the out-of-scope path with no pre-audit verification run.
 
 ### The folder belongs to the adopter
 

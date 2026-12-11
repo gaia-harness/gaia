@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
-# The release-change skip of the ownership classifier. Sourced by audit-scope.sh
+# The release-change skip of the path classifier. Sourced by audit-scope.sh
 # from its own directory, never on its own; does no work at source time. It
-# decides ownership exactly as audit-scope.sh does, so the two always ship and
+# decides labels exactly as audit-scope.sh does, so the two always ship and
 # change together.
 #
-# A roster member whose `skip_gaia_release_changes` is the literal `true` does
-# not own a file GAIA itself ships (class `owned` in .gaia/manifest.json) on a
+# An `audited` glob that is also in path-classes.json's `releaseSkip`, and a
+# glob audit-scope.sh reads from the protected set or ENFORCEMENT_PATHS, does
+# not claim a file GAIA itself ships (class `owned` in .gaia/manifest.json) on a
 # branch that applies a GAIA release. Such a file is reviewed in GAIA's own
-# repository; what an adopter wrote around it still routes to the member. The
-# roster's glob dialect cannot exclude a path, which is why this is a key the
-# classifier reads rather than a glob.
+# repository; what an adopter wrote around it is still audited. The glob
+# dialect cannot exclude a path, which is why this is a class the classifier
+# reads rather than a glob.
 #
 # The release signal is a change to .gaia/VERSION between the branch's merge
 # base and its head. The updater writes that file last and no ordinary branch
 # touches it; measuring from the merge base rather than the base tip keeps a
 # feature branch cut before the base took an update from reading as one. On an
 # ordinary branch nothing is dropped, so an adopter's own edit to a shipped file
-# (the updater three-way merges an edited owned file and keeps the edit) still
-# routes to the member.
+# (the updater three-way merges an edited owned file and keeps the edit) is
+# still audited.
 #
 # Accepted, not defended: a branch that both bumps .gaia/VERSION and edits the
 # manifest can mark its own script `owned` and exempt it. Doing that takes a pull
 # request author who already controls the repository's merges.
 #
 # Every failure direction is over-review, never under-review:
-#   - An older classifier reading a roster that carries the key (a release
-#     applied part way) ignores it and dispatches the member.
 #   - No jq, a manifest that is absent or does not parse on either side, a
 #     .gaia/VERSION absent on either side, and an unresolvable merge base each
 #     leave the context disarmed, so nothing is dropped.
@@ -35,11 +34,10 @@
 # release bookkeeping (version strings, the CHANGELOG graduation, the wiki
 # scrub), by the maintainer-only release-bookkeeping predicate the CI fast path
 # and verify-harness read too? When it is, each path of that change that is in
-# the fixed bookkeeping set is ownerless and out-of-scope allowlisted (any other
-# changed path stays in scope, and a branch that edits the predicate itself
-# disarms the arm): there is no code for a member to
-# read, the resolver dispatches nobody, and the merge gate's out-of-scope
-# bypass clears the merge. It needs no skip-keyed member. The release scrub
+# the fixed bookkeeping set is out of scope (any other changed path keeps its
+# label, and a branch that edits the predicate itself disarms the arm): there
+# is no code to read, the resolver prints no label, and the merge gate's
+# out-of-scope bypass clears the merge. It needs no `releaseSkip` glob. The release scrub
 # strips the arm, so an adopter clone never arms it, and every failure (no
 # script, no merge base, an unchanged .gaia/VERSION, a predicate that says no
 # or cannot answer) leaves it disarmed, which is over-review.
@@ -47,56 +45,6 @@
 # Bash 3.2 compatible (macOS default): no associative arrays, no `mapfile`.
 # Never `cd`. Membership of a path in the owned set is a quoted `case` test on a
 # newline-framed string, so classifying a path spawns no process.
-
-# Emits one `SKIP <member>` line per auditors: member whose key carries the RAW
-# value `true` (comments stripped, never unquoted, so a quoted "true" is not
-# read as true). A separate pass, never folded into the ownership parser, whose
-# output is the contract every dispatch and gate consumer reads. The ownership
-# parser ends a member's `globs:` list on any `[A-Za-z_]+:` key, which is why
-# the key is snake_case and placed after `globs:`.
-_audit_scope_parse_release_skip() {
-  awk "$_AUDIT_SCOPE_GLOB_AWK"'
-    BEGIN { in_auditors = 0; member = "" }
-    {
-      raw = $0
-      if (raw ~ /^auditors[[:space:]]*:/) { in_auditors = 1; next }
-      if (!in_auditors) next
-      if (raw ~ /^[A-Za-z_]/) { in_auditors = 0; next }
-      if (raw ~ /^[[:space:]]*$/) next
-      if (raw ~ /^[[:space:]]*#/) next
-      if (raw ~ /^[[:space:]]*-[[:space:]]+name[[:space:]]*:/) {
-        v = raw
-        sub(/^[[:space:]]*-[[:space:]]+name[[:space:]]*:[[:space:]]*/, "", v)
-        sub(/[[:space:]]+#.*$/, "", v)
-        sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v)
-        member = unq(v)
-        next
-      }
-      if (raw ~ /^[[:space:]]+skip_gaia_release_changes[[:space:]]*:/) {
-        v = raw
-        sub(/^[[:space:]]+skip_gaia_release_changes[[:space:]]*:[[:space:]]*/, "", v)
-        sub(/[[:space:]]+#.*$/, "", v)
-        sub(/[[:space:]]+$/, "", v)
-        if (v == "true" && member != "") print "SKIP " member
-        next
-      }
-    }
-  '
-}
-
-# audit_roster_release_skip_members <config-file>
-#
-# Prints each member whose `skip_gaia_release_changes` is the literal `true`,
-# one per line, in roster order. Exit 1 with nothing on stdout when the file is
-# absent or carries no parseable roster; a readable roster with no keyed member
-# prints nothing and exits 0.
-audit_roster_release_skip_members() {
-  local config_file="${1:-}" records
-  [ -n "$config_file" ] && [ -f "$config_file" ] || return 1
-  records="$(_audit_scope_parse_auditors < "$config_file")"
-  [ -n "$records" ] || return 1
-  _audit_scope_parse_release_skip < "$config_file" | awk '!seen[$2]++ { print $2 }'
-}
 
 # _audit_scope_release_disarm <reason>: drops any armed owned set.
 _audit_scope_release_disarm() {
@@ -106,30 +54,18 @@ _audit_scope_release_disarm() {
   _AUDIT_SCOPE_RELEASE_OWNED_COUNT=0
 }
 
-# _audit_scope_release_reset <config-file>: called by audit_scope_init. Reads
-# the skip-member set (newline-framed) and disarms whatever an earlier init or
-# context call left, so a re-init never inherits another tree's owned set.
+# _audit_scope_release_reset <skip-enabled>: called by audit_scope_init with 1
+# when any `audited` glob is skippable: one in `releaseSkip`, or one read from
+# an owner. Disarms whatever an earlier
+# init or context call left, so a re-init never inherits another tree's owned
+# set.
 _audit_scope_release_reset() {
-  local config_file="$1" records name members=""
-  _AUDIT_SCOPE_SKIP_MEMBERS=""
+  _AUDIT_SCOPE_RELEASE_SKIP_ENABLED="${1:-0}"
   _AUDIT_SCOPE_BOOKKEEPING_PATHS=""
-  # Every init runs on hook hot paths, so a roster that never names the key
-  # pays one grep rather than the parse.
-  if [ ! -f "$config_file" ] || ! grep -q skip_gaia_release_changes "$config_file" 2>/dev/null; then
-    _audit_scope_release_disarm no-skip-member
-    return 0
-  fi
-  records="$(_audit_scope_parse_release_skip < "$config_file")"
-  while read -r _ name; do
-    [ -z "$name" ] || members="${members}${name}"$'\n'
-  done <<EOF
-$records
-EOF
-  [ -z "$members" ] || _AUDIT_SCOPE_SKIP_MEMBERS=$'\n'"${members}"
-  if [ -n "$_AUDIT_SCOPE_SKIP_MEMBERS" ]; then
+  if [ "$_AUDIT_SCOPE_RELEASE_SKIP_ENABLED" = 1 ]; then
     _audit_scope_release_disarm not-requested
   else
-    _audit_scope_release_disarm no-skip-member
+    _audit_scope_release_disarm no-release-skip
   fi
 }
 
@@ -206,8 +142,8 @@ audit_scope_release_context() {
 
   _audit_scope_release_bookkeeping_arm "$root" "$base_reference" "$head" "$merge_base"
 
-  if [ -z "${_AUDIT_SCOPE_SKIP_MEMBERS:-}" ]; then
-    _audit_scope_release_disarm no-skip-member
+  if [ "${_AUDIT_SCOPE_RELEASE_SKIP_ENABLED:-0}" != 1 ]; then
+    _audit_scope_release_disarm no-release-skip
     return 0
   fi
   _audit_scope_release_disarm not-requested
@@ -248,13 +184,13 @@ audit_scope_release_context() {
 
 # audit_scope_release_context_state: `armed <owned-path-count>` or
 # `disarmed <reason>`. For tests and diagnostics only; no consumer branches on
-# it. `not-requested` means a keyed member exists and no context call has run
-# since the last init.
+# it. `not-requested` means the release skip is enabled and no context call has
+# run since the last init.
 audit_scope_release_context_state() {
   if [ "${_AUDIT_SCOPE_RELEASE_ARMED:-0}" = 1 ]; then
     printf 'armed %s\n' "${_AUDIT_SCOPE_RELEASE_OWNED_COUNT:-0}"
   else
-    printf 'disarmed %s\n' "${_AUDIT_SCOPE_RELEASE_REASON:-no-skip-member}"
+    printf 'disarmed %s\n' "${_AUDIT_SCOPE_RELEASE_REASON:-no-release-skip}"
   fi
 }
 
@@ -264,14 +200,6 @@ audit_scope_release_context_state() {
 _audit_scope_release_path_owned() {
   [ "${_AUDIT_SCOPE_RELEASE_ARMED:-0}" = 1 ] || return 1
   case "$_AUDIT_SCOPE_RELEASE_OWNED" in
-    *$'\n'"$1"$'\n'*) return 0 ;;
-  esac
-  return 1
-}
-
-# _audit_scope_release_member_skips <member>: exit 0 when <member> is keyed.
-_audit_scope_release_member_skips() {
-  case "${_AUDIT_SCOPE_SKIP_MEMBERS:-}" in
     *$'\n'"$1"$'\n'*) return 0 ;;
   esac
   return 1

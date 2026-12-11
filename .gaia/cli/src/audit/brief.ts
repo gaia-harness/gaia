@@ -7,6 +7,7 @@ import {z} from 'zod';
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
 import path from 'node:path';
+import {approvedWording} from './approved-wording.js';
 import type {CaptureRow, PullRequestContext} from './distiller-input.js';
 import {capRows, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
@@ -17,6 +18,8 @@ import {captureKinds, requirementSchema} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 export type Brief = {
+  /** The PR body's approved wording, verbatim; empty when it has none. */
+  approvedFile: string;
   briefFile: string;
   requirements: Requirement[];
   sources: BriefSources;
@@ -303,7 +306,11 @@ const distill = async (
   );
 };
 
-/** Builds the brief and writes `brief.md` into the audit folder. */
+/**
+ * Builds the brief and writes `brief.md` into the audit folder, with the
+ * approved wording beside it in `approved.md`: the distiller paraphrases, and
+ * approved text reaches the fixer only as written.
+ */
 export const buildBrief = async (
   input: BriefInput,
   call: (spec: Omit<CallSpec, 'deadlineSeconds'>) => Promise<CallResult>
@@ -369,5 +376,10 @@ export const buildBrief = async (
 
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
 
-  return {briefFile, requirements, sources};
+  const approvedFile = path.join(auditFolder, 'approved.md');
+  const approved = approvedWording(context.description);
+
+  effects.writeFile(approvedFile, approved === '' ? '' : `${approved}\n`);
+
+  return {approvedFile, briefFile, requirements, sources};
 };

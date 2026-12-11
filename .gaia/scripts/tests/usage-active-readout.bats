@@ -237,8 +237,6 @@ activity_backfill() {
     "$1" "$(at "$2")" "$(at "$3")" "$base_milliseconds" "$seconds" >>"$TEL/usage.jsonl"
 }
 
-AUDITORS=code-audit-frontend,code-audit-maintainer-shell
-
 # One session on a feature branch: main turns 10:00 to 10:10 (600 s) and 11:00
 # to 11:05 (300 s), and two auditors launched in the second turn, 11:00 to
 # 11:04 and 11:01 to 11:05. PR 101 merged at noon.
@@ -498,14 +496,7 @@ FACT_LESS_BOX='run-900 Cost
 |     Total: 6.0M tokens, $6.00, 2h35m0s |
 +----------------------------------------+'
 
-PER_PR_BOX='PR #101 Cost
-
-+----------------------------------------------------+
-| Execute: 0.4M tokens, $0.40, 1h5m0s (15m0s active) |
-|   Audit: 0.4M tokens, $0.40, 5m0s (5m0s active)    |
-+----------------------------------------------------+
-|   Total: 0.8M tokens, $0.80, 1h5m0s (15m0s active) |
-+----------------------------------------------------+
+PER_PR_READOUT='Cost: 0.8M tokens, $0.80, 1h5m0s (15m0s active)
   ! lower bound: branch spend may predate coverage start'
 
 # active_pairs: each JSON object carrying elapsed_seconds, as its
@@ -547,11 +538,11 @@ active_pairs() { jq -c '[.. | objects | select(has("elapsed_seconds")) | [.activ
   [ "$(jq -c '[.elapsed_seconds, .active_seconds, .active_lower_bound]' <<<"$output")" = '[7200,1500,true]' ]
 }
 
-@test "the per-PR JSON carries the active figure at its top level, in audit and in the rest" {
+@test "the per-PR JSON carries the active figure at its top level" {
   build_per_pr
-  run usage pr 101 --auditors "$AUDITORS" --json
+  run usage pr 101 --json
   [ "$status" -eq 0 ]
-  [ "$(jq -c '[.active_seconds, .active_lower_bound, .audit.active_seconds, .audit.active_lower_bound, .audit.rest.active_seconds, .audit.rest.active_lower_bound]' <<<"$output")" = '[900,false,300,false,900,false]' ]
+  [ "$(jq -c '[.active_seconds, .active_lower_bound, has("audit")]' <<<"$output")" = '[900,false,false]' ]
 }
 
 @test "a one-row box or line shows the active figure: a minimum with the Note over mixed spend, exact over covered spend" {
@@ -665,27 +656,27 @@ split_flush_session() {
   [ "$output" = 'Cost: 0.4M tokens, $0.40, 1h12m4s (22m4s active)' ]
 }
 
-@test "the per-PR box prints the active figure on Execute, Audit and Total, with overlapping auditors counted once" {
+@test "the per-PR readout prints one active figure, with overlapping subagents counted once" {
   build_per_pr
-  run usage pr 101 --auditors "$AUDITORS"
+  run usage pr 101
   [ "$status" -eq 0 ]
-  [ "$output" = "$PER_PR_BOX" ]
+  [ "$output" = "$PER_PR_READOUT" ]
 }
 
 @test "the per-PR block marks a minimum through its marker only and a backfill removes it" {
   build_per_pr_mixed
-  run usage pr 102 --auditors "$AUDITORS"
+  run usage pr 102
   [ "$status" -eq 0 ] || { echo "case minimum: status $status" >&2; return 1; }
   grep -qx '  ! lower bound: some spend predates active-time tracking' <<<"$output" || { echo "case minimum: marker" >&2; return 1; }
-  grep -qx '|   Total: 0.5M tokens, $0.50, 1h5m0s (5m0s+ active) |' <<<"$output" || { echo "case minimum: Total" >&2; return 1; }
+  grep -qx 'Cost: 0.5M tokens, $0.50, 1h5m0s (5m0s+ active)' <<<"$output" || { echo "case minimum: Total" >&2; return 1; }
   grep -q '^Note: Some of this spend predates' <<<"$output" && { echo "case minimum: unexpected Note" >&2; return 1; }
 
   reset_run
   build_per_pr_mixed
   activity_backfill s-old 09:00:00 09:10:00
-  run usage pr 102 --auditors "$AUDITORS"
+  run usage pr 102
   [ "$status" -eq 0 ] || { echo "case backfill: status $status" >&2; return 1; }
-  grep -qx '|   Total: 0.5M tokens, $0.50, 1h5m0s (15m0s active) |' <<<"$output" || { echo "case backfill: Total" >&2; return 1; }
+  grep -qx 'Cost: 0.5M tokens, $0.50, 1h5m0s (15m0s active)' <<<"$output" || { echo "case backfill: Total" >&2; return 1; }
   grep -qF 'some spend predates active-time tracking' <<<"$output" && { echo "case backfill: marker remains" >&2; return 1; }
   true
 }
@@ -716,7 +707,7 @@ parity() {
   parity "$THREE_ROW_BOX" initiative "$REF" --box
   reset_run
   build_per_pr
-  parity "$PER_PR_BOX" pr 101 --auditors "$AUDITORS"
+  parity "$PER_PR_READOUT" pr 101
   reset_run
   build_cursor_only_facts
   grep -qF '{"schema_version":1,"kind":"cursor","act":{' "$TEL/usage.jsonl" || { echo "case cursor-only: no cursor act row" >&2; return 1; }

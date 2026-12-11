@@ -16,7 +16,7 @@
  * strip every comment).
  *
  * The verdict table, the deferred-baseline override and the conflict
- * recommendation are shared with `merge-package` and `merge-audit-ci`: see
+ * recommendation are shared with `merge-package`: see
  * `field-verdict.ts`.
  *
  * Object-map dispatch and no-switch style per the project's typescript rules.

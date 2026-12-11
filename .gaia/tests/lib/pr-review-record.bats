@@ -24,7 +24,8 @@ setup() {
   . "$REPO_ROOT/.claude/hooks/lib/pr-review-verdict.sh"
   alf_init
   alf_branch feat/review
-  printf 'auditors:\n  - name: code-audit-frontend\n    globs:\n      - "src/**"\n    audience: adopter\n' >"$ALF_ROOT/.gaia/audit-ci.yml"
+  mkdir -p "$ALF_ROOT/.gaia/audit"
+  printf '{"schema": 1, "outOfScope": ["wiki/**", "*.md"], "app": ["src/**"]}\n' >"$ALF_ROOT/.gaia/audit/path-classes.json"
   alf_fill src/a.sh 6 feature
   alf_commit "feature"
   HEAD_SHA="$ALF_COMMIT"
@@ -194,13 +195,13 @@ EOF
     record dispose --id "pr-$number" --disposition fix
     [ "$status" -eq 0 ] || return 1
   done
-  # An owned path routes to the audit, naming the owner; routing again changes nothing.
+  # A labeled path routes to the audit, naming its label; routing again changes nothing.
   record route-fix --root "$ALF_ROOT" --id pr-1
   [ "$status" -eq 0 ] || return 1
-  [ "$output" = "audit code-audit-frontend" ] || return 1
+  [ "$output" = "audit app" ] || return 1
   cp "$RUN_FOLDER/pr-review.json" "$BATS_TEST_TMPDIR/routed.json"
   record route-fix --root "$ALF_ROOT" --id pr-1
-  [ "$output" = "audit code-audit-frontend" ] || return 1
+  [ "$output" = "audit app" ] || return 1
   cmp -s "$BATS_TEST_TMPDIR/routed.json" "$RUN_FOLDER/pr-review.json" || return 1
   [ -e "$RUN_FOLDER/vetoes.json" ] && return 1
   # A body finding and a CHANGELOG finding in the maintainer repo have their own routes.
@@ -208,7 +209,7 @@ EOF
   [ "$output" = body ] || return 1
   record route-fix --root "$ALF_ROOT" --id pr-4
   [ "$output" = changelog ] || return 1
-  # No owner: a human, exit 4, the finding routed to a human.
+  # No label: a human, exit 4, the finding routed to a human.
   record route-fix --root "$ALF_ROOT" --id pr-3
   [ "$status" -eq 4 ] || return 1
   [ "$output" = "PR review: fix needs a human on an unowned path: wiki/Foo.md" ] || return 1

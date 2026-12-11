@@ -21,7 +21,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   export MGF_PLANT_REVIEW=1
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
-  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-roster.sh"
+  . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
   . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
   mgf_init
@@ -75,6 +75,7 @@ chore_deps_pull_request() {
   cp "$MGF_REPO_ROOT/.gaia/scripts/chore-deps-skip.sh" "$REPO/.gaia/scripts/chore-deps-skip.sh"
   mkdir -p "$REPO/.claude/hooks/lib"
   cp "$MGF_REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/gaia-packages.sh"
+  cp "$MGF_REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/safe-read.sh"
   mgf_commit "package.json" '{"name":"x","version":"1.0.1"}'
   mgf_record 12 false "chore(deps): bump x from 1.0.0 to 1.0.1" "package.json"
 }
@@ -91,10 +92,10 @@ chore_deps_pull_request() {
         ;;
       manifest-only-chore-deps)
         chore_deps_pull_request
-        # Non-vacuity: package.json dispatches a member, so this is the
-        # member-aware gate's allow, cleared by the waiver rather than an audit record.
+        # Non-vacuity: package.json carries a label, so this is the
+        # label-aware gate's allow, cleared by the waiver rather than an audit record.
         [ -n "$(cd "$REPO" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null)" ] \
-          || { echo "case $label: package.json dispatches no member"; return 1; }
+          || { echo "case $label: package.json carries no label"; return 1; }
         ;;
     esac
     mgf_run_merge "gh pr merge 12 --squash"
@@ -334,6 +335,8 @@ uat_004_fixture() {
   git -C "$REPO" checkout --quiet main
   mkdir -p "$REPO/.github/workflows"
   printf 'name: Code Review Audit\non: pull_request\n' > "$REPO/.github/workflows/code-review-audit.yml"
+  mkdir -p "$REPO/.gaia"
+  printf '# retired audit configuration\n' > "$REPO/.gaia/audit-ci.yml"
   [ -z "$1" ] || printf 'default_mode: %s\n' "$1" >> "$REPO/.gaia/audit-ci.yml"
   git -C "$REPO" add .github/workflows/code-review-audit.yml .gaia/audit-ci.yml
   git -C "$REPO" commit --quiet -m "stale audit lane"
@@ -351,6 +354,7 @@ uat_004_fixture() {
     row_fixture "fixture-$label" || { echo "case $label: fixture failed"; return 1; }
     uat_004_fixture "$default_mode"
     if [ -z "$default_mode" ]; then
+      [ -f "$REPO/.gaia/audit-ci.yml" ] || { echo "case $label: legacy file missing"; return 1; }
       grep -q 'default_mode' "$REPO/.gaia/audit-ci.yml" && { echo "case $label: default_mode present"; return 1; }
     else
       grep -qx "default_mode: $default_mode" "$REPO/.gaia/audit-ci.yml" || { echo "case $label: default_mode missing"; return 1; }

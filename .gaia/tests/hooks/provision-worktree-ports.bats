@@ -71,6 +71,7 @@ make_main() {
   mkdir -p "$MAIN/.claude/hooks/lib" "$MAIN/.gaia/scripts" "$MAIN/.gaia/local" "$MAIN/apps/web"
   cp "$HOOK_ABSOLUTE_PATH" "$MAIN/.claude/hooks/provision-worktree.sh"
   cp "$REPO_ROOT_REAL/.claude/hooks/lib/gaia-packages.sh" "$MAIN/.claude/hooks/lib/"
+  cp "$REPO_ROOT_REAL/.claude/hooks/lib/safe-read.sh" "$MAIN/.claude/hooks/lib/"
   echo 'export default {};' >"$MAIN/apps/web/react-router.config.ts"
   cp "$REPO_ROOT_REAL/.gaia/scripts/main-root-lib.sh" "$MAIN/.gaia/scripts/"
   cp "$REPO_ROOT_REAL/.gaia/scripts/state-registry-lib.sh" "$MAIN/.gaia/scripts/"

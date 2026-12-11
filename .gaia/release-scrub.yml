@@ -55,9 +55,7 @@ transforms:
     start: "# gaia:maintainer-only:start"
     end: "# gaia:maintainer-only:end"
 
-  # Code Audit Team maintainer-only blocks: the roster's maintainer-only
-  # entries in .gaia/audit-ci.yml, plus any maintainer-only block in a shipped
-  # shell script. Same #-comment markers as the .prettierignore transform above, kept as its own block
+  # Maintainer-only blocks in a shipped shell script. Same #-comment markers as the .prettierignore transform above, kept as its own block
   # (rather than folded into that transform's paths) so the
   # .prettierignore-specific rationale above stays intact.
   # **/*.sh is broad by design: any maintainer-only block wrapped in shipped
@@ -65,7 +63,6 @@ transforms:
   # listed by name because it has no .sh extension.
   - type: marker-strip
     paths:
-      - ".gaia/audit-ci.yml"
       - ".githooks/pre-commit"
       - "**/*.sh"
     start: "# gaia:maintainer-only:start"
@@ -117,13 +114,14 @@ transforms:
     keys:
       - "skillOverrides.release-notes"
 
-  # The specialist-audit signal's globs over the audit driver's own source, which
-  # only GAIA's repo has: shipped, they name a release-excluded path.
+  # The path classes' maintainer-only globs, over paths only GAIA's repo has:
+  # shipped, they name release-excluded paths.
   - type: json-strip
     paths:
-      - ".gaia/audit/specialist-audit-signal.json"
+      - ".gaia/audit/path-classes.json"
     keys:
-      - "maintainerPaths"
+      - "maintainerAudited"
+      - "maintainerSpecialist"
 
   # Maintainer-audience entries in the label registry. `audience:adopter` and
   # `audience:maintainer` classify a defect against GAIA's own distribution
@@ -330,12 +328,11 @@ transforms:
           # Anchored to the one marker line.
           - "^\\s*# subset of \\.gaia/cli/src/fitness/types\\.ts#Grade$"
 
-      # ---- Code Audit Team maintainer-only member names ----
-      # A mis-wrapped roster entry or resolver block would leave a
-      # code-audit-maintainer-* member name (the roster in .gaia/audit-ci.yml,
-      # the resolver's built-in-default block) in a shipped surface.
+      # ---- Retired maintainer-only audit member names ----
+      # The audit no longer has members; a code-audit-maintainer-* name
+      # resurfacing in a shipped surface is a leak of maintainer-only routing.
       - id: maintainer-audit-members
-        description: "code-audit-maintainer-* member names surviving the roster/resolver strip"
+        description: "code-audit-maintainer-* member names in a shipped surface"
         pattern: "code-audit-maintainer-"
         scope:
           - "**"
@@ -362,9 +359,8 @@ transforms:
       # reference's finding block, as `audience:*` in the wiki page, and as the
       # shell declaration `AUDIENCE_VALUES`. Whitespace after the colon is
       # allowed only before the brace, the one carrier that writes a space
-      # there. It is NOT allowed before a value: the Code Audit Team roster's
-      # `audience: adopter` field ships in `.gaia/audit-ci.yml`, and a pattern
-      # reaching it would fail every release build on a legitimate file. The
+      # there. It is NOT allowed before a value, so a YAML `audience: adopter`
+      # field in a shipped file passes. The
       # registry's JSON `"audience": "adopter"` field misses both forms,
       # because the closing quote breaks the colon.
       - id: audience-label-vocabulary

@@ -6,8 +6,9 @@
  */
 import path from 'node:path';
 import type {ProcessResult, RunOptions} from '../util/run-process.js';
+import {selectGatePaths} from './gate-path-pattern.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {git, lines} from './step-helpers.js';
 
 export type GateResult = {
@@ -26,18 +27,6 @@ type GateStep = {
 };
 
 type GateTier = 'final' | 'fix';
-
-/**
- * The Quality Gate's Quick check: a changed path matching it is something
- * typecheck, lint, tests or the build can inspect. The page's Quick check
- * runs it through `gaia audit gate-paths`.
- */
-export const GATE_PATH_PATTERN =
-  /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
-
-/** The paths GATE_PATH_PATTERN matches. */
-export const selectGatePaths = (paths: readonly string[]): string[] =>
-  paths.filter((file) => GATE_PATH_PATTERN.test(file));
 
 /**
  * The page's maintainer frontend filter: a path under these folders is not
@@ -272,21 +261,20 @@ const tierSteps = (
   ];
 };
 
-/**
- * Runs one tier in the audited root, stopping at the first failing step.
- * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
- * header line naming the step.
- */
-export const runGate = async (
+const runSteps = async (
   context: FlowContext,
-  tier: GateTier,
-  label: string
+  {
+    label,
+    logFile,
+    steps,
+    tier,
+  }: {
+    label: string;
+    logFile: string;
+    steps: readonly GateStep[];
+    tier: GateTier;
+  }
 ): Promise<GateResult> => {
-  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
-  const steps = tierSteps(context, tier, changedPaths(context, tier));
-
-  context.stage?.('Checks');
-
   for (const step of steps) {
     context.effects.appendFile(
       logFile,
@@ -322,6 +310,26 @@ export const runGate = async (
 };
 
 /**
+ * Runs one tier in the audited root, stopping at the first failing step.
+ * Each step's output is appended to `<auditFolder>/gate-<label>.log` under a
+ * header line naming the step.
+ */
+export const runGate = async (
+  context: FlowContext,
+  tier: GateTier,
+  label: string
+): Promise<GateResult> => {
+  const logFile = path.join(context.auditFolder, `gate-${label}.log`);
+  const steps = tierSteps(context, tier, changedPaths(context, tier));
+
+  context.stage?.('Checks');
+
+  return timeStage(context, 'Checks', async () =>
+    runSteps(context, {label, logFile, steps, tier})
+  );
+};
+
+/**
  * Runs react-doctor, knip and the advisories over the audited change. The
  * table is advisory only: it is shown in the comment and never gates.
  */
@@ -330,16 +338,18 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
     context.machineryRoot,
     '.gaia/scripts/audit-frontend-oracles.sh'
   );
-  const result = await runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
-    'bash',
-    script,
-    '--root',
-    context.root,
-    '--base',
-    context.base,
-    '--out',
-    path.join(context.auditFolder, 'oracles'),
-  ]);
+  const result = await timeStage(context, 'Oracles', async () =>
+    runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
+      'bash',
+      script,
+      '--root',
+      context.root,
+      '--base',
+      context.base,
+      '--out',
+      path.join(context.auditFolder, 'oracles'),
+    ])
+  );
   // A timeout or failure must not read as a clean run: the comment folds an
   // empty table into "nothing to report".
   const failure =

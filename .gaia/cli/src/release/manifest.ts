@@ -45,12 +45,10 @@ export const ADOPTER_OWNED_SENTINELS: ReadonlySet<string> = new Set([
   '.gaia/VERSION-dev',
 ]);
 
-// `package.json`, `pnpm-workspace.yaml`, and `.gaia/audit-ci.yml` are `shared`
-// but special-cased out of the generic /update-gaia walk: all three are
-// field-aware merged (package.json at JSON-key granularity, pnpm-workspace.yaml
-// at YAML-key / map-entry granularity, audit-ci.yml at YAML-key granularity
-// with its `auditors` roster merged member-by-member) so adopter drift never
-// forces a full-file conflict patch.
+// `package.json` and `pnpm-workspace.yaml` are `shared` but special-cased out
+// of the generic /update-gaia walk: both are field-aware merged (package.json
+// at JSON-key granularity, pnpm-workspace.yaml at YAML-key / map-entry
+// granularity) so adopter drift never forces a full-file conflict patch.
 //
 // A registered package's own `package.json`, descriptor, settings overlay, and
 // CLAUDE.md are `shared` for the same reason the root ones are. The frontend
@@ -60,12 +58,11 @@ export const ADOPTER_OWNED_SENTINELS: ReadonlySet<string> = new Set([
 // The frontend's token values (`app/styles/theme.css`) and shadcn config
 // (`components.json`) are `shared` because an adopter edits them to rebrand
 // and to add ui components, so /update-gaia merges; `ui/<name>.tsx` stay `owned`.
-// The specialist-audit signal's globs are `shared` because adopters tune them.
+// The audit's path classes are `shared` because adopters tune their globs.
 const SHARED = new Set([
   '.claude/rules/typescript.md',
   '.claude/settings.json',
-  '.gaia/audit-ci.yml',
-  '.gaia/audit/specialist-audit-signal.json',
+  '.gaia/audit/path-classes.json',
   '.github/FUNDING.yml',
   'apps/web/.claude/settings.overlay.json',
   'apps/web/app/styles/theme.css',

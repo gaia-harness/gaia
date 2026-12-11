@@ -30,7 +30,7 @@ proof_tool_bin() {
 proof_install_machinery() {
   local staging="$1" dir="$2" path
   mkdir -p "$dir/.claude" "$dir/.github" "$dir/.gaia"
-  for path in .githooks .claude/hooks .claude/agents .gaia/scripts .github/audit; do
+  for path in .githooks .claude/hooks .claude/agents .gaia/scripts .gaia/audit .github/audit; do
     [ ! -e "$staging/$path" ] || { rm -rf "${dir:?}/$path"; cp -R "$staging/$path" "$dir/$path"; }
   done
   _crossed_fixture_commit "$dir" 'machinery'

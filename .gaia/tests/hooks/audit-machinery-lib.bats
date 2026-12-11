@@ -26,7 +26,7 @@ setup() {
     [ -n "$f" ] || continue
     audit_path_is_machinery "$f" || unmatched="$unmatched $f"
   done <<'EOF'
-.gaia/audit-ci.yml
+.gaia/audit/path-classes.json
 .claude/hooks/lib/audit-scope.sh
 .claude/hooks/lib/audit-machinery.sh
 .claude/hooks/lib/audit-base-provenance.sh

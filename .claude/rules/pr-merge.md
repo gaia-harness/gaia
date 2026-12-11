@@ -2,9 +2,9 @@
 
 ## Verify your own work before the first audit
 
-**The audit is a merge gate, not an incremental check.** Read `wiki/concepts/PR Merge Workflow.md` (`#### Before the first audit: verify your own work`) before `gaia audit run`: run the deterministic checks it describes, and prove every new guard can fail before relying on it; do not merge-gate from memory.
+**The audit is a merge gate, not an incremental check.** Read `wiki/concepts/PR Merge Workflow.md` (`#### Before the first audit: verify your own work`) before `gaia audit run`: run the deterministic checks it describes, and prove every new guard can fail before relying on it; do not merge-gate from memory. Before starting the run, write its resume point (the same page, `#### Run it`).
 <!-- gaia:maintainer-only:start -->
-In this repo that means `bash .gaia/tests/verify-harness.sh branch` once per pull request, the last step before pushing for the first audit: commit first (exit 3 means uncommitted tracked changes or a detached HEAD). Nothing refuses `gaia audit run` when the verify was skipped, so a skipped run goes unnoticed until CI.
+In this repo that means `bash .gaia/tests/verify-harness.sh branch` once per pull request, the last step before pushing for the first audit: commit first (exit 3 means uncommitted tracked changes or a detached HEAD). Nothing refuses `gaia audit run` when the verify was skipped, so a skipped run goes unnoticed until CI. It takes a resume point before it starts too (`#### Run it`, **Checkpoint before the wait**).
 <!-- gaia:maintainer-only:end -->
 
 ## Merging

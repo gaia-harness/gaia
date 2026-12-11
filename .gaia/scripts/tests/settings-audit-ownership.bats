@@ -1,20 +1,22 @@
 #!/usr/bin/env bats
 # A pull request that changes only .claude/settings.json is audited on an
-# adopter roster: the shipped shell member owns the file and dispatches on an
-# ordinary branch and on a GAIA update branch.
+# adopter tree: the shipped classifier labels the file `audited`, read from the
+# protected set, on an ordinary branch and on a GAIA update branch.
 #
-# The sandbox strips every maintainer-only block, as a release does. In this
-# repository the maintainer-only shell member claims the file first, so an
-# unstripped roster would never show the adopter behavior under test. The
-# sandbox carries this checkout's real settings file and manifest; the manifest
-# classes the settings file `shared`, which is what the release skip leaves alone.
+# The sandbox strips every maintainer-only block and the path classes'
+# maintainer keys, as a release does (the keys are read from the release
+# scrub's json-strip entry, never retyped). In this repository a maintainer
+# class could claim the file first, so unstripped classes would never show the
+# adopter behavior under test. The sandbox carries this checkout's real
+# settings file and manifest; the manifest classes the settings file `shared`,
+# which is what the release skip leaves alone.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
 bats_require_minimum_version 1.5.0
 
-SHELL_MEMBER="code-audit-shell"
 SETTINGS=".claude/settings.json"
+CLASSES=".gaia/audit/path-classes.json"
 
 setup() {
   command -v jq >/dev/null 2>&1 || skip "jq not available"
@@ -27,6 +29,33 @@ teardown() {
   chmod -R u+rwx "$BATS_TEST_TMPDIR" 2>/dev/null || true
 }
 
+# scrubbed_class_keys: the keys the release scrub's json-strip entry for the
+# path classes removes, one per line.
+scrubbed_class_keys() {
+  awk -v target="\"$CLASSES\"" '
+    /^  - type:/ { strip = ($0 ~ /json-strip/); names = 0; keys = 0; next }
+    strip && /^    paths:/ { keys = 0; listing = "paths"; next }
+    strip && /^    keys:/ { listing = "keys"; next }
+    strip && /^      - / {
+      value = $0; sub(/^      - /, "", value)
+      if (listing == "paths" && value == target) names = 1
+      else if (listing == "keys" && names) { gsub(/"/, "", value); print value }
+    }
+  ' "$REPO_ROOT/.gaia/release-scrub.yml"
+}
+
+# strip_class_keys: remove the scrubbed keys from the sandbox's path classes
+# and commit, as a release would.
+strip_class_keys() {
+  local keys
+  keys="$(scrubbed_class_keys | jq -R . | jq -s .)" || return 1
+  [ "$(jq length <<<"$keys")" -gt 0 ] || { printf 'the release scrub strips no path-class key\n' >&2; return 1; }
+  jq --argjson keys "$keys" 'delpaths([$keys[] | [.]])' "$LSB_ROOT/$CLASSES" >"$LSB_ROOT/$CLASSES.next" || return 1
+  mv "$LSB_ROOT/$CLASSES.next" "$LSB_ROOT/$CLASSES" || return 1
+  lsb_git add -- "$CLASSES" && lsb_git commit -q -m "strip maintainer classes" || return 1
+  _lsb_set_head
+}
+
 # build_base: the scrubbed adopter sandbox with the settings file, the manifest
 # and one adopter shell script on main, and the branch cut at main's tip.
 build_base() {
@@ -37,12 +66,13 @@ build_base() {
   cp "$REPO_ROOT/.gaia/manifest.json" "$LSB_ROOT/.gaia/manifest.json" || return 1
   lsb_git add -- .claude/settings.json .gaia/manifest.json && lsb_git commit -q -m "settings and manifest" || return 1
   lsb_strip_maintainer_only || return 1
-  if grep -qF 'code-audit-maintainer-shell' "$LSB_ROOT/.gaia/audit-ci.yml"; then
-    printf 'the scrubbed roster still holds the maintainer shell member\n' >&2
+  strip_class_keys || return 1
+  if jq -e 'has("maintainerAudited")' "$LSB_ROOT/$CLASSES" >/dev/null; then
+    printf 'the scrubbed path classes still hold the maintainer audited class\n' >&2
     return 1
   fi
-  grep -qF '".claude/settings.json"' "$LSB_ROOT/.gaia/audit-ci.yml" || {
-    printf 'the scrubbed roster lost the settings glob\n' >&2
+  jq -e --arg settings "$SETTINGS" '.root | index($settings)' "$LSB_ROOT/.gaia/autonomy-protected-paths.json" >/dev/null || {
+    printf 'the protected set the classifier reads lost the settings path\n' >&2
     return 1
   }
   lsb_commit scripts/deploy.sh "$(printf '#!/usr/bin/env bash\necho one\necho two\necho three')" || return 1
@@ -64,42 +94,42 @@ raise_version() {
   _lsb_set_head
 }
 
-dispatched_members() {
+resolved_labels() {
   bash "$LSB_ROOT/.gaia/scripts/resolve-audit-members.sh" --root "$LSB_ROOT"
 }
 
-# owners <roster-file> <arm-base-or-empty>: "<path>\t<owner|->" for the paths on
-# stdin, through the sandbox classifier with the release context armed against
-# the base when one is given.
-owners() {
+# labels <arm-base-or-empty>: "<path>\t<label|->" for the paths on stdin,
+# through the sandbox classifier with the release context armed against the
+# base when one is given.
+labels() {
   (
     # shellcheck source=/dev/null
     . "$LSB_ROOT/.claude/hooks/lib/audit-scope.sh"
-    audit_scope_init "$LSB_ROOT" "$1" 2>/dev/null
-    [ -z "$2" ] || audit_scope_release_context "$LSB_ROOT" "$2"
-    audit_owners_for_paths
+    audit_scope_init "$LSB_ROOT" 2>/dev/null
+    [ -z "$1" ] || audit_scope_release_context "$LSB_ROOT" "$1"
+    audit_labels_for_paths
   )
 }
 
-owner_of() {
+label_of() {
   awk -F'\t' -v wanted="$2" '$1 == wanted { print $2 }' <<<"$1"
 }
 
-@test "a settings-only change dispatches the shell member on an ordinary branch and on a GAIA update branch" {
+@test "a settings-only change is audited on an ordinary branch and on a GAIA update branch" {
   build_base
   commit_settings_change one
   [ "$(lsb_git diff --name-only origin/main...HEAD)" = "$SETTINGS" ]
-  run dispatched_members
+  run resolved_labels
   [ "$status" -eq 0 ]
-  grep -qxF "$SHELL_MEMBER" <<<"$output" || { echo "ordinary branch: shell member not dispatched"; return 1; }
+  [ "$output" = audited ] || { echo "ordinary branch: labels '$output'"; return 1; }
 
   raise_version
-  run dispatched_members
+  run resolved_labels
   [ "$status" -eq 0 ]
-  grep -qxF "$SHELL_MEMBER" <<<"$output" || { echo "update branch: shell member not dispatched"; return 1; }
+  [ "$output" = audited ] || { echo "update branch: labels '$output'"; return 1; }
 
-  # The update branch skip is armed: it drops an owned hook edited on the
-  # branch, while the shared-class settings file stays with the shell member.
+  # The update branch skip is armed: it clears an owned hook edited on the
+  # branch, while the shared-class settings file stays audited.
   local owned_hook base_commit armed
   owned_hook="$(jq -r '.files | to_entries[] | select(.value == "owned") | .key' "$LSB_ROOT/.gaia/manifest.json" \
     | grep -E '^\.claude/hooks/[^/]+\.sh$' | grep -vE 'audit|resolve|scope|roster|manifest|provision' | sort | head -n 1)"
@@ -108,8 +138,7 @@ owner_of() {
   printf '# changed on branch\n' >>"$LSB_ROOT/$owned_hook"
   lsb_git add -- "$owned_hook" && lsb_git commit -q -m "edit an owned hook"
   base_commit="$(lsb_git rev-parse origin/main)"
-  armed="$(printf '%s\n%s\n' "$owned_hook" "$SETTINGS" | owners "$LSB_ROOT/.gaia/audit-ci.yml" "$base_commit")"
-  [ -n "$(owner_of "$armed" "$owned_hook")" ]
-  [ "$(owner_of "$armed" "$owned_hook")" != "$SHELL_MEMBER" ]
-  [ "$(owner_of "$armed" "$SETTINGS")" = "$SHELL_MEMBER" ]
+  armed="$(printf '%s\n%s\n' "$owned_hook" "$SETTINGS" | labels "$base_commit")"
+  [ "$(label_of "$armed" "$owned_hook")" = - ]
+  [ "$(label_of "$armed" "$SETTINGS")" = audited ]
 }

@@ -52,7 +52,7 @@ _record_preamble() {
   [ -z "$(gaia_usage_inactive_reason)" ] || { _error "jq not found; nothing was done"; return 2; }
   _parse "$@" || return 2
   _resolve_context || return 2
-  if [ -n "$SESSION$SOURCE$MERGE$BRANCH$KEY$MERGED_AT$AT" ] || [ "$PARTIAL$UNCONFIRMED$LINE$BOX$AUDITORS_GIVEN" != 00000 ] || [ "$SIDECHAIN" != false ]; then
+  if [ -n "$SESSION$SOURCE$MERGE$BRANCH$KEY$MERGED_AT$AT" ] || [ "$PARTIAL$UNCONFIRMED$LINE$BOX" != 0000 ] || [ "$SIDECHAIN" != false ]; then
     _error "unknown flag; see usage.sh --help"
     return 2
   fi

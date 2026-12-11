@@ -11,7 +11,7 @@ import {runBoundedAsync} from './gate.js';
 import type {CallResult} from './model.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {
   callStep,
   git,
@@ -325,10 +325,11 @@ const verify = async (
     args.push('--extra-declared', extraFile);
   }
 
-  const check = await runBoundedAsync(
-    session.context,
-    VERIFIER_TIMEOUT_SECONDS,
-    ['bash', ...args]
+  const check = await timeStage(session.context, 'Fix verifier', async () =>
+    runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
+      'bash',
+      ...args,
+    ])
   );
   const report = readJson(session, out);
   const errors = (

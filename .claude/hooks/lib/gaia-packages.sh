@@ -15,8 +15,8 @@
 # crashes. Status:
 #   0  ok: the registry, or the built-in default registry when
 #      `.gaia/packages.json` is absent, loaded and every descriptor validated
-#   2  the registry is malformed, the built-in registry cannot be read, or no
-#      repository root was given
+#   2  the registry is malformed, the built-in registry cannot be read, no
+#      repository root was given, or safe-read.sh did not load
 #   3  a registered package's descriptor is missing, malformed or invalid
 #   4  jq is not on PATH; nothing was read
 # On any non-zero status `GAIA_PACKAGES_ERROR` holds one line beginning
@@ -49,6 +49,21 @@ if [ -n "${GAIA_PACKAGES_SH:-}" ]; then
   return 0
 fi
 GAIA_PACKAGES_SH=1
+
+# Every split of the loaded state reads through safe-read.sh: a read loop over
+# a here-string that bash 3.2 cannot write runs zero times and would answer as
+# an empty registry, which the autonomy gate's protected set reads as no
+# package globs. Inherited gaia_safe_read_* functions are dropped first, so a
+# failed load leaves none and each split refuses instead of reading short.
+# declare -F, not compgen, which bash builds without programmable completion lack.
+for _gaia_packages_function_name in $(declare -F); do
+  case "$_gaia_packages_function_name" in
+    gaia_safe_read_*) unset -f "$_gaia_packages_function_name" ;;
+  esac
+done
+unset _gaia_packages_function_name
+# shellcheck source=safe-read.sh
+. "${BASH_SOURCE[0]%/*}/safe-read.sh" 2>/dev/null
 
 # shellcheck disable=SC2034 # GAIA_PACKAGES_ERROR is read by the sourcing caller
 GAIA_PACKAGES_ERROR=''
@@ -252,8 +267,11 @@ _gaia_packages_append_ere() {
 # jq fails, which cannot happen for a descriptor that already validated.
 _gaia_packages_compile_descriptor() {
   local compiled line key body
+  local -a lines
   compiled=$(jq -r --arg p "$1" "$_GAIA_PKG_COMPILE_PROGRAM") || return 1
-  while IFS= read -r line; do
+  gaia_safe_read_lines "$compiled" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
     [ -n "$line" ] || continue
     case "$line" in
       =*)
@@ -264,13 +282,14 @@ _gaia_packages_compile_descriptor() {
     key="${line%%$'\t'*}"
     body="${line#*$'\t'}"
     _gaia_packages_append_ere "$key" "$body" || return 1
-  done <<<"$compiled"
+  done
 }
 
 # gaia_packages_load <repo_root>
 gaia_packages_load() {
   local root="${1:-}" registry_file registry_source entries name pkg_path descriptor_file
-  local reason stack_line
+  local reason stack_line entry
+  local -a entry_lines
 
   _gaia_packages_reset
 
@@ -311,7 +330,15 @@ gaia_packages_load() {
     }
   fi
 
-  while IFS=$'\t' read -r name pkg_path; do
+  if ! gaia_safe_read_lines "$entries"; then
+    # shellcheck disable=SC2034 # read by the sourcing caller
+    GAIA_PACKAGES_ERROR='gaia-packages: safe-read.sh did not load, so the package registry cannot be read. Next step: restore .claude/hooks/lib/safe-read.sh from the GAIA release and retry.'
+    return 2
+  fi
+  entry_lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for entry in ${entry_lines[@]+"${entry_lines[@]}"}; do
+    gaia_safe_read_fields "$entry" $'\t'
+    name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
     descriptor_file="$(_gaia_packages_descriptor_file "$pkg_path")"
     if [ ! -e "$root/$descriptor_file" ] && [ ! -L "$root/$descriptor_file" ]; then
@@ -347,7 +374,7 @@ gaia_packages_load() {
       _gaia_packages_descriptor_error "$descriptor_file" malformed
       return 3
     fi
-  done <<<"$entries"
+  done
 
   return 0
 }
@@ -384,21 +411,31 @@ gaia_package_globs_ere() {
 # its package path, one per line in registry order. Empty before a successful
 # load; status 1 on an unknown key.
 gaia_package_globs() {
-  local wanted="${1:-}" key glob
+  local wanted="${1:-}" key glob line
+  local -a lines
   gaia_package_globs_ere "$wanted" >/dev/null || return 1
-  while IFS=$'\t' read -r key glob; do
+  gaia_safe_read_lines "$_GAIA_PKG_GLOBS" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
+    gaia_safe_read_fields "$line" $'\t'
+    key="${GAIA_SAFE_FIELDS[0]-}" glob="${GAIA_SAFE_FIELDS[1]-}"
     if [ "$key" = "$wanted" ]; then
       printf '%s\n' "$glob"
     fi
-  done <<<"$_GAIA_PKG_GLOBS"
+  done
 }
 
 # gaia_package_for_path <repo-relative path> -> the owning package name, or
 # empty. The package whose directory is the longest prefix owns the path; a
 # package at `.` owns every path no deeper package claims.
 gaia_package_for_path() {
-  local target="${1:-}" best='' best_length=-1 name pkg_path length
-  while IFS=$'\t' read -r name pkg_path; do
+  local target="${1:-}" best='' best_length=-1 name pkg_path length line
+  local -a lines
+  gaia_safe_read_lines "$_GAIA_PKG_LIST" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
+    gaia_safe_read_fields "$line" $'\t'
+    name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
     if [ "$pkg_path" = . ]; then
       length=0
@@ -412,40 +449,55 @@ gaia_package_for_path() {
       best="$name"
       best_length="$length"
     fi
-  done <<<"$_GAIA_PKG_LIST"
+  done
   printf '%s\n' "$best"
 }
 
 # gaia_package_dir <name> -> the registry path; status 1 when unknown
 gaia_package_dir() {
-  local wanted="${1:-}" name pkg_path
-  while IFS=$'\t' read -r name pkg_path; do
+  local wanted="${1:-}" name pkg_path line
+  local -a lines
+  gaia_safe_read_lines "$_GAIA_PKG_LIST" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
+    gaia_safe_read_fields "$line" $'\t'
+    name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
     if [ "$name" = "$wanted" ]; then
       printf '%s\n' "$pkg_path"
       return 0
     fi
-  done <<<"$_GAIA_PKG_LIST"
+  done
 
   return 1
 }
 
 # gaia_packages_web_members -> `name<TAB>path` per web-stack member, registry order
 gaia_packages_web_members() {
-  local name pkg_path
-  while IFS=$'\t' read -r name pkg_path; do
+  local name pkg_path line
+  local -a lines
+  gaia_safe_read_lines "$_GAIA_PKG_LIST" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
+    gaia_safe_read_fields "$line" $'\t'
+    name="${GAIA_SAFE_FIELDS[0]-}" pkg_path="${GAIA_SAFE_FIELDS[1]-}"
     [ -n "$name" ] || continue
     if gaia_package_is_web "$name"; then
       printf '%s\t%s\n' "$name" "$pkg_path"
     fi
-  done <<<"$_GAIA_PKG_LIST"
+  done
 }
 
 # _gaia_packages_stack_field <name> <1|2> -> the member's recorded `true` or
 # `false` (1 is web-stack, 2 is generated settings); status 1 when unknown
 _gaia_packages_stack_field() {
-  local wanted="${1:-}" name web settings
-  while IFS=$'\t' read -r name web settings; do
+  local wanted="${1:-}" name web settings line
+  local -a lines
+  gaia_safe_read_lines "$_GAIA_PKG_STACK" || return 1
+  lines=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
+  for line in ${lines[@]+"${lines[@]}"}; do
+    gaia_safe_read_fields "$line" $'\t'
+    name="${GAIA_SAFE_FIELDS[0]-}" web="${GAIA_SAFE_FIELDS[1]-}" settings="${GAIA_SAFE_FIELDS[2]-}"
     [ -n "$name" ] || continue
     if [ "$name" = "$wanted" ]; then
       if [ "$2" = 1 ]; then
@@ -455,7 +507,7 @@ _gaia_packages_stack_field() {
       fi
       return 0
     fi
-  done <<<"$_GAIA_PKG_STACK"
+  done
 
   return 1
 }

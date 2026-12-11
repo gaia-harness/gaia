@@ -2,15 +2,10 @@
 # Per-PR cost block for a `gh pr merge` Bash call. pr-merge-cost.sh runs this
 # with the PostToolUse payload on stdin and prints what it prints. It prints
 # nothing when it has nothing to say and exits 0 on every path except a missing
-# library: usage-lib.sh, usage.sh, or the Code Audit Team roster reader
-# (.claude/hooks/lib/audit-scope.sh) makes it exit 1 with one stderr line naming
+# library: usage-lib.sh, usage.sh, or the merge-verb reader
+# (.claude/hooks/lib/verb-arming.sh) makes it exit 1 with one stderr line naming
 # the file, so the caller's unavailable marker fires instead of the block going
 # quiet.
-#
-# The Code Audit Team roster is the `auditors:` list of .gaia/audit-ci.yml in
-# the tree this script lives in; every render passes it as `--auditors`. When
-# the roster is unreadable or empty the render omits the flag and the line
-# `! audit line unavailable: ...` follows the block.
 #
 # One merge does three things: flush the merging session's transcript, read
 # the PR once with `gh pr view` (the only confirmation a merge happened), and
@@ -87,11 +82,7 @@ _um_missing() { printf 'usage-merge.sh: cannot load %s\n' "$1" >&2; UM_EXIT_CODE
 . "$UM_SCRIPT_DIRECTORY/usage-lib.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/usage-lib.sh"
 [ -f "$UM_SCRIPT_DIRECTORY/usage.sh" ] || _um_missing "$UM_SCRIPT_DIRECTORY/usage.sh"
 # shellcheck source=/dev/null
-. "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/audit-scope.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/audit-scope.sh"
-# shellcheck source=/dev/null
 . "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh" || _um_missing "$UM_SCRIPT_DIRECTORY/../../.claude/hooks/lib/verb-arming.sh"
-UM_ROOT="$(cd "$UM_SCRIPT_DIRECTORY/../.." 2>/dev/null && pwd)" || UM_ROOT=""
-UM_ROSTER="$(audit_roster_member_names "$UM_ROOT/.gaia/audit-ci.yml" 2>/dev/null | paste -sd, -)" || UM_ROSTER=""
 UM_MAIN="$(gaia_usage_main_root)" || exit 0
 [ -n "$UM_MAIN" ] || exit 0
 
@@ -326,7 +317,6 @@ render() {
   [ -z "$1" ] || usage_arguments+=("$1")
   shift
   render_output=""
-  [ -z "$UM_ROSTER" ] || usage_arguments+=(--auditors "$UM_ROSTER")
   bash "$UM_SCRIPT_DIRECTORY/usage.sh" "${usage_arguments[@]}" "$@" "${common[@]}" </dev/null >"$render_file" 2>/dev/null 3>&- &
   render_pid=$!
   while kill -0 "$render_pid" 2>/dev/null; do
@@ -384,7 +374,4 @@ if [ "$timed_out" = 1 ]; then
   exit 0
 fi
 [ -z "$render_output" ] || printf '%s\n' "$render_output"
-if [ -n "$render_output" ] && [ -z "$UM_ROSTER" ]; then
-  printf '  ! audit line unavailable: no auditors roster in .gaia/audit-ci.yml\n'
-fi
 exit 0

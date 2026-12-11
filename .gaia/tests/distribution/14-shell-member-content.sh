@@ -70,7 +70,7 @@ check_citations() {
       log "wikilink target missing from the bundle: [[$title]] (in $file)"
       missing=1
     fi
-  done < <(grep -o '\[\[[A-Z][^]|]*\]\]' "$file" | sed -e 's/^\[\[//' -e 's/\]\]$//' | sort -u || true)
+  done < <(grep -o '\[\[[A-Z][^]|]*\]\]' "$file" | sed -e 's/^\[\[//' -e 's/\]\]$//' -e 's/#.*$//' | sort -u || true)
   [ "$missing" -eq 0 ]
 }
 

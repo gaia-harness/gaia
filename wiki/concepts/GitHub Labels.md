@@ -27,7 +27,7 @@ Sync is conservative by design. It renames rather than deleting and recreating, 
 A label GAIA no longer files is kept in the registry with `"deprecated": true` and no feature, and `.gaia/labels.json` is the authority on which entries those are. `gaia labels sync --prune-deprecated` removes them from a repository, and the generated span below leaves deprecated entries out. The `security` label belongs to the `dependabot` feature, owed only when the repository's own Dependabot config file is present.
 <!-- gaia:maintainer-only:start -->
 
-The `audience` axis answers two questions at two layers, under one name. A registry entry's `audience` field decides which clones receive the label; an `audience:*` label records which side can observe the defect it is filed against. So the two `audience:*` entries carry `"audience": "maintainer"` themselves: only this repository files against the split, while `audience:adopter` still means an adopter can observe the defect. The Code Audit Team roster's `audience:` field in `.gaia/audit-ci.yml` uses the same two values for the same split.
+The `audience` axis answers two questions at two layers, under one name. A registry entry's `audience` field decides which clones receive the label; an `audience:*` label records which side can observe the defect it is filed against. So the two `audience:*` entries carry `"audience": "maintainer"` themselves: only this repository files against the split, while `audience:adopter` still means an adopter can observe the defect.
 <!-- gaia:maintainer-only:end -->
 
 <!-- gaia:labels:generated-start -->

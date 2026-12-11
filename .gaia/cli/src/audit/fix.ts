@@ -5,14 +5,12 @@
  */
 import path from 'node:path';
 import {settlePreAuditCi} from './ci.js';
-import {clearReprovenTests, discardHeldOut} from './discarded-test.js';
+import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {
-  applyDispositions,
-  commitAndPush,
-  excludeUntracked,
-} from './fix-commit.js';
+import {applyDispositions, commitAndPush} from './fix-commit.js';
 import {writeDispositions} from './fix-dispositions.js';
+import {excludeUntracked} from './fix-exclude.js';
+import {fixTreeChecks} from './fix-guards.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -30,14 +28,18 @@ import {
   trackedChanges,
   verifyWithRetry,
 } from './fix-session.js';
+import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {runBoundedAsync, runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
+import {fixerNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
 
 export type FixOutcome = {
+  /** Why the fix was abandoned and reset, when it was. */
+  abandoned?: FixAbandoned;
   after: string;
   before: string;
   /** Majors raised for security tests still red after one code fix. */
@@ -74,17 +76,19 @@ const openSession = async (
     tree,
   });
   const baselineFile = path.join(folder, 'baseline.json');
-  const baseline = await runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
-    'bash',
-    path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),
-    'baseline',
-    '--root',
-    context.root,
-    '--round',
-    String(round),
-    '--out',
-    baselineFile,
-  ]);
+  const baseline = await timeStage(context, 'Fix verifier', async () =>
+    runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
+      'bash',
+      path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),
+      'baseline',
+      '--root',
+      context.root,
+      '--round',
+      String(round),
+      '--out',
+      baselineFile,
+    ])
+  );
 
   if (baseline.exitCode !== 0) {
     const output = (baseline.stdout + baseline.stderr).trim().slice(-300);
@@ -199,12 +203,14 @@ const fixAndCommit = async (
   await callFixer(
     session,
     readPrompt(session.context, 'fixer', {
+      APPROVED_FILE: session.context.approvedFile ?? '',
       BRIEF_FILE: session.context.briefFile,
       DISPOSITIONS: session.dispositionsFile,
       ENFORCEMENT_PATHS: enforcementPromptList(
         enforcementPaths,
         session.context.machineryRoot
       ),
+      NEIGHBOURS_FILE: await fixerNeighbours(session.context, session.round),
       RESULT: session.resultFile,
       ROOT: session.context.root,
       ROUND: String(session.round),
@@ -223,6 +229,12 @@ const fixAndCommit = async (
     readResult(session)?.securityBehaviors ?? []
   );
   await gateWithRepairs(session);
+
+  for (const check of fixTreeChecks) {
+    const problem = check(session.context);
+
+    if (problem !== undefined) throw problem;
+  }
 
   await settlePreAuditCi(session.context);
 
@@ -243,6 +255,8 @@ const fixAndCommit = async (
  * Fixes the open findings in `findings` once and commits the repair. A
  * finding about the PR body is recorded, never fixed, and one on a path the
  * fixer may not edit is settled without a fixer call (`routeUnfixable`).
+ * Before it commits, the tree must pass `fixTreeChecks`; a failure abandons
+ * the fix.
  */
 export const runFix = async (
   context: FlowContext,
@@ -283,6 +297,7 @@ export const runFix = async (
 
   const securityTestsBefore = context.state.securityTests.length;
   const session = await openSession(context, record.round, targets);
+  let abandoned: FixAbandoned | undefined;
 
   try {
     await fixAndCommit(session, {
@@ -306,26 +321,12 @@ export const runFix = async (
 
     if (!(error instanceof FixAbandoned)) throw error;
 
-    record.outcome = `not committed: ${error.message}`;
-    discardHeldOut(session, targets);
-    context.state.tests.push(
-      `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed.`
-    );
-
-    for (const finding of targets.filter(
-      (candidate) => candidate.outcome === 'open'
-    )) {
-      finding.notes.push(`fix ${record.round} failed: ${error.message}`);
-    }
-
-    logEvent(context, {
-      kind: 'fix-abandoned',
-      round: record.round,
-      why: error.message,
-    });
+    abandoned = error;
+    settleAbandonedFix(session, {error, record, targets});
   }
 
   return {
+    ...(abandoned === undefined ? {} : {abandoned}),
     after: record.after,
     before,
     heldOut: session.heldOut,

@@ -41,6 +41,7 @@ setup() {
   git -C "$REPO" init -q -b main
   git -C "$REPO" config core.hooksPath .githooks
   cp "$REAL_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
+  cp "$REAL_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
   cp "$REAL_ROOT/.gaia/react-doctor-version" "$REPO/.gaia/"
   cp "$REAL_ROOT/.gaia/scripts/react-doctor-version-lib.sh" "$REPO/.gaia/scripts/"
   cp -R "$REAL_ROOT/.gaia/templates/react-doctor" "$REPO/.gaia/templates/"

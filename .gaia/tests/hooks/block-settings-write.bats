@@ -32,6 +32,7 @@ setup() {
   WRITE_SHAPES=(
     "sed -i 's/a/b/' PATH"
     "sed -i '' 's/a/b/' PATH"
+    "perl -i -pe 's/a/b/' PATH"
     "echo '{}' > PATH"
     "echo '{}' >> PATH"
     "echo x | tee PATH"
@@ -117,6 +118,32 @@ assert_settings_ask() {
   done
 }
 
+@test "write-program sets preset in the environment do not narrow the guard" {
+  local shape
+  export GAIA_WRITE_IN_PLACE_PROGRAMS=zz GAIA_WRITE_INTERPRETER_PROGRAMS=zz GAIA_WRITE_OPERAND_PROGRAMS=zz
+  for shape in "sed -i 's/a/b/' .claude/settings.json" "echo x | tee .claude/settings.json" "perl -i -pe 's/a/b/' .claude/settings.json"; do
+    run_hook_command Bash "$shape"
+    assert_settings_ask || { printf 'did not ask: %s\n' "$shape" >&2; return 1; }
+  done
+}
+
+@test "safe-read functions preset in the environment do not narrow the guard" {
+  local shape
+  # shellcheck disable=SC2034 # the stand-ins fill the results the hook reads
+  {
+    gaia_safe_read_words() { GAIA_SAFE_WORDS=(); }
+    gaia_safe_read_all_words() { GAIA_SAFE_WORDS=(); }
+    gaia_safe_read_fields() { GAIA_SAFE_FIELDS=(); }
+    gaia_safe_read_lines() { GAIA_SAFE_LINES=(); }
+    gaia_safe_read_pipe() { GAIA_SAFE_OUTPUT=''; }
+  }
+  export -f gaia_safe_read_words gaia_safe_read_all_words gaia_safe_read_fields gaia_safe_read_lines gaia_safe_read_pipe
+  for shape in "echo x > .claude/settings.json" "sed -i 's/a/b/' .claude/settings.json" "echo x | tee .claude/settings.json"; do
+    run_hook_command Bash "$shape"
+    assert_settings_ask || { printf 'did not ask: %s\n' "$shape" >&2; return 1; }
+  done
+}
+
 @test "the manifest-write exemption marker does not exempt a settings write" {
   local tool_name
   for tool_name in Bash Monitor; do
@@ -170,20 +197,26 @@ assert_settings_ask() {
 
 # --- fail loud: a missing library refuses rather than failing open ---
 
-@test "a missing library makes the hook exit 2, one per library" {
-  local library scratch json
-  json=$(jq -n --arg command 'echo x > .claude/settings.json' '{tool_name: "Bash", tool_input: {command: $command}}')
-  for library in jq-availability.sh hook-payload.sh bash-write-target.sh; do
-    scratch="$BATS_TEST_TMPDIR/missing-${library%.sh}"
-    mkdir -p "$scratch"
-    cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch/lib"
-    cp "$HOOK_ABSOLUTE_PATH" "$scratch/block-settings-write.sh"
-    rm "$scratch/lib/$library"
-    invoke_hook "$json" "$scratch/block-settings-write.sh"
-    if [ "$status" -ne 2 ] || ! grep -qF -- "cannot load lib/$library" <<<"$output"; then
-      printf 'did not refuse loudly without %s (status %s)\n' "$library" "$status" >&2
-      return 1
-    fi
+# bats test_tags=protected
+@test "a missing library makes each write guard exit 2, naming it" {
+  local row hook_name guarded_path library scratch json
+  for row in \
+    "block-settings-write.sh|.claude/settings.json" \
+    "block-manifest-write.sh|.gaia/manifest.json"; do
+    hook_name=${row%%|*}; guarded_path=${row#*|}
+    json=$(jq -n --arg command "echo x > $guarded_path" '{tool_name: "Bash", tool_input: {command: $command}}')
+    for library in jq-availability.sh hook-payload.sh bash-write-target.sh safe-read.sh write-programs.sh; do
+      scratch="$BATS_TEST_TMPDIR/${hook_name%.sh}-missing-${library%.sh}"
+      mkdir -p "$scratch"
+      cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$scratch/lib"
+      cp "$HOOKS_SOURCE_DIRECTORY/$hook_name" "$scratch/$hook_name"
+      rm "$scratch/lib/$library"
+      invoke_hook "$json" "$scratch/$hook_name"
+      if [ "$status" -ne 2 ] || ! grep -qF -- "cannot load lib/$library" <<<"$output"; then
+        printf '%s did not refuse loudly without %s (status %s): %s\n' "$hook_name" "$library" "$status" "$output" >&2
+        return 1
+      fi
+    done
   done
 }
 

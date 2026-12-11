@@ -128,12 +128,145 @@ export const oracleSection = (oracles: string): string[] => {
   ];
 };
 
+type Interval = {endMs: number; startMs: number};
+
+/** The milliseconds `intervals` cover, each instant counted once. */
+const unionMs = (intervals: readonly Interval[]): number => {
+  let covered = 0;
+  let reachedMs = Number.NEGATIVE_INFINITY;
+
+  for (const {endMs, startMs} of intervals.toSorted(
+    (first, second) => first.startMs - second.startMs
+  )) {
+    if (endMs > reachedMs) {
+      covered += endMs - Math.max(startMs, reachedMs);
+      reachedMs = endMs;
+    }
+  }
+
+  return covered;
+};
+
+/** One row per stage name, its runs summed, in the order each first ran. */
+const stageRows = (
+  summary: AuditSummary
+): {label: string; raisedMs: number; seconds: number}[] => {
+  const byName = new Map<string, {runs: number; totalMs: number}>();
+
+  for (const {endMs, name, startMs} of summary.stageTimings ?? []) {
+    const entry = byName.get(name) ?? {runs: 0, totalMs: 0};
+
+    byName.set(name, {
+      runs: entry.runs + 1,
+      totalMs: entry.totalMs + endMs - startMs,
+    });
+  }
+
+  return [...byName].map(([name, {runs, totalMs}]) => ({
+    label: runs === 1 ? name : `${name} (${runs} runs)`,
+    raisedMs: Math.round(totalMs / 1000) * 1000 - totalMs,
+    seconds: Math.round(totalMs / 1000),
+  }));
+};
+
+// The milliseconds the calls and stages cover together. A call recorded
+// without a start time is counted as running alone.
+const coveredMilliseconds = (summary: AuditSummary): number => {
+  const intervals: Interval[] = (summary.stageTimings ?? []).map(
+    ({endMs, startMs}) => ({endMs, startMs})
+  );
+  let unplaced = 0;
+
+  for (const call of summary.calls) {
+    if (call.startedAtMs === undefined) {
+      unplaced += call.wallSeconds;
+    } else {
+      intervals.push({
+        endMs: call.startedAtMs + call.wallSeconds * 1000,
+        startMs: call.startedAtMs,
+      });
+    }
+  }
+
+  return unionMs(intervals) + unplaced * 1000;
+};
+
+// The time counted twice, as a negative number of seconds. Taken from the
+// unrounded spans: rounding each row alone would invent an overlap between
+// stages that never ran together.
+const overlapSeconds = (summary: AuditSummary): number => {
+  const spans = [
+    ...summary.calls.map(({wallSeconds}) => wallSeconds * 1000),
+    ...(summary.stageTimings ?? []).map(({endMs, startMs}) => endMs - startMs),
+  ];
+  const countedMs = spans.reduce((sum, span) => sum + span, 0);
+
+  return Math.min(
+    0,
+    Math.round((coveredMilliseconds(summary) - countedMs) / 1000)
+  );
+};
+
+type StageRow = ReturnType<typeof stageRows>[number];
+
+// Takes back up to `excess` seconds, one per row, from the rows rounding
+// raised the most, so rounding alone never makes `Other` negative.
+const withoutRoundingExcess = (
+  rows: readonly StageRow[],
+  excess: number
+): StageRow[] => {
+  const lowered = new Set(
+    rows
+      .filter(({raisedMs}) => raisedMs > 0)
+      .toSorted((first, second) => second.raisedMs - first.raisedMs)
+      .slice(0, Math.max(0, excess))
+  );
+
+  return rows.map((row) =>
+    lowered.has(row) ? {...row, seconds: row.seconds - 1} : row
+  );
+};
+
+const signedDuration = (seconds: number): string =>
+  seconds < 0 ? `-${duration(-seconds)}` : duration(seconds);
+
+/**
+ * The cost and time table. It reconciles to the headline time: a row per
+ * model call, a row per stage that makes no model call (even at zero
+ * seconds), then two rows shown only when not zero. Calls that ran in parallel are each shown whole, so
+ * `Parallel overlap` subtracts the time counted twice; `Other` is the wall
+ * time no call or timed stage covers (commits, pushes, setup, publishing).
+ * Stage rows that rounded up give a second back rather than leave `Other`
+ * negative.
+ */
 export const costSection = (summary: AuditSummary): string[] => {
-  const rows = summary.calls.map((call, index) => {
+  const callRows = summary.calls.map((call, index) => {
     const priced = summary.pricedCalls[index];
 
     return `| ${cell(call.label)} | ${cell(modelDisplayName(priced?.model ?? call.model))} | ${money(priced?.costUsd ?? 0)} | ${duration(call.wallSeconds)} |`;
   });
+  const rounded = stageRows(summary);
+  const overlap = overlapSeconds(summary);
+  const uncovered = (stages: readonly StageRow[]): number =>
+    summary.wallSeconds -
+    overlap -
+    summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) -
+    stages.reduce((sum, stage) => sum + stage.seconds, 0);
+  const stages = withoutRoundingExcess(rounded, -uncovered(rounded));
+  // Taken from the rounded rows, so it also absorbs what rounding is left.
+  const other = uncovered(stages);
+  const timeRows = [
+    ...stages,
+    // Unlike a stage that ran, a remainder of zero says nothing.
+    ...[
+      {label: 'Parallel overlap', seconds: overlap},
+      {label: 'Other', seconds: other},
+    ].filter(({seconds}) => seconds !== 0),
+  ].map(
+    ({label, seconds}) =>
+      `| ${cell(label)} | - | ${money(0)} | ${signedDuration(seconds)} |`
+  );
+  const rows = [...callRows, ...timeRows];
 
   return [
     '<details><summary>Cost and time</summary>',

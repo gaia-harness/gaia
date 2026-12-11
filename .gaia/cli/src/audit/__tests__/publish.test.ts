@@ -11,8 +11,8 @@ import {scrubForGitHub, SUMMARY_MARKER} from '../comment.js';
 import {priceCalls} from '../price-calls.js';
 import {upsertSummaryComment} from '../publish-comments.js';
 import {publishVerdict, statusDescription, writeRecord} from '../publish.js';
-import type {AuditRecord} from '../state.js';
-import {recordDirectory} from '../state.js';
+import {recordDirectory} from '../record.js';
+import type {AuditRecord} from '../record.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {

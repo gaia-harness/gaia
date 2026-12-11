@@ -282,7 +282,7 @@ const checkPreflight = (
   }
 
   // An accepted park that ran every stage ends this run with no CI wait, and
-  // it parked without one, so every required check must already have passed.
+  // it may have parked without one, so every required check must already have passed.
   const accept = {base, effects, mainRoot, pr};
   // The recorder diff comes last: git runs only when an accept could end the run.
   const isEndedByAccept =

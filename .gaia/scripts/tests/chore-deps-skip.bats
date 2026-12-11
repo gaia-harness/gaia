@@ -143,6 +143,7 @@ setup_sandbox_repo() {
   mkdir -p "$SANDBOX/.gaia/scripts" "$SANDBOX/.claude/hooks/lib"
   cp "$PREDICATE" "$SANDBOX/.gaia/scripts/chore-deps-skip.sh"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$SANDBOX/.claude/hooks/lib/gaia-packages.sh"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$SANDBOX/.claude/hooks/lib/safe-read.sh"
   write_builtin_descriptor "$SANDBOX"
   git -C "$SANDBOX" init --quiet --initial-branch=main
   git -C "$SANDBOX" config user.email "test@example.com"
@@ -286,6 +287,7 @@ make_sandbox() {
   mkdir -p "$SANDBOX/.gaia/scripts" "$SANDBOX/.claude/hooks/lib"
   cp "$PREDICATE" "$SANDBOX/.gaia/scripts/"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$SANDBOX/.claude/hooks/lib/"
+  cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$SANDBOX/.claude/hooks/lib/"
   SANDBOX_PREDICATE="$SANDBOX/.gaia/scripts/chore-deps-skip.sh"
 }
 

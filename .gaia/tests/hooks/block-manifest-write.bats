@@ -7,8 +7,13 @@
 # MultiEdit, no exemption) and through common Bash write vectors (output
 # redirects, tee, sed -i, sponge, cp/mv as destination), while allowing reads
 # and the two legitimate Bash writers that prepend the GAIA_MANIFEST_WRITE=
-# exemption marker. The guard is best-effort, not airtight: it always exits 0,
-# carrying the allow/deny decision in stdout JSON.
+# exemption marker. The guard is best-effort, not airtight. It carries the
+# allow/deny decision in stdout JSON with exit 0, and exits 2 when a library it
+# needs does not load, the payload cannot be read, or jq is missing and the
+# payload names manifest.json.
+#
+# The Bash cases read through safe-read.sh and write-programs.sh, named so a
+# change to one of them selects this suite.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
@@ -95,6 +100,7 @@ run_hook_bash() {
     'cat frag >> .gaia/manifest.json'
     "sed -i '' 's/a/b/' .gaia/manifest.json"
     "sed -i 's/a/b/' .gaia/manifest.json"
+    "perl -i -pe 's/a/b/' .gaia/manifest.json"
     'cp /tmp/x.json .gaia/manifest.json'
     'mv /tmp/x.json .gaia/manifest.json'
     'tee .gaia/manifest.json'
