@@ -147,12 +147,15 @@ for line in ${lines[@]+"${lines[@]}"}; do
   # A `<<` inside `((...))` is a shift, not an opener: drop from the first `((`
   # through the last `))`. Two matches and two slices, since bash 3.2's
   # `${line//...}` grows faster than the square of a line holding many `(`.
+  # Neither match is an unanchored `\(\(.*\)\)`: glibc retries that from every
+  # `((`, so a long line of `(` with no `))` costs minutes on Linux.
   opener_line=$line
-  if [[ "$line" =~ \(\(.*\)\) ]]; then
-    [[ "$line" =~ \(\(.*$ ]]
-    opener_line=${line:0:${#line}-${#BASH_REMATCH[0]}}
-    [[ "$line" =~ ^.*\)\) ]]
-    opener_line+=${line:${#BASH_REMATCH[0]}}
+  if [[ "$line" =~ \(\(.*$ ]]; then
+    from_first_opener=${BASH_REMATCH[0]}
+    if [[ "${from_first_opener:2}" =~ ^.*\)\) ]]; then
+      after_last_closer=$((${#line} - ${#from_first_opener} + 2 + ${#BASH_REMATCH[0]}))
+      opener_line=${line:0:${#line}-${#from_first_opener}}${line:after_last_closer}
+    fi
   fi
   if [[ "$opener_line" =~ $heredoc_pattern ]]; then
     heredoc_delimiter=${BASH_REMATCH[3]}

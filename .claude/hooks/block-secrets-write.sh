@@ -166,12 +166,14 @@ single_quoted_pattern="^'(.*)'\$"
 
 # Strip surrounding whitespace, then one matched pair of surrounding quotes,
 # into trimmed_value. A pattern that cannot match leaves the text as it was,
-# never empty, since an empty value is allowed.
+# never empty, since an empty value is allowed. Each regex sits behind a glob
+# it cannot match without: bash compiles a regex on every `=~`, and over tens of
+# thousands of lines those compiles outrun the hook timeout on Linux.
 trim_value() {
   trimmed_value=$1
-  if [[ "$trimmed_value" =~ $surrounding_space_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
-  if [[ "$trimmed_value" =~ $double_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
-  if [[ "$trimmed_value" =~ $single_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
+  if [[ "$trimmed_value" == [[:space:]]* || "$trimmed_value" == *[[:space:]] ]] && [[ "$trimmed_value" =~ $surrounding_space_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
+  if [[ "$trimmed_value" == \"*\" ]] && [[ "$trimmed_value" =~ $double_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
+  if [[ "$trimmed_value" == \'*\' ]] && [[ "$trimmed_value" =~ $single_quoted_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
 }
 
 # secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
@@ -185,8 +187,11 @@ secret_shaped_pattern=''
 for pair_offset in 0 1 2 3 4 5 6 7 8 9 10 11; do
   secret_shaped_pattern+="${secret_shaped_pattern:+|}[A-Za-z0-9]{$pair_offset}([0-9][A-Za-z]|[A-Za-z][0-9])[A-Za-z0-9]{$((11 - pair_offset))}"
 done
+# The bare pair first: that small pattern compiles in a fraction of the time
+# the full one does, and most text holds no letter next to a digit.
+letter_digit_pair_pattern='[0-9][A-Za-z]|[A-Za-z][0-9]'
 secret_shaped() {
-  [[ "$1" =~ $secret_shaped_pattern ]]
+  [[ "$1" =~ $letter_digit_pair_pattern ]] && [[ "$1" =~ $secret_shaped_pattern ]]
 }
 
 # The placeholder shapes match case-insensitively, by nocasematch switched on
