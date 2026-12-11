@@ -1285,13 +1285,25 @@ merge_log_lines() {
       mgf_run_merge 'gh pr merge 12 --squash' "$hook"
     fi
     assert_denied || { failures="$failures"$'\n'"no deny with a working jq: $row"; continue; }
+    # The deny must come from the site the row names, not an earlier one.
+    case "$row" in
+      verb-arming) fragment='verb-arming.sh' ;;
+      sibling-missing) fragment='cannot load the gate sibling' ;;
+      library-missing) fragment='cannot load' ;;
+      unattended-autonomy-library) fragment='autonomy-lib.sh' ;;
+      unattended-may-merge-false) fragment='only a human merges this PR' ;;
+      unattended-no-temporary-file) fragment='cannot create a temporary file' ;;
+      unattended-log-append) fragment='cannot append it to the decision log' ;;
+      fork) fragment='comes from a fork' ;;
+    esac
+    reason | grep -qF -- "$fragment" || { failures="$failures"$'\n'"control deny is not the '$fragment' site: $row"; continue; }
 
     if [ "$row" = unattended-no-temporary-file ]; then
       PATH="$stub:$PATH" TMPDIR="$BATS_TEST_TMPDIR/no-such-directory" mgf_run_merge 'gh pr merge 12 --squash' "$hook"
     else
       PATH="$stub:$PATH" mgf_run_merge 'gh pr merge 12 --squash' "$hook"
     fi
-    [ "$status" -eq 2 ] && grep -qF 'BLOCKED' <<<"$stderr" ||
+    [ "$status" -eq 2 ] && grep -qF 'BLOCKED' <<<"$stderr" && grep -qF -- "$fragment" <<<"$stderr" ||
       failures="$failures"$'\n'"status $status stderr $stderr: $row"
   done
 

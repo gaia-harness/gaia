@@ -280,7 +280,10 @@ _gaia_ro_redirect_operand() {
 
 # Strip leading NAME=value assignments, reserved words and redirections so the
 # real command word is exposed: `! cat x` and `then printenv` run the command
-# behind the word. The caller sources lib/git-segments.sh for that strip.
+# behind the word. The strip loads lib/git-segments.sh itself and refuses with
+# exit 2 when it cannot; that refusal stops the hook only through the in-shell
+# `_set` and `_collect` forms, since inside `$(...)` the exit ends a subshell and
+# the caller reads empty output.
 gaia_reader_strip_env_prefix() {
   gaia_reader_strip_env_prefix_set "$1"
   printf '%s' "$GAIA_READER_STRIPPED"
@@ -288,11 +291,15 @@ gaia_reader_strip_env_prefix() {
 
 # The same into GAIA_READER_STRIPPED, without a fork.
 gaia_reader_strip_env_prefix_set() {
-  local rest library_directory="${BASH_SOURCE[0]%/*}"
+  local rest errexit_was_on library_directory="${BASH_SOURCE[0]%/*}"
   [ "$library_directory" != "${BASH_SOURCE[0]}" ] || library_directory=.
   if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
+    # A broken library must not abort the caller mid-source under its errexit.
+    case $- in *e*) errexit_was_on=1 ;; *) errexit_was_on=0 ;; esac
+    set +e
     # shellcheck source=/dev/null
     [ -f "$library_directory/git-segments.sh" ] && . "$library_directory/git-segments.sh" 2>/dev/null
+    [ "$errexit_was_on" -eq 1 ] && set -e
   fi
   if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
     # Exit 2, not a status: any other non-zero exit lets the read through.

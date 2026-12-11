@@ -427,8 +427,9 @@ main() {
   # space that already precedes a normal continuation's backslash is what keeps
   # the token boundary in the idiomatic case, so nothing is lost here.
   # The library is needed only for a continuation strip and for an rm segment,
-  # so it loads at those two points: a missing one must not refuse every Bash
-  # call, only the calls it would have decided.
+  # so it loads at those two points: a missing one refuses a call holding a
+  # backslash-newline continuation (rm or not) and a call with an rm segment,
+  # and no other.
   require_git_segments() {
     type gaia_delete_matches_set >/dev/null 2>&1 && return 0
     set +e

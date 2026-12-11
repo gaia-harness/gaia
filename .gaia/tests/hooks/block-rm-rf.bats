@@ -1131,8 +1131,9 @@ run_staged_rmrf() {
     done
   done
 
-  # A call with no rm segment never needs the library, so its absence must not
-  # refuse every Bash call.
+  # A call with no rm segment and no continuation never needs the library, so
+  # its absence must not refuse every Bash call; a continuation is refused too,
+  # since the strip that joins it needs the library.
   rm -f "$STAGED_ROOT/.claude/hooks/lib/git-segments.sh"
   run_staged_rmrf 'git status' "$BASH"
   check_rm_verdict "git-segments.sh absent: a call with no rm is still allowed" allow || failed=1

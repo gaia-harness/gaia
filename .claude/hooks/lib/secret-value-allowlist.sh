@@ -2,10 +2,10 @@
 # Value judgement for the dotenv-style assignment rule of block-secrets-write.sh.
 #
 # Sourced by that hook; defines functions and patterns, building one pattern
-# string at source time and leaving no variable behind. Bash 3.2 compatible. Everything here matches in bash, and
-# after_equals and trim_value return through a variable: a command
-# substitution, grep or sed per line adds processes, and a hook that outruns
-# its timeout does not block.
+# string at source time and leaving no loop variable behind. Bash 3.2
+# compatible. Everything here matches in bash, and after_equals and trim_value
+# return through a variable: a command substitution, grep or sed per line adds
+# processes, and a hook that outruns its timeout does not block.
 
 [ -n "${GAIA_SECRET_VALUE_ALLOWLIST_SH:-}" ] && return 0
 GAIA_SECRET_VALUE_ALLOWLIST_SH=1

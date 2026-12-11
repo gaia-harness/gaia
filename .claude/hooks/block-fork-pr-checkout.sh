@@ -23,6 +23,9 @@
 #     and a `cd` is not modelled. A `-R`/`--repo` anywhere in the call, before
 #     or after the target, is denied outright, and so is a pull-request URL
 #     naming a repository other than the working directory's.
+#   - A verb or refspec split by quotes or backslashes when jq is absent: the
+#     jq-availability check binds the literal words only, so the guard allows
+#     those spellings there. Quote-split spellings are denied with jq present.
 # The fail direction for a `gh pr checkout` whose target is not a number or a
 # pull-request URL is deny, with the by-number spelling named. A call naming
 # more distinct pull requests than the hook asks gh about is denied too.
@@ -37,11 +40,12 @@ IFS= read -r -d '' input || :
 # library load or jq spawn. `pull` rather than `pull/` because the payload is
 # JSON, which may escape the slash.
 #
-# Bash deletes quote and backslash bytes before gh or git sees a word, so
-# `che\ckout` and `che""ckout` are `checkout`. The words are matched with those
-# bytes allowed between letters, by regex rather than a strip of them, which
-# grows with matches times length on bash 3.2.
-_skippable="[\\\"'"$'\n'"]*"
+# Bash deletes quote, backslash and `$''` bytes before gh or git sees a word, so
+# `che\ckout`, `che""ckout` and `che$''ckout` are `checkout`. The words are
+# matched with those bytes allowed between letters, by regex rather than a strip
+# of them, which grows with matches times length on bash 3.2. The payload is
+# JSON, so a continuation newline inside a word arrives as the two bytes `\n`.
+_skippable='(\\n|[\\"'"'"'$])*'
 _checkout_word="c${_skippable}h${_skippable}e${_skippable}c${_skippable}k${_skippable}o${_skippable}u${_skippable}t"
 _pull_word="p${_skippable}u${_skippable}l${_skippable}l"
 if ! [[ "$input" =~ $_checkout_word ]] && ! [[ "$input" =~ $_pull_word ]]; then
@@ -83,25 +87,21 @@ command_line=""
 # shellcheck source=lib/git-segments.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
 # The flags and the target are read with backslashes removed, as bash does
-# before gh sees a word: `gh \-R other/repo pr checkout 12` is `gh -R other/repo
-# pr checkout 12`, and read raw it neither arms the guard nor shows its flag.
-# The raw text stays too, because the arming library reads backslashes to track
-# quotes and to join a continuation line: stripped first, `echo \"; gh pr
-# checkout 12; echo \"` reads as one quoted string. A call arms when either
-# reading arms it. A library that did not load is denied for further down, once
-# the call is armed.
+# before gh sees a word (`gh \-R other/repo pr checkout 12`). The raw text stays
+# too, because the arming library reads backslashes to track quotes and to join
+# a continuation line: a call arms when either reading arms it. A library that
+# did not load is denied for further down, once the call is armed.
 raw_command_line=$command_line
-# An escaped-backslash pair goes first, so only a backslash-newline that is a
-# real continuation (bash deletes it whole) is deleted next: in `\\<newline>`
-# the newline separates two commands and stays.
+# An escaped-backslash pair goes first, so only a real continuation
+# (backslash-newline) is deleted next: in `\\<newline>` the newline stays.
 if type gaia_delete_matches_set >/dev/null 2>&1; then
   gaia_delete_matches_set "$command_line" $'\\\\\\\\'
   gaia_delete_matches_set "$GAIA_DELETE_RESULT" $'\\\\\n'
   gaia_delete_matches_set "$GAIA_DELETE_RESULT" '[\\]'
   command_line=$GAIA_DELETE_RESULT
 else
-  # The same strip by expansion, slower on bash 3.2: a call it arms is denied
-  # below for the missing library, and one split by a continuation must arm.
+  # The same strip by expansion: a call it arms is denied below for the missing
+  # library, and one split by a continuation must arm.
   escaped_backslash=$'\\\\'
   continuation=$'\\\n'
   command_line=${command_line//"$escaped_backslash"/}
@@ -113,10 +113,9 @@ checkout_fragment='gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]|$)'
 fetch_fragment='git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+fetch([[:space:]]|$)'
 pull_reference_pattern='pull/[0-9]+/(head|merge)'
 
-# Arming. With the shared decision loaded, a verb only cited in data (a heredoc
-# body, a commit message) does not arm. Without it the raw match decides, which
-# over-arms: a library that cannot load must deny an armed call rather than let
-# it through, and the raw match is the widest reading available.
+# Arming. With the shared decision loaded, a verb only cited in data does not
+# arm. Without it the raw match decides, which over-arms: a library that cannot
+# load must deny an armed call, and the raw match is the widest reading.
 verb_arming_loaded=0
 if [ -n "$_library_directory" ] && [ -f "$_library_directory/verb-arming.sh" ]; then
   # shellcheck source=lib/verb-arming.sh
@@ -144,38 +143,38 @@ else
   [[ "$command_line" =~ $fetch_fragment || "$raw_command_line" =~ $fetch_fragment ]] && [[ "$command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
 fi
 
-# A verb split by empty quotes (`che""ckout`) is the verb once bash has removed
-# them, and neither reading above shows it. The quote-free text is a last
-# reading, adopted only when it arms; over-arming a quoted mention costs one gh
-# lookup, never a missed checkout.
-if [ "$checkout_armed" -eq 0 ] && [ "$fetch_armed" -eq 0 ]; then
-  gaia_delete_matches_set "$command_line" "[\"']"
-  unquoted_command_line=$GAIA_DELETE_RESULT
-  if [ "$unquoted_command_line" != "$command_line" ]; then
-    if [ "$verb_arming_loaded" -eq 1 ]; then
-      gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$unquoted_command_line" && checkout_armed=1
-      gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$unquoted_command_line" &&
-        [[ "$unquoted_command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
-    else
-      [[ "$unquoted_command_line" =~ $checkout_fragment ]] && checkout_armed=1
-      [[ "$unquoted_command_line" =~ $fetch_fragment ]] &&
-        [[ "$unquoted_command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
+# A verb or refspec split by quotes (`che""ckout`, `pu"l"l/34/head`) is the word
+# once bash has removed them, and neither reading above shows it. The quote-free
+# text (also minus a `$` before a quote) is a further reading for each verb the
+# literal readings did not arm, and every read below uses it, so a split
+# occurrence beside a literal one is read too. It over-arms quoted prose that
+# cites a checkout: that costs a gh lookup, and a denial when the number is a
+# fork or gh cannot answer. The walk runs only when a regex finds the verb
+# there, so a long quoted message that does not hold one costs one strip.
+unquoted_command_line=$command_line
+if [[ "$command_line" == *[\"\']* ]]; then
+  if type gaia_delete_matches_set >/dev/null 2>&1; then
+    gaia_delete_matches_set "$command_line" "[\"'\$]"
+    unquoted_command_line=$GAIA_DELETE_RESULT
+  else
+    unquoted_command_line=${command_line//[\"\'\$]/}
+  fi
+  if [ "$checkout_armed" -eq 0 ] && [[ "$unquoted_command_line" =~ $checkout_fragment ]]; then
+    if [ "$verb_arming_loaded" -ne 1 ] ||
+      gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$unquoted_command_line"; then
+      checkout_armed=1
     fi
-    if [ "$checkout_armed" -eq 1 ] || [ "$fetch_armed" -eq 1 ]; then
-      command_line=$unquoted_command_line
+  fi
+  if [ "$fetch_armed" -eq 0 ] && [[ "$unquoted_command_line" =~ $fetch_fragment ]] &&
+    [[ "$unquoted_command_line" =~ $pull_reference_pattern ]]; then
+    if [ "$verb_arming_loaded" -ne 1 ] ||
+      gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$unquoted_command_line"; then
+      fetch_armed=1
     fi
   fi
 fi
 [ "$checkout_armed" -eq 1 ] || [ "$fetch_armed" -eq 1 ] || exit 0
-
-# The arming library reads through quotes, but the target and refspec reads
-# below match the text literally, so an armed call whose verb or refspec is
-# split by quotes is read from the quote-free text.
-if { [ "$checkout_armed" -eq 1 ] && ! [[ "$command_line" =~ gh[[:space:]]+pr[[:space:]]+checkout ]]; } ||
-  { [ "$fetch_armed" -eq 1 ] && ! [[ "$command_line" =~ $pull_reference_pattern ]]; }; then
-  gaia_delete_matches_set "$command_line" "[\"']"
-  command_line=$GAIA_DELETE_RESULT
-fi
+command_line=$unquoted_command_line
 
 if [ "$verb_arming_loaded" -ne 1 ]; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/verb-arming.sh, so it cannot tell whether this call checks out a pull request. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
@@ -190,23 +189,18 @@ fi
 if [ "$cross_repo_loaded" -ne 1 ]; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/cross-repo-refusal.sh, so it cannot tell whether this pull request comes from a fork. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
 fi
-# shellcheck source=lib/git-segments.sh
-[ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
 if ! type gaia_delete_matches_set >/dev/null 2>&1; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/git-segments.sh, so it cannot read this call's target. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
 fi
 
-# Every read below matches and splits in the shell: a grep that fails, a heredoc
-# whose temp file bash 3.2 cannot write and a substitution that cannot fork each
-# hand a loop nothing, which would allow the checkout.
+# Every read below matches and splits in the shell: a failing grep or a
+# substitution that cannot fork would hand a loop nothing and allow the checkout.
 
 # gaia_matches <pattern> <text>: set GAIA_MATCHES to every non-overlapping match,
 # line by line, as `grep -oE` lists them. The pattern must not end in a
-# quantifier or an optional group: it is grouped beside a trailing `(.*)`, and
-# which group takes the shared text then depends on the regex library.
-# Each match copies the remainder, so the cost grows with matches times length;
-# the walk stops past `maximum_matches` and sets GAIA_MATCHES_OVERFLOW, which a
-# caller reads as a call too large to check, and denies.
+# quantifier or an optional group: it is grouped beside a trailing `(.*)`.
+# Each match copies the remainder, so the walk stops past `maximum_matches` and
+# sets GAIA_MATCHES_OVERFLOW, which a caller reads as too large to check: deny.
 maximum_matches=64
 gaia_matches() {
   # The last group takes what follows the match. Stripping the match off with

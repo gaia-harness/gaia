@@ -282,6 +282,8 @@ EOF
     'gh pr checkout 12'
     'git fetch origin pull/12/head:pr-12'
     $'echo x; gh pr \\\ncheckout 12'
+    'gh pr "checkout" 12'
+    'gh pr che""ckout 12'
   )
   mkdir -p "$scratch_hooks"
   cp -R "$REPO_ROOT/.claude/hooks/." "$scratch_hooks/"
@@ -313,6 +315,13 @@ EOF
 
   echo "armed calls not denied:$failures"
   [ -z "$failures" ] || return 1
+
+  # A call that names neither verb is allowed cleanly without the library.
+  for command_text in 'git checkout main' 'git pull' 'git commit -m "tidy"'; do
+    run_guard "$command_text" "$scratch_hooks/block-fork-pr-checkout.sh"
+    [ "$status" -eq 0 ] || { echo "unarmed call, status $status: $command_text: $output"; return 1; }
+    [ -z "$output" ] || { echo "unarmed call printed: $command_text: $output"; return 1; }
+  done
 }
 
 @test "the guard is registered under PreToolUse for Bash in the rooted command form" {
@@ -385,6 +394,20 @@ EOF
     'gh pr che""ckout 34'
     "gh pr che''ckout 34"
     'git fetch origin pu\ll/34/head'
+    $'gh pr che\\\nckout 34'
+    $'git fetch origin pu\\\nll/34/head'
+    "gh pr che\$''ckout 34"
+    'gh pr "checkout" 34'
+    'gh pr checkout 12 && gh pr che""ckout 34'
+    'gh pr checkout 12; gh pr "checkout" 34'
+    'git fetch origin pull/12/head pu""ll/34/head:x'
+    'gh pr checkout 12 && git fetch origin pu""ll/34/head:pr34'
+    'git fetch origin pull/12/head && gh pr che'"''"'ckout 34'
+    'gh pr checkout 12 && gh pr che\ckout 34'
+    'git fetch origin pull/12/head:pr-12 && git fetch origin pu\ll/34/head:pr-34'
+    $'gh pr checkout 12 && gh pr che\\\nckout 34'
+    $'gh pr checkout 12; git fetch origin pu\\\nll/34/head:pr-34'
+    "gh pr checkout 12 && gh pr che\$''ckout 34"
   )
   for command_text in "${rows[@]}"; do
     echo "case: $command_text"
@@ -399,7 +422,9 @@ EOF
 # bats test_tags=protected
 @test "a call naming more than 64 checkouts or pull refs is denied unread" {
   local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
-  local started elapsed row
+  local row
+  # The CPU limit below, well under the hook timeout, bounds the work; a
+  # wall-clock bound would flake under a parallel runner.
   local rows=(
     'checkout 12 65'
     'checkout 34 17000'
@@ -416,16 +441,13 @@ EOF
     }' >"$command_file"
     jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
 
-    started=$SECONDS
     run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \
       "$BATS_TEST_TMPDIR" "$HOOK" "$payload_file"
-    elapsed=$((SECONDS - started))
 
-    echo "status $status after ${elapsed}s: $output"
+    echo "status $status: $output"
     assert_denied_by_json
     assert_reason_has 'more than 64 times'
     [ ! -s "$GH_LOG" ] || return 1
-    [ "$elapsed" -lt 60 ] || return 1
   done
 }
 
