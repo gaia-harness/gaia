@@ -1662,6 +1662,9 @@ describe('wiki chain', () => {
       Array.of<{
         headRead: SpawnSyncReturns<string>;
         isQueued: boolean;
+        // What every head read answers once the stamp is posted on the head the
+        // stamp step verified.
+        laterHead?: string;
         name: string;
       }>(
         {
@@ -1683,23 +1686,40 @@ describe('wiki chain', () => {
           headRead: okResult('  \n'),
           isQueued: false,
           name: 'a head read that prints only whitespace',
+        },
+        {
+          headRead: okResult(`${HEAD_SHA}\n`),
+          isQueued: true,
+          laterHead: 'c'.repeat(40),
+          name: 'a head that moves after the stamp step verified it',
         }
       )
     )(
-      'auto-merge is queued only bound to the pushed head, never unbound: $name',
-      ({headRead, isQueued}) => {
+      'auto-merge is queued only bound to the head the stamp step verified, never unbound or to a later one: $name',
+      ({headRead, isQueued, laterHead}) => {
         sandbox = setupSandbox();
         const recorded: RecordedCall[] = [];
         const inner = finishRunner(recorded);
 
         const runner: CommandRunner = (command, args, spawnOptions) => {
+          const hasMoved =
+            laterHead !== undefined && statusCalls(recorded).length > 0;
+
           if (command === 'git' && args.join(' ') === 'rev-parse HEAD') {
             recorded.push({args: [...args], command});
 
-            return headRead;
+            return hasMoved ? okResult(`${laterHead}\n`) : headRead;
           }
 
-          return inner(command, args, spawnOptions);
+          const result = inner(command, args, spawnOptions);
+
+          return (
+              hasMoved &&
+                command === 'gh' &&
+                args.some((token) => token.includes('headRefOid'))
+            ) ?
+              prRecord(['wiki/log.md'], laterHead)
+            : result;
         };
 
         const exit = finishLanding(sandbox.root, runner);
@@ -1718,6 +1738,9 @@ describe('wiki chain', () => {
         }
 
         expect(exit === 0).toBe(isQueued);
+        // The stamp posts on exactly the lands that queue, so a moved head is
+        // really reached after verification.
+        expect(statusCalls(recorded)).toHaveLength(Number(isQueued));
         expect(merges).toHaveLength(Number(isQueued));
         expect(stdio.errors.join('').includes('auto-merge is not queued')).toBe(
           !isQueued
@@ -1728,12 +1751,16 @@ describe('wiki chain', () => {
     test.each(
       Array.of<{
         errors: string[];
+        // 1 is a refusal a person acts on; 2 is a git or gh call that could
+        // not answer.
+        exitCode: number;
         name: string;
         options: Parameters<typeof finishRunner>[1];
         statusCallCount: number;
       }>(
         {
           errors: ['outside wiki/'],
+          exitCode: 1,
           name: 'a pull request path outside wiki/ posts nothing and queues no merge',
           options: {
             record: prRecord(['wiki/log.md', 'app/ahead-of-origin.ts']),
@@ -1742,24 +1769,32 @@ describe('wiki chain', () => {
         },
         {
           errors: ['not the commit this checkout'],
+          exitCode: 1,
           name: 'a pull request head that is not the local HEAD posts nothing and queues no merge',
           options: {record: prRecord(['wiki/log.md'], 'e'.repeat(40))},
           statusCallCount: 0,
         },
         {
           errors: ['could not read the pull request'],
+          exitCode: 2,
           name: 'a pull request record that cannot be read posts nothing and queues no merge',
           options: {record: failResult(1, 'HTTP 502')},
           statusCallCount: 0,
         },
         {
-          errors: ['audited'],
+          errors: [
+            'audited',
+            'stays an open draft PR',
+            `gh pr ready ${BRANCH}`,
+          ],
+          exitCode: 1,
           name: 'a labeled path class refuses the post, names the label, and queues no merge',
           options: {resolver: okResult('audited\n')},
           statusCallCount: 0,
         },
         {
-          errors: ['audited'],
+          errors: ['audited', 'stays an open PR'],
+          exitCode: 1,
           name: 'a pull request opened ready whose stamp is refused queues no merge',
           options: {
             draftState: okResult('false\n'),
@@ -1770,42 +1805,49 @@ describe('wiki chain', () => {
         },
         {
           errors: ['could not answer'],
+          exitCode: 2,
           name: 'a resolver that cannot answer refuses the post and queues no merge',
           options: {resolver: failResult(2, 'no path classes')},
           statusCallCount: 0,
         },
         {
           errors: ['HTTP 403', 'PR Merge Workflow'],
+          exitCode: 2,
           name: 'a failing status POST queues no merge and names the manual path',
           options: {post: failResult(1, 'HTTP 403')},
           statusCallCount: 1,
         },
         {
           errors: ['not JSON'],
+          exitCode: 2,
           name: 'a pull request record that is not JSON queues no merge',
           options: {record: okResult('<html>')},
           statusCallCount: 0,
         },
         {
           errors: ['malformed'],
+          exitCode: 2,
           name: 'a pull request record missing its fields queues no merge',
           options: {record: okResult('{}')},
           statusCallCount: 0,
         },
         {
           errors: ['outside wiki/'],
+          exitCode: 1,
           name: 'a pull request listing no files queues no merge',
           options: {record: prRecord([])},
           statusCallCount: 0,
         },
         {
           errors: ['could not resolve the head commit'],
+          exitCode: 2,
           name: 'a head commit that cannot be read queues no merge',
           options: {head: failResult(128, 'fatal: ambiguous argument HEAD')},
           statusCallCount: 0,
         },
         {
           errors: ['not a branch name'],
+          exitCode: 1,
           name: 'a base name that reads as an option queues no merge',
           options: {
             record: okResult(
@@ -1820,24 +1862,28 @@ describe('wiki chain', () => {
         },
         {
           errors: ['could not fetch origin/main'],
+          exitCode: 2,
           name: 'a base that cannot be fetched queues no merge',
           options: {fetch: failResult(128, 'fatal: unable to access')},
           statusCallCount: 0,
         },
         {
           errors: ['already carries GAIA-Audit failure'],
+          exitCode: 1,
           name: 'a head already carrying a non-success GAIA-Audit queues no merge',
           options: {lookup: okResult('failure\n')},
           statusCallCount: 0,
         },
         {
           errors: ["could not read the head's statuses"],
+          exitCode: 2,
           name: 'a status lookup that fails queues no merge',
           options: {lookup: failResult(1, 'HTTP 502')},
           statusCallCount: 0,
         },
         {
-          errors: ['draft flip failed'],
+          errors: ['draft flip failed', 'stays an open draft PR'],
+          exitCode: 1,
           name: 'a ready flip that fails after the stamp posts queues no merge',
           options: {ready: failResult(1, 'GraphQL: forbidden')},
           statusCallCount: 1,
@@ -1845,7 +1891,7 @@ describe('wiki chain', () => {
       ).map((row) => [row.name, row] as const)
     )(
       'a refused or failed stamp queues no auto-merge: %s',
-      (_name, {errors, options, statusCallCount}) => {
+      (_name, {errors, exitCode, options, statusCallCount}) => {
         sandbox = setupSandbox();
         const recorded: RecordedCall[] = [];
 
@@ -1853,7 +1899,7 @@ describe('wiki chain', () => {
           sandbox.root,
           finishRunner(recorded, options)
         );
-        expect(exit).toBe(1);
+        expect(exit).toBe(exitCode);
         expect(statusCalls(recorded)).toHaveLength(statusCallCount);
         expect(mergeCalls(recorded)).toHaveLength(0);
         expect(stdio.errors.join('')).toContain('auto-merge is not queued');

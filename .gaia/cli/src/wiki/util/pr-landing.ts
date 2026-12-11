@@ -2,11 +2,13 @@ import type {SpawnSyncReturns} from 'node:child_process';
 import {EXIT_CODES} from '../../exit.js';
 import type {CommandRunner} from './branch.js';
 import {
+  isOpenedReady,
   passthroughFailure as passthroughFailureWithPrefix,
   postOutOfScopeStamp,
   commandSucceeded as stepOk,
   UNEXPECTED_EXIT,
 } from './land.js';
+import type {OutOfScopeStampOptions, OutOfScopeStampResult} from './land.js';
 import {checkPullRequestReview, findOpenPullRequest} from './pr-review-gate.js';
 
 /** A pull request `gh pr create` printed, parsed from its URL. */
@@ -97,6 +99,29 @@ const openPullRequest = (
   const readyArgs = createArgs(false);
 
   return {args: readyArgs, result: runner('gh', readyArgs, {cwd: repoRoot})};
+};
+
+/** Print the stop line for a stamp that was not `ready`; return the exit code. */
+const reportUnqueued = (
+  state: Exclude<OutOfScopeStampResult['state'], 'ready'>,
+  options: OutOfScopeStampOptions
+): number => {
+  const {branch} = options;
+  // A failed flip leaves a draft and already printed the `gh pr ready` command.
+  const isFlipFailed = state === 'flip-failed';
+  const isReady = !isFlipFailed && isOpenedReady(options);
+  const nextStep =
+    isReady || isFlipFailed ? '' : (
+      `; mark it ready before merging: gh pr ready ${branch}`
+    );
+
+  process.stderr.write(
+    `chain finish: ${branch} stays an open ${isReady ? 'PR' : 'draft PR'} and auto-merge is not queued${nextStep}\n`
+  );
+
+  return state === 'unavailable' ? UNEXPECTED_EXIT : (
+      EXIT_CODES.UNKNOWN_SUBCOMMAND
+    );
 };
 
 export type QueueAutoMergeResult = {
@@ -210,29 +235,21 @@ export const queueAutoMerge = (
     runner,
   });
 
-  if (stamp !== 'ready') {
-    process.stderr.write(
-      `chain finish: ${branch} stays an open ${stamp === 'flip-failed' ? 'draft PR' : 'PR'} and auto-merge is not queued\n`
-    );
-
-    return {failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND};
+  if (stamp.state !== 'ready') {
+    return {
+      failureCode: reportUnqueued(stamp.state, {
+        branch,
+        cwd: repoRoot,
+        prefix: 'chain finish',
+        runner,
+      }),
+    };
   }
 
-  // Bound to the pushed head the stamp classified: auto-merge lands whatever
+  // Bound to the head the stamp step classified: auto-merge lands whatever
   // head the PR holds when its checks pass, so a later push to the branch
   // would otherwise merge a head nothing classified wherever GAIA-Audit is
-  // not a required context. No readable head means no unbound merge.
-  const head = runner('git', ['rev-parse', 'HEAD'], {cwd: repoRoot});
-  const headSha = stepOk(head) ? safeOutput(head.stdout).trim() : '';
-
-  if (headSha === '') {
-    process.stderr.write(
-      `chain finish: could not read the head commit of ${branch}; auto-merge is not queued\n`
-    );
-
-    return {failureCode: UNEXPECTED_EXIT};
-  }
-
+  // not a required context.
   const mergeArgs = [
     'pr',
     'merge',
@@ -240,7 +257,7 @@ export const queueAutoMerge = (
     '--auto',
     '--delete-branch',
     '--match-head-commit',
-    headSha,
+    stamp.headSha,
   ];
   const merge = runner('gh', mergeArgs, {cwd: repoRoot});
 

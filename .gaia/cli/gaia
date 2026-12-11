@@ -59790,6 +59790,15 @@ var readPullRequestRecord = (options) => {
   const record2 = PullRequestRecordSchema.safeParse(parsed);
   return record2.success ? { record: record2.data } : { reason: "the pull request record is malformed" };
 };
+var isOpenedReady = (options) => {
+  const { branch, cwd, runner } = options;
+  const draftState = runner(
+    "gh",
+    ["pr", "view", branch, "--json", "isDraft", "--jq", ".isDraft"],
+    { cwd }
+  );
+  return commandSucceeded(draftState) && safeOutput2(draftState.stdout).trim() === "false";
+};
 var stampUncarriedHead = (options, headSha2) => {
   const { cwd, runner } = options;
   const current = runner(
@@ -59805,16 +59814,16 @@ var stampUncarriedHead = (options, headSha2) => {
   );
   if (!commandSucceeded(current)) {
     return {
-      isVerdictHeld: true,
-      reason: `could not read the head's statuses (${failureDetail(current)})`
+      reason: `could not read the head's statuses (${failureDetail(current)})`,
+      state: "unavailable"
     };
   }
   const currentState = safeOutput2(current.stdout).trim();
   if (currentState === "success") return void 0;
   if (currentState !== "") {
     return {
-      isVerdictHeld: true,
-      reason: `the head already carries GAIA-Audit ${currentState}`
+      reason: `the head already carries GAIA-Audit ${currentState}`,
+      state: "refused"
     };
   }
   const post = runner(
@@ -59834,28 +59843,30 @@ var stampUncarriedHead = (options, headSha2) => {
     { cwd }
   );
   return commandSucceeded(post) ? void 0 : {
-    isVerdictHeld: false,
-    reason: `the status POST failed (${failureDetail(post)})`
+    reason: `the status POST failed (${failureDetail(post)})`,
+    state: "unavailable"
   };
 };
 var postOutOfScopeStamp = (options) => {
   const { branch, cwd, prefix, runner } = options;
-  const refusePost = (reason) => {
+  const stopPost = ({ reason, state }) => {
     process.stderr.write(
       `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; run the PR Merge Workflow on this pull request
 `
     );
-    return "not-posted";
+    return { state };
   };
+  const refusePost = (reason) => stopPost({ reason, state: "refused" });
+  const failPost = (reason) => stopPost({ reason, state: "unavailable" });
   const read = readPullRequestRecord(options);
   if ("reason" in read) {
-    return refusePost(read.reason);
+    return failPost(read.reason);
   }
   const { record: record2 } = read;
   const head = runner("git", ["rev-parse", "HEAD"], { cwd });
   const headSha2 = commandSucceeded(head) ? safeOutput2(head.stdout).trim() : "";
   if (headSha2 === "") {
-    return refusePost("could not resolve the head commit");
+    return failPost("could not resolve the head commit");
   }
   if (record2.headRefOid !== headSha2) {
     return refusePost(
@@ -59872,7 +59883,7 @@ var postOutOfScopeStamp = (options) => {
     cwd
   });
   if (!commandSucceeded(fetchBase)) {
-    return refusePost(
+    return failPost(
       `could not fetch origin/${record2.baseRefName} (${failureDetail(fetchBase)})`
     );
   }
@@ -59888,7 +59899,7 @@ var postOutOfScopeStamp = (options) => {
     { cwd }
   );
   if (!commandSucceeded(classes)) {
-    return refusePost(
+    return failPost(
       `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
     );
   }
@@ -59899,27 +59910,17 @@ var postOutOfScopeStamp = (options) => {
     );
   }
   const stampRefusal = stampUncarriedHead(options, headSha2);
-  if (stampRefusal !== void 0) {
-    const refused2 = refusePost(stampRefusal.reason);
-    return stampRefusal.isVerdictHeld ? "verdict-held" : refused2;
-  }
-  const draftState = runner(
-    "gh",
-    ["pr", "view", branch, "--json", "isDraft", "--jq", ".isDraft"],
-    { cwd }
-  );
-  if (commandSucceeded(draftState) && safeOutput2(draftState.stdout).trim() === "false") {
-    return "ready";
-  }
+  if (stampRefusal !== void 0) return stopPost(stampRefusal);
+  if (isOpenedReady(options)) return { headSha: headSha2, state: "ready" };
   const ready = runner("gh", ["pr", "ready", branch], { cwd });
   if (!commandSucceeded(ready)) {
     process.stderr.write(
       `${prefix}: GAIA-Audit status posted but the draft flip failed (${failureDetail(ready)}); run: gh pr ready ${branch}
 `
     );
-    return "flip-failed";
+    return { state: "flip-failed" };
   }
-  return "ready";
+  return { headSha: headSha2, state: "ready" };
 };
 
 // src/wiki/util/pr-review-gate.ts
@@ -60012,6 +60013,17 @@ var openPullRequest = (options) => {
   const readyArgs = createArgs(false);
   return { args: readyArgs, result: runner("gh", readyArgs, { cwd: repoRoot }) };
 };
+var reportUnqueued = (state, options) => {
+  const { branch } = options;
+  const isFlipFailed = state === "flip-failed";
+  const isReady = !isFlipFailed && isOpenedReady(options);
+  const nextStep = isReady || isFlipFailed ? "" : `; mark it ready before merging: gh pr ready ${branch}`;
+  process.stderr.write(
+    `chain finish: ${branch} stays an open ${isReady ? "PR" : "draft PR"} and auto-merge is not queued${nextStep}
+`
+  );
+  return state === "unavailable" ? UNEXPECTED_EXIT10 : EXIT_CODES.UNKNOWN_SUBCOMMAND;
+};
 var queueAutoMerge = (options) => {
   const { branch, prBody, prTitle, repoRoot, runner } = options;
   const failure2 = (result, command, args) => ({
@@ -60065,21 +60077,15 @@ var queueAutoMerge = (options) => {
     prefix: "chain finish",
     runner
   });
-  if (stamp !== "ready") {
-    process.stderr.write(
-      `chain finish: ${branch} stays an open ${stamp === "flip-failed" ? "draft PR" : "PR"} and auto-merge is not queued
-`
-    );
-    return { failureCode: EXIT_CODES.UNKNOWN_SUBCOMMAND };
-  }
-  const head = runner("git", ["rev-parse", "HEAD"], { cwd: repoRoot });
-  const headSha2 = commandSucceeded(head) ? safeOutput4(head.stdout).trim() : "";
-  if (headSha2 === "") {
-    process.stderr.write(
-      `chain finish: could not read the head commit of ${branch}; auto-merge is not queued
-`
-    );
-    return { failureCode: UNEXPECTED_EXIT10 };
+  if (stamp.state !== "ready") {
+    return {
+      failureCode: reportUnqueued(stamp.state, {
+        branch,
+        cwd: repoRoot,
+        prefix: "chain finish",
+        runner
+      })
+    };
   }
   const mergeArgs = [
     "pr",
@@ -60088,7 +60094,7 @@ var queueAutoMerge = (options) => {
     "--auto",
     "--delete-branch",
     "--match-head-commit",
-    headSha2
+    stamp.headSha
   ];
   const merge2 = runner("gh", mergeArgs, { cwd: repoRoot });
   if (!commandSucceeded(merge2)) return failure2(merge2, "gh", mergeArgs);

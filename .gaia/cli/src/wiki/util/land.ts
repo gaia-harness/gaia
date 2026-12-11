@@ -74,9 +74,13 @@ export type OutOfScopeStampOptions = {
   runner: CommandRunner;
 };
 
-/** Whether the landing PR is ready for review after the stamp step. */
+/**
+ * Whether the landing PR is ready for review after the stamp step. `ready`
+ * carries the head the stamp step verified, the only one a merge may bind to.
+ */
 export type OutOfScopeStampResult =
-  'flip-failed' | 'not-posted' | 'ready' | 'verdict-held';
+  | {headSha: string; state: 'ready'}
+  | {state: 'flip-failed' | StampRefusal['state']};
 
 const OUT_OF_SCOPE_DESCRIPTION = 'skipped: out of scope';
 
@@ -124,15 +128,31 @@ const readPullRequestRecord = (
     : {reason: 'the pull request record is malformed'};
 };
 
-type StampRefusal = {isVerdictHeld: boolean; reason: string};
+// `refused`: the pull request does not qualify, so a person has to act.
+// `unavailable`: a git or gh call could not answer, so a retry may succeed.
+type StampRefusal = {reason: string; state: 'refused' | 'unavailable'};
+
+/** Whether the PR is known to be open ready; an unreadable state is not. */
+export const isOpenedReady = (options: OutOfScopeStampOptions): boolean => {
+  const {branch, cwd, runner} = options;
+  const draftState = runner(
+    'gh',
+    ['pr', 'view', branch, '--json', 'isDraft', '--jq', '.isDraft'],
+    {cwd}
+  );
+
+  return (
+    commandSucceeded(draftState) &&
+    safeOutput(draftState.stdout).trim() === 'false'
+  );
+};
 
 /**
  * Post the out-of-scope success on a head that carries no `GAIA-Audit` status,
  * and return why not when it cannot. The combined status holds the latest state
  * per context but pages its contexts, so every page is read. A success, the
  * audit driver's own among them, is kept; any other state is a verdict this
- * stamp must not cover, and a lookup that fails cannot rule one out, so both
- * mark the refusal as holding the merge.
+ * stamp must not cover, and a lookup that fails cannot rule one out.
  */
 const stampUncarriedHead = (
   options: OutOfScopeStampOptions,
@@ -153,8 +173,8 @@ const stampUncarriedHead = (
 
   if (!commandSucceeded(current)) {
     return {
-      isVerdictHeld: true,
       reason: `could not read the head's statuses (${failureDetail(current)})`,
+      state: 'unavailable',
     };
   }
 
@@ -164,8 +184,8 @@ const stampUncarriedHead = (
 
   if (currentState !== '') {
     return {
-      isVerdictHeld: true,
       reason: `the head already carries GAIA-Audit ${currentState}`,
+      state: 'refused',
     };
   }
 
@@ -188,8 +208,8 @@ const stampUncarriedHead = (
 
   return commandSucceeded(post) ? undefined : (
       {
-        isVerdictHeld: false,
         reason: `the status POST failed (${failureDetail(post)})`,
+        state: 'unavailable',
       }
     );
 };
@@ -220,28 +240,31 @@ const stampUncarriedHead = (
  * The ready flip runs strictly after the status POST, so a reviewer is notified
  * only once the status exists. The result tells the caller whether the pull
  * request is now ready, and every result but `ready` forbids queuing the merge:
- * `not-posted` leaves the PR for the PR Merge Workflow, `verdict-held` marks a
- * head that carries (or may carry) a non-success `GAIA-Audit`, and
- * `flip-failed` leaves a posted status on a still-draft PR. Each prints its own
- * next step, and the status is never rolled back.
+ * `refused` and `unavailable` (see `StampRefusal`) leave the PR for the PR
+ * Merge Workflow, and `flip-failed` leaves a posted status on a still-draft PR.
+ * Each prints its own next step, and the status is never rolled back.
  */
 export const postOutOfScopeStamp = (
   options: OutOfScopeStampOptions
 ): OutOfScopeStampResult => {
   const {branch, cwd, prefix, runner} = options;
 
-  const refusePost = (reason: string): OutOfScopeStampResult => {
+  const stopPost = ({reason, state}: StampRefusal): OutOfScopeStampResult => {
     process.stderr.write(
       `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; run the PR Merge Workflow on this pull request\n`
     );
 
-    return 'not-posted';
+    return {state};
   };
+  const refusePost = (reason: string): OutOfScopeStampResult =>
+    stopPost({reason, state: 'refused'});
+  const failPost = (reason: string): OutOfScopeStampResult =>
+    stopPost({reason, state: 'unavailable'});
 
   const read = readPullRequestRecord(options);
 
   if ('reason' in read) {
-    return refusePost(read.reason);
+    return failPost(read.reason);
   }
 
   const {record} = read;
@@ -250,7 +273,7 @@ export const postOutOfScopeStamp = (
   const headSha = commandSucceeded(head) ? safeOutput(head.stdout).trim() : '';
 
   if (headSha === '') {
-    return refusePost('could not resolve the head commit');
+    return failPost('could not resolve the head commit');
   }
 
   if (record.headRefOid !== headSha) {
@@ -276,7 +299,7 @@ export const postOutOfScopeStamp = (
   });
 
   if (!commandSucceeded(fetchBase)) {
-    return refusePost(
+    return failPost(
       `could not fetch origin/${record.baseRefName} (${failureDetail(fetchBase)})`
     );
   }
@@ -294,7 +317,7 @@ export const postOutOfScopeStamp = (
   );
 
   if (!commandSucceeded(classes)) {
-    return refusePost(
+    return failPost(
       `resolve-audit-members.sh could not answer (${failureDetail(classes)})`
     );
   }
@@ -312,26 +335,11 @@ export const postOutOfScopeStamp = (
 
   const stampRefusal = stampUncarriedHead(options, headSha);
 
-  if (stampRefusal !== undefined) {
-    const refused = refusePost(stampRefusal.reason);
-
-    return stampRefusal.isVerdictHeld ? 'verdict-held' : refused;
-  }
+  if (stampRefusal !== undefined) return stopPost(stampRefusal);
 
   // A pull request opened ready (a private repository that refuses drafts) has
   // nothing to flip; an unreadable draft state falls through to the flip.
-  const draftState = runner(
-    'gh',
-    ['pr', 'view', branch, '--json', 'isDraft', '--jq', '.isDraft'],
-    {cwd}
-  );
-
-  if (
-    commandSucceeded(draftState) &&
-    safeOutput(draftState.stdout).trim() === 'false'
-  ) {
-    return 'ready';
-  }
+  if (isOpenedReady(options)) return {headSha, state: 'ready'};
 
   const ready = runner('gh', ['pr', 'ready', branch], {cwd});
 
@@ -340,8 +348,8 @@ export const postOutOfScopeStamp = (
       `${prefix}: GAIA-Audit status posted but the draft flip failed (${failureDetail(ready)}); run: gh pr ready ${branch}\n`
     );
 
-    return 'flip-failed';
+    return {state: 'flip-failed'};
   }
 
-  return 'ready';
+  return {headSha, state: 'ready'};
 };
