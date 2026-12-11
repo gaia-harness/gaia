@@ -4,6 +4,7 @@
 # word is in autonomy-gate-guarded-spellings.bats.
 
 setup() {
+  # shellcheck disable=SC2034 # read by the tree helper sourced below
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   . "$BATS_TEST_DIRNAME/../helpers/autonomy-gate-tree.sh"
 }

@@ -267,7 +267,7 @@ _GAIA_AUTONOMY_JOINED_PAREN_REGEX='[^[:space:];&|<>]*[^[:space:];&|()<>$=`]\(([^
 # `(` word beside a write that holds a quoted span, sets _GAIA_AUTONOMY_UNREAD
 # for gaia_autonomy_bash_gate.
 _gaia_autonomy_statement_gate() {
-  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words quoted='' index character
+  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words quoted='' index character head_text body head_count word_index
   local -a targets
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
@@ -307,16 +307,30 @@ _gaia_autonomy_statement_gate() {
     # Split with pathname expansion off: a bare `*` in the text (a heredoc's
     # `export * from`) would otherwise expand to the hook's working directory,
     # whose CLAUDE.md then reads as a protected target the command never names.
+    # The words after the line that opens a heredoc are its body, prose
+    # (`x = 2 * 3`, a `* ` bullet) far more often than a file list.
+    head_text=$text
+    case "$text" in
+      *'<<'*$'\n'*)
+        body=${text#*'<<'}
+        body=${body#*$'\n'}
+        head_text=${text%"$body"}
+        ;;
+    esac
     case $- in *f*) glob_was_off=1 ;; esac
     set -f
     # shellcheck disable=SC2206 # split into blank-separated words on purpose
-    words=($text)
+    words=($head_text)
+    head_count=${#words[@]}
+    # shellcheck disable=SC2206 # split into blank-separated words on purpose
+    [ "$head_text" = "$text" ] || words=(${words[@]+"${words[@]}"} $body)
     [ "$glob_was_off" -eq 1 ] || set +f
-    # A lone `*` inside quotes is prose (`"export * from"`), so it is read
-    # only outside them. The quotes are followed across words: a backslash
-    # escapes the next character outside single quotes.
-    for word in "${words[@]+"${words[@]}"}"; do
-      if [ -z "$quoted" ]; then
+    # A lone `*` inside quotes or a heredoc body is prose (`"export * from"`),
+    # so it is read only outside them. The quotes are followed across words: a
+    # backslash escapes the next character outside single quotes.
+    for ((word_index = 0; word_index < ${#words[@]}; word_index++)); do
+      word=${words[word_index]}
+      if [ -z "$quoted" ] && [ "$word_index" -lt "$head_count" ]; then
         ! "$predicate" "$word" || "$deny"
       elif [ "$word" != '*' ]; then
         ! "$predicate" "$word" || "$deny"

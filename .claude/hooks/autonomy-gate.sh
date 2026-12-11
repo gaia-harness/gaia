@@ -235,6 +235,7 @@ if ! command -v jq >/dev/null 2>&1 && [[ "$payload" =~ \"tool_name\"[[:space:]]*
     printf 'BLOCKED: jq is not on PATH, so the autonomy gate cannot read the autonomy switch, and an unattended run has nobody to answer this question. Do not ask it again or work around it: leave this step undone, say in your final message that jq must be installed and what needs a human, and end this task. Installing jq clears this.\n' >&2
     exit 2
   fi
+  exit 0
 fi
 gaia_require_jq 'the autonomy gate' "$payload" tool_input ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}
 load "$_gate_directory/lib/hook-payload.sh" gaia_hook_payload_read

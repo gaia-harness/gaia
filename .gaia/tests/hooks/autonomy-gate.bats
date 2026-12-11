@@ -286,6 +286,10 @@ DENIED_BESIDE_READ_COMMANDS=(
     payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
     run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
     [ "$status" -eq 0 ]
+    echo "case: no switch file, and the question names a guarded spelling, cwd $cwd"
+    payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Should I update CLAUDE.md?","header":"h","options":[]}]}}'
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 0 ]
   done
   payload='{"session_id":"s1","cwd":"/x","tool_name":"Write","tool_input":{"file_path":"/x/.claude/settings.json"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
@@ -670,6 +674,12 @@ padded_past_cap() {
   cd "$WORKTREE"
   bash_call "cd $WORKTREE/apps/web/app && mkdir users"$'\ncat > users/index.ts <<\'EOF\'\nexport * from \'./parsers\';\nEOF\necho "export * from \'./types\';" >> users/index.ts'
   silent
+  for command in $'python3 - <<EOF > out/r.txt\nx = 2 * 3\nprint(x)\nEOF' \
+    $'gh pr create --title t --body-file - <<\'EOF\'\n* first point\n* second point\nEOF'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')" "$WORKTREE"
+    silent
+  done
 }
 
 # bats test_tags=protected
