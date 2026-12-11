@@ -150,12 +150,13 @@ set -e
 type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
-# The refusal stays one stderr line, so audit_scope_init's own reason (a key
-# that is not a class, say) is read by a second run, only on failure, and
-# folded into it.
+# The refusal stays one stderr line: audit_scope_init's own reason (a key that
+# is not a class, say), read by a second run only on failure, names the file and
+# the fix, so it replaces the generic line below.
 if ! audit_scope_init "$repo_root" 2>/dev/null; then
   scope_reason="$(audit_scope_init "$repo_root" 2>&1 >/dev/null | head -n 1)" || true
-  echo "resolve-audit-members: ${scope_reason:+${scope_reason#audit-scope: }. }cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); rename a path-classes key that is not a class, else restore them from the copy GAIA ships (jq is required)" >&2
+  [ -z "$scope_reason" ] || { echo "resolve-audit-members: ${scope_reason#audit-scope: }" >&2; exit 2; }
+  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json, the protected set (${repo_root}/.gaia/autonomy-protected-paths.json) or ENFORCEMENT_PATHS (${repo_root}/.gaia/scripts/audit-fix-verify-state-lib.sh); rename a path-classes key that is not a class, else restore them from the copy GAIA ships (jq is required)" >&2
   exit 2
 fi
 

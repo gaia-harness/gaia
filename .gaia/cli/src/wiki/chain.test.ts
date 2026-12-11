@@ -1751,8 +1751,7 @@ describe('wiki chain', () => {
     test.each(
       Array.of<{
         errors: string[];
-        // 1 is a refusal a person acts on; 2 is a git or gh call that could
-        // not answer.
+        // 1 is a refusal a person acts on; 2 is a command that could not answer.
         exitCode: number;
         name: string;
         options: Parameters<typeof finishRunner>[1];
