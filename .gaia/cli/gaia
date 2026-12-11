@@ -31125,12 +31125,22 @@ var markdownDirectives = (text = "") => {
   const words = [];
   let from = 0;
   const addWords = (to) => {
-    const segment = text.slice(from, to);
-    segments.push(segment);
-    for (const line of segment.split("\n").filter(isWordlessLine)) {
-      skeleton.push(line.trim());
+    let segment = [];
+    const closeSegment = () => {
+      segments.push(segment.join("\n"));
+      for (const word of wordsOf(segment.join("\n"))) words.push(word);
+      segment = [];
+    };
+    for (const line of text.slice(from, to).split("\n")) {
+      if (isWordlessLine(line)) {
+        closeSegment();
+        markerOffsets.push(words.length);
+        skeleton.push(line.trim());
+      } else {
+        segment.push(line);
+      }
     }
-    for (const word of wordsOf(segment)) words.push(word);
+    closeSegment();
   };
   for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
     const [comment] = match;
@@ -31227,7 +31237,7 @@ var whyNotMarkdownProse = (file2, before, after) => {
   if (old.skeleton.join("\n") !== current.skeleton.join("\n")) {
     return `${file2} changes a wordless line or where a directive sits among them`;
   }
-  return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment` : void 0;
+  return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment or a wordless line` : void 0;
 };
 var whyNotProse = ({
   after,

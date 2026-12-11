@@ -2,7 +2,7 @@
  * The mechanical proof that a change is prose only: every changed file is
  * Markdown with unchanged frontmatter and directive comments (the `gaia:` and
  * `gaia-` marker spellings among them), no fence, rule or other wordless line
- * added, removed or moved, and no text moved across a directive, or code
+ * added or removed, and no text moved across a directive or a wordless line, or code
  * whose text with comments and meaningless whitespace removed is the same on
  * both sides and whose changed comments carry no directive.
  * MDX holds code, so it is not Markdown here. A proof the scanners cannot give
@@ -154,9 +154,9 @@ const MARKDOWN_DIRECTIVE =
 type MarkdownDirectives = {
   /** Each directive comment in order, with its placement and its gap. */
   keys: string[];
-  /** The count of words before each directive comment. */
+  /** The count of words before each directive comment and wordless line. */
   markerOffsets: number[];
-  /** The text between directive comments, in order. */
+  /** The text between directive comments and wordless lines, in order. */
   segments: string[];
   /** The page's wordless lines and directive comments, in order. */
   skeleton: string[];
@@ -169,8 +169,8 @@ const isFenceLine = (trimmed: string): boolean =>
   trimmed.startsWith('~~~') ||
   (trimmed.startsWith('```') && !trimmed.replace(/^`+/, '').includes('`'));
 
-// Fences, rules and table separators: they shape the page around a directive,
-// so the word judgment below never sees them move.
+// A fence, rule or table separator carries no word the alignment could see
+// move, so each one is a marker the text around it may not cross.
 const isWordlessLine = (line: string): boolean => {
   const trimmed = line.trim();
 
@@ -195,15 +195,25 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
   let from = 0;
 
   const addWords = (to: number): void => {
-    const segment = text.slice(from, to);
+    let segment: string[] = [];
 
-    segments.push(segment);
+    const closeSegment = (): void => {
+      segments.push(segment.join('\n'));
+      for (const word of wordsOf(segment.join('\n'))) words.push(word);
+      segment = [];
+    };
 
-    for (const line of segment.split('\n').filter(isWordlessLine)) {
-      skeleton.push(line.trim());
+    for (const line of text.slice(from, to).split('\n')) {
+      if (isWordlessLine(line)) {
+        closeSegment();
+        markerOffsets.push(words.length);
+        skeleton.push(line.trim());
+      } else {
+        segment.push(line);
+      }
     }
 
-    for (const word of wordsOf(segment)) words.push(word);
+    closeSegment();
   };
 
   for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
@@ -323,9 +333,9 @@ const linesOf = (segment = ''): Set<string> =>
   );
 
 /**
- * Whether a line left one stretch between directive comments and arrived in
- * another, given both sides hold the same comments. The alignment misses this
- * when the moved line jumps a longer stretch, since it keeps the longer run.
+ * Whether a line left one stretch between markers and arrived in another, given
+ * both sides hold the same markers. The alignment misses this when the moved
+ * line jumps a longer stretch, since it keeps the longer run.
  */
 const isLineMovedAcross = (before: string[], after: string[]): boolean => {
   const old = before.map((segment) => linesOf(segment));
@@ -344,13 +354,13 @@ const isLineMovedAcross = (before: string[], after: string[]): boolean => {
 };
 
 /**
- * Whether text crossed a directive comment, given both sides hold the same
- * ones: a whole line moved from one stretch to another, or the two pages' words
- * are aligned and a word kept by the alignment sits before a comment on one side
- * and after it on the other. Reworded and added words are unaligned, so they do
- * not count. The limit: a moved line reworded until it shares no line and no
- * aligned word with the original reads as a separate delete and add. A page
- * changed past the alignment's budget counts as moved.
+ * Whether text crossed a marker (a directive comment or a wordless line), given
+ * both sides hold the same ones: a whole line moved from one stretch to another,
+ * or the two pages' words are aligned and a word kept by the alignment sits
+ * before a marker on one side and after it on the other. Reworded and added
+ * words are unaligned, so they do not count. The limit: a moved line reworded
+ * even slightly, past a stretch longer than itself, reads as a separate delete
+ * and add. A page changed past the alignment's budget counts as moved.
  */
 const isTextMovedAcross = (
   before: MarkdownDirectives,
@@ -400,7 +410,7 @@ const whyNotMarkdownProse = (
   }
 
   return isTextMovedAcross(old, current) ?
-      `${file} moves text across a directive comment`
+      `${file} moves text across a directive comment or a wordless line`
     : undefined;
 };
 

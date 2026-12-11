@@ -508,13 +508,18 @@ describe('whyNotProse: changes that are not', () => {
       '<!-- gaia:maintainer-only:start -->\n<!-- gaia:maintainer-only:end -->\nA longer public paragraph that the moved sentence jumps over.\nKeep this note.\n',
     ],
     [
+      'a rule line moved past a line of text',
+      'A.\n---\nB.\nC.\n',
+      'A.\nB.\n---\nC.\n',
+    ],
+    [
       'an inline marker moved past text on its own line',
       'Alpha <!-- gaia:maintainer-only:start --> beta gamma.\n',
       'Alpha beta <!-- gaia:maintainer-only:start --> gamma.\n',
     ],
   ])('text moved across a marker is refused: %s', (_kind, before, after) => {
     expect(proven('wiki/a.md', before, after)).toBe(
-      'wiki/a.md moves text across a directive comment'
+      'wiki/a.md moves text across a directive comment or a wordless line'
     );
   });
 
