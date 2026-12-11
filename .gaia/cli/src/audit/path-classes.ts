@@ -39,7 +39,8 @@ const withoutNotes = (value: unknown): unknown =>
     )
   : value;
 
-/** Every key path-classes.json may hold besides notes; the shell reader copies it. */
+/** Every key path-classes.json may hold besides notes. */
+// sanctioned copy of .claude/hooks/lib/audit-scope.sh#_AUDIT_SCOPE_CLASS_KEYS
 export const PATH_CLASS_KEYS = [
   'app',
   'audited',

@@ -92,8 +92,8 @@ _AUDIT_SCOPE_GLOB_AWK='
 '
 
 # A key outside this list fails the read: a misspelled class would drop its
-# globs silently. A `$comment` or `_`-prefixed key is an adopter's note.
-# sanctioned copy of .gaia/cli/src/audit/path-classes.ts#PATH_CLASS_KEYS
+# globs silently. A `$comment` or `_`-prefixed key is an adopter's note. The
+# driver's TypeScript reader keeps a verified copy of this list.
 _AUDIT_SCOPE_CLASS_KEYS=(app audited lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
 
 # The jq program that flattens the definition into `<class>\t<glob>` records.
@@ -183,7 +183,7 @@ audit_scope_init() {
   local readable=0 unknown_keys=""
   records=""
   if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
-    records="$(jq -r --arg known "${_AUDIT_SCOPE_CLASS_KEYS[*]}" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1)" && readable=1
+    records="$(jq -r --arg known "${_AUDIT_SCOPE_CLASS_KEYS[*]+${_AUDIT_SCOPE_CLASS_KEYS[*]}}" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1)" && readable=1
     [ "$readable" -eq 1 ] || unknown_keys="$(printf '%s\n' "$records" | sed -n 's/.*unknown key //p' | head -n 1)"
   fi
   if [ "$readable" -ne 1 ]; then
