@@ -148,9 +148,9 @@ floor_message() {
   echo "$message"
 }
 
-# Walk each command-position segment. Separators (`| & ; ( )`, newlines) become
-# line breaks so every line begins at a command word; leading env-var
-# assignments and shell reserved words are stripped to expose it. A segment
+# Walk each command-position segment. Separators (`| & ; ( )`, newlines) split
+# the command into segments, so every segment begins at a command word; leading
+# env-var assignments and shell reserved words are stripped to expose it. A segment
 # acts only when its command word is `git` and it carries a `commit` / `push`
 # subcommand token, so a `-n` that belongs to a different program on the same
 # command line (the `git commit && grep -n …` case) never trips the commit

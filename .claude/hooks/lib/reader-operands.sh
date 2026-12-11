@@ -12,14 +12,14 @@
 #   gaia_reader_operands <segment-text>
 #   gaia_reader_operands_collect <segment-text>
 #
-# The collect form leaves the tokens in the GAIA_READER_OPERANDS array and forks
-# nothing; the guard uses it, since a process or substitution that cannot be
-# created reads as no operands. gaia_reader_operands prints, one per line,
-# every token in one already-split command segment that a
-# recognized reader would open. Prints nothing when the segment's command word
-# is not a reader and the segment carries no read redirect. Callers split the
-# full command into segments themselves, because the bare-env dump judgement
-# belongs to block-sensitive-read.sh, not this library.
+# gaia_reader_operands prints, one per line, every token in one already-split
+# command segment that a recognized reader would open. The collect form leaves
+# the same tokens in the GAIA_READER_OPERANDS array and forks nothing; the guard
+# uses it, since a process or substitution that cannot be created reads as no
+# operands. Prints nothing when the segment's command word is not a reader and
+# the segment carries no read redirect. Callers split the full command into
+# segments themselves, because the bare-env dump judgement belongs to
+# block-sensitive-read.sh, not this library.
 #
 # WHY grep NEEDS ITS OWN ARM. In `grep PATTERN FILE` the first operand is a
 # pattern, not a path. The blanket "every token is a candidate" treatment the

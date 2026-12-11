@@ -446,7 +446,7 @@ main() {
   # `git rm -r --cached .` already did), which is annoying but safe. Widen this
   # regex only with that asymmetry in mind.
   #
-  # Everything below is split and matched in the shell. A grep that fails, a
+  # The segments are split and matched in the shell. A grep that fails, a
   # here-string that cannot write its temp file and a process substitution that
   # cannot be created each hand the guard nothing, which would allow the command,
   # and bash 3.2 holds a descriptor for each substitution until the function
@@ -473,16 +473,16 @@ main() {
   # 2. Catastrophic targets.
   #    Match an rm token followed (after flags) by one of: /, ~, ~/, \$HOME, ., *, .git, node_modules
   #    We scan every whitespace-separated token after `rm`.
-  # Extract the rm-segments: each runs from an `rm` to the next `;`/`&&`/`||`/`|`
-  # or end-of-line. EVERY segment is inspected, not just the first: a chained
-  # command whose leading `rm` is benign is an ordinary cleanup shape
-  # (`rm -rf node_modules && rm -rf dist`), so stopping at the first match let a
-  # dangerous target ride along behind a harmless one.
+  # The rm-segments extracted above each run from an `rm` to the next
+  # `;`/`&&`/`||`/`|` or end-of-line. EVERY segment is inspected, not just the
+  # first: a chained command whose leading `rm` is benign is an ordinary cleanup
+  # shape (`rm -rf node_modules && rm -rf dist`), so stopping at the first match
+  # let a dangerous target ride along behind a harmless one.
   #
-  # Each segment must carry its OWN destructive flag. The short-circuit above is a
-  # whole-command probe, so without this clause one real `rm -rf dist` licensed
-  # judging every other `rm` in the same invocation, and `rm -rf dist && rm /abs/x`
-  # denied on a target the guard allows when it stands alone.
+  # Each segment must carry its OWN destructive flag. The segment match above
+  # requires it in each piece, so one real `rm -rf dist` does not license judging
+  # another `rm` in the same command: `rm -rf dist && rm /abs/x` is not denied on a
+  # target the guard allows when it stands alone.
   #
   # This is the rare narrowing that costs no coverage. The guard's entire advertised
   # scope is `rm -rf`; a segment with no `-r`/`-f` cannot recurse into a directory,

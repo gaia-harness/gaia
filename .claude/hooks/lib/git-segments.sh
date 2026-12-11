@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Segment helpers the git deny guards share, block-no-verify.sh and
 # block-main-destructive-git.sh; block-pattern-kill.sh reads its command word
-# through gaia_segment_command_word too. Sourced, never executed; defines functions
+# through gaia_segment_command_word_set too. Sourced, never executed; defines functions
 # and does no work at source time. Bash 3.2 compatible.
 #
 # It owns the two derivations a widening must reach in both guards at once, so
 # a gap closed in one cannot stay open in the other. The per-segment loop, the
-# `tr '|&;()' '\n'` split, the walk-reset marker, the cd tracking and every deny
+# segment split, the walk-reset marker, the cd tracking and every deny
 # stay in each guard.
 
 [ -n "${GAIA_GIT_SEGMENTS_SH:-}" ] && return 0
@@ -56,8 +56,8 @@ gaia_collapsed_substitutions() {
 # word for the walk to cut at, with `time` taking an optional `-p` or `--` of
 # its own; and a redirection may lead a simple command (`bash -c '>/tmp/x echo
 # hi'` writes the file), so one standing ahead of the invocation occupies the
-# slot the command word is read from. The strip runs in bash: a `sed` that fails
-# prints nothing, and a guard reads an empty command word as no command.
+# slot the command word is read from. The strip runs in bash rather than `sed`:
+# a failed `sed` would print nothing, which a guard reads as no command.
 #
 # gaia_segment_command_word_set <segment> leaves the result in
 # GAIA_SEGMENT_COMMAND_WORD and forks nothing; a guard uses it, since a command

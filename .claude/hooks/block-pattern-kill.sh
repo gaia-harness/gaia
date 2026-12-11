@@ -140,8 +140,8 @@ for line in ${lines[@]+"${lines[@]}"}; do
 done
 command_line=$without_heredoc_bodies
 
-# Each `| & ; ( )` or newline starts a new command, so every line below begins
-# at one. Cutting at `(` is also what exposes a command substitution: `kill
+# Each `| & ; ( )` or newline starts a new command, so every segment below
+# begins at one. Cutting at `(` is also what exposes a command substitution: `kill
 # $(pgrep x)` yields the segment `kill $`, whose trailing `$` is the opener.
 IFS=$'|&;()\n'
 # shellcheck disable=SC2206 # split at the separators on purpose

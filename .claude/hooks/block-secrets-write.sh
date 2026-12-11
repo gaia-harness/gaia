@@ -120,7 +120,7 @@ deny() {
 # hook.
 require_scan() {
   [ "$1" -le 1 ] && return 0
-  printf 'BLOCKED: block-secrets-write.sh cannot run its secret scan (grep failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
+  printf 'BLOCKED: block-secrets-write.sh cannot run its secret scan (grep or its input failed), so this call cannot be checked. Retry the call; if it is refused again, stop and report it.\n' >&2
   exit 2
 }
 
