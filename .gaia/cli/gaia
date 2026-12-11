@@ -34936,7 +34936,7 @@ var RISE_RATIO_NUM = 5;
 var RISE_RATIO_DEN = 4;
 var RISE_MIN_PR_DELTA = 3;
 var MIN_TRUSTED_AUDITED_PRS = 20;
-var TALLY_SCHEMA_VERSION = 5;
+var TALLY_SCHEMA_VERSION = 6;
 var isMaterialRise = ({
   baseAuditedPrCount,
   baseCount,
@@ -35781,7 +35781,8 @@ var readMergedPrWindow = ({
 };
 
 // src/codify/comment-history.ts
-var IDS_PER_QUERY = 100;
+var IDS_PER_QUERY = 8;
+var HISTORY_TIMEOUT_SECONDS = 60;
 var REVISIONS_PER_COMMENT = 100;
 var HISTORY_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) {
@@ -35812,7 +35813,7 @@ var readBatch = (cwd, ids, revisions) => {
       `query=${HISTORY_QUERY}`,
       ...ids.flatMap((id) => ["-f", `ids[]=${id}`])
     ],
-    { cwd }
+    { cwd, timeoutSeconds: HISTORY_TIMEOUT_SECONDS }
   );
   if (result.exitCode !== 0) return false;
   let nodes;

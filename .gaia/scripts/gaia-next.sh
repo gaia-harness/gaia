@@ -257,7 +257,7 @@ pick() {
     reason="${reason:-unreadable marker}"
     park_branch="$branch" item="the park on $branch"
     case "$default_marker" in
-      */runs/session-*) park_branch="" item="the detached-HEAD park in $(basename "$(dirname "$default_marker")")" ;;
+      "$main_root/.gaia/local/runs/session-"*) park_branch="" item="the detached-HEAD park in $(basename "$(dirname "$default_marker")")" ;;
     esac
     if [ "$autonomous" = 1 ]; then
       skip "$item" "parked ($reason)"

@@ -162,6 +162,16 @@ backlog() {
   jq -e '.job == "pr" and (has("parked") | not)' <<<"$output"
 }
 
+@test "the default branch's park keeps its branch when the checkout's own path holds /runs/session-" {
+  local moved="${WORK%/work}/runs/session-a/work"
+  park main question
+  mkdir -p "$BATS_TEST_TMPDIR/runs/session-a"
+  mv "$WORK" "$moved"
+  run --separate-stderr bash "$NEXT" pick --root "$moved"
+  [ "$status" -eq 0 ]
+  jq -e '.job == "parked" and .branch == "main"' <<<"$output"
+}
+
 # detached_park <session id> <reason>: the marker autonomy-park.sh writes for a
 # detached HEAD, in that session's run folder.
 detached_park() {

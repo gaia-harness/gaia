@@ -6,8 +6,13 @@
  */
 import {runGh} from '../util/run-process.js';
 
-// GitHub's GraphQL API refuses a `nodes(ids:)` lookup of more than 100 ids.
-const IDS_PER_QUERY = 100;
+// Every revision is a whole body, of up to 65,536 characters. This many
+// comments at `REVISIONS_PER_COMMENT` each stays under the runner's output
+// buffer, past which the call fails and the whole tally with it.
+const IDS_PER_QUERY = 8;
+
+// A hung call would otherwise stall the background refresher for good.
+const HISTORY_TIMEOUT_SECONDS = 60;
 
 // Honest limit: a comment edited more than this many times keeps only its
 // newest revisions here, and a revision its author deleted from the history
@@ -57,7 +62,7 @@ const readBatch = (
       `query=${HISTORY_QUERY}`,
       ...ids.flatMap((id) => ['-f', `ids[]=${id}`]),
     ],
-    {cwd}
+    {cwd, timeoutSeconds: HISTORY_TIMEOUT_SECONDS}
   );
 
   if (result.exitCode !== 0) return false;

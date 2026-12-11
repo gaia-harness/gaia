@@ -395,6 +395,7 @@ no_side_effects() {
     "$folder/$(jq -r .marker_file "$REASONS")"
   grep -qx -- "- Head: $head" "$folder/STATE.md"
   grep -qx -- "- Tree: $(cd "$WORK" && pwd -P) (detached HEAD)" "$folder/STATE.md"
+  grep -qx -- "- Resume: $(jq -r .reasons.question.detached_resume "$REASONS")" "$folder/STATE.md"
   CLAUDE_CODE_SESSION_ID=park-session park --reason question --detail second
   [ "$status" -eq 2 ]
   [[ "$output" == *"a park is already pending on a detached HEAD"* ]]

@@ -39,7 +39,7 @@ Show every `gaia-next: skipped` line it prints, the band line (`gaia-next: conte
   6. A failed `CronCreate` leaves the loop ended and changes nothing else: report the failure, the window, figure, line and `resets_label`, and the restart command (`/loop` or `/loop <interval>`) in a bare fenced block for the human to run after the reset.
 - **`handoff`**: this session's context is at or past the red band (the rule: `gaia_next_band_handoff` in `.gaia/scripts/gaia-next-handoff-lib.sh`). In order:
   1. Take no job. Write no park marker, make no park call, change no issue label, and change no branch or worktree state (step 1 already left the run in the main checkout).
-  2. Save the place to the object's `save_path` only, the doctrine's save target (`.claude/doctrine/context-checkpoint.md`, `## Save first, then ask`), rewriting that STATE.md in place with the goal and the line `NEXT: paste the continuation prompt in a fresh session`.
+  2. Save the place to the object's `save_path` only, the doctrine's save target (`.claude/doctrine/context-checkpoint.md`, `## Save first, then ask`), rewriting that STATE.md in place with the goal and the line `NEXT: paste the continuation prompt in a fresh session`, and keeping what that section says a rewrite keeps.
   3. Run `bash .gaia/scripts/usage.sh handoff` and carry its lines into STATE.md (`## Carry the run's cost across` in the same doctrine); its close line goes into STATE.md only, never into the prompt.
   4. Write the restart prompt into STATE.md, then print the line `Run /clear, then paste the prompt below.` and the prompt in a bare fenced block.
   5. End the loop the way step 3 ends it on `none` (`## 3. End the run`); outside a loop, end the run.

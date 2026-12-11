@@ -18,6 +18,8 @@
 # the inner interpreter.
 # shellcheck disable=SC2016
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   HOOK="${AUTONOMY_GATE_HOOK:-$REPO_ROOT/.claude/hooks/autonomy-gate.sh}"
@@ -766,6 +768,8 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
 }
 
 @test "a refusal on the default branch or a detached HEAD names a park command that parks there" {
+  # An inherited GAIA_AUDIT_CHILD=1 would refuse every park in this test.
+  unset GAIA_AUDIT_CHILD
   switch_on
   git -C "$MAIN" checkout -q main
   bash_call 'printf x > .claude/hooks/h.sh'
@@ -785,12 +789,25 @@ scan_deadline_value() { sed -n 's/^AUTONOMY_GATE_SCAN_DEADLINE_SECONDS=\([0-9][0
   rm -f "$MAIN/.gaia/local/runs/main/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
   echo "case: on a detached HEAD the same park command saves the state and the marker in the session's run folder"
   git -C "$MAIN" checkout -q --detach
+  bash_call 'printf x > .claude/hooks/h.sh'
+  denied
+  [[ "$(reason)" == *"autonomy-park.sh --reason question"*"--root "*"If it reports that a park is already pending, leave this step undone"* ]]
   CLAUDE_CODE_SESSION_ID=gate-session run bash "$REPO_ROOT/.gaia/scripts/autonomy-park.sh" --reason question --detail x --root "$MAIN"
   [ "$status" -eq 0 ]
   [[ "$output" == "Parked question on a detached HEAD at "* ]]
   local folder="$MAIN/.gaia/local/runs/session-gate-session"
   jq -e '.reason == "question" and .branch == null' "$folder/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")"
   grep -qF -- 'Detail: x' "$folder/STATE.md"
+  grep -qx -- '## Parked' "$folder/STATE.md"
+  echo "case: an interactive pick takes up the park the script wrote"
+  # With the switch off and no session entrypoint the picker is interactive.
+  rm -f "$SWITCH"
+  CLAUDE_CODE_ENTRYPOINT='' CLAUDE_CODE_SESSION_ID=gate-session run --separate-stderr bash "$REPO_ROOT/.gaia/scripts/gaia-next.sh" pick --root "$MAIN"
+  [ "$status" -eq 0 ]
+  local physical
+  physical="$(cd "$folder" && pwd -P)"
+  jq -e --arg state "$physical/STATE.md" --arg marker "$physical/$(jq -r .marker_file "$REPO_ROOT/.gaia/autonomy-park-reasons.json")" \
+    '.job == "parked" and .branch == null and .state_file == $state and .marker == $marker' <<<"$output"
 }
 
 @test "Claude's Edit, Write and Bash writes to the decision log are denied by the protected-folder guard" {

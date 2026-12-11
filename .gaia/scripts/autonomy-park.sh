@@ -150,6 +150,8 @@ if [ -z "$branch" ]; then
     park_fail "HEAD is detached and no CLAUDE_CODE_SESSION_ID names its run folder: create a branch at this HEAD with git switch -c <branch>, then park again" 2
   branch_key="session-$CLAUDE_CODE_SESSION_ID"
   park_place="a detached HEAD"
+  # There is no branch for a resume line to name.
+  resume="$(printf '%s' "$reason_entry" | jq -r '.detached_resume // .resume')"
 else
   [ "$branch" != "$(gaia_usage_default_branch "$tree_root")" ] || local_only=1
   [ "$local_only" = 0 ] || [ -z "$pr" ] ||
