@@ -2,10 +2,10 @@
  * The mechanical proof that a change is prose only: every changed file is
  * Markdown with unchanged frontmatter and directive comments (the `gaia:` and
  * `gaia-` marker spellings among them), no fence, rule or other wordless line
- * added, removed or changed, nor a directive moved among them, and no text
- * moved across a directive or a wordless line, or code whose text with
- * comments and meaningless whitespace removed is the same on both sides and
- * whose changed comments carry no directive.
+ * added, removed or changed beyond its indentation, nor a directive moved among
+ * them, and no text moved across a directive or a wordless line, or code whose
+ * text with comments and meaningless whitespace removed is the same on both
+ * sides and whose changed comments carry no directive.
  * MDX holds code, so it is not Markdown here. A proof the scanners cannot give
  * is a refusal, never a pass: a wrong "prose only" lets a code change commit as
  * a prose fix.
@@ -361,8 +361,9 @@ const isLineMovedAcross = (before: string[], after: string[]): boolean => {
  * or the two pages' words are aligned and a word kept by the alignment sits
  * before a marker on one side and after it on the other. Reworded and added
  * words are unaligned, so they do not count. The limit: a moved line reworded
- * even slightly reads as a separate delete and add when it keeps fewer words
- * than the stretch it jumps. A page changed past the alignment's budget counts as moved.
+ * even slightly reads as a separate delete and add when it keeps no more
+ * words than the stretch it jumps. A page changed past the alignment's budget
+ * counts as moved.
  */
 const isTextMovedAcross = (
   before: MarkdownDirectives,
