@@ -103,12 +103,9 @@ describe('landing out-of-scope stamp', () => {
       recorded.filter(({line}) => line.startsWith('gh pr merge'))
     ).toHaveLength(0);
     expect(errors.join('')).toContain(
-      "the audit's path classes hold a key that is not a class: "
+      `the path classes in x.json ${PATH_CLASSES_KEY_REFUSAL} (specalist)`
     );
-    expect(errors.join('')).toContain('(specalist)');
-    expect(errors.join('')).toContain(
-      'rename the key in .gaia/audit/path-classes.json or prefix it with _'
-    );
+    expect(errors.join('')).toContain('then run gaia wiki chain finish again');
     expect(errors.join('')).not.toContain('PR Merge Workflow');
   });
 

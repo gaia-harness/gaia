@@ -349,9 +349,8 @@ export const postOutOfScopeStamp = (
     // no next step for it.
     return safeOutput(classes.stderr).includes(PATH_CLASSES_KEY_REFUSAL) ?
         stopPost({
-          nextStep:
-            'rename the key in .gaia/audit/path-classes.json or prefix it with _',
-          reason: `the audit's path classes hold a key that is not a class: ${failureDetail(classes)}`,
+          nextStep: 'then run gaia wiki chain finish again',
+          reason: failureDetail(classes),
           state: 'refused',
         })
       : failPost(
