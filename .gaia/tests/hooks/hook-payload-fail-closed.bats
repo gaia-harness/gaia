@@ -7,10 +7,10 @@
 # Unless a case says otherwise, its payload is valid JSON whose field carries an
 # escaped NUL, which bash cannot hold, so the reader returns 1 while any jq
 # read a hook runs before it still parses. The command or file path names what
-# the hook guards, so the hook's prefilters arm it. Each refusal also runs with
-# a `cat` that fails first on PATH: a hook that captures its payload through an
-# external process reads nothing when that process cannot run, and an empty
-# payload names no call to refuse.
+# the hook guards, so the hook's prefilters arm it. Each refusal run through
+# run_hook_with_and_without_cat also runs with a `cat` that fails first on PATH:
+# a hook that captures its payload through `$(cat)` exits non-blocking under
+# errexit or reads nothing when `cat` cannot run, and both allow the call.
 #
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
 
