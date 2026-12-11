@@ -115,8 +115,13 @@ resolve_word() {
   gaia_delete_matches_set "$1" "$quote_pattern"
   # A regex, not `##*/`: bash 3.2 takes minutes on a long word with an early or
   # no slash.
-  [[ "$GAIA_DELETE_RESULT" =~ ^(.*/)?([^/]*)$ ]]
-  resolved=${BASH_REMATCH[2]}
+  # A regex that errors must not end the hook under `set -e`, which would allow
+  # the call.
+  if [[ "$GAIA_DELETE_RESULT" =~ ^(.*/)?([^/]*)$ ]]; then
+    resolved=${BASH_REMATCH[2]}
+  else
+    resolved=$GAIA_DELETE_RESULT
+  fi
 }
 
 # Drop each heredoc body (the lines after a <<WORD, <<-WORD or quoted-delimiter
@@ -145,8 +150,16 @@ for line in ${lines[@]+"${lines[@]}"}; do
     continue
   fi
   without_heredoc_bodies+="$line"$'\n'
-  # A `<<` inside `((...))` is a shift, not an opener.
-  opener_line=${line//\(\(*\)\)/}
+  # A `<<` inside `((...))` is a shift, not an opener: drop from the first `((`
+  # through the last `))`. Two matches and two slices, since bash 3.2's
+  # `${line//...}` grows faster than the square of a line holding many `(`.
+  opener_line=$line
+  if [[ "$line" =~ \(\(.*\)\) ]]; then
+    [[ "$line" =~ \(\(.*$ ]]
+    opener_line=${line:0:${#line}-${#BASH_REMATCH[0]}}
+    [[ "$line" =~ ^.*\)\) ]]
+    opener_line+=${line:${#BASH_REMATCH[0]}}
+  fi
   if [[ "$opener_line" =~ $heredoc_pattern ]]; then
     heredoc_delimiter=${BASH_REMATCH[3]}
     if [ -n "${BASH_REMATCH[2]}" ]; then heredoc_strips_tabs=1; else heredoc_strips_tabs=0; fi

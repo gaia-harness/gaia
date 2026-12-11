@@ -115,6 +115,20 @@ run_table() {
   grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
 }
 
+# bats test_tags=protected
+@test "a pattern kill after a line of 300 KB of parentheses is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json"
+  awk 'BEGIN { printf "echo kill "; for (i = 0; i < 153600; i++) printf "(("; printf "\npkill -f node" }' |
+    jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' >"$payload_file"
+  [ "$(wc -c <"$payload_file")" -ge 307200 ] || return 1
+
+  run bash -c 'ulimit -t 45 && /bin/bash "$1" <"$2"' _ "$HOOK_ABSOLUTE_PATH" "$payload_file"
+
+  echo "status $status: $output"
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+}
+
 @test "a Monitor command is judged as a Bash command" {
   run_hook 'pkill -f vitest' Monitor
   assert_denied_by_json

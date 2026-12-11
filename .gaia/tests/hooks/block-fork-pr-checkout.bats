@@ -189,6 +189,8 @@ assert_gh_asked_about() {
     'gh -R other/repo pr view 3 && gh pr checkout 12'
     'gh pr checkout https://github.com/o/r/pull/12'
     'gh pr checkout 12'
+    # One pull request named many times is one distinct pull request.
+    'gh pr checkout 12; gh pr checkout 12; gh pr checkout 12; gh pr checkout 12; gh pr checkout 12; gh pr checkout 12'
   )
   # Calls that never reach gh: unrelated, no pull-request refspec, or a
   # checkout only cited in a heredoc body.
@@ -260,6 +262,48 @@ EOF
   reason | grep -qF -- 'cross-repo-refusal.sh'
 }
 
+# Pull request 12 is not a fork, so the intact hook allows both calls and a
+# refusal can only come from the library that cannot be loaded.
+# bats test_tags=protected
+@test "an armed call is denied when lib/git-segments.sh cannot be loaded" {
+  local scratch_hooks="$BATS_TEST_TMPDIR/scratch-hooks" state command_text interpreter payload failures=''
+  local library="$scratch_hooks/lib/git-segments.sh"
+  local rows=(
+    'gh pr checkout 12'
+    'git fetch origin pull/12/head:pr-12'
+  )
+  mkdir -p "$scratch_hooks"
+  cp -R "$REPO_ROOT/.claude/hooks/." "$scratch_hooks/"
+
+  for command_text in "${rows[@]}"; do
+    echo "control: $command_text"
+    run_guard "$command_text" "$scratch_hooks/block-fork-pr-checkout.sh"
+    [ "$status" -eq 0 ] || return 1
+    [ -z "$output" ] || return 1
+  done
+
+  for state in absent conflicted; do
+    if [ "$state" = absent ]; then
+      rm -f "$library"
+    else
+      printf '%s\n' '<<<<<<< HEAD' 'x() { :; }' '=======' 'y() { :; }' '>>>>>>> other' >"$library"
+    fi
+    for interpreter in /bin/bash bash; do
+      for command_text in "${rows[@]}"; do
+        payload="$(jq -n -c --arg command "$command_text" '{tool_name: "Bash", tool_input: {command: $command}}')"
+        run --separate-stderr env PATH="$STUB_DIRECTORY/bin:$PATH" \
+          bash -c 'cd "$1" && printf %s "$2" | "$3" "$4"' _ \
+          "$BATS_TEST_TMPDIR" "$payload" "$interpreter" "$scratch_hooks/block-fork-pr-checkout.sh"
+        [ "$status" -eq 0 ] && (assert_denied_by_json && reason | grep -qF -- 'git-segments.sh') \
+          || failures="$failures"$'\n'"$state, $interpreter, status $status: $command_text: $output"
+      done
+    done
+  done
+
+  echo "armed calls not denied:$failures"
+  [ -z "$failures" ] || return 1
+}
+
 @test "the guard is registered under PreToolUse for Bash in the rooted command form" {
   # Any matcher naming Bash: the merge gate it sits beside is registered under
   # a matcher shared with another tool.
@@ -303,6 +347,43 @@ EOF
   echo "status $status after ${elapsed}s: $output"
   assert_denied_by_json
   [ "$elapsed" -lt 300 ] || return 1
+}
+
+# The quote strip is the cost here: one argument holding many quote bytes.
+# bats test_tags=protected
+@test "a fork checkout followed by 300 KB of empty quotes is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
+  awk 'BEGIN { printf "gh pr checkout 34 "; for (i = 0; i < 160000; i++) printf "\"\"" }' >"$command_file"
+  [ "$(wc -c <"$command_file")" -ge 307200 ] || return 1
+  jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
+
+  run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \
+    "$BATS_TEST_TMPDIR" "$HOOK" "$payload_file"
+
+  echo "status $status: $output"
+  assert_denied_by_json
+}
+
+# Each distinct pull request is a gh call, so a call naming many would outlast
+# the hook timeout before the fork among them is asked about.
+# bats test_tags=protected
+@test "a call naming more than five pull requests is denied before gh is asked" {
+  local command_text
+  # Six distinct pull requests each: by checkout, by refspecs of one fetch, and
+  # split across both, where neither form alone passes five.
+  local rows=(
+    'gh pr checkout 1 || gh pr checkout 2 || gh pr checkout 3 || gh pr checkout 4 || gh pr checkout 5 || gh pr checkout 34'
+    'git fetch origin pull/1/head pull/2/head pull/3/head pull/4/head pull/5/head pull/34/head'
+    'git fetch origin pull/1/head pull/2/head pull/3/head && gh pr checkout 4 && gh pr checkout 5 && gh pr checkout 34'
+  )
+  for command_text in "${rows[@]}"; do
+    echo "case: $command_text"
+    : >"$GH_LOG"
+    run_guard "$command_text"
+    assert_denied_by_json
+    assert_reason_has 'names more than 5 pull requests'
+    [ ! -s "$GH_LOG" ]
+  done
 }
 
 # A substitution that cannot get its pipe returns 1 and prints nothing, the

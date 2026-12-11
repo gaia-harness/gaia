@@ -307,17 +307,23 @@ assert_armed_bites() {
   printf '%s\n' '#!/bin/sh' '[ "$1" = -n ] && exit 1' "exec '$(command -v jq)' \"\$@\"" >"$stub_directory/jq"
   chmod +x "$stub_directory/jq"
 
-  # The main thread's call, so no sub-agent rule answers first.
-  PAYLOAD_AGENT=''
-  # <hook>|<denied command>
+  local tool field agent
+  # <hook>|<tool>|<tool_input field>|<sub-agent, empty for the main thread>|<denied value>
   for row in \
-    'block-rm-rf|rm -rf /' \
-    'block-no-verify|git commit --no-verify -m x' \
-    'block-pattern-kill|pkill -f node' \
-    'block-main-destructive-git|git push origin main' \
-    'block-fork-pr-checkout|gh pr checkout'; do
-    IFS='|' read -r hook value <<<"$row"
-    write_payload Bash command "$value"
+    'block-rm-rf|Bash|command||rm -rf /' \
+    'block-no-verify|Bash|command||git commit --no-verify -m x' \
+    'block-pattern-kill|Bash|command||pkill -f node' \
+    'block-main-destructive-git|Bash|command||git push origin main' \
+    'block-fork-pr-checkout|Bash|command||gh pr checkout' \
+    'block-secrets-write|Write|file_path||/repo/.env' \
+    'block-secrets-write|Write|content||AKIA''IOSFODNN7EXAMPLE' \
+    'block-git-internals-write|Write|file_path||/repo/.git/config' \
+    'block-manifest-write|Write|file_path||/repo/.gaia/manifest.json' \
+    'block-sensitive-read|Read|file_path||/repo/.env' \
+    'block-pr-reviewer-audit-read|Read|file_path|pr-reviewer|.gaia/local/audit/x'; do
+    IFS='|' read -r hook tool field agent value <<<"$row"
+    PAYLOAD_AGENT=$agent
+    write_payload "$tool" "$field" "$value"
     run env PATH="$stub_directory:$PATH" bash -c '"$0" "$1" <"$2"' bash "$HOOKS/$hook.sh" "$PAYLOAD_FILE"
     [ "$status" -eq 2 ] && grep -qF 'BLOCKED' <<<"$output" ||
       failures="$failures"$'\n'"status $status output $output: $row"

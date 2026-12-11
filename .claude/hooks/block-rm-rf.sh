@@ -440,8 +440,11 @@ main() {
     printf 'BLOCKED: block-rm-rf.sh cannot load lib/git-segments.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
     exit 2
   fi
-  gaia_delete_matches_set "$command" $'\\\\\n'
-  command=$GAIA_DELETE_RESULT
+  # Only when there is one: the strip walks the whole command, on every call.
+  if [[ "$command" == *$'\\\n'* ]]; then
+    gaia_delete_matches_set "$command" $'\\\\\n'
+    command=$GAIA_DELETE_RESULT
+  fi
 
   # Only pay for the character walk when it could change an outcome. This hook runs
   # on EVERY Bash call, and the walk is O(n) bash over the command string, so a long

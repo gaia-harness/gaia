@@ -24,7 +24,8 @@
 #     or after the target, is denied outright, and so is a pull-request URL
 #     naming a repository other than the working directory's.
 # The fail direction for a `gh pr checkout` whose target is not a number or a
-# pull-request URL is deny, with the by-number spelling named.
+# pull-request URL is deny, with the by-number spelling named, and so is it for
+# a call naming more distinct pull requests than the hook asks gh about.
 set -uo pipefail
 
 input=''
@@ -122,13 +123,20 @@ fi
 if [ "$cross_repo_loaded" -ne 1 ]; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/cross-repo-refusal.sh, so it cannot tell whether this pull request comes from a fork. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
 fi
+# shellcheck source=lib/git-segments.sh
+[ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
+if ! type gaia_delete_matches_set >/dev/null 2>&1; then
+  deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/git-segments.sh, so it cannot read this call's target. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
+fi
 
 # Every read below matches and splits in the shell: a grep that fails, a heredoc
 # whose temp file bash 3.2 cannot write and a substitution that cannot fork each
 # hand a loop nothing, which would allow the checkout.
 
 # gaia_matches <pattern> <text>: set GAIA_MATCHES to every non-overlapping match,
-# line by line, as `grep -oE` lists them.
+# line by line, as `grep -oE` lists them. The pattern must not end in a
+# quantifier or an optional group: it is grouped beside a trailing `(.*)`, and
+# which group takes the shared text then depends on the regex library.
 gaia_matches() {
   # The last group takes what follows the match. Stripping the match off with
   # `#` instead tries every prefix, which grows with the square of its offset.
@@ -176,35 +184,44 @@ if [ "$checkout_armed" -eq 1 ]; then
   if [ "$masked_count" -gt "${#GAIA_MATCHES[@]}" ]; then
     deny "Fork pull request checkout guard: this \`gh pr checkout\` names another repository (a repository flag before the subcommand), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
   fi
-  # Each `gh pr checkout` occurrence up to the next separator; its first
-  # positional is the target. The flags that take a separated value are the
-  # ones gh documents for this subcommand.
+  # What follows each `gh pr checkout` up to the next separator is its
+  # arguments; the first positional is the target. The flags that take a
+  # separated value are the ones gh documents for this subcommand.
   set -f
   IFS=$';&|\n'
   # shellcheck disable=SC2206 # split at the separators on purpose
   pieces=($command_line)
   unset IFS
   set +f
+  argument_pattern="${checkout_occurrence_pattern}(.*)"
   occurrences=()
   for piece in ${pieces[@]+"${pieces[@]}"}; do
-    gaia_matches 'gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]+.*)?' "$piece"
-    occurrences+=(${GAIA_MATCHES[@]+"${GAIA_MATCHES[@]}"})
+    [[ "$piece" =~ $argument_pattern ]] && occurrences+=("${BASH_REMATCH[1]}")
   done
+  quote_pattern="[\\\\\"']"
   for occurrence in ${occurrences[@]+"${occurrences[@]}"}; do
+    target=''
+    is_flag_value=0
+    # A `for` over the words, not `set --` and `shift`: `$#` walks the whole
+    # list on every pass, so a long argument list outlasts the hook timeout.
     set -f
     # shellcheck disable=SC2086 # word splitting is the tokenizer here
-    set -- ${occurrence#gh*checkout}
-    set +f
-    target=''
-    while [ "$#" -gt 0 ]; do
-      token="${1//\"/}"
-      token="${token//\'/}"
-      shift
+    for token in $occurrence; do
+      if [ "$is_flag_value" -eq 1 ]; then
+        is_flag_value=0
+        continue
+      fi
+      case "$token" in
+        *[\"\']*)
+          gaia_delete_matches_set "$token" "$quote_pattern"
+          token=$GAIA_DELETE_RESULT
+          ;;
+      esac
       case "$token" in
         -R | --repo | -R=* | --repo=* | -R?*)
           deny "Fork pull request checkout guard: this \`gh pr checkout\` names another repository (${token}), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
           ;;
-        -b | --branch) [ "$#" -gt 0 ] && shift ;;
+        -b | --branch) is_flag_value=1 ;;
         -*) ;;
         *)
           # The first positional is the target; the scan goes on past it
@@ -214,6 +231,7 @@ if [ "$checkout_armed" -eq 1 ]; then
           ;;
       esac
     done
+    set +f
     case "$target" in
       '') unreadable_target='(none)' ;;
       \#*[!0-9]* | \#) unreadable_target="$target" ;;
@@ -243,6 +261,19 @@ if [ -n "$unreadable_target" ]; then
   deny "Fork pull request checkout guard: cannot read which pull request this \`gh pr checkout\` targets (${unreadable_target}), so it cannot ask gh whether it comes from a fork, and it denies rather than guess. Name the pull request by number: \`gh pr checkout <number>\`."
 fi
 
+# Each distinct pull request costs a gh call, and a hook past its timeout does
+# not block, so a call naming more than a handful is refused before gh is asked.
+maximum_pull_requests=5
+distinct_numbers=()
+checked=' '
+for pr_number in ${pr_numbers[@]+"${pr_numbers[@]}"}; do
+  case "$checked" in *" $pr_number "*) continue ;; esac
+  checked="${checked}${pr_number} "
+  distinct_numbers+=("$pr_number")
+  [ "${#distinct_numbers[@]}" -le "$maximum_pull_requests" ] ||
+    deny "Fork pull request checkout guard: this call names more than ${maximum_pull_requests} pull requests, and asking gh about each can outlast the hook timeout, so it denies. Check out or fetch them in separate calls."
+done
+
 # A pull request URL names its own repository, but the number is asked about in
 # the repository of the working directory, so a URL naming any other repository
 # is denied, and so is one whose own repository cannot be read from gh.
@@ -260,10 +291,7 @@ if [ "${#url_repositories[@]}" -gt 0 ]; then
   done
 fi
 
-checked=' '
-for pr_number in ${pr_numbers[@]+"${pr_numbers[@]}"}; do
-  case "$checked" in *" $pr_number "*) continue ;; esac
-  checked="${checked}${pr_number} "
+for pr_number in ${distinct_numbers[@]+"${distinct_numbers[@]}"}; do
   # The status travels in the output: a substitution that cannot get its pipe or
   # fork returns 1, the same status as "not a fork", but prints nothing.
   fork_answer=$(
