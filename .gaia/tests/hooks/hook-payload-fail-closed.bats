@@ -4,8 +4,8 @@
 # (.claude/hooks/lib/hook-payload.sh) cannot read, and that an advisory hook
 # still exits 0 on one.
 #
-# Each payload is valid JSON whose field carries an escaped NUL, which bash
-# cannot hold, so the reader returns 1 while any jq read a hook runs before it
+# Unless a case says otherwise, its payload is valid JSON whose field carries an
+# escaped NUL, which bash cannot hold, so the reader returns 1 while any jq read a hook runs before it
 # still parses. The command names the hook's own verb, so the hook's prefilters
 # arm it.
 #
@@ -80,6 +80,43 @@ assert_refuses_unreadable() {
 # bats test_tags=protected
 @test "block-pr-reviewer-audit-read.sh refuses a payload it cannot read" {
   assert_refuses_unreadable block-pr-reviewer-audit-read.sh Read '.gaia/local/audit/x'
+  local hook=block-pr-reviewer-audit-read.sh
+
+  # Names the reviewer, but the JSON is truncated.
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ \
+    '{"tool_name":"Read","agent_id":"a1","agent_type":"pr-reviewer","tool_input":{"file_path":"README.md' \
+    "$HOOKS/$hook"
+  [ "$status" -eq 2 ] || return 1
+  [[ "$output" == *"BLOCKED: $hook cannot read"* ]] || return 1
+
+  # A jq that fails only the one read whose filter contains $FAIL_READ. Each
+  # payload is allowed with a working jq, so the refusal comes from that read.
+  local stub_directory="$BATS_TEST_TMPDIR/stub" real_jq row payload
+  real_jq=$(command -v jq)
+  mkdir -p "$stub_directory"
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'for argument in "$@"; do' \
+    '  case "$argument" in *"$FAIL_READ"*) exit 5 ;; esac' \
+    'done' \
+    "exec \"$real_jq\" \"\$@\"" >"$stub_directory/jq"
+  chmod +x "$stub_directory/jq"
+
+  # <failing read>|<tool>|<tool_input>
+  for row in 'agent_type|Read|{"file_path":"README.md"}' \
+    'pattern|Glob|{"pattern":"src/**/*.ts"}'; do
+    payload=$(jq -nc --arg tool "$(cut -d'|' -f2 <<<"$row")" --argjson input "${row##*|}" \
+      '{tool_name: $tool, agent_id: "a1", agent_type: "pr-reviewer", tool_input: $input}')
+
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/$hook"
+    [ "$status" -eq 0 ] || return 1
+    [ -z "$output" ] || return 1
+
+    run env PATH="$stub_directory:$PATH" FAIL_READ="${row%%|*}" \
+      bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/$hook"
+    echo "failing read ${row%%|*}: status $status, output $output"
+    [ "$status" -eq 2 ] || return 1
+    [[ "$output" == *"BLOCKED: $hook cannot read"* ]] || return 1
+  done
 }
 
 # bats test_tags=protected
@@ -120,6 +157,57 @@ assert_refuses_unreadable() {
 # bats test_tags=protected
 @test "block-worktree-path-mismatch.sh refuses a payload it cannot read" {
   assert_refuses_unreadable block-worktree-path-mismatch.sh Write 'src/index.ts'
+}
+
+# bats test_tags=protected
+@test "autonomy-gate.sh refuses a payload it cannot read" {
+  local payload
+  payload=$(unreadable_payload Edit '.claude/settings.json')
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOKS/autonomy-gate.sh"
+  [ "$status" -eq 2 ] || return 1
+  [[ "$output" == *"BLOCKED: the autonomy gate cannot read this call's hook payload"* ]] || return 1
+}
+
+# bats test_tags=protected
+@test "block-audit-loop-write.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-audit-loop-write.sh Write '.gaia/local/audit-loop/x'
+}
+
+# bats test_tags=protected
+@test "block-manifest-write.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-manifest-write.sh Write '.gaia/manifest.json'
+}
+
+# This hook parses with its own jq, which splits an escaped NUL rather than
+# failing on it, so its unreadable payload is a truncated one.
+# bats test_tags=protected
+@test "block-scheduled-audit-line.sh refuses a payload it cannot read" {
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ '{"tool_input":{"prompt":"audit-accept' "$HOOKS/block-scheduled-audit-line.sh"
+  [ "$status" -eq 2 ] || return 1
+  [[ "$output" == *"BLOCKED: block-scheduled-audit-line.sh could not parse the tool payload"* ]] || return 1
+}
+
+# bats test_tags=protected
+@test "block-settings-write.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-settings-write.sh Write '.claude/settings.json'
+}
+
+# bats test_tags=whole-tree
+@test "every registered blocking PreToolUse hook has a refusal case here" {
+  local repository registered_count derived_count hook blocking_count=0 missing=''
+  repository=$(dirname "$(dirname "$HOOKS")")
+  . "$repository/.gaia/scripts/hook-registration-lib.sh"
+  derived_count=$(gaia_pretooluse_hooks "$repository" | grep -c .)
+  registered_count=$(jq -r '.hooks.PreToolUse[].hooks[].command' "$repository/.claude/settings.json" | sort -u | grep -c .)
+  [ "$derived_count" -eq "$registered_count" ] || return 1
+  for hook in $(gaia_pretooluse_hooks "$repository"); do
+    gaia_hook_blocks "$HOOKS/$hook" || continue
+    blocking_count=$((blocking_count + 1))
+    grep -qF "@test \"$hook refuses a payload it cannot read\"" "$BATS_TEST_FILENAME" || missing="$missing $hook"
+  done
+  [ "$blocking_count" -gt 0 ] || return 1
+  echo "blocking hooks with no refusal case:$missing"
+  [ -z "$missing" ] || return 1
 }
 
 @test "an advisory hook exits 0 with no output on a payload it cannot read" {

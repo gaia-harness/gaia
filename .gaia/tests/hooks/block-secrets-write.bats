@@ -500,6 +500,74 @@ check_message() {
   assert_denied
 }
 
+# --- The scans need no temp file ---
+
+# With a zero file-size limit (SIGXFSZ ignored) every temp file bash writes for a
+# here-string fails, and the command reading it does not run. Bash 5.1 and later
+# feed a short here-string through a pipe unless BASH_COMPAT is 50 or lower.
+# Output leaves the limited subshell through a pipe, which the limit does not
+# cover.
+#
+# The limit is applied two ways. From the start, a read that fails ahead of the
+# scans may refuse the whole call, which is still not an allow. A refusal that
+# early never reaches a scan, so the second way arms the limit from BASH_ENV at
+# the hook's first grep, and there every scan has to run and deny.
+# bats test_tags=protected
+@test "under a zero file-size limit a secret is never allowed, and every secret scan still denies" {
+  local shell path content reason payload index
+  local arm="$BATS_TEST_TMPDIR/arm-at-first-grep.sh"
+  local aws_id="AKIA""IOSFODNN7EXAMPLE"
+  local pat="ghp""_0123456789abcdefghij"
+  local pem="-----BEGIN RSA PRIVATE ""KEY-----"
+  local literal='sk-live-9f3a1c4e8b7d2064'
+  # <path>, <content>, <text the deny reason carries>
+  local -a paths=(src/a.ts src/a.ts src/a.ts src/a.sh src/a.sh src/a.sh .env.example)
+  local -a contents=(
+    "const id = '$aws_id'"
+    "const token = '$pat'"
+    "$pem"
+    "$(printf 'API_KEY=%s' "$literal")"
+    "$(printf 'export API_KEY=$FIRST && DB_%s=%s' PASSWORD hunter2)"
+    "$(printf 'export API_KEY=$FIRST # %s' abc123def4567ghi)"
+    "$(printf 'API_KEY=%s' 'abc123def4567ghi890')"
+  )
+  local -a reasons=(
+    'AWS access-key id'
+    'GitHub personal-access-token'
+    'PEM private-key header'
+    'non-placeholder secret assignment'
+    'secret assignment after a shell separator'
+    'trailing comment or statement'
+    'secret-shaped material in .env.example'
+  )
+  printf '%s\n' "trap 'case \$BASH_COMMAND in grep*) trap \"\" XFSZ; ulimit -f 0 ;; esac' DEBUG" >"$arm"
+  for shell in /bin/bash "$(command -v bash)"; do
+    # Both setups bite: a here-string fails under each in this shell.
+    run env BASH_COMPAT=50 "$shell" -c '( trap "" XFSZ; ulimit -f 0; cat <<<armed ) 2>/dev/null | cat'
+    [ -z "$output" ] || return 1
+    run env BASH_COMPAT=50 BASH_ENV="$arm" "$shell" -c 'grep -q a < <(echo a); cat <<<armed' 2>/dev/null
+    grep -qx armed <<<"$output" && return 1
+    for index in "${!contents[@]}"; do
+      path="${paths[$index]}" content="${contents[$index]}" reason="${reasons[$index]}"
+      payload=$(jq -n --arg file_path "$path" --arg content "$content" \
+        '{tool_name: "Write", tool_input: {file_path: $file_path, content: $content}}')
+
+      # Limited from the start: a deny or a refusing exit, never an allow.
+      run env BASH_COMPAT=50 "$shell" -c 'printf %s "$1" | ( trap "" XFSZ; ulimit -f 0; "$2" "$3"; echo "hook-exit=$?" ) 2>&1 | cat' \
+        _ "$payload" "$shell" "$HOOK_ABSOLUTE_PATH"
+      grep -qF -- '"permissionDecision": "deny"' <<<"$output" ||
+        grep -qx 'hook-exit=2' <<<"$output" ||
+        { echo "case $shell: $reason, limited from the start: allowed: $output"; return 1; }
+
+      # Limited from the first scan: the scan itself denies.
+      run bash -c 'printf %s "$1" | BASH_COMPAT=50 BASH_ENV="$4" "$2" "$3" 2>/dev/null | cat' \
+        _ "$payload" "$shell" "$HOOK_ABSOLUTE_PATH" "$arm"
+      check_verdict "$shell: $reason" deny || return 1
+      check_message "$shell: $reason" present "$reason" || return 1
+    done
+  done
+}
+
 # --- The dotenv path deny: rules on the target path before any content scan ---
 
 # bats test_tags=protected

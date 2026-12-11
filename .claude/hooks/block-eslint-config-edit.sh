@@ -88,15 +88,12 @@ fi
 gaia_hook_payload_read_or_refuse "$payload" block-eslint-config-edit.sh
 file_path=$GAIA_HOOK_FILE_PATH
 
-# Fed by herestring rather than through a pipe, deliberately. `file_path` comes
-# from the payload, so its length and line count are not bounded by anything a
-# real path obeys. Piped into `grep -q`, a match on an early line lets grep exit
-# and close the pipe while the writer still has more than a pipe buffer to
-# write; the writer dies on SIGPIPE, `pipefail` adopts its status, and `|| exit 0`
-# turns a match into an unprompted allow. A guard whose failure mode is "allows
-# what it matched" has to not have that mode at all, so the pipeline goes rather
-# than being bounded.
-grep -Eq '(^|/)eslint\.config\.(js|cjs|mjs|ts)$' <<<"$file_path" || exit 0
+# Matched in bash, never through grep: a pipe can SIGPIPE its writer on a long
+# payload value and a here-string can fail to create its temp file, and either
+# reads as no match, which is an unprompted allow. A newline bounds a match on
+# either side, so a name ending a line of a multi-line value still asks.
+eslint_config_pattern=$'(^|[/\n])eslint\\.config\\.(js|cjs|mjs|ts)($|\n)'
+[[ "$file_path" =~ $eslint_config_pattern ]] || exit 0
 
 jq -n --arg reason "CONFIRM: this hook asks on the filename alone, whatever the edit does, because no automatic test tells a lint error being silenced here apart from a legitimate config change. Most edits here are the first kind: fix the ESLint error in the source file where it occurs, not in this file. Some are not, and adding a '...lint.<group>' preset spread is one, including the '...lint.reactRouter' migration GAIA's CHANGELOG tells adopters to make. Approve only if you meant this edit; otherwise deny it, and do not disable this hook to get past it." '{
   hookSpecificOutput: {

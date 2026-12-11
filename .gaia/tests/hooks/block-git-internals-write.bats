@@ -37,6 +37,29 @@ run_write() {
       assert_denied_by_json
     done
   done
+
+  # The deny holds when grep answers "no match" for everything.
+  local stub_directory="$BATS_TEST_TMPDIR/stub"
+  mkdir -p "$stub_directory"
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$stub_directory/grep"
+  chmod +x "$stub_directory/grep"
+  for path in "${paths[@]}"; do
+    echo "case: grep broken, $path"
+    PATH="$stub_directory:$PATH" run_write Write "$path"
+    assert_denied_by_json
+  done
+
+  # The deny holds when no temp file can be written. bash 5.1 and later feed a
+  # short here-string through a pipe, so the path is longer than a pipe holds to
+  # force the temp file.
+  local long_name payload
+  printf -v long_name '%080000d' 0
+  payload=$(jq -n --arg file_path "/repo/.git/hooks/$long_name" \
+    '{tool_name: "Write", tool_input: {file_path: $file_path, content: "x"}}')
+  echo "case: no writable temp file"
+  run bash -c 'trap "" XFSZ; ulimit -f 0; printf %s "$1" | bash "$2"' \
+    _ "$payload" "$HOOK_ABSOLUTE_PATH"
+  assert_denied_by_json
 }
 
 @test "a path that only resembles git's directory passes" {

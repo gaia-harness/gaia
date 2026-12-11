@@ -48,9 +48,11 @@ fi
 gaia_hook_payload_read_or_refuse "$payload" block-git-internals-write.sh
 file_path=$GAIA_HOOK_FILE_PATH
 
-# Herestring, not a pipe: a `grep -q` that exits early on a long payload value
-# would SIGPIPE its writer, and pipefail would turn the match into an allow.
-grep -Eqi '(^|/)\.git(/.*)?$' <<<"$file_path" || exit 0
+# Matched in bash, never through grep: a pipe can SIGPIPE its writer and a
+# here-string can fail to create its temp file, and either reads as no match. A
+# newline bounds a match on either side, as a line end would.
+git_internals_pattern=$'(^|[/\n])\\.[Gg][Ii][Tt]($|[/\n])'
+[[ "$file_path" =~ $git_internals_pattern ]] || exit 0
 
 jq -n --arg reason "Writing inside git's own directory ('$file_path') is denied: git runs commands named in its config and hook scripts on later git calls, its pointer files decide which repository git reads, and ordinary git calls run without a prompt here (wiki/concepts/Git Workflow.md). Change a repository setting with 'git config <key> <value>', which the git guard checks, or edit GAIA's tracked hooks under .githooks/. If this file truly needs a hand edit, ask the user to make it." '{
   hookSpecificOutput: {

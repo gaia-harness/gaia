@@ -99,18 +99,22 @@ deny() {
   exit 0
 }
 
+# Every text below reaches grep and sed through process substitution, never a
+# here-string: bash 3.2 writes one to a temp file, and when that fails the
+# command does not run, which reads as no match.
+
 # 1. AWS access keys.
-if grep -Eq 'AKIA[0-9A-Z]{16}' <<<"$content"; then
+if grep -Eq 'AKIA[0-9A-Z]{16}' < <(printf '%s\n' "$content"); then
   deny "BLOCKED: write contains an AWS access-key id (AKIA…). Use environment variables, never commit secrets."
 fi
 
 # 2. GitHub PATs.
-if grep -Eq '\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}' <<<"$content"; then
+if grep -Eq '\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}' < <(printf '%s\n' "$content"); then
   deny "BLOCKED: write contains a GitHub personal-access-token. Use environment variables, never commit secrets."
 fi
 
 # 3. Private key headers.
-if grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' <<<"$content"; then
+if grep -Eq -- '-----BEGIN [A-Z ]*PRIVATE KEY-----' < <(printf '%s\n' "$content"); then
   deny "BLOCKED: write contains a PEM private-key header. Never commit private keys."
 fi
 
@@ -132,7 +136,7 @@ name_re='^[[:space:]]*((export|declare|typeset|local|readonly)[[:space:]]+(-[A-Z
 
 # Strip surrounding whitespace, then one matched pair of surrounding quotes.
 trim_value() {
-  sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' <<<"$1"
+  sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/' < <(printf '%s\n' "$1")
 }
 
 # secret_shaped <text>: 0 when the text carries a run of 13+ alphanumerics
@@ -147,7 +151,7 @@ trim_value() {
 # on exactly the densest material, and the wrong direction for a guard. Short
 # text never shows it, since the producer finishes before the consumer leaves.
 secret_shaped() {
-  grep -qE '[0-9].*[A-Za-z]|[A-Za-z].*[0-9]' < <(grep -oE '[A-Za-z0-9]{13,}' <<<"$1")
+  grep -qE '[0-9].*[A-Za-z]|[A-Za-z].*[0-9]' < <(grep -oE '[A-Za-z0-9]{13,}' < <(printf '%s\n' "$1"))
 }
 
 # value_allowed <value>: 0 when the value carries no literal secret. Every arm
@@ -169,7 +173,7 @@ value_allowed() {
   esac
   if grep -Eqi \
     '^\$\{[A-Za-z_][A-Za-z0-9_]*\}$|^\$[A-Za-z_][A-Za-z0-9_]*$|^\$\([^)]+\)$|^<.+>$|^(your|fake|dummy)[-_]|^example' \
-    <<<"$candidate_value"; then
+    < <(printf '%s\n' "$candidate_value"); then
     return 0
   fi
   # A shell declaration (`export FOO_KEY=…`) reaches this rule too, and those
@@ -197,7 +201,7 @@ value_allowed() {
   # inside a substitution body would otherwise re-open the splice bypass the
   # `$(…)` arm above exists to close, since `$(echo ${X})<secret>` contains a
   # reference like any other.
-  if grep -Eq '^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$' <<<"$candidate_value"; then
+  if grep -Eq '^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$' < <(printf '%s\n' "$candidate_value"); then
     return 0
   fi
   return 1
@@ -223,15 +227,15 @@ value_allowed() {
 # because a path may begin with a dash, matching `block-sensitive-read.sh`.
 if [ "$(basename -- "${file_path:-}")" = ".env.example" ]; then
   while IFS= read -r line; do
-    if secret_shaped "$(sed -E 's/^[^=]*=//' <<<"$line")"; then
+    if secret_shaped "$(sed -E 's/^[^=]*=//' < <(printf '%s\n' "$line"))"; then
       deny "BLOCKED: write assigns secret-shaped material in .env.example: '$line'. That file carries placeholders; keep the real value in a gitignored .env."
     fi
-  done < <(grep -E "$name_re" <<<"$content" || true)
+  done < <(grep -E "$name_re" < <(printf '%s\n' "$content") || true)
   exit 0
 fi
 
 while IFS= read -r line; do
-  rest=$(sed -E 's/^[^=]*=//' <<<"$line")
+  rest=$(sed -E 's/^[^=]*=//' < <(printf '%s\n' "$line"))
 
   # Judge the value UNTRIMMED first, and only fall through to the tail handling
   # when nothing matches. A `;`, `&&`, `||`, or `#` can sit INSIDE the value
@@ -258,9 +262,9 @@ while IFS= read -r line; do
   # gets parked, so dropping it unexamined would trade the false positive above
   # for a hole. How it is read depends on which separator opened it, because the
   # two tails differ in kind and only one of them has structure worth reusing.
-  tail=$(grep -oE '[[:space:]]+(#|[|][|]|&&|;).*$' <<<"$rest" | head -1 || true)
+  tail=$(grep -oE '[[:space:]]+(#|[|][|]|&&|;).*$' < <(printf '%s\n' "$rest") | head -1 || true)
   if [ -n "$tail" ]; then
-    sep=$(sed -E 's/^[[:space:]]+//; s/^(#|[|][|]|&&|;).*$/\1/' <<<"$tail")
+    sep=$(sed -E 's/^[[:space:]]+//; s/^(#|[|][|]|&&|;).*$/\1/' < <(printf '%s\n' "$tail"))
     tail_has_assignment=0
     if [ "$sep" != "#" ]; then
       # An EXECUTABLE tail carrying an assignment is judged by the assignment
@@ -280,12 +284,12 @@ while IFS= read -r line; do
       # and its flag survives.
       while IFS= read -r frag; do
         [ -n "$frag" ] || continue
-        grep -Eq "$name_re" <<<"$frag" || continue
+        grep -Eq "$name_re" < <(printf '%s\n' "$frag") || continue
         tail_has_assignment=1
-        if ! value_allowed "$(trim_value "$(sed -E 's/^[^=]*=//' <<<"$frag")")"; then
+        if ! value_allowed "$(trim_value "$(sed -E 's/^[^=]*=//' < <(printf '%s\n' "$frag"))")"; then
           deny "BLOCKED: write parks a secret assignment after a shell separator: '$line'. Use environment variables / .env (gitignored), not committed source."
         fi
-      done < <(sed -E 's/[|][|]/;/g; s/&&/;/g' <<<"$tail" | tr ';' '\n')
+      done < <(sed -E 's/[|][|]/;/g; s/&&/;/g' < <(printf '%s\n' "$tail") | tr ';' '\n')
     fi
     # A comment tail, or an executable tail carrying no assignment at all, has
     # no structure to reuse, so it falls back to the shape rule.
@@ -296,11 +300,11 @@ while IFS= read -r line; do
 
   # Now the value itself, with the tail off. The comment separator has to be
   # preceded by whitespace so a `#` inside the value itself is not read as one.
-  assigned_value=$(trim_value "$(sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+([|][|]|&&|;).*$//' <<<"$rest")")
+  assigned_value=$(trim_value "$(sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+([|][|]|&&|;).*$//' < <(printf '%s\n' "$rest"))")
   if value_allowed "$assigned_value"; then
     continue
   fi
   deny "BLOCKED: write contains a non-placeholder secret assignment: '$line'. Use environment variables / .env (gitignored), not committed source."
-done < <(grep -E "$name_re" <<<"$content" || true)
+done < <(grep -E "$name_re" < <(printf '%s\n' "$content") || true)
 
 exit 0
