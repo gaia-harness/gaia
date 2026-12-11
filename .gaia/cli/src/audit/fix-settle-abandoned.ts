@@ -71,7 +71,9 @@ export const settleAbandonedFix = (
   for (const finding of targets.filter(
     (candidate) => candidate.outcome === 'open'
   )) {
-    finding.notes.push(`fix ${record.round} failed: ${error.message}`);
+    // The judge reads notes and publishes its ruling, so the raw output stays
+    // in the local event below.
+    finding.notes.push(`fix ${record.round} failed: ${error.shownReason}`);
   }
 
   logEvent(context, {

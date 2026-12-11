@@ -31650,7 +31650,7 @@ var settleAbandonedFix = (session, {
   for (const finding of targets.filter(
     (candidate2) => candidate2.outcome === "open"
   )) {
-    finding.notes.push(`fix ${record2.round} failed: ${error62.message}`);
+    finding.notes.push(`fix ${record2.round} failed: ${error62.shownReason}`);
   }
   logEvent(context, {
     kind: "fix-abandoned",
@@ -32282,10 +32282,10 @@ var check2 = async (context, range, step) => {
 };
 var uncommittedReason = ({ abandoned }) => {
   if (abandoned?.guard?.kind === "needs-code") {
-    return `the prose fix needs a code change: ${abandoned.guard.why}`;
+    return "the prose fix needs a code change";
   }
   if (abandoned?.guard?.kind === "unoffered-machinery") {
-    return `the prose fix touches a path no specialist audit was offered for: ${abandoned.guard.why}`;
+    return "the prose fix touches a path no specialist audit was offered for";
   }
   return abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.shownReason}`;
 };

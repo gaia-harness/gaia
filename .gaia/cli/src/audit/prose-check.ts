@@ -252,14 +252,18 @@ const check = async (
   return {found, neighboursFile};
 };
 
-/** Why a prose fix that committed nothing parks the run. */
+/**
+ * Why a prose fix that committed nothing parks the run. The reason is
+ * published, so a guard's detail, which can name a diverted security
+ * finding's file, stays in the local event the abandoned fix logged.
+ */
 const uncommittedReason = ({abandoned}: FixOutcome): string => {
   if (abandoned?.guard?.kind === 'needs-code') {
-    return `the prose fix needs a code change: ${abandoned.guard.why}`;
+    return 'the prose fix needs a code change';
   }
 
   if (abandoned?.guard?.kind === 'unoffered-machinery') {
-    return `the prose fix touches a path no specialist audit was offered for: ${abandoned.guard.why}`;
+    return 'the prose fix touches a path no specialist audit was offered for';
   }
 
   return abandoned === undefined ?

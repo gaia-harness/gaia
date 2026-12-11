@@ -130,19 +130,25 @@ describe('runProseCheck', () => {
     expect(calls).toEqual(['prose-check-head-1']);
   });
 
-  test('a fix refused for audit machinery parks naming it, not a code change', async () => {
-    const {context} = contextAt('head-2', {
-      findings: [
-        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
-      ],
-    });
-
-    await expect(
-      runProseCheck(context, 'head-1', {
+  test.each([
+    ['needs-code', 'the prose fix needs a code change'],
+    [
+      'unoffered-machinery',
+      'the prose fix touches a path no specialist audit was offered for',
+    ],
+  ] as const)(
+    'a fix its %s guard refused parks on the public reason, never the guard detail',
+    async (kind, reason) => {
+      const {context} = contextAt('head-2', {
+        findings: [
+          {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+        ],
+      });
+      const parked = await runProseCheck(context, 'head-1', {
         runFix: async () => ({
           abandoned: new FixAbandoned('refused', 'shown', {
-            kind: 'unoffered-machinery',
-            why: 'x.sh is machinery',
+            kind,
+            why: 'SECRET-DETAIL /private/diverted-file.ts',
           }),
           after: 'c0',
           before: 'c0',
@@ -150,11 +156,14 @@ describe('runProseCheck', () => {
           isCommitted: false,
         }),
         runGate: noFix,
-      })
-    ).rejects.toThrow(
-      'the prose fix touches a path no specialist audit was offered for: x.sh is machinery'
-    );
-  });
+      }).then(
+        () => undefined,
+        (error: unknown) => (error as Error).message
+      );
+
+      expect(parked).toBe(reason);
+    }
+  );
 
   test('an abandoned fix parks with its public label, never the raw output', async () => {
     const {context} = contextAt('head-2', {

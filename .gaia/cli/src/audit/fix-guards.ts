@@ -276,7 +276,7 @@ const unofferedMachinery = (why: string): FixAbandoned =>
  * offer a person answered, if any, never named it. A specialist run leaves no
  * offer to protect, and the signal reads what was fixed before it.
  */
-export const unofferedMachineryCheck: FixTreeCheck = (context) => {
+const unofferedMachineryCheck: FixTreeCheck = (context) => {
   const {route, signalHead, specialistAuditSignal} = context.state;
   const isBeforeSignal =
     route === 'default' && specialistAuditSignal === undefined;
