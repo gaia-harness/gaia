@@ -30582,19 +30582,20 @@ var withoutNotes = (value) => typeof value === "object" && value !== null && !Ar
     ([key]) => key !== "$comment" && !key.startsWith("_")
   )
 ) : value;
+var pathClassesShape = {
+  app: globs,
+  audited: globs,
+  lightHardFull: globs,
+  maintainerAudited: globs,
+  maintainerSpecialist: globs,
+  outOfScope: globs,
+  releaseSkip: globs,
+  schema: external_exports.literal(1),
+  specialist: globs
+};
 var pathClassesSchema = external_exports.preprocess(
   withoutNotes,
-  external_exports.strictObject({
-    app: globs,
-    audited: globs,
-    lightHardFull: globs,
-    maintainerAudited: globs,
-    maintainerSpecialist: globs,
-    outOfScope: globs,
-    releaseSkip: globs,
-    schema: external_exports.literal(1),
-    specialist: globs
-  }).superRefine(({ audited, releaseSkip }, context) => {
+  external_exports.strictObject(pathClassesShape).superRefine(({ audited, releaseSkip }, context) => {
     for (const glob of releaseSkip ?? []) {
       if (!(audited ?? []).includes(glob)) {
         context.addIssue({
@@ -31188,7 +31189,7 @@ var settleAbandonedFix = (session, {
   targets
 }) => {
   const { context } = session;
-  record2.outcome = `not committed: ${error62.message}`;
+  record2.outcome = `not committed: ${error62.shownReason}`;
   const asked = error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
     files: error62.lostFrom,
     lines: error62.guard.lines

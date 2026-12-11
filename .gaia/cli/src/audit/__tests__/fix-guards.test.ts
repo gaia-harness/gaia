@@ -693,9 +693,8 @@ describe('the tree checks', () => {
       expect(result.parked).not.toContain(
         path.basename(OTHER_MACHINERY_SCRIPT)
       );
-      // The path was there to leak: the local record names it.
-      expect(flow.state.fixes.at(-1)?.outcome).toContain(
-        OTHER_MACHINERY_SCRIPT
+      expect(flow.state.fixes.at(-1)?.outcome).toBe(
+        'not committed: it touches a path no specialist audit was offered for'
       );
     }
   );

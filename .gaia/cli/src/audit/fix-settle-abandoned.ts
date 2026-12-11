@@ -56,7 +56,9 @@ export const settleAbandonedFix = (
 ): void => {
   const {context} = session;
 
-  record.outcome = `not committed: ${error.message}`;
+  // The raw output can name a diverted security finding's files, so it stays
+  // in the local event below.
+  record.outcome = `not committed: ${error.shownReason}`;
 
   const asked =
     error.guard?.kind === 'approved-wording' ?

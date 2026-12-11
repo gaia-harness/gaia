@@ -96,8 +96,15 @@ _AUDIT_SCOPE_GLOB_AWK='
 # (an empty glob matches every path), fails the read: a definition this reader does not understand is unanswerable, never
 # empty. `skip` marks an `audited` glob the release skip may drop.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
+# A key outside this list fails the read: a misspelled class would drop its
+# globs silently. A `$comment` or `_`-prefixed key is an adopter's note.
+# sanctioned copy of .gaia/cli/src/audit/path-classes.ts#PATH_CLASS_KEYS
+_AUDIT_SCOPE_CLASS_KEYS=(app audited lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
+
 _AUDIT_SCOPE_CLASSES_JQ='
   if .schema != 1 then error("schema") else . end
+  | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" "))) as $unknown
+  | if ($unknown | length) > 0 then error("unknown key " + ($unknown | join(", "))) else . end
   | . as $root
   | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull"] as $keys
   | ($keys[] | . as $key | ($root[$key] // []) as $value
@@ -173,14 +180,19 @@ audit_scope_init() {
 
   # A valid file may name no glob at all (every path audited), so success is
   # jq's exit status, never a non-empty answer.
-  local readable=0
+  local readable=0 unknown_keys=""
   records=""
   if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
-    records="$(jq -r "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>/dev/null)" && readable=1
+    records="$(jq -r --arg known "${_AUDIT_SCOPE_CLASS_KEYS[*]}" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1)" && readable=1
+    [ "$readable" -eq 1 ] || unknown_keys="$(printf '%s\n' "$records" | sed -n 's/.*\(unknown key .*\)$/\1/p' | head -n 1)"
   fi
   if [ "$readable" -ne 1 ]; then
     _audit_scope_release_reset 0
-    printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
+    if [ -n "$unknown_keys" ]; then
+      printf 'audit-scope: the path classes in %s hold an %s; rename it to a class or prefix it with _ to keep it as a note\n' "$classes_file" "$unknown_keys" >&2
+    else
+      printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
+    fi
     return 1
   fi
   if ! owner_records="$(_audit_scope_owner_records "$protected_file" "$enforcement_file")"; then

@@ -39,26 +39,42 @@ const withoutNotes = (value: unknown): unknown =>
     )
   : value;
 
+/** Every key path-classes.json may hold besides notes; the shell reader copies it. */
+export const PATH_CLASS_KEYS = [
+  'app',
+  'audited',
+  'lightHardFull',
+  'maintainerAudited',
+  'maintainerSpecialist',
+  'outOfScope',
+  'releaseSkip',
+  'schema',
+  'specialist',
+] as const;
+
+const pathClassesShape = {
+  app: globs,
+  audited: globs,
+  lightHardFull: globs,
+  maintainerAudited: globs,
+  maintainerSpecialist: globs,
+  outOfScope: globs,
+  releaseSkip: globs,
+  schema: z.literal(1),
+  specialist: globs,
+} satisfies Record<(typeof PATH_CLASS_KEYS)[number], z.ZodType>;
+
 // The release strips the `maintainer*` keys, which name GAIA's own source.
 // Every class the shell reader (`audit-scope.sh`) refuses when malformed is
-// checked here too, so the preflight refuses before any model call. Stricter
-// than that reader on purpose: it ignores a misspelled key, and a
-// `releaseSkip` glob that no `audited` glob spells, and the globs an adopter
-// meant to add then do nothing.
+// checked here too, so the preflight refuses before any model call. Both
+// readers refuse a key outside PATH_CLASS_KEYS, since a misspelled class would
+// drop its globs silently. Stricter than the shell reader on purpose: it
+// ignores a `releaseSkip` glob that no `audited` glob spells, and the globs an
+// adopter meant to add then do nothing.
 const pathClassesSchema = z.preprocess(
   withoutNotes,
   z
-    .strictObject({
-      app: globs,
-      audited: globs,
-      lightHardFull: globs,
-      maintainerAudited: globs,
-      maintainerSpecialist: globs,
-      outOfScope: globs,
-      releaseSkip: globs,
-      schema: z.literal(1),
-      specialist: globs,
-    })
+    .strictObject(pathClassesShape)
     .superRefine(({audited, releaseSkip}, context) => {
       for (const glob of releaseSkip ?? []) {
         if (!(audited ?? []).includes(glob)) {

@@ -277,6 +277,35 @@ describe('specialistAuditSignal: changed paths', () => {
     }
   );
 
+  test.each(['Audited', 'specalist'])(
+    'a misspelled class key %s is refused by both readers',
+    (key) => {
+      const signalFile = JSON.stringify({[key]: ['a/**'], schema: 1});
+      const directory = mkdtempSync(path.join(tmpdir(), 'path-classes-'));
+      const file = path.join(directory, 'path-classes.json');
+
+      writeFileSync(file, signalFile);
+
+      const shell = spawnSync(
+        'bash',
+        [
+          '-c',
+          'source "$1/.claude/hooks/lib/audit-scope.sh" && audit_scope_init "$1" "$2"',
+          'bash',
+          REPO_ROOT,
+          file,
+        ],
+        {encoding: 'utf8'}
+      );
+
+      rmSync(directory, {force: true, recursive: true});
+
+      expect(shell.status).toBe(1);
+      expect(shell.stderr).toContain(`unknown key ${key}`);
+      expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(key);
+    }
+  );
+
   test('an enforcement path fires whatever the classes say', () => {
     const file = '.claude/hooks/autonomy-gate.sh';
 

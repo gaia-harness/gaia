@@ -18,7 +18,7 @@ Each top-level key is one class, a list of globs:
 
 - `outOfScope`: paths outside audit scope unless an `audited` or `maintainerAudited` glob, or an owner-read glob (below), also claims them.
 - `audited` and `maintainerAudited`: paths always reviewed, including where they sit inside `outOfScope`.
-- `releaseSkip`: `audited` globs that stop claiming a file GAIA ships (manifest class `owned`) on a branch that changes `.gaia/VERSION`, so applying a GAIA release does not audit GAIA's own files. The owner-read globs below stop claiming such a file too. The driver's preflight refuses a `releaseSkip` glob that `audited` does not spell, and an unknown key other than a `$comment` or `_`-prefixed note.
+- `releaseSkip`: `audited` globs that stop claiming a file GAIA ships (manifest class `owned`) on a branch that changes `.gaia/VERSION`, so applying a GAIA release does not audit GAIA's own files. The owner-read globs below stop claiming such a file too. The driver's preflight refuses a `releaseSkip` glob that `audited` does not spell. It and the shell reader both refuse a key that is not a class, `schema`, or a `$comment` or `_`-prefixed note.
 - `app`: application paths.
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
