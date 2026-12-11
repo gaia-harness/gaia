@@ -166,9 +166,9 @@ single_quoted_pattern="^'(.*)'\$"
 
 # Strip surrounding whitespace, then one matched pair of surrounding quotes,
 # into trimmed_value. A pattern that cannot match leaves the text as it was,
-# never empty, since an empty value is allowed. Each regex sits behind a glob
-# it cannot match without: bash compiles a regex on every `=~`, and over tens of
-# thousands of lines those compiles outrun the hook timeout on Linux.
+# never empty, since an empty value is allowed. Each regex runs only when its
+# glob says the regex could change the value: bash compiles a regex on every
+# `=~`, and on Linux those compiles are most of a large write's cost.
 trim_value() {
   trimmed_value=$1
   if [[ "$trimmed_value" == [[:space:]]* || "$trimmed_value" == *[[:space:]] ]] && [[ "$trimmed_value" =~ $surrounding_space_pattern ]]; then trimmed_value=${BASH_REMATCH[1]}; fi
@@ -181,7 +181,7 @@ trim_value() {
 # an all-letter secret clears it, and so does anything under 13 characters.
 # A run of 13+ mixing both classes is exactly a 13-character window holding a
 # letter next to a digit, so one pattern covers it: one branch per position of
-# that pair. One match, no loop, since a loop that re-copies the text each pass
+# that pair. No loop, since a loop that re-copies the text each pass
 # runs past the hook timeout, and a hook past its timeout does not block.
 secret_shaped_pattern=''
 for pair_offset in 0 1 2 3 4 5 6 7 8 9 10 11; do

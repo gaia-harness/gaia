@@ -145,10 +145,10 @@ for line in ${lines[@]+"${lines[@]}"}; do
   fi
   without_heredoc_bodies+="$line"$'\n'
   # A `<<` inside `((...))` is a shift, not an opener: drop from the first `((`
-  # through the last `))`. Two matches and two slices, since bash 3.2's
-  # `${line//...}` grows faster than the square of a line holding many `(`.
-  # Neither match is an unanchored `\(\(.*\)\)`: glibc retries that from every
-  # `((`, so a long line of `(` with no `))` costs minutes on Linux.
+  # through the last `))`. Matches and slices, since bash 3.2's `${line//...}`
+  # grows faster than the square of a line holding many `(`. Neither match is an
+  # unanchored `\(\(.*\)\)`: glibc retries that from every `((`, quadratic on
+  # Linux, over a minute of CPU on a 300 KB line.
   opener_line=$line
   if [[ "$line" =~ \(\(.*$ ]]; then
     from_first_opener=${BASH_REMATCH[0]}
