@@ -15,7 +15,7 @@
 #      adds a script only the head manifest lists, and deletes a script only
 #      the base manifest lists: each changed path's armed label equals the
 #      label it gets from the staged classes with the releaseSkip globs taken
-#      out of `audited`, the owned .gaia/scripts file and hook are unlabeled,
+#      out of `audited` and no owner-read globs, the owned .gaia/scripts file and hook are unlabeled,
 #      and the resolver prints exactly the labels left. A control branch
 #      without the VERSION bump that adds .gaia/scripts/my-tool.sh is audited.
 #   3. A new hook and an adopter-authored composite-action script on an
@@ -110,14 +110,19 @@ resolved_labels() {
   bash "$RESOLVE_LABELS" --root "$REPOSITORY"
 }
 
-# labels CLASSES_FILE ARM_BASE: reads paths on stdin, prints "<path>\t<label|->"
-# through the staged classifier, with the release context armed against
-# ARM_BASE when it is non-empty.
+# labels CLASSES_FILE ARM_BASE [OWNER_FILE]: reads paths on stdin, prints
+# "<path>\t<label|->" through the staged classifier, with the release context
+# armed against ARM_BASE when it is non-empty. An OWNER_FILE replaces both
+# owners the classifier reads `audited` globs from.
 labels() {
   (
     # shellcheck source=/dev/null
     . "$CLASSIFIER"
-    audit_scope_init "$REPOSITORY" "$1" 2>/dev/null
+    if [ -n "${3:-}" ]; then
+      audit_scope_init "$REPOSITORY" "$1" "$3" "$3" 2>/dev/null
+    else
+      audit_scope_init "$REPOSITORY" "$1" 2>/dev/null
+    fi
     [ -z "$2" ] || audit_scope_release_context "$REPOSITORY" "$2"
     audit_labels_for_paths
   )
@@ -131,8 +136,10 @@ main_commit() {
   git -C "$REPOSITORY" rev-parse origin/main
 }
 
-# Classes copy with the releaseSkip globs taken out of `audited`: what a
-# release-armed path falls through to.
+# Classes copy with the releaseSkip globs taken out of `audited`: with no
+# owners (an absent owner adds nothing), what a release-armed owned path falls
+# through to, since the armed classifier skips the owner-read globs too.
+ABSENT_OWNER="$SCRATCH/absent-owner"
 CLASSES_WITHOUT_SKIPPED="$SCRATCH/classes-without-skipped.json"
 jq '.audited -= .releaseSkip' "$CLASSES" > "$CLASSES_WITHOUT_SKIPPED"
 [ "$(jq '.releaseSkip | length' "$CLASSES")" -gt 0 ] \
@@ -175,7 +182,7 @@ $OWNED_AUDIT_SCRIPT
 .gaia/scripts/new-gaia-tool.sh
 $DELETED_SCRIPT"
 armed_labels="$(printf '%s\n' "$release_paths" | labels "$CLASSES" "$base_commit")"
-reference_labels="$(printf '%s\n' "$release_paths" | labels "$CLASSES_WITHOUT_SKIPPED" "")"
+reference_labels="$(printf '%s\n' "$release_paths" | labels "$CLASSES_WITHOUT_SKIPPED" "" "$ABSENT_OWNER")"
 while IFS= read -r changed_path; do
   armed_label="$(label_of "$armed_labels" "$changed_path")"
   reference_label="$(label_of "$reference_labels" "$changed_path")"
