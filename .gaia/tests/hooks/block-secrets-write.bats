@@ -659,7 +659,7 @@ check_message() {
 # A hook past its timeout does not block, so the scan of a large write has to
 # finish. The content is a long line of 13-character words ahead of the secret.
 # bats test_tags=protected
-@test "a secret behind a megabyte of long words is denied well inside the hook timeout" {
+@test "a secret behind a megabyte of long words is denied inside the hook timeout" {
   local filler='aaaaaaaaaaaaa ' payload_file="$BATS_TEST_TMPDIR/large.json" started
   while [ "${#filler}" -lt 1000000 ]; do filler+=$filler; done
   printf 'API_KEY=%s%s' "$filler" 'aB3xK9pQ7zR2wL5tQ' |
