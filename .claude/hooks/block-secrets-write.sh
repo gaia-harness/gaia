@@ -250,6 +250,11 @@ value_allowed() {
   return 1
 }
 
+# The assignment lines both branches below judge.
+scan_status=0
+assignment_lines=$(grep -E "$name_re" < <(printf '%s\n' "$content")) || scan_status=$?
+require_scan "$scan_status"
+
 # `.env.example` is judged by SHAPE alone, skipping the placeholder allowlist
 # below: a committed file whose purpose is placeholders, so the allowlist
 # elsewhere would refuse its own real content. The dotenv path deny above and
@@ -267,10 +272,6 @@ value_allowed() {
 # The match is this exact basename in any capitalization, so any other file
 # reaches the full allowlist below (`.env` and `.env.*` never get that far: the
 # dotenv path deny above refuses them).
-scan_status=0
-assignment_lines=$(grep -E "$name_re" < <(printf '%s\n' "$content")) || scan_status=$?
-require_scan "$scan_status"
-
 if [ "$is_env_example" -eq 1 ]; then
   while IFS= read -r line; do
     [ -n "$line" ] || continue
