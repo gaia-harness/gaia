@@ -725,8 +725,9 @@ real_size_command() {
 @test "a command the gate cannot verify is denied with an Edit or Write retry and no park, while a protected write in a heredoc keeps the park denial" {
   local unverified protected
   switch_on
-  # The heredoc line R="$R" binds R to itself, so its expansion passes the character cap.
-  unverified=$'R=.claude/worktrees/x/apps/web/app\npython3 - <<EOF\nR="$R"\nopen(R+"/a.ts","w").write("(v) => v")\nEOF'
+  # The heredoc line R="$R" binds R to itself with no earlier value to resolve
+  # it against, so its expansion passes the character cap.
+  unverified=$'python3 - <<EOF\nR="$R"\nopen(R+"/.claude/worktrees/x/apps/web/app/a.ts","w").write("(v) => v")\nEOF'
   bash_call "$unverified"
   denied
   [[ "$(reason)" == *"could not verify this command"*"Edit or Write"* ]]
@@ -748,6 +749,29 @@ real_size_command() {
   bash_call "$protected"
   denied
   [[ "$(reason)" == *".claude/hooks/h.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
+}
+
+@test "a heredoc line binding a name to itself reads against the name's earlier value, so an app-file edit passes" {
+  local command
+  switch_on
+  command=$'R=.claude/worktrees/x/apps/web/app\npython3 - <<EOF\nR="$R"\nopen(R+"/a.ts","w").write("(v) => v")\nEOF'
+  bash_call "$command"
+  silent
+}
+
+# bats test_tags=protected
+@test "a self-binding that resolves into the protected set is denied as a protected write, not as unverified" {
+  local command
+  switch_on
+  for command in \
+    $'R=.claude\nbash <<EOF\nR="$R/hooks"\nrm "$R/h.sh"\nEOF' \
+    $'R=.claude\nbash <<EOF\nR="${R}/hooks"\nrm "${R}/h.sh"\nEOF' \
+    $'R=apps\nR=.claude\nbash <<EOF\nR=$R/hooks\nrm $R/h.sh\nEOF'; do
+    echo "case: $command"
+    bash_call "$command"
+    denied
+    [[ "$(reason)" == *"governs the harness"* ]]
+  done
 }
 
 # scan_deadline_value <hook>: the hook's AUTONOMY_GATE_SCAN_DEADLINE_SECONDS.

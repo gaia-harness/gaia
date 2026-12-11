@@ -220,6 +220,8 @@ _gaia_autonomy_assigned_values_gate() {
           candidates[${#candidates[@]}]="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}$value"
       done
     fi
+    _gaia_autonomy_resolve_self "$name" ${candidates[@]+"${candidates[@]}"}
+    candidates=(${_GAIA_AUTONOMY_SELF_RESOLVED[@]+"${_GAIA_AUTONOMY_SELF_RESOLVED[@]}"})
     for candidate in ${candidates[@]+"${candidates[@]}"}; do
       case "$bindings" in *$'\n'"$name=$candidate"$'\n'*) continue ;; esac
       bindings="$bindings$name=$candidate"$'\n'
@@ -279,4 +281,44 @@ _gaia_autonomy_unbrace() {
   done
   # shellcheck disable=SC2034 # read by gaia_autonomy_bash_gate in autonomy-statements.sh
   AUTONOMY_UNBRACED="$text$tail"
+}
+
+# _gaia_autonomy_resolve_self <name> <value>...: fill _GAIA_AUTONOMY_SELF_RESOLVED
+# with the values, each one that names its own `$NAME` (or `${NAME}`) written
+# once for every value the name is already bound to, the reference replaced
+# by it and its quotes removed. The shell reads `R="$R/x"` against the value R held before, and a
+# value expanded against itself never stops growing, so the expansion would
+# hit its cap and leave the command unverified. A value naming a name bound
+# nowhere earlier in the text stays as written, and still reaches that cap.
+_gaia_autonomy_resolve_self() {
+  local name="$1" value text rest tail bound
+  shift
+  _GAIA_AUTONOMY_SELF_RESOLVED=()
+  for value in "$@"; do
+    _gaia_autonomy_unbrace "$value"
+    text="$AUTONOMY_UNBRACED"
+    if ! [[ "$text" =~ \$$name([^A-Za-z0-9_]|$) ]]; then
+      _GAIA_AUTONOMY_SELF_RESOLVED[${#_GAIA_AUTONOMY_SELF_RESOLVED[@]}]="$value"
+      continue
+    fi
+    local resolved=0
+    for ((bound = 0; bound < ${#_GAIA_AUTONOMY_BOUND_NAMES[@]}; bound++)); do
+      [ "${_GAIA_AUTONOMY_BOUND_NAMES[bound]}" = "$name" ] || continue
+      # Replaced from the last reference back, so an inserted value is never
+      # read again for the name.
+      rest="$text"
+      tail=''
+      while [[ "$rest" =~ ^(.*)\$$name(([^A-Za-z0-9_].*)?)$ ]]; do
+        tail="${_GAIA_AUTONOMY_BOUND_VALUES[bound]}${BASH_REMATCH[2]}$tail"
+        rest="${BASH_REMATCH[1]}"
+      done
+      # Quotes removed as the shell removes them: kept, `R="$R/x"` resolves to
+      # the quoted text, which no protected path matches, so a write the
+      # unresolved value left unverified would pass.
+      rest="$rest$tail"
+      _GAIA_AUTONOMY_SELF_RESOLVED[${#_GAIA_AUTONOMY_SELF_RESOLVED[@]}]="${rest//[\"\']/}"
+      resolved=1
+    done
+    [ "$resolved" -eq 1 ] || _GAIA_AUTONOMY_SELF_RESOLVED[${#_GAIA_AUTONOMY_SELF_RESOLVED[@]}]="$value"
+  done
 }
