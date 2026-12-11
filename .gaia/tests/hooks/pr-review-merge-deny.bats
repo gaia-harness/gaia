@@ -206,7 +206,7 @@ $(bash -c '. "$1"; pr_review_render_section "$(cat "$2")"' _ "$MGF_LIBRARY_DIREC
 }
 
 # bats test_tags=protected
-@test "a commit after the PR review on a bypassed pull request is cleared by the driver's clean record for the new head, and by nothing Claude can write" {
+@test "a commit after the PR review on a bypassed pull request is cleared by the driver's clean record for the new head, and not by a record another driver wrote" {
   local label record_file
   local audit_hint='Run the audit on this head, `<main checkout>/.gaia/cli/gaia audit run --pr 12`'
 

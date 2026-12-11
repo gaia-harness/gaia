@@ -161,10 +161,10 @@ last_definition() {
   [ "$probed_prov" = "$last_prov" ]
 }
 
-@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init twice: the acting tree's classes, then the merge base's for the out-of-scope bypass" {
+@test "pr-merge-audit-check.sh sources audit-scope.sh and calls audit_scope_init for the acting tree's classes, again only to read a failure's message, and for the merge base's" {
   grep -qF -- "audit-scope.sh" "$HOOK_TEXT" || return 1
   count="$(count_invocations "$HOOK_TEXT" audit_scope_init)"
-  [ "$count" -eq 2 ]
+  [ "$count" -eq 3 ]
 }
 
 @test "no consumer calls the classifier once per path (no per-path source or init inside a changed-path loop)" {
@@ -588,6 +588,28 @@ EOF
   . "$SCOPE_LIBRARY"
   audit_scope_init "$fixture"
   [ -z "$(audit_label_for_path "wiki/x.md")" ]
+}
+
+@test "audit_scope_init reads the class keys whatever the caller's IFS" {
+  local fixture="$BATS_TEST_TMPDIR/ifs"
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["wiki/**"], "app": ["src/**"]}'
+  run bash -c '. "$1"; IFS=$'"'"'\t'"'"'; audit_scope_init "$2" && audit_label_for_path "src/x.ts"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = app ]
+}
+
+@test "audit_scope_init keeps jq's stderr out of the class records on success" {
+  # A jq that succeeds but writes a record-shaped line to stderr: merged into
+  # the records, it would audit wiki/x.md, which the classes put out of scope.
+  local fixture="$BATS_TEST_TMPDIR/stderr" real_jq
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["wiki/**"]}'
+  real_jq="$(command -v jq)"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nprintf "audited\\twiki/**\\n" >&2\nexec "%s" "$@"\n' "$real_jq" > "$BATS_TEST_TMPDIR/bin/jq"
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  run bash -c '. "$1"; PATH="$3:$PATH"; audit_scope_init "$2" 2>/dev/null && printf "label=[%s]\n" "$(audit_label_for_path wiki/x.md)"' _ "$SCOPE_LIBRARY" "$fixture" "$BATS_TEST_TMPDIR/bin"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$output" = 'label=[]' ]
 }
 
 # Each row names a path no other invariant reaches, so this table is its pin.

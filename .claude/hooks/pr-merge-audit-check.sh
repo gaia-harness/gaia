@@ -273,8 +273,9 @@ gh() {
 }
 
 # gate_emit_deny <reason>: print the deny decision for <reason> and exit.
+gate_scope_note=""
 gate_emit_deny() {
-  jq -n --arg reason "$1$gate_arm_note" '{
+  jq -n --arg reason "$1$gate_scope_note$gate_arm_note" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
@@ -343,7 +344,21 @@ tree_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 # 2 and 3. The bypasses need a checkout to classify, readable path classes and
 # an answer from the label resolver; without all three they do not fire, and
 # the record check decides.
-if [ -n "$sha" ] && audit_scope_init "$tree_root" 2>/dev/null && gate_resolve_labels; then
+# An unreadable classes file turns both bypasses off in silence, so its reason
+# (a misspelled key, say) rides on whichever deny follows. The second init runs
+# in a subshell only to read that message: the first one's state is what counts.
+scope_ready=0
+if [ -n "$sha" ]; then
+  if audit_scope_init "$tree_root" 2>/dev/null; then
+    scope_ready=1
+  else
+    gate_scope_note="$(audit_scope_init "$tree_root" 2>&1 >/dev/null | head -n 1)"
+    [ -z "$gate_scope_note" ] || gate_scope_note="
+
+The bypasses did not run: ${gate_scope_note}"
+  fi
+fi
+if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
   if [ -z "$gate_labels" ] && check_out_of_scope_pr; then
     gate_deny_unclean_bypass_record
     gate_require_pr_review

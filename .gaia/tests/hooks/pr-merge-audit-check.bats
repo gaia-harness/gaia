@@ -478,6 +478,19 @@ CASES
   [ "$(mgf_post_count)" -eq 0 ] || { echo "a bypass stamp was posted for a self-widened change" >&2; return 1; }
 }
 
+# A misspelled class key turns both bypasses off; the deny that follows names
+# the key, not only the missing record.
+@test "a misspelled path-class key is named in the merge deny" {
+  local misspelled
+  misspelled="$(jq -c '. + {specalist: ["wiki/**"]}' "$REPO/.gaia/audit/path-classes.json")"
+  mgf_commit ".gaia/audit/path-classes.json" "$misspelled" "wiki/x.md" "x"
+  mgf_record 12 false "docs: x" ".gaia/audit/path-classes.json" "wiki/x.md"
+  mgf_run_merge
+  assert_denied || return 1
+  reason | grep -qF -- "pull request 12 has no audit record for its head" || { printf 'reason is not the record deny: %s\n' "$(reason)" >&2; return 1; }
+  reason | grep -qF -- "hold a key that is not a class (specalist)" || { printf 'the deny does not name the key: %s\n' "$(reason)" >&2; return 1; }
+}
+
 # class_sample <glob>: one path the glob matches, derived from the glob itself
 # so no class is retyped here: `**/` drops, `**` and `*` become a name.
 class_sample() {
