@@ -282,7 +282,6 @@ export const postOutOfScopeStamp = (
       `${prefix}: GAIA-Audit out-of-scope stamp not posted: ${reason}; ${nextStep ?? 'run the PR Merge Workflow on this pull request'}\n`
     );
 
-    // Only a rerun replaces the PR Merge Workflow as a next step.
     return {isRerunNext: nextStep !== undefined, state};
   };
   const refusePost = (reason: string): OutOfScopeStampResult =>
