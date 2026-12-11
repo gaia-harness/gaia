@@ -30,6 +30,28 @@ Each new stage posts a pending `GAIA-Audit progress` status on the audited head,
 - **The specialist audit, with `--specialist`**: the bounded flow below. Its first step picks the `light` or `specialist` route: `light` only when the quick classifier clears the whole branch and every changed path is in the web app, anything it cannot establish is `specialist`.
 - **Light**: review and one fix, no challengers, fix reviews or PR review. A light review that raises a Critical or Major switches to the specialist route with the same findings.
 
+## Re-audit tiers
+
+Before its first review, a run plans its tier (`tier.ts`), and anything the plan cannot establish is `full`:
+
+- **Full**: the whole branch, as above.
+- **Delta**: only what changed since an earlier run's reviewed head. The seed is the newest record for this pull request that the main checkout's driver wrote, that is not interrupted, whose first review finished, that names `reviewed_head`, and whose `reviewed_head` is an ancestor of HEAD. The delta is the paths changed since that head that the branch's own diff holds. The review reads each changed hunk with its whole enclosing function or section (`git diff -W`, with the merge base's attributes, never the branch's), plus the seed's non-security findings to re-check (`.gaia/audit/prompts/review-delta.md`). If the scope cannot be written, the run widens to full and logs `tier-widened`. A specialist run over a default seed is full. The PR review covers only the delta when the seed's chain ran one.
+- **Prose**: a delta after a clean seed, with no merge commit since it, where every changed path is non-instruction Markdown that `prose-only.ts` proves prose only. It runs the final gate, the prose check and the CI wait, with no code review. A comment-only change to code is a delta.
+
+A run is always full when:
+- the pull request has ever raised a security finding: the `security-seen-<pr>` marker in the records folder, written the moment a finding is marked security, or a non-empty security record;
+- a delta path is protected or an enforcement path, or its class cannot be read;
+- the merge base has no path classes or no `review-delta.md`;
+- it is the rerun after an accepted park.
+
+Records carry no security finding forward.
+
+Within a run, each fix review reads the fix commits with their enclosing function or section, plus the run's non-security findings so far. It re-reviews the whole branch when a fix touches a protected or enforcement path. Once the run holds a security finding, fix reviews read the plain fix range and no earlier findings.
+
+A finding in a file that holds a non-refuted security finding from the same run is kept out of the public summary, whatever the reviewer's flag (`run-security.ts`). This is checked as findings are added and again before publishing.
+
+The plan is logged on a `stage` event, `stage: "tier"`, with `tier`, `reason` and, on a narrow tier, `ancestor`. The record names `tier` and `ancestor`, and the summary comment says `changes since <sha>` or `prose only since <sha>`.
+
 ## The specialist bound
 
 Nothing in the flow can add a round.
@@ -70,7 +92,7 @@ Once a flow runs, it publishes one verdict, `clean`, `parked` or `interrupted`:
 - **The summary comment** on the PR, edited in place on a rerun when the account `gh api user` names wrote it, and the build-cost block in the PR body. The comment opens with the verdict, one line of finding counts, cost and time (or, on a parked or interrupted run, the reason it stopped), and the cost and time table folded; below it shows only what needs a person, in this order: a park's `What you can do` block, when the comment carries it; on a parked or interrupted run, the blocking requirement questions and the unfixed findings that the park block does not quote, the accepted residuals do not list and no requirement question row already covers; the specialist audit's rulings and oracles, folded (on a clean run they follow the cost fold directly); why the specialist audit ran or was offered; what the audit judged against; the findings a person accepted as by design; refuted findings, and disputed ones the requirements contradict, with who or what refuted each (challenger, judge or requirements) and why; checks already red; tests needing attention; the diverted count; and the accepted residuals. Fixed findings get no row, and only a clean run's counts show them: the audit's commits carry them. Inside its findings span, hidden `gaia-audit-run: v1` and `gaia-audit-finding: v1` lines carry the run's totals, the audited head and each finding for reads across pull requests. The build-cost block is the PR's own figure from `usage.sh pr --line`, with the audit's children excluded, and reads `At least` when the figure is known to be low.
 - **The `GAIA-Audit` status** on the head, then `gh pr ready` on clean, or the park on parked (`autonomy-park.sh --reason audit`, which pushes and marks the branch parked). Interactive, the park posts no comment of its own (`--no-comment`): the summary comment carries a `What you can do` block. Unattended, the park posts the driver's park comment (`--body-file`), edited in place when the account `gh api user` names wrote one, naming what stopped the audit and what a person can do. A clean or interactive publish deletes that account's earlier park comment. A merge-base park script without those two flags is handed the detail alone and writes its own comment. The park detail and park comment are checked before the failure status posts; a comment the machine-local reference scan flags, or cannot check, is dropped (`--no-comment`), and the summary comment then carries the `What you can do` block.
 
-An interrupted run writes the record and the comment, and posts no `GAIA-Audit` status. When the PR's head is no longer the audited head at publish time, the verdict is published as a park on the PR head. A driver error is published as a park whose reason starts `driver error:`; its message, like any raw command output behind a park, stays in the local record (the run's `events.jsonl` and stderr); a failed publish (exit 1, `audit publish-failed`) leaves the PR with no verdict, or with a clean status on a PR `gh pr ready` failed to take out of draft.
+An interrupted run writes the record and the comment, and posts no `GAIA-Audit` status. When the PR's head is no longer the audited head at publish time, the verdict is published as a park on the PR head. A driver error is published as a park whose reason starts `driver error:`; its message goes only to the run's `events.jsonl` and stderr, and any other park's raw command output only to `events.jsonl`; a failed publish (exit 1, `audit publish-failed`) leaves the PR with no verdict, or with a clean status on a PR `gh pr ready` failed to take out of draft.
 
 **Park reasons** are one line each, in the record's `reason`, the summary comment and the status description. They come from the flow (a requirement conflict, the judge, a confirmed Critical or Major left open or whose only fix edits a protected path, CI still red after its fix, a failed bundle or model call). A park holds only its own pull request: `.gaia/scripts/gaia-next.sh` skips it in an unattended run and takes it up in an interactive one ([[GAIA Next#Skips in an unattended run]]).
 

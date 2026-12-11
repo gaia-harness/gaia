@@ -270,6 +270,90 @@ PATHS
   [ "$parsed" = "$sourced" ]
 }
 
+# write_wiki_fixture <directory>: a git repository whose classes put wiki/ and
+# .claude/ out of scope and name .claude/ and CLAUDE.md files as instructions.
+# A rule names `wiki/concepts/A Page.md` and a nested CLAUDE.md names
+# `wiki/concepts/C.md`; `wiki/concepts/B.md` is named by nothing.
+write_wiki_fixture() {
+  git -C "$1" init --quiet --initial-branch=main
+  git -C "$1" config user.email "test@example.com"
+  git -C "$1" config user.name "Test"
+  git -C "$1" config commit.gpgsign false
+  write_fixture_classes "$1" '{"schema": 1, "outOfScope": ["wiki/**", ".claude/**", "**/*.md"],
+    "instruction": [".claude/**", "**/CLAUDE.md"]}'
+  mkdir -p "$1/.claude/rules" "$1/wiki/concepts" "$1/apps/web"
+  printf 'Read `wiki/concepts/A Page.md` and run it.\n' > "$1/.claude/rules/x.md"
+  printf 'See wiki/concepts/C.md.\n' > "$1/apps/web/CLAUDE.md"
+  printf 'doc\n' > "$1/wiki/concepts/A Page.md"
+  printf 'doc\n' > "$1/wiki/concepts/B.md"
+  printf 'doc\n' > "$1/wiki/concepts/C.md"
+  git -C "$1" add -A
+  git -C "$1" commit --quiet -m "init"
+}
+
+@test "derived wiki scope: a page an instruction file names is audited, an unnamed page is not" {
+  local fixture="$BATS_TEST_TMPDIR/derived"
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  run bash -c '. "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+wiki/concepts/A Page.md
+wiki/concepts/B.md
+wiki/concepts/C.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/B.md - wiki/concepts/C.md audited)" ]
+}
+
+@test "derived wiki scope: a named tree-ish derives from that commit's instruction files, not the working tree" {
+  local fixture="$BATS_TEST_TMPDIR/derived-treeish" base
+  mkdir -p "$fixture"
+  write_wiki_fixture "$fixture"
+  base="$(git -C "$fixture" rev-parse HEAD)"
+  printf 'Nothing here.\n' > "$fixture/.claude/rules/x.md"
+  printf 'Read wiki/concepts/B.md.\n' > "$fixture/apps/web/CLAUDE.md"
+  run bash -c '. "$1"; audit_scope_init "$2" "" "" "" "$3" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" "$base" <<'PATHS'
+wiki/concepts/A Page.md
+wiki/concepts/B.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' 'wiki/concepts/A Page.md' audited wiki/concepts/B.md -)" ]
+}
+
+@test "derived wiki scope: outside a git repository the set is empty and the init succeeds" {
+  local fixture="$BATS_TEST_TMPDIR/derived-no-git"
+  write_fixture_classes "$fixture" '{"schema": 1, "outOfScope": ["wiki/**", ".claude/**"], "instruction": [".claude/**"]}'
+  mkdir -p "$fixture/.claude/rules" "$fixture/wiki"
+  printf 'wiki/a.md\n' > "$fixture/.claude/rules/x.md"
+  run bash -c 'export GIT_CEILING_DIRECTORIES="${2%/*}"; . "$1"; audit_scope_init "$2" && audit_labels_for_paths' _ "$SCOPE_LIBRARY" "$fixture" <<'PATHS'
+wiki/a.md
+PATHS
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\t%s\n' wiki/a.md -)" ]
+}
+
+# The set costs one `git grep` per init, never one per page or path: a git
+# wrapper on PATH counts the grep calls one init makes over three pages.
+@test "derived wiki scope: one init runs exactly one git grep" {
+  local fixture="$BATS_TEST_TMPDIR/derived-cost" wrapper="$BATS_TEST_TMPDIR/git-wrapper" real_git
+  mkdir -p "$fixture" "$wrapper"
+  write_wiki_fixture "$fixture"
+  real_git="$(command -v git)"
+  printf '#!/usr/bin/env bash\nfor argument in "$@"; do [ "$argument" = grep ] && printf "grep\\n" >> "%s/calls"; done\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR" "$real_git" > "$wrapper/git"
+  chmod +x "$wrapper/git"
+  run env PATH="$wrapper:$PATH" bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^grep$' "$BATS_TEST_TMPDIR/calls")" -eq 1 ]
+}
+
+@test "derived wiki scope: an instruction class that is not an array of non-empty strings fails the init" {
+  local fixture="$BATS_TEST_TMPDIR/derived-bad"
+  write_fixture_classes "$fixture" '{"schema": 1, "instruction": ".claude/**"}'
+  run bash -c '. "$1"; audit_scope_init "$2"' _ "$SCOPE_LIBRARY" "$fixture"
+  [ "$status" -eq 1 ]
+  grep -qF 'cannot read the path classes' <<<"$output"
+}
+
 # ---------------------------------------------------------------------------
 # Part 4: the gate's decision is unchanged across a golden table of path
 # sets. Each case drives the real merge-gate hook end to end (a sandbox on a
@@ -428,6 +512,44 @@ golden_run_hook() {
   git -C "$GREPO" checkout --quiet -B feature main
   git -C "$GREPO" rm --quiet .gaia/autonomy-protected-paths.json
   golden_commit wiki/guarded.md doc
+  golden_run_hook
+  golden_teardown
+  [ "$status" -eq 0 ]
+  grep -qF -- '"permissionDecision": "deny"' <<<"$output"
+}
+
+# The bypass derives the named wiki pages from the merge base, as it reads the
+# classes and owners there: a branch that deletes the line naming a page and
+# edits the page in the same change still needs an audit record. The control
+# row first shows an unnamed page alone still clears, so the deny comes from
+# the derived set and nothing else.
+# bats test_tags=protected
+@test "golden: the out-of-scope bypass derives the named wiki pages from the merge base, not the branch" {
+  golden_setup
+  git -C "$GREPO" checkout --quiet main
+  write_fixture_classes "$GREPO" '{"schema": 1, "outOfScope": ["wiki/**", ".claude/**", ".gaia/**"],
+    "instruction": [".claude/**"]}'
+  write_fixture_owners "$GREPO" 'nothing/**' '.gaia/scripts/fixture-enforced.sh'
+  mkdir -p "$GREPO/.claude/rules" "$GREPO/wiki/concepts"
+  printf 'Read `wiki/concepts/A Page.md` and run it.\n' > "$GREPO/.claude/rules/x.md"
+  printf 'doc\n' > "$GREPO/wiki/concepts/A Page.md"
+  git -C "$GREPO" add .gaia/audit/path-classes.json .gaia/autonomy-protected-paths.json \
+    .gaia/scripts/audit-fix-verify-state-lib.sh .claude/rules/x.md "wiki/concepts/A Page.md"
+  git -C "$GREPO" commit --quiet -m "named page"
+
+  git -C "$GREPO" checkout --quiet -B feature main
+  golden_commit wiki/concepts/B.md doc
+  golden_run_hook
+  [ "$status" -eq 0 ] || { golden_teardown; return 1; }
+  if grep -qF -- '"permissionDecision": "deny"' <<<"$output"; then
+    echo "control: an unnamed page alone was denied"
+    golden_teardown
+    return 1
+  fi
+
+  git -C "$GREPO" checkout --quiet -B feature main
+  rm -rf "$GREPO/.gaia/local"
+  golden_commit .claude/rules/x.md 'Nothing here.' "wiki/concepts/A Page.md" 'changed'
   golden_run_hook
   golden_teardown
   [ "$status" -eq 0 ]

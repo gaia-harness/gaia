@@ -1,0 +1,262 @@
+/**
+ * The run's tier, planned before its first review. A rerun whose branch has a
+ * reviewed record from this pull request on an ancestor head reviews only the
+ * changes since the head that record's review read (`delta`); when every one
+ * of them is non-instruction Markdown proven prose only after a clean record,
+ * it runs the prose check alone (`prose`). Anything the plan cannot establish
+ * is `full`: a wrong narrow tier skips the review of a change.
+ */
+import {z} from 'zod';
+import path from 'node:path';
+import {readPathClasses} from './path-classes.js';
+import {whyNotProse} from './prose-only.js';
+import {auditRecordSchema, recordDirectory} from './record.js';
+import type {AuditRecord, RecordFinding} from './record.js';
+import {securityRecordName} from './security-record.js';
+import {securitySeenName} from './security-seen.js';
+import type {FlowContext} from './state.js';
+import {git, parseJson, showAt} from './step-helpers.js';
+import {
+  branchChangesSince,
+  fullAuditReasons,
+  instructionProseFor,
+  unprovableModePaths,
+} from './tier-paths.js';
+
+/** What a narrow run covers, and what it re-checks. */
+export type NarrowPlan = {
+  /** The head the seed's review read: the delta starts here. */
+  ancestor: string;
+  /** The seed's run took the specialist route. */
+  isSpecialistSeed: boolean;
+  /** The paths changed since `ancestor` that the branch's own diff holds. */
+  paths: string[];
+  priorFindings: RecordFinding[];
+  /** The head the seed's chain last ran a PR review on, when one did. */
+  prReviewedHead?: string;
+  reason: string;
+  tier: 'delta' | 'prose';
+};
+
+export type TierPlan = NarrowPlan | {reason: string; tier: 'full'};
+
+/** The prompt a scoped review appends; a merge base without it reviews in full. */
+export const DELTA_PROMPT = 'review-delta';
+
+/** Whether the merge base's machinery has the scoped review prompt. */
+export const hasDeltaPrompt = (context: FlowContext): boolean =>
+  context.effects.readFile(
+    path.join(
+      context.machineryRoot,
+      '.gaia/audit/prompts',
+      `${DELTA_PROMPT}.md`
+    )
+  ) !== undefined;
+
+const full = (reason: string): TierPlan => ({reason, tier: 'full'});
+
+const securityRecordSchema = z.object({findings: z.array(z.unknown())});
+
+/** The protected audit folder's file names; undefined when it cannot be listed. */
+const listRecords = (context: FlowContext): string[] | undefined => {
+  const listed = context.effects.run('ls', [
+    '-1',
+    recordDirectory(context.mainRoot),
+  ]);
+
+  return listed.exitCode === 0 ?
+      listed.stdout.split('\n').filter((name) => name !== '')
+    : undefined;
+};
+
+/**
+ * Why this pull request's security history forbids a narrow run: a run once
+ * raised a security finding, or the security record holds one or cannot be
+ * read. Narrowing would mean carrying security findings across runs.
+ */
+const whySecurityHistory = (
+  context: FlowContext,
+  names: readonly string[]
+): string | undefined => {
+  if (names.includes(securitySeenName(context.pr))) {
+    return 'an earlier run on this pull request raised a security finding';
+  }
+
+  const recordName = securityRecordName(context.pr);
+
+  if (!names.includes(recordName)) return undefined;
+
+  const parsed = securityRecordSchema.safeParse(
+    parseJson(
+      context.effects.readFile(
+        path.join(recordDirectory(context.mainRoot), recordName)
+      ) ?? ''
+    )
+  );
+
+  if (!parsed.success) return 'the security record could not be read';
+
+  return parsed.data.findings.length > 0 ?
+      'the security record holds a finding'
+    : undefined;
+};
+
+const isAncestor = (context: FlowContext, head: string): boolean =>
+  git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
+
+/**
+ * The newest record the main checkout's driver wrote for this pull request on
+ * a strict ancestor of HEAD whose first review finished, never an interrupted
+ * one, and which carries its standing findings.
+ */
+const findSeed = (
+  context: FlowContext,
+  {driver, names}: {driver: string; names: readonly string[]}
+): AuditRecord | undefined => {
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+  const directory = recordDirectory(context.mainRoot);
+
+  return names
+    .filter((name) => /^record-[0-9a-f]{40}\.json$/.test(name))
+    .map((name) => {
+      const parsed = auditRecordSchema.safeParse(
+        parseJson(context.effects.readFile(path.join(directory, name)) ?? '')
+      );
+
+      return parsed.success ? parsed.data : undefined;
+    })
+    .filter(
+      (record): record is AuditRecord =>
+        record?.pr === context.pr &&
+        record.driver === driver &&
+        record.verdict !== 'interrupted' &&
+        record.head !== head &&
+        record.reviewed === true &&
+        record.reviewed_head !== undefined &&
+        record.findings !== undefined
+    )
+    .toSorted((first, second) =>
+      second.written_at.localeCompare(first.written_at)
+    )
+    .find(
+      (record) =>
+        isAncestor(context, record.head) &&
+        isAncestor(context, record.reviewed_head ?? record.head)
+    );
+};
+
+/** Why the changes since `ancestor` are not proven prose only, if they are not. */
+const whyNotProseTier = (
+  context: FlowContext,
+  {
+    ancestor,
+    classes,
+    paths,
+  }: {
+    ancestor: string;
+    classes: ReturnType<typeof readPathClasses>;
+    paths: readonly string[];
+  }
+): string | undefined => {
+  const merges = git(context, 'rev-list', '--merges', `${ancestor}..HEAD`);
+
+  // A catch-up merge brings base-branch changes into the prose check's range.
+  if (merges.exitCode !== 0 || merges.stdout.trim() !== '') {
+    return 'a merge commit is in the delta';
+  }
+
+  const unprovable = unprovableModePaths(context, `${ancestor}..HEAD`);
+
+  if (unprovable === undefined) return 'the file modes could not be read';
+
+  const isInstruction = instructionProseFor(context, classes);
+
+  for (const file of paths) {
+    if (unprovable.has(file)) {
+      return `${file} changes its file mode, or is a link or submodule`;
+    }
+
+    if (isInstruction(file)) return `${file} is instruction prose`;
+
+    const why = whyNotProse({
+      after: showAt(context, 'HEAD', file),
+      before: showAt(context, ancestor, file),
+      file,
+    });
+
+    if (why !== undefined) return why;
+  }
+
+  return undefined;
+};
+
+/** Decides the run's tier; `driver` is the bundle a seed record must name. */
+export const planTier = (
+  context: FlowContext,
+  {driver, isSpecialist}: {driver: string; isSpecialist: boolean}
+): TierPlan => {
+  const names = listRecords(context);
+
+  if (names === undefined) return full('the audit records could not be listed');
+
+  const securityHistory = whySecurityHistory(context, names);
+
+  if (securityHistory !== undefined) return full(securityHistory);
+
+  const classes = readPathClasses(context.effects, context.machineryRoot);
+
+  if (!classes.ok || classes.classes.isLegacy) {
+    return full('the merge base has no path classes');
+  }
+
+  if (!hasDeltaPrompt(context)) {
+    return full('the merge base has no scoped review prompt');
+  }
+
+  const seed = findSeed(context, {driver, names});
+
+  if (seed?.reviewed_head === undefined || seed.findings === undefined) {
+    return full('no earlier reviewed record on this branch');
+  }
+
+  // A specialist reads what a default run did not.
+  if (isSpecialist && seed.route !== 'specialist') {
+    return full('the earlier record was not a specialist audit');
+  }
+
+  const ancestor = seed.reviewed_head;
+  const since = ancestor.slice(0, 9);
+  const paths = branchChangesSince(context, ancestor);
+
+  if (paths === undefined) return full('the changed paths could not be read');
+
+  if (paths.length === 0) {
+    return full(`the branch changed nothing of its own since ${since}`);
+  }
+
+  const [reason] = fullAuditReasons(context, paths);
+
+  if (reason !== undefined) return full(reason);
+
+  const scope = {
+    ancestor,
+    isSpecialistSeed: seed.route === 'specialist',
+    paths,
+    priorFindings: seed.findings,
+    ...(seed.pr_reviewed_head === undefined ?
+      {}
+    : {prReviewedHead: seed.pr_reviewed_head}),
+  };
+
+  if (
+    seed.verdict === 'clean' &&
+    whyNotProseTier(context, {ancestor, classes, paths}) === undefined
+  ) {
+    return {...scope, reason: `prose only since ${since}`, tier: 'prose'};
+  }
+
+  return {...scope, reason: `changes since ${since}`, tier: 'delta'};
+};
+
+/** The full plan a narrow one becomes mid-run, saying why. */
+export const widenedPlan = (reason: string): TierPlan => full(reason);

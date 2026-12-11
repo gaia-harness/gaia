@@ -26,7 +26,7 @@ import {
   plural,
   totalCost,
 } from './comment-format.js';
-import {offeredFields, offerLines} from './comment-offer.js';
+import {offeredFields, offerLines, tierLines} from './comment-offer.js';
 import {judgedAgainstLines} from './comment-sources.js';
 import {costSection, oracleSection, testsLines} from './comment-tables.js';
 import type {Effects} from './effects.js';
@@ -47,6 +47,7 @@ import type {
   TestValueRecord,
 } from './state.js';
 import {appendEvent, findingOutcomes} from './state.js';
+import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
 
@@ -74,8 +75,12 @@ export type AuditSummary = {
   oracles: string;
   /** Ledger-priced dollars and costliest model per call, in `calls` order. */
   pricedCalls: readonly PricedCall[];
+  /** The head this run's PR review read; see `AuditState`. */
+  prReviewedHead?: string;
   reason: string;
   requirements: readonly Requirement[];
+  /** The head the first review read, once it finished; see `AuditState`. */
+  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: readonly string[];
@@ -88,6 +93,8 @@ export type AuditSummary = {
   stoppingFindings: readonly Finding[];
   tests: readonly string[];
   testValue: TestValueRecord | undefined;
+  /** The planned tier; absent runs in full. */
+  tier?: TierPlan;
   verdict: RecordVerdict;
   wallSeconds: number;
 };
@@ -258,6 +265,7 @@ export const renderComment = (
         ...unfixedSection(summary, quoted),
         ...(isSpecialistAudit(summary) ? specialistDetails(summary) : []),
       ]),
+    ...block(tierLines(summary)),
     ...block(offerLines(summary)),
     ...block(judgedAgainstLines(summary)),
     ...block(acceptedLines(summary.accepted)),

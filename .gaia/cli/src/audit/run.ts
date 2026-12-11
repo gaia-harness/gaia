@@ -25,6 +25,7 @@ import {
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
 import {proseBudget} from './prose-check.js';
+import {firstReviewRange, fixReviewRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 
@@ -40,7 +41,8 @@ const park = (reason: string, stopping: readonly Finding[] = []): AuditStop =>
 const openFindings = (findings: readonly Finding[]): Finding[] =>
   findings.filter((finding) => finding.outcome === 'open');
 
-type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
+/** One flow's context, held-out findings and steps. */
+export type Flow = {context: FlowContext; heldOut: Finding[]; steps: FlowSteps};
 
 const fixAndHold = async (
   flow: Flow,
@@ -60,10 +62,11 @@ const reviewFix = async (
   step: string,
   fix: FixOutcome
 ): Promise<Finding[]> => {
+  const {range, scope} = fixReviewRange(flow.context, step, fix);
   const found = await flow.steps.runReview(
     flow.context,
-    {label: 'Fix review', step},
-    `${fix.before}...${fix.after}`
+    {label: 'Fix review', scope, step},
+    range
   );
 
   await flow.steps.challengeFindings(flow.context, found);
@@ -211,7 +214,8 @@ const boundedFix = async (
   );
 };
 
-const reviewOnce = async (
+/** One fix review of `fix`, then the judge for what still stands. */
+export const reviewOnce = async (
   flow: Flow,
   label: string,
   fix: FixOutcome
@@ -271,11 +275,13 @@ const lightRoute = async (
   return true;
 };
 
-// A prose fixer is a full write-shaped fixer, so in this flow what it commits
-// gets a fix review like any other fix. That review's redirects commit too, so
-// the check runs again from the head it last read until it commits nothing,
-// every pass spending the same checks.
-const proseCheck = async (
+/**
+ * The prose check from `since`. A prose fixer is a full write-shaped fixer,
+ * so in this flow what it commits gets a fix review like any other fix. That
+ * review's redirects commit too, so the check runs again from the head it
+ * last read until it commits nothing, every pass spending the same checks.
+ */
+export const proseCheck = async (
   flow: Flow,
   label: string,
   since: string
@@ -301,8 +307,8 @@ const proseCheck = async (
   }
 };
 
-// A run that will park parks before the wait.
-const ciPath = async (flow: Flow): Promise<void> => {
+/** The CI wait, with one reviewed fix of new failures; a run that will park parks before it. */
+export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
 
   parkOnLeftovers(context);
@@ -367,11 +373,15 @@ export const runFlow = async (
   context.state.routeReason = routed.reason;
   logEvent(context, {kind: 'route', ...routed});
 
+  const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   const findings = await steps.runReview(
     context,
-    {label: 'Review', step: 'review'},
-    `${context.base}...HEAD`
+    {label: 'Review', scope, step: 'review'},
+    range
   );
+
+  context.state.reviewedHead = context.preAuditHead;
+
   const isLightDone =
     routed.route === 'light' && (await lightRoute(flow, findings));
 

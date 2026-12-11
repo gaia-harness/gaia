@@ -22,8 +22,10 @@ import {
   repositoryName,
   upsertSummaryComment,
 } from './publish-comments.js';
+import {tierFields} from './record-tier-fields.js';
 import {auditRecordSchema, recordDirectory} from './record.js';
 import type {AuditRecord} from './record.js';
+import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {isUnfixedSecurity, writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
@@ -198,6 +200,11 @@ export const publishVerdict = (
 ): AuditSummary => {
   const {auditFolder, base, driver, effects, mainRoot, pr} = context;
   const repository = repositoryName(context);
+
+  // The backstop to the marking at entry: a finding an earlier stage added
+  // before a later one raised a security finding in its file is marked now,
+  // which keeps findings marked security out of the public summary.
+  markRunSecurity([...summary.findings], runSecuritySet(summary.findings));
   let published = summary;
   // The sha the status lands on: the host refuses one it has never seen, so a
   // local head that is not the PR head parks on the PR head, and the park script
@@ -254,6 +261,7 @@ export const publishVerdict = (
       route: published.route,
       route_reason: published.routeReason,
       schema: 1,
+      ...tierFields(published),
       verdict,
       written_at: effects.now().toISOString(),
     });

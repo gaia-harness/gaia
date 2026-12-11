@@ -191,7 +191,7 @@ describe('a park that stopped on findings', () => {
       findings: [
         finding({id: 'review#3', isSecurity: true, outcome: 'fixed'}),
         finding({id: 'review#4', isSecurity: true, outcome: 'recorded'}),
-        finding({id: 'review#5', outcome: 'recorded'}),
+        finding({file: 'src/b.ts', id: 'review#5', outcome: 'recorded'}),
       ],
     });
 
@@ -689,6 +689,10 @@ describe('accepts', () => {
       'worthiness',
       'CI wait',
     ]);
+    // The run records which tier ran; the stages an accept cut short run in full.
+    expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+      '"stage":"tier","tier":"full"'
+    );
   });
 
   test('an accept recorded after preflight read it does not end the run', async () => {

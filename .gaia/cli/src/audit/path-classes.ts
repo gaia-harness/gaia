@@ -51,6 +51,7 @@ const pathClassesSchema = z.preprocess(
     .strictObject({
       app: globs,
       audited: globs,
+      instruction: globs,
       lightHardFull: globs,
       maintainerAudited: globs,
       maintainerSpecialist: globs,
@@ -82,6 +83,8 @@ export type PathClassesResult =
   {classes: PathClasses; ok: true} | {message: string; ok: false};
 
 type PathClasses = {
+  /** The instruction files Claude reads and follows; empty from a legacy file. */
+  instruction: readonly string[];
   /** Read from a legacy signal file: only the specialist globs are known. */
   isLegacy: boolean;
   specialist: readonly string[];
@@ -143,6 +146,7 @@ const readLegacy = (
 
     return {
       classes: {
+        instruction: [],
         isLegacy: true,
         specialist: [
           ...parsed.data.paths,
@@ -154,7 +158,7 @@ const readLegacy = (
   }
 
   return {
-    classes: {isLegacy: true, specialist: []},
+    classes: {instruction: [], isLegacy: true, specialist: []},
     ok: true,
   };
 };
@@ -180,6 +184,7 @@ export const readPathClasses = (
 
   return {
     classes: {
+      instruction: parsed.data.instruction ?? [],
       isLegacy: false,
       specialist: [
         ...(parsed.data.specialist ?? []),

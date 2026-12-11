@@ -1,0 +1,162 @@
+/**
+ * What the tier plan asks of a set of changed paths: which changed since a
+ * head, which need the full audit, which are instruction prose, and which the
+ * prose proof cannot judge. Every answer that cannot be read is the one that
+ * leads to the full audit.
+ */
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {protectedPathStatus} from './fix-commit.js';
+import {tryReadEnforcementPaths} from './fix-routing.js';
+import {changedPaths, globMatcher} from './path-classes.js';
+import type {PathClassesResult} from './path-classes.js';
+import type {FlowContext} from './state.js';
+import {git} from './step-helpers.js';
+
+/**
+ * Paths changed since `head` that the branch's own diff holds, now or at
+ * `head`: a file put back to its base version leaves the diff, and the change
+ * still has to be read. A catch-up merge's paths the branch never touched are
+ * left out. Undefined when git cannot list them.
+ */
+export const branchChangesSince = (
+  context: FlowContext,
+  head: string
+): string[] | undefined => {
+  const sinceHead = changedPaths(context, `${head}..HEAD`);
+  const onBranch = changedPaths(context, `${context.base}...HEAD`);
+  const onBranchThen = changedPaths(context, `${context.base}...${head}`);
+
+  if (
+    sinceHead === undefined ||
+    onBranch === undefined ||
+    onBranchThen === undefined
+  ) {
+    return undefined;
+  }
+
+  const branchPaths = new Set([...onBranch, ...onBranchThen]);
+
+  return sinceHead.filter((file) => branchPaths.has(file));
+};
+
+/**
+ * Why `files` need the full audit, none when they do not: each protected or
+ * enforcement path, and any path whose protection could not be read.
+ */
+export const fullAuditReasons = (
+  context: FlowContext,
+  files: readonly string[]
+): string[] => {
+  const enforcement = tryReadEnforcementPaths(context);
+
+  if (enforcement === undefined) {
+    return ['the enforcement paths could not be read'];
+  }
+
+  const enforced = new Set(enforcement);
+
+  return files.flatMap((file) => {
+    if (enforced.has(file)) return [`${file} is an enforcement path`];
+
+    const status = protectedPathStatus(context, file);
+
+    if (status === 'protected') return [`${file} is protected`];
+
+    return status === 'unknown' ?
+        [`whether ${file} is protected could not be read`]
+      : [];
+  });
+};
+
+/**
+ * The instruction files' lines that mention `wiki/`, at the merge base and at
+ * HEAD. Matching a known page path against them, rather than parsing paths
+ * out, keeps page names with spaces or parentheses. Reading both trees only
+ * widens the class. Undefined when git cannot read them.
+ */
+const instructionWikiMentions = (
+  context: FlowContext,
+  instructionGlobs: readonly string[]
+): string | undefined => {
+  if (instructionGlobs.length === 0) return '';
+
+  const result = git(
+    context,
+    'grep',
+    '-h',
+    '-F',
+    '-e',
+    'wiki/',
+    context.base,
+    'HEAD',
+    '--',
+    ...instructionGlobs.map((glob) => `:(glob)${glob}`)
+  );
+
+  // Exit 1 is "no match".
+  return result.exitCode > 1 ? undefined : result.stdout;
+};
+
+/**
+ * Whether a file is instruction prose: an `instruction` glob, or a wiki page
+ * whose whole path an instruction file names. Unreadable classes or
+ * instruction files make every file instruction prose, so none is proven
+ * prose only.
+ */
+export const instructionProseFor = (
+  context: FlowContext,
+  classes: PathClassesResult
+): ((file: string) => boolean) => {
+  if (!classes.ok) return () => true;
+
+  const {instruction} = classes.classes;
+  const matches = globMatcher(instruction);
+  const mentions = instructionWikiMentions(context, instruction);
+
+  if (mentions === undefined) return () => true;
+
+  return (file) =>
+    matches(file) ||
+    (file.startsWith('wiki/') &&
+      file.endsWith('.md') &&
+      mentions.includes(file));
+};
+
+// A symlink's blob is its target and a submodule's is a commit, so comparing
+// their text proves nothing.
+const LINK_MODES = new Set(['120000', '160000']);
+
+/**
+ * The paths whose text the prose proof cannot judge: a changed file mode (an
+ * added or deleted file has no mode to change), or a symlink or submodule on
+ * either side. Undefined when git cannot list them.
+ */
+export const unprovableModePaths = (
+  context: FlowContext,
+  range: string
+): ReadonlySet<string> | undefined => {
+  const diff = git(
+    context,
+    ...gitZArgs('diff', ['--raw', '--no-renames', range])
+  );
+
+  if (diff.exitCode !== 0) return undefined;
+
+  // Each record is `:<old mode> <new mode> <old> <new> <status>`, then its path.
+  const records = splitZStream(diff.stdout);
+  const unprovable = new Set<string>();
+
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const [before = '', after = ''] = (records[index] ?? '')
+      .slice(1)
+      .split(' ');
+    const isModeChange =
+      before !== after && before !== '000000' && after !== '000000';
+
+    if (isModeChange || LINK_MODES.has(before) || LINK_MODES.has(after)) {
+      unprovable.add(records[index + 1] ?? '');
+    }
+  }
+
+  return unprovable;
+};

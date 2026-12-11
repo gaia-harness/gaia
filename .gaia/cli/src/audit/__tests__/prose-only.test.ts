@@ -1,0 +1,192 @@
+import {describe, expect, test} from 'vitest';
+import {whyNotProse} from '../prose-only.js';
+
+const proven = (
+  file: string,
+  before: string,
+  after: string
+): string | undefined => whyNotProse({after, before, file});
+
+const page = (sentence: string): string =>
+  `# Title\n\n---\n<!-- gaia:maintainer-only:start -->\n${sentence}\n\n\`\`\`bash\nrun\n\`\`\`\n<!-- gaia:maintainer-only:end -->\n`;
+
+describe('whyNotProse: Markdown', () => {
+  test.each([
+    [
+      'a tools line',
+      '---\ntools: Read\n---\nBody.\n',
+      '---\ntools: Read, Bash\n---\nBody.\n',
+    ],
+    [
+      'a leading blank line that moves the block',
+      '---\ntools: Read\n---\nBody.\n',
+      '\n---\ntools: Read\n---\nBody.\n',
+    ],
+  ])('a frontmatter change is refused: %s', (_kind, before, after) => {
+    expect(proven('.claude/agents/a.md', before, after)).toBe(
+      '.claude/agents/a.md changes its frontmatter'
+    );
+  });
+
+  test('a reworded Markdown page is prose only', () => {
+    expect(proven('wiki/a.md', 'Old.\n', 'New.\n')).toBeUndefined();
+  });
+
+  test.each([
+    [
+      'a TypeScript comment',
+      'a.ts',
+      'const a = 1; // one\n',
+      'const a = 1; // the first\n',
+    ],
+    ['a shell comment', 'a.sh', '# old\nrun\n', '# new\nrun\n'],
+    ['a YAML comment', 'a.yml', 'a: 1 # old\n', 'a: 1 # new\n'],
+    ['an MDX page', 'a.mdx', 'Old.\n', 'New.\n'],
+  ])(
+    'a comment-only change outside Markdown is refused: %s',
+    (_kind, file, before, after) => {
+      expect(proven(file, before, after)).toBe(`${file} is not Markdown`);
+    }
+  );
+
+  test.each([
+    ['a deleted marker', 'A.\n<!-- gaia:maintainer-only:end -->\n', 'A.\n'],
+    [
+      'a next-line directive moved away from its line',
+      '<!-- prettier-ignore -->\n|a|\n',
+      '<!-- prettier-ignore -->\n\n|a|\n',
+    ],
+    [
+      'a stand-alone value-set marker moved away from its list',
+      '<!-- subset of .gaia/x.json -->\n- a\n',
+      '<!-- subset of .gaia/x.json -->\n\n- a\n',
+    ],
+  ])('a Markdown directive change is refused: %s', (_kind, before, after) => {
+    expect(proven('wiki/a.md', before, after)).toBe(
+      'wiki/a.md changes a directive comment'
+    );
+  });
+
+  test.each([
+    [
+      'a maintainer-only end marker moved past the next paragraph',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\n\nB.\n',
+      '<!-- gaia:maintainer-only:start -->\nA.\n\nB.\n<!-- gaia:maintainer-only:end -->\n',
+    ],
+    [
+      'a generated-region marker moved above a hand-written paragraph',
+      '<!-- gaia:labels:generated-start -->\nRow.\n\nHand.\n<!-- gaia:labels:generated-end -->\n',
+      '<!-- gaia:labels:generated-start -->\nRow.\n<!-- gaia:labels:generated-end -->\n\nHand.\n',
+    ],
+    [
+      'text swapped across a marker at an equal line count',
+      '<!-- gaia:maintainer-only:start -->\nNote.\n<!-- gaia:maintainer-only:end -->\nPublic.\n',
+      '<!-- gaia:maintainer-only:start -->\nPublic.\n<!-- gaia:maintainer-only:end -->\nNote.\n',
+    ],
+    [
+      'a marker moved past a paragraph reworded with it',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\nB.\n',
+      '<!-- gaia:maintainer-only:start -->\nA.\nB, reworded.\n<!-- gaia:maintainer-only:end -->\n',
+    ],
+    [
+      'a sentence rewrapped across an end marker',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\nB. C.\n',
+      '<!-- gaia:maintainer-only:start -->\nA. B.\n<!-- gaia:maintainer-only:end -->\nC.\n',
+    ],
+    [
+      'a reworded line moved into a generated region with a line added',
+      '<!-- gaia:labels:generated-start -->\nRow.\n<!-- gaia:labels:generated-end -->\nHand.\n',
+      '<!-- gaia:labels:generated-start -->\nRow.\nHand, reworded.\n<!-- gaia:labels:generated-end -->\nNew.\n',
+    ],
+    [
+      'a reworded sentence moved across two markers',
+      '<!-- gaia:maintainer-only:start -->\nKeep this secret note.\n<!-- gaia:maintainer-only:end -->\nMiddle.\n<!-- gaia:labels:generated-start -->\nRow.\n',
+      '<!-- gaia:maintainer-only:start -->\n<!-- gaia:maintainer-only:end -->\nMiddle.\n<!-- gaia:labels:generated-start -->\nKeep this private note.\nRow.\n',
+    ],
+    [
+      'a verbatim sentence moved across a marker past a longer stretch',
+      '<!-- gaia:maintainer-only:start -->\nKeep this note.\n<!-- gaia:maintainer-only:end -->\nA longer public paragraph that the moved sentence jumps over.\n',
+      '<!-- gaia:maintainer-only:start -->\n<!-- gaia:maintainer-only:end -->\nA longer public paragraph that the moved sentence jumps over.\nKeep this note.\n',
+    ],
+    [
+      'a rule line moved past a line of text',
+      'A.\n---\nB.\nC.\n',
+      'A.\nB.\n---\nC.\n',
+    ],
+    [
+      'an inline marker moved past text on its own line',
+      'Alpha <!-- gaia:maintainer-only:start --> beta gamma.\n',
+      'Alpha beta <!-- gaia:maintainer-only:start --> gamma.\n',
+    ],
+  ])('text moved across a marker is refused: %s', (_kind, before, after) => {
+    expect(proven('wiki/a.md', before, after)).toBe(
+      'wiki/a.md moves text across a directive comment or a wordless line'
+    );
+  });
+
+  test.each([
+    [
+      'a marker moved past a rule line',
+      'A.\n---\n<!-- gaia:maintainer-only:start -->\nB.\n',
+      'A.\n<!-- gaia:maintainer-only:start -->\n---\nB.\n',
+    ],
+    [
+      'a marker moved past a fence line',
+      'A.\n<!-- gaia:maintainer-only:start -->\n```\nB.\n```\n',
+      'A.\n```\n<!-- gaia:maintainer-only:start -->\nB.\n```\n',
+    ],
+    [
+      'a fenced example removed in one section and added in another',
+      'A.\n```bash\nold\n```\n<!-- prettier-ignore -->\n|a|\n',
+      'A.\n<!-- prettier-ignore -->\n|a|\n\n```bash\nnew\n```\n',
+    ],
+    ['a wordless line added', 'A.\n\nB.\n', 'A.\n\n***\n\nB.\n'],
+  ])('a wordless line change is refused: %s', (_kind, before, after) => {
+    expect(proven('wiki/a.md', before, after)).toBe(
+      'wiki/a.md changes a wordless line or where a directive sits among them'
+    );
+  });
+
+  test('a wording fix beside fences, rules and markers is prose only', () => {
+    expect(
+      proven('wiki/a.md', page('Run it once.'), page('Run the check once.'))
+    ).toBeUndefined();
+  });
+
+  test.each([
+    [
+      'a line deleted above a marker and another added below it',
+      'A.\nStale.\n<!-- prettier-ignore -->\n|a|\n|---|\n',
+      'A.\n<!-- prettier-ignore -->\n|a|\n|---|\n\nAdded.\n',
+    ],
+    [
+      'a common word deleted on one side and added on the other',
+      'Run the check.\n<!-- prettier-ignore -->\nSee notes.\n',
+      'Run check.\n<!-- prettier-ignore -->\nSee the notes.\n',
+    ],
+  ])('edits on both sides of a marker are prose only: %s', (_k, was, now) => {
+    expect(proven('wiki/a.md', was, now)).toBeUndefined();
+  });
+
+  test('a sentence reworded beside unmoved markers is prose only', () => {
+    expect(
+      proven(
+        'wiki/a.md',
+        '<!-- gaia:maintainer-only:start -->\nOld.\n<!-- gaia:maintainer-only:end -->\n',
+        '<!-- gaia:maintainer-only:start -->\nNew.\n<!-- gaia:maintainer-only:end -->\n'
+      )
+    ).toBeUndefined();
+  });
+
+  test('lines added or deleted above an unmoved marker are prose only', () => {
+    const marked =
+      '<!-- gaia:maintainer-only:start -->\nNote.\n<!-- gaia:maintainer-only:end -->\n';
+
+    expect(
+      proven('wiki/a.md', `A.\n${marked}`, `A.\nAdded.\n${marked}`)
+    ).toBeUndefined();
+    expect(
+      proven('wiki/a.md', `A.\nStale.\n${marked}`, `A.\n${marked}`)
+    ).toBeUndefined();
+  });
+});

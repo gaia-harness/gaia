@@ -12,6 +12,9 @@ import type {Finding} from './state.js';
 export const isUnfixedSecurity = (finding: Finding): boolean =>
   finding.isSecurity && finding.outcome !== 'fixed';
 
+/** The security record's file name for `pr`. */
+export const securityRecordName = (pr: number): string => `security-${pr}.json`;
+
 /** Writes `security-<pr>.json`, replacing an earlier run's, for this head. */
 export const writeSecurityRecord = (
   {effects, mainRoot, pr}: {effects: Effects; mainRoot: string; pr: number},
@@ -29,7 +32,7 @@ export const writeSecurityRecord = (
   }));
 
   effects.writeFile(
-    path.join(recordDirectory(mainRoot), `security-${pr}.json`),
+    path.join(recordDirectory(mainRoot), securityRecordName(pr)),
     `${JSON.stringify({findings: unfixed, head, pr, schema: 1}, null, 2)}\n`
   );
 };

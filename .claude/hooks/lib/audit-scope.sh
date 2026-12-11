@@ -21,6 +21,11 @@
 # An owner file that is absent adds nothing; one that is present but cannot be
 # read fails the init, like an unreadable definition.
 #
+# A third `audited` set is derived at init, never stored: each tracked
+# `wiki/**/*.md` page whose repo-relative path occurs, as a fixed string, in a
+# file an `instruction` glob matches. Claude executes such a page as an
+# instruction, so it is audited although `wiki/**` is out of scope.
+#
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
 # set, the merge gate's bypasses read an empty set (out of scope) or exactly
 # `app` (a chore(deps) bump), the light router sends any `audited` label to the
@@ -99,7 +104,7 @@ _AUDIT_SCOPE_GLOB_AWK='
 _AUDIT_SCOPE_CLASSES_JQ='
   if .schema != 1 then error("schema") else . end
   | . as $root
-  | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull"] as $keys
+  | ["outOfScope", "audited", "maintainerAudited", "releaseSkip", "app", "lightHardFull", "instruction"] as $keys
   | ($keys[] | . as $key | ($root[$key] // []) as $value
       | if ($value | type) != "array" or ($value | all(type == "string" and length > 0) | not) then error($key) else . end
       | $value[] | [$key, .]),
@@ -142,20 +147,71 @@ _audit_scope_owner_records() {
   fi
 }
 
-# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file]
+# _audit_scope_wiki_records <root> <instruction-globs> [tree-ish]
+#
+# Prints an `audited` record for each wiki page an instruction file names: the
+# working tree's tracked files, or the named tree-ish's. One `git grep` for
+# every page at once, matching fixed strings because page names hold spaces.
+# A name git quotes (a newline or control character in it) is left out, and so
+# is any matched text that is not a page, so the answer holds only real pages.
+# Prints nothing outside a git repository or with no instruction glob; returns
+# 1 when git cannot list the pages or search the instruction files.
+_audit_scope_wiki_records() {
+  local root="$1" globs="$2" treeish="${3:-}" pages_file listing glob status=0
+  local -a pathspecs=()
+
+  [ -n "$globs" ] || return 0
+  git -C "$root" rev-parse --git-dir >/dev/null 2>&1 || return 0
+
+  if [ -n "$treeish" ]; then
+    listing="$(git -C "$root" -c core.quotePath=false ls-tree -r --full-tree --name-only "$treeish" -- wiki/)" || return 1
+  else
+    listing="$(git -C "$root" -c core.quotePath=false ls-files -- ':(top)wiki/')" || return 1
+  fi
+  pages_file="$(mktemp)" || return 1
+  printf '%s\n' "$listing" | awk '/^wiki\/.*\.md$/' > "$pages_file"
+  if [ ! -s "$pages_file" ]; then
+    rm -f "$pages_file"
+    return 0
+  fi
+
+  while IFS= read -r glob; do
+    [ -n "$glob" ] && pathspecs+=(":(top,glob)${glob}")
+  done <<EOF
+$globs
+EOF
+
+  # Exit 1 is "no match"; anything above it is a search that did not run.
+  local matches
+  if [ -n "$treeish" ]; then
+    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" "$treeish" -- "${pathspecs[@]}")" || status=$?
+  else
+    matches="$(git -C "$root" grep --no-color -ohF -f "$pages_file" -- "${pathspecs[@]}")" || status=$?
+  fi
+  if [ "$status" -gt 1 ]; then
+    rm -f "$pages_file"
+    return 1
+  fi
+  printf '%s\n' "$matches" | awk 'NR == FNR { page[$0] = 1; next } ($0 in page) && !seen[$0]++ { print "audited\t" $0 }' "$pages_file" -
+  rm -f "$pages_file"
+}
+
+# --- audit_scope_init <root> [classes-file] [protected-file] [enforcement-file] [wiki-tree-ish]
 #
 # Reads <root>/.gaia/audit/path-classes.json (or the named file) and compiles
 # every class, plus the owner-read `audited` globs from
 # <root>/.gaia/autonomy-protected-paths.json and
 # <root>/.gaia/scripts/audit-fix-verify-state-lib.sh (or the named files; a
 # caller classifying by another copy of the definition names that copy's
-# owners too). Safe to call more than once: each call resets. Returns 1, with
+# owners too), and the wiki pages instruction files name, read from the working
+# tree or from <wiki-tree-ish> (the merge base, for a caller classifying by the
+# merge base's copies). Safe to call more than once: each call resets. Returns 1, with
 # one stderr line naming the file, when the definition is absent, a file does
 # not parse, or jq is missing: there is no fallback definition, and a caller
 # reads that as "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
-  local root="$1" classes_file="${2:-}" records class regex owner_records
+  local root="$1" classes_file="${2:-}" records class regex owner_records wiki_records
   local protected_file="${3:-${root}/.gaia/autonomy-protected-paths.json}"
   local enforcement_file="${4:-${root}/.gaia/scripts/audit-fix-verify-state-lib.sh}"
 
@@ -190,15 +246,23 @@ audit_scope_init() {
   fi
   [ -z "$owner_records" ] || records="${records}"$'\n'"${owner_records}"
 
-  local skip_globs="" any_skippable=0
+  local skip_globs="" any_skippable=0 instruction_globs=""
   while IFS="$(printf '\t')" read -r class regex; do
     case "$class" in
       skip) skip_globs="${skip_globs}${regex}"$'\n' ;;
       lightHardFull) _AUDIT_SCOPE_LIGHT_HARD_FULL="${_AUDIT_SCOPE_LIGHT_HARD_FULL}${regex}"$'\n' ;;
+      instruction) instruction_globs="${instruction_globs}${regex}"$'\n' ;;
     esac
   done <<EOF
 $records
 EOF
+
+  if ! wiki_records="$(_audit_scope_wiki_records "$root" "$instruction_globs" "${5:-}")"; then
+    _audit_scope_release_reset 0
+    printf 'audit-scope: cannot list the wiki pages or search the instruction files in %s\n' "$root" >&2
+    return 1
+  fi
+  [ -z "$wiki_records" ] || records="${records}"$'\n'"${wiki_records}"
 
   # One awk run compiles every glob; the skip set was read from the raw glob
   # above because skippability is decided on the glob's own spelling.

@@ -48,6 +48,7 @@
     ".gaia/tests/**/*.mjs"
   ],
   "releaseSkip": ["**/*.sh", "**/*.bats", ".gaia/scripts/**/*.mjs"],
+  "instruction": [".claude/**", "apps/*/.claude/**", "**/CLAUDE.md"],
   "app": [
     "apps/**",
     "packages/**",
@@ -76,5 +77,6 @@
     "**/permissions/**",
     "**/secrets/**"
   ],
-  "maintainerSpecialist": [".gaia/cli/src/audit/**"]
+  "maintainerSpecialist": [".gaia/cli/src/audit/**"],
+  "instruction": [".claude/**", "apps/*/.claude/**", "**/CLAUDE.md"]
 }

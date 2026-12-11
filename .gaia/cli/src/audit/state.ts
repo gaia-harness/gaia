@@ -11,12 +11,16 @@ import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
+import type {TierPlan} from './tier.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
+
+/** How much of the pull request a run audits; `tier.ts` plans it. */
+export const tiers = ['delta', 'full', 'prose'] as const;
 
 /** A challenger's verdict on a Critical or Major finding. */
 type ChallengerVerdict =
@@ -159,6 +163,7 @@ export type AuditState = {
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
   isPreAuditCiSettled: boolean;
+
   /**
    * No person is at the session: the autonomy switch is on, or the session
    * is not the terminal CLI. A park then comments on the PR.
@@ -166,7 +171,15 @@ export type AuditState = {
   isUnattended: boolean;
   leftovers: Leftover[];
   oracles: string;
+  /** The head this run's PR review read, set once it finished. */
+  prReviewedHead?: string;
   requirements: Requirement[];
+  /**
+   * The head the run's first review read, set once it finished (in the prose
+   * tier, once the prose check that stands in for it passed): a later run
+   * may review only what changed since.
+   */
+  reviewedHead?: string;
   route: RecordRoute;
   routeReason: string;
   rulings: string[];
@@ -182,6 +195,8 @@ export type AuditState = {
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
   testValue: TestValueRecord | undefined;
+  /** The planned tier, set before the first review; absent runs in full. */
+  tier?: TierPlan;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */

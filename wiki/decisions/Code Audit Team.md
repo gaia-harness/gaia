@@ -22,10 +22,13 @@ Each top-level key is one class, a list of globs:
 - `app`: application paths.
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
+- `instruction`: the files Claude reads as instructions (`.claude/**`, `apps/*/.claude/**`, every `CLAUDE.md`). The class labels nothing itself; it names the files the derived wiki set below is read from.
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 
 Two sets are deliberately not in the file, because each has its own owner: protected paths (`.gaia/autonomy-protected-paths.json`) and enforcement paths (`ENFORCEMENT_PATHS` in `.gaia/scripts/audit-fix-verify-state-lib.sh`). The audit driver and the shell reader (`.claude/hooks/lib/audit-scope.sh`) both read them from their owners, so a path added to either owner is audited with no glob here. The shell reader takes the protected set's `root` globs only: a package path such as `apps/web/.claude/**` keeps the `app` label unless ENFORCEMENT_PATHS names it. A change to an enforcement path fires the specialist-audit offer ([[Audit Driver#The specialist-audit signal]]).
+
+A third `audited` set is derived at run time and never stored: each tracked `wiki/**/*.md` page whose repo-relative path appears, as a literal string, in a file an `instruction` glob matches. Claude executes such a page, so it is audited although `wiki/**` is `outOfScope`. The shell reader derives it with one `git grep` per init, from the working tree, or from the merge base for the merge gate's out-of-scope bypass, so a branch that deletes the line naming a page and edits the page still needs an audit. Outside a git repository the set is empty.
 
 ## Labels
 

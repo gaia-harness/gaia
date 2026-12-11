@@ -1,0 +1,264 @@
+import {describe, expect, test} from 'vitest';
+import type {ProcessResult} from '../../util/run-process.js';
+import {tierLines} from '../comment-offer.js';
+import {tierFields} from '../record-tier-fields.js';
+import {firstReviewRange, fixReviewRange} from '../scoped-review.js';
+import type {Finding, FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import type {NarrowPlan} from '../tier.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+import {summary} from './publish-world.js';
+
+const BASE = 'b'.repeat(40);
+const READ = 'c'.repeat(40);
+const FOLDER = '/f';
+
+type World = {
+  diffFails?: boolean;
+  fixPaths?: string[];
+  protectedPaths?: string[];
+};
+
+const answer =
+  (world: World) =>
+  (call: RunCall): ProcessResult | undefined => {
+    const {args, command} = call;
+
+    if (command === 'bash') {
+      if (args.includes('enforcement-paths')) return ok('');
+
+      return (world.protectedPaths ?? []).includes(args.at(-1) ?? '') ?
+          ok()
+        : fail('', 1);
+    }
+
+    if (args.includes('check-attr')) return ok('');
+
+    if (args.includes('-W')) {
+      return world.diffFails === true ? fail() : ok('@@ hunk @@\n');
+    }
+
+    if (args.includes('--name-only')) {
+      return ok((world.fixPaths ?? ['src/a.ts']).join('\0'));
+    }
+
+    return undefined;
+  };
+
+const contextFor = (
+  world: World = {},
+  {hasDeltaPrompt = true}: {hasDeltaPrompt?: boolean} = {}
+): FlowContext & {effects: FakeEffects} => {
+  const effects = fakeEffects({onRun: answer(world)});
+
+  if (hasDeltaPrompt) {
+    effects.files.set('/machinery/.gaia/audit/prompts/review-delta.md', 'x');
+  }
+
+  return {
+    auditFolder: FOLDER,
+    base: BASE,
+    briefFile: `${FOLDER}/brief.md`,
+    call: async () => {
+      throw new Error('no model call');
+    },
+    effects,
+    hasRequirements: false,
+    isMaintainerRepo: false,
+    isUnattendedAutonomy: false,
+    machineryRoot: '/machinery',
+    mainRoot: '/main',
+    pr: 12,
+    preAuditHead: 'e'.repeat(40),
+    root: '/tree',
+    runFolder: '/run',
+    state: emptyAuditState(),
+  };
+};
+
+const delta = (overrides: Partial<NarrowPlan> = {}): NarrowPlan => ({
+  ancestor: READ,
+  isSpecialistSeed: false,
+  paths: ['src/a.ts'],
+  priorFindings: [{file: 'src/x.ts', severity: 'Minor', summary: 'standing'}],
+  reason: `changes since ${READ.slice(0, 9)}`,
+  tier: 'delta',
+  ...overrides,
+});
+
+const finding = (overrides: Partial<Finding>): Finding => ({
+  category: 'defect',
+  failureScenario: 'f',
+  file: 'src/a.ts',
+  id: 'review#1',
+  isSecurity: false,
+  notes: [],
+  outcome: 'open',
+  severity: 'Minor',
+  source: 'review',
+  summary: 'a plain finding',
+  ...overrides,
+});
+
+describe('the first review', () => {
+  test('a full or unplanned run reviews the whole branch', () => {
+    expect(firstReviewRange(contextFor(), {isSpecialist: false})).toEqual({
+      range: `${BASE}...HEAD`,
+    });
+  });
+
+  test('a delta reviews the hunks since the ancestor with the earlier findings', () => {
+    const context = contextFor();
+
+    context.state.tier = delta();
+
+    const scoped = firstReviewRange(context, {isSpecialist: false});
+
+    expect(scoped.range).toBe(`${READ}..HEAD`);
+    expect(context.effects.files.get(scoped.scope?.contextFile ?? '')).toBe(
+      '@@ hunk @@\n'
+    );
+    expect(
+      context.effects.files.get(scoped.scope?.priorFindingsFile ?? '')
+    ).toContain('standing');
+  });
+
+  test.each<[string, World, boolean, string]>([
+    [
+      'an unreadable delta',
+      {diffFails: true},
+      false,
+      'the delta scope could not be read',
+    ],
+    [
+      'a specialist over a default seed',
+      {},
+      true,
+      'the earlier record was not a specialist audit',
+    ],
+  ])('%s widens the run to full', (_kind, world, isSpecialist, reason) => {
+    const context = contextFor(world);
+
+    context.state.tier = delta();
+
+    expect(firstReviewRange(context, {isSpecialist}).range).toBe(
+      `${BASE}...HEAD`
+    );
+    expect(context.state.tier).toEqual({reason, tier: 'full'});
+  });
+});
+
+describe('a fix review', () => {
+  const fix = {after: 'a'.repeat(40), before: 'd'.repeat(40)};
+
+  test('reviews the fix commits with the earlier non-security findings', () => {
+    const context = contextFor();
+
+    context.state.findings.push(
+      finding({id: 'review#1'}),
+      finding({id: 'review#2', outcome: 'refuted', summary: 'refuted one'})
+    );
+
+    const scoped = fixReviewRange(context, 'fix-review-1', fix);
+
+    expect(scoped.range).toBe(`${fix.before}...${fix.after}`);
+
+    const prior = context.effects.files.get(
+      scoped.scope?.priorFindingsFile ?? ''
+    );
+
+    expect(prior).toContain('a plain finding');
+    expect(prior).not.toContain('refuted one');
+  });
+
+  test('re-reviews the whole branch when the fix touched a protected path', () => {
+    expect(
+      fixReviewRange(
+        contextFor({protectedPaths: ['src/a.ts']}),
+        'fix-review-1',
+        fix
+      )
+    ).toEqual({range: `${BASE}...HEAD`});
+  });
+
+  test('a run holding a security finding reviews the fix as an unscoped run does', () => {
+    const context = contextFor();
+
+    context.state.findings.push(finding({isSecurity: true}));
+
+    expect(fixReviewRange(context, 'fix-review-1', fix)).toEqual({
+      range: `${fix.before}...${fix.after}`,
+    });
+  });
+
+  test('a merge base without the scoped prompt reviews the fix as before', () => {
+    expect(
+      fixReviewRange(
+        contextFor({}, {hasDeltaPrompt: false}),
+        'fix-review-1',
+        fix
+      )
+    ).toEqual({range: `${fix.before}...${fix.after}`});
+  });
+});
+
+describe('the record fields', () => {
+  test('a delta run names its ancestor, the head it read and what still stands', () => {
+    expect(
+      tierFields(
+        summary({
+          findings: [
+            finding({summary: 'kept'}),
+            finding({outcome: 'refuted', summary: 'dropped'}),
+          ],
+          reviewedHead: 'e'.repeat(40),
+          tier: delta({prReviewedHead: 'd'.repeat(40)}),
+        })
+      )
+    ).toEqual({
+      ancestor: READ,
+      findings: [{file: 'src/a.ts', severity: 'Minor', summary: 'kept'}],
+      pr_reviewed: true,
+      pr_reviewed_head: 'd'.repeat(40),
+      reviewed: true,
+      reviewed_head: 'e'.repeat(40),
+      tier: 'delta',
+    });
+  });
+
+  test('a run that raised a security finding is not reviewed for the next run', () => {
+    const fields = tierFields(
+      summary({
+        findings: [finding({isSecurity: true})],
+        reviewedHead: 'e'.repeat(40),
+      })
+    );
+
+    expect(fields).toMatchObject({findings: [], reviewed: false, tier: 'full'});
+    expect(fields.reviewed_head).toBeUndefined();
+  });
+
+  test('the prose tier carries what its seed left', () => {
+    expect(
+      tierFields(
+        summary({reviewedHead: 'e'.repeat(40), tier: delta({tier: 'prose'})})
+      ).findings
+    ).toEqual([{file: 'src/x.ts', severity: 'Minor', summary: 'standing'}]);
+  });
+});
+
+describe('the summary comment', () => {
+  test.each<[NarrowPlan['tier'], string]>([
+    ['delta', `changes since \`${READ.slice(0, 9)}\``],
+    ['prose', `prose only since \`${READ.slice(0, 9)}\``],
+  ])('a %s run says what it covered', (tier, text) => {
+    expect(tierLines(summary({tier: delta({tier})})).join('\n')).toContain(
+      text
+    );
+  });
+
+  test('a full run says nothing', () => {
+    expect(tierLines(summary({tier: {reason: 'x', tier: 'full'}}))).toEqual([]);
+  });
+});

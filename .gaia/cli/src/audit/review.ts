@@ -8,9 +8,13 @@ import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {AuditStop, readPrompt} from './model.js';
+import type {ReviewScope} from './review-scope.js';
+import {markRunSecurity, runSecuritySet} from './run-security.js';
+import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {logEvent, severities} from './state.js';
 import {callStep, git, parseArray, stringOrEmpty} from './step-helpers.js';
+import {DELTA_PROMPT} from './tier.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -112,8 +116,7 @@ const changedPathsOf = (
 
 const reviewPrompt = (
   context: FlowContext,
-  step: string,
-  range: string
+  {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
 ): string => {
   const {briefFile, hasRequirements} = context;
   const checklists = matchedChecklists(
@@ -131,6 +134,14 @@ const reviewPrompt = (
       ]
     : []),
     readPrompt(context, 'review', {}).trim(),
+    ...(scope === undefined ?
+      []
+    : [
+        readPrompt(context, DELTA_PROMPT, {
+          CONTEXT_FILE: scope.contextFile,
+          PRIOR_FINDINGS_FILE: scope.priorFindingsFile,
+        }).trim(),
+      ]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -204,7 +215,8 @@ const repoRelative = ({mainRoot, root}: FlowContext, file: string): string => {
 
 /**
  * Adds a reviewer's raw findings to the audit's state as open findings and
- * returns them; an unknown severity reads as Major so it is challenged.
+ * returns them; an unknown severity reads as Major so it is challenged. Every
+ * stage adds through here, so each applies this run's security set.
  */
 export const addFindings = (
   context: FlowContext,
@@ -241,18 +253,27 @@ export const addFindings = (
       };
     });
 
+  // The set includes `added` itself, so two findings of one answer that
+  // share a file agree.
+  markRunSecurity(added, runSecuritySet([...findings, ...added]));
   findings.push(...added);
+
+  // Written before anything publishes, whatever the verdict.
+  if (added.some((finding) => finding.isSecurity)) markSecuritySeen(context);
 
   return added;
 };
 
-/** Reviews `range` once, retrying an unreadable answer once before parking. */
+/**
+ * Reviews `range` once, retrying an unreadable answer once before parking;
+ * with a scope, only its hunks and the findings it re-checks.
+ */
 export const runReview = async (
   context: FlowContext,
-  {label, step}: {label: string; step: string},
+  {label, scope, step}: {label: string; scope?: ReviewScope; step: string},
   range: string
 ): Promise<Finding[]> => {
-  const prompt = reviewPrompt(context, step, range);
+  const prompt = reviewPrompt(context, {range, scope, step});
   const attempts = [
     {label, step},
     {label: `${label} (retry)`, step: `${step}-retry`},

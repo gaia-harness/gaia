@@ -1,0 +1,123 @@
+import {describe, expect, test} from 'vitest';
+import type {FixOutcome} from '../fix.js';
+import type {FlowSteps} from '../flow-steps.js';
+import {runProseTier} from '../prose-tier.js';
+import {runFlow} from '../run.js';
+import type {FlowContext} from '../state.js';
+import type {NarrowPlan} from '../tier.js';
+import {fakeEffects} from './fake-effects.js';
+import {flowContext} from './fix-world.js';
+
+const ANCESTOR = 'c'.repeat(40);
+
+const plan = (overrides: Partial<NarrowPlan> = {}): NarrowPlan => ({
+  ancestor: ANCESTOR,
+  isSpecialistSeed: true,
+  paths: ['wiki/concepts/A.md'],
+  priorFindings: [],
+  reason: 'prose only since ccccccccc',
+  tier: 'prose',
+  ...overrides,
+});
+
+const uncommitted: FixOutcome = {
+  after: 'h',
+  before: 'h',
+  heldOut: [],
+  isCommitted: false,
+};
+
+const harness = ({proseCommits = false}: {proseCommits?: boolean} = {}): {
+  context: FlowContext;
+  log: string[];
+  steps: FlowSteps;
+} => {
+  const log: string[] = [];
+  const context = flowContext(fakeEffects(), async () => {
+    throw new Error('no model call');
+  });
+  let proseChecks = 0;
+  const steps: FlowSteps = {
+    challengeFindings: async () => {},
+    judgeFinding: async () => {
+      throw new Error('nothing to judge');
+    },
+    repairFinalGate: async () => {
+      log.push('final gate');
+
+      return uncommitted;
+    },
+    routeAudit: () => ({reason: 'test', route: 'specialist'}),
+    runFix: async () => uncommitted,
+    runOracles: async () => '',
+    runProseCheck: async (_context, from) => {
+      log.push(`prose ${from}`);
+      proseChecks += 1;
+
+      return proseCommits && proseChecks === 1 ?
+          {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+        : undefined;
+    },
+    runPrReview: async () => {
+      log.push('pr review');
+
+      return [];
+    },
+    runReview: async (_context, {step}, range) => {
+      log.push(`review ${step} ${range}`);
+
+      return [];
+    },
+    runWorthiness: async () => {},
+    waitForCi: async () => {
+      log.push('ci');
+
+      return {kind: 'green'};
+    },
+  };
+
+  return {context, log, steps};
+};
+
+describe('the prose tier', () => {
+  test('runs the final gate, the prose check from the ancestor and CI, and no code review', async () => {
+    const {context, log, steps} = harness();
+
+    context.state.tier = plan();
+    await runProseTier(context, steps);
+
+    expect(log).toEqual(['final gate', `prose ${ANCESTOR}`, 'ci']);
+    expect(context.state.reviewedHead).toBe(context.preAuditHead);
+  });
+
+  test('a prose fix takes a fix review, as any fix does', async () => {
+    const {context, log, steps} = harness({proseCommits: true});
+
+    context.state.tier = plan();
+    await runProseTier(context, steps);
+
+    expect(log).toContain('review prose-fix-review p0...p1');
+  });
+
+  test('refuses a plan that is not the prose tier', async () => {
+    const {context, steps} = harness();
+
+    context.state.tier = plan({tier: 'delta'});
+
+    await expect(runProseTier(context, steps)).rejects.toThrow(
+      'the plan is not the prose tier'
+    );
+  });
+});
+
+describe('the specialist flow on a delta', () => {
+  test('reviews the changes since the ancestor and records the head it read', async () => {
+    const {context, log, steps} = harness();
+
+    context.state.tier = plan({tier: 'delta'});
+    await runFlow(context, steps);
+
+    expect(log[0]).toBe(`review review ${ANCESTOR}..HEAD`);
+    expect(context.state.reviewedHead).toBe(context.preAuditHead);
+  });
+});

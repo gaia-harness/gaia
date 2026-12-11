@@ -1,7 +1,19 @@
 /** The verdict record, one per audited head: its shape and where it lives. */
 import {z} from 'zod';
 import path from 'node:path';
-import {recordRoutes, recordVerdicts} from './state.js';
+import {recordRoutes, recordVerdicts, severities, tiers} from './state.js';
+
+/** A finding a run left standing, carried for the next run to re-check. */
+const recordFindingSchema = z.strictObject({
+  file: z.string(),
+  line: z.number().int().optional(),
+  severity: z.literal(severities),
+  summary: z.string(),
+});
+
+export type RecordFinding = z.infer<typeof recordFindingSchema>;
+
+const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 /**
  * The verdict record, one per audited head. Its fields are snake_case for a
@@ -10,18 +22,32 @@ import {recordRoutes, recordVerdicts} from './state.js';
 export const auditRecordSchema = z.strictObject({
   /** The findings a person accepted as by design, when that cleared the head. */
   accepted: z.array(z.object({id: z.string(), reason: z.string()})).optional(),
+  /** The earlier head a delta or prose run planned from. */
+  ancestor: sha.optional(),
   audit_folder: z.string(),
   base: z.string(),
   /** The run's model cost in USD, as the summary comment prices it. */
   cost_usd: z.number().nonnegative().optional(),
   /** The bundle that wrote the record; the merge gate requires the main checkout's. */
   driver: z.string(),
-  head: z.string().regex(/^[0-9a-f]{40}$/),
+  /** The non-security findings left standing; a security finding is never carried. */
+  findings: z.array(recordFindingSchema).optional(),
+  head: sha,
   pr: z.number().int().positive(),
+  /** A PR review covered the pull request up to `pr_reviewed_head`. */
+  pr_reviewed: z.boolean().optional(),
+  pr_reviewed_head: sha.optional(),
   reason: z.string(),
+  /**
+   * The run's first review finished, so the pull request up to
+   * `reviewed_head` was reviewed and a later run may start there.
+   */
+  reviewed: z.boolean().optional(),
+  reviewed_head: sha.optional(),
   route: z.literal(recordRoutes),
   route_reason: z.string(),
   schema: z.literal(1),
+  tier: z.literal(tiers).optional(),
   verdict: z.literal(recordVerdicts),
   written_at: z.iso.datetime(),
 });
