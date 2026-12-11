@@ -31110,20 +31110,25 @@ var frontmatterOf = (text = "") => {
   return [blockAtStart(body), blockAtStart(body.trimStart())].join("\0");
 };
 var MARKDOWN_DIRECTIVE = /markdownlint-|^<!--\s*#?(?:end)?region\b|^<!--\s*gaia[:-]/;
+var isFenceLine = (line) => {
+  const trimmed = line.trim();
+  return trimmed.startsWith("~~~") || trimmed.startsWith("```") && !trimmed.replace(/^`+/, "").includes("`");
+};
+var wordsOf = (text) => text.split("\n").filter((line) => !isFenceLine(line)).join("\n").split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
 var markdownDirectives = (text = "") => {
   const lines2 = text.split("\n");
   const keys = [];
-  const segments = [];
+  const markerOffsets = [];
+  const words = [];
   let from = 0;
-  const addSegment = (to) => {
-    segments.push(
-      text.slice(from, to).split("\n").map((line) => line.trim()).filter((line) => line !== "")
-    );
+  const addWords = (to) => {
+    for (const word of wordsOf(text.slice(from, to))) words.push(word);
   };
   for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
     const [comment] = match;
     if (DIRECTIVE.test(comment) || MARKDOWN_DIRECTIVE.test(comment)) {
-      addSegment(match.index);
+      addWords(match.index);
+      markerOffsets.push(words.length);
       from = match.index + comment.length;
       const line = text.slice(0, match.index).split("\n").length - 1;
       const isAlone = lines2[line]?.trim() === comment;
@@ -31132,26 +31137,59 @@ var markdownDirectives = (text = "") => {
       keys.push([isAlone, gap, comment].join("\0"));
     }
   }
-  addSegment(text.length);
-  return { keys, segments };
+  addWords(text.length);
+  return { keys, markerOffsets, words };
 };
-var TEXTLESS_LINE = /^(?:[^\p{L}\p{N}]*|(?:```|~~~).*|<\/?[a-z][\w-]*(?:\s[^<>]*)?>)$/iu;
-var isTextMovedAcross = (before, after) => {
-  const gained = /* @__PURE__ */ new Set();
-  const lost = /* @__PURE__ */ new Set();
-  const deltas = before.map((segment, index) => {
-    const current = after[index] ?? [];
-    const net = /* @__PURE__ */ new Map();
-    for (const line of current) net.set(line, (net.get(line) ?? 0) + 1);
-    for (const line of segment) net.set(line, (net.get(line) ?? 0) - 1);
-    for (const [line, count] of net) {
-      if (count > 0) gained.add(line);
-      if (count < 0) lost.add(line);
+var MAXIMUM_WORD_EDITS = 4e3;
+var alignWords = (before, after) => {
+  const limit = Math.min(before.length + after.length, MAXIMUM_WORD_EDITS);
+  const origin = limit + 1;
+  const reach = new Int32Array(2 * limit + 3);
+  const trace = [];
+  const isInsertion = (row, diagonal, edits) => diagonal === -edits || diagonal !== edits && (row[edits + diagonal] ?? 0) < (row[edits + diagonal + 2] ?? 0);
+  const backtrack = () => {
+    const pairs = [];
+    let x = before.length;
+    let y = after.length;
+    for (let edits = trace.length - 1; edits >= 0; edits -= 1) {
+      const row = trace[edits] ?? new Int32Array();
+      const center = edits + 1;
+      const diagonal = x - y;
+      const isInserted = isInsertion(row, diagonal, edits);
+      const previous = isInserted ? diagonal + 1 : diagonal - 1;
+      const previousX = row[center + previous] ?? 0;
+      while (x > (isInserted ? previousX : previousX + 1)) {
+        x -= 1;
+        y -= 1;
+        pairs.push([x, y]);
+      }
+      x = previousX;
+      y = previousX - previous;
     }
-    return current.length - segment.length;
+    return pairs;
+  };
+  for (let edits = 0; edits <= limit; edits += 1) {
+    const live = reach.subarray(origin - edits - 1, origin + edits + 2);
+    trace.push(new Int32Array(live));
+    for (let diagonal = -edits; diagonal <= edits; diagonal += 2) {
+      let x = isInsertion(live, diagonal, edits) ? reach[origin + diagonal + 1] ?? 0 : (reach[origin + diagonal - 1] ?? 0) + 1;
+      while (x < before.length && x - diagonal < after.length && before[x] === after[x - diagonal]) {
+        x += 1;
+      }
+      reach[origin + diagonal] = x;
+      if (x >= before.length && x - diagonal >= after.length) {
+        return backtrack();
+      }
+    }
+  }
+  return void 0;
+};
+var isTextMovedAcross = (before, after) => {
+  const pairs = alignWords(before.words, after.words);
+  return pairs === void 0 || before.markerOffsets.some((offset, index) => {
+    const current = after.markerOffsets[index] ?? 0;
+    return pairs.some(([x, y]) => x < offset !== y < current);
   });
-  const isCrossedAt = (index) => (deltas[index] ?? 0) * (deltas[index + 1] ?? 0) < 0 && before[index]?.at(-1) !== after[index]?.at(-1) && before[index + 1]?.[0] !== after[index + 1]?.[0];
-  return deltas.some((_delta, index) => isCrossedAt(index)) || [...gained].some((line) => lost.has(line) && !TEXTLESS_LINE.test(line));
 };
 var whyNotMarkdownProse = (file2, before, after) => {
   if (frontmatterOf(before) !== frontmatterOf(after)) {
@@ -31162,7 +31200,7 @@ var whyNotMarkdownProse = (file2, before, after) => {
   if (old.keys.join("\n") !== current.keys.join("\n")) {
     return `${file2} changes a directive comment`;
   }
-  return isTextMovedAcross(old.segments, current.segments) ? `${file2} moves text across a directive comment` : void 0;
+  return isTextMovedAcross(old, current) ? `${file2} moves text across a directive comment` : void 0;
 };
 var whyNotProse = ({
   after,

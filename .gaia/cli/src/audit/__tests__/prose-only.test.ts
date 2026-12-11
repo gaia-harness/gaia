@@ -484,6 +484,26 @@ describe('whyNotProse: changes that are not', () => {
       '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\nB.\n',
       '<!-- gaia:maintainer-only:start -->\nA.\nB, reworded.\n<!-- gaia:maintainer-only:end -->\n',
     ],
+    [
+      'a sentence rewrapped across an end marker',
+      '<!-- gaia:maintainer-only:start -->\nA.\n<!-- gaia:maintainer-only:end -->\nB. C.\n',
+      '<!-- gaia:maintainer-only:start -->\nA. B.\n<!-- gaia:maintainer-only:end -->\nC.\n',
+    ],
+    [
+      'a reworded line moved into a generated region with a line added',
+      '<!-- gaia:labels:generated-start -->\nRow.\n<!-- gaia:labels:generated-end -->\nHand.\n',
+      '<!-- gaia:labels:generated-start -->\nRow.\nHand, reworded.\n<!-- gaia:labels:generated-end -->\nNew.\n',
+    ],
+    [
+      'a reworded sentence moved across two markers',
+      '<!-- gaia:maintainer-only:start -->\nKeep this secret note.\n<!-- gaia:maintainer-only:end -->\nMiddle.\n<!-- gaia:labels:generated-start -->\nRow.\n',
+      '<!-- gaia:maintainer-only:start -->\n<!-- gaia:maintainer-only:end -->\nMiddle.\n<!-- gaia:labels:generated-start -->\nKeep this private note.\nRow.\n',
+    ],
+    [
+      'an inline marker moved past text on its own line',
+      'Alpha <!-- gaia:maintainer-only:start --> beta gamma.\n',
+      'Alpha beta <!-- gaia:maintainer-only:start --> gamma.\n',
+    ],
   ])('text moved across a marker is refused: %s', (_kind, before, after) => {
     expect(proven('wiki/a.md', before, after)).toBe(
       'wiki/a.md moves text across a directive comment'
@@ -500,6 +520,11 @@ describe('whyNotProse: changes that are not', () => {
       'a fenced example removed in one section and added in another',
       'A.\n```bash\nold\n```\n<!-- prettier-ignore -->\n|a|\n',
       'A.\n<!-- prettier-ignore -->\n|a|\n\n```bash\nnew\n```\n',
+    ],
+    [
+      'a common word deleted on one side and added on the other',
+      'Run the check.\n<!-- prettier-ignore -->\nSee notes.\n',
+      'Run check.\n<!-- prettier-ignore -->\nSee the notes.\n',
     ],
   ])('edits on both sides of a marker are prose only: %s', (_k, was, now) => {
     expect(proven('wiki/a.md', was, now)).toBeUndefined();

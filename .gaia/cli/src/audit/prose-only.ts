@@ -4,7 +4,8 @@
  * `gaia-` marker spellings among them) and no text moved across one, or code
  * whose text with comments and meaningless whitespace removed is the same on
  * both sides and whose changed comments carry no directive. The Markdown move
- * check compares the segments between directive comments (`isTextMovedAcross`).
+ * check aligns the two pages' words around the directive comments
+ * (`isTextMovedAcross`).
  * MDX holds code, so it is not Markdown here. A proof the scanners cannot give
  * is a refusal, never a pass: a wrong "prose only" lets a code change commit as
  * a prose fix.
@@ -154,31 +155,49 @@ const MARKDOWN_DIRECTIVE =
 type MarkdownDirectives = {
   /** Each directive comment in order, with its placement and its gap. */
   keys: string[];
-  /** The non-blank lines before, between and after the directive comments. */
-  segments: string[][];
+  /** The count of words before each directive comment. */
+  markerOffsets: number[];
+  /** The page's words outside its directive comments, normalized. */
+  words: string[];
 };
+
+// A fence line's info string is not prose, and the same one repeats all over a
+// page. A backtick after the opening run makes it inline code, not a fence.
+const isFenceLine = (line: string): boolean => {
+  const trimmed = line.trim();
+
+  return (
+    trimmed.startsWith('~~~') ||
+    (trimmed.startsWith('```') && !trimmed.replace(/^`+/, '').includes('`'))
+  );
+};
+
+const wordsOf = (text: string): string[] =>
+  text
+    .split('\n')
+    .filter((line) => !isFenceLine(line))
+    .join('\n')
+    .split(/\s+/)
+    .map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, ''))
+    .filter((word) => word !== '');
 
 const markdownDirectives = (text = ''): MarkdownDirectives => {
   const lines = text.split('\n');
   const keys: string[] = [];
-  const segments: string[][] = [];
+  const markerOffsets: number[] = [];
+  const words: string[] = [];
   let from = 0;
 
-  const addSegment = (to: number): void => {
-    segments.push(
-      text
-        .slice(from, to)
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== '')
-    );
+  const addWords = (to: number): void => {
+    for (const word of wordsOf(text.slice(from, to))) words.push(word);
   };
 
   for (const match of text.matchAll(/<!--[\s\S]*?-->/g)) {
     const [comment] = match;
 
     if (DIRECTIVE.test(comment) || MARKDOWN_DIRECTIVE.test(comment)) {
-      addSegment(match.index);
+      addWords(match.index);
+      markerOffsets.push(words.length);
       from = match.index + comment.length;
 
       const line = text.slice(0, match.index).split('\n').length - 1;
@@ -193,49 +212,114 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
     }
   }
 
-  addSegment(text.length);
+  addWords(text.length);
 
-  return {keys, segments};
+  return {keys, markerOffsets, words};
 };
 
-// Fences, table separators, rules and lone HTML tags repeat all over a page and
-// hold no text, so one removed here and added there says nothing moved.
-const TEXTLESS_LINE =
-  /^(?:[^\p{L}\p{N}]*|(?:```|~~~).*|<\/?[a-z][\w-]*(?:\s[^<>]*)?>)$/iu;
+// The alignment's memory grows with the square of the words added and removed.
+const MAXIMUM_WORD_EDITS = 4000;
+
+/**
+ * The index pairs of a longest common subsequence (Myers' O(ND) diff), or
+ * undefined past the edit budget.
+ */
+const alignWords = (
+  before: string[],
+  after: string[]
+): [number, number][] | undefined => {
+  const limit = Math.min(before.length + after.length, MAXIMUM_WORD_EDITS);
+  const origin = limit + 1;
+  // The furthest `before` index reached on each diagonal.
+  const reach = new Int32Array(2 * limit + 3);
+  const trace: Int32Array[] = [];
+
+  // A row holds the diagonals -edits-1 to edits+1, so diagonal 0 is at edits+1.
+  const isInsertion = (
+    row: Int32Array,
+    diagonal: number,
+    edits: number
+  ): boolean =>
+    diagonal === -edits ||
+    (diagonal !== edits &&
+      (row[edits + diagonal] ?? 0) < (row[edits + diagonal + 2] ?? 0));
+
+  const backtrack = (): [number, number][] => {
+    const pairs: [number, number][] = [];
+    let x = before.length;
+    let y = after.length;
+
+    for (let edits = trace.length - 1; edits >= 0; edits -= 1) {
+      const row = trace[edits] ?? new Int32Array();
+      const center = edits + 1;
+      const diagonal = x - y;
+      const isInserted = isInsertion(row, diagonal, edits);
+      const previous = isInserted ? diagonal + 1 : diagonal - 1;
+      const previousX = row[center + previous] ?? 0;
+
+      while (x > (isInserted ? previousX : previousX + 1)) {
+        x -= 1;
+        y -= 1;
+        pairs.push([x, y]);
+      }
+
+      x = previousX;
+      y = previousX - previous;
+    }
+
+    return pairs;
+  };
+
+  for (let edits = 0; edits <= limit; edits += 1) {
+    const live = reach.subarray(origin - edits - 1, origin + edits + 2);
+    trace.push(new Int32Array(live));
+
+    for (let diagonal = -edits; diagonal <= edits; diagonal += 2) {
+      let x =
+        isInsertion(live, diagonal, edits) ?
+          (reach[origin + diagonal + 1] ?? 0)
+        : (reach[origin + diagonal - 1] ?? 0) + 1;
+
+      while (
+        x < before.length &&
+        x - diagonal < after.length &&
+        before[x] === after[x - diagonal]
+      ) {
+        x += 1;
+      }
+
+      reach[origin + diagonal] = x;
+
+      if (x >= before.length && x - diagonal >= after.length) {
+        return backtrack();
+      }
+    }
+  }
+
+  return undefined;
+};
 
 /**
  * Whether text crossed a directive comment, given both sides hold the same
- * ones: a line of text one segment lost and another gained, or, for a line
- * reworded on the way, one segment shrinking as its neighbour grows with both
- * changes touching the comment between them. Edits away from the comment are a
- * separate delete and add, so a reworded line moved from there is not caught.
+ * ones: the two pages' words are aligned, and a word kept by the alignment that
+ * sits before a comment on one side and after it on the other crossed it.
+ * Reworded and added words are unaligned, so they do not count. The limit: moved
+ * text sharing no word with the original reads as a separate delete and add. A
+ * page changed past the alignment's budget counts as moved.
  */
-const isTextMovedAcross = (before: string[][], after: string[][]): boolean => {
-  const gained = new Set<string>();
-  const lost = new Set<string>();
-  const deltas = before.map((segment, index) => {
-    const current = after[index] ?? [];
-    const net = new Map<string, number>();
-
-    for (const line of current) net.set(line, (net.get(line) ?? 0) + 1);
-    for (const line of segment) net.set(line, (net.get(line) ?? 0) - 1);
-
-    for (const [line, count] of net) {
-      if (count > 0) gained.add(line);
-      if (count < 0) lost.add(line);
-    }
-
-    return current.length - segment.length;
-  });
-
-  const isCrossedAt = (index: number): boolean =>
-    (deltas[index] ?? 0) * (deltas[index + 1] ?? 0) < 0 &&
-    before[index]?.at(-1) !== after[index]?.at(-1) &&
-    before[index + 1]?.[0] !== after[index + 1]?.[0];
+const isTextMovedAcross = (
+  before: MarkdownDirectives,
+  after: MarkdownDirectives
+): boolean => {
+  const pairs = alignWords(before.words, after.words);
 
   return (
-    deltas.some((_delta, index) => isCrossedAt(index)) ||
-    [...gained].some((line) => lost.has(line) && !TEXTLESS_LINE.test(line))
+    pairs === undefined ||
+    before.markerOffsets.some((offset, index) => {
+      const current = after.markerOffsets[index] ?? 0;
+
+      return pairs.some(([x, y]) => x < offset !== y < current);
+    })
   );
 };
 
@@ -264,7 +348,7 @@ const whyNotMarkdownProse = (
     return `${file} changes a directive comment`;
   }
 
-  return isTextMovedAcross(old.segments, current.segments) ?
+  return isTextMovedAcross(old, current) ?
       `${file} moves text across a directive comment`
     : undefined;
 };
