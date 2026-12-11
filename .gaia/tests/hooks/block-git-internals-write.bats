@@ -54,6 +54,9 @@ run_write() {
   # force the temp file.
   local long_name payload
   printf -v long_name '%080000d' 0
+  # Arms the no-temp-file row: a here-string of this size must fail under it.
+  run bash -c 'trap "" XFSZ; ulimit -f 0; cat <<<"$1" >/dev/null' _ "$long_name"
+  [ "$status" -ne 0 ] || return 1
   payload=$(jq -n --arg file_path "/repo/.git/hooks/$long_name" \
     '{tool_name: "Write", tool_input: {file_path: $file_path, content: "x"}}')
   echo "case: no writable temp file"

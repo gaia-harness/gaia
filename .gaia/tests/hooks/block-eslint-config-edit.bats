@@ -186,6 +186,8 @@ run_tool() {
         ;;
     esac
     # `|| return 1`: a non-final row has to fail the test on its own.
+    # `||` switches errexit off inside the helper, so the status is checked here.
+    [ "$status" -eq 0 ] || return 1
     assert_asked_by_json || return 1
   done
 }
@@ -206,6 +208,28 @@ run_tool() {
   rules: {'no-empty-pattern': 'off'},"
     [ "$status" -eq 0 ] || return 1
     grep -qF -- '"permissionDecision": "ask"' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "asks on a guarded config named in any capitalization" {
+  local name
+  local names=(
+    ESLint.config.mjs
+    Eslint.config.js
+    ESLINT.CONFIG.CJS
+    eslint.Config.mjs
+    eslint.config.MJS
+    eslint.config.Ts
+    apps/web/ESLint.Config.TS
+  )
+  for name in "${names[@]}"; do
+    echo "case: $name"
+    run_edit "$TEMPORARY_DIRECTORY/$name" 'a' 'b'
+    # `|| return 1`: a non-final row has to fail the test on its own.
+    # `||` switches errexit off inside the helper, so the status is checked here.
+    [ "$status" -eq 0 ] || return 1
+    assert_asked_by_json || return 1
   done
 }
 

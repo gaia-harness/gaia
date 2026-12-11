@@ -130,7 +130,10 @@ first_audit_token() {
   if [[ ! "$text" =~ $audit_state_pattern && ! "$text" =~ $expandable_pattern ]]; then
     return 1
   fi
-  read -r -a words <<<"$(printf '%s' "$text" | tr '\n' ' ')"
+  # Every read below is fed by process substitution, never a here-string: bash
+  # 3.2 writes one to a temp file, and when that fails nothing is read, which
+  # reads as no audit path.
+  read -r -a words < <(printf '%s' "$text" | tr '\n' ' '; echo)
   for word in ${words[@]+"${words[@]}"}; do
     if [[ "$word" =~ $audit_state_pattern || "$word" =~ $expandable_pattern ]]; then
       printf '%s' "$(strip_token_wrapping "$word")"
@@ -146,14 +149,14 @@ first_audit_token() {
 lexical_paths() {
   local text="$1" word segment rooted result=''
   local -a words segments stack
-  read -r -a words <<<"$(printf '%s' "$text" | tr '\n' ' ')"
+  read -r -a words < <(printf '%s' "$text" | tr '\n' ' '; echo)
   for word in ${words[@]+"${words[@]}"}; do
     case "$word" in
       */*)
         rooted=''
         case "$word" in /*) rooted='/' ;; esac
         stack=()
-        IFS='/' read -r -a segments <<<"$word"
+        IFS='/' read -r -a segments < <(printf '%s\n' "$word")
         for segment in ${segments[@]+"${segments[@]}"}; do
           case "$segment" in
             '' | .) ;;
@@ -256,7 +259,7 @@ check_state_access() {
   local -a words
   segments=$(printf '%s' "$text" | tr ';|&(){}`' '\n')
   while IFS= read -r line; do
-    read -r -a words <<<"$line"
+    read -r -a words < <(printf '%s\n' "$line")
     command_name=''
     recursive=0
     excluded=0
@@ -311,7 +314,7 @@ check_state_access() {
         done
         ;;
     esac
-  done <<<"$segments"
+  done < <(printf '%s\n' "$segments")
 }
 
 case "$GAIA_HOOK_TOOL_NAME" in

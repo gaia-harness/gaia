@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse Edit|Write|MultiEdit hook: guard eslint.config.{js,cjs,mjs,ts}
-# at any path. The path gate matches on the filename, so it works wherever the
-# config lives (apps/web/eslint.config.mjs in GAIA).
+# at any path. The path gate matches on the filename, case-insensitively, so it
+# works wherever the config lives (apps/web/eslint.config.mjs in GAIA).
 #
 # The guard is a filename match, and what a match buys is a QUESTION rather than
 # a verdict: every edit to the file prompts the operator, whatever the edit does.
@@ -92,8 +92,12 @@ file_path=$GAIA_HOOK_FILE_PATH
 # payload value and a here-string can fail to create its temp file, and either
 # reads as no match, which is an unprompted allow. A newline bounds a match on
 # either side, so a name ending a line of a multi-line value still asks.
+# Case-insensitive, because the default macOS filesystem is, so
+# `ESLint.config.MJS` names the same file.
 eslint_config_pattern=$'(^|[/\n])eslint\\.config\\.(js|cjs|mjs|ts)($|\n)'
+shopt -s nocasematch
 [[ "$file_path" =~ $eslint_config_pattern ]] || exit 0
+shopt -u nocasematch
 
 jq -n --arg reason "CONFIRM: this hook asks on the filename alone, whatever the edit does, because no automatic test tells a lint error being silenced here apart from a legitimate config change. Most edits here are the first kind: fix the ESLint error in the source file where it occurs, not in this file. Some are not, and adding a '...lint.<group>' preset spread is one, including the '...lint.reactRouter' migration GAIA's CHANGELOG tells adopters to make. Approve only if you meant this edit; otherwise deny it, and do not disable this hook to get past it." '{
   hookSpecificOutput: {
