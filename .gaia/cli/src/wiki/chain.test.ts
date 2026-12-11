@@ -1384,6 +1384,26 @@ describe('wiki chain', () => {
       expect(mergeIndex).toBeGreaterThan(stampIndex);
     });
 
+    test('a head already carrying a GAIA-Audit success gets no stamp over it, and still lands', () => {
+      sandbox = setupSandbox();
+      const recorded: RecordedCall[] = [];
+      const base = finishRunner(recorded);
+      const currentStatus = `repos/{owner}/{repo}/commits/${HEAD_SHA}/statuses`;
+
+      const runner: CommandRunner = (command, args, options) => {
+        const result = base(command, args, options);
+
+        return args.includes(currentStatus) ? okResult('success\n') : result;
+      };
+
+      expect(finishLanding(sandbox.root, runner)).toBe(0);
+      expect(statusCalls(recorded)).toHaveLength(0);
+      expect(recorded.map((c) => [c.command, ...c.args].join(' '))).toContain(
+        `gh pr ready ${BRANCH}`
+      );
+      expect(mergeCalls(recorded)).toHaveLength(1);
+    });
+
     test('the pull request is created as a draft and marked ready only after the stamp posts, before auto-merge', () => {
       sandbox = setupSandbox();
       const recorded: RecordedCall[] = [];

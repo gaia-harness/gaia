@@ -8,13 +8,16 @@
 #   pr-review-gate.sh report  --run-folder <D>
 #   pr-review-gate.sh publish --root <R> --pr <N> [--body-in <file> --body-out <file>] [--branch <name>]
 #
-# check: exit 0 when the review is complete, or when the audit driver's record
-# for the pull request's current head clears it by the merge hook's own record
-# check (gate_require_clean_record, .claude/hooks/pr-merge-audit-check-binding.sh);
-# exit 1 printing `PR review: <reason>.` (a commits-after-the-review reason has no
-# period after its commit list and names the audit to run); exit 2 when the root,
-# `gh` or the pull request cannot be read, never a pass. Every `gh` call runs in
-# a subshell at --root, so the repository never comes from the caller's directory.
+# check: exit 0 when the review is complete and the audit driver holds no record
+# for the pull request's current head other than a clean one, or when that
+# record clears it by the merge hook's own record check
+# (gate_require_clean_record, .claude/hooks/pr-merge-audit-check-binding.sh);
+# exit 1 printing `PR review: <reason>.` (a commits-after-the-review reason goes
+# on, after that period, to name the audit to run:
+# `PR review: <reason>. Run <command> on this head: its clean record clears this
+# check.`); exit 2 when the root, `gh` or the pull request cannot be read, never
+# a pass. Every `gh` call runs in a subshell at --root, so the repository never
+# comes from the caller's directory.
 #
 # publish rewrites the section between its markers, or appends it after one blank
 # line, and keeps every byte outside the markers. The body travels through
@@ -160,7 +163,14 @@ if [ "$action" = check ]; then
   base_tip=""
   [ -z "$base_name" ] || base_tip="$(git -C "$root" rev-parse --verify -q "refs/remotes/origin/$base_name" 2>/dev/null)" || base_tip=""
   if reason="$(pr_review_verdict "$record" "$pr" "$body" "$out_of_scope" "$root" "$head_sha" "$base_tip")"; then
-    exit 0
+    # As in the hook's gate_deny_unclean_bypass_record: a parked, interrupted or
+    # unparseable audit of this head stands, whatever the review says.
+    audit_record="$main_root/.gaia/local/protected/audit/record-$head_sha.json"
+    [ -f "$audit_record" ] || exit 0
+    audit_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$audit_record" 2>/dev/null)" || audit_verdict=""
+    [ "$audit_verdict" != clean ] || exit 0
+    printf 'PR review: the audit of head %s ended %s, and a complete review does not override that verdict.\n' "${head_sha:0:12}" "${audit_verdict:-with a record that does not parse}"
+    exit 1
   fi
   ! driver_record_clears "$main_root" "$pr" "$head_sha" "$base_name" || exit 0
   # shellcheck disable=SC2016  # the backticks are literal Markdown around the command

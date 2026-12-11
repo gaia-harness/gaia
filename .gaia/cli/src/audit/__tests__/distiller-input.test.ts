@@ -51,16 +51,18 @@ describe('renderDistillerInput', () => {
     expect(longest.characters).toBeLessThan(PAGE_CHARACTERS);
   });
 
-  // Emoji cost up to a few tokens a unit and take two units each.
-  test('dense or single-line text keeps every check within a page and every line short', () => {
-    const dense = '😀'.repeat(20_000);
+  // Emoji cost up to a few tokens a unit and take two units each. The first
+  // line fills a run to just short of 8,000 characters, so an interval of that
+  // size would put a whole emoji piece on top of it with no check between.
+  test('an astral line after a long run stays within a page at 3 tokens a unit, in lines of at most 2,000 units', () => {
+    const dense = `${'x'.repeat(7900)}\n${'😀'.repeat(20_000)}`;
     const input = renderDistillerInput(
       [rowOf(dense)],
       {description: 'x'.repeat(100_000), issues: []},
       0
     );
     const longestLine = Math.max(
-      ...input.text.split('\n').map((line) => line.match(/./gu)?.length ?? 0)
+      ...input.text.split('\n').map((line) => line.length)
     );
 
     expect(longestUnchecked(input.text).characters * 3).toBeLessThan(

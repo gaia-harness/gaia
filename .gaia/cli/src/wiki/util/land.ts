@@ -127,8 +127,9 @@ const readPullRequestRecord = (
  * Post the `GAIA-Audit` out-of-scope success status on the landing branch's
  * head, for the wiki-only PR the CLI merges itself with auto-merge, outside the
  * Claude Code merge hook that stamps every other bypass PR, then mark a draft
- * PR ready for review (a PR opened ready is left as is). Call it after
- * `gh pr create` and before the auto-merge step.
+ * PR ready for review (a PR opened ready is left as is). A head that already
+ * carries a `GAIA-Audit` success gets no post. Call it after `gh pr create` and
+ * before the auto-merge step.
  *
  * The subject is the pull request, not the local checkout: the lander cuts
  * its branch from a local default branch that can carry commits origin never
@@ -235,25 +236,43 @@ export const postOutOfScopeStamp = (
     );
   }
 
-  const post = runner(
+  // A head already carrying a success, the audit driver's own among them, keeps
+  // it. A lookup that fails reads as none.
+  const current = runner(
     'gh',
     [
       'api',
-      '-X',
-      'POST',
-      `repos/{owner}/{repo}/statuses/${headSha}`,
-      '-f',
-      'state=success',
-      '-f',
-      'context=GAIA-Audit',
-      '-f',
-      `description=${OUT_OF_SCOPE_DESCRIPTION}`,
+      `repos/{owner}/{repo}/commits/${headSha}/statuses`,
+      '--jq',
+      'map(select(.context == "GAIA-Audit")) | first | .state',
     ],
     {cwd}
   );
 
-  if (!commandSucceeded(post)) {
-    return refusePost(`the status POST failed (${failureDetail(post)})`);
+  if (
+    !commandSucceeded(current) ||
+    safeOutput(current.stdout).trim() !== 'success'
+  ) {
+    const post = runner(
+      'gh',
+      [
+        'api',
+        '-X',
+        'POST',
+        `repos/{owner}/{repo}/statuses/${headSha}`,
+        '-f',
+        'state=success',
+        '-f',
+        'context=GAIA-Audit',
+        '-f',
+        `description=${OUT_OF_SCOPE_DESCRIPTION}`,
+      ],
+      {cwd}
+    );
+
+    if (!commandSucceeded(post)) {
+      return refusePost(`the status POST failed (${failureDetail(post)})`);
+    }
   }
 
   // A pull request opened ready (a private repository that refuses drafts) has

@@ -34,15 +34,16 @@ const CHARACTERS_PER_TOKEN = 4;
 // A check follows the line that brings a run to this many characters or lines.
 // A Read page ends at about 25,000 tokens or 2,000 lines, whichever comes
 // first. A run between checks ends under the character limit plus one line
-// piece, and a piece of astral code points is two UTF-16 units each, so a run
-// stays under 8,000 units: within a page even at 3 tokens a unit.
+// piece, and a piece is at most 2,000 UTF-16 units, so a run stays under
+// 6,000 units: within a page even at 3 tokens a unit.
 const READ_CHECK_INTERVAL = 4000;
 const READ_CHECK_LINES = 1000;
 
-// A longer line is split into pieces of at most this many code points, so dense
-// text never spans a page with no check inside it, and a Read tool that cuts
-// off long lines still shows each piece whole.
-const LINE_PIECE_CODE_POINTS = 2000;
+// A longer line is split into pieces of at most this many code points, which is
+// at most 2,000 UTF-16 units (an astral code point is two), so dense text never
+// spans a page with no check inside it, and a Read tool that cuts off lines at
+// 2,000 characters still shows each piece whole.
+const LINE_PIECE_CODE_POINTS = 1000;
 const LINE_PIECE = new RegExp(
   String.raw`[\s\S]{1,${LINE_PIECE_CODE_POINTS}}`,
   'gu'

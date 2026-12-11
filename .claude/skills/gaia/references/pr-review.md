@@ -140,7 +140,7 @@ Then confirm, with `--out-of-scope` on a PR the merge hook's out-of-scope bypass
 bash .gaia/scripts/pr-review-gate.sh check --root <RESOLVED_ROOT> --pr <N> [--out-of-scope]
 ```
 
-Exit 0 ends the step. `check` also exits 0 when the audit driver's clean record covers the PR's current head, which is how a commit after the review is cleared (step 1). Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. The merge hook's bypasses and `gaia wiki chain finish` refuse until the review is complete or that clean record exists.
+Exit 0 ends the step. `check` also exits 0 when the audit driver's clean record covers the PR's current head, which is how a commit after the review is cleared (step 1). A driver record for that head that is not clean refuses even a complete review: report it to the user and do not merge. Exit 1 prints the one thing still owed; resolve it from the step that owns it. Exit 2 (root, `gh` or the PR unreadable) stops `needs-human` with the printed line. The merge hook's bypasses and `gaia wiki chain finish` refuse until the review is complete or that clean record exists.
 
 ## Unattended runs
 

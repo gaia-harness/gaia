@@ -77,9 +77,10 @@ const distilledSchema = z.object({
   requirements: z.array(requirementSchema),
 });
 
-// The schema sent with the call requires the read checks, so a model cannot
-// leave them out; the parse tolerates their absence for a prompt that never
-// asks for them (provesRead decides).
+// The schema sent with the call requires the `readChecks` field, though an
+// empty or partial array satisfies it: `provesRead` rejects a reply missing any
+// check. The parse tolerates the field's absence for a prompt that never asks
+// for checks.
 export const DISTILLER_OUTPUT_SCHEMA = z.toJSONSchema(
   distilledSchema.required({readChecks: true})
 );
