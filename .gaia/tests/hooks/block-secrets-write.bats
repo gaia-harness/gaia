@@ -758,8 +758,18 @@ long_run() {
     run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$hooks_copy/block-secrets-write.sh"
     echo "library $failure: status=$status"
     [ "$status" -eq 2 ] || return 1
-    grep -qF -- 'BLOCKED' <<<"$output" || return 1
+    grep -qF -- 'cannot load lib/secret-value-allowlist.sh' <<<"$output" || return 1
   done
+}
+
+# bats test_tags=protected
+@test "a write with more guarded-name assignment lines than the hook will judge is refused with exit 2" {
+  run_large_write 'src/config.sh' < <(
+    awk 'BEGIN { for (i = 0; i < 120000; i++) print "A_KEY=$X" }
+         END { print "B_KEY=hunter2value" }'
+  )
+  [ "$status" -eq 2 ] || return 1
+  grep -qF -- 'will not judge a write' <<<"$output" || return 1
 }
 
 # bats test_tags=protected

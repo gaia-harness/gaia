@@ -111,11 +111,13 @@ checkout_armed=0
 fetch_armed=0
 if [ "$verb_arming_loaded" -eq 1 ]; then
   if gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$command_line" ||
-    gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$raw_command_line"; then
+    { [ "$raw_command_line" != "$command_line" ] &&
+      gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$raw_command_line"; }; then
     checkout_armed=1
   fi
   if { gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$command_line" ||
-    gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$raw_command_line"; } &&
+    { [ "$raw_command_line" != "$command_line" ] &&
+      gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$raw_command_line"; }; } &&
     [[ "$command_line" =~ $pull_reference_pattern ]]; then
     fetch_armed=1
   fi
@@ -193,7 +195,12 @@ if [ "$checkout_armed" -eq 1 ]; then
   # checkout mid-sentence is not mistaken for one.
   checkout_command_start_pattern='(^|&&|;|\|\||\||\$\(|`|<\(|>\(|&|\)|\{[[:space:]]|![[:space:]]|(^|[[:space:];&|(])(if|then|do|else|elif|while|until|time|coproc)[[:space:]])[[:space:](]*'"$checkout_occurrence_pattern"
   flag_before_subcommand=0
+  flag_pass_done=0
   for counted_text in "$command_line" "$raw_command_line"; do
+    # Identical texts give identical counts, so the second pass adds nothing.
+    [ "$counted_text" = "$command_line" ] && [ "$counted_text" = "$raw_command_line" ] &&
+      [ "$flag_pass_done" -eq 1 ] && continue
+    flag_pass_done=1
     gaia_verb_arm_mask "$counted_text"
     gaia_matches "$checkout_command_start_pattern" "$GAIA_VERB_ARM_MASKED"
     masked_count=${#GAIA_MATCHES[@]}

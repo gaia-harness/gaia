@@ -174,33 +174,40 @@ if ! type value_allowed >/dev/null 2>&1 || ! type secret_shaped >/dev/null 2>&1 
   exit 2
 fi
 
-# The assignment lines both branches below judge. grep only answers whether any
-# line matches, so its status is the one the other scans carry; the lines
-# themselves are selected in the shell, because a capture whose inner pipe cannot
-# be created reads as "no match", which no status can tell apart from a real one.
-# `set -f` stays on to the end of the hook.
+# The assignment lines both branches below judge. The lines are selected in the
+# shell, never from grep's answer: a grep that wrongly reports "no match", or a
+# capture whose inner pipe cannot be created, would read as no assignments, which
+# no status can tell apart from a real absence. grep's status only has to say it
+# could run. `set -f` stays on to the end of the hook.
 scan_status=2
 { grep -Eq "$name_re"; scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
 set -f
 assignments=()
-# Status 1 means no line matched, so there is nothing to select. Past that, the
-# glob runs before the regex: bash 3.2 compiles the regex on every `=~`, and a
-# megabyte of short `=` lines would outrun the hook timeout.
-if [ "$scan_status" -eq 0 ]; then
-  IFS=$'\n'
-  # shellcheck disable=SC2206 # split into lines on purpose
-  content_lines=($content)
-  unset IFS
-  for line in ${content_lines[@]+"${content_lines[@]}"}; do
-    case "$line" in
-      *_TOKEN* | *_SECRET* | *_KEY* | *_PASSWORD*) ;;
-      *) continue ;;
-    esac
-    case "$line" in *=*) ;; *) continue ;; esac
-    if [[ "$line" =~ $name_re ]]; then assignments+=("$line"); fi
-  done
-fi
+# The glob runs before the regex: bash 3.2 compiles the regex on every `=~`, and a
+# megabyte of short `=` lines would outrun the hook timeout. The lines that pass
+# the glob are still bounded, since each one pays the regex and, when it matches,
+# the value judgement below; a hook past its timeout does not block, so a write
+# with more than this many refuses instead.
+candidate_line_limit=75000
+candidate_lines=0
+IFS=$'\n'
+# shellcheck disable=SC2206 # split into lines on purpose
+content_lines=($content)
+unset IFS
+for line in ${content_lines[@]+"${content_lines[@]}"}; do
+  case "$line" in
+    *_TOKEN* | *_SECRET* | *_KEY* | *_PASSWORD*) ;;
+    *) continue ;;
+  esac
+  case "$line" in *=*) ;; *) continue ;; esac
+  candidate_lines=$((candidate_lines + 1))
+  if [ "$candidate_lines" -gt "$candidate_line_limit" ]; then
+    printf 'BLOCKED: block-secrets-write.sh will not judge a write with more than %s lines that assign to a guarded name. Split the write.\n' "$candidate_line_limit" >&2
+    exit 2
+  fi
+  if [[ "$line" =~ $name_re ]]; then assignments+=("$line"); fi
+done
 
 # `.env.example` is judged by SHAPE alone, skipping the placeholder allowlist
 # below: a committed file whose purpose is placeholders, so the allowlist

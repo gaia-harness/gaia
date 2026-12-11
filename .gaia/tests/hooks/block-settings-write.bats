@@ -249,5 +249,5 @@ without_jq() {
   payload=$(jq -n --arg command 'echo x > .claude/settings.json' '{tool_name: "Bash", tool_input: {command: $command}}')
   PATH="$BATS_TEST_TMPDIR/stub:$PATH" invoke_hook "$payload" "$HOOK_ABSOLUTE_PATH"
   [ "$status" -eq 2 ]
-  grep -qF -- 'BLOCKED' <<<"$output"
+  grep -qF -- 'could not print its confirmation' <<<"$output"
 }
