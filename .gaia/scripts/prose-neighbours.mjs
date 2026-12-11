@@ -6,12 +6,14 @@
 //
 // Usage:
 //   node .gaia/scripts/prose-neighbours.mjs --root <tree> --range <rev-range>
-//        [--max-df <n>] [--max-lines <n>]
+//        [--max-df <n>] [--max-lines <n>] [--timeout-seconds <n>]
 //   --range      what `git diff` compares, e.g. `<base>...HEAD` or `<a>..<b>`
 //   --max-df     most files a literal may appear in and still count
 //                (default 8): a literal common across the repo names nothing
 //   --max-lines  most neighbour lines printed (default 300); past it the
 //                output says `truncated`
+//   --timeout-seconds  how long each git call may run before it is killed and
+//                the script fails (default 100, under the audit's own bound)
 //
 // Literals come from the added AND the removed lines, since a removed name
 // leaves every line still naming it stale: Markdown lines through the
@@ -22,10 +24,8 @@
 // A neighbour is a line of a tracked Markdown or text file, the comment part
 // of a code line (after `#`, `//`, `/*`, `*` or `<!--`), or a line of help
 // text, matched as a whole word (`git grep -w`; macOS `git grep -E` has no
-// `\b`). Lines the range adds are not neighbours. Help text is found by name:
-// the body of a function or value named for usage or help, a heredoc whose
-// delimiter says so, and any line holding `usage:`. A string printed some
-// other way is not read.
+// `\b`). Lines the range adds are not neighbours. `helpLinesOf` in
+// cleanse/cross-file-blocks.mjs says which lines are help text.
 //
 // stdout (exit 0), one JSON object:
 //   {"schema": 1, "range": "...", "max_df": n, "truncated": bool,
@@ -39,13 +39,17 @@ import {spawn, spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {literalsOf} from './cleanse/cross-file-blocks.mjs';
+import {helpLinesOf, literalsOf} from './cleanse/cross-file-blocks.mjs';
 
 // git's well-known empty tree: as the attribute source it holds no
 // `.gitattributes`.
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DEFAULT_MAX_DF = 8;
 const DEFAULT_MAX_LINES = 300;
+// Under the audit driver's own bound, so a hung git is reported by this script.
+const DEFAULT_TIMEOUT_SECONDS = 100;
+// A failing git can write without end; its first lines name the failure.
+const MAXIMUM_STDERR_LENGTH = 64 * 1024;
 // Shorter tokens are mostly ordinary words and short identifiers.
 const MINIMUM_LITERAL_LENGTH = 4;
 // History ledgers and generated files, never prose a change makes stale.
@@ -77,20 +81,6 @@ const TOKEN_PATTERNS = [
   // A bare number of two or more digits; a single digit names nothing.
   /(?<![\w.#])\d{2,}(?!\w|\.\d)/g,
 ];
-// A function, value or heredoc delimiter named for usage or help: the name ends
-// there, or in `text`, `message`, `Screen`, `_and_exit` or `_EOF`, so `helpFor`
-// and `helper` are not read.
-const HELP_NAME =
-  '[A-Za-z0-9_]*(?:[Uu]sage|USAGE|[Hh]elp|HELP)(?:_?(?:TEXT|Text|text|MESSAGE|Message|message|Screen|screen)|_and_exit|_EOF)?(?![A-Za-z0-9_])';
-// A `usage: Type;` annotation or object member, which is code.
-const USAGE_ANNOTATION = /^\s*(?:readonly\s+)?usage\??:\s*[\w.<>[\]| ]+[;,]?\s*$/;
-const HELP_FUNCTION = new RegExp(
-  `^(\\s*)(?:(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s+${HELP_NAME}\\s*\\(|${HELP_NAME}\\s*\\(\\)\\s*\\{)`
-);
-const HELP_VALUE = new RegExp(
-  `^(\\s*)(?:(?:export|const|let|var|readonly|local)\\s+)*${HELP_NAME}\\s*=\\s*(.*)$`
-);
-const HELP_HEREDOC = new RegExp(`<<-?\\s*['"]?(${HELP_NAME})['"]?`);
 const COMMENT_START = /^\s*(?:#(?!!)|\/\/|\/\*|\*|<!--)/;
 const TRAILING_COMMENT = /\s(?:\/\/|#)\s(.*)$/;
 
@@ -100,7 +90,13 @@ const fail = (code, message) => {
 };
 
 const parseArguments = (argv) => {
-  const options = {maxDf: DEFAULT_MAX_DF, maxLines: DEFAULT_MAX_LINES, range: '', root: ''};
+  const options = {
+    maxDf: DEFAULT_MAX_DF,
+    maxLines: DEFAULT_MAX_LINES,
+    range: '',
+    root: '',
+    timeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
+  };
   const positive = (flag, value) => {
     if (!/^[1-9]\d*$/.test(value ?? '')) fail(2, `${flag} needs a positive integer`);
     return Number(value);
@@ -113,17 +109,19 @@ const parseArguments = (argv) => {
     else if (flag === '--range') options.range = value ?? '';
     else if (flag === '--max-df') options.maxDf = positive(flag, value);
     else if (flag === '--max-lines') options.maxLines = positive(flag, value);
+    else if (flag === '--timeout-seconds') options.timeoutSeconds = positive(flag, value);
     else fail(2, `unknown argument ${flag}`);
   }
   if (options.root === '' || options.range === '') fail(2, '--root and --range are required');
   return options;
 };
 
-const git = (root, args) => {
+const git = (root, args, timeoutSeconds) => {
   // Unquoted, so a non-ASCII path reads as the file it names.
   const result = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
+    timeout: timeoutSeconds * 1000,
   });
   return result;
 };
@@ -139,15 +137,21 @@ const unquote = (quoted) =>
   );
 
 /** The range's changed lines: added lines with their new line numbers, removed lines' text. */
-const changedLines = (root, range) => {
+const changedLines = (root, range, timeoutSeconds) => {
   // The parse below needs git's stock shape, whatever the user's settings say.
   // A tree's `-diff` or `diff=<driver>` attribute would hide or convert lines.
-  const diff = git(root, [
-    `--attr-source=${EMPTY_TREE}`,
-    'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames', '--no-ext-diff',
-    '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', range,
-  ]);
-  if (diff.status !== 0) fail(3, `git diff ${range} failed: ${diff.stderr.trim()}`);
+  const diff = git(
+    root,
+    [
+      `--attr-source=${EMPTY_TREE}`,
+      'diff', '-U0', '--inter-hunk-context=0', '--no-color', '--no-renames', '--no-ext-diff',
+      '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', range,
+    ],
+    timeoutSeconds
+  );
+  if (diff.status !== 0) {
+    fail(3, `git diff ${range} failed: ${diff.error?.message ?? diff.stderr.trim()}`);
+  }
   const added = [];
   const removed = [];
   let file = '';
@@ -197,59 +201,6 @@ const literalsOfLine = ({file, text}) => {
   );
 };
 
-/** Matches the line closing a help value that `opening` starts, or null when it closes itself. */
-const valueCloser = (indent, opening) => {
-  const closesAtEnd = (line) => line.trim() === '' || /;\s*$/.test(line);
-  // `$(cat <<'EOF'`: the value is the heredoc body, closed by its delimiter.
-  const heredoc = /<<-?\s*['"]?(\w+)['"]?\s*$/.exec(opening);
-  if (heredoc !== null) return (line) => line.trim() === heredoc[1];
-  const quote = opening[0];
-  if (quote === '`' || quote === "'" || quote === '"') {
-    if (opening.indexOf(quote, 1) === -1) return (line) => line.includes(quote);
-    // A string closed on its first line, then concatenated or listed.
-    return /[+,]\s*$/.test(opening) ? closesAtEnd : null;
-  }
-  const closesAtIndent = (line) => new RegExp(`^${indent}[\\])}]`).test(line);
-  if (quote === '[' || quote === '(') {
-    return /[\])];?\s*$/.test(opening) ? null : closesAtIndent;
-  }
-  // An object, or an arrow body, left open on its first line.
-  if (/[{([]\s*$/.test(opening)) return closesAtIndent;
-  // A template literal opened after something else.
-  if ((opening.match(/`/g)?.length ?? 0) % 2 === 1) return (line) => line.includes('`');
-  // Only a value that visibly continues spans lines; a shell `help=false` ends here.
-  if (opening !== '' && !/(?:=>|[=+?:&|,])\s*$/.test(opening)) return null;
-  return closesAtEnd;
-};
-
-/** The 1-based numbers of the lines that are help text. */
-const helpLinesOf = (content) => {
-  const found = new Set();
-  let closes = null;
-  content.split('\n').forEach((line, index) => {
-    if (closes !== null) {
-      found.add(index + 1);
-      if (closes(line)) closes = null;
-      return;
-    }
-    const heredoc = HELP_HEREDOC.exec(line);
-    const declared = HELP_FUNCTION.exec(line);
-    const value = HELP_VALUE.exec(line);
-    if (heredoc !== null) {
-      closes = (next) => next.trim() === heredoc[1];
-    } else if (declared !== null) {
-      const indent = declared[1];
-      if (!/\{.*\}\s*;?\s*$/.test(line)) closes = (next) => next.startsWith(`${indent}}`);
-    } else if (value !== null) {
-      closes = valueCloser(value[1], value[2]);
-    } else if (!/\busage:/i.test(line) || USAGE_ANNOTATION.test(line)) {
-      return;
-    }
-    found.add(index + 1);
-  });
-  return found;
-};
-
 /**
  * Which `literals` a line names as whole words, in their given order. Each is
  * looked up by its first word, so a line costs its own words rather than one
@@ -292,27 +243,47 @@ const matcherFor = (literals) => {
 
 /**
  * Hands each line of `git`'s output to `onLine` as it arrives: the matches of a
- * common literal run past any buffer. Resolves with the exit status and stderr.
+ * common literal run past any buffer. `onLine` returns false to stop and kill
+ * git, as `timeoutSeconds` does. Resolves with the exit status, null when
+ * killed, and the start of stderr.
  */
-const gitLines = (root, args, onLine) =>
+const gitLines = (root, args, timeoutSeconds, onLine) =>
   new Promise((resolve) => {
-    const child = spawn('git', ['-C', root, '-c', 'core.quotePath=false', ...args]);
-    let pending = '';
+    const child = spawn('git', ['-C', root, '-c', 'core.quotePath=false', ...args], {
+      timeout: timeoutSeconds * 1000,
+    });
+    // A line's chunks are joined once, at its end: re-copying the partial line
+    // on every chunk is quadratic in its length.
+    let pending = [];
     let stderr = '';
+    let isStopped = false;
+    const hand = (line) => {
+      if (isStopped || onLine(line) !== false) return;
+      isStopped = true;
+      child.kill();
+    };
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
-      const lines = (pending + chunk).split('\n');
-      pending = lines.pop();
-      for (const line of lines) onLine(line);
+      let from = 0;
+      for (let end = chunk.indexOf('\n'); end !== -1; end = chunk.indexOf('\n', from)) {
+        pending.push(chunk.slice(from, end));
+        hand(pending.join(''));
+        pending = [];
+        from = end + 1;
+      }
+      if (from < chunk.length) pending.push(chunk.slice(from));
     });
     child.stderr.on('data', (chunk) => {
-      stderr += chunk;
+      stderr = (stderr + chunk).slice(0, MAXIMUM_STDERR_LENGTH);
     });
     child.on('error', (error) => resolve({status: null, stderr: error.message}));
-    child.on('close', (status) => {
-      if (pending !== '') onLine(pending);
-      resolve({status, stderr});
+    child.on('close', (status, signal) => {
+      if (pending.length > 0) hand(pending.join(''));
+      resolve({
+        status,
+        stderr: signal === null ? stderr : `killed by ${signal}; ${stderr}`,
+      });
     });
   });
 
@@ -325,7 +296,7 @@ const proseOf = (file, text) => {
 
 const main = async () => {
   const options = parseArguments(process.argv.slice(2));
-  const {added, removed} = changedLines(options.root, options.range);
+  const {added, removed} = changedLines(options.root, options.range, options.timeoutSeconds);
   const literals = new Set();
   for (const line of [...added, ...removed]) {
     for (const literal of literalsOfLine(line)) literals.add(literal);
@@ -346,6 +317,9 @@ const main = async () => {
   const addedAt = new Set(added.map(({file, line}) => `${file}:${line}`));
   const namedIn = matcherFor(literals);
   const helpByFile = new Map();
+  // Recorded, not failed on, inside the stream: exiting there would leave git
+  // running and the pattern folder behind.
+  let readFailure;
   const isHelpText = (file, lineNumber) => {
     if (!helpByFile.has(file)) {
       let content = '';
@@ -354,7 +328,7 @@ const main = async () => {
       try {
         content = readFileSync(path.join(options.root, file), 'utf8');
       } catch (error) {
-        if (error.code !== 'ENOENT') fail(3, `cannot read ${file}: ${error.message}`);
+        if (error.code !== 'ENOENT') readFailure = `cannot read ${file}: ${error.message}`;
       }
       helpByFile.set(file, helpLinesOf(content));
     }
@@ -372,6 +346,7 @@ const main = async () => {
     // Read only when the comment part names nothing, so a file is opened once
     // a code line of it matched.
     if (named.length === 0 && isHelpText(file, Number(lineNumber))) named = namedIn(text);
+    if (readFailure !== undefined) return false;
     for (const literal of named) filesByLiteral.get(literal).add(file);
     // A literal past --max-df stays past it, so a row naming only those is dropped now.
     if (!named.some((literal) => filesByLiteral.get(literal).size <= options.maxDf)) return;
@@ -391,11 +366,13 @@ const main = async () => {
         'grep', '-z', '-n', '--no-column', '-I', '-F', '-w', '--no-color', '-f', patternFile,
         '--', '.', ...EXCLUDED_PATHSPECS,
       ],
+      options.timeoutSeconds,
       readRow
     );
   } finally {
     rmSync(folder, {force: true, recursive: true});
   }
+  if (readFailure !== undefined) fail(3, readFailure);
   // Exit 1 is no match.
   if (grep.status !== 0 && grep.status !== 1) fail(3, `git grep failed: ${grep.stderr.trim()}`);
 

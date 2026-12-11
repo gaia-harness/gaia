@@ -31044,12 +31044,10 @@ var directiveKeys = (file2, stripped) => stripped.comments.flatMap(
     ].join("\0")
   ] : []
 ).toSorted((left, right) => left.localeCompare(right));
-var frontmatterOf = (text) => (
-  // `trimStart` also drops a byte order mark.
-  /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(
-    text?.trimStart() ?? ""
-  )?.[0] ?? ""
-);
+var frontmatterOf = (text = "") => {
+  const body = text.codePointAt(0) === 65279 ? text.slice(1) : text;
+  return /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? "";
+};
 var whyNotProse = ({
   after,
   before,
@@ -31320,7 +31318,32 @@ var needsCode = (why) => new FixAbandoned(
   "its repair needs a code change",
   { kind: "needs-code", why }
 );
-var isUnofferedMachinery = (context, file2) => isMachinery(file2) && !changedPaths2(context, `${context.base}...HEAD`)?.includes(file2);
+var unofferedMachinery = (why) => new FixAbandoned(
+  `the fix touches audit machinery no specialist audit was offered for: ${why}`,
+  "it touches audit machinery the branch does not change",
+  { kind: "unoffered-machinery", why }
+);
+var unofferedMachineryCheck = (context) => {
+  const { route, signalHead, specialistAuditSignal: specialistAuditSignal2 } = context.state;
+  const isBeforeSignal = route === "default" && specialistAuditSignal2 === void 0;
+  if (route === "specialist" || route === "light" || specialistAuditSignal2?.isFired === true || isBeforeSignal) {
+    return void 0;
+  }
+  const paths = uncommittedPaths(context);
+  if (paths === void 0) {
+    return unofferedMachinery("the changed paths could not be read");
+  }
+  const offered = changedPaths2(
+    context,
+    `${context.base}...${signalHead ?? "HEAD"}`
+  );
+  const file2 = paths.find(
+    (candidate2) => isMachinery(candidate2) && !offered?.includes(candidate2)
+  );
+  return file2 === void 0 ? void 0 : unofferedMachinery(
+    `${file2} is the audit's own machinery, which this branch does not change`
+  );
+};
 var proseOnlyCheck = (context) => {
   const paths = uncommittedPaths(context);
   if (paths === void 0) {
@@ -31336,11 +31359,6 @@ var proseOnlyCheck = (context) => {
         `${file2} changes its file mode, or is a link or submodule`
       );
     }
-    if (isUnofferedMachinery(context, file2)) {
-      return needsCode(
-        `${file2} is the audit's own machinery, which this branch does not change`
-      );
-    }
     const why = whyNotProse({
       after: context.effects.readFile(path23.join(context.root, file2)),
       before: showAt(context, "HEAD", file2),
@@ -31351,7 +31369,7 @@ var proseOnlyCheck = (context) => {
   }
   return void 0;
 };
-var fixTreeChecks = (label) => label === "prose" ? [approvedWordingCheck, proseOnlyCheck] : [approvedWordingCheck];
+var fixTreeChecks = (label) => label === "prose" ? [approvedWordingCheck, unofferedMachineryCheck, proseOnlyCheck] : [approvedWordingCheck, unofferedMachineryCheck];
 
 // src/audit/fix-security.ts
 import path24 from "node:path";
@@ -32118,6 +32136,9 @@ var neighboursListSchema = external_exports.object({
 });
 var PROSE_SOURCE = "prose-check";
 var MAXIMUM_PROSE_ROUNDS = 3;
+var proseBudget = () => ({
+  checksLeft: MAXIMUM_PROSE_ROUNDS
+});
 var NEIGHBOURS_TIMEOUT_SECONDS = 120;
 var NEIGHBOURS_MAXIMUM_FILES = "100";
 var NEIGHBOURS_MAXIMUM_LINES = "2000";
@@ -32249,16 +32270,27 @@ var uncommittedReason = ({ abandoned }) => {
   if (abandoned?.guard?.kind === "needs-code") {
     return `the prose fix needs a code change: ${abandoned.guard.why}`;
   }
+  if (abandoned?.guard?.kind === "unoffered-machinery") {
+    return `the prose fix touches audit machinery the branch does not change: ${abandoned.guard.why}`;
+  }
   return abandoned === void 0 ? "the prose fix committed nothing" : `the prose fix committed nothing: ${abandoned.message}`;
 };
-var proseLoop = async (context, { gate, range: firstRange, stem }, steps = proseCheckSteps) => {
+var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps = proseCheckSteps) => {
   let range = firstRange;
   let span;
-  for (let round = 1; round <= MAXIMUM_PROSE_ROUNDS; round += 1) {
+  if (budget.checksLeft === 0) {
+    throw park(
+      `the prose check has none of its ${MAXIMUM_PROSE_ROUNDS} rounds left to read ${range}`
+    );
+  }
+  let round = 0;
+  while (budget.checksLeft > 0) {
+    round += 1;
     const step = round === 1 ? stem : `${stem}-recheck-${round - 1}`;
+    budget.checksLeft -= 1;
     const { found, neighboursFile } = await check2(context, range, step);
     if (found.length === 0) return span;
-    if (round === MAXIMUM_PROSE_ROUNDS) {
+    if (budget.checksLeft === 0) {
       throw park(
         `the prose check still found ${found.length} after ${MAXIMUM_PROSE_ROUNDS} rounds: ${found[0]?.summary ?? ""}`
       );
@@ -32293,6 +32325,7 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
   return proseLoop(
     context,
     {
+      budget: context.proseBudget ?? proseBudget(),
       gate: async (_fix, step) => {
         const gate = await steps.runGate(context, "final", step);
         if (!gate.isPassing) {
@@ -32707,9 +32740,10 @@ var lightRoute = async (flow, findings) => {
   return true;
 };
 var proseCheck = async (flow, label, since) => {
+  const context = { ...flow.context, proseBudget: proseBudget() };
   let from = since;
   for (let pass = 1; ; pass += 1) {
-    const fix = await flow.steps.runProseCheck(flow.context, from);
+    const fix = await flow.steps.runProseCheck(context, from);
     if (fix === void 0) return;
     if (pass > MAXIMUM_PROSE_PASSES) {
       throw park2(
@@ -32838,6 +32872,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
   await challengeProtectedMajors(context, steps);
   const signal = steps.specialistAuditSignal(context, findings);
+  context.state.signalHead = gitText(context, "rev-parse", "HEAD");
   context.state.specialistAuditSignal = signal;
   logEvent(context, { kind: "specialist-audit-signal", ...signal });
   if (signal.isFired && context.isUnattendedAutonomy) {

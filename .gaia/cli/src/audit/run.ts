@@ -6,9 +6,9 @@
  * one fix, no challengers, unless the review raises a Critical or Major,
  * which switches to the specialist route. Both then run the final gate, one
  * worthiness pass and the CI wait, and a prose fix's commit takes one fix
- * review, whose own commits are prose-checked in turn, to a fixed bound. The
- * flow returns on clean and throws `AuditStop` to park; nothing in it can add
- * a round.
+ * review, whose own commits are prose-checked in turn out of the same prose
+ * checks. The flow returns on clean and throws `AuditStop` to park; nothing in
+ * it can add a round.
  */
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
@@ -24,6 +24,7 @@ import {
   settleLeftovers,
 } from './leftover-settle.js';
 import {AuditStop} from './model.js';
+import {proseBudget} from './prose-check.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 
@@ -272,17 +273,19 @@ const lightRoute = async (
 
 // A prose fixer is a full write-shaped fixer, so in this flow what it commits
 // gets a fix review like any other fix. That review's redirects commit too, so
-// the check runs again from the head it last read until it commits nothing.
+// the check runs again from the head it last read until it commits nothing,
+// every pass spending the same checks.
 const proseCheck = async (
   flow: Flow,
   label: string,
   since: string
 ): Promise<void> => {
+  const context = {...flow.context, proseBudget: proseBudget()};
   let from = since;
 
   for (let pass = 1; ; pass += 1) {
     // eslint-disable-next-line no-await-in-loop -- each pass reads what the one before it committed
-    const fix = await flow.steps.runProseCheck(flow.context, from);
+    const fix = await flow.steps.runProseCheck(context, from);
 
     if (fix === undefined) return;
 

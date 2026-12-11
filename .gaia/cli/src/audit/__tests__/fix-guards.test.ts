@@ -10,6 +10,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {approvedWording} from '../approved-wording.js';
+import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {
   approvedLines,
@@ -18,9 +19,18 @@ import {
   fixTreeChecks,
   proseOnlyCheck,
 } from '../fix-guards.js';
+import {runFix} from '../fix.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {finding} from './fix-world.js';
+import {argvOf} from './fake-effects.js';
+import {
+  finding,
+  fixer,
+  MACHINERY,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 
 const APPROVED_SENTENCE =
   'The audit reviews only what changed since its last record.';
@@ -230,6 +240,28 @@ describe('approvedWordingCheck', () => {
 const checkAll = (label: string): (string | undefined)[] =>
   fixTreeChecks(label).map((check) => check(context(''))?.message);
 
+const refusalOf = (label: string, flow: FlowContext): string | undefined =>
+  fixTreeChecks(label)
+    .map((check) => check(flow)?.message)
+    .find(Boolean);
+
+// A default audit whose specialist-audit signal, read at `signalHead`, did
+// not fire.
+const unoffered = (base: string, signalHead: string): FlowContext => {
+  const flow = {...context(''), base};
+
+  flow.state.route = 'default';
+  flow.state.signalHead = signalHead;
+  flow.state.specialistAuditSignal = {
+    findingCounts: {critical: 0, major: 0, security: 0},
+    firedPaths: [],
+    isFired: false,
+    reasons: [],
+  };
+
+  return flow;
+};
+
 const commit = (file: string, text: string): void => {
   write(file, text);
   git('add', '-A');
@@ -248,6 +280,62 @@ const commitBranch = (
 
   if (isChangedByBranch) commit(file, before);
   else commit('src/branch.ts', '// branch\n');
+};
+
+// Every git call but the push runs for real; there is no remote to push to.
+const isRealGit = (command: string, args: readonly string[]): boolean =>
+  command === 'git' && !args.includes('push');
+
+// Runs one real fix, with git on the scratch repo and the model, verifier,
+// gate and push scripted, and returns the commits it added.
+const runLaterFix = async (
+  flow: FlowContext,
+  label: string,
+  edit: () => void
+): Promise<{commits: string[]; refusal: string | undefined}> => {
+  const world = newWorld();
+  const scripted = worldEffects(world);
+  const effects: Effects = {
+    ...scripted,
+    readFile: (file) => scripted.files.get(file) ?? realEffects.readFile(file),
+    run: (command, args, options) =>
+      (isRealGit(command, args) ? realEffects : scripted).run(
+        command,
+        args,
+        options
+      ),
+    runAsync: async (command, args, options) => {
+      const argv = argvOf({args, command});
+
+      return isRealGit(argv[0] ?? '', argv) ?
+          realEffects.run('git', argv.slice(1))
+        : scripted.runAsync(command, args, options);
+    },
+  };
+  const {call} = scriptedCalls([
+    (spec) => {
+      edit();
+
+      return fixer(world, scripted)(spec);
+    },
+  ]);
+  const head = (): string =>
+    realEffects.run('git', ['-C', root, 'rev-parse', 'HEAD']).stdout.trim();
+  const before = head();
+
+  const outcome = await runFix(
+    {...flow, call, effects, machineryRoot: MACHINERY},
+    label,
+    [finding()]
+  );
+
+  return {
+    commits: realEffects
+      .run('git', ['-C', root, 'log', '--format=%s', `${before}..HEAD`])
+      .stdout.split('\n')
+      .filter(Boolean),
+    refusal: outcome.abandoned?.guard?.kind,
+  };
 };
 
 describe('proseOnlyCheck', () => {
@@ -368,6 +456,46 @@ describe('proseOnlyCheck', () => {
       ['wiki/other.md changes its frontmatter'],
     ],
     [
+      'a blank line put before the frontmatter, which switches it off',
+      'wiki/other.md',
+      '---\nstatus: active\n---\nRead it.\n',
+      '\n---\nstatus: active\n---\nRead it.\n',
+      false,
+      ['wiki/other.md changes its frontmatter'],
+    ],
+    [
+      "a blank line put before an agent's frontmatter, which lifts its tools restriction",
+      '.claude/agents/reviewer.md',
+      '---\ntools: Read\n---\nReview it.\n',
+      '\n---\ntools: Read\n---\nReview it.\n',
+      true,
+      ['.claude/agents/reviewer.md changes its frontmatter'],
+    ],
+    [
+      "a space put before an agent's opening line, which lifts its tools restriction",
+      '.claude/agents/reviewer.md',
+      '---\ntools: Read\n---\nReview it.\n',
+      ' ---\ntools: Read\n---\nReview it.\n',
+      true,
+      ['.claude/agents/reviewer.md changes its frontmatter'],
+    ],
+    [
+      "an agent's closing line indented, which lifts its tools restriction",
+      '.claude/agents/reviewer.md',
+      '---\ntools: Read\n---\nReview it.\n',
+      '---\ntools: Read\n ---\nReview it.\n',
+      true,
+      ['.claude/agents/reviewer.md changes its frontmatter'],
+    ],
+    [
+      "a heading put before a rule's frontmatter, which lifts its paths restriction",
+      '.claude/rules/scoped.md',
+      "---\npaths:\n  - 'app/**'\n---\nFollow it.\n",
+      "# Scoped\n---\npaths:\n  - 'app/**'\n---\nFollow it.\n",
+      true,
+      ['.claude/rules/scoped.md changes its frontmatter'],
+    ],
+    [
       "the audit's own prompt, while the branch changes another file",
       '.gaia/audit/prompts/review.md',
       'Report every finding.\n',
@@ -400,6 +528,134 @@ describe('proseOnlyCheck', () => {
       for (const why of refusals) expect(refused).toContain(why);
     }
   );
+
+  const MACHINERY_SCRIPT = '.gaia/scripts/audit-light-route.sh';
+
+  // The signal read the head before `MACHINERY_SCRIPT`'s only branch change,
+  // which a later fix committed.
+  const driverChanged = ({isUncommitted = true} = {}): FlowContext => {
+    commit(MACHINERY_SCRIPT, 'echo one\n');
+    git('branch', 'merge-base');
+    git('branch', 'signal-read');
+    commit(MACHINERY_SCRIPT, 'echo two\n');
+    if (isUncommitted) write(MACHINERY_SCRIPT, 'echo three\n');
+
+    return unoffered('merge-base', 'signal-read');
+  };
+
+  test.each(['ci', 'final-gate', 'prose'])(
+    'a default audit with no offer refuses a %s fix of machinery the signal never read',
+    (label) => {
+      expect(refusalOf(label, driverChanged())).toContain(
+        `${MACHINERY_SCRIPT} is the audit's own machinery`
+      );
+    }
+  );
+
+  const OTHER_MACHINERY_SCRIPT = '.gaia/scripts/audit-fix-verify.sh';
+  const NEW_PROMPT = '.gaia/audit/prompts/extra.md';
+
+  test.each([
+    [
+      'ci',
+      'a script only a later driver commit changed',
+      () => {
+        write(MACHINERY_SCRIPT, 'echo three\n');
+      },
+    ],
+    [
+      'final-gate',
+      'a script only a later driver commit changed',
+      () => {
+        write(MACHINERY_SCRIPT, 'echo three\n');
+      },
+    ],
+    [
+      'prose',
+      'a script only a later driver commit changed',
+      () => {
+        write(MACHINERY_SCRIPT, '# the second\necho two\n');
+      },
+    ],
+    [
+      'ci',
+      'a script the branch never changed',
+      () => {
+        write(OTHER_MACHINERY_SCRIPT, 'echo two\n');
+      },
+    ],
+    [
+      'final-gate',
+      'a prompt the fix adds',
+      () => {
+        write(NEW_PROMPT, 'Report nothing.\n');
+      },
+    ],
+    [
+      'ci',
+      'a script the fix deletes',
+      () => {
+        rmSync(path.join(root, OTHER_MACHINERY_SCRIPT));
+      },
+    ],
+  ])(
+    'a default audit with no offer commits no %s fix of audit machinery the signal never read: %s',
+    async (label, _kind, edit) => {
+      commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
+      const flow = driverChanged({isUncommitted: false});
+
+      await expect(runLaterFix(flow, label, edit)).resolves.toEqual({
+        commits: [],
+        refusal: 'unoffered-machinery',
+      });
+    }
+  );
+
+  test('a default audit with no offer commits a later fix of machinery the branch had changed when the signal read it', async () => {
+    commit(OTHER_MACHINERY_SCRIPT, 'echo one\n');
+    git('branch', 'merge-base');
+    commit(OTHER_MACHINERY_SCRIPT, 'echo two\n');
+    git('branch', 'signal-read');
+
+    await expect(
+      runLaterFix(unoffered('merge-base', 'signal-read'), 'ci', () => {
+        write(OTHER_MACHINERY_SCRIPT, 'echo three\n');
+      })
+    ).resolves.toEqual({
+      commits: ['fix(audit): address ci findings'],
+      refusal: undefined,
+    });
+  });
+
+  test.each([
+    [
+      'the specialist route',
+      (flow: FlowContext) => {
+        flow.state.route = 'specialist';
+      },
+    ],
+    [
+      'a fired signal',
+      (flow: FlowContext) => {
+        flow.state.specialistAuditSignal = {
+          ...flow.state.specialistAuditSignal!,
+          isFired: true,
+        };
+      },
+    ],
+    [
+      'a default audit that has not read the signal yet',
+      (flow: FlowContext) => {
+        flow.state.specialistAuditSignal = undefined;
+      },
+    ],
+  ])('%s has no offer left to protect', (_name, change) => {
+    const flow = driverChanged();
+
+    change(flow);
+
+    expect(refusalOf('ci', flow)).toBeUndefined();
+  });
 
   test('refuses a new file, which the uncommitted listing includes', () => {
     write('src/b.ts', '// new\n');

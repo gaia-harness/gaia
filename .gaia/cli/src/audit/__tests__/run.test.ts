@@ -461,6 +461,24 @@ describe('after the bound', () => {
     ]);
   });
 
+  test('every pass of one prose check spends the same checks', async () => {
+    const run = harness({});
+    const budgets: unknown[] = [];
+
+    run.steps.runProseCheck = async (context, since) => {
+      budgets.push(context.proseBudget);
+
+      return since === 'head-1' ?
+          {after: 'p1', before: 'p0', heldOut: [], isCommitted: true}
+        : undefined;
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(budgets).toHaveLength(2);
+    expect(budgets[0]).toBeDefined();
+    expect(budgets[1]).toBe(budgets[0]);
+  });
+
   test('a prose check that keeps committing parks at its bound', async () => {
     const run = harness({});
 

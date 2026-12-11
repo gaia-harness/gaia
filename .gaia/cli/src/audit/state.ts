@@ -9,6 +9,7 @@ import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
+import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
@@ -170,6 +171,8 @@ export type AuditState = {
   routeReason: string;
   rulings: string[];
   securityTests: SecurityTestRecord[];
+  /** The head the specialist-audit signal read; set with the signal. */
+  signalHead?: string;
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
@@ -263,6 +266,8 @@ export type FlowContext = {
   pr: number;
   /** The head when the audit started, for telling new CI failures apart. */
   preAuditHead: string;
+  /** The prose checks left to the loops sharing it; absent gives each its own. */
+  proseBudget?: ProseBudget;
   /** The audited worktree. */
   root: string;
   runFolder: string;

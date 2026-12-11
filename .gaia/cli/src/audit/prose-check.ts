@@ -42,6 +42,13 @@ const PROSE_SOURCE = 'prose-check';
 // allow two fixes and a recheck of the second.
 const MAXIMUM_PROSE_ROUNDS = 3;
 
+/** The checks left to spend, shared by every loop run that is handed it. */
+export type ProseBudget = {checksLeft: number};
+
+export const proseBudget = (): ProseBudget => ({
+  checksLeft: MAXIMUM_PROSE_ROUNDS,
+});
+
 const NEIGHBOURS_TIMEOUT_SECONDS = 120;
 
 // Wider than the lister's own defaults: a widely referenced name is the one a
@@ -251,12 +258,17 @@ const uncommittedReason = ({abandoned}: FixOutcome): string => {
     return `the prose fix needs a code change: ${abandoned.guard.why}`;
   }
 
+  if (abandoned?.guard?.kind === 'unoffered-machinery') {
+    return `the prose fix touches audit machinery the branch does not change: ${abandoned.guard.why}`;
+  }
+
   return abandoned === undefined ?
       'the prose fix committed nothing'
     : `the prose fix committed nothing: ${abandoned.message}`;
 };
 
 type ProseLoop = {
+  budget: ProseBudget;
   /** Runs after each committed fix; throws to park. */
   gate: (fix: FixOutcome, step: string) => Promise<void>;
   /** What the first check reads, as `git diff` takes it. */
@@ -268,24 +280,36 @@ type ProseLoop = {
  * Checks `range`, then fixes, gates and rechecks each fix's hunks until a
  * check finds nothing. Returns the fixes' combined span, undefined when none
  * committed; parks on a fix that commits nothing, a fix that leaves one of its
- * findings neither fixed nor refuted, or a finding left after the last round.
+ * findings neither fixed nor refuted, a finding left after the last round, or a
+ * budget with no check left to read the range.
  */
 const proseLoop = async (
   context: FlowContext,
-  {gate, range: firstRange, stem}: ProseLoop,
+  {budget, gate, range: firstRange, stem}: ProseLoop,
   steps: Pick<ProseCheckSteps, 'runFix'> = proseCheckSteps
 ): Promise<FixOutcome | undefined> => {
   let range = firstRange;
   let span: FixOutcome | undefined;
 
-  for (let round = 1; round <= MAXIMUM_PROSE_ROUNDS; round += 1) {
+  if (budget.checksLeft === 0) {
+    throw park(
+      `the prose check has none of its ${MAXIMUM_PROSE_ROUNDS} rounds left to read ${range}`
+    );
+  }
+
+  let round = 0;
+
+  while (budget.checksLeft > 0) {
+    round += 1;
     const step = round === 1 ? stem : `${stem}-recheck-${round - 1}`;
+
+    budget.checksLeft -= 1;
     // eslint-disable-next-line no-await-in-loop -- each check reads the fix the previous round committed
     const {found, neighboursFile} = await check(context, range, step);
 
     if (found.length === 0) return span;
 
-    if (round === MAXIMUM_PROSE_ROUNDS) {
+    if (budget.checksLeft === 0) {
       throw park(
         `the prose check still found ${found.length} after ${MAXIMUM_PROSE_ROUNDS} rounds: ${found[0]?.summary ?? ''}`
       );
@@ -346,6 +370,7 @@ export const runProseCheck = async (
   return proseLoop(
     context,
     {
+      budget: context.proseBudget ?? proseBudget(),
       gate: async (_fix, step) => {
         const gate = await steps.runGate(context, 'final', step);
 

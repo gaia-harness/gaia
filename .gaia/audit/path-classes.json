@@ -7,6 +7,12 @@
     ".claude/hooks/**",
     ".claude/settings.json",
     ".gaia/audit/path-classes.json",
+    ".gaia/audit/prompts/**",
+    ".gaia/audit/checklists/**",
+    ".claude/agents/audit-refuter.md",
+    ".claude/agents/pr-reviewer.md",
+    ".claude/agents/security-test-writer.md",
+    ".claude/agents/worthiness-evaluator.md",
     ".gaia/autonomy-protected-paths.json",
     ".gaia/scripts/**/*.mjs"
   ],
@@ -60,6 +66,12 @@
     "**/*.bats",
     ".claude/hooks/**",
     ".claude/settings.json",
+    ".gaia/audit/prompts/**",
+    ".gaia/audit/checklists/**",
+    ".claude/agents/audit-refuter.md",
+    ".claude/agents/pr-reviewer.md",
+    ".claude/agents/security-test-writer.md",
+    ".claude/agents/worthiness-evaluator.md",
     ".gaia/scripts/**/*.mjs"
   ],
   "app": [

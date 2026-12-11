@@ -93,26 +93,70 @@ listed() {
   listed wiki/One.md 1
 }
 
-@test "a common literal matching more text than a buffer holds still lists the rare neighbour" {
-  local index
-  for index in 1 2 3 4 5 6 7 8 9; do
-    write_file "wiki/common-$index.md" 'It waits 4096 times.'
-  done
-  # 270 MB of matching lines, past the 256 MB one git call may buffer. One long
-  # line per file: git grep slows quadratically on many matches in one file.
-  awk 'BEGIN { filler = "x"; for (i = 0; i < 20; i++) filler = filler filler; print "4096 " filler }' >"$REPO/wiki/huge-1.md"
-  for ((index = 2; index <= 270; index++)); do
-    cp "$REPO/wiki/huge-1.md" "$REPO/wiki/huge-$index.md"
-  done
-  write_file wiki/rare.md 'Uses `readTimeoutSeconds`.'
+# fake_grep <script>: puts a `git` first on PATH that sources <script> in place
+# of `git grep` and passes every other command to the real git.
+fake_grep() {
+  local real_git
+  real_git="$(command -v git)"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '%s\n' "$1" >"$BATS_TEST_TMPDIR/grep.sh"
+  cat >"$BATS_TEST_TMPDIR/bin/git" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in *" grep "*) . "$BATS_TEST_TMPDIR/grep.sh"; exit 0 ;; esac
+exec "$real_git" "\$@"
+SHIM
+  chmod +x "$BATS_TEST_TMPDIR/bin/git"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+}
+
+# A repo whose one change renames a name, for a faked grep to answer over.
+renamed_repo() {
   write_file src/a.ts 'export const readTimeoutSeconds = 4096;'
+  mkdir -p "$REPO/sub"
   commit base
   write_file src/a.ts 'export const readDeadlineSeconds = 4096;'
   commit rename
+}
+
+@test "a common literal matching more text than a buffer holds still lists the rare neighbour" {
+  renamed_repo
+  # 270 MB of matching rows, past the 256 MB one buffered git call may hold,
+  # streamed so no fixture of that size is written to disk.
+  fake_grep "$(
+    cat <<'GREP'
+filler="$(head -c 1048576 /dev/zero | tr '\0' x)"
+for ((index = 1; index <= 270; index++)); do
+  printf 'wiki/huge-%s.md\x001\x004096 %s\n' "$index" "$filler"
+done
+printf 'wiki/rare.md\x001\x00Uses `readTimeoutSeconds`.\n'
+GREP
+  )"
 
   neighbours
   listed wiki/rare.md 1
   [ "$(jq '[.literals[] | select(.text == "4096")][0].counted' <<<"$output")" = false ]
+}
+
+@test "a file that cannot be read mid-stream exits 3 and leaves no pattern folder" {
+  renamed_repo
+  # `sub` is a directory, so reading it for help text fails while git still runs.
+  fake_grep "printf 'sub\x001\x00text\n'; exec sleep 5"
+  local scratch="$BATS_TEST_TMPDIR/scratch"
+  mkdir -p "$scratch"
+
+  TMPDIR="$scratch" run --separate-stderr node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD
+  [ "$status" -eq 3 ]
+  [[ "$stderr" == *"cannot read sub"* ]] || return 1
+  [ -z "$(ls "$scratch")" ]
+}
+
+@test "a git grep that never ends is killed at the timeout and exits 3" {
+  renamed_repo
+  fake_grep 'exec sleep 30'
+
+  run --separate-stderr node "$SCRIPT" --root "$REPO" --range HEAD~1..HEAD --timeout-seconds 1
+  [ "$status" -eq 3 ]
+  [[ "$stderr" == *"killed by SIGTERM"* ]] || return 1
 }
 
 @test "a changed page with a space or non-ASCII name still yields its literals and hides its own lines" {

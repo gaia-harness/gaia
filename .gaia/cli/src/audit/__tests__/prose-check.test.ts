@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
+import {FixAbandoned} from '../fix-abandoned.js';
 import type {CallResult} from '../model.js';
 import {runProseCheck} from '../prose-check.js';
 import type {FlowContext} from '../state.js';
@@ -103,6 +104,49 @@ describe('runProseCheck', () => {
         runGate: async () => ({isPassing: true, logFile: '/gate.log'}),
       })
     ).rejects.toThrow('the prose fix left 1 unfixed');
+  });
+
+  test('runs sharing one budget spend its checks, then park', async () => {
+    const {calls, context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+    context.proseBudget = {checksLeft: 1};
+
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'still found 1 after 3 rounds'
+    );
+    await expect(runProseCheck(context, 'head-1', noSteps)).rejects.toThrow(
+      'none of its 3 rounds left'
+    );
+    expect(calls).toEqual(['prose-check-head-1']);
+  });
+
+  test('a fix refused for audit machinery parks naming it, not a code change', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'brief', file: 'a.ts', fix: 'cut', line: 1, text: 'long'},
+      ],
+    });
+
+    await expect(
+      runProseCheck(context, 'head-1', {
+        runFix: async () => ({
+          abandoned: new FixAbandoned('refused', 'shown', {
+            kind: 'unoffered-machinery',
+            why: 'x.sh is machinery',
+          }),
+          after: 'c0',
+          before: 'c0',
+          heldOut: [],
+          isCommitted: false,
+        }),
+        runGate: noFix,
+      })
+    ).rejects.toThrow(
+      'the prose fix touches audit machinery the branch does not change: x.sh is machinery'
+    );
   });
 
   test('a clean answer makes one call and no fix', async () => {

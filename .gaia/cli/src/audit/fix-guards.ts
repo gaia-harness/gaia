@@ -261,18 +261,60 @@ const needsCode = (why: string): FixAbandoned =>
     {kind: 'needs-code', why}
   );
 
-// The specialist-audit offer is decided on the branch's own changes, some of
-// it before this fix exists, so machinery the branch leaves alone would change
-// with no offer.
-const isUnofferedMachinery = (context: FlowContext, file: string): boolean =>
-  isMachinery(file) &&
-  !changedPaths(context, `${context.base}...HEAD`)?.includes(file);
+const unofferedMachinery = (why: string): FixAbandoned =>
+  new FixAbandoned(
+    `the fix touches audit machinery no specialist audit was offered for: ${why}`,
+    'it touches audit machinery the branch does not change',
+    {kind: 'unoffered-machinery', why}
+  );
+
+/**
+ * In a default audit whose specialist-audit signal did not fire, a fix made
+ * after the signal may not touch audit machinery the signal never read: it
+ * would change with no offer. A specialist run and a fired signal leave no
+ * offer to protect, and the signal reads what was fixed before it.
+ */
+export const unofferedMachineryCheck: FixTreeCheck = (context) => {
+  const {route, signalHead, specialistAuditSignal} = context.state;
+  const isBeforeSignal =
+    route === 'default' && specialistAuditSignal === undefined;
+
+  if (
+    route === 'specialist' ||
+    route === 'light' ||
+    specialistAuditSignal?.isFired === true ||
+    isBeforeSignal
+  ) {
+    return undefined;
+  }
+
+  const paths = uncommittedPaths(context);
+
+  if (paths === undefined) {
+    return unofferedMachinery('the changed paths could not be read');
+  }
+
+  // The signal's own head, since HEAD holds the driver's later commits. It is
+  // unset only where no signal was read.
+  const offered = changedPaths(
+    context,
+    `${context.base}...${signalHead ?? 'HEAD'}`
+  );
+  const file = paths.find(
+    (candidate) => isMachinery(candidate) && !offered?.includes(candidate)
+  );
+
+  return file === undefined ? undefined : (
+      unofferedMachinery(
+        `${file} is the audit's own machinery, which this branch does not change`
+      )
+    );
+};
 
 /**
  * A check that the fix changed only prose. The run audits the branch itself,
  * so a JSX edit that is provably comment only passes; any other change the
- * proof cannot read is refused, as is one to audit machinery the branch does
- * not itself change.
+ * proof cannot read is refused.
  */
 export const proseOnlyCheck: FixTreeCheck = (context) => {
   const paths = uncommittedPaths(context);
@@ -294,12 +336,6 @@ export const proseOnlyCheck: FixTreeCheck = (context) => {
       );
     }
 
-    if (isUnofferedMachinery(context, file)) {
-      return needsCode(
-        `${file} is the audit's own machinery, which this branch does not change`
-      );
-    }
-
     const why = whyNotProse({
       after: context.effects.readFile(path.join(context.root, file)),
       before: showAt(context, 'HEAD', file),
@@ -314,12 +350,13 @@ export const proseOnlyCheck: FixTreeCheck = (context) => {
 };
 
 /**
- * The checks every fix's tree must pass: approved wording always, and for the
- * prose loop's fix (label `prose`), that the fix is prose only. That fix may
- * edit instruction prose and protected paths; on the default route only the
- * loop's recheck and the final gate read that commit.
+ * The checks every fix's tree must pass: approved wording and unoffered
+ * machinery always, and for the prose loop's fix (label `prose`), that the fix
+ * is prose only. That fix may edit instruction prose and protected paths; on
+ * the default route only the loop's recheck and the final gate read that
+ * commit.
  */
 export const fixTreeChecks = (label: string): FixTreeCheck[] =>
   label === 'prose' ?
-    [approvedWordingCheck, proseOnlyCheck]
-  : [approvedWordingCheck];
+    [approvedWordingCheck, unofferedMachineryCheck, proseOnlyCheck]
+  : [approvedWordingCheck, unofferedMachineryCheck];

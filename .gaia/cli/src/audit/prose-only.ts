@@ -131,11 +131,13 @@ const directiveKeys = (file: string, stripped: Stripped): string[] =>
     .toSorted((left, right) => left.localeCompare(right));
 
 // Tools read Markdown frontmatter: an agent's tools and model, a rule's paths.
-const frontmatterOf = (text: string | undefined): string =>
-  // `trimStart` also drops a byte order mark.
-  /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(
-    text?.trimStart() ?? ''
-  )?.[0] ?? '';
+const frontmatterOf = (text = ''): string => {
+  // Only a byte order mark may precede the opening line: a parser reads no
+  // frontmatter after a blank line or a space, so either one switches it off.
+  const body = text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text;
+
+  return /^---\r?\n[\s\S]*?\n---[ \t]*(?:\r?\n|$)/.exec(body)?.[0] ?? '';
+};
 
 /** One changed file, as the proof reads it: undefined text is an absent side. */
 export type ProseCandidate = {

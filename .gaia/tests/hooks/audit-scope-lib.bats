@@ -545,7 +545,10 @@ EOF
   # shellcheck source=/dev/null
   . "$SCOPE_LIBRARY"
   audit_scope_init "$REPO_ROOT" "$classes"
-  for path in .gaia/scripts/prose-neighbours.mjs .gaia/scripts/cleanse/cross-file-blocks.mjs; do
+  for path in .gaia/scripts/prose-neighbours.mjs \
+    .gaia/scripts/cleanse/cross-file-blocks.mjs .gaia/audit/prompts/review.md \
+    .gaia/audit/checklists/shell.md .claude/agents/pr-reviewer.md \
+    .claude/agents/security-test-writer.md; do
     echo "case: $path"
     [ "$(audit_label_for_path "$path")" = audited ]
   done

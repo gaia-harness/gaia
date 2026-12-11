@@ -26,6 +26,7 @@ import {
   trustedMachineryPaths,
 } from '../machinery.js';
 import {readPrompt, shapeArguments} from '../model.js';
+import {globMatcher, PATH_CLASSES_FILE} from '../path-classes.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
@@ -134,6 +135,23 @@ describe('the trusted machinery set', () => {
     '%s is in the autonomy protected set',
     (trusted) => {
       expect(isProtected(probePath(trusted), protectedRootGlobs())).toBe(true);
+    }
+  );
+
+  // An adopter's copy has no maintainer keys, so `audited` alone must claim a
+  // trusted path, or the merge gate's out-of-scope bypass clears an edit to it.
+  test.each([...trustedMachineryPaths, ...optionalMachineryPaths])(
+    "%s is in the shipped path classes' audited globs",
+    (trusted) => {
+      const {audited} = JSON.parse(
+        readFileSync(path.join(REPOSITORY_ROOT, PATH_CLASSES_FILE), 'utf8')
+      ) as {audited: string[]};
+      const probe =
+        statSync(path.join(REPOSITORY_ROOT, trusted)).isDirectory() ?
+          `${trusted}/probe.md`
+        : trusted;
+
+      expect(globMatcher(audited)(probe)).toBe(true);
     }
   );
 
