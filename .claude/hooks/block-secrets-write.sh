@@ -46,10 +46,19 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the secret-content write guard' "$payload" tool_input
 
+set +e
+# shellcheck source=lib/hook-payload.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/hook-payload.sh" ] && . "$_jq_library_directory/hook-payload.sh" 2>/dev/null
+set -e
+if ! type gaia_hook_payload_read >/dev/null 2>&1; then
+  printf 'BLOCKED: block-secrets-write.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+gaia_hook_payload_read_or_refuse "$payload" block-secrets-write.sh
 # The destination, read for the one path-scoped exemption in rule 4 below. Every
 # tool on this matcher (Edit, Write, MultiEdit) carries it; a payload without one
 # resolves to empty, matches no exemption, and is scanned in full.
-file_path=$(jq -r '.tool_input.file_path // empty' <<<"$payload")
+file_path=$GAIA_HOOK_FILE_PATH
 
 # Dotenv path deny, ahead of the content scan and independent of it: a write to
 # `.env` or `.env.<anything>` is refused whatever it contains, and an empty
@@ -75,7 +84,7 @@ content=$(jq -r '
   ( .tool_input.new_string // "" ) + "\n" +
   ( .tool_input.content    // "" ) + "\n" +
   ( ( .tool_input.edits // [] ) | map(.new_string // "") | join("\n") )
-' <<<"$payload")
+' <<<"$payload") || gaia_hook_payload_refuse block-secrets-write.sh
 
 [[ -n "$content" && "$content" != $'\n\n\n' ]] || exit 0
 

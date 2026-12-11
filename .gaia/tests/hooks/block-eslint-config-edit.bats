@@ -275,15 +275,10 @@ export default"
 
 # --- a payload naming no file cannot be judged, and is not an exemption -----
 
-@test "a payload without a readable file path exits zero" {
-  local row
-  local rows=(no-file-path not-json)
-  for row in "${rows[@]}"; do
-    echo "case: $row"
-    case "$row" in
-      no-file-path) run_tool Edit '{"old_string": "a", "new_string": "b"}' ;;
-      not-json) run_hook 'not json at all' ;;
-    esac
-    assert_allowed_by_exit
-  done
+@test "a payload naming no file exits zero, and one that is not JSON is refused" {
+  run_tool Edit '{"old_string": "a", "new_string": "b"}'
+  assert_allowed_by_exit
+  run_hook 'not json at all'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED: block-eslint-config-edit.sh cannot read this call's hook payload"* ]]
 }

@@ -102,6 +102,26 @@ assert_refuses_unreadable() {
   assert_refuses_unreadable worthiness-presence-check.sh Bash 'gh pr merge 1'
 }
 
+# bats test_tags=protected
+@test "block-eslint-config-edit.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-eslint-config-edit.sh Edit 'eslint.config.js'
+}
+
+# bats test_tags=protected
+@test "block-git-internals-write.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-git-internals-write.sh Write '.git/config'
+}
+
+# bats test_tags=protected
+@test "block-secrets-write.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-secrets-write.sh Write '.env'
+}
+
+# bats test_tags=protected
+@test "block-worktree-path-mismatch.sh refuses a payload it cannot read" {
+  assert_refuses_unreadable block-worktree-path-mismatch.sh Write 'src/index.ts'
+}
+
 @test "an advisory hook exits 0 with no output on a payload it cannot read" {
   local payload
   payload=$(unreadable_payload Bash 'git commit -m x')

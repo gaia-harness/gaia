@@ -56,7 +56,16 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the worktree path guard' "$payload" tool_input
 
-tool_name=$(jq -r '.tool_name // empty' <<<"$payload")
+set +e
+# shellcheck source=lib/hook-payload.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/hook-payload.sh" ] && . "$_jq_library_directory/hook-payload.sh" 2>/dev/null
+set -e
+if ! type gaia_hook_payload_read >/dev/null 2>&1; then
+  printf 'BLOCKED: block-worktree-path-mismatch.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+gaia_hook_payload_read_or_refuse "$payload" block-worktree-path-mismatch.sh
+tool_name=$GAIA_HOOK_TOOL_NAME
 
 deny() {
   jq -n --arg reason "$1" '{
@@ -75,7 +84,7 @@ case "$tool_name" in
   *) exit 0 ;;
 esac
 
-file_path=$(jq -r '.tool_input.file_path // empty' <<<"$payload")
+file_path=$GAIA_HOOK_FILE_PATH
 [[ -n "$file_path" ]] || exit 0
 
 # The shared resolver and the state-registry reader, sourced from this hook's

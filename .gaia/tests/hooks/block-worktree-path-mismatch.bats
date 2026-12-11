@@ -561,10 +561,12 @@ stage_hook_repo() {
   STAGED_HOOK="$REPO/.claude/hooks/block-worktree-path-mismatch.sh"
   cp "$HOOK_ABSOLUTE_PATH" "$STAGED_HOOK"
   chmod +x "$STAGED_HOOK"
-  # The jq-availability arm loads ahead of both libraries these cases degrade,
-  # and refuses when it cannot find its own, so a staging without it answers
-  # every case below with that refusal rather than the degrade under test.
-  cp "${HOOK_ABSOLUTE_PATH%/*}/lib/jq-availability.sh" "$REPO/.claude/hooks/lib/"
+  # The jq-availability arm and the payload reader load ahead of both libraries
+  # these cases degrade, and each refuses when it cannot find its own, so a
+  # staging without them answers every case below with that refusal rather than
+  # the degrade under test.
+  cp "${HOOK_ABSOLUTE_PATH%/*}/lib/jq-availability.sh" "${HOOK_ABSOLUTE_PATH%/*}/lib/hook-payload.sh" \
+    "$REPO/.claude/hooks/lib/"
   stage_usable_libraries
   make_worktree "debt/lib-degrade" "debt/lib-degrade"
 }

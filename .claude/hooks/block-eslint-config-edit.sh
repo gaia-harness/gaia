@@ -76,7 +76,16 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
 fi
 gaia_require_jq 'the ESLint flat-config guard' "$payload" tool_input
 
-file_path=$(jq -r '.tool_input.file_path // ""' <<<"$payload" 2>/dev/null) || file_path=""
+set +e
+# shellcheck source=lib/hook-payload.sh
+[ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/hook-payload.sh" ] && . "$_jq_library_directory/hook-payload.sh" 2>/dev/null
+set -e
+if ! type gaia_hook_payload_read >/dev/null 2>&1; then
+  printf 'BLOCKED: block-eslint-config-edit.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+  exit 2
+fi
+gaia_hook_payload_read_or_refuse "$payload" block-eslint-config-edit.sh
+file_path=$GAIA_HOOK_FILE_PATH
 
 # Fed by herestring rather than through a pipe, deliberately. `file_path` comes
 # from the payload, so its length and line count are not bounded by anything a

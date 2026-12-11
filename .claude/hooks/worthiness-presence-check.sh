@@ -50,7 +50,8 @@
 #     (allow). Sibling-hook posture; the gate enforces only where its tooling
 #     answers. A missing jq refuses loudly (exit 2) through lib/jq-availability.sh
 #     for a command that carries `gh`, and an unloadable jq-availability.sh or
-#     hook-payload.sh also exits 2.
+#     hook-payload.sh, or a non-empty payload hook-payload.sh cannot read, also
+#     exits 2.
 #   - a changed in-scope test file the signal helper cannot parse (mid-edit
 #     syntax error) -> that file is skipped, never denied. Fail-open.
 #   - the load and extractor failures deny through deny_with_reason below; the

@@ -8,6 +8,7 @@
 #
 #   gaia_hook_payload_read <raw-payload>
 #   gaia_hook_payload_read_or_refuse <raw-payload> <hook name>
+#   gaia_hook_payload_refuse <hook name>
 #
 # Runs exactly one jq process and returns 0 with these globals set, or returns 1
 # with every one of them set to "":
@@ -47,11 +48,13 @@
 #
 # gaia_hook_payload_read_or_refuse is the read for a blocking hook (one that
 # `gaia_hook_blocks` in .gaia/scripts/hook-registration-lib.sh says can stop a
-# call), where an unread payload may name the call it refuses. One the reader
-# cannot read exits 2 with a BLOCKED reason on stderr (the exit-code contract,
-# since the hook's own deny builds its JSON with jq). An empty payload exits 0:
-# the runtime always sends a tool call's payload, so empty input means the hook
-# ran outside one, with no call to refuse.
+# call), where an unread payload may name the call it refuses. A payload the
+# reader cannot read exits 2 with a BLOCKED reason on stderr (the exit-code
+# contract, since the hook's own deny builds its JSON with jq). An empty
+# payload exits 0: the runtime always sends a tool call's payload, so empty
+# input means the hook ran outside one, with no call to refuse.
+# gaia_hook_payload_refuse is that refusal alone, for a blocking hook whose own
+# jq read of a field outside the fixed set fails.
 #
 # CALLER CONTRACT.
 #   - Source it AFTER the jq-availability arm (`gaia_require_jq` in a blocking
@@ -91,11 +94,15 @@ gaia_hook_is_command_tool() {
   esac
 }
 
+gaia_hook_payload_refuse() {
+  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check the call. Retry the call; if it is refused again, stop and report it.\n' "$1" >&2
+  exit 2
+}
+
 gaia_hook_payload_read_or_refuse() {
   gaia_hook_payload_read "$1" && return 0
   [ -n "$1" ] || exit 0
-  printf 'BLOCKED: %s cannot read this call'\''s hook payload, so it cannot check the call and refuses it. Retry the call; if it is refused again, stop and report it.\n' "$2" >&2
-  exit 2
+  gaia_hook_payload_refuse "$2"
 }
 
 gaia_hook_payload_read() {

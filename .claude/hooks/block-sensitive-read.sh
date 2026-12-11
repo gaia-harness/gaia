@@ -193,8 +193,6 @@ if ! type gaia_hook_payload_read >/dev/null 2>&1; then
   printf 'BLOCKED: block-sensitive-read.sh cannot load lib/hook-payload.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-# An empty payload names nothing to guard; one the reader cannot read is
-# refused, since it may name a sensitive read.
 gaia_hook_payload_read_or_refuse "$payload" block-sensitive-read.sh
 tool_name="$GAIA_HOOK_TOOL_NAME"
 
