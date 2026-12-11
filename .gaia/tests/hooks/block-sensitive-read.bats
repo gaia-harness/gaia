@@ -404,6 +404,33 @@ run_settings_row() {
   done
 }
 
+# A hook that captures its payload through an external process reads nothing when
+# that process cannot run, and an empty payload names no path to deny.
+# bats test_tags=protected
+@test "dotenv and secret-path reads stay denied when cat cannot run" {
+  local row shim_directory="$BATS_TEST_TMPDIR/failing-capture-tool"
+  mkdir -p "$shim_directory"
+  printf '#!/bin/sh\nexit 1\n' >"$shim_directory/cat"
+  chmod +x "$shim_directory/cat"
+  # The shim must be the one found on PATH, or every row below proves nothing.
+  PATH="$shim_directory:$PATH" run cat /dev/null
+  [ "$status" -eq 1 ] || { echo "shim not in effect, status=$status"; return 1; }
+
+  for row in \
+    "Read|deny|.env" \
+    "Read|deny|certs/server.key" \
+    "Bash|deny|cat .env.local" \
+    "Bash|deny|cat certs/server.pem" \
+    "Monitor|deny|cat .env" \
+    "Monitor|deny|cat secrets/token.txt" \
+    "GrepPath|deny|.env.local" \
+    "GrepPath|deny|config/credentials.json" \
+    "GrepGlob|deny|.env*" \
+    "GrepGlob|deny|*.key"; do
+    PATH="$shim_directory:$PATH" run_verdict_row "$row" || return 1
+  done
+}
+
 # --- Bash: the grep family, which needs argument grammar (dotenv) ---
 #
 # -f names a file of patterns and -e supplies the pattern, which grep opens or

@@ -176,7 +176,11 @@ if ! type gaia_segment_command_word_set >/dev/null 2>&1; then
   exit 2
 fi
 
-payload=$(cat)
+# Read with the builtin: a `$(cat)` that cannot be created exits non-blocking or
+# reads as empty, and both allow. `read` returns 1 at end of input, which is the
+# normal case here.
+payload=''
+IFS= read -r -d '' payload || :
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
 # the literals below satisfy, live in .claude/hooks/lib/jq-availability.sh.
