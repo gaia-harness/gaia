@@ -216,9 +216,9 @@ gate_resolve_base() {
 
 # Out-of-scope bypass: accept the merge when every file this PR changes lives
 # on a surface outside audit scope, so there is nothing to audit and no audit
-# record is required. The classes are the merge base's
-# .gaia/audit/path-classes.json, read by the shared classifier the resolver
-# uses too.
+# record is required. The classes, and the protected set and ENFORCEMENT_PATHS
+# the classifier reads `audited` globs from, are the merge base's copies, read by
+# the shared classifier the resolver uses too.
 #
 # Evaluated fail-closed: the diff base must resolve, the diff must be non-empty
 # OR its emptiness must be decisive under gate_empty_is_decisive above, and

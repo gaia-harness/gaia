@@ -28,7 +28,8 @@
 #   2. Out-of-scope bypass: the label resolver
 #      (.gaia/scripts/resolve-audit-members.sh) gives the diff no label, and
 #      the gate's own fail-closed re-classification of the pull request's diff
-#      agrees, by the merge base's .gaia/audit/path-classes.json. Nothing to
+#      agrees, by the merge base's .gaia/audit/path-classes.json and its copies
+#      of the protected set and ENFORCEMENT_PATHS. Nothing to
 #      audit, so no record is needed. An audited path under an out-of-scope
 #      folder (a hook, a .gaia script) carries a label, so it never reaches
 #      this bypass.

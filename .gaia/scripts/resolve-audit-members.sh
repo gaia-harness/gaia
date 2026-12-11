@@ -3,7 +3,8 @@
 #
 # Turns the current branch's diff into its LABEL SET: the deduped,
 # lexically-sorted labels (`app`, `audited`) the path classifier
-# (.claude/hooks/lib/audit-scope.sh, reading .gaia/audit/path-classes.json)
+# (.claude/hooks/lib/audit-scope.sh, reading .gaia/audit/path-classes.json and
+# the `audited` globs of its two owners, the protected set and ENFORCEMENT_PATHS)
 # gives the changed files. The merge gate (pr-merge-audit-check.sh) reads an
 # empty set as out of scope and exactly `app` as a possible chore(deps) bump.
 #
@@ -26,8 +27,8 @@
 #   unresolvable diff base, and an unknown flag, so consumers can parse stdout
 #   unconditionally there. Exit 2 means the query is UNANSWERABLE: the audited
 #   root does not resolve, from --root or from cwd, its
-#   .gaia/audit/path-classes.json cannot be read, or the classifier libraries
-#   in this checkout's .claude/hooks/lib do not load. Nothing lands on stdout
+#   .gaia/audit/path-classes.json or a present owner file cannot be read, or the
+#   classifier libraries in this checkout's .claude/hooks/lib do not load. Nothing lands on stdout
 #   and one diagnostic line lands on stderr. A caller must never read a
 #   non-zero exit as an empty set: "I could not answer" is not "nothing is in
 #   scope", and a gate that conflates them clears a diff nobody read.
@@ -51,8 +52,8 @@ Usage: resolve-audit-members.sh [--root <path>] [--base <ref>]
   Emits the audit label set (one label per line, sorted) for the current
   branch's diff. Empty output = entire diff out of scope. Exit 0 on every
   answerable query; exit 2 when the audited root does not resolve, its
-  .gaia/audit/path-classes.json cannot be read, or the classifier libraries
-  in this checkout's .claude/hooks/lib do not load.
+  .gaia/audit/path-classes.json or a present owner file cannot be read, or the
+  classifier libraries in this checkout's .claude/hooks/lib do not load.
 USAGE
 }
 
@@ -150,7 +151,7 @@ type audit_labels_for_paths >/dev/null 2>&1 || library_load_failed
 type audit_local_base_reference >/dev/null 2>&1 || library_load_failed
 
 if ! audit_scope_init "$repo_root" 2>/dev/null; then
-  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json (jq is required); restore it from the copy GAIA ships" >&2
+  echo "resolve-audit-members: cannot read ${repo_root}/.gaia/audit/path-classes.json or one of its owners (.gaia/autonomy-protected-paths.json, .gaia/scripts/audit-fix-verify-state-lib.sh; jq is required); restore it from the copy GAIA ships" >&2
   exit 2
 fi
 

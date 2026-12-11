@@ -190,7 +190,7 @@ Ask once, via `AskUserQuestion`, after the verify card:
 
 ## Step 9, Publish
 
-A heal of a rule, skill, agent, command, hook, settings file or root `CLAUDE.md` is in audit scope (the protected set, `.gaia/autonomy-protected-paths.json`), so do not assume the out-of-scope bypass: decide per `wiki/concepts/PR Merge Workflow.md` `## Run the audit` whether the PR needs the audit, and run it when it does.
+A heal of a rule, skill, agent, command, hook, settings file or root `CLAUDE.md` is in audit scope (the protected set, `.gaia/autonomy-protected-paths.json`), so do not assume the out-of-scope bypass.
 
 Run the Quality Gate before committing; `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which of its steps a config or docs-only heal skips.
 
@@ -211,7 +211,7 @@ It commits everything, pushes, opens the PR as a draft and prints the PR number 
 - **Open PR only** → record cost (pass-through with `<N>`), print the PR number and that the PR is a draft with no merge attempted, STOP.
 - **Publish** → continue below.
 
-**Audit handshake.** Read `wiki/concepts/PR Merge Workflow.md`; do not merge from memory. Decide per its `## Run the audit` whether the PR needs the audit, and run it when it does; a named member means this run's heal diff reached an audited surface. The audit posts the `GAIA-Audit` status itself.
+**Audit handshake.** Read `wiki/concepts/PR Merge Workflow.md`; do not merge from memory. Decide per its `## Run the audit` whether the PR needs the audit, and run it when it does; a label from `resolve-audit-members.sh` means this run's heal diff reached an audited surface. The audit posts the `GAIA-Audit` status itself.
 
 **PR review.** On a PR the merge hook bypasses, run the PR review per `.claude/skills/gaia/references/pr-review.md` before the merge; an audited PR takes none.
 
