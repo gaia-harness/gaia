@@ -318,10 +318,12 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   if (waited.exitCode === 0) return {kind: 'green'};
 
   if (waited.exitCode === 2) {
-    throw new AuditStop(
-      'parked',
-      `the CI wait was refused: ${waited.stderr.trim().slice(0, 200)}`
-    );
+    logEvent(context, {
+      kind: 'ci-wait-refused',
+      stderr: waited.stderr.trim().slice(-500),
+    });
+
+    throw new AuditStop('parked', 'the CI wait was refused');
   }
 
   if (waited.exitCode === 3) {

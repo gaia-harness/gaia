@@ -47,19 +47,7 @@
     ".gaia/scripts/**/*.mjs",
     ".gaia/tests/**/*.mjs"
   ],
-  "releaseSkip": [
-    "**/*.sh",
-    "**/*.bats",
-    ".claude/hooks/**",
-    ".claude/settings.json",
-    ".gaia/audit/prompts/**",
-    ".gaia/audit/checklists/**",
-    ".claude/agents/audit-refuter.md",
-    ".claude/agents/pr-reviewer.md",
-    ".claude/agents/security-test-writer.md",
-    ".claude/agents/worthiness-evaluator.md",
-    ".gaia/scripts/**/*.mjs"
-  ],
+  "releaseSkip": ["**/*.sh", "**/*.bats", ".gaia/scripts/**/*.mjs"],
   "app": [
     "apps/**",
     "packages/**",

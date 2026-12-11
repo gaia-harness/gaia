@@ -206,6 +206,18 @@ describe('specialistAuditSignal: changed paths', () => {
     }
   );
 
+  test.each([
+    [{audtied: ['a/**']}, 'audtied'],
+    [{audited: ['b/**'], releaseSkip: ['a/**']}, 'releaseSkip: a/**'],
+  ])(
+    'a class the file would silently ignore is a driver error: %j',
+    (classes, detail) => {
+      const signalFile = JSON.stringify({...classes, schema: 1});
+
+      expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(detail);
+    }
+  );
+
   test('a class the shell reader would refuse is a driver error too', () => {
     const signalFile = JSON.stringify({audited: '**/*.sh', schema: 1});
 

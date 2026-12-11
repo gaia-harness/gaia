@@ -4,7 +4,7 @@
  */
 export type FixGuardFailure =
   | {kind: 'approved-wording'; lines: readonly string[]}
-  | {kind: 'unoffered-machinery'; why: string};
+  | {kind: 'unoffered-machinery'; publicDetail: string};
 
 /**
  * Thrown inside a fix to abandon it: the tree is reset, findings stay open.

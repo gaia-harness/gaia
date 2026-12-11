@@ -6,7 +6,7 @@ import {fixerLabel} from '../fix-session.js';
 import {repairFinalGate, runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {AuditStop} from '../model.js';
-import {fail} from './fake-effects.js';
+import {fail, ok} from './fake-effects.js';
 import type {World} from './fix-world.js';
 import {
   AUDIT,
@@ -38,6 +38,23 @@ const resets = (effectsRuns: {args: readonly string[]}[]): number =>
   effectsRuns.filter((call) => call.args.includes('reset')).length;
 
 describe('runFix', () => {
+  test("a code fix hands the fixer the branch's neighbours list", async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const unwrapped = {...effects};
+
+    effects.files.set(`${MACHINERY}/.gaia/scripts/prose-neighbours.mjs`, '');
+    effects.runAsync = async (command, args, options) =>
+      command === 'node' ?
+        ok('{"neighbours": [], "truncated": false}')
+      : unwrapped.runAsync(command, args, options);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [finding()]);
+
+    expect(specs[0]?.prompt).toContain(`${AUDIT}/fix-1-neighbours.json`);
+  });
+
   test('a fixed finding is committed through the hooks and pushed', async () => {
     const world = newWorld();
     const effects = worldEffects(world);

@@ -312,10 +312,12 @@ export const commitAndPush = async (
   ]);
 
   if (push.exitCode !== 0) {
-    throw new AuditStop(
-      'parked',
-      `could not push the fix commit: ${push.stderr.trim().slice(-200)}`
-    );
+    logEvent(session.context, {
+      kind: 'push-failed',
+      stderr: push.stderr.trim().slice(-500),
+    });
+
+    throw new AuditStop('parked', 'could not push the fix commit');
   }
 
   return staged;

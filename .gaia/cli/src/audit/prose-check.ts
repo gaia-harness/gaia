@@ -9,12 +9,13 @@ import {z} from 'zod';
 import path from 'node:path';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
-import {runBoundedAsync, runGate} from './gate.js';
+import {runGate} from './gate.js';
 import {AuditStop, readPrompt} from './model.js';
+import {listNeighbours} from './neighbours.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
-import {callStep, gitText, parseJson} from './step-helpers.js';
+import {logEvent} from './state.js';
+import {callStep, gitText} from './step-helpers.js';
 
 const proseOutputSchema = z.object({
   findings: z.array(
@@ -30,11 +31,6 @@ const proseOutputSchema = z.object({
 
 const PROSE_CHECK_OUTPUT_SCHEMA = z.toJSONSchema(proseOutputSchema);
 
-const neighboursListSchema = z.object({
-  neighbours: z.array(z.unknown()),
-  truncated: z.boolean(),
-});
-
 /** The source every prose finding carries. */
 const PROSE_SOURCE = 'prose-check';
 
@@ -48,13 +44,6 @@ export type ProseBudget = {checksLeft: number};
 export const proseBudget = (): ProseBudget => ({
   checksLeft: MAXIMUM_PROSE_ROUNDS,
 });
-
-const NEIGHBOURS_TIMEOUT_SECONDS = 120;
-
-// Wider than the lister's own defaults: a widely referenced name is the one a
-// rename leaves stale in the most places.
-const NEIGHBOURS_MAXIMUM_FILES = '100';
-const NEIGHBOURS_MAXIMUM_LINES = '2000';
 
 // A prose finding is the wrong sentence itself, not polish the fixer may
 // decline, and its repair is that sentence alone.
@@ -98,78 +87,37 @@ const recordPartialNeighbours = (
 };
 
 /**
- * Writes the neighbours of `range` (prose elsewhere naming its literals) for
- * the check; the file lists none when the merge base has no lister, which is
- * recorded as a leftover, as is a truncated list. A lister that fails, or
- * whose answer is not a whole list, parks: a check without the neighbours it
- * should read would pass prose that contradicts them.
+ * Writes the neighbours of `range` for the check; the file lists none when the
+ * merge base has no lister, which is recorded as a leftover, as is a truncated
+ * list. A lister that fails, or whose answer is not a whole list, parks: a
+ * check without the neighbours it should read would pass prose that
+ * contradicts them.
  */
 const writeNeighbours = async (
   context: FlowContext,
   range: string,
   step: string
 ): Promise<string> => {
-  const file = path.join(context.auditFolder, `${step}-neighbours.json`);
-  const lister = path.join(
-    context.machineryRoot,
-    '.gaia/scripts/prose-neighbours.mjs'
-  );
+  const listed = await listNeighbours(context, range, step);
 
-  if (context.effects.readFile(lister) === undefined) {
-    context.effects.writeFile(file, '{"neighbours": []}\n');
+  if (listed.kind === 'failed' || listed.kind === 'unreadable') {
+    const how =
+      listed.kind === 'failed' ?
+        `failed (exit ${listed.exitCode})`
+      : 'did not answer with a list';
+
+    throw park(
+      `the prose neighbours lister ${how} on ${range}, so the prose check cannot read the prose its change could contradict`
+    );
+  }
+
+  if (listed.kind === 'missing') {
     recordPartialNeighbours(
       context,
       'prose-neighbours-missing',
       'the prose check read no neighbouring prose: the merge base has no lister'
     );
-
-    return file;
-  }
-
-  const listed = await timeStage(context, 'Prose neighbours', async () =>
-    runBoundedAsync(context, NEIGHBOURS_TIMEOUT_SECONDS, [
-      'node',
-      lister,
-      '--root',
-      context.root,
-      '--range',
-      range,
-      '--max-df',
-      NEIGHBOURS_MAXIMUM_FILES,
-      '--max-lines',
-      NEIGHBOURS_MAXIMUM_LINES,
-    ])
-  );
-
-  if (listed.exitCode !== 0) {
-    logEvent(context, {
-      exitCode: listed.exitCode,
-      kind: 'prose-neighbours-failed',
-      step,
-    });
-
-    throw park(
-      `the prose neighbours lister failed (exit ${listed.exitCode}) on ${range}, so the prose check cannot read the prose its change could contradict`
-    );
-  }
-
-  const answer = neighboursListSchema.safeParse(parseJson(listed.stdout));
-
-  if (!answer.success) {
-    logEvent(context, {
-      exitCode: listed.exitCode,
-      kind: 'prose-neighbours-failed',
-      step,
-    });
-
-    throw park(
-      `the prose neighbours lister did not answer with a list on ${range}, so the prose check cannot read the prose its change could contradict`
-    );
-  }
-
-  context.effects.writeFile(file, listed.stdout);
-
-  if (answer.data.truncated) {
+  } else if (listed.isTruncated) {
     recordPartialNeighbours(
       context,
       'prose-neighbours-truncated',
@@ -177,7 +125,7 @@ const writeNeighbours = async (
     );
   }
 
-  return file;
+  return listed.file;
 };
 
 type Checked = {found: Finding[]; neighboursFile: string};

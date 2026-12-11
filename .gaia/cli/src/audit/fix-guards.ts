@@ -258,11 +258,16 @@ const uncommittedPaths = (context: FlowContext): string[] | undefined => {
   return status.exitCode === 0 ? porcelainZPaths(status.stdout) : undefined;
 };
 
-const unofferedMachinery = (why: string): FixAbandoned =>
+// `publicDetail` reaches the published park reason: the bare path, or one of
+// the fixed sentences below, never `why`.
+const unofferedMachinery = (
+  why: string,
+  publicDetail: string = why
+): FixAbandoned =>
   new FixAbandoned(
     `the fix touches a path no specialist audit was offered for: ${why}`,
     'it touches a path no specialist audit was offered for',
-    {kind: 'unoffered-machinery', why}
+    {kind: 'unoffered-machinery', publicDetail}
   );
 
 /**
@@ -318,7 +323,8 @@ const unofferedMachineryCheck: FixTreeCheck = (context) => {
     : 'a path the specialist audit signals on';
 
   return unofferedMachinery(
-    `${file} is ${kind}, which this branch does not change`
+    `${file} is ${kind}, which this branch does not change`,
+    file
   );
 };
 

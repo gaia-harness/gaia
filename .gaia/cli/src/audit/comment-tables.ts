@@ -168,9 +168,9 @@ const stageRows = (
   }));
 };
 
-// The seconds the calls and stages cover together. A call recorded without a
-// start time is counted as running alone.
-const coveredSeconds = (summary: AuditSummary): number => {
+// The milliseconds the calls and stages cover together. A call recorded
+// without a start time is counted as running alone.
+const coveredMilliseconds = (summary: AuditSummary): number => {
   const intervals: Interval[] = (summary.stageTimings ?? []).map(
     ({endMs, startMs}) => ({endMs, startMs})
   );
@@ -187,7 +187,23 @@ const coveredSeconds = (summary: AuditSummary): number => {
     }
   }
 
-  return Math.round(unionMs(intervals) / 1000) + unplaced;
+  return unionMs(intervals) + unplaced * 1000;
+};
+
+// The time counted twice, as a negative number of seconds. Taken from the
+// unrounded spans: rounding each row alone would invent an overlap between
+// stages that never ran together.
+const overlapSeconds = (summary: AuditSummary): number => {
+  const spans = [
+    ...summary.calls.map(({wallSeconds}) => wallSeconds * 1000),
+    ...(summary.stageTimings ?? []).map(({endMs, startMs}) => endMs - startMs),
+  ];
+  const countedMs = spans.reduce((sum, span) => sum + span, 0);
+
+  return Math.min(
+    0,
+    Math.round((coveredMilliseconds(summary) - countedMs) / 1000)
+  );
 };
 
 const signedDuration = (seconds: number): string =>
@@ -210,7 +226,7 @@ export const costSection = (summary: AuditSummary): string[] => {
   const rowSeconds =
     summary.calls.reduce((sum, call) => sum + call.wallSeconds, 0) +
     stages.reduce((sum, stage) => sum + stage.seconds, 0);
-  const overlap = Math.min(0, coveredSeconds(summary) - rowSeconds);
+  const overlap = overlapSeconds(summary);
   const other = Math.max(0, summary.wallSeconds - rowSeconds - overlap);
   const timeRows = [
     ...stages,

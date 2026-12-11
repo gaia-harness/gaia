@@ -31,11 +31,14 @@ const askedFindings = (
 };
 
 // A security finding's paths stay out of the published park reason.
-const unofferedReason = (why: string, targets: readonly Finding[]): string =>
+const unofferedReason = (
+  publicDetail: string,
+  targets: readonly Finding[]
+): string =>
   `a fix would change a path no specialist audit was offered for${
     targets.some((finding) => finding.isSecurity) ?
       ' (recorded locally)'
-    : `: ${why}`
+    : `: ${publicDetail}`
   }`.slice(0, 300);
 
 /**
@@ -91,6 +94,9 @@ export const settleAbandonedFix = (
   }
 
   if (error.guard?.kind === 'unoffered-machinery') {
-    throw new AuditStop('parked', unofferedReason(error.guard.why, targets));
+    throw new AuditStop(
+      'parked',
+      unofferedReason(error.guard.publicDetail, targets)
+    );
   }
 };

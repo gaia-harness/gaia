@@ -117,6 +117,14 @@ describe('approvedWording', () => {
   test('is empty when the body has no such section', () => {
     expect(approvedWording('## Summary\n\nText.')).toBe('');
   });
+
+  test('finds the heading in any case, and not inside a fenced sample', () => {
+    expect(
+      approvedWording(
+        `\`\`\`markdown\n## Approved wording\nSample.\n\`\`\`\n\n## Approved Wording\n\n${APPROVED_SENTENCE}\n`
+      )
+    ).toBe(APPROVED_SENTENCE);
+  });
 });
 
 describe('approvedLines', () => {

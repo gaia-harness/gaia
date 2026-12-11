@@ -438,6 +438,22 @@ describe('costSection', () => {
     ).toBe(500);
   });
 
+  test('rounding each row alone adds no overlap between stages that ran apart', () => {
+    const lines = costSection(
+      summary({
+        calls: [],
+        pricedCalls: [],
+        stageTimings: [
+          {endMs: 600, name: 'Checks', startMs: 0},
+          {endMs: 1600, name: 'Oracles', startMs: 1000},
+        ],
+        wallSeconds: 2,
+      })
+    );
+
+    expect(lines.join('\n')).not.toContain('Parallel overlap');
+  });
+
   test('a stage that rounds to zero seconds keeps its row', () => {
     expect(
       costSection(
