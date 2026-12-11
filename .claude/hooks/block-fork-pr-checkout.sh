@@ -84,10 +84,13 @@ command_line=""
 # reading arms it. A library that did not load is denied for further down, once
 # the call is armed.
 raw_command_line=$command_line
-# A backslash-newline is a continuation, which bash deletes whole.
-command_line=${command_line//$'\\\n'/}
+# An escaped-backslash pair goes first, so only a backslash-newline that is a
+# real continuation (bash deletes it whole) is deleted next: in `\\<newline>`
+# the newline separates two commands and stays.
 if type gaia_delete_matches_set >/dev/null 2>&1; then
-  gaia_delete_matches_set "$command_line" '[\\]'
+  gaia_delete_matches_set "$command_line" $'\\\\\\\\'
+  gaia_delete_matches_set "$GAIA_DELETE_RESULT" $'\\\\\n'
+  gaia_delete_matches_set "$GAIA_DELETE_RESULT" '[\\]'
   command_line=$GAIA_DELETE_RESULT
 fi
 

@@ -475,8 +475,44 @@ EOF
   assert_denied_by_json
   reason | grep -qF -- "$MESSAGE"
   assert_gh_asked_about 34
+  : >"$GH_LOG"
   run_guard $'gh pr \\\ncheckout 34'
   assert_denied_by_json
   reason | grep -qF -- "$MESSAGE"
   assert_gh_asked_about 34
+}
+
+# An escaped backslash then a newline is two commands, not a continuation: the
+# first fails in bash and the second is the fork checkout.
+# bats test_tags=protected
+@test "a fork checkout after an escaped backslash at the end of a line is denied" {
+  run_guard $'gh pr checkout 12 \\\\\ngh pr checkout 34'
+  assert_denied_by_json
+  reason | grep -qF -- "$MESSAGE"
+  assert_gh_asked_about 34
+}
+
+@test "an escaped backslash straddling a 256-byte chunk boundary keeps its newline" {
+  local padding offset
+  for offset in 253 254 255 256 257; do
+    padding=$(printf '%*s' "$offset" '' | tr ' ' 'a')
+    : >"$GH_LOG"
+    run_guard "gh pr checkout 12 $padding"$'\\\\\ngh pr checkout 34'
+    echo "offset $offset: $output"
+    assert_denied_by_json
+    assert_gh_asked_about 34
+  done
+}
+
+@test "a fork checkout after 300 KB of continuations is denied within the hook timeout" {
+  local payload_file="$BATS_TEST_TMPDIR/payload.json" command_file="$BATS_TEST_TMPDIR/command.txt"
+  awk 'BEGIN { printf "echo a "; for (i = 0; i < 40000; i++) printf "\\\\\n"; printf "gh pr checkout 34" }' >"$command_file"
+  [ "$(wc -c <"$command_file")" -ge 100000 ] || return 1
+  jq -Rs '{tool_name: "Bash", tool_input: {command: .}}' "$command_file" >"$payload_file"
+
+  run env PATH="$STUB_DIRECTORY/bin:$PATH" bash -c 'cd "$1" && ulimit -t 45 && /bin/bash "$2" <"$3"' _ \
+    "$BATS_TEST_TMPDIR" "$HOOK" "$payload_file"
+
+  echo "status $status: $output"
+  assert_denied_by_json
 }

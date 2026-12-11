@@ -18,10 +18,12 @@ GAIA_GIT_SEGMENTS_SH=1
 # gaia_delete_matches_set <text> <pattern>: set GAIA_DELETE_RESULT to
 # ${text//pattern/}, for a pattern that is one byte or a backslash and the byte
 # after it. Used instead of that expansion, whose cost in bash 3.2 grows with
-# matches times length: a hook past its timeout does not block. A trailing
-# backslash is carried into the next chunk, so a pair is not split.
+# matches times length: a hook past its timeout does not block. A chunk's
+# trailing backslash is carried into the next chunk only when the chunk ends in
+# an odd run of them, so a pair is not split and an escaped pair is not lent a
+# byte.
 gaia_delete_matches_set() {
-  local text=$1 pattern=$2 carry='' block chunk piece offset chunk_offset length=${#1}
+  local text=$1 pattern=$2 carry='' block chunk piece offset chunk_offset length=${#1} run_length tail_index
   GAIA_DELETE_RESULT=''
   for ((offset = 0; offset < length; offset += 4096)); do
     block=${text:offset:4096}
@@ -29,7 +31,16 @@ gaia_delete_matches_set() {
     for ((chunk_offset = 0; chunk_offset < ${#block}; chunk_offset += 256)); do
       chunk=$carry${block:chunk_offset:256}
       carry=''
-      case $chunk in *\\) carry=\\ chunk=${chunk%?} ;; esac
+      case $chunk in
+        *\\)
+          run_length=0
+          for ((tail_index = ${#chunk} - 1; tail_index >= 0 && run_length < 257; tail_index--)); do
+            [ "${chunk:tail_index:1}" = $'\\' ] || break
+            run_length=$((run_length + 1))
+          done
+          if [ $((run_length % 2)) -eq 1 ]; then carry=\\ chunk=${chunk%?}; fi
+          ;;
+      esac
       piece+=${chunk//$pattern/}
     done
     GAIA_DELETE_RESULT+=$piece
