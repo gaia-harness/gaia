@@ -166,7 +166,9 @@ name_re='^[[:space:];&|]*((export|declare|typeset|local|readonly)[[:space:]]+(-[
 
 # The value judgement (after_equals, trim_value, secret_shaped, value_allowed).
 # shellcheck source=lib/secret-value-allowlist.sh
+set +e
 [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/secret-value-allowlist.sh" ] && . "$_jq_library_directory/secret-value-allowlist.sh" 2>/dev/null
+set -e
 if ! type value_allowed >/dev/null 2>&1 || ! type secret_shaped >/dev/null 2>&1 || ! type trim_value >/dev/null 2>&1 || ! type after_equals >/dev/null 2>&1; then
   printf 'BLOCKED: block-secrets-write.sh cannot load lib/secret-value-allowlist.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
@@ -181,15 +183,24 @@ scan_status=2
 { grep -Eq "$name_re"; scan_status=$?; } < <(printf '%s\n' "$content") || true
 require_scan "$scan_status"
 set -f
-IFS=$'\n'
-# shellcheck disable=SC2206 # split into lines on purpose
-content_lines=($content)
-unset IFS
 assignments=()
-for line in ${content_lines[@]+"${content_lines[@]}"}; do
-  case "$line" in *=*) ;; *) continue ;; esac
-  if [[ "$line" =~ $name_re ]]; then assignments+=("$line"); fi
-done
+# Status 1 means no line matched, so there is nothing to select. Past that, the
+# glob runs before the regex: bash 3.2 compiles the regex on every `=~`, and a
+# megabyte of short `=` lines would outrun the hook timeout.
+if [ "$scan_status" -eq 0 ]; then
+  IFS=$'\n'
+  # shellcheck disable=SC2206 # split into lines on purpose
+  content_lines=($content)
+  unset IFS
+  for line in ${content_lines[@]+"${content_lines[@]}"}; do
+    case "$line" in
+      *_TOKEN* | *_SECRET* | *_KEY* | *_PASSWORD*) ;;
+      *) continue ;;
+    esac
+    case "$line" in *=*) ;; *) continue ;; esac
+    if [[ "$line" =~ $name_re ]]; then assignments+=("$line"); fi
+  done
+fi
 
 # `.env.example` is judged by SHAPE alone, skipping the placeholder allowlist
 # below: a committed file whose purpose is placeholders, so the allowlist
@@ -221,8 +232,9 @@ fi
 
 # collapse_separators <text>: separated_tail is <text> with each `||` and `&&`
 # turned into `;`. Chunked, because bash 3.2's pattern substitution grows with
-# matches times length and a hook past its timeout does not block; a `|` or `&`
-# ending a chunk is carried into the next so a pair is not split.
+# matches times length and a hook past its timeout does not block. The pairs are
+# replaced first, and only then is a lone `|` or `&` ending the chunk carried
+# into the next, so a pair straddling a chunk edge still collapses.
 collapse_separators() {
   local text=$1 carry='' block chunk piece offset chunk_offset length=${#1}
   separated_tail=''
@@ -232,9 +244,10 @@ collapse_separators() {
     for ((chunk_offset = 0; chunk_offset < ${#block}; chunk_offset += 256)); do
       chunk=$carry${block:chunk_offset:256}
       carry=''
-      case $chunk in *'|' | *'&') carry=${chunk: -1} chunk=${chunk%?} ;; esac
       chunk=${chunk//'||'/;}
-      piece+=${chunk//'&&'/;}
+      chunk=${chunk//'&&'/;}
+      case $chunk in *'|' | *'&') carry=${chunk: -1} chunk=${chunk%?} ;; esac
+      piece+=$chunk
     done
     separated_tail+=$piece
   done

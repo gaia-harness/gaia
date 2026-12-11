@@ -349,3 +349,15 @@ export default"
   [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED: block-eslint-config-edit.sh cannot read this call's hook payload"* ]]
 }
+
+# The stub fails only the call that prints the decision.
+# bats test_tags=protected
+@test "an eslint config edit is still blocked when jq cannot print the confirmation" {
+  . "$BATS_TEST_DIRNAME/helpers/failing-deny-jq.sh"
+  write_failing_deny_jq "$BATS_TEST_TMPDIR/stub"
+  local payload
+  payload=$(jq -n --arg file_path "$(write_config_fixture)" --arg old_string a --arg new_string b \
+    '{tool_name: "Edit", tool_input: {file_path: $file_path, old_string: $old_string, new_string: $new_string}}')
+  PATH="$BATS_TEST_TMPDIR/stub:$PATH" run_hook "$payload"
+  assert_blocked_by_exit
+}

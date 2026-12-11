@@ -50,7 +50,7 @@ run_table() {
 }
 
 @test "the command word is read with quote and backslash bytes and a leading directory dropped, and case ignored" {
-  run_table deny 'p""kill -f x' 'p\kill x' '/usr/bin/pkill x' 'PKILL x' 'kil""lall node'
+  run_table deny 'p""kill -f x' 'p\kill x' '/usr/bin/pkill x' 'PKILL x' 'kil""lall node' 'Time pkill node' 'TIME killall node'
 }
 
 @test "xargs handing its input to a kill is denied" {

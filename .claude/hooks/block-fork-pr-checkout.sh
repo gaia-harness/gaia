@@ -75,10 +75,17 @@ command_line=""
 
 # shellcheck source=lib/git-segments.sh
 [ -n "$_library_directory" ] && [ -f "$_library_directory/git-segments.sh" ] && . "$_library_directory/git-segments.sh" 2>/dev/null
-# Everything below reads the command with backslashes removed, as bash does
+# The flags and the target are read with backslashes removed, as bash does
 # before gh sees a word: `gh \-R other/repo pr checkout 12` is `gh -R other/repo
-# pr checkout 12`, and read raw it neither arms the guard nor shows its flag. A
-# library that did not load is denied for further down, once the call is armed.
+# pr checkout 12`, and read raw it neither arms the guard nor shows its flag.
+# The raw text stays too, because the arming library reads backslashes to track
+# quotes and to join a continuation line: stripped first, `echo \"; gh pr
+# checkout 12; echo \"` reads as one quoted string. A call arms when either
+# reading arms it. A library that did not load is denied for further down, once
+# the call is armed.
+raw_command_line=$command_line
+# A backslash-newline is a continuation, which bash deletes whole.
+command_line=${command_line//$'\\\n'/}
 if type gaia_delete_matches_set >/dev/null 2>&1; then
   gaia_delete_matches_set "$command_line" '[\\]'
   command_line=$GAIA_DELETE_RESULT
@@ -103,15 +110,18 @@ fi
 checkout_armed=0
 fetch_armed=0
 if [ "$verb_arming_loaded" -eq 1 ]; then
-  if gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$command_line"; then
+  if gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$command_line" ||
+    gaia_verb_armed "$checkout_fragment" 'gh pr checkout' "$raw_command_line"; then
     checkout_armed=1
   fi
-  if gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$command_line" && [[ "$command_line" =~ $pull_reference_pattern ]]; then
+  if { gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$command_line" ||
+    gaia_verb_armed "$fetch_fragment" 'git fetch;git -C * fetch' "$raw_command_line"; } &&
+    [[ "$command_line" =~ $pull_reference_pattern ]]; then
     fetch_armed=1
   fi
 else
-  [[ "$command_line" =~ $checkout_fragment ]] && checkout_armed=1
-  [[ "$command_line" =~ $fetch_fragment ]] && [[ "$command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
+  [[ "$command_line" =~ $checkout_fragment || "$raw_command_line" =~ $checkout_fragment ]] && checkout_armed=1
+  [[ "$command_line" =~ $fetch_fragment || "$raw_command_line" =~ $fetch_fragment ]] && [[ "$command_line" =~ $pull_reference_pattern ]] && fetch_armed=1
 fi
 [ "$checkout_armed" -eq 1 ] || [ "$fetch_armed" -eq 1 ] || exit 0
 
@@ -182,11 +192,15 @@ if [ "$checkout_armed" -eq 1 ]; then
   # arming library starts a command, so quoted prose that cites a prefixed
   # checkout mid-sentence is not mistaken for one.
   checkout_command_start_pattern='(^|&&|;|\|\||\||\$\(|`|<\(|>\(|&|\)|\{[[:space:]]|![[:space:]]|(^|[[:space:];&|(])(if|then|do|else|elif|while|until|time|coproc)[[:space:]])[[:space:](]*'"$checkout_occurrence_pattern"
-  gaia_verb_arm_mask "$command_line"
-  gaia_matches "$checkout_command_start_pattern" "$GAIA_VERB_ARM_MASKED"
-  masked_count=${#GAIA_MATCHES[@]}
-  gaia_matches "$checkout_command_start_pattern" "$command_line"
-  if [ "$masked_count" -gt "${#GAIA_MATCHES[@]}" ]; then
+  flag_before_subcommand=0
+  for counted_text in "$command_line" "$raw_command_line"; do
+    gaia_verb_arm_mask "$counted_text"
+    gaia_matches "$checkout_command_start_pattern" "$GAIA_VERB_ARM_MASKED"
+    masked_count=${#GAIA_MATCHES[@]}
+    gaia_matches "$checkout_command_start_pattern" "$counted_text"
+    [ "$masked_count" -gt "${#GAIA_MATCHES[@]}" ] && flag_before_subcommand=1
+  done
+  if [ "$flag_before_subcommand" -eq 1 ]; then
     deny "Fork pull request checkout guard: this \`gh pr checkout\` names another repository (a repository flag before the subcommand), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
   fi
   # What follows each `gh pr checkout` up to the next separator is its

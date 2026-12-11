@@ -466,3 +466,17 @@ EOF
   echo "calls not refused:$failures"
   [ -z "$failures" ] || return 1
 }
+
+# The backslash strip must not turn a real checkout into quoted data or split it
+# across a newline: both are real commands to bash.
+# bats test_tags=protected
+@test "a fork checkout hidden by escaped quotes or a continuation line is denied" {
+  run_guard 'echo \"; gh pr checkout 34; echo \"'
+  assert_denied_by_json
+  reason | grep -qF -- "$MESSAGE"
+  assert_gh_asked_about 34
+  run_guard $'gh pr \\\ncheckout 34'
+  assert_denied_by_json
+  reason | grep -qF -- "$MESSAGE"
+  assert_gh_asked_about 34
+}

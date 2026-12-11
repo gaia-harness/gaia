@@ -14,6 +14,7 @@
 .gaia/scripts/precommit-packages.sh	.claude/instructions/	Literal table of the retired root sources a migration rename may move, independent of the registry by design.
 .claude/hooks/block-sensitive-read.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
 .claude/hooks/block-secrets-write.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
+.claude/hooks/lib/secret-path-predicates.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
 .gaia/scripts/link-worktree.sh	.env.example	Basename match on the committed placeholder file name at any depth; not a root path.
 .claude/skills/gaia/references/setup/sandbox.md	.env.example	Prose naming the placeholder file by basename, not a root path.
 .claude/skills/gaia/references/debt/recommend.md	app/foo/index.ts	Illustrative file path in an example, not a path the skill reads.

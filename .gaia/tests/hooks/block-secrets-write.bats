@@ -727,3 +727,47 @@ long_run() {
   [ "$status" -eq 2 ] || return 1
   [[ "$output" == *"BLOCKED: block-secrets-write.sh cannot read this call's hook payload"* ]]
 }
+
+# The `||` pair straddles the edge of a 256-byte chunk of the separator
+# collapse, so a second assignment after it still has to be read as one.
+# bats test_tags=protected
+@test "a second secret assignment after a separator pair on a chunk edge is denied" {
+  local padding offset
+  for offset in 252 253 254 255 256; do
+    padding=$(printf '%*s' "$offset" '' | tr ' ' 'a')
+    run_hook_write "A_KEY=x ; echo ${padding:0:$((offset - 11))} || B_KEY=CorrectHorseBatteryStaple"
+    echo "offset $offset: status=$status"
+    [ "$status" -eq 0 ] || return 1
+    grep -qF -- '"permissionDecision": "deny"' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a secret write is refused with exit 2 when the value allowlist library fails to load, whether it errors or is missing" {
+  local hooks_copy payload failure
+  payload=$(jq -nc '{tool_name: "Write", tool_input: {file_path: "src/config.sh", content: "API_KEY=sk_live_abcdef123456"}}')
+  for failure in errors missing; do
+    hooks_copy="$BATS_TEST_TMPDIR/hooks-$failure"
+    mkdir -p "$hooks_copy"
+    cp -R "$HOOKS_SOURCE_DIRECTORY/lib" "$HOOKS_SOURCE_DIRECTORY/block-secrets-write.sh" "$hooks_copy/"
+    if [ "$failure" = errors ]; then
+      printf '%s\n' 'false' >"$hooks_copy/lib/secret-value-allowlist.sh"
+    else
+      rm -f "$hooks_copy/lib/secret-value-allowlist.sh"
+    fi
+    run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$hooks_copy/block-secrets-write.sh"
+    echo "library $failure: status=$status"
+    [ "$status" -eq 2 ] || return 1
+    grep -qF -- 'BLOCKED' <<<"$output" || return 1
+  done
+}
+
+# bats test_tags=protected
+@test "a secret behind a megabyte of short lines holding an equals sign is denied inside the hook timeout" {
+  run_large_write 'src/config.sh' < <(
+    awk 'BEGIN { for (i = 0; i < 250000; i++) print "a=1" }'
+    printf '%s\n' 'B_KEY=hunter2value'
+  )
+  [ "$status" -eq 0 ] || return 1
+  grep -qF -- "non-placeholder secret assignment: 'B_KEY=hunter2value'" <<<"$output" || return 1
+}
