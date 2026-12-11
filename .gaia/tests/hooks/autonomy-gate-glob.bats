@@ -208,9 +208,130 @@ quoted_group_refused() {
 @test "under autonomy, a glob word whose every match is outside the protected set passes" {
   local command
   glob_tree
-  for command in 'rm -f out/*.log' 'rm -f out/{x,y}.log' 'ls *.md' 'rm -f nothing*here' 'rm -rf ou*'; do
+  for command in 'rm -f out/*.log' 'rm -f out/{x,y}.log' 'ls *.md' 'rm -f nothing*here' 'rm -rf ou*' \
+    'cp out/x.log ap?s/web' 'mv out/x.log .c*/'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     silent
+  done
+}
+
+# linked_checkouts: glob_tree with a linked worktree under .claude/worktrees
+# (INNER) and one beside the main checkout (OUTER), each holding protected
+# folders and an unprotected `out`.
+linked_checkouts() {
+  local checkout
+  glob_tree
+  INNER="$TREE/.claude/worktrees/wt"
+  OUTER="$BATS_TEST_TMPDIR/outer-lane"
+  git -C "$TREE" -c user.email=gaia-test@example.com -c user.name='GAIA Test' -c commit.gpgsign=false \
+    commit -q --allow-empty -m base
+  git -C "$TREE" worktree add -q --detach "$INNER"
+  git -C "$TREE" worktree add -q --detach "$OUTER"
+  for checkout in "$INNER" "$OUTER"; do
+    mkdir -p "$checkout/.claude/agents" "$checkout/.claude/rules" "$checkout/.claude/hooks" \
+      "$checkout/.gaia/scripts" "$checkout/apps/web" "$checkout/out"
+    cp "$REPO_ROOT/apps/web/gaia.package.json" "$checkout/apps/web/"
+    ln -s "$TREE/.gaia/local" "$checkout/.gaia/local"
+  done
+}
+
+# call_from <directory> <command>: a Bash call through the tree's gate from a
+# session in that directory.
+call_from() {
+  local payload
+  echo "case: from $1: $2"
+  payload=$(jq -nc --arg command "$2" --arg cwd "$1" \
+    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $command}}')
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+}
+
+# bats test_tags=protected
+@test "under autonomy, a glob or brace word that matches a checkout root, the main checkout's worktrees folder or a protected folder in a linked worktree is refused" {
+  local command
+  linked_checkouts
+  for command in \
+    'rm -rf ../tre*' 'rm -rf ../{tree,nothing}' \
+    'rm -rf .claude/worktrees/w?' 'rm -rf .claude/worktrees/{wt,nothing}' \
+    'rm -rf ../outer-l*' 'rm -rf ../{outer-lane,nothing}' 'mv ../outer-l?ne out/' \
+    'rm -rf .claude/work*' 'rm -rf .claude/{worktrees,nothing}' 'mv .claude/worktre?s out/' \
+    'rm -rf .claude/worktrees/wt/.c*' 'rm -rf .claude/worktrees/wt/.claude/ag*' \
+    'rm -rf .claude/worktrees/wt/.claude/{rules,nothing}' 'rm -rf .claude/worktrees/wt/.gaia/scr*' \
+    'rm -rf .claude/worktrees/wt/ap?s/w?b' \
+    'rm -rf ../outer-lane/.c*' 'rm -rf ../outer-lane/.claude/rul?s' \
+    'rm -rf ../outer-lane/.claude/{hooks,nothing}' 'rm -rf ../outer-lane/.gaia/{scripts,nothing}' \
+    'rm -rf ../outer-lane/ap*'; do
+    call_from "$TREE" "$command"
+    denied || return 1
+  done
+  # The same three kinds of folder, from a session inside a linked worktree.
+  for command in 'rm -rf ../../../../tre*' 'rm -rf ../../work*' 'rm -rf ../../../../outer-l*' \
+    'rm -rf ../../../../outer-lane/.c*'; do
+    call_from "$INNER" "$command"
+    denied || return 1
+  done
+  # An unprotected folder in a linked worktree passes, so the refusals above
+  # come from what each word matches.
+  for command in 'rm -rf .claude/worktrees/wt/ou*' 'rm -rf ../outer-lane/ou*'; do
+    call_from "$TREE" "$command"
+    silent || return 1
+  done
+  call_from "$INNER" 'rm -rf ou*'
+  silent
+}
+
+# Each word matches nothing protected from the tree's root, so only the earlier
+# directory change makes it unverifiable: the same words pass without one.
+# bats test_tags=protected
+@test "under autonomy, a write through a relative glob or brace word after a cd or pushd that matches nothing protected from here is refused as unverified" {
+  local command
+  glob_tree
+  for command in 'cd out && rm -f *.log' 'pushd out && rm -f *.log' \
+    'cd out && rm -f x.?' 'cd out && rm -f [xy].log' \
+    'cd out && rm -f {x,y}.log' 'pushd out && rm -f {x,y}.log' \
+    'cd .claude && rm -f ag*/a.md' 'pushd .claude && rm -f {agents,nothing}/a.md' \
+    'cd out; echo y > *.log' 'cd out && echo y | tee *.log' \
+    'pushd out && cp x.log *.bak' 'cd out && mv *.log y.txt' \
+    $'cd out\nrm -f *.log' '(cd out && rm -f *.log)' \
+    'builtin cd out && rm -f *.log' 'command pushd out && rm -f *.log' \
+    'if true; then cd out; fi; rm -f *.log'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+    grep -q 'autonomy-park' <<<"$output" && return 1
+  done
+  for command in 'rm -f *.log' 'rm -f x.?' 'rm -f [xy].log' 'rm -f {x,y}.log' 'echo y > *.log'; do
+    echo "case, no directory change: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent || return 1
+  done
+}
+
+# Each refused command differs from a passing one only in what it writes inside
+# the folder the glob names.
+# bats test_tags=protected
+@test "under autonomy, a lone cp or mv into a glob-named folder is refused when a path it writes there is protected or is a folder holding protected paths, and passes otherwise" {
+  local command
+  glob_tree
+  mkdir -p "$TREE/.claude/hooks" "$TREE/apps/web/.claude" "$TREE/apps/web/plain" \
+    "$TREE/out/.claude" "$TREE/out/agents" "$TREE/out/hooks" "$TREE/out/scripts" "$TREE/out/web" \
+    "$TREE/out/pack" "$TREE/out/plain"
+  touch "$TREE/out/CLAUDE.md" "$TREE/out/settings.json" "$TREE/out/loop.md" "$TREE/out/pack/CLAUDE.md"
+  for command in 'cp out/x.log ap?s/web' 'mv out/x.log .c*/' 'cp -R out/plain ap?s/web'; do
+    echo "case, writes nothing guarded: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    silent || return 1
+  done
+  for command in \
+    'cp out/CLAUDE.md ap?s/web' 'mv out/CLAUDE.md ap?s/web/' 'cp -f out/CLAUDE.md ap?s/web' \
+    'cp out/x.log out/CLAUDE.md ap?s/web' 'mv out/CLAUDE.md out/x.log ap?s/web' \
+    'cp out/settings.json .c*' 'mv out/loop.md .c*/' \
+    'cp -R out/.claude ap?s/web' 'cp -r out/hooks .c*/' 'mv out/agents .c*' 'mv out/scripts .gai?' \
+    'mv out/web ap?s' 'cp -R out/plain out/.claude ap?s/web' \
+    'cp -R out/pack/ ap?s/web' 'cp -R out/pack/. ap?s/web' 'cp out/CLAUD* ap?s/web'; do
+    echo "case, writes a guarded path: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied || return 1
   done
 }

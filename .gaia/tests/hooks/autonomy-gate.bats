@@ -304,12 +304,12 @@ DENIED_BESIDE_READ_COMMANDS=(
     echo "case: $tool"
     call "$tool" "{\"file_path\":\"$MAIN/.claude/hooks/x.sh\"}"
     denied
-    [[ "$(reason)" == *".claude/hooks/x.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
+    [[ "$(reason)" == *".claude/hooks/x.sh governs the harness"*"autonomy-park.sh --reason question"* ]] || return 1
   done
   echo "case: NotebookEdit"
   call NotebookEdit "{\"notebook_path\":\"$MAIN/apps/web/CLAUDE.md\"}"
   denied
-  [[ "$(reason)" == *"apps/web/CLAUDE.md governs the harness"*"autonomy-park.sh --reason question"* ]]
+  [[ "$(reason)" == *"apps/web/CLAUDE.md governs the harness"*"autonomy-park.sh --reason question"* ]] || return 1
   [ "${#WRITE_SPELLING_COMMANDS[@]}" -gt 0 ]
   for command in "${WRITE_SPELLING_COMMANDS[@]}"; do
     echo "case: Bash $command"
