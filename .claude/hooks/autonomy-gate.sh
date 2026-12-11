@@ -60,7 +60,7 @@
 # write there is still denied; once that reading passes its own caps, a command
 # that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling, or a path its
 # glob or brace expands to from the session's working directory
-# (protected_glob), names one of the guarded spellings (lib/autonomy-guarded-spellings.sh), or is a glob or brace word the gate cannot expand, so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
+# (protected_glob), names one of the guarded spellings (lib/autonomy-guarded-spellings.sh), or is a glob or brace word the gate cannot expand that holds no expansion the shell would run (such a word counts as unread instead: lib/autonomy-protected-glob.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
 # carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
 # armed and the direction is not parsed, the over-deny being the safe side.
