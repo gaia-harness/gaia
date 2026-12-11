@@ -91,16 +91,16 @@ _AUDIT_SCOPE_GLOB_AWK='
     }
 '
 
-# The jq program that flattens the definition into `<class>\t<glob>` records.
-# A schema other than 1, or a class that is not an array of non-empty strings
-# (an empty glob matches every path), fails the read: a definition this reader does not understand is unanswerable, never
-# empty. `skip` marks an `audited` glob the release skip may drop.
-# shellcheck disable=SC2016 # jq variables, not shell expansions
 # A key outside this list fails the read: a misspelled class would drop its
 # globs silently. A `$comment` or `_`-prefixed key is an adopter's note.
 # sanctioned copy of .gaia/cli/src/audit/path-classes.ts#PATH_CLASS_KEYS
 _AUDIT_SCOPE_CLASS_KEYS=(app audited lightHardFull maintainerAudited maintainerSpecialist outOfScope releaseSkip schema specialist)
 
+# The jq program that flattens the definition into `<class>\t<glob>` records.
+# A schema other than 1, or a class that is not an array of non-empty strings
+# (an empty glob matches every path), fails the read: a definition this reader does not understand is unanswerable, never
+# empty. `skip` marks an `audited` glob the release skip may drop.
+# shellcheck disable=SC2016 # jq variables, not shell expansions
 _AUDIT_SCOPE_CLASSES_JQ='
   if .schema != 1 then error("schema") else . end
   | ([keys_unsorted[] | select(. != "$comment" and (startswith("_") | not))] - ($known | split(" "))) as $unknown
@@ -158,7 +158,7 @@ _audit_scope_owner_records() {
 # caller classifying by another copy of the definition names that copy's
 # owners too). Safe to call more than once: each call resets. Returns 1, with
 # one stderr line naming the file, when the definition is absent, a file does
-# not parse, or jq is missing: there is no fallback definition, and a caller
+# not parse or holds a key that is not a class, or jq is missing: there is no fallback definition, and a caller
 # reads that as "cannot answer", never as "nothing is in scope".
 
 audit_scope_init() {
@@ -184,12 +184,12 @@ audit_scope_init() {
   records=""
   if [ -f "$classes_file" ] && command -v jq >/dev/null 2>&1; then
     records="$(jq -r --arg known "${_AUDIT_SCOPE_CLASS_KEYS[*]}" "$_AUDIT_SCOPE_CLASSES_JQ" "$classes_file" 2>&1)" && readable=1
-    [ "$readable" -eq 1 ] || unknown_keys="$(printf '%s\n' "$records" | sed -n 's/.*\(unknown key .*\)$/\1/p' | head -n 1)"
+    [ "$readable" -eq 1 ] || unknown_keys="$(printf '%s\n' "$records" | sed -n 's/.*unknown key //p' | head -n 1)"
   fi
   if [ "$readable" -ne 1 ]; then
     _audit_scope_release_reset 0
     if [ -n "$unknown_keys" ]; then
-      printf 'audit-scope: the path classes in %s hold an %s; rename it to a class or prefix it with _ to keep it as a note\n' "$classes_file" "$unknown_keys" >&2
+      printf 'audit-scope: the path classes in %s hold a key that is not a class (%s); rename each to a class, or prefix it with _ to keep it as a note\n' "$classes_file" "$unknown_keys" >&2
     else
       printf 'audit-scope: cannot read the path classes in %s; restore it from the copy GAIA ships (jq is required)\n' "$classes_file" >&2
     fi

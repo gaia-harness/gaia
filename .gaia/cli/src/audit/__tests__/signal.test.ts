@@ -301,7 +301,7 @@ describe('specialistAuditSignal: changed paths', () => {
       rmSync(directory, {force: true, recursive: true});
 
       expect(shell.status).toBe(1);
-      expect(shell.stderr).toContain(`unknown key ${key}`);
+      expect(shell.stderr).toContain(`is not a class (${key})`);
       expect(() => signalFor(['a/b.ts'], {signalFile})).toThrow(key);
     }
   );
