@@ -413,9 +413,9 @@ golden_run_hook() {
 # The out-of-scope bypass reads the owners from the merge base as it reads the
 # classes: a branch that deletes the protected set cannot move a path the base
 # protects out of scope. Without the base read the change below is out of
-# scope and the merge clears with no record. The classes here name no glob of
-# their own, so the deleted owner and the guarded page are labeled by the
-# owners alone.
+# scope and the merge clears with no record. The classes here name no `audited`
+# glob, so only the base's protected set labels the guarded page; the deleted
+# owner itself is out of scope under `.gaia/**`.
 # bats test_tags=protected
 @test "golden: the out-of-scope bypass reads the protected set from the merge base, not the branch" {
   golden_setup

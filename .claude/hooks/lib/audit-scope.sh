@@ -26,8 +26,8 @@
 # `app` (a chore(deps) bump), the light router sends any `audited` label to the
 # full audit, and the PR review's fix routing names the label. They read one
 # definition, so a widening moves them all at once. The merge gate's
-# out-of-scope bypass alone reads it from the merge base, so a branch that
-# edits its own copy cannot clear itself; where that disagrees with the
+# out-of-scope bypass alone reads it, and both owners, from the merge base, so
+# a branch that edits its own copy or shortens an owner cannot clear itself; where that disagrees with the
 # resolver, the audit record decides.
 #
 # `maintainerAudited` and `maintainerSpecialist` exist only in GAIA's own
@@ -112,7 +112,7 @@ _AUDIT_SCOPE_CLASSES_JQ='
 # Prints an `audited` and a `skip` record for each protected `root` glob and
 # each ENFORCEMENT_PATHS entry. An absent file adds nothing. Returns 1 when a
 # present file does not parse: a protected set whose `root` is not an array of
-# non-empty strings, or an ENFORCEMENT_PATHS array that is unclosed, empty, or
+# non-empty strings, or an ENFORCEMENT_PATHS array that is missing, unclosed, empty, or
 # holds a line that is not a comment or one single-quoted path.
 # shellcheck disable=SC2016 # jq variables, not shell expansions
 _audit_scope_owner_records() {

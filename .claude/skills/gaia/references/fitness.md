@@ -190,7 +190,7 @@ Ask once, via `AskUserQuestion`, after the verify card:
 
 ## Step 9, Publish
 
-The diff is expected to touch only out-of-audit-scope surfaces (`.claude/**`, root-level `CLAUDE.md`), which clear the merge gate through the out-of-scope bypass (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`). Do not assume it: a heal fix can restore a framework surface the audit's path classes put in scope.
+A heal of a rule, skill, agent, command, hook, settings file or root `CLAUDE.md` is in audit scope (the protected set, `.gaia/autonomy-protected-paths.json`), so do not assume the out-of-scope bypass: decide per `wiki/concepts/PR Merge Workflow.md` `## Run the audit` whether the PR needs the audit, and run it when it does.
 
 Run the Quality Gate before committing; `wiki/decisions/Quality Gate.md` `## When to skip the gate` says which of its steps a config or docs-only heal skips.
 

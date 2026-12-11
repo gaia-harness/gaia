@@ -142,7 +142,7 @@ describe('the trusted machinery set', () => {
   // classifier reads from the protected set and ENFORCEMENT_PATHS must claim
   // every trusted path. The shell classifier itself decides, so this test
   // cannot drift from how labels are made.
-  test('every trusted path is audited by the shipped path classes', () => {
+  test('every trusted path is audited by the shipped path classes and owner-read globs', () => {
     const {maintainerAudited, maintainerSpecialist, ...shipped} = JSON.parse(
       readFileSync(path.join(REPOSITORY_ROOT, PATH_CLASSES_FILE), 'utf8')
     ) as Record<string, unknown>;
