@@ -142,7 +142,8 @@ _gaia_ro_emit() {
 # Split <text> at the characters in <separators> into _gaia_ro_parts, in this
 # shell: a here-string or process substitution that cannot be created hands a
 # `read` nothing. Globbing is off for the split, so a glob element is never
-# expanded against the working directory, and is restored as it was.
+# expanded against the working directory; the caller's globbing setting is
+# restored after it.
 _gaia_ro_split() {
   local IFS=$1 restore_glob=1
   case $- in *f*) restore_glob=0 ;; esac
