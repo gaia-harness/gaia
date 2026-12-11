@@ -8,9 +8,10 @@ const PROMPT_FILE = new URL(
   import.meta.url
 );
 
-// One Read call returns at most this many lines, and about 100,000 characters.
+// One Read call returns at most this many lines, and about 25,000 tokens: as
+// many characters of dense text, at a token each.
 const PAGE_LINES = 2000;
-const PAGE_CHARACTERS = 100_000;
+const PAGE_CHARACTERS = 25_000;
 
 const rowOf = (text: string, ts = '2026-12-01T00:00:00Z'): CaptureRow => ({
   kind: 'prompt',
@@ -34,6 +35,10 @@ describe('renderDistillerInput', () => {
   test.each([
     ['many very short lines', 'short\n'.repeat(5000)],
     ['one line longer than a page', 'x'.repeat(250_000)],
+    [
+      'long lines that each stop short of a check',
+      `${'x'.repeat(19_000)}\n`.repeat(4),
+    ],
   ])('no Read page goes without a read check: %s', (_kind, text) => {
     const input = renderDistillerInput(
       [rowOf(text)],
@@ -46,12 +51,14 @@ describe('renderDistillerInput', () => {
     expect(longest.characters).toBeLessThan(PAGE_CHARACTERS);
   });
 
+  // The short-line rows are small and many, so the budget fills to within one
+  // row and an under-counted read check pushes the input past the cap.
   test.each([
-    ['very short lines', 'a\n'.repeat(50_000)],
-    ['one very long line', 'x'.repeat(100_000)],
-  ])('the capped input fits with its read checks: %s', (_kind, text) => {
+    ['very short lines', '\n'.repeat(1900), 400],
+    ['one very long line', 'x'.repeat(100_000), 10],
+  ])('the capped input fits with its read checks: %s', (_kind, text, count) => {
     const context = {description: '', issues: []};
-    const rows = Array.from({length: 10}, (_, index) =>
+    const rows = Array.from({length: count}, (_, index) =>
       rowOf(text, String(index))
     );
     const fixed = renderDistillerInput([], context, 0).text.length;

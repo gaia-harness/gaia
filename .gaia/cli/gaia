@@ -28983,7 +28983,7 @@ var approvedWording = (description) => {
 import { createHash } from "node:crypto";
 var INPUT_TOKEN_CAP = 15e4;
 var CHARACTERS_PER_TOKEN = 4;
-var READ_CHECK_INTERVAL = 2e4;
+var READ_CHECK_INTERVAL = 8e3;
 var READ_CHECK_LINES = 1e3;
 var LINE_PIECE = new RegExp(
   String.raw`[\s\S]{1,${READ_CHECK_INTERVAL}}`,

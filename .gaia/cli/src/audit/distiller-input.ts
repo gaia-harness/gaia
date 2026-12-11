@@ -33,9 +33,10 @@ const CHARACTERS_PER_TOKEN = 4;
 
 // A check follows the line that brings a run to this many characters or lines.
 // A Read page ends at about 25,000 tokens or 2,000 lines, whichever comes
-// first, so each limit sits well under its own: a skipped page of ordinary
-// text or of very short lines skips a check.
-const READ_CHECK_INTERVAL = 20_000;
+// first. A run between checks reaches almost twice the character limit when a
+// long line piece closes it, and dense text such as CJK costs a token or more
+// per character, so that limit sits under half a page.
+const READ_CHECK_INTERVAL = 8000;
 const READ_CHECK_LINES = 1000;
 
 // A longer line is split into pieces of at most this many code points, so one
