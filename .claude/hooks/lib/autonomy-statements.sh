@@ -258,11 +258,12 @@ _GAIA_AUTONOMY_JOINED_PAREN_REGEX='[^[:space:];&|<>]*[^[:space:];&|()<>$=`]\(([^
 # text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
 # uses: a redirect target, or any word beside a write verb (scan_has_write_verb); on an
 # unsound reading, any blank-separated word when the text holds any write
-# spelling or the write scan cannot run. On a sound reading whose bare text
-# holds no glob character and no joined `(`, _GAIA_AUTONOMY_WORDS_LITERAL tells
-# the predicate (is_protected in autonomy-gate.sh) that every glob character in
-# the words was quoted, and _GAIA_AUTONOMY_WRITE_POSITION tells it each word it
-# is handed is a write target. A target list safe-read.sh cannot read sets
+# spelling or the write scan cannot run. On a sound reading,
+# _GAIA_AUTONOMY_WRITE_POSITION tells the predicate (is_protected in
+# autonomy-gate.sh) that each word it is handed is a redirect target or stands
+# beside a write verb, and, when the bare text holds no glob character and no
+# joined `(`, _GAIA_AUTONOMY_WORDS_LITERAL tells it that every glob character
+# in the words was quoted. A target list safe-read.sh cannot read sets
 # _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
 _gaia_autonomy_statement_gate() {
   local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words quoted='' index character

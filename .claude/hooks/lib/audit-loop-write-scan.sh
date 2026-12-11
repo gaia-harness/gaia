@@ -92,8 +92,9 @@ physical_path() {
 # a separator, past keywords, redirects, assignments, and the prefix programs
 # below with their options and numeric arguments) that holds an expansion, a
 # substitution, a `$'...'` quote or one of the characters given: what it runs
-# is unknown, so it counts as a write. An option's argument may be read as the
-# program it names (`env -i grep "x"`), which can only count more as a write.
+# is unknown, so it counts as a write. The program may be read as an option's
+# argument and its own first argument as the command word (`env -i grep "x"`),
+# which can only count more as a write.
 # And rc 0 when write-programs.sh's sets did not load.
 # shellcheck disable=SC2016 # the backticks and `$` are regex text
 has_write_verb() {
