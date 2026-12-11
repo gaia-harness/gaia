@@ -733,7 +733,9 @@ long_run() {
 # bats test_tags=protected
 @test "a second secret assignment after a separator pair on a chunk edge is denied" {
   local padding offset
-  for offset in 252 253 254 255 256; do
+  # The pair's first `|` lands at byte offset - 2 of the tail, so these walk it
+  # across the edge after byte 255.
+  for offset in 255 256 257 258 259; do
     padding=$(printf '%*s' "$offset" '' | tr ' ' 'a')
     run_hook_write "A_KEY=x ; echo ${padding:0:$((offset - 11))} || B_KEY=CorrectHorseBatteryStaple"
     echo "offset $offset: status=$status"

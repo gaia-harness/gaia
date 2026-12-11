@@ -203,7 +203,7 @@ for line in ${content_lines[@]+"${content_lines[@]}"}; do
   case "$line" in *=*) ;; *) continue ;; esac
   candidate_lines=$((candidate_lines + 1))
   if [ "$candidate_lines" -gt "$candidate_line_limit" ]; then
-    printf 'BLOCKED: block-secrets-write.sh will not judge a write with more than %s lines that assign to a guarded name. Split the write.\n' "$candidate_line_limit" >&2
+    printf 'BLOCKED: block-secrets-write.sh will not judge a write with more than %s lines that mention a guarded name (_TOKEN, _SECRET, _KEY, _PASSWORD) beside an `=`. Split the write.\n' "$candidate_line_limit" >&2
     exit 2
   fi
   if [[ "$line" =~ $name_re ]]; then assignments+=("$line"); fi
@@ -306,7 +306,8 @@ for line in ${assignments[@]+"${assignments[@]}"}; do
       # rule, not by shape: split on the separators and run the same name
       # grammar and the same allowlist over each fragment. Shape alone lets a
       # parked key through whenever it is under 13 characters or all letters,
-      # and the feeder grep is line-anchored, so it never re-reads a fragment.
+      # and the feeder matches name_re per line, anchored, so it never re-reads
+      # a fragment.
       #
       # The grammar is tested per FRAGMENT, never against the whole tail: it is
       # anchored at `^`, and the tail still opens with its own separator, so a

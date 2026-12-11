@@ -43,10 +43,10 @@
 #
 # The secret-path class differs from the four Read() globs it replaced
 # (Read(**/*.key), Read(**/*.pem), Read(**/*credential*), Read(**/secrets/*))
-# in four ways. Three widen it: the credential match, the `.key` / `.pem`
+# in these ways. It widens: the credential match, the `.key` / `.pem`
 # extensions and the `secrets` directory name are case-insensitive where the
 # globs were case-sensitive, and any path under a secrets directory matches
-# where the glob reached only a file directly inside it. One narrows it: a
+# where the glob reached only a file directly inside it. It narrows: a
 # TypeScript file whose name mentions credentials is readable, because the bare
 # substring denied ordinary source and tests (a login spec named
 # for invalid credentials) while no credential store uses that extension. A

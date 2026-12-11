@@ -3,9 +3,10 @@
 # block-main-destructive-git.sh; block-pattern-kill.sh and
 # block-sensitive-read.sh read their command word through
 # gaia_segment_command_word_set too, and block-rm-rf.sh,
-# block-fork-pr-checkout.sh and block-pattern-kill.sh strip bytes through
-# gaia_delete_matches_set. Sourced, never executed; defines functions and does no work at source time. Bash 3.2
-# compatible.
+# block-fork-pr-checkout.sh, block-pattern-kill.sh and
+# block-pr-reviewer-audit-read.sh strip bytes through gaia_delete_matches_set.
+# Sourced, never executed; defines functions and does no work at source time.
+# Bash 3.2 compatible.
 #
 # It owns the two derivations a widening must reach in both guards at once, so
 # a gap closed in one cannot stay open in the other. The per-segment loop, the
