@@ -34,8 +34,8 @@ gaia_autonomy_may_assemble_guarded_spelling() {
 # the character before it (a zsh glob group, an extglob: `CLAUDE.(md|x)`), so a
 # command may expand a word to a guarded spelling it never writes
 # (`rm CLAUDE.m?`). The raw pre-filter then hands it to the Bash arm, whose
-# predicate expands such a word from the session's working directory, and
-# whose statement gate refuses a joined `(` beside a write.
+# predicate expands such a word from the session's working directory, a
+# joined `(` beside a write widened to the pattern it can match.
 gaia_autonomy_may_glob() {
   local joined_paren='[^[:space:];&|()<>$=`]\('
   case "${1#*\{}" in
