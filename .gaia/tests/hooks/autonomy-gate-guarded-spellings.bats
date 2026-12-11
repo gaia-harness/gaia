@@ -174,7 +174,8 @@ glob_tree() {
   glob_tree
   for command in 'rm -f CLAUDE.m?' 'rm -f CLAUDE.[m]d' 'rm -f ?claude/agents/a.md' 'rm -f .c*/agents/a.md' \
     'rm -f .claude/agen*/a.md' 'rm -f .claude/nomatch*/a.md' 'rm -f {CLAUDE,README}.md' 'rm -f *' \
-    'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?'; do
+    'rm -f **/a.md' 'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?' \
+    'cp out/x.log CLAUDE.m@(d)?' 'rm -f .claude{/agents,}/a.md'; do
     echo "case: $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied

@@ -242,17 +242,26 @@ DENIED_BESIDE_READ_COMMANDS=(
 
 # bats test_tags=protected
 @test "with jq missing, an AskUserQuestion is refused while a switch file may exist, and a guarded spelling is refused" {
-  local bin payload tool cwd
+  local bin payload tool cwd state
   bin="$BATS_TEST_TMPDIR/nojq"
   mkdir -p "$bin"
   for tool in bash cat dirname tr sed grep git env; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
-  for cwd in "$MAIN" "$WORKTREE" /x; do
+  mkdir -p "$MAIN/apps"
+  for cwd in "$MAIN" "$MAIN/apps" "$WORKTREE" /x; do
     echo "case: switch file present or unresolvable, cwd $cwd"
     [ "$cwd" = /x ] || switch_on
     payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
     run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
     [ "$status" -eq 2 ]
-    [[ "$output" == *"jq is not on PATH"*"end this task"* ]]
+    [[ "$output" == *"jq is not on PATH"*"end this task"* ]] || return 1
+  done
+  payload='{"session_id":"s1","cwd":"'"$MAIN"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+  for state in '{enabled: true, expires_at: (now - 1 | todate), may_merge: false}' \
+    '{enabled: false, expires_at: (now + 3600 | todate), may_merge: false}'; do
+    echo "case: a switch file that is expired or disabled still refuses: $state"
+    jq -n "$state" >"$SWITCH"
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 2 ]
   done
   echo "case: no switch file, so the switch is off and the question is allowed"
   rm "$SWITCH"
