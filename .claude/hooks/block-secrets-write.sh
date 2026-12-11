@@ -193,8 +193,8 @@ secret_shaped() {
   return 1
 }
 
-# The -i of the placeholder shapes is nocasematch, switched on for that one
-# match only, so the literal list above it stays case-sensitive.
+# The placeholder shapes match case-insensitively, by nocasematch switched on
+# for that one match only, so the literal list above it stays case-sensitive.
 placeholder_pattern='^\$\{[A-Za-z_][A-Za-z0-9_]*\}$|^\$[A-Za-z_][A-Za-z0-9_]*$|^\$\([^)]+\)$|^<.+>$|^(your|fake|dummy)[-_]|^example'
 reference_pattern='^\$[0-9]$|^\$\{[0-9]+\}$|^\$\{[A-Za-z_][A-Za-z0-9_]*:?[-+?=]\}$|^(\$\{[A-Za-z_][A-Za-z0-9_]*\})+$|^\$\{[A-Za-z_][A-Za-z0-9_]*\}([/.][A-Za-z0-9_-]{1,12})+$'
 
@@ -267,8 +267,8 @@ value_allowed() {
 # mixed run, say a hostname like `myapp123456789.example.com`, is refused here.
 #
 # The match is this exact basename in any capitalization, so any other file
-# reaches the full allowlist below as before (`.env` and `.env.*` never get that
-# far: the dotenv path deny above refuses them).
+# reaches the full allowlist below (`.env` and `.env.*` never get that far: the
+# dotenv path deny above refuses them).
 scan_status=0
 assignment_lines=$(grep -E "$name_re" < <(printf '%s\n' "$content")) || scan_status=$?
 require_scan "$scan_status"
