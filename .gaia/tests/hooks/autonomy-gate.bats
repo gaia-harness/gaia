@@ -82,6 +82,28 @@ WRITE_SPELLING_COMMANDS=(
   'rm -f .claude/agents/a.md'
   "sed -i '' s/a/b/ CLAUDE.md"
   'echo x | sponge apps/web/.claude/settings.overlay.json'
+  '"rm" -f .claude/agents/a.md'
+  "r''m -f .claude/agents/a.md"
+  '\rm -f .claude/agents/a.md'
+  'r\m -f .claude/agents/a.md'
+  "\$'rm' -f .claude/agents/a.md"
+  '$(echo rm) -f .claude/agents/a.md'
+  '$(printf r)m -f .claude/agents/a.md'
+  '`echo rm` -f .claude/agents/a.md'
+  'true; $(true)rm -f .claude/agents/a.md'
+  'P=$(echo rm); $P -f .claude/agents/a.md'
+  'timeout 5 \rm -f .claude/agents/a.md'
+  '>/dev/null "rm" -f .claude/agents/a.md'
+  'nice -n 5 "rm" -f .claude/agents/a.md'
+  'sudo -u x \rm -f .claude/agents/a.md'
+  'env -i "rm" -f .claude/agents/a.md'
+  'time -p \rm -f .claude/agents/a.md'
+  'printf x | xargs -0 "rm" -f .claude/agents/a.md'
+  'stdbuf -o0 $(printf r)m -f .claude/agents/a.md'
+  'if false; then :; elif "rm" -f .claude/agents/a.md; then :; fi'
+  'case x in x) "rm" -f .claude/agents/a.md ;; esac'
+  "\"sed\" -i '' s/a/b/ CLAUDE.md"
+  $'R=".claude/hooks"\nbash <<EOF\nrm "$R/h.sh"\nEOF'
 )
 DENIED_BESIDE_READ_COMMANDS=(
   'cat .claude/skills/s/SKILL.md; printf x > .claude/hooks/h.sh'
@@ -230,14 +252,47 @@ DENIED_BESIDE_READ_COMMANDS=(
   true
 }
 
-@test "with jq missing, a bare AskUserQuestion is allowed and a guarded spelling is refused" {
-  local bin payload tool
+# bats test_tags=protected
+@test "with jq missing, an AskUserQuestion is refused while a switch file may exist, and a guarded spelling is refused" {
+  local bin payload tool cwd state
   bin="$BATS_TEST_TMPDIR/nojq"
   mkdir -p "$bin"
-  for tool in bash cat dirname tr sed grep; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
-  payload='{"session_id":"s1","cwd":"/x","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+  for tool in bash cat dirname tr sed grep git env; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+  mkdir -p "$MAIN/apps"
+  for cwd in "$MAIN" "$MAIN/apps" "$WORKTREE" /x; do
+    echo "case: switch file present or unresolvable, cwd $cwd"
+    [ "$cwd" = /x ] || switch_on
+    payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"jq is not on PATH"*"jq must be installed"*"end this task"*"Installing jq clears this"* ]] || return 1
+  done
+  payload='{"session_id":"s1","cwd":"'"$MAIN"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+  for state in '{enabled: true, expires_at: (now - 1 | todate), may_merge: false}' \
+    '{enabled: false, expires_at: (now + 3600 | todate), may_merge: false}'; do
+    echo "case: a switch file that is expired or disabled still refuses: $state"
+    jq -n "$state" >"$SWITCH"
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"jq is not on PATH"*"end this task"* ]] || return 1
+  done
+  echo "case: a payload spaced around its colons is still read as an AskUserQuestion"
+  switch_on
+  payload='{"session_id": "s1", "cwd" : "'"$MAIN"'", "tool_name" : "AskUserQuestion", "tool_input": {"questions": []}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"jq is not on PATH"* ]] || return 1
+  rm "$SWITCH"
+  for cwd in "$MAIN" "$MAIN/apps" "$WORKTREE"; do
+    echo "case: no switch file, so the switch is off and the question is allowed, cwd $cwd"
+    payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"q","header":"h","options":[]}]}}'
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 0 ]
+    echo "case: no switch file, and the question names a guarded spelling, cwd $cwd"
+    payload='{"session_id":"s1","cwd":"'"$cwd"'","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Should I update CLAUDE.md?","header":"h","options":[]}]}}'
+    run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
+    [ "$status" -eq 0 ]
+  done
   payload='{"session_id":"s1","cwd":"/x","tool_name":"Write","tool_input":{"file_path":"/x/.claude/settings.json"}}'
   run env PATH="$bin" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
   [ "$status" -eq 2 ]
@@ -251,18 +306,18 @@ DENIED_BESIDE_READ_COMMANDS=(
     echo "case: $tool"
     call "$tool" "{\"file_path\":\"$MAIN/.claude/hooks/x.sh\"}"
     denied
-    [[ "$(reason)" == *".claude/hooks/x.sh governs the harness"*"autonomy-park.sh --reason question"* ]]
+    [[ "$(reason)" == *".claude/hooks/x.sh governs the harness"*"autonomy-park.sh --reason question"* ]] || return 1
   done
   echo "case: NotebookEdit"
   call NotebookEdit "{\"notebook_path\":\"$MAIN/apps/web/CLAUDE.md\"}"
   denied
-  [[ "$(reason)" == *"apps/web/CLAUDE.md governs the harness"*"autonomy-park.sh --reason question"* ]]
+  [[ "$(reason)" == *"apps/web/CLAUDE.md governs the harness"*"autonomy-park.sh --reason question"* ]] || return 1
   [ "${#WRITE_SPELLING_COMMANDS[@]}" -gt 0 ]
   for command in "${WRITE_SPELLING_COMMANDS[@]}"; do
     echo "case: Bash $command"
     call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
     denied
-    [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]]
+    [[ "$(reason)" == *"autonomy-park.sh --reason question"* ]] || return 1
   done
   echo "case: Monitor"
   call Monitor '{"command":"tee .claude/settings.local.json"}'
@@ -612,9 +667,9 @@ padded_past_cap() {
   silent
 }
 
-# A leading `cd` makes the splitter decline and the heredoc makes the scan
-# unsound, so these are read word by word, and the hook runs from a directory
-# holding CLAUDE.md, where the quoted echo's `*` would expand to it.
+# A heredoc makes the splitter decline and the scan unsound, so these are read
+# word by word, and the hook runs from a directory holding CLAUDE.md, where a
+# `*` quoted or in a heredoc body would expand to it.
 @test "under autonomy, a bare * in a command read whole stays a word and never expands to the hook's directory" {
   switch_on
   mkdir -p "$WORKTREE/apps/web/app"
@@ -622,6 +677,12 @@ padded_past_cap() {
   cd "$WORKTREE"
   bash_call "cd $WORKTREE/apps/web/app && mkdir users"$'\ncat > users/index.ts <<\'EOF\'\nexport * from \'./parsers\';\nEOF\necho "export * from \'./types\';" >> users/index.ts'
   silent
+  for command in $'python3 - <<EOF > out/r.txt\nx = 2 * 3\nprint(x)\nEOF' \
+    $'gh pr create --title t --body-file - <<\'EOF\'\n* first point\n* second point\nEOF'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')" "$WORKTREE"
+    silent
+  done
 }
 
 # bats test_tags=protected

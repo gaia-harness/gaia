@@ -1,25 +1,14 @@
 #!/usr/bin/env bats
 # The autonomy gate reads its guarded spellings from one library. Each test runs
 # a copy of the gate in a scratch tree; the tests that drop a spelling from its
-# library fail for a reader that kept its own copy of the list.
+# library fail for a reader that kept its own copy of the list. The last test is
+# the deny case for a glob word that can reach a protected path; how the gate
+# reads such words is in autonomy-gate-glob.bats.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   SPELLINGS_LIBRARY='.claude/hooks/lib/autonomy-guarded-spellings.sh'
-}
-
-# spellings_tree: a git tree holding a copy of the gate, its
-# libraries and its protected set, with the switch live. TREE and HOOK name it.
-spellings_tree() {
-  TREE="$BATS_TEST_TMPDIR/tree"
-  mkdir -p "$TREE/.claude/hooks" "$TREE/.gaia/local/protected"
-  cp "$REPO_ROOT/.claude/hooks/autonomy-gate.sh" "$TREE/.claude/hooks/"
-  cp -R "$REPO_ROOT/.claude/hooks/lib" "$TREE/.claude/hooks/lib"
-  cp -R "$REPO_ROOT/.gaia/scripts" "$TREE/.gaia/scripts"
-  cp "$REPO_ROOT/.gaia/autonomy-protected-paths.json" "$TREE/.gaia/"
-  git -C "$TREE" init -q -b main
-  jq -n '{enabled: true, expires_at: (now + 3600 | todate), may_merge: false}' >"$TREE/.gaia/local/protected/autonomy.json"
-  HOOK="$TREE/.claude/hooks/autonomy-gate.sh"
+  . "$BATS_TEST_DIRNAME/../helpers/autonomy-gate-tree.sh"
 }
 
 # drop_spelling <spelling>: remove one spelling from the tree's library, and
@@ -31,19 +20,6 @@ drop_spelling() {
   ! bash -c '. "$1"; printf "%s\n" "${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"' _ "$library" | grep -qxF -- "$1"
 }
 
-# call <tool> <tool_input-json> [PATH]: run the tree's gate on one call from its root.
-call() {
-  local payload
-  payload=$(jq -nc --arg tool "$1" --argjson input "$2" --arg cwd "$TREE" \
-    '{session_id: "s1", cwd: $cwd, hook_event_name: "PreToolUse", tool_name: $tool, tool_input: $input}')
-  run env PATH="${3:-$PATH}" bash -c 'printf "%s" "$1" | bash "$2"' _ "$payload" "$HOOK"
-}
-
-denied() {
-  [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = deny ]
-}
-silent() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
 spellings_blocked() {
   [ "$status" -eq 2 ] && [[ "$output" == *"BLOCKED: autonomy-gate.sh cannot load autonomy-guarded-spellings.sh"* ]]
 }
@@ -158,4 +134,61 @@ no_jq_path() {
   [ -z "$(bash -c '. "$1"; printf "%s" "${GAIA_AUTONOMY_GUARDED_SPELLINGS+set}"' _ "$TREE/$SPELLINGS_LIBRARY")" ]
   call Bash "$input"
   denied
+}
+
+# bats test_tags=protected
+@test "under autonomy, a glob or brace word that can reach a protected path is denied, from the raw pre-filter on" {
+  local command
+  local -a commands
+  glob_tree
+  # `m*(.)` (a zsh qualifier) and `m@(d)?` (an extglob) reach the same `(` rule.
+  commands=('rm -f CLAUDE.m?' 'rm -f CLAUDE.[m]d' 'rm -f ?claude/agents/a.md' 'rm -f .c*/agents/a.md'
+    'rm -f .claude/agen*/a.md' 'rm -f .claude/nomatch*/a.md' 'rm -f {CLAUDE,README}.md' 'rm -f *'
+    'rm -f CLAUDE.m*(.)' 'echo x > CLAUDE.m?' 'cp out/x.log CLAUDE.m?'
+    'cp out/x.log CLAUDE.m@(d)?' 'rm -f .claude{/agents,}/a.md' 'rm * "$(true)"'
+    'rm -f {.,x}/CLAUDE.m?' 'rm -f .*/CLAUDE.m?' 'rm -f CLAUDE.(md|x)' 'rm -f CLAUDE.!(x)'
+    'rm -f (.claude/agents)/a.md' 'rm "CLAUDE.m"? "$(true)"' 'rm -r .claude/a*' 'mv .claude/ag?nts out/'
+    'rm -f .claude/(agents|x)/a.md "$(true)"' 'rm -f CLAUDE.("md"|x)' 'rm -f (.claude/agents|x)/a.md'
+    'rm -f $D/.claude/a*' 'rm -f ${D}/.claude/a*' 'rm -f "$(echo out)"/.claude/a*' 'rm -f $(echo out)/.claude/a*'
+    'rm -f `pwd`/.claude/a*' 'rm -f ~/.claude/a*' 'rm -f ~+/.claude/a*' 'echo x | tee ~+/CLAUDE.md*'
+    'rm -f $D/{CLAUDE.md,x}'
+    # A directory a protected path lies under, which goes with everything in it.
+    'rm -rf .c*' 'mv .c* out/' 'rm -rf .g*' 'rm -rf ap*' 'rm -rf .c*/'
+    'rm -rf .cl?ude' 'rm -rf .[c]laude' 'rm -rf ap?s/w?b' 'rm -rf .gaia/scr*' 'rm -rf .gaia/loc[a]l/prot*'
+    'rm -rf {.claude,out}' 'rm -rf .{gaia,x}' 'mv {apps,x} out/' 'rm -rf apps/{web,x}' 'rm -rf .gaia/{scripts,x}')
+  # `**/a.md` names no guarded spelling, so only a bash with globstar can see
+  # that it reaches a protected file and park it.
+  if [ "$(bash -c 'printf %s "${BASH_VERSINFO[0]}"')" -ge 4 ]; then
+    commands+=('rm -f **/a.md')
+  fi
+  for command in "${commands[@]}"; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
+  done
+  # No word here names a guarded spelling, so the expansion alone
+  # (a `$` form, a command substitution, a tilde) must be what refuses, as a
+  # command to redo and not a park.
+  for command in 'rm -f $D/*.log' 'rm -f ${D}/*.log' 'rm -f "$D"/*.log' 'rm -f out/$D*.log' 'rm -f $D/{x,y}.log' \
+    'rm -f $(echo out)/*.log' 'rm -f "$(echo out)"/{x,y}.log' 'rm -f `pwd`/out/*.log' \
+    'rm -f ~/*.log' 'rm -f ~/{x,y}.log' 'rm -f ~+/out/*.log' 'echo x > $D/x.?' 'echo x | tee $D/x.?' \
+    'cp out/x.log ~/x.?' 'echo x | tee ~+/CLAUDE.m?' 'echo x | tee ~+/.c*' 'rm -f $PWD/CLAUDE.m?' \
+    'rm -f ${PWD}/.c*' 'rm -f "$(pwd)"/.c*' 'rm -f ${X:-CLAUDE.m?}' 'rm -f {~+,x}/CLAUDE.m?' \
+    'rm -f {,x}~+/CLAUDE.m?' 'rm -f $PWD/.c(laude)/agents/a.md' "rm -f \$'.c'*/agents/a.md" \
+    'rm -f $=PWD/CLAUDE.m?' 'rm -f $~PWD/.c*/agents/a.md' 'rm -f "$TMPDIR"/gaia-*.json' \
+    $'bash <<EOF\nrm \'$PWD/.c\'*\nEOF'; do
+    echo "case: $command"
+    call Bash "$(jq -nc --arg command "$command" '{command: $command}')"
+    denied
+    [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
+  done
+  echo "case: Monitor, an expansion word naming a guarded spelling"
+  call Monitor '{"command":"rm -f $D/.claude/a*"}'
+  denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"governs the harness"* ]] || return 1
+  echo "case: Monitor, an expansion word naming none"
+  call Monitor '{"command":"rm -f $D/*.log"}'
+  denied
+  [[ "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output")" == *"could not verify this command"* ]] || return 1
 }

@@ -26,9 +26,10 @@
 # SELF-GOVERNING EDITS. Edit, Write, MultiEdit (`file_path`), NotebookEdit
 # (`notebook_path`) and a Bash or Monitor command that writes a path in the
 # protected set (autonomy_protected_globs) are denied with the park command.
-# A Bash or Monitor command stopped at a cap (autonomy-assignments.sh) in which
-# no reading finds a protected write is denied with a retry by Edit or Write
-# instead (deny_unverified).
+# A Bash or Monitor command stopped at a cap (autonomy-assignments.sh), or
+# holding a part it could not read (_GAIA_AUTONOMY_UNREAD), in which no reading
+# finds a protected write is denied with a retry by Edit or Write instead
+# (deny_unverified).
 # Each path is resolved physically (physical_path), then made relative to the
 # checkout holding it (autonomy_relative_path, then sibling_tree for a linked
 # worktree of the same main checkout outside it), so every linked worktree's
@@ -37,8 +38,9 @@
 # can assemble) skips the reading below; any other is read one
 # statement at a time (lib/autonomy-statements.sh), each with the scan
 # block-audit-loop-write.sh uses (a redirect into the path, or a write verb
-# outside quotes in the statement naming it; on an unsound reading, any write
-# spelling), and whole with lib/bash-write-target.sh. A statement that only
+# or a command word it cannot name (scan_has_write_verb) in the statement naming it;
+# on an unsound reading, any write spelling), and whole with
+# lib/bash-write-target.sh. A statement that only
 # reads or quotes a protected path passes beside a write elsewhere on the line.
 # An unreadable protected set denies every write this arm reads.
 #
@@ -56,8 +58,9 @@
 # header names the shapes), or one past an expansion cap, is read whole, its
 # assignment values and the words naming them included, so a read beside a
 # write there is still denied; once that reading passes its own caps, a command
-# that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling names one of
-# the guarded spellings (lib/autonomy-guarded-spellings.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
+# that writes anything is denied, the over-deny being the safe side. A word is considered only when its spelling, or a path its
+# glob or brace expands to from the session's working directory
+# (protected_glob), names one of the guarded spellings (lib/autonomy-guarded-spellings.sh), or is a glob or brace word past its pattern cap or read where the session's working directory cannot be entered (any other glob or brace word the gate cannot expand counts as unread unless it names a guarded spelling: lib/autonomy-protected-glob.sh), so a symlink alias to a protected file passes on every arm. The spellings match case-sensitively, so on a case-insensitive filesystem a differently cased spelling of a protected path (`claude.local.md`) passes on every arm. A `git checkout
 # <ref> -- <file>`, `git restore` or `git apply` that rewrites a protected file
 # carries no redirect and no write verb, so it passes too. A `cp` or `mv` that only reads a protected path is denied: the verb is
 # armed and the direction is not parsed, the over-deny being the safe side.
@@ -70,8 +73,8 @@
 # for any library this hook sources, is a merge, rebase, cherry-pick or revert
 # that conflicts in it, where allow_library_conflict_repair or load_autonomy_library allows a fixed
 # repair set. A missing jq refuses
-# only a call whose tool_input names a guarded spelling (never a bare
-# AskUserQuestion: with jq absent the switch reads as off, so it is allowed). A
+# an AskUserQuestion unless the switch file is absent, and any other call
+# whose tool_input names a guarded spelling. A
 # Bash or Monitor scan that fails or outruns AUTONOMY_GATE_SCAN_DEADLINE_SECONDS
 # is denied with deny_unverified. A hook that still times out, crashes or
 # prints bad output is refused by its registration's onFailure "block". A deny
@@ -89,8 +92,9 @@ _gate_directory="${BASH_SOURCE[0]%/*}"
 # AskUserQuestion tool or, in its tool_input, one of the spellings is_protected
 # arms on (the harness writes `/` unescaped, though JSON allows `\/`), so the
 # ordinary Bash call stops here. A Bash or Monitor command that may assemble one
-# from a plain assignment (gaia_autonomy_may_assemble_guarded_spelling) goes on
-# to the Bash arm too. The spellings are matched against the payload
+# from a plain assignment (gaia_autonomy_may_assemble_guarded_spelling) or
+# expand one from a glob or brace word (gaia_autonomy_may_glob) goes on to the
+# Bash arm too. The spellings are matched against the payload
 # from the tool_input key on, because the fields before it (transcript_path,
 # cwd) are paths under `.claude/` on every call; a payload without the key is
 # matched whole. With the spellings' library unloadable the pre-filter is
@@ -106,7 +110,8 @@ case "$payload" in
     if type gaia_autonomy_names_guarded_spelling >/dev/null 2>&1 &&
       ! gaia_autonomy_names_guarded_spelling "$_gate_region" &&
       ! { [[ "$payload" =~ \"tool_name\":\ ?\"(Bash|Monitor)\" ]] &&
-        gaia_autonomy_may_assemble_guarded_spelling "$_gate_region"; }; then
+        { gaia_autonomy_may_assemble_guarded_spelling "$_gate_region" ||
+          gaia_autonomy_may_glob "$_gate_region"; }; }; then
       exit 0
     fi
     ;;
@@ -155,6 +160,7 @@ refuse_unloadable() {
 _gate_conflict_libraries='
 .claude/hooks/lib/autonomy-guarded-spellings.sh
 .claude/hooks/lib/jq-availability.sh
+.claude/hooks/lib/autonomy-protected-glob.sh
 .claude/hooks/lib/hook-payload.sh
 .claude/hooks/lib/safe-read.sh
 .claude/hooks/lib/write-programs.sh
@@ -211,6 +217,26 @@ allow_library_conflict_repair
 
 load "$_gate_directory/lib/autonomy-guarded-spellings.sh" gaia_autonomy_names_guarded_spelling
 load "$_gate_directory/lib/jq-availability.sh" gaia_require_jq
+load "$_gate_directory/lib/autonomy-protected-glob.sh" protected_glob
+# With jq absent the switch cannot be read, and neither can the park script
+# run, so an AskUserQuestion is refused whenever the switch file may exist: a
+# live switch means nobody is there to answer. The file's path comes from
+# autonomy_file, the switch reader's own resolver, for the payload's cwd; a
+# cwd the pattern cannot read, or a path it cannot resolve, may hold one. No
+# file means the switch is off, and the question goes to the human.
+if ! command -v jq >/dev/null 2>&1 && [[ "$payload" =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"AskUserQuestion\" ]]; then
+  load "$_gate_scripts/autonomy-lib.sh" autonomy_file
+  _gate_cwd_pattern='"cwd"[[:space:]]*:[[:space:]]*"([^"\\]+)"'
+  _gate_switch_file=''
+  if [[ "$payload" =~ $_gate_cwd_pattern ]]; then
+    _gate_switch_file=$(autonomy_file "${BASH_REMATCH[1]}" 2>/dev/null) || _gate_switch_file=''
+  fi
+  if [ -z "$_gate_switch_file" ] || [ -e "$_gate_switch_file" ] || [ -L "$_gate_switch_file" ]; then
+    printf 'BLOCKED: jq is not on PATH, so the autonomy gate cannot read the autonomy switch, and an unattended run has nobody to answer this question. Do not ask it again or work around it: leave this step undone, say in your final message that jq must be installed and what needs a human, and end this task. Installing jq clears this.\n' >&2
+    exit 2
+  fi
+  exit 0
+fi
 gaia_require_jq 'the autonomy gate' "$payload" tool_input ${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]+"${GAIA_AUTONOMY_GUARDED_SPELLINGS[@]}"}
 load "$_gate_directory/lib/hook-payload.sh" gaia_hook_payload_read
 load "$_gate_scripts/main-root-lib.sh" gaia_resolve_main_root
@@ -351,17 +377,43 @@ sibling_tree() {
 
 # is_protected <word>: rc 0 when the word, a path, resolves into the protected
 # set, or carries a protected spelling when no main checkout resolves (fail
-# closed). Called by name from gaia_bash_command_writes_target too.
+# closed). A word holding `*`, `?`, `[` or `{` once its quotes and backslashes
+# are removed is resolved by protected_glob first, unless the statement gate set
+# _GAIA_AUTONOMY_WORDS_LITERAL because the shell reads every glob character in
+# that statement quoted. A word holding only a `(` is resolved there too when
+# it names a guarded spelling or the statement gate set
+# _GAIA_AUTONOMY_WRITE_POSITION, so an ordinary `print(x)` elsewhere is read
+# literally. Called by name from gaia_bash_command_writes_target too.
+# shellcheck disable=SC2329 # invoked by name through gaia_autonomy_bash_gate
 is_protected() {
-  local word resolved relative
+  local word plain
   word=$(gaia_write_target_strip_quotes "${1-}")
+  plain=${word//[\'\"\\]/}
+  if [ "${_GAIA_AUTONOMY_WORDS_LITERAL:-0}" -ne 1 ]; then
+    case "$plain" in
+      *[\*\?\[\{]*) ! protected_glob "$plain" || return 0 ;;
+      *'('*)
+        if [ "${_GAIA_AUTONOMY_WRITE_POSITION:-0}" -eq 1 ] || gaia_autonomy_names_guarded_spelling "$plain"; then
+          ! protected_glob "$plain" || return 0
+        fi
+        ;;
+    esac
+  fi
+  is_protected_path "$word"
+}
+
+# is_protected_path <path>: is_protected for a word read literally. A directory
+# counts when a file inside it would, so a protected folder cannot go whole.
+is_protected_path() {
+  local word="$1" resolved relative
   gaia_autonomy_names_guarded_spelling "$word" || return 1
   [ -n "$main_root" ] || return 0
   resolved=$(physical_path "$word" "$cwd")
   relative=$(autonomy_relative_path "$resolved" "$main_root" "$tree_root" ||
     autonomy_relative_path "$resolved" "$main_root" "$(sibling_tree "$resolved")") || return 1
   protected_globs
-  if autonomy_protected_match "$relative" "$PROTECTED_GLOBS"; then
+  if autonomy_protected_match "$relative" "$PROTECTED_GLOBS" ||
+    { [ -d "$resolved" ] && autonomy_protected_match "${relative%/}/x" "$PROTECTED_GLOBS"; }; then
     PROTECTED_HIT="$relative"
     return 0
   fi
@@ -432,13 +484,13 @@ case "$GAIA_HOOK_TOOL_NAME" in
       NotebookEdit)
         target=$(printf '%s' "$payload" | jq -r '.tool_input["notebook_path"] // "" | strings' 2>/dev/null) ||
           deny "the gate could not read this NotebookEdit call's notebook_path, so it is refused. Retry the call; if it is refused again, stop and report it."
-        [ -z "$target" ] || ! is_protected "$target" || deny_protected
+        [ -z "$target" ] || ! is_protected_path "$target" || deny_protected
         ;;
       *)
         if gaia_hook_is_command_tool "$GAIA_HOOK_TOOL_NAME"; then
           [ -z "$GAIA_HOOK_COMMAND" ] || bash_gate_within_deadline
         else
-          [ -z "$GAIA_HOOK_FILE_PATH" ] || ! is_protected "$GAIA_HOOK_FILE_PATH" || deny_protected
+          [ -z "$GAIA_HOOK_FILE_PATH" ] || ! is_protected_path "$GAIA_HOOK_FILE_PATH" || deny_protected
         fi
         ;;
     esac

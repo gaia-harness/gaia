@@ -22,8 +22,8 @@
 #
 #   C1, no write in the text. has_write_spelling finds nothing; every
 #       shell_scan redirect target and every gaia_bash_command_writes_target
-#       operand is the literal /dev/null; and has_write_verb finds nothing in
-#       shell_scan's bare text. This holds for the raw text and, when
+#       operand is the literal /dev/null; and scan_has_write_verb finds nothing
+#       in shell_scan's bare text. This holds for the raw text and, when
 #       gaia_autonomy_statements splits it, for its statements joined by
 #       newlines, with no gaia_bash_command_writes_target operand in any one
 #       statement either. The arm's heredoc view (gaia_verb_arm_view) is not
@@ -39,8 +39,8 @@
 #       up to _GAIA_AUTONOMY_MAXIMUM_BOUND_VALUES) is non-empty, starts with no
 #       `-`, ends with no `=`, holds no quote or backslash, names no assigned
 #       name, has a last path segment outside write-programs.sh's sets, and
-#       passes C1, the values read together, one per line, apart from the
-#       command text.
+#       passes C1, the values read together, one per line, each an argument
+#       of `:`, apart from the command text.
 #
 # WHY THIS IS NEVER WEAKER THAN THE ARM. The arm denies only through a write
 # a detector finds: in the text, in a statement after the binder expands it,
@@ -96,7 +96,7 @@ _gaia_autonomy_clearance_reads_only() {
   for target in ${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"}; do
     [ -z "$target" ] || _gaia_autonomy_clearance_finds_none _gaia_autonomy_clearance_operand "$target" || return 1
   done
-  _gaia_autonomy_clearance_finds_none has_write_verb "$SCAN_BARE"
+  _gaia_autonomy_clearance_finds_none scan_has_write_verb
 }
 
 # _gaia_autonomy_clearance_unmasked <text>: rc 0 when the arm's heredoc view
@@ -335,10 +335,12 @@ _gaia_autonomy_clearance() {
   [ "${#_GAIA_AUTONOMY_CLEARANCE_NAMES[@]}" -eq 0 ] || _gaia_autonomy_clearance_whole_words "$text" || return 0
   for value in "${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]+"${_GAIA_AUTONOMY_CLEARANCE_BOUND_VALUES[@]}"}"; do
     _gaia_autonomy_clearance_value_shaped "$value" || return 0
-    values+="$value"$'\n'
+    values+=": $value"$'\n'
   done
   _gaia_autonomy_clearance_reads_only "$text" || return 0
-  # The values are read together, one a line: each reading forks, and up to the
+  # The values are read together, one a line, each an argument of `:`: a value
+  # stands where its name does, and a name in command position is refused by
+  # has_write_verb on the text. Each reading forks, and up to the
   # bound-value cap of them would spend the deadline. No shaped value holds a
   # quote or backslash, so none can open a quote or join lines. One ending in `>`
   # leaves shell_scan's redirect pending, so the next line's first word becomes

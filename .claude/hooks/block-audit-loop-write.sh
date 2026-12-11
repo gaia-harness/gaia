@@ -73,9 +73,11 @@
 #     command is read with its quotes grouped (single and double quotes, a
 #     backslash escape), and a command that names a guarded path is
 #     denied when a `>`, `>>`, `>|` or `>&` redirect TARGETS that path, or
-#     when a write, move or delete verb stands outside quotes: rm, mv, cp, tee,
+#     when a write, move or delete verb stands outside quotes (rm, mv, cp, tee,
 #     ln, install, dd, touch, truncate, chmod, rsync, unlink, shred, `sed -i`,
-#     `perl -i`, or python/node/perl/ruby given -c or -e. So a printf of a
+#     `perl -i`, or python/node/perl/ruby given -c or -e), or a command word
+#     holds a quote, a backslash or an expansion (`"rm"`, `\rm`, `$P`), since
+#     what it runs is unknown. So a printf of a
 #     quoted note that names a path, redirected elsewhere, is allowed, and so
 #     are read-only commands naming a path (cat, jq, ls). A `cp` or `mv` that
 #     only READS a path is denied too: the verb is armed, the direction is not
@@ -272,7 +274,7 @@ if ! type guarded_script_kind >/dev/null 2>&1; then
   exit 2
 fi
 
-DENY_BASH_TRIGGER="Trigger: the command names that path and either redirects into it or carries a write, move or delete verb (rm, mv, cp, tee, ln, touch, sed -i, an interpreter given -c or -e, and the like) outside quotes; in a command holding a heredoc, an unclosed quote, a command substitution inside double quotes, or a redirect target built from a variable or a glob, any redirect or such verb anywhere counts. A command that names the path only as quoted text and redirects elsewhere is allowed, so stage a note that mentions it with printf and a quoted string, no heredoc, or leave the literal path out of the command."
+DENY_BASH_TRIGGER="Trigger: the command names that path and either redirects into it or carries a write, move or delete verb (rm, mv, cp, tee, ln, touch, sed -i, an interpreter given -c or -e, and the like) outside quotes, or a command word holding a quote, a backslash or an expansion; in a command holding a heredoc, an unclosed quote, a command substitution inside double quotes, or a redirect target built from a variable or a glob, any redirect or such verb anywhere counts. A command that names the path only as quoted text and redirects elsewhere is allowed, so stage a note that mentions it with printf and a quoted string, no heredoc, or leave the literal path out of the command."
 
 # deny <state|override|folder|context|recorder|reaper|context-writer|rate-limits|rate-limits-tier> [bash]
 deny() {

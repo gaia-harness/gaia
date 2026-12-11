@@ -248,39 +248,33 @@ gaia_autonomy_statements() {
   done
 }
 
-# _gaia_autonomy_glob_word_gate <word> <predicate> <deny>: any word but a lone
-# `*` that holds `*`, `?` or `[` is expanded against the hook's working
-# directory, so a glob spelling of a protected path (`.claude/*/h.sh`) still
-# denies on an unsound reading. A lone `*` stays a word: in command text it
-# is prose (`export * from`) far more often than a file list.
-_gaia_autonomy_glob_word_gate() {
-  local word="$1" predicate="$2" deny="$3" match glob_was_off=0 matches
-  case "$word" in
-    '*') return 0 ;;
-    *'*'* | *'?'* | *'['*) ;;
-    *) return 0 ;;
-  esac
-  case $- in *f*) glob_was_off=1 ;; esac
-  set +f
-  # shellcheck disable=SC2206 # pathname expansion of the word on purpose
-  matches=($word)
-  [ "$glob_was_off" -eq 0 ] || set -f
-  for match in "${matches[@]+"${matches[@]}"}"; do
-    ! "$predicate" "$match" || "$deny"
-  done
-}
+# _GAIA_AUTONOMY_JOINED_PAREN_REGEX: a word holding a `(` joined to the
+# character before it, not a `$(`, `<(`, `>(`, `=(` or `name()`: a zsh glob
+# group or qualifier, or a bash extglob (`CLAUDE.(md|x)`, `!(x)`), which
+# protected_glob (autonomy-protected-glob.sh) widens.
+_GAIA_AUTONOMY_JOINED_PAREN_REGEX='[^[:space:];&|<>]*[^[:space:];&|()<>$=`]\(([^)]|$)[^[:space:];&|]*'
 
 # _gaia_autonomy_statement_gate <text> <predicate> <deny>: call <deny> when the
 # text writes a word <predicate> accepts, by the reading block-audit-loop-write.sh
-# uses: a redirect target, or any word beside a write verb outside quotes; on an
+# uses: a redirect target, or any word beside a write verb (scan_has_write_verb); on an
 # unsound reading, any blank-separated word when the text holds any write
-# spelling or the write scan cannot run. A target list safe-read.sh cannot
-# read sets _GAIA_AUTONOMY_UNREAD for gaia_autonomy_bash_gate.
+# spelling or the write scan cannot run. On a sound reading,
+# _GAIA_AUTONOMY_WRITE_POSITION tells the predicate (is_protected in
+# autonomy-gate.sh) that each word it is handed is a redirect target or stands
+# beside a write verb, and, when the bare text holds no glob character and no
+# joined `(`, _GAIA_AUTONOMY_WORDS_LITERAL tells it that every glob character
+# in the words was quoted. A target list safe-read.sh cannot read, or a joined
+# `(` word beside a write that holds a quoted span, sets _GAIA_AUTONOMY_UNREAD
+# for gaia_autonomy_bash_gate.
 _gaia_autonomy_statement_gate() {
-  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words
+  local text="$1" predicate="$2" deny="$3" word target glob_was_off=0 words quoted='' index character head_text body head_count word_index
   local -a targets
   shell_scan "$text"
   if [ "$SCAN_SOUND" -eq 1 ]; then
+    _GAIA_AUTONOMY_WORDS_LITERAL=1
+    _GAIA_AUTONOMY_WRITE_POSITION=1
+    case "$SCAN_BARE" in *[\*\?\[\{]*) _GAIA_AUTONOMY_WORDS_LITERAL=0 ;; esac
+    [[ ! "$SCAN_BARE" =~ $_GAIA_AUTONOMY_JOINED_PAREN_REGEX ]] || _GAIA_AUTONOMY_WORDS_LITERAL=0
     if gaia_safe_read_lines "$SCAN_TARGETS"; then
       targets=(${GAIA_SAFE_LINES[@]+"${GAIA_SAFE_LINES[@]}"})
       for target in ${targets[@]+"${targets[@]}"}; do
@@ -290,23 +284,75 @@ _gaia_autonomy_statement_gate() {
     else
       _GAIA_AUTONOMY_UNREAD=1
     fi
-    if has_write_verb "$SCAN_BARE"; then
+    if scan_has_write_verb; then
       for word in "${SCAN_WORDS[@]+"${SCAN_WORDS[@]}"}"; do
         ! "$predicate" "$word" || "$deny"
       done
+      # The scan splits a word at its `(`, so the bare text gives it whole.
+      words=$SCAN_BARE
+      while [[ "$words" =~ $_GAIA_AUTONOMY_JOINED_PAREN_REGEX ]]; do
+        # The predicate runs `=~` matches of its own, which reset BASH_REMATCH.
+        word=${BASH_REMATCH[0]}
+        words=${words#*"$word"}
+        # A quoted span shows here as Q, which hides the letters the group
+        # joins (`"CLAUDE".(md|)` reads `Q.(md|)`), so the word cannot be read.
+        # A literal Q counts too, which only refuses more.
+        case "$word" in *Q*) _GAIA_AUTONOMY_UNREAD=1 ;; esac
+        ! "$predicate" "$word" || "$deny"
+      done
     fi
+    _GAIA_AUTONOMY_WORDS_LITERAL=0
+    _GAIA_AUTONOMY_WRITE_POSITION=0
   elif has_write_spelling "$text"; then
     # Split with pathname expansion off: a bare `*` in the text (a heredoc's
     # `export * from`) would otherwise expand to the hook's working directory,
     # whose CLAUDE.md then reads as a protected target the command never names.
+    # The words after the first line holding `<<` are read as a heredoc body, prose
+    # (`x = 2 * 3`, a `* ` bullet) far more often than a file list.
+    head_text=$text
+    case "$text" in
+      *'<<'*$'\n'*)
+        body=${text#*'<<'}
+        body=${body#*$'\n'}
+        head_text=${text%"$body"}
+        ;;
+    esac
     case $- in *f*) glob_was_off=1 ;; esac
     set -f
     # shellcheck disable=SC2206 # split into blank-separated words on purpose
-    words=($text)
+    words=($head_text)
+    head_count=${#words[@]}
+    # shellcheck disable=SC2206 # split into blank-separated words on purpose
+    [ "$head_text" = "$text" ] || words=(${words[@]+"${words[@]}"} $body)
     [ "$glob_was_off" -eq 1 ] || set +f
-    for word in "${words[@]+"${words[@]}"}"; do
-      ! "$predicate" "$word" || "$deny"
-      _gaia_autonomy_glob_word_gate "$word" "$predicate" "$deny"
+    # A lone `*` inside quotes or a heredoc body is prose (`"export * from"`),
+    # so it is read only outside them. The quotes are followed across words: a
+    # backslash escapes the next character outside single quotes.
+    for ((word_index = 0; word_index < ${#words[@]}; word_index++)); do
+      word=${words[word_index]}
+      if [ -z "$quoted" ] && [ "$word_index" -lt "$head_count" ]; then
+        ! "$predicate" "$word" || "$deny"
+      elif [ "$word" != '*' ]; then
+        ! "$predicate" "$word" || "$deny"
+      fi
+      case "$word" in
+        *[\'\"\\]*)
+          index=0
+          while [ "$index" -lt "${#word}" ]; do
+            character=${word:index:1}
+            if [ "$quoted" = "'" ]; then
+              [ "$character" != "'" ] || quoted=''
+            elif [ "$character" = "\\" ]; then
+              index=$((index + 1))
+            elif [ "$quoted" = '"' ]; then
+              [ "$character" != '"' ] || quoted=''
+            elif [ "$character" = "'" ] || [ "$character" = '"' ]; then
+              quoted=$character
+            fi
+            index=$((index + 1))
+          done
+          ;;
+      esac
     done
   fi
 }

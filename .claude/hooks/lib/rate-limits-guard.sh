@@ -56,7 +56,7 @@ gaia_rate_limits_guard_path() {
 # gaia_rate_limits_guard_writes_file <command>
 # rc 0 when the command writes, moves or deletes a reading, a marker, either
 # folder or the legacy file, read the way the guard reads every other guarded
-# path (redirect target, or a write verb outside quotes, with the unsound-reading
+# path (redirect target, or a write verb or unreadable command word, with the unsound-reading
 # fallback). Naming one to read it (cat, jq) is allowed.
 gaia_rate_limits_guard_writes_file() {
   local delimiters='[[:space:]"'\'';|&)<>]'
@@ -140,7 +140,7 @@ gaia_rate_limits_guard_edits_tier() {
 }
 
 # gaia_rate_limits_guard_writes_tier <command>: rc 0 when the command writes a
-# `.claude.json` (redirect target, or a write verb outside quotes) and names the
+# `.claude.json` (redirect target, or a write verb or unreadable command word) and names the
 # tier field. A read-only jq of the field is allowed.
 gaia_rate_limits_guard_writes_tier() {
   local names_re='\.claude\.json([[:space:]"'\'';|&)<>]|$)'

@@ -83,6 +83,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/autonomy-statements.sh'  # the autonomy gate's Bash arm and its statement splitting
   '.claude/hooks/lib/autonomy-assignments.sh' # the autonomy gate's plain-assignment expansion
   '.claude/hooks/lib/autonomy-guarded-spellings.sh' # the path spellings the autonomy gate arms on
+  '.claude/hooks/lib/autonomy-protected-glob.sh' # the autonomy gate's glob reading of a word against the protected set
   '.claude/hooks/lib/autonomy-clearance.sh'  # the autonomy gate's early allow for a command that writes nothing
   '.claude/hooks/lib/safe-read.sh'           # the read primitive the write checks and the clearance read through
   '.claude/hooks/lib/write-programs.sh'      # the program names the write checks read as writes

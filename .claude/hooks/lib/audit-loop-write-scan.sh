@@ -87,18 +87,47 @@ physical_path() {
   printf '%s' "$current_path"
 }
 
-# has_write_verb <text>: rc 0 when the text carries a write, move or delete
-# verb, or when write-programs.sh's sets did not load.
+# has_write_verb <text> [command-word-characters]: rc 0 when the text carries a write,
+# move or delete verb. Also rc 0 for a command word (first in the text or after
+# a separator, past keywords, redirects, assignments, and the prefix programs
+# below with their options and numeric arguments) that holds an expansion, a
+# substitution, a `$'...'` quote or one of the characters given: what it runs
+# is unknown, so it counts as a write. The program may be read as an option's
+# argument and its own first argument as the command word (`env -i grep Q`,
+# scan_has_write_verb's reading of `env -i grep "x"`), which can only count
+# more as a write.
+# And rc 0 when write-programs.sh's sets did not load.
+# shellcheck disable=SC2016 # the backticks and `$` are regex text
 has_write_verb() {
-  local verbs_re sedi_re interpreter_re
+  local verbs_re sedi_re interpreter_re command_word_re word_re lead_re prefix_re
   [ -n "${GAIA_WRITE_IN_PLACE_PROGRAMS:-}" ] && [ -n "${GAIA_WRITE_INTERPRETER_PROGRAMS:-}" ] || return 0
-  verbs_re='(^|[[:space:];&|(`/])(rm|mv|cp|tee|ln|install|dd|touch|truncate|chmod|rsync|unlink|shred)([[:space:]]|$)'
-  sedi_re='(^|[[:space:];&|(`/])('"$GAIA_WRITE_IN_PLACE_PROGRAMS"')[[:space:]]+(-[a-zA-Z]*i|--in-place)'
-  interpreter_re='(^|[[:space:];&|(`/])('"$GAIA_WRITE_INTERPRETER_PROGRAMS"')[[:space:]]+-[a-zA-Z]*[ce]'
+  verbs_re='(^|[[:space:];&|()`/])(rm|mv|cp|tee|ln|install|dd|touch|truncate|chmod|rsync|unlink|shred)([[:space:])`]|$)'
+  sedi_re='(^|[[:space:];&|()`/])('"$GAIA_WRITE_IN_PLACE_PROGRAMS"')[[:space:]]+(-[a-zA-Z]*i|--in-place)'
+  interpreter_re='(^|[[:space:];&|()`/])('"$GAIA_WRITE_INTERPRETER_PROGRAMS"')[[:space:]]+-[a-zA-Z]*[ce]'
+  word_re='[^[:space:];&|()`]'
+  # A keyword, a redirect with its target, or an assignment.
+  lead_re='([!{]|then|do|else|elif|if|while|until)[[:space:]]+|[0-9]*[<>][<>&|]?[[:space:]]*'"$word_re"'+[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*\+?='"$word_re"'*[[:space:]]+'
+  # A program that runs the next word, then its options (each with an optional
+  # argument), numbers such as a timeout, and assignments.
+  prefix_re='(time|command|builtin|exec|env|sudo|doas|nohup|nice|ionice|timeout|stdbuf|xargs|setsid|chrt|taskset|flock|unbuffer|caffeinate|watch)[[:space:]]+(-'"$word_re"'*([[:space:]]+[^-[:space:];&|()`]'"$word_re"'*)?[[:space:]]+|[0-9]'"$word_re"'*[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*\+?='"$word_re"'*[[:space:]]+)*'
+  command_word_re='(^|[;&|()`'$'\n''])[[:space:]]*('"$lead_re"')*('"$prefix_re"')*([^[:space:];&|()`=]*(\$[A-Za-z_{('\''"]'"${2:+|[$2]}"')|`)'
   [[ "$1" =~ $verbs_re ]] && return 0
   [[ "$1" =~ $sedi_re ]] && return 0
   [[ "$1" =~ $interpreter_re ]] && return 0
+  [[ "$1" =~ $command_word_re ]] && return 0
   return 1
+}
+
+# scan_has_write_verb: has_write_verb over the last shell_scan's SCAN_BARE. On a
+# sound scan a command word holding a quoted span (its Q) or a backslash counts
+# too, since the shell rejoins it (`"rm"`, `r''m`, `\rm`) into a name this text
+# never spells; an unsound text is read by has_write_spelling instead.
+scan_has_write_verb() {
+  if [ "$SCAN_SOUND" -eq 1 ]; then
+    has_write_verb "$SCAN_BARE" "Q\\"
+  else
+    has_write_verb "$SCAN_BARE"
+  fi
 }
 
 # has_write_spelling <command>: rc 0 when the command carries a write, move or
@@ -113,7 +142,10 @@ has_write_spelling() {
   # line the scrub never touches, so output without it is a sed that exited 0
   # without reading to the end, told apart from a scrub that rightly removed
   # everything.
-  gaia_safe_read_pipe "$1"$'\n.' sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g' || return 0
+  # Each line but that final one is printed twice, the second time with its
+  # quotes and backslashes removed, so a verb the shell rejoins (`"rm"`,
+  # `r''m`) counts.
+  gaia_safe_read_pipe "$1"$'\n.' sed -E 's/[0-9]*>&[0-9-]+//g; s/[0-9&]*>>?[[:space:]]*\/dev\/null//g; $!p; $!s/['"'"'"\\]//g' || return 0
   scrub="$GAIA_SAFE_OUTPUT"
   case "$scrub" in
     *$'\n.') scrub=${scrub%$'\n.'} ;;
@@ -288,7 +320,7 @@ shell_scan() {
 
 # writes_named <command> <names-regex>: rc 0 when the command writes, moves or
 # deletes what the regex names: a redirect whose target names it, or a write
-# verb outside quotes in a command that names it anywhere. On an unsound
+# verb (scan_has_write_verb) in a command that names it anywhere. On an unsound
 # reading (see shell_scan), any redirect or verb anywhere counts, and so does
 # a scan that cannot run.
 writes_named() {
@@ -302,7 +334,7 @@ writes_named() {
     [ -n "$target" ] || continue
     [[ "$target" =~ $2 ]] && return 0
   done
-  has_write_verb "$SCAN_BARE"
+  scan_has_write_verb
 }
 
 # words_run_guarded_script [matcher]: rc 0 when the simple command held in the
